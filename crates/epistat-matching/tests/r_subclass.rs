@@ -28,7 +28,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
-use epistat_matching::prelude::*;
+use epistat_matching::BaseRecord;
 use epistat_matching::{
     SubclassificationConfig, SubclassificationOutcome, subclassify_by_propensity_score_map,
 };

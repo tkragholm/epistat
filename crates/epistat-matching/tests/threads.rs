@@ -21,9 +21,12 @@ mod trial_panel;
 use chrono::NaiveDate;
 use common::{Level, cohort, door_cohort, records, two_pass, two_pass_options};
 use epistat_core::Estimand;
-use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{self, PassSeeds};
 use epistat_matching::spec::MatchMode;
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchSpec,
+    MatchingRecord, RoleTransitionRecord, SpecInput, run_spec,
+};
 use epistat_matching::{
     BalanceRecord, BalanceReportOptions, ControlReuse, CovariateEncodingConfig, CovariateValue,
     DistanceCaliper, DistanceConfig, ElasticNetCvConfig, ElasticNetLogisticConfig,

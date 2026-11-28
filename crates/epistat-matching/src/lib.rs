@@ -1,61 +1,208 @@
 //! # `epistat_matching`
 //!
-//! Matching for cohort studies, with results that do not depend on the number
-//! of threads.
+//! Matching for cohort studies, as R's `MatchIt` and `Epi::ccwc()` do it,
+//! with results that do not depend on the number of threads.
 //!
-//! The methods follow `MatchIt` where it has them: nearest-neighbour,
-//! optimal, full, subclass, exact, coarsened exact, quick, genetic and
-//! cardinality matching, with propensity scores, Mahalanobis and Euclidean
-//! distances, calipers, common support and `mahvars`. Longitudinal cohorts can
-//! be matched in risk sets at the time a person becomes a case, by exposure
-//! density, or across sequential trials. Balance statistics, matching
-//! weights, effect estimates and sensitivity analyses work on the output of
-//! any of them.
+//! The crate has two front doors. Each takes the data as columns and its
+//! options as a plain struct, and returns a [`Matched`]: the matched sets,
+//! the weights, and every focal unit left unmatched with the reason.
 //!
-//! ## Two ways in
+//! | the data | the task | the door |
+//! |---|---|---|
+//! | one row per unit, a treatment fixed at baseline, covariates | treatment-group matching, `matchit()` | [`treatment::match_groups`] on a [`TreatmentData`] |
+//! | one row per person; people become cases on a date and controls must be at risk on that date | risk-set matching, `ccwc()` with the rules of a register study | [`risk_set::match_cases`] on a [`RiskSetCohort`] |
+//! | people start treatment in periods, one trial per period | sequential trials | [`match_trials`] |
 //!
-//! [`MatchJob`] is a typed builder for pair matching. Each strategy or
-//! constraint changes its type, which suits Rust code.
+//! Both doors share the columns ([`Col`], and [`DateCol`] for dates, whose
+//! epoch is named at the call), the named constraints ([`Constraint`],
+//! [`Caliper`]), the result ([`Matched`]) and balance ([`Matched::balance`]
+//! with [`BalanceOptions`]). The [`prelude`] holds these names.
 //!
-//! ```rust,ignore
+//! ## Treatment-group matching, as `matchit()`
+//!
+//! ```
 //! use epistat_matching::prelude::*;
+//! use epistat_matching::treatment::{Method, Nearest};
 //!
-//! let outcome = MatchJob::new_standard(&cases, &controls, 42)
-//!     .with_ratio(MatchRatio::new(4).expect("non-zero ratio"))
-//!     .with_birth_window(BirthDateWindowDays::new(30).expect("non-negative birth window"))
-//!     .with_gender_match()
-//!     .run()?;
+//! // Twelve units, four of them treated.
+//! let ids: Vec<String> = (1..=12).map(|i| format!("u{i:02}")).collect();
+//! let treat: Vec<bool> = (0..12).map(|i| i < 4).collect();
+//! let age = [30.0, 42.0, 25.0, 51.0, 28.0, 33.0, 45.0, 22.0, 39.0, 60.0, 31.0, 48.0];
+//! let sex = ["f", "m", "f", "m", "f", "m", "m", "f", "f", "m", "f", "m"];
+//! let data = TreatmentData::builder(&ids, &treat)
+//!     .numeric("age", &age[..])
+//!     .categorical("sex", &sex[..])
+//!     .build()?;
+//!
+//! // matchit(treat ~ age + sex, data): 1:1 nearest neighbour on a logistic
+//! // propensity score, for the ATT, without replacement.
+//! let m = treatment::match_groups(&data, &treatment::Options::default())?;
+//! println!("{m}");
+//!
+//! // summary(m)
+//! let balance = m.balance(&data, &BalanceOptions::default())?;
+//! println!("{balance}");
+//!
+//! // matchit(..., ratio = 2, replace = TRUE, caliper = 0.5, exact = ~sex)
+//! let m2 = treatment::match_groups(
+//!     &data,
+//!     &treatment::Options {
+//!         method: Method::Nearest(Nearest {
+//!             ratio: 2,
+//!             replace: true,
+//!             caliper: Some(Caliper::Sd(0.5)),
+//!             ..Nearest::default()
+//!         }),
+//!         constraints: vec![Constraint::exact("sex")],
+//!         ..treatment::Options::default()
+//!     },
+//! )?;
+//!
+//! // match_data(m2) and get_matches(m2), written with the caller's ids.
+//! let mut csv = Vec::new();
+//! m2.unit_table().write_csv(&mut csv, &ids)?;
+//! m2.long_table().write_csv(&mut csv, &ids)?;
+//! # Ok::<(), epistat_matching::Error>(())
 //! ```
 //!
-//! A job returns [`Error`] for input it cannot use: two units with one id, a
-//! case whose event is before its birth, a caliper window that is negative or
-//! not finite, criteria that contradict each other. A case that finds no
-//! control is not an error; the outcome counts it.
+//! ## Risk-set matching, as `ccwc()`
 //!
-//! [`MatchSpec`] describes any of the methods as plain values with serde, and
-//! [`run_spec`] checks it and runs it. It suits a caller that reads its
-//! options at run time, such as a binding to R or Python. An option that a
-//! method does not read, a score that is missing or not finite, and any other
-//! invalid option are errors that name the option or the unit.
+//! Each case is matched to controls drawn among the people at risk on its
+//! index date: alive, resident, not yet a case. The passes are a cascade:
+//! the cases the first pass leaves go to the second, with other exact keys.
 //!
-//! ## Large cohorts
+//! ```
+//! use epistat_matching::prelude::*;
+//! use epistat_matching::risk_set::{Pass, Ratio};
 //!
-//! The units are cases and controls throughout: the pairs, the weights, the
-//! diagnostics and the outputs use the two words, whatever the design calls
-//! them (treated and untreated, exposed and unexposed).
+//! // Two cases, c1 and c2, and twelve others; days since 1970-01-01.
+//! let ids: Vec<String> = (0..14)
+//!     .map(|i| if i < 2 { format!("c{}", i + 1) } else { format!("p{i:02}") })
+//!     .collect();
+//! let birth: Vec<i64> = (0..14).map(|i| 14_610 + i % 5).collect();
+//! let diagnosis: Vec<Option<i64>> = (0..14).map(|i| (i < 2).then_some(15_500)).collect();
+//! let emigration: Vec<Option<i64>> = vec![None; 14];
+//! let sex = vec!["F"; 14];
+//! // c2's municipality has no one else, so c2 is matched in its region.
+//! let municipality: Vec<&str> = (0..14)
+//!     .map(|i| match i { 0 | 2..=4 => "101", 1 => "102", _ => "103" })
+//!     .collect();
+//! let region = vec!["R1"; 14];
 //!
-//! The matchers take any type that implements [`MatchingRecord`], and the
-//! covariate methods [`CovariateRecord`]. [`BalanceRecord`] owns its values
-//! in hash maps, about 2 KiB per unit. A [`Cohort`] holds the same values as
-//! columns, about 120 bytes per unit with five strata and five numeric
-//! covariates, and its rows are records that give the same results, so ten
-//! million units fit in memory.
+//! let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth))
+//!     .index_date(DateCol::unix_days(&diagnosis))
+//!     .residence(Residence::until_emigration(DateCol::unix_days(&emigration)))
+//!     .categorical("sex", &sex)
+//!     .categorical("municipality", &municipality)
+//!     .categorical("region", &region)
+//!     .build()?;
+//!
+//! // Up to 4 controls of the same sex born within 30 days, in the case's
+//! // municipality and then in its region; no control drawn twice.
+//! let options = risk_set::Options {
+//!     passes: vec![
+//!         Pass::new("municipality", ["sex", "municipality"]),
+//!         Pass::new("region", ["sex", "region"]),
+//!     ],
+//!     constraints: vec![Constraint::birth_window(30)],
+//!     ..risk_set::Options::new(20_261_128, Ratio::up_to(4)?)
+//! };
+//! let matched = risk_set::match_cases(&cohort, &options)?;
+//! println!("{matched}");
+//! let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
+//! assert_eq!(sizes, [3, 4]);
+//!
+//! let balance = matched.balance(&cohort, &BalanceOptions::default())?;
+//! println!("{balance}");
+//! # Ok::<(), epistat_matching::Error>(())
+//! ```
+//!
+//! ## From R
+//!
+//! | R | here |
+//! |---|---|
+//! | `matchit(treat ~ x1 + x2, data)` | [`treatment::match_groups`]`(&data, &Options::default())`, the covariates the columns of the [`TreatmentData`] |
+//! | `matchit(method = "nearest", ratio, replace, caliper, m.order)` | [`treatment::Method::Nearest`] with [`treatment::Nearest`] |
+//! | `method = "optimal"`, `"full"`, `"quick"`, `"genetic"`, `"subclass"`, `"exact"`, `"cem"`, `"cardinality"` | the variant of [`treatment::Method`] of that name; the [`treatment`] module has a table of their estimands |
+//! | `distance = "glm"`, `"mahalanobis"`, `"robust_mahalanobis"`, `"euclidean"`, a vector, a matrix | [`treatment::Distance`] |
+//! | `exact = ~x`, `caliper = c(x = 5)`, `std.caliper` | [`Constraint::exact`], [`Constraint::within`], [`Caliper::Sd`] or [`Caliper::Units`] |
+//! | `estimand = "ATC"` | `estimand: Estimand::Atc` |
+//! | `print(m)` | `println!("{m}")` on the [`Matched`] |
+//! | `match.data(m)` | [`Matched::unit_table`], with `weight` and `weight_normalized` |
+//! | `get_matches(m)` | [`Matched::long_table`] |
+//! | `m$match.matrix` | [`Matched::match_matrix`] |
+//! | `summary(m)` | [`Matched::balance`], printed |
+//! | `summary(m, interactions = TRUE, addlvariables = ~z)` | [`BalanceOptions`] `terms` and `covariates` |
+//! | `cobalt::bal.tab(m, thresholds = c(m = .1), binary = "raw")` | [`BalanceOptions`] with [`Thresholds`] and [`BinaryDifference::Raw`], then [`Balance::threshold_checks`] |
+//! | `Epi::ccwc(entry, exit, fail, controls, match)` | [`risk_set::match_cases`]: `index_date` is `fail`, the ratio is `controls`, the exact keys of a [`risk_set::Pass`] are `match` |
+//!
+//! ## Defaults
+//!
+//! Treatment-group matching takes `matchit()`'s defaults. The [`treatment`]
+//! module lists them all.
+//!
+//! | option | default | `matchit()` |
+//! |---|---|---|
+//! | method | nearest neighbour, ratio 1, without replacement | `method = "nearest"` |
+//! | distance | logistic propensity score on the probability scale | `distance = "glm"` |
+//! | covariates | every numeric and categorical column | `treat ~ .` |
+//! | estimand | ATT | `estimand = "ATT"` |
+//! | caliper | none; the unit is written, [`Caliper::Sd`] or [`Caliper::Units`] | `caliper = NULL` |
+//! | seed | none; required exactly when the method draws, refused otherwise | `set.seed()` |
+//!
+//! Risk-set matching holds the rules every register study shares and leaves
+//! out what differs from study to study. The [`risk_set`] module lists them
+//! all.
+//!
+//! | option | default | `ccwc()` |
+//! |---|---|---|
+//! | seed, ratio | none, both required | `set.seed()`, `controls` |
+//! | passes | one, without exact keys | `match`, one pass |
+//! | birth window, age limit | none | none |
+//! | alive, resident on the index date | required; resident is refused without residence data | through `exit` |
+//! | controls | drawn once across the passes | independent per risk set |
+//! | pass seeds | [`epistat_rng::replicate_seed`]`(seed, k)` for pass `k`; [`risk_set::PassSeeds::Legacy`] gives `seed + k` | |
+//!
+//! ## Reading the result
+//!
+//! A [`Matched`] prints the design, the sets by size, the sample sizes by
+//! role and the unmatched focal units by reason. Rows are the rows of the
+//! caller's columns. [`Matched::sets`] gives each set's focal row and its
+//! controls, [`Matched::unmatched`] each focal unit in no set with an
+//! [`Unmatched`] reason, and [`Matched::sample_sizes`] the counts of
+//! `summary.matchit()`. [`UnitTable`] has two weights: `weight`, raw (a
+//! focal unit 1, a control the sum of 1/m over its sets), and
+//! `weight_normalized`, with a mean of 1 in each role as `match.data()`.
+//!
+//! A [`Balance`] prints `summary.matchit()`'s tables, and `bal.tab()`'s
+//! when a threshold is set. [`Balance::rows`] gives one [`BalanceRow`] per
+//! term, the distance first, with its [`Stats`] before and after matching:
+//! the weighted means, the standardised mean difference, the variance ratio,
+//! and the eCDF and eQQ distances. [`Balance::tidy`] gives them as a long
+//! table. The data passed to [`Matched::balance`] must be those matched;
+//! other data are refused with [`Error::DataMismatch`].
+//!
+//! ## Where the old API went
+//!
+//! | 0.2.0 | now |
+//! |---|---|
+//! | [`MatchSpec`] and [`run_spec`] | the serde form of [`treatment::Options`] and [`risk_set::Options`], run by the doors; deprecated |
+//! | [`balance_report`], [`balance_summary`], [`BalanceWeights`] | [`Matched::balance`]; deprecated |
+//! | [`output::match_data_from_weights`], [`output::get_matches_from_pairs`], [`output::match_matrix`] | [`Matched::unit_table`], [`Matched::long_table`], [`Matched::match_matrix`]; deprecated |
+//! | [`MatchJob::with_gender_match`] | [`Constraint::exact`] on the column that holds sex; deprecated |
+//! | [`exposure_density_sets`] | [`risk_set::match_cases`], whose [`LongTable`] gives a control's later index date; deprecated |
+//! | [`estimate_propensity_and_match`] | [`treatment::match_groups`] with a propensity score; deprecated |
+//! | [`MatchJob`] and the record traits | unchanged, for record types of the caller's own and custom constraints; [`Matched::from_outcome`] reads its outcome |
+//! | the methods' functions (`match_optimal`, `match_full`, `cem_strata` and the rest) | unchanged, behind [`treatment::Method`] |
+//!
+//! The deprecated items work for this release and are removed at the next
+//! one that breaks the API.
 //!
 //! ## Arrow input
 //!
-//! With the cargo feature `arrow`, the module `arrow` builds the records or a
-//! [`Cohort`] from Apache Arrow arrays, so a cohort held in columns, in Arrow
-//! or Polars, needs no per-row structs of its own.
+//! With the cargo feature `arrow`, a [`Col`] borrows an Arrow array's values
+//! and null buffer, and the module `arrow` builds the engine's records or a
+//! [`Cohort`] from Arrow arrays.
 #![warn(missing_docs)]
 
 // ---------------------------------------------------------------------------
@@ -384,20 +531,26 @@ pub fn benchmark_eqq_distance_stats(
     balance::benchmark_eqq_distance_stats(case_values, control_values)
 }
 
-/// The names a first matching job needs: the builder, the record types, the
-/// typed options of a risk-set job, the outcome and the error, and the spec
-/// with its runner for options read at run time.
+/// The names a first match needs: the two doors, their input views, the
+/// columns, the constraints, the result, balance and the estimand.
 ///
-/// Everything else is imported from the crate root or from its modules
-/// (`constraints`, `output`, `spec`, `effects`, `sensitivity`).
+/// ```
+/// use epistat_matching::prelude::*;
+///
+/// let options = treatment::Options {
+///     estimand: Estimand::Atc,
+///     ..treatment::Options::default()
+/// };
+/// assert!(options.check().is_ok());
+/// ```
+///
+/// The engine underneath ([`MatchJob`], the record traits
+/// and the methods' functions) is imported from the crate root.
 pub mod prelude {
-    #[expect(
-        deprecated,
-        reason = "the deprecated items stay at their paths for one release"
-    )]
     pub use crate::{
-        AgeLimitYears, BaseRecord, BirthDateWindowDays, Error, MatchJob, MatchOutcome, MatchRatio,
-        MatchSpec, MatchedPair, MatchingRecord, RoleIndexedRecord, RoleTransitionRecord, SpecInput,
-        run_spec,
+        Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Col, Constraint,
+        DateCol, Day, Error, Matched, Residence, RiskSetCohort, Role, SpellEnd, Thresholds,
+        TreatmentData, Unmatched, risk_set, treatment,
     };
+    pub use epistat_core::Estimand;
 }

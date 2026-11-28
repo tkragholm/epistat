@@ -29,7 +29,10 @@ use arrow_array::{
 use chrono::NaiveDate;
 use common::{Level, Person, Rec, cohort, records};
 use epistat_matching::arrow::{ArrowRecords, column};
-use epistat_matching::prelude::*;
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
+    MatchingRecord,
+};
 use epistat_matching::{Cohort, CovariateRef, CovariateValue, NearestBirthDateSelection};
 
 fn epoch() -> NaiveDate {

@@ -36,12 +36,12 @@ mod r_reference;
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_matching::Error;
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{DistanceSpec, MatchMethod};
 use epistat_matching::{
     BalanceRecord, CovariateValue, MatchSpec, QuickMatchOptions, SeedMethod, SpecInput, SpecOutput,
     SubclassedUnits, quick_clusters, quick_match_subclasses, run_spec,
 };
+use epistat_matching::{BaseRecord, MatchingRecord};
 
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, assert_r_version, reference as load_reference};

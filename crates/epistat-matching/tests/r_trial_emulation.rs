@@ -43,8 +43,11 @@ mod trial_panel;
 use chrono::{Days, NaiveDate};
 use epistat_matching::Error;
 use epistat_matching::TrialMatching;
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{MatchMethod, MatchMode};
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchSpec,
+    MatchedPair, RoleTransitionRecord, SpecInput, run_spec,
+};
 use epistat_matching::{
     BalanceRecord, ControlReuse, SpecOutput, TrialOptions, TrialOutcome, TrialView, match_trials,
     trial_seed,

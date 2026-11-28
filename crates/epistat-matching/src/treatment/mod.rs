@@ -53,8 +53,8 @@
 //! weights when there are any; for cardinality matching the weights of the
 //! selection.
 //!
-//! The matchers are those of [`run_spec`](crate::run_spec): the options are
-//! turned into a [`MatchSpec`] and run, so the two routes
+//! The matchers are those of the deprecated [`run_spec`](crate::run_spec):
+//! the options are turned into a [`MatchSpec`] and run, so the two routes
 //! give the same pairs and weights.
 
 #![expect(

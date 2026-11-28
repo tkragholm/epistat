@@ -57,7 +57,7 @@ use epistat_matching::DeterministicSelection;
 use epistat_matching::MatchWeightMethod;
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::output::{MatchDataOptions, Units, get_matches, match_data, match_matrix};
-use epistat_matching::prelude::*;
+use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio};
 use epistat_matching::{UnitRole, UnitWeightSet};
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, reference as load_reference};

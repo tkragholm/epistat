@@ -71,7 +71,7 @@ type WithResidentConstraint<Mode, R, S, G, P> =
 /// ### Example (Standard)
 /// ```rust
 /// use chrono::NaiveDate;
-/// use epistat_matching::prelude::*;
+/// use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio};
 ///
 /// let person = |id: &str, sex: &str, day: u32| {
 ///     let mut record = BaseRecord::new(id, NaiveDate::from_ymd_opt(2010, 1, day).unwrap());
@@ -88,7 +88,7 @@ type WithResidentConstraint<Mode, R, S, G, P> =
 /// let job = MatchJob::new_standard(&cases, &controls, 42)
 ///     .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
 ///     .with_birth_window(BirthDateWindowDays::new(30).expect("non-negative birth window"))
-///     .with_gender_match();
+///     .with_exact_match("sex");
 ///
 /// let result = job.run()?;
 /// assert_eq!(result.pairs.len(), 2);
@@ -97,7 +97,7 @@ type WithResidentConstraint<Mode, R, S, G, P> =
 ///
 /// ### Example (Role-Transition)
 /// ```rust,ignore
-/// use epistat_matching::prelude::*;
+/// use epistat_matching::{AgeLimitYears, MatchJob, MatchRatio};
 ///
 /// let job = MatchJob::new_transition(&records, 42)
 ///     .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))

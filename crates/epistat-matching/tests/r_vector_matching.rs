@@ -25,11 +25,11 @@
 mod r_reference;
 
 use chrono::NaiveDate;
+use epistat_matching::MatchedPair;
 use epistat_matching::multigroup::{
     GpsConfig, VectorMatchSpec, balance_by_group, generalised_propensity_score,
     match_within_clusters, vector_match,
 };
-use epistat_matching::prelude::*;
 use epistat_matching::{BalanceRecord, BalanceReportOptions, CovariateValue};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};

@@ -1,5 +1,12 @@
 //! A match described as data, and one function that runs it.
 //!
+//! [`MatchSpec`] and [`run_spec`] are deprecated and are removed at the next
+//! release that breaks the API. The options of the two doors,
+//! [`treatment::Options`](crate::treatment::Options) and
+//! [`risk_set::Options`](crate::risk_set::Options), have the serde form a
+//! binding reads, and [`treatment::match_groups`](crate::treatment::match_groups)
+//! and [`risk_set::match_cases`](crate::risk_set::match_cases) run them.
+//!
 //! [`MatchJob`] changes its type with every strategy and
 //! constraint added, which suits Rust and not a caller that reads its options
 //! at run time, such as a binding to R or Python. A [`MatchSpec`] names every

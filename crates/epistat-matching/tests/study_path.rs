@@ -27,8 +27,11 @@ use std::collections::{HashMap, HashSet};
 use chrono::{Datelike, Days, NaiveDate};
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
 use epistat_matching::delegate_matching_record;
-use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
+    MatchedPair, MatchingRecord, RoleTransitionRecord,
+};
 use epistat_matching::{Constraint, DateCol, Residence, RiskSetCohort, SpellEnd};
 use epistat_matching::{PairWeightTable, UnitRole, UnitWeightTable};
 use epistat_stats::weighted::effective_sample_size;

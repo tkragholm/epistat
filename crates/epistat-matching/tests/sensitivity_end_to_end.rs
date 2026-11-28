@@ -8,10 +8,10 @@ use epistat_matching::Error;
 use epistat_matching::UnitRole;
 use epistat_matching::effects::UnitData;
 use epistat_matching::output::{LongMatches, Units, get_matches};
-use epistat_matching::prelude::*;
 use epistat_matching::sensitivity::{
     WilcoxonDistribution, hodges_lehmann_bounds, matched_sets, pair_differences, wilcoxon_bounds,
 };
+use epistat_matching::{BaseRecord, MatchJob};
 
 #[test]
 fn pairs_from_the_engine_give_the_bounds_of_their_differences() {

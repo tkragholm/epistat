@@ -32,10 +32,10 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_matching::Error;
-use epistat_matching::prelude::*;
 use epistat_matching::{
     BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome, match_fine_balance,
 };
+use epistat_matching::{BaseRecord, MatchOutcome};
 use epistat_matching::{DistanceCaliper, DistanceConfig, MatchingCriteria, OptimalRequest};
 use epistat_testkit::load_json;
 use r_reference::Versions;

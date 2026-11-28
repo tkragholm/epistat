@@ -11,12 +11,12 @@ use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_matching::Error;
 use epistat_matching::FineBalance;
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{
     BinningSpec, CardinalitySpec, CemSpec, CemVariableSpec, CovarianceSpec, CovariatesSpec,
     DistanceSpec, MatchMethod, NearestSpec, TransformSpec, VariableRatioSpec,
 };
 use epistat_matching::{BalanceRecord, SpecOutput};
+use epistat_matching::{MatchSpec, RoleTransitionRecord, SpecInput, run_spec};
 use std::collections::BTreeMap;
 
 fn day(day: u32) -> NaiveDate {

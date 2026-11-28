@@ -34,7 +34,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
-use epistat_matching::prelude::*;
+use epistat_matching::{BaseRecord, MatchJob, MatchOutcome};
 use epistat_matching::{DistanceCaliper, DistanceConfig, MatchWeightMethod};
 use epistat_matching::{MatchOrder, VariableRatio};
 use epistat_testkit::Tolerance;

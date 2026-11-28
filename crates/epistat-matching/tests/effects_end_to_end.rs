@@ -8,7 +8,7 @@ use epistat_matching::effects::{
     EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
 use epistat_matching::output::{MatchDataOptions, Units, match_data};
-use epistat_matching::prelude::*;
+use epistat_matching::{BaseRecord, MatchJob};
 
 struct Cohort {
     anchors: Vec<BaseRecord>,

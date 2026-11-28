@@ -15,8 +15,10 @@ use common::{
     Level, Person, Rec, cohort, door_cohort, door_pairs, records, two_pass, two_pass_options,
 };
 use epistat_core::Estimand;
-use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchedPair,
+};
 use epistat_matching::{Constraint, Matched, Role, UnitRole};
 use epistat_matching::{DeterministicSelection, NearestBirthDateSelection};
 use epistat_matching::{

@@ -7,8 +7,11 @@
 use chrono::{Months, NaiveDate, TimeDelta};
 use epistat_matching::ResidentAtIndexRecord;
 use epistat_matching::constraints::caliper_on_field;
-use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{AgeLimit, Options, Pass, PassSeeds, Ratio};
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
+    MatchedPair, MatchingRecord, RoleTransitionRecord,
+};
 use epistat_matching::{Constraint, DateCol, Matched, Residence, RiskSetCohort};
 use epistat_matching::{DefaultRiskSetPolicy, RiskSetPolicy};
 use std::collections::{HashMap, HashSet};

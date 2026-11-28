@@ -48,11 +48,11 @@ mod r_reference;
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_matching::MatchWeightMethod;
-use epistat_matching::prelude::*;
 use epistat_matching::{
     BalanceRecord, BalanceReport, BalanceReportOptions, CovariateValue, NumericBalance,
     NumericBalanceTransform, SupplementalBalanceCovariates, balance_report,
 };
+use epistat_matching::{MatchOutcome, MatchedPair};
 use epistat_testkit::{Tolerance, load_json, na_f64, na_f64_vec};
 use r_reference::{Versions, assert_r_version};
 use serde::Deserialize;
