@@ -194,6 +194,9 @@ impl Matched {
             distance: None,
             propensity: None,
             strata: None,
+            other_discarded: 0,
+            sampling_weights: None,
+            report: None,
         }))
     }
 

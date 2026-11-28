@@ -255,8 +255,9 @@ pub use cohort::{Cohort, CohortBuilder, CohortRow};
 pub use constraints::CaliperMissing;
 pub use epistat_core::Day;
 pub use matched::{
-    EstimandReport, GroupSizes, LongTable, MatchKind, MatchMatrix, Matched, MatchedSet, PairTable,
-    PassSummary, Role, SampleSizes, Subclass, UnitTable, Unmatched, UnmatchedUnit,
+    EstimandReport, GroupSizes, LongTable, MatchKind, MatchMatrix, Matched, MatchedSet,
+    MethodReport, PairTable, PassSummary, Role, SampleSizes, Subclass, UnitTable, Unmatched,
+    UnmatchedUnit,
 };
 pub use named_constraints::{Caliper, Constraint, OnMissing, Rule};
 pub use views::{

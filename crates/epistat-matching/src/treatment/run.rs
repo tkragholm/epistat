@@ -4,22 +4,24 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::{Caliper, Covariates, Distance, Method, Options, binning_spec, describe};
+use super::{
+    Caliper, Cem, Covariates, Distance, K2k, Method, Options, PairDistances, binning_spec, describe,
+};
 use crate::cohort::CohortRow;
 use crate::matched::{
-    EstimandReport, MatchKind, Matched, MatchedParts, PassSummary, Role, Strata, Unmatched,
-    UnmatchedUnit,
+    EstimandReport, MatchKind, Matched, MatchedParts, MethodReport, PassSummary, Role, Strata,
+    Unmatched, UnmatchedUnit,
 };
 use crate::matching::{
-    DistanceConfig, DistanceMetric, MatchingRecord, PropensityScoreEstimate,
-    prepare_propensity_distance_config,
+    CemVariable, DistanceConfig, DistanceMetric, MatchingRecord, PropensityScoreEstimate,
+    cem_strata, prepare_propensity_distance_config,
 };
 use crate::named_constraints::Rule;
 use crate::spec::{
-    CemVariableSpec, DistanceSpec, EstimatorSpec, SpecInput, SpecOutput, build_distance,
+    CardinalityMatch, CemVariableSpec, DistanceSpec, SpecInput, SpecOutput, build_distance,
     propensity_config, run_spec,
 };
-use crate::types::{ConstraintReason, Estimand, MatchOutcome};
+use crate::types::{ConstraintReason, Estimand, MatchOutcome, TrimmedUnits};
 use crate::views::{ColumnKind, ExactMissing};
 use crate::{Error, SubclassedUnits, SubclassificationOutcome, TreatmentData};
 
@@ -33,6 +35,8 @@ struct Groups<'a> {
     /// treated, unless the untreated are focal and the method matches the
     /// focal group to the other.
     focal_first: bool,
+    /// Whether each row is treated.
+    treated: &'a [bool],
 }
 
 impl Groups<'_> {
@@ -48,9 +52,22 @@ impl Groups<'_> {
             (&self.other, &self.focal)
         }
     }
+
+    /// The rows of the data by their ids.
+    fn rows_by_id(&self) -> HashMap<&str, u32> {
+        self.rows
+            .iter()
+            .enumerate()
+            .map(|(row, record)| (record.id(), u32::try_from(row).expect("rows fit u32")))
+            .collect()
+    }
 }
 
 /// Matches the groups of `data` with checked `options`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the steps of one run in order: groups, distance, spec, match, result"
+)]
 pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Error> {
     let n = data.len();
     let n_treated = data.n_treated();
@@ -75,6 +92,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         focal,
         other,
         focal_first: focal_treated || options.method.focal_first(),
+        treated,
     };
     let treated_rows: Vec<u32> = (0..n)
         .filter(|&row| treated[row])
@@ -84,8 +102,22 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         .filter(|&row| !treated[row])
         .map(|row| u32::try_from(row).expect("rows fit u32"))
         .collect();
+    let sampling: Option<BTreeMap<String, f64>> = data.sampling_weights().map(|weights| {
+        groups
+            .rows
+            .iter()
+            .zip(weights)
+            .map(|(record, &weight)| (record.id().to_string(), weight))
+            .collect()
+    });
 
-    let (distance, propensity) = scores(data, options, &groups, &treated_rows, &control_rows)?;
+    let (mut distance, mut propensity) = scores(
+        data,
+        options,
+        &groups,
+        (&treated_rows, &control_rows),
+        sampling.as_ref(),
+    )?;
     let score_map: BTreeMap<String, f64> = distance.as_ref().map_or_else(BTreeMap::new, |d| {
         groups
             .rows
@@ -94,7 +126,10 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
             .map(|(record, &score)| (record.id().to_string(), score))
             .collect()
     });
-    let mut spec = options.to_spec(options.spec_distance(score_map));
+    let mut spec = options.to_spec(options.spec_distance(score_map, sampling.as_ref()));
+    if let Distance::Matrix(matrix) = &options.distance {
+        spec.distance = matrix_spec(&groups, matrix);
+    }
     match &options.method {
         Method::Exact if options.covariates == Covariates::All => {
             spec.exact.retain(|key| !key.is_empty());
@@ -102,27 +137,16 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
                 .extend(covariates.iter().map(|(name, _)| name.clone()));
         }
         Method::Cem(cem) => {
-            spec.cem.variables = covariates
-                .iter()
-                .map(|(name, kind)| match kind {
-                    ColumnKind::Numeric => CemVariableSpec::Numeric {
-                        name: name.clone(),
-                        binning: cem
-                            .cutpoints
-                            .iter()
-                            .find(|(column, _)| column == name)
-                            .map_or_else(Default::default, |(_, bins)| binning_spec(bins)),
-                    },
-                    _ => CemVariableSpec::Categorical {
-                        name: name.clone(),
-                        groups: cem
-                            .grouping
-                            .iter()
-                            .find(|(column, _)| column == name)
-                            .map_or_else(Vec::new, |(_, groups)| groups.clone()),
-                    },
-                })
-                .collect();
+            spec.cem.variables = cem_variables(cem, &covariates);
+            if let (Some(k2k), Some(k2k_spec)) = (&cem.k2k, spec.cem.k2k.as_mut()) {
+                k2k_spec.distance = k2k_distance(options, k2k, &groups, sampling.as_ref())?;
+            }
+        }
+        Method::Cardinality(cardinality) => {
+            let profile = cardinality.ratio.is_none() || options.estimand == Estimand::Ate;
+            if profile {
+                spec.cardinality.sampling_weights.clone_from(&sampling);
+            }
         }
         _ => {}
     }
@@ -131,6 +155,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
     let caliper = match &options.method {
         Method::Nearest(nearest) => nearest.caliper,
         Method::Full(full) => full.caliper,
+        Method::Genetic(genetic) => genetic.caliper,
         _ => None,
     };
     let width = match (caliper, &distance) {
@@ -153,7 +178,8 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
             Some(width * sd)
         }
     };
-    if let (Method::Full(_), Some(Caliper::Sd(_)), Some(width)) = (&options.method, caliper, width)
+    if let (Method::Full(_) | Method::Genetic(_), Some(Caliper::Sd(_)), Some(width)) =
+        (&options.method, caliper, width)
     {
         spec.distance = super::with_caliper(spec.distance, Some(width));
     }
@@ -182,22 +208,105 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         calipers: spec.calipers.iter().map(|(k, v)| (k.clone(), *v)).collect(),
         width,
         scores: distance.as_deref(),
-        covariate_distance: options.covariate_distance(),
+        covariate_distance: options.covariate_distance(&options.distance),
+        matrix: match &options.distance {
+            Distance::Matrix(matrix) => Some(MatrixLookup::new(matrix, treated)),
+            _ => None,
+        },
         estimand: spec.estimand,
     };
-    let built = match output {
-        SpecOutput::Pairs { outcome, .. } => from_pairs(&groups, &outcome, &classifier)?,
-        SpecOutput::Full(units) => from_subclassed(&groups, &units, options, &classifier, true)?,
-        SpecOutput::Quick(units) | SpecOutput::Exact(units) => {
-            from_subclassed(&groups, &units, options, &classifier, false)?
+    let trimmed = trimmed_units(&output);
+    let mut report = None;
+    let (mut built, refit) = match output {
+        SpecOutput::Pairs {
+            outcome,
+            propensity,
+        } => {
+            let fallback = match &options.method {
+                Method::Cem(Cem { k2k: Some(_), .. }) => None,
+                _ => Some(Unmatched::UsedUp),
+            };
+            let mut built = from_pairs(&groups, &outcome, &classifier, fallback.as_ref())?;
+            if fallback.is_none() {
+                k2k_reasons(&groups, &spec.cem.variables, &mut built.unmatched)?;
+            }
+            (built, propensity)
         }
-        SpecOutput::Subclass { outcome, .. } => from_subclassification(&groups, &outcome)?,
+        SpecOutput::Genetic { outcome, search } => {
+            report = Some(MethodReport::Genetic(search));
+            (
+                from_pairs(&groups, &outcome, &classifier, Some(&Unmatched::UsedUp))?,
+                None,
+            )
+        }
+        SpecOutput::Full(units) => (
+            from_subclassed(&groups, &units, options, &classifier, true)?,
+            None,
+        ),
+        SpecOutput::Quick(units) | SpecOutput::Exact(units) => (
+            from_subclassed(&groups, &units, options, &classifier, false)?,
+            None,
+        ),
+        SpecOutput::Subclass {
+            outcome,
+            propensity,
+        } => (from_subclassification(&groups, &outcome)?, propensity),
+        SpecOutput::Cardinality(selection) => {
+            report = Some(MethodReport::Cardinality(selection.outcome.strata.clone()));
+            (from_cardinality(&groups, &selection, &classifier)?, None)
+        }
         _ => {
             return Err(Error::Invalid(
                 "the matcher returned an output the treatment task does not read".to_string(),
             ));
         }
     };
+    if options.discard.is_some_and(|discard| discard.reestimate)
+        && let Some(refit) = refit
+    {
+        // The kept units' scores are those of the second fit and the
+        // discarded units' those of the first, as `matchit()` reports them.
+        let row_of = groups.rows_by_id();
+        let mut column = distance.clone().unwrap_or_else(|| vec![0.0; n]);
+        for (position, id) in refit.ids.iter().enumerate() {
+            if let Some(&row) = row_of.get(id.as_str()) {
+                column[row as usize] = refit.distance_scores[position];
+            }
+        }
+        distance = Some(column);
+        propensity = Some(*refit);
+    }
+
+    // The units common support left out, focal ones listed as discarded.
+    let row_of = groups.rows_by_id();
+    let mut discarded = vec![false; n];
+    for id in trimmed.cases.iter().chain(&trimmed.controls) {
+        if let Some(&row) = row_of.get(id.as_str()) {
+            discarded[row as usize] = true;
+        }
+    }
+    for (row, reason) in &mut built.unmatched {
+        if discarded[*row as usize] {
+            *reason = Unmatched::Discarded;
+        }
+    }
+    let other_discarded = groups
+        .other
+        .iter()
+        .filter(|&&row| discarded[row as usize])
+        .count();
+    let n_discarded = built
+        .unmatched
+        .iter()
+        .filter(|(_, reason)| *reason == Unmatched::Discarded)
+        .count();
+    // The weights of the stratifying methods; cardinality matching's are
+    // those of its selection.
+    if let (Some(strata), Some(weights)) = (built.strata.as_mut(), data.sampling_weights())
+        && !matches!(options.method, Method::Cardinality(_))
+    {
+        sampling_weighted(strata, &groups, weights, options.estimand);
+    }
 
     let order = data.id_order();
     let rank = (0..n).map(|row| order.rank(row)).collect();
@@ -216,15 +325,15 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
     } else {
         (Role::Control, Role::Treated)
     };
-    let header = header(options, &estimand);
+    let header = header(options, &estimand, data.sampling_weights().is_some());
     let pass = PassSummary {
         name: "all".to_string(),
         ran: true,
         seed: options.seed,
         cases: n_focal,
         matched: matched_focal,
-        unmatched: built.unmatched.len(),
-        discarded: 0,
+        unmatched: built.unmatched.len() - n_discarded,
+        discarded: n_discarded,
         set_sizes: Vec::new(),
     };
     let unmatched = built
@@ -251,6 +360,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         case_day: None,
         replacement: match &options.method {
             Method::Nearest(nearest) => nearest.replace,
+            Method::Genetic(genetic) => genetic.replace,
             Method::RandomEligible(random) => random.replace,
             _ => false,
         },
@@ -262,6 +372,9 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         distance,
         propensity: propensity.map(Box::new),
         strata: built.strata,
+        other_discarded,
+        sampling_weights: data.sampling_weights().map(<[f64]>::to_vec),
+        report,
     }))
 }
 
@@ -293,9 +406,12 @@ fn check_columns(
             .collect::<Result<_, Error>>()?,
     };
     let reads_covariates = match options.method {
-        Method::Exact | Method::Cem(_) => true,
+        Method::Exact | Method::Cem(_) | Method::Cardinality(_) | Method::Genetic(_) => true,
         Method::RandomEligible(_) => false,
-        _ => !matches!(options.distance, Distance::Score { .. }),
+        _ => !matches!(
+            options.distance,
+            Distance::Score { .. } | Distance::Matrix(_)
+        ),
     };
     if reads_covariates && covariates.is_empty() {
         return Err(Error::option(
@@ -305,6 +421,9 @@ fn check_columns(
     }
     if let Distance::Score { column } = &options.distance {
         expect_kind(data, column, ColumnKind::Numeric)?;
+    }
+    if let Distance::Matrix(matrix) = &options.distance {
+        check_matrix(data, matrix)?;
     }
     match &options.method {
         Method::Exact => {
@@ -343,6 +462,37 @@ fn check_columns(
                     ));
                 }
             }
+            match cem.k2k.as_ref().map(|k2k| &k2k.distance) {
+                Some(Distance::Score { column }) => expect_kind(data, column, ColumnKind::Numeric)?,
+                Some(Distance::Matrix(matrix)) => check_matrix(data, matrix)?,
+                _ => {}
+            }
+        }
+        Method::Nearest(super::Nearest {
+            mahvars: Some(names),
+            ..
+        })
+        | Method::Cardinality(super::Cardinality {
+            mahvars: Some(names),
+            ..
+        }) => {
+            for name in names {
+                if data.column_kind(name)? == ColumnKind::Date {
+                    return Err(Error::WrongColumnKind {
+                        name: name.clone(),
+                        expected: ColumnKind::Numeric,
+                        found: ColumnKind::Date,
+                    });
+                }
+            }
+        }
+        Method::Optimal(super::Optimal {
+            fine_balance: Some(balance),
+            ..
+        }) => {
+            for name in balance.levels.iter().flatten() {
+                data.check_exact_key(name, ExactMissing::Refuse)?;
+            }
         }
         _ => {}
     }
@@ -360,7 +510,88 @@ fn check_columns(
             Rule::BirthWindow { .. } => {}
         }
     }
+    if data.sampling_weights().is_some() {
+        check_sampling(options)?;
+    }
     Ok(covariates)
+}
+
+/// Refuses sampling weights where `matchit()` reads them in a way this
+/// crate does not follow: the covariances of a Mahalanobis or scaled
+/// Euclidean distance (also of `mahvars` and of k:k pairing), the balance
+/// tests of genetic matching, and cardinality matching with a ratio, which
+/// `matchit()` refuses too.
+fn check_sampling(options: &Options) -> Result<(), Error> {
+    let scaled = |distance: &Distance| {
+        matches!(
+            distance,
+            Distance::Mahalanobis(_)
+                | Distance::RobustMahalanobis
+                | Distance::Euclidean { scaled: true }
+        )
+    };
+    let refused = match &options.method {
+        Method::Genetic(_) => {
+            Some("genetic matching weights its balance tests by them, which this crate does not do")
+        }
+        Method::Nearest(super::Nearest {
+            mahvars: Some(_), ..
+        }) => Some("mahvars scales its Mahalanobis distance by weighted variances"),
+        Method::Cardinality(cardinality)
+            if cardinality.ratio.is_some() && options.estimand != Estimand::Ate =>
+        {
+            Some(
+                "cardinality matching with a ratio has no fixed target to weight; use profile \
+                 matching, a ratio of None or the ATE",
+            )
+        }
+        Method::Cem(Cem { k2k: Some(k2k), .. }) if scaled(&k2k.distance) => {
+            Some("k:k pairing on this distance scales it by weighted variances")
+        }
+        _ if scaled(&options.distance) => {
+            Some("a Mahalanobis or scaled Euclidean distance scales by weighted variances")
+        }
+        _ => None,
+    };
+    match refused {
+        Some(why) => Err(Error::option(
+            "sampling_weights",
+            format!(
+                "{why}, as matchit() does; drop the sampling weights or use another distance \
+                 or method"
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Refuses a distance matrix whose shape is not the treated by the
+/// untreated, or with a negative or non-finite entry.
+fn check_matrix(data: &TreatmentData, matrix: &PairDistances) -> Result<(), Error> {
+    let n_treated = data.n_treated();
+    let n_untreated = data.len() - n_treated;
+    if matrix.rows.len() != n_treated || matrix.rows.iter().any(|row| row.len() != n_untreated) {
+        return Err(Error::option(
+            "distance",
+            format!(
+                "the distance matrix must have a row for each of the {n_treated} treated units \
+                 and a column for each of the {n_untreated} untreated units"
+            ),
+        ));
+    }
+    if let Some(value) = matrix
+        .rows
+        .iter()
+        .flatten()
+        .flatten()
+        .find(|value| !(value.is_finite() && **value >= 0.0))
+    {
+        return Err(Error::option(
+            "distance",
+            format!("a distance of {value} is in the matrix; use None to forbid a pair"),
+        ));
+    }
+    Ok(())
 }
 
 fn expect_kind(data: &TreatmentData, name: &str, expected: ColumnKind) -> Result<(), Error> {
@@ -399,58 +630,260 @@ fn values_in_both_groups(data: &TreatmentData, column: &str) -> Result<(), Error
     Ok(())
 }
 
-/// The score of every row and the fitted model, for a score distance.
+/// The score of every row and the fitted model, for a score distance. The
+/// model is fitted on the treated, then the untreated, each in row order.
 fn scores(
     data: &TreatmentData,
     options: &Options,
     groups: &Groups<'_>,
-    treated: &[u32],
-    controls: &[u32],
+    (treated, controls): (&[u32], &[u32]),
+    sampling: Option<&BTreeMap<String, f64>>,
 ) -> Result<(Option<Vec<f64>>, Option<PropensityScoreEstimate>), Error> {
     match &options.distance {
         Distance::Propensity(propensity) => {
-            let spec = DistanceSpec::Propensity {
-                covariates: options.covariates_spec(),
-                link: super::link_spec(propensity.link),
-                estimator: EstimatorSpec::Glm,
-                scale: super::scale_spec(propensity.scale),
-                sampling_weights: None,
-                caliper: None,
-            };
-            let config = propensity_config(&spec, options.estimand, 0, None, false)?;
-            let prepared = prepare_propensity_distance_config(
-                &groups.records(treated),
-                &groups.records(controls),
-                &config,
-                None,
+            let (distance, estimate) = fit_propensity(
+                data,
+                options,
+                *propensity,
+                groups,
+                treated,
+                controls,
+                sampling,
             )?;
-            let mut distance = vec![0.0; data.len()];
-            for (position, &row) in treated.iter().chain(controls).enumerate() {
-                distance[row as usize] = prepared.estimate.distance_scores[position];
+            Ok((Some(distance), Some(estimate)))
+        }
+        Distance::Score { column } => Ok((Some(score_column(groups, column)?), None)),
+        Distance::Mahalanobis(_)
+        | Distance::RobustMahalanobis
+        | Distance::Euclidean { .. }
+        | Distance::Matrix(_)
+        | Distance::None => Ok((None, None)),
+    }
+}
+
+/// The propensity model fitted on the treated and the untreated, and the
+/// score of every row.
+fn fit_propensity(
+    data: &TreatmentData,
+    options: &Options,
+    propensity: super::Propensity,
+    groups: &Groups<'_>,
+    treated: &[u32],
+    controls: &[u32],
+    sampling: Option<&BTreeMap<String, f64>>,
+) -> Result<(Vec<f64>, PropensityScoreEstimate), Error> {
+    let spec = options.propensity_spec(propensity, sampling);
+    let config = propensity_config(
+        &spec,
+        options.estimand,
+        options.seed.unwrap_or(0),
+        None,
+        false,
+    )?;
+    let prepared = prepare_propensity_distance_config(
+        &groups.records(treated),
+        &groups.records(controls),
+        &config,
+        None,
+    )?;
+    let mut distance = vec![0.0; data.len()];
+    for (position, &row) in treated.iter().chain(controls).enumerate() {
+        distance[row as usize] = prepared.estimate.distance_scores[position];
+    }
+    Ok((distance, prepared.estimate))
+}
+
+/// The values of a score column, every row; a null is refused.
+fn score_column(groups: &Groups<'_>, column: &str) -> Result<Vec<f64>, Error> {
+    groups
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(row, record)| {
+            record.numeric(column).ok_or_else(|| {
+                Error::option(
+                    "distance",
+                    format!(
+                        "the score column {column} has no value at row {row} (id `{}`); give \
+                         every unit a score",
+                        record.id()
+                    ),
+                )
+            })
+        })
+        .collect()
+}
+
+/// The distance matrix as the spec takes it: a row per unit of the
+/// matcher's first group and a column per unit of its second.
+fn matrix_spec(groups: &Groups<'_>, matrix: &PairDistances) -> DistanceSpec {
+    let (first, second) = groups.matcher_rows();
+    let id = |row: &u32| groups.rows[*row as usize].id().to_string();
+    let lookup = MatrixLookup::new(matrix, groups.treated);
+    DistanceSpec::Matrix {
+        case_ids: first.iter().map(id).collect(),
+        control_ids: second.iter().map(id).collect(),
+        values: first
+            .iter()
+            .map(|&a| second.iter().map(|&b| lookup.get(a, b)).collect())
+            .collect(),
+        caliper: None,
+    }
+}
+
+/// A distance matrix read by the rows of the data.
+struct MatrixLookup<'a> {
+    matrix: &'a PairDistances,
+    /// The position of each row within its group.
+    position: Vec<usize>,
+    treated: &'a [bool],
+}
+
+impl<'a> MatrixLookup<'a> {
+    fn new(matrix: &'a PairDistances, treated: &'a [bool]) -> Self {
+        let (mut t, mut c) = (0, 0);
+        let position = treated
+            .iter()
+            .map(|&is_treated| {
+                let counter = if is_treated { &mut t } else { &mut c };
+                *counter += 1;
+                *counter - 1
+            })
+            .collect();
+        Self {
+            matrix,
+            position,
+            treated,
+        }
+    }
+
+    /// The distance between the rows `a` and `b`, one treated and one not.
+    fn get(&self, a: u32, b: u32) -> Option<f64> {
+        let (a, b) = (a as usize, b as usize);
+        let (t, c) = if self.treated[a] { (a, b) } else { (b, a) };
+        self.matrix.rows[self.position[t]][self.position[c]]
+    }
+}
+
+/// The distance of k:k pairing with the data filled in: a score column's
+/// values, a matrix, a propensity model's sampling weights.
+fn k2k_distance(
+    options: &Options,
+    k2k: &K2k,
+    groups: &Groups<'_>,
+    sampling: Option<&BTreeMap<String, f64>>,
+) -> Result<Option<DistanceSpec>, Error> {
+    let by_id = |values: Vec<f64>| -> BTreeMap<String, f64> {
+        groups
+            .rows
+            .iter()
+            .zip(values)
+            .map(|(record, value)| (record.id().to_string(), value))
+            .collect()
+    };
+    Ok(match &k2k.distance {
+        Distance::None => None,
+        Distance::Score { column } => Some(DistanceSpec::Scores {
+            scores: by_id(score_column(groups, column)?),
+            caliper: None,
+        }),
+        Distance::Matrix(matrix) => Some(matrix_spec(groups, matrix)),
+        Distance::Propensity(propensity) => Some(options.propensity_spec(*propensity, sampling)),
+        distance => options.covariate_distance(distance),
+    })
+}
+
+/// The variables of coarsened exact matching: every covariate, cut as the
+/// options say.
+fn cem_variables(cem: &Cem, covariates: &[(String, ColumnKind)]) -> Vec<CemVariableSpec> {
+    covariates
+        .iter()
+        .map(|(name, kind)| match kind {
+            ColumnKind::Numeric => CemVariableSpec::Numeric {
+                name: name.clone(),
+                binning: cem
+                    .cutpoints
+                    .iter()
+                    .find(|(column, _)| column == name)
+                    .map_or_else(Default::default, |(_, bins)| binning_spec(bins)),
+            },
+            _ => CemVariableSpec::Categorical {
+                name: name.clone(),
+                groups: cem
+                    .grouping
+                    .iter()
+                    .find(|(column, _)| column == name)
+                    .map_or_else(Vec::new, |(_, groups)| groups.clone()),
+            },
+        })
+        .collect()
+}
+
+/// The units the matcher left out for common support, by id, the
+/// matcher's first group as cases.
+fn trimmed_units(output: &SpecOutput) -> TrimmedUnits {
+    let mut trimmed = match output {
+        SpecOutput::Pairs { outcome, .. } | SpecOutput::Genetic { outcome, .. } => {
+            outcome.diagnostics.common_support_trimmed_ids.clone()
+        }
+        SpecOutput::Full(units) | SpecOutput::Quick(units) | SpecOutput::Exact(units) => {
+            units.trimmed.clone()
+        }
+        SpecOutput::Subclass { outcome, .. } => outcome.trimmed.clone(),
+        _ => TrimmedUnits::default(),
+    };
+    let estimate = match output {
+        SpecOutput::Pairs { propensity, .. } | SpecOutput::Subclass { propensity, .. } => {
+            propensity.as_deref()
+        }
+        _ => None,
+    };
+    if let Some(estimate) = estimate {
+        trimmed
+            .cases
+            .extend(estimate.discarded_cases.iter().cloned());
+        trimmed
+            .controls
+            .extend(estimate.discarded_controls.iter().cloned());
+    }
+    trimmed
+}
+
+/// The weights of subclasses and strata with the shares of treated units
+/// weighted by the sampling weights, as `matchit()` computes them: with `p`
+/// the weighted share of treated units in the subclass, the treated weigh
+/// 1, `(1 - p) / p` and `1 / p` and the untreated `p / (1 - p)`, 1 and
+/// `1 / (1 - p)` for the ATT, the ATC and the ATE.
+fn sampling_weighted(
+    strata: &mut Strata,
+    groups: &Groups<'_>,
+    weights: &[f64],
+    estimand: Estimand,
+) {
+    let mut sums: BTreeMap<u32, (f64, f64)> = BTreeMap::new();
+    for (row, subclass) in strata.subclass.iter().enumerate() {
+        if let Some(subclass) = subclass {
+            let entry = sums.entry(*subclass).or_insert((0.0, 0.0));
+            if groups.treated[row] {
+                entry.0 += weights[row];
+            } else {
+                entry.1 += weights[row];
             }
-            Ok((Some(distance), Some(prepared.estimate)))
         }
-        Distance::Score { column } => {
-            let distance = groups
-                .rows
-                .iter()
-                .enumerate()
-                .map(|(row, record)| {
-                    record.numeric(column).ok_or_else(|| {
-                        Error::option(
-                            "distance",
-                            format!(
-                                "the score column {column} has no value at row {row} (id `{}`); \
-                                 give every unit a score",
-                                record.id()
-                            ),
-                        )
-                    })
-                })
-                .collect::<Result<Vec<f64>, Error>>()?;
-            Ok((Some(distance), None))
-        }
-        Distance::Mahalanobis | Distance::Euclidean { .. } | Distance::None => Ok((None, None)),
+    }
+    for (row, subclass) in strata.subclass.iter().enumerate() {
+        let Some(subclass) = subclass else {
+            continue;
+        };
+        let (t, c) = sums[subclass];
+        let p = t / (t + c);
+        strata.weight[row] = match (estimand, groups.treated[row]) {
+            (Estimand::Att, true) | (Estimand::Atc, false) => 1.0,
+            (Estimand::Att, false) => p / (1.0 - p),
+            (Estimand::Atc, true) => (1.0 - p) / p,
+            (_, true) => 1.0 / p,
+            (_, false) => 1.0 / (1.0 - p),
+        };
     }
 }
 
@@ -467,22 +900,16 @@ struct Built {
     engine: Option<MatchOutcome>,
 }
 
-/// The rows of the data by their ids.
-fn rows_by_id<'a>(groups: &'a Groups<'_>) -> HashMap<&'a str, u32> {
-    groups
-        .rows
-        .iter()
-        .enumerate()
-        .map(|(row, record)| (record.id(), u32::try_from(row).expect("rows fit u32")))
-        .collect()
-}
-
+/// Pairs by id. A focal unit without a match gets the reason the
+/// classifier reads off the data, `fallback` past its stages; with no
+/// fallback, `NotSelected` until the caller sets the reason.
 fn from_pairs(
     groups: &Groups<'_>,
     outcome: &MatchOutcome,
     classifier: &Classifier<'_>,
+    fallback: Option<&Unmatched>,
 ) -> Result<Built, Error> {
-    let row_of = rows_by_id(groups);
+    let row_of = groups.rows_by_id();
     let row = |id: &str| -> Result<u32, Error> {
         row_of
             .get(id)
@@ -504,7 +931,12 @@ fn from_pairs(
         .focal
         .iter()
         .filter(|row| !set_of.contains_key(row))
-        .map(|&row| (row, classifier.reason(row, Unmatched::UsedUp)))
+        .map(|&row| {
+            let reason = fallback.map_or(Unmatched::NotSelected, |fallback| {
+                classifier.reason(row, fallback.clone())
+            });
+            (row, reason)
+        })
         .collect();
     let mut engine = outcome.clone();
     engine.pairs = Vec::new();
@@ -519,7 +951,42 @@ fn from_pairs(
     })
 }
 
-/// Full, quick, exact and coarsened exact matching: units by position, the
+/// The reasons of the focal units k:k pairing left out: no unit of the
+/// other group in their coarsened stratum, or all of them paired with
+/// others.
+fn k2k_reasons(
+    groups: &Groups<'_>,
+    variables: &[CemVariableSpec],
+    unmatched: &mut [(u32, Unmatched)],
+) -> Result<(), Error> {
+    let variables: Vec<CemVariable> = variables
+        .iter()
+        .map(|variable| match variable {
+            CemVariableSpec::Numeric { name, binning } => {
+                CemVariable::numeric(name.clone(), binning.into())
+            }
+            CemVariableSpec::Categorical { name, groups } => {
+                CemVariable::categorical(name.clone(), groups.clone())
+            }
+        })
+        .collect();
+    let (first, second) = groups.matcher_rows();
+    let strata = cem_strata(&groups.records(first), &groups.records(second), &variables)?;
+    let position: HashMap<u32, usize> = first
+        .iter()
+        .enumerate()
+        .map(|(position, &row)| (row, position))
+        .collect();
+    for (row, reason) in unmatched {
+        *reason = match position.get(row).and_then(|&at| strata.cases[at]) {
+            Some(_) => Unmatched::UsedUp,
+            None => Unmatched::EmptyStratum,
+        };
+    }
+    Ok(())
+}
+
+/// Full, quick, exact and coarsened exact matching: units by id, the
 /// matcher's first group and then its second.
 fn from_subclassed(
     groups: &Groups<'_>,
@@ -528,8 +995,6 @@ fn from_subclassed(
     classifier: &Classifier<'_>,
     full: bool,
 ) -> Result<Built, Error> {
-    let (first, second) = groups.matcher_rows();
-    let position_rows: Vec<u32> = first.iter().chain(second).copied().collect();
     // Full matching is given the focal group first, so its weights are those
     // of the effect in its first group; the others are given the treated
     // first and weigh by the estimand.
@@ -538,10 +1003,14 @@ fn from_subclassed(
     } else {
         options.estimand
     };
+    let row_of = groups.rows_by_id();
     let n = groups.rows.len();
     let mut subclass = vec![None; n];
     let mut weight = vec![0.0; n];
-    for (position, &row) in position_rows.iter().enumerate() {
+    for (position, id) in units.ids.iter().enumerate() {
+        let row = *row_of
+            .get(id.as_str())
+            .ok_or_else(|| Error::UnknownCase { id: id.clone() })?;
         if let Some(number) = units.subclass[position] {
             subclass[row as usize] = Some(u32::try_from(number).map_err(|_| Error::TooManyUnits)?);
             weight[row as usize] = units.weight(estimand, position).unwrap_or(0.0);
@@ -577,11 +1046,14 @@ fn from_subclassification(
     groups: &Groups<'_>,
     outcome: &SubclassificationOutcome,
 ) -> Result<Built, Error> {
-    let (first, second) = groups.matcher_rows();
+    let row_of = groups.rows_by_id();
     let n = groups.rows.len();
     let mut subclass = vec![None; n];
     let mut weight = vec![0.0; n];
-    for (position, &row) in first.iter().chain(second).enumerate() {
+    for (position, id) in outcome.ids.iter().enumerate() {
+        let row = *row_of
+            .get(id.as_str())
+            .ok_or_else(|| Error::UnknownCase { id: id.clone() })?;
         if let Some(number) = outcome.subclass[position] {
             subclass[row as usize] = Some(u32::try_from(number).map_err(|_| Error::TooManyUnits)?);
             weight[row as usize] = outcome.weight(position).unwrap_or(0.0);
@@ -600,6 +1072,48 @@ fn from_subclassification(
         weight,
         unmatched,
     ))
+}
+
+/// Cardinality and profile matching: the selected units with their
+/// weights; with `mahvars`, each pair a subclass.
+fn from_cardinality(
+    groups: &Groups<'_>,
+    selection: &CardinalityMatch,
+    classifier: &Classifier<'_>,
+) -> Result<Built, Error> {
+    let row_of = groups.rows_by_id();
+    let n = groups.rows.len();
+    let outcome = &selection.outcome;
+    let mut subclass = vec![None; n];
+    let mut weight = vec![0.0; n];
+    for (position, id) in selection.ids.iter().enumerate() {
+        let row = *row_of
+            .get(id.as_str())
+            .ok_or_else(|| Error::UnknownCase { id: id.clone() })? as usize;
+        if !outcome.selected[position] {
+            continue;
+        }
+        let number = match &outcome.pairs {
+            Some(pairs) => pairs[position],
+            None => Some(0),
+        };
+        if let Some(number) = number {
+            subclass[row] = Some(u32::try_from(number).map_err(|_| Error::TooManyUnits)?);
+            weight[row] = outcome.weights[position];
+        }
+    }
+    let kind = if outcome.pairs.is_some() {
+        MatchKind::Subclasses
+    } else {
+        MatchKind::Selection
+    };
+    let unmatched = groups
+        .focal
+        .iter()
+        .filter(|&&row| subclass[row as usize].is_none())
+        .map(|&row| (row, classifier.reason(row, Unmatched::NotSelected)))
+        .collect();
+    Ok(strata_result(groups, kind, subclass, weight, unmatched))
 }
 
 fn strata_result(
@@ -648,6 +1162,7 @@ struct Classifier<'a> {
     width: Option<f64>,
     scores: Option<&'a [f64]>,
     covariate_distance: Option<DistanceSpec>,
+    matrix: Option<MatrixLookup<'a>>,
     estimand: Estimand,
 }
 
@@ -682,6 +1197,20 @@ impl Classifier<'_> {
             .collect();
         if within.is_empty() {
             return Unmatched::Refused(ConstraintReason::CaliperExceeded);
+        }
+        if let Some(matrix) = &self.matrix {
+            // A forbidden pair is beyond any caliper.
+            let width = self.width.unwrap_or(f64::INFINITY);
+            let near = within.iter().any(|&other| {
+                matrix
+                    .get(focal, other)
+                    .is_some_and(|distance| distance <= width)
+            });
+            return if near {
+                fallback
+            } else {
+                Unmatched::BeyondCaliper
+            };
         }
         let Some(width) = self.width else {
             return fallback;
@@ -727,35 +1256,37 @@ impl Classifier<'_> {
 }
 
 /// The lines `Display` prints above the sample sizes: the method, the
-/// distance, the estimand and the constraints.
-fn header(options: &Options, estimand: &EstimandReport) -> Vec<String> {
+/// distance, the estimand, the constraints, the common support and the
+/// seed.
+fn header(options: &Options, estimand: &EstimandReport, sampling: bool) -> Vec<String> {
     let mut lines = vec![format!(
         "Treatment-group matching: {}",
         describe(&options.method)
     )];
-    let distance = match &options.distance {
-        Distance::Propensity(propensity) => format!(
-            "propensity score, {} regression, {} scale",
-            match propensity.link {
-                super::Link::Logit => "logistic",
-                super::Link::Probit => "probit",
-                super::Link::Cloglog => "complementary log-log",
-            },
-            match propensity.scale {
-                super::Scale::Probability => "probability",
-                super::Scale::Linear => "linear predictor",
-            }
-        ),
-        Distance::Mahalanobis => "Mahalanobis distance of the covariates".to_string(),
-        Distance::Euclidean { scaled: true } => "scaled Euclidean distance".to_string(),
-        Distance::Euclidean { scaled: false } => "Euclidean distance".to_string(),
-        Distance::Score { column } => format!("the score column {column}"),
-        Distance::None => "none".to_string(),
-    };
-    lines.push(format!("  distance  {distance}"));
+    lines.push(format!(
+        "  distance  {}",
+        describe_distance(&options.distance)
+    ));
+    if let Method::Nearest(super::Nearest {
+        mahvars: Some(names),
+        ..
+    }) = &options.method
+    {
+        lines.push(format!(
+            "  mahvars   Mahalanobis distance of {}",
+            names.join(", ")
+        ));
+    }
+    if let Method::Cem(Cem { k2k: Some(k2k), .. }) = &options.method {
+        lines.push(format!(
+            "  k:k       pairs by {}",
+            describe_distance(&k2k.distance)
+        ));
+    }
     let caliper = match &options.method {
         Method::Nearest(nearest) => nearest.caliper,
         Method::Full(full) => full.caliper,
+        Method::Genetic(genetic) => genetic.caliper,
         _ => None,
     };
     if let Some(caliper) = caliper {
@@ -782,8 +1313,66 @@ fn header(options: &Options, estimand: &EstimandReport) -> Vec<String> {
     if !constraints.is_empty() {
         lines.push(format!("  constraints  {}", constraints.join(", ")));
     }
+    if let Some(discard) = options.discard {
+        lines.push(format!(
+            "  discard   {} outside common support{}",
+            match discard.group {
+                super::DiscardGroup::Treated => "treated",
+                super::DiscardGroup::Control => "untreated",
+                super::DiscardGroup::Both => "treated and untreated",
+            },
+            if discard.reestimate {
+                ", model fitted again"
+            } else {
+                ""
+            }
+        ));
+    }
+    if sampling {
+        lines.push("  sampling weights given".to_string());
+    }
     if let Some(seed) = options.seed {
         lines.push(format!("  seed      {seed}"));
     }
     lines
+}
+
+fn describe_distance(distance: &Distance) -> String {
+    match distance {
+        Distance::Propensity(propensity) => format!(
+            "propensity score, {}, {} scale",
+            match propensity.model {
+                super::PsModel::Glm => match propensity.link {
+                    super::Link::Logit => "logistic regression".to_string(),
+                    super::Link::Probit => "probit regression".to_string(),
+                    super::Link::Cloglog => "complementary log-log regression".to_string(),
+                },
+                super::PsModel::ElasticNet { alpha, lambda, .. } => {
+                    format!("elastic net, alpha {alpha}, lambda {lambda}")
+                }
+                super::PsModel::ElasticNetCv { alpha, folds, .. } => {
+                    format!("elastic net, alpha {alpha}, penalty by {folds}-fold cross-validation")
+                }
+                super::PsModel::Cbps { over: true } => {
+                    "covariate balancing, over-identified".to_string()
+                }
+                super::PsModel::Cbps { over: false } => {
+                    "covariate balancing, just identified".to_string()
+                }
+            },
+            match propensity.scale {
+                super::Scale::Probability => "probability",
+                super::Scale::Linear => "linear predictor",
+            }
+        ),
+        Distance::RobustMahalanobis => {
+            "rank-based Mahalanobis distance of the covariates".to_string()
+        }
+        Distance::Mahalanobis(_) => "Mahalanobis distance of the covariates".to_string(),
+        Distance::Euclidean { scaled: true } => "scaled Euclidean distance".to_string(),
+        Distance::Euclidean { scaled: false } => "Euclidean distance".to_string(),
+        Distance::Score { column } => format!("the score column {column}"),
+        Distance::Matrix(_) => "a matrix of pair distances".to_string(),
+        Distance::None => "none".to_string(),
+    }
 }

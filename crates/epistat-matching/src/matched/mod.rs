@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::matching::{PropensityScoreEstimate, to_f64};
+use crate::matching::{GeneticOutcome, PropensityScoreEstimate, StratumReport, to_f64};
 use crate::types::{
     ConstraintReason, Estimand, EstimandDriftReason, MatchDiagnostics, MatchOutcome,
 };
@@ -207,6 +207,21 @@ pub enum MatchKind {
     /// Strata of units that share their values, with weights from the
     /// stratum: exact and coarsened exact matching.
     Strata,
+    /// A subset of the units with weights and no sets: cardinality and
+    /// profile matching without pairing.
+    Selection,
+}
+
+/// What a method found besides its matched sets.
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+pub enum MethodReport {
+    /// Genetic matching: the weights of the matching variables the search
+    /// chose, their loss, and the best loss of each generation.
+    Genetic(Box<GeneticOutcome>),
+    /// Cardinality and profile matching: for each exact stratum the units
+    /// selected and whether the search proved its subset the largest.
+    Cardinality(Vec<StratumReport>),
 }
 
 /// The estimand a match was asked for and the one its matched units
@@ -463,6 +478,10 @@ pub struct Matched {
     distance: Option<Vec<f64>>,
     propensity: Option<Box<PropensityScoreEstimate>>,
     strata: Option<StrataColumns>,
+    /// The units of the other group outside common support.
+    other_discarded: usize,
+    sampling_weights: Option<Vec<f64>>,
+    report: Option<MethodReport>,
     membership: OnceLock<[Membership; 2]>,
 }
 
@@ -491,9 +510,16 @@ pub(crate) struct MatchedParts {
     pub engine: Vec<Option<MatchOutcome>>,
     pub distance: Option<Vec<f64>>,
     pub propensity: Option<Box<PropensityScoreEstimate>>,
-    /// The subclasses, for [`MatchKind::Subclasses`] and
-    /// [`MatchKind::Strata`]; `sets` is then empty.
+    /// The subclasses, for [`MatchKind::Subclasses`],
+    /// [`MatchKind::Strata`] and [`MatchKind::Selection`]; `sets` is then
+    /// empty.
     pub strata: Option<Strata>,
+    /// The units of the other group outside common support.
+    pub other_discarded: usize,
+    /// The sampling weights of the rows, when the data had them.
+    pub sampling_weights: Option<Vec<f64>>,
+    /// What the method found besides the sets.
+    pub report: Option<MethodReport>,
 }
 
 /// One unit of the unit table: its row, role, set, raw weight.
@@ -589,6 +615,9 @@ impl Matched {
             distance: parts.distance,
             propensity: parts.propensity,
             strata,
+            other_discarded: parts.other_discarded,
+            sampling_weights: parts.sampling_weights,
+            report: parts.report,
             membership: OnceLock::new(),
         }
     }
@@ -641,17 +670,37 @@ impl Matched {
     }
 
     /// The fitted propensity model, when the distance was a propensity
-    /// score. Its units are the treated, then the untreated, each in row
-    /// order.
+    /// score. Its `ids` give the order of its columns: the treated, then the
+    /// untreated, each in row order, except after `reestimate`, where the
+    /// matcher's first group comes first.
     #[must_use]
     pub fn propensity(&self) -> Option<&PropensityScoreEstimate> {
         self.propensity.as_deref()
     }
 
+    /// The sampling weights of the rows, in row order, as the data gave
+    /// them. They are not part of the weights of [`UnitTable`], as in
+    /// `matchit()`; `match_data()`'s weights are the two multiplied.
+    #[must_use]
+    pub fn sampling_weights(&self) -> Option<&[f64]> {
+        self.sampling_weights.as_deref()
+    }
+
+    /// What the method found besides the sets: the search of genetic
+    /// matching, the strata of cardinality matching. `None` for the other
+    /// methods.
+    #[must_use]
+    pub const fn method_report(&self) -> Option<&MethodReport> {
+        self.report.as_ref()
+    }
+
     /// The number of matched sets: the pairs' sets, or the subclasses or
-    /// strata.
+    /// strata; 0 for a selection.
     #[must_use]
     pub fn n_sets(&self) -> usize {
+        if self.kind == MatchKind::Selection {
+            return 0;
+        }
         self.strata
             .as_ref()
             .map_or(self.set_focal.len(), |strata| strata.n as usize)
@@ -701,7 +750,11 @@ impl Matched {
     /// two groups in row order. Empty for pairs; see [`Self::sets`].
     #[must_use]
     pub fn subclasses(&self) -> Vec<Subclass> {
-        let Some(strata) = &self.strata else {
+        let Some(strata) = self
+            .strata
+            .as_ref()
+            .filter(|_| self.kind != MatchKind::Selection)
+        else {
             return Vec::new();
         };
         let mut subclasses: Vec<Subclass> = (0..strata.n)
@@ -729,7 +782,10 @@ impl Matched {
     /// none and for a result of pairs.
     #[must_use]
     pub fn subclass_of(&self, row: u32) -> Option<u32> {
-        let strata = self.strata.as_ref()?;
+        let strata = self
+            .strata
+            .as_ref()
+            .filter(|_| self.kind != MatchKind::Selection)?;
         strata
             .number
             .get(row as usize)
@@ -770,6 +826,9 @@ impl Matched {
     /// `role` is its role.
     #[must_use]
     pub fn sets_of(&self, row: u32, role: Role) -> &[u32] {
+        if self.kind == MatchKind::Selection {
+            return &[];
+        }
         if let Some(strata) = &self.strata {
             let at = row as usize;
             let Some(number) = strata.number.get(at) else {
@@ -904,7 +963,7 @@ impl Matched {
                     } else {
                         self.other_role
                     },
-                    set: Some(number),
+                    set: (self.kind != MatchKind::Selection).then_some(number),
                     weight: strata.weight[row],
                 });
             }
@@ -1004,8 +1063,8 @@ impl Matched {
                 all: self.n_other,
                 matched_ess: ess(self.other_role),
                 matched: other_matched,
-                unmatched: self.n_other - other_matched,
-                discarded: 0,
+                unmatched: self.n_other - other_matched - self.other_discarded,
+                discarded: self.other_discarded,
             },
         }
     }

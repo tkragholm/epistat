@@ -142,8 +142,13 @@ impl fmt::Display for Matched {
                 MatchKind::Strata => "strata",
                 MatchKind::Subclasses => "subclasses",
                 MatchKind::Pairs => "matched sets",
+                MatchKind::Selection => "",
             };
-            writeln!(f, "{} {noun}", self.n_sets())?;
+            if self.kind == MatchKind::Selection {
+                writeln!(f, "a selection of units, without sets")?;
+            } else {
+                writeln!(f, "{} {noun}", self.n_sets())?;
+            }
         }
         writeln!(f)?;
         let sizes = self.sample_sizes();

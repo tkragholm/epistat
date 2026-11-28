@@ -80,12 +80,16 @@ fn the_defaults_are_matchit_s() {
             ratio: 1,
             replace: false,
             caliper: None,
-            m_order: None
+            m_order: None,
+            variable_ratio: None,
+            mahvars: None,
+            assignment: None,
         }
     );
     assert_eq!(
         options.distance,
         Distance::Propensity(Propensity {
+            model: PsModel::Glm,
             link: Link::Logit,
             scale: Scale::Probability
         })
@@ -93,6 +97,7 @@ fn the_defaults_are_matchit_s() {
     assert_eq!(options.covariates, Covariates::All);
     assert_eq!(options.estimand, Estimand::Att);
     assert!(options.constraints.is_empty() && options.seed.is_none());
+    assert!(options.discard.is_none());
     assert_eq!(Subclass::default().n, 6);
     assert_eq!(Full::default().min_controls.to_bits(), 0.0_f64.to_bits());
     assert!(options.check().is_ok());
@@ -211,7 +216,7 @@ fn options_that_do_not_fit_are_refused_before_the_data() {
         ),
         (
             Options {
-                distance: Distance::Mahalanobis,
+                distance: Distance::Mahalanobis(Mahalanobis::default()),
                 ..with_method(Method::Nearest(Nearest {
                     caliper: Some(Caliper::Sd(0.2)),
                     ..Nearest::default()
@@ -254,7 +259,7 @@ fn options_that_do_not_fit_are_refused_before_the_data() {
         (with_method(Method::Exact), "distance"),
         (
             Options {
-                distance: Distance::Mahalanobis,
+                distance: Distance::Mahalanobis(Mahalanobis::default()),
                 ..with_method(Method::Subclass(Subclass::default()))
             },
             "distance",
@@ -337,6 +342,7 @@ fn options_read_back_from_their_serde_form() {
             replace: true,
             caliper: Some(Caliper::Sd(0.2)),
             m_order: Some(Order::Smallest),
+            ..Nearest::default()
         }),
         estimand: Estimand::Atc,
         constraints: vec![Constraint::exact("region")],
@@ -511,7 +517,7 @@ fn a_method_that_draws_nothing_gives_the_same_bits_for_any_seed() {
         let run = |seed| {
             let spec = MatchSpec {
                 seed: Some(seed),
-                ..options.to_spec(options.spec_distance(map.clone()))
+                ..options.to_spec(options.spec_distance(map.clone(), None))
             };
             let output = run_spec(
                 &spec,
@@ -701,4 +707,588 @@ fn the_untreated_are_focal_under_the_atc() {
     assert_eq!(sizes.focal_role, Role::Control);
     assert_eq!(sizes.other.all, data.n_treated());
     assert_eq!(matched.estimand().requested, Estimand::Atc);
+}
+
+#[test]
+fn the_further_methods_draw_only_as_their_options_say() {
+    let genetic = |population, nboots| Options {
+        method: Method::Genetic(Genetic {
+            population,
+            loss: Loss::PValues(PValues {
+                nboots,
+                ..PValues::default()
+            }),
+            ..Genetic::default()
+        }),
+        ..Options::default()
+    };
+    let cv = Options {
+        distance: Distance::Propensity(Propensity {
+            model: PsModel::ElasticNetCv {
+                alpha: 1.0,
+                folds: 5,
+                rule: PenaltyRule::OneStandardError,
+            },
+            ..Propensity::default()
+        }),
+        ..Options::default()
+    };
+    let k2k = |distance| Options {
+        method: Method::Cem(Cem {
+            k2k: Some(K2k {
+                distance,
+                m_order: None,
+            }),
+            ..Cem::default()
+        }),
+        distance: Distance::None,
+        ..Options::default()
+    };
+    let drawing = [genetic(100, 0), genetic(0, 50), cv, k2k(Distance::None)];
+    for options in drawing {
+        assert!(options.draws(), "{:?}", options.method);
+        assert_eq!(option_of(&options.check().unwrap_err()), "seed");
+        assert!(
+            Options {
+                seed: Some(3),
+                ..options
+            }
+            .check()
+            .is_ok()
+        );
+    }
+    let quiet = [
+        genetic(0, 0),
+        k2k(Distance::Mahalanobis(Mahalanobis::default())),
+        Options {
+            method: Method::Cardinality(Cardinality::default()),
+            distance: Distance::None,
+            ..Options::default()
+        },
+    ];
+    for options in quiet {
+        assert!(!options.draws(), "{:?}", options.method);
+        assert!(options.check().is_ok(), "{:?}", options.method);
+        let seeded = Options {
+            seed: Some(3),
+            ..options
+        };
+        assert_eq!(option_of(&seeded.check().unwrap_err()), "seed");
+    }
+}
+
+#[test]
+fn the_further_options_refuse_what_they_cannot_read() {
+    let cbps_atc = Options {
+        distance: Distance::Propensity(Propensity {
+            model: PsModel::Cbps { over: true },
+            ..Propensity::default()
+        }),
+        estimand: Estimand::Atc,
+        ..Options::default()
+    };
+    assert!(matches!(
+        cbps_atc.check(),
+        Err(Error::UnsupportedEstimand { method: "cbps", .. })
+    ));
+    let genetic_atc = Options {
+        method: Method::Genetic(Genetic {
+            population: 0,
+            ..Genetic::default()
+        }),
+        estimand: Estimand::Atc,
+        ..Options::default()
+    };
+    assert!(matches!(
+        genetic_atc.check(),
+        Err(Error::UnsupportedEstimand { .. })
+    ));
+    let refused = [
+        (
+            "discard",
+            Options {
+                distance: Distance::None,
+                discard: Some(Discard::group(DiscardGroup::Both)),
+                ..with_method(Method::Exact)
+            },
+        ),
+        (
+            "discard",
+            Options {
+                distance: Distance::Score {
+                    column: "age".to_string(),
+                },
+                discard: Some(Discard::group(DiscardGroup::Both).reestimated()),
+                ..Options::default()
+            },
+        ),
+        (
+            "discard",
+            Options {
+                distance: Distance::Mahalanobis(Mahalanobis::default()),
+                discard: Some(Discard::group(DiscardGroup::Treated)),
+                ..Options::default()
+            },
+        ),
+        (
+            "variable_ratio",
+            with_method(Method::Nearest(Nearest {
+                ratio: 2,
+                variable_ratio: Some(VariableRatio {
+                    mean: 2.0,
+                    min: 1,
+                    max: 3,
+                }),
+                ..Nearest::default()
+            })),
+        ),
+        (
+            "variable_ratio",
+            with_method(Method::Nearest(Nearest {
+                variable_ratio: Some(VariableRatio {
+                    mean: 2.0,
+                    min: 2,
+                    max: 3,
+                }),
+                ..Nearest::default()
+            })),
+        ),
+        (
+            "mahvars",
+            Options {
+                distance: Distance::Mahalanobis(Mahalanobis::default()),
+                ..with_method(Method::Nearest(Nearest {
+                    mahvars: Some(vec!["age".to_string()]),
+                    ..Nearest::default()
+                }))
+            },
+        ),
+        (
+            "m_order",
+            with_method(Method::Nearest(Nearest {
+                m_order: Some(Order::Closest),
+                assignment: Some(Assignment::Sequential),
+                ..Nearest::default()
+            })),
+        ),
+        (
+            "distance",
+            Options {
+                distance: Distance::Matrix(PairDistances { rows: Vec::new() }),
+                ..with_method(Method::Quick(Quick::default()))
+            },
+        ),
+        (
+            "distance",
+            Options {
+                distance: Distance::Mahalanobis(Mahalanobis::default()),
+                ..with_method(Method::Genetic(Genetic {
+                    population: 0,
+                    ..Genetic::default()
+                }))
+            },
+        ),
+        (
+            "distance",
+            Options {
+                distance: Distance::Propensity(Propensity {
+                    model: PsModel::ElasticNet {
+                        alpha: 1.5,
+                        lambda: 0.1,
+                        standardize: true,
+                    },
+                    ..Propensity::default()
+                }),
+                ..Options::default()
+            },
+        ),
+        (
+            "distance",
+            Options {
+                distance: Distance::Propensity(Propensity {
+                    model: PsModel::Cbps { over: true },
+                    link: Link::Probit,
+                    ..Propensity::default()
+                }),
+                ..Options::default()
+            },
+        ),
+        (
+            "genetic",
+            Options {
+                seed: Some(1),
+                ..with_method(Method::Genetic(Genetic {
+                    population: 1,
+                    ..Genetic::default()
+                }))
+            },
+        ),
+        (
+            "mahvars",
+            Options {
+                distance: Distance::None,
+                ..with_method(Method::Cardinality(Cardinality {
+                    ratio: Some(1.5),
+                    mahvars: Some(vec!["age".to_string()]),
+                    ..Cardinality::default()
+                }))
+            },
+        ),
+        (
+            "cardinality",
+            Options {
+                distance: Distance::None,
+                ..with_method(Method::Cardinality(Cardinality {
+                    tols: vec![Tolerance::Sd(-0.1)],
+                    ..Cardinality::default()
+                }))
+            },
+        ),
+        (
+            "k2k",
+            Options {
+                distance: Distance::None,
+                ..with_method(Method::Cem(Cem {
+                    k2k: Some(K2k {
+                        m_order: Some(Order::Largest),
+                        ..K2k::default()
+                    }),
+                    ..Cem::default()
+                }))
+            },
+        ),
+        (
+            "fine_balance",
+            with_method(Method::Optimal(Optimal {
+                fine_balance: Some(FineBalance {
+                    levels: vec![Vec::new()],
+                    mode: BalanceMode::Near,
+                }),
+                ..Optimal::default()
+            })),
+        ),
+    ];
+    for (option, options) in refused {
+        let error = options.check().unwrap_err();
+        assert_eq!(option_of(&error), option, "{error}");
+    }
+}
+
+#[test]
+fn sampling_weights_are_checked_where_they_enter_and_refused_where_unread() {
+    let ids = ["a", "b", "c", "d"];
+    let treated = [true, true, false, false];
+    let x = [1.0, 2.0, 1.5, 3.0];
+    let prior = epistat_core::CaseWeights::new(&[1.0, 1.0, 2.0, 1.0]).expect("weights");
+    let error = TreatmentData::builder(&ids, &treated)
+        .numeric("x", &x[..])
+        .sampling_weights(prior)
+        .build()
+        .unwrap_err();
+    assert_eq!(option_of(&error), "sampling_weights");
+    let short = epistat_core::CaseWeights::sampling(&[1.0, 2.0]).expect("weights");
+    assert!(matches!(
+        TreatmentData::builder(&ids, &treated)
+            .numeric("x", &x[..])
+            .sampling_weights(short)
+            .build(),
+        Err(Error::ColumnLength { .. })
+    ));
+
+    let weights: Vec<f64> = (0..90).map(|i| 0.5 + f64::from(i % 5) / 2.0).collect();
+    let plain = data(90);
+    let ids: Vec<String> = plain
+        .cohort()
+        .rows()
+        .map(|record| record.id().to_string())
+        .collect();
+    let weighted = rebuild_with_weights(&plain, &ids, &weights);
+    assert_eq!(weighted.sampling_weights(), Some(&weights[..]));
+    let mahalanobis = Options {
+        distance: Distance::Mahalanobis(Mahalanobis::default()),
+        ..Options::default()
+    };
+    assert!(match_groups(&plain, &mahalanobis).is_ok());
+    assert_eq!(
+        option_of(&match_groups(&weighted, &mahalanobis).unwrap_err()),
+        "sampling_weights"
+    );
+    // The weights enter the propensity model and are given with the result,
+    // apart from the matching weights.
+    let unweighted = match_groups(&plain, &Options::default()).expect("matches");
+    let matched = match_groups(&weighted, &Options::default()).expect("matches");
+    assert_ne!(matched.distance(), unweighted.distance());
+    assert_eq!(matched.sampling_weights(), Some(&weights[..]));
+    assert!(unweighted.sampling_weights().is_none());
+    assert!(
+        matched
+            .unit_table()
+            .weight
+            .iter()
+            .all(|&weight| weight.to_bits() == 1.0_f64.to_bits())
+    );
+}
+
+/// The view of `data()`, with sampling weights.
+fn rebuild_with_weights(plain: &TreatmentData, ids: &[String], weights: &[f64]) -> TreatmentData {
+    let rows: Vec<crate::CohortRow<'_>> = plain.cohort().rows().collect();
+    let column = |name: &str| -> Vec<f64> {
+        rows.iter()
+            .map(|record| record.numeric(name).expect("a value"))
+            .collect()
+    };
+    let region: Vec<String> = rows
+        .iter()
+        .map(|record| record.stratum("region").expect("a value").to_string())
+        .collect();
+    TreatmentData::builder(ids, plain.treated())
+        .numeric("age", column("age"))
+        .numeric("income", column("income"))
+        .categorical("region", &region)
+        .sampling_weights(epistat_core::CaseWeights::sampling(weights).expect("weights"))
+        .build()
+        .expect("a valid view")
+}
+
+#[test]
+fn fine_balance_and_k2k_through_the_door_are_those_of_run_spec() {
+    let data = data(90);
+    let (cases, controls) = groups(&data);
+    let ids: Vec<String> = data
+        .cohort()
+        .rows()
+        .map(|record| record.id().to_string())
+        .collect();
+    let options = with_method(Method::Optimal(Optimal {
+        fine_balance: Some(FineBalance::on_keys(["region"])),
+        ..Optimal::default()
+    }));
+    let matched = match_groups(&data, &options).expect("matches");
+    let scores: std::collections::BTreeMap<String, f64> = ids
+        .iter()
+        .cloned()
+        .zip(matched.distance().expect("scores").iter().copied())
+        .collect();
+    let spec = options.to_spec(options.spec_distance(scores, None));
+    let SpecOutput::Pairs { outcome, .. } = run_spec(
+        &spec,
+        SpecInput::Standard {
+            cases: &cases,
+            controls: &controls,
+        },
+    )
+    .expect("runs") else {
+        panic!("pairs");
+    };
+    let through_door = matched.to_outcome(0, &ids).expect("labels").expect("ran");
+    assert_eq!(
+        format!("{:?}", through_door.pairs),
+        format!("{:?}", outcome.pairs)
+    );
+    // Fine balance: the matched controls have the treated units' counts in
+    // each region, since the controls of each region outnumber its treated.
+    let count = |rows: &mut dyn Iterator<Item = u32>, region: &str| {
+        rows.filter(|&row| {
+            data.cohort()
+                .rows()
+                .nth(row as usize)
+                .expect("a row")
+                .stratum("region")
+                == Some(region)
+        })
+        .count()
+    };
+    for region in ["north", "south"] {
+        let focal = count(&mut matched.sets().map(|set| set.focal), region);
+        let others = count(
+            &mut matched.sets().flat_map(|set| set.controls.iter().copied()),
+            region,
+        );
+        assert_eq!(focal, others, "{region}");
+    }
+
+    let k2k = Options {
+        method: Method::Cem(Cem {
+            k2k: Some(K2k::default()),
+            ..Cem::default()
+        }),
+        distance: Distance::None,
+        covariates: Covariates::Named(vec!["region".to_string(), "income".to_string()]),
+        ..Options::default()
+    };
+    let matched = match_groups(&data, &k2k).expect("matches");
+    assert_eq!(matched.kind(), MatchKind::Pairs);
+    assert!(matched.sets().all(|set| set.controls.len() == 1));
+    assert_eq!(
+        matched.n_sets() + matched.unmatched().len(),
+        data.n_treated()
+    );
+    assert!(
+        matched
+            .unmatched()
+            .iter()
+            .all(|unit| matches!(unit.reason, Unmatched::EmptyStratum | Unmatched::UsedUp))
+    );
+}
+
+#[test]
+fn discarded_units_are_listed_and_counted_by_group() {
+    let data = data(90);
+    let options = Options {
+        discard: Some(Discard::group(DiscardGroup::Both)),
+        ..Options::default()
+    };
+    let matched = match_groups(&data, &options).expect("matches");
+    let scores = matched.distance().expect("scores");
+    let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for (row, &score) in scores.iter().enumerate() {
+        let group = usize::from(data.treated()[row]);
+        low[group] = low[group].min(score);
+        high[group] = high[group].max(score);
+    }
+    let outside = |row: usize| {
+        let other = usize::from(!data.treated()[row]);
+        scores[row] < low[other] || scores[row] > high[other]
+    };
+    let want: Vec<u32> = (0..data.len())
+        .filter(|&row| data.treated()[row] && outside(row))
+        .map(|row| u32::try_from(row).expect("rows fit u32"))
+        .collect();
+    assert_eq!(matched.discarded(), want);
+    let sizes = matched.sample_sizes();
+    assert_eq!(
+        sizes.other.discarded,
+        (0..data.len())
+            .filter(|&row| !data.treated()[row] && outside(row))
+            .count()
+    );
+    assert_eq!(
+        sizes.focal.matched + sizes.focal.unmatched + sizes.focal.discarded,
+        sizes.focal.all
+    );
+    assert_eq!(matched.passes()[0].discarded, want.len());
+    assert!(matched.to_string().contains("outside common support"));
+}
+
+#[test]
+fn the_further_options_read_back_from_their_serde_form() {
+    let options = Options {
+        method: Method::Nearest(Nearest {
+            variable_ratio: Some(VariableRatio {
+                mean: 2.5,
+                min: 1,
+                max: 4,
+            }),
+            mahvars: Some(vec!["age".to_string()]),
+            assignment: Some(Assignment::Sequential),
+            ..Nearest::default()
+        }),
+        distance: Distance::Propensity(Propensity {
+            model: PsModel::ElasticNetCv {
+                alpha: 0.5,
+                folds: 5,
+                rule: PenaltyRule::Min,
+            },
+            ..Propensity::default()
+        }),
+        discard: Some(Discard::group(DiscardGroup::Control).reestimated()),
+        seed: Some(11),
+        ..Options::default()
+    };
+    let text = serde_json::to_string(&options).expect("serialises");
+    let back: Options = serde_json::from_str(&text).expect("reads back");
+    assert_eq!(back, options);
+    let genetic: Options = serde_json::from_str(
+        r#"{"method": {"kind": "genetic", "population": 0, "loss": {"kind": "qq_mean_max"}},
+            "distance": {"kind": "none"}}"#,
+    )
+    .expect("reads");
+    assert_eq!(
+        genetic.method,
+        Method::Genetic(Genetic {
+            population: 0,
+            loss: Loss::QqMeanMax,
+            ..Genetic::default()
+        })
+    );
+    assert!(genetic.check().is_ok());
+    let mahalanobis: Distance = serde_json::from_str(r#"{"kind": "mahalanobis"}"#).expect("reads");
+    assert_eq!(mahalanobis, Distance::Mahalanobis(Mahalanobis::default()));
+}
+
+#[test]
+fn the_penalised_and_balancing_models_are_those_of_run_spec() {
+    let data = data(90);
+    let (cases, controls) = groups(&data);
+    let models = [
+        (
+            PsModel::ElasticNet {
+                alpha: 0.5,
+                lambda: 0.02,
+                standardize: true,
+            },
+            None,
+        ),
+        (
+            PsModel::ElasticNetCv {
+                alpha: 1.0,
+                folds: 5,
+                rule: PenaltyRule::OneStandardError,
+            },
+            Some(17),
+        ),
+        (PsModel::Cbps { over: true }, None),
+    ];
+    for (model, seed) in models {
+        let propensity = Propensity {
+            model,
+            ..Propensity::default()
+        };
+        let options = Options {
+            distance: Distance::Propensity(propensity),
+            seed,
+            ..Options::default()
+        };
+        let matched = match_groups(&data, &options).expect("matches");
+        let spec = MatchSpec {
+            method: MatchMethod::Nearest,
+            distance: options.propensity_spec(propensity, None),
+            seed: Some(seed.unwrap_or(0)),
+            ..MatchSpec::default()
+        };
+        let SpecOutput::Pairs {
+            outcome,
+            propensity,
+        } = run_spec(
+            &spec,
+            SpecInput::Standard {
+                cases: &cases,
+                controls: &controls,
+            },
+        )
+        .expect("runs")
+        else {
+            panic!("pairs");
+        };
+        let propensity = propensity.expect("a fitted score");
+        assert_eq!(
+            matched
+                .propensity()
+                .expect("a fitted score")
+                .distance_scores,
+            propensity.distance_scores,
+            "{model:?}"
+        );
+        let ids: Vec<String> = data
+            .cohort()
+            .rows()
+            .map(|record| record.id().to_string())
+            .collect();
+        let through_door = matched.to_outcome(0, &ids).expect("labels").expect("ran");
+        assert_eq!(
+            format!("{:?}", through_door.pairs),
+            format!("{:?}", outcome.pairs),
+            "{model:?}"
+        );
+    }
 }

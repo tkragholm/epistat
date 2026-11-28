@@ -124,7 +124,10 @@ fn options(run: &Run) -> Options {
             caliper: run.caliper.map(Caliper::Sd),
             ..Nearest::default()
         }),
-        "optimal" => Method::Optimal(Optimal { ratio: run.ratio }),
+        "optimal" => Method::Optimal(Optimal {
+            ratio: run.ratio,
+            ..Optimal::default()
+        }),
         "full" => Method::Full(Full::default()),
         "subclass" => Method::Subclass(Subclass::default()),
         other => panic!("method {other}"),

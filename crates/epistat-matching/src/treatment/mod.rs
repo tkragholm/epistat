@@ -19,9 +19,14 @@
 //! | distance | [`Distance::Propensity`], logistic, probability scale | `distance = "glm"`, `link = "logit"` |
 //! | covariates | every numeric and categorical column | `treat ~ .` |
 //! | estimand | ATT | `estimand = "ATT"` |
-//! | seed | none; required exactly when the method draws | `set.seed()` before the call |
+//! | seed | none; required exactly when something draws | `set.seed()` before the call |
 //! | subclasses | 6 | `subclass = 6` |
 //! | full matching controls | 0 to no limit | `min.controls = 0`, `max.controls = Inf` |
+//! | discard, reestimate | none, false | `discard = "none"`, `reestimate = FALSE` |
+//! | sampling weights | none; [`TreatmentDataBuilder::sampling_weights`](crate::TreatmentDataBuilder::sampling_weights) | `s.weights = NULL` |
+//! | genetic search | a population of 100, 100 generations, stop after 4 without improvement | `pop.size = 100`, `max.generations = 100`, `wait.generations = 4` |
+//! | cardinality | ratio 1, tolerance 0.05 standard deviations, 120 seconds a stratum | `ratio = 1`, `tols = .05`, `std.tols = TRUE`, `time = 120` |
+//! | k:k pairs | Mahalanobis distance, data order | `k2k.method = "mahalanobis"` |
 //!
 //! Which estimands each method takes, and which draw at random:
 //!
@@ -31,16 +36,22 @@
 //! | [`Optimal`] | `"optimal"` | ATT, ATC | no |
 //! | [`Full`] | `"full"` | ATT, ATC, ATE | no |
 //! | [`Quick`] | `"quick"` | ATT, ATC, ATE | no |
+//! | [`Genetic`] | `"genetic"` | ATT | with a population or bootstrapped p-values |
 //! | [`Subclass`] | `"subclass"` | ATT, ATC, ATE | no |
 //! | [`Method::Exact`] | `"exact"` | ATT, ATC, ATE | no |
-//! | [`Cem`] | `"cem"` | ATT, ATC, ATE | no |
+//! | [`Cem`] | `"cem"` | ATT, ATC, ATE; ATT, ATC with [`K2k`] | k:k pairs in a random order or without a distance |
+//! | [`Cardinality`] | `"cardinality"` | ATT, ATC, ATE | no |
 //! | [`RandomEligible`] | none | ATT, ATC | always |
 //!
-//! A seed given to a method that draws nothing is refused, as is a method
-//! that draws without one. The result's weights are those of the estimand:
-//! for pairs a focal unit weighs 1 and a matched unit the sum of 1/m over the
-//! focal units it serves, m their numbers of matches; for subclasses and
-//! strata the subclass weights of `matchit()`.
+//! A propensity model draws too when it is fitted by
+//! [`PsModel::ElasticNetCv`], whose folds are drawn. A seed given when
+//! nothing draws is refused, as are draws without one. The result's
+//! weights are those of the estimand: for pairs a focal unit weighs 1 and a
+//! matched unit the sum of 1/m over the focal units it serves, m their
+//! numbers of matches; for subclasses and strata the subclass weights of
+//! `matchit()`, with the shares of treated units weighted by the sampling
+//! weights when there are any; for cardinality matching the weights of the
+//! selection.
 //!
 //! The matchers are those of [`run_spec`](crate::run_spec): the options are
 //! turned into a [`MatchSpec`] and run, so the two routes
@@ -48,14 +59,18 @@
 
 mod run;
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
+pub use crate::matching::{BalanceMode, FineBalance};
 pub use crate::named_constraints::Caliper;
 use crate::named_constraints::Rule;
 use crate::spec::{
-    BinRuleSpec, BinningSpec, CovarianceSpec, CovariatesSpec, DistanceSpec, LinkSpec, MatchMethod,
-    MatchSpec, NearestSpec, OrderSpec, QuickSpec, ReferenceSpec, ScaleSpec, StdCaliperSpec,
-    SubclassSpec, TransformSpec,
+    AssignmentSpec, BinRuleSpec, BinningSpec, CardinalitySpec, CovarianceSpec, CovariatesSpec,
+    DiscardSpec, DistanceSpec, EstimatorSpec, FitFuncSpec, GeneticSpec, K2kSpec, LambdaSpec,
+    LinkSpec, LossSpec, MatchMethod, MatchSpec, NearestSpec, OrderSpec, QuickSpec, ReferenceSpec,
+    ScaleSpec, StdCaliperEach, StdCaliperSpec, SubclassSpec, TransformSpec, VariableRatioSpec,
 };
 use crate::types::Estimand;
 use crate::{CaliperMissing, Constraint, Error, Matched, SeedMethod, TreatmentData};
@@ -175,8 +190,11 @@ pub struct Options {
     /// Rules every matched pair must satisfy: exact keys and calipers on
     /// columns. Default: none.
     pub constraints: Vec<Constraint>,
-    /// The seed of the draws: required when the method draws at random
-    /// ([`Order::Random`], [`RandomEligible`]) and refused otherwise.
+    /// Leave out the units outside the common support of the score before
+    /// matching, `discard` and `reestimate`. Default: none.
+    pub discard: Option<Discard>,
+    /// The seed of the draws: required when something draws at random
+    /// ([`Method::draws`]) and refused otherwise.
     pub seed: Option<u64>,
 }
 
@@ -188,9 +206,61 @@ impl Default for Options {
             covariates: Covariates::All,
             estimand: Estimand::Att,
             constraints: Vec::new(),
+            discard: None,
             seed: None,
         }
     }
+}
+
+/// `discard` and `reestimate` of `matchit()`: the units whose score lies
+/// outside the range of the other group's scores are left out before the
+/// match and listed as [`Unmatched::Discarded`](crate::Unmatched::Discarded).
+/// Needs a score distance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Discard {
+    /// The group whose units outside the other's range are left out.
+    pub group: DiscardGroup,
+    /// Fit the propensity model again on the units that remain and match on
+    /// the new scores, `reestimate = TRUE`. Needs a propensity score.
+    #[serde(default)]
+    pub reestimate: bool,
+}
+
+impl Discard {
+    /// Leave out the units of `group` outside the common support, without
+    /// a second fit.
+    #[must_use]
+    pub const fn group(group: DiscardGroup) -> Self {
+        Self {
+            group,
+            reestimate: false,
+        }
+    }
+
+    /// The same, with the propensity model fitted again on the units that
+    /// remain.
+    #[must_use]
+    pub const fn reestimated(self) -> Self {
+        Self {
+            reestimate: true,
+            ..self
+        }
+    }
+}
+
+/// Which units `discard` leaves out. The groups are the treated and the
+/// untreated whatever the estimand, as in `matchit()`.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscardGroup {
+    /// Treated units outside the untreated units' range, `"treated"`.
+    Treated,
+    /// Untreated units outside the treated units' range, `"control"`.
+    Control,
+    /// Both, `"both"`.
+    Both,
 }
 
 /// The matching method, each with the options it reads.
@@ -206,6 +276,9 @@ pub enum Method {
     Full(Full),
     /// Generalised full matching, `method = "quick"`.
     Quick(Quick),
+    /// Nearest neighbour matching on a distance whose covariate weights are
+    /// searched for balance, `method = "genetic"`.
+    Genetic(Genetic),
     /// Subclasses of the score, `method = "subclass"`.
     Subclass(Subclass),
     /// Strata of the covariates' values, `method = "exact"`. Every covariate
@@ -213,6 +286,9 @@ pub enum Method {
     Exact,
     /// Coarsened exact matching, `method = "cem"`.
     Cem(Cem),
+    /// The largest subset whose covariate means are balanced within
+    /// tolerances, `method = "cardinality"`, and profile matching.
+    Cardinality(Cardinality),
     /// A control drawn at random among the eligible for each focal unit.
     /// Not a `matchit()` method: the fixed-group design of a register
     /// study, such as a sibling or birth-cohort comparison, with the
@@ -236,18 +312,31 @@ impl Method {
             Self::Optimal(_) => "optimal",
             Self::Full(_) => "full",
             Self::Quick(_) => "quick",
+            Self::Genetic(_) => "genetic",
             Self::Subclass(_) => "subclass",
             Self::Exact => "exact",
             Self::Cem(_) => "cem",
+            Self::Cardinality(_) => "cardinality",
             Self::RandomEligible(_) => "random_eligible",
         }
     }
 
-    /// Whether the method draws at random with these options.
+    /// Whether the method draws at random with these options: nearest
+    /// neighbour matching in a random order, genetic matching with a
+    /// population or bootstrapped p-values, k:k pairing within CEM's strata
+    /// in a random order or without a distance, and random choice among the
+    /// eligible. The distance may draw as well; see [`Options::draws`].
     #[must_use]
     pub const fn draws(&self) -> bool {
         match self {
             Self::Nearest(nearest) => matches!(nearest.m_order, Some(Order::Random)),
+            Self::Genetic(genetic) => {
+                genetic.population > 0
+                    || matches!(genetic.loss, Loss::PValues(PValues { nboots, .. }) if nboots > 0)
+            }
+            Self::Cem(Cem { k2k: Some(k2k), .. }) => {
+                matches!(k2k.distance, Distance::None) || matches!(k2k.m_order, Some(Order::Random))
+            }
             Self::RandomEligible(_) => true,
             _ => false,
         }
@@ -257,12 +346,17 @@ impl Method {
     #[must_use]
     pub const fn estimands(&self) -> &'static [Estimand] {
         match self {
-            Self::Nearest(_) | Self::Optimal(_) | Self::RandomEligible(_) => {
-                &[Estimand::Att, Estimand::Atc]
-            }
-            Self::Full(_) | Self::Quick(_) | Self::Subclass(_) | Self::Exact | Self::Cem(_) => {
-                &[Estimand::Att, Estimand::Atc, Estimand::Ate]
-            }
+            Self::Genetic(_) => &[Estimand::Att],
+            Self::Cem(Cem { k2k: Some(_), .. })
+            | Self::Nearest(_)
+            | Self::Optimal(_)
+            | Self::RandomEligible(_) => &[Estimand::Att, Estimand::Atc],
+            Self::Full(_)
+            | Self::Quick(_)
+            | Self::Subclass(_)
+            | Self::Exact
+            | Self::Cem(_)
+            | Self::Cardinality(_) => &[Estimand::Att, Estimand::Atc, Estimand::Ate],
         }
     }
 
@@ -272,7 +366,12 @@ impl Method {
     const fn focal_first(&self) -> bool {
         matches!(
             self,
-            Self::Nearest(_) | Self::Optimal(_) | Self::Full(_) | Self::RandomEligible(_)
+            Self::Nearest(_)
+                | Self::Optimal(_)
+                | Self::Full(_)
+                | Self::Genetic(_)
+                | Self::RandomEligible(_)
+                | Self::Cem(Cem { k2k: Some(_), .. })
         )
     }
 }
@@ -293,6 +392,18 @@ pub struct Nearest {
     /// the largest score first (the smallest under the ATC) for a score
     /// distance, the data order for a covariate distance.
     pub m_order: Option<Order>,
+    /// A number of matches that varies between focal units around a mean,
+    /// `ratio` with `min.controls` and `max.controls`. Needs a score
+    /// distance and `ratio` left at 1. Default none.
+    pub variable_ratio: Option<VariableRatio>,
+    /// Rank the other group by the Mahalanobis distance of these columns,
+    /// with the score distance used only for the caliper and the order,
+    /// `mahvars`. Default none.
+    pub mahvars: Option<Vec<String>>,
+    /// How the focal units share the other group when each takes several.
+    /// Default: rounds, each focal unit taking its first match before any
+    /// takes a second, as `matchit()`.
+    pub assignment: Option<Assignment>,
 }
 
 impl Default for Nearest {
@@ -302,8 +413,38 @@ impl Default for Nearest {
             replace: false,
             caliper: None,
             m_order: None,
+            variable_ratio: None,
+            mahvars: None,
+            assignment: None,
         }
     }
+}
+
+/// A variable number of matches per focal unit, as `matchit()` sets it from
+/// `ratio`, `min.controls` and `max.controls`: units with scores in the
+/// thick of the other group's take more.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VariableRatio {
+    /// The mean number of matches per focal unit, above 1: `ratio`.
+    pub mean: f64,
+    /// The fewest matches of a focal unit, at least 1 and below the mean:
+    /// `min.controls`.
+    pub min: usize,
+    /// The most matches of a focal unit, above the mean: `max.controls`.
+    pub max: usize,
+}
+
+/// How focal units that each take several matches share the other group.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Assignment {
+    /// Each focal unit takes all its matches before the next starts.
+    Sequential,
+    /// Every focal unit takes a first match before any takes a second, as
+    /// `matchit()` does.
+    Rounds,
 }
 
 /// `m.order` of nearest neighbour matching.
@@ -331,11 +472,20 @@ pub enum Order {
 pub struct Optimal {
     /// Units of the other group per focal unit. Default 1.
     pub ratio: usize,
+    /// Fine, near-fine or refined balance on categorical columns, as
+    /// `rcbalance` and `designmatch` give it: the matched units of the other
+    /// group have the focal group's counts in each category, or come as
+    /// close as they can, before the distance is minimised. The columns
+    /// must be categorical and have no nulls. Default none.
+    pub fine_balance: Option<FineBalance>,
 }
 
 impl Default for Optimal {
     fn default() -> Self {
-        Self { ratio: 1 }
+        Self {
+            ratio: 1,
+            fine_balance: None,
+        }
     }
 }
 
@@ -402,6 +552,193 @@ impl Default for Quick {
     }
 }
 
+/// `matchit(method = "genetic")`: nearest neighbour matching on a weighted
+/// distance of the covariates, and of the score when the distance is one,
+/// whose weights a genetic search chooses for the best balance, as
+/// `Matching::GenMatch()` does. The search draws from the seed.
+///
+/// Its draws are this crate's, so the weights it finds are not R's; the
+/// match for given weights is. A population of 0 evaluates the starting
+/// weights, all 1, and draws nothing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Genetic {
+    /// Units of the other group per focal unit. Default 1.
+    pub ratio: usize,
+    /// Let a unit of the other group serve several focal units. Default
+    /// false.
+    pub replace: bool,
+    /// The widest difference of the score in a pair. Needs a score distance.
+    /// Default none.
+    pub caliper: Option<Caliper>,
+    /// The order the focal units take their matches in: largest, smallest
+    /// (with a score) or data. Default: largest with a score, the data
+    /// order without one.
+    pub m_order: Option<Order>,
+    /// Sets of weights per generation, `pop.size`. 0 evaluates the
+    /// starting weights only; 1 is refused. Default 100.
+    pub population: usize,
+    /// Generations to run, `max.generations`; it binds only with
+    /// `hard_generation_limit`. Default 100.
+    pub max_generations: usize,
+    /// Generations without improvement after which the search stops,
+    /// `wait.generations`. Default 4.
+    pub wait_generations: usize,
+    /// Stop at `max_generations`, `hard.generation.limit`. Default false.
+    pub hard_generation_limit: bool,
+    /// The balance the search maximises, `fit.func` and `loss`. Default:
+    /// the p-values of t-tests and Kolmogorov-Smirnov tests, sorted.
+    pub loss: Loss,
+}
+
+impl Default for Genetic {
+    fn default() -> Self {
+        let spec = crate::spec::GeneticSpec::default();
+        Self {
+            ratio: 1,
+            replace: false,
+            caliper: None,
+            m_order: None,
+            population: spec.pop_size,
+            max_generations: spec.max_generations,
+            wait_generations: spec.wait_generations,
+            hard_generation_limit: spec.hard_generation_limit,
+            loss: Loss::default(),
+        }
+    }
+}
+
+/// The balance genetic matching maximises, `fit.func` of `GenMatch()`.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Loss {
+    /// The p-values of tests of every covariate, `"pvals"`, to be made
+    /// large.
+    PValues(PValues),
+    /// The mean over covariates of the mean distance between the empirical
+    /// quantile functions, `"qqmean.mean"`, to be made small.
+    QqMeanMean,
+    /// The mean distances of every covariate, largest first, `"qqmean.max"`.
+    QqMeanMax,
+    /// The mean over covariates of the largest distance, `"qqmax.mean"`.
+    QqMaxMean,
+    /// The largest distances of every covariate, largest first, `"qqmax.max"`.
+    QqMaxMax,
+    /// The median over covariates of the median distance,
+    /// `"qqmedian.median"`.
+    QqMedianMedian,
+    /// The median distances of every covariate, largest first,
+    /// `"qqmedian.max"`.
+    QqMedianMax,
+}
+
+impl Default for Loss {
+    fn default() -> Self {
+        Self::PValues(PValues::default())
+    }
+}
+
+/// The tests of [`Loss::PValues`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PValues {
+    /// Compare the smallest p-value only, `loss = "min"`; otherwise all of
+    /// them, smallest first. Default false.
+    pub smallest_only: bool,
+    /// A Kolmogorov-Smirnov test of each covariate besides the t-test,
+    /// `ks`. Default true.
+    pub ks: bool,
+    /// Paired t-tests, `paired`; Welch's tests when false. Default true.
+    pub paired: bool,
+    /// Bootstrap replicates of the Kolmogorov-Smirnov p-value, `nboots`;
+    /// they draw from the seed. Default 0, the exact or asymptotic p-value.
+    pub nboots: usize,
+}
+
+impl Default for PValues {
+    fn default() -> Self {
+        let spec = crate::spec::GeneticSpec::default();
+        Self {
+            smallest_only: false,
+            ks: spec.ks,
+            paired: spec.paired,
+            nboots: spec.nboots,
+        }
+    }
+}
+
+/// `matchit(method = "cardinality")`: the largest subset of units whose
+/// covariate means differ between the groups by at most the tolerances,
+/// found by an integer program, and, without a ratio or for the ATE,
+/// profile matching to a target mean. Every covariate is balanced as
+/// indicator columns, one per level of a categorical covariate. The search
+/// draws nothing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Cardinality {
+    /// Units of the untreated per treated unit in the subset, `ratio`.
+    /// `None` is profile matching, `ratio = NA`. Default 1.
+    pub ratio: Option<f64>,
+    /// The tolerance of the difference in means, one for every covariate
+    /// column or one per column in the order of the encoded columns,
+    /// `tols` and `std.tols`. Default 0.05 standard deviations.
+    pub tols: Vec<Tolerance>,
+    /// Pair the selected units by optimal matching on the Mahalanobis
+    /// distance of these columns, `mahvars`. Needs a whole-number ratio.
+    /// Default none.
+    pub mahvars: Option<Vec<String>>,
+    /// The limits of the search in each exact stratum.
+    pub solver: SolverLimits,
+}
+
+impl Default for Cardinality {
+    fn default() -> Self {
+        Self {
+            ratio: Some(1.0),
+            tols: vec![Tolerance::Sd(0.05)],
+            mahvars: None,
+            solver: SolverLimits::default(),
+        }
+    }
+}
+
+/// A tolerance of cardinality matching with its unit.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tolerance {
+    /// In standard deviations of the column, `std.tols = TRUE`.
+    Sd(f64),
+    /// In the units of the column, `std.tols = FALSE`.
+    Units(f64),
+}
+
+/// The limits of cardinality matching's search in each exact stratum. A
+/// search stopped by a limit gives the best subset it found, and
+/// [`Matched::method_report`](crate::Matched::method_report) says whether
+/// each stratum was solved to the optimum. The time limit makes the result
+/// depend on the speed of the machine; the node limit does not.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SolverLimits {
+    /// Seconds per stratum, `time`. `None` for no limit. Default 120, as
+    /// `matchit()`.
+    pub time: Option<f64>,
+    /// Relaxations solved per stratum. `None` for no limit, the default.
+    pub nodes: Option<u64>,
+}
+
+impl Default for SolverLimits {
+    fn default() -> Self {
+        let spec = crate::spec::CardinalitySpec::default();
+        Self {
+            time: spec.time,
+            nodes: spec.nodes,
+        }
+    }
+}
+
 /// `matchit(method = "subclass")`: subclasses cut at the quantiles of the
 /// score.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -450,6 +787,32 @@ pub struct Cem {
     pub cutpoints: Vec<(String, Bins)>,
     /// Values of a categorical covariate that count as one, `grouping`.
     pub grouping: Vec<(String, Vec<Vec<String>>)>,
+    /// Pair the units of each stratum one to one, `k2k = TRUE`, so the
+    /// result is pairs of weight 1. Default none.
+    pub k2k: Option<K2k>,
+}
+
+/// The pairing within the strata of coarsened exact matching, `k2k`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct K2k {
+    /// The distance that pairs the units of a stratum, `k2k.method`.
+    /// [`Distance::None`] pairs
+    /// them in an order drawn from the seed, `k2k.method = NULL`. Default
+    /// the Mahalanobis distance of the covariates, as `matchit()`.
+    pub distance: Distance,
+    /// The order the focal units take their match in: data, random,
+    /// closest or farthest. Default the data order.
+    pub m_order: Option<Order>,
+}
+
+impl Default for K2k {
+    fn default() -> Self {
+        Self {
+            distance: Distance::Mahalanobis(Mahalanobis::default()),
+            m_order: None,
+        }
+    }
 }
 
 /// How coarsened exact matching cuts a numeric covariate.
@@ -501,11 +864,16 @@ impl Default for RandomEligible {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Distance {
     /// The difference of propensity scores fitted from the covariates,
-    /// `distance = "glm"`.
+    /// `distance = "glm"` and the other models of [`PsModel`].
     Propensity(Propensity),
-    /// The Mahalanobis distance of the covariates with the pooled
-    /// within-group covariance, `distance = "mahalanobis"`.
-    Mahalanobis,
+    /// The Mahalanobis distance of the covariates, `distance =
+    /// "mahalanobis"`.
+    Mahalanobis(Mahalanobis),
+    /// Rosenbaum's rank-based Mahalanobis distance, `distance =
+    /// "robust_mahalanobis"`: the Mahalanobis distance of the covariates'
+    /// ranks with the covariance of the whole sample, its diagonal adjusted
+    /// for ties.
+    RobustMahalanobis,
     /// The Euclidean distance of the covariates, `distance = "euclidean"`,
     /// or of the covariates scaled by their pooled within-group standard
     /// deviations, `"scaled_euclidean"`.
@@ -519,8 +887,12 @@ pub enum Distance {
         /// The column.
         column: String,
     },
-    /// No distance: exact matching, coarsened exact matching and random
-    /// choice among the eligible.
+    /// A distance for every treated and untreated pair, `distance` given as
+    /// a matrix. Nearest neighbour, optimal and full matching and CEM's k:k
+    /// pairing read it.
+    Matrix(PairDistances),
+    /// No distance: exact matching, coarsened exact matching, cardinality
+    /// matching and random choice among the eligible.
     None,
 }
 
@@ -535,16 +907,141 @@ impl Distance {
     const fn is_score(&self) -> bool {
         matches!(self, Self::Propensity(_) | Self::Score { .. })
     }
+
+    /// Whether the distance is computed from the covariates' values.
+    const fn is_covariate(&self) -> bool {
+        matches!(
+            self,
+            Self::Mahalanobis(_) | Self::RobustMahalanobis | Self::Euclidean { .. }
+        )
+    }
 }
 
-/// A propensity score fitted by a generalised linear model.
+/// The Mahalanobis distance of the covariates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+pub struct Mahalanobis {
+    /// The covariance matrix. Default the pooled within-group covariance,
+    /// as `matchit()`.
+    pub covariance: Covariance,
+}
+
+/// The covariance matrix of a Mahalanobis distance.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Covariance {
+    /// The covariance of the covariates centred on their group means, over
+    /// the units less two, as `matchit()`.
+    #[default]
+    Pooled,
+    /// The mean of the two groups' covariance matrices.
+    GroupMean,
+    /// The covariance of the whole sample, ignoring the groups.
+    Sample,
+}
+
+/// A distance for every treated and untreated pair, as `matchit()` takes
+/// `distance` given as a matrix with a row per treated and a column per
+/// untreated unit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairDistances {
+    /// One row per treated unit, in the order of the data's rows, each with
+    /// one entry per untreated unit, in the same order. An entry is a
+    /// finite distance of 0 or more, or `None` to forbid the pair, as an
+    /// infinite entry does in R.
+    pub rows: Vec<Vec<Option<f64>>>,
+}
+
+/// A propensity score fitted from the covariates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Propensity {
+    /// How the model is fitted, `distance`. Default a generalised linear
+    /// model, `"glm"`.
+    pub model: PsModel,
     /// The link, `link`. Default logit.
     pub link: Link,
     /// The scale the score is compared on. Default the probability.
     pub scale: Scale,
+}
+
+/// How a propensity model is fitted.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PsModel {
+    /// A generalised linear model with no penalty, R's `glm()`,
+    /// `distance = "glm"`.
+    #[default]
+    Glm,
+    /// A penalised logistic model at the given penalty, as `glmnet()` with
+    /// one `lambda`. Logit link only.
+    ElasticNet {
+        /// The mixing of the lasso and ridge penalties: 1 the lasso, 0
+        /// ridge.
+        alpha: f64,
+        /// The strength of the penalty.
+        lambda: f64,
+        /// Scale the columns to unit standard deviation before the fit, as
+        /// `glmnet()` does by default.
+        #[serde(default = "yes")]
+        standardize: bool,
+    },
+    /// A penalised logistic model with the penalty chosen by
+    /// cross-validation, `distance = "lasso"`, `"ridge"` or `"elasticnet"`,
+    /// as `cv.glmnet()`. The folds are drawn from the seed. Logit link only.
+    ElasticNetCv {
+        /// The mixing of the lasso and ridge penalties: 1 for `"lasso"`, 0
+        /// for `"ridge"`, 0.5 for `"elasticnet"`.
+        alpha: f64,
+        /// The folds, at least 3. Default 10.
+        #[serde(default = "ten")]
+        folds: usize,
+        /// The penalty taken from the cross-validated deviance. Default the
+        /// largest within one standard error of the smallest, as
+        /// `cv.glmnet()`'s predictions use.
+        #[serde(default)]
+        rule: PenaltyRule,
+    },
+    /// The covariate balancing propensity score, `distance = "cbps"`, as
+    /// `CBPS::CBPS()`, whose balance conditions are those of the estimand:
+    /// the ATT or the ATE. Logit link only.
+    Cbps {
+        /// The score and balance conditions together, CBPS's `method =
+        /// "over"`; false is `"exact"`, the balance conditions alone.
+        #[serde(default = "yes")]
+        over: bool,
+    },
+}
+
+const fn yes() -> bool {
+    true
+}
+
+const fn ten() -> usize {
+    10
+}
+
+/// The penalty a cross-validated elastic net takes.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PenaltyRule {
+    /// The penalty of the smallest cross-validated deviance, `lambda.min`.
+    Min,
+    /// The largest penalty within one standard error of the smallest
+    /// deviance, `lambda.1se`.
+    #[default]
+    OneStandardError,
+}
+
+impl PsModel {
+    /// Whether fitting the model draws at random.
+    const fn draws(&self) -> bool {
+        matches!(self, Self::ElasticNetCv { .. })
+    }
 }
 
 /// The link of the propensity model.
@@ -611,16 +1108,23 @@ impl Options {
     ///
     /// # Errors
     ///
-    /// [`Error::UnsupportedEstimand`] for an estimand the method does not
-    /// target; [`Error::Option`] naming the option for: a seed given to a
-    /// method that draws nothing or missing from one that draws (`seed`); a
-    /// ratio of 0 (`ratio`); a caliper that is negative or not finite, or in
-    /// standard deviations on a covariate distance (`caliper`); `m_order`
-    /// largest or smallest without a score, closest or farthest with
-    /// replacement (`m_order`); a distance the method does not read, or no
-    /// distance where one is needed (`distance`); covariates named for a
+    /// [`Error::UnsupportedEstimand`] for an estimand the method, or the
+    /// covariate balancing propensity score, does not target;
+    /// [`Error::Option`] naming the option for: a seed given when nothing
+    /// draws or missing when something does (`seed`); a ratio of 0
+    /// (`ratio`); a caliper that is negative or not finite, or in standard
+    /// deviations on a covariate distance (`caliper`); `m_order` the method
+    /// or the distance cannot take (`m_order`); a variable ratio out of
+    /// range, with a ratio or without a score (`variable_ratio`); `mahvars`
+    /// without a score or naming no column (`mahvars`); a distance the
+    /// method does not read, no distance where one is needed, or a
+    /// propensity model out of range (`distance`); covariates named for a
     /// distance that reads none (`covariates`); full matching's limits out
-    /// of range (`full`); 0 subclasses (`subclass`); a constraint that
+    /// of range (`full`); 0 subclasses (`subclass`); a fine balance level
+    /// without columns (`fine_balance`); genetic, cardinality and k:k
+    /// options out of range (`genetic`, `cardinality`, `k2k`); `discard`
+    /// without a score, on a method that takes none, or `reestimate`
+    /// without a propensity model (`discard`); a constraint that
     /// [`Constraint::check`] refuses, a birth window, a missing-value policy
     /// other than refusal, or a constraint the method does not take
     /// (`constraints`).
@@ -632,17 +1136,22 @@ impl Options {
                 method: method.name(),
             });
         }
-        match (method.draws(), self.seed) {
-            (true, None) => {
+        if self.fitted_models().any(|propensity| {
+            matches!(propensity.model, PsModel::Cbps { .. }) && self.estimand == Estimand::Atc
+        }) {
+            return Err(Error::UnsupportedEstimand {
+                estimand: self.estimand,
+                method: "cbps",
+            });
+        }
+        match (self.draw_reason(), self.seed) {
+            (Some(reason), None) => {
                 return Err(Error::option(
                     "seed",
-                    format!(
-                        "{} draws at random with these options; give the seed of the draws",
-                        describe(method)
-                    ),
+                    format!("{reason} at random with these options; give the seed of the draws"),
                 ));
             }
-            (false, Some(_)) => {
+            (None, Some(_)) => {
                 return Err(Error::option(
                     "seed",
                     format!(
@@ -657,35 +1166,116 @@ impl Options {
         self.check_distance()?;
         self.check_method()?;
         self.check_constraints()?;
-        self.to_spec(self.spec_distance(std::collections::BTreeMap::new()))
+        self.check_discard()?;
+        self.to_spec(self.spec_distance(BTreeMap::new(), None))
             .validate()
     }
 
-    /// The distance of the spec: the scores of a score distance, the
-    /// covariates of a covariate distance, none otherwise.
+    /// Whether these options draw at random: the method does
+    /// ([`Method::draws`]), or a propensity model is fitted by a
+    /// cross-validated elastic net, whose folds are drawn. The seed is
+    /// required exactly when this is true.
+    #[must_use]
+    pub fn draws(&self) -> bool {
+        self.draw_reason().is_some()
+    }
+
+    /// What draws, in words, for the message on the seed.
+    fn draw_reason(&self) -> Option<String> {
+        if self.method.draws() {
+            return Some(format!("{} draws", describe(&self.method)));
+        }
+        self.fitted_models()
+            .any(|propensity| propensity.model.draws())
+            .then(|| "the cross-validated elastic net draws its folds".to_string())
+    }
+
+    /// The propensity models the options fit: the distance's, and the k:k
+    /// distance of coarsened exact matching.
+    fn fitted_models(&self) -> impl Iterator<Item = &Propensity> {
+        let k2k = match &self.method {
+            Method::Cem(Cem { k2k: Some(k2k), .. }) => Some(&k2k.distance),
+            _ => None,
+        };
+        [Some(&self.distance), k2k]
+            .into_iter()
+            .flatten()
+            .filter_map(|distance| match distance {
+                Distance::Propensity(propensity) => Some(propensity),
+                _ => None,
+            })
+    }
+
+    /// The anchors of the spec, the matcher's first group, are the treated:
+    /// always but under the ATC for a method that takes the focal group
+    /// first.
+    pub(crate) fn anchors_treated(&self) -> bool {
+        self.estimand != Estimand::Atc || !self.method.focal_first()
+    }
+
+    /// The distance of the spec: the scores of a score distance (the
+    /// propensity model itself when it is fitted again after `discard`),
+    /// the covariates of a covariate distance, none otherwise. A distance
+    /// matrix is filled in from the data by the run.
     pub(crate) fn spec_distance(
         &self,
-        scores: std::collections::BTreeMap<String, f64>,
+        scores: BTreeMap<String, f64>,
+        sampling: Option<&BTreeMap<String, f64>>,
     ) -> DistanceSpec {
         match &self.distance {
+            Distance::Propensity(propensity) if self.reestimate() => {
+                self.propensity_spec(*propensity, sampling)
+            }
             Distance::Propensity(_) | Distance::Score { .. } => DistanceSpec::Scores {
                 scores,
                 caliper: None,
             },
             Distance::None => DistanceSpec::default(),
-            Distance::Mahalanobis | Distance::Euclidean { .. } => {
-                self.covariate_distance().unwrap_or_default()
+            Distance::Matrix(_) => DistanceSpec::Matrix {
+                case_ids: Vec::new(),
+                control_ids: Vec::new(),
+                values: Vec::new(),
+                caliper: None,
+            },
+            Distance::Mahalanobis(_) | Distance::RobustMahalanobis | Distance::Euclidean { .. } => {
+                self.covariate_distance(&self.distance).unwrap_or_default()
             }
         }
     }
 
+    /// Whether the propensity model is fitted again after `discard`.
+    fn reestimate(&self) -> bool {
+        self.discard.is_some_and(|discard| discard.reestimate)
+    }
+
+    /// The spec of a propensity model on the options' covariates.
+    pub(crate) fn propensity_spec(
+        &self,
+        propensity: Propensity,
+        sampling: Option<&BTreeMap<String, f64>>,
+    ) -> DistanceSpec {
+        DistanceSpec::Propensity {
+            covariates: self.covariates_spec(),
+            link: link_spec(propensity.link),
+            estimator: estimator_spec(propensity.model),
+            scale: scale_spec(propensity.scale),
+            sampling_weights: sampling.cloned(),
+            caliper: None,
+        }
+    }
+
     fn check_distance(&self) -> Result<(), Error> {
-        let reads_distance = !matches!(
-            self.method,
-            Method::Exact | Method::Cem(_) | Method::RandomEligible(_)
-        );
-        match (&self.distance, reads_distance) {
-            (Distance::None, true) => {
+        // Whether the method needs a distance (`Some(true)`), may take one
+        // (`Some(false)`), or reads none (`None`).
+        let reads = match self.method {
+            Method::Exact | Method::Cem(_) | Method::Cardinality(_) | Method::RandomEligible(_) => {
+                None
+            }
+            Method::Genetic(_) => Some(false),
+            _ => Some(true),
+        };
+        match (&self.distance, reads) {
+            (Distance::None, Some(true)) => {
                 return Err(Error::option(
                     "distance",
                     format!(
@@ -694,8 +1284,8 @@ impl Options {
                     ),
                 ));
             }
-            (Distance::None, false) => {}
-            (_, false) => {
+            (Distance::None, _) => {}
+            (_, None) => {
                 return Err(Error::option(
                     "distance",
                     format!(
@@ -704,15 +1294,35 @@ impl Options {
                     ),
                 ));
             }
-            (Distance::Score { column }, true) if column.is_empty() => {
-                return Err(Error::option("distance", "the score column has no name"));
+            (distance, Some(false)) if !distance.is_score() => {
+                return Err(Error::option(
+                    "distance",
+                    "genetic matching adds a score to the covariates it matches on; use a \
+                     propensity score, a score column or Distance::None",
+                ));
+            }
+            (Distance::Matrix(_), _)
+                if !matches!(
+                    self.method,
+                    Method::Nearest(_) | Method::Optimal(_) | Method::Full(_)
+                ) =>
+            {
+                return Err(Error::option(
+                    "distance",
+                    format!(
+                        "{} cannot read a distance matrix; use nearest neighbour, optimal or \
+                         full matching, or a score",
+                        describe(&self.method)
+                    ),
+                ));
             }
             _ => {}
         }
+        check_distance_values(&self.distance, "distance")?;
         let reads_covariates = match self.method {
-            Method::Exact | Method::Cem(_) => true,
+            Method::Exact | Method::Cem(_) | Method::Cardinality(_) | Method::Genetic(_) => true,
             Method::RandomEligible(_) => false,
-            _ => !matches!(self.distance, Distance::Score { .. }),
+            _ => !matches!(self.distance, Distance::Score { .. } | Distance::Matrix(_)),
         };
         if !reads_covariates && self.covariates != Covariates::All {
             return Err(Error::option(
@@ -731,6 +1341,10 @@ impl Options {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per method, each the refusals of its own options"
+    )]
     fn check_method(&self) -> Result<(), Error> {
         let ratio = |ratio: usize| {
             if ratio == 0 {
@@ -742,10 +1356,7 @@ impl Options {
                 Ok(())
             }
         };
-        let covariate_distance = matches!(
-            self.distance,
-            Distance::Mahalanobis | Distance::Euclidean { .. }
-        );
+        let covariate_distance = self.distance.is_covariate();
         let caliper = |caliper: Option<Caliper>| -> Result<(), Error> {
             let Some(caliper) = caliper else {
                 return Ok(());
@@ -756,6 +1367,13 @@ impl Options {
                     "caliper",
                     "a caliper in standard deviations needs a score; give the caliper of a \
                      Mahalanobis or Euclidean distance in its units, Caliper::Units",
+                ));
+            }
+            if matches!(self.distance, Distance::Matrix(_)) && matches!(caliper, Caliper::Sd(_)) {
+                return Err(Error::option(
+                    "caliper",
+                    "a caliper in standard deviations needs a score; give the caliper of a \
+                     distance matrix in its units, Caliper::Units",
                 ));
             }
             Ok(())
@@ -769,7 +1387,7 @@ impl Options {
                         return Err(Error::option(
                             "m_order",
                             "largest and smallest order the focal units by a score, which a \
-                             Mahalanobis or Euclidean distance does not have; use data, random, \
+                             covariate distance or a matrix does not have; use data, random, \
                              closest or farthest",
                         ));
                     }
@@ -781,10 +1399,64 @@ impl Options {
                              replacement",
                         ));
                     }
+                    Some(Order::Closest | Order::Farthest)
+                        if nearest.assignment == Some(Assignment::Sequential) =>
+                    {
+                        return Err(Error::option(
+                            "m_order",
+                            "closest and farthest take the pairs one at a time over all focal \
+                             units, which is rounds; drop the sequential assignment",
+                        ));
+                    }
                     _ => {}
                 }
+                if let Some(variable) = nearest.variable_ratio {
+                    crate::matching::VariableRatio::new(variable.mean, variable.min, variable.max)
+                        .map_err(|error| Error::option("variable_ratio", error.to_string()))?;
+                    if nearest.ratio != 1 {
+                        return Err(Error::option(
+                            "variable_ratio",
+                            "a variable ratio sets the number of matches from its mean; leave \
+                             the ratio at 1",
+                        ));
+                    }
+                    if !self.distance.is_score() {
+                        return Err(Error::option(
+                            "variable_ratio",
+                            "a variable ratio is set from the scores of the units; use a \
+                             propensity score or a score column",
+                        ));
+                    }
+                }
+                if let Some(names) = &nearest.mahvars {
+                    if names.is_empty() {
+                        return Err(Error::option(
+                            "mahvars",
+                            "no column is named; name the columns of the Mahalanobis distance",
+                        ));
+                    }
+                    if !self.distance.is_score() {
+                        return Err(Error::option(
+                            "mahvars",
+                            "mahvars matches on the Mahalanobis distance within a score's \
+                             caliper and order; use a propensity score or a score column as \
+                             the distance, or make the distance Mahalanobis",
+                        ));
+                    }
+                }
             }
-            Method::Optimal(optimal) => ratio(optimal.ratio)?,
+            Method::Optimal(optimal) => {
+                ratio(optimal.ratio)?;
+                if let Some(balance) = &optimal.fine_balance
+                    && (balance.levels.is_empty() || balance.levels.iter().any(Vec::is_empty))
+                {
+                    return Err(Error::option(
+                        "fine_balance",
+                        "a level names no column; give each level the categorical columns to \
+                         balance",
+                    ));
+                }
+            }
             Method::RandomEligible(random) => ratio(random.ratio)?,
             Method::Full(full) => {
                 caliper(full.caliper)?;
@@ -807,6 +1479,46 @@ impl Options {
                     ));
                 }
             }
+            Method::Genetic(genetic) => {
+                ratio(genetic.ratio)?;
+                caliper(genetic.caliper)?;
+                if genetic.caliper.is_some() && !self.distance.is_score() {
+                    return Err(Error::option(
+                        "caliper",
+                        "the caliper of genetic matching is on the score; set a score distance, \
+                         or put calipers on covariates with Constraint::within",
+                    ));
+                }
+                match genetic.m_order {
+                    Some(Order::Largest | Order::Smallest) if !self.distance.is_score() => {
+                        return Err(Error::option(
+                            "m_order",
+                            "largest and smallest order the focal units by a score; set a \
+                             score distance, or use data",
+                        ));
+                    }
+                    Some(Order::Random | Order::Closest | Order::Farthest) => {
+                        return Err(Error::option(
+                            "m_order",
+                            "genetic matching orders the focal units by largest, smallest or \
+                             data",
+                        ));
+                    }
+                    _ => {}
+                }
+                if genetic.population == 1 {
+                    return Err(Error::option(
+                        "genetic",
+                        "a population of 1 cannot recombine; use 0 or at least 2",
+                    ));
+                }
+                if genetic.max_generations == 0 || genetic.wait_generations == 0 {
+                    return Err(Error::option(
+                        "genetic",
+                        "max_generations and wait_generations must be 1 or more",
+                    ));
+                }
+            }
             Method::Subclass(subclass) => {
                 if subclass.n == 0 {
                     return Err(Error::option(
@@ -819,6 +1531,59 @@ impl Options {
                         "distance",
                         "subclasses are cut from a score; use a propensity score or a score \
                          column",
+                    ));
+                }
+            }
+            Method::Cem(Cem { k2k: Some(k2k), .. }) => {
+                if matches!(k2k.m_order, Some(Order::Largest | Order::Smallest)) {
+                    return Err(Error::option(
+                        "k2k",
+                        "k:k pairing orders the focal units by data, random, closest or \
+                         farthest",
+                    ));
+                }
+                check_distance_values(&k2k.distance, "k2k")?;
+            }
+            Method::Cardinality(cardinality) => {
+                if cardinality
+                    .ratio
+                    .is_some_and(|ratio| !(ratio.is_finite() && ratio > 0.0))
+                {
+                    return Err(Error::option(
+                        "cardinality",
+                        "the ratio must be positive and finite, or None for profile matching",
+                    ));
+                }
+                if cardinality.tols.is_empty()
+                    || cardinality.tols.iter().any(|tol| {
+                        let (Tolerance::Sd(value) | Tolerance::Units(value)) = *tol;
+                        !(value.is_finite() && value >= 0.0)
+                    })
+                {
+                    return Err(Error::option(
+                        "cardinality",
+                        "give one tolerance, or one per covariate column, each finite and 0 or \
+                         more",
+                    ));
+                }
+                if let Some(names) = &cardinality.mahvars {
+                    let whole = cardinality.ratio.is_some_and(|ratio| ratio.fract() == 0.0);
+                    if names.is_empty() || !whole || self.estimand == Estimand::Atc {
+                        return Err(Error::option(
+                            "mahvars",
+                            "pairing after the selection needs columns, a whole-number ratio, \
+                             and the ATT or the ATE",
+                        ));
+                    }
+                }
+                if cardinality.solver.time.is_some_and(|time| {
+                    !(time > 0.0 && std::time::Duration::try_from_secs_f64(time).is_ok())
+                }) || cardinality.solver.nodes == Some(0)
+                {
+                    return Err(Error::option(
+                        "cardinality",
+                        "the time limit must be a positive number of seconds and the node \
+                         limit 1 or more, or None for no limit",
                     ));
                 }
             }
@@ -856,8 +1621,11 @@ impl Options {
             }
             let takes = match self.method {
                 Method::Subclass(_) | Method::Cem(_) => false,
-                Method::Exact | Method::Quick(_) => {
+                Method::Exact | Method::Quick(_) | Method::Cardinality(_) => {
                     matches!(constraint.rule(), Rule::Exact { .. })
+                }
+                Method::Genetic(_) => {
+                    matches!(constraint.rule(), Rule::Exact { .. } | Rule::Within { .. })
                 }
                 _ => true,
             };
@@ -875,8 +1643,64 @@ impl Options {
         Ok(())
     }
 
+    fn check_discard(&self) -> Result<(), Error> {
+        let Some(discard) = self.discard else {
+            return Ok(());
+        };
+        if matches!(
+            self.method,
+            Method::Exact | Method::Cem(_) | Method::Cardinality(_) | Method::RandomEligible(_)
+        ) {
+            return Err(Error::option(
+                "discard",
+                format!(
+                    "{} reads no score to trim on; drop discard",
+                    describe(&self.method)
+                ),
+            ));
+        }
+        if !self.distance.is_score() {
+            return Err(Error::option(
+                "discard",
+                "common support is read from a score; use a propensity score or a score \
+                 column as the distance",
+            ));
+        }
+        if discard.reestimate {
+            if !matches!(self.distance, Distance::Propensity(_)) {
+                return Err(Error::option(
+                    "discard",
+                    "only a propensity model can be fitted again; set reestimate to false or \
+                     the distance to a propensity score",
+                ));
+            }
+            let caliper = match &self.method {
+                Method::Full(full) => full.caliper,
+                Method::Genetic(genetic) => genetic.caliper,
+                _ => None,
+            };
+            if matches!(caliper, Some(Caliper::Sd(_))) {
+                return Err(Error::option(
+                    "discard",
+                    format!(
+                        "{} with reestimate scales a caliper by the scores of the second fit, \
+                         which this crate does not do; give the caliper in units",
+                        describe(&self.method)
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// The spec the options run as, with `distance` the distance of the
-    /// spec (the scores once the data are read).
+    /// spec (the scores once the data are read). The parts that need the
+    /// data (a distance matrix, a score column of k:k pairing, sampling
+    /// weights) are filled in by the run.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per method, each a plain copy of its options"
+    )]
     pub(crate) fn to_spec(&self, distance: DistanceSpec) -> MatchSpec {
         let mut spec = MatchSpec {
             estimand: self.estimand,
@@ -896,6 +1720,16 @@ impl Options {
                 Rule::BirthWindow { .. } => {}
             }
         }
+        if let Some(discard) = self.discard {
+            let treated = self.anchors_treated();
+            spec.discard = Some(match discard.group {
+                DiscardGroup::Both => DiscardSpec::Both,
+                DiscardGroup::Treated if treated => DiscardSpec::Treated,
+                DiscardGroup::Control if !treated => DiscardSpec::Treated,
+                DiscardGroup::Treated | DiscardGroup::Control => DiscardSpec::Control,
+            });
+            spec.reestimate = discard.reestimate;
+        }
         let units = |caliper: Option<Caliper>| caliper.map(Caliper::width);
         match &self.method {
             Method::Nearest(nearest) => {
@@ -904,16 +1738,42 @@ impl Options {
                 spec.replace = nearest.replace;
                 spec.nearest = NearestSpec {
                     m_order: nearest.m_order.map(order_spec),
-                    ..NearestSpec::default()
+                    mahvars: nearest
+                        .mahvars
+                        .as_ref()
+                        .map(|names| DistanceSpec::Mahalanobis {
+                            covariates: CovariatesSpec {
+                                names: names.clone(),
+                                ..CovariatesSpec::default()
+                            },
+                            covariance: CovarianceSpec::default(),
+                            transform: TransformSpec::default(),
+                            caliper: None,
+                        }),
+                    variable_ratio: nearest.variable_ratio.map(|variable| VariableRatioSpec {
+                        average: variable.mean,
+                        min: variable.min,
+                        max: variable.max,
+                    }),
                 };
+                spec.assignment = nearest.assignment.map(|assignment| match assignment {
+                    Assignment::Sequential => AssignmentSpec::Sequential,
+                    Assignment::Rounds => AssignmentSpec::Rounds,
+                });
                 if matches!(nearest.caliper, Some(Caliper::Sd(_))) {
-                    spec.std_caliper = StdCaliperSpec::All(true);
+                    // Only the distance caliper: a caliper on a column is in
+                    // its units.
+                    spec.std_caliper = StdCaliperSpec::Each(StdCaliperEach {
+                        distance: true,
+                        fields: BTreeMap::new(),
+                    });
                 }
                 spec.distance = with_caliper(distance, units(nearest.caliper));
             }
             Method::Optimal(optimal) => {
                 spec.method = MatchMethod::Optimal;
                 spec.ratio = optimal.ratio;
+                spec.fine_balance.clone_from(&optimal.fine_balance);
                 spec.distance = distance;
             }
             Method::Full(full) => {
@@ -938,6 +1798,51 @@ impl Options {
                 spec.estimand = Estimand::Att;
                 spec.distance = distance;
             }
+            Method::Genetic(genetic) => {
+                spec.method = MatchMethod::Genetic;
+                spec.ratio = genetic.ratio;
+                spec.replace = genetic.replace;
+                let (fit_func, loss, tests) = match genetic.loss {
+                    Loss::PValues(tests) => (
+                        FitFuncSpec::Pvals,
+                        if tests.smallest_only {
+                            LossSpec::Minimum
+                        } else {
+                            LossSpec::Sorted
+                        },
+                        tests,
+                    ),
+                    other => (
+                        match other {
+                            Loss::QqMeanMax => FitFuncSpec::QqMeanMax,
+                            Loss::QqMaxMean => FitFuncSpec::QqMaxMean,
+                            Loss::QqMaxMax => FitFuncSpec::QqMaxMax,
+                            Loss::QqMedianMedian => FitFuncSpec::QqMedianMedian,
+                            Loss::QqMedianMax => FitFuncSpec::QqMedianMax,
+                            _ => FitFuncSpec::QqMeanMean,
+                        },
+                        LossSpec::Sorted,
+                        PValues::default(),
+                    ),
+                };
+                spec.genetic = GeneticSpec {
+                    covariates: self.covariates_spec(),
+                    pop_size: genetic.population,
+                    max_generations: genetic.max_generations,
+                    wait_generations: genetic.wait_generations,
+                    hard_generation_limit: genetic.hard_generation_limit,
+                    fit_func,
+                    loss,
+                    ks: tests.ks,
+                    paired: tests.paired,
+                    nboots: tests.nboots,
+                    m_order: genetic.m_order.map(order_spec),
+                    ..GeneticSpec::default()
+                };
+                spec.estimand = Estimand::Att;
+                // A caliper in SDs is scaled by the run, which has the scores.
+                spec.distance = with_caliper(distance, units(genetic.caliper));
+            }
             Method::Subclass(subclass) => {
                 spec.method = MatchMethod::Subclass;
                 spec.subclass = SubclassSpec {
@@ -961,7 +1866,7 @@ impl Options {
                     spec.exact.push(String::new());
                 }
             }
-            Method::Cem(_) => {
+            Method::Cem(cem) => {
                 spec.method = MatchMethod::Cem;
                 spec.estimand = Estimand::Att;
                 // Filled from the data's columns by the run.
@@ -969,6 +1874,35 @@ impl Options {
                     name: String::new(),
                     groups: Vec::new(),
                 }];
+                if let Some(k2k) = &cem.k2k {
+                    spec.cem.k2k = Some(K2kSpec {
+                        distance: self.k2k_distance(&k2k.distance),
+                        m_order: k2k.m_order.map(order_spec),
+                    });
+                }
+            }
+            Method::Cardinality(cardinality) => {
+                spec.method = MatchMethod::Cardinality;
+                spec.cardinality = CardinalitySpec {
+                    covariates: self.covariates_spec(),
+                    ratio: cardinality.ratio,
+                    tols: cardinality
+                        .tols
+                        .iter()
+                        .map(|tol| match *tol {
+                            Tolerance::Sd(value) | Tolerance::Units(value) => value,
+                        })
+                        .collect(),
+                    std_tols: cardinality
+                        .tols
+                        .iter()
+                        .map(|tol| matches!(tol, Tolerance::Sd(_)))
+                        .collect(),
+                    mahvars: cardinality.mahvars.clone().unwrap_or_default(),
+                    time: cardinality.solver.time,
+                    nodes: cardinality.solver.nodes,
+                    sampling_weights: None,
+                };
             }
             Method::RandomEligible(random) => {
                 spec.method = MatchMethod::Random;
@@ -977,6 +1911,28 @@ impl Options {
             }
         }
         spec
+    }
+
+    /// The distance of k:k pairing in the spec: none for random pairing; a
+    /// score column is filled in by the run.
+    fn k2k_distance(&self, distance: &Distance) -> Option<DistanceSpec> {
+        match distance {
+            Distance::None => None,
+            Distance::Propensity(propensity) => Some(self.propensity_spec(*propensity, None)),
+            Distance::Score { .. } => Some(DistanceSpec::Scores {
+                scores: BTreeMap::new(),
+                caliper: None,
+            }),
+            Distance::Matrix(_) => Some(DistanceSpec::Matrix {
+                case_ids: Vec::new(),
+                control_ids: Vec::new(),
+                values: Vec::new(),
+                caliper: None,
+            }),
+            Distance::Mahalanobis(_) | Distance::RobustMahalanobis | Distance::Euclidean { .. } => {
+                self.covariate_distance(distance)
+            }
+        }
     }
 
     /// The covariates of a distance spec.
@@ -991,12 +1947,22 @@ impl Options {
     }
 
     /// The distance spec of a covariate distance; `None` for the others.
-    pub(crate) fn covariate_distance(&self) -> Option<DistanceSpec> {
-        match self.distance {
-            Distance::Mahalanobis => Some(DistanceSpec::Mahalanobis {
+    pub(crate) fn covariate_distance(&self, distance: &Distance) -> Option<DistanceSpec> {
+        match *distance {
+            Distance::Mahalanobis(mahalanobis) => Some(DistanceSpec::Mahalanobis {
                 covariates: self.covariates_spec(),
-                covariance: CovarianceSpec::default(),
-                transform: TransformSpec::default(),
+                covariance: match mahalanobis.covariance {
+                    Covariance::Pooled => CovarianceSpec::PooledByDegreesOfFreedom,
+                    Covariance::GroupMean => CovarianceSpec::PooledWithinGroups,
+                    Covariance::Sample => CovarianceSpec::FullSample,
+                },
+                transform: TransformSpec::Raw,
+                caliper: None,
+            }),
+            Distance::RobustMahalanobis => Some(DistanceSpec::Mahalanobis {
+                covariates: self.covariates_spec(),
+                covariance: CovarianceSpec::FullSample,
+                transform: TransformSpec::RankTieAdjusted,
                 caliper: None,
             }),
             Distance::Euclidean { scaled } => Some(DistanceSpec::Euclidean {
@@ -1006,6 +1972,41 @@ impl Options {
             }),
             _ => None,
         }
+    }
+}
+
+/// Refuses a propensity model out of range and a model whose link it does
+/// not take, under the option name `option`.
+fn check_distance_values(distance: &Distance, option: &'static str) -> Result<(), Error> {
+    match distance {
+        Distance::Score { column } if column.is_empty() => {
+            Err(Error::option(option, "the score column has no name"))
+        }
+        Distance::Propensity(propensity) => {
+            let unit = |value: f64| (0.0..=1.0).contains(&value);
+            let problem = match propensity.model {
+                PsModel::ElasticNet { alpha, lambda, .. } => {
+                    (!(unit(alpha) && lambda.is_finite() && lambda >= 0.0)).then_some(
+                        "the elastic net needs alpha from 0 to 1 and a finite lambda of 0 or more",
+                    )
+                }
+                PsModel::ElasticNetCv { alpha, folds, .. } => (!unit(alpha) || folds < 3)
+                    .then_some("the elastic net needs alpha from 0 to 1 and at least 3 folds"),
+                PsModel::Glm | PsModel::Cbps { .. } => None,
+            };
+            if let Some(problem) = problem {
+                return Err(Error::option(option, problem));
+            }
+            if !matches!(propensity.model, PsModel::Glm) && propensity.link != Link::Logit {
+                return Err(Error::option(
+                    option,
+                    "the elastic nets and the covariate balancing score are logistic; use the \
+                     logit link",
+                ));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
     }
 }
 
@@ -1072,6 +2073,35 @@ pub(crate) const fn link_spec(link: Link) -> LinkSpec {
     }
 }
 
+pub(crate) const fn estimator_spec(model: PsModel) -> EstimatorSpec {
+    match model {
+        PsModel::Glm => EstimatorSpec::Glm,
+        PsModel::ElasticNet {
+            alpha,
+            lambda,
+            standardize,
+        } => EstimatorSpec::ElasticNet {
+            alpha,
+            lambda,
+            standardize,
+        },
+        PsModel::ElasticNetCv { alpha, folds, rule } => EstimatorSpec::ElasticNetCv {
+            alpha,
+            nfolds: folds,
+            // The spec's defaults: glmnet's path of 100 penalties and its
+            // smallest penalty by the shape of the data.
+            nlambda: 100,
+            lambda_min_ratio: None,
+            rule: match rule {
+                PenaltyRule::Min => LambdaSpec::Min,
+                PenaltyRule::OneStandardError => LambdaSpec::OneStandardError,
+            },
+            standardize: true,
+        },
+        PsModel::Cbps { over } => EstimatorSpec::Cbps { over },
+    }
+}
+
 pub(crate) const fn scale_spec(scale: Scale) -> ScaleSpec {
     match scale {
         Scale::Probability => ScaleSpec::Probability,
@@ -1110,9 +2140,23 @@ fn describe(method: &Method) -> String {
         Method::Optimal(optimal) => format!("{}:1 optimal pair matching", optimal.ratio),
         Method::Full(_) => "optimal full matching".to_string(),
         Method::Quick(_) => "generalised full matching".to_string(),
+        Method::Genetic(genetic) => format!(
+            "{}:1 genetic matching {} replacement",
+            genetic.ratio,
+            if genetic.replace { "with" } else { "without" }
+        ),
         Method::Subclass(subclass) => format!("subclassification into {}", subclass.n),
         Method::Exact => "exact matching".to_string(),
+        Method::Cem(Cem { k2k: Some(_), .. }) => {
+            "coarsened exact matching with k:k pairs".to_string()
+        }
         Method::Cem(_) => "coarsened exact matching".to_string(),
+        Method::Cardinality(Cardinality {
+            ratio: Some(ratio), ..
+        }) => {
+            format!("cardinality matching at {ratio}:1")
+        }
+        Method::Cardinality(_) => "profile matching".to_string(),
         Method::RandomEligible(random) => format!(
             "{}:1 random choice among the eligible {} replacement",
             random.ratio,
