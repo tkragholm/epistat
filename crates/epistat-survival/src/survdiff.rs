@@ -117,7 +117,7 @@ pub struct Survdiff {
     pub expected: Vec<f64>,
     /// The variance matrix of the expected counts, `groups` by `groups`,
     /// summed over the strata.
-    pub variance: Covariance,
+    pub covariance: Covariance,
     /// The caller's stratum code of each stratum with rows used, ascending, or
     /// `None` without a stratum column.
     pub strata: Option<Vec<u32>>,
@@ -364,7 +364,7 @@ pub fn test(data: &SurvData<'_>, group: &[u32], opts: &SurvdiffOptions) -> Resul
         n,
         observed,
         expected,
-        variance: crate::covariance::from_values(k, &variance)?,
+        covariance: crate::covariance::from_values(k, &variance)?,
         strata,
         n_strata: if data.stratum().is_some() {
             n_strata

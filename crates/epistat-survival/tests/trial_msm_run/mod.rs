@@ -199,7 +199,10 @@ pub fn run(a: &Analysis) -> Outputs {
             .map(|x| x.unwrap())
             .collect(),
         risk: [ci[0].risk.clone(), ci[1].risk.clone()],
-        std_err: [ci[0].se.clone(), ci[1].se.clone()],
+        std_err: [
+            ci[0].se.iter().map(|v| v.unwrap()).collect(),
+            ci[1].se.iter().map(|v| v.unwrap()).collect(),
+        ],
         msm,
         designs,
     }

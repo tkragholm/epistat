@@ -166,7 +166,7 @@ pub struct CoxZph {
     pub y: Vec<Vec<Option<f64>>>,
     /// The inverse of the matrix that scaled `y`, `terms` by `terms`, with
     /// `None` in every entry when it cannot be inverted.
-    pub variance: Covariance,
+    pub covariance: Covariance,
     /// The rows of the data.
     pub n_rows: usize,
     /// The rows with a weight above zero.
@@ -701,7 +701,7 @@ pub fn zph(
         rows: rows.row,
         stratum,
         y,
-        variance: crate::covariance::from_options(nterm, variance)?,
+        covariance: crate::covariance::from_options(nterm, variance)?,
         n_rows: prep.n_rows,
         n_used: prep.n_used,
     })

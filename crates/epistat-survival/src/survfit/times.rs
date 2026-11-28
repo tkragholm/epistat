@@ -193,8 +193,9 @@ pub struct CurveAt {
     pub upper: Vec<Option<f64>>,
     /// The cumulative hazard.
     pub cumhaz: Vec<f64>,
-    /// The standard error of the cumulative hazard.
-    pub se_cumhaz: Vec<f64>,
+    /// The standard error of the cumulative hazard, `None` where it is not
+    /// finite.
+    pub se_cumhaz: Vec<Option<f64>>,
 }
 
 impl GroupCurve {
@@ -222,7 +223,7 @@ impl GroupCurve {
             c.upper.insert(0, Some(1.0));
         }
         c.cumhaz.insert(0, 0.0);
-        c.se_cumhaz.insert(0, 0.0);
+        c.se_cumhaz.insert(0, Some(0.0));
         c
     }
 

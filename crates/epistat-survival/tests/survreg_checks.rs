@@ -112,8 +112,11 @@ fn rows_of_weight_zero_are_left_out_and_counted() {
     let got = fit(&data, x2.as_ref(), &SurvregOptions::default()).unwrap();
     assert_eq!((got.n_rows, got.n_used), (24, 20));
     assert_eq!(got.coefficients, reference.coefficients);
-    assert_eq!(got.variance, reference.variance);
-    assert_eq!(got.loglik.to_bits(), reference.loglik.to_bits());
+    assert_eq!(got.covariance, reference.covariance);
+    assert_eq!(
+        got.log_likelihood.to_bits(),
+        reference.log_likelihood.to_bits()
+    );
 }
 
 #[test]
@@ -192,5 +195,5 @@ fn an_interval_from_zero_is_left_censored_for_every_log_distribution() {
     };
     let a = fit(&zero, x.as_ref(), &options).unwrap();
     let b = fit(&left, x.as_ref(), &options).unwrap();
-    assert_eq!(a.loglik.to_bits(), b.loglik.to_bits());
+    assert_eq!(a.log_likelihood.to_bits(), b.log_likelihood.to_bits());
 }

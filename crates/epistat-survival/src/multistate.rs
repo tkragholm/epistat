@@ -1163,21 +1163,21 @@ pub struct OccupationVariance {
     /// `time * transition`: the cumulative hazard of each transition.
     pub cumhaz: Vec<f64>,
     /// `time * transition`: its standard error, `fit$std.chaz`.
-    pub std_cumhaz: Vec<f64>,
+    pub se_cumhaz: Vec<f64>,
     /// `time * state`: the standard error of the restricted time in each state
     /// from `origin` to each time, `fit$std.auc`. It is exact when `times`
     /// holds every event time.
-    pub std_time: Vec<f64>,
+    pub se_time: Vec<f64>,
     /// The standard error of each state's initial probability, 0 when the
     /// initial distribution is given.
-    pub std_initial: Vec<f64>,
+    pub se_initial: Vec<f64>,
     /// The horizons of [`OccupationVarianceOptions::horizons`].
     pub horizons: Vec<f64>,
     /// `horizon * state`: the standard error of the restricted time in each
     /// state from the origin to the horizon, the `se(rmean)` that
     /// `summary(fit, rmean = horizon)` gives for a `fit` made with
     /// `influence = TRUE`.
-    pub std_rmean: Vec<f64>,
+    pub se_rmean: Vec<f64>,
     /// The number of states.
     pub n_states: usize,
     /// The number of clusters, the cluster column or else the ids, among the
@@ -1364,11 +1364,11 @@ pub(crate) fn variance_dfbeta(
         se: out.std_p,
         transitions: out.transitions,
         cumhaz: out.cumhaz,
-        std_cumhaz: out.std_c,
-        std_time: out.std_a,
-        std_initial: out.std_initial,
+        se_cumhaz: out.std_c,
+        se_time: out.std_a,
+        se_initial: out.std_initial,
         horizons: v.horizons.clone(),
-        std_rmean: out.std_h,
+        se_rmean: out.std_h,
         n_states: states,
         n_clusters,
         clusters: present

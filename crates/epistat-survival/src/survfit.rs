@@ -323,8 +323,9 @@ pub struct GroupCurve {
     pub upper: Vec<Option<f64>>,
     /// The cumulative hazard, of the estimator chosen as the hazard.
     pub cumhaz: Vec<f64>,
-    /// The standard error of the cumulative hazard.
-    pub se_cumhaz: Vec<f64>,
+    /// The standard error of the cumulative hazard, `None` where it is not
+    /// finite, as when everyone at risk at a time has the event.
+    pub se_cumhaz: Vec<Option<f64>>,
 }
 
 /// The estimate of every group, and how it was made.

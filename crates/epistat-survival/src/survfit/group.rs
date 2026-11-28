@@ -353,6 +353,9 @@ pub(super) fn fit(rows: &GroupRows, s: &Settings, origin: f64) -> GroupCurve {
         lower,
         upper,
         cumhaz,
-        se_cumhaz,
+        se_cumhaz: se_cumhaz
+            .into_iter()
+            .map(|se| se.is_finite().then_some(se))
+            .collect(),
     }
 }

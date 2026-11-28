@@ -668,7 +668,7 @@ fn survfit_matches_r() {
                     worst.see(
                         "se_cumhaz",
                         &label,
-                        g.se_cumhaz[i],
+                        g.se_cumhaz[i].unwrap(),
                         r.se_cumhaz[i],
                         b.se_h[i],
                     );
@@ -789,7 +789,7 @@ fn survfit_matches_r() {
                     let got = g.rmean(tau).unwrap();
                     let (mean_tol, se_tol) = rmean_bounds(r, &b, tau, dw);
                     worst.see("rmean", &label, got.mean, r.rmean[k], mean_tol);
-                    worst.see("rmean se", &label, got.se, r.rmean_se[k], se_tol);
+                    worst.see("rmean se", &label, got.se.unwrap(), r.rmean_se[k], se_tol);
                 }
             }
         }

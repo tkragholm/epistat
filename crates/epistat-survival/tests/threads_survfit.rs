@@ -73,7 +73,10 @@ fn flatten(fit: &Survfit, out: &mut Vec<f64>) {
             &g.n_censor,
             &g.surv,
             &g.cumhaz,
-            &g.se_cumhaz,
+            &g.se_cumhaz
+                .iter()
+                .map(|v| v.unwrap_or(f64::NAN))
+                .collect::<Vec<f64>>(),
         ] {
             out.extend_from_slice(column);
         }
@@ -88,7 +91,7 @@ fn flatten(fit: &Survfit, out: &mut Vec<f64>) {
         }
         for tau in [0.5, 2.0, 6.0, 40.0] {
             let r = g.rmean(tau).unwrap();
-            out.extend([r.mean, r.se]);
+            out.extend([r.mean, r.se.unwrap()]);
         }
     }
 }

@@ -57,8 +57,8 @@ fn whole_number_weights_act_as_counts() {
     for (x, y) in [
         (a.group0.rmst, b.group0.rmst),
         (a.group1.rmst, b.group1.rmst),
-        (a.group0.se, b.group0.se),
-        (a.group1.se, b.group1.se),
+        (a.group0.se.unwrap(), b.group0.se.unwrap()),
+        (a.group1.se.unwrap(), b.group1.se.unwrap()),
         (
             a.difference.estimate.unwrap(),
             b.difference.estimate.unwrap(),

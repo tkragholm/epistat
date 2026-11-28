@@ -998,7 +998,7 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
         let mut value = 0.0f64;
         for (i, row) in z.var.iter().enumerate().take(nterm) {
             for (k, &want) in row.iter().enumerate().take(nterm) {
-                let g = got.variance.get(i, k).unwrap();
+                let g = got.covariance.get(i, k).unwrap();
                 value = value.max((g - want).abs() / (kz * var_scale(i, k)));
             }
         }

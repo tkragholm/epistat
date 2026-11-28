@@ -185,7 +185,8 @@ fn weights_columns_and_matrices_agree() {
         assert!(
             (weighted.estimate[l] - repeated.estimate[l]).abs() <= bound * repeated.estimate[l]
         );
-        assert!((weighted.se[l] - repeated.se[l]).abs() <= bound * repeated.se[l]);
+        let (a, b) = (weighted.se[l].unwrap(), repeated.se[l].unwrap());
+        assert!((a - b).abs() <= bound * b);
     }
     for (a, b) in weighted
         .covariance

@@ -283,7 +283,7 @@ fn fits_match_r() {
         let mut variance = 0.0f64;
         for a in 0..q {
             for b in 0..q {
-                let got = f.variance.get(a, b);
+                let got = f.covariance.get(a, b);
                 let e = variance_r[a][b];
                 let aliased = (a < p && r.coefficients[a].is_none())
                     || (b < p && r.coefficients[b].is_none());
@@ -297,9 +297,15 @@ fn fits_match_r() {
         }
         // A sum of n terms, each with a few ulps of error.
         let ll_bound = 4.0 * n * f64::EPSILON;
-        let loglik = worst_deviation(&[f.loglik], &[r.loglik], ll_bound, 1.0, NanRule::Coincide);
+        let loglik = worst_deviation(
+            &[f.log_likelihood],
+            &[r.loglik],
+            ll_bound,
+            1.0,
+            NanRule::Coincide,
+        );
         let null = worst_deviation(
-            &[f.loglik_null],
+            &[f.null_log_likelihood],
             &[r.loglik_null],
             ll_bound,
             1.0,

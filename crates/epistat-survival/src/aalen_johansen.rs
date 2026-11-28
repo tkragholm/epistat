@@ -531,7 +531,7 @@ pub struct GroupInfluence {
     /// `horizon * state`, row-major, the states being the event-free state and
     /// then each cause: the standard error of the restricted time in the state
     /// from the origin to each horizon.
-    pub std_rmean: Vec<f64>,
+    pub se_rmean: Vec<f64>,
     /// The influence function of each cluster on the event-free probability
     /// and the incidence of each cause at the influence times, per cluster,
     /// with the codes of `clusters` as units: column `t * states + s` is
@@ -563,20 +563,20 @@ pub struct AalenJohansenVariance {
     pub cif: Vec<Vec<f64>>,
     /// The standard error of `S(t)`, `fit$std.err` of `survfit` in the column of
     /// the event-free state.
-    pub std_event_free: Vec<f64>,
+    pub se_event_free: Vec<f64>,
     /// The standard error of `F_k(t)`, one column per cause.
-    pub std_cif: Vec<Vec<f64>>,
+    pub se_cif: Vec<Vec<f64>>,
     /// The cumulative hazard of each cause from the event-free state, one column
     /// per cause, 0 for a cause that is not observed.
     pub cumhaz: Vec<Vec<f64>>,
     /// The standard error of each cumulative hazard, `fit$std.chaz`.
-    pub std_cumhaz: Vec<Vec<f64>>,
+    pub se_cumhaz: Vec<Vec<f64>>,
     /// The standard error of the restricted time event-free from the origin to
     /// each time, `fit$std.auc` of the event-free state.
-    pub std_time_event_free: Vec<f64>,
+    pub se_time_event_free: Vec<f64>,
     /// The same for the restricted time lost to each cause, one column per
     /// cause.
-    pub std_time: Vec<Vec<f64>>,
+    pub se_time: Vec<Vec<f64>>,
     /// The origin of the restricted times: the earliest start time, or without
     /// start times the smaller of 0 and the earliest exit time, over every row
     /// used, as `survfit` takes its `t0`.
@@ -690,10 +690,10 @@ pub(crate) fn variance_dfbeta(
 
     let mut out = AalenJohansenVariance {
         cif: vec![Vec::new(); k],
-        std_cif: vec![Vec::new(); k],
+        se_cif: vec![Vec::new(); k],
         cumhaz: vec![Vec::new(); k],
-        std_cumhaz: vec![Vec::new(); k],
-        std_time: vec![Vec::new(); k],
+        se_cumhaz: vec![Vec::new(); k],
+        se_time: vec![Vec::new(); k],
         causes,
         origin,
         horizons: v.horizons.clone(),
@@ -776,26 +776,26 @@ pub(crate) fn variance_dfbeta(
             out.group.push(g_code);
             out.time.push(time);
             out.event_free.push(result.p[t * states]);
-            out.std_event_free.push(result.std_p[t * states]);
-            out.std_time_event_free.push(result.std_a[t * states]);
+            out.se_event_free.push(result.std_p[t * states]);
+            out.se_time_event_free.push(result.std_a[t * states]);
             for c in 0..k {
                 out.cif[c].push(result.p[t * states + 1 + c]);
-                out.std_cif[c].push(result.std_p[t * states + 1 + c]);
-                out.std_time[c].push(result.std_a[t * states + 1 + c]);
+                out.se_cif[c].push(result.std_p[t * states + 1 + c]);
+                out.se_time[c].push(result.std_a[t * states + 1 + c]);
                 out.cumhaz[c].push(0.0);
-                out.std_cumhaz[c].push(0.0);
+                out.se_cumhaz[c].push(0.0);
             }
             for (jk, &(_, to)) in result.transitions.iter().enumerate() {
                 let c = to as usize - 1;
                 let last = out.cumhaz[c].len() - 1;
                 out.cumhaz[c][last] = result.cumhaz[t * h + jk];
-                out.std_cumhaz[c][last] = result.std_c[t * h + jk];
+                out.se_cumhaz[c][last] = result.std_c[t * h + jk];
             }
         }
         out.groups.push(GroupInfluence {
             group: g_code,
             clusters: labels,
-            std_rmean: result.std_h,
+            se_rmean: result.std_h,
             influence: None,
         });
         dfbeta.push(result.influence);
@@ -2109,9 +2109,9 @@ mod variance_tests {
         for (t, &count) in cumulative.iter().enumerate() {
             let f = count / 8.0;
             let expected = (f * (1.0 - f) / 8.0_f64).sqrt();
-            assert!((got.std_cif[0][t] - expected).abs() < 1e-15, "cif at {t}");
+            assert!((got.se_cif[0][t] - expected).abs() < 1e-15, "cif at {t}");
             assert!(
-                (got.std_event_free[t] - expected).abs() < 1e-15,
+                (got.se_event_free[t] - expected).abs() < 1e-15,
                 "event free at {t}"
             );
             assert!((got.cif[0][t] - f).abs() < 1e-15);
@@ -2154,9 +2154,9 @@ mod variance_tests {
         // the estimates are the same, the errors are not
         assert_eq!(by_id.cif, by_row.cif);
         assert!(
-            by_id.std_cif[0]
+            by_id.se_cif[0]
                 .iter()
-                .zip(&by_row.std_cif[0])
+                .zip(&by_row.se_cif[0])
                 .any(|(a, b)| (a - b).abs() > 1e-6)
         );
     }
@@ -2204,9 +2204,9 @@ mod variance_tests {
                 let j = k * width + s;
                 let se = covariance.get(j, j).unwrap().sqrt();
                 let reported = if s == 0 {
-                    got.std_event_free[t]
+                    got.se_event_free[t]
                 } else {
-                    got.std_cif[s - 1][t]
+                    got.se_cif[s - 1][t]
                 };
                 assert!(
                     (se - reported).abs() <= tolerance * reported.max(1e-3),

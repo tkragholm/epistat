@@ -11,8 +11,9 @@ pub struct RestrictedMean {
     pub tau: f64,
     /// The area under the curve from its origin to `tau`.
     pub mean: f64,
-    /// Its standard error.
-    pub se: f64,
+    /// Its standard error, `None` where the variance is undefined, as when
+    /// everyone at risk at a time has the event.
+    pub se: Option<f64>,
 }
 
 pub(super) fn restricted_mean(curve: &GroupCurve, tau: f64) -> Result<RestrictedMean> {
@@ -58,6 +59,6 @@ pub(super) fn restricted_mean(curve: &GroupCurve, tau: f64) -> Result<Restricted
     Ok(RestrictedMean {
         tau,
         mean,
-        se: variance.sqrt(),
+        se: Some(variance.sqrt()).filter(|se| !se.is_nan()),
     })
 }

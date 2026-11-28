@@ -117,10 +117,10 @@ fn variance_does_not_depend_on_the_number_of_threads() {
         let mut out = got.probabilities.clone();
         out.extend(&got.se);
         out.extend(&got.cumhaz);
-        out.extend(&got.std_cumhaz);
-        out.extend(&got.std_time);
-        out.extend(&got.std_initial);
-        out.extend(&got.std_rmean);
+        out.extend(&got.se_cumhaz);
+        out.extend(&got.se_time);
+        out.extend(&got.se_initial);
+        out.extend(&got.se_rmean);
         let inf = got.influence.as_ref().unwrap();
         out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
         out

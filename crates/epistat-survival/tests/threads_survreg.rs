@@ -70,10 +70,15 @@ fn survreg_fit_predict_residuals() {
                 .map(|c| c.unwrap_or(f64::NAN))
                 .collect();
             out.extend(&f.log_scale);
-            out.extend(f.variance.as_slice().iter().map(|v| v.unwrap_or(f64::NAN)));
+            out.extend(
+                f.covariance
+                    .as_slice()
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN)),
+            );
             out.extend([
-                f.loglik,
-                f.loglik_null,
+                f.log_likelihood,
+                f.null_log_likelihood,
                 f64::from(u32::try_from(f.iterations).unwrap()),
             ]);
             out.extend(&f.linear_predictors);

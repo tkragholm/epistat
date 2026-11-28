@@ -86,10 +86,10 @@ impl Tidy for SurvregFit {
         let positions: Vec<usize> = (0..self.coefficients.len()).collect();
         let covariance = match variance {
             VarianceKind::Robust => self
-                .robust_variance
+                .robust_covariance
                 .as_ref()
                 .ok_or_else(|| no_robust("survreg"))?,
-            _ => &self.variance,
+            _ => &self.covariance,
         };
         table(
             &self.coefficients,
@@ -101,7 +101,7 @@ impl Tidy for SurvregFit {
     }
 
     fn default_variance(&self) -> VarianceKind {
-        if self.robust_variance.is_some() {
+        if self.robust_covariance.is_some() {
             VarianceKind::Robust
         } else {
             VarianceKind::ModelBased
@@ -110,7 +110,7 @@ impl Tidy for SurvregFit {
 
     fn glance(&self) -> Glance {
         Glance::new(self.n_rows, self.n_used, self.converged)
-            .with_log_likelihood(Some(self.loglik), Some(self.loglik_null))
+            .with_log_likelihood(Some(self.log_likelihood), Some(self.null_log_likelihood))
             .with_iterations(Some(self.iterations))
     }
 }

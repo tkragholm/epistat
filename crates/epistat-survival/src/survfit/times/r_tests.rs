@@ -164,7 +164,7 @@ fn to_curve(c: &Curve) -> GroupCurve {
         lower: opt(&c.lower),
         upper: opt(&c.upper),
         cumhaz: c.cumhaz.clone(),
-        se_cumhaz: c.se_cumhaz.clone(),
+        se_cumhaz: opt(&c.se_cumhaz),
     }
 }
 
@@ -209,7 +209,14 @@ fn reads_and_starting_points_match_r() {
             same(&format!("{name} surv"), &got.surv, &s.surv);
             same_opt(&format!("{name} se"), &got.se, &s.se);
             same(&format!("{name} cumhaz"), &got.cumhaz, &s.cumhaz);
-            same(&format!("{name} se_cumhaz"), &got.se_cumhaz, &s.se_cumhaz);
+            same(
+                &format!("{name} se_cumhaz"),
+                &got.se_cumhaz
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect::<Vec<f64>>(),
+                &s.se_cumhaz,
+            );
             same_opt(&format!("{name} lower"), &got.lower, &s.lower);
             same_opt(&format!("{name} upper"), &got.upper, &s.upper);
             assert_eq!(got.with_start(), got, "{name}: idempotent");
@@ -236,7 +243,14 @@ fn reads_and_starting_points_match_r() {
                 same(&format!("{name} surv"), &got.surv, &s.surv);
                 same_opt(&format!("{name} se"), &got.se, &s.se);
                 same(&format!("{name} cumhaz"), &got.cumhaz, &s.cumhaz);
-                same(&format!("{name} se_cumhaz"), &got.se_cumhaz, &s.se_cumhaz);
+                same(
+                    &format!("{name} se_cumhaz"),
+                    &got.se_cumhaz
+                        .iter()
+                        .map(|v| v.unwrap_or(f64::NAN))
+                        .collect::<Vec<f64>>(),
+                    &s.se_cumhaz,
+                );
                 same_opt(&format!("{name} lower"), &got.lower, &s.lower);
                 same_opt(&format!("{name} upper"), &got.upper, &s.upper);
                 n_reads += 1;

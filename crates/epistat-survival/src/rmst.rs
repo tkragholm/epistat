@@ -172,18 +172,19 @@ pub struct GroupRmst {
     pub n: usize,
     /// The restricted mean survival time.
     pub rmst: f64,
-    /// Its standard error, which is also that of the time lost.
-    pub se: f64,
+    /// Its standard error, which is also that of the time lost, `None` where
+    /// it is undefined.
+    pub se: Option<f64>,
     /// The lower confidence limit of the restricted mean survival time.
-    pub rmst_lower: f64,
+    pub rmst_lower: Option<f64>,
     /// The upper confidence limit of the restricted mean survival time.
-    pub rmst_upper: f64,
+    pub rmst_upper: Option<f64>,
     /// The restricted mean time lost, `tau - rmst`.
     pub rmtl: f64,
     /// The lower confidence limit of the time lost.
-    pub rmtl_lower: f64,
+    pub rmtl_lower: Option<f64>,
     /// The upper confidence limit of the time lost.
-    pub rmtl_upper: f64,
+    pub rmtl_upper: Option<f64>,
     /// The last time of the group's curve.
     pub last_time: f64,
     /// Whether every row at the last time has the event, so that the curve is
@@ -257,7 +258,10 @@ pub fn rmst2(data: &SurvData<'_>, arm: &[u32], opts: &RmstOptions) -> Result<Rms
     let z = epistat_stats::dist::normal::quantile(opts.level.upper_probability());
     let group0 = group_rmst(curve0, tau, z)?;
     let group1 = group_rmst(curve1, tau, z)?;
-    let (v0, v1) = (group0.se * group0.se, group1.se * group1.se);
+    // An undefined standard error enters as NaN, which leaves every part of
+    // a contrast that depends on it undefined.
+    let square = |se: Option<f64>| se.map_or(f64::NAN, |se| se * se);
+    let (v0, v1) = (square(group0.se), square(group1.se));
 
     let difference = {
         let estimate = group1.rmst - group0.rmst;
@@ -360,18 +364,18 @@ fn ends_in_event(curve: &GroupCurve) -> bool {
 
 fn group_rmst(curve: &GroupCurve, tau: f64, z: f64) -> Result<GroupRmst> {
     let r = curve.rmean(tau)?;
-    let half = z * r.se;
+    let half = r.se.map(|se| z * se);
     let rmtl = tau - r.mean;
     Ok(GroupRmst {
         group: curve.group,
         n: curve.n,
         rmst: r.mean,
         se: r.se,
-        rmst_lower: r.mean - half,
-        rmst_upper: r.mean + half,
+        rmst_lower: half.map(|half| r.mean - half),
+        rmst_upper: half.map(|half| r.mean + half),
         rmtl,
-        rmtl_lower: tau - (r.mean + half),
-        rmtl_upper: tau - (r.mean - half),
+        rmtl_lower: half.map(|half| tau - (r.mean + half)),
+        rmtl_upper: half.map(|half| tau - (r.mean - half)),
         last_time: curve.time[curve.time.len() - 1],
         ends_in_event: ends_in_event(curve),
     })
@@ -388,11 +392,12 @@ fn contrast(centre: f64, se: f64, z: f64, exponentiate: bool) -> RmstContrast {
     } else {
         Some(2.0 * epistat_stats::dist::normal::cdf(-statistic.abs()))
     };
+    let defined = |v: f64| Some(v).filter(|v| !v.is_nan());
     RmstContrast {
-        estimate: Some(map(centre)),
-        se: Some(se),
-        lower: Some(map(centre - z * se)),
-        upper: Some(map(centre + z * se)),
+        estimate: defined(map(centre)),
+        se: defined(se),
+        lower: defined(map(centre - z * se)),
+        upper: defined(map(centre + z * se)),
         p_value,
     }
 }
@@ -422,20 +427,20 @@ pub struct RmstRegression {
     /// The coefficients: the intercept, the arm and then the covariates.
     pub coefficients: Vec<f64>,
     /// Their standard errors.
-    pub se: Vec<f64>,
+    pub se: Vec<Option<f64>>,
     /// The covariance matrix, `p` by `p`.
     pub covariance: Covariance,
     /// `coefficient / se`.
-    pub z: Vec<f64>,
+    pub z: Vec<Option<f64>>,
     /// The two-sided normal p-value of each coefficient.
-    pub p_value: Vec<f64>,
+    pub p_value: Vec<Option<f64>>,
     /// `exp(coefficient)` for a ratio, `None` for a difference.
     pub ratio: Option<Vec<f64>>,
     /// The lower limit, on the scale of the ratio for a ratio and of the
     /// coefficient for a difference.
-    pub lower: Vec<f64>,
+    pub lower: Vec<Option<f64>>,
     /// The upper limit, on the same scale.
-    pub upper: Vec<f64>,
+    pub upper: Vec<Option<f64>>,
     /// The confidence level of the limits.
     pub level: Level,
     /// The number of rows used.
@@ -639,12 +644,22 @@ pub fn rmst2_regression(
     let a_weight: Vec<f64> = if log_link { mean.clone() } else { ones };
     let a = weighted_gram(x.as_ref(), &a_weight)?;
     let covariance = sandwich(a.as_ref(), gamma.as_ref(), &Attempt::SYMMETRIC)?;
-    let std_err: Vec<f64> = (0..p).map(|j| covariance[(j, j)].max(0.0).sqrt()).collect();
+    // A negative variance leaves the standard error and all that follows
+    // from it undefined, and so does a standard error of zero for the test.
+    let std_err: Vec<Option<f64>> = (0..p)
+        .map(|j| {
+            Some(covariance[(j, j)])
+                .filter(|v| *v >= 0.0)
+                .map(f64::sqrt)
+        })
+        .collect();
     let z_value = epistat_stats::dist::normal::quantile(opts.level.upper_probability());
-    let z: Vec<f64> = (0..p).map(|j| beta[j] / std_err[j]).collect();
-    let p_value: Vec<f64> = z
+    let z: Vec<Option<f64>> = (0..p)
+        .map(|j| std_err[j].map(|se| beta[j] / se).filter(|v| !v.is_nan()))
+        .collect();
+    let p_value: Vec<Option<f64>> = z
         .iter()
-        .map(|&v| 2.0 * epistat_stats::dist::normal::cdf(-v.abs()))
+        .map(|v| v.map(|v| 2.0 * epistat_stats::dist::normal::cdf(-v.abs())))
         .collect();
     let scale = |v: f64| if log_link { v.exp() } else { v };
     Ok(RmstRegression {
@@ -652,10 +667,10 @@ pub fn rmst2_regression(
         tau,
         tau_largest,
         lower: (0..p)
-            .map(|j| scale(beta[j] - z_value * std_err[j]))
+            .map(|j| std_err[j].map(|se| scale(beta[j] - z_value * se)))
             .collect(),
         upper: (0..p)
-            .map(|j| scale(beta[j] + z_value * std_err[j]))
+            .map(|j| std_err[j].map(|se| scale(beta[j] + z_value * se)))
             .collect(),
         ratio: log_link.then(|| beta.iter().map(|b| b.exp()).collect()),
         covariance: covariance::from_values(

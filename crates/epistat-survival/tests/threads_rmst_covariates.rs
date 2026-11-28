@@ -39,11 +39,31 @@ fn adjusted_rmst_does_not_depend_on_the_number_of_threads() {
         let mut out = Vec::new();
         for f in [&r.difference, &r.ratio, &r.loss_ratio] {
             out.extend_from_slice(&f.coefficients);
-            out.extend_from_slice(&f.se);
+            out.extend_from_slice(
+                &f.se
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect::<Vec<f64>>(),
+            );
             out.extend(f.covariance.as_slice().iter().map(|v| v.unwrap()));
-            out.extend_from_slice(&f.p_value);
-            out.extend_from_slice(&f.lower);
-            out.extend_from_slice(&f.upper);
+            out.extend_from_slice(
+                &f.p_value
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect::<Vec<f64>>(),
+            );
+            out.extend_from_slice(
+                &f.lower
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect::<Vec<f64>>(),
+            );
+            out.extend_from_slice(
+                &f.upper
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect::<Vec<f64>>(),
+            );
         }
         out
     });

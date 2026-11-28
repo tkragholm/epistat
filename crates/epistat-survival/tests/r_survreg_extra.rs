@@ -412,17 +412,23 @@ fn extra_options_match_r() {
         };
         note(
             "variance",
-            variance_units(f.variance.as_slice(), &dense(&r.variance), q as f64),
+            variance_units(f.covariance.as_slice(), &dense(&r.variance), q as f64),
         );
         let ll_bound = 4.0 * n * f64::EPSILON;
         note(
             "loglik",
-            worst_deviation(&[f.loglik], &[r.loglik], ll_bound, 1.0, NanRule::Coincide),
+            worst_deviation(
+                &[f.log_likelihood],
+                &[r.loglik],
+                ll_bound,
+                1.0,
+                NanRule::Coincide,
+            ),
         );
         note(
             "null loglik",
             worst_deviation(
-                &[f.loglik_null],
+                &[f.null_log_likelihood],
                 &[r.loglik_null],
                 ll_bound,
                 1.0,
@@ -442,13 +448,13 @@ fn extra_options_match_r() {
 
         // Robust variance.
         assert_eq!(
-            f.robust_variance.is_some(),
+            f.robust_covariance.is_some(),
             r.robust != "none",
             "{}",
             r.name
         );
         if let (Some(got), Some(native), Some(corrected)) = (
-            &f.robust_variance,
+            &f.robust_covariance,
             r.robust_variance.as_ref().map(dense),
             r.robust_variance_corrected.as_ref().map(dense),
         ) {

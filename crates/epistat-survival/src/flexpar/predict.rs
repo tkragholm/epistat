@@ -56,8 +56,9 @@ pub struct FlexparPrediction {
     pub time: f64,
     /// The estimate.
     pub estimate: f64,
-    /// The standard error of the estimate by the delta method.
-    pub se: f64,
+    /// The standard error of the estimate by the delta method, `None` where
+    /// it is undefined.
+    pub se: Option<f64>,
     /// The lower limit, `None` where the hazard is not positive and its
     /// logarithm is undefined.
     pub lower: Option<f64>,
@@ -212,7 +213,7 @@ pub fn predict(
                     FlexparPrediction {
                         time,
                         estimate: s,
-                        se: variance(fit, cov, &grad).sqrt(),
+                        se: defined(variance(fit, cov, &grad).sqrt()),
                         lower: Some((-h * factor).exp()),
                         upper: Some((-h / factor).exp()),
                     }
@@ -224,7 +225,7 @@ pub fn predict(
                     FlexparPrediction {
                         time,
                         estimate: h,
-                        se: variance(fit, cov, &grad).sqrt(),
+                        se: defined(variance(fit, cov, &grad).sqrt()),
                         lower: Some(h / factor),
                         upper: Some(h * factor),
                     }
@@ -239,7 +240,7 @@ pub fn predict(
                     FlexparPrediction {
                         time,
                         estimate: h,
-                        se,
+                        se: defined(se),
                         lower: limits.map(|l| l.0),
                         upper: limits.map(|l| l.1),
                     }
@@ -292,7 +293,7 @@ pub fn contrast(
             let none = FlexparPrediction {
                 time,
                 estimate: f64::NAN,
-                se: f64::NAN,
+                se: None,
                 lower: None,
                 upper: None,
             };
@@ -306,7 +307,7 @@ pub fn contrast(
                             FlexparPrediction {
                                 time,
                                 estimate: ratio,
-                                se: ratio * se_log,
+                                se: defined(ratio * se_log),
                                 lower: Some(ratio * (-z * se_log).exp()),
                                 upper: Some(ratio * (z * se_log).exp()),
                             }
@@ -337,8 +338,13 @@ fn wald(time: f64, estimate: f64, se: f64, z: f64) -> FlexparPrediction {
     FlexparPrediction {
         time,
         estimate,
-        se,
+        se: defined(se),
         lower: Some(estimate - z * se),
         upper: Some(estimate + z * se),
     }
+}
+
+/// `value`, or `None` where it is NaN.
+fn defined(value: f64) -> Option<f64> {
+    Some(value).filter(|v| !v.is_nan())
 }

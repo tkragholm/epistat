@@ -66,17 +66,17 @@ fn variance_does_not_depend_on_the_number_of_threads() {
         assert!(got.groups.iter().any(|g| g.clusters.len() > 512));
         let mut out = got.time.clone();
         out.extend(&got.event_free);
-        out.extend(&got.std_event_free);
-        out.extend(&got.std_time_event_free);
+        out.extend(&got.se_event_free);
+        out.extend(&got.se_time_event_free);
         for c in 0..3 {
             out.extend(&got.cif[c]);
-            out.extend(&got.std_cif[c]);
+            out.extend(&got.se_cif[c]);
             out.extend(&got.cumhaz[c]);
-            out.extend(&got.std_cumhaz[c]);
-            out.extend(&got.std_time[c]);
+            out.extend(&got.se_cumhaz[c]);
+            out.extend(&got.se_time[c]);
         }
         for g in &got.groups {
-            out.extend(&g.std_rmean);
+            out.extend(&g.se_rmean);
             let inf = g.influence.as_ref().unwrap();
             out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
         }

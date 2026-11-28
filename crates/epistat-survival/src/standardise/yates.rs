@@ -217,8 +217,8 @@ pub struct WaldTest {
 pub struct Yates {
     /// The population marginal mean of each level.
     pub estimate: Vec<f64>,
-    /// Its standard error.
-    pub se: Vec<f64>,
+    /// Its standard error, `None` for a negative variance.
+    pub se: Vec<Option<f64>>,
     /// The covariance of the means, `n_levels` by `n_levels`.
     pub covariance: Covariance,
     /// The tests.
@@ -324,7 +324,11 @@ pub fn yates(
         }
     }
     let std_err = (0..n_levels)
-        .map(|l| cov[l * n_levels + l].max(0.0).sqrt())
+        .map(|l| {
+            Some(cov[l * n_levels + l])
+                .filter(|v| *v >= 0.0)
+                .map(f64::sqrt)
+        })
         .collect();
     let tests = wald_tests(&estimate, &cov, opts.test)?;
     Ok(Yates {

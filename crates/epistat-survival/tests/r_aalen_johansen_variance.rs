@@ -200,23 +200,23 @@ fn matches_r_survfit() {
                 // state 0 is the event-free state
                 w[0].1.see(
                     &what("std.err s0"),
-                    (got.std_event_free[r] - rg.std_err[0][rt]).abs(),
+                    (got.se_event_free[r] - rg.std_err[0][rt]).abs(),
                     tol_se,
                 );
                 w[2].1.see(
                     &what("std.auc s0"),
-                    (got.std_time_event_free[r] - rg.std_auc[0][rt]).abs(),
+                    (got.se_time_event_free[r] - rg.std_auc[0][rt]).abs(),
                     tol_auc(t),
                 );
                 for c in 0..3 {
                     w[0].1.see(
                         &what(&format!("std.err {c}")),
-                        (got.std_cif[c][r] - rg.std_err[c + 1][rt]).abs(),
+                        (got.se_cif[c][r] - rg.std_err[c + 1][rt]).abs(),
                         tol_se,
                     );
                     w[2].1.see(
                         &what(&format!("std.auc {c}")),
-                        (got.std_time[c][r] - rg.std_auc[c + 1][rt]).abs(),
+                        (got.se_time[c][r] - rg.std_auc[c + 1][rt]).abs(),
                         tol_auc(t),
                     );
                     let col = case
@@ -226,7 +226,7 @@ fn matches_r_survfit() {
                         .unwrap();
                     w[1].1.see(
                         &what(&format!("std.chaz {c}")),
-                        (got.std_cumhaz[c][r] - rg.std_chaz[col][rt]).abs(),
+                        (got.se_cumhaz[c][r] - rg.std_chaz[col][rt]).abs(),
                         tol_se,
                     );
                     let value = rg.cumhaz[col][rt];
@@ -243,7 +243,7 @@ fn matches_r_survfit() {
             // se(rmean) at each tau: R uses the influence for it.
             for (ti, &tau) in case.tau.iter().enumerate() {
                 for s in 0..STATES {
-                    let ours = got.groups[gi].std_rmean[ti * STATES + s];
+                    let ours = got.groups[gi].se_rmean[ti * STATES + s];
                     worst[3].1.see(
                         &format!("{} group {} tau={tau} state {s}", case.name, rg.group),
                         (ours - case.rmean[ti][gi].se[s]).abs(),

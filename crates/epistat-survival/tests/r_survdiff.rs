@@ -184,7 +184,7 @@ fn survdiff_matches_survival() {
         }
         let v_tol = 8.0 * n * (1.0 + rho.abs()) * U * max_e;
         for (g, w) in got
-            .variance
+            .covariance
             .as_slice()
             .iter()
             .map(|v| v.unwrap_or(f64::NAN))

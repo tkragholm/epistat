@@ -24,9 +24,9 @@ fn a_worked_example_is_exact_to_rounding() {
     close(got.observed[0], 2.0);
     close(got.expected[0], 13.0 / 6.0);
     close(got.expected[1], 5.0 / 6.0);
-    close(got.variance.get(0, 0).unwrap(), 17.0 / 36.0);
-    close(got.variance.get(1, 1).unwrap(), 17.0 / 36.0);
-    close(got.variance.get(0, 1).unwrap(), -17.0 / 36.0);
+    close(got.covariance.get(0, 0).unwrap(), 17.0 / 36.0);
+    close(got.covariance.get(1, 1).unwrap(), 17.0 / 36.0);
+    close(got.covariance.get(0, 1).unwrap(), -17.0 / 36.0);
     close(got.statistic.unwrap(), 1.0 / 17.0);
     assert_eq!(got.df, Some(1));
     assert!(got.strata.is_none());
@@ -92,7 +92,7 @@ fn rows_of_weight_zero_are_left_out_and_labels_follow_the_codes() {
     assert_eq!(got.n_used, 5);
     assert_eq!(got.observed, want.observed);
     assert_eq!(got.expected, want.expected);
-    assert_eq!(got.variance, want.variance);
+    assert_eq!(got.covariance, want.covariance);
     assert_eq!(got.statistic, want.statistic);
 }
 

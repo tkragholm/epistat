@@ -49,7 +49,10 @@ fn reading_does_not_depend_on_the_number_of_threads() {
                         &c.n_censor,
                         &c.surv,
                         &c.cumhaz,
-                        &c.se_cumhaz,
+                        &c.se_cumhaz
+                            .iter()
+                            .map(|v| v.unwrap_or(f64::NAN))
+                            .collect::<Vec<f64>>(),
                     ] {
                         out.extend_from_slice(column);
                     }

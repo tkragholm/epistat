@@ -156,31 +156,31 @@ fn check(
         let l = format!("{label} coefficient {j}");
         w.see("coef", &l, got.coefficients[j], want.coef[j], tc);
         let se_tol = rel_se * want.se[j];
-        w.see("se", &l, got.se[j], want.se[j], se_tol);
+        w.see("se", &l, got.se[j].unwrap(), want.se[j], se_tol);
         let rel_z = tc / want.coef[j].abs() + rel_se;
         w.see(
             "z",
             &l,
-            got.z[j],
+            got.z[j].unwrap(),
             want.z[j],
             rel_z * want.z[j].abs() + 4.0 * EPS,
         );
         let p_tol = 0.8 * want.z[j].abs() * rel_z + 8.0 * EPS + EPS;
-        w.see("p", &l, got.p_value[j], want.p[j], p_tol);
+        w.see("p", &l, got.p_value[j].unwrap(), want.p[j], p_tol);
         let limit_tol = tc + z_alpha * se_tol + 4.0 * EPS * z_alpha * want.se[j] + 4.0 * EPS * big;
         let scale = |v: f64| if log_link { v.exp() } else { 1.0 };
         let (lo, hi) = (want.lower[j], want.upper[j]);
         w.see(
             "lower",
             &l,
-            got.lower[j],
+            got.lower[j].unwrap(),
             lo,
             limit_tol * if log_link { lo.abs() } else { 1.0 },
         );
         w.see(
             "upper",
             &l,
-            got.upper[j],
+            got.upper[j].unwrap(),
             hi,
             limit_tol * if log_link { hi.abs() } else { 1.0 },
         );
