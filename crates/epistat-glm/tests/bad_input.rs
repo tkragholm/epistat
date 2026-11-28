@@ -171,7 +171,7 @@ fn the_models_refuse_bad_columns() {
     assert_rejects_bad_input_with_codes("robust_covariance", code, |bad| {
         (!skip(bad)).then(|| {
             let y = bad.column(&y);
-            robust_covariance(&model, &fit, x.as_ref(), &y, None, SandwichType::Hc0)
+            robust_covariance(&model, &fit, x.as_ref(), &y, None, SandwichType::Unadjusted)
         })
     });
 }

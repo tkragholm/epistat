@@ -94,6 +94,7 @@ fn logistic_fractions_match_af_and_the_stacked_sandwich() {
             design,
             level: Level::confidence(0.95).unwrap(),
             scale: IntervalScale::Identity,
+            ..AfOptions::default()
         };
         let data = glm_data(x.as_ref(), &c.y, c.weights.as_deref(), None, None).unwrap();
         let clusters = c

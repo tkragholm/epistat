@@ -81,7 +81,7 @@ fn the_solver_meets_the_criterion_and_its_bound_on_hard_designs() {
             .sum::<f64>()
             .sqrt();
         let out = fe.demean(&[&case.y], &control(tol)).unwrap();
-        let r = out.columns.col_as_slice(0);
+        let r = out.column(0);
         let s = out.scale[0];
         let largest_r = r.iter().fold(0.0_f64, |a, &b| a.max(b.abs()));
         let mut gamma2 = 0.0;
@@ -182,7 +182,7 @@ fn hard_bits() -> Vec<f64> {
         let d = fe
             .demean(&[&case.y], &control(reference.tolerance))
             .unwrap();
-        out.extend(d.columns.col_as_slice(0));
+        out.extend(d.column(0));
         out.push(d.iterations[0] as f64);
     }
     out

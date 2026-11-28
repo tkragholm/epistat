@@ -86,8 +86,10 @@
 
 use rayon::prelude::*;
 
+use crate::costs::OmCosts;
 use crate::error::{below, check_symbols, length};
 use crate::fit::{FitDistance, check_lengths, check_partition, check_types, check_weights, fit};
+use crate::positionwise::SequenceSet;
 use crate::silhouette::{rank_labels, weighted_average};
 use crate::{Attempt, Error, Restarts};
 
@@ -604,6 +606,42 @@ impl FitDistance for Offsets<'_> {
     }
 }
 
+impl CondensedMatrix {
+    /// Every pairwise optimal-matching distance between the sequences of
+    /// `set`, in the set's order, under `costs`.
+    ///
+    /// The costs are narrowed to the nearest `f32` once, here, and the
+    /// distances are those of [`condensed`] with the narrowed costs.
+    ///
+    /// ```
+    /// use epistat_sequences::{CondensedMatrix, OmCosts, SequenceSet};
+    ///
+    /// let encoded = [0, 0, 1, 0, 1, 1];
+    /// let set = SequenceSet::new(&encoded, 2, 2, None)?;
+    /// let costs = OmCosts::constant(2, 2.0, 1.0)?;
+    /// let matrix = CondensedMatrix::optimal_matching(&set, &costs)?;
+    /// // One substitution (or an insertion and a deletion) apart, then two.
+    /// assert_eq!(matrix.values(), [2.0, 4.0, 2.0]);
+    /// # Ok::<(), epistat_sequences::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when `costs` does not cover the set's alphabet.
+    pub fn optimal_matching(set: &SequenceSet<'_>, costs: &OmCosts) -> Result<Self, Error> {
+        length("costs", set.alphabet(), costs.alphabet())?;
+        let (substitution, indel) = costs.narrowed();
+        let lengths = vec![set.length() as u32; set.count()];
+        condensed(
+            set.encoded(),
+            &lengths,
+            &substitution,
+            set.alphabet(),
+            indel,
+        )
+    }
+}
+
 /// Every pairwise distance between sequences of one alphabet.
 ///
 /// `encoded` is every sequence's symbol ranks, concatenated, and `lengths`
@@ -688,6 +726,7 @@ pub fn condensed(
 mod tests {
     use super::{CondensedMatrix, TILE, align, condensed};
     use crate::Restarts;
+    use epistat_core::Seed;
     use epistat_rng::Stream;
 
     #[test]
@@ -761,7 +800,7 @@ mod tests {
     }
 
     fn one() -> Restarts {
-        Restarts::from_seed(1, 1).unwrap()
+        Restarts::from_seed(Seed(1), 1).unwrap()
     }
 
     fn bits(values: &[f64]) -> Vec<u64> {
@@ -1000,7 +1039,7 @@ mod tests {
     fn the_weighted_fit_separates_the_reference_groups() {
         let matrix = hamming_triangle(&SEQUENCES);
         let offsets: Vec<u32> = (0..12).collect();
-        let six = Restarts::from_seed(1, 6).unwrap();
+        let six = Restarts::from_seed(Seed(1), 6).unwrap();
         let fit = matrix.kmedoids(&offsets, &WEIGHTS, 3, &six, 30).unwrap();
         assert!(fit.converged);
         // The two heavy sequences differ at two positions and belong to

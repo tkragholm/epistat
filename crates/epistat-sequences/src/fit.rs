@@ -80,7 +80,7 @@ pub(crate) fn fit<D: FitDistance>(
     // The restarts are independent, and each owns a stream seeded from the
     // caller's, so the set is one deterministic fit.
     let attempts: Vec<Attempt> = epistat_optim::multistart::run(restarts.len(), |attempt| {
-        let mut stream = Stream::seeded(restarts.seeds()[attempt]);
+        let mut stream = Stream::seeded(restarts.seeds()[attempt].value());
         one_fit(distance, count, weights, k, max_iterations, &mut stream)
     });
     best_attempt(attempts).ok_or(Error::NoRestarts)

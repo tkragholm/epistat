@@ -185,9 +185,7 @@ fn first_coefficient(
 /// The residuals of the columns on the unit and period effects.
 fn residuals(fe: &FixedEffects, columns: &[&[f64]]) -> Result<Vec<Vec<f64>>, AbsorbError> {
     let out = fe.demean(columns, &ABSORB)?;
-    Ok((0..columns.len())
-        .map(|j| out.columns.col_as_slice(j).to_vec())
-        .collect())
+    Ok((0..columns.len()).map(|j| out.column(j).to_vec()).collect())
 }
 
 fn mean(v: &[f64]) -> f64 {

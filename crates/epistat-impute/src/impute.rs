@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use epistat_core::Seed;
 use epistat_glm::expit;
 use epistat_rng::{Stream, replicate_seed, splitmix64};
 use rayon::prelude::*;
@@ -16,8 +17,10 @@ use crate::spec::{ImputeOptions, ImputeSpec, MatchType, Method};
 /// chains and what the imputation had to repair.
 ///
 /// Only the imputed cells are stored, as `mids$imp` of `mice` does, not `m`
-/// copies of the data. [`completed`](Imputed::completed) builds a completed
-/// data set.
+/// copies of the data. The result keeps the data it was imputed from, shared
+/// and not copied, so [`completed`](Imputed::completed) builds a completed
+/// data set and [`pool`](Imputed::pool) analyses them without being handed
+/// the data again.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Imputed {
@@ -43,6 +46,16 @@ pub struct Imputed {
     pub n_aliased_dropped: usize,
     /// The number of regressions that had the rows of `mice:::augment` added.
     pub n_augmented: usize,
+    /// The data that were imputed.
+    data: Incomplete,
+}
+
+impl Imputed {
+    /// The data that were imputed, with their missing cells.
+    #[must_use]
+    pub const fn data(&self) -> &Incomplete {
+        &self.data
+    }
 }
 
 struct Context<'a> {
@@ -110,6 +123,23 @@ struct ChainOutput {
 /// `seed`, the chain, the iteration, the column and the row. See the crate
 /// documentation for the methods, the streams and the survival predictors.
 ///
+/// ```
+/// use epistat_impute::{Column, ImputeOptions, ImputeSpec, Incomplete, Seed, impute};
+///
+/// let x: Vec<f64> = (0..40).map(f64::from).collect();
+/// let y: Vec<f64> = x.iter().map(|v| 2.0 * v + (v * 0.7).sin()).collect();
+/// let missing_y: Vec<bool> = (0..40).map(|i| i % 5 == 0).collect();
+/// let data = Incomplete::new(
+///     vec![Column::Continuous(x), Column::Continuous(y)],
+///     &[vec![false; 40], missing_y],
+/// )?;
+/// let spec = ImputeSpec::default_for(&data)?;
+/// let imputed = impute(&data, &spec, &ImputeOptions::default(), Seed(2026))?;
+/// assert_eq!(imputed.values[1].len(), 5); // five data sets
+/// assert_eq!(imputed.values[1][0].len(), 8); // eight missing cells each
+/// # Ok::<(), epistat_impute::Error>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`Error`]: no data set or iteration, a method list or predictor list
@@ -123,8 +153,9 @@ pub fn impute(
     data: &Incomplete,
     spec: &ImputeSpec,
     options: &ImputeOptions,
-    seed: u64,
+    seed: Seed,
 ) -> Result<Imputed> {
+    let seed = seed.value();
     validate(data, spec, options)?;
     let n_columns = data.n_columns();
     let observed: Vec<Vec<usize>> = (0..n_columns)
@@ -186,6 +217,7 @@ pub fn impute(
         chain_variance,
         n_aliased_dropped: aliased,
         n_augmented: augmented,
+        data: data.clone(),
     })
 }
 

@@ -81,8 +81,24 @@ use crate::fit::{FitDistance, check_lengths, check_partition, check_types, check
 use crate::silhouette::{rank_labels, weighted_average};
 use crate::{Attempt, Error, Restarts};
 
-/// One panel of equal-length rank-encoded sequences and the costs over them.
-pub struct Panel<'a> {
+/// A set of equal-length rank-encoded sequences and the position-wise costs
+/// over them.
+///
+/// The sequences are borrowed, one after another in one slice; each symbol is
+/// a `u8` rank below the alphabet size, which [`Alphabet`](crate::Alphabet)
+/// makes from state labels. TraMineR's `seqdef` builds the same object in R.
+///
+/// ```
+/// use epistat_sequences::SequenceSet;
+///
+/// // Three sequences of four years in states 0, 1 and 2.
+/// let encoded = [0, 0, 1, 1, 0, 1, 1, 1, 2, 2, 2, 2];
+/// let set = SequenceSet::new(&encoded, 4, 3, None)?;
+/// assert_eq!((set.count(), set.length(), set.alphabet()), (3, 4, 3));
+/// assert_eq!(set.at(2), [2, 2, 2, 2]);
+/// # Ok::<(), epistat_sequences::Error>(())
+/// ```
+pub struct SequenceSet<'a> {
     encoded: &'a [u8],
     pub(crate) count: usize,
     pub(crate) length: usize,
@@ -96,8 +112,13 @@ pub struct Panel<'a> {
     costs: Option<&'a [f64]>,
 }
 
-impl<'a> Panel<'a> {
-    /// A panel over `encoded`, which holds sequences of `length` symbols one
+/// The name of [`SequenceSet`] before 0.3, which clashed with
+/// `epistat_core::Panel`, the person-period key.
+#[deprecated(since = "0.3.0", note = "use `SequenceSet`")]
+pub type Panel<'a> = SequenceSet<'a>;
+
+impl<'a> SequenceSet<'a> {
+    /// A set over `encoded`, which holds sequences of `length` symbols one
     /// after another, each a rank below `alphabet`.
     ///
     /// # Errors
@@ -168,6 +189,18 @@ impl<'a> Panel<'a> {
     #[must_use]
     pub fn alphabet(&self) -> usize {
         self.alphabet
+    }
+
+    /// The position-wise cost table the set carries, `None` for plain
+    /// Hamming distance.
+    #[must_use]
+    pub fn costs(&self) -> Option<&'a [f64]> {
+        self.costs
+    }
+
+    /// Every symbol, sequence after sequence.
+    pub(crate) fn encoded(&self) -> &'a [u8] {
+        self.encoded
     }
 
     /// The sequence at `index`.
@@ -246,7 +279,7 @@ struct Frequencies {
 }
 
 impl Frequencies {
-    fn build(panel: &Panel, members: &[u32], weights: &[f64]) -> Self {
+    fn build(panel: &SequenceSet, members: &[u32], weights: &[f64]) -> Self {
         let mut weight = vec![0.0f64; panel.length * panel.alphabet];
         let mut seen = vec![false; panel.length * panel.alphabet];
         let mut order: Vec<Vec<u8>> = (0..panel.length).map(|_| Vec::new()).collect();
@@ -278,7 +311,7 @@ impl Frequencies {
     /// and not in the last bit, so the choice follows whether a cost table is
     /// present.
     // Not `mul_add`: the terms are a product then a sum, rounded twice.
-    fn medoid_cost(&self, panel: &Panel, candidate: &[u8]) -> f64 {
+    fn medoid_cost(&self, panel: &SequenceSet, candidate: &[u8]) -> f64 {
         let mut cost = 0.0;
         for (position, &symbol) in candidate.iter().enumerate() {
             if panel.costs.is_none() {
@@ -297,7 +330,7 @@ impl Frequencies {
 }
 
 /// Members of each cluster, in ascending index.
-// `usize as u32` on a sequence index. `Panel::new` refuses a panel of more than
+// `usize as u32` on a sequence index. `SequenceSet::new` refuses a panel of more than
 // `u32::MAX` sequences, so it cannot truncate.
 fn members_by_cluster(labels: &[u32], k: usize) -> Vec<Vec<u32>> {
     let mut members: Vec<Vec<u32>> = (0..k).map(|_| Vec::new()).collect();
@@ -325,7 +358,7 @@ fn members_by_cluster(labels: &[u32], k: usize) -> Vec<Vec<u32>> {
 /// zero or more than the sequences, and [`Error::NoRestarts`] without a
 /// restart.
 pub fn kmedoids(
-    panel: &Panel<'_>,
+    panel: &SequenceSet<'_>,
     weights: &[f64],
     k: usize,
     restarts: &Restarts,
@@ -336,7 +369,7 @@ pub fn kmedoids(
     fit(panel, panel.count, weights, k, restarts, max_iterations)
 }
 
-impl FitDistance for Panel<'_> {
+impl FitDistance for SequenceSet<'_> {
     fn nearest(&self, index: usize, medoids: &[u32]) -> (usize, f64) {
         Self::nearest(self, index, medoids)
     }
@@ -369,7 +402,7 @@ impl FitDistance for Panel<'_> {
 ///
 /// Row-major by sequence, `k` columns. One symbol-weight table per cluster,
 /// then one pass over the sequences, so the cost is linear in them.
-fn cluster_sums(panel: &Panel, weights: &[f64], labels: &[u32], k: usize) -> Vec<f64> {
+fn cluster_sums(panel: &SequenceSet, weights: &[f64], labels: &[u32], k: usize) -> Vec<f64> {
     let tables: Vec<Frequencies> = members_by_cluster(labels, k)
         .iter()
         .map(|members| Frequencies::build(panel, members, weights))
@@ -399,7 +432,7 @@ fn cluster_sums(panel: &Panel, weights: &[f64], labels: &[u32], k: usize) -> Vec
 /// one to one, a weight is negative or not finite, or a label is not below
 /// `k`.
 pub fn cluster_distance_sums(
-    panel: &Panel<'_>,
+    panel: &SequenceSet<'_>,
     weights: &[f64],
     labels: &[u32],
     k: usize,
@@ -423,7 +456,7 @@ pub fn cluster_distance_sums(
 /// [`Error::Input`] when the weights or labels do not match the panel
 /// one to one, or a weight is negative or not finite.
 pub fn silhouette(
-    panel: &Panel<'_>,
+    panel: &SequenceSet<'_>,
     weights: &[f64],
     labels: &[u32],
 ) -> Result<Option<f64>, Error> {
@@ -438,8 +471,9 @@ pub fn silhouette(
 
 #[cfg(test)]
 mod tests {
-    use super::{Panel, kmedoids, silhouette};
+    use super::{SequenceSet, kmedoids, silhouette};
     use crate::Restarts;
+    use epistat_core::Seed;
 
     #[test]
     fn plain_hamming_counts_the_bytes_that_differ() {
@@ -453,7 +487,8 @@ mod tests {
         for length in [1usize, 2, 7, 8, 9, 15, 16, 17, 31, 64, 100, 121] {
             for alphabet in [2u8, 6, 200] {
                 let encoded: Vec<u8> = (0..length * 6).map(|_| next() % alphabet).collect();
-                let panel = Panel::new(&encoded, length, usize::from(alphabet), None).unwrap();
+                let panel =
+                    SequenceSet::new(&encoded, length, usize::from(alphabet), None).unwrap();
                 for a in 0..6 {
                     for b in 0..6 {
                         let (left, right) = (panel.at(a), panel.at(b));
@@ -471,7 +506,7 @@ mod tests {
     }
 
     fn one() -> Restarts {
-        Restarts::from_seed(1, 1).unwrap()
+        Restarts::from_seed(Seed(1), 1).unwrap()
     }
 
     /// Twelve sequences with weights, and the partition `wcKMedoids` of
@@ -504,7 +539,7 @@ mod tests {
         // `wcClusterQuality(d, cl, weights = w)$stats[["ASWw"]]`, WeightedCluster
         // 2.0, TraMineR 2.2.13, R 4.6.1, on Hamming distances.
         let (bytes, alphabet) = encoded();
-        let panel = Panel::new(&bytes, 8, alphabet, None).expect("a valid panel");
+        let panel = SequenceSet::new(&bytes, 8, alphabet, None).expect("a valid panel");
         let value = silhouette(&panel, &WEIGHTS, &PARTITION).unwrap().unwrap();
         assert!((value - 0.981_074_279_353).abs() < 1e-9, "{value}");
     }
@@ -512,7 +547,7 @@ mod tests {
     #[test]
     fn fewer_than_two_labels_have_no_silhouette() {
         let (bytes, alphabet) = encoded();
-        let panel = Panel::new(&bytes, 8, alphabet, None).expect("a valid panel");
+        let panel = SequenceSet::new(&bytes, 8, alphabet, None).expect("a valid panel");
         assert_eq!(silhouette(&panel, &WEIGHTS, &[3; 12]).unwrap(), None);
     }
 
@@ -522,8 +557,8 @@ mod tests {
         // branch of the medoid cost rather than the `W - f_p` shortcut.
         let (bytes, alphabet) = encoded();
         let ones = vec![1.0; 8 * alphabet * alphabet];
-        let plain = Panel::new(&bytes, 8, alphabet, None).expect("a valid panel");
-        let costed = Panel::new(&bytes, 8, alphabet, Some(&ones)).expect("a valid panel");
+        let plain = SequenceSet::new(&bytes, 8, alphabet, None).expect("a valid panel");
+        let costed = SequenceSet::new(&bytes, 8, alphabet, Some(&ones)).expect("a valid panel");
         let left = silhouette(&plain, &WEIGHTS, &PARTITION).unwrap().unwrap();
         let right = silhouette(&costed, &WEIGHTS, &PARTITION).unwrap().unwrap();
         assert!((left - right).abs() < 1e-12, "{left} against {right}");
@@ -541,9 +576,9 @@ mod tests {
                 encoded.extend_from_slice(&sequence);
             }
         }
-        let panel = Panel::new(&encoded, 5, 3, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 5, 3, None).unwrap();
         let weights: Vec<f64> = (0..12).map(|i| 1.0 + f64::from(i % 6)).collect();
-        let four = Restarts::from_seed(3, 4).unwrap();
+        let four = Restarts::from_seed(Seed(3), 4).unwrap();
         let fit = kmedoids(&panel, &weights, 2, &four, 20).unwrap();
         assert!(fit.converged);
         assert_eq!(fit.labels.len(), 12);
@@ -560,9 +595,9 @@ mod tests {
         let encoded: Vec<u8> = (0..12u8)
             .flat_map(|i| [i % 3, (i / 2) % 3, i % 2])
             .collect();
-        let panel = Panel::new(&encoded, 3, 3, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 3, 3, None).unwrap();
         let weights: Vec<f64> = (0..12).map(|i| 1.0 + f64::from(i % 4)).collect();
-        let seeds = vec![5, 5 + 7919, 5 + 2 * 7919, 5 + 3 * 7919];
+        let seeds: Vec<Seed> = [5, 5 + 7919, 5 + 2 * 7919, 5 + 3 * 7919].map(Seed).to_vec();
         let all = kmedoids(
             &panel,
             &weights,
@@ -596,11 +631,11 @@ mod tests {
 
     #[test]
     fn invalid_panels_and_fits_are_refused() {
-        assert!(Panel::new(&[0, 1, 0], 0, 2, None).is_err());
-        assert!(Panel::new(&[0, 1, 0], 2, 2, None).is_err());
-        assert!(Panel::new(&[0, 3], 2, 2, None).is_err());
-        assert!(Panel::new(&[0, 1], 2, 2, Some(&[1.0; 7])).is_err());
-        let panel = Panel::new(&[0, 1, 1, 0], 2, 2, None).unwrap();
+        assert!(SequenceSet::new(&[0, 1, 0], 0, 2, None).is_err());
+        assert!(SequenceSet::new(&[0, 1, 0], 2, 2, None).is_err());
+        assert!(SequenceSet::new(&[0, 3], 2, 2, None).is_err());
+        assert!(SequenceSet::new(&[0, 1], 2, 2, Some(&[1.0; 7])).is_err());
+        let panel = SequenceSet::new(&[0, 1, 1, 0], 2, 2, None).unwrap();
         assert!(kmedoids(&panel, &[1.0, 1.0], 0, &one(), 5).is_err());
         assert!(kmedoids(&panel, &[1.0, 1.0], 3, &one(), 5).is_err());
         assert!(kmedoids(&panel, &[1.0], 1, &one(), 5).is_err());

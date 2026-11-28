@@ -6,6 +6,7 @@ Models take their data as one checked value instead of five loose arguments, err
 
 ### Breaking changes
 
+- `AfOptions` has a hidden field, so a literal ends in `..AfOptions::default()`; a new option is then not a breaking change.
 - `GlmError`, `ElasticNetError` and `MultinomError` are replaced by `epistat_glm::Error`, a non-exhaustive enum. Its variants include `Input` (wrapping `epistat_core::InputError`), `Response { row, value }`, `NotConverged`, `Aliased { column }`, `Singular`, `Separation`, `StepHalving`, `NoValidStart`, `ConstantResponse` and `Solve`. Match on `Error` or read `code()` through `epistat_core::Classify`.
 - `Glm::fit(&data)`, `ElasticNet::fit(&data)` and `Multinom::fit(&data)` take a `GlmData` or `MultinomData`, built with `GlmData::builder(x, y).weights(w).offset(o).start(s).build()?`. The five-argument forms are `fit_slices`, deprecated.
 - Penalty factors of the elastic net are the field `ElasticNet::penalty_factor` and no longer an argument of `fit`.
@@ -15,6 +16,12 @@ Models take their data as one checked value instead of five loose arguments, err
 - `Family` has three new variants, `NegativeBinomial`, `QuasiPoisson` and `QuasiBinomial`.
 - `Fit` has a new field `residual_df`.
 - The crate depends on `epistat-core` and `epistat-inference`, and its minimum supported Rust version is 1.89, up from 1.85.
+- `Glm::fit`, `Glm::fit_rows`, `Gee::fit` and the models built on them refuse a family with a link it does not take, `Error::Unsupported`: the logit, probit and complementary log-log links with the Poisson, quasi-Poisson, negative binomial, gamma and Tweedie families. `Family::supports` and `Family::canonical_link` give the table. A 0.2 caller that fitted such a pair gets an error in place of a fit.
+- A nonzero `Glm::ridge`, which spares the first column as the intercept, refuses a design whose first column is not constant with the new `Error::NotIntercept` (`glm.not_intercept`).
+- `FixedEffects::new` refuses a factor whose largest code is `absorb::MAX_CODES_PER_ROW` (4) times the input rows or more, and at least `absorb::MIN_CODE_LIMIT` (4,096), with `InputError::TooLarge`, where a raw identifier such as a personal number made it allocate a table as long as the code and abort. Code such identifiers with `epistat_core::Codes::from_labels` first.
+- `GeeFit::covariance` is the model-based covariance, which was `naive_covariance`, and the robust one is `GeeFit::robust_covariance`, which was `covariance`, as `covariance` and `robust_covariance` mean in every other fit. `standard_errors()` stays robust. A reader of `covariance` now gets the naive covariance: rename it to `robust_covariance`.
+- `Demeaned::columns`, a faer `Mat`, is private; `Demeaned::column(j)`, `n_columns` and `n_rows` read it without a copy, so no result field ties a caller to faer's version. A caller replaces `out.columns.col_as_slice(j)` by `out.column(j)`.
+- `ParkTest::standard_error` and `ClassicParkTest::standard_error` are `se`, the name every result uses for a standard error. A 0.2 caller renames the field.
 - `ordinal::BrantTest` holds its tests as `epistat_core::Test`, which `epistat_inference::wald::wald` now returns: `omnibus.statistic` and `p_value` are `Option`s and `df` is an `Option<f64>`.
 
 ### Added
@@ -22,13 +29,23 @@ Models take their data as one checked value instead of five loose arguments, err
 - `GlmData`, `GeeData`, `OrdinalData` and `MultinomData`, with builders, which check lengths, finiteness and weights once.
 - `Glm::linear_predictor` and `Glm::predict`, `Fit::full_rank`, which returns the coefficients or an error when a column is aliased or the fit did not converge, and `Link::inverse_and_derivative`.
 - `NegBin` and `NegBinFit`, the negative binomial model with an estimated or fixed `theta` (`ThetaRule`), and the quasi-Poisson and quasi-binomial families.
-- `robust_covariance` and `SandwichType`, sandwich covariances of a fit, and `risk_regression` with `RiskScale`, risk ratios by a Poisson model with a log link and risk differences by a binomial model with an identity link.
+- `robust_covariance` and `SandwichType` (`Unadjusted`, `Hc1`, `Hc3`, `ClusterCount`, named by the factor computed, with a table against `sandwich::vcovHC`, `vcovCL` and Stata; `Hc0` and `Cr1` are constants for the first and last), sandwich covariances of a fit, and `risk_regression` with `RiskScale`, risk ratios by a Poisson model with a log link and risk differences by a binomial model with an identity link.
 - `between_within`, the within-family estimator.
 - `Gee`, `GeeFit`, `Correlation`, `Association` and `RobustVariance`, generalised estimating equations with four working correlations.
 - `Ordinal`, `OrdinalFit` and `OrdinalLink`, ordinal regression with partial proportional odds, and `brant`, the Brant test.
 - `attributable::attributable_logistic`, attributable fractions from logistic models, with `Design`, `IntervalScale` and `AfOptions`.
 - `Glm::fit_rows`, `Rows`, `RowsFit` and `Block`, models fitted to rows formed block by block, with the same bits as `Glm::fit` on the matrix those rows make.
 - `Feols`, `FeolsFit`, `FixedEffects`, `Absorb`, `Demeaned` and `FixedEffectValues`, least squares with absorbed fixed effects solved by conjugate gradients, with the covariances of `Vcov`, `Ssc`, `KFixef` and `GDf`.
+- `Tidy` for `Fit`: the coefficient table of `epistat_stats::coefficients` with the fit's column names, on the scale of its link (log odds, log risk, log rate or log mean ratios, so `exp()` gives the ratios), referred to t on the residual degrees of freedom when the dispersion is estimated, as `summary.glm`; and `glance` with the deviance, residual degrees of freedom, iterations and convergence. `Fit::glance_with(&data)` adds R's `logLik`, `AIC` and `BIC` for the Gaussian, binomial and Poisson families.
+- `GlmDataBuilder::case_weights(CaseWeights)` and `GlmData::weight_kind`. `Glm::fit` counts frequency weights as repeated rows, so the residual degrees of freedom are `sum(w) - rank` and the dispersion, standard errors and likelihood are those of the expanded data; under sampling weights the fit's `covariance` is undefined, `Tidy` refuses a model-based table and defaults to the robust one, and `Fit::sandwich` gives the standard errors. `NegBin`, `ElasticNet` and `attributable_logistic` refuse the two new kinds with `Error::Unsupported`. `weights(&[f64])` keeps its meaning of prior weights; `Fit::weight_kind` reports the kind.
+- `.names(&[..])` on the builders of `GlmData`, `GeeData`, `OrdinalData` and `MultinomData`, checked to be one per column and distinct, and `Fit::names`, `Fit::position` and `Fit::coefficient(name)`.
+- `Fit::sandwich(&data, clusters, kind)` and `Fit::robust_coefficients`, the sandwich from the fit's own family and link, refusing data whose linear predictor or deviance differ from the fit's with the new `Error::OtherData` (`glm.other_data`); `robust_covariance` took the model and data again and checked only their lengths.
+- `Fit::require_converged`, `Fit::model` and `Fit::n_used`; `Fit` is `#[must_use]` with a message naming `converged`.
+- `Tidy` for `GeeFit` (robust by default, as `geeglm`), `NegBinFit` (AIC counting `theta`, as `glm.nb`), `OrdinalFit` (thresholds, coefficients and category-specific terms in the covariance's order), `MultinomFit` (terms `class:column`), `FeolsFit` (the iid covariance on `n - K` degrees of freedom) and `ElasticNetFit` (coefficients without standard errors). The fits keep the names of their data's columns.
+- `require_converged` on `GeeFit`, `NegBinFit`, `OrdinalFit`, `MultinomFit`, `ElasticNetFit` and `RowsFit`, each `#[must_use]` with a message naming `converged`.
+- `ElasticNet` implements `Default` (the Gaussian lasso without a penalty) for struct literals that name `lambda` and `alpha`, and `ElasticNet::lasso` and `ElasticNet::ridge` take one number each; `ElasticNet::new(family, lambda, alpha)` remains, and its two numbers swap without an error. Its documentation names the defaults that differ from glmnet: no standardisation, no response scaling, penalty factors not rescaled, `lambda` per observation.
+- `Mat`, `MatRef` and `from_columns` re-exported from `epistat-linalg`, so a caller needs no other crate to build a design.
+- `FeolsFit::residuals_by_row`, the residuals at the input rows with `None` where a row did not enter.
 - `expit`, re-exported from `epistat_stats::logistic`.
 - `Error`, which implements `Classify`.
 

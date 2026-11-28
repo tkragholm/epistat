@@ -65,7 +65,7 @@ pub struct ParkTest {
     /// The estimated power `λ` of the mean in the variance function.
     pub power: f64,
     /// The model-based standard error of `power`, with the Pearson dispersion.
-    pub standard_error: f64,
+    pub se: f64,
     /// The rows used.
     pub rows: usize,
     /// Whether the gamma fit converged within its iteration limit.
@@ -83,7 +83,7 @@ pub struct ClassicParkTest {
     /// The slope, the estimate of the power `λ`.
     pub power: f64,
     /// The least-squares standard error of the slope.
-    pub standard_error: f64,
+    pub se: f64,
     /// The rows used.
     pub rows: usize,
 }
@@ -146,7 +146,7 @@ pub fn modified_park_test_with(
     };
     let data = GlmData::from_parts(design.as_ref(), &squared, prior.as_deref(), None, None)?;
     let fit = model.fit(&data)?;
-    let (Some(intercept), Some(power), Some(Some(standard_error))) = (
+    let (Some(intercept), Some(power), Some(Some(se))) = (
         fit.coefficients[0],
         fit.coefficients[1],
         fit.standard_errors().get(1).copied(),
@@ -156,7 +156,7 @@ pub fn modified_park_test_with(
     Ok(Some(ParkTest {
         intercept,
         power,
-        standard_error,
+        se,
         rows: rows.len(),
         converged: fit.converged,
         iterations: fit.iterations,
@@ -214,7 +214,7 @@ pub fn classic_park_test(
     Ok(Some(ClassicParkTest {
         intercept,
         power,
-        standard_error: (rss / (n - 2.0) / sxx).sqrt(),
+        se: (rss / (n - 2.0) / sxx).sqrt(),
         rows: rows.len(),
     }))
 }

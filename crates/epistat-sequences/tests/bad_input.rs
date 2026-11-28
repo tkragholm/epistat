@@ -8,7 +8,7 @@
 use epistat_core::{Bootstrap, Seed};
 use epistat_sequences::positionwise::{self, silhouette};
 use epistat_sequences::{
-    Distance, FitSettings, NullModel, Panel, Restarts, condensed, fit_typology, indel_for,
+    Distance, FitSettings, NullModel, Restarts, SequenceSet, condensed, fit_typology, indel_for,
     null_sequences, null_silhouettes, partition_agreement, refit_agreements, substitution_costs,
     transition_costs,
 };
@@ -18,8 +18,8 @@ const ENCODED: [u8; 20] = [0, 1, 2, 0, 1, 1, 2, 0, 0, 2, 2, 1, 0, 0, 1, 0, 2, 1,
 const WEIGHTS: [f64; 5] = [1.0, 2.0, 3.0, 4.0, 5.0];
 const LABELS: [u32; 5] = [0, 1, 0, 1, 1];
 
-fn panel() -> Panel<'static> {
-    Panel::new(&ENCODED, 4, 3, None).unwrap()
+fn panel() -> SequenceSet<'static> {
+    SequenceSet::new(&ENCODED, 4, 3, None).unwrap()
 }
 
 /// The code of each kind of bad weight column.
@@ -42,10 +42,9 @@ fn length_only(bad: BadInput) -> Option<Vec<f64>> {
 
 fn settings(distance: Distance) -> FitSettings {
     FitSettings {
-        distance,
-        k: 2,
         restarts: 2,
         max_iterations: 10,
+        ..FitSettings::new(distance, 2)
     }
 }
 
@@ -54,11 +53,11 @@ fn weights_of_a_typology_are_checked() {
     let panel = panel();
     for distance in [
         Distance::Hamming,
-        Distance::DynamicHamming,
-        Distance::OptimalMatching,
+        Distance::dynamic_hamming(),
+        Distance::optimal_matching(),
     ] {
         assert_rejects_bad_input_with_codes("fit_typology", code, |bad| {
-            weights(bad).map(|w| fit_typology(&panel, &w, settings(distance), 1))
+            weights(bad).map(|w| fit_typology(&panel, &w, &settings(distance.clone()), Seed(1)))
         });
         assert_rejects_bad_input_with_codes("null_silhouettes", code, |bad| {
             weights(bad).map(|w| {
@@ -66,7 +65,7 @@ fn weights_of_a_typology_are_checked() {
                     &panel,
                     &w,
                     NullModel::StateIndependence,
-                    settings(distance),
+                    &settings(distance.clone()),
                     Bootstrap::new(2, Seed(1)),
                 )
             })
@@ -84,13 +83,13 @@ fn weights_of_the_replicate_loops_are_checked() {
                 &w,
                 &WEIGHTS,
                 &LABELS,
-                settings(Distance::Hamming),
-                1,
+                &settings(Distance::Hamming),
+                Seed(1),
             )
         })
     });
     assert_rejects_bad_input_with_codes("null_sequences", code, |bad| {
-        weights(bad).map(|w| null_sequences(&panel, &w, NullModel::FirstOrderMarkov, 1))
+        weights(bad).map(|w| null_sequences(&panel, &w, NullModel::FirstOrderMarkov, Seed(1)))
     });
     assert_rejects_bad_input_with_codes("partition_agreement", code, |bad| {
         weights(bad).map(|w| partition_agreement(&LABELS, &LABELS, &w))
@@ -100,7 +99,7 @@ fn weights_of_the_replicate_loops_are_checked() {
 #[test]
 fn weights_of_a_position_wise_fit_are_checked() {
     let panel = panel();
-    let restarts = Restarts::from_seed(1, 2).unwrap();
+    let restarts = Restarts::from_seed(Seed(1), 2).unwrap();
     assert_rejects_bad_input_with_codes("positionwise::kmedoids", code, |bad| {
         weights(bad).map(|w| positionwise::kmedoids(&panel, &w, 2, &restarts, 10))
     });
@@ -129,12 +128,16 @@ fn weights_of_the_cost_helpers_are_checked() {
 #[test]
 fn a_panel_refuses_a_ragged_or_empty_shape() {
     use epistat_core::Classify;
-    let code = |result: Result<Panel<'_>, epistat_sequences::Error>| result.err().map(|e| e.code());
+    let code =
+        |result: Result<SequenceSet<'_>, epistat_sequences::Error>| result.err().map(|e| e.code());
     assert_eq!(
-        code(Panel::new(&ENCODED[..19], 4, 3, None)),
+        code(SequenceSet::new(&ENCODED[..19], 4, 3, None)),
         Some("sequences.ragged")
     );
-    assert_eq!(code(Panel::new(&ENCODED, 0, 3, None)), Some("input.domain"));
+    assert_eq!(
+        code(SequenceSet::new(&ENCODED, 0, 3, None)),
+        Some("input.domain")
+    );
     assert_eq!(
         Distance::named("lcs").unwrap_err().code(),
         "sequences.unknown_distance"

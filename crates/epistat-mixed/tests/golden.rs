@@ -14,6 +14,7 @@ mod common;
 use common::{simulate, view};
 use epistat_core::Covariance;
 use epistat_glm::{Family, Link};
+use epistat_mixed::Nodes;
 use epistat_mixed::{Criterion, Glmm, Lmm};
 use epistat_testkit::Fingerprint;
 
@@ -128,10 +129,10 @@ fn mixed_model_bits_are_recorded() {
                 )
                 .unwrap();
             let name = format!("lmm/{label}/{shape}");
-            check(&format!("{name}/beta"), &fit.beta);
+            check(&format!("{name}/beta"), &fit.coefficients);
             check(
                 &format!("{name}/beta_covariance"),
-                &entries(&fit.beta_covariance),
+                &entries(&fit.covariance),
             );
             check(&format!("{name}/theta"), &fit.theta);
             check(
@@ -148,7 +149,7 @@ fn mixed_model_bits_are_recorded() {
     ] {
         let d = simulate(700, kind, 22);
         for nodes in [1, 9] {
-            let fit = Glmm::new(family, link, nodes)
+            let fit = Glmm::new(family, link, Nodes::Adaptive(nodes))
                 .fit(
                     &view(
                         d.x.as_ref(),
@@ -162,10 +163,10 @@ fn mixed_model_bits_are_recorded() {
                 )
                 .unwrap();
             let name = format!("glmm/{kind}/{nodes}");
-            check(&format!("{name}/beta"), &fit.beta);
+            check(&format!("{name}/beta"), &fit.coefficients);
             check(
                 &format!("{name}/beta_covariance"),
-                &entries(fit.beta_covariance.as_ref().unwrap()),
+                &entries(&fit.covariance),
             );
             check(
                 &format!("{name}/theta se loglik"),

@@ -147,9 +147,9 @@ fn compare(got: &LmmFit, want: &Report) -> [f64; 8] {
     [
         deviation(&[got.criterion], &[want.criterion]),
         deviation(&[got.log_likelihood], &[want.log_lik]),
-        deviation(&got.beta, &want.beta),
+        deviation(&got.coefficients, &want.beta),
         deviation(&[got.sigma], &[want.sigma]),
-        deviation(&entries(&got.beta_covariance), &want.vcov),
+        deviation(&entries(&got.covariance), &want.vcov),
         deviation(&entries(&got.random_covariance), &want.random_cov),
         deviation(&got.modes, &want.modes),
         deviation(&got.mode_covariances, &want.mode_cov),
