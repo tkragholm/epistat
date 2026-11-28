@@ -26,6 +26,7 @@ Models take their data as one checked value instead of five loose arguments, err
 
 ### Added
 
+- `epistat_glm::prelude`, a compiled example and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 - `GlmData`, `GeeData`, `OrdinalData` and `MultinomData`, with builders, which check lengths, finiteness and weights once.
 - `Glm::linear_predictor` and `Glm::predict`, `Fit::full_rank`, which returns the coefficients or an error when a column is aliased or the fit did not converge, and `Link::inverse_and_derivative`.
 - `NegBin` and `NegBinFit`, the negative binomial model with an estimated or fixed `theta` (`ThetaRule`), and the quasi-Poisson and quasi-binomial families.
