@@ -46,6 +46,10 @@ pub use tolerance::{
     Tolerance, assert_close, assert_close_to, assert_within_standard_errors, ulps_apart,
 };
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::Classify;
+
 /// Every public name, for `use epistat_testkit::prelude::*;`.
 ///
 /// ```

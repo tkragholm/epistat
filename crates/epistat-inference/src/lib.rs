@@ -110,8 +110,13 @@ pub use clusters::Clusters;
 pub use influence::{ClusterRule, Influence, InfluenceScale, KeyedBy, Keys};
 pub use input::CovarianceInput;
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_linalg::basis::Basis;
+pub use epistat_linalg::{Attempt, Error as LinalgError, Mat, MatRef};
+
 use epistat_core::check;
-use epistat_core::{Classify, ErrorKind, InputError};
 
 /// The ways an inference routine can refuse its input or fail.
 ///

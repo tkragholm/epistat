@@ -127,6 +127,10 @@ pub use factor::{
 pub use faer::linalg::matmul::matmul;
 pub use faer::{Accum, Col, Mat, MatMut, MatRef, Par, Side, get_global_parallelism, mat};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+
 /// The error of the products over a design under its name in 0.3.
 #[doc(hidden)]
 #[deprecated(

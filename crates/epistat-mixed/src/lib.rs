@@ -79,6 +79,13 @@ pub use error::Error;
 pub use glmm::{Glmm, GlmmFit, Nodes};
 pub use lmm::{Convergence, Criterion, Lmm, LmmFit};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, Glance, InputError};
+pub use epistat_glm::Error as GlmError;
+pub use epistat_linalg::Error as LinalgError;
+pub use epistat_stats::Error as StatsError;
+
 /// The names a first program needs: the data view and its builder, the two
 /// models and their fits, and the `epistat_core` types their signatures use.
 ///

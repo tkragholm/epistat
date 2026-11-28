@@ -189,6 +189,13 @@ pub use pool::{Analysis, Dfcom, VectorAnalysis};
 pub use spec::{ImputeOptions, ImputeSpec, MatchType, Method, PassiveFn};
 pub use survival::{Ties, nelson_aalen};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_glm::Error as GlmError;
+pub use epistat_inference::Error as InferenceError;
+pub use epistat_rng::Error as RngError;
+
 /// The names a first program needs: the data and its builders, the options
 /// and the models of an imputation, the call and its result, the pooling and
 /// the pooled results.

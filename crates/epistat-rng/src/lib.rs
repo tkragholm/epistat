@@ -153,6 +153,10 @@ mod error;
 use epistat_core::Bootstrap;
 pub use error::Error;
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+
 /// The error of the draws that take parameters, under its name in 0.1.
 #[doc(hidden)]
 #[deprecated(since = "0.2.0", note = "use `epistat_rng::Error`; removed in 0.3.0")]

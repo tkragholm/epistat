@@ -126,6 +126,13 @@ pub use negbin::{NegBin, NegBinFit, ThetaRule};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use robust::{RiskFit, RiskScale, SandwichType, risk_regression, robust_covariance};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, Estimate, Glance, InputError, Test, WeightKind};
+pub use epistat_inference::{Clusters, Error as InferenceError};
+pub use epistat_linalg::{Error as LinalgError, MatMut};
+pub use epistat_stats::Error as StatsError;
+
 /// The error type of epistat-glm 0.2.
 #[doc(hidden)]
 #[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]

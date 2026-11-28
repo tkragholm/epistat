@@ -165,6 +165,13 @@ pub use person_time::{
 pub use relations::connected_components;
 pub use spans::{MergedSpans, merge_sorted_spans};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{
+    Classify, Coefficients, ErrorKind, Glance, InputError, Level, VarianceKind,
+};
+pub use epistat_optim::Error as OptimError;
+
 /// The names a first program uses: the modules, the date type, the age
 /// rules, the interval and cut functions, and the price index table.
 ///

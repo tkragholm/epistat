@@ -89,6 +89,10 @@ pub mod weighted;
 pub use error::Error;
 pub use wald::{coefficients, wald};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, Covariance, EffectScale, ErrorKind, InputError, VarianceKind};
+
 /// The names a first program uses, for `use epistat_stats::prelude::*;`.
 ///
 /// ```

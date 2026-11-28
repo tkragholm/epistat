@@ -101,6 +101,10 @@ pub mod tables;
 pub use error::Error;
 pub use tables::{Counts2x2, PersonTime, PersonTime2};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+
 /// The names a first program uses: the tables, the modules of measures, the
 /// options and result types of the main functions, and the `epistat_core`
 /// types their signatures take.

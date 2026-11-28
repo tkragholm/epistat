@@ -172,6 +172,10 @@ pub use validation::{
     null_silhouettes, partition_agreement, refit_agreements, substitution_costs, transition_costs,
 };
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+
 /// What one seeding and its alternating loop settle.
 ///
 /// Both fits return the best of several of these, and the selection between

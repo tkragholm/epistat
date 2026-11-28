@@ -79,6 +79,10 @@ pub mod simplex;
 pub use error::Error;
 pub use termination::Termination;
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+
 /// The names a first program uses, for `use epistat_optim::prelude::*;`.
 ///
 /// ```
