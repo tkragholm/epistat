@@ -135,6 +135,9 @@
 //! | `summary(m, interactions = TRUE, addlvariables = ~z)` | [`BalanceOptions`] `terms` and `covariates` |
 //! | `cobalt::bal.tab(m, thresholds = c(m = .1), binary = "raw")` | [`BalanceOptions`] with [`Thresholds`] and [`BinaryDifference::Raw`], then [`Balance::threshold_checks`] |
 //! | `Epi::ccwc(entry, exit, fail, controls, match)` | [`risk_set::match_cases`]: `index_date` is `fail`, the ratio is `controls`, the exact keys of a [`risk_set::Pass`] are `match` |
+//! | `marginaleffects::avg_comparisons(lm(y ~ treat * x, md, weights), vcov = ~subclass)` after `match.data(m)` | [`effects::estimate_effects`] on [`effects::MatchedSample::from_matched`] |
+//! | `rbounds::psens(y_treated, y_control, Gamma)` on the matched pairs | [`sensitivity::wilcoxon_bounds`] on [`sensitivity::matched_sets_from`] |
+//! | `MatchThem::matchthem()` and `mice::pool()` of the effects | the door on each completed set and [`imputation::pooled_from_matched`] |
 //!
 //! ## Defaults
 //!
@@ -565,3 +568,7 @@ pub mod prelude {
     };
     pub use epistat_core::Estimand;
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

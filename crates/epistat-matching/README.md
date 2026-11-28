@@ -32,99 +32,105 @@ since 1970-01-01 as Arrow's `Date32` and polars hold them,
 
 Treatment-group matching, as `matchit()`:
 
-```rust,ignore
+```rust
 use epistat_matching::prelude::*;
 use epistat_matching::treatment::{Method, Nearest};
 
-// Twelve units, four of them treated.
-let ids: Vec<String> = (1..=12).map(|i| format!("u{i:02}")).collect();
-let treat: Vec<bool> = (0..12).map(|i| i < 4).collect();
-let age = [30.0, 42.0, 25.0, 51.0, 28.0, 33.0, 45.0, 22.0, 39.0, 60.0, 31.0, 48.0];
-let sex = ["f", "m", "f", "m", "f", "m", "m", "f", "f", "m", "f", "m"];
-let data = TreatmentData::builder(&ids, &treat)
-    .numeric("age", &age[..])
-    .categorical("sex", &sex[..])
-    .build()?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Twelve units, four of them treated.
+    let ids: Vec<String> = (1..=12).map(|i| format!("u{i:02}")).collect();
+    let treat: Vec<bool> = (0..12).map(|i| i < 4).collect();
+    let age = [30.0, 42.0, 25.0, 51.0, 28.0, 33.0, 45.0, 22.0, 39.0, 60.0, 31.0, 48.0];
+    let sex = ["f", "m", "f", "m", "f", "m", "m", "f", "f", "m", "f", "m"];
+    let data = TreatmentData::builder(&ids, &treat)
+        .numeric("age", &age[..])
+        .categorical("sex", &sex[..])
+        .build()?;
 
-// matchit(treat ~ age + sex, data): 1:1 nearest neighbour on a logistic
-// propensity score, for the ATT, without replacement.
-let m = treatment::match_groups(&data, &treatment::Options::default())?;
-println!("{m}");
+    // matchit(treat ~ age + sex, data): 1:1 nearest neighbour on a logistic
+    // propensity score, for the ATT, without replacement.
+    let m = treatment::match_groups(&data, &treatment::Options::default())?;
+    println!("{m}");
 
-// summary(m)
-let balance = m.balance(&data, &BalanceOptions::default())?;
-println!("{balance}");
+    // summary(m)
+    let balance = m.balance(&data, &BalanceOptions::default())?;
+    println!("{balance}");
 
-// matchit(..., ratio = 2, replace = TRUE, caliper = 0.5, exact = ~sex)
-let m2 = treatment::match_groups(
-    &data,
-    &treatment::Options {
-        method: Method::Nearest(Nearest {
-            ratio: 2,
-            replace: true,
-            caliper: Some(Caliper::Sd(0.5)),
-            ..Nearest::default()
-        }),
-        constraints: vec![Constraint::exact("sex")],
-        ..treatment::Options::default()
-    },
-)?;
+    // matchit(..., ratio = 2, replace = TRUE, caliper = 0.5, exact = ~sex)
+    let m2 = treatment::match_groups(
+        &data,
+        &treatment::Options {
+            method: Method::Nearest(Nearest {
+                ratio: 2,
+                replace: true,
+                caliper: Some(Caliper::Sd(0.5)),
+                ..Nearest::default()
+            }),
+            constraints: vec![Constraint::exact("sex")],
+            ..treatment::Options::default()
+        },
+    )?;
 
-// match_data(m2) and get_matches(m2), written with the caller's ids.
-let mut csv = Vec::new();
-m2.unit_table().write_csv(&mut csv, &ids)?;
-m2.long_table().write_csv(&mut csv, &ids)?;
+    // match_data(m2) and get_matches(m2), written with the caller's ids.
+    let mut csv = Vec::new();
+    m2.unit_table().write_csv(&mut csv, &ids)?;
+    m2.long_table().write_csv(&mut csv, &ids)?;
+    Ok(())
+}
 ```
 
 Risk-set matching, as `ccwc()`, with a second pass for the cases the first
 leaves unmatched:
 
-```rust,ignore
+```rust
 use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{Pass, Ratio};
 
-// Two cases, c1 and c2, and twelve others; days since 1970-01-01.
-let ids: Vec<String> = (0..14)
-    .map(|i| if i < 2 { format!("c{}", i + 1) } else { format!("p{i:02}") })
-    .collect();
-let birth: Vec<i64> = (0..14).map(|i| 14_610 + i % 5).collect();
-let diagnosis: Vec<Option<i64>> = (0..14).map(|i| (i < 2).then_some(15_500)).collect();
-let emigration: Vec<Option<i64>> = vec![None; 14];
-let sex = vec!["F"; 14];
-// c2's municipality has no one else, so c2 is matched in its region.
-let municipality: Vec<&str> = (0..14)
-    .map(|i| match i { 0 | 2..=4 => "101", 1 => "102", _ => "103" })
-    .collect();
-let region = vec!["R1"; 14];
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Two cases, c1 and c2, and twelve others; days since 1970-01-01.
+    let ids: Vec<String> = (0..14)
+        .map(|i| if i < 2 { format!("c{}", i + 1) } else { format!("p{i:02}") })
+        .collect();
+    let birth: Vec<i64> = (0..14).map(|i| 14_610 + i % 5).collect();
+    let diagnosis: Vec<Option<i64>> = (0..14).map(|i| (i < 2).then_some(15_500)).collect();
+    let emigration: Vec<Option<i64>> = vec![None; 14];
+    let sex = vec!["F"; 14];
+    // c2's municipality has no one else, so c2 is matched in its region.
+    let municipality: Vec<&str> = (0..14)
+        .map(|i| match i { 0 | 2..=4 => "101", 1 => "102", _ => "103" })
+        .collect();
+    let region = vec!["R1"; 14];
 
-let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth))
-    .index_date(DateCol::unix_days(&diagnosis))
-    .residence(Residence::until_emigration(DateCol::unix_days(&emigration)))
-    .categorical("sex", &sex)
-    .categorical("municipality", &municipality)
-    .categorical("region", &region)
-    .build()?;
+    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth))
+        .index_date(DateCol::unix_days(&diagnosis))
+        .residence(Residence::until_emigration(DateCol::unix_days(&emigration)))
+        .categorical("sex", &sex)
+        .categorical("municipality", &municipality)
+        .categorical("region", &region)
+        .build()?;
 
-// Up to 4 controls of the same sex born within 30 days, in the case's
-// municipality and then in its region; no control drawn twice.
-let options = risk_set::Options {
-    passes: vec![
-        Pass::new("municipality", ["sex", "municipality"]),
-        Pass::new("region", ["sex", "region"]),
-    ],
-    constraints: vec![Constraint::birth_window(30)],
-    ..risk_set::Options::new(20_261_128, Ratio::up_to(4)?)
-};
-let matched = risk_set::match_cases(&cohort, &options)?;
-println!("{matched}");
-let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
-assert_eq!(sizes, [3, 4]);
+    // Up to 4 controls of the same sex born within 30 days, in the case's
+    // municipality and then in its region; no control drawn twice.
+    let options = risk_set::Options {
+        passes: vec![
+            Pass::new("municipality", ["sex", "municipality"]),
+            Pass::new("region", ["sex", "region"]),
+        ],
+        constraints: vec![Constraint::birth_window(30)],
+        ..risk_set::Options::new(20_261_128, Ratio::up_to(4)?)
+    };
+    let matched = risk_set::match_cases(&cohort, &options)?;
+    println!("{matched}");
+    let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
+    assert_eq!(sizes, [3, 4]);
 
-let balance = matched.balance(&cohort, &BalanceOptions::default())?;
-println!("{balance}");
+    let balance = matched.balance(&cohort, &BalanceOptions::default())?;
+    println!("{balance}");
+    Ok(())
+}
 ```
 
-The examples are those of the crate page, where they run as doctests.
+The examples are those of the crate page; both run as doctests.
 The options of both doors are plain structs with serde, so a binding to R
 or Python reads them from a configuration and an unknown key is an error.
 The crate page has the defaults of each door and a table from MatchIt's
