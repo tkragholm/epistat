@@ -7,8 +7,9 @@
 //! types, scores the fit and checks it against data that contain no types.
 //!
 //! Sequences arrive rank-encoded: each state is a `u8` rank in the alphabet,
-//! and a set of sequences is one flat slice. Every sequence carries a weight,
-//! for example the number of people who share it.
+//! and a [`SequenceSet`] is one flat slice. An [`Alphabet`] turns state labels
+//! into those ranks and a fitted medoid back into labels. Every sequence
+//! carries a weight, for example the number of people who share it.
 //!
 //! # Two families of distance
 //!
@@ -107,6 +108,7 @@
 //!    J R Stat Soc Ser A. 2016;179(2):481-511. doi:10.1111/rssa.12125
 #![warn(missing_docs)]
 
+pub mod alphabet;
 mod costs;
 mod error;
 mod fit;
@@ -117,6 +119,7 @@ mod restarts;
 pub mod silhouette;
 pub mod validation;
 
+pub use alphabet::Alphabet;
 pub use costs::{Costs, OmCosts};
 pub use error::Error;
 

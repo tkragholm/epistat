@@ -85,8 +85,8 @@ use crate::{Attempt, Error, Restarts};
 /// over them.
 ///
 /// The sequences are borrowed, one after another in one slice; each symbol is
-/// a `u8` rank below the alphabet size. TraMineR's `seqdef` builds the same object in
-/// R.
+/// a `u8` rank below the alphabet size, which [`Alphabet`](crate::Alphabet)
+/// makes from state labels. TraMineR's `seqdef` builds the same object in R.
 ///
 /// ```
 /// use epistat_sequences::SequenceSet;
