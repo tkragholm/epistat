@@ -23,6 +23,8 @@ First release of `epistat-mixed`: linear and generalised linear mixed models wit
 - `quadrature`: Gauss-Hermite rules for the standard normal density, as `lme4::GHrule`.
 - Results do not depend on the number of threads.
 - Not included: several grouping factors, nested or crossed random effects, random slopes in generalised models, other families and links, and standard errors of the variance components of linear models.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
+- Each error variant's documentation starts with its code, and a test checks that every code is named.
 
 ### Results
 

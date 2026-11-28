@@ -19,6 +19,9 @@ First release. The crate holds the epidemiological measures and sensitivity anal
 - `balance`, standardised mean differences, variance ratios, eCDF and eQQ distances, and Cramer's V, with weighted forms. `smd` takes each group as `Moments { mean, variance }`, with `Moments::from_sd` for a standard deviation, so a standard deviation cannot be passed where a variance is read.
 - `tables`, the `Counts2x2`, `PersonTime` and `PersonTime2` tables every measure starts from.
 - `Error`, one error type with stable codes that implements `epistat_core::Classify`. Bad input is reported as `Error::Input` with the row where there is one.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
+- Each error variant's documentation starts with its code, and a test checks that every code is named.
+- `rosenbaum::MScore` has a hidden field, so a literal ends in `..MScore::default()`.
 
 ### Changed
 

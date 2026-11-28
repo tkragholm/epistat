@@ -19,6 +19,8 @@ First release of `epistat-impute`: multiple imputation by chained equations as R
 - Every draw comes from an `epistat-rng` stream seeded by chain, iteration, column and row, so the imputed values are the same on any number of threads.
 - `Error`, the one error of the crate, with the shared `InputError` for invalid input and a stable code for every variant through `Classify`.
 - Not included: ordered logistic imputation, post-processing, multivariate blocks and substantive-model-compatible imputation.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
+- Each error variant's documentation starts with its code, and a test checks that every code is named.
 
 ### Results
 

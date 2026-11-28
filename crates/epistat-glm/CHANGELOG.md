@@ -23,6 +23,7 @@ Models take their data as one checked value instead of five loose arguments, err
 - `Demeaned::columns`, a faer `Mat`, is private; `Demeaned::column(j)`, `n_columns` and `n_rows` read it without a copy, so no result field ties a caller to faer's version. A caller replaces `out.columns.col_as_slice(j)` by `out.column(j)`.
 - `ParkTest::standard_error` and `ClassicParkTest::standard_error` are `se`, the name every result uses for a standard error. A 0.2 caller renames the field.
 - `ordinal::BrantTest` holds its tests as `epistat_core::Test`, which `epistat_inference::wald::wald` now returns: `omnibus.statistic` and `p_value` are `Option`s and `df` is an `Option<f64>`.
+- `feols::Ssc` has a hidden field, so a literal ends in `..Default::default()`; a new option is then not a breaking change.
 
 ### Added
 
@@ -49,6 +50,8 @@ Models take their data as one checked value instead of five loose arguments, err
 - `FeolsFit::residuals_by_row`, the residuals at the input rows with `None` where a row did not enter.
 - `expit`, re-exported from `epistat_stats::logistic`.
 - `Error`, which implements `Classify`.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
+- Each error variant's documentation starts with its code, such as `glm.separation`, and a test checks that every code is named.
 
 ### Deprecated
 
@@ -58,6 +61,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `Glm::fit_slices`, use `GlmData::builder` and `Glm::fit`.
 - `ElasticNet::fit_slices`, use `GlmData::builder`, set `ElasticNet::penalty_factor` and call `ElasticNet::fit`.
 - `Multinom::fit_slices`, use `MultinomData::builder` and `Multinom::fit`.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Results
 

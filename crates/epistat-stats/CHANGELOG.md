@@ -26,10 +26,12 @@ The distribution functions move into a `dist` module, the epidemiological method
 - The free functions the objects need: `isf` in `normal`, `t`, `chi_square`, `f`, `gamma`, `beta`, `poisson` and `binomial`; densities `t::pdf`, `chi_square::pdf`, `f::pdf`, `gamma::pdf` and `beta::pdf` with their logs (and `normal::ln_pdf`); `f::cdf`, `beta::sf` and `normal::ln_sf`; `poisson::quantile`, `poisson::ln_pmf`, `binomial::quantile` and `binomial::ln_pmf`; and `normal::two_sided_p` and `t::two_sided_p`. The discrete quantiles agree with `qpois` and `qbinom` on every case tested.
 - `weighted::try_mean` and `weighted::try_variance`, the weighted mean and variance of weights given as `epistat_core::CaseWeights`, checked where they were built, with the reason when there is none, and `weighted::ROUNDING_LIMIT`. `Error` has the variants `FixedPointRounding` and `FixedPointOverflow` for the mean and `NonPositiveDivisor` (code `stats.non_positive_divisor`) for a variance whose weights leave no spread. `mean` and `variance` keep their slice of weights and check it the same way.
 - A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
 
 ### Changed
 
 - `mcmc::autocorrelation`, `effective_sample_size` and `split_rhat`, `quantile::weighted_type1`, and the weighted balance statistics sum over eight fixed lanes. See Results.
+- Each error variant's documentation starts with its code, and a test checks that every code is named.
 
 ### Deprecated
 
@@ -44,6 +46,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `cluster::KMeansError`, use `epistat_stats::Error`.
 - `weighted::mean` and `weighted::variance`, which take the weights as a bare slice and return `None` without a reason, use `weighted::try_mean` and `weighted::try_variance` with `epistat_core::CaseWeights`. The bits are the same.
 - Everything in `balance`, `decomposition`, `evalue`, `rosenbaum`, `signed_rank` and `standardisation` has moved to the same module name in `epistat-epi`. The deprecation note on each item gives its new path.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Fixed
 
