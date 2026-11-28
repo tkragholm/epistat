@@ -49,9 +49,9 @@ fn modified_test_matches_r_glm() {
         eprintln!(
             "{label}: power {:e}, se {:e}",
             (got.power - c.coefficients[1]).abs() / c.coefficients[1].abs(),
-            (got.standard_error - c.se[1]).abs() / c.se[1]
+            (got.se - c.se[1]).abs() / c.se[1]
         );
-        assert_close(&[got.standard_error], &c.se[1..], close);
+        assert_close(&[got.se], &c.se[1..], close);
 
         let controls = Glm {
             tolerance: 1e-14,
@@ -66,7 +66,7 @@ fn modified_test_matches_r_glm() {
             &c.tight_coefficients,
             close,
         );
-        assert_close(&[tight.standard_error], &c.tight_se[1..], close);
+        assert_close(&[tight.se], &c.tight_se[1..], close);
     }
 }
 
@@ -76,7 +76,7 @@ fn classic_test_matches_r_lm() {
         let got = classic_park_test(&c.fitted, &c.y).unwrap().unwrap();
         let close = Tolerance::exact().rel(1e-11);
         assert_close(&[got.intercept, got.power], &c.classic_coefficients, close);
-        assert_close(&[got.standard_error], &c.classic_se[1..], close);
+        assert_close(&[got.se], &c.classic_se[1..], close);
     }
 }
 

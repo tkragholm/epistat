@@ -6,12 +6,13 @@ mod common;
 use common::{simulate, view};
 use epistat_core::Covariance;
 use epistat_glm::{Family, Link};
+use epistat_mixed::Nodes;
 use epistat_mixed::{Criterion, Glmm, GlmmFit, Lmm, LmmFit};
 use epistat_testkit::assert_same_on_threads;
 
 fn lmm_values(fit: &LmmFit) -> Vec<f64> {
-    let mut v = fit.beta.clone();
-    v.extend(entries(&fit.beta_covariance));
+    let mut v = fit.coefficients.clone();
+    v.extend(entries(&fit.covariance));
     v.extend(&fit.theta);
     v.extend(entries(&fit.random_covariance));
     v.extend([fit.sigma, fit.criterion]);
@@ -21,8 +22,8 @@ fn lmm_values(fit: &LmmFit) -> Vec<f64> {
 }
 
 fn glmm_values(fit: &GlmmFit) -> Vec<f64> {
-    let mut v = fit.beta.clone();
-    v.extend(entries(fit.beta_covariance.as_ref().unwrap()));
+    let mut v = fit.coefficients.clone();
+    v.extend(entries(&fit.covariance));
     v.extend([fit.theta, fit.theta_se.unwrap(), fit.log_likelihood]);
     v.extend(&fit.gradient);
     v.extend(&fit.modes);
@@ -61,7 +62,7 @@ fn generalised_linear_mixed_models_do_not_depend_on_the_thread_count() {
     ] {
         let d = simulate(1500, kind, 12);
         assert_same_on_threads(|| {
-            let fit = Glmm::new(family, link, nodes)
+            let fit = Glmm::new(family, link, Nodes::Adaptive(nodes))
                 .fit(
                     &view(
                         d.x.as_ref(),

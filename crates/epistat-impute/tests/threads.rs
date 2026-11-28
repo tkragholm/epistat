@@ -12,7 +12,7 @@
 //! computes it and, when `EPISTAT_HASH_OUT` is set, appends it to that file.
 
 use epistat_impute::{
-    Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, Method, PassiveFn, impute,
+    Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, Method, PassiveFn, Seed, impute,
 };
 use epistat_testkit::{SplitMix64, assert_same_on_pools, assert_same_on_threads};
 
@@ -63,7 +63,7 @@ fn problem(n: usize) -> (Incomplete, ImputeSpec) {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[2] = Some(Method::pmm());
     spec.methods[3] = Some(Method::Norm);
     spec.methods[6] = Some(Method::Passive(PassiveFn::new(|cols| {
@@ -101,8 +101,9 @@ fn run(seed: u64) -> Imputed {
         &ImputeOptions {
             m: 6,
             max_iterations: 3,
+            ..ImputeOptions::default()
         },
-        seed,
+        Seed(seed),
     )
     .unwrap()
 }

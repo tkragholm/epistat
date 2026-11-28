@@ -53,6 +53,14 @@ pub enum Error {
         /// The cluster, as its position among the increasing labels.
         cluster: usize,
     },
+    /// `mixed.not_converged`: a fit asked to have converged did not, after
+    /// `iterations` iterations, or was made by `evaluate` without
+    /// optimising.
+    #[error("no convergence in {iterations} iterations")]
+    NotConverged {
+        /// The iterations run.
+        iterations: usize,
+    },
     /// The criterion is not finite at the start of the optimisation.
     #[error("the criterion is not finite at the starting values")]
     NotFiniteStart,
@@ -62,6 +70,9 @@ pub enum Error {
     /// A small dense system could not be formed.
     #[error(transparent)]
     Linalg(#[from] epistat_linalg::Error),
+    /// A coefficient table could not be formed.
+    #[error(transparent)]
+    Table(epistat_stats::Error),
 }
 
 impl Classify for Error {
@@ -70,9 +81,13 @@ impl Classify for Error {
             Self::Input(error) => error.kind(),
             Self::Start(error) => error.kind(),
             Self::Linalg(error) => error.kind(),
+            Self::Table(error) => error.kind(),
             Self::Response { .. } | Self::TooFewRows { .. } => ErrorKind::Input,
             Self::Unsupported { .. } => ErrorKind::Unsupported,
-            Self::RankDeficient | Self::Mode { .. } | Self::NotFiniteStart => ErrorKind::Numerical,
+            Self::RankDeficient
+            | Self::Mode { .. }
+            | Self::NotFiniteStart
+            | Self::NotConverged { .. } => ErrorKind::Numerical,
         }
     }
 
@@ -81,12 +96,14 @@ impl Classify for Error {
             Self::Input(error) => error.code(),
             Self::Start(error) => error.code(),
             Self::Linalg(error) => error.code(),
+            Self::Table(error) => error.code(),
             Self::Response { .. } => "mixed.response",
             Self::TooFewRows { .. } => "mixed.too_few_rows",
             Self::RankDeficient => "mixed.rank_deficient",
             Self::Unsupported { .. } => "mixed.unsupported",
             Self::Mode { .. } => "mixed.mode",
             Self::NotFiniteStart => "mixed.not_finite_start",
+            Self::NotConverged { .. } => "mixed.not_converged",
         }
     }
 }
@@ -129,6 +146,7 @@ mod tests {
             Error::RankDeficient,
             Error::Mode { cluster: 3 },
             Error::NotFiniteStart,
+            Error::NotConverged { iterations: 200 },
         ];
         epistat_testkit::assert_codes_unique("mixed", &own);
         for error in &own[..2] {

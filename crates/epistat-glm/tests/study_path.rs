@@ -76,7 +76,7 @@ fn cases() -> Vec<(&'static str, u64)> {
                 .expect("a test");
             h.f(test.intercept);
             h.f(test.power);
-            h.f(test.standard_error);
+            h.f(test.se);
             h.word(test.rows as u64);
             h.word(u64::from(test.converged));
             h.word(test.iterations as u64);

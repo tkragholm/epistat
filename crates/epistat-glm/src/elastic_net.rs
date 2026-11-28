@@ -182,7 +182,34 @@ pub enum ResponseScaling {
     Glmnet,
 }
 
-/// An elastic-net model and its fitting controls.
+/// An elastic-net model and its fitting controls, built as a struct literal
+/// so that `lambda` and `alpha` are named.
+///
+/// Three defaults differ from `glmnet`: the design is not standardised
+/// (`standardize = FALSE`), the Gaussian response is not scaled
+/// ([`ResponseScaling::None`]; glmnet's is [`ResponseScaling::Glmnet`]), and
+/// the penalty factors are not rescaled to sum to the number of columns.
+/// `lambda` is per observation, glmnet's scale: the loss is a weighted mean
+/// over the rows, so the same `lambda` penalises the same amount whatever
+/// the number of rows. The default `lambda` is 0, no penalty, and the default
+/// `alpha` glmnet's 1, the lasso.
+///
+/// ```
+/// use epistat_glm::{ElasticNet, Family, GlmData, from_columns};
+///
+/// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]], true)?;
+/// let y = [0.0, 1.0, 0.0, 1.0, 1.0, 1.0];
+/// let model = ElasticNet {
+///     family: Family::Binomial,
+///     lambda: 0.05,
+///     alpha: 0.5,
+///     penalty_factor: Some(vec![0.0, 1.0]),
+///     ..ElasticNet::default()
+/// };
+/// let fit = model.fit(&GlmData::builder(x.as_ref(), &y).build()?)?.require_converged()?;
+/// assert_eq!(fit.coefficients.len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct ElasticNet {
     /// [`Family::Gaussian`] or [`Family::Binomial`].
@@ -209,9 +236,34 @@ pub struct ElasticNet {
     pub penalty_factor: Option<Vec<f64>>,
 }
 
+impl Default for ElasticNet {
+    /// The Gaussian lasso without a penalty, `lambda` 0, with the controls of
+    /// [`ElasticNet::new`].
+    fn default() -> Self {
+        Self::lasso(Family::Gaussian, 0.0)
+    }
+}
+
 impl ElasticNet {
+    /// The lasso, `alpha` 1, of `family` with the penalty `lambda` per
+    /// observation and the controls of [`ElasticNet::new`].
+    #[must_use]
+    pub const fn lasso(family: Family, lambda: f64) -> Self {
+        Self::new(family, lambda, 1.0)
+    }
+
+    /// Ridge regression, `alpha` 0, of `family` with the penalty `lambda` per
+    /// observation and the controls of [`ElasticNet::new`].
+    #[must_use]
+    pub const fn ridge(family: Family, lambda: f64) -> Self {
+        Self::new(family, lambda, 0.0)
+    }
+
     /// A model with glmnet's `thresh` of `1e-7`, 10,000 passes, 100 IRLS
-    /// steps, a probability clip of `1e-8` and no response scaling.
+    /// steps, a probability clip of `1e-8` and no response scaling. The two
+    /// numbers swap without an error; the struct literal with
+    /// `..ElasticNet::default()`, [`lasso`](Self::lasso) or
+    /// [`ridge`](Self::ridge) names them.
     #[must_use]
     pub const fn new(family: Family, lambda: f64, alpha: f64) -> Self {
         Self {
@@ -231,6 +283,7 @@ impl ElasticNet {
 /// A fitted elastic net.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct ElasticNetFit {
     /// The coefficients, one per column of the design.
     pub coefficients: Vec<f64>,
@@ -248,6 +301,26 @@ pub struct ElasticNetFit {
     pub passes: usize,
     /// Whether the stopping rule was met within the limits.
     pub converged: bool,
+    /// The names of the columns of the design.
+    pub(crate) names: Vec<String>,
+}
+
+impl ElasticNetFit {
+    /// The fit, if it met the stopping rule within its limits.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the IRLS steps taken.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
 }
 
 /// Soft-thresholding, `S(a, t)`.
@@ -925,6 +998,7 @@ impl Covariance<'_> {
                 iterations: 1,
                 passes,
                 converged,
+                names: Vec::new(),
             };
         }
 
@@ -987,6 +1061,7 @@ impl Covariance<'_> {
             iterations,
             passes,
             converged,
+            names: Vec::new(),
         }
     }
 }
@@ -1010,8 +1085,11 @@ impl ElasticNet {
     /// [`Error::ConstantResponse`] when glmnet's scaling has no spread to
     /// scale by.
     pub fn fit(&self, data: &GlmData<'_>) -> Result<ElasticNetFit, Error> {
+        data.prior_weights_only("frequency or sampling weights for an elastic net")?;
         let covariance = data.n_columns() <= COVARIANCE_MAX_COLUMNS;
-        self.fit_with(covariance, data)
+        let mut fit = self.fit_with(covariance, data)?;
+        fit.names = crate::tidy::names_of(data.names(), data.n_columns());
+        Ok(fit)
     }
 
     /// Fits the model as [`ElasticNet::fit`] does, to the data given as
@@ -1221,6 +1299,7 @@ impl ElasticNet {
                 iterations: 1,
                 passes,
                 converged,
+                names: Vec::new(),
             });
         }
 
@@ -1277,6 +1356,7 @@ impl ElasticNet {
             iterations,
             passes,
             converged,
+            names: Vec::new(),
         })
     }
 }

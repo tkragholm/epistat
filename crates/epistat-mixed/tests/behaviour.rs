@@ -13,6 +13,7 @@ use common::{simulate, view};
 use epistat_core::{Classify, InputError};
 use epistat_glm::{Family, Link};
 use epistat_linalg::Mat;
+use epistat_mixed::Nodes;
 use epistat_mixed::{Criterion, Error, Glmm, Lmm};
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -75,7 +76,7 @@ fn the_glmm_gradient_is_the_derivative_of_the_likelihood() {
     ] {
         let d = simulate(300, kind, 2);
         for nodes in [1, 7] {
-            let model = Glmm::new(family, link, nodes);
+            let model = Glmm::new(family, link, Nodes::Adaptive(nodes));
             let par = [0.7, 0.25, 0.45, -0.35];
             let at = |p: &[f64]| {
                 model
@@ -135,12 +136,12 @@ fn absent_weights_and_offset_are_ones_and_zeros() {
             .unwrap(),
         )
         .unwrap();
-    assert_eq!(a.beta, b.beta);
+    assert_eq!(a.coefficients, b.coefficients);
     assert_eq!(a.theta, b.theta);
     assert_eq!(a.criterion.to_bits(), b.criterion.to_bits());
     let d = simulate(200, "binomial", 3);
     let (ones, zeros) = (vec![1.0; d.y.len()], vec![0.0; d.y.len()]);
-    let model = Glmm::new(Family::Binomial, Link::Logit, 3);
+    let model = Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(3));
     let a = model
         .fit(&view(d.x.as_ref(), &d.y, &d.cluster, None, None, None).unwrap())
         .unwrap();
@@ -157,7 +158,7 @@ fn absent_weights_and_offset_are_ones_and_zeros() {
             .unwrap(),
         )
         .unwrap();
-    assert_eq!(a.beta, b.beta);
+    assert_eq!(a.coefficients, b.coefficients);
     assert_eq!(a.theta.to_bits(), b.theta.to_bits());
     assert_eq!(a.log_likelihood.to_bits(), b.log_likelihood.to_bits());
 }
@@ -170,7 +171,7 @@ fn the_order_of_the_rows_does_not_matter() {
     let pick = |v: &[f64]| order.iter().map(|&i| v[i]).collect::<Vec<f64>>();
     let x = Mat::from_fn(n, 3, |i, j| d.x[(order[i], j)]);
     let cluster: Vec<u32> = order.iter().map(|&i| d.cluster[i]).collect();
-    let model = Glmm::new(Family::Poisson, Link::Log, 5);
+    let model = Glmm::new(Family::Poisson, Link::Log, Nodes::Adaptive(5));
     let a = model
         .fit(
             &view(
@@ -199,10 +200,10 @@ fn the_order_of_the_rows_does_not_matter() {
         .unwrap();
     assert_eq!(a.groups, b.groups);
     for (u, v) in a
-        .beta
+        .coefficients
         .iter()
         .chain(&a.modes)
-        .zip(b.beta.iter().chain(&b.modes))
+        .zip(b.coefficients.iter().chain(&b.modes))
     {
         assert!((u - v).abs() < 1e-8 * (1.0 + v.abs()));
     }
@@ -238,10 +239,10 @@ fn the_order_of_the_rows_does_not_matter() {
         )
         .unwrap();
     for (u, v) in a
-        .beta
+        .coefficients
         .iter()
         .chain(&a.theta)
-        .zip(b.beta.iter().chain(&b.theta))
+        .zip(b.coefficients.iter().chain(&b.theta))
     {
         assert!((u - v).abs() < 1e-8 * (1.0 + v.abs()));
     }
@@ -262,13 +263,13 @@ fn a_model_without_cluster_variation_is_singular() {
     assert_eq!(fit.icc, Some(0.0));
     assert!(fit.modes.iter().all(|&b| b == 0.0));
     let yb: Vec<f64> = (0..n).map(|i| [1.0, 0.0, 1.0, 0.0][i % 4]).collect();
-    let fit = Glmm::new(Family::Binomial, Link::Logit, 1)
+    let fit = Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(1))
         .fit(&view(x.as_ref(), &yb, &cluster, None, None, None).unwrap())
         .unwrap();
     assert!(fit.singular);
     assert_eq!(fit.theta.to_bits(), 0.0_f64.to_bits());
     assert_eq!(fit.theta_se, None);
-    assert!(fit.beta_covariance.is_some());
+    assert!(fit.covariance.get(0, 0).is_some());
 }
 
 #[test]
@@ -276,7 +277,7 @@ fn invalid_input_is_an_error() {
     let d = simulate(50, "binomial", 5);
     let n = d.y.len();
     let lmm = Lmm::new(Criterion::Reml);
-    let glmm = Glmm::new(Family::Binomial, Link::Logit, 1);
+    let glmm = Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(1));
     let data = view(d.x.as_ref(), &d.y, &d.cluster, None, None, None).unwrap();
     assert!(matches!(
         view(d.x.as_ref(), &d.y[1..], &d.cluster, None, None, None),
@@ -284,16 +285,14 @@ fn invalid_input_is_an_error() {
     ));
     let mut w = vec![1.0; n];
     w[3] = 0.0;
-    let zero = view(d.x.as_ref(), &d.y, &d.cluster, None, Some(&w), None).unwrap();
     assert!(matches!(
-        lmm.fit(&zero),
+        view(d.x.as_ref(), &d.y, &d.cluster, None, Some(&w), None),
         Err(Error::Input(InputError::Domain {
             what: "weights",
             row: Some(3),
             ..
         }))
     ));
-    assert!(glmm.fit(&zero).is_ok());
     w[3] = -1.0;
     assert!(matches!(
         view(d.x.as_ref(), &d.y, &d.cluster, None, Some(&w), None),
@@ -336,7 +335,7 @@ fn invalid_input_is_an_error() {
         (Family::Binomial, Link::Probit),
     ] {
         assert!(matches!(
-            Glmm::new(family, link, 1).fit(&data),
+            Glmm::new(family, link, Nodes::Adaptive(1)).fit(&data),
             Err(Error::Unsupported { .. })
         ));
     }
@@ -344,7 +343,7 @@ fn invalid_input_is_an_error() {
     assert!(matches!(glmm.fit(&sloped), Err(Error::Unsupported { .. })));
     for nodes in [0, 101] {
         assert!(matches!(
-            Glmm::new(Family::Binomial, Link::Logit, nodes).fit(&data),
+            Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(nodes)).fit(&data),
             Err(Error::Input(InputError::Domain { what: "nodes", .. }))
         ));
     }
@@ -413,7 +412,7 @@ fn the_entry_points_refuse_bad_columns_with_the_shared_codes() {
         _ => Some(bad.column(y)),
     };
     let lmm = Lmm::default();
-    let glmm = Glmm::new(Family::Binomial, Link::Logit, 3);
+    let glmm = Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(3));
     for (label, column) in [("y", 0), ("slope", 1), ("weights", 2), ("offset", 3)] {
         let d = &gaussian;
         let call = |bad: BadInput, evaluate: bool| {
@@ -486,4 +485,34 @@ fn the_entry_points_refuse_bad_columns_with_the_shared_codes() {
             .code(),
         "input.empty"
     );
+}
+
+#[test]
+fn every_fit_gives_a_table_and_its_modes_by_label() {
+    use epistat_core::{EffectScale, Tidy};
+    let d = simulate(50, "binomial", 5);
+    let data = view(d.x.as_ref(), &d.y, &d.cluster, None, None, None).unwrap();
+    let fit = Glmm::binomial()
+        .fit(&data)
+        .unwrap()
+        .require_converged()
+        .unwrap();
+    let table = fit.tidy().unwrap();
+    assert_eq!(table.effect(), EffectScale::LogOddsRatio);
+    assert_eq!(table.len(), fit.coefficients.len());
+    let label = fit.groups[2];
+    assert_eq!(fit.mode(label), Some(fit.modes[2]));
+    assert_eq!(fit.mode(u32::MAX), None);
+    assert!(fit.glance().aic.is_some());
+    let theta = fit.theta;
+    let evaluated = Glmm::binomial()
+        .evaluate(&data, theta, &fit.coefficients)
+        .unwrap();
+    assert!(matches!(
+        evaluated.require_converged(),
+        Err(Error::NotConverged { iterations: 0 })
+    ));
+    let lmm = Lmm::default().fit(&data).unwrap();
+    let q = lmm.random_covariance.dim();
+    assert_eq!(lmm.mode(lmm.groups[0]), Some(&lmm.modes[..q]));
 }

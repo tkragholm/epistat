@@ -14,13 +14,13 @@ use epistat_core::{Classify, ErrorKind, InputError, check};
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// Input the function cannot take: slices of different lengths, a symbol
+    /// The shared input codes (`input.*`): input the function cannot take: slices of different lengths, a symbol
     /// outside the alphabet, a cost table that is not dense, a negative weight,
     /// a cluster label outside the clusters declared, a panel without length
     /// or alphabet, or more sequences than 32-bit positions can number.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `found` values do not divide into rows of `width`: encoded symbols into
+    /// `sequences.ragged`: `found` values do not divide into rows of `width`: encoded symbols into
     /// sequences of a common length, or replicate weights into replicates of
     /// one weight per sequence.
     #[error("{what}: {found} values do not divide into rows of {width}")]
@@ -32,10 +32,11 @@ pub enum Error {
         /// The length of a row.
         width: usize,
     },
-    /// A fit asked for no restart.
+    /// `sequences.no_restarts`: a fit asked for no restart.
     #[error("a fit needs at least one restart")]
     NoRestarts,
-    /// A fit asked for `k` types from `sequences` distinct sequences: none, or
+    /// `sequences.types`: a fit asked for `k` types from `sequences` distinct
+    /// sequences: none, or
     /// more types than sequences.
     #[error("asked for {k} types from {sequences} distinct sequences")]
     Types {
@@ -44,14 +45,40 @@ pub enum Error {
         /// The distinct sequences there are.
         sequences: usize,
     },
-    /// No sequence has a positive weight, so there is nothing to draw from.
+    /// `sequences.no_positive_weight`: no sequence has a positive weight, so
+    /// there is nothing to draw from.
     #[error("no sequence has a positive weight; there is nothing to draw from")]
     NoPositiveWeight,
-    /// A distance name other than `"dhd"`, `"hamming"` and `"om"`.
+    /// `sequences.costs_on_set`: a [`SequenceSet`](crate::SequenceSet) that
+    /// carries a cost table was given to a function that reads its costs from
+    /// the [`Distance`](crate::Distance); give the table as
+    /// `Distance::DynamicHamming { costs: Costs::Given(table) }`.
+    #[error(
+        "the sequence set carries a cost table, which this function does not read; give the costs on the distance"
+    )]
+    CostsOnSet,
+    /// `sequences.unknown_distance`: a distance name other than `"dhd"`,
+    /// `"hamming"` and `"om"`.
     #[error("unknown distance {name:?}; choose from \"dhd\", \"hamming\" and \"om\"")]
     UnknownDistance {
         /// The name given.
         name: String,
+    },
+    /// `sequences.unknown_state`: a state label that is not in the
+    /// [`Alphabet`](crate::Alphabet).
+    #[error("state {label:?} at position {row} is not in the alphabet")]
+    UnknownState {
+        /// The label given.
+        label: String,
+        /// Its position in the states encoded.
+        row: usize,
+    },
+    /// `sequences.duplicate_state`: an [`Alphabet`](crate::Alphabet) names a
+    /// state twice, so the label would have two ranks.
+    #[error("the alphabet names state {label:?} twice")]
+    DuplicateState {
+        /// The repeated label.
+        label: String,
     },
 }
 
@@ -63,7 +90,10 @@ impl Classify for Error {
             | Self::NoRestarts
             | Self::Types { .. }
             | Self::NoPositiveWeight
-            | Self::UnknownDistance { .. } => ErrorKind::Input,
+            | Self::CostsOnSet
+            | Self::UnknownDistance { .. }
+            | Self::UnknownState { .. }
+            | Self::DuplicateState { .. } => ErrorKind::Input,
         }
     }
 
@@ -74,7 +104,10 @@ impl Classify for Error {
             Self::NoRestarts => "sequences.no_restarts",
             Self::Types { .. } => "sequences.types",
             Self::NoPositiveWeight => "sequences.no_positive_weight",
+            Self::CostsOnSet => "sequences.costs_on_set",
             Self::UnknownDistance { .. } => "sequences.unknown_distance",
+            Self::UnknownState { .. } => "sequences.unknown_state",
+            Self::DuplicateState { .. } => "sequences.duplicate_state",
         }
     }
 }
@@ -163,24 +196,34 @@ pub(crate) fn weights(what: &'static str, values: &[f64]) -> Result<(), Error> {
 mod tests {
     use super::*;
 
+    fn every_variant() -> Vec<Error> {
+        vec![
+            Error::Ragged {
+                what: "x",
+                found: 3,
+                width: 2,
+            },
+            Error::NoRestarts,
+            Error::Types { k: 0, sequences: 1 },
+            Error::NoPositiveWeight,
+            Error::CostsOnSet,
+            Error::UnknownDistance {
+                name: String::new(),
+            },
+            Error::UnknownState {
+                label: String::new(),
+                row: 0,
+            },
+            Error::DuplicateState {
+                label: String::new(),
+            },
+        ]
+    }
+
     #[test]
-    fn codes_are_unique_and_prefixed() {
-        epistat_testkit::assert_codes_unique(
-            "sequences",
-            &[
-                Error::Ragged {
-                    what: "x",
-                    found: 3,
-                    width: 2,
-                },
-                Error::NoRestarts,
-                Error::Types { k: 0, sequences: 1 },
-                Error::NoPositiveWeight,
-                Error::UnknownDistance {
-                    name: String::new(),
-                },
-            ],
-        );
+    fn codes_are_unique_prefixed_and_documented() {
+        epistat_testkit::assert_codes_unique("sequences", &every_variant());
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &every_variant());
         assert_eq!(
             Error::from(InputError::Empty { what: "x" }).code(),
             "input.empty"

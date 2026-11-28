@@ -29,7 +29,9 @@ use common::{
     PooledStats, column_of, compare_pooled, compare_stats, lm, numeric_stats, pooled_stats,
     share_stats, variance,
 };
-use epistat_impute::{Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, Method, impute};
+use epistat_impute::{
+    Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, Method, Seed, impute,
+};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -124,15 +126,15 @@ fn nhanes_data(n: &Nhanes) -> Incomplete {
 }
 
 fn spec_of(data: &Incomplete, methods: Vec<Option<Method>>) -> ImputeSpec {
-    let mut spec = ImputeSpec::default_for(data);
+    let mut spec = ImputeSpec::default_for(data).unwrap();
     spec.methods = methods;
     spec
 }
 
-fn nhanes_analysis(imputed: &Imputed, data: &Incomplete) -> Vec<PooledStats> {
+fn nhanes_analysis(imputed: &Imputed) -> Vec<PooledStats> {
     let (mut est, mut var) = (vec![vec![]; 2], vec![vec![]; 2]);
     for s in 0..imputed.m {
-        let c = imputed.completed(data, s).unwrap();
+        let c = imputed.completed(s).unwrap();
         let (coef, v) = lm(&[&c[1], &c[2]], &c[3]);
         for t in 0..2 {
             est[t].push(coef[t + 1]);
@@ -167,8 +169,9 @@ fn nhanes2_pmm_and_logreg_match_mice() {
         &ImputeOptions {
             m: 500,
             max_iterations: 5,
+            ..ImputeOptions::default()
         },
-        20_261_123,
+        Seed(20_261_123),
     )
     .unwrap();
     compare_stats(
@@ -189,7 +192,7 @@ fn nhanes2_pmm_and_logreg_match_mice() {
         &r.stats["hyp"],
         K,
     );
-    let ours = nhanes_analysis(&imputed, &data);
+    let ours = nhanes_analysis(&imputed);
     let theirs = reference_pooled(&r.analysis);
     for t in 0..2 {
         compare_pooled(&format!("nhanes coefficient {t}"), &ours[t], &theirs[t], K);
@@ -215,8 +218,9 @@ fn nhanes2_norm_matches_mice() {
         &ImputeOptions {
             m: 500,
             max_iterations: 5,
+            ..ImputeOptions::default()
         },
-        20_261_124,
+        Seed(20_261_124),
     )
     .unwrap();
     compare_stats(
@@ -231,7 +235,7 @@ fn nhanes2_norm_matches_mice() {
         &r.norm.stats["chl"],
         K,
     );
-    let ours = nhanes_analysis(&imputed, &data);
+    let ours = nhanes_analysis(&imputed);
     let theirs = reference_pooled(&r.norm.analysis);
     for t in 0..2 {
         compare_pooled(
@@ -281,10 +285,10 @@ fn sim_prefix(s: &Sim, n: usize, incomplete: [bool; 3]) -> Incomplete {
     .unwrap()
 }
 
-fn sim_analysis(imputed: &Imputed, data: &Incomplete) -> Vec<PooledStats> {
+fn sim_analysis(imputed: &Imputed) -> Vec<PooledStats> {
     let (mut est, mut var) = (vec![vec![]; 2], vec![vec![]; 2]);
     for s in 0..imputed.m {
-        let c = imputed.completed(data, s).unwrap();
+        let c = imputed.completed(s).unwrap();
         let (coef, v) = lm(&[&c[0], &c[2], &c[4]], &c[5]);
         for (t, k) in [(0, 2), (1, 3)] {
             est[t].push(coef[k]);
@@ -298,10 +302,11 @@ fn options() -> ImputeOptions {
     ImputeOptions {
         m: 200,
         max_iterations: 5,
+        ..ImputeOptions::default()
     }
 }
 
-fn sim_full(seed: u64) -> (Incomplete, Imputed) {
+fn sim_full(seed: u64) -> Imputed {
     let r = reference().sim;
     let data = sim_columns(&r, [true, true, true]);
     let spec = spec_of(
@@ -315,19 +320,18 @@ fn sim_full(seed: u64) -> (Incomplete, Imputed) {
             None,
         ],
     );
-    let imputed = impute(&data, &spec, &options(), seed).unwrap();
-    (data, imputed)
+    impute(&data, &spec, &options(), Seed(seed)).unwrap()
 }
 
 #[test]
 fn simulated_mixed_types_match_mice() {
     let r = reference().sim;
     // mice's polyreg does not draw the coefficients.
-    let (data, imputed) = sim_full(20_261_126);
+    let imputed = sim_full(20_261_126);
     compare_stats("sim inc", &numeric_stats(&imputed, 2), &r.stats["inc"], K);
     compare_stats("sim edu", &share_stats(&imputed, 3, 3), &r.stats["edu"], K);
     compare_stats("sim smk", &share_stats(&imputed, 4, 2), &r.stats["smk"], K);
-    let ours = sim_analysis(&imputed, &data);
+    let ours = sim_analysis(&imputed);
     let theirs = reference_pooled(&r.analysis);
     for t in 0..2 {
         compare_pooled(&format!("sim coefficient {t}"), &ours[t], &theirs[t], K);
@@ -360,8 +364,9 @@ fn proper_polyreg_keeps_the_mean_and_widens_the_spread() {
             &ImputeOptions {
                 m: 600,
                 max_iterations: 3,
+                ..ImputeOptions::default()
             },
-            seed,
+            Seed(seed),
         )
         .unwrap()
     };
@@ -403,14 +408,14 @@ fn simulated_norm_and_pmm_of_a_single_column_match_mice() {
         ("pmm", Method::pmm(), &r.pmm, 20_261_128),
     ] {
         let spec = spec_of(&data, vec![None, None, Some(method), None, None, None]);
-        let imputed = impute(&data, &spec, &options(), seed).unwrap();
+        let imputed = impute(&data, &spec, &options(), Seed(seed)).unwrap();
         compare_stats(
             &format!("sim {label} inc"),
             &numeric_stats(&imputed, 2),
             &block.stats["inc"],
             K,
         );
-        let ours = sim_analysis(&imputed, &data);
+        let ours = sim_analysis(&imputed);
         let theirs = reference_pooled(&block.analysis);
         for t in 0..2 {
             compare_pooled(
