@@ -43,7 +43,7 @@
 //! strata the subclass weights of `matchit()`.
 //!
 //! The matchers are those of [`run_spec`](crate::run_spec): the options are
-//! turned into a [`MatchSpec`](crate::MatchSpec) and run, so the two routes
+//! turned into a [`MatchSpec`] and run, so the two routes
 //! give the same pairs and weights.
 
 mod run;
