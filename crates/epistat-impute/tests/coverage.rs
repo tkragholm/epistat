@@ -29,7 +29,7 @@
 )]
 
 use epistat_impute::{
-    Column, ImputeOptions, ImputeSpec, Incomplete, Method, Ties, impute, nelson_aalen,
+    Column, ImputeOptions, ImputeSpec, Incomplete, Method, Seed, Ties, impute, nelson_aalen,
 };
 use epistat_inference::pooling::{Pooled, dfcom_events, dfcom_residual};
 use epistat_linalg::Mat;
@@ -104,7 +104,7 @@ fn linear_study(study: usize, method: &Method) -> (f64, bool) {
             m: 10,
             max_iterations: 5,
         },
-        7_000_001 + study as u64,
+        Seed(7_000_001 + study as u64),
     )
     .unwrap();
     let pooled = imputed
@@ -229,7 +229,7 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
             m: 10,
             max_iterations: 5,
         },
-        9_000_001 + study as u64,
+        Seed(9_000_001 + study as u64),
     )
     .unwrap();
     let events = status.iter().filter(|&&s| s == 1).count();

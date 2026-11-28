@@ -64,7 +64,8 @@
 //!
 //! # Streams
 //!
-//! [`impute`] takes the seed as an argument; there is no default seed. Every
+//! [`impute`] takes the seed as an argument, a [`Seed`], so that it cannot be
+//! confused with a count; there is no default seed. Every
 //! draw comes from a [`SplitMix64`](epistat_rng::Stream) stream seeded from
 //! the seed, the chain, the iteration, the column and the row: the seed
 //! is mixed by `splitmix64` and then by `replicate_seed` with the chain, the
@@ -138,6 +139,7 @@ mod spec;
 pub mod survival;
 
 pub use data::{Column, Incomplete, Mask};
+pub use epistat_core::Seed;
 pub use error::{Error, Result};
 pub use impute::{Imputed, impute};
 pub use spec::{ImputeOptions, ImputeSpec, MatchType, Method, PassiveFn};

@@ -29,7 +29,9 @@ use common::{
     PooledStats, column_of, compare_pooled, compare_stats, lm, numeric_stats, pooled_stats,
     share_stats, variance,
 };
-use epistat_impute::{Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, Method, impute};
+use epistat_impute::{
+    Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, Method, Seed, impute,
+};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -168,7 +170,7 @@ fn nhanes2_pmm_and_logreg_match_mice() {
             m: 500,
             max_iterations: 5,
         },
-        20_261_123,
+        Seed(20_261_123),
     )
     .unwrap();
     compare_stats(
@@ -216,7 +218,7 @@ fn nhanes2_norm_matches_mice() {
             m: 500,
             max_iterations: 5,
         },
-        20_261_124,
+        Seed(20_261_124),
     )
     .unwrap();
     compare_stats(
@@ -315,7 +317,7 @@ fn sim_full(seed: u64) -> (Incomplete, Imputed) {
             None,
         ],
     );
-    let imputed = impute(&data, &spec, &options(), seed).unwrap();
+    let imputed = impute(&data, &spec, &options(), Seed(seed)).unwrap();
     (data, imputed)
 }
 
@@ -361,7 +363,7 @@ fn proper_polyreg_keeps_the_mean_and_widens_the_spread() {
                 m: 600,
                 max_iterations: 3,
             },
-            seed,
+            Seed(seed),
         )
         .unwrap()
     };
@@ -403,7 +405,7 @@ fn simulated_norm_and_pmm_of_a_single_column_match_mice() {
         ("pmm", Method::pmm(), &r.pmm, 20_261_128),
     ] {
         let spec = spec_of(&data, vec![None, None, Some(method), None, None, None]);
-        let imputed = impute(&data, &spec, &options(), seed).unwrap();
+        let imputed = impute(&data, &spec, &options(), Seed(seed)).unwrap();
         compare_stats(
             &format!("sim {label} inc"),
             &numeric_stats(&imputed, 2),

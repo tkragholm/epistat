@@ -8,7 +8,7 @@
 
 use epistat_core::{Classify, InputError};
 use epistat_impute::{
-    Column, Error, ImputeOptions, ImputeSpec, Incomplete, Method, PassiveFn, Ties, impute,
+    Column, Error, ImputeOptions, ImputeSpec, Incomplete, Method, PassiveFn, Seed, Ties, impute,
     nelson_aalen,
 };
 use epistat_inference::pooling::rubin;
@@ -25,7 +25,7 @@ const OPTIONS: ImputeOptions = ImputeOptions {
     m: 4,
     max_iterations: 3,
 };
-const SEED: u64 = 5;
+const SEED: Seed = Seed(5);
 
 fn small(n: usize) -> (Incomplete, ImputeSpec) {
     let mut rng = SplitMix64::new(77);
@@ -317,7 +317,7 @@ fn imputed_values_are_valid_for_their_column() {
             m: 5,
             max_iterations: 4,
         },
-        9,
+        Seed(9),
     )
     .unwrap();
 
@@ -394,7 +394,7 @@ fn passive_columns_follow_the_columns_they_are_computed_from() {
             m: 3,
             max_iterations: 3,
         },
-        8,
+        Seed(8),
     )
     .unwrap();
     for s in 0..3 {
@@ -452,7 +452,7 @@ fn perfect_prediction_is_handled_by_augmentation() {
             m: 20,
             max_iterations: 3,
         },
-        1,
+        Seed(1),
     )
     .unwrap();
     assert_eq!(imputed.n_augmented, 20 * 3);
@@ -508,7 +508,7 @@ fn chains_started_at_the_observed_distribution_stay_there() {
             m,
             max_iterations: maxit,
         },
-        21,
+        Seed(21),
     )
     .unwrap();
     for j in 0..2 {
