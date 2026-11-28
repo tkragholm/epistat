@@ -5,6 +5,26 @@
 //! reproduce it bit for bit. A test can then compare a kernel with a reference
 //! implementation draw for draw rather than only in distribution.
 //!
+//! One root [`Seed`] gives each bootstrap replicate its own stream, so a
+//! replicate draws the same values whichever thread runs it:
+//!
+//! ```
+//! use epistat_rng::prelude::*;
+//!
+//! let bootstrap = Bootstrap::new(3, Seed(20_381));
+//! for (r, seed) in replicate_seeds(bootstrap).into_iter().enumerate() {
+//!     assert_eq!(seed, replicate_seed(20_381, r as u64));
+//!     let counts = resample_counts(10, seed);
+//!     assert_eq!(counts.iter().sum::<u32>(), 10);
+//!     let u = Stream::seeded(seed).uniform();
+//!     assert!((0.0..1.0).contains(&u));
+//! }
+//! ```
+//!
+//! The streams are not those of R. Nothing here reproduces the numbers that
+//! `set.seed()` gives, because R's default generator is Mersenne Twister. The
+//! [`prelude`] holds the names a first program uses.
+//!
 //! # Algorithm
 //!
 //! [`Stream`] is `SplitMix64` \[1\], the generator of
@@ -598,3 +618,26 @@ mod tests {
         }
     }
 }
+
+/// The names a first program uses, for `use epistat_rng::prelude::*;`.
+///
+/// ```
+/// use epistat_rng::prelude::*;
+///
+/// let mut stream = Stream::seeded(Seed(7).value());
+/// let mut items = [1, 2, 3, 4, 5];
+/// stream.shuffle(&mut items);
+/// items.sort_unstable();
+/// assert_eq!(items, [1, 2, 3, 4, 5]);
+/// ```
+pub mod prelude {
+    pub use crate::{
+        Stream, derive, dirichlet_weights, rademacher_sum, rademacher_sums, replicate_seed,
+        replicate_seeds, resample_counts, seeded_id_hash, splitmix64,
+    };
+    pub use epistat_core::{Bootstrap, Seed};
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
