@@ -271,7 +271,7 @@ pub enum DiscardGroup {
 /// The matching method, each with the options it reads.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", from = "forms::MethodForm")]
 pub enum Method {
     /// Nearest neighbour matching, `matchit(method = "nearest")`.
     Nearest(Nearest),
@@ -636,7 +636,7 @@ impl Default for Genetic {
 /// The balance genetic matching maximises, `fit.func` of `GenMatch()`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", from = "forms::LossForm")]
 pub enum Loss {
     /// The p-values of tests of every covariate, `"pvals"`, to be made
     /// large.
@@ -905,7 +905,7 @@ impl Default for RandomEligible {
 /// The distance between two units.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", from = "forms::DistanceForm")]
 pub enum Distance {
     /// The difference of propensity scores fitted from the covariates,
     /// `distance = "glm"` and the other models of [`PsModel`].
@@ -1014,7 +1014,7 @@ pub struct Propensity {
 /// How a propensity model is fitted.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "kind", rename_all = "snake_case", from = "forms::PsModelForm")]
 pub enum PsModel {
     /// A generalised linear model with no penalty, R's `glm()`,
     /// `distance = "glm"`.
@@ -2206,6 +2206,146 @@ fn describe(method: &Method) -> String {
             random.ratio,
             if random.replace { "with" } else { "without" }
         ),
+    }
+}
+
+/// The serde forms the tagged enums are read through. A unit variant of an
+/// internally tagged enum ignores the keys beside its tag, so each is read
+/// here as a struct variant without fields, which refuses them.
+mod forms {
+    use serde::Deserialize;
+
+    use super::{
+        Cardinality, Cem, Full, Genetic, Mahalanobis, Nearest, Optimal, PValues, PairDistances,
+        PenaltyRule, Propensity, Quick, RandomEligible, Subclass,
+    };
+
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    pub(super) enum MethodForm {
+        Nearest(Nearest),
+        Optimal(Optimal),
+        Full(Full),
+        Quick(Quick),
+        Genetic(Genetic),
+        Subclass(Subclass),
+        Exact {},
+        Cem(Cem),
+        Cardinality(Cardinality),
+        RandomEligible(RandomEligible),
+    }
+
+    impl From<MethodForm> for super::Method {
+        fn from(form: MethodForm) -> Self {
+            match form {
+                MethodForm::Nearest(m) => Self::Nearest(m),
+                MethodForm::Optimal(m) => Self::Optimal(m),
+                MethodForm::Full(m) => Self::Full(m),
+                MethodForm::Quick(m) => Self::Quick(m),
+                MethodForm::Genetic(m) => Self::Genetic(m),
+                MethodForm::Subclass(m) => Self::Subclass(m),
+                MethodForm::Exact {} => Self::Exact,
+                MethodForm::Cem(m) => Self::Cem(m),
+                MethodForm::Cardinality(m) => Self::Cardinality(m),
+                MethodForm::RandomEligible(m) => Self::RandomEligible(m),
+            }
+        }
+    }
+
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    pub(super) enum LossForm {
+        PValues(PValues),
+        QqMeanMean {},
+        QqMeanMax {},
+        QqMaxMean {},
+        QqMaxMax {},
+        QqMedianMedian {},
+        QqMedianMax {},
+    }
+
+    impl From<LossForm> for super::Loss {
+        fn from(form: LossForm) -> Self {
+            match form {
+                LossForm::PValues(p) => Self::PValues(p),
+                LossForm::QqMeanMean {} => Self::QqMeanMean,
+                LossForm::QqMeanMax {} => Self::QqMeanMax,
+                LossForm::QqMaxMean {} => Self::QqMaxMean,
+                LossForm::QqMaxMax {} => Self::QqMaxMax,
+                LossForm::QqMedianMedian {} => Self::QqMedianMedian,
+                LossForm::QqMedianMax {} => Self::QqMedianMax,
+            }
+        }
+    }
+
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    pub(super) enum DistanceForm {
+        Propensity(Propensity),
+        Mahalanobis(Mahalanobis),
+        RobustMahalanobis {},
+        Euclidean { scaled: bool },
+        Score { column: String },
+        Matrix(PairDistances),
+        None {},
+    }
+
+    impl From<DistanceForm> for super::Distance {
+        fn from(form: DistanceForm) -> Self {
+            match form {
+                DistanceForm::Propensity(p) => Self::Propensity(p),
+                DistanceForm::Mahalanobis(m) => Self::Mahalanobis(m),
+                DistanceForm::RobustMahalanobis {} => Self::RobustMahalanobis,
+                DistanceForm::Euclidean { scaled } => Self::Euclidean { scaled },
+                DistanceForm::Score { column } => Self::Score { column },
+                DistanceForm::Matrix(m) => Self::Matrix(m),
+                DistanceForm::None {} => Self::None,
+            }
+        }
+    }
+
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    pub(super) enum PsModelForm {
+        Glm {},
+        ElasticNet {
+            alpha: f64,
+            lambda: f64,
+            #[serde(default = "super::yes")]
+            standardize: bool,
+        },
+        ElasticNetCv {
+            alpha: f64,
+            #[serde(default = "super::ten")]
+            folds: usize,
+            #[serde(default)]
+            rule: PenaltyRule,
+        },
+        Cbps {
+            #[serde(default = "super::yes")]
+            over: bool,
+        },
+    }
+
+    impl From<PsModelForm> for super::PsModel {
+        fn from(form: PsModelForm) -> Self {
+            match form {
+                PsModelForm::Glm {} => Self::Glm,
+                PsModelForm::ElasticNet {
+                    alpha,
+                    lambda,
+                    standardize,
+                } => Self::ElasticNet {
+                    alpha,
+                    lambda,
+                    standardize,
+                },
+                PsModelForm::ElasticNetCv { alpha, folds, rule } => {
+                    Self::ElasticNetCv { alpha, folds, rule }
+                }
+                PsModelForm::Cbps { over } => Self::Cbps { over },
+            }
+        }
     }
 }
 
