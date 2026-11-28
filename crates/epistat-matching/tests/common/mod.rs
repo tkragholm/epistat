@@ -9,7 +9,7 @@ use epistat_matching::ResidentAtIndexRecord;
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{AgeLimit, Options, Pass, PassSeeds, Ratio};
-use epistat_matching::{Col, Constraint, Matched, Residence, RiskSetCohort};
+use epistat_matching::{Constraint, DateCol, Matched, Residence, RiskSetCohort};
 use epistat_matching::{DefaultRiskSetPolicy, RiskSetPolicy};
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -366,16 +366,14 @@ pub fn door_cohort(people: &[Person], register: bool, strip_keys: bool) -> RiskS
         .collect();
     let region: Vec<&str> = people.iter().map(|p| p.region.as_str()).collect();
     let parent_year: Vec<Option<f64>> = people.iter().map(|p| p.parent_year).collect();
-    let mut builder = RiskSetCohort::builder(&ids, Col::dates(&birth))
-        .index_date(Col::dates_nullable(&index))
-        .death_date(Col::dates_nullable(&death));
+    let mut builder = RiskSetCohort::builder(&ids, DateCol::dates(&birth))
+        .index_date(DateCol::dates(&index))
+        .death_date(DateCol::dates(&death));
     if register {
         builder = builder
             .can_be_case(&exposed)
-            .comparator_until(Col::dates_nullable(&until))
-            .residence(Residence::until_emigration(Col::dates_nullable(
-                &emigration,
-            )));
+            .comparator_until(DateCol::dates(&until))
+            .residence(Residence::until_emigration(DateCol::dates(&emigration)));
     }
     builder
         .categorical("sex", &sex)

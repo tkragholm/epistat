@@ -29,7 +29,7 @@ use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_f
 use epistat_matching::delegate_matching_record;
 use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
-use epistat_matching::{Col, Constraint, Residence, RiskSetCohort, SpellEnd};
+use epistat_matching::{Constraint, DateCol, Residence, RiskSetCohort, SpellEnd};
 use epistat_matching::{PairWeightTable, UnitRole, UnitWeightTable};
 use epistat_stats::weighted::effective_sample_size;
 use epistat_testkit::{Fingerprint, SplitMix64};
@@ -308,11 +308,11 @@ fn run_door(
     let sex = text(|r| &r.sex);
     let municipality = text(|r| &r.municipality);
     let region = text(|r| &r.region);
-    let mut builder = RiskSetCohort::builder(&ids, Col::dates(&birth))
-        .index_date(Col::dates_nullable(&index))
+    let mut builder = RiskSetCohort::builder(&ids, DateCol::dates(&birth))
+        .index_date(DateCol::dates(&index))
         .can_be_case(&exposed)
-        .comparator_until(Col::dates_nullable(&until))
-        .death_date(Col::dates_nullable(&death))
+        .comparator_until(DateCol::dates(&until))
+        .death_date(DateCol::dates(&death))
         .categorical("sex", &sex)
         .categorical("municipality", &municipality)
         .categorical("region", &region);
@@ -353,11 +353,11 @@ fn run_door(
     builder = builder.residence(match spells {
         Some(_) => Residence::spells(
             &spell_person,
-            Col::unix_days_nullable(&spell_from),
-            Col::unix_days_nullable(&spell_to),
+            DateCol::unix_days(&spell_from),
+            DateCol::unix_days(&spell_to),
             SpellEnd::Exclusive,
         ),
-        None => Residence::until_emigration(Col::dates_nullable(&emigration)),
+        None => Residence::until_emigration(DateCol::dates(&emigration)),
     });
     let cohort = builder.build().expect("a valid cohort");
 

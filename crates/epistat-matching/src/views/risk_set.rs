@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use epistat_core::Day;
 
 use super::{
-    Col, ColumnKind, Columns, ExactMissing, Label, LabelColumn, Pending, length, naive,
+    Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending, length, naive,
     naive_column,
 };
 use crate::Error;
@@ -59,12 +59,12 @@ impl Residence {
     /// cover.
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
     pub fn spells<L: Label>(
         person: &[L],
-        from: Col<'_, Day>,
-        to: Col<'_, Day>,
+        from: DateCol<'_>,
+        to: DateCol<'_>,
         end: SpellEnd,
     ) -> Self {
         let read = || -> Result<Repr, Error> {
@@ -114,9 +114,9 @@ impl Residence {
     #[must_use]
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
-    pub fn until_emigration(dates: Col<'_, Day>) -> Self {
+    pub fn until_emigration(dates: DateCol<'_>) -> Self {
         let n = dates.len();
         Self {
             repr: super::read_days("emigration date", &dates, n).map(Repr::UntilEmigration),
@@ -188,7 +188,7 @@ impl Residence {
 /// takes cases on one date and lists each pool.
 ///
 /// ```
-/// use epistat_matching::{Col, Residence, RiskSetCohort, SpellEnd};
+/// use epistat_matching::{DateCol, Residence, RiskSetCohort, SpellEnd};
 ///
 /// let ids = ["p1", "p2", "p3", "p4"];
 /// // Days since 1970-01-01, as a register gives them.
@@ -199,12 +199,12 @@ impl Residence {
 /// let resident_from = [Some(14_620_i64)];
 /// let resident_to = [Some(16_000_i64)];
 ///
-/// let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-///     .index_date(Col::unix_days_nullable(&diagnosis[..]))
+/// let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+///     .index_date(DateCol::unix_days(&diagnosis[..]))
 ///     .residence(Residence::spells(
 ///         &spell_person,
-///         Col::unix_days_nullable(&resident_from[..]),
-///         Col::unix_days_nullable(&resident_to[..]),
+///         DateCol::unix_days(&resident_from[..]),
+///         DateCol::unix_days(&resident_to[..]),
 ///         SpellEnd::Exclusive,
 ///     ))
 ///     .categorical("sex", &sex[..])
@@ -227,11 +227,11 @@ impl RiskSetCohort {
     /// the age limit and a birth window read it.
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
     pub fn builder<'a, L: Label>(
         ids: &'a [L],
-        birth_date: Col<'a, Day>,
+        birth_date: DateCol<'a>,
     ) -> RiskSetCohortBuilder<'a> {
         let mut pending = Pending::new(ids);
         let birth = pending.own_dates("birth date", &birth_date);
@@ -371,9 +371,9 @@ impl<'a> RiskSetCohortBuilder<'a> {
     /// comparator throughout.
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
-    pub fn index_date(mut self, dates: Col<'a, Day>) -> Self {
+    pub fn index_date(mut self, dates: DateCol<'a>) -> Self {
         self.index = Some(self.pending.own_dates("index date", &dates));
         self
     }
@@ -390,9 +390,9 @@ impl<'a> RiskSetCohortBuilder<'a> {
     /// holds. A null: no such day.
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
-    pub fn comparator_until(mut self, dates: Col<'a, Day>) -> Self {
+    pub fn comparator_until(mut self, dates: DateCol<'a>) -> Self {
         self.comparator_until = Some(self.pending.own_dates("comparator until", &dates));
         self
     }
@@ -401,9 +401,9 @@ impl<'a> RiskSetCohortBuilder<'a> {
     /// at risk from birth.
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
-    pub fn entry_date(mut self, dates: Col<'a, Day>) -> Self {
+    pub fn entry_date(mut self, dates: DateCol<'a>) -> Self {
         self.entry = Some(self.pending.own_dates("entry date", &dates));
         self
     }
@@ -411,9 +411,9 @@ impl<'a> RiskSetCohortBuilder<'a> {
     /// The date of death. A null: alive throughout.
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
-    pub fn death_date(mut self, dates: Col<'a, Day>) -> Self {
+    pub fn death_date(mut self, dates: DateCol<'a>) -> Self {
         self.death = Some(self.pending.own_dates("death date", &dates));
         self
     }
@@ -426,7 +426,7 @@ impl<'a> RiskSetCohortBuilder<'a> {
 
     /// A categorical column: an exact key of a pass, or a covariate.
     pub fn categorical(mut self, name: &str, values: impl LabelColumn<'a>) -> Self {
-        self.pending.categorical(name, &values.into_col());
+        self.pending.categorical(name, &values.into_labels());
         self
     }
 
@@ -440,9 +440,9 @@ impl<'a> RiskSetCohortBuilder<'a> {
     /// A date column, for a constraint within days.
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
-    pub fn date(mut self, name: &str, values: Col<'a, Day>) -> Self {
+    pub fn date(mut self, name: &str, values: DateCol<'a>) -> Self {
         self.pending.date(name, &values);
         self
     }

@@ -52,10 +52,10 @@ fn the_rows_of_a_view_equal_base_records_of_the_same_values() {
     let index = [Some(unix(2013, 1, 1)), None, Some(unix(2014, 1, 1))];
     let death = [None, Some(unix(2020, 1, 1)), None];
     let entry = [None, None, Some(unix(2012, 3, 1))];
-    let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-        .index_date(Col::unix_days_nullable(&index[..]))
-        .death_date(Col::unix_days_nullable(&death[..]))
-        .entry_date(Col::unix_days_nullable(&entry[..]))
+    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+        .index_date(DateCol::unix_days(&index[..]))
+        .death_date(DateCol::unix_days(&death[..]))
+        .entry_date(DateCol::unix_days(&entry[..]))
         .can_be_case(&[true, true, false])
         .build()
         .expect("a valid cohort");
@@ -130,11 +130,11 @@ fn residence_becomes_the_engines_spells() {
     let from = [None, Some(unix(2001, 1, 1)), Some(unix(2005, 1, 1))];
     let to = [Some(unix(2002, 12, 31)), None, Some(unix(2005, 1, 1))];
     let cohort = |end| {
-        RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
+        RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
             .residence(Residence::spells(
                 &person,
-                Col::unix_days_nullable(&from[..]),
-                Col::unix_days_nullable(&to[..]),
+                DateCol::unix_days(&from[..]),
+                DateCol::unix_days(&to[..]),
                 end,
             ))
             .build()
@@ -169,8 +169,8 @@ fn residence_becomes_the_engines_spells() {
     );
 
     let emigration = [None, Some(unix(2004, 5, 1)), None];
-    let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-        .residence(Residence::until_emigration(Col::unix_days_nullable(
+    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+        .residence(Residence::until_emigration(DateCol::unix_days(
             &emigration[..],
         )))
         .build()
@@ -271,17 +271,6 @@ fn a_view_refuses_bad_ids_and_columns() {
     );
     assert_eq!(
         base()
-            .numeric("x", Col::with_validity(&[1.0, 2.0, 3.0], &[true, false]))
-            .build()
-            .unwrap_err(),
-        Error::ColumnLength {
-            column: "x validity".into(),
-            found: 2,
-            expected: 3,
-        }
-    );
-    assert_eq!(
-        base()
             .categorical("g", &[Blurred(1), Blurred(2), Blurred(1)][..])
             .build()
             .unwrap_err(),
@@ -292,7 +281,7 @@ fn a_view_refuses_bad_ids_and_columns() {
     );
     assert_eq!(
         base()
-            .date("d", Col::unix_days(&[0_i64, i64::MAX, 0][..]))
+            .date("d", DateCol::unix_days(&[0_i64, i64::MAX, 0][..]))
             .build()
             .unwrap_err(),
         Error::DateOutOfRange {
@@ -308,7 +297,7 @@ fn a_named_column_is_checked_against_the_data() {
     let data = TreatmentData::builder(&["a", "b", "c"], &[true, false, false])
         .categorical("sex", &sex[..])
         .numeric("age", &[30.0, 40.0, 50.0][..])
-        .date("visit", Col::unix_days(&[1_i64, 2, 3][..]))
+        .date("visit", DateCol::unix_days(&[1_i64, 2, 3][..]))
         .build()
         .expect("a valid view");
     assert_eq!(data.column_kind("visit"), Ok(ColumnKind::Date));
@@ -351,10 +340,10 @@ fn a_named_column_is_checked_against_the_data() {
 fn a_risk_set_cohort_refuses_bad_dates_and_spells() {
     let ids = ["a", "b"];
     let birth = [unix(2010, 1, 1), unix(2011, 1, 1)];
-    let base = || RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]));
+    let base = || RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]));
     assert_eq!(
         base()
-            .index_date(Col::unix_days_nullable(&[None, Some(unix(2010, 6, 1))][..]))
+            .index_date(DateCol::unix_days(&[None, Some(unix(2010, 6, 1))][..]))
             .build()
             .unwrap_err(),
         Error::IndexBeforeBirth {
@@ -364,7 +353,7 @@ fn a_risk_set_cohort_refuses_bad_dates_and_spells() {
     );
     let nulls = [Some(birth[0]), None];
     assert_eq!(
-        RiskSetCohort::builder(&ids, Col::unix_days_nullable(&nulls[..]))
+        RiskSetCohort::builder(&ids, DateCol::unix_days(&nulls[..]))
             .build()
             .unwrap_err(),
         Error::NullValue {
@@ -375,7 +364,7 @@ fn a_risk_set_cohort_refuses_bad_dates_and_spells() {
     // A day of a Day, far outside the dates of the engine.
     let far = [birth[0], Day::MAX.unix_days()];
     assert_eq!(
-        RiskSetCohort::builder(&ids, Col::unix_days(&far[..]))
+        RiskSetCohort::builder(&ids, DateCol::unix_days(&far[..]))
             .build()
             .unwrap_err(),
         Error::DateOutOfRange {
@@ -396,8 +385,8 @@ fn a_risk_set_cohort_refuses_bad_dates_and_spells() {
         base()
             .residence(Residence::spells(
                 person,
-                Col::unix_days_nullable(&from[..]),
-                Col::unix_days_nullable(&to[..]),
+                DateCol::unix_days(&from[..]),
+                DateCol::unix_days(&to[..]),
                 end,
             ))
             .build()
@@ -427,7 +416,7 @@ fn a_risk_set_cohort_refuses_bad_dates_and_spells() {
     );
     assert_eq!(
         base()
-            .residence(Residence::until_emigration(Col::unix_days_nullable(
+            .residence(Residence::until_emigration(DateCol::unix_days(
                 &[None::<i64>][..]
             )))
             .build()

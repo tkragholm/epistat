@@ -2,9 +2,9 @@
 //! named columns, the input of treatment-group matching.
 
 use chrono::NaiveDate;
-use epistat_core::{CaseWeights, Day, WeightKind};
+use epistat_core::{CaseWeights, WeightKind};
 
-use super::{Col, ColumnKind, Columns, ExactMissing, Label, LabelColumn, Pending, length};
+use super::{Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending, length};
 use crate::Error;
 use crate::cohort::Cohort;
 use crate::role_transition::IdOrder;
@@ -162,16 +162,16 @@ impl<'a> TreatmentDataBuilder<'a> {
     /// A categorical column: a covariate, entered as indicators, or an exact
     /// or antiexact key.
     pub fn categorical(mut self, name: &str, values: impl LabelColumn<'a>) -> Self {
-        self.pending.categorical(name, &values.into_col());
+        self.pending.categorical(name, &values.into_labels());
         self
     }
 
     /// A date column, for a constraint within days.
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
-    pub fn date(mut self, name: &str, values: Col<'a, Day>) -> Self {
+    pub fn date(mut self, name: &str, values: DateCol<'a>) -> Self {
         self.pending.date(name, &values);
         self
     }

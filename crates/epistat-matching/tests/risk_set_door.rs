@@ -9,7 +9,7 @@ use common::{cohort, door_cohort, two_pass_options};
 use epistat_core::Classify;
 use epistat_matching::risk_set::{self, AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio};
 use epistat_matching::{
-    CaliperMissing, Col, ColumnKind, Constraint, Error, Matched, RiskSetCohort, Unmatched,
+    CaliperMissing, ColumnKind, Constraint, DateCol, Error, Matched, RiskSetCohort, Unmatched,
     UnmatchedUnit,
 };
 
@@ -27,8 +27,8 @@ fn small(sex: &[Option<&str>]) -> RiskSetCohort {
         .collect();
     let municipality = ["101"; 10];
     let parent: Vec<Option<f64>> = (0..10).map(|i| (i < 7).then_some(1980.0)).collect();
-    RiskSetCohort::builder(&ids, Col::dates(&birth))
-        .index_date(Col::dates_nullable(&index))
+    RiskSetCohort::builder(&ids, DateCol::dates(&birth))
+        .index_date(DateCol::dates(&index))
         .categorical("sex", sex)
         .categorical("municipality", &municipality[..])
         .numeric("parent_year", &parent)
@@ -207,7 +207,7 @@ fn residence_is_required_unless_resident_is_off() {
 fn a_cohort_without_a_case_is_refused() {
     let ids = ["a", "b"];
     let birth = [0_i64, 1];
-    let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
+    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
         .build()
         .expect("a valid cohort");
     assert!(matches!(run(&cohort, &base()), Err(Error::Input(_))));
@@ -219,8 +219,8 @@ fn a_caliper_no_case_has_a_value_of_is_refused_under_refuse() {
     let birth = [0_i64, 1, 2];
     let index = [Some(800_i64), None, None];
     let parent = [None, Some(1.0), Some(2.0)];
-    let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-        .index_date(Col::unix_days_nullable(&index[..]))
+    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+        .index_date(DateCol::unix_days(&index[..]))
         .numeric("parent_year", &parent[..])
         .build()
         .expect("a valid cohort");
@@ -255,8 +255,8 @@ fn the_defaults_ignore_dates_and_ages() {
     let ids = ["c1", "p2", "p3"];
     let birth = [0_i64, 3_000, 9_000];
     let index = [Some(20_000_i64), None, None];
-    let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-        .index_date(Col::unix_days_nullable(&index[..]))
+    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+        .index_date(DateCol::unix_days(&index[..]))
         .build()
         .expect("a valid cohort");
     let matched = run(&cohort, &base()).expect("a valid match");
@@ -403,8 +403,8 @@ fn a_case_outside_common_support_is_listed_as_discarded() {
         Some(0.5),
         Some(0.6),
     ];
-    let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-        .index_date(Col::unix_days_nullable(&index[..]))
+    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+        .index_date(DateCol::unix_days(&index[..]))
         .numeric("score", &score[..])
         .build()
         .expect("a valid cohort");
@@ -441,9 +441,9 @@ fn reasons_cohort(muni: [&str; 6], death: [Option<i64>; 6], birth: [i64; 6]) -> 
     let ids = ["c1", "c2", "p3", "p4", "p5", "p6"];
     let index = [Some(800_i64), Some(800), None, None, None, None];
     let score = [Some(0.5); 6];
-    RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-        .index_date(Col::unix_days_nullable(&index[..]))
-        .death_date(Col::unix_days_nullable(&death[..]))
+    RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+        .index_date(DateCol::unix_days(&index[..]))
+        .death_date(DateCol::unix_days(&death[..]))
         .categorical("municipality", &muni[..])
         .numeric("score", &score[..])
         .build()

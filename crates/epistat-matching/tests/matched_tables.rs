@@ -8,7 +8,7 @@ use common::{cohort, door_cohort, two_pass_options};
 use epistat_core::Classify;
 use epistat_matching::risk_set::{self, ControlReuse, Options, PassSeeds, Ratio};
 use epistat_matching::{
-    Col, Error, MatchKind, MatchOutcome, MatchWeightMethod, Matched, RiskSetCohort, Role,
+    DateCol, Error, MatchKind, MatchOutcome, MatchWeightMethod, Matched, RiskSetCohort, Role,
     match_weights_from_pairs, pair_weights_from_pairs,
 };
 
@@ -29,8 +29,8 @@ fn small() -> (Vec<&'static str>, RiskSetCohort) {
         None,
         None,
     ];
-    let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-        .index_date(Col::unix_days_nullable(&index[..]))
+    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+        .index_date(DateCol::unix_days(&index[..]))
         .build()
         .expect("a valid cohort");
     (ids, cohort)

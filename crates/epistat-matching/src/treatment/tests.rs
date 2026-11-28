@@ -38,7 +38,7 @@ fn data(n: usize) -> TreatmentData {
         .numeric("age", &age)
         .numeric("income", &income)
         .categorical("region", &region)
-        .date("visit", crate::Col::unix_days_nullable(&day))
+        .date("visit", crate::DateCol::unix_days(&day))
         .build()
         .expect("a valid view")
 }
@@ -1041,9 +1041,10 @@ fn rebuild_with_weights(plain: &TreatmentData, ids: &[String], weights: &[f64]) 
         .iter()
         .map(|record| record.stratum("region").expect("a value").to_string())
         .collect();
+    let (age, income) = (column("age"), column("income"));
     TreatmentData::builder(ids, plain.treated())
-        .numeric("age", column("age"))
-        .numeric("income", column("income"))
+        .numeric("age", &age)
+        .numeric("income", &income)
         .categorical("region", &region)
         .sampling_weights(epistat_core::CaseWeights::sampling(weights).expect("weights"))
         .build()

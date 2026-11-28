@@ -418,13 +418,13 @@ impl Membership {
 ///
 /// ```
 /// use epistat_matching::risk_set::{self, Options, Ratio};
-/// use epistat_matching::{Col, RiskSetCohort, Role};
+/// use epistat_matching::{DateCol, RiskSetCohort, Role};
 ///
 /// let ids = ["a", "p1", "p2", "p3"];
 /// let birth = [0_i64, 1, 2, 3];
 /// let index = [Some(800_i64), None, None, None];
-/// let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-///     .index_date(Col::unix_days_nullable(&index[..]))
+/// let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+///     .index_date(DateCol::unix_days(&index[..]))
 ///     .build()?;
 /// let options = Options {
 ///     resident: false,

@@ -59,7 +59,7 @@ use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 ///
 /// ```
 /// use epistat_matching::risk_set::{self, AgeLimit, Pass, Ratio};
-/// use epistat_matching::{CaliperMissing, Col, Constraint, Residence, RiskSetCohort, SpellEnd};
+/// use epistat_matching::{CaliperMissing, DateCol, Constraint, Residence, RiskSetCohort, SpellEnd};
 ///
 /// // Two cases (c1, c2) and twelve others, born within a few days of each
 /// // other; days since 1970-01-01.
@@ -80,15 +80,15 @@ use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 /// let resident_from = [Some(14_615_i64)];
 /// let resident_to = [Some(15_200_i64)];
 ///
-/// let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth))
-///     .index_date(Col::unix_days_nullable(&diagnosis))
+/// let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth))
+///     .index_date(DateCol::unix_days(&diagnosis))
 ///     .can_be_case(&exposed)
-///     .comparator_until(Col::unix_days_nullable(&until))
-///     .death_date(Col::unix_days_nullable(&death))
+///     .comparator_until(DateCol::unix_days(&until))
+///     .death_date(DateCol::unix_days(&death))
 ///     .residence(Residence::spells(
 ///         &spell_person,
-///         Col::unix_days_nullable(&resident_from[..]),
-///         Col::unix_days_nullable(&resident_to[..]),
+///         DateCol::unix_days(&resident_from[..]),
+///         DateCol::unix_days(&resident_to[..]),
 ///         SpellEnd::Exclusive,
 ///     ))
 ///     .categorical("sex", &sex)
