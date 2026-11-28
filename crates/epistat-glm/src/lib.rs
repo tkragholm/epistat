@@ -96,13 +96,16 @@ pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use robust::{RiskFit, RiskScale, SandwichType, risk_regression, robust_covariance};
 
 /// The error type of epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type GlmError = Error;
 
 /// The error type of the elastic net in epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type ElasticNetError = Error;
 
 /// The error type of the multinomial logit in epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type MultinomError = Error;

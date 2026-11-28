@@ -505,7 +505,11 @@ fn difference_evalues(
 /// [`crate::Error`] when `lower > upper` and
 /// [`crate::Error`] when the estimate is not between
 /// the limits given.
-#[deprecated(since = "0.1.0", note = "use evalues with an Estimate on Scale::Log and EffectMeasure::RiskRatio, so a log ratio cannot pass for a ratio")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use evalues with an Estimate on Scale::Log and EffectMeasure::RiskRatio, so a log ratio cannot pass for a ratio; removed in 0.2.0"
+)]
 pub fn evalues_rr(
     estimate: f64,
     lower: Option<f64>,
@@ -521,7 +525,11 @@ pub fn evalues_rr(
 /// # Errors
 ///
 /// As [`evalues`] and [`odds_ratio_to_rr`].
-#[deprecated(since = "0.1.0", note = "use evalues with an Estimate on Scale::Log and EffectMeasure::OddsRatio, so a log ratio cannot pass for a ratio")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use evalues with an Estimate on Scale::Log and EffectMeasure::OddsRatio, so a log ratio cannot pass for a ratio; removed in 0.2.0"
+)]
 pub fn evalues_or(
     estimate: f64,
     lower: Option<f64>,
@@ -538,7 +546,11 @@ pub fn evalues_or(
 /// # Errors
 ///
 /// As [`evalues`] and [`hazard_ratio_to_rr`].
-#[deprecated(since = "0.1.0", note = "use evalues with an Estimate on Scale::Log and EffectMeasure::HazardRatio, so a log ratio cannot pass for a ratio")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use evalues with an Estimate on Scale::Log and EffectMeasure::HazardRatio, so a log ratio cannot pass for a ratio; removed in 0.2.0"
+)]
 pub fn evalues_hr(
     estimate: f64,
     lower: Option<f64>,
@@ -558,7 +570,11 @@ pub fn evalues_hr(
 ///
 /// [`crate::Error`], [`crate::Error`], and
 /// those of [`evalues`].
-#[deprecated(since = "0.1.0", note = "use evalues with an Estimate and EffectMeasure::MeanDifference")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use evalues with an Estimate and EffectMeasure::MeanDifference; removed in 0.2.0"
+)]
 pub fn evalues_md(
     estimate: f64,
     standard_error: Option<f64>,
@@ -843,7 +859,10 @@ fn first_crossing(from: f64, to: f64, crossed: impl Fn(f64) -> bool) -> f64 {
 }
 
 #[cfg(test)]
-#[expect(deprecated, reason = "the functions on numbers keep their results until they are removed")]
+#[expect(
+    deprecated,
+    reason = "the functions on numbers keep their results until they are removed"
+)]
 mod tests {
     use super::*;
 

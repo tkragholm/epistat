@@ -7,21 +7,33 @@
 use crate::{compat, dist};
 
 /// The standard normal density.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::dist::normal::pdf`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_stats::dist::normal::pdf`; removed in 0.4.0"
+)]
 #[must_use]
 pub fn pdf(x: f64) -> f64 {
     dist::normal::pdf(x)
 }
 
 /// `P(Z <= x)` for a standard normal `Z`.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::dist::normal::cdf`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_stats::dist::normal::cdf`; removed in 0.4.0"
+)]
 #[must_use]
 pub fn cdf(x: f64) -> f64 {
     dist::normal::cdf(x)
 }
 
 /// The `p` quantile of the standard normal.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::dist::normal::quantile`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_stats::dist::normal::quantile`; removed in 0.4.0"
+)]
 #[must_use]
 pub fn quantile(p: f64) -> f64 {
     dist::normal::quantile(p)
@@ -29,9 +41,10 @@ pub fn quantile(p: f64) -> f64 {
 
 /// The `p` quantile of a standard normal truncated to `[lower, upper]`, by
 /// inverting the distribution function alone; `None` where that underflows.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use `epistat_stats::dist::normal::truncated_quantile`, NaN where this is None and defined in the far tails"
+    note = "use `epistat_stats::dist::normal::truncated_quantile`, NaN where this is None and defined in the far tails; removed in 0.4.0"
 )]
 #[must_use]
 pub fn truncated_quantile(p: f64, lower: f64, upper: f64) -> Option<f64> {
@@ -39,9 +52,10 @@ pub fn truncated_quantile(p: f64, lower: f64, upper: f64) -> Option<f64> {
 }
 
 /// The `1 - (1 - level) / 2` quantile of the standard normal.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use `epistat_stats::dist::normal::two_sided_z` with a `Level`"
+    note = "use `epistat_stats::dist::normal::two_sided_z` with a `Level`; removed in 0.4.0"
 )]
 #[must_use]
 pub fn two_sided_z(level: f64) -> f64 {
@@ -49,9 +63,10 @@ pub fn two_sided_z(level: f64) -> f64 {
 }
 
 /// The `p` quantile of `|Z + mu|` for a standard normal `Z`.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use `epistat_stats::dist::normal::folded_quantile`, NaN where this is None"
+    note = "use `epistat_stats::dist::normal::folded_quantile`, NaN where this is None; removed in 0.4.0"
 )]
 #[must_use]
 pub fn folded_quantile(p: f64, mu: f64) -> Option<f64> {
@@ -60,21 +75,33 @@ pub fn folded_quantile(p: f64, mu: f64) -> Option<f64> {
 }
 
 /// The normal distribution function by Abramowitz and Stegun 7.1.26.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::compat::cdf_as26`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_stats::compat::cdf_as26`; removed in 0.4.0"
+)]
 #[must_use]
 pub fn cdf_as26(x: f64) -> f64 {
     compat::cdf_as26(x)
 }
 
 /// The error function by Abramowitz and Stegun 7.1.26.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::compat::erf_as26`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_stats::compat::erf_as26`; removed in 0.4.0"
+)]
 #[must_use]
 pub fn erf_as26(x: f64) -> f64 {
     compat::erf_as26(x)
 }
 
 /// The normal quantile by Acklam's approximation.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::compat::quantile_acklam`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_stats::compat::quantile_acklam`; removed in 0.4.0"
+)]
 #[must_use]
 pub fn quantile_acklam(p: f64) -> f64 {
     compat::quantile_acklam(p)

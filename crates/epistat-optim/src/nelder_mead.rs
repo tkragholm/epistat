@@ -147,7 +147,8 @@ impl Minimum {
 }
 
 /// The error of [`NelderMead::minimize`] under its name in 0.1.
-#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`")]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`; removed in 0.3.0")]
 pub type NelderMeadError = Error;
 
 struct Vertex {

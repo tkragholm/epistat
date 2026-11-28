@@ -155,7 +155,8 @@ use epistat_linalg::MatRef;
 use crate::{Error, Family, GlmData};
 
 /// The error type of the elastic net in epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type ElasticNetError = Error;
 use crate::columns::{column_slices, contiguous_copy};
 
@@ -1102,9 +1103,10 @@ impl ElasticNet {
     /// # Errors
     ///
     /// Those of [`GlmData`]'s `build` and of [`ElasticNet::fit`].
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "build a GlmData, set ElasticNet::penalty_factor and call ElasticNet::fit"
+        note = "build a GlmData, set ElasticNet::penalty_factor and call ElasticNet::fit; removed in 0.4.0"
     )]
     pub fn fit_slices(
         &self,

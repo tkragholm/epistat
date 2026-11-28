@@ -248,7 +248,8 @@ use crate::error::{finite, finite_matrix, length};
 use crate::{Error, Family, GlmData, Link};
 
 /// The error type of epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type GlmError = Error;
 
 /// A model and its fitting controls.
@@ -751,7 +752,11 @@ impl Glm {
     /// # Errors
     ///
     /// Those of [`GlmData`]'s `build` and of [`Glm::fit`].
-    #[deprecated(since = "0.3.0", note = "build a GlmData and call Glm::fit")]
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "build a GlmData and call Glm::fit; removed in 0.4.0"
+    )]
     pub fn fit_slices(
         &self,
         x: MatRef<'_, f64>,

@@ -59,7 +59,8 @@ pub enum KMeansAlgorithm {
 }
 
 /// The error of [`kmeans`] before 0.3.0.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::Error`")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `epistat_stats::Error`; removed in 0.4.0")]
 pub type KMeansError = Error;
 
 /// A partition into clusters.

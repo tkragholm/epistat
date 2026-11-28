@@ -134,7 +134,8 @@ use epistat_core::Bootstrap;
 pub use error::Error;
 
 /// The error of the draws that take parameters, under its name in 0.1.
-#[deprecated(since = "0.2.0", note = "use `epistat_rng::Error`")]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `epistat_rng::Error`; removed in 0.3.0")]
 pub type DrawError = Error;
 
 /// The Weyl increment of `SplitMix64`: the odd integer nearest `2^64` divided by

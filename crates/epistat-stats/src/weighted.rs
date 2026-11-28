@@ -232,9 +232,10 @@ fn guarded_sum(terms: &[f64]) -> Result<f64, Error> {
 /// The weights are a bare column, checked here as [`CaseWeights`] checks
 /// them. `None` where [`try_mean`] returns an error for the same weights,
 /// and when every weight is zero.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use try_mean with the weights as CaseWeights, which says why there is no mean"
+    note = "use try_mean with the weights as CaseWeights, which says why there is no mean; removed in 0.4.0"
 )]
 #[must_use]
 pub fn mean(values: &[f64], weights: Option<&[f64]>) -> Option<f64> {
@@ -321,9 +322,10 @@ fn mean_of(values: &[f64], weights: Option<&[f64]>) -> Result<f64, Error> {
 /// The weights are a bare column, checked here as [`CaseWeights`] checks
 /// them; [`try_variance`] takes `CaseWeights`. `None` for the cases in the
 /// module documentation.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use try_variance with the weights as CaseWeights, which says why there is no variance"
+    note = "use try_variance with the weights as CaseWeights, which says why there is no variance; removed in 0.4.0"
 )]
 #[must_use]
 pub fn variance(values: &[f64], weights: Option<&[f64]>) -> Option<f64> {
@@ -559,7 +561,10 @@ impl ProbabilityBounds {
 }
 
 #[cfg(test)]
-#[expect(deprecated, reason = "the slice forms keep their results until they are removed")]
+#[expect(
+    deprecated,
+    reason = "the slice forms keep their results until they are removed"
+)]
 mod tests {
     use super::*;
 

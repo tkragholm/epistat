@@ -129,10 +129,18 @@ pub enum Percentile {
 )]
 impl Percentile {
     /// The name of [`Percentile::OutwardRank`] in epistat-inference 0.3.
-    #[deprecated(since = "0.4.0", note = "use Percentile::OutwardRank")]
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.4.0",
+        note = "use Percentile::OutwardRank; removed in 0.5.0"
+    )]
     pub const OutwardFromLast: Self = Self::OutwardRank;
     /// The name of [`Percentile::OutwardCount`] in epistat-inference 0.3.
-    #[deprecated(since = "0.4.0", note = "use Percentile::OutwardCount")]
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.4.0",
+        note = "use Percentile::OutwardCount; removed in 0.5.0"
+    )]
     pub const OutwardFromCount: Self = Self::OutwardCount;
 }
 

@@ -464,7 +464,10 @@ mod tests {
     }
 
     #[test]
-    #[expect(deprecated, reason = "the unchecked constructor keeps its behaviour until it is removed")]
+    #[expect(
+        deprecated,
+        reason = "the unchecked constructor keeps its behaviour until it is removed"
+    )]
     fn a_later_row_wins_a_duplicate_year() {
         let table = CpiTable::new([(2000, 1.0), (2001, 2.0), (2000, 4.0)]);
         assert_eq!(table.index(2000).unwrap().to_bits(), 4.0_f64.to_bits());

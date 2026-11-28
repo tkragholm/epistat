@@ -95,11 +95,19 @@ pub use faer::linalg::matmul::matmul;
 pub use faer::{Accum, Col, Mat, MatMut, MatRef, Par, Side, get_global_parallelism, mat};
 
 /// The error of the products over a design under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `epistat_linalg::Error`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use `epistat_linalg::Error`; removed in 0.5.0"
+)]
 pub type DesignError = Error;
 
 /// The error of the solves under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `epistat_linalg::Error`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use `epistat_linalg::Error`; removed in 0.5.0"
+)]
 pub type SolveError = Error;
 
 /// Whether every entry of `matrix` is finite.

@@ -50,7 +50,8 @@ use rayon::prelude::*;
 use crate::{Error, MultinomData};
 
 /// The error type of the multinomial logit in epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type MultinomError = Error;
 
 /// Fitting controls for the multinomial logit.
@@ -271,7 +272,11 @@ impl Multinom {
     /// # Errors
     ///
     /// Those of [`MultinomData`]'s `build` and of [`Multinom::fit`].
-    #[deprecated(since = "0.3.0", note = "build a MultinomData and call Multinom::fit")]
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "build a MultinomData and call Multinom::fit; removed in 0.4.0"
+    )]
     pub fn fit_slices(
         &self,
         x: MatRef<'_, f64>,

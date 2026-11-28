@@ -105,7 +105,11 @@ pub use cpi::DENMARK_ANNUAL_CPI;
 pub use error::{CodeItemProblem, CrosswalkProblem, Error, PedigreeProblem};
 
 /// The name of the error before it was shared with the other crates' naming.
-#[deprecated(since = "0.2.0", note = "use `epistat_register::Error`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.2.0",
+    note = "use `epistat_register::Error`; removed in 0.3.0"
+)]
 pub type RegisterError = Error;
 
 pub use epistat_core::Day;

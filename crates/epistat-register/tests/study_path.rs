@@ -49,7 +49,8 @@ fn cases() -> Vec<(&'static str, u64)> {
     let mut out = Vec::new();
 
     // native::cpi::{annual_cpi_index, cpi_adjustment_factors}.
-    let table = CpiTable::try_new(DENMARK_ANNUAL_CPI.iter().copied()).expect("the Danish table is valid");
+    let table =
+        CpiTable::try_new(DENMARK_ANNUAL_CPI.iter().copied()).expect("the Danish table is valid");
     let mut h = Hash::new();
     let rows: Vec<(i32, f64)> = table.rows().collect();
     for &(year, index) in &rows {

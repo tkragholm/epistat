@@ -124,7 +124,11 @@ pub use costs::{Costs, OmCosts};
 pub use error::Error;
 
 /// The name of the error before the crates shared one error type.
-#[deprecated(since = "0.3.0", note = "use `epistat_sequences::Error`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_sequences::Error`; removed in 0.4.0"
+)]
 pub type SequenceError = Error;
 
 pub use nulls::{NullModel, null_sequences};

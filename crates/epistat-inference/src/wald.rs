@@ -42,7 +42,8 @@ use crate::{CovarianceInput, Error, check_length, empty};
 /// The result of [`wald`] in epistat-inference 0.3, now the shared
 /// [`Test`]: read `test.df` as `Some(k as f64)` and `test.p_value` as an
 /// `Option`.
-#[deprecated(since = "0.4.0", note = "use epistat_core::Test")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use epistat_core::Test; removed in 0.5.0")]
 pub type Wald = Test;
 
 /// Tests that all of `estimates` are zero, given their covariance matrix.

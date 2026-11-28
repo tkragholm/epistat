@@ -194,7 +194,11 @@ pub fn weighted_type1(sorted: &[f64], weights: &[f64], p: f64) -> Option<f64> {
 }
 
 /// The order statistic nearest to position `p (n - 1)`.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::compat::rounded_rank`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_stats::compat::rounded_rank`; removed in 0.4.0"
+)]
 #[must_use]
 pub fn rounded_rank(sorted: &[f64], p: f64) -> Option<f64> {
     crate::compat::rounded_rank(sorted, p)
