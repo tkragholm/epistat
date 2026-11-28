@@ -98,7 +98,7 @@ use epistat_stats::sum::compensated;
 use crate::error::{check_symbols, length, weights as check_weight_values};
 use crate::nulls::{self, NullModel};
 use crate::optimal_matching::{self, CondensedMatrix};
-use crate::positionwise::{self, Panel};
+use crate::positionwise::{self, SequenceSet};
 use crate::{Attempt, Error, Restarts};
 
 /// The distances a typology can be fitted with.
@@ -403,7 +403,7 @@ impl Tally {
 ///
 /// [`Error::Input`] when there is not one weight per sequence of the panel or
 /// a weight is negative or not finite.
-pub fn transition_costs(panel: &Panel<'_>, weights: &[f64]) -> Result<Vec<f64>, Error> {
+pub fn transition_costs(panel: &SequenceSet<'_>, weights: &[f64]) -> Result<Vec<f64>, Error> {
     length("weights", panel.count, weights.len())?;
     check_weight_values("weights", weights)?;
     let (length, alphabet) = (panel.length, panel.alphabet);
@@ -566,7 +566,7 @@ fn collapse(
 }
 
 /// Every sequence at `order`, gathered into one buffer in that order.
-fn gather(panel: &Panel<'_>, order: &[u32]) -> Vec<u8> {
+fn gather(panel: &SequenceSet<'_>, order: &[u32]) -> Vec<u8> {
     order
         .iter()
         .flat_map(|&index| panel.at(index as usize).iter().copied())
@@ -580,7 +580,7 @@ fn gather(panel: &Panel<'_>, order: &[u32]) -> Vec<u8> {
 /// `fit_weights` the weights in that order. Returns the best attempt, its
 /// labels in `order`'s order, and, when asked, the silhouette of the fit.
 fn fit(
-    panel: &Panel<'_>,
+    panel: &SequenceSet<'_>,
     weights: &[f64],
     order: &[u32],
     fit_weights: &[f64],
@@ -627,7 +627,7 @@ fn fit(
         None
     };
     let encoded = gather(panel, order);
-    let ordered = Panel::new(&encoded, panel.length, panel.alphabet, costs.as_deref())?;
+    let ordered = SequenceSet::new(&encoded, panel.length, panel.alphabet, costs.as_deref())?;
     let attempt = positionwise::kmedoids(&ordered, fit_weights, k, &restarts, max_iterations)?;
     let silhouette = if score {
         positionwise::silhouette(&ordered, fit_weights, &attempt.labels)?
@@ -657,7 +657,7 @@ fn fit(
 /// negative or NaN, [`Error::NoRestarts`] when `settings.restarts` is zero,
 /// and [`Error::Types`] when `settings.k` is zero or more than the sequences.
 pub fn fit_typology(
-    panel: &Panel<'_>,
+    panel: &SequenceSet<'_>,
     weights: &[f64],
     settings: FitSettings,
     seed: u64,
@@ -706,7 +706,7 @@ fn each_replicate<T: Send>(
 /// negative or NaN, or there is no positive weight; [`Error::Types`] when `k`
 /// is zero and [`Error::NoRestarts`] when `settings.restarts` is.
 pub fn null_silhouettes(
-    panel: &Panel<'_>,
+    panel: &SequenceSet<'_>,
     weights: &[f64],
     model: NullModel,
     settings: FitSettings,
@@ -728,7 +728,7 @@ pub fn null_silhouettes(
         if merged.len() < settings.k {
             return Ok(None);
         }
-        let null = Panel::new(&encoded, panel.length, alphabet, None)?;
+        let null = SequenceSet::new(&encoded, panel.length, alphabet, None)?;
         let order: Vec<u32> = (0..null.count as u32).collect();
         let typology = fit(&null, &merged, &order, &merged, settings, seed, true)?;
         Ok(typology.silhouette)
@@ -758,7 +758,7 @@ pub type AgreementPair = Option<(Option<f64>, Option<f64>)>;
 /// replicates of one weight per sequence; [`Error::Types`] when `k` is zero or
 /// more than the sequences and [`Error::NoRestarts`] without a restart.
 pub fn refit_agreements(
-    panel: &Panel<'_>,
+    panel: &SequenceSet<'_>,
     weights: &[f64],
     replicate_weights: &[f64],
     reference: &[u32],
@@ -816,7 +816,7 @@ pub fn refit_agreements(
 #[cfg(test)]
 mod tests {
     use super::{
-        Distance, FitSettings, NullModel, Panel, Restarts, collapse, fit_typology, indel_for,
+        Distance, FitSettings, NullModel, SequenceSet, Restarts, collapse, fit_typology, indel_for,
         null_silhouettes, partition_agreement, refit_agreements, substitution_costs,
         transition_costs,
     };
@@ -868,7 +868,7 @@ mod tests {
         // A always becomes B, so the pair costs 2 - 1 = 1 at every position,
         // and C never meets either, so its pairs cost 2.
         let encoded = [0u8, 1, 0, 1, 2, 2];
-        let panel = Panel::new(&encoded, 2, 3, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 2, 3, None).unwrap();
         let costs = transition_costs(&panel, &[1.0, 2.0, 1.0]).unwrap();
         let at = |position: usize, first: usize, second: usize| {
             costs[(position * 3 + first) * 3 + second]
@@ -904,7 +904,7 @@ mod tests {
     #[test]
     fn every_distance_gives_one_silhouette_per_null_replicate() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let panel = Panel::new(&encoded, 4, 3, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 4, 3, None).unwrap();
         let weights: Vec<f64> = (0..10).map(|i| 1.0 + f64::from(i)).collect();
         for distance in [
             Distance::Hamming,
@@ -967,7 +967,7 @@ mod tests {
                 encoded.extend_from_slice(&[group; 4]);
             }
         }
-        let panel = Panel::new(&encoded, 4, 2, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 4, 2, None).unwrap();
         let weights = vec![1.0; 10];
         let reference: Vec<u32> = (0..10).map(|i| u32::from(i >= 5)).collect();
         let replicate_weights = vec![2.0; 20];
@@ -1017,7 +1017,7 @@ mod tests {
     #[test]
     fn the_null_loop_equals_a_hand_rolled_loop() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let panel = Panel::new(&encoded, 4, 3, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 4, 3, None).unwrap();
         let weights: Vec<f64> = (0..10).map(|i| 1.0 + f64::from(i)).collect();
         let model = NullModel::FirstOrderMarkov;
         let given = FitSettings {
@@ -1036,7 +1036,7 @@ mod tests {
                 if merged.len() < 2 {
                     return None;
                 }
-                let null = Panel::new(&encoded, 4, alphabet, None).unwrap();
+                let null = SequenceSet::new(&encoded, 4, alphabet, None).unwrap();
                 let restarts = Restarts::from_seed(seed, 3).unwrap();
                 let fit = positionwise::kmedoids(&null, &merged, 2, &restarts, 10).unwrap();
                 positionwise::silhouette(&null, &merged, &fit.labels).unwrap()
@@ -1051,10 +1051,10 @@ mod tests {
     #[test]
     fn a_typology_is_the_chain_of_its_parts() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let panel = Panel::new(&encoded, 4, 3, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 4, 3, None).unwrap();
         let weights: Vec<f64> = (0..10).map(|i| 10.0 - f64::from(i)).collect();
         let costs = transition_costs(&panel, &weights).unwrap();
-        let costed = Panel::new(&encoded, 4, 3, Some(&costs)).unwrap();
+        let costed = SequenceSet::new(&encoded, 4, 3, Some(&costs)).unwrap();
         let restarts = Restarts::from_seed(5, 3).unwrap();
         let attempt = positionwise::kmedoids(&costed, &weights, 2, &restarts, 10).unwrap();
         let silhouette = positionwise::silhouette(&costed, &weights, &attempt.labels).unwrap();
@@ -1086,7 +1086,7 @@ mod tests {
     #[test]
     fn a_fit_with_one_type_has_no_silhouette() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let panel = Panel::new(&encoded, 4, 3, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 4, 3, None).unwrap();
         let weights = vec![1.0; 10];
         let typology = fit_typology(&panel, &weights, settings(Distance::Hamming, 1), 5).unwrap();
         assert_eq!(typology.silhouette, None);
@@ -1095,7 +1095,7 @@ mod tests {
     #[test]
     fn cost_helpers_refuse_what_does_not_fit() {
         let encoded = [0u8, 1, 0, 1, 2, 2];
-        let panel = Panel::new(&encoded, 2, 3, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 2, 3, None).unwrap();
         assert!(transition_costs(&panel, &[1.0, 1.0]).is_err());
         assert!(transition_costs(&panel, &[1.0; 4]).is_err());
         assert!(substitution_costs(encoded.chunks(2), &[1.0, 1.0], 3).is_err());

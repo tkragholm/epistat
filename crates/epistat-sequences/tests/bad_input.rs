@@ -8,7 +8,7 @@
 use epistat_core::{Bootstrap, Seed};
 use epistat_sequences::positionwise::{self, silhouette};
 use epistat_sequences::{
-    Distance, FitSettings, NullModel, Panel, Restarts, condensed, fit_typology, indel_for,
+    Distance, FitSettings, NullModel, SequenceSet, Restarts, condensed, fit_typology, indel_for,
     null_sequences, null_silhouettes, partition_agreement, refit_agreements, substitution_costs,
     transition_costs,
 };
@@ -18,8 +18,8 @@ const ENCODED: [u8; 20] = [0, 1, 2, 0, 1, 1, 2, 0, 0, 2, 2, 1, 0, 0, 1, 0, 2, 1,
 const WEIGHTS: [f64; 5] = [1.0, 2.0, 3.0, 4.0, 5.0];
 const LABELS: [u32; 5] = [0, 1, 0, 1, 1];
 
-fn panel() -> Panel<'static> {
-    Panel::new(&ENCODED, 4, 3, None).unwrap()
+fn panel() -> SequenceSet<'static> {
+    SequenceSet::new(&ENCODED, 4, 3, None).unwrap()
 }
 
 /// The code of each kind of bad weight column.
@@ -129,12 +129,12 @@ fn weights_of_the_cost_helpers_are_checked() {
 #[test]
 fn a_panel_refuses_a_ragged_or_empty_shape() {
     use epistat_core::Classify;
-    let code = |result: Result<Panel<'_>, epistat_sequences::Error>| result.err().map(|e| e.code());
+    let code = |result: Result<SequenceSet<'_>, epistat_sequences::Error>| result.err().map(|e| e.code());
     assert_eq!(
-        code(Panel::new(&ENCODED[..19], 4, 3, None)),
+        code(SequenceSet::new(&ENCODED[..19], 4, 3, None)),
         Some("sequences.ragged")
     );
-    assert_eq!(code(Panel::new(&ENCODED, 0, 3, None)), Some("input.domain"));
+    assert_eq!(code(SequenceSet::new(&ENCODED, 0, 3, None)), Some("input.domain"));
     assert_eq!(
         Distance::named("lcs").unwrap_err().code(),
         "sequences.unknown_distance"

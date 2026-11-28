@@ -10,7 +10,7 @@
 //! on that target and paste the printed constant.
 
 use epistat_core::{Bootstrap, Seed};
-use epistat_sequences::positionwise::{self, Panel};
+use epistat_sequences::positionwise::{self, SequenceSet};
 use epistat_sequences::{
     Attempt, Distance, FitSettings, NullModel, Restarts, condensed, fit_typology, indel_for,
     null_sequences, null_silhouettes, partition_agreement, refit_agreements, substitution_costs,
@@ -71,14 +71,14 @@ fn settings(distance: Distance) -> FitSettings {
 fn fingerprint() -> u64 {
     let encoded = encoded();
     let weights = weights();
-    let panel = Panel::new(&encoded, LENGTH, ALPHABET, None).unwrap();
+    let panel = SequenceSet::new(&encoded, LENGTH, ALPHABET, None).unwrap();
     let restarts = Restarts::from_seed(11, 4).unwrap();
     let mut h = Fingerprint::new();
 
     // Dynamic Hamming: the costs, the fit, its sums and silhouette.
     let costs = transition_costs(&panel, &weights).unwrap();
     h = h.f64s(&costs);
-    let costed = Panel::new(&encoded, LENGTH, ALPHABET, Some(&costs)).unwrap();
+    let costed = SequenceSet::new(&encoded, LENGTH, ALPHABET, Some(&costs)).unwrap();
     let fit = positionwise::kmedoids(&costed, &weights, K, &restarts, 50).unwrap();
     h = attempt(h, &fit);
     h = h.f64s(&positionwise::cluster_distance_sums(&costed, &weights, &fit.labels, K).unwrap());

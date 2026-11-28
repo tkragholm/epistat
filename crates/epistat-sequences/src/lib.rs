@@ -122,6 +122,8 @@ pub type SequenceError = Error;
 
 pub use nulls::{NullModel, null_sequences};
 pub use optimal_matching::{CondensedMatrix, condensed};
+pub use positionwise::SequenceSet;
+#[expect(deprecated, reason = "the 0.2 name stays reachable for one release")]
 pub use positionwise::Panel;
 pub use restarts::Restarts;
 pub use validation::{

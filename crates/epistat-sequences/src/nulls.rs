@@ -68,7 +68,7 @@ use epistat_rng::Stream;
 
 use crate::Error;
 use crate::error::{length, weights as check_weight_values};
-use crate::positionwise::Panel;
+use crate::positionwise::SequenceSet;
 
 /// Which aspects of the observed sequences a null draw preserves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,7 +104,7 @@ impl NullModel {
 ///
 /// A dense table over the whole alphabet rather than a map: skipping the
 /// symbols with no weight is what the cumulative sum does anyway.
-// `usize as u8` on a symbol rank, which `Panel::new` has already checked is
+// `usize as u8` on a symbol rank, which `SequenceSet::new` has already checked is
 // below the alphabet size, and ranks are `u8`.
 fn cumulative(weight_by_symbol: &[f64]) -> (Vec<u8>, Vec<f64>) {
     let mut symbols = Vec::new();
@@ -158,7 +158,7 @@ fn spells(sequence: &[u8]) -> Vec<(u8, usize)> {
 /// weight is negative or not finite, and [`Error::NoPositiveWeight`] when the
 /// panel has sequences and none has a positive weight.
 pub fn null_sequences(
-    panel: &Panel<'_>,
+    panel: &SequenceSet<'_>,
     weights: &[f64],
     model: NullModel,
     seed: u64,
@@ -247,14 +247,14 @@ pub fn null_sequences(
 #[cfg(test)]
 mod tests {
     use super::{NullModel, null_sequences};
-    use crate::Panel;
+    use crate::SequenceSet;
 
     // Three sequences over three states, the first with two spells.
     const ENCODED: [u8; 12] = [0, 0, 1, 1, 2, 2, 2, 0, 1, 0, 1, 2];
     const WEIGHTS: [f64; 3] = [3.0, 1.0, 2.0];
 
-    fn panel() -> Panel<'static> {
-        Panel::new(&ENCODED, 4, 3, None).expect("a valid panel")
+    fn panel() -> SequenceSet<'static> {
+        SequenceSet::new(&ENCODED, 4, 3, None).expect("a valid panel")
     }
 
     #[test]
@@ -291,7 +291,7 @@ mod tests {
     fn the_markov_model_stays_in_an_absorbing_state() {
         // State 1 is never left, so once drawn it repeats.
         let encoded = [0u8, 1, 1, 1, 1, 1, 1, 1];
-        let panel = Panel::new(&encoded, 4, 2, None).unwrap();
+        let panel = SequenceSet::new(&encoded, 4, 2, None).unwrap();
         let drawn = null_sequences(&panel, &[1.0, 1.0], NullModel::FirstOrderMarkov, 3).unwrap();
         for sequence in drawn.chunks(4) {
             if let Some(at) = sequence.iter().position(|&symbol| symbol == 1) {

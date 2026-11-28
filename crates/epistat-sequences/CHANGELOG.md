@@ -19,6 +19,7 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 - `Attempt` and `Agreement` are `#[non_exhaustive]`.
 - `best_attempt`, `rank_labels` and `weighted_average` are no longer public.
 - The minimum supported Rust version is 1.89.
+- `Panel` is renamed `SequenceSet`, so that a prelude can hold it beside `epistat_core::Panel`, the person-period key. `Panel` remains as a deprecated alias for one release.
 
 ### Added
 
@@ -31,6 +32,7 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 
 ### Deprecated
 
+- `Panel` (use `SequenceSet`).
 - `SequenceError` (use `Error`). Deprecated items are removed in the next release that breaks the API.
 
 ### Fixed
