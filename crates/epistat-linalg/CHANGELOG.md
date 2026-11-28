@@ -11,6 +11,7 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 - `solve`, `inverse`, `Factor::new` and `Factor::solve` refuse a matrix or right-hand side with NaN or an infinity before they factorise, with `Error::Input` and `InputError::NotFinite` naming the first such entry, and an empty list of attempts with `Error::NoAttempts`. Both were reported as `Error::Singular`, which now means only that no factorisation gave a finite solution.
 - The `nightly` feature is removed. It enabled faer's AVX-512 kernels. A program that wants them can turn on faer's `nightly` feature in its own manifest, and results then differ in the last bits on a machine with AVX-512. On x86, last bits also depend on which vector instructions the processor offers.
 - The crate depends on `epistat-core` and `epistat-stats`, and its minimum supported Rust version is 1.89, up from 1.85.
+- `SolveOptions` has a hidden field, so a literal ends in `..Default::default()`; a new option is then not a breaking change.
 
 ### Added
 
@@ -27,10 +28,15 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 - `design::from_columns`, a design matrix from columns.
 - `weight_error`, which says what is wrong with a weight vector.
 - Re-exports of faer's `Col` and `Par`.
+- A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
+- Each error variant's documentation starts with its code, and a test checks that every code is named.
+- The error of a singular system names the usual fixes: drop a collinear column, add a ridge, or try a pivoting method.
 
 ### Deprecated
 
 - `DesignError`, `SolveError` and `basis::KnotError`, aliases of `Error`, use `Error`. Deprecated items are removed in the next release that breaks the API.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Results
 

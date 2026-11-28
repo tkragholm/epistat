@@ -50,6 +50,7 @@ use crate::types::{
     MatchedPair, NumericBalance, NumericBalanceThresholdCheck, NumericBalanceTransform,
     NumericImprovement, PairDistance, SampleSizeTable,
 };
+use epistat_core::CaseWeights;
 use epistat_epi::balance::{
     cramers_v_weighted, ecdf_distance_weighted_ordered, eqq_distance_weighted_sorted,
     variance_ratio,
@@ -98,7 +99,8 @@ use std::sync::Arc;
 ///
 /// [`Error::UnsupportedEstimand`] when the outcome's realised estimand is not
 /// one a matcher targets.
-#[deprecated(since = "0.3.0", note = "use Matched::balance")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::balance; removed in 0.4.0")]
 pub fn balance_report<R: CovariateRecord>(
     cases: &[R],
     controls: &[R],
@@ -128,7 +130,8 @@ pub fn balance_report<R: CovariateRecord>(
 ///
 /// [`Error::InvalidWeight`] for a weight that is negative or not
 /// finite.
-#[deprecated(since = "0.3.0", note = "use Matched::balance")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::balance; removed in 0.4.0")]
 pub fn balance_summary<R: CovariateRecord>(
     cases: &[R],
     controls: &[R],
@@ -358,7 +361,8 @@ fn sample_sizes<R: CovariateRecord>(
 /// before matching is 0, which MatchIt reports as 0 or negative infinity, and
 /// where either value is undefined.
 #[must_use]
-#[deprecated(since = "0.3.0", note = "use Balance::improvement")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Balance::improvement; removed in 0.4.0")]
 pub fn balance_improvement(report: &BalanceReport) -> BalanceImprovement {
     let percent = |before: Option<f64>, after: Option<f64>| {
         let (before, after) = (before?.abs(), after?.abs());
@@ -396,9 +400,10 @@ pub fn balance_improvement(report: &BalanceReport) -> BalanceImprovement {
 
 /// Evaluate post-match numeric balance diagnostics against configured thresholds.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use BalanceOptions::thresholds and Balance::threshold_checks"
+    note = "use BalanceOptions::thresholds and Balance::threshold_checks; removed in 0.4.0"
 )]
 pub fn balance_threshold_summary(
     report: &BalanceReport,
@@ -1133,12 +1138,26 @@ fn group_moments(units: &[Unit<f64>], is_case: bool, stage: Stage, binary: bool)
         values.push(unit.value);
         weights.push(unit.weight(matched));
     }
-    let weights = use_weights.then_some(weights);
-    let mean = weighted::mean(&values, weights.as_deref());
+    // Weights that `CaseWeights` refuses (all zero, say) give no moments,
+    // as an error of `try_mean` or `try_variance` does.
+    let weights = match use_weights
+        .then_some(weights.as_slice())
+        .map(CaseWeights::new)
+    {
+        Some(Err(_)) => {
+            return GroupMoments {
+                mean: None,
+                variance: None,
+            };
+        }
+        Some(Ok(weights)) => Some(weights),
+        None => None,
+    };
+    let mean = weighted::try_mean(&values, weights).ok();
     let variance = if binary {
         mean.map(|p| p * (1.0 - p))
     } else {
-        weighted::variance(&values, weights.as_deref())
+        weighted::try_variance(&values, weights).ok()
     };
     GroupMoments { mean, variance }
 }
@@ -1867,6 +1886,7 @@ mod tests {
                     cases: supplemental_cases,
                     controls: supplemental_controls,
                 },
+                ..Default::default()
             },
         )
         .expect("a matched estimand");

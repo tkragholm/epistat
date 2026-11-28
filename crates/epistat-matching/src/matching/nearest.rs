@@ -37,7 +37,7 @@
 //!   distance's own units is accepted.
 //! * **Ratio fallbacks.** Fallback ratios choose a smaller ratio for a stratum
 //!   that cannot reach the full one. Ranking by distance in rounds gives every
-//!   case its controls one at a time and leaves an case with fewer when
+//!   case its controls one at a time and leaves a case with fewer when
 //!   the controls run out, and a variable ratio sets each case's number
 //!   itself, so a tier has nothing left to decide. A job that sets fallback
 //!   ratios with the nearest mode returns an invalid outcome (`nearest_options`).
@@ -50,7 +50,7 @@
 //!
 //! # Cost
 //!
-//! With a score distance, a stratum's controls are sorted once, and an case
+//! With a score distance, a stratum's controls are sorted once, and a case
 //! finds its nearest by walking out from its own score. Controls already used
 //! are skipped in near-constant time.
 //!
@@ -65,7 +65,7 @@
 //! are skipped through two forests of positions (union-find with path halving,
 //! Tarjan and van Leeuwen 1984), so a walk costs the unused positions it
 //! passes plus an inverse-Ackermann factor for each used run. The walk stops at the caliper, so a
-//! caliper bounds the work per case. Without one, an case whose nearest
+//! caliper bounds the work per case. Without one, a case whose nearest
 //! controls are all refused by a constraint walks as far as it must.
 //!
 //! The Mahalanobis, Euclidean and scaled Euclidean distances are one search:
@@ -131,7 +131,7 @@ pub enum MatchOrder {
     /// By the distance to the nearest available control, smallest first.
     ///
     /// Every case finds its nearest control, the pairs are taken in order
-    /// of their distance, and an case whose control has been used meanwhile
+    /// of their distance, and a case whose control has been used meanwhile
     /// finds the next nearest and takes its place in the order by the new
     /// distance. Needs rounds, and has no effect with replacement.
     Closest,
@@ -370,7 +370,7 @@ pub(crate) struct NearestRequest<'a, R: MatchingRecord, G: ?Sized> {
     pub trimmed: TrimmedIndexConfig<'a>,
 }
 
-/// How controls are ranked for an case.
+/// How controls are ranked for a case.
 enum Rank<'a> {
     /// The distance is the absolute difference of one number per record, so
     /// controls are sorted on it.

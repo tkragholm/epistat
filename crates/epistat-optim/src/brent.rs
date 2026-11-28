@@ -52,6 +52,7 @@
 
 use crate::Termination;
 use crate::error::{Error, domain};
+use epistat_core::Extensible;
 
 /// The result of [`minimize`].
 #[non_exhaustive]
@@ -104,6 +105,8 @@ pub struct Brent {
     /// is shorter than half the step before the last, so the search needs at
     /// most a small multiple of that.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Brent {
@@ -111,6 +114,7 @@ impl Default for Brent {
         Self {
             tolerance: f64::EPSILON.powf(0.25),
             max_iterations: 10_000,
+            _extensible: Extensible::NEW,
         }
     }
 }

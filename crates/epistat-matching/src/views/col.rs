@@ -153,15 +153,28 @@ impl fmt::Debug for DateCol<'_> {
     }
 }
 
+/// The supertraits that keep [`UnixDays`] and [`LabelColumn`] to the
+/// column types of this module.
+mod sealed {
+    pub trait Days {}
+    pub trait Labels {}
+}
+
 /// Columns of day counts since 1970-01-01, for [`DateCol::unix_days`]: a
-/// [`Col`], slice or vector of `i64` or `i32`, or of their `Option`s.
-pub trait UnixDays<'a> {
+/// [`Col`], slice or vector of `i64` or `i32`, or of their `Option`s. The
+/// trait is sealed: those are the types it has.
+pub trait UnixDays<'a>: sealed::Days {
     /// The date column of these days.
     fn into_date_col(self) -> DateCol<'a>;
 }
 
 macro_rules! unix_days {
     ($variant:ident, $t:ty) => {
+        impl sealed::Days for Col<'_, $t> {}
+        impl sealed::Days for &[$t] {}
+        impl sealed::Days for &Vec<$t> {}
+        impl sealed::Days for &[Option<$t>] {}
+        impl sealed::Days for &Vec<Option<$t>> {}
         impl<'a> UnixDays<'a> for Col<'a, $t> {
             fn into_date_col(self) -> DateCol<'a> {
                 DateCol {
@@ -197,8 +210,9 @@ unix_days!(Unix32, i32);
 
 /// A column of labels as the caller holds it, for the categorical columns
 /// of a view: a [`Col`], slice or vector of labels, or a slice or vector of
-/// `Option`s of labels where some rows have none.
-pub trait LabelColumn<'a> {
+/// `Option`s of labels where some rows have none. The trait is sealed:
+/// those are the types it has.
+pub trait LabelColumn<'a>: sealed::Labels {
     /// The type of the labels.
     type Label: Label + 'a;
     /// The rows of the column.
@@ -237,6 +251,8 @@ impl<L: Clone> Labels<'_, L> {
     }
 }
 
+impl<'a, L: Label + 'a> sealed::Labels for Col<'a, L> {}
+
 impl<'a, L: Label + 'a> LabelColumn<'a> for Col<'a, L> {
     type Label = L;
     fn into_labels(self) -> Labels<'a, L> {
@@ -246,6 +262,8 @@ impl<'a, L: Label + 'a> LabelColumn<'a> for Col<'a, L> {
     }
 }
 
+impl<'a, L: Label + 'a> sealed::Labels for &'a [L] {}
+
 impl<'a, L: Label + 'a> LabelColumn<'a> for &'a [L] {
     type Label = L;
     fn into_labels(self) -> Labels<'a, L> {
@@ -253,12 +271,16 @@ impl<'a, L: Label + 'a> LabelColumn<'a> for &'a [L] {
     }
 }
 
+impl<'a, L: Label + 'a> sealed::Labels for &'a Vec<L> {}
+
 impl<'a, L: Label + 'a> LabelColumn<'a> for &'a Vec<L> {
     type Label = L;
     fn into_labels(self) -> Labels<'a, L> {
         Col::new(self).into_labels()
     }
 }
+
+impl<L: Label> sealed::Labels for Vec<L> {}
 
 impl<'a, L: Label + 'a> LabelColumn<'a> for Vec<L> {
     type Label = L;
@@ -269,6 +291,8 @@ impl<'a, L: Label + 'a> LabelColumn<'a> for Vec<L> {
     }
 }
 
+impl<'a, L: Label + 'a> sealed::Labels for &'a [Option<L>] {}
+
 impl<'a, L: Label + 'a> LabelColumn<'a> for &'a [Option<L>] {
     type Label = L;
     fn into_labels(self) -> Labels<'a, L> {
@@ -278,12 +302,16 @@ impl<'a, L: Label + 'a> LabelColumn<'a> for &'a [Option<L>] {
     }
 }
 
+impl<'a, L: Label + 'a> sealed::Labels for &'a Vec<Option<L>> {}
+
 impl<'a, L: Label + 'a> LabelColumn<'a> for &'a Vec<Option<L>> {
     type Label = L;
     fn into_labels(self) -> Labels<'a, L> {
         self.as_slice().into_labels()
     }
 }
+
+impl<L: Label> sealed::Labels for Vec<Option<L>> {}
 
 impl<'a, L: Label + 'a> LabelColumn<'a> for Vec<Option<L>> {
     type Label = L;

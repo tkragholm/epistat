@@ -9,7 +9,37 @@
 //! Sequences arrive rank-encoded: each state is a `u8` rank in the alphabet,
 //! and a [`SequenceSet`] is one flat slice. An [`Alphabet`] turns state labels
 //! into those ranks and a fitted medoid back into labels. Every sequence
-//! carries a weight, for example the number of people who share it.
+//! carries a weight, for example the number of people who share it. The
+//! [`prelude`] holds the names a first program needs.
+//!
+//! A typology of four sequences, with its silhouette:
+//!
+//! ```
+//! use epistat_sequences::prelude::*;
+//!
+//! // Two groups of identical courses: always in state 0, always in state 1.
+//! let encoded = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
+//! let set = SequenceSet::new(&encoded, 3, 2, None)?;
+//! let settings = FitSettings::new(Distance::dynamic_hamming(), 2);
+//! let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(1))?;
+//! assert_eq!(typology.attempt.labels[0], typology.attempt.labels[1]);
+//! assert_eq!(typology.silhouette, Some(1.0));
+//! # Ok::<(), epistat_sequences::Error>(())
+//! ```
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `TraMineR::seqdef(data, alphabet = a)` | [`Alphabet::new`]`(a)`, [`Alphabet::encode`] for each sequence and [`SequenceSet::new`] over the ranks |
+//! | `seqdist(s, method = "HAM")` | [`Distance::Hamming`] |
+//! | `seqdist(s, method = "DHD")` | [`Distance::dynamic_hamming`], with the costs of [`validation::transition_costs`] |
+//! | `seqdist(s, method = "OM", sm = "TRATE", indel = i)` | [`Distance::optimal_matching`], or [`OmCosts::trate`] and [`optimal_matching::condensed`] for the matrix |
+//! | `seqdist(s, method = "OM", sm = "CONSTANT", cval = c)` | [`OmCosts::constant`] |
+//! | `WeightedCluster::wcKMedoids(diss, k, weights = w)` | [`fit_typology`]`(&set, &w, &`[`FitSettings`]`::new(distance, k), seed)`, or [`CondensedMatrix::kmedoids`] on a matrix |
+//! | `wcAggregateCases(s)` | done inside [`fit_typology`] under optimal matching |
+//! | `wcClusterQuality(diss, cl, weights = w)$stats[["ASWw"]]` | [`Typology::silhouette`], or [`CondensedMatrix::silhouette`] on a matrix |
+//! | `seqdist` with simulated sequences for a null comparison | [`null_sequences`] with a [`NullModel`], and [`null_silhouettes`] |
 //!
 //! # Two families of distance
 //!
@@ -124,7 +154,11 @@ pub use costs::{Costs, OmCosts};
 pub use error::Error;
 
 /// The name of the error before the crates shared one error type.
-#[deprecated(since = "0.3.0", note = "use `epistat_sequences::Error`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_sequences::Error`; removed in 0.4.0"
+)]
 pub type SequenceError = Error;
 
 pub use nulls::{NullModel, null_sequences};
@@ -137,6 +171,10 @@ pub use validation::{
     Agreement, AgreementPair, Distance, FitSettings, Typology, fit_typology, indel_for,
     null_silhouettes, partition_agreement, refit_agreements, substitution_costs, transition_costs,
 };
+
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
 
 /// What one seeding and its alternating loop settle.
 ///
@@ -172,6 +210,37 @@ pub(crate) fn best_attempt(attempts: Vec<Attempt>) -> Option<Attempt> {
     })
     .map(|(_, attempt)| attempt)
 }
+
+/// The names a first program needs: the alphabet and the sequence set, the
+/// distances and their costs, the fit and its result, the null models and the
+/// validation loops.
+///
+/// ```
+/// use epistat_sequences::prelude::*;
+///
+/// let states = Alphabet::new(["employed", "unemployed"])?;
+/// let mut encoded = Vec::new();
+/// for course in [["employed"; 3], ["employed"; 3], ["unemployed"; 3], ["unemployed"; 3]] {
+///     encoded.extend(states.encode(&course)?);
+/// }
+/// let set = SequenceSet::new(&encoded, 3, states.len(), None)?;
+/// let settings = FitSettings::new(Distance::Hamming, 2);
+/// let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(7))?;
+/// assert_eq!(typology.attempt.medoids.len(), 2);
+/// # Ok::<(), epistat_sequences::Error>(())
+/// ```
+pub mod prelude {
+    pub use crate::{
+        Agreement, Alphabet, Attempt, CondensedMatrix, Costs, Distance, FitSettings, NullModel,
+        OmCosts, Restarts, SequenceSet, Typology, fit_typology, null_sequences, null_silhouettes,
+        partition_agreement, refit_agreements,
+    };
+    pub use epistat_core::{Bootstrap, Seed};
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,22 @@
 # epistat-glm
 
+```rust
+use epistat_glm::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
+    let x = from_columns(&[&age], true)?;
+    let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+    let data = GlmData::builder(x.as_ref(), &y)
+        .names(&["(Intercept)", "age"])
+        .build()?;
+    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+    let odds_ratios = fit.tidy()?.exp().expect("log odds ratios");
+    println!("{:?}", odds_ratios.get("age"));
+    Ok(())
+}
+```
+
 Generalised linear models (Gaussian, binomial, Poisson, gamma, Tweedie, negative
 binomial with a given shape, and quasi-Poisson and quasi-binomial,
 with identity, log, logit, probit and complementary log-log links) fitted by IRLS as

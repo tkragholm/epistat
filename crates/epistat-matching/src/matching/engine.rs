@@ -12,7 +12,7 @@
 //! outside it is trimmed according to the policy. Alternatively the caller
 //! lists the units to leave out.
 //!
-//! The pool of an case is the controls that agree on the required strata,
+//! The pool of a case is the controls that agree on the required strata,
 //! lie inside the birth-date or distance caliper, are not the case itself,
 //! are unused when matching is without replacement and pass every constraint.
 //! Controls are found through indexes on the strata and on the distance
@@ -29,7 +29,7 @@
 //! that assigns in rounds gives every case its first control before any gets
 //! a second.
 //!
-//! An case that finds fewer controls than the ratio tries the fallback
+//! A case that finds fewer controls than the ratio tries the fallback
 //! ratios in turn. The diagnostics record the exclusions, the unmatched
 //! cases and, when the realised estimand differs from the requested one,
 //! why.

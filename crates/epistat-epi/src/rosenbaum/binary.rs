@@ -358,11 +358,10 @@ impl Prepared {
 ///
 /// # Errors
 ///
-/// [`crate::Error`], [`crate::Error`] when no
-/// stratum is informative, [`crate::Error`] and
-/// [`crate::Error`] when a count overflows or the exact
-/// distribution would take more than [`MAX_CONVOLUTION_WORK`]
-/// multiplications.
+/// [`Error::Input`] for no strata or a `gamma` below 1,
+/// [`Error::NoInformation`] when no stratum is informative, and
+/// [`Error::Invalid`] when a count overflows or the exact distribution would
+/// take more than [`MAX_CONVOLUTION_WORK`] multiplications.
 pub fn binary_bounds(
     strata: &[BinaryStratum],
     gamma: f64,

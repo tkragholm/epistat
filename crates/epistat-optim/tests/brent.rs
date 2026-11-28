@@ -216,6 +216,7 @@ fn the_iteration_limit_ends_the_search_unconverged() {
     let options = Brent {
         tolerance: 1e-10,
         max_iterations: 3,
+        ..Default::default()
     };
     let m = minimize::<Error>(|x| Ok((x - 0.3).powi(2)), 0.0, 1.0, &options).unwrap();
     assert_eq!((m.iterations, m.evaluations, m.converged), (3, 4, false));

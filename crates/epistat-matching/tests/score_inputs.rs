@@ -55,6 +55,7 @@ fn subclasses_zero_is_an_error_not_one() {
         subclasses: 0,
         reference_group: None,
         min_n: 1,
+        ..Default::default()
     };
     let out = subclassify_by_propensity_score_map(&anchors, &cands, &scores, Estimand::Att, &cfg);
     assert_eq!(out.err(), Some(Error::NoSubclasses));

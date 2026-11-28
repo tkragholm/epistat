@@ -30,6 +30,10 @@
 //!   that it is our interval moved by `-(mean(t) - t0)`. The bootstrap of
 //!   Austin and Small reports the estimate plus and minus the normal quantile
 //!   times the standard error, which is what the Rust code does.
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 
 #[path = "common/r_reference.rs"]
 mod r_reference;

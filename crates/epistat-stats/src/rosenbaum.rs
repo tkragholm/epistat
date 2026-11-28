@@ -15,9 +15,10 @@ use crate::sum::lanes;
 /// What goes wrong in a sensitivity analysis.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::rosenbaum::SensitivityError`"
+    note = "moved to `epistat_epi::rosenbaum::SensitivityError`; removed in 0.4.0"
 )]
 pub enum SensitivityError {
     /// `gamma` below 1 or not finite.
@@ -75,9 +76,10 @@ fn check_gamma(gamma: f64) -> Result<(), SensitivityError> {
 
 /// How the p-value bounds of the signed rank test are computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::rosenbaum::WilcoxonDistribution`"
+    note = "moved to `epistat_epi::rosenbaum::WilcoxonDistribution`; removed in 0.4.0"
 )]
 pub enum WilcoxonDistribution {
     /// The normal approximation.
@@ -88,9 +90,10 @@ pub enum WilcoxonDistribution {
 
 /// The bounds of the signed rank test at one `gamma`.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::rosenbaum::WilcoxonBounds`"
+    note = "moved to `epistat_epi::rosenbaum::WilcoxonBounds`; removed in 0.4.0"
 )]
 pub struct WilcoxonBounds {
     /// The sensitivity parameter.
@@ -112,9 +115,10 @@ pub struct WilcoxonBounds {
 /// [`SensitivityError::Gamma`], [`SensitivityError::NotFinite`],
 /// [`SensitivityError::NoInformation`] when every difference is zero, and
 /// from the exact distribution.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::rosenbaum::wilcoxon_bounds`"
+    note = "moved to `epistat_epi::rosenbaum::wilcoxon_bounds`; removed in 0.4.0"
 )]
 pub fn wilcoxon_bounds(
     differences: &[f64],
@@ -223,9 +227,10 @@ fn shifted_statistic(sorted: &[f64], tau: f64) -> f64 {
 
 /// The bounds of the Hodges-Lehmann estimate of the shift at one `gamma`.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::rosenbaum::HodgesLehmannBounds`"
+    note = "moved to `epistat_epi::rosenbaum::HodgesLehmannBounds`; removed in 0.4.0"
 )]
 pub struct HodgesLehmannBounds {
     /// The sensitivity parameter.
@@ -245,9 +250,10 @@ pub struct HodgesLehmannBounds {
 /// [`SensitivityError::NoInformation`] for no pairs, and
 /// [`SensitivityError::SignedRank`] when the range of the differences is not
 /// finite, since a shifted difference could then overflow.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::rosenbaum::hodges_lehmann_bounds`"
+    note = "moved to `epistat_epi::rosenbaum::hodges_lehmann_bounds`; removed in 0.4.0"
 )]
 pub fn hodges_lehmann_bounds(
     differences: &[f64],
@@ -415,7 +421,11 @@ impl<'a> WalshSearch<'a> {
 
 /// The scores of an m-statistic over matched sets.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::rosenbaum::MScore`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::rosenbaum::MScore`; removed in 0.4.0"
+)]
 pub struct MScore {
     /// The inner trim `a` in units of the scale.
     pub inner: f64,
@@ -448,7 +458,11 @@ impl Default for MScore {
 ///
 /// [`SensitivityError::SetTooSmall`], [`SensitivityError::NotFinite`],
 /// [`SensitivityError::Parameter`] and [`SensitivityError::ZeroScale`].
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::rosenbaum::m_scores`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::rosenbaum::m_scores`; removed in 0.4.0"
+)]
 pub fn m_scores(sets: &[Vec<f64>], spec: &MScore) -> Result<Vec<Vec<f64>>, SensitivityError> {
     if !(spec.lambda > 0.0 && spec.lambda < 1.0) {
         return Err(SensitivityError::Parameter("lambda"));
@@ -535,7 +549,11 @@ pub fn m_scores(sets: &[Vec<f64>], spec: &MScore) -> Result<Vec<Vec<f64>>, Sensi
 
 /// The bound of a test on the treated unit's score summed over sets.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::rosenbaum::SetBounds`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::rosenbaum::SetBounds`; removed in 0.4.0"
+)]
 pub struct SetBounds {
     /// The sensitivity parameter.
     pub gamma: f64,
@@ -559,9 +577,10 @@ pub struct SetBounds {
 ///
 /// [`SensitivityError::Gamma`], [`SensitivityError::SetTooSmall`],
 /// [`SensitivityError::NotFinite`] and [`SensitivityError::ZeroVariance`].
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::rosenbaum::set_bounds`"
+    note = "moved to `epistat_epi::rosenbaum::set_bounds`; removed in 0.4.0"
 )]
 pub fn set_bounds(scores: &[Vec<f64>], gamma: f64) -> Result<SetBounds, SensitivityError> {
     check_gamma(gamma)?;
@@ -623,9 +642,10 @@ pub fn set_bounds(scores: &[Vec<f64>], gamma: f64) -> Result<SetBounds, Sensitiv
 /// # Errors
 ///
 /// Those of the two.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::rosenbaum::matched_sets_bounds`"
+    note = "moved to `epistat_epi::rosenbaum::matched_sets_bounds`; removed in 0.4.0"
 )]
 pub fn matched_sets_bounds(
     sets: &[Vec<f64>],

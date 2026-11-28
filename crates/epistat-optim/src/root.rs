@@ -62,6 +62,7 @@
 
 use crate::Termination;
 use crate::error::{Error, domain};
+use epistat_core::Extensible;
 
 /// A root found in a bracket.
 #[non_exhaustive]
@@ -113,6 +114,8 @@ pub struct Bisection {
     /// The width of bracket below which the search stops, as a multiple of
     /// the magnitude of the midpoint.
     pub relative_tolerance: f64,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Bisection {
@@ -124,6 +127,7 @@ impl Default for Bisection {
             max_iterations: 2_200,
             absolute_tolerance: 0.0,
             relative_tolerance: 2.0 * f64::EPSILON,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -147,6 +151,8 @@ pub struct Itp {
     /// within `n_half + n0` steps; a smaller limit ends it early, not
     /// converged.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Itp {
@@ -157,6 +163,7 @@ impl Default for Itp {
             kappa2: 2.0,
             n0: 1,
             max_iterations: usize::MAX,
+            _extensible: Extensible::NEW,
         }
     }
 }

@@ -15,6 +15,7 @@ The crate grows from person-time, spans and deflation into the main tools for re
 
 ### Added
 
+- A `prelude` module, a compiled example and a `From R` table (`Epi`, `popEpi`, `kinship2`, `AdhereR`, `comorbidity`, `heaven`) in the crate root docs, and a README example that is compiled as a doctest.
 - `codes`, sets of codes written as prefixes and ranges (`CodeSet`), with classification of the distinct codes of a column, the levels of ATC and ICD-10, ICD-8 beside ICD-10, and crosswalks between them. A trailing `.x` marks a category prefix and an en dash joins a range as a hyphen does.
 - `events`, the first event of a definition in a window, whether a person was already a case before it, and whether a second record confirms it.
 - `comorbidity`, the Charlson index and the Elixhauser measure from diagnosis codes with look-back windows and hierarchy rules, using the ICD-10 coding of Quan et al. 2005 and the Danish ICD-8 and ICD-10 Charlson coding. The weights are those of Charlson 1987, Quan 2011 and van Walraven 2009.
@@ -30,11 +31,15 @@ The crate grows from person-time, spans and deflation into the main tools for re
 - `CpiTable::try_new`, which refuses an index that is not finite and positive and a year given twice with `InputError::Domain` at its row, where `CpiTable::new` keeps a zero index and lets the later of two rows win; `CpiTable::years`, the first and last year of the table; and `CpiTable::denmark` with the feature `denmark`.
 - `age::age_at`, the age on a `Day` of a person born on a `Day`, beside `age_in_years` on day counts; `person_time::day_from_sas_seconds`, the `Day` and time of day of a SAS datetime; and `Day` re-exported at the crate root. SAS dates enter through `Day::from_sas_days` and `Day::from_sas_column`.
 - `wtd::WtdFit` implements `epistat_core::Tidy`: its coefficient table names the parameters on the scale of estimation, without standard errors since the fit computes no information matrix, and its glance reports the log-likelihood, AIC and convergence.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
+- Each error variant's documentation starts with its code, and a test checks that every code is named.
 
 ### Deprecated
 
 - `RegisterError`, an alias of `Error`, use `Error`. Deprecated items are removed in the next release that breaks the API.
 - `person_time::sas_days_to_unix`, `unix_days_to_sas`, `days_from_civil_sas`, `civil_from_days_sas` and `civil_from_sas_seconds`, the SAS date functions of 0.1 on bare `i64`, whose results a caller could pass where a Unix day is read: use `epistat_core::Day::from_sas_days`, `Day::sas_days`, `Day::from_civil` and `day_from_sas_seconds`. `sas_seconds_to_unix`, `unix_seconds_to_sas` and the two offsets stay.
+- `CpiTable::new`, which keeps a zero index and lets the later of two rows for a year win, use `CpiTable::try_new`, which refuses both.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Results
 

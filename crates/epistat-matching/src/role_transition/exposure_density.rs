@@ -70,9 +70,10 @@ impl ExposureDensityControl {
 /// The sets of exposure density sampling.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use risk_set::match_cases, whose LongTable gives each control its later index date"
+    note = "use risk_set::match_cases, whose LongTable gives each control its later index date; removed in 0.4.0"
 )]
 pub struct ExposureDensityOutcome {
     /// The pairs and diagnostics of the underlying risk-set matching.
@@ -91,9 +92,10 @@ pub struct ExposureDensityOutcome {
 /// [`Error::DuplicateId`] when two units share an id.
 /// [`Error::InconsistentPair`] when a pair names a unit that is
 /// not in the cohort, or an exposed person without an exposure date.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use risk_set::match_cases, whose LongTable gives each control its later index date"
+    note = "use risk_set::match_cases, whose LongTable gives each control its later index date; removed in 0.4.0"
 )]
 pub fn exposure_density_sets<R: RoleIndexedRecord>(
     cohort: &[R],

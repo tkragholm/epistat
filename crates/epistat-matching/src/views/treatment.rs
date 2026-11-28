@@ -1,6 +1,8 @@
 //! [`TreatmentData`]: one row per unit, a treatment fixed at baseline and
 //! named columns, the input of treatment-group matching.
 
+use std::borrow::Cow;
+
 use chrono::NaiveDate;
 use epistat_core::{CaseWeights, WeightKind};
 
@@ -52,7 +54,21 @@ impl TreatmentData {
     pub fn builder<'a, L: Label>(ids: &'a [L], treated: &'a [bool]) -> TreatmentDataBuilder<'a> {
         TreatmentDataBuilder {
             pending: Pending::new(ids),
-            treated,
+            treated: Cow::Borrowed(treated),
+            sampling_weights: None,
+        }
+    }
+
+    /// The builder of ids that are read once and a treatment column of its
+    /// own, for columns that are not slices, as Arrow's text is not.
+    #[cfg(feature = "arrow")]
+    pub(crate) fn builder_owning<'a, L: Label>(
+        ids: &[L],
+        treated: Vec<bool>,
+    ) -> TreatmentDataBuilder<'a> {
+        TreatmentDataBuilder {
+            pending: Pending::new(ids),
+            treated: Cow::Owned(treated),
             sampling_weights: None,
         }
     }
@@ -138,7 +154,7 @@ impl TreatmentData {
 #[must_use]
 pub struct TreatmentDataBuilder<'a> {
     pending: Pending,
-    treated: &'a [bool],
+    treated: Cow<'a, [bool]>,
     sampling_weights: Option<CaseWeights<'a>>,
 }
 
@@ -228,7 +244,7 @@ impl<'a> TreatmentDataBuilder<'a> {
         let columns = self.pending.build(birth, |builder| builder)?;
         Ok(TreatmentData {
             columns,
-            treated: self.treated.to_vec(),
+            treated: self.treated.into_owned(),
             sampling_weights: self.sampling_weights.map(|weights| weights.to_vec()),
         })
     }

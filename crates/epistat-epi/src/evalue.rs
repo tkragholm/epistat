@@ -54,8 +54,9 @@
 //! # Ok::<(), epistat_epi::Error>(())
 //! ```
 //!
-//! The functions on numbers, [`evalues_rr`], [`evalues_or`], [`evalues_hr`]
-//! and [`evalues_md`], take ratios and cannot tell a log ratio from one.
+//! The deprecated functions on numbers, `evalues_rr`, `evalues_or`,
+//! `evalues_hr` and `evalues_md`, take ratios and cannot tell a log ratio
+//! from one.
 //!
 //! Other effect measures are converted to an approximate risk ratio first:
 //!
@@ -246,8 +247,10 @@ pub enum EffectMeasure {
 ///
 /// [`Error::Invalid`] for a ratio measure on [`Scale::Identity`], whose
 /// number may be a log ratio, and for a mean difference on [`Scale::Log`];
-/// otherwise as [`evalues_rr`], [`evalues_or`], [`evalues_hr`] and
-/// [`evalues_md`].
+/// [`Error::Input`] for a ratio, limit or true value that is not finite and
+/// positive, and a standard error that is not finite; [`Error::Invalid`] for
+/// limits in the wrong order, an estimate outside them and a negative
+/// standard error.
 pub fn evalues(
     estimate: &Estimate,
     measure: EffectMeasure,
@@ -262,21 +265,21 @@ pub fn evalues(
     let mut result = match measure {
         EffectMeasure::RiskRatio => {
             ratio_scale()?;
-            evalues_rr(estimate.estimate, lower, upper, true_value)?
+            ratio_evalues(estimate.estimate, lower, upper, true_value)?
         }
         EffectMeasure::OddsRatio(outcome) => {
             ratio_scale()?;
-            evalues_or(estimate.estimate, lower, upper, outcome, true_value)?
+            odds_evalues(estimate.estimate, lower, upper, outcome, true_value)?
         }
         EffectMeasure::HazardRatio(outcome) => {
             ratio_scale()?;
-            evalues_hr(estimate.estimate, lower, upper, outcome, true_value)?
+            hazard_evalues(estimate.estimate, lower, upper, outcome, true_value)?
         }
         EffectMeasure::MeanDifference => {
             if estimate.scale == Scale::Log {
                 return Err(EValueError::DifferenceOnLogScale.into());
             }
-            let mut e = evalues_md(estimate.estimate, estimate.se, true_value)?;
+            let mut e = difference_evalues(estimate.estimate, estimate.se, true_value)?;
             e.level = estimate.se.map(|_| Level::P95);
             return Ok(e);
         }
@@ -326,16 +329,7 @@ pub fn evalue_threshold(x: f64, true_rr: f64) -> Result<f64, Error> {
     }
 }
 
-/// The E-values of a risk ratio and its confidence limits, for moving the
-/// estimate and the interval to `true_rr`.
-///
-/// # Errors
-///
-/// [`crate::Error`] for a ratio that is not positive,
-/// [`crate::Error`] when `lower > upper` and
-/// [`crate::Error`] when the estimate is not between
-/// the limits given.
-pub fn evalues_rr(
+fn ratio_evalues(
     estimate: f64,
     lower: Option<f64>,
     upper: Option<f64>,
@@ -446,13 +440,7 @@ pub fn mean_difference_to_rr(difference: f64) -> Result<f64, Error> {
     }
 }
 
-/// E-values for an odds ratio. The limits and the true value are converted
-/// the same way as the estimate.
-///
-/// # Errors
-///
-/// As [`evalues_rr`] and [`odds_ratio_to_rr`].
-pub fn evalues_or(
+fn odds_evalues(
     estimate: f64,
     lower: Option<f64>,
     upper: Option<f64>,
@@ -460,7 +448,7 @@ pub fn evalues_or(
     true_or: f64,
 ) -> Result<EValues, Error> {
     let convert = |v: f64| odds_ratio_to_rr(v, outcome);
-    evalues_rr(
+    ratio_evalues(
         convert(estimate)?,
         lower.map(convert).transpose()?,
         upper.map(convert).transpose()?,
@@ -468,13 +456,7 @@ pub fn evalues_or(
     )
 }
 
-/// E-values for a hazard ratio. The limits and the true value are converted
-/// the same way as the estimate.
-///
-/// # Errors
-///
-/// As [`evalues_rr`] and [`hazard_ratio_to_rr`].
-pub fn evalues_hr(
+fn hazard_evalues(
     estimate: f64,
     lower: Option<f64>,
     upper: Option<f64>,
@@ -482,7 +464,7 @@ pub fn evalues_hr(
     true_hr: f64,
 ) -> Result<EValues, Error> {
     let convert = |v: f64| hazard_ratio_to_rr(v, outcome);
-    evalues_rr(
+    ratio_evalues(
         convert(estimate)?,
         lower.map(convert).transpose()?,
         upper.map(convert).transpose()?,
@@ -490,16 +472,7 @@ pub fn evalues_hr(
     )
 }
 
-/// E-values for a standardised mean difference with its standard error, with
-/// the limits of a 95% interval: `exp(0.91 d -+ 1.78 se)` on the risk ratio
-/// scale, as `EValue::evalues.MD`, which has no other level. The true value
-/// is a difference, 0 for the null.
-///
-/// # Errors
-///
-/// [`crate::Error`], [`crate::Error`], and
-/// those of [`evalues_rr`].
-pub fn evalues_md(
+fn difference_evalues(
     estimate: f64,
     standard_error: Option<f64>,
     true_difference: f64,
@@ -520,7 +493,95 @@ pub fn evalues_md(
             Some((0.91 * estimate + 1.78 * se).exp()),
         ),
     };
-    evalues_rr(rr, lower, upper, true_rr)
+    ratio_evalues(rr, lower, upper, true_rr)
+}
+
+/// The E-values of a risk ratio and its confidence limits, for moving the
+/// estimate and the interval to `true_rr`.
+///
+/// # Errors
+///
+/// [`crate::Error`] for a ratio that is not positive,
+/// [`crate::Error`] when `lower > upper` and
+/// [`crate::Error`] when the estimate is not between
+/// the limits given.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use evalues with an Estimate on Scale::Log and EffectMeasure::RiskRatio, so a log ratio cannot pass for a ratio; removed in 0.2.0"
+)]
+pub fn evalues_rr(
+    estimate: f64,
+    lower: Option<f64>,
+    upper: Option<f64>,
+    true_rr: f64,
+) -> Result<EValues, Error> {
+    ratio_evalues(estimate, lower, upper, true_rr)
+}
+
+/// E-values for an odds ratio. The limits and the true value are converted
+/// the same way as the estimate.
+///
+/// # Errors
+///
+/// As [`evalues`] and [`odds_ratio_to_rr`].
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use evalues with an Estimate on Scale::Log and EffectMeasure::OddsRatio, so a log ratio cannot pass for a ratio; removed in 0.2.0"
+)]
+pub fn evalues_or(
+    estimate: f64,
+    lower: Option<f64>,
+    upper: Option<f64>,
+    outcome: Outcome,
+    true_or: f64,
+) -> Result<EValues, Error> {
+    odds_evalues(estimate, lower, upper, outcome, true_or)
+}
+
+/// E-values for a hazard ratio. The limits and the true value are converted
+/// the same way as the estimate.
+///
+/// # Errors
+///
+/// As [`evalues`] and [`hazard_ratio_to_rr`].
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use evalues with an Estimate on Scale::Log and EffectMeasure::HazardRatio, so a log ratio cannot pass for a ratio; removed in 0.2.0"
+)]
+pub fn evalues_hr(
+    estimate: f64,
+    lower: Option<f64>,
+    upper: Option<f64>,
+    outcome: Outcome,
+    true_hr: f64,
+) -> Result<EValues, Error> {
+    hazard_evalues(estimate, lower, upper, outcome, true_hr)
+}
+
+/// E-values for a standardised mean difference with its standard error, with
+/// the limits of a 95% interval: `exp(0.91 d -+ 1.78 se)` on the risk ratio
+/// scale, as `EValue::evalues.MD`, which has no other level. The true value
+/// is a difference, 0 for the null.
+///
+/// # Errors
+///
+/// [`Error::Input`] for a difference or standard error that is not finite,
+/// [`Error::Invalid`] for a negative standard error, and those of
+/// [`evalues`].
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use evalues with an Estimate and EffectMeasure::MeanDifference; removed in 0.2.0"
+)]
+pub fn evalues_md(
+    estimate: f64,
+    standard_error: Option<f64>,
+    true_difference: f64,
+) -> Result<EValues, Error> {
+    difference_evalues(estimate, standard_error, true_difference)
 }
 
 /// The largest factor by which a confounder can move a risk ratio, given its
@@ -617,13 +678,13 @@ pub fn selection_evalue_threshold(
 /// The selection-bias E-values of a risk ratio and its confidence limits
 /// \[3\], as `EValue::svalues.RR`: how strong the selection would have to be,
 /// under `assumption`, to move the estimate and the interval to `true_rr`.
-/// The rules for the limits are those of [`evalues_rr`]. An odds or hazard
+/// The rules for the limits are those of [`evalues`]. An odds or hazard
 /// ratio is converted first with [`odds_ratio_to_rr`] or
 /// [`hazard_ratio_to_rr`], as `svalues.OR` and `svalues.HR` do.
 ///
 /// # Errors
 ///
-/// As [`evalues_rr`].
+/// As [`evalues`] for a risk ratio.
 pub fn selection_evalues_rr(
     estimate: f64,
     lower: Option<f64>,
@@ -799,6 +860,10 @@ fn first_crossing(from: f64, to: f64, crossed: impl Fn(f64) -> bool) -> f64 {
 }
 
 #[cfg(test)]
+#[expect(
+    deprecated,
+    reason = "the functions on numbers keep their results until they are removed"
+)]
 mod tests {
     use super::*;
 

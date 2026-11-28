@@ -24,6 +24,10 @@
 //! The pooled estimate is also compared with the coefficient that
 //! `MatchThem`'s own `with()` and `pool()` return. Its model-based standard
 //! error is not compared: the crate pools the cluster-robust one.
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 
 #[path = "common/r_reference.rs"]
 mod r_reference;

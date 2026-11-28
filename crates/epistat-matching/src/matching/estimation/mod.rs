@@ -291,6 +291,11 @@ pub struct EuclideanDistancePreparation {
 }
 
 /// Matched output combined with in-crate propensity estimation details.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use Matched, from treatment::match_groups with Distance::Propensity, whose propensity() is the fitted model; removed in 0.4.0"
+)]
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PropensityMatchedOutcome {
@@ -681,10 +686,12 @@ pub(crate) fn encode_covariates_pooled<R: CovariateRecord>(
 /// # Errors
 ///
 /// Returns [`Error`] when preprocessing or model fitting fails.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use treatment::match_groups with Distance::Propensity"
+    note = "use treatment::match_groups with Distance::Propensity; removed in 0.4.0"
 )]
+#[expect(deprecated, reason = "returns the deprecated outcome type")]
 pub fn estimate_propensity_and_match<
     R: MatchingRecord + CovariateRecord,
     S: SelectionStrategy<R> + Clone + Send + Sync,

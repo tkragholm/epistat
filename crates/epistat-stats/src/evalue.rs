@@ -10,7 +10,11 @@ use std::fmt::{Display, Formatter};
 /// What is wrong with an E-value input.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::evalue::EValueError`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::evalue::EValueError`; removed in 0.4.0"
+)]
 pub enum EValueError {
     /// A ratio that is not finite and positive.
     NotPositive {
@@ -82,7 +86,11 @@ impl Error for EValueError {}
 
 /// The E-values of an estimate and of its confidence limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::evalue::EValues`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::evalue::EValues`; removed in 0.4.0"
+)]
 pub struct EValues {
     /// The risk ratio the E-values are for: the estimate, on the risk ratio
     /// scale.
@@ -104,7 +112,11 @@ pub struct EValues {
 /// Whether the outcome is rare enough to treat an odds or hazard ratio as a
 /// risk ratio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::evalue::Outcome`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::evalue::Outcome`; removed in 0.4.0"
+)]
 pub enum Outcome {
     /// Rare: the ratio is taken as the risk ratio.
     Rare,
@@ -127,9 +139,10 @@ fn positive(what: &'static str, value: f64) -> Result<f64, EValueError> {
 ///
 /// [`EValueError::NotPositive`] when `x` or `true_rr` is not finite and
 /// positive.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::evalue::evalue_threshold`"
+    note = "moved to `epistat_epi::evalue::evalue_threshold`; removed in 0.4.0"
 )]
 pub fn evalue_threshold(x: f64, true_rr: f64) -> Result<f64, EValueError> {
     let mut x = positive("risk ratio", x)?;
@@ -155,7 +168,11 @@ pub fn evalue_threshold(x: f64, true_rr: f64) -> Result<f64, EValueError> {
 /// [`EValueError::LimitsReversed`] when `lower > upper` and
 /// [`EValueError::EstimateOutsideInterval`] when the estimate is not between
 /// the limits given.
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::evalue::evalues_rr`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::evalue::evalues_rr`; removed in 0.4.0"
+)]
 pub fn evalues_rr(
     estimate: f64,
     lower: Option<f64>,
@@ -230,9 +247,10 @@ fn interval_evalues(
 /// # Errors
 ///
 /// [`EValueError::NotPositive`] for an odds ratio that is not positive.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::evalue::odds_ratio_to_rr`"
+    note = "moved to `epistat_epi::evalue::odds_ratio_to_rr`; removed in 0.4.0"
 )]
 pub fn odds_ratio_to_rr(odds_ratio: f64, outcome: Outcome) -> Result<f64, EValueError> {
     let or = positive("odds ratio", odds_ratio)?;
@@ -247,9 +265,10 @@ pub fn odds_ratio_to_rr(odds_ratio: f64, outcome: Outcome) -> Result<f64, EValue
 /// # Errors
 ///
 /// [`EValueError::NotPositive`] for a hazard ratio that is not positive.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::evalue::hazard_ratio_to_rr`"
+    note = "moved to `epistat_epi::evalue::hazard_ratio_to_rr`; removed in 0.4.0"
 )]
 pub fn hazard_ratio_to_rr(hazard_ratio: f64, outcome: Outcome) -> Result<f64, EValueError> {
     let hr = positive("hazard ratio", hazard_ratio)?;
@@ -266,9 +285,10 @@ pub fn hazard_ratio_to_rr(hazard_ratio: f64, outcome: Outcome) -> Result<f64, EV
 /// # Errors
 ///
 /// [`EValueError::NotFinite`] for a difference that is not finite.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::evalue::mean_difference_to_rr`"
+    note = "moved to `epistat_epi::evalue::mean_difference_to_rr`; removed in 0.4.0"
 )]
 pub fn mean_difference_to_rr(difference: f64) -> Result<f64, EValueError> {
     if difference.is_finite() {
@@ -284,7 +304,11 @@ pub fn mean_difference_to_rr(difference: f64) -> Result<f64, EValueError> {
 /// # Errors
 ///
 /// As [`evalues_rr`] and [`odds_ratio_to_rr`].
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::evalue::evalues_or`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::evalue::evalues_or`; removed in 0.4.0"
+)]
 pub fn evalues_or(
     estimate: f64,
     lower: Option<f64>,
@@ -307,7 +331,11 @@ pub fn evalues_or(
 /// # Errors
 ///
 /// As [`evalues_rr`] and [`hazard_ratio_to_rr`].
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::evalue::evalues_hr`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::evalue::evalues_hr`; removed in 0.4.0"
+)]
 pub fn evalues_hr(
     estimate: f64,
     lower: Option<f64>,
@@ -332,7 +360,11 @@ pub fn evalues_hr(
 ///
 /// [`EValueError::NegativeStandardError`], [`EValueError::NotFinite`], and
 /// those of [`evalues_rr`].
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::evalue::evalues_md`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::evalue::evalues_md`; removed in 0.4.0"
+)]
 pub fn evalues_md(
     estimate: f64,
     standard_error: Option<f64>,

@@ -37,11 +37,20 @@ pub struct TransitionMode<'a, R: RoleIndexedRecord> {
 /// A job mode that remembers whether the birth window was set by the caller.
 ///
 /// The window then holds under a distance configuration too. Without a
-/// configuration the window is the matching distance itself.
-pub trait BirthWindowMode {
+/// configuration the window is the matching distance itself. The trait is
+/// sealed: the two modes of the job are the types it has.
+pub trait BirthWindowMode: sealed::Mode {
     #[doc(hidden)]
     fn note_birth_window(&mut self);
 }
+
+/// The supertrait that keeps [`BirthWindowMode`] to the job's modes.
+mod sealed {
+    pub trait Mode {}
+}
+
+impl<R: MatchingRecord> sealed::Mode for StandardMode<'_, R> {}
+impl<R: RoleIndexedRecord> sealed::Mode for TransitionMode<'_, R> {}
 
 impl<R: MatchingRecord> BirthWindowMode for StandardMode<'_, R> {
     fn note_birth_window(&mut self) {
@@ -179,7 +188,7 @@ where
     /// second, which leaves every case with at least one for as long as
     /// controls last. That order is the default in nearest mode
     /// (`with_nearest`) and can be chosen with
-    /// `with_round_assignment`. An case that finds fewer than the ratio gets
+    /// `with_round_assignment`. A case that finds fewer than the ratio gets
     /// what is available.
     #[must_use]
     pub const fn with_ratio(mut self, ratio: MatchRatio) -> Self {
@@ -367,9 +376,10 @@ where
     /// [`with_constraint`](Self::with_constraint) with
     /// `ExactMatchConstraint::on_key` for another key.
     #[must_use]
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "name the column: Constraint::exact(\"sex\") with the door, or with_constraint(ExactMatchConstraint::on_key(\"sex\")) on a MatchJob"
+        note = "name the column: Constraint::exact(\"sex\") with the door, or with_constraint(ExactMatchConstraint::on_key(\"sex\")) on a MatchJob; removed in 0.4.0"
     )]
     pub fn with_gender_match(
         mut self,

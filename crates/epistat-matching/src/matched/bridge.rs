@@ -5,7 +5,11 @@
 use std::collections::HashMap;
 use std::fmt::Display;
 
-use super::{Matched, MatchedParts, PassSummary, Role, Unmatched, UnmatchedUnit};
+use std::sync::OnceLock;
+
+use epistat_core::Estimand;
+
+use super::{EstimandReport, Matched, MatchedParts, PassSummary, Role, Unmatched, UnmatchedUnit};
 use crate::Error;
 use crate::matching::{PairWeightRow, PairWeightTable, UnitRole, UnitWeightRow, UnitWeightTable};
 use crate::types::{MatchOutcome, MatchedPair};
@@ -59,6 +63,108 @@ impl Matched {
         labels: &[L],
     ) -> Result<Self, Error> {
         Self::from_outcomes(&[("all", outcome)], labels)
+    }
+
+    /// The result of one engine run on records made from the view `data`,
+    /// tied to that view so that [`Self::balance`] reads it as it reads a
+    /// result of the doors. The ids of the outcome are the view's ids.
+    ///
+    /// With a [`TreatmentData`](crate::TreatmentData) the focal units are
+    /// the treated when the cases of the pairs are treated, and the
+    /// untreated when they are not, as under the ATC. With a
+    /// [`RiskSetCohort`](crate::RiskSetCohort) they are the cases. A code
+    /// base on `MatchJob` builds its records and the view from the same
+    /// columns and balances its match without moving to the door.
+    ///
+    /// ```
+    /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
+    /// use epistat_matching::{BalanceOptions, Matched, TreatmentData};
+    ///
+    /// let ids = ["a", "b", "c", "d", "e", "f"];
+    /// let treated = [true, true, false, false, false, false];
+    /// let age = [30.0, 40.0, 31.0, 52.0, 39.0, 60.0];
+    /// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
+    /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
+    /// let door = treatment::match_groups(&data, &options)?;
+    ///
+    /// // The same pairs as an engine outcome, as MatchJob::run returns them.
+    /// let outcome = door.to_outcome(0, &ids)?.expect("one pass");
+    /// let engine = Matched::from_outcome_on(&outcome, &data)?;
+    /// let balance = engine.balance(&data, &BalanceOptions { distance: false, ..BalanceOptions::default() })?;
+    /// assert_eq!(balance.rows()[0].after.mean_case, Some(35.0));
+    /// # Ok::<(), epistat_matching::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::from_outcome`], and [`Error::DataMismatch`] when the
+    /// focal units of the pairs are not all of one treatment and their
+    /// controls of the other, or a case of a pair may not be a case of the
+    /// risk-set cohort.
+    pub fn from_outcome_on(
+        outcome: &MatchOutcome,
+        data: &impl crate::BalanceInput,
+    ) -> Result<Self, Error> {
+        let parts = crate::balance::view_parts(data);
+        let mut matched = Self::from_outcomes(&[("all", outcome)], &parts.ids)?;
+        matched.rank = parts.rank;
+        let mismatch = |reason: String| Error::DataMismatch { reason };
+        if parts.risk_set {
+            if let Some(set) = matched.sets().find(|set| !parts.first[set.focal as usize]) {
+                return Err(mismatch(format!(
+                    "the case of a pair, row {}, is not a case of the cohort",
+                    set.focal
+                )));
+            }
+        } else {
+            let focal_treated = matched
+                .sets()
+                .next()
+                .is_none_or(|set| parts.first[set.focal as usize]);
+            for set in matched.sets() {
+                if parts.first[set.focal as usize] != focal_treated {
+                    return Err(mismatch(format!(
+                        "the cases of the pairs are of both treatments, row {} among them",
+                        set.focal
+                    )));
+                }
+                if let Some(&row) = set
+                    .controls
+                    .iter()
+                    .find(|&&row| parts.first[row as usize] == focal_treated)
+                {
+                    return Err(mismatch(format!(
+                        "row {row}, a control of row {}, has the same treatment",
+                        set.focal
+                    )));
+                }
+            }
+            let (focal, other) = if focal_treated {
+                (Role::Treated, Role::Control)
+            } else {
+                (Role::Control, Role::Treated)
+            };
+            matched.focal_role = focal;
+            matched.other_role = other;
+            matched.n_other = parts
+                .first
+                .iter()
+                .filter(|&&first| first != focal_treated)
+                .count();
+            for unit in &mut matched.unmatched {
+                unit.role = focal;
+            }
+            let unmatched = matched.unmatched.len() + matched.unlisted;
+            let estimand = if focal_treated {
+                Estimand::Att
+            } else {
+                Estimand::Atc
+            };
+            matched.estimand = EstimandReport::of(estimand, unmatched);
+        }
+        matched.data_key = Some(parts.key);
+        matched.membership = OnceLock::new();
+        Ok(matched)
     }
 
     /// The result of the passes of a cascade run on the engine, each named,

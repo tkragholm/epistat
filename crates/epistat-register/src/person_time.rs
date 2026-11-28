@@ -69,9 +69,10 @@ pub const SAS_EPOCH_OFFSET_DAYS: i64 = 3_653;
 pub const SAS_EPOCH_OFFSET_SECONDS: i64 = SAS_EPOCH_OFFSET_DAYS * 86_400;
 
 /// A SAS date, in days from 1960-01-01, as days from 1970-01-01.
+#[doc(hidden)]
 #[deprecated(
     since = "0.2.0",
-    note = "use epistat_core::Day::from_sas_days(d).map(Day::unix_days), or Day::from_sas_column"
+    note = "use epistat_core::Day::from_sas_days(d).map(Day::unix_days), or Day::from_sas_column; removed in 0.3.0"
 )]
 #[must_use]
 pub const fn sas_days_to_unix(sas_days: i64) -> i64 {
@@ -79,7 +80,11 @@ pub const fn sas_days_to_unix(sas_days: i64) -> i64 {
 }
 
 /// A day count from 1970-01-01 as a SAS date, in days from 1960-01-01.
-#[deprecated(since = "0.2.0", note = "use epistat_core::Day::sas_days")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.2.0",
+    note = "use epistat_core::Day::sas_days; removed in 0.3.0"
+)]
 #[must_use]
 pub const fn unix_days_to_sas(unix_days: i64) -> i64 {
     unix_days + SAS_EPOCH_OFFSET_DAYS
@@ -100,9 +105,10 @@ pub const fn unix_seconds_to_sas(unix_seconds: i64) -> i64 {
 
 /// Days from 1960-01-01, the value SAS stores for a date, to the proleptic
 /// Gregorian date `(y, m, d)`.
+#[doc(hidden)]
 #[deprecated(
     since = "0.2.0",
-    note = "use epistat_core::Day::from_civil(y, m, d).map(Day::sas_days), which refuses a date that does not exist"
+    note = "use epistat_core::Day::from_civil(y, m, d).map(Day::sas_days), which refuses a date that does not exist; removed in 0.3.0"
 )]
 #[must_use]
 pub fn days_from_civil_sas(y: i64, m: i64, d: i64) -> i64 {
@@ -110,9 +116,10 @@ pub fn days_from_civil_sas(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// The proleptic Gregorian `(year, month, day)` of a SAS date.
+#[doc(hidden)]
 #[deprecated(
     since = "0.2.0",
-    note = "use epistat_core::Day::from_sas_days(d).map(Day::to_civil)"
+    note = "use epistat_core::Day::from_sas_days(d).map(Day::to_civil); removed in 0.3.0"
 )]
 #[must_use]
 pub fn civil_from_days_sas(sas_days: i64) -> (i64, i64, i64) {
@@ -133,9 +140,10 @@ pub fn day_from_sas_seconds(sas_seconds: i64) -> Option<(Day, i64)> {
 
 /// The `((year, month, day), seconds_since_midnight)` of a SAS datetime. The
 /// seconds are from 0 to 86 399, also before 1960.
+#[doc(hidden)]
 #[deprecated(
     since = "0.2.0",
-    note = "use day_from_sas_seconds, which returns the day as an epistat_core::Day"
+    note = "use day_from_sas_seconds, which returns the day as an epistat_core::Day; removed in 0.3.0"
 )]
 #[must_use]
 pub fn civil_from_sas_seconds(sas_seconds: i64) -> ((i64, i64, i64), i64) {

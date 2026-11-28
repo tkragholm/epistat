@@ -28,7 +28,6 @@
 //!   without duplicates, and a missing reference year is reported separately.
 //! - [`CpiTable::try_new`] refuses a year given twice and an index that is
 //!   not finite and positive, which would give an infinite or NaN factor.
-//!   [`CpiTable::new`] checks neither: the later of two rows for a year wins.
 //!
 //! ```
 //! use epistat_register::CpiTable;
@@ -92,7 +91,17 @@ impl CpiTable {
     /// Build a table from `(year, index)` rows without checking them. Later
     /// rows win on duplicate years, and a zero or NaN index is kept;
     /// [`CpiTable::try_new`] refuses both.
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.2.0",
+        note = "use CpiTable::try_new, which refuses a year given twice and an index that is not finite and positive; removed in 0.3.0"
+    )]
     pub fn new(rows: impl IntoIterator<Item = (i32, f64)>) -> Self {
+        Self::unchecked(rows)
+    }
+
+    /// The table of `rows` as given, the later row winning a repeated year.
+    fn unchecked(rows: impl IntoIterator<Item = (i32, f64)>) -> Self {
         let mut index_by_year = BTreeMap::new();
         for (year, index) in rows {
             index_by_year.insert(year, index);
@@ -115,7 +124,7 @@ impl CpiTable {
     #[cfg(feature = "denmark")]
     #[must_use]
     pub fn denmark() -> Self {
-        Self::new(DENMARK_ANNUAL_CPI.iter().copied())
+        Self::unchecked(DENMARK_ANNUAL_CPI.iter().copied())
     }
 
     /// The `(year, index)` rows in ascending year order.
@@ -348,12 +357,13 @@ mod tests {
 
     /// A table with the gap years 2011 to 2014 and 2016 to 2019 absent.
     fn table() -> CpiTable {
-        CpiTable::new([
+        CpiTable::try_new([
             (2010, 93.3417),
             (2015, 100.0),
             (2020, 103.4333),
             (2023, 117.2083),
         ])
+        .unwrap()
     }
 
     #[test]
@@ -454,6 +464,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        deprecated,
+        reason = "the unchecked constructor keeps its behaviour until it is removed"
+    )]
     fn a_later_row_wins_a_duplicate_year() {
         let table = CpiTable::new([(2000, 1.0), (2001, 2.0), (2000, 4.0)]);
         assert_eq!(table.index(2000).unwrap().to_bits(), 4.0_f64.to_bits());
@@ -466,7 +480,7 @@ mod tests {
     fn the_danish_table_covers_1900_to_2025_in_ascending_years() {
         let years: Vec<i32> = DENMARK_ANNUAL_CPI.iter().map(|&(year, _)| year).collect();
         assert_eq!(years, (1900..=2025).collect::<Vec<_>>());
-        let table = CpiTable::new(DENMARK_ANNUAL_CPI.iter().copied());
+        let table = CpiTable::try_new(DENMARK_ANNUAL_CPI.iter().copied()).unwrap();
         assert_eq!(table.index(2015).unwrap().to_bits(), 100.0_f64.to_bits());
         let factor = table.adjustment_factor(2015, 2023).unwrap();
         assert_eq!(factor.to_bits(), (117.2083_f64 / 100.0).to_bits());

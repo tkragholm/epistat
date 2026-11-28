@@ -13,16 +13,16 @@ pub enum Error {
     /// The input cannot be used.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// A cluster of a k-means partition lost all its points, where R's
-    /// `kmeans()` stops with "empty cluster".
+    /// `stats.empty_cluster`: a cluster of a k-means partition lost all its
+    /// points, where R's `kmeans()` stops with "empty cluster".
     #[error("cluster {cluster} is empty")]
     EmptyCluster {
         /// The cluster.
         cluster: usize,
     },
-    /// The rounding of a fixed-point sum to `places` decimals could take more
-    /// than `1e-12` of the magnitude of its terms, which are too small for
-    /// the decimals kept.
+    /// `stats.fixed_point_rounding`: the rounding of a fixed-point sum to
+    /// `places` decimals could take more than `1e-12` of the magnitude of its
+    /// terms, which are too small for the decimals kept.
     #[error(
         "the terms are too small for a sum to {places} decimals: its rounding of up to {bound:e} \
          is more than 1e-12 of their magnitude {magnitude:e}"
@@ -35,8 +35,8 @@ pub enum Error {
         /// The sum of the magnitudes of the terms, rounded as they are.
         magnitude: f64,
     },
-    /// A term or the total of a fixed-point sum to `places` decimals has a
-    /// magnitude of `10^(38 - places)` or more.
+    /// `stats.fixed_point_overflow`: a term or the total of a fixed-point sum
+    /// to `places` decimals has a magnitude of `10^(38 - places)` or more.
     #[error("a term or the total is too large for a sum to {places} decimals")]
     FixedPointOverflow {
         /// The decimals each term is rounded to.
@@ -101,6 +101,8 @@ mod tests {
         };
         assert_eq!(divisor.code(), "stats.non_positive_divisor");
         assert_eq!(divisor.to_string(), "the divisor is not positive");
-        epistat_testkit::assert_codes_unique("stats", &[empty, rounding, overflow, divisor]);
+        let all = [empty, rounding, overflow, divisor];
+        epistat_testkit::assert_codes_unique("stats", &all);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &all);
     }
 }

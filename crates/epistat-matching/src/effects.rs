@@ -115,7 +115,7 @@
     reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
 )]
 
-use crate::Error;
+use crate::{Error, Matched, Role};
 use epistat_core::Estimand;
 use std::collections::HashMap;
 
@@ -344,6 +344,107 @@ impl MatchedSample {
         })
     }
 
+    /// The sample of a [`Matched`], with the treatment, the outcome and the
+    /// covariates of each row from `units`, whose rows are the rows of the
+    /// data matched, in the same order.
+    ///
+    /// Without replacement the rows are those of [`Matched::unit_table`], as
+    /// `match_data()` gives them: one per matched unit, its weight rescaled
+    /// to a mean of 1 in each role, and its set as the pair. With
+    /// replacement they are those of [`Matched::long_table`], as
+    /// `get_matches()` gives them: one per unit and set, so a control drawn
+    /// for several sets has a row in each, with the set as the pair. These
+    /// are the tables the MatchIt vignette "Estimating effects after
+    /// matching" fits the outcome model to. Rows of weight 0 are left out.
+    ///
+    /// After risk-set matching a person is treated in the rows where they
+    /// are the case, and the treatment in `units` is not read.
+    ///
+    /// ```
+    /// use epistat_matching::effects::{
+    ///     EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
+    /// };
+    /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
+    /// use epistat_matching::TreatmentData;
+    ///
+    /// let ids: Vec<String> = (0..8).map(|i| format!("u{i}")).collect();
+    /// let treated = [true, true, true, false, false, false, false, false];
+    /// let age = [30.0, 40.0, 50.0, 31.0, 52.0, 39.0, 60.0, 45.0];
+    /// let y = [5.0, 6.5, 7.0, 4.0, 6.0, 5.5, 7.5, 5.0];
+    /// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
+    /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
+    /// let matched = treatment::match_groups(&data, &options)?;
+    ///
+    /// let units = UnitData::new(ids.clone(), treated.to_vec(), y.to_vec())?;
+    /// let sample = MatchedSample::from_matched(&matched, &units)?;
+    /// assert_eq!(sample.len(), 6);
+    /// let effect = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear))?;
+    /// assert!(effect.difference.estimate.is_finite());
+    /// # Ok::<(), epistat_matching::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::DataMismatch`] when `units` has another number of rows than
+    /// the data matched, or a row's treatment in `units` is not its role in
+    /// a treatment-group match, and those of [`MatchedSample::new`].
+    pub fn from_matched(matched: &Matched, units: &UnitData) -> Result<Self, Error> {
+        let n = units.treated_flags().len();
+        if n != matched.n_rows() {
+            return Err(Error::DataMismatch {
+                reason: format!(
+                    "the match had {} rows and the unit data {n}",
+                    matched.n_rows()
+                ),
+            });
+        }
+        let (rows, roles, sets, weights) = if matched.replacement() {
+            let table = matched.long_table();
+            let sets = table.set.into_iter().map(Some).collect::<Vec<_>>();
+            (table.row, table.role, sets, table.weight)
+        } else {
+            let table = matched.unit_table();
+            (table.row, table.role, table.set, table.weight_normalized)
+        };
+        let risk_set = matched.focal_role() == Role::Case;
+        let mut kept = Vec::with_capacity(rows.len());
+        let mut treated = Vec::with_capacity(rows.len());
+        let mut pair = Vec::with_capacity(rows.len());
+        let mut weight = Vec::with_capacity(rows.len());
+        for (((&row, &role), &set), &w) in rows.iter().zip(&roles).zip(&sets).zip(&weights) {
+            if w <= 0.0 {
+                continue;
+            }
+            let row = row as usize;
+            let is_treated = matches!(role, Role::Treated | Role::Case);
+            if !risk_set && units.treated_flags()[row] != is_treated {
+                return Err(Error::DataMismatch {
+                    reason: format!(
+                        "row {row} is {} in the match and {} in the unit data",
+                        role.as_str(),
+                        if is_treated { "untreated" } else { "treated" }
+                    ),
+                });
+            }
+            kept.push(row);
+            treated.push(is_treated);
+            pair.push(set.map(|set| set as usize));
+            weight.push(w);
+        }
+        Self::new(
+            treated,
+            weight,
+            kept.iter().map(|&r| units.outcome[r]).collect(),
+            units
+                .covariates
+                .iter()
+                .map(|column| kept.iter().map(|&r| column[r]).collect())
+                .collect(),
+            pair,
+            kept,
+        )
+    }
+
     /// The sample of [`crate::output::match_data`]. Rows with weight 0 are
     /// left out. The pair is the subclass of the row, which is `None` for
     /// every row after matching with replacement.
@@ -352,6 +453,11 @@ impl MatchedSample {
     ///
     /// [`Error::UnknownUnit`] for a unit not in `units`, and those of
     /// [`MatchedSample::new`].
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use MatchedSample::from_matched; removed in 0.4.0"
+    )]
     pub fn from_match_data(data: &MatchData, units: &UnitData) -> Result<Self, Error> {
         let keep: Vec<usize> = (0..data.len()).filter(|&i| data.weight[i] > 0.0).collect();
         let rows = keep
@@ -369,6 +475,11 @@ impl MatchedSample {
     /// # Errors
     ///
     /// As [`MatchedSample::from_match_data`].
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use MatchedSample::from_matched, which takes the long table after matching with replacement; removed in 0.4.0"
+    )]
     pub fn from_long_matches(data: &LongMatches, units: &UnitData) -> Result<Self, Error> {
         let keep: Vec<usize> = (0..data.len()).filter(|&i| data.weight[i] > 0.0).collect();
         let rows = keep
@@ -807,9 +918,10 @@ pub fn estimate_effects(
 ///
 /// [`bootstrap`] reads the same draws as counts, which
 /// `epistat_rng::resample_counts` gives.
+#[doc(hidden)]
 #[deprecated(
     note = "use epistat_rng::resample_counts(n_clusters, epistat_rng::replicate_seed(seed, r)), \
-            the same draws as counts"
+            the same draws as counts; removed in 0.4.0"
 )]
 #[must_use]
 pub fn cluster_resamples(n_clusters: usize, bootstrap: Bootstrap) -> Vec<Vec<usize>> {

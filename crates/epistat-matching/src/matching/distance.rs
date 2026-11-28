@@ -1,4 +1,4 @@
-//! Distances between an case and a control, and the tables they read.
+//! Distances between a case and a control, and the tables they read.
 //!
 //! A distance is a number for a pair, smaller for a closer match, or `None`
 //! for a pair that has none. [`DistanceMetric`] is the trait the matchers use.
@@ -63,7 +63,7 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
-/// Distance metric used to compare an case and a control.
+/// Distance metric used to compare a case and a control.
 ///
 /// Returning `None` indicates the pair is ineligible for this metric.
 pub trait DistanceMetric<R: MatchingRecord> {
@@ -862,7 +862,7 @@ impl PairDistanceMatrix {
         &self.control_ids
     }
 
-    /// Row of an case.
+    /// Row of a case.
     #[must_use]
     pub fn case_position(&self, id: &str) -> Option<usize> {
         self.case_position.get(id).copied()

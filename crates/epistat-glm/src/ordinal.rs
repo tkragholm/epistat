@@ -115,7 +115,7 @@
 
 #![expect(clippy::float_cmp, reason = "a constant column holds one exact value")]
 
-use epistat_core::{Covariance, Test};
+use epistat_core::{Covariance, Extensible, Test};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_inference::wald::wald;
@@ -219,6 +219,8 @@ pub struct Ordinal {
     pub tolerance: f64,
     /// The most Newton iterations.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Ordinal {
@@ -229,6 +231,7 @@ impl Ordinal {
             link,
             tolerance: 1e-10,
             max_iterations: 100,
+            _extensible: Extensible::NEW,
         }
     }
 }

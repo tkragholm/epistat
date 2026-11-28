@@ -198,6 +198,7 @@ fn summaries() -> Vec<u64> {
     let options = BalanceReportOptions {
         numeric_transforms: NumericBalanceTransform::Squares,
         supplemental_covariates: supplemental,
+        ..Default::default()
     };
     hashes.push(hash(
         &balance_summary(&cases, &controls, &weights(m, id), &options).unwrap(),

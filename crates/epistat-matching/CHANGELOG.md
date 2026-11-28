@@ -24,6 +24,12 @@ This release adds a new front door, `treatment::match_groups` as `matchit()` and
 - The prelude holds the door's names: `treatment`, `risk_set`, `TreatmentData`, `RiskSetCohort`, `Residence`, `SpellEnd`, `Col`, `DateCol`, `Day`, `Constraint`, `Caliper`, `CaliperMissing`, `Matched`, `Role`, `Unmatched`, `Balance`, `BalanceOptions`, `Thresholds`, `BinaryDifference`, `Error` and `epistat_core::Estimand`. The crate page and README open with the two doors, and `examples/matchit_style.rs` and `examples/risk_set_passes.rs` run them.
 - `treatment::match_groups` reads a caliper in standard deviations as that of the distance alone, so a `Constraint::within` given with it stays in the units of its column.
 
+- `effects::MatchedSample::from_matched(&matched, &units)`, the sample of a `Matched` with `match_data()`'s rows without replacement and `get_matches()`'s with it; `sensitivity::matched_sets_from(&matched, &outcome)`, the sets of the Rosenbaum bounds; and `imputation::pooled_from_matched(&matched, &data, &spec, df)`, the effects of the door's match of each completed data set pooled by Rubin's rules.
+- `Matched::from_outcome_on(&outcome, &data)`, an engine outcome tied to the `TreatmentData` or `RiskSetCohort` its records were made from, so `Matched::balance` reads it; it refuses a view whose treatments or cases do not fit the pairs. `Matched::replacement()` says whether a unit is in more than one set.
+- `TreatmentData::from_record_batch(&batch, id, treated)` with the `arrow` feature: the ids, the Boolean treatment and every other column by its type, numbers and dates borrowed with their null buffers. Integer ids stay integers and order as numbers.
+- The crate root re-exports the types of other epistat crates that its public items name: `Bootstrap`, `CaseWeights`, `Classify`, `ErrorKind`, `Estimand`, `InputError`, `Interval`, `Level` and `Panel` of core, `Multinom`, `Pooled`, `Spells`, `KMeansAlgorithm`, and the wrapped errors as `EpiError`, `GlmError`, `InferenceError`, `OptimError` and `StatsError`.
+- Each error code is named in its variant's doc, which the codes test checks; the README's programs run as doctests; trybuild cases check that a caliper given as a bare number, and one method's options given to another, do not compile.
+
 ### Breaking changes against 0.2.0
 
 - One `Error` replaces the crate's 27 error types and `TrialsError<E>`. Input refusals are `Error::Input(InputError)`, and the errors of `epistat-glm`, `epistat-optim`, `epistat-inference`, `epistat-stats` and `epistat-epi` are wrapped. `Classify` gives a kind and a `matching.*` code. Match on `Error` variants where you matched on the old types.
@@ -47,6 +53,10 @@ This release adds a new front door, `treatment::match_groups` as `matchit()` and
 - The constraint rules are in one `constraints` module. `ExactMatchConstraint` is no longer a unit struct: write `ExactMatchConstraint::REQUIRED_STRATA` for the rule on the criteria's required strata, and `ExactMatchConstraint::on_key(key)` for one key. `MatchJob::with_gender_match` adds `ExactMatchConstraint::on_key("sex")`, so its type parameter names that type instead of `GenderMatch`.
 - The prelude holds the names of the new front door. The engine's names that it held (`MatchJob`, `BaseRecord`, `MatchingRecord`, `RoleIndexedRecord`, `RoleTransitionRecord`, `MatchOutcome`, `MatchedPair`, `MatchRatio`, `BirthDateWindowDays`, `AgeLimitYears`) are imported from the crate root, and `MatchSpec`, `SpecInput` and `run_spec`, now deprecated, from the crate root as well.
 
+- `MatchingCriteria`, `RoleTransitionOptions`, `PropensityScoreConfig`, `CovariateEncodingConfig`, `LogisticRegressionConfig`, `ElasticNetLogisticConfig`, `CbpsConfig`, `MahalanobisPreparationConfig`, `EuclideanPreparationConfig`, `QuickMatchOptions`, `SubclassificationConfig`, `FullMatchConfig`, `GeneticMatchOptions`, `TrialOptions`, `AbadieImbensSpec`, `GpsConfig` and `BalanceReportOptions` have a hidden field, so a literal ends in `..Default::default()`; a new option is then not a breaking change. serde skips the field.
+- `BirthWindowMode`, `UnixDays` and `LabelColumn` are sealed: the job's modes and the views' column types are the types that implement them.
+- `sensitivity` re-exports `evalues` and `EffectMeasure` of `epistat-epi`, which take the effect as an `Estimate`, and no longer the E-value functions on plain numbers (`evalues_rr`, `evalues_or`, `evalues_hr`, `evalues_md`, `selection_evalues_rr`), which epi deprecates; call them from `epistat_epi::evalue` until they go.
+
 ### Added
 
 - `MatchSpec.discard` and `reestimate` apply to subclass, full, optimal, quick and genetic matching as they do to nearest matching. Exact, CEM and cardinality matching still refuse `discard`.
@@ -69,7 +79,7 @@ This release adds a new front door, `treatment::match_groups` as `matchit()` and
 
 ### Deprecated
 
-All of these work as before and are removed in the next release that breaks the API.
+All of these work as before, are hidden from the documentation, and are removed in 0.4.0.
 
 - `MatchSpec`, `run_spec`, `SpecInput` and `SpecOutput` (use `treatment::Options` or `risk_set::Options`, which have the serde form, with `treatment::match_groups` or `risk_set::match_cases`). The other types of the `spec` module go with them.
 - `balance_report` and `balance_summary` (use `Matched::balance`), `BalanceWeights` (`Matched::balance` reads the weights of the result), `balance_improvement` (use `Balance::improvement`), `balance_threshold_summary` (use `BalanceOptions::thresholds` and `Balance::threshold_checks`) and `balance_diagnostics` (use `Matched::sample_sizes` and the sets of `Matched`).
@@ -77,7 +87,6 @@ All of these work as before and are removed in the next release that breaks the 
 - `MatchJob::with_gender_match` (name the column: `Constraint::exact("sex")` with the door, or `with_constraint(ExactMatchConstraint::on_key("sex"))` on a `MatchJob`).
 - `estimate_propensity_and_match` (use `treatment::match_groups` with `Distance::Propensity`).
 - `exposure_density_sets` and `ExposureDensityOutcome` (use `risk_set::match_cases`, whose `LongTable` gives a control's later index date).
-- `Estimand` at the crate root (use `epistat_core::Estimand`).
 - `UnitRole::Anchor` and `UnitRole::Candidate` (use `UnitRole::Case` and `UnitRole::Control`).
 - `MatchWeightMethod::AnchorUnitCandidateFractional` and `CandidateUnitAnchorFractional` (use `CaseUnitControlFractional` and `ControlUnitCaseFractional`).
 - `effective_sample_size` (use `epistat_stats::weighted::effective_sample_size` on a slice).
@@ -86,7 +95,10 @@ All of these work as before and are removed in the next release that breaks the 
 - `effects::cluster_resamples` (use `epistat_rng::resample_counts(n, epistat_rng::replicate_seed(seed, r))`, the same draws as counts).
 - The spec keys `min_anchors` and `min_candidates` are still read, as aliases of the case and control names.
 
-`output::match_data`, `output::get_matches`, `MatchData`, `LongMatches`, `Units` and `PropensityMatchedOutcome` are not deprecated yet: the effect estimates, the sensitivity analyses and matching after imputation take them, and do not yet take a `Matched`.
+- `output::match_data`, `MatchData`, `MatchDataOptions` and `SubclassedUnits::match_data` and `match_data_for` (use `Matched::unit_table`), `output::get_matches` and `LongMatches` (use `Matched::long_table`), `output::Units` (the views name units by row), and `CardinalityMatch::match_data` and `get_matches`.
+- `PropensityMatchedOutcome` (use `Matched`, whose `propensity()` is the fitted model).
+- `effects::MatchedSample::from_match_data` and `from_long_matches` (use `MatchedSample::from_matched`), `sensitivity::matched_sets` (use `matched_sets_from`), and `imputation::match_imputed`, `estimate_pooled`, `ImputedSet`, `ImputedMatches` and `ImputationApproach` (match each completed set with the door and pool with `pooled_from_matched`).
+- `arrow::ArrowRecords` (use `TreatmentData::from_record_batch`, or `Col::from_arrow` and `DateCol::unix_days` with the `RiskSetCohort` builder).
 
 ### Removed
 

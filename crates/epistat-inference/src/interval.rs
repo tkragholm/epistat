@@ -129,10 +129,18 @@ pub enum Percentile {
 )]
 impl Percentile {
     /// The name of [`Percentile::OutwardRank`] in epistat-inference 0.3.
-    #[deprecated(since = "0.4.0", note = "use Percentile::OutwardRank")]
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.4.0",
+        note = "use Percentile::OutwardRank; removed in 0.5.0"
+    )]
     pub const OutwardFromLast: Self = Self::OutwardRank;
     /// The name of [`Percentile::OutwardCount`] in epistat-inference 0.3.
-    #[deprecated(since = "0.4.0", note = "use Percentile::OutwardCount")]
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.4.0",
+        note = "use Percentile::OutwardCount; removed in 0.5.0"
+    )]
     pub const OutwardFromCount: Self = Self::OutwardCount;
 }
 
@@ -306,7 +314,7 @@ pub fn trimmed_percentile(
 /// kept within `[0.5 / n, 1 - 0.5 / n]`, and the bounds are the replicates at
 /// probabilities `Phi(2 z0 -/+ z)`, read at the nearest rank of `p (n - 1)`.
 /// It uses the Abramowitz-Stegun normal CDF and Acklam's quantile, as the
-/// cost models whose intervals it reproduces did.
+/// software whose intervals it reproduces does.
 ///
 /// # Errors
 ///

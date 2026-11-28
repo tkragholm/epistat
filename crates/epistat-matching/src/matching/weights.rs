@@ -68,9 +68,10 @@ pub enum MatchWeightMethod {
 
 impl MatchWeightMethod {
     /// [`Self::CaseUnitControlFractional`] under its name in 0.2.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "use MatchWeightMethod::CaseUnitControlFractional"
+        note = "use MatchWeightMethod::CaseUnitControlFractional; removed in 0.4.0"
     )]
     #[expect(
         non_upper_case_globals,
@@ -78,9 +79,10 @@ impl MatchWeightMethod {
     )]
     pub const AnchorUnitCandidateFractional: Self = Self::CaseUnitControlFractional;
     /// [`Self::ControlUnitCaseFractional`] under its name in 0.2.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "use MatchWeightMethod::ControlUnitCaseFractional"
+        note = "use MatchWeightMethod::ControlUnitCaseFractional; removed in 0.4.0"
     )]
     #[expect(
         non_upper_case_globals,
@@ -189,14 +191,16 @@ pub enum UnitRole {
 
 impl UnitRole {
     /// The case role under its name in 0.2.
-    #[deprecated(since = "0.3.0", note = "use UnitRole::Case")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use UnitRole::Case; removed in 0.4.0")]
     #[expect(
         non_upper_case_globals,
         reason = "the variant name of 0.2, kept for one release"
     )]
     pub const Anchor: Self = Self::Case;
     /// The control role under its name in 0.2.
-    #[deprecated(since = "0.3.0", note = "use UnitRole::Control")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use UnitRole::Control; removed in 0.4.0")]
     #[expect(
         non_upper_case_globals,
         reason = "the variant name of 0.2, kept for one release"
@@ -468,9 +472,10 @@ pub fn pair_weights_from_pairs(pairs: &[MatchedPair], method: MatchWeightMethod)
 /// # Errors
 ///
 /// [`Error::Input`] for the first weight that is negative or not finite.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use epistat_stats::weighted::effective_sample_size on a slice"
+    note = "use epistat_stats::weighted::effective_sample_size on a slice; removed in 0.4.0"
 )]
 pub fn effective_sample_size<I>(weights: I) -> Result<Option<f64>, Error>
 where

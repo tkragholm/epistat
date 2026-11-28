@@ -109,8 +109,9 @@ pub fn average_ranks(values: &[f64]) -> Result<Vec<f64>, Error> {
 ///
 /// # Errors
 ///
-/// [`crate::Error`] for `p` outside `[0, 1]`,
-/// [`crate::Error`] and [`crate::Error`].
+/// [`Error::Input`] for `p` outside `[0, 1]`, [`Error::Invalid`] for a rank
+/// that is not finite, and [`Error::TooLarge`] when the exact distribution
+/// is too large to compute.
 pub fn exact_upper_tail(ranks: &[f64], observed: f64, p: f64) -> Result<f64, Error> {
     if !(0.0..=1.0).contains(&p) {
         return Err(SignedRankError::Probability(p).into());

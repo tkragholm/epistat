@@ -21,8 +21,8 @@ pub enum Error {
     /// is not finite, a status other than 0 and 1.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// An observed binary value is not 0 or 1, or a code lies outside the
-    /// levels of its column.
+    /// `impute.value`: an observed binary value is not 0 or 1, or a code lies
+    /// outside the levels of its column.
     #[error("column {column}, row {row}: the value is not valid for the column's type")]
     Value {
         /// The column.
@@ -30,7 +30,7 @@ pub enum Error {
         /// The row.
         row: usize,
     },
-    /// A categorical column has fewer than two levels.
+    /// `impute.levels`: a categorical column has fewer than two levels.
     #[error("column {column} has {levels} levels, at least 2 are needed")]
     Levels {
         /// The column.
@@ -38,8 +38,8 @@ pub enum Error {
         /// Its number of levels.
         levels: usize,
     },
-    /// A categorical column that is imputed or used as a predictor has a level
-    /// that never occurs among its observed values.
+    /// `impute.empty_level`: a categorical column that is imputed or used as a
+    /// predictor has a level that never occurs among its observed values.
     #[error("column {column}: level {level} does not occur among the observed values")]
     EmptyLevel {
         /// The column.
@@ -47,39 +47,40 @@ pub enum Error {
         /// The level.
         level: usize,
     },
-    /// A column without missing cells has a method.
+    /// `impute.method_on_complete`: a column without missing cells has a
+    /// method.
     #[error("column {column} has no missing cells but has a method")]
     MethodOnComplete {
         /// The column.
         column: usize,
     },
-    /// An incomplete column has no method.
+    /// `impute.no_method`: an incomplete column has no method.
     #[error("column {column} has missing cells but no method")]
     NoMethod {
         /// The column.
         column: usize,
     },
-    /// Predictive mean matching is asked for with no donor.
+    /// `impute.no_donors`: predictive mean matching is asked for with no donor.
     #[error("column {column}: predictive mean matching needs at least one donor")]
     NoDonors {
         /// The column.
         column: usize,
     },
-    /// The method does not apply to the column's type, such as a logistic
-    /// regression of a continuous column.
+    /// `impute.wrong_type`: the method does not apply to the column's type,
+    /// such as a logistic regression of a continuous column.
     #[error("column {column}: the method does not apply to the column's type")]
     WrongType {
         /// The column.
         column: usize,
     },
-    /// A column has no observed value.
+    /// `impute.nothing_observed`: a column has no observed value.
     #[error("column {column} has no observed value")]
     NothingObserved {
         /// The column.
         column: usize,
     },
-    /// A predictor list names a column that does not exist, the column itself,
-    /// or the same column twice.
+    /// `impute.predictor`: a predictor list names a column that does not exist,
+    /// the column itself, or the same column twice.
     #[error("column {column}: predictor {predictor} is not valid")]
     Predictor {
         /// The imputed column.
@@ -99,10 +100,12 @@ pub enum Error {
         /// The name.
         name: String,
     },
-    /// The visit order does not list each incomplete column exactly once.
+    /// `impute.visit_order`: the visit order does not list each incomplete
+    /// column exactly once.
     #[error("the visit order must list each incomplete column once")]
     VisitOrder,
-    /// A column has too few observed rows for its regression.
+    /// `impute.too_few_observed`: a column has too few observed rows for its
+    /// regression.
     #[error("column {column}: {observed} observed rows for {parameters} parameters")]
     TooFewObserved {
         /// The column.
@@ -112,32 +115,34 @@ pub enum Error {
         /// The parameters of its model, with the intercept.
         parameters: usize,
     },
-    /// A passive function returned a column of the wrong length or a value
-    /// that is not finite at a missing cell.
+    /// `impute.passive`: a passive function returned a column of the wrong
+    /// length or a value that is not finite at a missing cell.
     #[error("column {column}: the passive function returned an invalid column")]
     Passive {
         /// The column.
         column: usize,
     },
-    /// The covariance of the coefficients has no Cholesky factor.
+    /// `impute.covariance`: the covariance of the coefficients has no Cholesky
+    /// factor.
     #[error("column {column}: the covariance of the coefficients is not positive definite")]
     Covariance {
         /// The column.
         column: usize,
     },
-    /// A regression did not converge.
+    /// `impute.not_converged`: a regression did not converge.
     #[error("column {column}: the regression did not converge")]
     NotConverged {
         /// The column.
         column: usize,
     },
-    /// A predicted value or a draw was not finite.
+    /// `impute.not_finite`: a predicted value or a draw was not finite.
     #[error("column {column}: a predicted value is not finite")]
     NotFinite {
         /// The column.
         column: usize,
     },
-    /// An analysis function passed to the pooling returned an error.
+    /// `impute.analysis`: an analysis function passed to the pooling returned
+    /// an error.
     #[error("the analysis of data set {set} failed: {source}")]
     Analysis {
         /// The data set.
@@ -319,6 +324,7 @@ mod tests {
             Error::UndefinedCovariance { set: 1 },
         ];
         epistat_testkit::assert_codes_unique("impute", &own);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
         for error in &own[..14] {
             assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
         }

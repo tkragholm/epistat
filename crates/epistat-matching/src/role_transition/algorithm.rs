@@ -1564,6 +1564,7 @@ mod tests {
         let options = RoleTransitionOptions {
             transition_age_limit_years: Some(age_limit(6)),
             ratio_fallback: vec![ratio(1)],
+            ..Default::default()
         };
 
         let cohort = vec![
@@ -1593,6 +1594,7 @@ mod tests {
         let options = RoleTransitionOptions {
             transition_age_limit_years: Some(age_limit(6)),
             ratio_fallback: vec![ratio(1)],
+            ..Default::default()
         };
 
         let cohort = vec![
@@ -1622,6 +1624,7 @@ mod tests {
         let options = RoleTransitionOptions {
             transition_age_limit_years: Some(age_limit(6)),
             ratio_fallback: vec![ratio(1)],
+            ..Default::default()
         };
         let cohort = vec![
             RoleTransitionRecord::from_record(
@@ -1665,6 +1668,7 @@ mod tests {
         let options = RoleTransitionOptions {
             transition_age_limit_years: Some(age_limit(6)),
             ratio_fallback: vec![ratio(1)],
+            ..Default::default()
         };
         let cohort = vec![
             RoleTransitionRecord::from_record(
@@ -1708,6 +1712,7 @@ mod tests {
         let options = RoleTransitionOptions {
             transition_age_limit_years: Some(age_limit(6)),
             ratio_fallback: vec![ratio(1)],
+            ..Default::default()
         };
         let cohort = vec![
             RoleTransitionRecord::from_record(
@@ -1751,6 +1756,7 @@ mod tests {
         let options = RoleTransitionOptions {
             transition_age_limit_years: Some(age_limit(6)),
             ratio_fallback: Vec::new(),
+            ..Default::default()
         };
 
         let cohort = vec![
@@ -1785,6 +1791,7 @@ mod tests {
         let options = RoleTransitionOptions {
             transition_age_limit_years: Some(age_limit(6)),
             ratio_fallback: vec![ratio(2)],
+            ..Default::default()
         };
 
         let cohort = vec![
@@ -1818,6 +1825,7 @@ mod tests {
         let options = RoleTransitionOptions {
             transition_age_limit_years: Some(age_limit(6)),
             ratio_fallback: vec![ratio(1)],
+            ..Default::default()
         };
         let cohort = vec![
             RoleTransitionRecord::from_record(
@@ -1859,6 +1867,7 @@ mod tests {
         let options = RoleTransitionOptions {
             transition_age_limit_years: Some(age_limit(6)),
             ratio_fallback: vec![ratio(1)],
+            ..Default::default()
         };
         let cohort = vec![
             RoleTransitionRecord::from_record(
