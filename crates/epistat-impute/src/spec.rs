@@ -2,7 +2,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::data::{Column, Incomplete};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, length};
 
 /// A function that gives a passive column from the current completed data.
 ///
@@ -158,6 +158,61 @@ impl ImputeSpec {
                 .collect(),
             visit_order: (0..n).filter(|&j| data.missing(j).count() > 0).collect(),
         })
+    }
+}
+
+impl ImputeSpec {
+    /// Sets the method of the column of `data` called `name`.
+    ///
+    /// ```
+    /// use epistat_impute::{Column, ImputeSpec, Incomplete, Method};
+    ///
+    /// let data = Incomplete::new(
+    ///     vec![Column::Continuous(vec![1.0, 2.0, 3.0]), Column::Continuous(vec![2.0, 4.0, 5.0])],
+    ///     &[vec![true, false, false], vec![false, false, false]],
+    /// )?
+    /// .with_names(&["income", "age"])?;
+    /// let mut spec = ImputeSpec::default_for(&data)?;
+    /// spec.set_method(&data, "income", Method::Norm)?;
+    /// spec.set_predictors(&data, "income", &["age"])?;
+    /// assert!(matches!(spec.methods[0], Some(Method::Norm)));
+    /// assert_eq!(spec.predictors[0], vec![1]);
+    /// # Ok::<(), epistat_impute::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownColumn`] when `data` has no column called `name`, and
+    /// [`Error::Input`] with [`InputError::Length`](epistat_core::InputError::Length)
+    /// when the spec does not have one method per column of `data`.
+    pub fn set_method(&mut self, data: &Incomplete, name: &str, method: Method) -> Result<()> {
+        let column = data.column(name)?;
+        length("methods", data.n_columns(), self.methods.len())?;
+        self.methods[column] = Some(method);
+        Ok(())
+    }
+
+    /// Sets the predictors of the column of `data` called `name` to the
+    /// columns called `predictors`, in that order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownColumn`] for a name that no column of `data` has, and
+    /// [`Error::Input`] with [`InputError::Length`](epistat_core::InputError::Length)
+    /// when the spec does not have one predictor list per column of `data`.
+    pub fn set_predictors(
+        &mut self,
+        data: &Incomplete,
+        name: &str,
+        predictors: &[&str],
+    ) -> Result<()> {
+        let column = data.column(name)?;
+        length("predictors", data.n_columns(), self.predictors.len())?;
+        self.predictors[column] = predictors
+            .iter()
+            .map(|p| data.column(p))
+            .collect::<Result<_>>()?;
+        Ok(())
     }
 }
 

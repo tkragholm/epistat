@@ -666,3 +666,35 @@ fn the_options_default_to_those_of_mice() {
     let options = ImputeOptions::default();
     assert_eq!((options.m, options.max_iterations), (5, 5));
 }
+
+/// Names are checked when given, and a name no column has is an error that
+/// carries the name.
+#[test]
+fn columns_are_found_by_name() {
+    let (data, _) = small(20);
+    assert!(matches!(
+        data.clone().with_names(&["x", "x"]),
+        Err(Error::DuplicateName { .. })
+    ));
+    assert_eq!(
+        data.clone().with_names(&["x"]).map_err(|e| e.code()).err(),
+        Some("input.length")
+    );
+    let named = data.with_names(&["x", "y"]).unwrap();
+    assert_eq!(named.column("y").unwrap(), 1);
+    let mut spec = ImputeSpec::default_for(&named).unwrap();
+    let unknown = spec.set_predictors(&named, "x", &["z"]).unwrap_err();
+    assert_eq!(unknown.code(), "impute.unknown_column");
+    assert!(matches!(unknown, Error::UnknownColumn { name } if name == "z"));
+    let error = error_of(
+        &named,
+        &ImputeSpec {
+            methods: vec![None, None],
+            ..spec.clone()
+        },
+        &OPTIONS,
+    );
+    assert_eq!(error.column().and_then(|j| named.name(j)), Some("x"));
+    spec.set_method(&named, "x", Method::Norm).unwrap();
+    assert!(impute(&named, &spec, &OPTIONS, SEED).is_ok());
+}

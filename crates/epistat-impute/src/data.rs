@@ -135,6 +135,7 @@ impl Column {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Incomplete {
     parts: Arc<Parts>,
+    names: Option<Arc<[String]>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -201,7 +202,68 @@ impl Incomplete {
                 columns,
                 rows,
             }),
+            names: None,
         })
+    }
+
+    /// The same data with a name for each column, so that a spec can be set
+    /// by name and a column an error names can be reported by its name.
+    ///
+    /// ```
+    /// use epistat_impute::{Column, Incomplete};
+    ///
+    /// let data = Incomplete::new(
+    ///     vec![Column::Continuous(vec![1.0, 2.0]), Column::Binary(vec![0, 1])],
+    ///     &[vec![true, false], vec![false, false]],
+    /// )?
+    /// .with_names(&["income", "smoker"])?;
+    /// assert_eq!(data.column("smoker")?, 1);
+    /// assert_eq!(data.name(0), Some("income"));
+    /// # Ok::<(), epistat_impute::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] with [`InputError::Length`] for other than one name
+    /// per column, and [`Error::DuplicateName`] for a name given twice.
+    pub fn with_names(mut self, names: &[&str]) -> Result<Self> {
+        length("names", self.n_columns(), names.len())?;
+        for (j, name) in names.iter().enumerate() {
+            if names[..j].contains(name) {
+                return Err(Error::DuplicateName {
+                    name: (*name).to_owned(),
+                });
+            }
+        }
+        self.names = Some(names.iter().map(|&n| n.to_owned()).collect());
+        Ok(self)
+    }
+
+    /// The names of the columns, when they were given.
+    #[must_use]
+    pub fn names(&self) -> Option<&[String]> {
+        self.names.as_deref()
+    }
+
+    /// The name of column `column`, `None` without names or for a column out
+    /// of range.
+    #[must_use]
+    pub fn name(&self, column: usize) -> Option<&str> {
+        self.names()?.get(column).map(String::as_str)
+    }
+
+    /// The position of the column called `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownColumn`] when no column has that name, which includes
+    /// data without names.
+    pub fn column(&self, name: &str) -> Result<usize> {
+        self.names()
+            .and_then(|names| names.iter().position(|n| n == name))
+            .ok_or_else(|| Error::UnknownColumn {
+                name: name.to_owned(),
+            })
     }
 
     /// The number of rows.

@@ -87,6 +87,18 @@ pub enum Error {
         /// The offending predictor.
         predictor: usize,
     },
+    /// `impute.unknown_column`: no column has the name given.
+    #[error("no column is called {name:?}")]
+    UnknownColumn {
+        /// The name given.
+        name: String,
+    },
+    /// `impute.duplicate_name`: two columns were given the same name.
+    #[error("two columns are called {name:?}")]
+    DuplicateName {
+        /// The name.
+        name: String,
+    },
     /// The visit order does not list each incomplete column exactly once.
     #[error("the visit order must list each incomplete column once")]
     VisitOrder,
@@ -171,6 +183,8 @@ impl Classify for Error {
             | Self::WrongType { .. }
             | Self::NothingObserved { .. }
             | Self::Predictor { .. }
+            | Self::UnknownColumn { .. }
+            | Self::DuplicateName { .. }
             | Self::VisitOrder
             | Self::TooFewObserved { .. }
             | Self::Passive { .. } => ErrorKind::Input,
@@ -197,6 +211,8 @@ impl Classify for Error {
             Self::WrongType { .. } => "impute.wrong_type",
             Self::NothingObserved { .. } => "impute.nothing_observed",
             Self::Predictor { .. } => "impute.predictor",
+            Self::UnknownColumn { .. } => "impute.unknown_column",
+            Self::DuplicateName { .. } => "impute.duplicate_name",
             Self::VisitOrder => "impute.visit_order",
             Self::TooFewObserved { .. } => "impute.too_few_observed",
             Self::Passive { .. } => "impute.passive",
@@ -205,6 +221,39 @@ impl Classify for Error {
             Self::NotFinite { .. } => "impute.not_finite",
             Self::Analysis { .. } => "impute.analysis",
             Self::UndefinedCovariance { .. } => "impute.undefined_covariance",
+        }
+    }
+}
+
+impl Error {
+    /// The column of the data the error is about, for the errors that name
+    /// one, so that a caller can report it by name with
+    /// [`Incomplete::name`](crate::Incomplete::name).
+    ///
+    /// ```
+    /// use epistat_impute::Error;
+    ///
+    /// assert_eq!(Error::NoMethod { column: 2 }.column(), Some(2));
+    /// assert_eq!(Error::VisitOrder.column(), None);
+    /// ```
+    #[must_use]
+    pub const fn column(&self) -> Option<usize> {
+        match self {
+            Self::Value { column, .. }
+            | Self::Levels { column, .. }
+            | Self::EmptyLevel { column, .. }
+            | Self::MethodOnComplete { column }
+            | Self::NoMethod { column }
+            | Self::NoDonors { column }
+            | Self::WrongType { column }
+            | Self::NothingObserved { column }
+            | Self::Predictor { column, .. }
+            | Self::TooFewObserved { column, .. }
+            | Self::Passive { column }
+            | Self::Covariance { column }
+            | Self::NotConverged { column }
+            | Self::NotFinite { column } => Some(*column),
+            _ => None,
         }
     }
 }
@@ -251,6 +300,8 @@ mod tests {
                 column,
                 predictor: 1,
             },
+            Error::UnknownColumn { name: "age".into() },
+            Error::DuplicateName { name: "age".into() },
             Error::VisitOrder,
             Error::TooFewObserved {
                 column,
@@ -268,10 +319,10 @@ mod tests {
             Error::UndefinedCovariance { set: 1 },
         ];
         epistat_testkit::assert_codes_unique("impute", &own);
-        for error in &own[..12] {
+        for error in &own[..14] {
             assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
         }
-        for error in &own[12..] {
+        for error in &own[14..] {
             assert_eq!(error.kind(), ErrorKind::Numerical, "{error:?}");
         }
         assert_eq!(
