@@ -75,6 +75,35 @@
 //! - The sensitivity analysis of Rambachan and Roth \[7\] is in the crate
 //!   `epistat-honestdid`, on the same event study.
 //!
+//! # Which estimator
+//!
+//! | estimator | data | treatment | comparison by default | anticipation | covariates | event study for HonestDiD | R function |
+//! |---|---|---|---|---|---|---|---|
+//! | [`att_gt::estimate`] | [`StaggeredPanel`], panel or [`cross_sections`](StaggeredPanel::cross_sections) | absorbing, binary | never treated | yes, [`AttGtOptions::anticipation`](att_gt::AttGtOptions::anticipation) | yes | [`AttGt::event_study`](att_gt::AttGt::event_study), universal base | `did::att_gt`, `aggte` |
+//! | [`two_period::estimate`] | [`TwoPeriodData`] | binary, two periods | the untreated | no | yes | no | `DRDID` |
+//! | [`twfe::fit`] | panel | absorbing, binary | every other row, through the fixed effects | no | yes | [`TwfeFit::event_study`] | `fixest::feols` |
+//! | [`sunab::fit`] | panel | absorbing, binary | never treated and cohorts without a treated row | no | yes | [`SunabFit::event_study`] | `fixest::sunab` |
+//! | [`etwfe::fit`] | panel | absorbing, binary | not yet treated | no | yes | no | `etwfe::etwfe`, `emfx` |
+//! | [`imputation::estimate`] | panel | absorbing, binary | untreated rows | no | yes | no | `didimputation::did_imputation` |
+//! | [`two_stage::estimate`] | panel | absorbing, binary | untreated rows | no | yes | no | `did2s::did2s` |
+//! | [`synthdid::estimate`] | balanced panel | block adoption, staggered through [`synthdid::estimate_staggered`] | never treated | no | no | no | `synthdid` |
+//! | [`dcdh::estimate`] | [`SwitchingPanel`] | switching, several values | not yet switched, same baseline | no | controls | no | `DIDmultiplegtDYN` |
+//! | [`continuous::estimate`] | two periods | continuous dose | untreated units | no | no | no | `contdid` |
+//! | [`did_cc::estimate`], [`triple_did::estimate`], [`missing::estimate`] | two periods | binary | the untreated | no | yes | no | none, `triplediff::ddd`, none |
+//!
+//! The same panel under the defaults therefore estimates against different
+//! comparison groups: `att_gt` against the never treated, `etwfe` against
+//! the not yet treated. Only `att_gt` has an anticipation option; for the
+//! others shift the first treated periods by hand. A never-treated unit's
+//! first treated period is `None`; R's `did` codes it 0, which
+//! [`StaggeredPanel`] refuses among positive periods, and
+//! [`cohort::from_r`] converts R's 0, `Inf` and `NA`.
+//!
+//! R's `att_gt` and `aggte` bootstrap and print uniform bands by default.
+//! Here the default is analytic and pointwise, because a bootstrap needs a
+//! seed; [`att_gt::Inference::UniformBand`] in the aggregation options gives
+//! R's printed table, whose intervals are simultaneous and have no p-value.
+//!
 //! # Inference
 //!
 //! Each estimator returns the influence function `psi_i` of every unit, and

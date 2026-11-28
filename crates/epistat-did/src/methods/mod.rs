@@ -13,6 +13,7 @@ pub mod staggered;
 pub mod standard;
 pub mod sunab;
 pub mod synthdid;
+mod tidy;
 pub mod triple_did;
 pub mod twfe;
 pub mod two_period;

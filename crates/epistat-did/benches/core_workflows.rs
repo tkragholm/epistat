@@ -265,7 +265,10 @@ fn bench_did_cc(criterion: &mut Criterion) {
             ..NuisanceOptions::default()
         },
         bootstrap: Some(Bootstrap::new(19, Seed(17_431))),
-        cross_fitting: Some(CrossFitting { folds: 4, seed: 17 }),
+        cross_fitting: Some(CrossFitting {
+            folds: 4,
+            seed: epistat_core::Seed(17),
+        }),
         ..DidCcOptions::default()
     };
     let cross_fit_rows = build_did_cc_rows(1_000);

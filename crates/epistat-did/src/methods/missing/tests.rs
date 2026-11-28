@@ -197,7 +197,10 @@ fn the_deprecated_entry_points_give_the_same_bits() {
         .clusters(&codes)
         .build()
         .unwrap();
-    let folds = MissingFolds::CrossFit { folds: 3, seed: 11 };
+    let folds = MissingFolds::CrossFit {
+        folds: 3,
+        seed: epistat_core::Seed(11),
+    };
     let options = MissingOptions {
         assumption: MissingAssumption::MarXY1,
         models: NuisanceModels {
@@ -225,7 +228,7 @@ fn the_deprecated_entry_points_give_the_same_bits() {
     .unwrap();
     assert_eq!(new, deprecated);
     assert_eq!(
-        cross_fit_folds(&data, 3, 11).unwrap(),
+        cross_fit_folds(&data, 3, epistat_core::Seed(11)).unwrap(),
         missing_cross_fit_folds(n, Some(&clusters), 3, 11).unwrap()
     );
     let n_ = &new.nuisance;

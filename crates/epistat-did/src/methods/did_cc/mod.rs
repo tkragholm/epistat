@@ -55,7 +55,7 @@ use crate::types::{
     TimePeriod, TreatmentGroup,
 };
 
-use epistat_core::{Bootstrap, Estimate, InputError, Level};
+use epistat_core::{Bootstrap, Estimate, InputError, Level, Seed};
 use epistat_inference::Influence;
 
 use crate::error::Error;
@@ -81,7 +81,7 @@ pub struct CrossFitting {
     /// The number of folds, at least 2.
     pub folds: usize,
     /// The seed of the assignment of rows to folds, drawn within each cell.
-    pub seed: u64,
+    pub seed: Seed,
 }
 
 /// The fallback a propensity model took when its logit could not be fitted
@@ -264,7 +264,7 @@ fn prepare(
         drdid: options.nuisance.config(options.level, options.bootstrap),
         bootstrap_confidence_intervals: options.bootstrap.is_some(),
         cross_fit_folds: options.cross_fitting.map_or(1, |cross| cross.folds),
-        cross_fit_seed: options.cross_fitting.map_or(0, |cross| cross.seed),
+        cross_fit_seed: options.cross_fitting.map_or(0, |cross| cross.seed.value()),
         propensity_fallback: options.propensity_fallback,
     };
     Ok((repeated_rows(data, post, outcome), config))

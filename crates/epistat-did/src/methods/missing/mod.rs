@@ -182,7 +182,7 @@
 
 mod fit;
 
-use epistat_core::{Col, Estimate, InputError, Level, check};
+use epistat_core::{Col, Estimate, InputError, Level, Seed, check};
 use epistat_inference::{ClusterRule, Clusters, Influence};
 use epistat_linalg::MatRef;
 
@@ -467,7 +467,7 @@ pub enum MissingFolds {
         /// (or clusters).
         folds: usize,
         /// The seed of the random order in which units are dealt to folds.
-        seed: u64,
+        seed: Seed,
     },
 }
 
@@ -636,9 +636,10 @@ pub struct CrossFitFolds {
 pub fn cross_fit_folds(
     data: &MissingData<'_>,
     folds: usize,
-    seed: u64,
+    seed: Seed,
 ) -> Result<CrossFitFolds, Error> {
-    let (fold, nested_half) = fit::fold_assignment(data.len(), data.clusters(), folds, seed)?;
+    let (fold, nested_half) =
+        fit::fold_assignment(data.len(), data.clusters(), folds, seed.value())?;
     Ok(CrossFitFolds { fold, nested_half })
 }
 

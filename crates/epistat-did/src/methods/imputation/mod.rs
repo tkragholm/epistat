@@ -121,8 +121,10 @@ use epistat_linalg::Mat;
 use first_stage::{FirstStage, Projection, Projector};
 
 use crate::error::Error;
+use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
+use epistat_core::{EffectScale, VarianceKind};
 
 /// What the imputed effects are averaged into.
 #[non_exhaustive]
@@ -234,6 +236,7 @@ impl ImputationPretrends {
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct Imputation {
+    pub(crate) table: TableSpec,
     /// The estimands, in the order of the target (horizons increasing).
     pub effects: Vec<ImputationEffect>,
     /// The covariance of the estimands, `sum_c s_c s_c'`, `None` where an
@@ -624,6 +627,11 @@ pub fn estimate(
     };
 
     Ok(Imputation {
+        table: TableSpec {
+            reference: Reference::Normal,
+            variance: VarianceKind::Robust,
+            effect: EffectScale::Identity,
+        },
         effects,
         covariance,
         influence: fe_output::influence(influence, index.units, ClusterRule::NoSmallSample)?,

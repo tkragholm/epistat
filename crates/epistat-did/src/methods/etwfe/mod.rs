@@ -172,8 +172,10 @@ use epistat_inference::Influence;
 use epistat_linalg::Mat;
 
 use crate::error::Error;
+use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
+use epistat_core::{EffectScale, VarianceKind};
 
 /// The family of the regression, each with its canonical link.
 #[non_exhaustive]
@@ -362,6 +364,7 @@ pub struct EtwfeEffect {
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct EtwfeFit {
+    pub(crate) table: TableSpec,
     /// The coefficients in `etwfe`'s order: for the Poisson and logit models
     /// the intercept first; the covariates and their cohort and period
     /// slopes; for the Poisson and logit models the cohort and period
@@ -881,6 +884,14 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
     let ways = [panel.clusters().unwrap_or(panel.panel_unit()?)];
     let cov = fit.vcov(&fe, vcov(options.vcov, &ways), options.ssc)?;
     let reference = Reference::fixest_linear(&cov, fe.n_rows());
+    let table = TableSpec {
+        reference,
+        variance: match options.vcov {
+            EtwfeVcov::Iid => VarianceKind::ModelBased,
+            _ => VarianceKind::Robust,
+        },
+        effect: EffectScale::Identity,
+    };
     let coefficients: Vec<EtwfeCoefficient> = terms
         .iter()
         .enumerate()
@@ -993,6 +1004,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
     let rule = fe_output::fixest_rule(options.ssc.g_adj);
 
     Ok(EtwfeFit {
+        table,
         coefficients,
         covariance: cov.matrix,
         effects,

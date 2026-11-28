@@ -13,8 +13,10 @@ use super::{
     Layout, effect_influence, unit_codes,
 };
 use crate::error::Error;
+use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
+use epistat_core::{EffectScale, VarianceKind};
 
 /// The family and link of a Poisson or logit model, `None` for the linear
 /// one.
@@ -523,6 +525,17 @@ pub(super) fn fit(
     let rule = fe_output::fixest_rule(options.ssc.g_adj);
 
     Ok(EtwfeFit {
+        table: TableSpec {
+            reference: Reference::Normal,
+            variance: match options.vcov {
+                EtwfeVcov::Iid => VarianceKind::ModelBased,
+                _ => VarianceKind::Robust,
+            },
+            effect: match options.family {
+                EtwfeFamily::Logit => EffectScale::LogOddsRatio,
+                _ => EffectScale::LogRateRatio,
+            },
+        },
         coefficients,
         covariance: Covariance::new(k_all, covariance)?,
         effects,

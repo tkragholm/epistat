@@ -93,8 +93,10 @@ use epistat_inference::Influence;
 use epistat_linalg::Mat;
 
 use crate::error::Error;
+use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
+use epistat_core::{EffectScale, VarianceKind};
 
 /// The cohorts that serve as controls besides the never treated.
 #[non_exhaustive]
@@ -231,6 +233,7 @@ pub struct SunabAggregate {
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct SunabFit {
+    pub(crate) table: TableSpec,
     /// The cell coefficients, by relative period and then cohort, as
     /// `sunab` orders them.
     pub cells: Vec<SunabCell>,
@@ -518,6 +521,11 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &SunabOptions) -> Result<SunabFi
     let p = k_cells + p_cov;
     let se = |j: usize| cov.matrix.as_slice()[j * p + j].map(|v| v.max(0.0).sqrt());
     let reference = Reference::fixest_linear(&cov, fe.n_rows());
+    let table = TableSpec {
+        reference,
+        variance: VarianceKind::Robust,
+        effect: EffectScale::Identity,
+    };
     let coefficient = |j: usize| -> Option<Estimate> {
         fit.coefficients[j].map(|b| fe_output::estimate(b, se(j), options.level, reference))
     };
@@ -645,6 +653,7 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &SunabOptions) -> Result<SunabFi
     let covariate_coefficients = (k_cells..p).map(coefficient).collect();
 
     Ok(SunabFit {
+        table,
         cells: cell_results,
         aggregates,
         aggregate_covariance: Covariance::new(m, estimate_covariance)?,

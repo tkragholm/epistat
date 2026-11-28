@@ -72,12 +72,14 @@ use epistat_glm::{Absorb, Feols};
 use epistat_inference::{ClusterRule, Influence};
 
 use crate::error::Error;
+use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::imputation::first_stage::{FirstStage, Projection, Projector};
 use crate::methods::imputation::{
     Prepared, UnitIndex, first_stage_fixed_effects, outer_covariance,
 };
 use crate::methods::staggered::StaggeredPanel;
+use epistat_core::{EffectScale, VarianceKind};
 
 /// The second-stage indicators.
 #[non_exhaustive]
@@ -125,6 +127,7 @@ pub struct TwoStageTerm {
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct TwoStage {
+    pub(crate) table: TableSpec,
     /// The coefficients, in increasing relative period.
     pub terms: Vec<TwoStageTerm>,
     /// Their corrected clustered covariance, `None` where a coefficient is
@@ -326,6 +329,11 @@ pub fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStageOptions) -> Result
         })
         .collect();
     Ok(TwoStage {
+        table: TableSpec {
+            reference,
+            variance: VarianceKind::Robust,
+            effect: EffectScale::Identity,
+        },
         terms,
         covariance,
         influence: fe_output::influence(influence, index.units, ClusterRule::NoSmallSample)?,

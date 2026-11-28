@@ -445,7 +445,10 @@ fn cross_fitting_keeps_a_cluster_in_one_fold() {
     let est = fit(
         &data,
         MissingAssumption::MarXY1,
-        MissingFolds::CrossFit { folds: 4, seed: 4 },
+        MissingFolds::CrossFit {
+            folds: 4,
+            seed: epistat_core::Seed(4),
+        },
     );
     assert_eq!(est.folds, 4);
     let nu = &est.nuisance;
@@ -475,7 +478,7 @@ fn cross_fitting_keeps_a_cluster_in_one_fold() {
 #[test]
 fn the_folds_are_balanced_and_keep_clusters_whole() {
     let sim = simulate(1003, 7, MissingAssumption::MarX);
-    let plain = cross_fit_folds(&sim.data(), 5, 7).unwrap();
+    let plain = cross_fit_folds(&sim.data(), 5, epistat_core::Seed(7)).unwrap();
     let mut sizes = [0_usize; 5];
     let mut halves = [[0_usize; 2]; 5];
     for (f, h) in plain.fold.iter().zip(&plain.nested_half) {
@@ -486,7 +489,12 @@ fn the_folds_are_balanced_and_keep_clusters_whole() {
     for h in halves {
         assert!(h[0].abs_diff(h[1]) <= 1);
     }
-    assert_ne!(plain.fold, cross_fit_folds(&sim.data(), 5, 8).unwrap().fold);
+    assert_ne!(
+        plain.fold,
+        cross_fit_folds(&sim.data(), 5, epistat_core::Seed(8))
+            .unwrap()
+            .fold
+    );
 
     let sim = simulate(1000, 7, MissingAssumption::MarX);
     let labels: Vec<u32> = (0..1000).map(|i| (i * 7) % 100).collect();
@@ -494,7 +502,7 @@ fn the_folds_are_balanced_and_keep_clusters_whole() {
         .clusters(&labels)
         .build()
         .unwrap();
-    let grouped = cross_fit_folds(&data, 4, 7).unwrap();
+    let grouped = cross_fit_folds(&data, 4, epistat_core::Seed(7)).unwrap();
     for i in 0..1000 {
         for j in 0..1000 {
             if labels[i] == labels[j] {
@@ -503,7 +511,7 @@ fn the_folds_are_balanced_and_keep_clusters_whole() {
             }
         }
     }
-    assert!(cross_fit_folds(&data, 101, 7).is_err());
+    assert!(cross_fit_folds(&data, 101, epistat_core::Seed(7)).is_err());
     assert!(
         MissingData::builder(&sim.treated, &sim.y0, &sim.y1)
             .clusters(&labels[..999])
@@ -519,7 +527,10 @@ fn cross_fitting_does_not_depend_on_the_number_of_threads() {
         let est = fit(
             &sim.data(),
             MissingAssumption::MarXY1,
-            MissingFolds::CrossFit { folds: 5, seed: 9 },
+            MissingFolds::CrossFit {
+                folds: 5,
+                seed: epistat_core::Seed(9),
+            },
         );
         let mut out = vec![est.estimate.estimate, est.estimate.se.unwrap()];
         out.extend_from_slice(est.influence.column(0));
@@ -540,7 +551,10 @@ fn the_estimate_recovers_the_att_of_the_paper_design() {
         let sim = simulate(20_000, 2026, assumption);
         for folds in [
             MissingFolds::None,
-            MissingFolds::CrossFit { folds: 5, seed: 1 },
+            MissingFolds::CrossFit {
+                folds: 5,
+                seed: epistat_core::Seed(1),
+            },
         ] {
             let est = fit(&sim.data(), assumption, folds);
             assert!(
@@ -704,7 +718,10 @@ fn invalid_input_is_an_error() {
         fit(
             &sim.data(),
             every(),
-            MissingFolds::CrossFit { folds: 1, seed: 0 }
+            MissingFolds::CrossFit {
+                folds: 1,
+                seed: epistat_core::Seed(0)
+            }
         ),
         Err(Error::Input(InputError::Domain { what: "folds", .. }))
     ));
