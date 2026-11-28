@@ -32,10 +32,11 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
+use epistat_core::{Estimate, Interval, Level, Scale};
 use epistat_epi::rosenbaum;
 use epistat_matching::sensitivity::{
-    EValues, MScore, MatchedSet, Outcome, WilcoxonDistribution, evalues_hr, evalues_md, evalues_or,
-    evalues_rr, hodges_lehmann_bounds, m_statistic_bounds, wilcoxon_bounds,
+    EValues, EffectMeasure, MScore, MatchedSet, Outcome, WilcoxonDistribution, evalues,
+    hodges_lehmann_bounds, m_statistic_bounds, wilcoxon_bounds,
 };
 
 use epistat_testkit::{Tolerance, assert_close_to};
@@ -353,11 +354,18 @@ fn evalues_agree_with_the_evalue_package() {
             Some(true) => Outcome::Rare,
             _ => Outcome::Common,
         };
+        let ratio = Estimate::point(c.est)
+            .with_interval(Some(Interval::new(c.lo, c.hi, Level::P95)))
+            .with_scale(Scale::Log);
         let got: EValues = match c.kind.as_str() {
-            "RR" => evalues_rr(c.est, c.lo, c.hi, c.true_value),
-            "OR" => evalues_or(c.est, c.lo, c.hi, outcome, c.true_value),
-            "HR" => evalues_hr(c.est, c.lo, c.hi, outcome, c.true_value),
-            "MD" => evalues_md(c.est, c.se, c.true_value),
+            "RR" => evalues(&ratio, EffectMeasure::RiskRatio, c.true_value),
+            "OR" => evalues(&ratio, EffectMeasure::OddsRatio(outcome), c.true_value),
+            "HR" => evalues(&ratio, EffectMeasure::HazardRatio(outcome), c.true_value),
+            "MD" => evalues(
+                &Estimate::point(c.est).with_se(c.se),
+                EffectMeasure::MeanDifference,
+                c.true_value,
+            ),
             other => panic!("{other}"),
         }
         .unwrap();

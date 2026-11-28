@@ -65,9 +65,8 @@ fn precedes(a: Censored, b: Censored) -> bool {
 ///
 /// # Errors
 ///
-/// [`crate::Error`] for no sets,
-/// [`crate::Error`] and [`crate::Error`]
-/// for a time that is not finite.
+/// [`Error::Input`] for no sets and for a time that is not finite, and
+/// [`Error::Invalid`] for a set of fewer than two units.
 pub fn gehan_scores(
     sets: &[Vec<Censored>],
     direction: EventDirection,

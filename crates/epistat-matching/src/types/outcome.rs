@@ -124,7 +124,7 @@ impl Display for EstimandDriftReason {
 ///
 /// Each variant is named by the text the matching constraint of the same name
 /// reports, so [`Self::from_reason_str`] and `Display` are inverses.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum ConstraintReason {
     /// The control was already used and replacement is off.
@@ -412,6 +412,13 @@ impl MatchDiagnostics {
     /// Count `count` more units or controls excluded for `reason`.
     pub fn add_exclusion(&mut self, reason: ExclusionReason, count: usize) {
         *self.exclusion_counts.entry(reason).or_insert(0) += count;
+    }
+
+    /// Adds the exclusion counts of `other` to these.
+    pub(crate) fn merge_exclusions(&mut self, other: Self) {
+        for (reason, count) in other.exclusion_counts {
+            self.add_exclusion(reason, count);
+        }
     }
 
     /// Merge another diagnostics object into this one.

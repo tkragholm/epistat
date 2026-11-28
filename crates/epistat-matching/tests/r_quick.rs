@@ -25,18 +25,23 @@
 //! 4. `run_spec` with a Mahalanobis distance reproduces MatchIt's
 //!    `distance = "mahalanobis"` partition and weights.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_matching::Error;
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{DistanceSpec, MatchMethod};
 use epistat_matching::{
     BalanceRecord, CovariateValue, MatchSpec, QuickMatchOptions, SeedMethod, SpecInput, SpecOutput,
     SubclassedUnits, quick_clusters, quick_match_subclasses, run_spec,
 };
+use epistat_matching::{BaseRecord, MatchingRecord};
 
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, assert_r_version, reference as load_reference};
@@ -137,6 +142,7 @@ fn options_of(run: &QmRun) -> QuickMatchOptions {
         size: run.size,
         caliper: run.caliper,
         seed_method: seed_method(&run.seed_method),
+        ..Default::default()
     }
 }
 
@@ -597,6 +603,7 @@ fn time_on_a_line_and_in_the_plane() {
                         size,
                         caliper: None,
                         seed_method: method,
+                        ..Default::default()
                     };
                     let start = std::time::Instant::now();
                     let labels = quick_clusters(&points, dim, &anchor, &options).expect("runs");

@@ -114,7 +114,8 @@ pub struct SequenceSet<'a> {
 
 /// The name of [`SequenceSet`] before 0.3, which clashed with
 /// `epistat_core::Panel`, the person-period key.
-#[deprecated(since = "0.3.0", note = "use `SequenceSet`")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `SequenceSet`; removed in 0.4.0")]
 pub type Panel<'a> = SequenceSet<'a>;
 
 impl<'a> SequenceSet<'a> {

@@ -16,13 +16,18 @@ use epistat_core::Level;
 use crate::dist;
 
 /// How the limits of a Poisson interval are found.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::dist::poisson::Method`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use `epistat_stats::dist::poisson::Method`; removed in 0.4.0"
+)]
 pub type Method = dist::poisson::Method;
 
 /// The limits of an interval. A limit that is undefined is `None`.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "`epistat_stats::dist::poisson::cipoisson` returns an `epistat_core::Interval`"
+    note = "`epistat_stats::dist::poisson::cipoisson` returns an `epistat_core::Interval`; removed in 0.4.0"
 )]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Interval {
@@ -33,7 +38,8 @@ pub struct Interval {
 }
 
 /// Why an interval was refused.
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::Error`")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use `epistat_stats::Error`; removed in 0.4.0")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PoissonError {
     /// The count is negative, NaN or infinite.
@@ -63,9 +69,10 @@ impl std::error::Error for PoissonError {}
 ///
 /// [`PoissonError`] when the count is negative or not finite, the time is not
 /// finite, or the level is not in `(0, 1)`.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use `epistat_stats::dist::poisson::cipoisson` with a `Level`"
+    note = "use `epistat_stats::dist::poisson::cipoisson` with a `Level`; removed in 0.4.0"
 )]
 pub fn cipoisson(
     count: f64,
@@ -91,9 +98,10 @@ pub fn cipoisson(
 /// The `p` quantile of the gamma distribution with the given shape and scale
 /// 1, or `None` when `shape` is not positive and finite or `p` is outside
 /// `[0, 1]`.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use `epistat_stats::dist::gamma::quantile`, NaN where this is None"
+    note = "use `epistat_stats::dist::gamma::quantile`, NaN where this is None; removed in 0.4.0"
 )]
 #[must_use]
 pub fn gamma_quantile(p: f64, shape: f64) -> Option<f64> {

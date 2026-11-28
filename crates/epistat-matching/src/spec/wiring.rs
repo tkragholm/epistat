@@ -207,7 +207,7 @@ pub struct CardinalityMatch {
     /// The ids of the units, the cases first and then the controls, each in
     /// the order given.
     pub ids: Vec<String>,
-    /// Whether each unit is an case.
+    /// Whether each unit is a case.
     pub anchor: Vec<bool>,
 }
 
@@ -241,6 +241,11 @@ impl CardinalityMatch {
     /// # Errors
     ///
     /// [`Error::DuplicateId`] when an id occurs twice.
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use treatment::match_groups with Method::Cardinality and Matched::unit_table; removed in 0.4.0"
+    )]
     pub fn match_data(&self, options: MatchDataOptions) -> Result<MatchData, Error> {
         let pair = self
             .outcome
@@ -256,6 +261,11 @@ impl CardinalityMatch {
     ///
     /// [`Error::NotPaired`] when the selection was not paired and
     /// [`Error::DuplicateId`] when an id occurs twice.
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use treatment::match_groups with Method::Cardinality and Matched::long_table; removed in 0.4.0"
+    )]
     pub fn get_matches(&self, include_unmatched: bool) -> Result<LongMatches, Error> {
         let pair = self.outcome.pairs.as_ref().ok_or(Error::NotPaired)?;
         get_matches_from_pairs(
@@ -618,6 +628,7 @@ pub(super) fn run_genetic<R: MatchingRecord + CovariateRecord>(
             calipers,
             exact,
             forbidden,
+            ..Default::default()
         },
         genetic.tolerance,
     )?;

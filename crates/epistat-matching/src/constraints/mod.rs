@@ -27,9 +27,10 @@ use std::marker::PhantomData;
 /// Equal values of one key of the strata map, refused under `gender_mismatch`.
 ///
 /// This is [`ExactMatchConstraint::on_key`] with that reason.
+#[doc(hidden)]
 #[deprecated(
     note = "use ExactMatchConstraint::on_key(key), with .allowing_unknown() for allow_unknown \
-            and .with_reason(\"gender_mismatch\") to keep the reason"
+            and .with_reason(\"gender_mismatch\") to keep the reason; removed in 0.4.0"
 )]
 pub struct GenderMatch {
     /// The strata key whose values must agree.
@@ -180,7 +181,8 @@ pub(crate) fn sample_sd(values: &[f64]) -> Option<f64> {
 /// What a caliper does when a record does not carry the value.
 ///
 /// It is a choice of the caller, with [`Self::Refuse`] as the default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CaliperMissing {
     /// Refuse the pair. An unverifiable constraint has not been satisfied.
     ///
@@ -201,7 +203,8 @@ pub enum CaliperMissing {
 }
 
 /// The released name of [`CaliperMissing`].
-#[deprecated(note = "use CaliperMissing")]
+#[doc(hidden)]
+#[deprecated(note = "use CaliperMissing; removed in 0.4.0")]
 pub type MissingPolicy = CaliperMissing;
 
 /// Constraint that ensures a numeric field is within a certain caliper window.

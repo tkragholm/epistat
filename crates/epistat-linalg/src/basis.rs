@@ -161,7 +161,11 @@ impl Basis for Polynomial {
 }
 
 /// The error of the bases and knot rules under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `epistat_linalg::Error`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use `epistat_linalg::Error`; removed in 0.5.0"
+)]
 pub type KnotError = crate::Error;
 
 /// B-splines of a given degree on `[lower, upper]` with sorted internal

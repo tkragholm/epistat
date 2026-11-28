@@ -199,7 +199,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use epistat_core::{InputError, check};
+use epistat_core::{Extensible, InputError, check};
 
 use crate::Error;
 use crate::bounded_simplex::{BoundedSimplex, DualBound, Snapshot};
@@ -249,6 +249,8 @@ pub struct Options {
     /// [module](self) documentation. They only ever improve the incumbent, so
     /// they change how fast the search ends and not the optimum it proves.
     pub neighbourhood_search: bool,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Options {
@@ -257,6 +259,7 @@ impl Default for Options {
             node_limit: None,
             time_limit: None,
             neighbourhood_search: true,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -305,7 +308,8 @@ impl Solution {
 }
 
 /// The error of [`solve`] under its name in 0.1.
-#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`")]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`; removed in 0.3.0")]
 pub type MipError = Error;
 
 /// Solves the program by branch and bound.
@@ -2836,6 +2840,7 @@ mod tests {
                     node_limit: Some(nodes),
                     time_limit: None,
                     neighbourhood_search: heuristics,
+                    ..Options::default()
                 },
             );
             match cut {

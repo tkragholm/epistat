@@ -1,6 +1,11 @@
 //! Effective sample size: the value does not depend on the scale of the weights,
 //! and a weight that is negative or not finite is an error.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 use epistat_core::Estimand;
 use epistat_core::{Classify, ErrorKind};
 use epistat_matching::{

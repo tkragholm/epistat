@@ -238,7 +238,7 @@
 //!    inner products, triangular inversion and the Cholesky factorisation.
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
-use epistat_core::{Covariance, WeightKind};
+use epistat_core::{Covariance, Extensible, WeightKind};
 use epistat_linalg::design::select_columns;
 use epistat_linalg::{Attempt, Factor, weighted_gram, xtv};
 use epistat_linalg::{Mat, MatRef};
@@ -248,7 +248,8 @@ use crate::error::{finite, finite_matrix, length};
 use crate::{Error, Family, GlmData, Link};
 
 /// The error type of epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type GlmError = Error;
 
 /// A model and its fitting controls.
@@ -266,6 +267,8 @@ pub struct Glm {
     /// which is 0 in R. The first column is then the intercept and must be
     /// constant.
     pub ridge: f64,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Glm {
@@ -278,6 +281,7 @@ impl Glm {
             tolerance: 1e-8,
             max_iterations: 25,
             ridge: 0.0,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -748,7 +752,11 @@ impl Glm {
     /// # Errors
     ///
     /// Those of [`GlmData`]'s `build` and of [`Glm::fit`].
-    #[deprecated(since = "0.3.0", note = "build a GlmData and call Glm::fit")]
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "build a GlmData and call Glm::fit; removed in 0.4.0"
+    )]
     pub fn fit_slices(
         &self,
         x: MatRef<'_, f64>,

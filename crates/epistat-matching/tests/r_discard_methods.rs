@@ -33,12 +33,16 @@
 //! MatchIt rescales the weights of each group to sum to the number of its
 //! kept units. The test applies the same rescaling to the crate's weights.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{
     CovariatesSpec, DiscardSpec, DistanceSpec, GeneticSpec, LinkSpec, MatchMethod, ScaleSpec,
     SubclassSpec,
@@ -47,6 +51,7 @@ use epistat_matching::{
     BalanceRecord, CovariateValue, PropensityScoreEstimate, SpecOutput, SubclassedUnits,
     SubclassificationOutcome, TrimmedUnits,
 };
+use epistat_matching::{MatchOutcome, MatchSpec, SpecInput, run_spec};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;

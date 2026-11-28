@@ -93,6 +93,7 @@
 //! 3. Cameron AC, Trivedi PK. Regression Analysis of Count Data. 2nd ed.
 //!    Cambridge: Cambridge University Press; 2013. Section 3.4.
 
+use epistat_core::Extensible;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::gamma::{digamma, ln_gamma, trigamma};
 
@@ -144,6 +145,8 @@ pub struct NegBin {
     pub init_theta: Option<f64>,
     /// How `θ` is located.
     pub theta_rule: ThetaRule,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl NegBin {
@@ -157,6 +160,7 @@ impl NegBin {
             max_iterations: 25,
             init_theta: None,
             theta_rule: ThetaRule::Tight,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -425,11 +429,9 @@ impl NegBin {
         let w = weights.unwrap_or(&ones);
         let n_w: f64 = w.iter().sum();
         let glm = |family: Family| Glm {
-            family,
-            link: self.link,
             tolerance: self.tolerance,
             max_iterations: self.max_iterations,
-            ridge: 0.0,
+            ..Glm::new(family, self.link)
         };
         let start_of =
             |fit: &Fit| -> Vec<f64> { fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect() };

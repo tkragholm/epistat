@@ -17,7 +17,7 @@ mod trial_panel;
 use chrono::{Days, NaiveDate};
 use epistat_matching::Error;
 use epistat_matching::match_trials;
-use epistat_matching::prelude::*;
+use epistat_matching::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchRatio};
 use epistat_matching::{PeriodDates, PeriodStrata, TrialMatching, TrialOptions, trial_seed};
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;

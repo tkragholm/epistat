@@ -2,16 +2,21 @@
 //! finite, and time limits that a duration cannot hold are errors, and the
 //! error names the option or the unit.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_matching::Error;
 use epistat_matching::FineBalance;
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{
     BinningSpec, CardinalitySpec, CemSpec, CemVariableSpec, CovarianceSpec, CovariatesSpec,
     DistanceSpec, MatchMethod, NearestSpec, TransformSpec, VariableRatioSpec,
 };
 use epistat_matching::{BalanceRecord, SpecOutput};
+use epistat_matching::{MatchSpec, RoleTransitionRecord, SpecInput, run_spec};
 use std::collections::BTreeMap;
 
 fn day(day: u32) -> NaiveDate {
@@ -248,4 +253,49 @@ fn a_unit_without_a_score_is_an_error_naming_the_unit() {
         ..spec
     };
     names(&run(&subclass).expect_err("missing score"), "c1");
+}
+
+/// `match_sex` on a key that no case or no control carries is refused, in
+/// standard and in risk-set input, instead of refusing every control.
+#[test]
+fn a_sex_key_no_case_or_control_carries_is_refused() {
+    let spec = MatchSpec {
+        seed: Some(1),
+        match_sex: true,
+        sex_key: "gender".to_string(),
+        ..MatchSpec::default()
+    };
+    assert_eq!(
+        run(&spec).expect_err("no unit has the key gender"),
+        Error::MissingStratum {
+            key: "gender".to_string(),
+            group: "case",
+        }
+    );
+    let (anchors, candidates) = units();
+    let cohort: Vec<_> = anchors
+        .iter()
+        .map(|record| RoleTransitionRecord::from_record(record.clone(), Some(day(20))))
+        .chain(
+            candidates
+                .iter()
+                .map(|record| RoleTransitionRecord::from_record(record.clone(), None)),
+        )
+        .collect();
+    let risk_set = MatchSpec {
+        mode: epistat_matching::spec::MatchMode::RiskSet,
+        ..spec.clone()
+    };
+    assert_eq!(
+        run_spec(&risk_set, SpecInput::RiskSet { cohort: &cohort }).expect_err("no key"),
+        Error::MissingStratum {
+            key: "gender".to_string(),
+            group: "case",
+        }
+    );
+    let sex = MatchSpec {
+        sex_key: "sex".to_string(),
+        ..spec
+    };
+    assert!(run(&sex).is_ok());
 }

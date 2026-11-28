@@ -15,6 +15,7 @@ Every solver now returns one error type with stable codes and refuses non-finite
 - Items of `bounded_simplex` that exposed the internals of the branch and bound search are no longer public: `DualBound`, `TableauRow`, `BoundedSimplex::basic_columns`, `relaxation_bound`, `perturbation_total`, `perturb_costs`, `scale_perturbation`, `reduced_costs`, `tableau_row`, `dual_bound`, `row_activity`, `row_tolerance` and `solve_within`. Use `BoundedSimplex::value`, `values`, `objective`, `slack` and `at_bound` to read a solution.
 - The crate depends on `epistat-core` and `epistat-rng`.
 - `bfgs::Minimum`, `nelder_mead::Minimum`, `brent::Minimum`, `root::Root` and `frank_wolfe::FrankWolfeSolution` are `#[must_use]` and have a new field `termination`. Code that drops one of them now gets a warning.
+- `Bfgs`, `MoreThuente`, `NelderMead`, `Brent`, `Bisection`, `Itp` and `branch_and_bound::Options` have a hidden field, so a literal ends in `..Default::default()`; a new option is then not a breaking change.
 
 ### Added
 
@@ -26,10 +27,14 @@ Every solver now returns one error type with stable codes and refuses non-finite
 - `evaluations`, the number of calls of the objective, on the minimum returned by `Bfgs`, `NelderMead` and `brent::minimize`.
 - `Termination`, the rule that ended an iterative search (a gradient, cost, spread or bracket tolerance, an exact root, a rejected step, a cost unbounded below or the iteration limit), on the results of BFGS, Nelder-Mead, Brent, bisection, ITP and Frank-Wolfe, and `require_converged()` on each, which returns the new `Error::NotConverged` when the search stopped without converging. An unconverged search is still `Ok` with `converged: false`, as R's `optim` and `optimize` return.
 - `Default` for `FrankWolfeOptions`: a tolerance of `1e-6` and 1000 steps, the defaults of `synthdid`'s `sc.weight.fw`.
+- A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
+- Each error variant's documentation starts with its code, and a test checks that every code is named.
 
 ### Deprecated
 
 - `BfgsError`, `NelderMeadError`, `LpError`, `BoundedLpError`, `MipError` and `FlowError`, all aliases of `Error`, use `Error`. Deprecated items are removed in the next release that breaks the API.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Results
 

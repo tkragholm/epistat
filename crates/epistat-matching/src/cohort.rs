@@ -369,6 +369,12 @@ impl Cohort {
         self.strata_maps.get().is_some() || self.covariate_maps.get().is_some()
     }
 
+    /// The event date of row `row`, `None` without one or without the
+    /// column.
+    pub(crate) fn event_of(&self, row: usize) -> Option<NaiveDate> {
+        self.event.as_ref().and_then(|dates| dates[row])
+    }
+
     fn id(&self, row: usize) -> &str {
         let start = if row == 0 { 0 } else { self.id_ends[row - 1] };
         &self.id_text[start..self.id_ends[row]]

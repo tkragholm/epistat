@@ -149,13 +149,14 @@
 //!    net. J R Stat Soc Ser B. 2005;67(2):301-20.
 //!    doi:10.1111/j.1467-9868.2005.00503.x
 
-use epistat_core::InputError;
+use epistat_core::{Extensible, InputError};
 use epistat_linalg::MatRef;
 
 use crate::{Error, Family, GlmData};
 
 /// The error type of the elastic net in epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type ElasticNetError = Error;
 use crate::columns::{column_slices, contiguous_copy};
 
@@ -234,6 +235,8 @@ pub struct ElasticNet {
     /// `penalty.factor`: 1 for every column when `None`, 0 for an unpenalised
     /// column such as the intercept.
     pub penalty_factor: Option<Vec<f64>>,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for ElasticNet {
@@ -276,6 +279,7 @@ impl ElasticNet {
             probability_clip: 1e-8,
             scaling: ResponseScaling::None,
             penalty_factor: None,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -1099,9 +1103,10 @@ impl ElasticNet {
     /// # Errors
     ///
     /// Those of [`GlmData`]'s `build` and of [`ElasticNet::fit`].
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "build a GlmData, set ElasticNet::penalty_factor and call ElasticNet::fit"
+        note = "build a GlmData, set ElasticNet::penalty_factor and call ElasticNet::fit; removed in 0.4.0"
     )]
     pub fn fit_slices(
         &self,

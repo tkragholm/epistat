@@ -1,10 +1,12 @@
 //! [`TreatmentData`]: one row per unit, a treatment fixed at baseline and
 //! named columns, the input of treatment-group matching.
 
-use chrono::NaiveDate;
-use epistat_core::Day;
+use std::borrow::Cow;
 
-use super::{Col, ColumnKind, Columns, ExactMissing, Label, LabelColumn, Pending, length};
+use chrono::NaiveDate;
+use epistat_core::{CaseWeights, WeightKind};
+
+use super::{Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending, length};
 use crate::Error;
 use crate::cohort::Cohort;
 use crate::role_transition::IdOrder;
@@ -44,6 +46,7 @@ use crate::role_transition::IdOrder;
 pub struct TreatmentData {
     columns: Columns,
     treated: Vec<bool>,
+    sampling_weights: Option<Vec<f64>>,
 }
 
 impl TreatmentData {
@@ -51,7 +54,22 @@ impl TreatmentData {
     pub fn builder<'a, L: Label>(ids: &'a [L], treated: &'a [bool]) -> TreatmentDataBuilder<'a> {
         TreatmentDataBuilder {
             pending: Pending::new(ids),
-            treated,
+            treated: Cow::Borrowed(treated),
+            sampling_weights: None,
+        }
+    }
+
+    /// The builder of ids that are read once and a treatment column of its
+    /// own, for columns that are not slices, as Arrow's text is not.
+    #[cfg(feature = "arrow")]
+    pub(crate) fn builder_owning<'a, L: Label>(
+        ids: &[L],
+        treated: Vec<bool>,
+    ) -> TreatmentDataBuilder<'a> {
+        TreatmentDataBuilder {
+            pending: Pending::new(ids),
+            treated: Cow::Owned(treated),
+            sampling_weights: None,
         }
     }
 
@@ -77,6 +95,13 @@ impl TreatmentData {
     #[must_use]
     pub fn treated(&self) -> &[bool] {
         &self.treated
+    }
+
+    /// The sampling weights of the units, in row order, when the view has
+    /// them.
+    #[must_use]
+    pub fn sampling_weights(&self) -> Option<&[f64]> {
+        self.sampling_weights.as_deref()
     }
 
     /// The named columns and their kinds, in the order they were added.
@@ -129,7 +154,8 @@ impl TreatmentData {
 #[must_use]
 pub struct TreatmentDataBuilder<'a> {
     pending: Pending,
-    treated: &'a [bool],
+    treated: Cow<'a, [bool]>,
+    sampling_weights: Option<CaseWeights<'a>>,
 }
 
 impl std::fmt::Debug for TreatmentDataBuilder<'_> {
@@ -152,17 +178,33 @@ impl<'a> TreatmentDataBuilder<'a> {
     /// A categorical column: a covariate, entered as indicators, or an exact
     /// or antiexact key.
     pub fn categorical(mut self, name: &str, values: impl LabelColumn<'a>) -> Self {
-        self.pending.categorical(name, &values.into_col());
+        self.pending.categorical(name, &values.into_labels());
         self
     }
 
     /// A date column, for a constraint within days.
     #[expect(
         clippy::needless_pass_by_value,
-        reason = "a column is passed as the call builds it, Col::unix_days(..), not by reference"
+        reason = "a column is passed as the call builds it, DateCol::unix_days(..), not by reference"
     )]
-    pub fn date(mut self, name: &str, values: Col<'a, Day>) -> Self {
+    pub fn date(mut self, name: &str, values: DateCol<'a>) -> Self {
         self.pending.date(name, &values);
+        self
+    }
+
+    /// The units' sampling weights, `s.weights` of `matchit()`: the
+    /// inverse probabilities of selection, built with
+    /// [`CaseWeights::sampling`], which refuses a negative or non-finite
+    /// weight. They enter the propensity model as prior weights, the
+    /// weights of subclasses and strata (whose shares of treated units are
+    /// weighted by them), and the target of profile matching; they are not
+    /// part of the matching weights, as in `matchit()`, and are given with
+    /// the result as [`Matched::sampling_weights`](crate::Matched::sampling_weights).
+    /// A match that would read them in a way this crate does not follow
+    /// (a Mahalanobis or scaled Euclidean distance, `mahvars`, genetic and
+    /// cardinality matching) refuses them.
+    pub const fn sampling_weights(mut self, weights: CaseWeights<'a>) -> Self {
+        self.sampling_weights = Some(weights);
         self
     }
 
@@ -175,19 +217,35 @@ impl<'a> TreatmentDataBuilder<'a> {
     /// ([`Error::AmbiguousLabel`]), a column of another length than the ids
     /// ([`Error::ColumnLength`]), two columns of one name
     /// ([`Error::DuplicateColumn`]), a number that is not finite
-    /// ([`Error::NonFiniteValue`]) or a date out of range
-    /// ([`Error::DateOutOfRange`]).
+    /// ([`Error::NonFiniteValue`]), a date out of range
+    /// ([`Error::DateOutOfRange`]), or sampling weights of another length
+    /// ([`Error::ColumnLength`]) or of a kind other than
+    /// [`WeightKind::Sampling`] (`Error::Option` for `sampling_weights`).
     pub fn build(mut self) -> Result<TreatmentData, Error> {
         let n = self.pending.len();
         if self.pending.error.is_none() && self.treated.len() != n {
             self.pending.fail(length("treated", self.treated.len(), n));
+        }
+        if let Some(weights) = self.sampling_weights
+            && self.pending.error.is_none()
+        {
+            if weights.len() != n {
+                self.pending
+                    .fail(length("sampling_weights", weights.len(), n));
+            } else if weights.kind() != WeightKind::Sampling {
+                self.pending.fail(Error::option(
+                    "sampling_weights",
+                    "the weights are not sampling weights; build them with CaseWeights::sampling",
+                ));
+            }
         }
         // NaiveDate's default is 1970-01-01.
         let birth = vec![NaiveDate::default(); n];
         let columns = self.pending.build(birth, |builder| builder)?;
         Ok(TreatmentData {
             columns,
-            treated: self.treated.to_vec(),
+            treated: self.treated.into_owned(),
+            sampling_weights: self.sampling_weights.map(|weights| weights.to_vec()),
         })
     }
 }

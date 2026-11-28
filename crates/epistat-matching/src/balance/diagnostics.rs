@@ -5,6 +5,11 @@ use std::collections::HashMap;
 
 /// Compute cohort-level balance diagnostics from matched pairs.
 #[must_use]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use Matched::sample_sizes and the sets of Matched; removed in 0.4.0"
+)]
 pub fn balance_diagnostics<R: MatchingRecord>(
     cases: &[R],
     controls: &[R],
@@ -59,6 +64,10 @@ pub fn balance_diagnostics<R: MatchingRecord>(
     }
 }
 
+#[expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;

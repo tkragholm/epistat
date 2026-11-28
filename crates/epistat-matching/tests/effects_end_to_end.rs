@@ -2,13 +2,17 @@
 //! `match_data`, and the effect on that sample. The R comparisons in
 //! `r_effects.rs` start from MatchIt's matched rows; this test checks that the
 //! crate's output reaches the estimator with the ids and weights in place.
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 
 use chrono::NaiveDate;
 use epistat_matching::effects::{
     EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
 use epistat_matching::output::{MatchDataOptions, Units, match_data};
-use epistat_matching::prelude::*;
+use epistat_matching::{BaseRecord, MatchJob};
 
 struct Cohort {
     anchors: Vec<BaseRecord>,

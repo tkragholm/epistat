@@ -10,7 +10,7 @@
 //! stratum are counted, and a stratum without both groups drops its units.
 //! The weights of a subclass are those of
 //! [`subclassification`](super::subclassification): with `p` the case share
-//! of the stratum, an case weighs 1 and a control `p / (1 - p)` for the
+//! of the stratum, a case weighs 1 and a control `p / (1 - p)` for the
 //! ATT, and the reverse for the ATC.
 //!
 //! The work is `O(n v)` for `n` units and `v` variables.
@@ -80,7 +80,7 @@ impl SubclassedUnits {
         &self.ids[position]
     }
 
-    /// Whether the unit at `position` is an case.
+    /// Whether the unit at `position` is a case.
     #[must_use]
     pub const fn is_case(&self, position: usize) -> bool {
         position < self.case_count
@@ -182,9 +182,9 @@ pub(super) fn unit_ids<R: MatchingRecord>(anchors: &[R], candidates: &[R]) -> Ve
 ///
 /// The weights of each subclass are those of propensity-score
 /// subclassification, with the case share of the subclass in the place of
-/// the propensity: for the case effect an case weighs 1 and a control the
+/// the propensity: for the case effect a case weighs 1 and a control the
 /// ratio of cases to controls in its subclass, for the control effect the
-/// reverse, and for the whole population an case weighs the subclass size over
+/// reverse, and for the whole population a case weighs the subclass size over
 /// its cases and a control the subclass size over its controls. They are
 /// not rescaled. MatchIt rescales the weights of each group to sum to the
 /// number of its kept units.

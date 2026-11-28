@@ -19,10 +19,13 @@ The draws that take parameters now return one error type that carries a stable c
 - `mix64`, the SplitMix64 output function without the increment. `splitmix64(x)` is `mix64(x + GAMMA)`.
 - `Stream::wishart_from_scale` and `Stream::inverse_wishart_from_scale`, which take the scale matrix itself, read its dimension from its length, refuse one that is not symmetric or not positive definite, and factorise it, so the draws are those of `wishart` and `inverse_wishart` with its Cholesky factor. The factor forms stay; a scale passed to them where the factor belongs drew from another distribution without an error.
 - `rademacher_sums`, which draws `rademacher_sum` for several streams at once and returns, per stream, the same value and final state as the single-stream call.
+- A `prelude` module, an example at the crate root, and the README example compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
 
 ### Deprecated
 
 - `DrawError`, use `Error`. Deprecated items are removed in the next release that breaks the API.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Results
 

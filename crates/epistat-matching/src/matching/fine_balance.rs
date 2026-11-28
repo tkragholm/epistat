@@ -852,7 +852,7 @@ impl Block {
 
     /// The cases of the block, by position in the case slice, that may
     /// have a pair left out with a negative reduced cost against the
-    /// potentials `d` of [`Self::network_potentials`]. A pair of an case
+    /// potentials `d` of [`Self::network_potentials`]. A pair of a case
     /// and category left out costs at least the bound of that case and
     /// category, every control of the category has at least the least
     /// potential among the block's controls of the category, its entry, or
@@ -2196,7 +2196,7 @@ fn balance_table(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::prelude::*;
+    use crate::{BaseRecord, Error, MatchingRecord};
     use crate::{DistanceCaliper, DistanceConfig, MatchingCriteria};
     use chrono::NaiveDate;
     use rapidhash::RapidHashMap;

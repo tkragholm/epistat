@@ -30,6 +30,11 @@
 //! The options that say how people are reused between trials have no
 //! counterpart in R and are checked here against the data.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
@@ -38,8 +43,11 @@ mod trial_panel;
 use chrono::{Days, NaiveDate};
 use epistat_matching::Error;
 use epistat_matching::TrialMatching;
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{MatchMethod, MatchMode};
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchSpec,
+    MatchedPair, RoleTransitionRecord, SpecInput, run_spec,
+};
 use epistat_matching::{
     BalanceRecord, ControlReuse, SpecOutput, TrialOptions, TrialOutcome, TrialView, match_trials,
     trial_seed,

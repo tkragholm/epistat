@@ -132,7 +132,7 @@
     reason = "waves, cluster sizes and lags are small whole numbers"
 )]
 
-use epistat_core::Covariance;
+use epistat_core::{Covariance, Extensible};
 use epistat_inference::sandwich::sandwich_with_inverse;
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method, Regularisation};
 use rayon::prelude::*;
@@ -201,6 +201,8 @@ pub struct Gee {
     /// A scale held fixed instead of estimated, such as 1 for the Poisson
     /// and binomial families.
     pub fix_scale: Option<f64>,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Gee {
@@ -217,6 +219,7 @@ impl Gee {
             tolerance: 1e-8,
             max_iterations: 100,
             fix_scale: None,
+            _extensible: Extensible::NEW,
         }
     }
 }

@@ -165,7 +165,7 @@
 //! 3. Fletcher R. Practical Methods of Optimization. 2nd ed. Chichester: Wiley;
 //!    1987. Chapter 3.
 
-use epistat_core::check;
+use epistat_core::{Extensible, check};
 
 use crate::Termination;
 use crate::error::{Error, domain};
@@ -188,6 +188,8 @@ pub struct MoreThuente {
     pub x_tolerance: f64,
     /// The most cost and gradient evaluations in one search.
     pub max_evaluations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for MoreThuente {
@@ -199,6 +201,7 @@ impl Default for MoreThuente {
             step_max: f64::INFINITY,
             x_tolerance: 1e-10,
             max_evaluations: 40,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -220,6 +223,8 @@ pub struct Bfgs {
     pub cost_tolerance: f64,
     /// The line search used along each direction.
     pub line_search: MoreThuente,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Bfgs {
@@ -229,6 +234,7 @@ impl Default for Bfgs {
             gradient_tolerance: f64::EPSILON.sqrt(),
             cost_tolerance: f64::EPSILON,
             line_search: MoreThuente::default(),
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -276,7 +282,8 @@ impl Minimum {
 }
 
 /// The error of [`Bfgs::minimize`] under its name in 0.1.
-#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`")]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`; removed in 0.3.0")]
 pub type BfgsError = Error;
 
 impl Bfgs {

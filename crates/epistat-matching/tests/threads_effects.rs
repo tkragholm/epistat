@@ -4,6 +4,10 @@
 //! The sample is the 2:1 match with replacement of `tests/data/effects.json`,
 //! with the logistic model and its interactions, so that the fit, the
 //! two-way covariance and every replicate enter the comparison.
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_matching::UnitRole;

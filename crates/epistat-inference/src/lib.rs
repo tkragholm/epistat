@@ -13,7 +13,33 @@
 //! an estimate over multiply imputed data sets by Rubin's rules.
 //! [`multiplicity`] adjusts p-values for several tests. [`curve`] gives the
 //! contrast of a spline term against a reference value, with pointwise or
-//! simultaneous bands.
+//! simultaneous bands. The [`prelude`] holds the names a first program uses.
+//!
+//! The influence function of a mean, its variance with units clustered in
+//! pairs, and a 95% interval:
+//!
+//! ```
+//! use epistat_inference::prelude::*;
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let x = [2.0, 4.0, 3.0, 7.0, 5.0, 3.0];
+//! let mean = x.iter().sum::<f64>() / 6.0;
+//! let psi: Vec<f64> = x.iter().map(|v| v - mean).collect();
+//! let influence = Influence::from_values(
+//!     psi,
+//!     Keys::Rows((0..6).collect()),
+//!     1,
+//!     InfluenceScale::PerUnit,
+//!     ClusterRule::SmallSample,
+//! )?;
+//! let clusters = Clusters::per_row(&[0, 0, 1, 1, 2, 2])?;
+//! let variance = influence.variance(Some(&clusters))?;
+//! let se = variance.standard_errors()[0].expect("three clusters");
+//! let interval = interval::try_normal(mean, se, Level::P95)?;
+//! assert!(interval.lower < Some(mean) && Some(mean) < interval.upper);
+//! # Ok(())
+//! # }
+//! ```
 //!
 //! # Conventions
 //!
@@ -43,11 +69,30 @@
 //!
 //! Clusters are numbered in a fixed order (sorted code order for
 //! [`Clusters::from_codes`], [`Clusters::per_unit`] and [`Clusters::per_row`],
-//! first appearance for [`Clusters::from_labels_first_seen`]) and every sum
-//! runs in a fixed order, so results do not depend on hashing or on the
-//! number of threads. Each module documents its formulas, edge cases and
-//! references.
+//! sorted label order for [`Clusters::from_sorted_labels`], first appearance
+//! for [`Clusters::from_labels_first_seen`]) and every sum runs in a fixed
+//! order, so results do not depend on hashing or on the number of threads.
+//! Each module documents its formulas, edge cases and references.
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `sandwich::vcovHC(fit, type = "HC1")` | [`sandwich::SandwichAdjustment::Hc1`] without clusters, with [`sandwich::covariance`] |
+//! | `sandwich::vcovCL(fit, cluster = g, type = "HC1")` | [`sandwich::SandwichAdjustment::Hc1`] with clusters |
+//! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = TRUE)` | [`sandwich::SandwichAdjustment::ClusterCount`] |
+//! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = FALSE)` | [`sandwich::SandwichAdjustment::None`] |
+//! | `stats::p.adjust(p, "holm")` | [`multiplicity::adjust`]`(&p, Adjustment::Holm, None)` |
+//! | `mice::pool(fit)` for one coefficient | [`pooling::rubin`] |
+//! | `mice::D1(fit1, fit0)` | [`pooling::d1`] |
+//! | `quantile(x, c(0.025, 0.975), type = 7)` | [`interval::percentile`] with [`interval::Percentile::Type7`] |
+//! | `rowsum(x, g, reorder = TRUE)` cluster order | [`Clusters::from_sorted_labels`] |
+//! | `Epi::ci.lin` or `rms::Predict` against a reference | [`curve::contrast_curve`] |
 #![warn(missing_docs)]
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 pub mod bootstrap;
 mod clusters;
@@ -65,8 +110,13 @@ pub use clusters::Clusters;
 pub use influence::{ClusterRule, Influence, InfluenceScale, KeyedBy, Keys};
 pub use input::CovarianceInput;
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_linalg::basis::Basis;
+pub use epistat_linalg::{Attempt, Error as LinalgError, Mat, MatRef};
+
 use epistat_core::check;
-use epistat_core::{Classify, ErrorKind, InputError};
 
 /// The ways an inference routine can refuse its input or fail.
 ///
@@ -80,13 +130,14 @@ pub enum Error {
     /// The input cannot be used.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// The result is NaN or infinite.
+    /// `inference.not_finite`: the result is NaN or infinite.
     #[error("the result is not finite")]
     NotFinite,
-    /// A covariance matrix is not symmetric.
+    /// `inference.not_symmetric`: a covariance matrix is not symmetric.
     #[error("a covariance matrix is not symmetric")]
     NotSymmetric,
-    /// Too few imputed data sets for a test of several parameters.
+    /// `inference.imputations`: too few imputed data sets for a test of several
+    /// parameters.
     #[error("{what} needs k (m - 1) > 4, with k = {k} parameters and m = {m} data sets")]
     Imputations {
         /// The method that needs more data sets.
@@ -96,9 +147,9 @@ pub enum Error {
         /// The number of imputed data sets.
         m: usize,
     },
-    /// Clusters looked up by key are keyed otherwise than the influence
-    /// function they cluster: by unit codes against rows, or by rows against
-    /// unit codes.
+    /// `inference.key_mismatch`: clusters looked up by key are keyed otherwise
+    /// than the influence function they cluster: by unit codes against rows, or
+    /// by rows against unit codes.
     #[error(
         "the influence function is keyed by {influence} and the clusters by {clusters}: \
          build the clusters with Clusters::per_unit for unit codes or Clusters::per_row \
@@ -110,7 +161,7 @@ pub enum Error {
         /// The keys of the clusters.
         clusters: KeyedBy,
     },
-    /// A linear system could not be solved.
+    /// `inference.solve`: a linear system could not be solved.
     #[error(transparent)]
     Solve(#[from] epistat_linalg::Error),
 }
@@ -139,7 +190,11 @@ impl Classify for Error {
 }
 
 /// The error type of epistat-inference 0.3.
-#[deprecated(since = "0.4.0", note = "use epistat_inference::Error")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use epistat_inference::Error; removed in 0.5.0"
+)]
 pub type InferenceError = Error;
 
 fn check_length(what: &'static str, expected: usize, found: usize) -> Result<(), Error> {
@@ -171,6 +226,8 @@ mod tests {
             Error::Solve(epistat_linalg::Error::Singular),
         ];
         epistat_testkit::assert_codes_unique("inference", &errors);
+        // The last error wraps linalg's, whose code linalg documents.
+        epistat_testkit::assert_codes_documented(include_str!("lib.rs"), &errors[..4]);
         assert_eq!(Error::NotFinite.kind(), ErrorKind::Numerical);
         assert_eq!(Error::NotSymmetric.kind(), ErrorKind::Input);
         let input = Error::from(InputError::Empty { what: "x" });
@@ -179,4 +236,32 @@ mod tests {
             (ErrorKind::Input, "input.empty")
         );
     }
+}
+
+/// The names a first program uses: the influence function and its clusters,
+/// the modules that turn them into variances and intervals, the main result
+/// types, and the `epistat_core` types their signatures take.
+///
+/// ```
+/// use epistat_inference::prelude::*;
+///
+/// let p = [0.01, 0.04, 0.03];
+/// let adjusted = multiplicity::adjust(&p, Adjustment::Holm, None)?;
+/// assert!((adjusted[1] - 0.06).abs() < 1e-15);
+/// # Ok::<(), epistat_inference::Error>(())
+/// ```
+pub mod prelude {
+    pub use crate::curve::{Band, ContrastCurve};
+    pub use crate::interval::Percentile;
+    pub use crate::multiplicity::Adjustment;
+    pub use crate::pooling::{
+        MultiMethod, MultiTest, NegativeRiv, Pooled, PooledOnScale, PooledVector, Transform,
+    };
+    pub use crate::sandwich::SandwichAdjustment;
+    pub use crate::simultaneous::MultiplierBands;
+    pub use crate::{
+        ClusterRule, Clusters, CovarianceInput, Influence, InfluenceScale, KeyedBy, Keys,
+        bootstrap, curve, influence, interval, multiplicity, pooling, sandwich, simultaneous, wald,
+    };
+    pub use epistat_core::{Bootstrap, Covariance, Interval, Level, Seed, Test};
 }

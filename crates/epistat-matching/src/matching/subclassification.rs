@@ -17,7 +17,7 @@
 //!
 //! # Weights
 //!
-//! With `p` the share of cases among the units of a subclass, an case
+//! With `p` the share of cases among the units of a subclass, a case
 //! weighs
 //!
 //! ```text
@@ -45,6 +45,7 @@ use super::exact::unit_ids;
 use super::records::MatchingRecord;
 use crate::Error;
 use crate::types::Estimand;
+use epistat_core::Extensible;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -88,6 +89,9 @@ pub struct SubclassificationConfig {
     /// When some group has fewer than `min_n` units per subclass in total, the
     /// request cannot be met and every unit is dropped.
     pub min_n: usize,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for SubclassificationConfig {
@@ -96,6 +100,7 @@ impl Default for SubclassificationConfig {
             subclasses: 6,
             reference_group: None,
             min_n: 1,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -193,7 +198,7 @@ impl SubclassificationOutcome {
         &self.ids[position]
     }
 
-    /// Whether the unit at `position` is an case.
+    /// Whether the unit at `position` is a case.
     #[must_use]
     pub const fn is_case(&self, position: usize) -> bool {
         position < self.case_count
@@ -685,6 +690,10 @@ fn dropped_only_outcome<R: MatchingRecord>(
 
 use super::to_f64;
 
+#[expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -896,6 +905,7 @@ mod tests {
                                 subclasses,
                                 reference_group,
                                 min_n,
+                                ..Default::default()
                             };
                             let context = format!(
                                 "seed {seed} {estimand:?} {subclasses} {min_n} {reference_group:?}"
@@ -1032,6 +1042,7 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 0,
+            ..Default::default()
         };
 
         let outcome = subclassify_by_propensity_score_map(
@@ -1078,6 +1089,7 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 0,
+            ..Default::default()
         };
 
         let outcome = subclassify_by_propensity_score_map(
@@ -1110,6 +1122,7 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 0,
+            ..Default::default()
         };
 
         let outcome = subclassify_by_propensity_score_map(
@@ -1175,6 +1188,7 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 0,
+            ..Default::default()
         };
         let outcome = subclassify_by_propensity_score_map(
             &anchors,
@@ -1210,6 +1224,7 @@ mod tests {
             subclasses: 3,
             reference_group: Some(SubclassReferenceGroup::Cases),
             min_n: 1,
+            ..Default::default()
         };
         let outcome = subclassify_by_propensity_score_map(
             &anchors,
@@ -1247,6 +1262,7 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 1,
+            ..Default::default()
         };
         let outcome = subclassify_by_propensity_score_map(
             &anchors,

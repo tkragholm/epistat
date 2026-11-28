@@ -22,8 +22,8 @@ pub enum Error {
     /// that is not finite, an argument outside its range.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// An option of a method is out of range or contradicts another, by the
-    /// option's name.
+    /// `matching.option`: an option of a method is out of range or contradicts
+    /// another, by the option's name.
     #[error("option `{option}`: {message}")]
     Option {
         /// The option, by the name the spec gives it.
@@ -31,42 +31,48 @@ pub enum Error {
         /// What is wrong with it.
         message: String,
     },
-    /// The birth-date window is negative.
+    /// `matching.negative_birth_date_window`: the birth-date window is
+    /// negative.
     #[error("the birth date window is negative; use a window of 0 days or more")]
     NegativeBirthDateWindow,
-    /// The match ratio is 0.
+    /// `matching.zero_match_ratio`: the match ratio is 0.
     #[error("the match ratio is 0; use a ratio of 1 or more")]
     ZeroMatchRatio,
-    /// The job's criteria are invalid, such as a fallback ratio above the
-    /// primary ratio or nearest-neighbour options that contradict the
-    /// distance.
+    /// `matching.invalid_criteria`: the job's criteria are invalid, such as a
+    /// fallback ratio above the primary ratio or nearest-neighbour options that
+    /// contradict the distance.
     #[error(
         "the matcher refused the configuration ({0}); \
          check the options of the method against the distance"
     )]
     InvalidCriteria(InvalidCriteriaReason),
-    /// Common support was asked for and could not be set.
+    /// `matching.common_support`: common support was asked for and could not be
+    /// set.
     #[error("common support could not be set ({0})")]
     CommonSupport(CommonSupportFailureReason),
-    /// The spec's mode needs input of another shape than was given.
+    /// `matching.input_mode`: the spec's mode needs input of another shape than
+    /// was given.
     #[error("{}", input_mode_message(*mode))]
     InputMode {
         /// The mode of the spec.
         mode: MatchMode,
     },
-    /// Two units share an id where every unit needs its own.
+    /// `matching.duplicate_id`: two units share an id where every unit needs
+    /// its own.
     #[error("the id `{id}` occurs more than once; give every unit its own id")]
     DuplicateId {
         /// The id.
         id: String,
     },
-    /// A case's event date is before its birth date.
+    /// `matching.event_before_birth`: a case's event date is before its birth
+    /// date.
     #[error("the event date of `{id}` is before its birth date")]
     EventBeforeBirth {
         /// The id of the case.
         id: String,
     },
-    /// A column has `found` rows where the ids have `expected`.
+    /// `matching.column_length`: a column has `found` rows where the ids have
+    /// `expected`.
     #[error("column {column} has {found} rows, but there are {expected} ids")]
     ColumnLength {
         /// The column.
@@ -76,19 +82,21 @@ pub enum Error {
         /// The number of ids.
         expected: usize,
     },
-    /// Two columns of the same kind have the same name.
+    /// `matching.duplicate_column`: two columns of the same kind have the same
+    /// name.
     #[error("two columns of the same kind are called {column}")]
     DuplicateColumn {
         /// The name.
         column: String,
     },
-    /// A column has more distinct values than a cohort can code.
+    /// `matching.too_many_values`: a column has more distinct values than a
+    /// cohort can code.
     #[error("column {column} has more than {} distinct values", u32::MAX - 1)]
     TooManyValues {
         /// The column.
         column: String,
     },
-    /// A column is not in the record batch.
+    /// `matching.missing_column`: a column is not in the record batch.
     #[error("column {column} is not in the record batch; it has {}", present.join(", "))]
     MissingColumn {
         /// The column asked for.
@@ -96,7 +104,8 @@ pub enum Error {
         /// The columns the batch has.
         present: Vec<String>,
     },
-    /// An id is on two rows of a view, named by its label and both rows.
+    /// `matching.duplicate_id_rows`: an id is on two rows of a view, named by
+    /// its label and both rows.
     #[error("the id `{id}` is on rows {first} and {row}; give every unit its own id")]
     DuplicateIdRows {
         /// The id.
@@ -106,8 +115,8 @@ pub enum Error {
         /// The row that repeats it.
         row: usize,
     },
-    /// Two distinct labels of a column print as the same text, which the
-    /// engine would read as one.
+    /// `matching.ambiguous_label`: two distinct labels of a column print as the
+    /// same text, which the engine would read as one.
     #[error("two distinct labels of {column} print as `{text}`; give them distinct text")]
     AmbiguousLabel {
         /// The column, or `ids`.
@@ -115,7 +124,8 @@ pub enum Error {
         /// The text both print as.
         text: String,
     },
-    /// A numeric column holds NaN or an infinity; a missing value is a null.
+    /// `matching.non_finite_value`: a numeric column holds NaN or an infinity;
+    /// a missing value is a null.
     #[error(
         "column {column} is not finite at row {row} (id `{id}`); give a missing value as a null"
     )]
@@ -127,7 +137,8 @@ pub enum Error {
         /// The id of the row.
         id: String,
     },
-    /// An option names a column the view does not have.
+    /// `matching.unknown_column`: an option names a column the view does not
+    /// have.
     #[error("no column `{name}`; the data have {}", known.join(", "))]
     UnknownColumn {
         /// The name asked for.
@@ -135,7 +146,16 @@ pub enum Error {
         /// The columns the view has, in the order they were added.
         known: Vec<String>,
     },
-    /// A column has another kind than the option that names it needs.
+    /// `matching.data_mismatch`: the data given to
+    /// [`Matched::balance`](crate::Matched::balance) are not the data the match
+    /// was run on.
+    #[error("these are not the data the match was run on: {reason}")]
+    DataMismatch {
+        /// What differs.
+        reason: String,
+    },
+    /// `matching.wrong_column_kind`: a column has another kind than the option
+    /// that names it needs.
     #[error("column {name} is {found}, and a {expected} column is needed here")]
     WrongColumnKind {
         /// The column.
@@ -145,7 +165,8 @@ pub enum Error {
         /// The kind it has.
         found: crate::ColumnKind,
     },
-    /// An exact key is null on a row, and a null is not a value of it.
+    /// `matching.null_key`: an exact key is null on a row, and a null is not a
+    /// value of it.
     #[error(
         "the exact key {column} is null at row {row} (id `{id}`); give it a value, or let a null \
          be a level of its own with missing_as_level()"
@@ -158,7 +179,8 @@ pub enum Error {
         /// The id of the row.
         id: String,
     },
-    /// A person's index date is before their birth date.
+    /// `matching.index_before_birth`: a person's index date is before their
+    /// birth date.
     #[error("the index date of `{id}` at row {row} is before their birth date")]
     IndexBeforeBirth {
         /// The id.
@@ -166,7 +188,8 @@ pub enum Error {
         /// The row.
         row: usize,
     },
-    /// A residence spell belongs to a person who is not in the cohort.
+    /// `matching.unknown_spell_person`: a residence spell belongs to a person
+    /// who is not in the cohort.
     #[error("residence spell {row} is of `{person}`, who is not in the cohort")]
     UnknownSpellPerson {
         /// The person's label.
@@ -174,7 +197,7 @@ pub enum Error {
         /// The row of the spell.
         row: usize,
     },
-    /// A residence spell starts after it ends.
+    /// `matching.spell_order`: a residence spell starts after it ends.
     #[error("residence spell {row} of `{person}` starts after it ends")]
     SpellOrder {
         /// The person's label.
@@ -182,19 +205,50 @@ pub enum Error {
         /// The row of the spell.
         row: usize,
     },
-    /// No case, or no control, has a value under a strata key a constraint
-    /// requires, so every pair would be refused on it.
+    /// `matching.missing_stratum`: no case, or no control, has a value under a
+    /// strata key a constraint requires, so every pair would be refused on it.
     #[error(
         "no {group} has a value under the strata key `{key}`; store the stratum under that key \
          or name the key the records have"
     )]
     MissingStratum {
         /// The strata key.
-        key: &'static str,
+        key: String,
         /// `"case"` or `"control"`.
         group: &'static str,
     },
-    /// A column has another type than the one asked for.
+    /// `matching.unaccounted`: a match ended with cases that are neither in a
+    /// matched set nor listed as unmatched. It is a defect of the matcher, not
+    /// of the input.
+    #[error(
+        "the match accounts for {accounted} of its {cases} cases; this is a defect of \
+         epistat-matching, please report it"
+    )]
+    Unaccounted {
+        /// The cases of the cohort.
+        cases: usize,
+        /// The cases in a set or listed as unmatched.
+        accounted: usize,
+    },
+    /// `matching.too_few_labels`: a table of a match names a row that the
+    /// labels given have no label for: they are not the id column of the data
+    /// matched.
+    #[error(
+        "the table names row {row}, and {labels} labels were given; give the id column of the data matched"
+    )]
+    TooFewLabels {
+        /// The row.
+        row: u32,
+        /// The labels given.
+        labels: usize,
+    },
+    /// `matching.write`: writing a table failed.
+    #[error("writing the table failed: {message}")]
+    Write {
+        /// The error of the writer, as text.
+        message: String,
+    },
+    /// `matching.wrong_type`: a column has another type than the one asked for.
     #[error(
         "column {column} has type {found}, expected {expected}; cast it before building the records"
     )]
@@ -206,7 +260,8 @@ pub enum Error {
         /// The type needed.
         expected: &'static str,
     },
-    /// A column has a null where every record needs a value.
+    /// `matching.null_value`: a column has a null where every record needs a
+    /// value.
     #[error("column {column} has a null at row {row}; every record needs a value there")]
     NullValue {
         /// The column.
@@ -214,7 +269,8 @@ pub enum Error {
         /// The row.
         row: usize,
     },
-    /// A date column has a date out of the range of a calendar date.
+    /// `matching.date_out_of_range`: a date column has a date out of the range
+    /// of a calendar date.
     #[error("column {column} has a date at row {row} out of range")]
     DateOutOfRange {
         /// The column.
@@ -222,7 +278,8 @@ pub enum Error {
         /// The row.
         row: usize,
     },
-    /// A value of an argument is not finite, or a weight is negative.
+    /// `matching.value`: a value of an argument is not finite, or a weight is
+    /// negative.
     #[error("{what} in row {row} is not finite or is a negative weight")]
     Value {
         /// The argument.
@@ -230,7 +287,7 @@ pub enum Error {
         /// The row.
         row: usize,
     },
-    /// A weight is negative or not finite.
+    /// `matching.invalid_weight`: a weight is negative or not finite.
     #[error("the weight {weight} of {id} is not a finite number of at least 0")]
     InvalidWeight {
         /// The unit.
@@ -238,13 +295,14 @@ pub enum Error {
         /// The weight.
         weight: f64,
     },
-    /// A matched unit is not among the units given.
+    /// `matching.unknown_unit`: a matched unit is not among the units given.
     #[error("the matched unit {id} is not in the unit data")]
     UnknownUnit {
         /// The unit.
         id: String,
     },
-    /// A pair names a case that is not a case among the units given.
+    /// `matching.unknown_case`: a pair names a case that is not a case among
+    /// the units given.
     #[error(
         "a pair has the case {id}, which is not a case among the units given; \
          pass the units the match was run on"
@@ -253,7 +311,8 @@ pub enum Error {
         /// The case.
         id: String,
     },
-    /// A pair names a control that is not a control among the units given.
+    /// `matching.unknown_control`: a pair names a control that is not a control
+    /// among the units given.
     #[error(
         "a pair has the control {id}, which is not a control among the units given; \
          pass the units the match was run on"
@@ -262,8 +321,8 @@ pub enum Error {
         /// The control.
         id: String,
     },
-    /// An output needs every unit to keep one role, and a unit is a case in
-    /// one pair and a control in another.
+    /// `matching.no_fixed_roles`: an output needs every unit to keep one role,
+    /// and a unit is a case in one pair and a control in another.
     #[error(
         "{output} needs each unit to be a case or a control throughout; \
          these units have a role in each pair"
@@ -272,10 +331,11 @@ pub enum Error {
         /// The output.
         output: &'static str,
     },
-    /// The selection was not paired.
+    /// `matching.not_paired`: the selection was not paired.
     #[error("the selection was not paired; give mahvars to pair the selected units")]
     NotPaired,
-    /// An exposure-density pair does not match the cohort.
+    /// `matching.inconsistent_pair`: an exposure-density pair does not match
+    /// the cohort.
     #[error("the pair `{case_id}`, `{control_id}` does not match the cohort")]
     InconsistentPair {
         /// The case.
@@ -283,7 +343,8 @@ pub enum Error {
         /// The control.
         control_id: String,
     },
-    /// The periods of a person do not increase.
+    /// `matching.periods_not_increasing`: the periods of a person do not
+    /// increase.
     #[error(
         "the periods of `{id}` do not increase: period {period} does not follow the one before it"
     )]
@@ -293,7 +354,8 @@ pub enum Error {
         /// The first period out of order.
         period: i64,
     },
-    /// A period has more than one date where every person needs the same.
+    /// `matching.inconsistent_date`: a period has more than one date where
+    /// every person needs the same.
     #[error(
         "period {period} has more than one date; every person needs the same date for a period"
     )]
@@ -301,13 +363,15 @@ pub enum Error {
         /// The period.
         period: i64,
     },
-    /// A person's dates do not increase with the period.
+    /// `matching.dates_not_increasing`: a person's dates do not increase with
+    /// the period.
     #[error("the date of period {period} is not after the date of the period before it")]
     DatesNotIncreasing {
         /// The first period whose date is not after the one before.
         period: i64,
     },
-    /// Period strata do not have one value for every row of the panel.
+    /// `matching.strata_rows`: period strata do not have one value for every
+    /// row of the panel.
     #[error(
         "the period strata have {found} values for the {expected} rows of the panel; \
          give one per row, in the order of the panel"
@@ -318,7 +382,8 @@ pub enum Error {
         /// The values given.
         found: usize,
     },
-    /// A member of a matched trial is not enrolled in it.
+    /// `matching.unknown_member`: a member of a matched trial is not enrolled
+    /// in it.
     #[error(
         "`{id}` is a member of the trial of period {period} but is not enrolled in it; \
          give the panel and options the trials were matched with"
@@ -337,10 +402,12 @@ pub enum Error {
         /// Why its matching failed.
         source: Box<Error>,
     },
-    /// No variable to match on exactly or to coarsen was given.
+    /// `matching.no_variables`: no variable to match on exactly or to coarsen
+    /// was given.
     #[error("no variable to match on was given")]
     NoVariables,
-    /// A unit has no value for a variable it is matched on.
+    /// `matching.missing_value`: a unit has no value for a variable it is
+    /// matched on.
     #[error("unit {id} has no value for the variable {variable}")]
     MissingValue {
         /// The unit.
@@ -348,10 +415,10 @@ pub enum Error {
         /// The variable.
         variable: String,
     },
-    /// No stratum holds units of both groups.
+    /// `matching.no_shared_stratum`: no stratum holds units of both groups.
     #[error("no stratum holds units of both groups")]
     NoSharedStratum,
-    /// The binning of a coarsened variable is invalid.
+    /// `matching.binning`: the binning of a coarsened variable is invalid.
     #[error("the binning of {variable} is invalid: {message}")]
     Binning {
         /// The variable.
@@ -359,16 +426,18 @@ pub enum Error {
         /// What is wrong with the binning.
         message: String,
     },
-    /// The largest and smallest orders of coarsened exact matching need a
-    /// score.
+    /// `matching.cem_order`: the largest and smallest orders of coarsened exact
+    /// matching need a score.
     #[error("the largest and smallest orders need a score; use data, random, closest or farthest")]
     CemOrder,
-    /// One of the two groups is empty, or too small for the distance.
+    /// `matching.empty_group`: one of the two groups is empty, or too small for
+    /// the distance.
     #[error(
         "one of the two groups is empty, or too small for the distance; both groups need units"
     )]
     EmptyGroup,
-    /// A covariate has missing values and the policy does not impute.
+    /// `matching.missing_values`: a covariate has missing values and the policy
+    /// does not impute.
     #[error(
         "the covariate {covariate} has missing values; \
          remove them or choose the imputing missing-value policy"
@@ -377,7 +446,8 @@ pub enum Error {
         /// The covariate.
         covariate: String,
     },
-    /// A numeric covariate is not finite for a unit.
+    /// `matching.non_finite_covariate`: a numeric covariate is not finite for a
+    /// unit.
     #[error(
         "the covariate {covariate} is not finite for unit {id}; \
          give it a finite value or mark it missing"
@@ -388,7 +458,8 @@ pub enum Error {
         /// The covariate.
         covariate: String,
     },
-    /// A covariate is numeric for some units and text for others.
+    /// `matching.mixed_covariate_type`: a covariate is numeric for some units
+    /// and text for others.
     #[error(
         "the covariate {covariate} is numeric for some units and text for others; \
          give it one type"
@@ -397,20 +468,21 @@ pub enum Error {
         /// The covariate.
         covariate: String,
     },
-    /// A covariate has no observed value.
+    /// `matching.no_observed_values`: a covariate has no observed value.
     #[error("the covariate {covariate} has no observed value")]
     NoObservedValues {
         /// The covariate.
         covariate: String,
     },
-    /// There is no covariate that varies to match on.
+    /// `matching.no_covariates`: there is no covariate that varies to match on.
     #[error("there is no covariate that varies to match on")]
     NoCovariates,
-    /// A covariate has no variation.
+    /// `matching.constant_covariate`: a covariate has no variation.
     #[error("covariate {0} has no variation")]
     ConstantCovariate(usize),
-    /// A column does not vary within either group, so it cannot be scaled by
-    /// its within-group standard deviation.
+    /// `matching.zero_within_group_variance`: a column does not vary within
+    /// either group, so it cannot be scaled by its within-group standard
+    /// deviation.
     #[error(
         "the column {column} does not vary within either group, \
          so it cannot be scaled by its within-group standard deviation; \
@@ -420,26 +492,29 @@ pub enum Error {
         /// The column.
         column: String,
     },
-    /// The elastic net settings are out of range.
+    /// `matching.invalid_elastic_net`: the elastic net settings are out of
+    /// range.
     #[error(
         "the elastic net settings are out of range; \
          alpha must lie in [0, 1] and lambda must not be negative"
     )]
     InvalidElasticNet,
-    /// The model's iteration settings are out of range.
+    /// `matching.invalid_model_control`: the model's iteration settings are out
+    /// of range.
     #[error(
         "the model settings are out of range; \
          the iteration limit must be at least 1 and the tolerance positive"
     )]
     InvalidModelControl,
-    /// The cross-validation settings are out of range, or a training set
-    /// lacks one of the two groups.
+    /// `matching.invalid_cross_validation`: the cross-validation settings are
+    /// out of range, or a training set lacks one of the two groups.
     #[error(
         "the cross-validation settings are out of range, \
          or a training set lacks one of the two groups; use at least 3 folds"
     )]
     InvalidCrossValidation,
-    /// A unit's sampling weight is missing, negative or not finite.
+    /// `matching.invalid_sampling_weight`: a unit's sampling weight is missing,
+    /// negative or not finite.
     #[error(
         "the sampling weight of unit {id} is missing, negative or not finite; \
          every unit needs a finite weight of 0 or more"
@@ -448,61 +523,70 @@ pub enum Error {
         /// The unit.
         id: String,
     },
-    /// Refitting the propensity score needs a common-support rule.
+    /// `matching.reestimate_without_discard`: refitting the propensity score
+    /// needs a common-support rule.
     #[error(
         "refitting the propensity score needs a common-support rule; \
          choose which group to discard outside the overlap"
     )]
     ReestimateWithoutDiscard,
-    /// The propensity scores of the two groups do not overlap.
+    /// `matching.no_common_support`: the propensity scores of the two groups do
+    /// not overlap.
     #[error(
         "the propensity scores of the two groups do not overlap, \
          so no common-support rule can be applied"
     )]
     NoCommonSupport,
-    /// The covariate balancing propensity score needs an intercept column.
+    /// `matching.cbps_needs_intercept`: the covariate balancing propensity
+    /// score needs an intercept column.
     #[error(
         "the covariate balancing propensity score needs an intercept column; \
          include the intercept in the encoding"
     )]
     CbpsNeedsIntercept,
-    /// The covariates are not of full rank, or there are no more units than
-    /// columns.
+    /// `matching.not_full_rank`: the covariates are not of full rank, or there
+    /// are no more units than columns.
     #[error(
         "the covariates are not of full rank, or there are no more units than columns; \
          drop collinear covariates"
     )]
     NotFullRank,
-    /// The covariate balancing settings are out of range.
+    /// `matching.invalid_cbps`: the covariate balancing settings are out of
+    /// range.
     #[error(
         "the covariate balancing settings are out of range: \
          the iteration limit must be at least 1, the tolerance positive, \
          and both groups need weight"
     )]
     InvalidCbps,
-    /// The covariance matrix of the covariates is not valid.
+    /// `matching.invalid_covariance`: the covariance matrix of the covariates
+    /// is not valid.
     #[error(
         "the covariance matrix of the covariates is not valid; \
          check for constant or perfectly collinear covariates"
     )]
     InvalidCovariance,
-    /// The distance could not be built from the covariates.
+    /// `matching.distance_build`: the distance could not be built from the
+    /// covariates.
     #[error("the distance could not be built from the covariates")]
     DistanceBuild,
-    /// A Mahalanobis distance has no covariates.
+    /// `matching.zero_dimension`: a Mahalanobis distance has no covariates.
     #[error("the distance has no covariates; give at least one")]
     ZeroDimension,
-    /// The inverse covariance matrix is not square in the number of
-    /// covariates.
+    /// `matching.inverse_covariance_length`: the inverse covariance matrix is
+    /// not square in the number of covariates.
     #[error("the inverse covariance matrix is not square in the number of covariates")]
     InverseCovarianceLength,
-    /// The vector values are not a whole number of vectors.
+    /// `matching.vector_length`: the vector values are not a whole number of
+    /// vectors.
     #[error("the vector values are not a whole number of vectors of the given length")]
     VectorLength,
-    /// The inverse covariance matrix is not positive semi-definite.
+    /// `matching.not_positive_semi_definite`: the inverse covariance matrix is
+    /// not positive semi-definite.
     #[error("the inverse covariance matrix is not positive semi-definite, so it gives no distance")]
     NotPositiveSemiDefinite,
-    /// A distance matrix has no number for a pair.
+    /// `matching.distance_not_a_number`: a distance matrix has no number for a
+    /// pair.
     #[error(
         "the distance matrix has no number at row {case}, column {control}; \
          use an infinite value to forbid a pair"
@@ -513,7 +597,7 @@ pub enum Error {
         /// The column of the control.
         control: usize,
     },
-    /// A distance matrix has a negative distance.
+    /// `matching.negative_distance`: a distance matrix has a negative distance.
     #[error("the distance matrix has a negative distance at row {case}, column {control}")]
     NegativeDistance {
         /// The row of the case.
@@ -521,88 +605,99 @@ pub enum Error {
         /// The column of the control.
         control: usize,
     },
-    /// Coordinates do not make whole units.
+    /// `matching.coordinates`: coordinates do not make whole units.
     #[error("the coordinates do not make whole units")]
     Coordinates,
-    /// A unit has a coordinate that is not finite.
+    /// `matching.non_finite_coordinate`: a unit has a coordinate that is not
+    /// finite.
     #[error("unit {unit} has a coordinate that is not finite")]
     NonFiniteCoordinate {
         /// The position of the unit.
         unit: usize,
     },
-    /// A unit has no coordinates of the right length.
+    /// `matching.missing_coordinates`: a unit has no coordinates of the right
+    /// length.
     #[error("unit {id} has no coordinates of the right length")]
     MissingCoordinates {
         /// The unit.
         id: String,
     },
-    /// A subclass minimum is below one.
+    /// `matching.subclass_minimum`: a subclass minimum is below one.
     #[error(
         "a subclass must hold at least one case and one control; \
          use minimums of 1 or more"
     )]
     SubclassMinimum,
-    /// The size constraint is smaller than the minimums together.
+    /// `matching.size_below_minimums`: the size constraint is smaller than the
+    /// minimums together.
     #[error("the size constraint is smaller than the minimum cases and controls together")]
     SizeBelowMinimums,
-    /// A caliper is not positive and finite.
+    /// `matching.invalid_caliper`: a caliper is not positive and finite.
     #[error("the caliper must be positive and finite")]
     InvalidCaliper,
-    /// Too few units to make one subclass, in a stratum or overall.
+    /// `matching.too_few_units`: too few units to make one subclass, in a
+    /// stratum or overall.
     #[error("{}", too_few_units_message(stratum.as_deref()))]
     TooFewUnits {
         /// The stratum, `None` without strata.
         stratum: Option<String>,
     },
-    /// No unit fits a subclass within the caliper.
+    /// `matching.no_subclass`: no unit fits a subclass within the caliper.
     #[error("no unit fits a subclass within the caliper")]
     NoSubclass,
-    /// There are more units than can be indexed.
+    /// `matching.too_many_units`: there are more units than can be indexed.
     #[error("there are more units than can be indexed")]
     TooManyUnits,
-    /// The number of subclasses is 0.
+    /// `matching.no_subclasses`: the number of subclasses is 0.
     #[error("the number of subclasses must be at least 1")]
     NoSubclasses,
-    /// The largest ratio of reconstructed matching is 0.
+    /// `matching.zero_max_ratio`: the largest ratio of reconstructed matching
+    /// is 0.
     #[error("max_ratio must be at least 1")]
     ZeroMaxRatio,
-    /// The caliper of reconstructed matching is negative.
+    /// `matching.negative_caliper_days`: the caliper of reconstructed matching
+    /// is negative.
     #[error("match_caliper_days is {0}, which is negative")]
     NegativeCaliperDays(i64),
-    /// The average ratio of variable-ratio matching is not above 1.
+    /// `matching.average_not_above_one`: the average ratio of variable-ratio
+    /// matching is not above 1.
     #[error("the average ratio must be a number above 1")]
     AverageNotAboveOne,
-    /// The minimum number of controls is below 1.
+    /// `matching.minimum_below_one`: the minimum number of controls is below 1.
     #[error("the minimum number of controls must be at least 1")]
     MinimumBelowOne,
-    /// The minimum number of controls is not below the average ratio.
+    /// `matching.minimum_not_below_average`: the minimum number of controls is
+    /// not below the average ratio.
     #[error("the minimum number of controls must be below the average ratio")]
     MinimumNotBelowAverage,
-    /// The maximum number of controls is not above the average ratio.
+    /// `matching.maximum_not_above_average`: the maximum number of controls is
+    /// not above the average ratio.
     #[error("the maximum number of controls must be above the average ratio")]
     MaximumNotAboveAverage,
-    /// Malformed input, as text.
+    /// `matching.shape`: malformed input, as text.
     #[error("malformed input: {0}")]
     Shape(String),
-    /// A value is not finite, as text.
+    /// `matching.not_finite`: a value is not finite, as text.
     #[error("{0} is not finite")]
     NotFinite(String),
-    /// An argument is invalid, as text.
+    /// `matching.invalid`: an argument is invalid, as text.
     #[error("{0}")]
     Invalid(String),
-    /// A tolerance is negative.
+    /// `matching.negative_tolerance`: a tolerance is negative.
     #[error("a tolerance is negative")]
     NegativeTolerance,
-    /// The ratio of cardinality matching is invalid.
+    /// `matching.invalid_ratio`: the ratio of cardinality matching is invalid.
     #[error("invalid ratio: {0}")]
     InvalidRatio(String),
-    /// A distance tolerance is not finite and non-negative.
+    /// `matching.invalid_tolerance`: a distance tolerance is not finite and
+    /// non-negative.
     #[error("the distance tolerance must be finite and non-negative")]
     InvalidTolerance,
-    /// The units are all treated or all untreated.
+    /// `matching.one_group`: the units are all treated or all untreated.
     #[error("the units are all treated or all untreated")]
     OneGroup,
-    /// More matches were asked for than a group has.
+    /// `matching.too_many_matches`: more matches were asked for than a group
+    /// has.
     #[error("{asked} matches asked for from a group of {available}")]
     TooManyMatches {
         /// The matches asked for.
@@ -610,7 +705,8 @@ pub enum Error {
         /// The units of the group.
         available: usize,
     },
-    /// More neighbours were asked for the variance than a group has.
+    /// `matching.too_many_variance_matches`: more neighbours were asked for the
+    /// variance than a group has.
     #[error("{asked} neighbours asked for the variance in a group of {group}")]
     TooManyVarianceMatches {
         /// The neighbours asked for.
@@ -618,10 +714,11 @@ pub enum Error {
         /// The units of the group.
         group: usize,
     },
-    /// The number of matches is 0.
+    /// `matching.zero_matches`: the number of matches is 0.
     #[error("the number of matches is zero")]
     ZeroMatches,
-    /// Matched sets after matching with replacement need the long form.
+    /// `matching.missing_pair`: matched sets after matching with replacement
+    /// need the long form.
     #[error(
         "row {row} has no pair; after matching with replacement build the sample from \
          the long form of the matches"
@@ -630,28 +727,31 @@ pub enum Error {
         /// The row.
         row: usize,
     },
-    /// The target has no weighted treated rows or no weighted control rows.
+    /// `matching.empty_target`: the target has no weighted treated rows or no
+    /// weighted control rows.
     #[error("the target has no weighted treated rows or no weighted control rows")]
     EmptyTarget,
-    /// An outcome is outside [0, 1] for a logistic model.
+    /// `matching.outcome`: an outcome is outside [0, 1] for a logistic model.
     #[error("the outcome in row {row} is outside [0, 1] for a logistic model")]
     Outcome {
         /// The row.
         row: usize,
     },
-    /// The model has more coefficients than rows.
+    /// `matching.too_few_rows`: the model has more coefficients than rows.
     #[error("the model has more coefficients than rows")]
     TooFewRows,
-    /// The bootstrap needs at least two replicates and two pairs.
+    /// `matching.bootstrap`: the bootstrap needs at least two replicates and
+    /// two pairs.
     #[error("the bootstrap needs at least two replicates and at least two pairs")]
     Bootstrap,
-    /// Fewer than two imputed data sets were given.
+    /// `matching.too_few_sets`: fewer than two imputed data sets were given.
     #[error("{found} imputed data sets were given; pooling needs at least 2")]
     TooFewSets {
         /// The number given.
         found: usize,
     },
-    /// A unit of an imputed data set is not in the first.
+    /// `matching.units_differ`: a unit of an imputed data set is not in the
+    /// first.
     #[error(
         "unit {id} of data set {set} is not in the first data set; \
          the across approach needs the same units in every set"
@@ -662,8 +762,8 @@ pub enum Error {
         /// The unit.
         id: String,
     },
-    /// The group labels do not lie in `0..groups` with at least two groups,
-    /// or the focal group is not one of them.
+    /// `matching.groups`: the group labels do not lie in `0..groups` with at
+    /// least two groups, or the focal group is not one of them.
     #[error(
         "the group labels must lie in 0..{groups} with at least two groups, \
          and the focal group must be one of them"
@@ -672,16 +772,18 @@ pub enum Error {
         /// The number of groups.
         groups: usize,
     },
-    /// The number of clusters is 0.
+    /// `matching.clusters`: the number of clusters is 0.
     #[error("the number of clusters must be at least 1")]
     Clusters,
-    /// No unit of a group lies inside the common support.
+    /// `matching.empty_support`: no unit of a group lies inside the common
+    /// support.
     #[error("no unit of group {group} lies inside the common support")]
     EmptySupport {
         /// The group.
         group: usize,
     },
-    /// A matched set does not have one treated unit.
+    /// `matching.not_one_treated`: a matched set does not have one treated
+    /// unit.
     #[error("set {set} has {treated} treated units, not one")]
     NotOneTreated {
         /// The set.
@@ -689,13 +791,14 @@ pub enum Error {
         /// Its treated units.
         treated: usize,
     },
-    /// A matched set has no control.
+    /// `matching.no_control`: a matched set has no control.
     #[error("set {set} has no control")]
     NoControl {
         /// The set.
         set: usize,
     },
-    /// A matched set has more than one control where pairs are needed.
+    /// `matching.not_a_pair`: a matched set has more than one control where
+    /// pairs are needed.
     #[error("set {set} has {controls} controls, not one")]
     NotAPair {
         /// The set.
@@ -703,19 +806,21 @@ pub enum Error {
         /// Its controls.
         controls: usize,
     },
-    /// A unit has more than one row in the matched sets.
+    /// `matching.reused_unit`: a unit has more than one row in the matched
+    /// sets.
     #[error("unit {id} has more than one row in the matched sets, so the sets are not independent")]
     ReusedUnit {
         /// The unit.
         id: String,
     },
-    /// There are no matched sets.
+    /// `matching.no_sets`: there are no matched sets.
     #[error("there are no matched sets")]
     NoSets,
-    /// An outcome is not 0 or 1.
+    /// `matching.not_binary`: an outcome is not 0 or 1.
     #[error("the outcome {0} is not 0 or 1")]
     NotBinary(f64),
-    /// The method does not estimate the estimand asked for.
+    /// `matching.unsupported_estimand`: the method does not estimate the
+    /// estimand asked for.
     #[error("{method} does not estimate the {estimand}")]
     UnsupportedEstimand {
         /// The estimand asked for.
@@ -723,25 +828,28 @@ pub enum Error {
         /// The method.
         method: &'static str,
     },
-    /// Sampling weights need profile matching.
+    /// `matching.sampling_weights_need_profile`: sampling weights need profile
+    /// matching.
     #[error(
         "sampling weights need profile matching (ratio unset or the ATE): \
          cardinality matching has no fixed target population"
     )]
     SamplingWeightsNeedProfile,
-    /// Pairing needs the ATT or the ATE and a whole-number ratio.
+    /// `matching.pairing_needs_whole_ratio`: pairing needs the ATT or the ATE
+    /// and a whole-number ratio.
     #[error("pairing needs the ATT or the ATE and a whole-number ratio")]
     PairingNeedsWholeRatio,
-    /// Reestimating the score is not available with the across approach.
+    /// `matching.reestimate_across`: reestimating the score is not available
+    /// with the across approach.
     #[error(
         "reestimate is not available with the across approach; \
          the score is fitted in each set before it is averaged"
     )]
     ReestimateAcross,
-    /// No case and control form an admissible pair.
+    /// `matching.no_matches`: no case and control form an admissible pair.
     #[error("no case and control form an admissible pair")]
     NoMatches,
-    /// No matching satisfies the limits in a stratum.
+    /// `matching.infeasible`: no matching satisfies the limits in a stratum.
     #[error("no matching satisfies the limits in stratum {stratum}: {message}")]
     Infeasible {
         /// The stratum.
@@ -749,13 +857,14 @@ pub enum Error {
         /// Why.
         message: String,
     },
-    /// A stratum is too large to solve.
+    /// `matching.too_large`: a stratum is too large to solve.
     #[error("stratum {stratum} is too large to solve")]
     TooLarge {
         /// The stratum.
         stratum: usize,
     },
-    /// No subset satisfies the balance constraints in a stratum.
+    /// `matching.infeasible_balance`: no subset satisfies the balance
+    /// constraints in a stratum.
     #[error(
         "no subset satisfies the balance constraints in stratum {stratum}; relax the tolerances"
     )]
@@ -763,42 +872,48 @@ pub enum Error {
         /// The stratum, by its key.
         stratum: u64,
     },
-    /// The solver found no subset within its limits.
+    /// `matching.no_solution_in_time`: the solver found no subset within its
+    /// limits.
     #[error("the solver found no subset in stratum {stratum} within its limits")]
     NoSolutionInTime {
         /// The stratum, by its key.
         stratum: u64,
     },
-    /// The solver failed.
+    /// `matching.solver`: the solver failed.
     #[error("the solver failed: {0}")]
     Solver(String),
-    /// A group has no variance to standardise by.
+    /// `matching.zero_variance_group`: a group has no variance to standardise
+    /// by.
     #[error("a group has no variance to standardise by")]
     ZeroVarianceGroup,
-    /// A covariance of the covariates is singular.
+    /// `matching.singular_covariance`: a covariance of the covariates is
+    /// singular.
     #[error("the covariance of the covariates is singular")]
     SingularCovariance,
-    /// The regression for the bias adjustment is singular.
+    /// `matching.singular_regression`: the regression for the bias adjustment
+    /// is singular.
     #[error("the regression for the bias adjustment is singular")]
     SingularRegression,
-    /// A linear system in a fit could not be solved.
+    /// `matching.linear_system`: a linear system in a fit could not be solved.
     #[error(
         "a linear system in the fit could not be solved; check the covariates for perfect collinearity"
     )]
     LinearSystem,
-    /// A generalised propensity score is 0 or 1 to machine precision.
+    /// `matching.separated`: a generalised propensity score is 0 or 1 to
+    /// machine precision.
     #[error(
         "a generalised propensity score is 0 or 1 to machine precision; \
          the groups are separated by the covariates"
     )]
     Separated,
-    /// A coefficient of an outcome model is aliased with the others.
+    /// `matching.aliased`: a coefficient of an outcome model is aliased with
+    /// the others.
     #[error("a coefficient of the model is aliased with the others")]
     Aliased,
-    /// An outcome model did not converge.
+    /// `matching.not_converged`: an outcome model did not converge.
     #[error("the model did not converge")]
     NotConverged,
-    /// A bootstrap replicate could not be fitted.
+    /// `matching.replicate`: a bootstrap replicate could not be fitted.
     #[error("replicate {index} could not be fitted: {reason}")]
     Replicate {
         /// The replicate.
@@ -921,7 +1036,8 @@ impl Classify for Error {
             | Self::CommonSupport(_)
             | Self::NoSubclass
             | Self::TooFewUnits { .. }
-            | Self::EmptySupport { .. } => ErrorKind::Numerical,
+            | Self::EmptySupport { .. }
+            | Self::Unaccounted { .. } => ErrorKind::Numerical,
             _ => ErrorKind::Input,
         }
     }
@@ -951,12 +1067,16 @@ impl Classify for Error {
             Self::AmbiguousLabel { .. } => "matching.ambiguous_label",
             Self::NonFiniteValue { .. } => "matching.non_finite_value",
             Self::UnknownColumn { .. } => "matching.unknown_column",
+            Self::DataMismatch { .. } => "matching.data_mismatch",
             Self::WrongColumnKind { .. } => "matching.wrong_column_kind",
             Self::NullKey { .. } => "matching.null_key",
             Self::IndexBeforeBirth { .. } => "matching.index_before_birth",
             Self::UnknownSpellPerson { .. } => "matching.unknown_spell_person",
             Self::SpellOrder { .. } => "matching.spell_order",
             Self::MissingStratum { .. } => "matching.missing_stratum",
+            Self::Unaccounted { .. } => "matching.unaccounted",
+            Self::TooFewLabels { .. } => "matching.too_few_labels",
+            Self::Write { .. } => "matching.write",
             Self::WrongType { .. } => "matching.wrong_type",
             Self::NullValue { .. } => "matching.null_value",
             Self::DateOutOfRange { .. } => "matching.date_out_of_range",
@@ -1122,6 +1242,9 @@ mod tests {
                 name: String::new(),
                 known: Vec::new(),
             },
+            Error::DataMismatch {
+                reason: String::new(),
+            },
             Error::WrongColumnKind {
                 name: String::new(),
                 expected: crate::ColumnKind::Categorical,
@@ -1145,8 +1268,16 @@ mod tests {
                 row: 0,
             },
             Error::MissingStratum {
-                key: "x",
+                key: "x".to_string(),
                 group: "case",
+            },
+            Error::Unaccounted {
+                cases: 2,
+                accounted: 1,
+            },
+            Error::TooFewLabels { row: 3, labels: 2 },
+            Error::Write {
+                message: String::new(),
             },
             Error::WrongType {
                 column: String::new(),
@@ -1340,12 +1471,16 @@ mod tests {
                 | Error::AmbiguousLabel { .. }
                 | Error::NonFiniteValue { .. }
                 | Error::UnknownColumn { .. }
+                | Error::DataMismatch { .. }
                 | Error::WrongColumnKind { .. }
                 | Error::NullKey { .. }
                 | Error::IndexBeforeBirth { .. }
                 | Error::UnknownSpellPerson { .. }
                 | Error::SpellOrder { .. }
                 | Error::MissingStratum { .. }
+                | Error::Unaccounted { .. }
+                | Error::TooFewLabels { .. }
+                | Error::Write { .. }
                 | Error::WrongType { .. }
                 | Error::NullValue { .. }
                 | Error::DateOutOfRange { .. }
@@ -1466,6 +1601,7 @@ mod tests {
     #[test]
     fn every_code_is_unique_and_names_the_crate() {
         epistat_testkit::assert_codes_unique("matching", &every_own_variant());
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &every_own_variant());
     }
 
     #[test]

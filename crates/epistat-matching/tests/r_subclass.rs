@@ -18,12 +18,17 @@
 //! unscaled subclass weights, so the test applies the same rescaling before it
 //! compares them.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
-use epistat_matching::prelude::*;
+use epistat_matching::BaseRecord;
 use epistat_matching::{
     SubclassificationConfig, SubclassificationOutcome, subclassify_by_propensity_score_map,
 };
@@ -88,6 +93,7 @@ fn ours(data: &Dataset, run: &RRun) -> SubclassificationOutcome {
         subclasses: run.subclass,
         reference_group: None,
         min_n: run.min_n,
+        ..Default::default()
     };
     subclassify_by_propensity_score_map(
         &anchors,

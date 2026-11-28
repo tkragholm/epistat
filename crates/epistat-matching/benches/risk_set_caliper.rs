@@ -15,7 +15,9 @@ use chrono::{Days, NaiveDate};
 use common::{Lcg, Person, Rec};
 use epistat_matching::RiskSetPolicy;
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
-use epistat_matching::prelude::*;
+use epistat_matching::{
+    AgeLimitYears, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord, RoleIndexedRecord,
+};
 use epistat_matching::{AtRiskSpan, DefaultRiskSetPolicy};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};

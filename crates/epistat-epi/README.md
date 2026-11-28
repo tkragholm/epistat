@@ -1,17 +1,27 @@
 # epistat-epi
 
-Epidemiological measures and sensitivity analyses: rates with exact
-intervals, rate ratios (with an exact interval) and differences, directly
-standardised rates with Fay-Feuer intervals, the ratio and difference of two
-standardised rates, Mantel-Haenszel estimators with the Breslow-Day test,
-tests of a common rate ratio over strata, standardised incidence ratios with
-exact, Byar, Wald and profile intervals and tests of homogeneity and trend,
-the weights of direct standardisation, the Kitagawa decomposition with the
-variances of its parts, E-values (checked against `EValue`), quantitative
-bias analysis (misclassification, selection, an unmeasured confounder and
-misclassified person-time, simple and probabilistic, checked against
-`episensr`), Rosenbaum bounds (checked against `rbounds`, `sensitivitymv`,
-`sensitivitymw` and `sensitivity2x2xk`) and covariate balance statistics.
+Epidemiological measures and sensitivity analyses: rates, rate ratios and
+standardised rates with intervals, Mantel-Haenszel estimators, standardised
+incidence ratios, the Kitagawa decomposition, E-values, quantitative bias
+analysis, Rosenbaum bounds and covariate balance statistics. Results are
+checked against R packages including `popEpi`, `metafor`, `EValue`, `episensr`
+and `rbounds`.
+
+```rust
+use epistat_epi::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let table = PersonTime2 {
+        exposed_events: 30.0,
+        exposed_time: 1_200.0,
+        unexposed_events: 12.0,
+        unexposed_time: 1_500.0,
+    };
+    let rr = rates::rate_ratio(&table, Level::P95)?.expect("events in both groups");
+    println!("rate ratio {:.2}", rr.estimate);
+    Ok(())
+}
+```
 
 The distribution functions, quantiles and sums these rest on are in
 `epistat-stats`. Nothing uses fused multiply-add, so results are the same on

@@ -1,3 +1,8 @@
+#![expect(
+    deprecated,
+    reason = "BalanceWeights is deprecated and works for one more release"
+)]
+
 use crate::Error;
 use crate::matching::MatchingRecord;
 use crate::matching::UnitWeightSet;
@@ -16,6 +21,11 @@ use std::collections::{HashMap, HashSet};
 /// The weights may come from any method: pair counts, subclassification, the
 /// exact method, full matching, or none at all ([`BalanceWeights::unmatched`]).
 #[derive(Debug, Clone)]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use Matched::balance, which reads the weights of the result; removed in 0.4.0"
+)]
 pub struct BalanceWeights {
     /// The estimand that chooses the standardiser of the differences: the
     /// cases' standard deviation for the ATT, the controls' for the ATC and

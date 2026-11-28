@@ -612,6 +612,7 @@ fn bounds_under_node_limits_hold() {
                     node_limit: Some(nodes),
                     time_limit: None,
                     neighbourhood_search: heuristics,
+                    ..Default::default()
                 };
                 let tol = 1e-7 * optimum.abs().max(1.0);
                 match solve(&program, &options) {

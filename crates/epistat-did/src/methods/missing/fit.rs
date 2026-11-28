@@ -537,7 +537,7 @@ pub(super) fn fit_nuisance(
             Ok((out, 1))
         }
         MissingFolds::CrossFit { folds, seed } => {
-            let (fold, half) = fold_assignment(n, data.clusters(), folds, seed)?;
+            let (fold, half) = fold_assignment(n, data.clusters(), folds, seed.value())?;
             for j in 0..folds {
                 let train: Vec<bool> = fold.iter().map(|&f| f != j).collect();
                 let eval: Vec<bool> = fold.iter().map(|&f| f == j).collect();

@@ -12,18 +12,21 @@ pub enum Error {
     /// negative or not finite, a knot that is not finite or out of order.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// No attempted factorisation gave a finite solution: the matrix is
-    /// singular to working precision or is not positive definite for a
-    /// Cholesky-only sequence. A ridge, a sequence with a pivoting method or
-    /// dropping a collinear column may help.
-    #[error("no factorisation gave a finite solution: the matrix is singular to working precision")]
+    /// `linalg.singular`: no attempted factorisation gave a finite solution:
+    /// the matrix is singular to working precision or is not positive definite
+    /// for a Cholesky-only sequence. A ridge, a sequence with a pivoting method
+    /// or dropping a collinear column may help.
+    #[error(
+        "no factorisation gave a finite solution: the matrix is singular to working precision; \
+         drop a collinear column, add a ridge, or try a pivoting method"
+    )]
     Singular,
-    /// A solve was given no attempts to try.
+    /// `linalg.no_attempts`: a solve was given no attempts to try.
     #[error("no factorisation to attempt: the list of attempts is empty")]
     NoAttempts,
-    /// The solution was found, but the reciprocal condition number of the
-    /// matrix is below the limit asked for, so it has lost the digits the
-    /// limit demands.
+    /// `linalg.ill_conditioned`: the solution was found, but the reciprocal
+    /// condition number of the matrix is below the limit asked for, so it has
+    /// lost the digits the limit demands.
     #[error(
         "the matrix is ill conditioned: reciprocal condition number {rcond:e} is below {limit:e}"
     )]
@@ -33,20 +36,24 @@ pub enum Error {
         /// The smallest reciprocal condition number accepted.
         limit: f64,
     },
-    /// The boundary knots are not finite, or the lower is not below the upper.
+    /// `linalg.boundary`: the boundary knots are not finite, or the lower is
+    /// not below the upper.
     #[error("the boundary knots must be finite with lower below upper")]
     Boundary,
-    /// An internal knot is not strictly inside the boundary.
+    /// `linalg.outside_boundary`: an internal knot is not strictly inside the
+    /// boundary.
     #[error("the internal knots must lie strictly inside the boundary")]
     OutsideBoundary,
-    /// Fewer than three knots were given for a restricted cubic spline, or
-    /// fewer were asked for.
+    /// `linalg.too_few_knots`: fewer than three knots were given for a
+    /// restricted cubic spline, or fewer were asked for.
     #[error("a restricted cubic spline needs at least three knots")]
     TooFewKnots,
-    /// The sample has too few values to place knots.
+    /// `linalg.too_few_observations`: the sample has too few values to place
+    /// knots.
     #[error("too few observations to place the knots")]
     TooFewObservations,
-    /// Fewer than three distinct knots can be placed.
+    /// `linalg.too_few_distinct`: fewer than three distinct knots can be
+    /// placed.
     #[error("fewer than three distinct knots can be placed")]
     TooFewDistinct,
 }
@@ -148,6 +155,7 @@ mod tests {
             Error::TooFewDistinct,
         ];
         epistat_testkit::assert_codes_unique("linalg", &all);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &all);
         assert_eq!(Error::Singular.kind(), ErrorKind::Numerical);
         assert_eq!(Error::NoAttempts.kind(), ErrorKind::Input);
         assert_eq!(

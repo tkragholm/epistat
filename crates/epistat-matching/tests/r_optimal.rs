@@ -39,7 +39,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_matching::Error;
-use epistat_matching::prelude::*;
+use epistat_matching::{BaseRecord, MatchOutcome, MatchingRecord};
 use epistat_matching::{
     DistanceCaliper, DistanceConfig, FullMatchConfig, MatchWeightMethod, MatchingCriteria,
     OptimalRequest, PairDistanceMatrix,

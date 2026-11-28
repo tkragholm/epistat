@@ -38,6 +38,10 @@ pub use distance::{
 pub use engine::DiscardedUnits;
 pub(crate) use engine::{StandardMatchRequest, match_standard};
 pub(crate) use estimation::encode_covariates_pooled;
+#[expect(
+    deprecated,
+    reason = "the deprecated items stay at their paths for one release"
+)]
 pub use estimation::{
     CbpsConfig, CbpsFit, CbpsMethod, CovariateEncodingConfig, CovariateMatrix, CrossValidation,
     ElasticNetCvConfig, ElasticNetLogisticConfig, EuclideanDistancePreparation,
@@ -86,6 +90,7 @@ pub use weights::{
 
 pub use engine::{build_outcome, refused_outcome, to_f64};
 pub(crate) use index::CandidateIndex;
+pub(crate) use weights::kish;
 
 pub use engine::CandidatePoolRequest;
 pub use engine::{MatchEngine, finalize_estimand_diagnostics};

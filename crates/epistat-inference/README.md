@@ -1,17 +1,36 @@
 # epistat-inference
 
-Variances and intervals for estimators: from influence functions (plain and
-cluster-robust), from sandwich estimators with or
-without clusters, and from the multiplier and pairs cluster bootstraps, with
-percentile, trimmed and bias-corrected intervals, the joint Wald test, simultaneous critical values for confidence bands, and
-Rubin's rules for pooling over multiply imputed data sets, for a scalar, a
-vector and a transformed scale, with the D1, D2 and D3 tests of several
-parameters, and the adjustment of p-values for several tests (Bonferroni,
-Holm, Hochberg, Hommel, Benjamini-Hochberg and Benjamini-Yekutieli), and the
-contrast curve of a spline term against a reference value with pointwise or
-simultaneous bands, checked against `rms::Predict` and `Epi::ci.lin`.
-Clusters are numbered in sorted code order, or in order of first appearance
-for `Clusters::from_labels_first_seen`, and every sum runs in a fixed order,
-so results do not depend on hashing or on the number of threads.
-`Clusters::per_unit` is the choice for person-period data and
-`Clusters::per_row` for one row per unit.
+Variances and intervals for estimators. The crate turns an influence function
+into a cluster-robust variance and an interval, and also covers sandwich
+covariances, multiplier and cluster bootstraps, percentile intervals, the joint
+Wald test, simultaneous bands, Rubin's rules for multiply imputed data, p-value
+adjustment and contrast curves of spline terms.
+
+```rust
+use epistat_inference::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let x = [2.0, 4.0, 3.0, 7.0, 5.0, 3.0];
+    let mean = x.iter().sum::<f64>() / 6.0;
+    let psi: Vec<f64> = x.iter().map(|v| v - mean).collect();
+    let influence = Influence::from_values(
+        psi,
+        Keys::Rows((0..6).collect()),
+        1,
+        InfluenceScale::PerUnit,
+        ClusterRule::SmallSample,
+    )?;
+    let clusters = Clusters::per_row(&[0, 0, 1, 1, 2, 2])?;
+    let se = influence.variance(Some(&clusters))?.standard_errors()[0].expect("three clusters");
+    let interval = interval::try_normal(mean, se, Level::P95)?;
+    println!("{interval}");
+    Ok(())
+}
+```
+
+Clusters are numbered in sorted code order for `Clusters::from_codes`,
+`Clusters::per_unit` and `Clusters::per_row`, in sorted label order for
+`Clusters::from_sorted_labels`, and in order of first appearance for
+`Clusters::from_labels_first_seen`. Every sum runs in a fixed order, so results
+do not depend on hashing or on the number of threads. Use `Clusters::per_unit`
+for person-period data and `Clusters::per_row` for one row per unit.

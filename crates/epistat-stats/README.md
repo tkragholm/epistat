@@ -19,3 +19,19 @@ for 0.3 as deprecated copies and forwarders, and are removed in 0.4.
 The quantiles and the normal distribution function give the same doubles as
 R; the normal quantile is within two units in the last place of R's `qnorm`.
 Nothing uses fused multiply-add, so results are the same on every platform.
+
+A 95% interval for a mean:
+
+```rust
+use epistat_stats::dist::StudentT;
+use epistat_stats::moments::{self, Divisor};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let x = [4.1, 5.0, 5.6, 4.8, 5.3, 6.0, 4.4, 5.1];
+    let n = x.len() as f64;
+    let (mean, sd) = moments::mean_sd(&x, Divisor::NMinusOne).ok_or("no finite sample")?;
+    let half = StudentT::new(n - 1.0)?.quantile(0.975) * sd / n.sqrt();
+    println!("{mean:.2} ({:.2} to {:.2})", mean - half, mean + half);
+    Ok(())
+}
+```

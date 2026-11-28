@@ -4,8 +4,8 @@
 //! A view takes the caller's columns ([`Col`]) by name, each once, and checks
 //! them when it is built. Ids and categories are any [`Label`]; the ids are
 //! coded once with `epistat_core::Codes`, so the rows are ordered by id as a
-//! sort of the labels orders them. Dates name their epoch ([`Col::unix_days`],
-//! [`Col::sas_days`], [`Col::dates`]). Inside, a view holds the engine's
+//! sort of the labels orders them. Dates name their epoch
+//! ([`DateCol::unix_days`], [`DateCol::sas_days`], [`DateCol::dates`]). Inside, a view holds the engine's
 //! columnar [`Cohort`] and the order of its ids, which the matchers read.
 //!
 //! What a column is used for, an exact key, a caliper, a covariate, comes
@@ -16,20 +16,12 @@
 //! the data, which refuse a name the data do not have with the names they
 //! do have.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the engine side of a view, its cohort and id order, is read by its tests alone \
-                  until a matcher runs on views"
-    )
-)]
-
 mod col;
 mod risk_set;
 mod treatment;
 
-pub use col::{Col, Label, LabelColumn, UnixDays, UnixDaysNullable};
+pub use col::{DateCol, Label, LabelColumn, UnixDays};
+pub use epistat_core::Col;
 pub use risk_set::{Residence, RiskSetCohort, RiskSetCohortBuilder, SpellEnd};
 pub use treatment::{TreatmentData, TreatmentDataBuilder};
 
@@ -44,7 +36,7 @@ use crate::Error;
 use crate::cohort::{Cohort, CohortBuilder};
 use crate::matching::MatchingRecord;
 use crate::role_transition::IdOrder;
-use col::OutOfRange;
+use col::{Labels, OutOfRange};
 
 /// What a column of a view holds.
 #[non_exhaustive]
@@ -212,9 +204,6 @@ impl Pending {
         if self.error.is_some() {
             return;
         }
-        if let Err(error) = check_mask(name, values) {
-            return self.fail(error);
-        }
         let n = values.len().min(self.len());
         let read: Vec<Option<f64>> = (0..n).map(|row| values.get(row)).collect();
         if let Some(row) = read.iter().position(|v| v.is_some_and(|v| !v.is_finite())) {
@@ -229,12 +218,9 @@ impl Pending {
         self.numeric.push((name.to_string(), read));
     }
 
-    fn categorical<L: Label>(&mut self, name: &str, values: &Col<'_, L>) {
+    fn categorical<L: Label>(&mut self, name: &str, values: &Labels<'_, L>) {
         if self.error.is_some() {
             return;
-        }
-        if let Err(error) = check_mask(name, values) {
-            return self.fail(error);
         }
         let n = values.len().min(self.len());
         let read: Vec<Option<L>> = (0..n).map(|row| values.get(row)).collect();
@@ -251,7 +237,7 @@ impl Pending {
         self.categorical.push((name.to_string(), text));
     }
 
-    fn date(&mut self, name: &str, values: &Col<'_, Day>) {
+    fn date(&mut self, name: &str, values: &DateCol<'_>) {
         if self.error.is_some() {
             return;
         }
@@ -267,7 +253,7 @@ impl Pending {
 
     /// A date column of the view's own, read but not named: birth, death,
     /// the index date and the like.
-    fn own_dates(&mut self, name: &str, values: &Col<'_, Day>) -> Vec<Option<Day>> {
+    fn own_dates(&mut self, name: &str, values: &DateCol<'_>) -> Vec<Option<Day>> {
         if self.error.is_some() {
             return Vec::new();
         }
@@ -381,17 +367,8 @@ fn length(column: &str, found: usize, expected: usize) -> Error {
     }
 }
 
-/// Refuses a validity mask of another length than its values.
-fn check_mask<T>(name: &str, values: &Col<'_, T>) -> Result<(), Error> {
-    match values.mask_mismatch() {
-        Some(found) => Err(length(&format!("{name} validity"), found, values.len())),
-        None => Ok(()),
-    }
-}
-
 /// The days of a date column, which must have `n` rows.
-fn read_days(name: &str, values: &Col<'_, Day>, n: usize) -> Result<Vec<Option<Day>>, Error> {
-    check_mask(name, values)?;
+fn read_days(name: &str, values: &DateCol<'_>, n: usize) -> Result<Vec<Option<Day>>, Error> {
     if values.len() != n {
         return Err(length(name, values.len(), n));
     }

@@ -23,6 +23,7 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 
 ### Added
 
+- A `prelude` module, a compiled example and a `From R` table (`sandwich`, `stats::p.adjust`, `mice`, `quantile`) in the crate root docs, and a README example that is compiled as a doctest.
 - `Influence`, the influence function of one or more estimates, with `ClusterRule` for the small-sample rule, `variance` and `variance_with` for the clustered covariance, and `combine`, `select` and `with_values`. It is keyed either by unit codes (`Influence::new`, `from_dfbeta`) or by rows (`over_rows`, `from_dfbeta_over_rows`), and `KeyedBy` names which.
 - `Clusters::per_unit` and `Clusters::per_row`, which key clusters by unit codes or by rows, `Clusters::from_codes`, `for_keys`, `keys` and `keyed_by`. `Influence::variance` refuses clusters keyed the other way with `Error::KeyMismatch`. Clusters given by position work with either.
 - `Clusters::from_labels_first_seen`, the numbering of `from_labels` under a name that states its order.
@@ -38,6 +39,8 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 - `sandwich::covariance`, the sandwich as an `epistat_core::Covariance`, and `sandwich::defined_standard_errors`, the square roots of the diagonal with `None` for a negative or NaN variance, as `Covariance::standard_errors` gives them. `sandwich::standard_errors` still reads a negative variance as zero.
 - `simultaneous::sup_t_from_covariance` takes any `CovarianceInput`, so an `epistat_core::Covariance` goes in as it is; a faer `MatRef` still does.
 - `Influence::from_values`, one constructor that takes the keys as `Keys::Units` or `Keys::Rows` and the scale of the values as a required `InfluenceScale::PerUnit` or `InfluenceScale::Dfbeta`, so values on the dfbeta scale cannot be read per unit by default, which gave a variance `n^2` times too small. `Influence::new`, `over_rows`, `from_dfbeta` and `from_dfbeta_over_rows` are each one of its four forms.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
+- Each error variant's documentation starts with its code, and a test checks that every code is named.
 
 ### Deprecated
 
@@ -49,6 +52,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `influence::clustered_variance`, `clustered_standard_error` and `clustered_covariance`, use `Influence::variance`, which centres the influence function.
 - `wald::Wald`, use `epistat_core::Test`.
 - `interval::Percentile::OutwardFromLast` and `OutwardFromCount`, use `Percentile::OutwardRank` and `Percentile::OutwardCount`.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Results
 

@@ -193,7 +193,8 @@ const TOL_SINGULAR: f64 = 1e-12;
 const TOL_PIVOT_ABS: f64 = 1e-11;
 
 /// The error of [`BoundedSimplex`] under its name in 0.1.
-#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`")]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`; removed in 0.3.0")]
 pub type BoundedLpError = Error;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -26,6 +26,33 @@
 //! | [`check`], [`InputError`] | the input checks every estimator shares |
 //! | [`ErrorKind`], [`Classify`] | what kind of failure an error is, and its stable code |
 //!
+//! An estimate with its interval, built and printed:
+//!
+//! ```
+//! use epistat_core::prelude::*;
+//!
+//! let level = Level::confidence(0.95)?;
+//! let hr = Estimate::point(0.510)
+//!     .with_interval(Some(Interval::new(Some(0.428), Some(0.608), level)))
+//!     .with_p_value(Some(4.9e-14))
+//!     .with_scale(Scale::Log);
+//! assert_eq!(hr.to_string(), "0.510 (95% CI 0.428 to 0.608), p = 4.9e-14");
+//! # Ok::<(), InputError>(())
+//! ```
+//!
+//! The [`prelude`] holds the names a first program uses.
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `factor(x)` | `Codes::from_labels(&x)?` |
+//! | `levels(f)` | `codes.labels()` |
+//! | `as.integer(f)` | `codes.codes()`, counted from 0 |
+//! | `nlevels(f)` | `codes.n_codes()` |
+//! | `levels(f)[i]` | `codes.label(code)` |
+//! | `summary(fit)$coefficients` | `Coefficients`, through `Tidy` |
+//!
 //! # Conventions
 //!
 //! Undefined numbers are `None`, never NaN. Units, clusters and strata are
@@ -131,3 +158,27 @@ pub use matrix::Matrix;
 pub use panel::Panel;
 pub use permutation::Permutation;
 pub use weights::{CaseWeights, WeightKind};
+
+/// The names a first program uses, for `use epistat_core::prelude::*;`.
+///
+/// ```
+/// use epistat_core::prelude::*;
+///
+/// let level = Level::P95;
+/// let codes = Codes::from_labels(&["b", "a", "b"])?;
+/// assert_eq!(codes.codes(), &[1, 0, 1]);
+/// assert!(level.same_coverage(Level::alpha(0.05)?));
+/// # Ok::<(), InputError>(())
+/// ```
+pub mod prelude {
+    pub use crate::{
+        Bootstrap, CaseWeights, Classify, Codes, Coefficients, Col, Contrast, Covariance, Coverage,
+        Day, EffectScale, ErrorKind, Estimand, Estimate, EventStudy, Glance, InputError, Interval,
+        Level, Matrix, Panel, Permutation, Reference, Scale, Seed, Term, Test, Tidy, TidyRow,
+        VarianceKind, WeightKind, check, day,
+    };
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

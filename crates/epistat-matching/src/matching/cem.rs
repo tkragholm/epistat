@@ -463,7 +463,7 @@ fn group_codes(
         .collect()
 }
 
-/// The nearest available control of an case: the smallest distance, and
+/// The nearest available control of a case: the smallest distance, and
 /// among equal distances the smallest tie rank.
 fn nearest_available<R: MatchingRecord>(
     anchor: &R,
@@ -506,11 +506,11 @@ fn nearest_available<R: MatchingRecord>(
 /// control twice. The cases are taken in the order `order`: the order of
 /// the slice, an order drawn from `seed`, or by the distance of the pairs,
 /// nearest first for [`MatchOrder::Closest`] and farthest first for
-/// [`MatchOrder::Farthest`], where an case whose control has gone takes the
+/// [`MatchOrder::Farthest`], where a case whose control has gone takes the
 /// next nearest and its place in the order by the new distance. Controls at
 /// the same distance rank by their place in the slice. With no `distance`
 /// every control of a stratum is equally near, and the controls rank in an
-/// order drawn from `seed`. An case with no control left stays unmatched.
+/// order drawn from `seed`. A case with no control left stays unmatched.
 ///
 /// A pair distance with no value for a pair, as a forbidden entry of a
 /// distance matrix, rules the pair out.

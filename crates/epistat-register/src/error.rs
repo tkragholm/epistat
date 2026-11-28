@@ -23,8 +23,9 @@ pub enum Error {
     /// outside its domain or more rows than a `u32` row number holds.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// Row `row` of `what`, an interval, window or span, ends before it
-    /// starts (for a half-open interval, ends where it starts).
+    /// `register.end_before_start`: row `row` of `what`, an interval, window or
+    /// span, ends before it starts (for a half-open interval, ends where it
+    /// starts).
     #[error("{what} ends before it starts at row {row}")]
     EndBeforeStart {
         /// The argument.
@@ -32,8 +33,8 @@ pub enum Error {
         /// The row, key, person or window, as the function documents.
         row: usize,
     },
-    /// A value that names a row, person, group, key or condition is not
-    /// below the number there are.
+    /// `register.out_of_range`: a value that names a row, person, group, key or
+    /// condition is not below the number there are.
     #[error("{what}{} is {value}, not below {limit}", at_row(*.row))]
     OutOfRange {
         /// The argument.
@@ -45,13 +46,15 @@ pub enum Error {
         /// The number of rows, persons, groups or keys there are.
         limit: u64,
     },
-    /// The first row of `what` does not begin a key.
+    /// `register.first_row_begins_no_key`: the first row of `what` does not
+    /// begin a key.
     #[error("the first row of {what} does not begin a key")]
     FirstRowBeginsNoKey {
         /// The argument that marks the first row of each key.
         what: &'static str,
     },
-    /// A day computed for row `row` does not fit in an `i64`.
+    /// `register.day_overflow`: a day computed for row `row` does not fit in an
+    /// `i64`.
     #[error("a day of {what} at row {row} does not fit in an i64")]
     DayOverflow {
         /// The day: a birthday, an end or a half-open end.
@@ -59,7 +62,7 @@ pub enum Error {
         /// The row it was computed for.
         row: usize,
     },
-    /// An item of a code specification cannot be read.
+    /// `register.code_item`: an item of a code specification cannot be read.
     #[error("code item {item:?} {problem}")]
     CodeItem {
         /// The item as written.
@@ -67,7 +70,7 @@ pub enum Error {
         /// What is wrong with it.
         problem: CodeItemProblem,
     },
-    /// A name that must be unique is given twice.
+    /// `register.duplicate_name`: a name that must be unique is given twice.
     #[error("{what} {name:?} is given twice")]
     DuplicateName {
         /// What the name names: a condition, a set, a label, a person.
@@ -75,7 +78,7 @@ pub enum Error {
         /// The name.
         name: String,
     },
-    /// A name that the map does not hold.
+    /// `register.unknown_name`: a name that the map does not hold.
     #[error("there is no {what} {name:?}")]
     UnknownName {
         /// What the name should name.
@@ -83,8 +86,8 @@ pub enum Error {
         /// The name.
         name: String,
     },
-    /// A condition supersedes itself or a key that names no condition of the
-    /// map.
+    /// `register.supersedes`: a condition supersedes itself or a key that names
+    /// no condition of the map.
     #[error(
         "condition {key:?} supersedes {target:?}, which is itself or not a condition of the map"
     )]
@@ -94,8 +97,8 @@ pub enum Error {
         /// The key it supersedes.
         target: String,
     },
-    /// Two entries of `what` claim the same code, where each code belongs to
-    /// one entry.
+    /// `register.shared_code`: two entries of `what` claim the same code, where
+    /// each code belongs to one entry.
     #[error("{what} {first:?} and {second:?} share a code")]
     SharedCode {
         /// The map or hierarchy.
@@ -105,14 +108,14 @@ pub enum Error {
         /// The second entry.
         second: String,
     },
-    /// A set built by intersection or difference has no original items, so a
-    /// longest prefix cannot be read from it.
+    /// `register.no_items`: a set built by intersection or difference has no
+    /// original items, so a longest prefix cannot be read from it.
     #[error("the set {set:?} has no original items, so a longest prefix cannot be read from it")]
     NoItems {
         /// The name of the set.
         set: String,
     },
-    /// A pair of a crosswalk cannot be used.
+    /// `register.crosswalk`: a pair of a crosswalk cannot be used.
     #[error("crosswalk pair {from} to {to}: {problem}")]
     Crosswalk {
         /// The source code as given.
@@ -122,7 +125,7 @@ pub enum Error {
         /// What is wrong with the pair.
         problem: CrosswalkProblem,
     },
-    /// The parents of a person are impossible.
+    /// `register.pedigree`: the parents of a person are impossible.
     #[error("person {person} {problem}")]
     Pedigree {
         /// The person's identifier.
@@ -130,7 +133,8 @@ pub enum Error {
         /// What is wrong.
         problem: PedigreeProblem,
     },
-    /// A group of relatives is larger than the limit the caller set.
+    /// `register.group_too_large`: a group of relatives is larger than the
+    /// limit the caller set.
     #[error("{what} {id} has {size} members among the rows, more than the limit {limit}")]
     GroupTooLarge {
         /// The group: the children of a parent, the descendants of an
@@ -143,7 +147,7 @@ pub enum Error {
         /// The limit.
         limit: usize,
     },
-    /// An option or a column that `by` needs is not given.
+    /// `register.required`: an option or a column that `by` needs is not given.
     #[error("{by} needs {what}")]
     Required {
         /// What is missing.
@@ -151,7 +155,7 @@ pub enum Error {
         /// The option or function that needs it.
         by: &'static str,
     },
-    /// An argument has fewer values than the method needs.
+    /// `register.too_few`: an argument has fewer values than the method needs.
     #[error("{what} has {found} values, fewer than the {needed} needed")]
     TooFew {
         /// The argument.
@@ -164,10 +168,12 @@ pub enum Error {
     /// The optimiser of a fit failed.
     #[error(transparent)]
     Optim(#[from] epistat_optim::Error),
-    /// The reference year has no price index.
+    /// `register.missing_reference_year`: the reference year has no price
+    /// index.
     #[error("Reference price year {0} is missing from the CPI table.")]
     MissingReferenceYear(i32),
-    /// One or more years have no price index, sorted and without duplicates.
+    /// `register.missing_years`: one or more years have no price index, sorted
+    /// and without duplicates.
     #[error("Missing CPI adjustment factors for years: {}", join_years(.0))]
     MissingYears(Vec<i32>),
 }
@@ -418,6 +424,7 @@ pub(crate) mod tests {
     fn codes_are_unique_and_prefixed() {
         let errors = one_of_each();
         epistat_testkit::assert_codes_unique("register", &errors);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
         assert!(errors.iter().all(|e| e.kind() == ErrorKind::Input));
         assert_eq!(
             Error::from(InputError::Empty { what: "x" }).code(),

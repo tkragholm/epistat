@@ -23,13 +23,21 @@
 //! What the engine adds is checked here and not against R: the index date of
 //! each set and the date on which each control is later exposed.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
 use chrono::{Days, NaiveDate};
 use epistat_matching::Error;
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{MatchMethod, MatchMode};
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchSpec,
+    RoleTransitionRecord, SpecInput, run_spec,
+};
 use epistat_matching::{BalanceRecord, ExposureDensityOutcome, SpecOutput, exposure_density_sets};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 

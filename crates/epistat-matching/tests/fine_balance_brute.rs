@@ -8,7 +8,7 @@
 //! distance equal to the best to the arithmetic of its integer costs.
 
 use chrono::NaiveDate;
-use epistat_matching::prelude::*;
+use epistat_matching::BaseRecord;
 use epistat_matching::{DistanceConfig, MatchingCriteria, OptimalRequest};
 use epistat_matching::{FineBalance, match_fine_balance};
 use rapidhash::RapidHashMap;
