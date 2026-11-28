@@ -30,6 +30,7 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
+use epistat_mixed::Nodes;
 use epistat_mixed::{Criterion, Error, Glmm, Lmm, MixedData};
 
 const SEED: u64 = 20_261_223;
@@ -104,7 +105,7 @@ fn main() {
                     .expect("lmer")
             });
             lines.push_all("theta", &fit.theta);
-            lines.push_all("beta", &fit.beta);
+            lines.push_all("beta", &fit.coefficients);
             lines.push("loglik", fit.log_likelihood);
             times
         }
@@ -116,14 +117,14 @@ fn main() {
                 other => panic!("unknown method {other}"),
             };
             let (times, fit) = common::timed(common::reps(), || {
-                Glmm::new(family, link, nodes)
+                Glmm::new(family, link, Nodes::Adaptive(nodes))
                     .fit(
                         &view(x.as_ref(), table.col(response), &cluster, None, None, None).unwrap(),
                     )
                     .expect("glmer")
             });
             lines.push_all("theta", &[fit.theta]);
-            lines.push_all("beta", &fit.beta);
+            lines.push_all("beta", &fit.coefficients);
             lines.push("loglik", fit.log_likelihood);
             times
         }

@@ -37,8 +37,9 @@ pub mod glmm;
 mod groups;
 pub mod lmm;
 pub mod quadrature;
+mod tidy;
 
 pub use data::{MixedData, MixedDataBuilder};
 pub use error::Error;
-pub use glmm::{Glmm, GlmmFit};
+pub use glmm::{Glmm, GlmmFit, Nodes};
 pub use lmm::{Convergence, Criterion, Lmm, LmmFit};
