@@ -24,13 +24,16 @@ use epistat_matching::{
 };
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Days, NaiveDate};
+use chrono::{Datelike, Days, NaiveDate};
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
 use epistat_matching::delegate_matching_record;
 use epistat_matching::prelude::*;
+use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
+use epistat_matching::{Col, Constraint, Residence, RiskSetCohort, SpellEnd};
 use epistat_matching::{PairWeightTable, UnitRole, UnitWeightTable};
 use epistat_stats::weighted::effective_sample_size;
 use epistat_testkit::{Fingerprint, SplitMix64};
+use std::num::NonZeroU32;
 
 struct CohortRow {
     person_id: String,
@@ -242,7 +245,11 @@ fn run_matching(
         passes[1] = (pass2.matched_cases, pass2.unmatched_cases);
         pairs.extend(matched_rows(&pass2, "region"));
     }
+    finish(pairs, passes)
+}
 
+/// The weights and diagnostics of the pairs, as PHD computes them.
+fn finish(pairs: Vec<MatchedPairRow>, passes: [(usize, usize); 2]) -> MatchOutput {
     let matched_pairs: Vec<MatchedPair> = pairs
         .iter()
         .map(|row| MatchedPair::new(row.exposed_id.clone(), row.control_id.clone()))
@@ -278,6 +285,130 @@ fn run_matching(
         effective_sample_sizes,
         unit_weight_total,
     }
+}
+
+/// [`run_matching`] through the risk-set door: one cohort of columns, two
+/// passes, residence from the spells or, without them, from the emigration
+/// dates, and the pass seeds of `pass_seeds`.
+fn run_door(
+    rows: &[CohortRow],
+    spells: Option<&HashMap<String, Vec<ResidenceSpell>>>,
+    cfg: &MatchConfig,
+    pass_seeds: PassSeeds,
+) -> MatchOutput {
+    let ids: Vec<&str> = rows.iter().map(|r| r.person_id.as_str()).collect();
+    let birth: Vec<NaiveDate> = rows.iter().map(|r| r.birth_date).collect();
+    let dates = |f: fn(&CohortRow) -> Option<NaiveDate>| rows.iter().map(f).collect::<Vec<_>>();
+    let index = dates(|r| r.first_scd_date);
+    let death = dates(|r| r.death_date);
+    let emigration = dates(|r| r.emigration_date);
+    let until = dates(|r| r.comparator_eligible_until);
+    let exposed: Vec<bool> = rows.iter().map(|r| r.exposed).collect();
+    let text = |f: fn(&CohortRow) -> &str| rows.iter().map(f).collect::<Vec<_>>();
+    let sex = text(|r| &r.sex);
+    let municipality = text(|r| &r.municipality);
+    let region = text(|r| &r.region);
+    let mut builder = RiskSetCohort::builder(&ids, Col::dates(&birth))
+        .index_date(Col::dates_nullable(&index))
+        .can_be_case(&exposed)
+        .comparator_until(Col::dates_nullable(&until))
+        .death_date(Col::dates_nullable(&death))
+        .categorical("sex", &sex)
+        .categorical("municipality", &municipality)
+        .categorical("region", &region);
+    let numerics: Vec<(String, Vec<Option<f64>>)> = cfg
+        .calipers
+        .iter()
+        .map(|(field, _)| {
+            let values = rows
+                .iter()
+                .map(|r| {
+                    r.numerics
+                        .iter()
+                        .find(|(name, _)| name == field)
+                        .map(|(_, value)| *value)
+                })
+                .collect();
+            (field.clone(), values)
+        })
+        .collect();
+    for (name, values) in &numerics {
+        builder = builder.numeric(name, values);
+    }
+    let unix = |date: NaiveDate| i64::from(date.num_days_from_ce() - 719_163);
+    let mut spell_person = Vec::new();
+    let mut spell_from = Vec::new();
+    let mut spell_to = Vec::new();
+    if let Some(spells) = spells {
+        for (person, periods) in spells {
+            for period in periods {
+                spell_person.push(person.as_str());
+                spell_from.push(period.from.map(unix));
+                spell_to.push(period.to.map(unix));
+            }
+        }
+    }
+    builder = builder.residence(match spells {
+        Some(_) => Residence::spells(
+            &spell_person,
+            Col::unix_days_nullable(&spell_from),
+            Col::unix_days_nullable(&spell_to),
+            SpellEnd::Exclusive,
+        ),
+        None => Residence::until_emigration(Col::dates_nullable(&emigration)),
+    });
+    let cohort = builder.build().expect("a valid cohort");
+
+    let tiers: Vec<u32> = std::iter::once(cfg.ratio)
+        .chain(cfg.fallback_ratios.iter().copied())
+        .map(|n| u32::try_from(n).expect("small ratio"))
+        .collect();
+    let ratio = Ratio::Tiers(
+        tiers
+            .into_iter()
+            .map(|n| NonZeroU32::new(n).expect("ratio is not 0"))
+            .collect(),
+    );
+    let mut constraints = vec![Constraint::birth_window(
+        u32::try_from(cfg.birth_window_days).expect("window is not negative"),
+    )];
+    constraints.extend(
+        cfg.calipers.iter().map(|(field, width)| {
+            Constraint::within(field, *width).on_missing(cfg.caliper_missing)
+        }),
+    );
+    let options = risk_set::Options {
+        passes: vec![
+            Pass::new("municipality", ["sex", "municipality"]),
+            Pass::new("region", ["sex", "region"]),
+        ],
+        constraints,
+        age_limit: Some(AgeLimit::civil_years(cfg.age_limit_years)),
+        pass_seeds,
+        ..risk_set::Options::new(cfg.seed, ratio)
+    };
+    let matched = risk_set::match_cases(&cohort, &options).expect("a valid match");
+
+    let table = matched.pair_table();
+    let pass_name = ["municipality", "region"];
+    let pairs = (0..table.len())
+        .map(|i| MatchedPairRow {
+            exposed_id: ids[table.focal[i] as usize].to_string(),
+            control_id: ids[table.control[i] as usize].to_string(),
+            match_type: pass_name[usize::from(table.pass[i])],
+            match_ratio: i32::try_from(matched.set_size(table.set[i])).expect("small set"),
+        })
+        .collect();
+    let mut passes = [(0, 0); 2];
+    for (summary, slot) in matched.passes().iter().zip(&mut passes) {
+        *slot = (summary.matched, summary.unmatched);
+    }
+    assert_eq!(
+        matched.sets().len() + matched.unmatched().len(),
+        matched.n_focal(),
+        "a case is unaccounted for"
+    );
+    finish(pairs, passes)
 }
 
 /// A birth cohort over 16 years with about 9% cases diagnosed in their first
@@ -419,15 +550,8 @@ fn digest(output: &MatchOutput) -> [u64; 3] {
     [pairs.finish(), units.finish(), diagnostics.finish()]
 }
 
-fn cases() -> Vec<(&'static str, u64)> {
-    let (rows, spells) = cohort(8_000, 20_261_126);
-    assert!(
-        rows.iter().any(|row| !row
-            .numerics
-            .iter()
-            .any(|(name, _)| name == "father_birth_day")),
-        "no unknown parent"
-    );
+/// The configurations of Studies I and II.
+fn study_configs() -> (MatchConfig, MatchConfig) {
     let study_one = MatchConfig {
         seed: 20_260_819,
         ratio: 4,
@@ -449,9 +573,35 @@ fn cases() -> Vec<(&'static str, u64)> {
         calipers: Vec::new(),
         caliper_missing: CaliperMissing::Refuse,
     };
+    (study_one, study_two)
+}
+
+/// The study cohort, with at least one unknown parent.
+fn study_cohort() -> (Vec<CohortRow>, HashMap<String, Vec<ResidenceSpell>>) {
+    let (rows, spells) = cohort(8_000, 20_261_126);
+    assert!(
+        rows.iter().any(|row| !row
+            .numerics
+            .iter()
+            .any(|(name, _)| name == "father_birth_day")),
+        "no unknown parent"
+    );
+    (rows, spells)
+}
+
+/// The hashes of both studies, run by `run`.
+fn cases_by(
+    run: impl Fn(
+        &[CohortRow],
+        Option<&HashMap<String, Vec<ResidenceSpell>>>,
+        &MatchConfig,
+    ) -> MatchOutput,
+) -> Vec<(&'static str, u64)> {
+    let (rows, spells) = study_cohort();
+    let (study_one, study_two) = study_configs();
     let mut out = Vec::new();
-    let one = run_matching(&rows, Some(&spells), &study_one);
-    let two = run_matching(&rows, None, &study_two);
+    let one = run(&rows, Some(&spells), &study_one);
+    let two = run(&rows, None, &study_two);
     for (output, names) in [
         (
             &one,
@@ -476,6 +626,10 @@ fn cases() -> Vec<(&'static str, u64)> {
         }
     }
     out
+}
+
+fn cases() -> Vec<(&'static str, u64)> {
+    cases_by(run_matching)
 }
 
 const GOLDEN: &[(&str, u64)] = &[
@@ -506,5 +660,55 @@ fn study_paths_are_bit_identical_to_the_recorded_hashes() {
     }
     if epistat_testkit::RECORDED_PLATFORM {
         assert_eq!(current.as_slice(), GOLDEN);
+    }
+}
+
+/// The risk-set door with legacy pass seeds gives both studies' recorded
+/// matched sets, weights and diagnostics: the submitted papers' matching can
+/// be reproduced through it.
+#[test]
+fn the_door_with_legacy_pass_seeds_reproduces_the_recorded_hashes() {
+    let door = cases_by(|rows, spells, cfg| run_door(rows, spells, cfg, PassSeeds::Legacy));
+    assert_eq!(door, cases(), "the door and the transition jobs differ");
+    if epistat_testkit::RECORDED_PLATFORM {
+        assert_eq!(door.as_slice(), GOLDEN);
+    }
+}
+
+/// The door's default pass seeds, `replicate_seed(seed, k)`, give other
+/// matched sets, recorded here.
+const DOOR_GOLDEN: &[(&str, u64)] = &[
+    ("study_one/pairs", 0x0f6f_0b59_ccf6_ce14),
+    ("study_one/weights", 0xa305_19f5_afd9_51b2),
+    ("study_one/diagnostics", 0xd64b_d17e_a1df_4e95),
+    ("study_two/pairs", 0xee74_1776_aeff_25e3),
+    ("study_two/weights", 0xb0c8_d835_298f_0605),
+    ("study_two/diagnostics", 0xd671_dfb8_2b33_d164),
+];
+
+#[test]
+fn the_door_with_replicate_pass_seeds_gives_its_recorded_hashes() {
+    let door = cases_by(|rows, spells, cfg| run_door(rows, spells, cfg, PassSeeds::Replicate));
+    for (name, hash) in &door {
+        epistat_testkit::hash_out(&format!("door/{name}"), *hash);
+    }
+    if std::env::var_os("STUDY_PATH_PRINT").is_some() {
+        for (name, hash) in &door {
+            println!(
+                "    (\"{name}\", 0x{:04x}_{:04x}_{:04x}_{:04x}),",
+                hash >> 48,
+                (hash >> 32) & 0xffff,
+                (hash >> 16) & 0xffff,
+                hash & 0xffff
+            );
+        }
+    }
+    assert_ne!(
+        door.as_slice(),
+        GOLDEN,
+        "the replicate seeds drew the legacy sets"
+    );
+    if epistat_testkit::RECORDED_PLATFORM {
+        assert_eq!(door.as_slice(), DOOR_GOLDEN);
     }
 }

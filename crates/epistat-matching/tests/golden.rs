@@ -11,9 +11,13 @@
 mod common;
 
 use chrono::NaiveDate;
-use common::{Level, Person, Rec, cohort, records, two_pass};
+use common::{
+    Level, Person, Rec, cohort, door_cohort, door_pairs, records, two_pass, two_pass_options,
+};
 use epistat_core::Estimand;
 use epistat_matching::prelude::*;
+use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
+use epistat_matching::{Constraint, Matched};
 use epistat_matching::{DeterministicSelection, NearestBirthDateSelection};
 use epistat_matching::{
     MatchDiagnostics, MatchWeightMethod, match_weights_from_pairs, pair_weights_from_pairs,
@@ -34,12 +38,16 @@ fn outcome_hash(outcome: &MatchOutcome) -> u64 {
 }
 
 fn weights_hash(outcome: &MatchOutcome) -> u64 {
+    pairs_hash(&outcome.pairs)
+}
+
+/// The hash of the unit and pair weights of `pairs`, which reads the pairs in
+/// order.
+fn pairs_hash(pairs: &[MatchedPair]) -> u64 {
     let unit =
-        match_weights_from_pairs(&outcome.pairs, MatchWeightMethod::CaseUnitControlFractional)
-            .to_table();
+        match_weights_from_pairs(pairs, MatchWeightMethod::CaseUnitControlFractional).to_table();
     let pair =
-        pair_weights_from_pairs(&outcome.pairs, MatchWeightMethod::CaseUnitControlFractional)
-            .to_table();
+        pair_weights_from_pairs(pairs, MatchWeightMethod::CaseUnitControlFractional).to_table();
     fnv(&common::golden_weights_debug(
         &format!("{unit:?}"),
         &format!("{pair:?}"),
@@ -94,6 +102,84 @@ fn sparse_strata_many_municipalities() {
     assert!(p1.unmatched_cases > 0);
     check("sparse_pass1", &p1, E_SPARSE_PASS1, true);
     check("sparse_pass2", &p2, E_SPARSE_PASS2, true);
+}
+
+/// The pairs of the door's passes against the weight hashes recorded for the
+/// transition jobs: the same pairs in the same order.
+fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64, u64)]) {
+    let ids: Vec<&str> = people.iter().map(|p| p.id.as_str()).collect();
+    for (pass, expected) in expected.iter().enumerate() {
+        let pass = u16::try_from(pass).expect("two passes");
+        let pairs = door_pairs(matched, &ids, pass);
+        assert!(!pairs.is_empty(), "{name}: no pairs in pass {pass}");
+        assert_eq!(pairs_hash(&pairs), expected.1, "{name}, pass {pass}");
+    }
+}
+
+/// The risk-set door with legacy pass seeds draws the matched sets of the
+/// two-pass jobs above, pair for pair.
+#[test]
+fn the_door_with_legacy_seeds_draws_the_recorded_two_pass_sets() {
+    for (name, people, seed, caliper, expected) in [
+        (
+            "tp",
+            cohort(6_000, 90, 12, 11),
+            7,
+            false,
+            [E_TP_PASS1, E_TP_PASS2],
+        ),
+        (
+            "tpc",
+            cohort(6_000, 90, 12, 12),
+            21,
+            true,
+            [E_TPC_PASS1, E_TPC_PASS2],
+        ),
+        (
+            "sparse",
+            cohort(3_000, 120, 90, 13),
+            3,
+            false,
+            [E_SPARSE_PASS1, E_SPARSE_PASS2],
+        ),
+    ] {
+        let options = two_pass_options(seed, caliper, PassSeeds::Legacy);
+        let matched = risk_set::match_cases(&door_cohort(&people, true, false), &options)
+            .expect("a valid match");
+        check_door(name, &matched, &people, &expected);
+    }
+}
+
+/// The door with legacy pass seeds also draws the recorded single-pass sets:
+/// one pass without exact keys under the default policy, and keys that some
+/// rows lack, with a null as a level of its own.
+#[test]
+fn the_door_with_legacy_seeds_draws_the_recorded_single_pass_sets() {
+    let people = cohort(2_000, 100, 10, 16);
+    let options = risk_set::Options {
+        constraints: vec![Constraint::birth_window(60)],
+        resident: false,
+        age_limit: Some(AgeLimit::civil_years(6)),
+        pass_seeds: PassSeeds::Legacy,
+        ..risk_set::Options::new(99, Ratio::up_to(3).expect("valid ratio"))
+    };
+    let matched = risk_set::match_cases(&door_cohort(&people, false, false), &options)
+        .expect("a valid match");
+    check_door("no_strata", &matched, &people, &[E_NO_STRATA]);
+
+    let people = cohort(4_000, 100, 10, 17);
+    let options = risk_set::Options {
+        passes: vec![Pass::new("all", ["sex", "municipality"]).missing_as_level()],
+        constraints: vec![Constraint::birth_window(45)],
+        alive: false,
+        resident: false,
+        age_limit: Some(AgeLimit::civil_years(6)),
+        pass_seeds: PassSeeds::Legacy,
+        ..risk_set::Options::new(5, Ratio::up_to(2).expect("valid ratio"))
+    };
+    let matched =
+        risk_set::match_cases(&door_cohort(&people, false, true), &options).expect("a valid match");
+    check_door("missing_key", &matched, &people, &[E_MISSING_KEY]);
 }
 
 fn transition(
