@@ -608,6 +608,10 @@ fn length_error(what: &'static str, got: usize, rows: usize) -> Error {
     })
 }
 
+/// The person-time table under the name of the method, as the crate's entry points are
+/// named; [`pyears`] is the same function.
+pub use self::pyears as estimate;
+
 #[cfg(test)]
 mod tests {
     use super::*;

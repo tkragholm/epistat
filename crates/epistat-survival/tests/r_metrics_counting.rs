@@ -156,8 +156,7 @@ fn rttright_with_a_start_against_survival() {
         );
         // Without reporting times R is right.
         let none = rttright::estimate(&data, None, &opts).unwrap();
-        for i in 0..n {
-            let (got, want) = (none.weights[(i, 0)], case.none_split[i]);
+        for (i, (got, &want)) in none.weights.column(0).zip(&case.none_split).enumerate() {
             if want == 0.0 {
                 assert!(got == 0.0, "{tag}: row {i} is {got}, R has 0");
             } else {
@@ -169,7 +168,7 @@ fn rttright_with_a_start_against_survival() {
         // The same subjects in one row each.
         let mut sum_by_id = vec![0.0; r.subjects.id.len()];
         for i in 0..n {
-            sum_by_id[(s.id[i] - 1) as usize] += none.weights[(i, 0)];
+            sum_by_id[(s.id[i] - 1) as usize] += none.weights.get(i, 0).unwrap();
         }
         for (k, &w) in case.none_unsplit.iter().enumerate() {
             let dev = (sum_by_id[k] - w).abs() / (bound * w.max(1e-300));
@@ -185,7 +184,7 @@ fn rttright_with_a_start_against_survival() {
             assert!(t > r.origin);
             let mut sum_by_id = vec![0.0; r.subjects.id.len()];
             for i in 0..n {
-                let (g, w) = (got.weights[(i, j)], case.times_split[i][j]);
+                let (g, w) = (got.weights.get(i, j).unwrap(), case.times_split[i][j]);
                 sum_by_id[(s.id[i] - 1) as usize] += g;
                 let censored = status[i] == 0;
                 let d1 = last[i] && censored && s.stop[i] < t;
@@ -227,7 +226,7 @@ fn rttright_with_a_start_against_survival() {
         }
         if case.renorm && !case.strata {
             for j in 0..r.times.len() {
-                let rust: f64 = (0..n).map(|i| got.weights[(i, j)]).sum();
+                let rust: f64 = (0..n).map(|i| got.weights.get(i, j).unwrap()).sum();
                 let theirs: f64 = case.times_split.iter().map(|row| row[j]).sum();
                 assert!((rust - 1.0).abs() <= 8.0 * bound, "{tag}: sums to {rust}");
                 assert!(theirs > 1.0 + 1e-6, "{tag}: R sums to {theirs}");

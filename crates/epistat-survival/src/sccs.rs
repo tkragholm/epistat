@@ -1362,6 +1362,10 @@ fn empty(spec: &PieceSpec<'_>) -> Pieces {
     }
 }
 
+/// The pieces of follow-up under the name of the method, as the crate's entry points are
+/// named; [`build_pieces`] is the same function.
+pub use self::build_pieces as build;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -732,3 +732,7 @@ impl Walk<'_> {
         }
     }
 }
+
+/// The follow-up split on several time scales under the name of the method, as the crate's entry points are
+/// named; [`split_lexis`] is the same function.
+pub use self::split_lexis as expand;

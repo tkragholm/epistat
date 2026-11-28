@@ -45,6 +45,7 @@ use rayon::prelude::*;
 use super::{Observation, Referent, Windows, build_windows};
 use crate::check::check_lengths;
 use crate::error::{Error, Result};
+use epistat_core::Seed;
 
 /// The case events at whose dates controls are sampled.
 #[derive(Debug, Clone, Copy)]
@@ -149,8 +150,9 @@ pub fn sample_controls(
     candidates: &Candidates<'_>,
     rule: ControlRule,
     per_case: usize,
-    seed: u64,
+    seed: Seed,
 ) -> Result<Controls> {
+    let seed = seed.value();
     let n = cases.day.len();
     let m = candidates.person.len();
     check_lengths(&[("cases day", n), ("cases person", cases.person.len())])?;

@@ -169,9 +169,9 @@ fn rttright_with_a_start() {
         for given in [None, Some(times.as_slice())] {
             let w = rttright::estimate(&data, given, &RttrightOptions::default()).unwrap();
             out.extend(
-                (0..w.weights.nrows())
-                    .flat_map(|i| (0..w.weights.ncols()).map(move |j| (i, j)))
-                    .map(|(i, j)| w.weights[(i, j)]),
+                (0..w.weights.n_rows())
+                    .flat_map(|i| (0..w.weights.n_columns()).map(move |j| (i, j)))
+                    .map(|(i, j)| w.weights.get(i, j).unwrap()),
             );
         }
         out

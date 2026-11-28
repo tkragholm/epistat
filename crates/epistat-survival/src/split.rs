@@ -276,3 +276,7 @@ fn pooled_fix(data: &Surv<'_>, cuts: &[f64], policy: TimeFix) -> Result<Option<F
     let start = fixed.start.map(|s| s[m..].to_vec()).unwrap_or_default();
     Ok(Some((cut, start, stop)))
 }
+
+/// The split rows under the name of the method, as the crate's entry points are
+/// named; [`split`] is the same function.
+pub use self::split as expand;

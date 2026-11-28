@@ -494,7 +494,7 @@ pub struct Stacked {
     pub y: Vec<f64>,
     /// The design: an intercept, then an indicator of each time after the
     /// first when the time is a factor, then the covariates.
-    pub x: Mat<f64>,
+    pub x: epistat_core::Matrix,
     /// The subject of each row, the cluster of the covariance.
     pub cluster: Vec<u32>,
 }
@@ -551,7 +551,7 @@ impl Pseudo {
         });
         Ok(Stacked {
             y: self.values.clone(),
-            x,
+            x: epistat_linalg::convert::to_matrix(x.as_ref())?,
             cluster: (0..n * k)
                 .map(|row| {
                     u32::try_from(row / k).map_err(|_| {
@@ -580,6 +580,18 @@ impl Pseudo {
         opts: &PseudoRegressionOptions,
     ) -> Result<PseudoRegression> {
         let s = self.stacked(covariates, time_effects)?;
-        regression::fit(s.x.as_ref(), &s.y, &s.cluster, None, None, None, opts)
+        regression::fit(
+            epistat_linalg::convert::to_mat(&s.x).as_ref(),
+            &s.y,
+            &s.cluster,
+            None,
+            None,
+            None,
+            opts,
+        )
     }
 }
+
+/// The pseudo-observations under the name of the method, as the crate's entry points are
+/// named; [`pseudo`] is the same function.
+pub use self::pseudo as estimate;

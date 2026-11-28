@@ -539,3 +539,7 @@ pub fn absolute_risk(
         })
         .collect())
 }
+
+/// The weighted Cox fit under the name of the method, as the crate's entry points are
+/// named; [`fit_weighted`] is the same function.
+pub use self::fit_weighted as fit;

@@ -458,3 +458,7 @@ impl Table {
 
 #[cfg(test)]
 mod tests;
+
+/// The structural checks under the name of the method, as the crate's entry points are
+/// named; [`survcheck`] is the same function.
+pub use self::survcheck as check;

@@ -128,7 +128,7 @@ pub struct Rttright {
     /// The weights, one row per row of the data and one column per reporting
     /// time, or one column when no time was given. Rows of weight 0 have
     /// weight 0.
-    pub weights: Mat<f64>,
+    pub weights: epistat_core::Matrix,
     /// The number of rows given.
     pub n_rows: usize,
     /// The number of rows of positive weight.
@@ -236,7 +236,7 @@ pub fn estimate(
         }
     }
     Ok(Rttright {
-        weights,
+        weights: epistat_linalg::convert::to_matrix(weights.as_ref())?,
         n_rows: n,
         n_used: data.n_used(),
     })
@@ -413,7 +413,7 @@ fn counting(
         }
     }
     Ok(Rttright {
-        weights,
+        weights: epistat_linalg::convert::to_matrix(weights.as_ref())?,
         n_rows: n,
         n_used: data.n_used(),
     })

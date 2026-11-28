@@ -230,15 +230,27 @@ fn rttright_with_a_start_refuses_inconsistent_follow_up() {
     let good = build(&id, &start, &stop, &status);
     let w = rttright::estimate(&good, None, &opts).unwrap();
     // Only the last row of the subject with the event has a weight.
-    assert!(w.weights[(1, 0)] > 0.0);
-    assert!((0..6).filter(|&i| i != 1).all(|i| w.weights[(i, 0)] == 0.0));
+    assert!(w.weights.get(1, 0).unwrap() > 0.0);
+    assert!(
+        (0..6)
+            .filter(|&i| i != 1)
+            .all(|i| w.weights.get(i, 0).unwrap() == 0.0)
+    );
     // At 3 the first subject is still at risk on its second row, subject 3 on its
     // third row, and the weights sum to one.
     let w = rttright::estimate(&good, Some(&[3.0]), &opts).unwrap();
-    let total: f64 = (0..6).map(|i| w.weights[(i, 0)]).sum();
+    let total: f64 = (0..6).map(|i| w.weights.get(i, 0).unwrap()).sum();
     assert!((total - 1.0).abs() < 1e-12, "{total}");
-    assert!(w.weights[(1, 0)] > 0.0 && w.weights[(2, 0)] > 0.0 && w.weights[(4, 0)] > 0.0);
-    assert!(w.weights[(0, 0)] == 0.0 && w.weights[(3, 0)] == 0.0 && w.weights[(5, 0)] == 0.0);
+    assert!(
+        w.weights.get(1, 0).unwrap() > 0.0
+            && w.weights.get(2, 0).unwrap() > 0.0
+            && w.weights.get(4, 0).unwrap() > 0.0
+    );
+    assert!(
+        w.weights.get(0, 0).unwrap() == 0.0
+            && w.weights.get(3, 0).unwrap() == 0.0
+            && w.weights.get(5, 0).unwrap() == 0.0
+    );
 
     let e = rttright::estimate(&good, Some(&[0.0]), &opts).unwrap_err();
     assert!(e.to_string().contains("not after the common start"), "{e}");

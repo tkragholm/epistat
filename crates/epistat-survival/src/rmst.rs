@@ -674,3 +674,7 @@ pub fn rmst2_regression(
         n_rows: n,
     })
 }
+
+/// The restricted means of two arms under the name of the method, as the crate's entry points are
+/// named; [`rmst2`] is the same function.
+pub use self::rmst2 as estimate;

@@ -53,7 +53,7 @@
 use epistat_linalg::MatRef;
 
 use crate::check::check_lengths;
-use crate::cox::{CoxModelFit, CoxOptions, Ties, fit};
+use crate::cox::{CoxModelFit, CoxOptions, Ties, fit as cox_fit};
 use crate::error::Result;
 use crate::surv::SurvData;
 
@@ -206,5 +206,9 @@ pub fn clogit(
         tolerance: opts.tolerance,
         ..CoxOptions::default()
     };
-    fit(&data, x, &cox)
+    cox_fit(&data, x, &cox)
 }
+
+/// Conditional logistic regression under the name of the method, as the crate's entry points are
+/// named; [`clogit`] is the same function.
+pub use self::clogit as fit;

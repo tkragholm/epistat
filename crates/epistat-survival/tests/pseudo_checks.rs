@@ -345,12 +345,26 @@ fn the_design_has_an_effect_for_each_time_after_the_first() {
     )
     .unwrap();
     let st = p.stacked(None, true).unwrap();
-    assert_eq!((st.x.nrows(), st.x.ncols()), (600, 3));
+    assert_eq!((st.x.n_rows(), st.x.n_columns()), (600, 3));
     assert_eq!(st.cluster[..4], [0, 0, 0, 1]);
-    assert_eq!((st.x[(0, 1)], st.x[(1, 1)], st.x[(2, 1)]), (0.0, 1.0, 0.0));
-    assert_eq!((st.x[(0, 2)], st.x[(1, 2)], st.x[(2, 2)]), (0.0, 0.0, 1.0));
+    assert_eq!(
+        (
+            st.x.get(0, 1).unwrap(),
+            st.x.get(1, 1).unwrap(),
+            st.x.get(2, 1).unwrap()
+        ),
+        (0.0, 1.0, 0.0)
+    );
+    assert_eq!(
+        (
+            st.x.get(0, 2).unwrap(),
+            st.x.get(1, 2).unwrap(),
+            st.x.get(2, 2).unwrap()
+        ),
+        (0.0, 0.0, 1.0)
+    );
     let plain = p.stacked(None, false).unwrap();
-    assert_eq!(plain.x.ncols(), 1);
+    assert_eq!(plain.x.n_columns(), 1);
     // Wrong covariate count.
     let bad = Mat::<f64>::zeros(5, 1);
     assert!(p.stacked(Some(bad.as_ref()), true).is_err());

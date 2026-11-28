@@ -179,3 +179,7 @@ pub fn condense(data: &SurvData<'_>, key: &[u64], options: &CondenseOptions) -> 
     }
     Ok(out)
 }
+
+/// The condensed rows under the name of the method, as the crate's entry points are
+/// named; [`condense`] is the same function.
+pub use self::condense as apply;

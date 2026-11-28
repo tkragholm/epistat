@@ -446,7 +446,7 @@ fn rttright_weights_reproduce_kaplan_meier() {
         // The weighted share with the event by t is one minus the curve at t.
         let share: f64 = (0..n)
             .filter(|&i| time[i] <= t && status[i] == 1)
-            .map(|i| w.weights[(i, j)])
+            .map(|i| w.weights.get(i, j).unwrap())
             .sum();
         let k = g.time.partition_point(|&u| u <= t);
         let surv = if k == 0 { 1.0 } else { g.surv[k - 1] };
@@ -458,7 +458,7 @@ fn rttright_weights_reproduce_kaplan_meier() {
         // The weights add to 1 while someone is still at risk at t: a censored
         // row's weight went to the rows to its right. After the last time it
         // went nowhere, and the total is the share that has the event.
-        let total: f64 = (0..n).map(|i| w.weights[(i, j)]).sum();
+        let total: f64 = (0..n).map(|i| w.weights.get(i, j).unwrap()).sum();
         let still_at_risk = time.iter().any(|&u| u >= t);
         let expected = if still_at_risk { 1.0 } else { share };
         assert!((total - expected).abs() <= bound, "t = {t}: total {total}");

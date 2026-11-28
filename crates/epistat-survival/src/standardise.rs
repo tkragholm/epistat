@@ -847,3 +847,11 @@ pub(crate) fn ordered_reduce<T: Send>(
 ) -> Result<T> {
     par::try_ordered_reduce(n, BLOCK, WAVE, make, merge)
 }
+
+/// The standardised risks of a Cox model under the name of the method, as the crate's entry points are
+/// named; [`standardise_cox`] is the same function.
+pub use self::standardise_cox as cox;
+
+/// The standardised absolute risk of cause-specific Cox models under the name of the method, as the crate's entry points are
+/// named; [`standardise_cause_specific`] is the same function.
+pub use self::standardise_cause_specific as cause_specific;

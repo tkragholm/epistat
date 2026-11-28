@@ -198,7 +198,15 @@ pub mod timefix;
 pub mod tmerge;
 pub mod weighting;
 
-pub use epistat_core::{Bootstrap, Covariance, Level, Seed};
+pub use epistat_core::{
+    Bootstrap, Coefficients, Col, Covariance, EffectScale, Glance, Level, Matrix, Seed, Tidy,
+    VarianceKind,
+};
+/// The design matrix type the regressions take, column-major, and the
+/// function that builds one from columns, so that a caller needs no other
+/// crate for them. A design for Cox, Fine-Gray and the other models without
+/// an intercept is built with `from_columns(&columns, false)`.
+pub use epistat_linalg::{Mat, MatRef, design::from_columns};
 pub use error::{Error, Result};
 pub use surv::{
     AnyOutcome, Cause, Followup, IntervalCensored, IntervalDataBuilder, IntervalKind, IntervalSurv,

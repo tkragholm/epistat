@@ -73,7 +73,14 @@ fn eligible(rule: ControlRule, case_person: u32, key: Option<u64>) -> Vec<u32> {
         person: &[case_person],
         key: keys.as_deref(),
     };
-    let c = sample_controls(&cases, &p.candidates(key.is_some()), rule, 10, 1).unwrap();
+    let c = sample_controls(
+        &cases,
+        &p.candidates(key.is_some()),
+        rule,
+        10,
+        epistat_core::Seed(1),
+    )
+    .unwrap();
     let mut got = c.person.clone();
     got.sort_unstable();
     assert_eq!(c.cases_short, vec![0]);
@@ -123,7 +130,14 @@ fn controls_are_distinct_within_a_case_and_carry_its_day() {
         person: &[1, 2, 3],
         key: None,
     };
-    let c = sample_controls(&cases, &p.candidates(false), ControlRule::EventFree, 3, 9).unwrap();
+    let c = sample_controls(
+        &cases,
+        &p.candidates(false),
+        ControlRule::EventFree,
+        3,
+        epistat_core::Seed(9),
+    )
+    .unwrap();
     assert_eq!(c.len(), 9);
     for k in 0..3 {
         let mut mine: Vec<u32> = (0..c.len())
@@ -137,8 +151,14 @@ fn controls_are_distinct_within_a_case_and_carry_its_day() {
     assert!((0..c.len()).all(|i| c.day[i] == days[c.case[i] as usize]));
     assert_eq!(c.cases_short, Vec::<u32>::new());
     // The same seed gives the same controls.
-    let again =
-        sample_controls(&cases, &p.candidates(false), ControlRule::EventFree, 3, 9).unwrap();
+    let again = sample_controls(
+        &cases,
+        &p.candidates(false),
+        ControlRule::EventFree,
+        3,
+        epistat_core::Seed(9),
+    )
+    .unwrap();
     assert_eq!(c, again);
 }
 
@@ -155,7 +175,7 @@ fn frequencies(n: usize, candidates: &Candidates<'_>, eligible: &[u32]) -> Vec<f
             candidates,
             ControlRule::EventFree,
             1,
-            seed,
+            epistat_core::Seed(seed),
         )
         .unwrap();
         let k = eligible.iter().position(|&e| e == c.person[0]).unwrap();
@@ -230,7 +250,7 @@ fn sampling_does_not_depend_on_the_number_of_threads() {
             },
             ControlRule::FutureCases { gap: 3 },
             4,
-            2026,
+            epistat_core::Seed(2026),
         )
         .unwrap();
         let mut out: Vec<f64> = c.person.iter().map(|&p| f64::from(p)).collect();
@@ -249,7 +269,7 @@ fn unusable_sampling_input_is_refused() {
         key: None,
     };
     let run = |cases: &CaseEvents<'_>, cand: &Candidates<'_>, rule, k| {
-        sample_controls(cases, cand, rule, k, 1).is_err()
+        sample_controls(cases, cand, rule, k, epistat_core::Seed(1)).is_err()
     };
     assert!(run(&cases, &p.candidates(false), ControlRule::EventFree, 0));
     assert!(run(
@@ -288,7 +308,7 @@ fn case_and_control_windows_are_built_alike_and_grouped() {
         &p.candidates(false),
         ControlRule::EventFree,
         2,
-        5,
+        epistat_core::Seed(5),
     )
     .unwrap();
     let referent = Referent::Unidirectional { n: 2, step: 30 };

@@ -182,13 +182,13 @@ fn rttright_against_survival() {
             Weights::Vector(v) => v.iter().map(|&x| vec![x]).collect(),
             Weights::Matrix(m) => m.clone(),
         };
-        assert_eq!(got.weights.nrows(), n, "{}", case.name);
-        assert_eq!(got.weights.ncols(), want[0].len(), "{}", case.name);
+        assert_eq!(got.weights.n_rows(), n, "{}", case.name);
+        assert_eq!(got.weights.n_columns(), want[0].len(), "{}", case.name);
         let bound = 2.0 * (3.0 * n as f64 + 4.0) * eps;
         let mut worst_here = 0.0f64;
         for (i, row) in want.iter().enumerate() {
             for (j, &w) in row.iter().enumerate() {
-                let g = got.weights[(i, j)];
+                let g = got.weights.get(i, j).unwrap();
                 if w == 0.0 {
                     assert!(g == 0.0, "{}: weight ({i},{j}) is {g}, R has 0", case.name);
                 } else {
@@ -206,8 +206,8 @@ fn rttright_against_survival() {
         // The weights of a stratum add to its total, so a weighted mean of a
         // constant is the constant, at every time.
         if case.times.is_some() && !case.rhs.contains("strata") && case.renorm.unwrap_or(true) {
-            for j in 0..got.weights.ncols() {
-                let sum: f64 = (0..n).map(|i| got.weights[(i, j)]).sum();
+            for j in 0..got.weights.n_columns() {
+                let sum: f64 = (0..n).map(|i| got.weights.get(i, j).unwrap()).sum();
                 assert!(sum.is_finite());
             }
         }

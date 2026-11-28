@@ -2114,7 +2114,7 @@ fn control_sampling_and_clones_refuse_bad_columns() {
                 },
                 ControlRule::EventFree,
                 1,
-                7,
+                epistat_core::Seed(7),
             )
             .map(|_| ())
         })
@@ -2137,7 +2137,7 @@ fn control_sampling_and_clones_refuse_bad_columns() {
                 },
                 ControlRule::EventFree,
                 1,
-                7,
+                epistat_core::Seed(7),
             )
             .map(|_| ())
         })
