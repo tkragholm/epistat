@@ -1,12 +1,16 @@
 //! `Matched`'s tables, weights, effective sample sizes, summary and output,
-//! on a risk set small enough to check by hand.
+//! on a risk set small enough to check by hand, and the bridges to and from
+//! the engine's outcome.
 
 mod common;
 
 use common::{cohort, door_cohort, two_pass_options};
 use epistat_core::Classify;
 use epistat_matching::risk_set::{self, ControlReuse, Options, PassSeeds, Ratio};
-use epistat_matching::{Col, Error, MatchKind, Matched, RiskSetCohort, Role};
+use epistat_matching::{
+    Col, Error, MatchKind, MatchOutcome, MatchWeightMethod, Matched, RiskSetCohort, Role,
+    match_weights_from_pairs, pair_weights_from_pairs,
+};
 
 /// Three cases, "a" indexed on day 800, "b" on day 900 and "p3" on day
 /// 1000, and six others, so that with a ratio of up to 2 each case gets two
@@ -288,6 +292,10 @@ fn too_few_labels_or_a_failing_writer_is_an_error() {
         matched.to_outcome(0, &["a"]),
         Err(Error::TooFewLabels { .. })
     ));
+    assert!(matches!(
+        matched.to_unit_weight_table(&["a"]),
+        Err(Error::TooFewLabels { .. })
+    ));
 
     let (ids, _) = small();
     let error = matched
@@ -349,5 +357,82 @@ fn the_tables_become_arrow_record_batches_with_the_label_type() {
     assert!(matches!(
         matched.unit_table().to_record_batch(&short),
         Err(Error::TooFewLabels { .. })
+    ));
+}
+
+#[test]
+fn an_engine_outcome_bridges_to_matched_and_back() {
+    let people = cohort(2_000, 120, 20, 9);
+    let ids: Vec<&str> = people.iter().map(|p| p.id.as_str()).collect();
+    let options = two_pass_options(9, false, PassSeeds::Legacy);
+    let door =
+        risk_set::match_cases(&door_cohort(&people, true, false), &options).expect("a valid match");
+    let outcomes: Vec<MatchOutcome> = (0..2)
+        .map(|pass| door.to_outcome(pass, &ids).expect("labels").expect("ran"))
+        .collect();
+    let bridged = Matched::from_outcomes(
+        &[("municipality", &outcomes[0]), ("region", &outcomes[1])],
+        &ids,
+    )
+    .expect("a valid bridge");
+    assert_eq!(
+        bridged.pair_table(),
+        door.pair_table().map(|mut pairs| {
+            pairs.index_day = None;
+            pairs
+        })
+    );
+    assert_eq!(bridged.unit_table(), door.unit_table());
+    assert_eq!(
+        bridged
+            .effective_sample_size(Role::Control)
+            .map(f64::to_bits),
+        door.effective_sample_size(Role::Control).map(f64::to_bits)
+    );
+    assert_eq!(bridged.n_focal(), door.n_focal());
+    assert_eq!(bridged.passes()[1].seed, None);
+    if bridged.passes()[1].unmatched > 0 {
+        assert!(bridged.to_string().contains("not named by the outcome"));
+    }
+    for (pass, outcome) in outcomes.iter().enumerate() {
+        assert_eq!(
+            format!("{:?}", bridged.to_outcome(pass, &ids).expect("labels")),
+            format!("{:?}", Some(outcome))
+        );
+    }
+
+    // The engine's weight tables of the pairs, row for row and bit for bit.
+    let pairs: Vec<_> = outcomes
+        .iter()
+        .flat_map(|outcome| outcome.pairs.clone())
+        .collect();
+    let method = MatchWeightMethod::CaseUnitControlFractional;
+    assert_eq!(
+        bridged.to_unit_weight_table(&ids).expect("labels"),
+        match_weights_from_pairs(&pairs, method).to_table()
+    );
+    assert_eq!(
+        bridged.to_pair_weight_table(&ids).expect("labels"),
+        pair_weights_from_pairs(&pairs, method).to_table()
+    );
+}
+
+#[test]
+fn a_bridge_refuses_ids_it_cannot_place() {
+    let pairs = vec![epistat_matching::MatchedPair::new("a", "zz")];
+    let outcome = MatchOutcome::from_pairs(pairs, epistat_core::Estimand::Att);
+    assert_eq!(
+        Matched::from_outcome(&outcome, &["a", "b"]).expect_err("zz"),
+        Error::UnknownControl {
+            id: "zz".to_string()
+        }
+    );
+    assert!(matches!(
+        Matched::from_outcome(&outcome, &["b", "zz"]),
+        Err(Error::UnknownCase { .. })
+    ));
+    assert!(matches!(
+        Matched::from_outcome(&outcome, &["a", "zz", "a"]),
+        Err(Error::DuplicateIdRows { .. })
     ));
 }

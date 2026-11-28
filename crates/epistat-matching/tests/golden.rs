@@ -108,7 +108,8 @@ fn sparse_strata_many_municipalities() {
 /// the same pairs in the same order (the weight hashes) and the same counts
 /// and diagnostics (the outcome hashes). The door's unit weights, summed
 /// over every pass's sets, are the engine's tables of all the pairs, and
-/// its effective sample sizes those a caller summed from them.
+/// its effective sample sizes those a caller summed from them; for one
+/// pass the door's own weight tables give the recorded weight hash.
 fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64, u64)]) {
     let ids: Vec<&str> = people.iter().map(|p| p.id.as_str()).collect();
     let mut all = Vec::new();
@@ -131,6 +132,16 @@ fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64
     }
     let method = MatchWeightMethod::CaseUnitControlFractional;
     let unit = match_weights_from_pairs(&all, method).to_table();
+    let pair = pair_weights_from_pairs(&all, method).to_table();
+    let door_unit = matched.to_unit_weight_table(&ids).expect("a label per row");
+    let door_pair = matched.to_pair_weight_table(&ids).expect("a label per row");
+    assert_eq!(door_unit, unit, "{name}");
+    assert_eq!(door_pair, pair, "{name}");
+    if let [(_, weights)] = expected {
+        let debug =
+            common::golden_weights_debug(&format!("{door_unit:?}"), &format!("{door_pair:?}"));
+        assert_eq!(fnv(&debug), *weights, "{name}, the door's weight tables");
+    }
     let ess = |role: Option<UnitRole>| {
         epistat_stats::weighted::effective_sample_size(
             &unit
