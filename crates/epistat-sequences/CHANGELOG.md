@@ -27,6 +27,7 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 
 ### Added
 
+- `epistat_sequences::prelude`, a compiled example and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 - `OmCosts { substitution, indel }` in `f64`, built by `OmCosts::new`, `OmCosts::trate` (TraMineR's `TRATE`, the costs the fits derive) and `OmCosts::constant` (`CONSTANT`); `CondensedMatrix::optimal_matching(&set, &costs)` narrows them to the triangle's `f32` once.
 - `SequenceSet::costs()` returns the set's cost table.
 - `Alphabet` names the states: `Alphabet::new(labels)` refuses an empty, oversized or repeated alphabet (`sequences.duplicate_state`), `encode` turns labelled states into the ranks a `SequenceSet` holds (`sequences.unknown_state` for a label it does not know), and `decode`, `label` and `rank` turn ranks back into labels, as TraMineR's `seqdef(alphabet =, labels =)`.
