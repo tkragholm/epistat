@@ -1075,6 +1075,7 @@ mod tests {
         let b = column(&[1.0, 2.0]);
         let r = SolveOptions {
             max_condition: Some(1.0 / f64::EPSILON),
+            ..Default::default()
         };
         assert!(solve(near.as_ref(), b.as_ref(), &Attempt::SYMMETRIC).is_ok());
         assert!(matches!(
@@ -1087,6 +1088,7 @@ mod tests {
         assert_eq!(values(&plain.x), values(&checked.x));
         let bad = SolveOptions {
             max_condition: Some(0.5),
+            ..Default::default()
         };
         assert!(matches!(
             solve_with(fine.as_ref(), b.as_ref(), &Attempt::SYMMETRIC, &bad),

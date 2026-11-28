@@ -91,6 +91,7 @@ fn ssc(spec: &SscSpec) -> Ssc {
         } else {
             GDf::Conventional
         },
+        ..Ssc::new()
     }
 }
 
