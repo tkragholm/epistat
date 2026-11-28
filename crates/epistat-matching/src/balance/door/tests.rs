@@ -1,7 +1,7 @@
 use super::*;
-use crate::{DateCol, MatchedPair};
 use crate::risk_set::{self, ControlReuse, Ratio};
 use crate::treatment::{self, Distance, Mahalanobis, Method, Options};
+use crate::{DateCol, MatchedPair};
 
 fn close(got: Option<f64>, want: f64) -> bool {
     got.is_some_and(|got| (got - want).abs() < 1e-12)
