@@ -5,7 +5,7 @@
 //! reproduce it bit for bit. A test can then compare a kernel with a reference
 //! implementation draw for draw rather than only in distribution.
 //!
-//! One root [`Seed`] gives each bootstrap replicate its own stream, so a
+//! One root seed, `epistat_core::Seed`, gives each bootstrap replicate its own stream, so a
 //! replicate draws the same values whichever thread runs it:
 //!
 //! ```
