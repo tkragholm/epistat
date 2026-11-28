@@ -29,9 +29,10 @@
 )]
 
 use epistat_impute::{
-    Column, ImputeOptions, ImputeSpec, Incomplete, Method, Ties, impute, nelson_aalen,
+    Analysis, Column, Dfcom, ImputeOptions, ImputeSpec, Incomplete, Method, Seed, Ties, impute,
+    nelson_aalen,
 };
-use epistat_inference::pooling::{Pooled, dfcom_events, dfcom_residual};
+use epistat_inference::pooling::Pooled;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::{CoxOptions, fit};
@@ -95,7 +96,7 @@ fn linear_study(study: usize, method: &Method) -> (f64, bool) {
         &[missing, vec![false; n], vec![false; n]],
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[0] = Some(method.clone());
     let imputed = impute(
         &data,
@@ -103,14 +104,15 @@ fn linear_study(study: usize, method: &Method) -> (f64, bool) {
         &ImputeOptions {
             m: 10,
             max_iterations: 5,
+            ..ImputeOptions::default()
         },
-        7_000_001 + study as u64,
+        Seed(7_000_001 + study as u64),
     )
     .unwrap();
     let pooled = imputed
-        .pool(&data, Some(dfcom_residual(n, 3)), |c| {
+        .pool(Dfcom::residual(n, 3), |c| {
             let (coef, var) = common::lm(&[&c[0], &c[1]], &c[2]);
-            Ok::<_, std::convert::Infallible>((coef[1], var[1]))
+            Ok::<_, std::convert::Infallible>(Analysis::with_variance(coef[1], var[1]))
         })
         .unwrap();
     (pooled.estimate, covers(&pooled, truth))
@@ -219,7 +221,7 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
         ],
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[0] = Some(Method::Norm);
     spec.predictors[0] = if with_outcome { vec![1, 2, 3] } else { vec![1] };
     let imputed = impute(
@@ -228,17 +230,18 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
         &ImputeOptions {
             m: 10,
             max_iterations: 5,
+            ..ImputeOptions::default()
         },
-        9_000_001 + study as u64,
+        Seed(9_000_001 + study as u64),
     )
     .unwrap();
     let events = status.iter().filter(|&&s| s == 1).count();
     let pooled = imputed
-        .pool(&data, Some(dfcom_events(events, 2)), |c| {
+        .pool(Dfcom::events(events, 2), |c| {
             let surv = SurvData::builder(&time, &status).build()?;
             let x = Mat::from_fn(n, 2, |i, j| c[j][i]);
             let model = fit(&surv, x.as_ref(), &CoxOptions::default())?;
-            Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(Analysis::with_variance(
                 model.coefficients()[0].unwrap(),
                 model
                     .vcov(epistat_core::VarianceKind::ModelBased)?

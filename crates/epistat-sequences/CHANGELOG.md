@@ -6,6 +6,7 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 
 ### Breaking changes
 
+- `FitSettings` has a hidden field and `FitSettings::new(distance, k)`, with 10 restarts of at most 100 iterations, so a literal ends in `..FitSettings::new(distance, k)`; a new setting is then not a breaking change.
 - `Error` replaces `SequenceError`. The string variant `Invalid` is gone and the refusals have their own variants: `Ragged`, `NoRestarts`, `Types`, `NoPositiveWeight` and `UnknownDistance`. A panel without length or alphabet, and a panel of more than 2^32 sequences, are `Error::Input(InputError)` with the shared codes. Match on `Error` variants instead of the message.
 - Weights that are negative or not finite are refused with `Error::Input`. `null_sequences`, `transition_costs`, `substitution_costs` and the position-wise and optimal-matching fits checked only the number of weights before.
 - An undefined silhouette is `None`. `silhouette` returns `Result<Option<f64>, Error>` where it returned `f64`, which was `0.0` for fewer than two clusters or nothing to score. `Typology::silhouette` is an `Option<f64>`.
@@ -19,18 +20,28 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 - `Attempt` and `Agreement` are `#[non_exhaustive]`.
 - `best_attempt`, `rank_labels` and `weighted_average` are no longer public.
 - The minimum supported Rust version is 1.89.
+- Every seed is an `epistat_core::Seed`, so it cannot be passed where a count is meant: `Restarts::from_seed(Seed(seed), count)`, `Restarts::from_seeds(Vec<Seed>)`, `Restarts::seeds() -> &[Seed]`, and the `seed` arguments of `null_sequences`, `fit_typology` and `refit_agreements`. Wrap an integer as `Seed(20_381)`; the draws are unchanged.
+- `Distance` carries its costs: `Distance::DynamicHamming { costs }` and `Distance::OptimalMatching { costs }`, each `Costs::Derived` (from the weights of each fit, as before) or `Costs::Given`. `Distance::dynamic_hamming()`, `Distance::optimal_matching()` and `Distance::named` give the derived forms. `FitSettings` is no longer `Copy`, and `fit_typology`, `null_silhouettes` and `refit_agreements` take it by reference.
+- `fit_typology`, `null_silhouettes` and `refit_agreements` refuse a set that carries a cost table (`Error::CostsOnSet`, `sequences.costs_on_set`). They read costs from the distance only, and before they dropped the set's table without a word.
+- `Panel` is renamed `SequenceSet`, so that a prelude can hold it beside `epistat_core::Panel`, the person-period key. `Panel` remains as a deprecated alias for one release.
 
 ### Added
 
+- `OmCosts { substitution, indel }` in `f64`, built by `OmCosts::new`, `OmCosts::trate` (TraMineR's `TRATE`, the costs the fits derive) and `OmCosts::constant` (`CONSTANT`); `CondensedMatrix::optimal_matching(&set, &costs)` narrows them to the triangle's `f32` once.
+- `SequenceSet::costs()` returns the set's cost table.
+- `Alphabet` names the states: `Alphabet::new(labels)` refuses an empty, oversized or repeated alphabet (`sequences.duplicate_state`), `encode` turns labelled states into the ranks a `SequenceSet` holds (`sequences.unknown_state` for a label it does not know), and `decode`, `label` and `rank` turn ranks back into labels, as TraMineR's `seqdef(alphabet =, labels =)`.
+- Every error variant names its code in its first doc line.
 - `fit_typology(panel, weights, settings, seed)` derives the costs, fits and scores in one call and returns a `Typology` with the `Attempt` and the silhouette.
 - `Error` implements `Classify`, with kinds and stable `sequences.*` codes.
 
 ### Changed
 
+- Under optimal matching, `fit_typology` merges identical sequences with summed weights before it builds the triangle, so the triangle is quadratic in the distinct sequences rather than in the rows (800 MB became 1.3 MB for 20,000 people with 800 distinct sequences). Labels are given for every row, and a medoid is the first row of its sequence. A set without repeated sequences fits to the same bits; with repeats the fit is that of the merged sequences, and `k` above the number of distinct sequences is `Error::Types`.
 - K-medoids is fitted once over a distance trait, and eight-sequence blocks of equal length are aligned together, with the same results on any number of threads.
 
 ### Deprecated
 
+- `Panel` (use `SequenceSet`).
 - `SequenceError` (use `Error`). Deprecated items are removed in the next release that breaks the API.
 
 ### Fixed

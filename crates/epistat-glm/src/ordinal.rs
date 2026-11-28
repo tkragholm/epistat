@@ -236,6 +236,7 @@ impl Ordinal {
 /// A fitted cumulative link model.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct OrdinalFit {
     /// The link of the fit.
     pub link: OrdinalLink,
@@ -269,9 +270,30 @@ pub struct OrdinalFit {
     /// The number of rows for which some category has a negative
     /// probability, which can happen in the partial model only.
     pub ordering_violations: usize,
+    /// The names of the columns of `x`.
+    pub(crate) names: Vec<String>,
+    /// The rows of the data.
+    pub(crate) n_rows: usize,
 }
 
 impl OrdinalFit {
+    /// The fit, if it converged; one that stopped at its iteration limit is
+    /// otherwise returned with `converged` false.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+
     /// The standard errors of all parameters in the order of
     /// [`covariance`](Self::covariance), `None` for an aliased coefficient.
     #[must_use]
@@ -825,6 +847,8 @@ impl Ordinal {
             converged,
             fitted_at_boundary: boundary(&spec, &theta),
             ordering_violations: violations,
+            names: crate::tidy::names_of(data.names(), p_in),
+            n_rows: data.x().nrows(),
         })
     }
 

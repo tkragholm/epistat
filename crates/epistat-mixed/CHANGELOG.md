@@ -12,6 +12,12 @@ First release of `epistat-mixed`: linear and generalised linear mixed models wit
 - `MixedData`: the data of both models as one checked view of the design, the response, the group of each row, and optionally a random-slope variable, prior weights and an offset.
 - `evaluate` on both models, for evaluation at given variance parameters.
 - `Error`, the one error of the crate, with the shared `InputError` for invalid input and a stable code for every variant through `Classify`.
+- Fits name their fixed effects `coefficients` and their covariance `covariance`, a `Covariance` in both models; a generalised fit whose Hessian is not positive definite has every entry `None`.
+- `Tidy` on `LmmFit` and `GlmmFit`: the fixed effects with Wald intervals on the normal reference, named by `MixedData`'s `.names(&[..])`, log odds or log rate ratios for the generalised model, and `glance` with the log likelihood, AIC and BIC counting the variance parameters, as `lme4`'s.
+- `require_converged` on both fits, which are `#[must_use]` with a message naming `convergence`, and `Error::NotConverged` (`mixed.not_converged`).
+- `LmmFit::mode(label)` and `GlmmFit::mode(label)`, the conditional modes of a group by its label.
+- `Nodes::{Laplace, Adaptive(k)}` in place of a bare number of quadrature nodes, and `Glmm::binomial()` and `Glmm::poisson()`, the two family and link pairs the model fits.
+- `MixedData` refuses a weight that is not positive when it is built, where `Lmm` refused it at the fit and `Glmm` took it.
 - `quadrature`: Gauss-Hermite rules for the standard normal density, as `lme4::GHrule`.
 - Results do not depend on the number of threads.
 - Not included: several grouping factors, nested or crossed random effects, random slopes in generalised models, other families and links, and standard errors of the variance components of linear models.

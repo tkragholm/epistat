@@ -192,8 +192,9 @@
 //! # Ridge
 //!
 //! `ridge` is added to the diagonal of `X'WX` for every coefficient but the first.
-//! The first column of `X` is taken to be the intercept, which is not penalised.
-//! The default is 0, which is R's fit. The covariance above includes the ridge,
+//! The first column of `X` is taken to be the intercept, which is not penalised,
+//! so a nonzero ridge refuses a design whose first column is not constant with
+//! [`Error::NotIntercept`]. The default is 0, which is R's fit. The covariance above includes the ridge,
 //! so with a nonzero ridge it is the covariance of the penalised normal
 //! equations and not `φ (X'WX)⁻¹`.
 //!
@@ -237,7 +238,7 @@
 //!    inner products, triangular inversion and the Cholesky factorisation.
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
-use epistat_core::Covariance;
+use epistat_core::{Covariance, WeightKind};
 use epistat_linalg::design::select_columns;
 use epistat_linalg::{Attempt, Factor, weighted_gram, xtv};
 use epistat_linalg::{Mat, MatRef};
@@ -262,7 +263,8 @@ pub struct Glm {
     /// R's `maxit`.
     pub max_iterations: usize,
     /// Added to the diagonal of `X'WX` for every coefficient but the first,
-    /// which is 0 in R.
+    /// which is 0 in R. The first column is then the intercept and must be
+    /// constant.
     pub ridge: f64,
 }
 
@@ -281,8 +283,14 @@ impl Glm {
 }
 
 /// A fitted model.
+///
+/// A fit that stopped at its iteration limit is returned with `converged`
+/// false, as R's `glm` returns one with a warning;
+/// [`require_converged`](Self::require_converged) turns it into an error.
+/// [`Tidy`](epistat_core::Tidy) gives the coefficient table.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct Fit {
     /// The coefficients, `None` for an aliased column, as R reports `NA`.
     pub coefficients: Vec<Option<f64>>,
@@ -290,7 +298,8 @@ pub struct Fit {
     pub rank: usize,
     /// The number of rows with positive prior weight less the rank, the
     /// degrees of freedom of the t distribution of a coefficient when the
-    /// dispersion is estimated.
+    /// dispersion is estimated; under frequency weights the sum of the
+    /// weights less the rank.
     pub residual_df: usize,
     /// The fitted means.
     pub fitted: Vec<f64>,
@@ -313,8 +322,21 @@ pub struct Fit {
     /// `dispersion * (X'WX + ridge)^-1`, the ridge on every diagonal entry
     /// but the first, with the last iteration's weights, as R's
     /// `summary.glm` computes it, `p x p`. The rows and columns of aliased
-    /// coefficients are `None`, and so is every entry when the dispersion is.
+    /// coefficients are `None`, and so is every entry when the dispersion is
+    /// or the weights are sampling weights, whose standard errors are those
+    /// of [`Fit::sandwich`].
     pub covariance: Covariance,
+    /// The model that was fitted.
+    model: Glm,
+    /// The names of the columns of the design, when the data had them.
+    names: Option<Vec<String>>,
+    /// The rows with a positive prior weight.
+    n_used: usize,
+    /// What the weights of the data meant.
+    weight_kind: WeightKind,
+    /// The inverse information times the dispersion, where `covariance` is
+    /// undefined because the weights are sampling weights.
+    bread: Option<Covariance>,
 }
 
 impl Fit {
@@ -349,6 +371,121 @@ impl Fit {
             .map(|(column, c)| c.ok_or(Error::Aliased { column }))
             .collect()
     }
+
+    /// The fit, if it converged, as R's `glm` warns when it does not; a fit
+    /// that stopped at its iteration limit is otherwise returned as `Ok`
+    /// with [`converged`](Self::converged) false.
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link};
+    /// use epistat_linalg::Mat;
+    ///
+    /// let x = Mat::from_fn(6, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+    /// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?.require_converged()?;
+    /// assert!(fit.converged);
+    /// # Ok::<(), epistat_glm::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+
+    /// The family and link that were fitted, with the controls of the fit.
+    #[must_use]
+    pub const fn model(&self) -> &Glm {
+        &self.model
+    }
+
+    /// The name of each coefficient: the data's column names, or `x0`, `x1`,
+    /// ... when the data had none.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        self.names.clone().unwrap_or_else(|| {
+            epistat_core::Coefficients::positional_names(self.coefficients.len())
+        })
+    }
+
+    /// The position of the coefficient named `name`, as
+    /// [`names`](Self::names) gives the names.
+    #[must_use]
+    pub fn position(&self, name: &str) -> Option<usize> {
+        match &self.names {
+            Some(names) => names.iter().position(|n| n == name),
+            None => name
+                .strip_prefix('x')
+                .and_then(|k| k.parse::<usize>().ok())
+                .filter(|&k| k < self.coefficients.len() && name == format!("x{k}")),
+        }
+    }
+
+    /// The coefficient named `name`, `None` when no column has that name or
+    /// the column is aliased.
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    ///
+    /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0];
+    /// let x = from_columns(&[&age], true)?;
+    /// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y)
+    ///     .names(&["(Intercept)", "age"])
+    ///     .build()?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+    /// assert_eq!(fit.coefficient("age"), fit.coefficients[1]);
+    /// assert_eq!(fit.coefficient("sex"), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn coefficient(&self, name: &str) -> Option<f64> {
+        self.position(name).and_then(|j| self.coefficients[j])
+    }
+
+    /// The rows that entered the fit, those with a positive prior weight.
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
+    /// What the weights of the fit's data meant.
+    #[must_use]
+    pub const fn weight_kind(&self) -> WeightKind {
+        self.weight_kind
+    }
+
+    /// The model-based covariance the sandwich is formed from: `covariance`,
+    /// or under sampling weights the one kept in its place.
+    pub(crate) fn information_covariance(&self) -> &Covariance {
+        self.bread.as_ref().unwrap_or(&self.covariance)
+    }
+}
+
+/// The number of rows `rows` stands for, a whole number of at least 0 by the
+/// checks of the weights.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a count of rows or a sum of whole frequency weights"
+)]
+const fn whole_rows(rows: f64) -> usize {
+    rows as usize
+}
+
+/// Whether every entry of column `j` of `x` equals the first.
+#[expect(clippy::float_cmp, reason = "an intercept column is exactly constant")]
+pub(crate) fn constant(x: MatRef<'_, f64>, j: usize) -> bool {
+    (0..x.nrows()).all(|i| x[(i, j)] == x[(0, j)])
 }
 
 /// The covariance with the row-major `values`, an entry that is not finite
@@ -376,7 +513,10 @@ impl Glm {
     /// # Errors
     ///
     /// [`Error::Input`] for a tolerance that is not positive and finite or a
-    /// family parameter outside its range, [`Error::Response`] for a response
+    /// family parameter outside its range, [`Error::Unsupported`] for a link
+    /// the family does not take (see [`Family::supports`]),
+    /// [`Error::NotIntercept`] for a ridge with a first column that is not
+    /// constant, [`Error::Response`] for a response
     /// outside the family's support, [`Error::NoValidStart`] and
     /// [`Error::StepHalving`] when the iteration leaves the family's domain,
     /// and [`Error::Design`] and [`Error::Solve`] when the normal equations
@@ -387,6 +527,10 @@ impl Glm {
         let (n, p) = (x.nrows(), x.ncols());
         crate::error::tolerance("tolerance", self.tolerance)?;
         self.family.check()?;
+        self.family.check_link(self.link)?;
+        if self.ridge != 0.0 && p > 0 && !constant(x, 0) {
+            return Err(Error::NotIntercept { column: 0 });
+        }
         if let Some((row, &value)) = y
             .iter()
             .enumerate()
@@ -522,13 +666,20 @@ impl Glm {
         }
 
         let used = (0..n).filter(|&i| weight(i) > 0.0).count();
+        // The rows the data stand for: under frequency weights each row
+        // counts its weight times, a whole number the weights have checked.
+        let kind = data.weight_kind();
+        let represented = match (kind, weights) {
+            (WeightKind::Frequency, Some(w)) => w.iter().sum::<f64>(),
+            _ => used as f64,
+        };
         let columns: Vec<usize> = active
             .as_ref()
             .map_or_else(|| (0..p).collect(), |(columns, _)| columns.clone());
         let rank = columns.len();
         let dispersion = if family.fixed_dispersion() {
             Some(1.0)
-        } else if used > rank {
+        } else if represented > rank as f64 {
             // As summary.glm: the working weights of the last iteration times
             // the working residuals at the final mean, formed in parallel and
             // added in row order over the rows with a positive weight.
@@ -542,7 +693,7 @@ impl Glm {
                 .filter(|&i| last_weights[i] > 0.0)
                 .map(|i| z[i])
                 .sum();
-            Some(pearson / (used as f64 - rank as f64))
+            Some(pearson / (represented - rank as f64))
         } else {
             None
         };
@@ -556,14 +707,22 @@ impl Glm {
                 }
             }
         }
-        let covariance = covariance(p, values)?;
+        let mut covariance = covariance(p, values)?;
+        // Under sampling weights the inverse information is no variance of
+        // the coefficients; it is kept as the bread of the sandwich only.
+        let bread = if kind == WeightKind::Sampling {
+            let undefined = Covariance::new(p, vec![None; p * p])?;
+            Some(std::mem::replace(&mut covariance, undefined))
+        } else {
+            None
+        };
         let coefficients = (0..p)
             .map(|j| columns.contains(&j).then_some(beta[j]))
             .collect();
         Ok(Fit {
             coefficients,
             rank,
-            residual_df: used.saturating_sub(rank),
+            residual_df: whole_rows(represented).saturating_sub(rank),
             fitted: mu,
             linear_predictor: eta,
             deviance: current_deviance,
@@ -573,6 +732,13 @@ impl Glm {
             working_weights: last_weights,
             dispersion,
             covariance,
+            model: *self,
+            names: data
+                .names()
+                .map(|names| names.iter().map(|&n| n.to_owned()).collect()),
+            n_used: used,
+            weight_kind: kind,
+            bread,
         })
     }
 
@@ -1201,6 +1367,34 @@ mod tests {
         .fit5(x.as_ref(), &y, None, None, None)
         .unwrap();
         assert!(ridged.coefficients[1].unwrap().abs() < plain.coefficients[1].unwrap().abs());
+    }
+
+    #[test]
+    fn a_ridge_needs_a_constant_first_column() {
+        let (x, y) = data();
+        let swapped = Mat::from_fn(x.nrows(), 2, |i, j| x[(i, 1 - j)]);
+        let ridged = Glm {
+            ridge: 50.0,
+            ..Glm::new(Family::Gaussian, Link::Identity)
+        };
+        assert_eq!(
+            ridged.fit5(swapped.as_ref(), &y, None, None, None).err(),
+            Some(Error::NotIntercept { column: 0 })
+        );
+    }
+
+    #[test]
+    fn a_family_refuses_the_links_of_a_probability_for_a_count() {
+        let (x, y) = data();
+        for family in [Family::Poisson, Family::Gamma, Family::QuasiPoisson] {
+            for link in [Link::Logit, Link::Probit, Link::Cloglog] {
+                assert!(matches!(
+                    Glm::new(family, link).fit5(x.as_ref(), &y, None, None, None),
+                    Err(Error::Unsupported { .. })
+                ));
+            }
+            assert!(family.supports(family.canonical_link()));
+        }
     }
 
     #[test]
