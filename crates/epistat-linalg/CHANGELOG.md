@@ -27,6 +27,7 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 - `design::from_columns`, a design matrix from columns.
 - `weight_error`, which says what is wrong with a weight vector.
 - Re-exports of faer's `Col` and `Par`.
+- A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
 
 ### Deprecated
 

@@ -13,3 +13,15 @@ faer's AVX-512 kernels are left off, so results do not depend on which other
 crates are built alongside. A program that wants them on x86 can turn on
 faer's `nightly` feature in its own manifest. Results then differ in the last
 bits on a machine with AVX-512.
+
+```rust
+use epistat_linalg::{Attempt, mat, solve};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let a = mat![[4.0, 1.0], [1.0, 3.0]];
+    let b = mat![[1.0], [2.0]];
+    let solution = solve(a.as_ref(), b.as_ref(), &Attempt::SYMMETRIC)?;
+    println!("x = {:?}, by {:?}", [solution.x[(0, 0)], solution.x[(1, 0)]], solution.method);
+    Ok(())
+}
+```
