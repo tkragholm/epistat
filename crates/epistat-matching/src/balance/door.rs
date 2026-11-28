@@ -22,24 +22,24 @@
 //! 3. Stuart EA, Green KM. Using full matching to estimate causal effects in
 //!    nonexperimental studies. Developmental Psychology 2008;44:395-406.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::io::Write;
 
 use epistat_core::Extensible;
 use serde::{Deserialize, Serialize};
 
-use super::report::balance_summary;
+use super::report::{RecordWeights, balance_summary_by_position};
 use crate::cohort::{Cohort, CohortRow};
 use crate::matched::{DataKey, MatchKind, Matched, Role, Unmatched, csv_field, write_lines};
-use crate::matching::{CovariateRecord, MatchingRecord, UnitWeightSet};
+use crate::matching::{CovariateRecord, MatchingRecord};
 use crate::treatment::Covariates;
 use crate::types::{
-    BalanceReportOptions, CovariateRef, CovariateValue, Estimand, GroupSampleSizes, MatchedPair,
+    BalanceReportOptions, CovariateRef, CovariateValue, Estimand, GroupSampleSizes,
     NumericBalanceTransform, NumericImprovement, SampleSizeTable,
 };
 use crate::views::ColumnKind;
-use crate::{BalanceWeights, Error, RiskSetCohort, TreatmentData};
+use crate::{Error, RiskSetCohort, TreatmentData};
 
 /// The options of [`Matched::balance`], the arguments of
 /// `summary.matchit()` and `bal.tab()`. Write the ones that differ from the
@@ -548,49 +548,90 @@ impl Matched {
         } else {
             Role::Treated
         };
-        let id = |row: u32| rows[row as usize].id().to_string();
-        let mut case_weights = BTreeMap::new();
-        let mut control_weights = BTreeMap::new();
+        // The weights are summed by row, in the order of the units, and read
+        // by position, so no identifier is looked up.
+        let n_rows = rows.len();
+        let mut first_weight = vec![0.0; n_rows];
+        let mut second_weight = vec![0.0; n_rows];
         for unit in self.unit_rows() {
             let weights = if unit.role == first_role {
-                &mut case_weights
+                &mut first_weight
             } else {
-                &mut control_weights
+                &mut second_weight
             };
-            *weights.entry(id(unit.row)).or_insert(0.0) += unit.weight;
+            weights[unit.row as usize] += unit.weight;
         }
+        let sampling = self.sampling_weights();
+        check_weights(&rows, &first_weight, &second_weight, sampling)?;
         let estimand = match self.estimand().requested {
             Estimand::Atc if !view.everyone_second => Estimand::Atc,
             Estimand::Ate if !view.everyone_second => Estimand::Ate,
             _ => Estimand::Att,
         };
-        let mut weights =
-            BalanceWeights::new(estimand, UnitWeightSet::new(case_weights, control_weights));
-        if let Some(sampling) = self.sampling_weights() {
-            weights = weights.with_sampling_weights(
-                (0_u32..)
-                    .zip(sampling)
-                    .map(|(row, &weight)| (id(row), weight))
-                    .collect(),
-            );
-        }
-        let discarded = self
+        let mut discarded = Vec::new();
+        for row in self
             .unmatched()
             .iter()
             .filter(|unit| unit.reason == Unmatched::Discarded)
             .map(|unit| unit.row)
-            .chain(self.other_discarded_rows().iter().copied());
-        weights = weights.with_discarded(discarded.map(id));
+            .chain(self.other_discarded_rows().iter().copied())
+        {
+            if discarded.is_empty() {
+                discarded = vec![false; n_rows];
+            }
+            discarded[row as usize] = true;
+        }
         let pair_distances = options
             .pair_distance
             .unwrap_or(self.kind() != MatchKind::Selection && !self.score_subclasses());
-        if pair_distances {
-            weights = weights.with_pairs(self.balance_pairs(first_role, &id));
-        }
-        let summary = balance_summary(
+        let pairs = if pair_distances {
+            let mut first_at = vec![usize::MAX; n_rows];
+            let mut second_at = vec![usize::MAX; n_rows];
+            for (at, record) in first.iter().enumerate() {
+                first_at[record.row.index()] = at;
+            }
+            for (at, record) in second.iter().enumerate() {
+                second_at[record.row.index()] = first.len() + at;
+            }
+            self.balance_pairs(first_role)
+                .into_iter()
+                .filter_map(|(a, b)| {
+                    let (a, b) = (first_at[a as usize], second_at[b as usize]);
+                    (a != usize::MAX && b != usize::MAX).then_some((a, b))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let by_record = |records: &[Selected<'_>], values: &[f64]| -> Vec<f64> {
+            records
+                .iter()
+                .map(|record| values[record.row.index()])
+                .collect()
+        };
+        let flags = |records: &[Selected<'_>]| -> Vec<bool> {
+            if discarded.is_empty() {
+                return Vec::new();
+            }
+            records
+                .iter()
+                .map(|record| discarded[record.row.index()])
+                .collect()
+        };
+        let weights = RecordWeights {
+            estimand,
+            case_matching: by_record(&first, &first_weight),
+            control_matching: by_record(&second, &second_weight),
+            sampling: sampling
+                .map(|sampling| (by_record(&first, sampling), by_record(&second, sampling))),
+            case_discarded: flags(&first),
+            control_discarded: flags(&second),
+            pairs,
+        };
+        let summary = balance_summary_by_position(
             &first,
             &second,
-            &weights,
+            weights,
             &BalanceReportOptions {
                 numeric_transforms: options.terms,
                 ..BalanceReportOptions::default()
@@ -639,17 +680,17 @@ impl Matched {
         Ok(())
     }
 
-    /// The pairs of the pair distances, each as the first group's unit and
-    /// the second's: every set's focal unit with each of its controls, and
-    /// in a subclass or stratum every unit of the first group with every
-    /// unit of the second.
-    fn balance_pairs(&self, first_role: Role, id: &impl Fn(u32) -> String) -> Vec<MatchedPair> {
+    /// The pairs of the pair distances, each as the rows of the first
+    /// group's unit and the second's: every set's focal unit with each of
+    /// its controls, and in a subclass or stratum every unit of the first
+    /// group with every unit of the second.
+    fn balance_pairs(&self, first_role: Role) -> Vec<(u32, u32)> {
         let focal_first = self.focal_role() == first_role;
         let pair = |focal: u32, other: u32| {
             if focal_first {
-                MatchedPair::new(id(focal), id(other))
+                (focal, other)
             } else {
-                MatchedPair::new(id(other), id(focal))
+                (other, focal)
             }
         };
         match self.kind() {
@@ -670,6 +711,35 @@ impl Matched {
                 .map(|(focal, other)| pair(focal, other))
                 .collect(),
         }
+    }
+}
+
+/// Refuses a weight that is negative or not finite, as
+/// [`BalanceWeights::validate`](crate::BalanceWeights::validate) does: the one of the unit whose id sorts
+/// first, a matching weight of the first group before one of the second and
+/// a sampling weight last.
+fn check_weights(
+    rows: &[Selected<'_>],
+    first: &[f64],
+    second: &[f64],
+    sampling: Option<&[f64]>,
+) -> Result<(), Error> {
+    let bad = |weight: f64| !weight.is_finite() || weight < 0.0;
+    let mut found: Vec<(&str, f64)> = first
+        .iter()
+        .chain(second)
+        .chain(sampling.into_iter().flatten())
+        .enumerate()
+        .filter(|(_, weight)| bad(**weight))
+        .map(|(at, weight)| (rows[at % rows.len()].id(), *weight))
+        .collect();
+    found.sort_by(|left, right| left.0.cmp(right.0));
+    match found.first() {
+        Some((id, weight)) => Err(Error::InvalidWeight {
+            id: (*id).to_string(),
+            weight: *weight,
+        }),
+        None => Ok(()),
     }
 }
 

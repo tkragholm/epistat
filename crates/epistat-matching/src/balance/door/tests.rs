@@ -1,5 +1,5 @@
 use super::*;
-use crate::DateCol;
+use crate::{DateCol, MatchedPair};
 use crate::risk_set::{self, ControlReuse, Ratio};
 use crate::treatment::{self, Distance, Mahalanobis, Method, Options};
 
