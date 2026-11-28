@@ -685,6 +685,10 @@ fn dropped_only_outcome<R: MatchingRecord>(
 
 use super::to_f64;
 
+#[expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;

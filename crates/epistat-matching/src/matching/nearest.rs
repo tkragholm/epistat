@@ -1977,6 +1977,10 @@ pub(crate) fn match_nearest<R: MatchingRecord, G: ConstraintGroup<R> + ?Sized>(
     )
 }
 
+#[expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2063,7 +2067,7 @@ mod tests {
     /// scan chunk, so the scan is split.
     #[test]
     fn vector_searches_equal_the_pair_by_pair_scan() {
-        use crate::prelude::*;
+        use crate::{MatchSpec, SpecInput, run_spec};
         use std::sync::Mutex;
         use std::sync::atomic::Ordering;
         static SERIAL: Mutex<()> = Mutex::new(());

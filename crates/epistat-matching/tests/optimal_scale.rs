@@ -5,7 +5,7 @@
 //! 0.02, which leaves a few hundred candidates per anchor.
 
 use chrono::NaiveDate;
-use epistat_matching::prelude::*;
+use epistat_matching::BaseRecord;
 use epistat_matching::{DistanceCaliper, DistanceConfig, MatchingCriteria};
 use epistat_matching::{FullMatchConfig, OptimalRequest, match_full, match_optimal};
 use rapidhash::RapidHashMap;

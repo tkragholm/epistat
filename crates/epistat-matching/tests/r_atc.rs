@@ -33,6 +33,11 @@
 //! 1e-12. The differences are means and standard deviations of up to 614
 //! values and are compared to 1e-10 relative.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

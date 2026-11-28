@@ -27,6 +27,11 @@
 //! selection, as one call of `run_spec`. Reading the file and building the
 //! records are not.
 
+#![expect(
+    deprecated,
+    reason = "the benchmark times the deprecated items until they are removed"
+)]
+
 #[path = "../tests/common/trial_panel.rs"]
 mod trial_panel;
 use chrono::{Days, NaiveDate};
@@ -42,7 +47,6 @@ use epistat_matching::imputation::{
 };
 use epistat_matching::multigroup::{VectorMatchSpec, vector_match};
 use epistat_matching::output::{MatchDataOptions, Units, get_matches, match_data};
-use epistat_matching::prelude::*;
 use epistat_matching::sensitivity::{
     MScore, WilcoxonDistribution, hodges_lehmann_bounds, m_statistic_bounds, matched_sets,
     wilcoxon_bounds,
@@ -59,6 +63,9 @@ use epistat_matching::{
     prepare_propensity_distance_config,
 };
 use epistat_matching::{Cohort, CohortRow};
+use epistat_matching::{
+    MatchOutcome, MatchSpec, MatchingRecord, RoleTransitionRecord, SpecInput, run_spec,
+};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, Write as _};

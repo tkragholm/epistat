@@ -13,6 +13,11 @@
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_matching::{

@@ -6,9 +6,9 @@
 //! The units are enough to pass the sizes at which the candidate pool is sorted
 //! on the rayon pool and the anchors are searched together.
 
-use epistat_matching::prelude::*;
 use epistat_matching::{BaseRecord, ScoreTable};
 use epistat_matching::{DistanceConfig, MatchOrder};
+use epistat_matching::{MatchJob, MatchRatio, MatchedPair, MatchingRecord};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 use rapidhash::RapidHashMap;
 

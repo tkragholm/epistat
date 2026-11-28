@@ -2196,7 +2196,7 @@ fn balance_table(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::prelude::*;
+    use crate::{BaseRecord, Error, MatchingRecord};
     use crate::{DistanceCaliper, DistanceConfig, MatchingCriteria};
     use chrono::NaiveDate;
     use rapidhash::RapidHashMap;

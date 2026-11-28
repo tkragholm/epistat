@@ -27,6 +27,11 @@
 //!    for parametric causal inference. Journal of Statistical Software
 //!    2011;42(8).
 
+#![expect(
+    deprecated,
+    reason = "the twins of the door tables are deprecated and work for one more release"
+)]
+
 use crate::Error;
 use crate::matching::has_subclass_weights;
 use crate::matching::to_f64;
@@ -196,6 +201,7 @@ impl MatchMatrix {
 ///
 /// [`Error::UnknownCase`] when a pair's case is not an case in
 /// `units`.
+#[deprecated(since = "0.3.0", note = "use Matched::match_matrix")]
 pub fn match_matrix(
     outcome: &MatchOutcome,
     units: &Units,
@@ -636,6 +642,7 @@ fn check_column(column: &'static str, units: &Units, length: usize) -> Result<()
 /// [`Error::ColumnLength`] when a column is not as long as `units`,
 /// [`Error::InvalidWeight`] for a weight that is NaN, infinite or
 /// negative, and [`Error::NoFixedRoles`] for units with no fixed group.
+#[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
 pub fn match_data_from_weights(
     weights: &[f64],
     pair: &[Option<usize>],
@@ -718,6 +725,7 @@ pub fn match_data_from_weights(
 /// [`Error::InvalidWeight`] for a selected unit whose weight is NaN,
 /// infinite or negative, and [`Error::NoFixedRoles`] for units with no
 /// fixed group.
+#[deprecated(since = "0.3.0", note = "use Matched::long_table")]
 pub fn get_matches_from_pairs(
     pair: &[Option<usize>],
     weights: &[f64],
@@ -810,6 +818,10 @@ fn sorted_pairs<'a, V>(entries: impl Iterator<Item = (&'a str, V)>) -> (Vec<&'a 
 impl SubclassedUnits {
     /// The subclass of each kept unit, sorted by id.
     #[must_use]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use Matched::unit_table, whose subclass column holds the assignments"
+    )]
     pub fn assignments_sorted(&self) -> (Vec<&str>, Vec<usize>) {
         sorted_pairs(self.assignments())
     }
@@ -817,6 +829,7 @@ impl SubclassedUnits {
     /// The weights of the kept units for an estimand, sorted by id, or `None`
     /// for an estimand other than the ATT, the ATC and the ATE.
     #[must_use]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
     pub fn weights_sorted(&self, estimand: Estimand) -> Option<(Vec<&str>, Vec<f64>)> {
         if !has_subclass_weights(estimand) {
             return None;
@@ -831,18 +844,21 @@ impl SubclassedUnits {
 
     /// The weights for the effect in the cases, sorted by id.
     #[must_use]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
     pub fn att_weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
         self.weights_sorted(Estimand::Att).unwrap_or_default()
     }
 
     /// The weights for the effect in the controls, sorted by id.
     #[must_use]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
     pub fn atc_weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
         self.weights_sorted(Estimand::Atc).unwrap_or_default()
     }
 
     /// The weights for the effect in the whole population, sorted by id.
     #[must_use]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
     pub fn ate_weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
         self.weights_sorted(Estimand::Ate).unwrap_or_default()
     }
@@ -965,12 +981,17 @@ impl SubclassedUnits {
 impl SubclassificationOutcome {
     /// The subclass of each retained unit, sorted by id.
     #[must_use]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use Matched::unit_table, whose subclass column holds the assignments"
+    )]
     pub fn assignments_sorted(&self) -> (Vec<&str>, Vec<usize>) {
         sorted_pairs(self.assignments())
     }
 
     /// The weight of each retained unit, sorted by id.
     #[must_use]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
     pub fn weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
         sorted_pairs(
             self.ids.iter().enumerate().filter_map(|(position, id)| {

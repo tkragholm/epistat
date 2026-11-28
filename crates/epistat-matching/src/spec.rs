@@ -1,5 +1,12 @@
 //! A match described as data, and one function that runs it.
 //!
+//! [`MatchSpec`] and [`run_spec`] are deprecated and are removed at the next
+//! release that breaks the API. The options of the two doors,
+//! [`treatment::Options`](crate::treatment::Options) and
+//! [`risk_set::Options`](crate::risk_set::Options), have the serde form a
+//! binding reads, and [`treatment::match_groups`](crate::treatment::match_groups)
+//! and [`risk_set::match_cases`](crate::risk_set::match_cases) run them.
+//!
 //! [`MatchJob`] changes its type with every strategy and
 //! constraint added, which suits Rust and not a caller that reads its options
 //! at run time, such as a binding to R or Python. A [`MatchSpec`] names every
@@ -26,6 +33,11 @@
 //! 1. Ho DE, Imai K, King G, Stuart EA. MatchIt: nonparametric preprocessing
 //!    for parametric causal inference. Journal of Statistical Software
 //!    2011;42(8).
+
+#![expect(
+    deprecated,
+    reason = "the spec is deprecated in favour of the door and works for one more release, so its own code names its types"
+)]
 
 mod wiring;
 
@@ -772,6 +784,10 @@ impl Default for QuickSpec {
     clippy::struct_excessive_bools,
     reason = "each flag is one named option of matchit() or of the typed job"
 )]
+#[deprecated(
+    since = "0.3.0",
+    note = "use treatment::Options or risk_set::Options, which carry the serde form, with treatment::match_groups or risk_set::match_cases"
+)]
 pub struct MatchSpec {
     /// Standard or risk-set matching.
     pub mode: MatchMode,
@@ -959,6 +975,10 @@ impl Default for FullSpec {
 /// ```
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
+#[deprecated(
+    since = "0.3.0",
+    note = "use TreatmentData or RiskSetCohort with treatment::match_groups or risk_set::match_cases"
+)]
 pub enum SpecInput<'a, R> {
     /// Cases and controls, for [`MatchMode::Standard`].
     Standard {
@@ -983,6 +1003,10 @@ pub enum SpecInput<'a, R> {
 /// What a spec produced.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
+#[deprecated(
+    since = "0.3.0",
+    note = "use Matched, the result of treatment::match_groups and risk_set::match_cases"
+)]
 pub enum SpecOutput {
     /// Pairs of cases and controls.
     Pairs {
@@ -1640,7 +1664,7 @@ impl MatchSpec {
 }
 
 /// The propensity model of a propensity distance, from its spec.
-fn propensity_config(
+pub(crate) fn propensity_config(
     spec: &DistanceSpec,
     estimand: Estimand,
     seed: u64,
@@ -1740,12 +1764,12 @@ fn propensity_config(
 }
 
 /// The distance of a spec, built from the units, and the model behind it.
-struct BuiltDistance {
-    config: Option<DistanceConfig>,
-    propensity: Option<PropensityScoreEstimate>,
+pub(crate) struct BuiltDistance {
+    pub(crate) config: Option<DistanceConfig>,
+    pub(crate) propensity: Option<PropensityScoreEstimate>,
 }
 
-fn build_distance<R: CovariateRecord>(
+pub(crate) fn build_distance<R: CovariateRecord>(
     spec: &DistanceSpec,
     anchors: &[R],
     candidates: &[R],
@@ -2141,11 +2165,18 @@ where
 /// A [`Error`] when the spec is invalid, when the units are not those of
 /// the spec's mode, when a distance cannot be built from the covariates, or
 /// when exact matching cannot run.
+#[deprecated(
+    since = "0.3.0",
+    note = "use treatment::match_groups or risk_set::match_cases, whose options carry the serde form"
+)]
 pub fn run_spec<R>(spec: &MatchSpec, input: SpecInput<'_, R>) -> Result<SpecOutput, Error>
 where
     R: MatchingRecord + CovariateRecord,
 {
     spec.validate()?;
+    if spec.match_sex {
+        require_sex_key(&spec.sex_key, &input)?;
+    }
     match (spec.mode, input) {
         (
             MatchMode::Standard,
@@ -2163,6 +2194,26 @@ where
         }
         (MatchMode::SequentialTrials, SpecInput::Trials { panel }) => run_trials(spec, panel),
         (mode, _) => Err(Error::InputMode { mode }),
+    }
+}
+
+/// Refuses `match_sex` when no case, or no control, has a value under the
+/// sex key, as when sex is stored under another name: every pair would be
+/// refused on it. In risk-set input the cases are the records with a
+/// transition date and every record may be a control.
+fn require_sex_key<R: MatchingRecord>(key: &str, input: &SpecInput<'_, R>) -> Result<(), Error> {
+    match input {
+        SpecInput::Standard { cases, controls } => {
+            crate::matching::job::require_keys([key], &cases.iter(), &controls.iter())
+        }
+        SpecInput::RiskSet { cohort } => crate::matching::job::require_keys(
+            [key],
+            &cohort
+                .iter()
+                .filter(|record| record.transition_date.is_some()),
+            &cohort.iter(),
+        ),
+        SpecInput::Trials { .. } => Ok(()),
     }
 }
 

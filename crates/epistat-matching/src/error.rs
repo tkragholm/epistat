@@ -135,6 +135,13 @@ pub enum Error {
         /// The columns the view has, in the order they were added.
         known: Vec<String>,
     },
+    /// The data given to [`Matched::balance`](crate::Matched::balance) are
+    /// not the data the match was run on.
+    #[error("these are not the data the match was run on: {reason}")]
+    DataMismatch {
+        /// What differs.
+        reason: String,
+    },
     /// A column has another kind than the option that names it needs.
     #[error("column {name} is {found}, and a {expected} column is needed here")]
     WrongColumnKind {
@@ -190,9 +197,38 @@ pub enum Error {
     )]
     MissingStratum {
         /// The strata key.
-        key: &'static str,
+        key: String,
         /// `"case"` or `"control"`.
         group: &'static str,
+    },
+    /// A match ended with cases that are neither in a matched set nor listed
+    /// as unmatched. It is a defect of the matcher, not of the input.
+    #[error(
+        "the match accounts for {accounted} of its {cases} cases; this is a defect of \
+         epistat-matching, please report it"
+    )]
+    Unaccounted {
+        /// The cases of the cohort.
+        cases: usize,
+        /// The cases in a set or listed as unmatched.
+        accounted: usize,
+    },
+    /// A table of a match names a row that the labels given have no label
+    /// for: they are not the id column of the data matched.
+    #[error(
+        "the table names row {row}, and {labels} labels were given; give the id column of the data matched"
+    )]
+    TooFewLabels {
+        /// The row.
+        row: u32,
+        /// The labels given.
+        labels: usize,
+    },
+    /// Writing a table failed.
+    #[error("writing the table failed: {message}")]
+    Write {
+        /// The error of the writer, as text.
+        message: String,
     },
     /// A column has another type than the one asked for.
     #[error(
@@ -921,7 +957,8 @@ impl Classify for Error {
             | Self::CommonSupport(_)
             | Self::NoSubclass
             | Self::TooFewUnits { .. }
-            | Self::EmptySupport { .. } => ErrorKind::Numerical,
+            | Self::EmptySupport { .. }
+            | Self::Unaccounted { .. } => ErrorKind::Numerical,
             _ => ErrorKind::Input,
         }
     }
@@ -951,12 +988,16 @@ impl Classify for Error {
             Self::AmbiguousLabel { .. } => "matching.ambiguous_label",
             Self::NonFiniteValue { .. } => "matching.non_finite_value",
             Self::UnknownColumn { .. } => "matching.unknown_column",
+            Self::DataMismatch { .. } => "matching.data_mismatch",
             Self::WrongColumnKind { .. } => "matching.wrong_column_kind",
             Self::NullKey { .. } => "matching.null_key",
             Self::IndexBeforeBirth { .. } => "matching.index_before_birth",
             Self::UnknownSpellPerson { .. } => "matching.unknown_spell_person",
             Self::SpellOrder { .. } => "matching.spell_order",
             Self::MissingStratum { .. } => "matching.missing_stratum",
+            Self::Unaccounted { .. } => "matching.unaccounted",
+            Self::TooFewLabels { .. } => "matching.too_few_labels",
+            Self::Write { .. } => "matching.write",
             Self::WrongType { .. } => "matching.wrong_type",
             Self::NullValue { .. } => "matching.null_value",
             Self::DateOutOfRange { .. } => "matching.date_out_of_range",
@@ -1122,6 +1163,9 @@ mod tests {
                 name: String::new(),
                 known: Vec::new(),
             },
+            Error::DataMismatch {
+                reason: String::new(),
+            },
             Error::WrongColumnKind {
                 name: String::new(),
                 expected: crate::ColumnKind::Categorical,
@@ -1145,8 +1189,16 @@ mod tests {
                 row: 0,
             },
             Error::MissingStratum {
-                key: "x",
+                key: "x".to_string(),
                 group: "case",
+            },
+            Error::Unaccounted {
+                cases: 2,
+                accounted: 1,
+            },
+            Error::TooFewLabels { row: 3, labels: 2 },
+            Error::Write {
+                message: String::new(),
             },
             Error::WrongType {
                 column: String::new(),
@@ -1340,12 +1392,16 @@ mod tests {
                 | Error::AmbiguousLabel { .. }
                 | Error::NonFiniteValue { .. }
                 | Error::UnknownColumn { .. }
+                | Error::DataMismatch { .. }
                 | Error::WrongColumnKind { .. }
                 | Error::NullKey { .. }
                 | Error::IndexBeforeBirth { .. }
                 | Error::UnknownSpellPerson { .. }
                 | Error::SpellOrder { .. }
                 | Error::MissingStratum { .. }
+                | Error::Unaccounted { .. }
+                | Error::TooFewLabels { .. }
+                | Error::Write { .. }
                 | Error::WrongType { .. }
                 | Error::NullValue { .. }
                 | Error::DateOutOfRange { .. }

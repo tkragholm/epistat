@@ -58,6 +58,10 @@ use crate::constraints::ConstraintGroup;
 use crate::effects::{
     Effect, EffectEstimates, EffectSpec, MatchedSample, UnitData, estimate_effects,
 };
+#[expect(
+    deprecated,
+    reason = "matching after imputation runs on estimate_propensity_and_match until it takes the door's options"
+)]
 use crate::matching::{
     CovariateRecord, DistanceConfig, MatchingRecord, PropensityMatchedOutcome,
     PropensityScoreConfig, ScoreTable, SelectionStrategy, StandardMatchRequest,
@@ -113,6 +117,10 @@ pub struct ImputedMatches {
 /// # Errors
 ///
 /// See [`Error`].
+#[expect(
+    deprecated,
+    reason = "matching after imputation runs on estimate_propensity_and_match until it takes the door's options"
+)]
 pub fn match_imputed<R, S, G>(
     sets: &[ImputedSet<'_, R>],
     approach: ImputationApproach,
