@@ -37,7 +37,7 @@ pub mod glmm;
 mod groups;
 pub mod lmm;
 pub mod quadrature;
-mod tidy;
+pub mod tidy;
 
 pub use data::{MixedData, MixedDataBuilder};
 pub use error::Error;
