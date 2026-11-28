@@ -6,7 +6,8 @@ use crate::matching::{
     ResidentAtIndexRecord, RoleIndexedRecord, Rounds, SelectionStrategy,
 };
 use crate::role_transition::{
-    DefaultRiskSetPolicy, IdOrder, RiskSetPolicy, TransitionMatchRequest, match_transition_ordered,
+    DefaultRiskSetPolicy, IdOrder, RecordedOutcome, RiskSetPolicy, TransitionMatchRequest,
+    match_transition_recorded,
 };
 use crate::types::reject_invalid;
 use crate::types::{
@@ -36,11 +37,20 @@ pub struct TransitionMode<'a, R: RoleIndexedRecord> {
 /// A job mode that remembers whether the birth window was set by the caller.
 ///
 /// The window then holds under a distance configuration too. Without a
-/// configuration the window is the matching distance itself.
-pub trait BirthWindowMode {
+/// configuration the window is the matching distance itself. The trait is
+/// sealed: the two modes of the job are the types it has.
+pub trait BirthWindowMode: sealed::Mode {
     #[doc(hidden)]
     fn note_birth_window(&mut self);
 }
+
+/// The supertrait that keeps [`BirthWindowMode`] to the job's modes.
+mod sealed {
+    pub trait Mode {}
+}
+
+impl<R: MatchingRecord> sealed::Mode for StandardMode<'_, R> {}
+impl<R: RoleIndexedRecord> sealed::Mode for TransitionMode<'_, R> {}
 
 impl<R: MatchingRecord> BirthWindowMode for StandardMode<'_, R> {
     fn note_birth_window(&mut self) {
@@ -70,7 +80,7 @@ type WithResidentConstraint<Mode, R, S, G, P> =
 /// ### Example (Standard)
 /// ```rust
 /// use chrono::NaiveDate;
-/// use epistat_matching::prelude::*;
+/// use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio};
 ///
 /// let person = |id: &str, sex: &str, day: u32| {
 ///     let mut record = BaseRecord::new(id, NaiveDate::from_ymd_opt(2010, 1, day).unwrap());
@@ -87,7 +97,7 @@ type WithResidentConstraint<Mode, R, S, G, P> =
 /// let job = MatchJob::new_standard(&cases, &controls, 42)
 ///     .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
 ///     .with_birth_window(BirthDateWindowDays::new(30).expect("non-negative birth window"))
-///     .with_gender_match();
+///     .with_exact_match("sex");
 ///
 /// let result = job.run()?;
 /// assert_eq!(result.pairs.len(), 2);
@@ -96,7 +106,7 @@ type WithResidentConstraint<Mode, R, S, G, P> =
 ///
 /// ### Example (Role-Transition)
 /// ```rust,ignore
-/// use epistat_matching::prelude::*;
+/// use epistat_matching::{AgeLimitYears, MatchJob, MatchRatio};
 ///
 /// let job = MatchJob::new_transition(&records, 42)
 ///     .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
@@ -178,7 +188,7 @@ where
     /// second, which leaves every case with at least one for as long as
     /// controls last. That order is the default in nearest mode
     /// (`with_nearest`) and can be chosen with
-    /// `with_round_assignment`. An case that finds fewer than the ratio gets
+    /// `with_round_assignment`. A case that finds fewer than the ratio gets
     /// what is available.
     #[must_use]
     pub const fn with_ratio(mut self, ratio: MatchRatio) -> Self {
@@ -366,6 +376,11 @@ where
     /// [`with_constraint`](Self::with_constraint) with
     /// `ExactMatchConstraint::on_key` for another key.
     #[must_use]
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "name the column: Constraint::exact(\"sex\") with the door, or with_constraint(ExactMatchConstraint::on_key(\"sex\")) on a MatchJob; removed in 0.4.0"
+    )]
     pub fn with_gender_match(
         mut self,
     ) -> MatchJob<Mode, R, S, (G, crate::constraints::ExactMatchConstraint), P> {
@@ -633,16 +648,26 @@ where
         S: SelectionStrategy<R> + Clone + Send + Sync,
         P: RiskSetPolicy<R> + Send + Sync,
     {
+        self.run_recorded().map(|recorded| recorded.outcome)
+    }
+
+    /// [`Self::run`], with the reason each case left without controls got
+    /// none, by its position in the cohort.
+    pub(crate) fn run_recorded(self) -> Result<RecordedOutcome, Error>
+    where
+        S: SelectionStrategy<R> + Clone + Send + Sync,
+        P: RiskSetPolicy<R> + Send + Sync,
+    {
         matched_estimand(self.criteria.estimand, "matching")?;
         self.constraints.check()?;
         let cohort = self.mode.cohort;
         let cases = cohort.iter().filter(|record| record.event_date().is_some());
-        require_keys(&self.required_keys, &cases, &cohort.iter())?;
+        require_keys(self.required_keys.iter().copied(), &cases, &cohort.iter())?;
         let window = birth_window(
             self.mode.birth_window_set && self.mode.distance_config.is_some(),
             &self.criteria,
         );
-        reject_invalid(match_transition_ordered(
+        let RecordedOutcome { outcome, unmatched } = match_transition_recorded(
             self.mode.cohort,
             TransitionMatchRequest {
                 criteria: &self.criteria,
@@ -656,7 +681,11 @@ where
                 risk_set_policy: &self.risk_set_policy,
             },
             self.mode.id_order,
-        ))
+        );
+        Ok(RecordedOutcome {
+            outcome: reject_invalid(outcome)?,
+            unmatched,
+        })
     }
 }
 
@@ -705,7 +734,7 @@ where
         matched_estimand(self.criteria.estimand, "matching")?;
         self.constraints.check()?;
         require_keys(
-            &self.required_keys,
+            self.required_keys.iter().copied(),
             &self.mode.anchors.iter(),
             &self.mode.candidates.iter(),
         )?;
@@ -732,22 +761,24 @@ where
 
 /// Refuses a job in which no case, or no control, has a value for one of
 /// `keys`: every pair would be refused on it.
-fn require_keys<'r, R: MatchingRecord + 'r>(
-    keys: &[&'static str],
+pub(crate) fn require_keys<'r, 'k, R: MatchingRecord + 'r>(
+    keys: impl IntoIterator<Item = &'k str>,
     cases: &(impl Iterator<Item = &'r R> + Clone),
     controls: &(impl Iterator<Item = &'r R> + Clone),
 ) -> Result<(), Error> {
-    for &key in keys {
+    for key in keys {
         let carried = |record: &R| record.stratum(key).is_some();
-        if !cases.clone().any(carried) {
-            return Err(Error::MissingStratum { key, group: "case" });
-        }
-        if !controls.clone().any(carried) {
-            return Err(Error::MissingStratum {
-                key,
-                group: "control",
-            });
-        }
+        let group = if !cases.clone().any(carried) {
+            "case"
+        } else if !controls.clone().any(carried) {
+            "control"
+        } else {
+            continue;
+        };
+        return Err(Error::MissingStratum {
+            key: key.to_string(),
+            group,
+        });
     }
     Ok(())
 }
@@ -766,6 +797,10 @@ fn birth_window<R: MatchingRecord>(
     })
 }
 
+#[expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -840,7 +875,7 @@ mod tests {
                 .run()
                 .unwrap_err(),
             Error::MissingStratum {
-                key: "sex",
+                key: "sex".to_string(),
                 group: "control"
             }
         );
@@ -855,7 +890,7 @@ mod tests {
                 .run()
                 .unwrap_err(),
             Error::MissingStratum {
-                key: "sex",
+                key: "sex".to_string(),
                 group: "case"
             }
         );

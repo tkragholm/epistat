@@ -8,7 +8,11 @@ use crate::sum::lanes;
 /// Standardised mean difference of a continuous variable, the difference in
 /// means over the square root of the mean of the two variances (Cohen 1988).
 #[must_use]
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::balance::smd`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::balance::smd`; removed in 0.4.0"
+)]
 pub fn smd(mean_a: f64, mean_b: f64, var_a: f64, var_b: f64) -> Option<f64> {
     let pooled = f64::midpoint(var_a, var_b);
     (pooled > 0.0).then(|| (mean_a - mean_b) / pooled.sqrt())
@@ -17,9 +21,10 @@ pub fn smd(mean_a: f64, mean_b: f64, var_a: f64, var_b: f64) -> Option<f64> {
 /// Standardised mean difference of a binary variable from its two
 /// proportions (Austin 2009).
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::balance::smd_proportion`"
+    note = "moved to `epistat_epi::balance::smd_proportion`; removed in 0.4.0"
 )]
 pub fn smd_proportion(p_a: f64, p_b: f64) -> Option<f64> {
     let pooled = f64::midpoint(p_a * (1.0 - p_a), p_b * (1.0 - p_b));
@@ -28,9 +33,10 @@ pub fn smd_proportion(p_a: f64, p_b: f64) -> Option<f64> {
 
 /// `var_a / var_b`, for finite variances with `var_b` positive.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::balance::variance_ratio`"
+    note = "moved to `epistat_epi::balance::variance_ratio`; removed in 0.4.0"
 )]
 pub fn variance_ratio(var_a: f64, var_b: f64) -> Option<f64> {
     (var_a.is_finite() && var_b.is_finite() && var_a >= 0.0 && var_b > 0.0).then(|| var_a / var_b)
@@ -42,9 +48,10 @@ pub fn variance_ratio(var_a: f64, var_b: f64) -> Option<f64> {
 ///
 /// Non-finite values are ignored.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::balance::ecdf_distance`"
+    note = "moved to `epistat_epi::balance::ecdf_distance`; removed in 0.4.0"
 )]
 pub fn ecdf_distance(a: &[f64], b: &[f64]) -> Option<(f64, f64)> {
     let a = sorted_finite(a)?;
@@ -90,9 +97,10 @@ fn ecdf_gaps_sorted<'a>(a: &'a [f64], b: &'a [f64]) -> impl Iterator<Item = f64>
 /// read at `max(n_a, n_b)` evenly spaced probabilities from 0 to 1 by R's
 /// type 7 quantile. Non-finite values are ignored.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::balance::eqq_distance`"
+    note = "moved to `epistat_epi::balance::eqq_distance`; removed in 0.4.0"
 )]
 pub fn eqq_distance(a: &[f64], b: &[f64]) -> Option<(f64, f64)> {
     let a = sorted_finite(a)?;
@@ -141,9 +149,10 @@ pub fn eqq_distance(a: &[f64], b: &[f64]) -> Option<(f64, f64)> {
 /// `None` when a group has no unit of positive weight, or the lengths of a
 /// group's values and weights differ, or a weight is negative or not finite.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::balance::eqq_distance_weighted`"
+    note = "moved to `epistat_epi::balance::eqq_distance_weighted`; removed in 0.4.0"
 )]
 pub fn eqq_distance_weighted(
     a: &[f64],
@@ -168,9 +177,10 @@ pub fn eqq_distance_weighted(
 /// `None` when a group has no unit of positive weight, or the lengths of a
 /// group's values and weights differ, or a weight is negative or not finite.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::balance::eqq_distance_weighted_sorted`"
+    note = "moved to `epistat_epi::balance::eqq_distance_weighted_sorted`; removed in 0.4.0"
 )]
 pub fn eqq_distance_weighted_sorted(
     a: &[f64],
@@ -363,9 +373,10 @@ impl QuantileGroup {
 /// MatchIt and cobalt have no Cramér's V, so there is no R reference. The
 /// weighted form treats the weights as counts.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::balance::cramers_v_weighted`"
+    note = "moved to `epistat_epi::balance::cramers_v_weighted`; removed in 0.4.0"
 )]
 pub fn cramers_v_weighted(weights_a: &[f64], weights_b: &[f64]) -> Option<f64> {
     if weights_a.len() != weights_b.len()
@@ -406,7 +417,11 @@ pub fn cramers_v_weighted(weights_a: &[f64], weights_b: &[f64]) -> Option<f64> {
 /// Categories absent from both groups are skipped. Returns `None` when both
 /// groups are empty.
 #[must_use]
-#[deprecated(since = "0.3.0", note = "moved to `epistat_epi::balance::cramers_v`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "moved to `epistat_epi::balance::cramers_v`; removed in 0.4.0"
+)]
 pub fn cramers_v(counts_a: &[usize], counts_b: &[usize]) -> Option<f64> {
     let total_a: usize = counts_a.iter().sum();
     let total_b: usize = counts_b.iter().sum();

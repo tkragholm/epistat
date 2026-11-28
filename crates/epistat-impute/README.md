@@ -1,5 +1,29 @@
 # epistat-impute
 
+```rust
+use epistat_impute::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let x: Vec<f64> = (0..40).map(f64::from).collect();
+    let y: Vec<f64> = x.iter().map(|v| 2.0 * v + (v * 0.7).sin()).collect();
+    let missing_y: Vec<bool> = (0..40).map(|i| i % 5 == 0).collect();
+    let data = Incomplete::new(
+        vec![Column::Continuous(x), Column::Continuous(y)],
+        &[vec![false; 40], missing_y],
+    )?;
+    let spec = ImputeSpec::default_for(&data)?;
+    let imputed = impute(&data, &spec, &ImputeOptions::default(), Seed(2026))?;
+    let pooled = imputed.pool(Dfcom::Infinite, |columns| {
+        let n = columns[1].len() as f64;
+        let mean = columns[1].iter().sum::<f64>() / n;
+        let ss = columns[1].iter().map(|v| (v - mean).powi(2)).sum::<f64>();
+        Ok::<_, std::convert::Infallible>(Analysis::with_variance(mean, ss / (n - 1.0) / n))
+    })?;
+    println!("{} data sets, pooled mean {}", pooled.m, pooled.estimate);
+    Ok(())
+}
+```
+
 Multiple imputation by chained equations, as R's `mice` does it, for data with
 continuous, binary and nominal variables.
 

@@ -11,9 +11,10 @@ use crate::sum::exact;
 ///
 /// `None` for the cases in the module documentation.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::standardisation::stratum_counts`"
+    note = "moved to `epistat_epi::standardisation::stratum_counts`; removed in 0.4.0"
 )]
 pub fn stratum_counts(
     stratum: &[u32],
@@ -45,9 +46,10 @@ pub fn stratum_counts(
 ///
 /// `None` for the cases in the module documentation.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::standardisation::standardisation_weights`"
+    note = "moved to `epistat_epi::standardisation::standardisation_weights`; removed in 0.4.0"
 )]
 pub fn standardisation_weights(
     stratum: &[u32],

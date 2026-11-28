@@ -3,6 +3,39 @@
 //! factorisations, and products over the rows of a design matrix computed in
 //! fixed blocks, and the polynomial, B-spline and spline bases of series and regression estimators.
 //!
+//! A solve that tries Cholesky first and falls back to Bunch-Kaufman and LU
+//! when the matrix is not positive definite:
+//!
+//! ```
+//! use epistat_linalg::prelude::*;
+//!
+//! let a = mat![[4.0, 1.0], [1.0, 3.0]];
+//! let b = mat![[1.0], [2.0]];
+//! let solution = solve(a.as_ref(), b.as_ref(), &Attempt::SYMMETRIC)?;
+//! assert_eq!(solution.method, Method::Cholesky);
+//! assert!((solution.x[(0, 0)] - 1.0 / 11.0).abs() < 1e-15);
+//! # Ok::<(), epistat_linalg::Error>(())
+//! ```
+//!
+//! The [`prelude`] holds the names a first program uses.
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `solve(a, b)` | `solve(a.as_ref(), b.as_ref(), &Attempt::SYMMETRIC)?.x` |
+//! | `solve(a)` | `inverse(a.as_ref(), &Attempt::SYMMETRIC)?.x` |
+//! | `qr.solve(a, b)` | `solve::least_squares(a.as_ref(), b.as_ref())?` |
+//! | `crossprod(x)` | `gram(x.as_ref())` |
+//! | `crossprod(x, y)` | `xtv(x.as_ref(), &y)` |
+//! | `MASS::ginv(m)` | `eigen::pinv(&m, k, tolerance)`, for a symmetric `k x k` matrix |
+//! | `Hmisc::rcspline.eval(x, knots)` | `basis::RestrictedCubic::new(&knots, true)?` |
+//! | `splines::ns(x, knots = k, Boundary.knots = b)` | `basis::NaturalSpline::new(&k, b, false)?` |
+//!
+//! R's `solve` refuses a matrix whose reciprocal condition number is below
+//! machine epsilon. [`solve_with`] does the same with
+//! `SolveOptions { max_condition: Some(1.0 / f64::EPSILON) }`.
+//!
 //! [`Mat`], [`MatRef`] and [`Col`] are faer's matrix and column types,
 //! re-exported so that a crate that takes or returns them need not depend on
 //! faer itself. [`Side`] is faer's triangle selector for symmetric routines,
@@ -94,12 +127,24 @@ pub use factor::{
 pub use faer::linalg::matmul::matmul;
 pub use faer::{Accum, Col, Mat, MatMut, MatRef, Par, Side, get_global_parallelism, mat};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+
 /// The error of the products over a design under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `epistat_linalg::Error`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use `epistat_linalg::Error`; removed in 0.5.0"
+)]
 pub type DesignError = Error;
 
 /// The error of the solves under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `epistat_linalg::Error`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use `epistat_linalg::Error`; removed in 0.5.0"
+)]
 pub type SolveError = Error;
 
 /// Whether every entry of `matrix` is finite.
@@ -107,3 +152,30 @@ pub type SolveError = Error;
 pub fn is_finite(matrix: faer::MatRef<'_, f64>) -> bool {
     (0..matrix.ncols()).all(|j| (0..matrix.nrows()).all(|i| matrix[(i, j)].is_finite()))
 }
+
+/// The names a first program uses, for `use epistat_linalg::prelude::*;`.
+///
+/// faer's `Col` is left out, since `epistat_core::Col` is a different type.
+///
+/// ```
+/// use epistat_linalg::prelude::*;
+///
+/// let x = mat![[1.0, 1.0], [1.0, 2.0], [1.0, 3.0]];
+/// let xtx = gram(x.as_ref());
+/// let xty = xtv(x.as_ref(), &[2.0, 4.0, 5.0]);
+/// let beta = solve(xtx.as_ref(), xty.as_ref(), &Attempt::SYMMETRIC)?;
+/// assert!((beta.x[(1, 0)] - 1.5).abs() < 1e-12);
+/// # Ok::<(), epistat_linalg::Error>(())
+/// ```
+pub mod prelude {
+    pub use crate::{
+        Attempt, CholeskySolver, Factor, Mat, MatRef, Method, Regularisation, Ridge, Side,
+        Solution, SolveOptions, basis, cholesky, cholesky_factor, convert, design, eigen, gram,
+        inverse, mat, small, solve, solve_with, weighted_gram, weighted_xtz, xtv,
+    };
+    pub use epistat_core::{Covariance, Matrix};
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

@@ -3,8 +3,8 @@
 
 use chrono::NaiveDate;
 use epistat_matching::MatchOrder;
-use epistat_matching::prelude::*;
 use epistat_matching::{Assignment, DistanceConfig, ExclusionReason, InvalidCriteriaReason};
+use epistat_matching::{BaseRecord, BirthDateWindowDays, Error, MatchJob, MatchRatio};
 use rapidhash::RapidHashMap;
 use std::collections::HashSet;
 

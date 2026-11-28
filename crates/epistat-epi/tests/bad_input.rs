@@ -6,7 +6,7 @@
 //! set emptied of its units has fewer than the two units a set needs, which
 //! is the crate's own rule and code.
 
-use epistat_core::Level;
+use epistat_core::{Estimate, Interval, Level, Scale};
 use epistat_epi::decomposition::{Split, kitagawa_poisson};
 use epistat_epi::rates::{
     Strata, crude_rate, direct_standardised, rate_difference, rate_ratio, rate_ratio_exact,
@@ -346,8 +346,13 @@ fn rosenbaum_and_signed_rank_refuse_bad_columns() {
 
 #[test]
 fn evalue_and_bias_refuse_bad_numbers() {
-    assert_rejects_bad_input_with_codes("evalue::evalues_rr", single, |bad| {
-        number(bad, 1.8).map(|rr| evalue::evalues_rr(rr, Some(1.2), Some(2.7), 1.0))
+    assert_rejects_bad_input_with_codes("evalue::evalues", single, |bad| {
+        number(bad, 1.8).map(|rr| {
+            let estimate = Estimate::point(rr)
+                .with_interval(Some(Interval::new(Some(1.2), Some(2.7), Level::P95)))
+                .with_scale(Scale::Log);
+            evalue::evalues(&estimate, evalue::EffectMeasure::RiskRatio, 1.0)
+        })
     });
     assert_rejects_bad_input_with_codes("evalue::evalues_rd", single, |bad| {
         number(bad, 150.0).map(|a| {

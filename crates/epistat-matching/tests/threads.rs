@@ -9,15 +9,24 @@
 //! the result. The inputs hold a few thousand units, enough for rayon to split
 //! the work across the largest pool.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 mod common;
 
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use chrono::NaiveDate;
-use common::{Level, cohort, records, two_pass};
+use common::{Level, cohort, door_cohort, records, two_pass, two_pass_options};
 use epistat_core::Estimand;
-use epistat_matching::prelude::*;
+use epistat_matching::risk_set::{self, PassSeeds};
 use epistat_matching::spec::MatchMode;
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchSpec,
+    MatchingRecord, RoleTransitionRecord, SpecInput, run_spec,
+};
 use epistat_matching::{
     BalanceRecord, BalanceReportOptions, ControlReuse, CovariateEncodingConfig, CovariateValue,
     DistanceCaliper, DistanceConfig, ElasticNetCvConfig, ElasticNetLogisticConfig,
@@ -328,6 +337,33 @@ fn transition_matching() {
 }
 
 #[test]
+fn risk_set_door() {
+    let people = cohort(6_000, 90, 12, 33);
+    let cohort = door_cohort(&people, true, false);
+    assert_same_on_pools(&POOLS, || {
+        let mut d = Digest::default();
+        for (pass_seeds, caliper) in [(PassSeeds::Replicate, true), (PassSeeds::Legacy, false)] {
+            let options = two_pass_options(13, caliper, pass_seeds);
+            let matched = risk_set::match_cases(&cohort, &options).expect("a valid match");
+            let table = matched.pair_table().expect("risk sets are pairs");
+            assert!(!table.is_empty(), "no output, test is vacuous");
+            for i in 0..table.len() {
+                d.int(table.focal[i] as usize);
+                d.int(table.control[i] as usize);
+                d.int(table.set[i] as usize);
+                d.int(usize::from(table.pass[i]));
+            }
+            for unit in matched.unmatched() {
+                d.int(unit.row as usize);
+                d.debug(&unit.reason);
+            }
+            d.text(&matched.to_string());
+        }
+        d.0
+    });
+}
+
+#[test]
 fn exposure_density_sampling() {
     let people = cohort(6_000, 90, 12, 31);
     assert_same_on_pools(&POOLS, || {
@@ -541,6 +577,7 @@ fn run_with_balance_and_balance_reports() {
                     } else {
                         SupplementalBalanceCovariates::default()
                     },
+                    ..Default::default()
                 };
                 let report = balance_report(&cases, &controls, &first, &options)
                     .expect("a matched estimand");
@@ -803,6 +840,7 @@ fn nearest_matching_on_prepared_distances() {
                 encoding: impute.clone(),
                 covariance_strategy: MahalanobisCovarianceStrategy::FullSample,
                 transform: MahalanobisTransform::RankTieAdjusted,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -813,6 +851,7 @@ fn nearest_matching_on_prepared_distances() {
             &EuclideanPreparationConfig {
                 encoding: impute.clone(),
                 scale: EuclideanScale::PooledWithinGroupSd,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -858,6 +897,7 @@ fn mahalanobis_preparation_and_matching() {
                     missing_value_policy: MissingValuePolicy::Impute,
                     ..CovariateEncodingConfig::default()
                 },
+                ..Default::default()
             };
             assert_same_on_pools(&POOLS, || {
                 let mut d = Digest::default();
@@ -904,6 +944,7 @@ fn euclidean_preparation_and_matching() {
                 missing_value_policy: MissingValuePolicy::Impute,
                 ..CovariateEncodingConfig::default()
             },
+            ..Default::default()
         };
         assert_same_on_pools(&POOLS, || {
             let mut d = Digest::default();
@@ -979,6 +1020,7 @@ fn subclassification() {
                         subclasses,
                         reference_group: None,
                         min_n: 1,
+                        ..Default::default()
                     },
                 )
                 .expect("valid subclassification settings");
@@ -1346,6 +1388,7 @@ fn generalised_full_matching() {
                     size,
                     caliper,
                     seed_method: method,
+                    ..Default::default()
                 };
                 let labels = quick_clusters(&line, 1, &anchor_line, &options).unwrap();
                 assert!(labels.iter().flatten().count() > 0, "vacuous");

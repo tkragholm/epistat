@@ -135,6 +135,9 @@ pub enum Error {
     /// An influence function could not be formed.
     #[error(transparent)]
     Inference(#[from] epistat_inference::Error),
+    /// A coefficient table could not be formed.
+    #[error(transparent)]
+    Stats(#[from] epistat_stats::Error),
     /// After the sample rules of dCDH no period has both switchers and
     /// controls (Design Restriction 1 of de Chaisemartin and
     /// D'Haultfoeuille fails), so no effect can be estimated.
@@ -299,6 +302,7 @@ impl Classify for Error {
             Self::Input(error) => error.kind(),
             Self::Glm(error) => error.kind(),
             Self::Inference(error) => error.kind(),
+            Self::Stats(error) => error.kind(),
             Self::Optim(error) => error.kind(),
             Self::NoEffect
             | Self::EmptyPeriod
@@ -348,6 +352,7 @@ impl Classify for Error {
             Self::Input(error) => error.code(),
             Self::Glm(error) => error.code(),
             Self::Inference(error) => error.code(),
+            Self::Stats(error) => error.code(),
             Self::Optim(error) => error.code(),
             Self::NoEffect => "did.no_effect",
             Self::EmptyPeriod => "did.empty_period",

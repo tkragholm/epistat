@@ -70,6 +70,7 @@
 )]
 
 use crate::Error;
+use epistat_core::Extensible;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::NaiveDate;
@@ -97,6 +98,8 @@ pub struct GpsConfig {
     pub encoding: CovariateEncodingConfig,
     /// The multinomial fit controls.
     pub fit: Multinom,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for GpsConfig {
@@ -107,6 +110,7 @@ impl Default for GpsConfig {
                 ..CovariateEncodingConfig::default()
             },
             fit: Multinom::default(),
+            _extensible: Extensible::NEW,
         }
     }
 }

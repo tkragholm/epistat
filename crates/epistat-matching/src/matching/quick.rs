@@ -80,7 +80,7 @@
 //! does not depend on the number of threads.
 //!
 //! The weights are those of full matching and subclassification: for the effect
-//! in the cases an case weighs 1 and a control weighs the case share of
+//! in the cases a case weighs 1 and a control weighs the case share of
 //! its subclass over the control share, and likewise for the other effects.
 //! MatchIt rescales the weights of each group to sum to the number of its kept
 //! units.
@@ -89,6 +89,7 @@ use super::exact::{SubclassedUnits, stratum_numbers, unit_ids};
 use super::records::MatchingRecord;
 use super::subclassification::build_subclass_summaries;
 use crate::Error;
+use epistat_core::Extensible;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -130,6 +131,9 @@ pub struct QuickMatchOptions {
     pub caliper: Option<f64>,
     /// How seeds are chosen.
     pub seed_method: SeedMethod,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for QuickMatchOptions {
@@ -140,6 +144,7 @@ impl Default for QuickMatchOptions {
             size: None,
             caliper: None,
             seed_method: SeedMethod::default(),
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -1305,6 +1310,7 @@ mod tests {
                         size,
                         caliper: None,
                         seed_method: method,
+                        ..Default::default()
                     };
                     let labels = quick_clusters(&points, dim, &anchor, &options).unwrap();
                     assert!(labels.iter().all(Option::is_some));

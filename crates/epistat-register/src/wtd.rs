@@ -122,7 +122,8 @@ pub enum WaitingTime {
 
 /// The name of [`WaitingTime`] before it was distinguished from
 /// [`crate::residence::Direction`].
-#[deprecated(since = "0.2.0", note = "use `wtd::WaitingTime`")]
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `wtd::WaitingTime`; removed in 0.3.0")]
 pub type Direction = WaitingTime;
 
 /// A fitted parametric WTD.

@@ -125,7 +125,7 @@
 //! 4. Liu Q, Pierce DA. A note on Gauss-Hermite quadrature. Biometrika.
 //!    1994;81(3):624-9.
 
-use epistat_core::{Covariance, check};
+use epistat_core::{Covariance, Extensible, check};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
@@ -160,6 +160,8 @@ pub struct Glmm {
     pub tolerance: f64,
     /// The most BFGS iterations of one search.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Glmm {
@@ -188,6 +190,7 @@ impl Glmm {
             nodes,
             tolerance: 1e-8,
             max_iterations: 200,
+            _extensible: Extensible::NEW,
         }
     }
 }

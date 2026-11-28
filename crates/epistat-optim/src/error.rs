@@ -17,49 +17,52 @@ pub enum Error {
     /// The input cannot be used: a wrong length, a value that is not finite,
     /// a bound above its upper bound, an interval that is empty.
     Input(InputError),
-    /// The ends of a bracket do not have values of opposite sign, or one of
-    /// them is NaN, so the bracket need not hold a root.
+    /// `optim.no_sign_change`: the ends of a bracket do not have values of
+    /// opposite sign, or one of them is NaN, so the bracket need not hold a
+    /// root.
     NoSignChange,
-    /// A cost, capacity or supply is too large for 64-bit arithmetic, or
-    /// there are more nodes or arcs than the solver indexes.
+    /// `optim.overflow`: a cost, capacity or supply is too large for 64-bit
+    /// arithmetic, or there are more nodes or arcs than the solver indexes.
     Overflow,
-    /// No point satisfies the constraints.
+    /// `optim.infeasible`: no point satisfies the constraints.
     Infeasible,
-    /// The objective increases without bound.
+    /// `optim.unbounded`: the objective increases without bound.
     Unbounded,
-    /// A non-basic column of a bounded program has a reduced cost its bounds
-    /// cannot absorb, so the starting basis is not dual feasible. The program
-    /// is unbounded or infeasible.
+    /// `optim.dual_infeasible`: a non-basic column of a bounded program has a
+    /// reduced cost its bounds cannot absorb, so the starting basis is not dual
+    /// feasible. The program is unbounded or infeasible.
     DualInfeasible,
-    /// A basis could not be factorised.
+    /// `optim.singular`: a basis could not be factorised.
     Singular,
-    /// The pivot budget ran out.
+    /// `optim.iteration_limit`: the pivot budget ran out.
     IterationLimit,
-    /// The deadline passed.
+    /// `optim.time_limit`: the deadline passed.
     TimeLimit,
-    /// A limit ended branch and bound before any integer solution was found.
+    /// `optim.no_solution`: a limit ended branch and bound before any integer
+    /// solution was found.
     NoSolution {
         /// How the search ended.
         status: Status,
         /// The best upper bound proved.
         bound: f64,
     },
-    /// An integer solution broke a row by more than rounding explains.
+    /// `optim.numerical`: an integer solution broke a row by more than rounding
+    /// explains.
     Numerical,
-    /// A search direction of BFGS is not a descent direction, as when a
-    /// starting inverse Hessian is not positive definite.
+    /// `optim.not_descent`: a search direction of BFGS is not a descent
+    /// direction, as when a starting inverse Hessian is not positive definite.
     NotDescent,
-    /// A function returned a value at `x` that a search cannot use: NaN, or
-    /// `-inf` where a minimum is sought.
+    /// `optim.non_finite`: a function returned a value at `x` that a search
+    /// cannot use: NaN, or `-inf` where a minimum is sought.
     NonFinite {
         /// The point at which the value was returned.
         x: f64,
     },
-    /// An objective value of Nelder-Mead at a trial point cannot be ordered,
-    /// such as NaN.
+    /// `optim.unordered`: an objective value of Nelder-Mead at a trial point
+    /// cannot be ordered, such as NaN.
     Unordered,
-    /// An iterative search stopped without meeting its convergence test,
-    /// returned by `require_converged()` on its result.
+    /// `optim.not_converged`: an iterative search stopped without meeting its
+    /// convergence test, returned by `require_converged()` on its result.
     NotConverged {
         /// The rule that ended the search.
         termination: Termination,
@@ -186,6 +189,7 @@ mod tests {
             },
         ];
         epistat_testkit::assert_codes_unique("optim", &all);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &all);
         assert_eq!(Error::NoSignChange.kind(), ErrorKind::Input);
         assert_eq!(Error::Infeasible.kind(), ErrorKind::Numerical);
         let input = domain("tol", -1.0, "(0, inf)");

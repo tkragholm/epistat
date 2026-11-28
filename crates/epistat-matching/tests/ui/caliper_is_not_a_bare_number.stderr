@@ -1,0 +1,26 @@
+error[E0308]: mismatched types
+ --> tests/ui/caliper_is_not_a_bare_number.rs:6:23
+  |
+6 |         caliper: Some(0.2),
+  |                  ---- ^^^ expected `Caliper`, found floating-point number
+  |                  |
+  |                  arguments to this enum variant are incorrect
+  |
+help: the type constructed contains `{float}` due to the type of the argument passed
+ --> tests/ui/caliper_is_not_a_bare_number.rs:6:18
+  |
+6 |         caliper: Some(0.2),
+  |                  ^^^^^---^
+  |                       |
+  |                       this argument influences the type of `Some`
+note: tuple variant defined here
+ --> $RUST/core/src/option.rs
+  |
+  |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+  |     ^^^^
+help: try wrapping the expression in a variant of `epistat_matching::Caliper`
+  |
+6 |         caliper: Some(epistat_matching::Caliper::Sd(0.2)),
+  |                       ++++++++++++++++++++++++++++++   +
+6 |         caliper: Some(epistat_matching::Caliper::Units(0.2)),
+  |                       +++++++++++++++++++++++++++++++++   +

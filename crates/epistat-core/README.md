@@ -29,11 +29,15 @@ The types print as R prints its results:
 ```rust
 use epistat_core::{Estimate, Interval, Level, Scale};
 
-let hr = Estimate::point(0.510)
-    .with_interval(Some(Interval::new(Some(0.428), Some(0.608), Level::P95)))
-    .with_p_value(Some(4.9e-14))
-    .with_scale(Scale::Log);
-assert_eq!(hr.to_string(), "0.510 (95% CI 0.428 to 0.608), p = 4.9e-14");
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let hr = Estimate::point(0.510)
+        .with_interval(Some(Interval::new(Some(0.428), Some(0.608), Level::confidence(0.95)?)))
+        .with_p_value(Some(4.9e-14))
+        .with_scale(Scale::Log);
+    assert_eq!(hr.to_string(), "0.510 (95% CI 0.428 to 0.608), p = 4.9e-14");
+    println!("{hr}");
+    Ok(())
+}
 ```
 
 The crate has no dependencies. The `serde` feature derives serialisation for

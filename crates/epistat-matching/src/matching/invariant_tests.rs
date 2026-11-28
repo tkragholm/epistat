@@ -68,6 +68,7 @@ fn property_role_transition_respects_age_threshold() {
     let options = RoleTransitionOptions {
         transition_age_limit_years: AgeLimitYears::new(6),
         ratio_fallback: vec![MatchRatio::new(1).expect("non-zero ratio")],
+        ..Default::default()
     };
 
     for seed in 0_i64..80 {

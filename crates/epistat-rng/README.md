@@ -11,3 +11,21 @@ reproduced exactly in another language. Draws that call `ln` or `cos` agree
 only as far as the platform's maths library does.
 Replicate seeds come from `replicate_seed(base, r)`, so a replicate draws the
 same values whichever thread runs it.
+
+The streams are not those of R: nothing here reproduces what `set.seed()`
+gives, since R's default generator is Mersenne Twister.
+
+```rust
+use epistat_rng::{Stream, replicate_seed, resample_counts};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let base = 20_381;
+    for replicate in 0..3 {
+        let seed = replicate_seed(base, replicate);
+        let counts = resample_counts(10, seed);
+        let u = Stream::seeded(seed).uniform();
+        println!("replicate {replicate}: {counts:?}, first uniform {u:.4}");
+    }
+    Ok(())
+}
+```

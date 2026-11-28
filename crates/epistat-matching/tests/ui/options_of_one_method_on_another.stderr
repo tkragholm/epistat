@@ -1,0 +1,13 @@
+error[E0308]: mismatched types
+ --> tests/ui/options_of_one_method_on_another.rs:5:29
+  |
+5 |     let _ = Method::Optimal(Nearest::default());
+  |             --------------- ^^^^^^^^^^^^^^^^^^ expected `Optimal`, found `Nearest`
+  |             |
+  |             arguments to this enum variant are incorrect
+  |
+note: tuple variant defined here
+ --> src/treatment/mod.rs
+  |
+  |     Optimal(Optimal),
+  |     ^^^^^^^

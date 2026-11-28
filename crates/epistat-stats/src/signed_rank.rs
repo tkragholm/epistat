@@ -8,18 +8,20 @@ use crate::dist::normal;
 use crate::sum::lanes;
 
 /// The largest `n * (2 sum r_i + 1)` [`exact_upper_tail`] works through.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::signed_rank::MAX_TABLE_WORK`"
+    note = "moved to `epistat_epi::signed_rank::MAX_TABLE_WORK`; removed in 0.4.0"
 )]
 pub const MAX_TABLE_WORK: f64 = 2.0e9;
 
 /// What goes wrong in the signed rank computations.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::signed_rank::SignedRankError`"
+    note = "moved to `epistat_epi::signed_rank::SignedRankError`; removed in 0.4.0"
 )]
 pub enum SignedRankError {
     /// A value that is not finite.
@@ -52,9 +54,10 @@ impl std::error::Error for SignedRankError {}
 ///
 /// [`SignedRankError::NotFinite`] when a value is NaN or infinite.
 #[expect(clippy::float_cmp, reason = "tied values are equal")]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::signed_rank::average_ranks`"
+    note = "moved to `epistat_epi::signed_rank::average_ranks`; removed in 0.4.0"
 )]
 pub fn average_ranks(values: &[f64]) -> Result<Vec<f64>, SignedRankError> {
     if values.iter().any(|v| !v.is_finite()) {
@@ -89,9 +92,10 @@ pub fn average_ranks(values: &[f64]) -> Result<Vec<f64>, SignedRankError> {
 ///
 /// [`SignedRankError::Probability`] for `p` outside `[0, 1]`,
 /// [`SignedRankError::NotFinite`] and [`SignedRankError::TooLarge`].
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::signed_rank::exact_upper_tail`"
+    note = "moved to `epistat_epi::signed_rank::exact_upper_tail`; removed in 0.4.0"
 )]
 pub fn exact_upper_tail(ranks: &[f64], observed: f64, p: f64) -> Result<f64, SignedRankError> {
     if !(0.0..=1.0).contains(&p) {
@@ -148,9 +152,10 @@ pub fn exact_upper_tail(ranks: &[f64], observed: f64, p: f64) -> Result<f64, Sig
 /// `p sum r_i` and the variance `p (1 - p) sum r_i^2`. `None` when the
 /// variance is zero.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::signed_rank::normal_upper_tail`"
+    note = "moved to `epistat_epi::signed_rank::normal_upper_tail`; removed in 0.4.0"
 )]
 pub fn normal_upper_tail(ranks: &[f64], observed: f64, p: f64) -> Option<f64> {
     let mean = p * lanes::sum(ranks);

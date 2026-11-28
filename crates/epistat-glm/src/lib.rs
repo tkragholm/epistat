@@ -9,7 +9,23 @@
 //! links, with their formulas, are described in the documentation of [`Family`]
 //! and [`Link`]. The fit is checked against R's `glm()`, including the `NA` that
 //! R reports for an aliased column, which is `None` here. The [`fit`] module
-//! explains the method, with its formulas, edge cases and references.
+//! explains the method, with its formulas, edge cases and references. The
+//! [`prelude`] holds the names a first program needs.
+//!
+//! A logistic regression and its table of odds ratios:
+//!
+//! ```
+//! use epistat_glm::prelude::*;
+//!
+//! let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
+//! let x = from_columns(&[&age], true)?;
+//! let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+//! let data = GlmData::builder(x.as_ref(), &y).names(&["(Intercept)", "age"]).build()?;
+//! let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+//! let odds_ratios = fit.tidy()?.exp().expect("log odds ratios");
+//! assert!(odds_ratios.get("age").is_some());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 //!
 //! [`multinom`] fits the multinomial logit, the model of the generalised
 //! propensity score, as `nnet::multinom()` does.
@@ -52,6 +68,21 @@
 //! [`epistat_core::Classify`] gives; [`GlmError`], [`ElasticNetError`] and
 //! [`MultinomError`] are its deprecated names from 0.2. Results are owned and
 //! `#[non_exhaustive]`, and [`expit`] is that of `epistat_stats::logistic`.
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `glm(y ~ x, family = binomial)` | [`Glm::new`]`(`[`Family::Binomial`]`, `[`Link::Logit`]`).fit(&data)` on a [`GlmData`] |
+//! | `glm(..., weights = w)` for frequency or sampling weights, `offset = o`, `start = s` | [`GlmDataBuilder::case_weights`] with [`CaseWeights`](epistat_core::CaseWeights), [`GlmDataBuilder::offset`], [`GlmDataBuilder::start`] |
+//! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`Fit`], then `exp()` on the table |
+//! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`Fit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
+//! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
+//! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
+//! | `fixest::feols(y ~ x \| fe)` | [`Feols`]`::default().fit(x, &y, &fixed_effects)` with [`FixedEffects`] |
+//! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).fit(&data)` on an [`OrdinalData`] |
+//! | `nnet::multinom(y ~ x)` | [`Multinom::default`]`().fit(&data)` on a [`MultinomData`] |
+//! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
 pub mod absorb;
@@ -95,14 +126,55 @@ pub use negbin::{NegBin, NegBinFit, ThetaRule};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use robust::{RiskFit, RiskScale, SandwichType, risk_regression, robust_covariance};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, Estimate, Glance, InputError, Test, WeightKind};
+pub use epistat_inference::{Clusters, Error as InferenceError};
+pub use epistat_linalg::{Error as LinalgError, MatMut};
+pub use epistat_stats::Error as StatsError;
+
 /// The error type of epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type GlmError = Error;
 
 /// The error type of the elastic net in epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type ElasticNetError = Error;
 
 /// The error type of the multinomial logit in epistat-glm 0.2.
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
 pub type MultinomError = Error;
+
+/// The names a first program needs: the data views and their builders, the
+/// models and their fits, the families and links, and the
+/// `epistat_core` types their signatures use.
+///
+/// ```
+/// use epistat_glm::prelude::*;
+///
+/// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+/// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+/// let data = GlmData::builder(x.as_ref(), &y).build()?;
+/// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+/// let table = fit.robust_coefficients(&data, None, SandwichType::Hc1, Level::P95)?;
+/// assert!(table.get("x1").is_some());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub mod prelude {
+    pub use crate::{
+        Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
+        FeolsFit, Fit, FixedEffects, Gee, GeeData, GeeDataBuilder, GeeFit, Glm, GlmData,
+        GlmDataBuilder, Link, Mat, MatRef, Multinom, MultinomData, MultinomDataBuilder,
+        MultinomFit, NegBin, NegBinFit, Ordinal, OrdinalData, OrdinalDataBuilder, OrdinalFit,
+        OrdinalLink, ResponseScaling, RiskFit, RiskScale, SandwichType, ThetaRule, Vcov,
+        between_within, brant, expit, from_columns, risk_regression,
+    };
+    pub use epistat_core::{CaseWeights, Coefficients, Covariance, Level, Tidy, VarianceKind};
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

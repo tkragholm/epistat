@@ -2,6 +2,7 @@
 
 use super::ids::{AgeLimitYears, BirthDateWindowDays, DistanceCaliper, MatchRatio};
 use crate::Error;
+use epistat_core::Extensible;
 use serde::{Deserialize, Serialize};
 use std::ops::Deref;
 
@@ -38,7 +39,7 @@ pub(crate) const fn default_estimand() -> Estimand {
 /// scores of the other group, so a unit equal to an end of that range is
 /// kept.
 ///
-/// In standard matching the other group is all controls for an case and
+/// In standard matching the other group is all controls for a case and
 /// all cases for a control. In risk-set matching a case is trimmed against
 /// the scores of the records at risk on its own event date, and a control
 /// against the scores of all cases. At risk means the risk-set rule and, when
@@ -76,6 +77,9 @@ pub struct MatchingCriteria {
     /// Optional common-support trimming policy.
     #[serde(default)]
     pub common_support: Option<CommonSupport>,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for MatchingCriteria {
@@ -88,6 +92,7 @@ impl Default for MatchingCriteria {
             allow_replacement: false,
             estimand: default_estimand(),
             common_support: None,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -184,6 +189,9 @@ pub struct RoleTransitionOptions {
     /// Optional descending fallback ratios, for example `[4, 3, 2]`.
     /// When empty, [`MatchingCriteria::match_ratio`] is used.
     pub ratio_fallback: Vec<MatchRatio>,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 #[cfg(test)]
@@ -218,6 +226,7 @@ mod tests {
             allow_replacement: true,
             estimand: Estimand::Ate,
             common_support: Some(CommonSupport::Both),
+            ..Default::default()
         }
         .validate()
         .expect("valid criteria");

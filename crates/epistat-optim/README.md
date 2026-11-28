@@ -15,3 +15,18 @@ dependency is `rayon`, and it is optional. The crate holds:
   squares on the probability simplex, as `synthdid` computes its weights,
 - minimum-cost flow by the network simplex method, and
 - independent restarts of a fit, run in parallel under the `rayon` feature.
+
+```rust
+use epistat_optim::bfgs::Bfgs;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // (x - 3)^2 + 2 (y + 1)^2, with its gradient.
+    let f = |p: &[f64]| {
+        let value = (p[0] - 3.0).powi(2) + 2.0 * (p[1] + 1.0).powi(2);
+        (value, vec![2.0 * (p[0] - 3.0), 4.0 * (p[1] + 1.0)])
+    };
+    let minimum = Bfgs::default().minimize(&[0.0, 0.0], f, None)?.require_converged()?;
+    println!("minimum {:.4} at {:?}", minimum.value, minimum.x);
+    Ok(())
+}
+```

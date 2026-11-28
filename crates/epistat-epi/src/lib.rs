@@ -14,6 +14,28 @@
 //! | [`tables`] | the 2 x 2 table and the person-time table every measure starts from | |
 //! | [`balance`] | standardised mean differences, variance ratios, eCDF and eQQ distances, Cramér's V | `cobalt`, `MatchIt` |
 //!
+//! The [`prelude`] holds the names a first program uses. A rate ratio from
+//! the person-time of two groups, and a standardised incidence ratio:
+//!
+//! ```
+//! use epistat_epi::prelude::*;
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let table = PersonTime2 {
+//!     exposed_events: 30.0,
+//!     exposed_time: 1_200.0,
+//!     unexposed_events: 12.0,
+//!     unexposed_time: 1_500.0,
+//! };
+//! let rr = rates::rate_ratio(&table, Level::P95)?.expect("events in both groups");
+//! assert!((rr.estimate - 3.125).abs() < 1e-12);
+//!
+//! let ratio = sir::sir(30.0, 20.0, Level::P95, SirInterval::Exact)?.expect("expected events");
+//! assert!((ratio.estimate - 1.5).abs() < 1e-12);
+//! # Ok(())
+//! # }
+//! ```
+//!
 //! # Results and levels
 //!
 //! An estimate with its uncertainty is an [`epistat_core::Estimate`]: the
@@ -38,7 +60,28 @@
 //! The distribution functions these rest on are in `epistat_stats::dist`.
 //! Nothing uses fused multiply-add, so results are the same on every
 //! platform.
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `popEpi::sir(...)` for one stratum | [`sir::sir`] with [`sir::SirInterval`] |
+//! | `popEpi::sir(...)` homogeneity and trend tests | [`sir::sir_homogeneity`], [`sir::sir_trend`] |
+//! | `stats::poisson.test(O, E)` p-value | the p-value of [`sir::sir`] |
+//! | `epitools::ageadjust.direct(count, pop, stdpop = w)` | [`rates::direct_standardised`] |
+//! | `popEpi::rate(...)` standardised rate | [`rates::direct_standardised`] |
+//! | `metafor::rma.mh(measure = "OR")` | [`mantel_haenszel::odds_ratio`] |
+//! | `metafor::rma.mh(measure = "RR")` | [`mantel_haenszel::risk_ratio`] |
+//! | `stats::mantelhaen.test(x, correct = TRUE)` | [`mantel_haenszel::cmh_test`] with `continuity` set |
+//! | `EValue::evalues.RR(est, lo, hi)` | [`evalue::evalues`] with an [`epistat_core::Estimate`] and [`evalue::EffectMeasure::RiskRatio`] |
+//! | `EValue::evalues.HR(est, lo, hi, rare)` | [`evalue::evalues`] with [`evalue::EffectMeasure::HazardRatio`] |
+//! | `EValue::svalues.RR(est, lo, hi)` | [`evalue::selection_evalues_rr`] |
+//! | `episensr::confounders(...)` | [`bias::adjust_confounding`] |
 #![warn(missing_docs)]
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 pub mod balance;
 pub mod bias;
@@ -57,3 +100,42 @@ pub mod tables;
 
 pub use error::Error;
 pub use tables::{Counts2x2, PersonTime, PersonTime2};
+
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+
+/// The names a first program uses: the tables, the modules of measures, the
+/// options and result types of the main functions, and the `epistat_core`
+/// types their signatures take.
+///
+/// ```
+/// use epistat_epi::prelude::*;
+///
+/// let table = Counts2x2 {
+///     exposed_cases: 20.0,
+///     exposed_noncases: 80.0,
+///     unexposed_cases: 10.0,
+///     unexposed_noncases: 90.0,
+/// };
+/// let pooled = mantel_haenszel::odds_ratio(&[table], Level::P95)?;
+/// let odds_ratio = pooled.estimate.expect("cases and non-cases in both groups");
+/// assert!((odds_ratio.estimate - 2.25).abs() < 1e-12);
+/// # Ok::<(), epistat_epi::Error>(())
+/// ```
+pub mod prelude {
+    pub use crate::bias::{
+        ByExposure, ByOutcome, Corrected, Dist, ExposureMisclass, OutcomeMisclass, ProbOptions,
+        ProbResult, SeSp, Selection,
+    };
+    pub use crate::decomposition::Decomposition;
+    pub use crate::evalue::{EValues, EffectMeasure, Outcome};
+    pub use crate::rates::{RatioInterval, Standardised, Strata};
+    pub use crate::rosenbaum::{WilcoxonBounds, WilcoxonDistribution};
+    pub use crate::sir::SirInterval;
+    pub use crate::{
+        Counts2x2, PersonTime, PersonTime2, balance, bias, decomposition, evalue, mantel_haenszel,
+        rates, rosenbaum, signed_rank, sir, standardisation, tables,
+    };
+    pub use epistat_core::{Bootstrap, CaseWeights, Estimate, Interval, Level, Scale, Seed, Test};
+}

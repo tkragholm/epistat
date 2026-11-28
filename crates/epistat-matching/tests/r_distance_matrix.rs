@@ -25,7 +25,7 @@ mod r_reference;
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_matching::Error;
-use epistat_matching::prelude::*;
+use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio};
 use epistat_matching::{DistanceCaliper, DistanceConfig, InvalidCriteriaReason};
 use epistat_matching::{MatchOrder, PairDistanceMatrix};
 

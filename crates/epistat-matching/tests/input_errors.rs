@@ -3,6 +3,11 @@
 //! caliper windows that are negative or not finite, and the columns of the
 //! estimators that take them. The codes of the crate's error are unique.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_core::{Classify, ErrorKind, InputError};
@@ -12,7 +17,7 @@ use epistat_matching::effects::UnitData;
 use epistat_matching::output::{MatchDataOptions, Units, match_data_from_weights};
 use epistat_matching::sensitivity::{MatchedSet, WilcoxonDistribution, wilcoxon_bounds};
 use epistat_matching::{
-    AgeLimitYears, BaseRecord, BirthDateWindowDays, Col, Error, MatchJob, MatchRatio,
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, DateCol, Error, MatchJob, MatchRatio,
     MatchWeightMethod, PairDistanceMatrix, QuickMatchOptions, RiskSetCohort, RoleTransitionRecord,
     TreatmentData, quick_clusters,
 };
@@ -241,16 +246,18 @@ fn the_views_refuse_bad_numeric_columns() {
     let age = [31.0, 42.0, 55.0, 60.0];
     assert_rejects_bad_input("TreatmentData::numeric", |bad| {
         (bad != BadInput::Unsorted).then(|| {
+            let column = bad.column(&age);
             TreatmentData::builder(&ids, &treated)
-                .numeric("age", bad.column(&age))
+                .numeric("age", &column)
                 .build()
         })
     });
     let birth = [14_610_i64, 14_620, 14_640, 14_600];
     assert_rejects_bad_input("RiskSetCohort::numeric", |bad| {
         (bad != BadInput::Unsorted).then(|| {
-            RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
-                .numeric("age", bad.column(&age))
+            let column = bad.column(&age);
+            RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+                .numeric("age", &column)
                 .build()
         })
     });
@@ -277,7 +284,7 @@ fn every_variant_kind_and_code_is_stable() {
             known: vec!["gender".into()],
         },
         Error::MissingStratum {
-            key: "sex",
+            key: "sex".into(),
             group: "control",
         },
         Error::Trial {

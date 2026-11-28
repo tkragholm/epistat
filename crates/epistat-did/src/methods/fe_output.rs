@@ -22,7 +22,10 @@
 //! the p-value is `None` unless the standard error is positive, as in
 //! [`epistat_stats::wald`], which forms the normal case.
 
-use epistat_core::{Covariance, Estimate, EventStudy, Interval, Level, Scale};
+use epistat_core::{
+    Coefficients, Covariance, EffectScale, Estimate, EventStudy, Interval, Level, Scale,
+    VarianceKind,
+};
 use epistat_glm::FeolsCovariance;
 use epistat_inference::{ClusterRule, Influence};
 use epistat_stats::dist::t;
@@ -39,6 +42,15 @@ pub(crate) enum Reference {
 }
 
 impl Reference {
+    /// The degrees of freedom of a coefficient table, `None` for the
+    /// normal.
+    pub(crate) const fn df(self) -> Option<f64> {
+        match self {
+            Self::Normal => None,
+            Self::StudentT(nu) => Some(nu),
+        }
+    }
+
     /// The reference of `fixest` for a linear model with the covariance
     /// `cov` of `n` rows: t with `G - 1` degrees of freedom when the
     /// covariance is clustered, `n - K` otherwise, and at least one.
@@ -171,4 +183,59 @@ mod tests {
         assert_eq!(zero.lower(), Some(1.0));
         assert_eq!(zero.p_value, None);
     }
+}
+
+/// What a fit's coefficient table needs besides its numbers: the reference
+/// distribution of its intervals, the kind of its covariance and the scale
+/// of its coefficients.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TableSpec {
+    pub reference: Reference,
+    pub variance: VarianceKind,
+    pub effect: EffectScale,
+}
+
+impl TableSpec {
+    /// The coefficient table of `names` and `estimates` with `covariance`,
+    /// at `level`, for the covariance `variance` asks for.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] when `variance` is not the kind of this fit's
+    /// covariance, and the errors of [`epistat_stats::coefficients`].
+    pub(crate) fn table(
+        self,
+        names: Vec<String>,
+        estimates: &[Option<f64>],
+        covariance: &Covariance,
+        level: Level,
+        variance: VarianceKind,
+    ) -> Result<Coefficients, Error> {
+        if variance != self.variance {
+            return Err(Error::Unsupported {
+                what: "a coefficient table with another covariance than the fit's; the fit \
+                       has one covariance, its default_variance",
+            });
+        }
+        Ok(epistat_stats::coefficients(
+            names,
+            estimates,
+            covariance.clone(),
+            level,
+            variance,
+            self.effect,
+            self.reference.df(),
+        )?)
+    }
+}
+
+/// The name of a relative-period coefficient, `rel(-2)`, or `treated` for
+/// the static coefficient.
+pub(crate) fn relative_period_name(period: Option<i64>) -> String {
+    period.map_or_else(|| "treated".to_owned(), |r| format!("rel({r})"))
+}
+
+/// The names `x0`, `x1`, ... of `n` covariates.
+pub(crate) fn covariate_names(n: usize) -> impl Iterator<Item = String> {
+    (0..n).map(|k| format!("x{k}"))
 }

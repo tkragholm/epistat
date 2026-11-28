@@ -89,6 +89,7 @@ mod ks;
 mod search;
 
 use crate::Error;
+use epistat_core::Extensible;
 
 use epistat_rng::Stream;
 use rayon::prelude::*;
@@ -115,6 +116,8 @@ pub struct GeneticMatchOptions {
     /// Pairs `(focal, control)`, by position in the input, that must not be
     /// matched.
     pub forbidden: Vec<(usize, usize)>,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for GeneticMatchOptions {
@@ -125,6 +128,7 @@ impl Default for GeneticMatchOptions {
             calipers: Vec::new(),
             exact: Vec::new(),
             forbidden: Vec::new(),
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -881,6 +885,7 @@ mod tests {
             calipers: vec![Some(2.0), None, None],
             exact: vec![false, false, false],
             forbidden: forbidden.clone(),
+            ..Default::default()
         };
         let problem =
             GeneticProblem::new(&focal, &columns, &columns, &order, options, 1e-8).unwrap();
@@ -999,6 +1004,7 @@ mod tests {
                     } else {
                         Vec::new()
                     },
+                    ..Default::default()
                 };
                 let problem =
                     GeneticProblem::new(&focal, &columns, &columns, &order, options, 1e-8).unwrap();

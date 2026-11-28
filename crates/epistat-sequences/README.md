@@ -1,5 +1,19 @@
 # epistat-sequences
 
+```rust
+use epistat_sequences::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Four people over three years in two states: always 0, always 1.
+    let encoded = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
+    let set = SequenceSet::new(&encoded, 3, 2, None)?;
+    let settings = FitSettings::new(Distance::dynamic_hamming(), 2);
+    let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(1))?;
+    println!("types {:?}, silhouette {:?}", typology.attempt.labels, typology.silhouette);
+    Ok(())
+}
+```
+
 Distances between state sequences, weighted k-medoids over them, the
 silhouette of the result and validation of a typology against null models.
 

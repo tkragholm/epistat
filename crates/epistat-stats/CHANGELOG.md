@@ -25,10 +25,13 @@ The distribution functions move into a `dist` module, the epidemiological method
 - Distribution objects in `dist`: `Normal`, `StudentT`, `ChiSquared`, `FisherF`, `Gamma` (made with `with_rate` or `with_scale`), `Beta`, `Poisson` and `Binomial`. Each checks its parameters once and refuses one outside the domain with `Error::Input`, where the free functions return NaN, and has `pdf` or `pmf`, `ln_pdf` or `ln_pmf`, `cdf`, `sf`, `ln_cdf`, `ln_sf`, `quantile` and `isf`. The methods call the free functions, so they give the same bits. `isf` is the quantile of the upper tail, R's `lower.tail = FALSE`, so `Normal::STANDARD.isf(1e-17)` is 8.49 where `quantile(1.0 - 1e-17)` is infinite. They are tested against R's d, p and q functions.
 - The free functions the objects need: `isf` in `normal`, `t`, `chi_square`, `f`, `gamma`, `beta`, `poisson` and `binomial`; densities `t::pdf`, `chi_square::pdf`, `f::pdf`, `gamma::pdf` and `beta::pdf` with their logs (and `normal::ln_pdf`); `f::cdf`, `beta::sf` and `normal::ln_sf`; `poisson::quantile`, `poisson::ln_pmf`, `binomial::quantile` and `binomial::ln_pmf`; and `normal::two_sided_p` and `t::two_sided_p`. The discrete quantiles agree with `qpois` and `qbinom` on every case tested.
 - `weighted::try_mean` and `weighted::try_variance`, the weighted mean and variance of weights given as `epistat_core::CaseWeights`, checked where they were built, with the reason when there is none, and `weighted::ROUNDING_LIMIT`. `Error` has the variants `FixedPointRounding` and `FixedPointOverflow` for the mean and `NonPositiveDivisor` (code `stats.non_positive_divisor`) for a variance whose weights leave no spread. `mean` and `variance` keep their slice of weights and check it the same way.
+- A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
 
 ### Changed
 
 - `mcmc::autocorrelation`, `effective_sample_size` and `split_rhat`, `quantile::weighted_type1`, and the weighted balance statistics sum over eight fixed lanes. See Results.
+- Each error variant's documentation starts with its code, and a test checks that every code is named.
 
 ### Deprecated
 
@@ -41,7 +44,9 @@ Deprecated items are removed in the next release that breaks the API.
 - `poisson::cipoisson`, `Method`, `Interval`, `PoissonError` and `gamma_quantile`, use `dist::poisson::cipoisson` with a `Level`, `dist::poisson::Method`, `epistat_core::Interval`, `epistat_stats::Error` and `dist::gamma::quantile`.
 - `quantile::rounded_rank`, use `compat::rounded_rank`.
 - `cluster::KMeansError`, use `epistat_stats::Error`.
+- `weighted::mean` and `weighted::variance`, which take the weights as a bare slice and return `None` without a reason, use `weighted::try_mean` and `weighted::try_variance` with `epistat_core::CaseWeights`. The bits are the same.
 - Everything in `balance`, `decomposition`, `evalue`, `rosenbaum`, `signed_rank` and `standardisation` has moved to the same module name in `epistat-epi`. The deprecation note on each item gives its new path.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Fixed
 

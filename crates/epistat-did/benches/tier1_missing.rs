@@ -68,7 +68,10 @@ fn main() {
         "missing_marxy1_cf5" => (
             MissingAssumption::MarXY1,
             "ry",
-            MissingFolds::CrossFit { folds: 5, seed: 1 },
+            MissingFolds::CrossFit {
+                folds: 5,
+                seed: epistat_core::Seed(1),
+            },
         ),
         other => panic!("unknown method {other}"),
     };

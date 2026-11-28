@@ -2,12 +2,20 @@
 //! support against a brute-force scan, input checks, thread independence and
 //! the options of the trial loop.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use chrono::{Days, NaiveDate};
 use epistat_matching::DeterministicSelection;
 use epistat_matching::TrialMatching;
-use epistat_matching::prelude::*;
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, Error, MatchJob, MatchRatio,
+    RoleTransitionRecord,
+};
 use epistat_matching::{
     CommonSupport, ControlReuse, DefaultRiskSetPolicy, DistanceConfig, RiskSetPolicy, TrialOptions,
     TrialOutcome, exposure_density_sets, match_trials, trial_seed,

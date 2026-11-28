@@ -21,13 +21,18 @@
 //! that MatchIt's numbers follow the controls, and compares ours after
 //! renumbering MatchIt's by the anchors.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_matching::BaseRecord;
 use epistat_matching::Error;
-use epistat_matching::prelude::*;
 use epistat_matching::{SubclassedUnits, exact_match_subclasses};
 
 use epistat_testkit::Tolerance;

@@ -27,12 +27,14 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 
 ### Added
 
+- `epistat_sequences::prelude`, a compiled example and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 - `OmCosts { substitution, indel }` in `f64`, built by `OmCosts::new`, `OmCosts::trate` (TraMineR's `TRATE`, the costs the fits derive) and `OmCosts::constant` (`CONSTANT`); `CondensedMatrix::optimal_matching(&set, &costs)` narrows them to the triangle's `f32` once.
 - `SequenceSet::costs()` returns the set's cost table.
 - `Alphabet` names the states: `Alphabet::new(labels)` refuses an empty, oversized or repeated alphabet (`sequences.duplicate_state`), `encode` turns labelled states into the ranks a `SequenceSet` holds (`sequences.unknown_state` for a label it does not know), and `decode`, `label` and `rank` turn ranks back into labels, as TraMineR's `seqdef(alphabet =, labels =)`.
 - Every error variant names its code in its first doc line.
 - `fit_typology(panel, weights, settings, seed)` derives the costs, fits and scores in one call and returns a `Typology` with the `Attempt` and the silhouette.
 - `Error` implements `Classify`, with kinds and stable `sequences.*` codes.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
 
 ### Changed
 
@@ -43,6 +45,7 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 
 - `Panel` (use `SequenceSet`).
 - `SequenceError` (use `Error`). Deprecated items are removed in the next release that breaks the API.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Fixed
 

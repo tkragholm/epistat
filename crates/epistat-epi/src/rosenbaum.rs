@@ -156,7 +156,7 @@
 
 use crate::Error;
 use crate::error::finite_set;
-use epistat_core::check;
+use epistat_core::{Extensible, check};
 use std::fmt::{Display, Formatter};
 
 mod binary;
@@ -265,9 +265,9 @@ pub struct WilcoxonBounds {
 ///
 /// # Errors
 ///
-/// [`crate::Error`], [`crate::Error`],
-/// [`crate::Error`] when every difference is zero, and
-/// from the exact distribution.
+/// [`Error::Input`] for a `gamma` below 1, [`Error::Invalid`] for a
+/// difference that is not finite, [`Error::NoInformation`] when every
+/// difference is zero, and the errors of the exact distribution.
 pub fn wilcoxon_bounds(
     differences: &[f64],
     gamma: f64,
@@ -419,7 +419,7 @@ pub fn sensitivity_value<E: From<Error>>(
 ///
 /// # Errors
 ///
-/// [`crate::Error`] and [`crate::Error`] for a
+/// [`Error::Input`] for a `gamma` below 1 and [`Error::Invalid`] for a
 /// `lambda` that is not a number.
 pub fn amplify(gamma: f64, lambda: f64) -> Result<Option<f64>, Error> {
     check_gamma(gamma)?;
@@ -496,10 +496,10 @@ pub struct HodgesLehmannBounds {
 ///
 /// # Errors
 ///
-/// [`crate::Error`], [`crate::Error`],
-/// [`crate::Error`] for no pairs, and
-/// [`crate::Error`] when the range of the differences is not
-/// finite, since a shifted difference could then overflow.
+/// [`Error::Input`] for a `gamma` below 1, [`Error::Invalid`] for a
+/// difference that is not finite, [`Error::NoInformation`] for no pairs,
+/// and an error when the range of the differences is not finite, since a
+/// shifted difference could then overflow.
 pub fn hodges_lehmann_bounds(
     differences: &[f64],
     gammas: &[f64],
@@ -733,6 +733,8 @@ pub struct MScore {
     /// Scores for the mean difference between the treated unit and its
     /// controls instead.
     pub treated_on_treated: bool,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for MScore {
@@ -744,6 +746,7 @@ impl Default for MScore {
             trim: 2.5,
             lambda: 0.5,
             treated_on_treated: false,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -752,8 +755,9 @@ impl Default for MScore {
 ///
 /// # Errors
 ///
-/// [`crate::Error`], [`crate::Error`],
-/// [`crate::Error`] and [`crate::Error`].
+/// [`Error::Invalid`] for a matched set of fewer than two units, a response
+/// that is not finite or a parameter of `spec` out of range, and
+/// [`Error::ZeroScale`] when the scale of the differences is zero.
 pub fn m_scores(sets: &[Vec<f64>], spec: &MScore) -> Result<Vec<Vec<f64>>, Error> {
     if !(spec.lambda > 0.0 && spec.lambda < 1.0) {
         return Err(SensitivityError::Parameter("lambda").into());
@@ -860,8 +864,9 @@ pub struct SetBounds {
 ///
 /// # Errors
 ///
-/// [`crate::Error`], [`crate::Error`],
-/// [`crate::Error`] and [`crate::Error`].
+/// [`Error::Input`] for a `gamma` below 1, [`Error::Invalid`] for a matched
+/// set of fewer than two units or a score that is not finite, and
+/// [`Error::ZeroVariance`] when the null variance is zero.
 pub fn set_bounds(scores: &[Vec<f64>], gamma: f64) -> Result<SetBounds, Error> {
     check_gamma(gamma)?;
     if scores.is_empty() {

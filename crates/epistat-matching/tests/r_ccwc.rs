@@ -29,7 +29,10 @@ mod r_reference;
 
 use chrono::{Days, NaiveDate};
 use epistat_matching::DeterministicSelection;
-use epistat_matching::prelude::*;
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
+    MatchingRecord, RoleTransitionRecord,
+};
 use epistat_matching::{DefaultRiskSetPolicy, RiskSetPolicy};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 

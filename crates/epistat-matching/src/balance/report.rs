@@ -34,6 +34,11 @@
 //! 3. Cramér H. Mathematical Methods of Statistics. Princeton University Press,
 //!    1946.
 
+#![expect(
+    deprecated,
+    reason = "the functions on records are deprecated in favour of Matched::balance and work for one more release, and Matched::balance runs on their engine"
+)]
+
 use super::input::BalanceWeights;
 use super::stats::{standard_deviation, standardised_difference};
 use crate::Error;
@@ -45,6 +50,7 @@ use crate::types::{
     MatchedPair, NumericBalance, NumericBalanceThresholdCheck, NumericBalanceTransform,
     NumericImprovement, PairDistance, SampleSizeTable,
 };
+use epistat_core::CaseWeights;
 use epistat_epi::balance::{
     cramers_v_weighted, ecdf_distance_weighted_ordered, eqq_distance_weighted_sorted,
     variance_ratio,
@@ -93,6 +99,8 @@ use std::sync::Arc;
 ///
 /// [`Error::UnsupportedEstimand`] when the outcome's realised estimand is not
 /// one a matcher targets.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::balance; removed in 0.4.0")]
 pub fn balance_report<R: CovariateRecord>(
     cases: &[R],
     controls: &[R],
@@ -122,6 +130,8 @@ pub fn balance_report<R: CovariateRecord>(
 ///
 /// [`Error::InvalidWeight`] for a weight that is negative or not
 /// finite.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::balance; removed in 0.4.0")]
 pub fn balance_summary<R: CovariateRecord>(
     cases: &[R],
     controls: &[R],
@@ -139,16 +149,11 @@ fn compute_summary<R: CovariateRecord>(
     options: &BalanceReportOptions,
     with_pair_distances: bool,
 ) -> BalanceSummary {
-    let context = BalanceCovariateContext {
-        case_supplemental: &options.supplemental_covariates.cases,
-        control_supplemental: &options.supplemental_covariates.controls,
+    let pairs: &[MatchedPair] = if with_pair_distances {
+        &weights.pairs
+    } else {
+        &[]
     };
-    let (numeric_keys, categorical_keys) = split_covariate_keys_by_kind(
-        cases,
-        controls,
-        context.case_supplemental,
-        context.control_supplemental,
-    );
     let sample = BalanceSample {
         cases,
         controls,
@@ -160,17 +165,116 @@ fn compute_summary<R: CovariateRecord>(
         ),
         sampled: weights.sampling.is_some(),
         estimand: weights.estimand,
-        pairs: if with_pair_distances {
-            &weights.pairs
-        } else {
-            &[]
-        },
-        pair_positions: None,
+        has_pairs: !pairs.is_empty(),
+        pairs,
+        pair_positions: pair_positions(cases, controls, pairs),
     };
+    // One lookup of each identifier among the discarded units, and none
+    // when there are none.
+    let discarded = |records: &[R]| -> Vec<bool> {
+        if weights.discarded.is_empty() {
+            return Vec::new();
+        }
+        records
+            .iter()
+            .map(|record| weights.discarded.contains(record.id()))
+            .collect()
+    };
+    summarise(&sample, options, &discarded(cases), &discarded(controls))
+}
+
+/// The weights of a balance summary given by position, in the order of the
+/// records, so that no identifier is looked up: the summary of
+/// [`Matched::balance`](crate::Matched::balance), whose rows are its codes.
+pub(crate) struct RecordWeights {
+    /// The estimand that chooses the standardiser.
+    pub(crate) estimand: Estimand,
+    /// The matching weight of each case and of each control.
+    pub(crate) case_matching: Vec<f64>,
+    pub(crate) control_matching: Vec<f64>,
+    /// The sampling weight of each case and of each control, or none.
+    pub(crate) sampling: Option<(Vec<f64>, Vec<f64>)>,
+    /// Whether each case and each control was discarded, empty when none was.
+    pub(crate) case_discarded: Vec<bool>,
+    pub(crate) control_discarded: Vec<bool>,
+    /// The pairs as positions among the pooled records, cases first.
+    pub(crate) pairs: Vec<(usize, usize)>,
+}
+
+/// [`balance_summary`] on weights given by position, which the caller has
+/// checked. The statistics are those `balance_summary` gives on the same
+/// weights by identifier.
+///
+/// # Errors
+///
+/// [`Error::UnsupportedEstimand`] for an estimand the statistics do not
+/// take.
+pub(crate) fn balance_summary_by_position<R: CovariateRecord>(
+    cases: &[R],
+    controls: &[R],
+    weights: RecordWeights,
+    options: &BalanceReportOptions,
+) -> Result<BalanceSummary, Error> {
+    crate::types::matched_estimand(weights.estimand, "the balance statistics")?;
+    let units = |matching: Vec<f64>, sampling: Option<Vec<f64>>| -> Vec<UnitWeights> {
+        match sampling {
+            None => matching
+                .into_iter()
+                .map(|post| UnitWeights { pre: 1.0, post })
+                .collect(),
+            Some(sampling) => matching
+                .into_iter()
+                .zip(sampling)
+                .map(|(matching, sampling)| UnitWeights {
+                    pre: sampling,
+                    post: matching * sampling,
+                })
+                .collect(),
+        }
+    };
+    let sampled = weights.sampling.is_some();
+    let (case_sampling, control_sampling) = weights
+        .sampling
+        .map_or((None, None), |(case, control)| (Some(case), Some(control)));
     let sample = BalanceSample {
-        pair_positions: pair_positions(cases, controls, sample.pairs),
-        ..sample
+        cases,
+        controls,
+        case_weights: units(weights.case_matching, case_sampling),
+        control_weights: units(weights.control_matching, control_sampling),
+        sampled,
+        estimand: weights.estimand,
+        has_pairs: !weights.pairs.is_empty(),
+        pairs: &[],
+        pair_positions: Some(weights.pairs),
     };
+    Ok(summarise(
+        &sample,
+        options,
+        &weights.case_discarded,
+        &weights.control_discarded,
+    ))
+}
+
+/// The summary of a sample whose weights are set. `case_discarded` and
+/// `control_discarded` say whether each record was discarded, and are empty
+/// when none was.
+fn summarise<R: CovariateRecord>(
+    sample: &BalanceSample<'_, R>,
+    options: &BalanceReportOptions,
+    case_discarded: &[bool],
+    control_discarded: &[bool],
+) -> BalanceSummary {
+    let (cases, controls) = (sample.cases, sample.controls);
+    let context = BalanceCovariateContext {
+        case_supplemental: &options.supplemental_covariates.cases,
+        control_supplemental: &options.supplemental_covariates.controls,
+    };
+    let (numeric_keys, categorical_keys) = split_covariate_keys_by_kind(
+        cases,
+        controls,
+        context.case_supplemental,
+        context.control_supplemental,
+    );
     let levels = categorical_keys
         .iter()
         .map(|key| {
@@ -187,16 +291,16 @@ fn compute_summary<R: CovariateRecord>(
         })
         .collect::<HashMap<_, _>>();
     let (numeric, mut pair_distances) = build_numeric_balance(
-        &sample,
+        sample,
         context,
         &numeric_keys,
         &levels,
         options.numeric_transforms,
     );
     let (categorical, categorical_distances) =
-        build_categorical_balance(&sample, context, &categorical_keys, &levels);
+        build_categorical_balance(sample, context, &categorical_keys, &levels);
     pair_distances.extend(categorical_distances);
-    if sample.pairs.is_empty() {
+    if !sample.has_pairs {
         pair_distances.clear();
     }
 
@@ -205,7 +309,7 @@ fn compute_summary<R: CovariateRecord>(
             numeric,
             categorical,
         },
-        sample_sizes: sample_sizes(&sample, weights),
+        sample_sizes: sample_sizes(sample, case_discarded, control_discarded),
         pair_distances,
     }
 }
@@ -214,14 +318,13 @@ fn compute_summary<R: CovariateRecord>(
 /// matching, from the weights of each unit.
 fn sample_sizes<R: CovariateRecord>(
     sample: &BalanceSample<'_, R>,
-    weights: &BalanceWeights,
+    case_discarded: &[bool],
+    control_discarded: &[bool],
 ) -> SampleSizeTable {
-    let group = |records: &[R], unit_weights: &[UnitWeights]| {
-        // One lookup of each identifier among the discarded units, and none
-        // when there are none.
+    let group = |records: &[R], unit_weights: &[UnitWeights], discarded_flags: &[bool]| {
         let (mut unmatched, mut discarded) = (0, 0);
-        for (record, unit) in records.iter().zip(unit_weights) {
-            if !weights.discarded.is_empty() && weights.discarded.contains(record.id()) {
+        for (at, unit) in unit_weights.iter().enumerate().take(records.len()) {
+            if discarded_flags.get(at).copied().unwrap_or(false) {
                 discarded += 1;
             } else if unit.post == 0.0 {
                 unmatched += 1;
@@ -244,8 +347,8 @@ fn sample_sizes<R: CovariateRecord>(
         }
     };
     SampleSizeTable {
-        cases: group(sample.cases, &sample.case_weights),
-        controls: group(sample.controls, &sample.control_weights),
+        cases: group(sample.cases, &sample.case_weights, case_discarded),
+        controls: group(sample.controls, &sample.control_weights, control_discarded),
     }
 }
 
@@ -258,6 +361,8 @@ fn sample_sizes<R: CovariateRecord>(
 /// before matching is 0, which MatchIt reports as 0 or negative infinity, and
 /// where either value is undefined.
 #[must_use]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Balance::improvement; removed in 0.4.0")]
 pub fn balance_improvement(report: &BalanceReport) -> BalanceImprovement {
     let percent = |before: Option<f64>, after: Option<f64>| {
         let (before, after) = (before?.abs(), after?.abs());
@@ -295,6 +400,11 @@ pub fn balance_improvement(report: &BalanceReport) -> BalanceImprovement {
 
 /// Evaluate post-match numeric balance diagnostics against configured thresholds.
 #[must_use]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use BalanceOptions::thresholds and Balance::threshold_checks; removed in 0.4.0"
+)]
 pub fn balance_threshold_summary(
     report: &BalanceReport,
     thresholds: &BalanceThresholds,
@@ -624,6 +734,8 @@ struct BalanceSample<'a, R> {
     /// Whether sampling weights were given.
     sampled: bool,
     estimand: Estimand,
+    /// Whether pairs were given, so that the pair distances are computed.
+    has_pairs: bool,
     pairs: &'a [MatchedPair],
     /// The pairs as positions in the pooled records, cases first, with the
     /// pairs whose units are not among the records left out. `None` when an
@@ -858,7 +970,7 @@ fn feature_units<R: CovariateRecord>(
 ) -> (Vec<Unit<f64>>, Vec<Option<f64>>) {
     let mut units = Vec::with_capacity(sample.cases.len() + sample.controls.len());
     // The values by position are read only by the pair distances.
-    let positioned = !sample.pairs.is_empty();
+    let positioned = sample.has_pairs;
     let mut values = Vec::with_capacity(if positioned {
         sample.cases.len() + sample.controls.len()
     } else {
@@ -1026,12 +1138,26 @@ fn group_moments(units: &[Unit<f64>], is_case: bool, stage: Stage, binary: bool)
         values.push(unit.value);
         weights.push(unit.weight(matched));
     }
-    let weights = use_weights.then_some(weights);
-    let mean = weighted::mean(&values, weights.as_deref());
+    // Weights that `CaseWeights` refuses (all zero, say) give no moments,
+    // as an error of `try_mean` or `try_variance` does.
+    let weights = match use_weights
+        .then_some(weights.as_slice())
+        .map(CaseWeights::new)
+    {
+        Some(Err(_)) => {
+            return GroupMoments {
+                mean: None,
+                variance: None,
+            };
+        }
+        Some(Ok(weights)) => Some(weights),
+        None => None,
+    };
+    let mean = weighted::try_mean(&values, weights).ok();
     let variance = if binary {
         mean.map(|p| p * (1.0 - p))
     } else {
-        weighted::variance(&values, weights.as_deref())
+        weighted::try_variance(&values, weights).ok()
     };
     GroupMoments { mean, variance }
 }
@@ -1249,7 +1375,7 @@ fn summarize_categorical_feature<R: CovariateRecord>(
         .collect::<HashMap<_, _>>();
     let mut units: Vec<Unit<usize>> = Vec::new();
     // The levels by position are read only by the pair distances.
-    let with_positions = !sample.pairs.is_empty();
+    let with_positions = sample.has_pairs;
     let mut positioned: Vec<Option<usize>> = Vec::with_capacity(if with_positions {
         sample.cases.len() + sample.controls.len()
     } else {
@@ -1760,6 +1886,7 @@ mod tests {
                     cases: supplemental_cases,
                     controls: supplemental_controls,
                 },
+                ..Default::default()
             },
         )
         .expect("a matched estimand");
@@ -2534,6 +2661,7 @@ mod tests {
                 ),
                 sampled,
                 estimand: weights.estimand,
+                has_pairs: !weights.pairs.is_empty(),
                 pairs: &weights.pairs,
                 pair_positions: None,
             };

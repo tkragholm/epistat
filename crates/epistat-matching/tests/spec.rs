@@ -11,6 +11,10 @@
 //! a count in the diagnostics of an empty outcome, is an error from the spec.
 
 #![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+#![expect(
     clippy::unreadable_literal,
     reason = "the hashes are pasted as the test prints them"
 )]
@@ -21,13 +25,16 @@ use common::{Level, Person, cohort, records};
 use epistat_core::Estimand;
 use epistat_matching::Error;
 use epistat_matching::output::{MatchDataOptions, Units, get_matches, match_data};
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{
     AssignmentSpec, BinningSpec, CardinalitySpec, CemSpec, CemVariableSpec, CovarianceSpec,
     CovariatesSpec, DiscardSpec, DistanceSpec, EstimatorSpec, FitFuncSpec, FullSpec, GeneticSpec,
     K2kSpec, LambdaSpec, LinkSpec, LossSpec, MatchMethod, MatchMode, MissingSpec, NearestSpec,
     OrderSpec, ScaleSpec, StdCaliperEach, StdCaliperSpec, SubclassSpec, TransformSpec,
     VariableRatioSpec,
+};
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchSpec,
+    MatchedPair, MatchingRecord, RoleTransitionRecord, SpecInput, run_spec,
 };
 use epistat_matching::{
     BalanceRecord, BalanceReportOptions, BalanceWeights, CemBinning, CemVariable, CommonSupport,
@@ -607,6 +614,7 @@ fn spec_nearest_with_mahvars_and_euclidean_match_the_typed_jobs() {
                 ..CovariateEncodingConfig::default()
             },
             scale: EuclideanScale::PooledWithinGroupSd,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -702,6 +710,7 @@ fn spec_exact_and_subclass_match_the_functions_they_wrap() {
             subclasses: 5,
             reference_group: None,
             min_n: 1,
+            ..Default::default()
         },
     )
     .expect("valid subclassification settings");

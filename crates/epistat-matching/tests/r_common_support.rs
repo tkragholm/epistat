@@ -23,7 +23,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_matching::DeterministicSelection;
-use epistat_matching::prelude::*;
+use epistat_matching::{BaseRecord, Error, MatchJob, MatchOutcome, MatchRatio};
 use epistat_matching::{CommonSupport, CommonSupportFailureReason, DistanceConfig};
 use rapidhash::RapidHashMap;
 

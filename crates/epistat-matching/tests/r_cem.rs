@@ -40,12 +40,17 @@
 //! in the script's, after the rescaling to a group size of at most 400, so
 //! the relative error is below 400 roundings, 1e-13. The tolerance is 1e-12.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
-use epistat_matching::prelude::*;
+use epistat_matching::BaseRecord;
 use epistat_matching::{
     BalanceRecord, CovariateEncodingConfig, CovariateValue, prepare_euclidean_distance_config,
     prepare_mahalanobis_distance_config,
@@ -390,6 +395,7 @@ fn k2k_pairs_match_matchit() {
                         } else {
                             EuclideanScale::PooledWithinGroupSd
                         },
+                        ..Default::default()
                     },
                 )
                 .expect("euclidean")

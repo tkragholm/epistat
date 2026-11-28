@@ -6,13 +6,13 @@
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_matching::Error;
-use epistat_matching::prelude::*;
 use epistat_matching::{
     BalanceRecord, ElasticNetLogisticConfig, MahalanobisPreparationConfig, PropensityEstimator,
     PropensityScoreConfig, SubclassificationConfig, cross_validation_folds,
     prepare_mahalanobis_distance_config, prepare_propensity_distance_config,
     subclassify_by_propensity_score_map,
 };
+use epistat_matching::{BaseRecord, MatchingRecord};
 use epistat_matching::{
     GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, QuickMatchOptions,
     quick_match_subclasses,
@@ -55,6 +55,7 @@ fn subclasses_zero_is_an_error_not_one() {
         subclasses: 0,
         reference_group: None,
         min_n: 1,
+        ..Default::default()
     };
     let out = subclassify_by_propensity_score_map(&anchors, &cands, &scores, Estimand::Att, &cfg);
     assert_eq!(out.err(), Some(Error::NoSubclasses));

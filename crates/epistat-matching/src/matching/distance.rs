@@ -1,4 +1,4 @@
-//! Distances between an case and a control, and the tables they read.
+//! Distances between a case and a control, and the tables they read.
 //!
 //! A distance is a number for a pair, smaller for a closer match, or `None`
 //! for a pair that has none. [`DistanceMetric`] is the trait the matchers use.
@@ -63,7 +63,7 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
-/// Distance metric used to compare an case and a control.
+/// Distance metric used to compare a case and a control.
 ///
 /// Returning `None` indicates the pair is ineligible for this metric.
 pub trait DistanceMetric<R: MatchingRecord> {
@@ -137,20 +137,14 @@ impl ScoreTable {
         Self { ids, values, index }
     }
 
-    /// The scores of a map keyed by unit id, in the order of the map.
+    /// The scores of a map keyed by unit id, in the order of the ids, so the
+    /// table does not depend on the map's hasher.
     #[must_use]
     pub fn from_map(scores: &RapidHashMap<String, f64>) -> Self {
-        let mut ids = Vec::with_capacity(scores.len());
-        let mut values = Vec::with_capacity(scores.len());
-        #[expect(
-            clippy::iter_over_hash_type,
-            reason = "the table follows the map's order until the matching lane sorts its ids"
-        )]
-        for (id, score) in scores {
-            ids.push(id.clone());
-            values.push(*score);
-        }
-        Self::new(ids.into(), values.into())
+        let mut ids: Vec<&String> = scores.keys().collect();
+        ids.sort_unstable();
+        let values: Vec<f64> = ids.iter().map(|id| scores[*id]).collect();
+        Self::new(ids.into_iter().cloned().collect(), values.into())
     }
 
     /// The scores as a map keyed by unit id.
@@ -868,7 +862,7 @@ impl PairDistanceMatrix {
         &self.control_ids
     }
 
-    /// Row of an case.
+    /// Row of a case.
     #[must_use]
     pub fn case_position(&self, id: &str) -> Option<usize> {
         self.case_position.get(id).copied()

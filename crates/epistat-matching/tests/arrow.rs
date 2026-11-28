@@ -5,7 +5,10 @@
 //!
 //! The two timing tests are `#[ignore]`: run them in a release build with
 //! `cargo test --release --features arrow --test arrow -- --ignored --nocapture`.
-
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 #![cfg(feature = "arrow")]
 #![expect(
     clippy::unreadable_literal,
@@ -29,7 +32,10 @@ use arrow_array::{
 use chrono::NaiveDate;
 use common::{Level, Person, Rec, cohort, records};
 use epistat_matching::arrow::{ArrowRecords, column};
-use epistat_matching::prelude::*;
+use epistat_matching::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
+    MatchingRecord,
+};
 use epistat_matching::{Cohort, CovariateRef, CovariateValue, NearestBirthDateSelection};
 
 fn epoch() -> NaiveDate {
@@ -641,4 +647,131 @@ fn time_one_million_records() {
 #[ignore = "timing, run in release"]
 fn time_ten_million_records() {
     time_build(10_000_000);
+}
+
+mod record_batch {
+    use std::sync::Arc;
+
+    use arrow_array::{
+        ArrayRef, BooleanArray, Date32Array, Float64Array, Int64Array, RecordBatch, StringArray,
+    };
+    use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
+    use epistat_matching::{DateCol, Error, TreatmentData};
+
+    fn batch() -> RecordBatch {
+        RecordBatch::try_from_iter([
+            (
+                "id",
+                Arc::new(Int64Array::from(vec![10, 9, 11, 12, 8, 7])) as ArrayRef,
+            ),
+            (
+                "treat",
+                Arc::new(BooleanArray::from(vec![
+                    true, true, false, false, false, false,
+                ])) as ArrayRef,
+            ),
+            (
+                "age",
+                Arc::new(Float64Array::from(vec![
+                    Some(30.0),
+                    Some(40.0),
+                    Some(31.0),
+                    None,
+                    Some(39.0),
+                    Some(60.0),
+                ])) as ArrayRef,
+            ),
+            (
+                "sex",
+                Arc::new(StringArray::from(vec!["f", "m", "f", "m", "m", "f"])) as ArrayRef,
+            ),
+            (
+                "entry",
+                Arc::new(Date32Array::from(vec![1, 2, 3, 4, 5, 6])) as ArrayRef,
+            ),
+        ])
+        .expect("a batch")
+    }
+
+    #[test]
+    fn a_record_batch_gives_the_view_its_columns_give() {
+        let from_batch = TreatmentData::from_record_batch(&batch(), "id", "treat")
+            .unwrap()
+            .build()
+            .unwrap();
+        let ids = [10_i64, 9, 11, 12, 8, 7];
+        let treat = [true, true, false, false, false, false];
+        let age = [
+            Some(30.0),
+            Some(40.0),
+            Some(31.0),
+            None,
+            Some(39.0),
+            Some(60.0),
+        ];
+        let sex = ["f", "m", "f", "m", "m", "f"];
+        let entry = [1_i32, 2, 3, 4, 5, 6];
+        let from_columns = TreatmentData::builder(&ids, &treat)
+            .numeric("age", &age[..])
+            .categorical("sex", &sex[..])
+            .date("entry", DateCol::unix_days(&entry[..]))
+            .build()
+            .unwrap();
+        let names = |data: &TreatmentData| {
+            data.columns()
+                .map(|(name, kind)| (name.to_string(), kind))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&from_batch), names(&from_columns));
+        let options = Options {
+            distance: Distance::Mahalanobis(Mahalanobis::default()),
+            covariates: treatment::Covariates::Named(vec!["sex".to_string()]),
+            ..Options::default()
+        };
+        let a = treatment::match_groups(&from_batch, &options).unwrap();
+        let b = treatment::match_groups(&from_columns, &options).unwrap();
+        assert_eq!(a.unit_table(), b.unit_table());
+    }
+
+    #[test]
+    fn a_null_treatment_and_an_unread_type_are_refused() {
+        let batch = RecordBatch::try_from_iter([
+            (
+                "id",
+                Arc::new(StringArray::from(vec!["a", "b"])) as ArrayRef,
+            ),
+            (
+                "treat",
+                Arc::new(BooleanArray::from(vec![Some(true), None])) as ArrayRef,
+            ),
+        ])
+        .unwrap();
+        assert!(matches!(
+            TreatmentData::from_record_batch(&batch, "id", "treat"),
+            Err(Error::NullValue { row: 1, .. })
+        ));
+        let batch = RecordBatch::try_from_iter([
+            (
+                "id",
+                Arc::new(StringArray::from(vec!["a", "b"])) as ArrayRef,
+            ),
+            (
+                "treat",
+                Arc::new(BooleanArray::from(vec![true, false])) as ArrayRef,
+            ),
+            (
+                "flag",
+                Arc::new(BooleanArray::from(vec![true, false])) as ArrayRef,
+            ),
+        ])
+        .unwrap();
+        assert!(matches!(
+            TreatmentData::from_record_batch(&batch, "id", "treat"),
+            Err(Error::WrongType { column, .. }) if column == "flag"
+        ));
+        assert!(matches!(
+            TreatmentData::from_record_batch(&batch, "id", "treated"),
+            Err(Error::MissingColumn { .. })
+        ));
+    }
 }

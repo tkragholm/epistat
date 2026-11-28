@@ -13,13 +13,18 @@
 //! `std_caliper` set for the field. The pairs are integers, so they must be
 //! equal as sets.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 use chrono::NaiveDate;
-use epistat_matching::prelude::*;
 use epistat_matching::spec::{
     AssignmentSpec, CovariatesSpec, DiscardSpec, DistanceSpec, EstimatorSpec, LinkSpec,
     MatchMethod, MissingSpec, NearestSpec, OrderSpec, ScaleSpec, StdCaliperEach, StdCaliperSpec,
 };
 use epistat_matching::{BalanceRecord, CovariateValue, SpecOutput};
+use epistat_matching::{MatchSpec, SpecInput, run_spec};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::BTreeMap;

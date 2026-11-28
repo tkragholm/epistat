@@ -8,9 +8,10 @@ use crate::sum::exact;
 
 /// A gap split into its two parts.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::decomposition::Decomposition`"
+    note = "moved to `epistat_epi::decomposition::Decomposition`; removed in 0.4.0"
 )]
 pub struct Decomposition {
     /// The overall rate of A minus that of B.
@@ -24,9 +25,10 @@ pub struct Decomposition {
 /// A gap split into its two parts, each `None` when its own terms are not
 /// finite. See [`kitagawa_parts`].
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::decomposition::DecompositionParts`"
+    note = "moved to `epistat_epi::decomposition::DecompositionParts`; removed in 0.4.0"
 )]
 pub struct DecompositionParts {
     /// The overall rate of A minus that of B.
@@ -57,9 +59,10 @@ fn sum_products(left: &[f64], right: &[f64]) -> Option<f64> {
 /// The shares `w_i / sum(w)` of non-negative weights, the total taken as a
 /// correctly rounded sum. `None` for the cases in the module documentation.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::decomposition::shares`"
+    note = "moved to `epistat_epi::decomposition::shares`; removed in 0.4.0"
 )]
 pub fn shares(weights: &[f64]) -> Option<Vec<f64>> {
     if weights.iter().any(|&w| !(w >= 0.0 && w.is_finite())) {
@@ -80,9 +83,10 @@ fn same_length(slices: [&[f64]; 4]) -> bool {
 ///
 /// `None` for the cases in the module documentation.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::decomposition::kitagawa`"
+    note = "moved to `epistat_epi::decomposition::kitagawa`; removed in 0.4.0"
 )]
 pub fn kitagawa(
     shares: &[f64],
@@ -119,9 +123,10 @@ pub fn kitagawa(
 /// Where [`kitagawa`] is `Some`, every part here is `Some` and equal to it bit
 /// for bit. All three are `None` when the slices differ in length or are empty.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::decomposition::kitagawa_parts`"
+    note = "moved to `epistat_epi::decomposition::kitagawa_parts`; removed in 0.4.0"
 )]
 pub fn kitagawa_parts(
     shares: &[f64],
@@ -158,9 +163,10 @@ pub fn kitagawa_parts(
     clippy::manual_midpoint,
     reason = "the average is (x + y) / 2, as in the Python it reproduces"
 )]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "moved to `epistat_epi::decomposition::kitagawa_symmetric`"
+    note = "moved to `epistat_epi::decomposition::kitagawa_symmetric`; removed in 0.4.0"
 )]
 pub fn kitagawa_symmetric(
     shares: &[f64],

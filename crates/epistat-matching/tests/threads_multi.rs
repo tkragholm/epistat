@@ -5,6 +5,11 @@
 //! match is the `within` and `across` approaches on the five data sets of
 //! `tests/data/matchthem.json`, with the pooled effect.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 use chrono::NaiveDate;
 use epistat_matching::effects::{EffectSpec, OutcomeModel, UnitData};
 use epistat_matching::imputation::{

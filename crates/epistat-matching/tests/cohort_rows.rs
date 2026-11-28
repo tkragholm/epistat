@@ -10,6 +10,11 @@
 //! and are run on several seeds. After every entry point the cohort must not
 //! have built the per-row maps, which would cost what owned records cost.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use epistat_matching::output::{MatchDataOptions, Units, match_data};
@@ -29,7 +34,10 @@ use chrono::{Days, NaiveDate};
 use epistat_matching::effects::{
     Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
-use epistat_matching::prelude::*;
+use epistat_matching::{
+    AgeLimitYears, BirthDateWindowDays, MatchJob, MatchRatio, MatchSpec, MatchingRecord,
+    RoleTransitionRecord, SpecInput, run_spec,
+};
 use epistat_matching::{Cohort, CohortRow};
 
 const SEEDS: [u64; 3] = [1, 2, 3];

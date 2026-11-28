@@ -14,6 +14,8 @@ The crate gains checks for bad input and for error codes, a small random generat
 - `SplitMix64`, a small deterministic generator for test data, with `unit`, `uniform` and `below`.
 - `hash_out` and `hash_out_words`, which write the hash of a case to the file named by `EPISTAT_HASH_OUT`, and `RECORDED_PLATFORM`, which says whether the recorded hashes apply to the machine running the test.
 - The crate depends on `epistat-core`, and reference JSON is parsed with exact float round trip.
+- A `prelude` module, an example at the crate root, and the README example compiled as a doctest.
+- A check that every crate re-exports the types of other epistat crates and of faer that its public signatures name: `scripts/reexports.sh` writes the rustdoc JSON with a nightly rustdoc and runs the ignored test `reexports`, which lists each type still missing.
 
 ### Changed
 

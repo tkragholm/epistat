@@ -627,9 +627,10 @@ fn distinct(what: &'static str, keys: &[u32]) -> Result<(), InputError> {
 /// # Errors
 ///
 /// [`InputError::Empty`] for no values.
+#[doc(hidden)]
 #[deprecated(
     since = "0.4.0",
-    note = "use Influence::variance with ClusterRule::NoSmallSample"
+    note = "use Influence::variance with ClusterRule::NoSmallSample; removed in 0.5.0"
 )]
 pub fn standard_error(psi: &[f64]) -> Result<f64, Error> {
     if psi.is_empty() {
@@ -651,7 +652,11 @@ pub fn standard_error(psi: &[f64]) -> Result<f64, Error> {
 /// [`InputError::Empty`] for no values, [`InputError::Length`] when
 /// `clusters` covers another number of observations, and
 /// [`Error::NotFinite`].
-#[deprecated(since = "0.4.0", note = "use Influence::variance, which centres")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use Influence::variance, which centres; removed in 0.5.0"
+)]
 pub fn clustered_variance(psi: &[f64], clusters: &Clusters) -> Result<Option<f64>, Error> {
     if psi.is_empty() {
         return Err(empty("influence function"));
@@ -676,7 +681,11 @@ pub fn clustered_variance(psi: &[f64], clusters: &Clusters) -> Result<Option<f64
 /// # Errors
 ///
 /// As [`clustered_variance`].
-#[deprecated(since = "0.4.0", note = "use Influence::variance, which centres")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use Influence::variance, which centres; removed in 0.5.0"
+)]
 pub fn clustered_standard_error(psi: &[f64], clusters: &Clusters) -> Result<Option<f64>, Error> {
     #[expect(deprecated, reason = "the wrapper of a deprecated function")]
     clustered_variance(psi, clusters).map(|variance| variance.map(f64::sqrt))
@@ -691,7 +700,11 @@ pub fn clustered_standard_error(psi: &[f64], clusters: &Clusters) -> Result<Opti
 ///
 /// As [`clustered_variance`], and [`InputError::Length`] when the columns
 /// differ in length.
-#[deprecated(since = "0.4.0", note = "use Influence::variance, which centres")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use Influence::variance, which centres; removed in 0.5.0"
+)]
 pub fn clustered_covariance(
     columns: &[&[f64]],
     clusters: &Clusters,

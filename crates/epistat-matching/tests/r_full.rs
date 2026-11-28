@@ -24,15 +24,19 @@
 //!
 //! Weights in the file carry 17 digits and the crate's are ratios of small
 //! integers rescaled by a mean, so they are compared to a relative 1e-12.
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_matching::BaseRecord;
 use epistat_matching::match_full;
 use epistat_matching::output::Units;
-use epistat_matching::prelude::*;
 use epistat_matching::{
     DistanceCaliper, DistanceConfig, FullMatchConfig, MatchingCriteria, OptimalRequest, Retain,
 };
