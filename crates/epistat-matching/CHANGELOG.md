@@ -51,6 +51,7 @@ This release gives the crate one `Error`, a smaller public surface, case and con
 
 ### Changed
 
+- `ScoreTable::from_map` orders its scores by id, so a table built from a hash map no longer depends on the map's hasher, whose seed changes from run to run. No matcher read the order of such a table, so no result changes.
 - Quick matching drops a stratum with too few units instead of failing the run.
 - The balance statistics, the type 7 quantile of CEM and subclassification, and the Brent minimiser of CBPS are the shared ones from `epistat-stats` and `epistat-optim`. Results are unchanged.
 

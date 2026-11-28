@@ -137,16 +137,14 @@ impl ScoreTable {
         Self { ids, values, index }
     }
 
-    /// The scores of a map keyed by unit id, in the order of the map.
+    /// The scores of a map keyed by unit id, in the order of the ids, so the
+    /// table does not depend on the map's hasher.
     #[must_use]
     pub fn from_map(scores: &RapidHashMap<String, f64>) -> Self {
-        let mut ids = Vec::with_capacity(scores.len());
-        let mut values = Vec::with_capacity(scores.len());
-        for (id, score) in scores {
-            ids.push(id.clone());
-            values.push(*score);
-        }
-        Self::new(ids.into(), values.into())
+        let mut ids: Vec<&String> = scores.keys().collect();
+        ids.sort_unstable();
+        let values: Vec<f64> = ids.iter().map(|id| scores[*id]).collect();
+        Self::new(ids.into_iter().cloned().collect(), values.into())
     }
 
     /// The scores as a map keyed by unit id.
