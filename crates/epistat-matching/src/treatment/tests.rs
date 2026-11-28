@@ -84,6 +84,7 @@ fn the_defaults_are_matchit_s() {
             variable_ratio: None,
             mahvars: None,
             assignment: None,
+            _extensible: epistat_core::Extensible::NEW,
         }
     );
     assert_eq!(
@@ -737,7 +738,7 @@ fn the_further_methods_draw_only_as_their_options_say() {
         method: Method::Cem(Cem {
             k2k: Some(K2k {
                 distance,
-                m_order: None,
+                ..K2k::default()
             }),
             ..Cem::default()
         }),

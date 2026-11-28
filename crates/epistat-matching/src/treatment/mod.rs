@@ -61,6 +61,7 @@ mod run;
 
 use std::collections::BTreeMap;
 
+use epistat_core::Extensible;
 use serde::{Deserialize, Serialize};
 
 pub use crate::matching::{BalanceMode, FineBalance};
@@ -196,6 +197,9 @@ pub struct Options {
     /// The seed of the draws: required when something draws at random
     /// ([`Method::draws`]) and refused otherwise.
     pub seed: Option<u64>,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Options {
@@ -208,6 +212,7 @@ impl Default for Options {
             constraints: Vec::new(),
             discard: None,
             seed: None,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -404,6 +409,9 @@ pub struct Nearest {
     /// Default: rounds, each focal unit taking its first match before any
     /// takes a second, as `matchit()`.
     pub assignment: Option<Assignment>,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Nearest {
@@ -416,6 +424,7 @@ impl Default for Nearest {
             variable_ratio: None,
             mahvars: None,
             assignment: None,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -478,6 +487,9 @@ pub struct Optimal {
     /// close as they can, before the distance is minimised. The columns
     /// must be categorical and have no nulls. Default none.
     pub fine_balance: Option<FineBalance>,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Optimal {
@@ -485,6 +497,7 @@ impl Default for Optimal {
         Self {
             ratio: 1,
             fine_balance: None,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -510,6 +523,9 @@ pub struct Full {
     pub mean_controls: Option<f64>,
     /// The widest distance within a subclass. Default none.
     pub caliper: Option<Caliper>,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Full {
@@ -520,6 +536,7 @@ impl Default for Full {
             omit_fraction: None,
             mean_controls: None,
             caliper: None,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -538,6 +555,9 @@ pub struct Quick {
     /// The order in which units are tried as the seeds of subclasses, as
     /// `quickmatch`'s `seed_method`. It draws nothing.
     pub seed_method: SeedMethod,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Quick {
@@ -548,6 +568,7 @@ impl Default for Quick {
             min_controls: spec.min_controls,
             size: spec.size,
             seed_method: spec.seed_method,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -589,6 +610,9 @@ pub struct Genetic {
     /// The balance the search maximises, `fit.func` and `loss`. Default:
     /// the p-values of t-tests and Kolmogorov-Smirnov tests, sorted.
     pub loss: Loss,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Genetic {
@@ -604,6 +628,7 @@ impl Default for Genetic {
             wait_generations: spec.wait_generations,
             hard_generation_limit: spec.hard_generation_limit,
             loss: Loss::default(),
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -690,6 +715,9 @@ pub struct Cardinality {
     pub mahvars: Option<Vec<String>>,
     /// The limits of the search in each exact stratum.
     pub solver: SolverLimits,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Cardinality {
@@ -699,6 +727,7 @@ impl Default for Cardinality {
             tols: vec![Tolerance::Sd(0.05)],
             mahvars: None,
             solver: SolverLimits::default(),
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -751,6 +780,9 @@ pub struct Subclass {
     /// The group whose scores give the cut points. Default: the focal
     /// group, every unit under the ATE.
     pub reference: Option<Reference>,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Subclass {
@@ -760,6 +792,7 @@ impl Default for Subclass {
             n: spec.n,
             min_n: spec.min_n,
             reference: None,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -790,6 +823,9 @@ pub struct Cem {
     /// Pair the units of each stratum one to one, `k2k = TRUE`, so the
     /// result is pairs of weight 1. Default none.
     pub k2k: Option<K2k>,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 /// The pairing within the strata of coarsened exact matching, `k2k`.
@@ -804,6 +840,9 @@ pub struct K2k {
     /// The order the focal units take their match in: data, random,
     /// closest or farthest. Default the data order.
     pub m_order: Option<Order>,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for K2k {
@@ -811,6 +850,7 @@ impl Default for K2k {
         Self {
             distance: Distance::Mahalanobis(Mahalanobis::default()),
             m_order: None,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -847,6 +887,9 @@ pub struct RandomEligible {
     /// Let a unit of the other group serve several focal units. Default
     /// false.
     pub replace: bool,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 impl Default for RandomEligible {
@@ -854,6 +897,7 @@ impl Default for RandomEligible {
         Self {
             ratio: 1,
             replace: false,
+            _extensible: Extensible::NEW,
         }
     }
 }

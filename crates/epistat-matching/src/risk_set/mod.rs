@@ -40,6 +40,7 @@ mod run;
 
 use std::num::NonZeroU32;
 
+use epistat_core::Extensible;
 use serde::{Deserialize, Serialize};
 
 use crate::named_constraints::Rule;
@@ -217,6 +218,9 @@ pub struct Options {
     /// The seed of each pass. Default: [`PassSeeds::Replicate`].
     #[serde(default)]
     pub pass_seeds: PassSeeds,
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub _extensible: Extensible,
 }
 
 fn one_pass() -> Vec<Pass> {
@@ -243,6 +247,7 @@ impl Options {
             common_support: None,
             score: None,
             pass_seeds: PassSeeds::Replicate,
+            _extensible: Extensible::NEW,
         }
     }
 
