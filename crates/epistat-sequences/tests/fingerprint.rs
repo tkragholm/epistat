@@ -61,10 +61,9 @@ fn attempt(h: Fingerprint, attempt: &Attempt) -> Fingerprint {
 
 fn settings(distance: Distance) -> FitSettings {
     FitSettings {
-        distance,
-        k: K,
         restarts: 4,
         max_iterations: 50,
+        ..FitSettings::new(distance, K)
     }
 }
 

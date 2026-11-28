@@ -6,6 +6,7 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 
 ### Breaking changes
 
+- `FitSettings` has a hidden field and `FitSettings::new(distance, k)`, with 10 restarts of at most 100 iterations, so a literal ends in `..FitSettings::new(distance, k)`; a new setting is then not a breaking change.
 - `Error` replaces `SequenceError`. The string variant `Invalid` is gone and the refusals have their own variants: `Ragged`, `NoRestarts`, `Types`, `NoPositiveWeight` and `UnknownDistance`. A panel without length or alphabet, and a panel of more than 2^32 sequences, are `Error::Input(InputError)` with the shared codes. Match on `Error` variants instead of the message.
 - Weights that are negative or not finite are refused with `Error::Input`. `null_sequences`, `transition_costs`, `substitution_costs` and the position-wise and optimal-matching fits checked only the number of weights before.
 - An undefined silhouette is `None`. `silhouette` returns `Result<Option<f64>, Error>` where it returned `f64`, which was `0.0` for fewer than two clusters or nothing to score. `Typology::silhouette` is an `Option<f64>`.

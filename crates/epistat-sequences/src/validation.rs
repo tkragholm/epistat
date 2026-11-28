@@ -93,7 +93,7 @@ use std::collections::{HashMap, HashSet};
 
 use rayon::prelude::*;
 
-use epistat_core::{Bootstrap, InputError, Seed};
+use epistat_core::{Bootstrap, Extensible, InputError, Seed};
 use epistat_rng::replicate_seed;
 use epistat_stats::sum::compensated;
 
@@ -211,6 +211,30 @@ pub struct FitSettings {
     pub restarts: usize,
     /// Cap on the iterations of each seeding's alternating loop.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
+}
+
+impl FitSettings {
+    /// `k` types under `distance`, with 10 restarts of at most 100
+    /// iterations each; a literal sets the others:
+    ///
+    /// ```
+    /// use epistat_sequences::validation::{Distance, FitSettings};
+    ///
+    /// let settings = FitSettings { restarts: 4, ..FitSettings::new(Distance::Hamming, 3) };
+    /// assert_eq!((settings.k, settings.max_iterations), (3, 100));
+    /// ```
+    #[must_use]
+    pub const fn new(distance: Distance, k: usize) -> Self {
+        Self {
+            distance,
+            k,
+            restarts: 10,
+            max_iterations: 100,
+            _extensible: Extensible::NEW,
+        }
+    }
 }
 
 /// A fitted typology: the best of the restarts and its silhouette.
@@ -744,10 +768,9 @@ fn fit(
 /// let encoded = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
 /// let set = SequenceSet::new(&encoded, 3, 2, None)?;
 /// let settings = FitSettings {
-///     distance: Distance::dynamic_hamming(),
-///     k: 2,
 ///     restarts: 5,
 ///     max_iterations: 50,
+///     ..FitSettings::new(Distance::dynamic_hamming(), 2)
 /// };
 /// let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(1))?;
 /// let labels = &typology.attempt.labels;
@@ -1099,10 +1122,9 @@ mod tests {
 
     fn settings(distance: Distance, k: usize) -> FitSettings {
         FitSettings {
-            distance,
-            k,
             restarts: 2,
             max_iterations: 10,
+            ..FitSettings::new(distance, k)
         }
     }
 
@@ -1234,10 +1256,9 @@ mod tests {
         let weights: Vec<f64> = (0..10).map(|i| 1.0 + f64::from(i)).collect();
         let model = NullModel::FirstOrderMarkov;
         let given = FitSettings {
-            distance: Distance::Hamming,
-            k: 2,
             restarts: 3,
             max_iterations: 10,
+            ..FitSettings::new(Distance::Hamming, 2)
         };
         let got =
             null_silhouettes(&panel, &weights, model, &given, Bootstrap::new(4, Seed(7))).unwrap();
@@ -1272,10 +1293,9 @@ mod tests {
         let attempt = positionwise::kmedoids(&costed, &weights, 2, &restarts, 10).unwrap();
         let silhouette = positionwise::silhouette(&costed, &weights, &attempt.labels).unwrap();
         let given = FitSettings {
-            distance: Distance::dynamic_hamming(),
-            k: 2,
             restarts: 3,
             max_iterations: 10,
+            ..FitSettings::new(Distance::dynamic_hamming(), 2)
         };
         let typology = fit_typology(&panel, &weights, &given, Seed(5)).unwrap();
         assert_eq!(typology.attempt, attempt);

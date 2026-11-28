@@ -1,6 +1,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use epistat_core::Extensible;
+
 use crate::data::{Column, Incomplete};
 use crate::error::{Error, Result, length};
 
@@ -105,6 +107,8 @@ pub struct ImputeSpec {
     /// The order in which the incomplete columns are visited in an
     /// iteration, each column once.
     pub visit_order: Vec<usize>,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl ImputeSpec {
@@ -157,6 +161,7 @@ impl ImputeSpec {
                 .map(|j| (0..n).filter(|&k| k != j).collect())
                 .collect(),
             visit_order: (0..n).filter(|&j| data.missing(j).count() > 0).collect(),
+            _extensible: Extensible::NEW,
         })
     }
 }
@@ -228,6 +233,8 @@ pub struct ImputeOptions {
     /// The number of iterations of each chain, `maxit` of `mice`, whose
     /// default is 5.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for ImputeOptions {
@@ -235,6 +242,7 @@ impl Default for ImputeOptions {
         Self {
             m: 5,
             max_iterations: 5,
+            _extensible: Extensible::NEW,
         }
     }
 }

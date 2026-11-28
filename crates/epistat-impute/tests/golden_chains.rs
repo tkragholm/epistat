@@ -106,6 +106,7 @@ fn golden_fingerprint() {
         &ImputeOptions {
             m: 5,
             max_iterations: 4,
+            ..ImputeOptions::default()
         },
         Seed(20_261_124),
     )

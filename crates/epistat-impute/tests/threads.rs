@@ -101,6 +101,7 @@ fn run(seed: u64) -> Imputed {
         &ImputeOptions {
             m: 6,
             max_iterations: 3,
+            ..ImputeOptions::default()
         },
         Seed(seed),
     )

@@ -6,6 +6,7 @@ First release of `epistat-impute`: multiple imputation by chained equations as R
 
 ### Added
 
+- `ImputeOptions` and `ImputeSpec` have a hidden field, so an options literal ends in `..ImputeOptions::default()` and a spec comes from `ImputeSpec::default_for`; a new option is then not a breaking change.
 - `impute` with `ImputeSpec`, `ImputeOptions` (with `mice`'s defaults of 5 data sets and 5 iterations) and a seed, an `epistat_core::Seed` (re-exported), which is an argument and has no default. The methods are `norm` (linear regression with a parameter draw), `pmm` (predictive mean matching with a sorted donor search), `logreg` (logistic regression with `mice`'s augmentation rows), `polyreg` (multinomial regression with coefficients drawn from their sampling distribution, where `mice` ignores that uncertainty), `sample` (random draws of observed values) and passive columns computed from the others.
 - `ImputeSpec::default_for` gives `mice`'s default methods and returns `Result`: an incomplete ordered column, for which `mice` would use ordered logistic regression, is `Error::NoMethod` naming the column where the spec is made.
 - Column names: `Incomplete::with_names`, `names`, `name` and `column` (by name, `Error::UnknownColumn`, `impute.unknown_column`; a repeated name is `Error::DuplicateName`, `impute.duplicate_name`), `ImputeSpec::set_method` and `set_predictors` by name, and `Error::column` for the column an error names, which `Incomplete::name` turns into its name.

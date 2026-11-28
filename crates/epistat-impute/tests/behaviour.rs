@@ -24,6 +24,7 @@ fn normal(rng: &mut SplitMix64) -> f64 {
 const OPTIONS: ImputeOptions = ImputeOptions {
     m: 4,
     max_iterations: 3,
+    _extensible: epistat_core::Extensible::NEW,
 };
 const SEED: Seed = Seed(5);
 
@@ -239,6 +240,7 @@ fn invalid_data_are_errors() {
         methods: vec![None, None],
         predictors: vec![vec![1], vec![0]],
         visit_order: vec![0],
+        _extensible: epistat_core::Extensible::NEW,
     };
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
@@ -331,6 +333,7 @@ fn imputed_values_are_valid_for_their_column() {
         &ImputeOptions {
             m: 5,
             max_iterations: 4,
+            ..ImputeOptions::default()
         },
         Seed(9),
     )
@@ -409,6 +412,7 @@ fn passive_columns_follow_the_columns_they_are_computed_from() {
         &ImputeOptions {
             m: 3,
             max_iterations: 3,
+            ..ImputeOptions::default()
         },
         Seed(8),
     )
@@ -467,6 +471,7 @@ fn perfect_prediction_is_handled_by_augmentation() {
         &ImputeOptions {
             m: 20,
             max_iterations: 3,
+            ..ImputeOptions::default()
         },
         Seed(1),
     )
@@ -523,6 +528,7 @@ fn chains_started_at_the_observed_distribution_stay_there() {
         &ImputeOptions {
             m,
             max_iterations: maxit,
+            ..ImputeOptions::default()
         },
         Seed(21),
     )

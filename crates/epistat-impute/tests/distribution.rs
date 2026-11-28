@@ -169,6 +169,7 @@ fn nhanes2_pmm_and_logreg_match_mice() {
         &ImputeOptions {
             m: 500,
             max_iterations: 5,
+            ..ImputeOptions::default()
         },
         Seed(20_261_123),
     )
@@ -217,6 +218,7 @@ fn nhanes2_norm_matches_mice() {
         &ImputeOptions {
             m: 500,
             max_iterations: 5,
+            ..ImputeOptions::default()
         },
         Seed(20_261_124),
     )
@@ -300,6 +302,7 @@ fn options() -> ImputeOptions {
     ImputeOptions {
         m: 200,
         max_iterations: 5,
+        ..ImputeOptions::default()
     }
 }
 
@@ -361,6 +364,7 @@ fn proper_polyreg_keeps_the_mean_and_widens_the_spread() {
             &ImputeOptions {
                 m: 600,
                 max_iterations: 3,
+                ..ImputeOptions::default()
             },
             Seed(seed),
         )

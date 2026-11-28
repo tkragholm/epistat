@@ -107,6 +107,7 @@ fn main() {
     let options = ImputeOptions {
         m: if method == "pmm_chains" { 10 } else { 1 },
         max_iterations: 5,
+        ..ImputeOptions::default()
     };
     let (times, imputed) = common::timed(common::reps(), || {
         impute(&data, &spec, &options, Seed(SEED)).expect("impute")

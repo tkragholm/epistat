@@ -42,10 +42,9 @@ fn length_only(bad: BadInput) -> Option<Vec<f64>> {
 
 fn settings(distance: Distance) -> FitSettings {
     FitSettings {
-        distance,
-        k: 2,
         restarts: 2,
         max_iterations: 10,
+        ..FitSettings::new(distance, 2)
     }
 }
 

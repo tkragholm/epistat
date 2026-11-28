@@ -104,6 +104,7 @@ fn linear_study(study: usize, method: &Method) -> (f64, bool) {
         &ImputeOptions {
             m: 10,
             max_iterations: 5,
+            ..ImputeOptions::default()
         },
         Seed(7_000_001 + study as u64),
     )
@@ -229,6 +230,7 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
         &ImputeOptions {
             m: 10,
             max_iterations: 5,
+            ..ImputeOptions::default()
         },
         Seed(9_000_001 + study as u64),
     )
