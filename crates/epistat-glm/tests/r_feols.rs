@@ -179,6 +179,7 @@ fn the_criterion_bounds_the_distance_to_the_exact_projection() {
                     tolerance: tol,
                     max_iterations: 10_000,
                     method: AbsorbMethod::ConjugateGradient,
+                    ..Absorb::new()
                 },
             )
             .unwrap();
@@ -751,6 +752,7 @@ fn solving_from_level_sums_gives_the_projection_of_the_column() {
                 tolerance: tol,
                 max_iterations: 10_000,
                 method: AbsorbMethod::ConjugateGradient,
+                ..Absorb::new()
             };
             let alpha = fe.solve_sums(&refs, &control).unwrap();
             let fitted = fe.fitted(&alpha);

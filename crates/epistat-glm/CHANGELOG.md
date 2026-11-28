@@ -6,7 +6,7 @@ Models take their data as one checked value instead of five loose arguments, err
 
 ### Breaking changes
 
-- `AfOptions` has a hidden field, so a literal ends in `..AfOptions::default()`; a new option is then not a breaking change.
+- `AfOptions`, `Glm`, `Gee`, `NegBin`, `ElasticNet`, `Absorb`, `Ordinal` and `Multinom` have a hidden field, so a literal ends in `..Default::default()` or `..Glm::new(family, link)` and the like; a new option is then not a breaking change. `Feols` has none yet.
 - `GlmError`, `ElasticNetError` and `MultinomError` are replaced by `epistat_glm::Error`, a non-exhaustive enum. Its variants include `Input` (wrapping `epistat_core::InputError`), `Response { row, value }`, `NotConverged`, `Aliased { column }`, `Singular`, `Separation`, `StepHalving`, `NoValidStart`, `ConstantResponse` and `Solve`. Match on `Error` or read `code()` through `epistat_core::Classify`.
 - `Glm::fit(&data)`, `ElasticNet::fit(&data)` and `Multinom::fit(&data)` take a `GlmData` or `MultinomData`, built with `GlmData::builder(x, y).weights(w).offset(o).start(s).build()?`. The five-argument forms are `fit_slices`, deprecated.
 - Penalty factors of the elastic net are the field `ElasticNet::penalty_factor` and no longer an argument of `fit`.

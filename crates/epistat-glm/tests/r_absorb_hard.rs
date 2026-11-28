@@ -47,6 +47,7 @@ fn control(tolerance: f64) -> Absorb {
         tolerance,
         max_iterations: 100_000,
         method: AbsorbMethod::ConjugateGradient,
+        ..Absorb::new()
     }
 }
 

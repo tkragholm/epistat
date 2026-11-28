@@ -149,7 +149,7 @@
 //!    net. J R Stat Soc Ser B. 2005;67(2):301-20.
 //!    doi:10.1111/j.1467-9868.2005.00503.x
 
-use epistat_core::InputError;
+use epistat_core::{Extensible, InputError};
 use epistat_linalg::MatRef;
 
 use crate::{Error, Family, GlmData};
@@ -234,6 +234,8 @@ pub struct ElasticNet {
     /// `penalty.factor`: 1 for every column when `None`, 0 for an unpenalised
     /// column such as the intercept.
     pub penalty_factor: Option<Vec<f64>>,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for ElasticNet {
@@ -276,6 +278,7 @@ impl ElasticNet {
             probability_clip: 1e-8,
             scaling: ResponseScaling::None,
             penalty_factor: None,
+            _extensible: Extensible::NEW,
         }
     }
 }

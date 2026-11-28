@@ -238,7 +238,7 @@
 //!    inner products, triangular inversion and the Cholesky factorisation.
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
-use epistat_core::{Covariance, WeightKind};
+use epistat_core::{Covariance, Extensible, WeightKind};
 use epistat_linalg::design::select_columns;
 use epistat_linalg::{Attempt, Factor, weighted_gram, xtv};
 use epistat_linalg::{Mat, MatRef};
@@ -266,6 +266,8 @@ pub struct Glm {
     /// which is 0 in R. The first column is then the intercept and must be
     /// constant.
     pub ridge: f64,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Glm {
@@ -278,6 +280,7 @@ impl Glm {
             tolerance: 1e-8,
             max_iterations: 25,
             ridge: 0.0,
+            _extensible: Extensible::NEW,
         }
     }
 }

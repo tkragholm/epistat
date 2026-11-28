@@ -43,7 +43,7 @@
 //! fitted probabilities, residual deviance and the standard errors of
 //! `summary()`.
 
-use epistat_core::Covariance;
+use epistat_core::{Covariance, Extensible};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method};
 use rayon::prelude::*;
 
@@ -61,6 +61,8 @@ pub struct Multinom {
     pub tolerance: f64,
     /// The most Newton iterations.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Multinom {
@@ -68,6 +70,7 @@ impl Default for Multinom {
         Self {
             tolerance: 1e-10,
             max_iterations: 100,
+            _extensible: Extensible::NEW,
         }
     }
 }
