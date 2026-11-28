@@ -84,6 +84,7 @@ pub fn wald(estimates: &[f64], covariance: impl CovarianceInput) -> Result<Test,
     let b = Mat::from_fn(k, 1, |i, _| estimates[i]);
     let options = SolveOptions {
         max_condition: Some(1.0 / f64::EPSILON),
+        ..SolveOptions::default()
     };
     let solved = solve_with(
         covariance.as_ref(),

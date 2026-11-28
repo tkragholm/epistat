@@ -102,7 +102,7 @@ use faer::linalg::solvers::{FullPivLu, Lblt, PartialPivLu};
 use faer::prelude::*;
 use faer::{Conj, Par, Side, Spec};
 
-use epistat_core::InputError;
+use epistat_core::{Extensible, InputError};
 
 use crate::error::check_length;
 use crate::{Error, is_finite};
@@ -215,6 +215,8 @@ pub struct SolveOptions {
     /// default, accepts any finite solution. `Some(1.0 / f64::EPSILON)` is
     /// the rule of R's `solve`.
     pub max_condition: Option<f64>,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 /// Solves `a x = b`, trying each attempt in turn until one factorises `a`

@@ -90,7 +90,7 @@
 
 use std::collections::HashMap;
 
-use epistat_core::Covariance;
+use epistat_core::{Covariance, Extensible};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, ROW_BLOCK, matvec_into, row_scaled_gram, xtv};
@@ -200,6 +200,8 @@ pub struct Ssc {
     pub g_adj: bool,
     /// Which `G`.
     pub g_df: GDf,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Ssc {
@@ -212,6 +214,7 @@ impl Ssc {
             k_exact: false,
             g_adj: true,
             g_df: GDf::Min,
+            _extensible: Extensible::NEW,
         }
     }
 }

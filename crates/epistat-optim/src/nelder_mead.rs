@@ -69,7 +69,7 @@
 //!    Nelder-Mead simplex method in low dimensions. SIAM J Optim.
 //!    1998;9(1):112-47. doi:10.1137/S1052623496303470
 
-use epistat_core::check;
+use epistat_core::{Extensible, check};
 
 use crate::{Error, Termination};
 
@@ -89,6 +89,8 @@ pub struct NelderMead {
     pub rho: f64,
     /// Shrink coefficient. Default 0.5.
     pub sigma: f64,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for NelderMead {
@@ -100,6 +102,7 @@ impl Default for NelderMead {
             gamma: 2.0,
             rho: 0.5,
             sigma: 0.5,
+            _extensible: Extensible::NEW,
         }
     }
 }

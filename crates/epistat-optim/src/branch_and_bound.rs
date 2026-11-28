@@ -199,7 +199,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use epistat_core::{InputError, check};
+use epistat_core::{Extensible, InputError, check};
 
 use crate::Error;
 use crate::bounded_simplex::{BoundedSimplex, DualBound, Snapshot};
@@ -249,6 +249,8 @@ pub struct Options {
     /// [module](self) documentation. They only ever improve the incumbent, so
     /// they change how fast the search ends and not the optimum it proves.
     pub neighbourhood_search: bool,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for Options {
@@ -257,6 +259,7 @@ impl Default for Options {
             node_limit: None,
             time_limit: None,
             neighbourhood_search: true,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -2837,6 +2840,7 @@ mod tests {
                     node_limit: Some(nodes),
                     time_limit: None,
                     neighbourhood_search: heuristics,
+                    ..Options::default()
                 },
             );
             match cut {
