@@ -27,7 +27,7 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_impute::{Column, ImputeOptions, ImputeSpec, Incomplete, Method, impute};
+use epistat_impute::{Column, ImputeOptions, ImputeSpec, Incomplete, Method, Seed, impute};
 
 const SEED: u64 = 20_261_209;
 
@@ -97,7 +97,7 @@ fn main() {
         &[none.clone(), none.clone(), none, missing],
     )
     .expect("data");
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).expect("default spec");
     spec.methods[3] = Some(match method.as_str() {
         "pmm" | "pmm_chains" => Method::pmm(),
         "norm" => Method::Norm,
@@ -109,7 +109,7 @@ fn main() {
         max_iterations: 5,
     };
     let (times, imputed) = common::timed(common::reps(), || {
-        impute(&data, &spec, &options, SEED).expect("impute")
+        impute(&data, &spec, &options, Seed(SEED)).expect("impute")
     });
     let cells = &imputed.values[3][0];
     let count = cells.len() as f64;
