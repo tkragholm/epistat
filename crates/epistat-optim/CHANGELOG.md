@@ -26,6 +26,7 @@ Every solver now returns one error type with stable codes and refuses non-finite
 - `evaluations`, the number of calls of the objective, on the minimum returned by `Bfgs`, `NelderMead` and `brent::minimize`.
 - `Termination`, the rule that ended an iterative search (a gradient, cost, spread or bracket tolerance, an exact root, a rejected step, a cost unbounded below or the iteration limit), on the results of BFGS, Nelder-Mead, Brent, bisection, ITP and Frank-Wolfe, and `require_converged()` on each, which returns the new `Error::NotConverged` when the search stopped without converging. An unconverged search is still `Ok` with `converged: false`, as R's `optim` and `optimize` return.
 - `Default` for `FrankWolfeOptions`: a tolerance of `1e-6` and 1000 steps, the defaults of `synthdid`'s `sc.weight.fw`.
+- A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
 
 ### Deprecated
 

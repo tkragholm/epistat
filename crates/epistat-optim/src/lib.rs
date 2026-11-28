@@ -1,6 +1,34 @@
 //! Optimisers for the small problems of statistical estimation. The only
 //! dependency is `rayon`, and it is optional.
 //!
+//! BFGS on a smooth function, with its gradient, and a check that it converged:
+//!
+//! ```
+//! use epistat_optim::prelude::*;
+//!
+//! // (x - 3)^2 + 2 (y + 1)^2
+//! let f = |p: &[f64]| {
+//!     let value = (p[0] - 3.0).powi(2) + 2.0 * (p[1] + 1.0).powi(2);
+//!     (value, vec![2.0 * (p[0] - 3.0), 4.0 * (p[1] + 1.0)])
+//! };
+//! let minimum = Bfgs::default().minimize(&[0.0, 0.0], f, None)?.require_converged()?;
+//! assert!((minimum.x[0] - 3.0).abs() < 1e-6 && (minimum.x[1] + 1.0).abs() < 1e-6);
+//! # Ok::<(), epistat_optim::Error>(())
+//! ```
+//!
+//! The [`prelude`] holds the names a first program uses.
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `optim(x0, fn, gr, method = "BFGS")` | `Bfgs::default().minimize(&x0, f, None)?`, where `f` returns the value and the gradient |
+//! | `optim(x0, fn)`, Nelder-Mead | `NelderMead::default().minimize(simplex, f)?`, from a starting simplex |
+//! | `optim(...)$convergence == 0` | `minimum.converged`, or `minimum.require_converged()?` |
+//! | `optim(..., control = list(maxit = 50))` | `Bfgs { max_iterations: 50, ..Bfgs::default() }` |
+//! | `optimize(f, c(lo, hi))` | `brent::minimize(\|x\| Ok::<_, epistat_optim::Error>(f(x)), lo, hi, &Brent::default())?` |
+//! | `uniroot(f, c(lo, hi))` | `root::itp(f, lo, hi, &Itp::default())?` |
+//!
 //! - [`bfgs`]: BFGS with the line search of Moré and Thuente, for smooth
 //!   functions with a gradient.
 //! - [`brent`]: Brent's one-dimensional minimiser on an interval, with the
@@ -50,3 +78,29 @@ pub mod simplex;
 
 pub use error::Error;
 pub use termination::Termination;
+
+/// The names a first program uses, for `use epistat_optim::prelude::*;`.
+///
+/// ```
+/// use epistat_optim::prelude::*;
+///
+/// let root = root::itp(|x| x * x - 2.0, 0.0, 2.0, &Itp::default())?.require_converged()?;
+/// assert!((root.x - 2.0_f64.sqrt()).abs() < 1e-3);
+/// let best = brent::minimize(|x| Ok::<_, epistat_optim::Error>((x - 1.0).powi(2)), -5.0, 5.0, &Brent::default())?;
+/// assert!((best.x - 1.0).abs() < 1e-3);
+/// # Ok::<(), epistat_optim::Error>(())
+/// ```
+pub mod prelude {
+    pub use crate::bfgs::{Bfgs, MoreThuente};
+    pub use crate::brent::Brent;
+    pub use crate::nelder_mead::NelderMead;
+    pub use crate::root::{Bisection, Itp};
+    pub use crate::{
+        Termination, bfgs, bounded_simplex, branch_and_bound, brent, frank_wolfe, min_cost_flow,
+        multistart, nelder_mead, root, simplex,
+    };
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
