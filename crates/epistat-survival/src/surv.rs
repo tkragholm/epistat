@@ -130,7 +130,7 @@
 use std::borrow::Cow;
 use std::marker::PhantomData;
 
-use epistat_core::InputError;
+use epistat_core::{CaseWeights, InputError, WeightKind};
 
 use crate::check::{check_lengths, check_row_count};
 use crate::error::{Error, Result};
@@ -293,6 +293,7 @@ pub struct SurvData<'a, K: OutcomeKind = Followup> {
     outcome: Stored<'a>,
     kind: PhantomData<fn() -> K>,
     weight: Option<&'a [f64]>,
+    weight_kind: WeightKind,
     offset: Option<&'a [f64]>,
     stratum: Option<Dense<'a>>,
     cluster: Option<Dense<'a>>,
@@ -307,6 +308,7 @@ impl<K: OutcomeKind> Clone for SurvData<'_, K> {
         Self {
             outcome: self.outcome.clone(),
             weight: self.weight,
+            weight_kind: self.weight_kind,
             offset: self.offset,
             stratum: self.stratum.clone(),
             cluster: self.cluster.clone(),
@@ -324,6 +326,7 @@ impl<K: OutcomeKind> std::fmt::Debug for SurvData<'_, K> {
         f.debug_struct("SurvData")
             .field("outcome", &self.outcome)
             .field("weight", &self.weight)
+            .field("weight_kind", &self.weight_kind)
             .field("offset", &self.offset)
             .field("stratum", &self.stratum)
             .field("cluster", &self.cluster)
@@ -345,6 +348,7 @@ impl<'a> SurvData<'a> {
                 status,
                 n_codes: 1,
                 weight: None,
+                weight_kind: WeightKind::Prior,
                 offset: None,
                 stratum: None,
                 cluster: None,
@@ -385,6 +389,7 @@ impl<'a, K: OutcomeKind> SurvData<'a, K> {
             outcome: self.outcome,
             kind: PhantomData,
             weight: self.weight,
+            weight_kind: self.weight_kind,
             offset: self.offset,
             stratum: self.stratum,
             cluster: self.cluster,
@@ -399,6 +404,14 @@ impl<'a, K: OutcomeKind> SurvData<'a, K> {
     #[must_use]
     pub fn weight(&self) -> Option<&[f64]> {
         self.weight
+    }
+
+    /// What the case weights mean: [`WeightKind::Prior`], R's `weights`,
+    /// unless they were given with [`SurvDataBuilder::case_weights`] as
+    /// frequency or sampling weights.
+    #[must_use]
+    pub fn weight_kind(&self) -> WeightKind {
+        self.weight_kind
     }
 
     /// A term added to the linear predictor of every row, or `None` for no
@@ -666,6 +679,7 @@ struct Columns<'a> {
     status: &'a [i32],
     n_codes: u32,
     weight: Option<&'a [f64]>,
+    weight_kind: WeightKind,
     offset: Option<&'a [f64]>,
     stratum: Option<&'a [u32]>,
     cluster: Option<&'a [u32]>,
@@ -775,9 +789,20 @@ impl<'a> SurvDataBuilder<'a> {
         self
     }
 
-    /// Case weights. Leave them out for weight 1 on every row.
+    /// Case weights, R's `weights`. Leave them out for weight 1 on every
+    /// row.
     pub fn weight(mut self, weight: &'a [f64]) -> Self {
         self.columns.weight = Some(weight);
+        self.columns.weight_kind = WeightKind::Prior;
+        self
+    }
+
+    /// Case weights of a stated kind, checked when they were made. Sampling
+    /// weights have no model-based variance: a fit on them needs a cluster
+    /// or id column for its robust variance.
+    pub fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+        self.columns.weight = Some(weights.as_slice());
+        self.columns.weight_kind = weights.kind();
         self
     }
 
@@ -831,6 +856,7 @@ impl<'a> SurvDataBuilder<'a> {
             }),
             kind: PhantomData,
             weight: c.weight,
+            weight_kind: c.weight_kind,
             offset: c.offset,
             stratum: checked.stratum,
             cluster: checked.cluster,
@@ -854,6 +880,7 @@ pub struct SurvBuf {
     status: Vec<i32>,
     n_codes: u32,
     weight: Option<Vec<f64>>,
+    weight_kind: WeightKind,
     offset: Option<Vec<f64>>,
     stratum: Option<OwnedDense>,
     cluster: Option<OwnedDense>,
@@ -892,6 +919,7 @@ impl SurvBuf {
             }),
             kind: PhantomData,
             weight: self.weight.as_deref(),
+            weight_kind: self.weight_kind,
             offset: self.offset.as_deref(),
             stratum: borrow_dense(self.stratum.as_ref()),
             cluster: borrow_dense(self.cluster.as_ref()),
@@ -1003,6 +1031,7 @@ impl SurvBufBuilder {
             status: &self.status,
             n_codes: self.n_codes,
             weight: self.weight.as_deref(),
+            weight_kind: WeightKind::Prior,
             offset: self.offset.as_deref(),
             stratum: self.stratum.as_deref(),
             cluster: self.cluster.as_deref(),
@@ -1038,6 +1067,7 @@ impl SurvBufBuilder {
             status: self.status,
             n_codes: self.n_codes,
             weight: self.weight,
+            weight_kind: WeightKind::Prior,
             offset: self.offset,
             istate: self.istate,
             n_used,

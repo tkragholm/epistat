@@ -316,6 +316,7 @@ impl<'a> IntervalDataBuilder<'a> {
             outcome: Stored::Interval(IntervalSurv { lower, upper, kind }),
             kind: std::marker::PhantomData,
             weight: self.weight,
+            weight_kind: epistat_core::WeightKind::Prior,
             offset: self.offset,
             stratum: self.stratum.map(Dense::new),
             cluster: self.cluster.map(Dense::new),

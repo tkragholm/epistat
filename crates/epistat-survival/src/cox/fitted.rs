@@ -3,7 +3,9 @@
 //! data and options it was fitted on, which a call that takes the fit back
 //! checks.
 
-use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_core::{
+    Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind, WeightKind,
+};
 use epistat_linalg::MatRef;
 
 use super::Ties;
@@ -44,6 +46,9 @@ pub(crate) struct Record {
     pub(crate) data: u64,
     pub(crate) design: u64,
     pub(crate) columns: usize,
+    /// Whether the case weights were sampling weights, which have no
+    /// model-based variance.
+    pub(crate) sampling: bool,
 }
 
 impl PartialEq for Record {
@@ -74,6 +79,7 @@ impl Record {
             data: 0,
             design: 0,
             columns: 0,
+            sampling: false,
         }
     }
 
@@ -90,6 +96,7 @@ impl Record {
             data: fingerprint_data(data),
             design: fingerprint_design(x),
             columns: x.ncols(),
+            sampling: data.weight_kind() == WeightKind::Sampling,
         }
     }
 }
@@ -186,8 +193,12 @@ impl CoxModelFit {
     /// # Errors
     ///
     /// An input error for the robust covariance of a fit that has none: a
-    /// Cox fit without a cluster column, or a fit with exact ties.
+    /// Cox fit without a cluster column, or a fit with exact ties; and for
+    /// the model-based covariance of a fit on sampling weights.
     pub fn vcov(&self, kind: VarianceKind) -> Result<&Covariance> {
+        if self.record.sampling && kind != VarianceKind::Robust {
+            return Err(no_model_based());
+        }
         match kind {
             VarianceKind::Robust => self.robust_covariance.as_ref().ok_or_else(no_robust),
             _ => Ok(&self.covariance),
@@ -201,6 +212,9 @@ impl CoxModelFit {
     ///
     /// As [`vcov`](Self::vcov).
     pub fn se(&self, kind: VarianceKind) -> Result<&[Option<f64>]> {
+        if self.record.sampling && kind != VarianceKind::Robust {
+            return Err(no_model_based());
+        }
         match kind {
             VarianceKind::Robust => self.robust_se.as_deref().ok_or_else(no_robust),
             _ => Ok(&self.se),
@@ -479,6 +493,12 @@ impl CoxModelFit {
         }
         Ok(())
     }
+}
+
+fn no_model_based() -> Error {
+    Error::not_applicable(
+        "the fit has sampling weights, which have no model-based variance; use the robust one",
+    )
 }
 
 fn no_robust() -> Error {

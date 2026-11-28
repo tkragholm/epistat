@@ -116,3 +116,33 @@ fn a_survreg_fit_reports_log_time_ratios_without_the_scale() {
         model.coefficients[1]
     );
 }
+
+#[test]
+fn sampling_weights_have_only_the_robust_variance() {
+    use epistat_core::CaseWeights;
+    let w = [1.0, 2.0, 1.5, 1.0, 3.0, 1.0, 2.0, 1.0, 1.0, 2.5, 1.0, 1.0];
+    let x = design();
+    let unclustered = SurvData::builder(&STOP, &STATUS)
+        .case_weights(CaseWeights::sampling(&w).unwrap())
+        .build()
+        .unwrap();
+    assert!(fit(&unclustered, x.as_ref(), &CoxOptions::default()).is_err());
+    let person: Vec<u32> = (0..12).collect();
+    let data = SurvData::builder(&STOP, &STATUS)
+        .case_weights(CaseWeights::sampling(&w).unwrap())
+        .cluster(&person)
+        .build()
+        .unwrap();
+    let model = fit(&data, x.as_ref(), &CoxOptions::default()).unwrap();
+    assert!(model.vcov(VarianceKind::ModelBased).is_err());
+    assert!(model.se(VarianceKind::Robust).is_ok());
+    assert_eq!(model.tidy().unwrap().variance(), VarianceKind::Robust);
+    // Prior weights of the same values give the same estimate.
+    let prior = SurvData::builder(&STOP, &STATUS)
+        .weight(&w)
+        .cluster(&person)
+        .build()
+        .unwrap();
+    let same = fit(&prior, x.as_ref(), &CoxOptions::default()).unwrap();
+    assert_eq!(model.coefficients(), same.coefficients());
+}

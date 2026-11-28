@@ -794,8 +794,17 @@ fn check_control(opts: &CoxOptions, data: &SurvData<'_>, columns: usize) -> Resu
 /// the times finds an interval of length zero, when the offset of `data` has a
 /// value whose exponential is not finite, when `opts.start` has another length
 /// than `x` has columns, has a value that is not finite or gives a risk score
-/// that is not finite, and when `opts.tolerance` is not positive and finite.
+/// that is not finite, when `opts.tolerance` is not positive and finite, and
+/// for sampling weights (see
+/// [`SurvDataBuilder::case_weights`](crate::SurvDataBuilder::case_weights))
+/// without a cluster column.
 pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &CoxOptions) -> Result<CoxModelFit> {
+    if data.weight_kind() == epistat_core::WeightKind::Sampling && data.cluster().is_none() {
+        return Err(Error::missing(
+            "cluster: sampling weights have no model-based variance, so the robust one needs a \
+             cluster column, one code per person for one row per person",
+        ));
+    }
     let mut fit = with_input(data, x, opts, fit_checked)??;
     fit.n_rows = data.n_rows();
     fit.n_used = data.n_used();
