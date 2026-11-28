@@ -136,7 +136,7 @@ fn gee(method: &str, t: &Table) -> (Vec<f64>, Lines) {
         &mut lines,
         &["int", "x1", "x2", "x3"],
         &fit.coefficients,
-        &fit.covariance,
+        &fit.robust_covariance,
         0,
     );
     lines.push_all("alpha", &fit.alpha);

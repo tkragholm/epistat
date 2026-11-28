@@ -34,7 +34,10 @@ use epistat_stats::dist::{binomial, poisson};
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
 use crate::fit::Fit;
 use crate::robust::{SandwichType, sandwich_of};
-use crate::{Error, Family, GlmData, Link};
+use crate::{
+    ElasticNetFit, Error, Family, GeeFit, GlmData, Link, MultinomFit, NegBinFit, OrdinalFit,
+};
+use epistat_core::Covariance;
 
 /// The scale of the coefficients of `family` under `link`, as the module's
 /// table gives it.
@@ -316,6 +319,215 @@ impl Tidy for Fit {
     }
 }
 
+/// The names of `p` columns: those given, or `x0`, `x1`, ...
+pub(crate) fn names_of(names: Option<&[&str]>, p: usize) -> Vec<String> {
+    names.map_or_else(
+        || Coefficients::positional_names(p),
+        |names| names.iter().map(|&n| n.to_owned()).collect(),
+    )
+}
+
+/// The table of `names` and `estimates` with `covariance`, on `effect`, with
+/// normal statistics.
+fn table_of(
+    names: Vec<String>,
+    estimates: &[Option<f64>],
+    covariance: Covariance,
+    level: Level,
+    variance: VarianceKind,
+    effect: EffectScale,
+) -> Result<Coefficients, Error> {
+    epistat_stats::coefficients(names, estimates, covariance, level, variance, effect, None)
+        .map_err(Error::Table)
+}
+
+/// The refusal of a robust table for a fit that has none.
+const NO_ROBUST: Error = Error::Unsupported {
+    what: "a robust covariance, which this fit does not have",
+};
+
+/// The coefficients of a GEE with the naive or the robust covariance; the
+/// robust one by default, as `summary(geeglm)` reports it.
+impl Tidy for GeeFit {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        let covariance = match variance {
+            VarianceKind::ModelBased => self.covariance.clone(),
+            _ => self.robust_covariance.clone(),
+        };
+        table_of(
+            self.names.clone(),
+            &self.coefficients,
+            covariance,
+            level,
+            variance,
+            self.effect,
+        )
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Robust
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.fitted.len(), self.fitted.len(), self.converged)
+            .with_iterations(Some(self.iterations))
+    }
+}
+
+/// The coefficients of the negative binomial fit's `β`, those of its final
+/// [`Fit`] with `θ` held, as `summary(glm.nb)`; AIC counts `θ` as
+/// `glm.nb` does.
+impl Tidy for NegBinFit {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        self.glm.coefficients(level, variance)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> Glance {
+        let k = self.glm.rank as f64 + 1.0;
+        let ll = self.log_likelihood;
+        let nobs = self.glm.n_used() as f64;
+        self.glm
+            .glance()
+            .with_log_likelihood(Some(ll), None)
+            .with_information(Some(2.0 * k - 2.0 * ll), Some(k * nobs.ln() - 2.0 * ll))
+            .with_iterations(Some(self.alternations))
+    }
+}
+
+/// The thresholds `0|1`, `1|2`, ..., then the coefficients by name, then the
+/// category-specific coefficients `w{j}:{k}|{k+1}`, in the order of the
+/// covariance, as `summary(polr)` lists them; cumulative log odds ratios for
+/// the logit link.
+impl Tidy for OrdinalFit {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        let covariance = match variance {
+            VarianceKind::ModelBased => self.covariance.clone(),
+            _ => self.robust_covariance.clone().ok_or(NO_ROBUST)?,
+        };
+        let k1 = self.thresholds.len();
+        let q = self.nominal.len().checked_div(k1).unwrap_or(0);
+        let mut names: Vec<String> = (0..k1).map(|k| format!("{k}|{}", k + 1)).collect();
+        names.extend(self.names.iter().cloned());
+        names.extend((0..k1).flat_map(|k| (0..q).map(move |j| format!("w{j}:{k}|{}", k + 1))));
+        let mut estimates: Vec<Option<f64>> = self.thresholds.iter().map(|&t| Some(t)).collect();
+        estimates.extend(self.coefficients.iter().copied());
+        estimates.extend(self.nominal.iter().map(|&t| Some(t)));
+        let effect = match self.link {
+            crate::OrdinalLink::Logit => EffectScale::LogOddsRatio,
+            _ => EffectScale::Identity,
+        };
+        table_of(names, &estimates, covariance, level, variance, effect)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> Glance {
+        let ll = self.log_likelihood;
+        let k = (self.thresholds.len()
+            + self.coefficients.iter().filter(|c| c.is_some()).count()
+            + self.nominal.len()) as f64;
+        Glance::new(self.n_rows, self.n_rows, self.converged)
+            .with_log_likelihood(Some(ll), Some(self.null_log_likelihood))
+            .with_information(
+                Some(2.0 * k - 2.0 * ll),
+                Some(k * (self.n_rows as f64).ln() - 2.0 * ll),
+            )
+            .with_iterations(Some(self.iterations))
+    }
+}
+
+/// The coefficients of each class after the baseline, named
+/// `{class}:{column}`, log odds ratios against the baseline class as
+/// `nnet::multinom` gives them; AIC is the deviance plus twice their number.
+impl Tidy for MultinomFit {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        if variance != VarianceKind::ModelBased {
+            return Err(NO_ROBUST);
+        }
+        let names = (1..self.classes)
+            .flat_map(|class| self.names.iter().map(move |n| format!("{class}:{n}")))
+            .collect();
+        let estimates: Vec<Option<f64>> = self.coefficients.iter().map(|&b| Some(b)).collect();
+        table_of(
+            names,
+            &estimates,
+            self.covariance.clone(),
+            level,
+            variance,
+            EffectScale::LogOddsRatio,
+        )
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> Glance {
+        let n = self
+            .probabilities
+            .len()
+            .checked_div(self.classes)
+            .unwrap_or(0);
+        let k = self.coefficients.len() as f64;
+        Glance::new(n, n, self.converged)
+            .with_log_likelihood(Some(self.log_likelihood), None)
+            .with_deviance(Some(self.deviance), None)
+            .with_information(
+                Some(self.deviance + 2.0 * k),
+                Some(self.deviance + k * (n as f64).ln()),
+            )
+            .with_iterations(Some(self.iterations))
+    }
+}
+
+/// The penalised coefficients without standard errors: a penalised fit has
+/// no sampling covariance of the usual form, as glmnet reports none.
+impl Tidy for ElasticNetFit {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        let p = self.coefficients.len();
+        let names = if self.names.is_empty() {
+            Coefficients::positional_names(p)
+        } else {
+            self.names.clone()
+        };
+        let estimates: Vec<Option<f64>> = self.coefficients.iter().map(|&b| Some(b)).collect();
+        let undefined = Covariance::new(p, vec![None; p * p])?;
+        table_of(
+            names,
+            &estimates,
+            undefined,
+            level,
+            variance,
+            EffectScale::Identity,
+        )
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> Glance {
+        let n = self.fitted.len();
+        Glance::new(n, n, self.converged).with_iterations(Some(self.iterations))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,6 +699,46 @@ mod tests {
             crate::NegBin::new().fit(&sampled),
             Err(Error::Unsupported { .. })
         ));
+    }
+
+    #[test]
+    fn every_fit_gives_a_table() {
+        use crate::{Correlation, Gee, GeeData, Multinom, MultinomData, NegBin};
+        let x = from_columns(&[&X], true).unwrap();
+        let counts = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0];
+        let data = GlmData::builder(x.as_ref(), &counts)
+            .names(&["(Intercept)", "age"])
+            .build()
+            .unwrap();
+        let nb = NegBin::new().fit(&data).unwrap();
+        assert!(nb.tidy().unwrap().get("age").is_some());
+        assert!(nb.glance().aic.is_some());
+        let clusters = [0, 0, 1, 1, 2, 2, 3, 3];
+        let gee_data = GeeData::builder(x.as_ref(), &counts, &clusters)
+            .names(&["(Intercept)", "age"])
+            .build()
+            .unwrap();
+        let gee = Gee::new(Family::Poisson, Link::Log, Correlation::Exchangeable)
+            .fit(&gee_data)
+            .unwrap();
+        let table = gee.tidy().unwrap();
+        assert_eq!(table.effect(), EffectScale::LogRateRatio);
+        assert_eq!(
+            table.get("age").and_then(|t| t.estimate).and_then(|e| e.se),
+            gee.standard_errors()[1]
+        );
+        let classes = [0, 1, 2, 2, 0, 1, 1, 0];
+        let m = Multinom::default()
+            .fit(
+                &MultinomData::builder(x.as_ref(), &classes, 3)
+                    .build()
+                    .unwrap(),
+            )
+            .unwrap();
+        assert_eq!(
+            m.tidy().unwrap().names().collect::<Vec<_>>(),
+            ["1:x0", "1:x1", "2:x0", "2:x1"]
+        );
     }
 
     #[test]

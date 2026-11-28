@@ -108,6 +108,26 @@ pub enum ThetaRule {
     Tight,
 }
 
+impl NegBinFit {
+    /// The fit, if it converged; one that stopped at its iteration limit is
+    /// otherwise returned with `converged` false. `converged` holds when the
+    /// alternation, the fits of `β` and the location of `θ` all converged.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.alternations,
+                column: None,
+            })
+        }
+    }
+}
+
 /// The controls of a negative binomial fit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NegBin {
@@ -150,6 +170,7 @@ impl Default for NegBin {
 /// A fitted negative binomial model.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct NegBinFit {
     /// The fit of the coefficients, with the dispersion fixed at 1 and the
     /// covariance given `θ`. When there is no `θ` it is the Poisson fit.

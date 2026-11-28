@@ -170,6 +170,7 @@ enum Source {
 /// have one value per row.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct RowsFit {
     /// The coefficients, `None` for an aliased column.
     pub coefficients: Vec<Option<f64>>,
@@ -747,6 +748,23 @@ fn sums(
 }
 
 impl RowsFit {
+    /// The fit, if it converged; one that stopped at its iteration limit is
+    /// otherwise returned with `converged` false.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+
     /// The fitted mean of each row, as [`Fit::fitted`](crate::Fit::fitted).
     #[must_use]
     pub fn fitted(&self, rows: &dyn Rows) -> Vec<f64> {

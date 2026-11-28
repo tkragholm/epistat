@@ -506,6 +506,63 @@ impl Feols {
     }
 }
 
+/// The coefficients with the iid covariance `sigma2 (X~'WX~)^-1`, the
+/// `vcov = "iid"` of `fixest::feols` with its default small-sample
+/// correction, referred to t on `n - K` degrees of freedom; a clustered or
+/// heteroskedastic covariance needs the fixed effects again, through
+/// [`FeolsFit::vcov`].
+impl epistat_core::Tidy for FeolsFit {
+    type Error = Error;
+
+    fn coefficients(
+        &self,
+        level: epistat_core::Level,
+        variance: epistat_core::VarianceKind,
+    ) -> Result<epistat_core::Coefficients, Error> {
+        if variance != epistat_core::VarianceKind::ModelBased {
+            return Err(Error::Unsupported {
+                what: "a robust table without the fixed effects; use FeolsFit::vcov",
+            });
+        }
+        let p = self.coefficients.len();
+        let mut values = vec![None; p * p];
+        if let Some(s) = self.sigma2 {
+            for (a, &i) in self.columns.iter().enumerate() {
+                for (b, &j) in self.columns.iter().enumerate() {
+                    values[i * p + j] = Some(s * self.bread[(a, b)]);
+                }
+            }
+        }
+        let n = self.residuals.len();
+        let df = n
+            .checked_sub(self.n_parameters)
+            .filter(|&d| d > 0)
+            .map(|d| d as f64);
+        epistat_stats::coefficients(
+            epistat_core::Coefficients::positional_names(p),
+            &self.coefficients,
+            covariance(p, values)?,
+            level,
+            variance,
+            epistat_core::EffectScale::Identity,
+            df,
+        )
+        .map_err(Error::Table)
+    }
+
+    fn default_variance(&self) -> epistat_core::VarianceKind {
+        epistat_core::VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> epistat_core::Glance {
+        let n = self.residuals.len();
+        epistat_core::Glance::new(self.shape.0, n, true).with_deviance(
+            Some(self.rss),
+            n.checked_sub(self.n_parameters).map(|d| d as f64),
+        )
+    }
+}
+
 impl FeolsFit {
     /// The number of parameters `fixest` reports as `nparams`: the covariates
     /// that are not aliased and `sum G_q - (Q - 1)` fixed effects.

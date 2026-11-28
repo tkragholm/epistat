@@ -224,15 +224,17 @@ impl Gee {
 /// A fitted GEE.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct GeeFit {
     /// The coefficients, `None` for an aliased column.
     pub coefficients: Vec<Option<f64>>,
-    /// The robust covariance of the coefficients, `p` square, `None` for an
-    /// aliased column. All `None` when the Mancl and DeRouen correction has a
-    /// singular cluster.
+    /// The model-based covariance `φ B^{-1}`, `p` square, the naive
+    /// covariance of `geepack` and `gee`.
     pub covariance: Covariance,
-    /// The model-based covariance `φ B^{-1}`, `p` square.
-    pub naive_covariance: Covariance,
+    /// The robust covariance of the coefficients, `p` square, `None` for an
+    /// aliased column, the one `geeglm` reports. All `None` when the Mancl
+    /// and DeRouen correction has a singular cluster.
+    pub robust_covariance: Covariance,
     /// The association parameters: none for independence, one for exchangeable
     /// and AR(1), and for unstructured the correlations of the pairs of wave
     /// ranks `(0, 1), (0, 2), ..., (1, 2), ...`.
@@ -249,14 +251,36 @@ pub struct GeeFit {
     pub n_clusters: usize,
     /// The number of identifiable coefficients.
     pub rank: usize,
+    /// The names of the coefficients.
+    pub(crate) names: Vec<String>,
+    /// The scale of the coefficients, from the family and link.
+    pub(crate) effect: epistat_core::EffectScale,
 }
 
 impl GeeFit {
-    /// The robust standard errors, `None` for an aliased coefficient or where
-    /// the covariance is undefined.
+    /// The fit, if it converged; one that stopped at its iteration limit is
+    /// otherwise returned with `converged` false.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+
+    /// The robust standard errors, those of
+    /// [`robust_covariance`](Self::robust_covariance), `None` for an aliased
+    /// coefficient or where the covariance is undefined.
     #[must_use]
     pub fn standard_errors(&self) -> Vec<Option<f64>> {
-        self.covariance.standard_errors()
+        self.robust_covariance.standard_errors()
     }
 }
 
@@ -445,8 +469,8 @@ impl Gee {
         }
         Ok(GeeFit {
             coefficients,
-            covariance: expand(robust.as_ref(), 1.0)?,
-            naive_covariance: expand(Some(&inverse), estimate.scale)?,
+            covariance: expand(Some(&inverse), estimate.scale)?,
+            robust_covariance: expand(robust.as_ref(), 1.0)?,
             alpha: estimate.alpha,
             scale: estimate.scale,
             fitted,
@@ -454,6 +478,8 @@ impl Gee {
             iterations,
             n_clusters: clusters,
             rank: q,
+            names: crate::tidy::names_of(data.names(), p),
+            effect: crate::tidy::effect_scale(self.family, self.link),
         })
     }
 }
