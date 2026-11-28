@@ -561,7 +561,7 @@ fn excess_hazard_matches_relpois_and_glm() {
 
     let fit = excess_hazard(
         &data,
-        &[&c.x1, &c.x2],
+        epistat_survival::Mat::from_fn(c.x1.len(), 2, |i, j| [&c.x1, &c.x2][j][i]).as_ref(),
         &expected,
         &ExcessOptions::new(&r.cuts),
     )
@@ -574,7 +574,18 @@ fn excess_hazard_matches_relpois_and_glm() {
         aggregate: true,
         ..ExcessOptions::new(&r.cuts)
     };
-    let fit = excess_hazard(&data, &[&c.x2, &x3_1, &x3_2], &expected, &opts).unwrap();
+    let fit = excess_hazard(
+        &data,
+        epistat_survival::Mat::from_fn(
+            [&c.x2, &x3_1, &x3_2][0].len(),
+            [&c.x2, &x3_1, &x3_2].len(),
+            |i, j| [&c.x2, &x3_1, &x3_2][j][i],
+        )
+        .as_ref(),
+        &expected,
+        &opts,
+    )
+    .unwrap();
     assert_eq!(Some(fit.n_cells), r.aggregated.n_cells);
     compare_glm(&mut worst, "aggregated glm", &fit, &r.aggregated);
     worst.finish();

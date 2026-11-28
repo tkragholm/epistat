@@ -599,7 +599,10 @@ fn gee(
         max_iterations: opts.max_iterations,
         ..PseudoRegressionOptions::new(link)
     };
-    let fit = regression::fit(x.as_ref(), y, &cluster, None, None, None, &options)?;
+    let fit = regression::fit(
+        &regression::PseudoData::builder(x.as_ref(), y, &cluster).build()?,
+        &options,
+    )?;
     let a = &fit.information;
     Ok(Gee {
         beta: [fit.coefficients[0], fit.coefficients[1]],

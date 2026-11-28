@@ -114,7 +114,7 @@ fn admits(link: Link, mu: f64) -> Option<bool> {
 pub type Covariance = SandwichType;
 
 /// What [`fit`] does besides the data.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PseudoRegressionOptions {
     /// The link: identity, log, logit or complementary log-log, as
     /// `eventglm`'s `link`. It has no default.
@@ -130,6 +130,9 @@ pub struct PseudoRegressionOptions {
     pub tolerance: f64,
     /// The most steps taken.
     pub max_iterations: usize,
+    /// The coefficients the iteration starts from, one per column of the
+    /// design, in place of the start from the mean. `None` by default.
+    pub start: Option<Vec<f64>>,
     #[doc(hidden)]
     pub _extensible: epistat_core::Extensible,
 }
@@ -144,8 +147,90 @@ impl PseudoRegressionOptions {
             covariance: SandwichType::Hc0,
             tolerance: 1e-8,
             max_iterations: 25,
+            start: None,
             _extensible: epistat_core::Extensible::NEW,
         }
+    }
+}
+
+/// The columns of a regression on pseudo-observations, checked once: the
+/// design, the response, the cluster of each row and, where given, prior
+/// weights and an offset. Built by [`PseudoData::builder`].
+#[derive(Debug, Clone, Copy)]
+pub struct PseudoData<'a> {
+    x: MatRef<'a, f64>,
+    y: &'a [f64],
+    cluster: &'a [u32],
+    weights: Option<&'a [f64]>,
+    offset: Option<&'a [f64]>,
+}
+
+/// Collects the columns of a [`PseudoData`] and checks them in
+/// [`build`](Self::build).
+#[derive(Debug, Clone, Copy)]
+#[must_use]
+pub struct PseudoDataBuilder<'a> {
+    data: PseudoData<'a>,
+}
+
+impl<'a> PseudoData<'a> {
+    /// Start from the design `x`, with the intercept as a column if there is
+    /// one, the response `y` and the cluster of each row, the subject whose
+    /// observation the row is.
+    pub fn builder(x: MatRef<'a, f64>, y: &'a [f64], cluster: &'a [u32]) -> PseudoDataBuilder<'a> {
+        PseudoDataBuilder {
+            data: PseudoData {
+                x,
+                y,
+                cluster,
+                weights: None,
+                offset: None,
+            },
+        }
+    }
+}
+
+impl<'a> PseudoDataBuilder<'a> {
+    /// Prior weights, 1 for every row when left out.
+    pub fn weights(mut self, weights: &'a [f64]) -> Self {
+        self.data.weights = Some(weights);
+        self
+    }
+
+    /// A term added to the linear predictor of every row.
+    pub fn offset(mut self, offset: &'a [f64]) -> Self {
+        self.data.offset = Some(offset);
+        self
+    }
+
+    /// Check the columns.
+    ///
+    /// # Errors
+    ///
+    /// An input error when the columns differ in length or are empty, a value
+    /// is not finite, or a weight is negative.
+    pub fn build(self) -> Result<PseudoData<'a>> {
+        let d = self.data;
+        let n = d.x.nrows();
+        check::non_empty("x", n)?;
+        for (name, length) in [("y", d.y.len()), ("cluster", d.cluster.len())]
+            .into_iter()
+            .chain(d.weights.map(|w| ("weights", w.len())))
+            .chain(d.offset.map(|o| ("offset", o.len())))
+        {
+            check::non_empty(name, length)?;
+            check::same_length(name, n, length)?;
+        }
+        refuse_non_finite(d.y, "y")?;
+        refuse_non_finite_matrix(d.x, "x")?;
+        if let Some(w) = d.weights {
+            refuse_non_finite(w, "weights")?;
+            check::weights("weights", w)?;
+        }
+        if let Some(o) = d.offset {
+            refuse_non_finite(o, "offset")?;
+        }
+        Ok(d)
     }
 }
 
@@ -211,26 +296,37 @@ impl PseudoRegression {
     }
 }
 
-/// Fits the regression of `y` on the rows of `x`, the rows of one cluster
-/// being the observations of one subject.
+/// Fits the regression of the response of `data` on the rows of its design,
+/// the rows of one cluster being the observations of one subject.
 ///
-/// `weights` are prior weights, 1 when absent, `offset` is added to the linear
-/// predictor, and `start` replaces the start from the mean. The columns of
-/// `x` include the intercept if there is one. See the
-/// [module documentation](self) for the equations and the covariance.
+/// The prior weights and offset of `data` enter the fit, and
+/// [`PseudoRegressionOptions::start`] replaces the start from the mean. See
+/// the [module documentation](self) for the equations and the covariance.
 ///
 /// # Errors
 ///
-/// An input error when the inputs differ in length, `y`, `x`, the weights or
-/// the offset are not finite, a weight is negative, there are fewer rows than
-/// columns, the tolerance is not positive and finite, no iteration is allowed, the mean of `y` is
+/// An input error when `opts.start` has another length than the design has
+/// columns, there are fewer rows than columns, the tolerance is not positive and finite, no iteration is allowed, the mean of `y` is
 /// outside the range of the link and no start is given, the design is rank
 /// deficient, the iteration leaves the range of the link and cannot return, or
 /// [`SandwichType::Hc3`] is asked with a cluster of more than one observation or an
 /// observation of leverage 1; [`Error::Unsupported`] for a link other than
 /// identity, log, logit and complementary log-log, or a sandwich other than
 /// `Hc0` and `Hc3`.
-pub fn fit(
+pub fn fit(data: &PseudoData<'_>, opts: &PseudoRegressionOptions) -> Result<PseudoRegression> {
+    fit_parts(
+        data.x,
+        data.y,
+        data.cluster,
+        data.weights,
+        data.offset,
+        opts.start.as_deref(),
+        opts,
+    )
+}
+
+/// [`fit`] on its parts.
+fn fit_parts(
     x: MatRef<'_, f64>,
     y: &[f64],
     cluster: &[u32],

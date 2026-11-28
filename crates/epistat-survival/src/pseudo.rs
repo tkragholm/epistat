@@ -184,7 +184,7 @@ pub use ipcw::IpcwOptions;
 pub use ipcw::{IpcwMethod, PseudoIpcwOptions, pseudo_ipcw};
 #[expect(deprecated, reason = "the 0.3 names stay for one release")]
 pub use regression::{Covariance, GeeFit, GeeOptions};
-pub use regression::{PseudoRegression, PseudoRegressionOptions};
+pub use regression::{PseudoData, PseudoDataBuilder, PseudoRegression, PseudoRegressionOptions};
 
 /// The link of a regression on pseudo-values, under its name in 0.3.
 #[deprecated(since = "0.4.0", note = "use `epistat_glm::Link`")]
@@ -580,13 +580,9 @@ impl Pseudo {
         opts: &PseudoRegressionOptions,
     ) -> Result<PseudoRegression> {
         let s = self.stacked(covariates, time_effects)?;
+        let x = epistat_linalg::convert::to_mat(&s.x);
         regression::fit(
-            epistat_linalg::convert::to_mat(&s.x).as_ref(),
-            &s.y,
-            &s.cluster,
-            None,
-            None,
-            None,
+            &regression::PseudoData::builder(x.as_ref(), &s.y, &s.cluster).build()?,
             opts,
         )
     }

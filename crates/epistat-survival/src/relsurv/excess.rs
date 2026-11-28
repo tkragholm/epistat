@@ -15,6 +15,7 @@ use crate::error::{Error, Result};
 use crate::ldl;
 use crate::par;
 use crate::surv::SurvData;
+use epistat_linalg::MatRef;
 
 const BLOCK: usize = 1024;
 const WAVE: usize = 64;
@@ -408,9 +409,9 @@ fn reduced(info: &[f64], fixed: &[bool], q: usize) -> Vec<f64> {
 /// and the expected events `d* = y lambda*` of its reference hazard. The
 /// events of a cell are Poisson with mean
 /// `mu = d* + y exp(eta)` with `eta = alpha_k + x'beta`, the log excess hazard
-/// of the interval plus the covariates. `x` has one slice for each covariate,
-/// with one value for each row of `data`, and no intercept, since each
-/// interval has its own.
+/// of the interval plus the covariates. `x` is the design, one row for each
+/// row of `data` and one column for each covariate, with no intercept, since
+/// each interval has its own.
 ///
 /// # Errors
 ///
@@ -422,10 +423,16 @@ fn reduced(info: &[f64], fixed: &[bool], q: usize) -> Vec<f64> {
 /// singular, as with a constant or collinear covariate.
 pub fn excess_hazard(
     data: &SurvData<'_>,
-    x: &[&[f64]],
+    x: MatRef<'_, f64>,
     expected: &ExpectedHazard,
     opts: &ExcessOptions,
 ) -> Result<ExcessFit> {
+    check::same_length("x", data.n_rows(), x.nrows())?;
+    let columns: Vec<Vec<f64>> = (0..x.ncols())
+        .map(|j| (0..x.nrows()).map(|i| x[(i, j)]).collect())
+        .collect();
+    let columns: Vec<&[f64]> = columns.iter().map(Vec::as_slice).collect();
+    let x = columns.as_slice();
     let cuts = opts.cuts.as_slice();
     check::non_empty("cuts", cuts.len())?;
     check_ascending(cuts, "cuts", true)?;

@@ -109,7 +109,13 @@ fn an_interval_without_events_is_at_the_boundary() {
             aggregate,
             ..ExcessOptions::new(&cuts)
         };
-        let fit = excess_hazard(&data, &[&c.x2], &expected, &opts).unwrap();
+        let fit = excess_hazard(
+            &data,
+            epistat_survival::Mat::from_fn(c.x2.len(), 1, |i, _| c.x2[i]).as_ref(),
+            &expected,
+            &opts,
+        )
+        .unwrap();
         assert!(fit.converged);
         assert_eq!(fit.at_bound, [false, true, false, false, false, false]);
         assert_eq!(fit.coefficients[1], Some(f64::NEG_INFINITY));
@@ -166,14 +172,26 @@ fn an_interval_with_few_deaths_reaches_the_boundary_when_it_should() {
         };
         let data = full.data(false);
         let expected = full.expected(&t, &data);
-        let fit = excess_hazard(&data, &[&full.x2], &expected, &opts).unwrap();
+        let fit = excess_hazard(
+            &data,
+            epistat_survival::Mat::from_fn(full.x2.len(), 1, |i, _| full.x2[i]).as_ref(),
+            &expected,
+            &opts,
+        )
+        .unwrap();
         assert!(fit.converged);
         assert!(fit.at_bound.iter().all(|&b| !b), "{:?}", fit.at_bound);
         assert!(fit.coefficients.iter().all(|b| b.unwrap().is_finite()));
 
         let data = few.data(false);
         let expected = few.expected(&t, &data);
-        let fit = excess_hazard(&data, &[&few.x2], &expected, &opts).unwrap();
+        let fit = excess_hazard(
+            &data,
+            epistat_survival::Mat::from_fn(few.x2.len(), 1, |i, _| few.x2[i]).as_ref(),
+            &expected,
+            &opts,
+        )
+        .unwrap();
         assert!(fit.converged);
         assert_eq!(fit.events[1].to_bits(), 1.0_f64.to_bits());
         assert!(fit.expected_events[1] > fit.events[1]);
@@ -265,8 +283,21 @@ fn rows_of_weight_zero_are_left_out() {
         );
     }
     let cuts = [0.0, 365.0, 1000.0, 2700.0];
-    let a = excess_hazard(&weighted, &[&c.x2], &e_w, &ExcessOptions::new(&cuts)).unwrap();
-    let b = excess_hazard(&subset, &[&x2], &e_s, &ExcessOptions::new(&cuts)).unwrap();
+    let a = excess_hazard(
+        &weighted,
+        epistat_survival::Mat::from_fn([&c.x2][0].len(), [&c.x2].len(), |i, j| [&c.x2][j][i])
+            .as_ref(),
+        &e_w,
+        &ExcessOptions::new(&cuts),
+    )
+    .unwrap();
+    let b = excess_hazard(
+        &subset,
+        epistat_survival::Mat::from_fn([&x2][0].len(), [&x2].len(), |i, j| [&x2][j][i]).as_ref(),
+        &e_s,
+        &ExcessOptions::new(&cuts),
+    )
+    .unwrap();
     assert_eq!(a, b);
 }
 
@@ -299,13 +330,26 @@ fn invalid_input_is_an_error() {
     // Cut points that do not start at 0 or do not increase, a collinear
     // covariate.
     for cuts in [&[10.0, 100.0][..], &[0.0, 100.0, 100.0], &[0.0]] {
-        assert!(excess_hazard(&data, &[], &expected, &ExcessOptions::new(cuts)).is_err());
+        assert!(
+            excess_hazard(
+                &data,
+                epistat_survival::Mat::<f64>::zeros(data.n_rows(), 0).as_ref(),
+                &expected,
+                &ExcessOptions::new(cuts)
+            )
+            .is_err()
+        );
     }
     let twice: Vec<f64> = c.x1.iter().map(|v| 2.0 * v).collect();
     assert!(
         excess_hazard(
             &data,
-            &[&c.x1, &twice],
+            epistat_survival::Mat::from_fn(
+                [&c.x1, &twice][0].len(),
+                [&c.x1, &twice].len(),
+                |i, j| [&c.x1, &twice][j][i]
+            )
+            .as_ref(),
             &expected,
             &ExcessOptions::new(&[0.0, 500.0, 3000.0])
         )

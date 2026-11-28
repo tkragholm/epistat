@@ -906,12 +906,7 @@ fn pseudo_values_refuse_bad_columns() {
         let y = col(bad, &RISK);
         unordered(bad).then(|| {
             pseudo::regression::fit(
-                x.as_ref(),
-                &y,
-                &cluster,
-                None,
-                None,
-                None,
+                &epistat_survival::pseudo::PseudoData::builder(x.as_ref(), &y, &cluster).build()?,
                 &PseudoRegressionOptions::new(epistat_glm::Link::Identity),
             )
             .map(|_| ())
@@ -921,12 +916,8 @@ fn pseudo_values_refuse_bad_columns() {
         let x = matrix(&col(bad, &COVARIATE), 1);
         unordered(bad).then(|| {
             pseudo::regression::fit(
-                x.as_ref(),
-                &RISK,
-                &cluster,
-                None,
-                None,
-                None,
+                &epistat_survival::pseudo::PseudoData::builder(x.as_ref(), &RISK, &cluster)
+                    .build()?,
                 &PseudoRegressionOptions::new(epistat_glm::Link::Identity),
             )
             .map(|_| ())
@@ -937,12 +928,8 @@ fn pseudo_values_refuse_bad_columns() {
         let cluster = shortened(bad, &cluster);
         lengths(bad).then(|| {
             pseudo::regression::fit(
-                x.as_ref(),
-                &RISK,
-                &cluster,
-                None,
-                None,
-                None,
+                &epistat_survival::pseudo::PseudoData::builder(x.as_ref(), &RISK, &cluster)
+                    .build()?,
                 &PseudoRegressionOptions::new(epistat_glm::Link::Identity),
             )
             .map(|_| ())
@@ -1598,7 +1585,8 @@ fn net_survival_refuses_bad_columns() {
         unordered(bad).then(|| {
             relsurv::excess_hazard(
                 &data,
-                &[&x],
+                epistat_survival::Mat::from_fn([&x][0].len(), [&x].len(), |i, j| [&x][j][i])
+                    .as_ref(),
                 &expected,
                 &ExcessOptions::new(&[0.0, 4.0, 10.0]),
             )
@@ -1608,8 +1596,18 @@ fn net_survival_refuses_bad_columns() {
     rejects("relsurv::excess_hazard cuts", |bad| {
         let cuts = col(bad, &[0.0, 4.0, 10.0]);
         grid(bad).then(|| {
-            relsurv::excess_hazard(&data, &[&COVARIATE], &expected, &ExcessOptions::new(&cuts))
-                .map(|_| ())
+            relsurv::excess_hazard(
+                &data,
+                epistat_survival::Mat::from_fn(
+                    [&COVARIATE][0].len(),
+                    [&COVARIATE].len(),
+                    |i, j| [&COVARIATE][j][i],
+                )
+                .as_ref(),
+                &expected,
+                &ExcessOptions::new(&cuts),
+            )
+            .map(|_| ())
         })
     });
     let curves = relsurv::net_survival(&data, &expected, &NetOptions::default()).unwrap();
