@@ -50,6 +50,7 @@ use crate::types::{
     MatchedPair, NumericBalance, NumericBalanceThresholdCheck, NumericBalanceTransform,
     NumericImprovement, PairDistance, SampleSizeTable,
 };
+use epistat_core::CaseWeights;
 use epistat_epi::balance::{
     cramers_v_weighted, ecdf_distance_weighted_ordered, eqq_distance_weighted_sorted,
     variance_ratio,
@@ -1133,12 +1134,26 @@ fn group_moments(units: &[Unit<f64>], is_case: bool, stage: Stage, binary: bool)
         values.push(unit.value);
         weights.push(unit.weight(matched));
     }
-    let weights = use_weights.then_some(weights);
-    let mean = weighted::mean(&values, weights.as_deref());
+    // Weights that `CaseWeights` refuses (all zero, say) give no moments,
+    // as an error of `try_mean` or `try_variance` does.
+    let weights = match use_weights
+        .then_some(weights.as_slice())
+        .map(CaseWeights::new)
+    {
+        Some(Err(_)) => {
+            return GroupMoments {
+                mean: None,
+                variance: None,
+            };
+        }
+        Some(Ok(weights)) => Some(weights),
+        None => None,
+    };
+    let mean = weighted::try_mean(&values, weights).ok();
     let variance = if binary {
         mean.map(|p| p * (1.0 - p))
     } else {
-        weighted::variance(&values, weights.as_deref())
+        weighted::try_variance(&values, weights).ok()
     };
     GroupMoments { mean, variance }
 }
