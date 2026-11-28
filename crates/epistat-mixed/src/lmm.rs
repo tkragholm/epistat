@@ -92,7 +92,7 @@
 //! 2. Bates D, Mächler M, Bolker B, Walker S. Fitting linear mixed-effects
 //!    models using lme4. J Stat Softw. 2015;67(1):1-48.
 
-use epistat_core::{Covariance, check};
+use epistat_core::{Covariance, Extensible, check};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::small::{
     cholesky_inverse, cholesky_solve, forward_solve, log_det_from_cholesky,
@@ -136,6 +136,8 @@ pub struct Lmm {
     pub tolerance: f64,
     /// The most BFGS iterations.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Lmm {
@@ -147,6 +149,7 @@ impl Lmm {
             criterion,
             tolerance: 1e-8,
             max_iterations: 200,
+            _extensible: Extensible::NEW,
         }
     }
 }
