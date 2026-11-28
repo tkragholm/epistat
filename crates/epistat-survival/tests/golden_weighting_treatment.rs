@@ -22,7 +22,7 @@ use epistat_survival::weighting::cox as wcox;
 use epistat_survival::weighting::iptw::{self, IptwOptions, OptimalSubset};
 use epistat_survival::weighting::pooled::PooledOptions;
 use epistat_survival::weighting::pooled::{PooledEvent, TreatmentHistory};
-use epistat_survival::weighting::{OutcomeCensoring, WeightAt, Weights};
+use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded field.
@@ -74,7 +74,7 @@ fn fields() -> Vec<(String, Vec<f64>)> {
         .unwrap();
         out.push((format!("{name}/weights"), w.weights.clone()));
         out.push((format!("{name}/propensity"), w.propensity.clone()));
-        out.push((format!("{name}/alpha"), w.alpha.into_iter().collect()));
+        out.push((format!("{name}/alpha"), w.cutoff.into_iter().collect()));
     }
     let rows = s.stop.len();
     let x = Mat::from_fn(rows, 2, |i, j| {
@@ -116,7 +116,7 @@ fn fields() -> Vec<(String, Vec<f64>)> {
         .unwrap();
         out.push((format!("{name}/weight"), w.weight.clone()));
         out.push((format!("{name}/weight_before"), w.weight_before.clone()));
-        let estimated = Weights {
+        let estimated = OutcomeWeights {
             iptw: None,
             subject: None,
             censoring: Some(OutcomeCensoring::Pooled {

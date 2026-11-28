@@ -38,7 +38,7 @@ use epistat_survival::weighting::km::{self, KmOptions};
 use epistat_survival::weighting::pooled;
 use epistat_survival::weighting::pooled::PooledEvent;
 use epistat_survival::weighting::pooled::PooledOptions;
-use epistat_survival::weighting::{OutcomeCensoring, WeightAt, Weights};
+use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -246,7 +246,7 @@ fn run(reference: &Reference, c: &Case) -> Output {
         },
     });
     let subject: Vec<u32> = c.id.clone();
-    let estimated = Weights {
+    let estimated = OutcomeWeights {
         iptw: iptw_fit.as_ref(),
         subject: iptw_fit.as_ref().map(|_| subject.as_slice()),
         censoring,

@@ -65,7 +65,7 @@ use std::collections::HashMap;
 use epistat_survival::Level;
 use epistat_survival::SurvData;
 use epistat_survival::survfit::{
-    ConfLower, ConfType, HazardType, SurvfitOptions, SurvivalType, Variance, estimate,
+    ConfLower, ConfType, HazardType, SurvfitOptions, SurvfitVariance, SurvivalType, estimate,
 };
 use epistat_testkit::{load_json, na_f64_vec};
 use serde::Deserialize;
@@ -618,9 +618,9 @@ fn survfit_matches_r() {
             assert_eq!(
                 got.variance,
                 if fit.robust {
-                    Variance::InfinitesimalJackknife
+                    SurvfitVariance::InfinitesimalJackknife
                 } else {
-                    Variance::Greenwood
+                    SurvfitVariance::Greenwood
                 },
                 "{name}: variance"
             );

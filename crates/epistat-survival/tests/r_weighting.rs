@@ -35,7 +35,7 @@ use epistat_core::Estimand;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::{CoxOptions, Ties};
-use epistat_survival::weighting::Weights;
+use epistat_survival::weighting::OutcomeWeights;
 use epistat_survival::weighting::cox as wcox;
 use epistat_survival::weighting::iptw::{self, IptwOptions};
 use epistat_testkit::load_json;
@@ -324,7 +324,7 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
         &data,
         x.as_ref(),
         &cox_opts,
-        &Weights::iptw(&w, c.subject.as_deref()),
+        &OutcomeWeights::iptw(&w, c.subject.as_deref()),
     )
     .unwrap();
 

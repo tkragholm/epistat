@@ -13,7 +13,7 @@ use epistat_survival::weighting::cox as wcox;
 use epistat_survival::weighting::iptw::{self, IptwOptions, OptimalSubset};
 use epistat_survival::weighting::pooled::PooledOptions;
 use epistat_survival::weighting::pooled::{PooledEvent, TreatmentHistory};
-use epistat_survival::weighting::{OutcomeCensoring, WeightAt, Weights};
+use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -39,7 +39,7 @@ fn overlap_weights_are_the_same_on_every_pool() {
             let mut out = w.weights.clone();
             out.extend(&w.propensity);
             out.extend(&w.coefficients);
-            out.extend(w.alpha);
+            out.extend(w.cutoff);
             for g in [w.summary.treated.unwrap(), w.summary.control.unwrap()] {
                 out.extend([
                     g.sum,
@@ -98,7 +98,7 @@ fn treatment_weights_are_the_same_on_every_pool() {
             out.extend(&w.probability);
             out.extend(&w.coefficients);
             out.extend(w.untruncated.iter().flatten());
-            let estimated = Weights {
+            let estimated = OutcomeWeights {
                 iptw: None,
                 subject: None,
                 censoring: Some(OutcomeCensoring::Pooled {

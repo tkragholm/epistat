@@ -1,10 +1,10 @@
 //! The weights of an outcome model when they come from estimated models: of
 //! treatment, of censoring, or of both.
 //!
-//! A [`Weights`] names the models. [`cox::fit`](super::cox::fit) and
+//! A [`OutcomeWeights`] names the models. [`cox::fit`](super::cox::fit) and
 //! [`km::estimate`](super::km::estimate) weight the rows of the data with their
 //! product and give the variance that accounts for every model being
-//! estimated. [`Weights::known`] names none: the case weights of the data are
+//! estimated. [`OutcomeWeights::known`] names none: the case weights of the data are
 //! taken as known. The theory is in the [module documentation of
 //! `weighting`](super), and the term each model adds in `adjust`.
 //!
@@ -62,11 +62,11 @@ pub type Censoring<'a> = OutcomeCensoring<'a>;
 /// The weights of an outcome model: the models they are estimated from, or
 /// none for case weights taken as known.
 ///
-/// Build it with [`Weights::known`], [`Weights::iptw`] and
-/// [`Weights::with_censoring`], or as a struct with `..Default::default()`;
-/// the default is [`Weights::known`].
+/// Build it with [`OutcomeWeights::known`], [`OutcomeWeights::iptw`] and
+/// [`OutcomeWeights::with_censoring`], or as a struct with `..Default::default()`;
+/// the default is [`OutcomeWeights::known`].
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Weights<'a> {
+pub struct OutcomeWeights<'a> {
     /// The propensity weights of the subjects, `None` for none.
     pub iptw: Option<&'a Iptw>,
     /// The subject of each row, a position in the weights of `iptw`. `None` when
@@ -77,7 +77,7 @@ pub struct Weights<'a> {
     pub censoring: Option<OutcomeCensoring<'a>>,
 }
 
-impl<'a> Weights<'a> {
+impl<'a> OutcomeWeights<'a> {
     /// No estimated weights: the case weights of the data, or none, are taken
     /// as known.
     #[must_use]
@@ -117,8 +117,8 @@ impl<'a> Weights<'a> {
 }
 
 /// The weights of an outcome model, under their name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `Weights`")]
-pub type Estimated<'a> = Weights<'a>;
+#[deprecated(since = "0.4.0", note = "renamed `OutcomeWeights`")]
+pub type Estimated<'a> = OutcomeWeights<'a>;
 
 /// What the outcome fits need: the weight of every row, the units, and one term
 /// of the variance for each model of weights.
@@ -131,7 +131,7 @@ pub(super) struct Prepared<'a> {
 
 /// Fit the models of the weights that are fitted here, check the input, and form
 /// the weights and the terms.
-pub(super) fn prepare<'a>(data: &SurvData<'_>, est: &Weights<'a>) -> Result<Prepared<'a>> {
+pub(super) fn prepare<'a>(data: &SurvData<'_>, est: &OutcomeWeights<'a>) -> Result<Prepared<'a>> {
     let n = data.n_rows();
     if est.iptw.is_none() && est.censoring.is_none() {
         return Err(Error::missing(

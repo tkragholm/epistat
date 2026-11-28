@@ -67,7 +67,7 @@ use epistat_survival::weighting::clone::{self, Adherence, CloneInput, Strategy, 
 use epistat_survival::weighting::pooled::{self, PooledEvent, PooledOptions};
 use epistat_survival::weighting::trials::{self, PersonPeriod, WeightModel, WeightRows};
 use epistat_survival::weighting::{
-    Weights, cox as wcox,
+    OutcomeWeights, cox as wcox,
     ipcw::{self, CensoringModel, IpcwOptions},
     iptw::{self, IptwOptions},
     km::{self, KmOptions},
@@ -1039,7 +1039,7 @@ fn tests_and_weights_refuse_bad_columns() {
                 &data,
                 &col(bad, &TIMES),
                 &KmOptions::default(),
-                &Weights::known(),
+                &OutcomeWeights::known(),
             )
             .map(|_| ())
         })
@@ -1064,7 +1064,7 @@ fn tests_and_weights_refuse_bad_columns() {
                 &data,
                 x.as_ref(),
                 &CoxOptions::default(),
-                &Weights::iptw(&propensity, None),
+                &OutcomeWeights::iptw(&propensity, None),
             )
             .map(|_| ())
         })

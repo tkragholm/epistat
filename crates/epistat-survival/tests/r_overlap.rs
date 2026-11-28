@@ -31,7 +31,7 @@ use epistat_core::Estimand;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::CoxOptions;
-use epistat_survival::weighting::Weights;
+use epistat_survival::weighting::OutcomeWeights;
 use epistat_survival::weighting::cox as wcox;
 use epistat_survival::weighting::iptw::{self, IptwOptions, OptimalSubset};
 use epistat_testkit::load_json;
@@ -175,14 +175,14 @@ fn weights_match_weightit_and_psweight() {
             assert!(dp <= 1.0, "{} propensity {i}", r.name);
         }
         if let Some(alpha) = r.alpha {
-            let mine = w.alpha.unwrap();
+            let mine = w.cutoff.unwrap();
             assert!(
                 (mine - alpha).abs() <= 1e-9,
                 "{} alpha {mine} against {alpha}",
                 r.name
             );
         } else {
-            assert!(w.alpha.is_none());
+            assert!(w.cutoff.is_none());
         }
         let omega = eta.iter().map(|e| 2.0 * e + 4.0 * EPS).fold(0.0, f64::max);
         let rel = 4.0 * omega + 16.0 * n as f64 * EPS;
@@ -259,7 +259,7 @@ fn caller_alpha_trims_the_optimal_subset() {
         &treat,
         z.as_ref(),
         &IptwOptions {
-            optimal_subset: crump.alpha.map(OptimalSubset::Alpha),
+            optimal_subset: crump.cutoff.map(OptimalSubset::Alpha),
             ..IptwOptions::default()
         },
     )
@@ -344,7 +344,7 @@ fn cox_variances_match_finite_differences_of_refits() {
             &data,
             x.as_ref(),
             &cox_opts,
-            &Weights::iptw(&w, Some(&subject)),
+            &OutcomeWeights::iptw(&w, Some(&subject)),
         )
         .unwrap();
         let eta = eta_bounds(&z, &ri.coefficients, ri.kappa);

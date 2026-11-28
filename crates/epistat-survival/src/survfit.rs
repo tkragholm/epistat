@@ -236,12 +236,16 @@ pub enum ConfLower {
 /// Which variance a curve's standard errors come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Variance {
+pub enum SurvfitVariance {
     /// Greenwood's formula and the variances of the hazard estimators.
     Greenwood,
     /// The infinitesimal jackknife over clusters.
     InfinitesimalJackknife,
 }
+
+/// `SurvfitVariance`, under its name in 0.3.
+#[deprecated(since = "0.4.0", note = "renamed `SurvfitVariance`")]
+pub type Variance = SurvfitVariance;
 
 /// What [`estimate`] does besides the data.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -337,7 +341,7 @@ pub struct Survfit {
     /// The number of rows of positive weight, which are the rows used.
     pub n_used: usize,
     /// The variance the standard errors come from.
-    pub variance: Variance,
+    pub variance: SurvfitVariance,
     /// The confidence level of the limits.
     pub level: Level,
     /// The transformation of the limits.
@@ -528,9 +532,9 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &SurvfitOptions) -> Result<Su
         }
     };
     let variance = if robust {
-        Variance::InfinitesimalJackknife
+        SurvfitVariance::InfinitesimalJackknife
     } else {
-        Variance::Greenwood
+        SurvfitVariance::Greenwood
     };
     let z = if opts.conf_type == ConfType::None {
         f64::NAN

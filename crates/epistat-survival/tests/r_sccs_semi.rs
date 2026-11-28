@@ -85,7 +85,7 @@ fn sample_sizes_match_samplesize() {
             age_cuts: &s.age_cuts,
             age_relative_incidence: &s.age_relative_incidence,
             exposed: &s.exposed,
-            alpha: s.alpha,
+            level: epistat_core::Level::alpha(s.alpha).unwrap(),
             power: s.power,
         })
         .unwrap();
@@ -113,7 +113,7 @@ fn sample_size_refuses_designs_it_cannot_size() {
         age_cuts: &[],
         age_relative_incidence: &[],
         exposed: &[1.0],
-        alpha: 0.05,
+        level: epistat_core::Level::alpha(0.05).unwrap(),
         power: 0.8,
     };
     assert!(sample_size(&base).is_ok());
@@ -148,7 +148,6 @@ fn sample_size_refuses_designs_it_cannot_size() {
         exposed: &[0.5, 0.5],
         ..base
     });
-    bad(SampleSizeSpec { alpha: 0.0, ..base });
     bad(SampleSizeSpec { power: 1.0, ..base });
 }
 

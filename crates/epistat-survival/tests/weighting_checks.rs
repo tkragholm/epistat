@@ -15,7 +15,7 @@ use epistat_core::Estimand;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::CoxOptions;
-use epistat_survival::weighting::Weights;
+use epistat_survival::weighting::OutcomeWeights;
 use epistat_survival::weighting::cox as wcox;
 use epistat_survival::weighting::ipcw::{self, CensoringModel, IpcwOptions};
 use epistat_survival::weighting::iptw::{self, IptwOptions};
@@ -117,7 +117,7 @@ fn outcome_input_is_checked() {
             &data,
             x.as_ref(),
             &CoxOptions::default(),
-            &Weights::iptw(&w, None)
+            &OutcomeWeights::iptw(&w, None)
         )
         .is_ok()
     );
@@ -132,7 +132,7 @@ fn outcome_input_is_checked() {
             &weighted,
             x.as_ref(),
             &CoxOptions::default(),
-            &Weights::iptw(&w, None)
+            &OutcomeWeights::iptw(&w, None)
         )
         .is_err()
     );
@@ -142,7 +142,7 @@ fn outcome_input_is_checked() {
             &data,
             x.as_ref(),
             &CoxOptions::default(),
-            &Weights::iptw(&w, Some(&[0, 1]))
+            &OutcomeWeights::iptw(&w, Some(&[0, 1]))
         )
         .is_err()
     );
@@ -152,7 +152,7 @@ fn outcome_input_is_checked() {
             &data,
             x.as_ref(),
             &CoxOptions::default(),
-            &Weights::iptw(&w, Some(&beyond))
+            &OutcomeWeights::iptw(&w, Some(&beyond))
         )
         .is_err()
     );
@@ -166,7 +166,7 @@ fn outcome_input_is_checked() {
             &few,
             x20.as_ref(),
             &CoxOptions::default(),
-            &Weights::iptw(&w, None)
+            &OutcomeWeights::iptw(&w, None)
         )
         .is_err()
     );
@@ -178,7 +178,7 @@ fn outcome_input_is_checked() {
             &competing,
             &[3.0],
             &KmOptions::default(),
-            &Weights::iptw(&w, None)
+            &OutcomeWeights::iptw(&w, None)
         )
         .is_err()
     );
@@ -190,7 +190,7 @@ fn outcome_input_is_checked() {
                 cause: Some(2),
                 ..KmOptions::default()
             },
-            &Weights::iptw(&w, None)
+            &OutcomeWeights::iptw(&w, None)
         )
         .is_ok()
     );
@@ -202,7 +202,7 @@ fn outcome_input_is_checked() {
                 cause: Some(3),
                 ..KmOptions::default()
             },
-            &Weights::iptw(&w, None)
+            &OutcomeWeights::iptw(&w, None)
         )
         .is_err()
     );
@@ -211,7 +211,7 @@ fn outcome_input_is_checked() {
             &data,
             &[f64::NAN],
             &KmOptions::default(),
-            &Weights::iptw(&w, None)
+            &OutcomeWeights::iptw(&w, None)
         )
         .is_err()
     );
@@ -235,7 +235,7 @@ fn the_covariance_between_two_curves_is_symmetric_and_holds_the_variance() {
         &data,
         &times,
         &KmOptions::default(),
-        &Weights::iptw(&w, None),
+        &OutcomeWeights::iptw(&w, None),
     )
     .unwrap();
     assert_eq!(curves.groups.len(), 2);
@@ -268,7 +268,7 @@ fn a_curve_at_zero_has_no_variance() {
         &data,
         &[0.5, 6.0, 60.0],
         &KmOptions::default(),
-        &Weights::iptw(&w, None),
+        &OutcomeWeights::iptw(&w, None),
     )
     .unwrap();
     assert_eq!(curves.surv[0], 1.0);
@@ -332,7 +332,13 @@ fn weighted_curves_read_without_index_arithmetic() {
         .build()
         .unwrap();
     let times = [1.5, 3.0, 4.5];
-    let curves = km::estimate(&data, &times, &KmOptions::default(), &Weights::known()).unwrap();
+    let curves = km::estimate(
+        &data,
+        &times,
+        &KmOptions::default(),
+        &OutcomeWeights::known(),
+    )
+    .unwrap();
     let m = times.len();
     assert_eq!(curves.survival(1, 2), Some(curves.surv[m + 2]));
     assert_eq!(curves.survival(2, 0), None);

@@ -69,7 +69,7 @@ use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich};
 use epistat_linalg::{Attempt, Mat, MatRef, inverse};
 
-use super::estimated::{Weights, prepare};
+use super::estimated::{OutcomeWeights, prepare};
 use super::iptw::Iptw;
 use super::stack::{GENERAL, check_subjects, units, with_weights};
 use crate::covariance;
@@ -89,7 +89,7 @@ pub type WeightedCox = EstimatedCox;
 /// the weights being estimated.
 ///
 /// The weights are the propensity weights of the subject of each row and the
-/// censoring weights of the row, see [`Weights`]; the censoring weights of the
+/// censoring weights of the row, see [`OutcomeWeights`]; the censoring weights of the
 /// Kaplan-Meier and Cox models are fitted here to `data`. With propensity
 /// weights alone, the variance is that of the stacked estimating equations, and
 /// [`EstimatedCox::weight_covariance`] holds the covariance of the parameters
@@ -106,7 +106,7 @@ pub type WeightedCox = EstimatedCox;
 /// # Errors
 ///
 /// An input error for the invalid input of [`crate::cox::fit`] and of the models
-/// of the weights, for data with case weights, for [`Weights::known`], which
+/// of the weights, for data with case weights, for [`OutcomeWeights::known`], which
 /// [`crate::cox::fit`] fits with its robust variance, for `subject` without
 /// propensity weights or with the wrong length or an unknown subject, for rows of
 /// one subject in several clusters, and for exact ties; [`Error::NotConverged`]
@@ -116,7 +116,7 @@ pub fn fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     opts: &CoxOptions,
-    weights: &Weights<'_>,
+    weights: &OutcomeWeights<'_>,
 ) -> Result<EstimatedCox> {
     if weights.is_known() {
         return Err(Error::not_applicable(
@@ -140,7 +140,7 @@ pub fn fit_estimated(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     opts: &CoxOptions,
-    weights: &Weights<'_>,
+    weights: &OutcomeWeights<'_>,
 ) -> Result<EstimatedCox> {
     fit_general(data, x, opts, weights)
 }
@@ -300,7 +300,7 @@ fn fit_general(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     opts: &CoxOptions,
-    estimated: &Weights<'_>,
+    estimated: &OutcomeWeights<'_>,
 ) -> Result<EstimatedCox> {
     let n = data.n_rows();
     let prepared = prepare(data, estimated)?;

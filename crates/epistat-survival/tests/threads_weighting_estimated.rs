@@ -12,7 +12,7 @@ use epistat_survival::weighting::km::{self, KmOptions};
 use epistat_survival::weighting::pooled;
 use epistat_survival::weighting::pooled::PooledEvent;
 use epistat_survival::weighting::pooled::PooledOptions;
-use epistat_survival::weighting::{OutcomeCensoring, WeightAt, Weights};
+use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
 use epistat_survival::{Covariance, SurvData};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -132,7 +132,7 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
             out.extend(&pooled_fit.weight_before);
             out.extend(&pooled_fit.coefficients);
             let cox_cases = [
-                Weights {
+                OutcomeWeights {
                     iptw: None,
                     subject: None,
                     censoring: Some(OutcomeCensoring::Pooled {
@@ -140,7 +140,7 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
                         at: WeightAt::Stop,
                     }),
                 },
-                Weights {
+                OutcomeWeights {
                     iptw: Some(&propensity),
                     subject: Some(&s.id),
                     censoring: Some(OutcomeCensoring::Hazard {
@@ -149,7 +149,7 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
                         at: WeightAt::Start,
                     }),
                 },
-                Weights {
+                OutcomeWeights {
                     iptw: None,
                     subject: None,
                     censoring: Some(OutcomeCensoring::Hazard {
@@ -171,7 +171,7 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
                 );
             }
             let km_cases = [
-                Weights {
+                OutcomeWeights {
                     iptw: Some(&propensity),
                     subject: Some(&s.id),
                     censoring: Some(OutcomeCensoring::Pooled {
@@ -179,7 +179,7 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
                         at: WeightAt::Start,
                     }),
                 },
-                Weights {
+                OutcomeWeights {
                     iptw: None,
                     subject: None,
                     censoring: Some(OutcomeCensoring::Hazard {

@@ -23,7 +23,7 @@
 use epistat_core::Estimand;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
-use epistat_survival::weighting::Weights;
+use epistat_survival::weighting::OutcomeWeights;
 use epistat_survival::weighting::iptw::{self, IptwOptions};
 use epistat_survival::weighting::km::{KmOptions, estimate};
 use epistat_testkit::load_json;
@@ -96,7 +96,7 @@ fn weighted_curves_match_survfit_and_finite_differences() {
             &known_data,
             &r.times,
             &KmOptions::default(),
-            &Weights::known(),
+            &OutcomeWeights::known(),
         )
         .unwrap();
         assert_eq!(k.groups, vec![0, 1]);
@@ -137,7 +137,7 @@ fn weighted_curves_match_survfit_and_finite_differences() {
             &data,
             &r.times,
             &KmOptions::default(),
-            &Weights::iptw(&w, None),
+            &OutcomeWeights::iptw(&w, None),
         )
         .unwrap();
         let ri = reference

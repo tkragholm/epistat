@@ -40,6 +40,7 @@
 //!    case series studies. Stat Med 2006;25(15):2618-31.
 
 use crate::error::{Error, Result};
+use epistat_core::Level;
 
 /// The design of a self-controlled case series whose size [`sample_size`]
 /// computes.
@@ -60,8 +61,9 @@ pub struct SampleSizeSpec<'a> {
     /// The probability that a case is exposed in each age band, one per band,
     /// not negative and with a sum in `(0, 1]`.
     pub exposed: &'a [f64],
-    /// The two-sided level of the test, in `(0, 1)`.
-    pub alpha: f64,
+    /// The level of the two-sided test. `Level::alpha(0.05)` is a test of
+    /// size 5%, `alpha = 0.05` of `SCCS::samplesize`.
+    pub level: Level,
     /// The power, in `(0, 1)`.
     pub power: f64,
 }
@@ -77,7 +79,7 @@ pub struct SampleSizeSpec<'a> {
 /// the observation period is empty, the age cuts are not strictly increasing
 /// inside it, the age relative incidences or the exposure probabilities do not
 /// have one entry per band (after the first, for the former), a probability is
-/// negative or their sum is not in `(0, 1]`, or `alpha` or `power` is not in
+/// negative or their sum is not in `(0, 1]`, or `power` is not in
 /// `(0, 1)`.
 #[expect(
     clippy::float_cmp,
@@ -138,12 +140,11 @@ pub fn sample_size(spec: &SampleSizeSpec<'_>) -> Result<f64> {
             "the risk window must be positive and shorter than every age band",
         ));
     }
-    for (name, value) in [("alpha", spec.alpha), ("power", spec.power)] {
-        if !(value > 0.0 && value < 1.0) {
-            return Err(Error::options(format!(
-                "{name} is {value}, which is not in (0, 1)"
-            )));
-        }
+    if !(spec.power > 0.0 && spec.power < 1.0) {
+        return Err(Error::options(format!(
+            "power is {}, which is not in (0, 1)",
+            spec.power
+        )));
     }
     let age: Vec<f64> = std::iter::once(1.0)
         .chain(spec.age_relative_incidence.iter().copied())
@@ -174,7 +175,7 @@ pub fn sample_size(spec: &SampleSizeSpec<'_>) -> Result<f64> {
         * (0..bands)
             .map(|j| v[j] * pi[j] * (1.0 - pi[j]))
             .sum::<f64>();
-    let za = epistat_stats::dist::normal::quantile(1.0 - spec.alpha / 2.0);
+    let za = epistat_stats::dist::normal::quantile(spec.level.upper_probability());
     let zb = epistat_stats::dist::normal::quantile(spec.power);
     let root = za + zb * b.sqrt();
     Ok(root * root / a)

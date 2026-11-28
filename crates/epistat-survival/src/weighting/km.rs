@@ -59,7 +59,7 @@ use epistat_stats::sum::Compensated;
 use epistat_stats::wald;
 
 use super::adjust::Nuisance;
-use super::estimated::{Weights, prepare};
+use super::estimated::{OutcomeWeights, prepare};
 use super::iptw::Iptw;
 use super::stack::{GENERAL, check_subjects, units, with_weights};
 use crate::check::refuse_non_finite;
@@ -358,7 +358,7 @@ struct Correction<'a> {
 /// each model of the weights being estimated.
 ///
 /// The groups are the strata of `data`, normally the treatment arm. With
-/// [`Weights::known`], the case weights of `data`, or none, are taken as known
+/// [`OutcomeWeights::known`], the case weights of `data`, or none, are taken as known
 /// and the variance is the infinitesimal jackknife of `survfit(robust = TRUE)`.
 /// With propensity weights alone, the variance stacks the propensity model
 /// with the curves. Otherwise each model of the weights adds its term to the
@@ -378,7 +378,7 @@ pub fn estimate(
     data: &SurvData<'_>,
     times: &[f64],
     opts: &KmOptions,
-    weights: &Weights<'_>,
+    weights: &OutcomeWeights<'_>,
 ) -> Result<WeightedKm> {
     if weights.is_known() {
         return estimate_known_core(data, times, opts);
@@ -446,7 +446,7 @@ pub fn estimate_estimated(
     data: &SurvData<'_>,
     times: &[f64],
     opts: &KmOptions,
-    weights: &Weights<'_>,
+    weights: &OutcomeWeights<'_>,
 ) -> Result<WeightedKm> {
     estimate_general(data, times, opts, weights)
 }
@@ -457,7 +457,7 @@ fn estimate_general(
     data: &SurvData<'_>,
     times: &[f64],
     opts: &KmOptions,
-    estimated: &Weights<'_>,
+    estimated: &OutcomeWeights<'_>,
 ) -> Result<WeightedKm> {
     let prepared = prepare(data, estimated)?;
     let buf = with_weights(data, prepared.weight.clone())?;
@@ -474,12 +474,15 @@ fn estimate_general(
 }
 
 /// The curves of `data` with its case weights taken as known, as
-/// [`estimate`] gives them for [`Weights::known`].
+/// [`estimate`] gives them for [`OutcomeWeights::known`].
 ///
 /// # Errors
 ///
 /// As [`estimate`].
-#[deprecated(since = "0.4.0", note = "use `estimate` with `Weights::known()`")]
+#[deprecated(
+    since = "0.4.0",
+    note = "use `estimate` with `OutcomeWeights::known()`"
+)]
 pub fn estimate_known(data: &SurvData<'_>, times: &[f64], opts: &KmOptions) -> Result<WeightedKm> {
     estimate_known_core(data, times, opts)
 }

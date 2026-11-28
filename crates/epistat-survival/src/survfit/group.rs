@@ -2,7 +2,7 @@
 
 use super::confint::{Scale, limits, lower_se};
 use super::jackknife::{Rows, sum_of_squares};
-use super::{ConfLower, ConfType, GroupCurve, HazardType, SurvivalType, Variance};
+use super::{ConfLower, ConfType, GroupCurve, HazardType, SurvfitVariance, SurvivalType};
 use crate::order::by_key;
 
 /// The rows of one group, with the columns the curve needs.
@@ -25,7 +25,7 @@ pub(super) struct Settings {
     pub(super) conf_type: ConfType,
     pub(super) conf_lower: ConfLower,
     pub(super) z: f64,
-    pub(super) variance: Variance,
+    pub(super) variance: SurvfitVariance,
 }
 
 /// The counts at each time that enters the curve.
@@ -246,7 +246,7 @@ pub(super) fn fit(rows: &GroupRows, s: &Settings, origin: f64) -> GroupCurve {
     // one the limits are formed from with its scale.
     let (se_cumhaz, se_surv, se_raw, scale): (Vec<f64>, Vec<Option<f64>>, Vec<f64>, Scale);
     match s.variance {
-        Variance::Greenwood => {
+        SurvfitVariance::Greenwood => {
             se_cumhaz = var_h.iter().map(|v| v.sqrt()).collect();
             match s.survival {
                 SurvivalType::KaplanMeier => {
@@ -261,7 +261,7 @@ pub(super) fn fit(rows: &GroupRows, s: &Settings, origin: f64) -> GroupCurve {
                 .collect();
             scale = Scale::Log;
         }
-        Variance::InfinitesimalJackknife => {
+        SurvfitVariance::InfinitesimalJackknife => {
             let jack = Rows {
                 start: rows.start.as_deref(),
                 stop: &rows.stop,
