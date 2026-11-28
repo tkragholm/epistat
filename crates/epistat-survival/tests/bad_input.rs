@@ -750,7 +750,7 @@ fn scores_refuse_bad_columns() {
         unordered(bad).then(|| {
             score::brier(
                 &data,
-                predicted.as_ref(),
+                epistat_survival::metrics::score::Predictions::risk(predicted.as_ref()),
                 &TIMES,
                 &ScoreCensoring::KaplanMeier,
                 &options,
@@ -763,7 +763,7 @@ fn scores_refuse_bad_columns() {
         grid(bad).then(|| {
             score::brier(
                 &data,
-                predicted.as_ref(),
+                epistat_survival::metrics::score::Predictions::risk(predicted.as_ref()),
                 &col(bad, &TIMES),
                 &ScoreCensoring::KaplanMeier,
                 &options,

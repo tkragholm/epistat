@@ -69,7 +69,14 @@ fn influence_with_tied_censoring_times_against_numerical_derivatives() {
             ..CoxOptions::default()
         },
     });
-    let score = brier(&data, risk.as_ref(), &r.times, &censoring, &opts).unwrap();
+    let score = brier(
+        &data,
+        epistat_survival::metrics::score::Predictions::risk(risk.as_ref()),
+        &r.times,
+        &censoring,
+        &opts,
+    )
+    .unwrap();
     let influence = score.influence.as_ref().unwrap();
     let eps = f64::EPSILON;
     let m = r.status.iter().filter(|&&s| s == 0).count() as f64;

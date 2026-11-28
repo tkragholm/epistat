@@ -73,12 +73,13 @@ fn score_metrics_and_calibration() {
                 keep_influence: true,
                 controls,
                 horizon,
+                cause: Some(1),
                 ..ScoreOptions::default()
             };
             assert_same_on_pools(&POOLS, || {
                 let b = score_brier(
                     &data,
-                    s.risk.as_ref(),
+                    epistat_survival::metrics::score::Predictions::risk(s.risk.as_ref()),
                     &times,
                     &ScoreCensoring::KaplanMeier,
                     &opts,
@@ -116,7 +117,10 @@ fn score_metrics_and_calibration() {
             &data,
             &column,
             2.0,
-            &CalibrationOptions::new(Groups::Quantiles(10)),
+            &CalibrationOptions {
+                cause: Some(1),
+                ..CalibrationOptions::new(Groups::Quantiles(10))
+            },
         )
         .unwrap();
         let mut out = c.breaks.clone();

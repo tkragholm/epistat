@@ -45,7 +45,7 @@ fn the_cox_censoring_model_refuses_what_it_cannot_use() {
     let col = Mat::from_fn(n, 1, |i, _| x[i]);
     let ok = brier(
         &data,
-        risk.as_ref(),
+        epistat_survival::metrics::score::Predictions::risk(risk.as_ref()),
         &[4.0],
         &make(&col, CoxOptions::default()),
         &ScoreOptions::default(),
@@ -55,7 +55,7 @@ fn the_cox_censoring_model_refuses_what_it_cannot_use() {
     let short = Mat::from_fn(n - 1, 1, |i, _| x[i]);
     let e = brier(
         &data,
-        risk.as_ref(),
+        epistat_survival::metrics::score::Predictions::risk(risk.as_ref()),
         &[4.0],
         &make(&short, CoxOptions::default()),
         &ScoreOptions::default(),
@@ -68,7 +68,7 @@ fn the_cox_censoring_model_refuses_what_it_cannot_use() {
     };
     let e = brier(
         &data,
-        risk.as_ref(),
+        epistat_survival::metrics::score::Predictions::risk(risk.as_ref()),
         &[4.0],
         &make(&col, exact),
         &ScoreOptions::default(),
@@ -103,7 +103,7 @@ fn contrasts_need_matching_scores_with_influence() {
     };
     let sa = brier(
         &data,
-        a.as_ref(),
+        epistat_survival::metrics::score::Predictions::risk(a.as_ref()),
         &[3.0, 6.0],
         &ScoreCensoring::KaplanMeier,
         &kept,
@@ -111,7 +111,7 @@ fn contrasts_need_matching_scores_with_influence() {
     .unwrap();
     let sb = brier(
         &data,
-        b.as_ref(),
+        epistat_survival::metrics::score::Predictions::risk(b.as_ref()),
         &[3.0, 6.0],
         &ScoreCensoring::KaplanMeier,
         &kept,
@@ -128,7 +128,7 @@ fn contrasts_need_matching_scores_with_influence() {
     assert!(same.se[0].is_none() && same.p_value[0].is_none());
     let plain = brier(
         &data,
-        a.as_ref(),
+        epistat_survival::metrics::score::Predictions::risk(a.as_ref()),
         &[3.0, 6.0],
         &ScoreCensoring::KaplanMeier,
         &ScoreOptions::default(),
@@ -138,7 +138,7 @@ fn contrasts_need_matching_scores_with_influence() {
     assert!(e.to_string().contains("influence"), "{e}");
     let other = brier(
         &data,
-        a.as_ref().get(.., ..1),
+        epistat_survival::metrics::score::Predictions::risk(a.as_ref().get(.., ..1)),
         &[3.0],
         &ScoreCensoring::KaplanMeier,
         &kept,

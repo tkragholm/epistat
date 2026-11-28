@@ -54,9 +54,31 @@ impl Sorted {
     }
 }
 
-/// Sort the used rows. `cause` is the event code of interest; for data with
-/// one event code it must be 1.
-pub(super) fn sort_rows(data: &SurvData<'_>, timefix: TimeFix, cause: u32) -> Result<Sorted> {
+/// The event code of interest: `cause`, or 1 when it is `None` and the data
+/// have one event code.
+///
+/// # Errors
+///
+/// An input error when `cause` is `None` and the status has several codes,
+/// since which one is the event is the caller's choice.
+pub(crate) fn event_code(data: &SurvData<'_>, cause: Option<u32>) -> Result<u32> {
+    match (cause, data.followup().n_codes()) {
+        (Some(code), _) => Ok(code),
+        (None, 1) => Ok(1),
+        (None, n) => Err(Error::missing(format!(
+            "cause: the status has {n} event codes, so the event code is required"
+        ))),
+    }
+}
+
+/// Sort the used rows. `cause` is the event code of interest, see
+/// [`event_code`].
+pub(super) fn sort_rows(
+    data: &SurvData<'_>,
+    timefix: TimeFix,
+    cause: Option<u32>,
+) -> Result<Sorted> {
+    let cause = event_code(data, cause)?;
     let data = data.clone().with_timefix(timefix)?;
     let surv = data.followup();
     if surv.start().is_some() {

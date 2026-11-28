@@ -102,11 +102,14 @@ fn recalibration_against_r() {
             _ if case.kind == "survival" => (&surv, column(&d.risk_s, case.j)),
             _ => (&comp, column(&d.risk_cr, case.j)),
         };
-        let mut opts = SmoothOptions::new(if (case.bandwidth - nf.powf(-0.25)).abs() < 1e-15 {
-            Bandwidth::Smooth
-        } else {
-            Bandwidth::Fixed(case.bandwidth)
-        });
+        let mut opts = SmoothOptions {
+            cause: Some(1),
+            ..SmoothOptions::new(if (case.bandwidth - nf.powf(-0.25)).abs() < 1e-15 {
+                Bandwidth::Smooth
+            } else {
+                Bandwidth::Fixed(case.bandwidth)
+            })
+        };
         opts.rounding = (case.round > 0).then_some(case.round);
         let got = smoothed_curve(data, &risk, d.times[case.j], &opts).unwrap();
         assert!(
@@ -162,7 +165,10 @@ fn recalibration_against_r() {
         } else {
             (RecalibrationScale::Cloglog, 0.368)
         };
-        let mut opts = RecalibrationOptions::new(scale);
+        let mut opts = RecalibrationOptions {
+            cause: Some(1),
+            ..RecalibrationOptions::new(scale)
+        };
         opts.tolerance = 1e-13;
         opts.max_iterations = 200;
         let got = slope_intercept(data, &risk, d.times[case.j], &opts).unwrap();

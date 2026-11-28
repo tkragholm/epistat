@@ -263,6 +263,7 @@ fn score_against_riskregression() {
             let opts = ScoreOptions {
                 keep_influence: true,
                 conservative: run.conservative,
+                cause: Some(1),
                 ..ScoreOptions::default()
             };
             let censoring = match &weights {
@@ -273,7 +274,14 @@ fn score_against_riskregression() {
                 None => ScoreCensoring::KaplanMeier,
             };
             let tag = format!("{} / {}", case.name, run.label);
-            let b = brier(&data, m.as_ref(), &case.times, &censoring, &opts).unwrap();
+            let b = brier(
+                &data,
+                epistat_survival::metrics::score::Predictions::risk(m.as_ref()),
+                &case.times,
+                &censoring,
+                &opts,
+            )
+            .unwrap();
             let z = null_brier(&data, &case.times, &censoring, &opts).unwrap();
             let p = ipa(&b, &z).unwrap();
             let a = auc(&data, m.as_ref(), &case.times, &censoring, &opts).unwrap();
@@ -378,6 +386,7 @@ fn auc_against_timeroc() {
             let opts = ScoreOptions {
                 controls,
                 horizon: HorizonRule::Exclusive,
+                cause: Some(1),
                 ..ScoreOptions::default()
             };
             let a = auc(
@@ -420,7 +429,10 @@ fn auc_against_timeroc() {
             m.as_ref(),
             &tr.times,
             &ScoreCensoring::KaplanMeier,
-            &ScoreOptions::default(),
+            &ScoreOptions {
+                cause: Some(1),
+                ..ScoreOptions::default()
+            },
         )
         .unwrap();
         let exclusive = auc(
@@ -430,6 +442,7 @@ fn auc_against_timeroc() {
             &ScoreCensoring::KaplanMeier,
             &ScoreOptions {
                 horizon: HorizonRule::Exclusive,
+                cause: Some(1),
                 ..ScoreOptions::default()
             },
         )
@@ -478,7 +491,10 @@ fn calibration_against_plotcalibration() {
                 &data,
                 &column,
                 f.time,
-                &CalibrationOptions::new(Groups::Quantiles(f.q)),
+                &CalibrationOptions {
+                    cause: Some(1),
+                    ..CalibrationOptions::new(Groups::Quantiles(f.q))
+                },
             )
             .unwrap();
             let tag = format!("{key} t={} q={}", f.time, f.q);
@@ -518,7 +534,10 @@ fn calibration_against_plotcalibration() {
         &data,
         &few.risk,
         few.time,
-        &CalibrationOptions::new(Groups::Quantiles(5)),
+        &CalibrationOptions {
+            cause: Some(1),
+            ..CalibrationOptions::new(Groups::Quantiles(5))
+        },
     )
     .unwrap();
     assert_eq!(got.breaks.len(), 0);
