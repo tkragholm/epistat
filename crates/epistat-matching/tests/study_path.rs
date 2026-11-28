@@ -340,7 +340,9 @@ fn run_door(
     let mut spell_from = Vec::new();
     let mut spell_to = Vec::new();
     if let Some(spells) = spells {
-        for (person, periods) in spells {
+        let mut people: Vec<_> = spells.iter().collect();
+        people.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        for (person, periods) in people {
             for period in periods {
                 spell_person.push(person.as_str());
                 spell_from.push(period.from.map(unix));
