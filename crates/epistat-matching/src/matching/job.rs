@@ -179,7 +179,7 @@ where
     /// second, which leaves every case with at least one for as long as
     /// controls last. That order is the default in nearest mode
     /// (`with_nearest`) and can be chosen with
-    /// `with_round_assignment`. An case that finds fewer than the ratio gets
+    /// `with_round_assignment`. A case that finds fewer than the ratio gets
     /// what is available.
     #[must_use]
     pub const fn with_ratio(mut self, ratio: MatchRatio) -> Self {
@@ -367,9 +367,10 @@ where
     /// [`with_constraint`](Self::with_constraint) with
     /// `ExactMatchConstraint::on_key` for another key.
     #[must_use]
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "name the column: Constraint::exact(\"sex\") with the door, or with_constraint(ExactMatchConstraint::on_key(\"sex\")) on a MatchJob"
+        note = "name the column: Constraint::exact(\"sex\") with the door, or with_constraint(ExactMatchConstraint::on_key(\"sex\")) on a MatchJob; removed in 0.4.0"
     )]
     pub fn with_gender_match(
         mut self,

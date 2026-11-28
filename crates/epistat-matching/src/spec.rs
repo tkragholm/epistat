@@ -344,7 +344,7 @@ impl CovariatesSpec {
     }
 }
 
-/// The distance between an case and a control.
+/// The distance between a case and a control.
 ///
 /// The `caliper` of each variant is the widest distance a pair may have, in
 /// the units of the distance.
@@ -494,9 +494,9 @@ impl From<DiscardSpec> for CommonSupport {
 pub struct VariableRatioSpec {
     /// The mean number of controls per case.
     pub average: f64,
-    /// The fewest controls an case gets.
+    /// The fewest controls a case gets.
     pub min: usize,
-    /// The most controls an case gets.
+    /// The most controls a case gets.
     pub max: usize,
 }
 
@@ -784,16 +784,17 @@ impl Default for QuickSpec {
     clippy::struct_excessive_bools,
     reason = "each flag is one named option of matchit() or of the typed job"
 )]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use treatment::Options or risk_set::Options, which carry the serde form, with treatment::match_groups or risk_set::match_cases"
+    note = "use treatment::Options or risk_set::Options, which carry the serde form, with treatment::match_groups or risk_set::match_cases; removed in 0.4.0"
 )]
 pub struct MatchSpec {
     /// Standard or risk-set matching.
     pub mode: MatchMode,
     /// How controls are chosen.
     pub method: MatchMethod,
-    /// The distance between an case and a control.
+    /// The distance between a case and a control.
     pub distance: DistanceSpec,
     /// Options of the nearest method.
     pub nearest: NearestSpec,
@@ -822,7 +823,7 @@ pub struct MatchSpec {
     pub assignment: Option<AssignmentSpec>,
     /// Controls per case.
     pub ratio: usize,
-    /// Descending ratios to fall back to when an case finds fewer controls
+    /// Descending ratios to fall back to when a case finds fewer controls
     /// than the ratio. Not available with the nearest method or rounds.
     pub ratio_fallback: Vec<usize>,
     /// Let a control serve several cases.
@@ -975,9 +976,10 @@ impl Default for FullSpec {
 /// ```
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use TreatmentData or RiskSetCohort with treatment::match_groups or risk_set::match_cases"
+    note = "use TreatmentData or RiskSetCohort with treatment::match_groups or risk_set::match_cases; removed in 0.4.0"
 )]
 pub enum SpecInput<'a, R> {
     /// Cases and controls, for [`MatchMode::Standard`].
@@ -1003,9 +1005,10 @@ pub enum SpecInput<'a, R> {
 /// What a spec produced.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use Matched, the result of treatment::match_groups and risk_set::match_cases"
+    note = "use Matched, the result of treatment::match_groups and risk_set::match_cases; removed in 0.4.0"
 )]
 pub enum SpecOutput {
     /// Pairs of cases and controls.
@@ -2165,9 +2168,10 @@ where
 /// A [`Error`] when the spec is invalid, when the units are not those of
 /// the spec's mode, when a distance cannot be built from the covariates, or
 /// when exact matching cannot run.
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use treatment::match_groups or risk_set::match_cases, whose options carry the serde form"
+    note = "use treatment::match_groups or risk_set::match_cases, whose options carry the serde form; removed in 0.4.0"
 )]
 pub fn run_spec<R>(spec: &MatchSpec, input: SpecInput<'_, R>) -> Result<SpecOutput, Error>
 where

@@ -80,7 +80,7 @@
 //! does not depend on the number of threads.
 //!
 //! The weights are those of full matching and subclassification: for the effect
-//! in the cases an case weighs 1 and a control weighs the case share of
+//! in the cases a case weighs 1 and a control weighs the case share of
 //! its subclass over the control share, and likewise for the other effects.
 //! MatchIt rescales the weights of each group to sum to the number of its kept
 //! units.

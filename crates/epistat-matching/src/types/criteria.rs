@@ -38,7 +38,7 @@ pub(crate) const fn default_estimand() -> Estimand {
 /// scores of the other group, so a unit equal to an end of that range is
 /// kept.
 ///
-/// In standard matching the other group is all controls for an case and
+/// In standard matching the other group is all controls for a case and
 /// all cases for a control. In risk-set matching a case is trimmed against
 /// the scores of the records at risk on its own event date, and a control
 /// against the scores of all cases. At risk means the risk-set rule and, when

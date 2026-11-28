@@ -55,7 +55,7 @@
 //!
 //! With `N` target units, `sigma_i^2` the conditional variance of the outcome
 //! of unit `i` given its covariates, `tau` the estimate and `D_i` the
-//! difference `Y_i - Y_i(other)` of an case (adjusted when the estimate
+//! difference `Y_i - Y_i(other)` of a case (adjusted when the estimate
 //! is), the estimated variance of the population effect is
 //!
 //! ```text
@@ -71,7 +71,7 @@
 //! V_sample = (1 / N^2) sum_i sigma_i^2 (a_i + c_i K_i)^2
 //! ```
 //!
-//! with `a_i` 1 for an case and 0 for a unit of the other group when
+//! with `a_i` 1 for a case and 0 for a unit of the other group when
 //! estimating an effect in one group, and 1 for every unit for the ATE. The
 //! conditional part is `max(V_sample, V) - V_sample`. With bias adjustment
 //! `D_i` is the adjusted difference. The standard error is the square root

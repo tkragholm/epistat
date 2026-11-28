@@ -186,17 +186,21 @@
 //!
 //! | 0.2.0 | now |
 //! |---|---|
-//! | [`MatchSpec`] and [`run_spec`] | the serde form of [`treatment::Options`] and [`risk_set::Options`], run by the doors; deprecated |
-//! | [`balance_report`], [`balance_summary`], [`BalanceWeights`] | [`Matched::balance`]; deprecated |
-//! | [`output::match_data_from_weights`], [`output::get_matches_from_pairs`], [`output::match_matrix`] | [`Matched::unit_table`], [`Matched::long_table`], [`Matched::match_matrix`]; deprecated |
-//! | [`MatchJob::with_gender_match`] | [`Constraint::exact`] on the column that holds sex; deprecated |
-//! | [`exposure_density_sets`] | [`risk_set::match_cases`], whose [`LongTable`] gives a control's later index date; deprecated |
-//! | [`estimate_propensity_and_match`] | [`treatment::match_groups`] with a propensity score; deprecated |
-//! | [`MatchJob`] and the record traits | unchanged, for record types of the caller's own and custom constraints; [`Matched::from_outcome`] reads its outcome |
+//! | `MatchSpec` and `run_spec` | the serde form of [`treatment::Options`] and [`risk_set::Options`], run by the doors; deprecated |
+//! | `balance_report`, `balance_summary`, `BalanceWeights` | [`Matched::balance`]; deprecated |
+//! | `output::match_data`, `output::get_matches`, `MatchData`, `LongMatches`, `Units` and the `*_from_*` forms | [`Matched::unit_table`], [`Matched::long_table`], [`Matched::match_matrix`]; deprecated |
+//! | `MatchJob::with_gender_match` | [`Constraint::exact`] on the column that holds sex; deprecated |
+//! | `exposure_density_sets` | [`risk_set::match_cases`], whose [`LongTable`] gives a control's later index date; deprecated |
+//! | `estimate_propensity_and_match`, `PropensityMatchedOutcome` | [`treatment::match_groups`] with a propensity score; deprecated |
+//! | `MatchedSample::from_match_data`, `from_long_matches` | [`effects::MatchedSample::from_matched`]; deprecated |
+//! | `sensitivity::matched_sets` | [`sensitivity::matched_sets_from`]; deprecated |
+//! | `imputation::match_imputed`, `estimate_pooled` | the door on each completed set and [`imputation::pooled_from_matched`]; deprecated |
+//! | `arrow::ArrowRecords` | [`TreatmentData::from_record_batch`] (feature `arrow`), or [`Col::from_arrow`](epistat_core::Col::from_arrow) with the views' builders; deprecated |
+//! | [`MatchJob`] and the record traits | unchanged, for record types of the caller's own and custom constraints; [`Matched::from_outcome`] reads its outcome and [`Matched::from_outcome_on`] ties it to a view for [`Matched::balance`] |
 //! | the methods' functions (`match_optimal`, `match_full`, `cem_strata` and the rest) | unchanged, behind [`treatment::Method`] |
 //!
-//! The deprecated items work for this release and are removed at the next
-//! one that breaks the API.
+//! The deprecated items work for this release, are hidden from these pages,
+//! and are removed in 0.4.0.
 //!
 //! ## Arrow input
 //!
@@ -508,7 +512,8 @@ pub use spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
 /// The estimand of the matchers, the weights, the balance statistics and the
 /// effect estimates is [`epistat_core::Estimand`]. A method refuses an
 /// estimand it does not target with [`Error::UnsupportedEstimand`].
-#[deprecated(note = "use epistat_core::Estimand")]
+#[doc(hidden)]
+#[deprecated(note = "use epistat_core::Estimand; removed in 0.4.0")]
 pub type Estimand = epistat_core::Estimand;
 
 /// The two eCDF distance statistics of `case_values` against `control_values`, for benchmarks. `None` when either slice is empty.

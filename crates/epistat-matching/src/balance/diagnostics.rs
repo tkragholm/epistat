@@ -5,9 +5,10 @@ use std::collections::HashMap;
 
 /// Compute cohort-level balance diagnostics from matched pairs.
 #[must_use]
+#[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use Matched::sample_sizes and the sets of Matched"
+    note = "use Matched::sample_sizes and the sets of Matched; removed in 0.4.0"
 )]
 pub fn balance_diagnostics<R: MatchingRecord>(
     cases: &[R],

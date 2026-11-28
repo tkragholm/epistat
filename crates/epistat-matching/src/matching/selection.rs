@@ -41,7 +41,7 @@ pub trait SelectionStrategy<R: MatchingRecord> {
     }
 
     /// A copy of this strategy for the work unit numbered `index` (a stratum
-    /// group or an case), so that units matched in parallel do not repeat
+    /// group or a case), so that units matched in parallel do not repeat
     /// each other's draws.
     ///
     /// A strategy with no random state returns a plain copy. A random one

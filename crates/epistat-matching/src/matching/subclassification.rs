@@ -17,7 +17,7 @@
 //!
 //! # Weights
 //!
-//! With `p` the share of cases among the units of a subclass, an case
+//! With `p` the share of cases among the units of a subclass, a case
 //! weighs
 //!
 //! ```text
@@ -193,7 +193,7 @@ impl SubclassificationOutcome {
         &self.ids[position]
     }
 
-    /// Whether the unit at `position` is an case.
+    /// Whether the unit at `position` is a case.
     #[must_use]
     pub const fn is_case(&self, position: usize) -> bool {
         position < self.case_count
