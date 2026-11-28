@@ -1977,6 +1977,10 @@ pub(crate) fn match_nearest<R: MatchingRecord, G: ConstraintGroup<R> + ?Sized>(
     )
 }
 
+#[expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;

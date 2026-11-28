@@ -25,6 +25,11 @@
 //! 4. `run_spec` with a Mahalanobis distance reproduces MatchIt's
 //!    `distance = "mahalanobis"` partition and weights.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

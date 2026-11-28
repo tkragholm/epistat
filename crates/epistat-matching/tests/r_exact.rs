@@ -21,6 +21,11 @@
 //! that MatchIt's numbers follow the controls, and compares ours after
 //! renumbering MatchIt's by the anchors.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

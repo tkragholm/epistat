@@ -265,6 +265,10 @@ pub use views::{
     RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder, UnixDays,
 };
 
+#[expect(
+    deprecated,
+    reason = "the deprecated items stay at their paths for one release"
+)]
 pub use balance::{
     Balance, BalanceInput, BalanceOptions, BalanceRow, BalanceWeights, BinaryDifference,
     MaxImbalance, Statistic, Stats, TermKind, ThresholdCheck, Thresholds, TidyBalance,
@@ -277,6 +281,10 @@ pub use balance::{
 )]
 pub use matching::effective_sample_size;
 pub use matching::exact_match_subclasses;
+#[expect(
+    deprecated,
+    reason = "the deprecated items stay at their paths for one release"
+)]
 pub use matching::{
     Assignment, CbpsConfig, CbpsFit, CbpsMethod, CovariateEncodingConfig, CovariateMatrix,
     CovariateRecord, CrossValidation, DateDistance, DeterministicSelection, DiscardedUnits,
@@ -316,6 +324,10 @@ pub use matching::{
     match_optimal, quick_clusters, quick_match_subclasses,
 };
 pub use role_transition::{AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSetPolicy};
+#[expect(
+    deprecated,
+    reason = "the deprecated items stay at their paths for one release"
+)]
 pub use role_transition::{
     ExposedPerson, ExposureDensityControl, ExposureDensityOutcome, exposure_density_sets,
 };
@@ -340,6 +352,10 @@ pub use types::{
     PairDistance, SampleSizeTable,
 };
 
+#[expect(
+    deprecated,
+    reason = "the deprecated items stay at their paths for one release"
+)]
 pub use spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
 
 /// The estimand of the matchers, the weights, the balance statistics and the
@@ -375,6 +391,10 @@ pub fn benchmark_eqq_distance_stats(
 /// Everything else is imported from the crate root or from its modules
 /// (`constraints`, `output`, `spec`, `effects`, `sensitivity`).
 pub mod prelude {
+    #[expect(
+        deprecated,
+        reason = "the deprecated items stay at their paths for one release"
+    )]
     pub use crate::{
         AgeLimitYears, BaseRecord, BirthDateWindowDays, Error, MatchJob, MatchOutcome, MatchRatio,
         MatchSpec, MatchedPair, MatchingRecord, RoleIndexedRecord, RoleTransitionRecord, SpecInput,

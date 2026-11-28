@@ -23,6 +23,11 @@
 //! What the engine adds is checked here and not against R: the index date of
 //! each set and the date on which each control is later exposed.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

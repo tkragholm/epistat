@@ -18,6 +18,11 @@
 //! unscaled subclass weights, so the test applies the same rescaling before it
 //! compares them.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

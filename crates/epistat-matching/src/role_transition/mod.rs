@@ -14,6 +14,10 @@ pub use algorithm::{AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSet
 pub(crate) use algorithm::{RecordedOutcome, match_transition_recorded};
 mod exposure_density;
 
+#[expect(
+    deprecated,
+    reason = "the deprecated items stay at their paths for one release"
+)]
 pub use exposure_density::{
     ExposedPerson, ExposureDensityControl, ExposureDensityOutcome, exposure_density_sets,
 };

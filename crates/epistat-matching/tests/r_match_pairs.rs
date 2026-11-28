@@ -43,6 +43,11 @@
 //! weights are sums of a few reciprocals of small integers, exact to about
 //! 1e-16).
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

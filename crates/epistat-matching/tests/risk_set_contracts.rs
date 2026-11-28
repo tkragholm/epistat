@@ -2,6 +2,11 @@
 //! support against a brute-force scan, input checks, thread independence and
 //! the options of the trial loop.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use chrono::{Days, NaiveDate};

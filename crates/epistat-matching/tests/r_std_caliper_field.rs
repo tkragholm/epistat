@@ -13,6 +13,11 @@
 //! `std_caliper` set for the field. The pairs are integers, so they must be
 //! equal as sets.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 use chrono::NaiveDate;
 use epistat_matching::prelude::*;
 use epistat_matching::spec::{

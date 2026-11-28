@@ -37,6 +37,11 @@
 //! units, the pair distance, the improvement and interactions with factor
 //! dummies. Cramér's V is in neither MatchIt nor cobalt.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

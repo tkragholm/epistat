@@ -10,6 +10,11 @@
 //! and are run on several seeds. After every entry point the cohort must not
 //! have built the per-row maps, which would cost what owned records cost.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use epistat_matching::output::{MatchDataOptions, Units, match_data};

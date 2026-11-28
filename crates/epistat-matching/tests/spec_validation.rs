@@ -2,6 +2,11 @@
 //! finite, and time limits that a duration cannot hold are errors, and the
 //! error names the option or the unit.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_matching::Error;

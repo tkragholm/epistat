@@ -11,6 +11,10 @@
 //! a count in the diagnostics of an empty outcome, is an error from the spec.
 
 #![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+#![expect(
     clippy::unreadable_literal,
     reason = "the hashes are pasted as the test prints them"
 )]

@@ -57,6 +57,11 @@
 //! turned into a [`MatchSpec`] and run, so the two routes
 //! give the same pairs and weights.
 
+#![expect(
+    deprecated,
+    reason = "the door runs its options as a MatchSpec through the spec wiring, so both routes give the same pairs"
+)]
+
 mod run;
 
 use std::collections::BTreeMap;

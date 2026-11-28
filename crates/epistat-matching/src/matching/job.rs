@@ -367,6 +367,10 @@ where
     /// [`with_constraint`](Self::with_constraint) with
     /// `ExactMatchConstraint::on_key` for another key.
     #[must_use]
+    #[deprecated(
+        since = "0.3.0",
+        note = "name the column: Constraint::exact(\"sex\") with the door, or with_constraint(ExactMatchConstraint::on_key(\"sex\")) on a MatchJob"
+    )]
     pub fn with_gender_match(
         mut self,
     ) -> MatchJob<Mode, R, S, (G, crate::constraints::ExactMatchConstraint), P> {
@@ -783,6 +787,10 @@ fn birth_window<R: MatchingRecord>(
     })
 }
 
+#[expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;

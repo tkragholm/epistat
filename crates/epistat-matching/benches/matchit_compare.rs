@@ -27,6 +27,11 @@
 //! selection, as one call of `run_spec`. Reading the file and building the
 //! records are not.
 
+#![expect(
+    deprecated,
+    reason = "the benchmark times the deprecated items until they are removed"
+)]
+
 #[path = "../tests/common/trial_panel.rs"]
 mod trial_panel;
 use chrono::{Days, NaiveDate};

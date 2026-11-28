@@ -681,6 +681,10 @@ pub(crate) fn encode_covariates_pooled<R: CovariateRecord>(
 /// # Errors
 ///
 /// Returns [`Error`] when preprocessing or model fitting fails.
+#[deprecated(
+    since = "0.3.0",
+    note = "use treatment::match_groups with Distance::Propensity"
+)]
 pub fn estimate_propensity_and_match<
     R: MatchingRecord + CovariateRecord,
     S: SelectionStrategy<R> + Clone + Send + Sync,
@@ -728,6 +732,10 @@ pub fn estimate_propensity_and_match<
     })
 }
 
+#[expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 #[cfg(test)]
 mod tests {
     use super::*;

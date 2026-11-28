@@ -13,6 +13,11 @@
 //! of the report and the sample sizes, so two builds can be compared for
 //! equality.
 
+#![expect(
+    deprecated,
+    reason = "the benchmark times the deprecated items until they are removed"
+)]
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 

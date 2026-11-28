@@ -14,6 +14,11 @@
 //! only where two candidates' distances lie within that of each other, which
 //! the continuous covariates make absent.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

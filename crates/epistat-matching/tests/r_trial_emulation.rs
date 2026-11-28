@@ -30,6 +30,11 @@
 //! The options that say how people are reused between trials have no
 //! counterpart in R and are checked here against the data.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

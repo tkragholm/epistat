@@ -36,6 +36,10 @@
 //! pair distance is compared only above it.
 
 #![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+#![expect(
     clippy::float_cmp,
     reason = "statistics that are exactly zero or one in the reference are compared for equality"
 )]

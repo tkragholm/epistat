@@ -18,6 +18,11 @@
 //! are drawn independently and one person may be a control in several of them.
 //! Without replacement each person is a control at most once.
 
+#![expect(
+    deprecated,
+    reason = "exposure density sets are deprecated in favour of risk_set::match_cases and work for one more release"
+)]
+
 use crate::Error;
 use crate::matching::RoleIndexedRecord;
 use crate::types::MatchOutcome;
@@ -65,6 +70,10 @@ impl ExposureDensityControl {
 /// The sets of exposure density sampling.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
+#[deprecated(
+    since = "0.3.0",
+    note = "use risk_set::match_cases, whose LongTable gives each control its later index date"
+)]
 pub struct ExposureDensityOutcome {
     /// The pairs and diagnostics of the underlying risk-set matching.
     pub outcome: MatchOutcome,
@@ -82,6 +91,10 @@ pub struct ExposureDensityOutcome {
 /// [`Error::DuplicateId`] when two units share an id.
 /// [`Error::InconsistentPair`] when a pair names a unit that is
 /// not in the cohort, or an exposed person without an exposure date.
+#[deprecated(
+    since = "0.3.0",
+    note = "use risk_set::match_cases, whose LongTable gives each control its later index date"
+)]
 pub fn exposure_density_sets<R: RoleIndexedRecord>(
     cohort: &[R],
     outcome: MatchOutcome,

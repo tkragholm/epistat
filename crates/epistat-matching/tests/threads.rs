@@ -9,6 +9,11 @@
 //! the result. The inputs hold a few thousand units, enough for rayon to split
 //! the work across the largest pool.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 mod common;
 
 #[path = "common/trial_panel.rs"]

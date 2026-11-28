@@ -3,6 +3,11 @@
 //! caliper windows that are negative or not finite, and the columns of the
 //! estimators that take them. The codes of the crate's error are unique.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 use chrono::NaiveDate;
 use epistat_core::Estimand;
 use epistat_core::{Classify, ErrorKind, InputError};

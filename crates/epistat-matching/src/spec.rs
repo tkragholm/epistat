@@ -27,6 +27,11 @@
 //!    for parametric causal inference. Journal of Statistical Software
 //!    2011;42(8).
 
+#![expect(
+    deprecated,
+    reason = "the spec is deprecated in favour of the door and works for one more release, so its own code names its types"
+)]
+
 mod wiring;
 
 pub use wiring::{CardinalityMatch, CardinalitySpec, FitFuncSpec, GeneticSpec, LossSpec};
@@ -772,6 +777,10 @@ impl Default for QuickSpec {
     clippy::struct_excessive_bools,
     reason = "each flag is one named option of matchit() or of the typed job"
 )]
+#[deprecated(
+    since = "0.3.0",
+    note = "use treatment::Options or risk_set::Options, which carry the serde form, with treatment::match_groups or risk_set::match_cases"
+)]
 pub struct MatchSpec {
     /// Standard or risk-set matching.
     pub mode: MatchMode,
@@ -959,6 +968,10 @@ impl Default for FullSpec {
 /// ```
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
+#[deprecated(
+    since = "0.3.0",
+    note = "use TreatmentData or RiskSetCohort with treatment::match_groups or risk_set::match_cases"
+)]
 pub enum SpecInput<'a, R> {
     /// Cases and controls, for [`MatchMode::Standard`].
     Standard {
@@ -983,6 +996,10 @@ pub enum SpecInput<'a, R> {
 /// What a spec produced.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
+#[deprecated(
+    since = "0.3.0",
+    note = "use Matched, the result of treatment::match_groups and risk_set::match_cases"
+)]
 pub enum SpecOutput {
     /// Pairs of cases and controls.
     Pairs {
@@ -2141,6 +2158,10 @@ where
 /// A [`Error`] when the spec is invalid, when the units are not those of
 /// the spec's mode, when a distance cannot be built from the covariates, or
 /// when exact matching cannot run.
+#[deprecated(
+    since = "0.3.0",
+    note = "use treatment::match_groups or risk_set::match_cases, whose options carry the serde form"
+)]
 pub fn run_spec<R>(spec: &MatchSpec, input: SpecInput<'_, R>) -> Result<SpecOutput, Error>
 where
     R: MatchingRecord + CovariateRecord,

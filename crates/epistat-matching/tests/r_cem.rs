@@ -40,6 +40,11 @@
 //! in the script's, after the rescaling to a group size of at most 400, so
 //! the relative error is below 400 roundings, 1e-13. The tolerance is 1e-12.
 
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
+
 #[path = "common/r_reference.rs"]
 mod r_reference;
 

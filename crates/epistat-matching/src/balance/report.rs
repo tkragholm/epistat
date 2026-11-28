@@ -34,6 +34,11 @@
 //! 3. Cramér H. Mathematical Methods of Statistics. Princeton University Press,
 //!    1946.
 
+#![expect(
+    deprecated,
+    reason = "the functions on records are deprecated in favour of Matched::balance and work for one more release, and Matched::balance runs on their engine"
+)]
+
 use super::input::BalanceWeights;
 use super::stats::{standard_deviation, standardised_difference};
 use crate::Error;
@@ -93,6 +98,7 @@ use std::sync::Arc;
 ///
 /// [`Error::UnsupportedEstimand`] when the outcome's realised estimand is not
 /// one a matcher targets.
+#[deprecated(since = "0.3.0", note = "use Matched::balance")]
 pub fn balance_report<R: CovariateRecord>(
     cases: &[R],
     controls: &[R],
@@ -122,6 +128,7 @@ pub fn balance_report<R: CovariateRecord>(
 ///
 /// [`Error::InvalidWeight`] for a weight that is negative or not
 /// finite.
+#[deprecated(since = "0.3.0", note = "use Matched::balance")]
 pub fn balance_summary<R: CovariateRecord>(
     cases: &[R],
     controls: &[R],
@@ -351,6 +358,7 @@ fn sample_sizes<R: CovariateRecord>(
 /// before matching is 0, which MatchIt reports as 0 or negative infinity, and
 /// where either value is undefined.
 #[must_use]
+#[deprecated(since = "0.3.0", note = "use Balance::improvement")]
 pub fn balance_improvement(report: &BalanceReport) -> BalanceImprovement {
     let percent = |before: Option<f64>, after: Option<f64>| {
         let (before, after) = (before?.abs(), after?.abs());
@@ -388,6 +396,10 @@ pub fn balance_improvement(report: &BalanceReport) -> BalanceImprovement {
 
 /// Evaluate post-match numeric balance diagnostics against configured thresholds.
 #[must_use]
+#[deprecated(
+    since = "0.3.0",
+    note = "use BalanceOptions::thresholds and Balance::threshold_checks"
+)]
 pub fn balance_threshold_summary(
     report: &BalanceReport,
     thresholds: &BalanceThresholds,
