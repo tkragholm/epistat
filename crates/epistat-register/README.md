@@ -2,6 +2,23 @@
 
 Small methods for register data on plain slices.
 
+```rust
+use epistat_register::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Rows sorted by person and start: person 1 has three stays, person 2 one.
+    let new_person = [true, false, false, true];
+    let start = [1, 4, 20, 1];
+    let end = [5, 9, 22, 3];
+    let spans = merge_sorted_spans(&new_person, &start, &end, 0)?;
+    let (starts, ends) = spans.bounds(&start, &end)?;
+    println!("{starts:?} {ends:?}");
+    Ok(())
+}
+```
+
+Small methods for register data on plain slices.
+
 - `person_time`: day counts to and from civil dates, and the split of an
   interval of days across the calendar years it spans.
 - `spans`: merging of overlapping intervals, with a grace, in one sweep.

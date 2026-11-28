@@ -15,6 +15,7 @@ The crate grows from person-time, spans and deflation into the main tools for re
 
 ### Added
 
+- A `prelude` module, a compiled example and a `From R` table (`Epi`, `popEpi`, `kinship2`, `AdhereR`, `comorbidity`, `heaven`) in the crate root docs, and a README example that is compiled as a doctest.
 - `codes`, sets of codes written as prefixes and ranges (`CodeSet`), with classification of the distinct codes of a column, the levels of ATC and ICD-10, ICD-8 beside ICD-10, and crosswalks between them. A trailing `.x` marks a category prefix and an en dash joins a range as a hyphen does.
 - `events`, the first event of a definition in a window, whether a person was already a case before it, and whether a second record confirms it.
 - `comorbidity`, the Charlson index and the Elixhauser measure from diagnosis codes with look-back windows and hierarchy rules, using the ICD-10 coding of Quan et al. 2005 and the Danish ICD-8 and ICD-10 Charlson coding. The weights are those of Charlson 1987, Quan 2011 and van Walraven 2009.

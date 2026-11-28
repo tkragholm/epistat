@@ -6,7 +6,24 @@
 //! residence spells.
 //!
 //! Each module is one small, self-contained method on plain slices and integers,
-//! with no dependence on a data-frame library.
+//! with no dependence on a data-frame library. The [`prelude`] holds the names
+//! a first program uses.
+//!
+//! Merging overlapping intervals of two people, with the rows sorted by
+//! person and start:
+//!
+//! ```
+//! use epistat_register::prelude::*;
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let new_person = [true, false, false, true];
+//! let start = [1, 4, 20, 1];
+//! let end = [5, 9, 22, 3];
+//! let spans = merge_sorted_spans(&new_person, &start, &end, 0)?;
+//! assert_eq!(spans.bounds(&start, &end)?, (vec![1, 20, 1], vec![9, 22, 3]));
+//! # Ok(())
+//! # }
+//! ```
 //!
 //! - [`person_time`] converts between day counts and civil dates, with the
 //!   SAS epoch of 1960 beside the Unix epoch, and splits an
@@ -61,8 +78,7 @@
 //!
 //! # Paths
 //!
-//! Thirty-three names are reachable at the root and in the module that defines
-//! them. The module path is the canonical one, the path the documentation of
+//! Some names are reachable at the root and in the module that defines them. The module path is the canonical one, the path the documentation of
 //! the item and the other modules use. The root path is a shorthand for the
 //! names most callers need and is kept.
 //!
@@ -78,7 +94,23 @@
 //!
 //! The date arithmetic in [`person_time`] is defined in [`epistat_core::day`],
 //! which names the conversions `from_civil`, `to_civil` and `year_of`.
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `Epi::splitLexis`, `popEpi::splitMulti` | [`lexis::split_at`] with [`lexis::Cuts`] |
+//! | `Epi::timeBand(x, scale, "left")` after the split | [`lexis::labels`] |
+//! | `2 * kinship2::kinship(ped)` | [`pedigree::Pedigree::relatedness`] |
+//! | `AdhereR::compute.treatment.episodes` | [`exposure::exposure_periods`] |
+//! | `comorbidity::comorbidity(map = "charlson_icd10_quan")` | [`comorbidity::ComorbidityMap::charlson_quan_icd10`] |
+//! | `comorbidity::comorbidity(map = "elixhauser_icd10_quan")` | [`comorbidity::ComorbidityMap::elixhauser_quan_icd10`] |
+//! | `heaven::charlsonIndex` | [`comorbidity::ComorbidityMap::charlson_denmark`] |
 #![warn(missing_docs)]
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 pub mod age;
 pub mod codes;
@@ -132,3 +164,25 @@ pub use person_time::{
 };
 pub use relations::connected_components;
 pub use spans::{MergedSpans, merge_sorted_spans};
+
+/// The names a first program uses: the modules, the date type, the age
+/// rules, the interval and cut functions, and the price index table.
+///
+/// ```
+/// use epistat_register::prelude::*;
+///
+/// let birth = Day::from_civil(2000, 2, 29).expect("a valid date");
+/// let at = Day::from_civil(2019, 2, 28).expect("a valid date");
+/// let rule = AgeRule::CivilYears(LeapBirthday::March1);
+/// assert_eq!(age_at(birth, at, rule), Some(18));
+/// ```
+pub mod prelude {
+    pub use crate::lexis::{Cuts, Split};
+    pub use crate::{
+        AgeRule, CpiTable, Day, Icd10Chapter, LeapBirthday, MergedSpans, NormalizedDiagnosis,
+        YearOverlap, age, age_at, age_in_years, birthday_on_age, calendar_year_overlaps, codes,
+        comorbidity, connected_components, cpi, events, exposure, icd10, intervals, lexis,
+        merge_sorted_spans, normalize_diagnosis_code, pedigree, person_time, pre2dup, relations,
+        residence, spans, wtd,
+    };
+}
