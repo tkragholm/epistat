@@ -1,26 +1,23 @@
-//! The crate's records from Apache Arrow arrays.
+//! Views and records from Apache Arrow arrays.
 //!
 //! Enable the cargo feature `arrow`. The module adds `arrow-array` as a
 //! dependency and nothing else, at the same version as `epistat-survival`,
 //! so both crates take the same Arrow.
 //!
-//! A cohort of millions lives in columns, in Arrow, Polars or a Parquet
-//! reader. [`ArrowRecords`] reads the columns and makes the records the
-//! matchers take: [`BaseRecord`] with [`ArrowRecords::base_records`],
-//! [`BalanceRecord`] with [`ArrowRecords::balance_records`] and the records of
-//! risk-set matching, `RoleTransitionRecord<BaseRecord>`, with
-//! [`ArrowRecords::risk_set_records`]. No intermediate row structs or data
-//! frames are made, and the records are exactly those of the same values
-//! given to [`BaseRecord::new`] and its setters.
+//! [`TreatmentData::from_record_batch`](crate::TreatmentData::from_record_batch)
+//! builds the view of treatment-group matching from a record batch, its
+//! numbers and dates borrowed with their null buffers. A risk-set cohort is
+//! built from Arrow columns with [`Col::from_arrow`] and
+//! [`DateCol::unix_days`](crate::DateCol::unix_days) given to
+//! [`RiskSetCohort::builder`](crate::RiskSetCohort::builder).
 //!
-//! [`ArrowRecords::cohort`] reads the same columns into a [`Cohort`], which
-//! holds them as columns and costs about 120 bytes per row with five strata
-//! and five numeric covariates, where the records cost about two kilobytes. Its rows are records too, the same ones
-//! [`balance_records`](ArrowRecords::balance_records) makes, and
-//! [`Cohort::risk_set_rows`] gives those of
-//! [`risk_set_records`](ArrowRecords::risk_set_records).
+//! `ArrowRecords`, deprecated, reads the columns into the engine's records,
+//! [`BaseRecord`] and [`BalanceRecord`] and the records of risk-set
+//! matching, or into a [`Cohort`]. It turns integer ids into decimal text,
+//! so `"10"` sorts before `"9"`, where the views order integer ids as
+//! numbers.
 //!
-//! # Columns and types
+//! # The columns of `ArrowRecords`
 //!
 //! | column | Arrow type |
 //! |---|---|
@@ -65,19 +62,21 @@
 //! ```
 //! use std::sync::Arc;
 //! use arrow_array::{ArrayRef, Date32Array, RecordBatch, StringArray};
-//! use epistat_matching::arrow::{ArrowRecords, column};
+//! use epistat_matching::arrow::column;
+//! use epistat_matching::{DateCol, RiskSetCohort};
+//! use epistat_core::Col;
 //!
 //! let batch = RecordBatch::try_from_iter([
 //!     ("id", Arc::new(StringArray::from(vec!["a", "b"])) as ArrayRef),
 //!     ("birth", Arc::new(Date32Array::from(vec![14_000, 14_100])) as ArrayRef),
-//!     ("sex", Arc::new(StringArray::from(vec!["1", "2"])) as ArrayRef),
 //! ])
 //! .unwrap();
-//! let records = ArrowRecords::new(column(&batch, "id").unwrap(), column(&batch, "birth").unwrap())
-//!     .strata("sex", column(&batch, "sex").unwrap())
-//!     .base_records()
-//!     .unwrap();
-//! assert_eq!(records[1].strata["sex"], "2");
+//! assert!(column(&batch, "sex").is_err());
+//! let birth = batch.column(1).as_any().downcast_ref::<Date32Array>().unwrap();
+//! let birth = Col::from_arrow(birth.values(), None, 0, birth.len())?;
+//! let cohort = RiskSetCohort::builder(&["a", "b"], DateCol::unix_days(birth)).build()?;
+//! assert_eq!(cohort.len(), 2);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! # Polars and pyarrow
@@ -98,9 +97,11 @@ use arrow_array::{
     StringArray, UInt32Array, UInt64Array,
 };
 use chrono::NaiveDate;
+use epistat_core::Col;
 
 use crate::cohort::{Cohort, CohortBuilder};
 use crate::types::{BalanceRecord, BaseRecord, CovariateValue, RoleTransitionRecord};
+use crate::{DateCol, TreatmentData, TreatmentDataBuilder};
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -173,7 +174,7 @@ impl<'a> Text<'a> {
         Err(wrong_type(name, array, expected))
     }
 
-    fn get(&self, row: usize) -> Option<&str> {
+    fn get(&self, row: usize) -> Option<&'a str> {
         match self {
             Self::Utf8(text) => (!text.is_null(row)).then(|| text.value(row)),
             Self::Large(text) => (!text.is_null(row)).then(|| text.value(row)),
@@ -307,6 +308,11 @@ enum Cov<'a> {
 /// the columns the analysis uses, and build the records of the type the
 /// matcher takes. The arrays are read when a build method is called, and all
 /// must have the length of the id column.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use TreatmentData::from_record_batch, or Col::from_arrow and DateCol::unix_days with the RiskSetCohort builder; removed in 0.4.0"
+)]
 #[derive(Clone)]
 #[must_use]
 pub struct ArrowRecords<'a> {
@@ -322,6 +328,7 @@ pub struct ArrowRecords<'a> {
     event_date: Option<&'a dyn Array>,
 }
 
+#[expect(deprecated, reason = "the impls of the deprecated type")]
 impl fmt::Debug for ArrowRecords<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ArrowRecords")
@@ -330,6 +337,7 @@ impl fmt::Debug for ArrowRecords<'_> {
     }
 }
 
+#[expect(deprecated, reason = "the impls of the deprecated type")]
 impl<'a> ArrowRecords<'a> {
     /// Start from the id column and the `Date32` birth date column.
     pub fn new(id: &'a dyn Array, birth_date: &'a dyn Array) -> Self {
@@ -632,5 +640,125 @@ impl<'a> ArrowRecords<'a> {
             out.push(finish(record, row)?);
         }
         Ok(out)
+    }
+}
+
+/// The types [`TreatmentData::from_record_batch`] reads a column of.
+const VIEW_COLUMN: &str = "Float64, Utf8, LargeUtf8, a dictionary of either, or Date32";
+
+/// The validity bitmap of `array` and the position of its row 0, as
+/// [`Col::from_arrow`] takes them.
+fn validity(array: &dyn Array) -> (Option<&[u8]>, usize) {
+    array
+        .nulls()
+        .map_or((None, 0), |nulls| (Some(nulls.validity()), nulls.offset()))
+}
+
+/// The builder of a view with the ids of `array` and the treatment
+/// `treated`; integer ids stay integers, so that they order as numbers.
+fn builder_of(array: &dyn Array, treated: Vec<bool>) -> Result<TreatmentDataBuilder<'static>> {
+    let null = |row| Error::NullValue {
+        column: "id".to_string(),
+        row,
+    };
+    let any = array.as_any();
+    macro_rules! integers {
+        ($array:ty) => {
+            if let Some(ids) = any.downcast_ref::<$array>() {
+                if let Some(row) = (0..ids.len()).find(|&row| ids.is_null(row)) {
+                    return Err(null(row));
+                }
+                return Ok(TreatmentData::builder_owning(ids.values(), treated));
+            }
+        };
+    }
+    integers!(Int32Array);
+    integers!(Int64Array);
+    integers!(UInt32Array);
+    integers!(UInt64Array);
+    let text = Text::new("id", array, ID)?;
+    let ids = (0..array.len())
+        .map(|row| text.get(row).ok_or_else(|| null(row)))
+        .collect::<Result<Vec<&str>>>()?;
+    Ok(TreatmentData::builder_owning(&ids, treated))
+}
+
+impl TreatmentData {
+    /// The builder of a view of `batch`: the ids from the column `id`, the
+    /// treatment from the `Boolean` column `treated`, and every other column
+    /// by its type, `Float64` as numeric, text as categorical and `Date32`
+    /// as a date. Numbers and dates are borrowed with their null buffers;
+    /// text is read once into labels. Integer ids are kept as integers, so
+    /// they order as numbers. More columns, or the sampling weights, are
+    /// added to the builder before it is built.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use arrow_array::{ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray};
+    /// use epistat_matching::{ColumnKind, TreatmentData};
+    ///
+    /// let batch = RecordBatch::try_from_iter([
+    ///     ("id", Arc::new(Int64Array::from(vec![10, 9, 11, 12])) as ArrayRef),
+    ///     ("treat", Arc::new(BooleanArray::from(vec![true, false, true, false])) as ArrayRef),
+    ///     ("age", Arc::new(Float64Array::from(vec![Some(31.0), None, Some(40.0), Some(38.0)])) as ArrayRef),
+    ///     ("sex", Arc::new(StringArray::from(vec!["f", "m", "m", "f"])) as ArrayRef),
+    /// ])
+    /// .unwrap();
+    /// let data = TreatmentData::from_record_batch(&batch, "id", "treat")?.build()?;
+    /// assert_eq!((data.len(), data.n_treated()), (4, 2));
+    /// assert_eq!(data.column_kind("age")?, ColumnKind::Numeric);
+    /// assert_eq!(data.column_kind("sex")?, ColumnKind::Categorical);
+    /// # Ok::<(), epistat_matching::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingColumn`] when `batch` has no column `id` or
+    /// `treated`, [`Error::WrongType`] for a column of another type,
+    /// [`Error::NullValue`] for a null id or treatment, and
+    /// [`Error::Input`] for a null buffer shorter than its column.
+    pub fn from_record_batch<'a>(
+        batch: &'a RecordBatch,
+        id: &str,
+        treated: &str,
+    ) -> Result<TreatmentDataBuilder<'a>> {
+        let flags = column(batch, treated)?;
+        let flags = flags
+            .as_boolean_opt()
+            .ok_or_else(|| wrong_type(treated, flags, "Boolean"))?;
+        let treatment = (0..flags.len())
+            .map(|row| {
+                if flags.is_null(row) {
+                    Err(Error::NullValue {
+                        column: treated.to_string(),
+                        row,
+                    })
+                } else {
+                    Ok(flags.value(row))
+                }
+            })
+            .collect::<Result<Vec<bool>>>()?;
+        let mut builder: TreatmentDataBuilder<'a> = builder_of(column(batch, id)?, treatment)?;
+        for (field, array) in batch.schema_ref().fields().iter().zip(batch.columns()) {
+            let name = field.name().as_str();
+            if name == id || name == treated {
+                continue;
+            }
+            let array = &**array;
+            let (bits, offset) = validity(array);
+            if let Some(values) = array.as_any().downcast_ref::<Float64Array>() {
+                let col = Col::from_arrow(values.values(), bits, offset, values.len())?;
+                builder = builder.numeric(name, col);
+            } else if let Some(days) = array.as_any().downcast_ref::<Date32Array>() {
+                let col = Col::from_arrow(days.values(), bits, offset, days.len())?;
+                builder = builder.date(name, DateCol::unix_days(col));
+            } else {
+                let text = Text::new(name, array, VIEW_COLUMN)?;
+                let labels: Vec<Option<&'a str>> =
+                    (0..array.len()).map(|row| text.get(row)).collect();
+                builder = builder.categorical(name, labels);
+            }
+        }
+        Ok(builder)
     }
 }
