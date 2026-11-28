@@ -17,12 +17,13 @@ use crate::cohort::CohortRow;
 use crate::constraints::{MustBeAlive, MustBeResidentInSpells, ResidenceSpell, caliper_on_field};
 use crate::matched::{Matched, MatchedParts, PassSummary, Role, Unmatched, UnmatchedUnit};
 use crate::named_constraints::Rule;
+use crate::role_transition::RecordedOutcome;
 use crate::role_transition::is_case_before_age_limit;
 use crate::types::{BirthDateWindowDays, MatchRatio, RoleTransitionRecord};
 use crate::views::ExactMissing;
 use crate::{
     AgeLimitYears, AtRiskSpan, ColumnKind, DefaultRiskSetPolicy, DistanceConfig, Error, MatchJob,
-    MatchOutcome, MatchingRecord, RiskSetCohort, RiskSetPolicy, RoleIndexedRecord,
+    MatchingRecord, RiskSetCohort, RiskSetPolicy, RoleIndexedRecord,
 };
 
 type Rec<'c> = RoleTransitionRecord<CohortRow<'c>>;
@@ -239,7 +240,7 @@ fn run_pass<'c>(
     pass: usize,
     seed: u64,
     cascade: &Cascade,
-) -> Result<MatchOutcome, Error> {
+) -> Result<RecordedOutcome, Error> {
     let options = prepared.options;
     let (primary, fallbacks) = options.ratio.primary_and_fallbacks();
     let ratio = |n: usize| MatchRatio::new(n).expect("a ratio is not 0");
@@ -294,7 +295,7 @@ fn run_pass<'c>(
             .collect();
         job = job.with_distance_config(DistanceConfig::propensity_score_map(scores, None));
     }
-    job.run()
+    job.run_recorded()
 }
 
 /// Matches the cases of `cohort` with checked `options`.
@@ -330,6 +331,8 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
     // The last pass that tried each case, and whether it discarded the case.
     let mut last_pass: Vec<Option<u16>> = vec![None; n];
     let mut discarded = vec![false; n];
+    // The reason the last pass that tried each case gave it.
+    let mut reason_of: Vec<Option<Unmatched>> = vec![None; n];
     let mut sets: Vec<(u32, u16, Vec<u32>)> = Vec::new();
     let mut passes = Vec::with_capacity(options.passes.len());
     let mut left = true;
@@ -348,12 +351,19 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
             });
             continue;
         }
-        let outcome = run_pass(cohort, &records, &prepared, k, seed, &cascade)?;
+        let RecordedOutcome {
+            outcome,
+            unmatched: reasons,
+        } = run_pass(cohort, &records, &prepared, k, seed, &cascade)?;
         for row in 0..n {
             if cases[row] && !over_age[row] && !cascade.matched[row] {
                 last_pass[row] = Some(index);
                 discarded[row] = false;
+                reason_of[row] = None;
             }
+        }
+        for (row, reason) in reasons {
+            reason_of[row] = Some(reason);
         }
         for id in &outcome.diagnostics.common_support_trimmed_ids.cases {
             discarded[row_of[id.as_str()] as usize] = true;
@@ -386,6 +396,7 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
     }
 
     let mut unmatched = Vec::new();
+    let n_cases = cases.iter().filter(|&&case| case).count();
     for row in 0..n {
         if !cases[row] || cascade.matched[row] {
             continue;
@@ -394,8 +405,13 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
             Unmatched::OverAgeLimit
         } else if discarded[row] {
             Unmatched::Discarded
+        } else if let Some(reason) = reason_of[row].take() {
+            reason
         } else {
-            Unmatched::TooFewControls
+            return Err(Error::Unaccounted {
+                cases: n_cases,
+                accounted: sets.len() + unmatched.len(),
+            });
         };
         unmatched.push(UnmatchedUnit {
             row: u32::try_from(row).expect("rows fit u32"),
@@ -404,7 +420,6 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
             pass: last_pass[row],
         });
     }
-    let n_cases = cases.iter().filter(|&&case| case).count();
     if sets.len() + unmatched.len() != n_cases {
         return Err(Error::Unaccounted {
             cases: n_cases,

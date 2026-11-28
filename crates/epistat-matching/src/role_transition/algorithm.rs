@@ -37,10 +37,12 @@
 
 use super::IdOrder;
 use super::sweep::RiskSetSweep;
+use super::unmatched::{PoolCounts, Stages};
 use crate::constraints::{
     Constraint, ConstraintGroup, ReplacementConstraint, UsedControlsVec, build_strata_values,
     unique_value,
 };
+use crate::matched::Unmatched;
 use crate::matching::{
     CandidatePoolRequest, DateDistance, DistanceChannel, DistanceConfig, DistanceMetric,
     MatchEngine, RoleIndexedRecord, ScoreTable, SelectionStrategy, build_outcome,
@@ -200,6 +202,38 @@ pub(crate) struct TransitionMatchRequest<'a, S, G: ?Sized, P> {
     pub risk_set_policy: &'a P,
 }
 
+/// [`match_transition_recorded`] without the reasons.
+#[cfg(test)]
+pub(crate) fn match_transition_ordered<
+    R: RoleIndexedRecord,
+    S: SelectionStrategy<R> + Clone + Send + Sync,
+    G: ConstraintGroup<R> + ?Sized,
+    P: RiskSetPolicy<R>,
+>(
+    cohort: &[R],
+    request: TransitionMatchRequest<'_, S, G, P>,
+    id_order: Option<&IdOrder>,
+) -> MatchOutcome {
+    match_transition_recorded(cohort, request, id_order).outcome
+}
+
+/// An outcome of the case loop, with the reason each case it tried and left
+/// without controls got none, by the case's position in the cohort, in the
+/// order tried. A refused job, and a case outside common support, has none.
+pub(crate) struct RecordedOutcome {
+    pub(crate) outcome: MatchOutcome,
+    pub(crate) unmatched: Vec<(usize, Unmatched)>,
+}
+
+impl From<MatchOutcome> for RecordedOutcome {
+    fn from(outcome: MatchOutcome) -> Self {
+        Self {
+            outcome,
+            unmatched: Vec::new(),
+        }
+    }
+}
+
 /// Risk-set matching with role transitions.
 ///
 /// With `common_support` set in the criteria the scores of the distance
@@ -225,7 +259,10 @@ pub(crate) struct TransitionMatchRequest<'a, S, G: ?Sized, P> {
 ///
 /// With `order`, the order of the cohort's ids when the caller has it, the
 /// ids are not sorted again. An order of another length is not used.
-pub(crate) fn match_transition_ordered<
+///
+/// The outcome comes with the reason each case left without controls got
+/// none.
+pub(crate) fn match_transition_recorded<
     R: RoleIndexedRecord,
     S: SelectionStrategy<R> + Clone + Send + Sync,
     G: ConstraintGroup<R> + ?Sized,
@@ -234,7 +271,7 @@ pub(crate) fn match_transition_ordered<
     cohort: &[R],
     request: TransitionMatchRequest<'_, S, G, P>,
     id_order: Option<&IdOrder>,
-) -> MatchOutcome {
+) -> RecordedOutcome {
     let id_order = id_order.filter(|order| order.len() == cohort.len());
     // Without a configuration the date metric runs off the birth-date index and
     // the criteria's own window. That path is the common one, so it keeps the
@@ -256,7 +293,8 @@ pub(crate) fn match_transition_ordered<
         return refused_outcome(
             cohort.len(),
             CommonSupportFailureReason::RequiresPropensityScoreMap,
-        );
+        )
+        .into();
     }
     let metric = config.metric();
     match_with_distance_channel(
@@ -282,7 +320,7 @@ fn match_with_distance_channel<
     use_birth_date_index: bool,
     common_support_scores: Option<&ScoreTable>,
     id_order: Option<&IdOrder>,
-) -> MatchOutcome {
+) -> RecordedOutcome {
     match_with_role_indexing_with_channel_internal(
         cohort,
         request.strategy,
@@ -603,11 +641,11 @@ fn match_with_role_indexing_with_channel_internal<
     cohort: &[R],
     strategy: S,
     config: &RoleIndexingConfig<'_, R, D, G, P>,
-) -> MatchOutcome {
+) -> RecordedOutcome {
     let validated = match config.criteria.validate() {
         Ok(validated) => validated,
         Err(err) => {
-            return refused_outcome(cohort.len(), InvalidCriteriaReason::of(&err));
+            return refused_outcome(cohort.len(), InvalidCriteriaReason::of(&err)).into();
         }
     };
 
@@ -622,14 +660,15 @@ fn match_with_role_indexing_with_channel_internal<
     if config.risk_set_policy.default_at_risk_rule().is_some()
         && let Some(reason) = invalid_record(cohort, id_order)
     {
-        return refused_outcome(cohort.len(), reason);
+        return refused_outcome(cohort.len(), reason).into();
     }
 
     if RatioPolicy::fallback_above_primary(validated.match_ratio, config.ratio_fallback) {
         return refused_outcome(
             cohort.len(),
             InvalidCriteriaReason::FallbackRatioAbovePrimary,
-        );
+        )
+        .into();
     }
     let ratio_policy = RatioPolicy::from_fallback(validated.match_ratio, config.ratio_fallback);
     let case_indices = eligible_case_indices(
@@ -648,7 +687,7 @@ fn match_with_role_indexing_with_channel_internal<
     ) {
         Ok(filters) => filters,
         Err(reason) => {
-            return refused_outcome(case_indices.len(), reason);
+            return refused_outcome(case_indices.len(), reason).into();
         }
     };
 
@@ -691,13 +730,16 @@ fn match_with_role_indexing_with_channel_internal<
             .is_some()
             .then_some(config.distance_channel.reason()),
     );
-    build_outcome(
-        run_state.pairs,
-        run_state.matched_cases,
-        run_state.eligible_cases,
-        run_state.used_controls.len(),
-        run_state.diagnostics,
-    )
+    RecordedOutcome {
+        outcome: build_outcome(
+            run_state.pairs,
+            run_state.matched_cases,
+            run_state.eligible_cases,
+            run_state.used_controls.len(),
+            run_state.diagnostics,
+        ),
+        unmatched: run_state.unmatched,
+    }
 }
 
 use rustc_hash::FxHashSet;
@@ -710,6 +752,8 @@ struct TransitionRunState {
     matched_cases: usize,
     eligible_cases: usize,
     diagnostics: MatchDiagnostics,
+    /// The cases left without controls, by position, with the reason.
+    unmatched: Vec<(usize, Unmatched)>,
 }
 
 impl TransitionRunState {
@@ -722,6 +766,7 @@ impl TransitionRunState {
             matched_cases: 0,
             eligible_cases: 0,
             diagnostics: MatchDiagnostics::default(),
+            unmatched: Vec::new(),
         }
     }
 }
@@ -772,6 +817,19 @@ fn run_transition_case_loop<
             continue;
         };
 
+        let at_risk = |idx: usize, control: &R| {
+            loop_config
+                .config
+                .risk_set_policy
+                .is_control_at_risk(case, control, case_event_date)
+                && !loop_config
+                    .common_support_filters
+                    .trimmed_candidate_indices
+                    .contains(&idx)
+        };
+        // The case's own exclusions are counted apart and then added to the
+        // run's, so that an unmatched case's reason can be read off them.
+        let mut case_diagnostics = MatchDiagnostics::default();
         let mut candidates = engine.candidate_pool_for_request_and_constraint_group(
             &CandidatePoolRequest {
                 case,
@@ -782,28 +840,47 @@ fn run_transition_case_loop<
                 use_birth_date_index: loop_config.config.use_birth_date_index,
             },
             loop_config.config.extra_constraints,
-            |idx, control| {
-                loop_config.config.risk_set_policy.is_control_at_risk(
-                    case,
-                    control,
-                    case_event_date,
-                ) && !loop_config
-                    .common_support_filters
-                    .trimmed_candidate_indices
-                    .contains(&idx)
-            },
-            &mut state.diagnostics,
+            at_risk,
+            &mut case_diagnostics,
         );
-
+        let scanned = |state: &mut TransitionRunState| {
+            let mut counts = PoolCounts::default();
+            for (reason, &count) in &case_diagnostics.exclusion_counts {
+                counts.add(reason, count);
+            }
+            if !at_risk(*case_idx, case) {
+                counts.without_case_itself();
+            }
+            let reason = if loop_config.config.use_birth_date_index {
+                counts.reason(candidates.len(), || {
+                    others_in_stratum(loop_config, engine, case)
+                })
+            } else {
+                recounted_reason(
+                    loop_config,
+                    engine,
+                    state,
+                    *case_idx,
+                    candidates.len(),
+                    at_risk,
+                )
+            };
+            state.unmatched.push((*case_idx, reason));
+        };
         if candidates.is_empty() {
+            scanned(state);
             state.diagnostics.cases_with_no_controls += 1;
+            state.diagnostics.merge_exclusions(case_diagnostics);
             continue;
         }
 
         let Some(target_ratio) = loop_config.ratio_policy.target_ratio(candidates.len()) else {
+            scanned(state);
             state.diagnostics.cases_below_required_ratio += 1;
+            state.diagnostics.merge_exclusions(case_diagnostics);
             continue;
         };
+        state.diagnostics.merge_exclusions(case_diagnostics);
         if loop_config.ratio_policy.is_shortfall(candidates.len()) {
             state.diagnostics.cases_below_required_ratio += 1;
         }
@@ -974,6 +1051,12 @@ fn run_swept_case_loop<
         sweep.advance(case_event_date);
 
         let Some((stratum, window)) = place else {
+            let reason = if others_in_stratum(loop_config, engine, case) == 0 {
+                Unmatched::NoCandidateInStratum
+            } else {
+                Unmatched::NoCandidateInBirthWindow
+            };
+            state.unmatched.push((*case_idx, reason));
             state.diagnostics.cases_with_no_controls += 1;
             continue;
         };
@@ -983,7 +1066,9 @@ fn run_swept_case_loop<
         if counts.not_at_risk > 0 {
             diagnostics.add_exclusion(ExclusionReason::AdditionalFilter, counts.not_at_risk);
         }
-        for (reason, count) in std::iter::once((drawn_reason, counts.drawn)).chain(counts.refused) {
+        for (reason, count) in
+            std::iter::once((drawn_reason, counts.drawn)).chain(counts.refused.iter().copied())
+        {
             if count > 0 {
                 diagnostics.add_exclusion(
                     ExclusionReason::Constraint(ConstraintReason::from_reason_str(reason)),
@@ -993,12 +1078,29 @@ fn run_swept_case_loop<
         }
 
         let eligible = counts.eligible;
+        // The sweep counts the case itself as not at risk on its own date.
+        let swept = || {
+            let mut pool_counts = PoolCounts::default();
+            pool_counts.add_not_at_risk(counts.not_at_risk);
+            pool_counts.without_case_itself();
+            pool_counts.add_constraint(&ConstraintReason::ReplacementDisallowed, counts.drawn);
+            for &(reason, count) in &counts.refused {
+                pool_counts.add_constraint(&ConstraintReason::from_reason_str(reason), count);
+            }
+            pool_counts.reason(eligible, || {
+                engine.candidate_index.strata()[stratum]
+                    .len()
+                    .saturating_sub(1)
+            })
+        };
         if eligible == 0 {
+            state.unmatched.push((*case_idx, swept()));
             state.diagnostics.cases_with_no_controls += 1;
             continue;
         }
 
         let Some(target_ratio) = loop_config.ratio_policy.target_ratio(eligible) else {
+            state.unmatched.push((*case_idx, swept()));
             state.diagnostics.cases_below_required_ratio += 1;
             continue;
         };
@@ -1041,6 +1143,114 @@ fn run_swept_case_loop<
             state.matched_cases += 1;
         }
     }
+}
+
+/// The reason a scan without the birth-date index left the case at
+/// `case_idx` with `eligible` controls, counted again over the records other
+/// than the case: those in its stratum, of those the ones born within its
+/// birth window, of those the ones `at_risk` takes, and for these the pool
+/// built again, so the rules that refused them are counted among them
+/// alone. The scan asks the risk set before the stratum and a drawn control
+/// before both, so its own counts do not say which stage emptied the pool.
+/// Nothing is drawn and the run's diagnostics are not touched.
+fn recounted_reason<
+    R: RoleIndexedRecord,
+    S: SelectionStrategy<R> + Clone + Send + Sync,
+    D: DistanceMetric<R> + Sync,
+    G: ConstraintGroup<R> + ?Sized,
+    P: RiskSetPolicy<R> + ?Sized,
+>(
+    loop_config: &TransitionLoopConfig<'_, R, D, G, P>,
+    engine: &MatchEngine<'_, R, S>,
+    state: &TransitionRunState,
+    case_idx: usize,
+    eligible: usize,
+    at_risk: impl Fn(usize, &R) -> bool + Sync,
+) -> Unmatched {
+    let cohort = loop_config.cohort;
+    let case = &cohort[case_idx];
+    let required = &loop_config.validated.required_strata;
+    let case_values = build_strata_values(case, required);
+    let window = loop_config
+        .validated
+        .typed_birth_date_window()
+        .map(|days| i64::from(days.get()));
+    let in_window = |idx: usize, record: &R| {
+        idx != case_idx
+            && build_strata_values(record, required) == case_values
+            && window.is_none_or(|days| {
+                (record.birth_date() - case.birth_date()).num_days().abs() <= days
+            })
+    };
+    let mut stages = Stages {
+        in_stratum: 0,
+        in_window: 0,
+        at_risk: 0,
+    };
+    for (idx, record) in cohort.iter().enumerate() {
+        if idx == case_idx || build_strata_values(record, required) != case_values {
+            continue;
+        }
+        stages.in_stratum += 1;
+        if in_window(idx, record) {
+            stages.in_window += 1;
+            if at_risk(idx, record) {
+                stages.at_risk += 1;
+            }
+        }
+    }
+    let mut counts = PoolCounts::default();
+    if eligible == 0 && stages.at_risk > 0 {
+        let mut recount = MatchDiagnostics::default();
+        engine.candidate_pool_for_request_and_constraint_group(
+            &CandidatePoolRequest {
+                case,
+                used_controls: &state.used_controls,
+                used_unique: &state.used_unique,
+                unique_interner: &state.unique_interner,
+                distance_channel: loop_config.config.distance_channel,
+                use_birth_date_index: false,
+            },
+            loop_config.config.extra_constraints,
+            |idx, record| in_window(idx, record) && at_risk(idx, record),
+            &mut recount,
+        );
+        for (reason, &count) in &recount.exclusion_counts {
+            if *reason != ExclusionReason::AdditionalFilter {
+                counts.add(reason, count);
+            }
+        }
+    }
+    counts.reason_by_stages(eligible, stages)
+}
+
+/// The records of the case's stratum other than the case, or 0 when no
+/// record has its values of the required strata. Without the birth-date
+/// index every record is in one stratum.
+fn others_in_stratum<
+    R: RoleIndexedRecord,
+    S: SelectionStrategy<R> + Clone + Send + Sync,
+    D: DistanceMetric<R> + Sync,
+    G: ConstraintGroup<R> + ?Sized,
+    P: RiskSetPolicy<R> + ?Sized,
+>(
+    loop_config: &TransitionLoopConfig<'_, R, D, G, P>,
+    engine: &MatchEngine<'_, R, S>,
+    case: &R,
+) -> usize {
+    if !loop_config.config.use_birth_date_index {
+        return loop_config.cohort.len().saturating_sub(1);
+    }
+    let required = &loop_config.validated.required_strata;
+    let values = (!required.is_empty()).then(|| build_strata_values(case, required));
+    engine
+        .candidate_index
+        .stratum_of(values.as_deref())
+        .map_or(0, |stratum| {
+            engine.candidate_index.strata()[stratum]
+                .len()
+                .saturating_sub(1)
+        })
 }
 
 /// The first record, in cohort order, that the default policy refuses: an id

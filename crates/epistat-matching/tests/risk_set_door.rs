@@ -243,7 +243,10 @@ fn a_caliper_no_case_has_a_value_of_is_refused_under_refuse() {
     };
     let matched = run(&cohort, &match_missing).expect("a valid match");
     assert_eq!(matched.unmatched().len(), 1);
-    assert_eq!(matched.unmatched()[0].reason, Unmatched::TooFewControls);
+    assert_eq!(
+        matched.unmatched()[0].reason,
+        Unmatched::Refused(epistat_matching::ConstraintReason::CaliperExceeded)
+    );
 }
 
 #[test]
@@ -264,7 +267,10 @@ fn the_defaults_ignore_dates_and_ages() {
     };
     let matched = run(&cohort, &window).expect("a valid match");
     assert_eq!(matched.n_sets(), 0);
-    assert_eq!(matched.unmatched()[0].reason, Unmatched::TooFewControls);
+    assert_eq!(
+        matched.unmatched()[0].reason,
+        Unmatched::NoCandidateInBirthWindow
+    );
 }
 
 #[test]
@@ -284,7 +290,7 @@ fn a_run_with_no_case_attempted_says_so_first() {
     );
     let text = matched.to_string();
     assert!(
-        text.starts_with("0 of 2 cases attempted: 2 over the age limit\n"),
+        text.starts_with("0 of 2 cases attempted: over the age limit 2\n"),
         "{text}"
     );
 }
@@ -315,7 +321,7 @@ fn every_case_is_matched_or_listed_with_its_pass() {
         matched
             .unmatched()
             .iter()
-            .any(|unit| unit.reason == Unmatched::TooFewControls && unit.pass == Some(1))
+            .any(|unit| unit.reason != Unmatched::OverAgeLimit && unit.pass == Some(1))
     );
     let [first, second] = matched.passes() else {
         panic!("two passes");
@@ -426,4 +432,187 @@ fn a_case_outside_common_support_is_listed_as_discarded() {
         run(&cohort, &score_kind),
         Err(Error::UnknownColumn { .. })
     ));
+}
+
+/// Two cases indexed on day 800 and four others: `muni` and `death` give each
+/// row's municipality and death day, `score` adds a score column that sends
+/// the match through the scan instead of the sweep.
+fn reasons_cohort(muni: [&str; 6], death: [Option<i64>; 6], birth: [i64; 6]) -> RiskSetCohort {
+    let ids = ["c1", "c2", "p3", "p4", "p5", "p6"];
+    let index = [Some(800_i64), Some(800), None, None, None, None];
+    let score = [Some(0.5); 6];
+    RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
+        .index_date(Col::unix_days_nullable(&index[..]))
+        .death_date(Col::unix_days_nullable(&death[..]))
+        .categorical("municipality", &muni[..])
+        .numeric("score", &score[..])
+        .build()
+        .expect("a valid cohort")
+}
+
+/// The reason of each unmatched case, by row, through the sweep and, with a
+/// score, through the scan.
+fn reasons(cohort: &RiskSetCohort, options: &Options) -> [Vec<(u32, Unmatched)>; 2] {
+    let scanned = Options {
+        score: Some("score".to_string()),
+        ..options.clone()
+    };
+    [options, &scanned].map(|options| {
+        run(cohort, options)
+            .expect("a valid match")
+            .unmatched()
+            .iter()
+            .map(|unit| (unit.row, unit.reason.clone()))
+            .collect()
+    })
+}
+
+#[test]
+fn each_unmatched_case_says_at_which_stage_its_pool_emptied() {
+    let by_muni = Options {
+        passes: vec![Pass::new("all", ["municipality"])],
+        ..base()
+    };
+    let alive = [None; 6];
+    let born = [0, 1, 2, 3, 4, 5];
+
+    // c1 is alone in its municipality; c2 has p3 and p4.
+    let cohort = reasons_cohort(["9", "1", "1", "1", "2", "2"], alive, born);
+    for got in reasons(&cohort, &by_muni) {
+        assert_eq!(got, [(0, Unmatched::NoCandidateInStratum)]);
+    }
+
+    // The cases are born 100 days apart and everyone else a year later.
+    let late = [0, 100, 400, 400, 400, 400];
+    let window = Options {
+        constraints: vec![Constraint::birth_window(30)],
+        ..base()
+    };
+    let cohort = reasons_cohort(["1"; 6], alive, late);
+    for got in reasons(&cohort, &window) {
+        assert_eq!(
+            got,
+            [
+                (0, Unmatched::NoCandidateInBirthWindow),
+                (1, Unmatched::NoCandidateInBirthWindow)
+            ]
+        );
+    }
+
+    // Everyone in municipality 1 but c1 died before day 800.
+    let dead = [None, None, Some(700), Some(700), None, None];
+    let cohort = reasons_cohort(["1", "2", "1", "1", "2", "2"], dead, born);
+    for got in reasons(&cohort, &by_muni) {
+        assert_eq!(got, [(0, Unmatched::NoneAtRisk)]);
+    }
+
+    // One control for two cases: the second case finds it drawn.
+    let once = Options {
+        passes: vec![Pass::new("all", ["municipality"])],
+        ..Options {
+            resident: false,
+            ..Options::new(11, Ratio::exactly(1).expect("valid ratio"))
+        }
+    };
+    let cohort = reasons_cohort(["1", "1", "1", "2", "2", "2"], alive, born);
+    for got in reasons(&cohort, &once) {
+        let [(row, reason)] = got.as_slice() else {
+            panic!("one case unmatched: {got:?}");
+        };
+        assert!(*row < 2);
+        assert_eq!(*reason, Unmatched::UsedUp);
+    }
+
+    // Two controls each where three are needed.
+    let three = Options {
+        passes: vec![Pass::new("all", ["municipality"])],
+        ..Options {
+            resident: false,
+            ..Options::new(11, Ratio::exactly(3).expect("valid ratio"))
+        }
+    };
+    let cohort = reasons_cohort(["1", "2", "1", "1", "2", "2"], alive, born);
+    for got in reasons(&cohort, &three) {
+        assert_eq!(
+            got,
+            [
+                (0, Unmatched::BelowRatio { available: 2 }),
+                (1, Unmatched::BelowRatio { available: 2 })
+            ]
+        );
+    }
+}
+
+#[test]
+fn the_summary_tallies_the_unmatched_by_reason_in_words() {
+    let cohort = reasons_cohort(
+        ["9", "1", "1", "1", "2", "2"],
+        [None; 6],
+        [0, 1, 2, 3, 4, 5],
+    );
+    let options = Options {
+        passes: vec![Pass::new("all", ["municipality"])],
+        ..base()
+    };
+    let text = run(&cohort, &options).expect("a valid match").to_string();
+    assert!(
+        text.contains("Unmatched cases by reason: no candidate in stratum 1"),
+        "{text}"
+    );
+    assert_eq!(
+        Unmatched::Refused(epistat_matching::ConstraintReason::CaliperExceeded).to_string(),
+        "refused by a caliper"
+    );
+    assert_eq!(
+        Unmatched::BelowRatio { available: 2 }.as_str(),
+        "below_ratio"
+    );
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
+
+    /// Every case is the case of one set or listed once with a reason, over
+    /// random cohorts, with and without an age limit, a second pass, a
+    /// caliper, a score (which scans instead of sweeping) and replacement.
+    #[test]
+    fn every_case_is_in_a_set_or_listed_once(
+        seed in 0_u64..1_000,
+        municipalities in 1_u64..40,
+        age_limit in proptest::option::of(2_u8..6),
+        two_passes: bool,
+        caliper: bool,
+        score: bool,
+        replace: bool,
+    ) {
+        let people = cohort(600, 120, municipalities, seed);
+        let cohort = door_cohort(&people, true, false);
+        let mut options = two_pass_options(seed, caliper, PassSeeds::Replicate);
+        if !two_passes {
+            options.passes.truncate(1);
+        }
+        options.age_limit = age_limit.map(AgeLimit::civil_years);
+        options.score = score.then(|| "parent_year".to_string());
+        if replace {
+            options.controls = ControlReuse::Replace;
+        }
+        let matched = run(&cohort, &options);
+        proptest::prop_assert!(matched.is_ok(), "{:?}", matched.err());
+        let matched = matched.expect("checked");
+        let n_cases = people
+            .iter()
+            .filter(|p| p.exposed && p.first_date.is_some())
+            .count();
+        proptest::prop_assert_eq!(matched.n_focal(), n_cases);
+        proptest::prop_assert_eq!(matched.n_sets() + matched.unmatched().len(), n_cases);
+        let mut seen = vec![false; people.len()];
+        for row in matched
+            .sets()
+            .map(|set| set.focal)
+            .chain(matched.unmatched().iter().map(|unit| unit.row))
+        {
+            proptest::prop_assert!(!seen[row as usize], "row {} twice", row);
+            seen[row as usize] = true;
+        }
+    }
 }

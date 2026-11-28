@@ -6,6 +6,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::types::ConstraintReason;
+
 /// The role of a unit in a matched set.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -44,35 +46,86 @@ impl fmt::Display for Role {
 }
 
 /// Why a focal unit is in no matched set.
+///
+/// For a risk set the reason is read off the counts the matcher keeps of
+/// the case's stratum and birth window, other than the case itself, in the
+/// last pass that tried it: the first stage that left no one (the stratum,
+/// the window, the risk set), and past those the rule that refused most of
+/// the people at risk.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Unmatched {
     /// Outside the common support of the scores.
     Discarded,
-    /// Fewer eligible controls than the ratio needs, none included: none in
-    /// the stratum, none at risk, every one refused by a constraint or
-    /// already drawn.
-    TooFewControls,
+    /// No one else in its exact stratum.
+    NoCandidateInStratum,
+    /// Others in the stratum, none born within the birth window.
+    NoCandidateInBirthWindow,
+    /// Candidates in the window, none at risk on the index date: dead, not
+    /// resident, already a case, entered later, past their
+    /// `comparator_until`, or drawn in an earlier pass.
+    NoneAtRisk,
+    /// Candidates at risk, all refused; the constraint that refused most.
+    Refused(ConstraintReason),
+    /// Candidates at risk, beyond the distance caliper.
+    BeyondCaliper,
+    /// Candidates at risk, already drawn in this pass for an earlier case.
+    UsedUp,
+    /// Eligible controls, fewer than the lowest tier of the ratio.
+    BelowRatio {
+        /// The eligible controls.
+        available: u32,
+    },
     /// The index date is at or past the age limit, so the person is no case;
     /// the person stays a comparator before it.
     OverAgeLimit,
 }
 
 impl Unmatched {
-    /// The reason in words, as `Display` prints it.
+    /// The reason as a `snake_case` key, the same for every value of a
+    /// variant: `"below_ratio"`, `"refused"`.
     #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
-            Self::Discarded => "outside common support",
-            Self::TooFewControls => "too few controls",
-            Self::OverAgeLimit => "over the age limit",
+            Self::Discarded => "discarded",
+            Self::NoCandidateInStratum => "no_candidate_in_stratum",
+            Self::NoCandidateInBirthWindow => "no_candidate_in_birth_window",
+            Self::NoneAtRisk => "none_at_risk",
+            Self::Refused(_) => "refused",
+            Self::BeyondCaliper => "beyond_caliper",
+            Self::UsedUp => "used_up",
+            Self::BelowRatio { .. } => "below_ratio",
+            Self::OverAgeLimit => "over_age_limit",
         }
     }
 }
 
+/// The reason in words, as the summaries print it: "none at risk",
+/// "refused by a caliper", "below ratio". The words do not carry
+/// [`Unmatched::BelowRatio`]'s count, so units of one reason print alike.
 impl fmt::Display for Unmatched {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        let words = match self {
+            Self::Discarded => "outside common support",
+            Self::NoCandidateInStratum => "no candidate in stratum",
+            Self::NoCandidateInBirthWindow => "none in birth window",
+            Self::NoneAtRisk => "none at risk",
+            Self::Refused(reason) => {
+                return match reason {
+                    ConstraintReason::CaliperExceeded => f.write_str("refused by a caliper"),
+                    ConstraintReason::AntiExact => f.write_str("refused by an anti-exact key"),
+                    ConstraintReason::UniqueKeyReused => {
+                        f.write_str("refused by a unique key already drawn")
+                    }
+                    other => write!(f, "refused by {other}"),
+                };
+            }
+            Self::BeyondCaliper => "beyond the distance caliper",
+            Self::UsedUp => "every candidate already drawn",
+            Self::BelowRatio { .. } => "below ratio",
+            Self::OverAgeLimit => "over the age limit",
+        };
+        f.write_str(words)
     }
 }
 
@@ -312,16 +365,18 @@ impl Matched {
 }
 
 impl Matched {
-    /// The unmatched units that `keep` takes, counted by reason, as
-    /// "41 too few controls, 12 over the age limit".
+    /// The unmatched units that `keep` takes, counted by reason, most first,
+    /// as "none at risk 41, below ratio 37".
     fn tally(&self, keep: impl Fn(&UnmatchedUnit) -> bool) -> String {
-        let mut by_reason: BTreeMap<&Unmatched, usize> = BTreeMap::new();
+        let mut by_reason: BTreeMap<String, usize> = BTreeMap::new();
         for unit in self.unmatched.iter().filter(|unit| keep(unit)) {
-            *by_reason.entry(&unit.reason).or_insert(0) += 1;
+            *by_reason.entry(unit.reason.to_string()).or_insert(0) += 1;
         }
-        by_reason
+        let mut counts: Vec<(String, usize)> = by_reason.into_iter().collect();
+        counts.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+        counts
             .iter()
-            .map(|(reason, count)| format!("{count} {reason}"))
+            .map(|(reason, count)| format!("{reason} {count}"))
             .collect::<Vec<_>>()
             .join(", ")
     }

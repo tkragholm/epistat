@@ -6,7 +6,8 @@ use crate::matching::{
     ResidentAtIndexRecord, RoleIndexedRecord, Rounds, SelectionStrategy,
 };
 use crate::role_transition::{
-    DefaultRiskSetPolicy, IdOrder, RiskSetPolicy, TransitionMatchRequest, match_transition_ordered,
+    DefaultRiskSetPolicy, IdOrder, RecordedOutcome, RiskSetPolicy, TransitionMatchRequest,
+    match_transition_recorded,
 };
 use crate::types::reject_invalid;
 use crate::types::{
@@ -633,6 +634,16 @@ where
         S: SelectionStrategy<R> + Clone + Send + Sync,
         P: RiskSetPolicy<R> + Send + Sync,
     {
+        self.run_recorded().map(|recorded| recorded.outcome)
+    }
+
+    /// [`Self::run`], with the reason each case left without controls got
+    /// none, by its position in the cohort.
+    pub(crate) fn run_recorded(self) -> Result<RecordedOutcome, Error>
+    where
+        S: SelectionStrategy<R> + Clone + Send + Sync,
+        P: RiskSetPolicy<R> + Send + Sync,
+    {
         matched_estimand(self.criteria.estimand, "matching")?;
         self.constraints.check()?;
         let cohort = self.mode.cohort;
@@ -642,7 +653,7 @@ where
             self.mode.birth_window_set && self.mode.distance_config.is_some(),
             &self.criteria,
         );
-        reject_invalid(match_transition_ordered(
+        let RecordedOutcome { outcome, unmatched } = match_transition_recorded(
             self.mode.cohort,
             TransitionMatchRequest {
                 criteria: &self.criteria,
@@ -656,7 +667,11 @@ where
                 risk_set_policy: &self.risk_set_policy,
             },
             self.mode.id_order,
-        ))
+        );
+        Ok(RecordedOutcome {
+            outcome: reject_invalid(outcome)?,
+            unmatched,
+        })
     }
 }
 
