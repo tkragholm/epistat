@@ -271,8 +271,8 @@ impl Membership {
 /// reason.
 ///
 /// Every focal unit is accounted for: it is the focal unit of a set or in
-/// [`unmatched`](Self::unmatched). The result holds no labels, only rows of
-/// the caller's columns.
+/// [`unmatched`](Self::unmatched). The result holds no labels; the tables
+/// take the caller's id column when written ([`UnitTable::write_csv`]).
 ///
 /// The weights are those of the effect in the focal units, as `matchit()`
 /// gives them for the ATT: a focal unit weighs 1 and a control the sum over

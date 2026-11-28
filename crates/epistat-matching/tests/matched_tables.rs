@@ -1,11 +1,12 @@
-//! `Matched`'s tables, weights, effective sample sizes and summary, on a
-//! risk set small enough to check by hand.
+//! `Matched`'s tables, weights, effective sample sizes, summary and output,
+//! on a risk set small enough to check by hand.
 
 mod common;
 
 use common::{cohort, door_cohort, two_pass_options};
+use epistat_core::Classify;
 use epistat_matching::risk_set::{self, ControlReuse, Options, PassSeeds, Ratio};
-use epistat_matching::{Col, MatchKind, Matched, RiskSetCohort, Role};
+use epistat_matching::{Col, Error, MatchKind, Matched, RiskSetCohort, Role};
 
 /// Three cases, "a" indexed on day 800, "b" on day 900 and "p3" on day
 /// 1000, and six others, so that with a ratio of up to 2 each case gets two
@@ -218,4 +219,135 @@ fn with_replacement_no_unit_has_a_set() {
     assert!(units.set.iter().all(Option::is_none));
     assert!((0..units.len()).any(|i| units.role[i] == Role::Control
         && matched.sets_of(units.row[i], Role::Control).len() > 1));
+}
+
+#[test]
+fn the_tables_are_written_as_csv_with_the_callers_labels() {
+    let (_, cohort) = small();
+    let matched = risk_set::match_cases(&cohort, &options()).expect("a valid match");
+    let labels = ["a", "b,1", "p\"3", "p4", "p5", "p6", "p7", "p8", "p9"];
+    let mut csv = Vec::new();
+    matched
+        .long_table()
+        .write_csv(&mut csv, &labels)
+        .expect("written");
+    let text = String::from_utf8(csv).expect("utf-8");
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("id,set,role,weight,pass,index_date,later_index_date")
+    );
+    assert!(
+        lines
+            .next()
+            .expect("a row")
+            .starts_with("a,0,case,1,0,1972-03-11,")
+    );
+    assert!(
+        text.contains("\"b,1\"") && text.contains("\"p\"\"3\""),
+        "{text}"
+    );
+    let mut csv = Vec::new();
+    matched
+        .pair_table()
+        .expect("pairs")
+        .write_csv(&mut csv, &labels)
+        .expect("written");
+    let text = String::from_utf8(csv).expect("utf-8");
+    assert_eq!(
+        text.lines().next(),
+        Some("focal,control,set,pass,index_date")
+    );
+    assert_eq!(
+        text.lines().count(),
+        1 + matched.pair_table().expect("pairs").len()
+    );
+}
+
+/// A writer that fails every write.
+struct Broken;
+impl std::io::Write for Broken {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("disk full"))
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::Error::other("disk full"))
+    }
+}
+
+#[test]
+fn too_few_labels_or_a_failing_writer_is_an_error() {
+    let matched = matched();
+    let error = matched
+        .unit_table()
+        .write_csv(Vec::new(), &["a", "b"])
+        .expect_err("too few labels");
+    assert!(matches!(error, Error::TooFewLabels { labels: 2, .. }));
+    assert_eq!(error.code(), "matching.too_few_labels");
+    assert!(matches!(
+        matched.to_outcome(0, &["a"]),
+        Err(Error::TooFewLabels { .. })
+    ));
+
+    let (ids, _) = small();
+    let error = matched
+        .unit_table()
+        .write_csv(Broken, &ids)
+        .expect_err("cannot write");
+    assert_eq!(
+        error,
+        Error::Write {
+            message: "disk full".to_string()
+        }
+    );
+    assert_eq!(error.code(), "matching.write");
+}
+
+#[cfg(feature = "arrow")]
+#[test]
+fn the_tables_become_arrow_record_batches_with_the_label_type() {
+    use arrow_array::{Array, DictionaryArray, Int64Array, StringArray, types::Int32Type};
+    let matched = matched();
+    let labels = vec!["a", "b", "p3", "p4", "p5", "p6", "p7", "p8", "p9"];
+    let text = StringArray::from(labels.clone());
+    let batch = matched
+        .unit_table()
+        .to_record_batch(&text)
+        .expect("a batch");
+    assert_eq!(batch.num_rows(), matched.unit_table().len());
+    let names: Vec<String> = batch
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| f.name().clone())
+        .collect();
+    assert_eq!(names, ["id", "role", "set", "weight", "weight_normalized"]);
+    let numbers = Int64Array::from(vec![10, 20, 30, 40, 50, 60, 70, 80, 90]);
+    let batch = matched
+        .pair_table()
+        .expect("pairs")
+        .to_record_batch(&numbers)
+        .expect("a batch");
+    let focal = batch
+        .column(0)
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .expect("Int64");
+    assert_eq!(focal.value(0), 10);
+    let dictionary: DictionaryArray<Int32Type> = labels.into_iter().collect();
+    let batch = matched
+        .long_table()
+        .to_record_batch(&dictionary)
+        .expect("a batch");
+    assert_eq!(batch.num_columns(), 7);
+    let floats = arrow_array::Float64Array::from(vec![1.0; 9]);
+    assert!(matches!(
+        matched.unit_table().to_record_batch(&floats),
+        Err(Error::WrongType { .. })
+    ));
+    let short = StringArray::from(vec!["a"]);
+    assert!(matches!(
+        matched.unit_table().to_record_batch(&short),
+        Err(Error::TooFewLabels { .. })
+    ));
 }
