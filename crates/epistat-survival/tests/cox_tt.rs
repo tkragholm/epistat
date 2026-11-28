@@ -64,16 +64,22 @@ fn an_identity_transform_is_the_plain_fit() {
     let tt = fit_tt(&data, x.as_ref(), &transforms, &TtOptions::default()).unwrap();
     let plain = fit(&data, x.as_ref(), &CoxOptions::default()).unwrap();
     // The two sum the same terms in another order.
-    for (a, b) in tt.fit.coefficients.iter().zip(&plain.coefficients) {
+    for (a, b) in tt.fit.coefficients().iter().zip(plain.coefficients()) {
         assert!((a.unwrap() - b.unwrap()).abs() < 1e-12, "{a:?} {b:?}");
     }
-    for (a, b) in tt.fit.se.iter().zip(&plain.se) {
+    for (a, b) in tt
+        .fit
+        .se(epistat_core::VarianceKind::ModelBased)
+        .unwrap()
+        .iter()
+        .zip(plain.se(epistat_core::VarianceKind::ModelBased).unwrap())
+    {
         assert!((a.unwrap() - b.unwrap()).abs() < 1e-12);
     }
-    assert_eq!(tt.fit.n_rows, 12);
-    assert_eq!(tt.fit.n_used, 11);
+    assert_eq!(tt.fit.n_rows(), 12);
+    assert_eq!(tt.fit.n_used(), 11);
     assert!(tt.n_expanded > 11);
-    assert!((tt.fit.n_events - plain.n_events).abs() < 1e-12);
+    assert!((tt.fit.n_events() - plain.n_events()).abs() < 1e-12);
 }
 
 #[test]
@@ -153,7 +159,7 @@ fn no_events_gives_the_fit_without_an_expansion() {
     .unwrap();
     assert_eq!(tt.n_expanded, 0);
     assert_eq!(tt.n_risk_sets, 0);
-    assert!(tt.fit.coefficients[0].is_none());
+    assert!(tt.fit.coefficients()[0].is_none());
 }
 
 #[test]

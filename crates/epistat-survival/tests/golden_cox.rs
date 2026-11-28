@@ -30,26 +30,31 @@ fn opts(hash: Fingerprint, values: &[Option<f64>]) -> Fingerprint {
 
 fn hash_fit(fit: &CoxModelFit) -> Fingerprint {
     let mut h = Fingerprint::new();
-    h = opts(h, &fit.coefficients);
-    h = opts(h, &fit.se);
-    h = opts(h, fit.covariance.as_slice());
-    h = match &fit.robust_se {
+    h = opts(h, fit.coefficients());
+    h = opts(h, fit.se(epistat_core::VarianceKind::ModelBased).unwrap());
+    h = opts(
+        h,
+        fit.vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap()
+            .as_slice(),
+    );
+    h = match &fit.se(epistat_core::VarianceKind::Robust).ok() {
         Some(v) => opts(h.u64(1), v),
         None => h.u64(0),
     };
-    h = match &fit.robust_covariance {
+    h = match &fit.vcov(epistat_core::VarianceKind::Robust).ok() {
         Some(v) => opts(h.u64(1), v.as_slice()),
         None => h.u64(0),
     };
-    h = h.option_f64(fit.log_partial_likelihood);
-    h = h.option_f64(fit.null_log_partial_likelihood);
+    h = h.option_f64(fit.log_likelihood());
+    h = h.option_f64(fit.null_log_likelihood());
     h = h
-        .f64(fit.n_events)
-        .u64(fit.n_used as u64)
-        .u64(fit.rank as u64)
-        .u64(u64::try_from(fit.iterations).unwrap())
-        .u64(u64::from(fit.converged));
-    for &c in &fit.monotone_columns {
+        .f64(fit.n_events())
+        .u64(fit.n_used() as u64)
+        .u64(fit.rank() as u64)
+        .u64(u64::try_from(fit.iterations()).unwrap())
+        .u64(u64::from(fit.converged()));
+    for &c in fit.monotone_columns() {
         h = h.u64(c as u64);
     }
     h
@@ -158,9 +163,9 @@ fn run(s: &Sample, case: &Case, ties: Ties) -> (u64, u64) {
     let data = buf.as_data();
     let opts = options(ties);
     let fit = fit(&data, x.as_ref(), &opts).unwrap();
-    assert!(fit.converged, "{}", case.name);
-    assert_eq!(fit.rank, 2, "{}", case.name);
-    let residuals = score_residuals(&data, x.as_ref(), &fit.coefficients, &opts).unwrap();
+    assert!(fit.converged(), "{}", case.name);
+    assert_eq!(fit.rank(), 2, "{}", case.name);
+    let residuals = score_residuals(&data, x.as_ref(), fit.coefficients(), &opts).unwrap();
     // Residuals away from the estimate, with the last column left out.
     let mut other: Vec<Option<f64>> = (0..case.columns).map(|j| Some(0.1 * j as f64)).collect();
     *other.last_mut().unwrap() = None;
@@ -267,7 +272,7 @@ fn diverging_coefficient() {
     for (label, ties) in [("breslow", Ties::Breslow), ("efron", Ties::Efron)] {
         let opts = options(ties);
         let model = fit(&data, x.as_ref(), &opts).unwrap();
-        assert_ne!(model.monotone_columns.len(), 0);
+        assert_ne!(model.monotone_columns().len(), 0);
         let residuals =
             score_residuals(&data, x.as_ref(), &[Some(0.3), Some(-0.2)], &opts).unwrap();
         lines.push((
@@ -306,7 +311,7 @@ fn edge_cases() {
     let buf = builder(&s.is_event, &s.start, &zeros, &s.stop).unwrap();
     let data = buf.as_data();
     let model = fit(&data, x.as_ref(), &opts).unwrap();
-    let residuals = score_residuals(&data, x.as_ref(), &model.coefficients, &opts).unwrap();
+    let residuals = score_residuals(&data, x.as_ref(), model.coefficients(), &opts).unwrap();
     lines.push((
         "no weight".to_string(),
         hash_fit(&model).finish(),
@@ -326,7 +331,7 @@ fn edge_cases() {
     let buf = builder(&s.is_event, &s.start, &weight, &s.stop).unwrap();
     let data = buf.as_data();
     let model = fit(&data, x.as_ref(), &opts).unwrap();
-    let residuals = score_residuals(&data, x.as_ref(), &model.coefficients, &opts).unwrap();
+    let residuals = score_residuals(&data, x.as_ref(), model.coefficients(), &opts).unwrap();
     lines.push((
         "empty cluster".to_string(),
         hash_fit(&model).finish(),

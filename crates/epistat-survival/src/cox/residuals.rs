@@ -563,12 +563,16 @@ pub(crate) fn prepare(
 /// The residuals of a Cox fit.
 ///
 /// `data`, `x` and `opts.cox` are those the fit was made with, and `fit` is its
-/// result. The residuals are those of the coefficients in `fit`. See the
-/// module documentation for the kinds, `weighted` and `collapse`.
+/// result, which is checked: the fit records the data, the design and the
+/// options it was made with. The residuals are those of the coefficients in
+/// `fit`. See the module documentation for the kinds, `weighted` and
+/// `collapse`.
 ///
 /// # Errors
 ///
-/// An input error for the invalid input of [`fit`](super::fit), for a fit
+/// An input error when `data`, `x` or the ties, tie rule or cause of
+/// `opts.cox` are not those of the fit, for a Fine-Gray fit, for the invalid
+/// input of [`fit`](super::fit), for a fit
 /// whose coefficients or covariance matrix do not have the shape of `x`, for a
 /// fit without a coefficient, for ties other than Breslow and Efron, for
 /// `collapse` of the Schoenfeld kinds, for `collapse` by cluster or id on data
@@ -576,6 +580,17 @@ pub(crate) fn prepare(
 /// the deviance kind, and for coefficients at which a risk score or the
 /// denominator of a term of the partial likelihood is not finite and positive.
 pub fn residuals(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    fit: &CoxModelFit,
+    opts: &ResidualOptions,
+) -> Result<CoxResiduals> {
+    fit.check_input(data, x, Some(&opts.cox))?;
+    residuals_trusted(data, x, fit, opts)
+}
+
+/// [`residuals`] for a fit a step of the crate made on these data.
+pub(crate) fn residuals_trusted(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     fit: &CoxModelFit,

@@ -148,10 +148,13 @@ impl Hash {
     }
 
     fn fit(&mut self, fit: &CoxModelFit) {
-        self.options(&fit.coefficients);
-        self.options(&fit.se);
-        self.covariance(&fit.covariance);
-        match (&fit.robust_se, &fit.robust_covariance) {
+        self.options(fit.coefficients());
+        self.options(fit.se(epistat_core::VarianceKind::ModelBased).unwrap());
+        self.covariance(fit.vcov(epistat_core::VarianceKind::ModelBased).unwrap());
+        match (
+            &fit.se(epistat_core::VarianceKind::Robust).ok(),
+            &fit.vcov(epistat_core::VarianceKind::Robust).ok(),
+        ) {
             (Some(se), Some(covariance)) => {
                 self.word(1);
                 self.options(se);
@@ -159,9 +162,9 @@ impl Hash {
             }
             _ => self.word(0),
         }
-        self.o(fit.log_partial_likelihood);
-        self.o(fit.null_log_partial_likelihood);
-        let tests = &fit.tests;
+        self.o(fit.log_likelihood());
+        self.o(fit.null_log_likelihood());
+        let tests = &fit.tests();
         for test in [
             tests.wald,
             tests.robust_wald,
@@ -171,14 +174,14 @@ impl Hash {
         ] {
             self.test(test);
         }
-        self.o(Some(fit.n_events));
-        self.n(fit.n_rows);
-        self.n(fit.n_used);
-        self.n(fit.rank);
-        self.n(fit.iterations);
-        self.word(u64::from(fit.converged));
-        self.n(fit.monotone_columns.len());
-        for column in &fit.monotone_columns {
+        self.o(Some(fit.n_events()));
+        self.n(fit.n_rows());
+        self.n(fit.n_used());
+        self.n(fit.rank());
+        self.n(fit.iterations());
+        self.word(u64::from(fit.converged()));
+        self.n(fit.monotone_columns().len());
+        for column in fit.monotone_columns() {
             self.n(*column);
         }
     }
@@ -263,7 +266,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     let within = discordant(&f);
     let mut out = Vec::new();
     let mut record = |name: &'static str, fit: &CoxModelFit| {
-        assert!(fit.converged, "{name} converges");
+        assert!(fit.converged(), "{name} converges");
         let mut h = Hash::new();
         h.fit(fit);
         out.push((name, h.finish()));

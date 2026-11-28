@@ -257,18 +257,17 @@ fn predictions_match_r() {
             },
             ..CoxOptions::default()
         };
-        let mut model = fit(&data, x.as_ref(), &opts).unwrap();
         // The fit is R's, so what is compared is the prediction.
-        model.coefficients = r.coefficients.iter().copied().map(Some).collect();
-        model.covariance = flatten(&r.naive_var);
-        model.robust_covariance = r.robust.then(|| flatten(&r.var));
+        let model = fit(&data, x.as_ref(), &opts)
+            .unwrap()
+            .with_estimate(
+                r.coefficients.iter().copied().map(Some).collect(),
+                flatten(&r.naive_var),
+                r.robust.then(|| flatten(&r.var)),
+            )
+            .unwrap();
         assert_eq!(r.cluster, r.robust);
-        let fitted = FittedModel {
-            data: &data,
-            x: x.as_ref(),
-            fit: &model,
-            options: &opts,
-        };
+        let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
 
         // The bounds.
         let t_max = r.basehaz.strata.iter().copied().max().unwrap() as f64;

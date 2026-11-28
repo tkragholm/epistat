@@ -80,12 +80,23 @@ fn fit_tt_is_the_same_on_every_pool() {
         assert_same_on_pools(&POOLS, || {
             let r = fit_tt(&data, x.as_ref(), &transforms, &opts).unwrap();
             let f = r.fit;
-            let mut out: Vec<f64> = f.coefficients.iter().map(|c| c.unwrap()).collect();
-            out.extend(f.se.iter().map(|c| c.unwrap()));
-            out.extend(f.robust_se.unwrap().iter().map(|c| c.unwrap()));
+            let mut out: Vec<f64> = f.coefficients().iter().map(|c| c.unwrap()).collect();
+            out.extend(
+                f.se(epistat_core::VarianceKind::ModelBased)
+                    .unwrap()
+                    .iter()
+                    .map(|c| c.unwrap()),
+            );
+            out.extend(
+                f.se(epistat_core::VarianceKind::Robust)
+                    .ok()
+                    .unwrap()
+                    .iter()
+                    .map(|c| c.unwrap()),
+            );
             out.extend([
-                f.log_partial_likelihood.unwrap(),
-                f64::from(u32::try_from(f.iterations).unwrap()),
+                f.log_likelihood().unwrap(),
+                f64::from(u32::try_from(f.iterations()).unwrap()),
                 r.n_expanded as f64,
             ]);
             out

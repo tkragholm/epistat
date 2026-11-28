@@ -227,19 +227,20 @@ fn probabilities(
 ) -> Mat<f64> {
     let opts = CoxOptions::default();
     let mut model = fit(data, x.as_ref(), &opts).unwrap();
-    model.coefficients = coefficients.iter().copied().map(Some).collect();
-    model.covariance = epistat_survival::Covariance::new(
-        coefficients.len(),
-        vec![None; coefficients.len() * coefficients.len()],
-    )
-    .unwrap();
-    model.robust_covariance = None;
-    let fitted = FittedModel {
-        data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let new_coefficients: Vec<Option<f64>> = coefficients.iter().copied().map(Some).collect();
+    model = model
+        .clone()
+        .with_estimate(
+            new_coefficients,
+            epistat_survival::Covariance::new(
+                coefficients.len(),
+                vec![None; coefficients.len() * coefficients.len()],
+            )
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+    let fitted = FittedModel::new(&model, data, x.as_ref()).unwrap();
     let sopts = CoxSurvfitOptions {
         se_fit: false,
         ..CoxSurvfitOptions::default()

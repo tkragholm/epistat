@@ -163,15 +163,35 @@ fn null_cox_matches_r() {
         };
 
         // The fit.
-        assert_eq!(model.coefficients.len() + model.se.len(), 0);
-        assert_eq!(model.covariance.dim(), 0);
-        assert_eq!(model.robust_covariance.is_some(), r.cluster, "{name}");
-        assert_eq!(model.rank, 0);
-        assert_eq!(model.iterations, 0);
-        assert!(model.converged);
-        assert!(model.tests.wald.is_none() && model.tests.score.is_none());
-        assert!(model.tests.likelihood_ratio.is_none() && model.tests.robust_wald.is_none());
-        assert_eq!(model.n_rows, r.n, "{name}: n");
+        assert_eq!(
+            model.coefficients().len()
+                + model
+                    .se(epistat_core::VarianceKind::ModelBased)
+                    .unwrap()
+                    .len(),
+            0
+        );
+        assert_eq!(
+            model
+                .vcov(epistat_core::VarianceKind::ModelBased)
+                .unwrap()
+                .dim(),
+            0
+        );
+        assert_eq!(
+            model
+                .vcov(epistat_core::VarianceKind::Robust)
+                .ok()
+                .is_some(),
+            r.cluster,
+            "{name}"
+        );
+        assert_eq!(model.rank(), 0);
+        assert_eq!(model.iterations(), 0);
+        assert!(model.converged());
+        assert!(model.tests().wald.is_none() && model.tests().score.is_none());
+        assert!(model.tests().likelihood_ratio.is_none() && model.tests().robust_wald.is_none());
+        assert_eq!(model.n_rows(), r.n, "{name}: n");
         // R counts the events, the fit sums their case weights.
         let counted = r.event.iter().filter(|&&e| e == 1).count() as f64;
         assert!((r.nevent - counted).abs() < 0.5, "{name}: nevent of R");
@@ -180,22 +200,17 @@ fn null_cox_matches_r() {
             .map(|i| if r.weights { r.weight[i] } else { 1.0 })
             .sum();
         assert!(
-            (model.n_events - summed).abs() <= 8.0 * eps * summed,
+            (model.n_events() - summed).abs() <= 8.0 * eps * summed,
             "{name}: events"
         );
-        let ll = model.log_partial_likelihood.unwrap();
-        assert_eq!(model.null_log_partial_likelihood, Some(ll));
+        let ll = model.log_likelihood().unwrap();
+        assert_eq!(model.null_log_likelihood(), Some(ll));
         note(
             "loglik",
             worst_deviation(&[ll], &[r.loglik], b_ll, 1.0, NanRule::Finite),
         );
 
-        let fitted = FittedModel {
-            data: &data,
-            x: x.as_ref(),
-            fit: &model,
-            options: &opts,
-        };
+        let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
 
         // basehaz at the means, which for a model without covariates is the
         // mean offset.

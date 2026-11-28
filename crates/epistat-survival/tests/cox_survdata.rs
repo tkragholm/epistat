@@ -97,12 +97,18 @@ fn every_combination_of_columns_fits() {
                     let data = builder.build().unwrap();
                     let opts = CoxOptions { ties, ..no_fix() };
                     let model = fit(&data, x.as_ref(), &opts).unwrap();
-                    assert!(model.converged && model.coefficients[2].is_none());
-                    assert_eq!(model.n_rows, n);
-                    assert_eq!(model.n_used, data.n_used());
-                    assert_eq!(model.robust_covariance.is_some(), grouped);
+                    assert!(model.converged() && model.coefficients()[2].is_none());
+                    assert_eq!(model.n_rows(), n);
+                    assert_eq!(model.n_used(), data.n_used());
+                    assert_eq!(
+                        model
+                            .vcov(epistat_core::VarianceKind::Robust)
+                            .ok()
+                            .is_some(),
+                        grouped
+                    );
                     let residuals =
-                        score_residuals(&data, x.as_ref(), &model.coefficients, &opts).unwrap();
+                        score_residuals(&data, x.as_ref(), model.coefficients(), &opts).unwrap();
                     assert_eq!(residuals.len(), 3);
                     assert!(residuals[2].is_none());
                     for column in residuals.iter().flatten() {
@@ -127,7 +133,7 @@ fn rows_of_weight_zero_are_counted_and_not_fitted() {
     let model = fit(&data, x.as_ref(), &no_fix()).unwrap();
     let positive = s.weight.iter().filter(|&&w| w > 0.0).count();
     assert!(positive < n);
-    assert_eq!((model.n_rows, model.n_used), (n, positive));
+    assert_eq!((model.n_rows(), model.n_used()), (n, positive));
 }
 
 #[test]
@@ -231,11 +237,8 @@ fn the_design_must_fit_the_data() {
     // A design without columns is the null model, as coxph(~ 1); a coefficient
     // given for it is still the wrong length.
     let null = fit(&data, empty.as_ref(), &no_fix()).unwrap();
-    assert!(null.coefficients.is_empty() && null.rank == 0);
-    assert_eq!(
-        null.log_partial_likelihood,
-        null.null_log_partial_likelihood
-    );
+    assert!(null.coefficients().is_empty() && null.rank() == 0);
+    assert_eq!(null.log_likelihood(), null.null_log_likelihood());
     assert!(matches!(
         score_residuals(&data, empty.as_ref(), &[Some(0.0)], &no_fix()),
         Err(ref e) if e.kind() == ErrorKind::Input
@@ -264,15 +267,21 @@ fn sparse_cluster_codes_change_only_the_order_of_a_sum() {
     let a = fit(&dense, x.as_ref(), &no_fix()).unwrap();
     let b = fit(&spread, x.as_ref(), &no_fix()).unwrap();
     assert_eq!(
-        format!("{:?}", a.coefficients),
-        format!("{:?}", b.coefficients)
+        format!("{:?}", a.coefficients()),
+        format!("{:?}", b.coefficients())
     );
     for (u, v) in a
-        .robust_covariance
+        .vcov(epistat_core::VarianceKind::Robust)
+        .ok()
         .unwrap()
         .as_slice()
         .iter()
-        .zip(b.robust_covariance.unwrap().as_slice())
+        .zip(
+            b.vcov(epistat_core::VarianceKind::Robust)
+                .ok()
+                .unwrap()
+                .as_slice(),
+        )
     {
         let (u, v) = (u.unwrap(), v.unwrap());
         assert!((u - v).abs() <= 1e-12 * u.abs().max(v.abs()));

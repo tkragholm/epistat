@@ -393,6 +393,7 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use rayon::prelude::*;
 
+use super::fitted::{CoxModel, Record, RecordedOptions};
 use super::sweep::{BLOCK_ROWS, Block, Moments, RiskSets, Sums, terms};
 use super::{Ties, moments};
 use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
@@ -410,52 +411,67 @@ const EPS: f64 = 1e-9;
 /// element, `.Machine$double.eps^0.75`, which is `2^-39`.
 const TOLER_CHOL: f64 = 1.818_989_403_545_856_5e-12;
 
-/// One Cox fit on a design matrix. See [`fit`] for when entries are `None`.
+/// One Cox fit on a design matrix, or the Fine-Gray fit, which has the same
+/// parts. See [`fit`] for when entries are `None`.
+///
+/// The parts are read through methods: the fit is taken back by
+/// [`residuals`](fn@super::residuals), [`zph`](fn@super::zph),
+/// [`anova`](fn@super::anova) and [`FittedModel::new`](super::FittedModel::new),
+/// which rely on it being what [`fit`] returned for the data and design they
+/// are given, and a caller cannot edit it. [`vcov`](Self::vcov) and
+/// [`se`](Self::se) give the covariance and standard errors of either kind,
+/// [`variance_used`](Self::variance_used) the kind reported by default, and
+/// the [`Tidy`](epistat_core::Tidy) implementation the table of hazard
+/// ratios.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CoxModelFit {
     /// One coefficient per column of the design, `None` for an aliased column
     /// and for every column when the fit is degenerate or a coefficient
     /// diverges.
-    pub coefficients: Vec<Option<f64>>,
+    pub(crate) coefficients: Vec<Option<f64>>,
     /// The model-based standard errors, `None` where the coefficient is.
-    pub se: Vec<Option<f64>>,
+    pub(crate) se: Vec<Option<f64>>,
     /// The model-based covariance matrix of the coefficients, `p` by `p` on
     /// the scale of the columns given. An entry is `None` where its row or
     /// its column is a coefficient that is `None`.
-    pub covariance: Covariance,
+    pub(crate) covariance: Covariance,
     /// Standard errors from the cluster-robust variance. `None` when no
     /// cluster was given or there are fewer than two clusters.
-    pub robust_se: Option<Vec<Option<f64>>>,
+    pub(crate) robust_se: Option<Vec<Option<f64>>>,
     /// The cluster-robust covariance matrix, laid out as `covariance`. `None`
     /// exactly when `robust_se` is, and with every entry `None`
     /// when clusters were given and the fit has no robust variance.
-    pub robust_covariance: Option<Covariance>,
+    pub(crate) robust_covariance: Option<Covariance>,
     /// The log partial likelihood at the estimate, `None` when there is no
     /// estimate.
-    pub log_partial_likelihood: Option<f64>,
+    pub(crate) log_partial_likelihood: Option<f64>,
     /// The log partial likelihood at zero, `None` when it is not finite or
     /// there are no events.
-    pub null_log_partial_likelihood: Option<f64>,
+    pub(crate) null_log_partial_likelihood: Option<f64>,
     /// The tests that the coefficients equal the starting coefficients, zero
     /// unless `CoxOptions::start` says otherwise.
-    pub tests: CoxTests,
+    pub(crate) tests: CoxTests,
     /// The summed weight of the events among the rows fitted.
-    pub n_events: f64,
+    pub(crate) n_events: f64,
     /// The rows of the input, every row, as `n` of a `coxph` fit does.
-    pub n_rows: usize,
+    pub(crate) n_rows: usize,
     /// The rows fitted: those with a weight above zero.
-    pub n_used: usize,
+    pub(crate) n_used: usize,
     /// The columns that are not aliased, 0 when there is no estimate.
-    pub rank: usize,
+    pub(crate) rank: usize,
     /// The trial points computed, as `iter` in a `coxph` fit.
-    pub iterations: usize,
+    pub(crate) iterations: usize,
     /// Whether the log partial likelihood stopped changing within the
     /// iteration limit.
-    pub converged: bool,
+    pub(crate) converged: bool,
     /// The columns whose coefficient diverges, which `coxph` warns about as
     /// possibly infinite. Empty when none do.
-    pub monotone_columns: Vec<usize>,
+    pub(crate) monotone_columns: Vec<usize>,
+    /// The names of the design's columns, given by `with_names`.
+    pub(crate) names: Option<Vec<String>>,
+    /// What the fit was made on, for the calls that take it back.
+    pub(crate) record: Record,
 }
 
 /// A chi-square test: the statistic, its degrees of freedom and the upper tail
@@ -537,6 +553,8 @@ impl CoxModelFit {
             iterations: 0,
             converged: false,
             monotone_columns: Vec::new(),
+            names: None,
+            record: Record::unrecorded(),
         })
     }
 }
@@ -781,6 +799,16 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &CoxOptions) -> Result
     let mut fit = with_input(data, x, opts, fit_checked)??;
     fit.n_rows = data.n_rows();
     fit.n_used = data.n_used();
+    fit.record = Record::of(
+        CoxModel::Cox,
+        data,
+        x,
+        RecordedOptions {
+            ties: opts.ties,
+            timefix: opts.timefix,
+            cause: opts.cause,
+        },
+    );
     Ok(fit)
 }
 
@@ -1950,6 +1978,8 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
             iterations: 0,
             converged: true,
             monotone_columns: Vec::new(),
+            names: None,
+            record: Record::unrecorded(),
         });
     }
     let initial_loglik = start.loglik;
@@ -2176,6 +2206,8 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         iterations,
         converged,
         monotone_columns,
+        names: None,
+        record: Record::unrecorded(),
     })
 }
 

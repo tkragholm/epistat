@@ -108,37 +108,58 @@ fn fine_gray_rows() {
 
 /// Every number of a fit, with an absent one as a marker.
 fn fit_bits(fit: &CoxModelFit) -> Vec<f64> {
-    let mut out: Vec<f64> = fit.coefficients.iter().copied().map(absent).collect();
-    out.extend(fit.se.iter().copied().map(absent));
-    out.extend(fit.covariance.as_slice().iter().copied().map(absent));
-    out.extend(fit.robust_se.iter().flatten().copied().map(absent));
+    let mut out: Vec<f64> = fit.coefficients().iter().copied().map(absent).collect();
     out.extend(
-        fit.robust_covariance
+        fit.se(epistat_core::VarianceKind::ModelBased)
+            .unwrap()
             .iter()
+            .copied()
+            .map(absent),
+    );
+    out.extend(
+        fit.vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap()
+            .as_slice()
+            .iter()
+            .copied()
+            .map(absent),
+    );
+    out.extend(
+        fit.se(epistat_core::VarianceKind::Robust)
+            .ok()
+            .into_iter()
+            .flatten()
+            .copied()
+            .map(absent),
+    );
+    out.extend(
+        fit.vcov(epistat_core::VarianceKind::Robust)
+            .ok()
+            .into_iter()
             .flat_map(epistat_survival::Covariance::as_slice)
             .copied()
             .map(absent),
     );
-    for value in [fit.log_partial_likelihood, fit.null_log_partial_likelihood] {
+    for value in [fit.log_likelihood(), fit.null_log_likelihood()] {
         out.push(absent(value));
     }
     for test in [
-        fit.tests.wald,
-        fit.tests.robust_wald,
-        fit.tests.score,
-        fit.tests.robust_score,
-        fit.tests.likelihood_ratio,
+        fit.tests().wald,
+        fit.tests().robust_wald,
+        fit.tests().score,
+        fit.tests().robust_score,
+        fit.tests().likelihood_ratio,
     ] {
         out.push(absent(test.map(|t| t.statistic)));
         out.push(absent(test.map(|t| t.p_value)));
     }
     out.extend([
-        fit.n_events,
-        fit.n_rows as f64,
-        fit.n_used as f64,
-        fit.rank as f64,
-        f64::from(u32::try_from(fit.iterations).unwrap()),
-        f64::from(u8::from(fit.converged)),
+        fit.n_events(),
+        fit.n_rows() as f64,
+        fit.n_used() as f64,
+        fit.rank() as f64,
+        f64::from(u32::try_from(fit.iterations()).unwrap()),
+        f64::from(u8::from(fit.converged())),
     ]);
     out
 }
@@ -168,7 +189,7 @@ fn fine_gray_fit_all_options() {
                     },
                 )
                 .unwrap();
-                assert!(fit.converged && fit.rank == 4);
+                assert!(fit.converged() && fit.rank() == 4);
                 fit_bits(&fit)
             });
         }

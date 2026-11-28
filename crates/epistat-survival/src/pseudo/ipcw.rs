@@ -218,12 +218,7 @@ pub fn pseudo_ipcw(
             iterations: model.iterations as usize,
         });
     }
-    let fitted = FittedModel {
-        data: &cdata,
-        x: censoring,
-        fit: &model,
-        options: &copts,
-    };
+    let fitted = FittedModel::trusted(&cdata, censoring, &model, copts.clone());
     let last_time = stop.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let k = times.len();
     let mut values = vec![0.0f64; n * k];

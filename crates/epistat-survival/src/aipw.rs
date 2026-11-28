@@ -428,12 +428,7 @@ fn cox_model(
     let beta = coefficients(&fit, what)?;
     let zero = vec![0.0; x.ncols()];
     let base = basehaz(
-        &FittedModel {
-            data,
-            x,
-            fit: &fit,
-            options: &options,
-        },
+        &FittedModel::trusted(data, x, &fit, options.clone()),
         &BaselineOptions {
             centring: Centring::Given(zero.clone()),
             hazard: Some(CoxHazardType::Breslow),

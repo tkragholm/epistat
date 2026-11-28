@@ -90,9 +90,10 @@ fn the_attributable_fraction_function_matches_afcoxph() {
         };
         let model = fit(&data, x.as_ref(), &options).unwrap();
         for (j, b) in c.coef.iter().enumerate() {
-            let got = model.coefficients[j].unwrap();
+            let got = model.coefficients()[j].unwrap();
             assert!(
-                (got - b).abs() <= 1e-8 * model.se[j].unwrap(),
+                (got - b).abs()
+                    <= 1e-8 * model.se(epistat_core::VarianceKind::ModelBased).unwrap()[j].unwrap(),
                 "{}",
                 c.label
             );

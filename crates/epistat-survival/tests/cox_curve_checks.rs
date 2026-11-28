@@ -17,10 +17,14 @@ use epistat_survival::cox::predict::{
 use epistat_survival::cox::{CoxModelFit, CoxOptions, Ties, fit};
 use epistat_survival::{Covariance, SurvData};
 
-fn with_coefficients(mut model: CoxModelFit, beta: &[f64], variance: &[f64]) -> CoxModelFit {
-    model.coefficients = beta.iter().copied().map(Some).collect();
-    model.covariance = Covariance::from_values(beta.len(), variance).unwrap();
+fn with_coefficients(model: CoxModelFit, beta: &[f64], variance: &[f64]) -> CoxModelFit {
     model
+        .with_estimate(
+            beta.iter().copied().map(Some).collect(),
+            Covariance::from_values(beta.len(), variance).unwrap(),
+            None,
+        )
+        .unwrap()
 }
 
 fn kp() -> CoxSurvfitOptions {
@@ -42,12 +46,7 @@ fn zero_coefficients_give_kaplan_meier() {
     let x = Mat::from_fn(10, 1, |i, _| (i as f64 * 0.37).sin());
     let opts = CoxOptions::default();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.0], &[0.0]);
-    let fitted = FittedModel {
-        data: &data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let new_x = Mat::from_fn(1, 1, |_, _| 0.7);
     let new = NewData::new(new_x.as_ref());
     let c = survfit(
@@ -98,12 +97,7 @@ fn tied_increment_solves_the_estimating_equation() {
     let data = SurvData::builder(&stop, &status).build().unwrap();
     let opts = CoxOptions::default();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[1.0], &[1.0]);
-    let fitted = FittedModel {
-        data: &data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     // The curve of a row with risk 1 relative to the centre.
     let centre = epistat_survival::cox::predict::reference_means(
         &fitted,
@@ -152,12 +146,7 @@ fn constant_path_equals_the_curve() {
         &[0.4, -0.3],
         &[0.04, 0.01, 0.01, 0.05],
     );
-    let fitted = FittedModel {
-        data: &data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let new_x = Mat::from_fn(1, 2, |_, j| [0.6, 1.1][j]);
     let mut new = NewData::new(new_x.as_ref());
     new.stratum = Some(&[1]);
@@ -219,12 +208,7 @@ fn start_time_restarts_the_curve() {
     let x = Mat::from_fn(n, 1, |i, _| ((i * 3) % 7) as f64 / 3.0);
     let opts = CoxOptions::default();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.5], &[0.02]);
-    let fitted = FittedModel {
-        data: &data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let new_x = Mat::from_fn(1, 1, |_, _| 0.8);
     let new = NewData::new(new_x.as_ref());
     let full = survfit(&fitted, &new, &CoxSurvfitOptions::default()).unwrap();
@@ -258,12 +242,7 @@ fn refusals() {
     let x = Mat::from_fn(4, 1, |i, _| i as f64);
     let opts = CoxOptions::default();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.1], &[0.2]);
-    let fitted = FittedModel {
-        data: &data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let new = NewData::new(x.as_ref().subrows(0, 1));
     let bad = |o: CoxSurvfitOptions| survfit(&fitted, &new, &o).map(|_| ());
     // The hazard form has no meaning for the product-limit curve.

@@ -1,0 +1,539 @@
+//! What a Cox or Fine-Gray fit hands out: its read-only parts, the
+//! covariance of either kind, the coefficient table, and the record of the
+//! data and options it was fitted on, which a call that takes the fit back
+//! checks.
+
+use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_linalg::MatRef;
+
+use super::Ties;
+use super::design::{CoxModelFit, CoxOptions, CoxTests};
+use crate::error::{Error, Result};
+use crate::surv::SurvData;
+use crate::timefix::TimeFix;
+
+/// The model a [`CoxModelFit`] is a fit of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CoxModel {
+    /// The Cox model of [`fit`](super::fit), for one event code or one cause.
+    Cox,
+    /// The Fine-Gray model of [`fine_gray::fit`](crate::fine_gray::fit) for a
+    /// cause: its coefficients are log subdistribution hazard ratios, and it
+    /// has no baseline hazard of the cause-specific kind.
+    FineGray {
+        /// The cause of interest.
+        cause: u32,
+    },
+}
+
+/// What a fit records of its input, so that a later call that takes the fit
+/// and the data again can check that they belong together.
+///
+/// Two fits compare equal, and print alike, whatever their records: the
+/// record is about where a fit came from, and equal estimates from data that
+/// differ only in a column the fit does not read are the same fit.
+#[derive(Clone)]
+pub(crate) struct Record {
+    pub(crate) model: CoxModel,
+    /// The options that decide the model besides the data: the ties, the
+    /// tie rule of the times and the event code. `None` for a fit made by a
+    /// step of another estimator, which no caller passes back.
+    pub(crate) options: Option<RecordedOptions>,
+    /// The fingerprint of the data columns and of the design.
+    pub(crate) data: u64,
+    pub(crate) design: u64,
+    pub(crate) columns: usize,
+}
+
+impl PartialEq for Record {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for Record {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Record")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RecordedOptions {
+    pub(crate) ties: Ties,
+    pub(crate) timefix: TimeFix,
+    pub(crate) cause: Option<u32>,
+}
+
+impl Record {
+    /// The record of a fit no caller passes back, which every check refuses.
+    pub(crate) const fn unrecorded() -> Self {
+        Self {
+            model: CoxModel::Cox,
+            options: None,
+            data: 0,
+            design: 0,
+            columns: 0,
+        }
+    }
+
+    /// The record of a fit of `model` on `data` and `x` with `options`.
+    pub(crate) fn of(
+        model: CoxModel,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        options: RecordedOptions,
+    ) -> Self {
+        Self {
+            model,
+            options: Some(options),
+            data: fingerprint_data(data),
+            design: fingerprint_design(x),
+            columns: x.ncols(),
+        }
+    }
+}
+
+/// FNV-1a over 64-bit words, in a fixed order.
+struct Fnv(u64);
+
+impl Fnv {
+    const fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+
+    fn word(&mut self, w: u64) {
+        for byte in w.to_le_bytes() {
+            self.0 ^= u64::from(byte);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    fn floats(&mut self, values: Option<&[f64]>) {
+        match values {
+            None => self.word(u64::MAX),
+            Some(values) => {
+                self.word(values.len() as u64);
+                for v in values {
+                    self.word(v.to_bits());
+                }
+            }
+        }
+    }
+
+    fn codes(&mut self, values: Option<&[u32]>) {
+        match values {
+            None => self.word(u64::MAX),
+            Some(values) => {
+                self.word(values.len() as u64);
+                for &v in values {
+                    self.word(u64::from(v));
+                }
+            }
+        }
+    }
+}
+
+/// The fingerprint of the columns of `data` that decide the estimate and the
+/// baseline hazard, as given, before any tie rule: the times, the status, the
+/// weights, the offset and the strata. The cluster and id columns decide only
+/// a robust variance or how residuals are summed, and a call that takes the
+/// fit back may add them.
+fn fingerprint_data(data: &SurvData<'_>) -> u64 {
+    let surv = data.followup();
+    let mut h = Fnv::new();
+    h.floats(surv.start());
+    h.floats(Some(surv.stop()));
+    h.word(surv.status().len() as u64);
+    for &s in surv.status() {
+        h.word(u64::from(s.unsigned_abs()));
+    }
+    h.word(u64::from(surv.n_codes()));
+    h.floats(data.weight());
+    h.floats(data.offset());
+    h.codes(data.stratum());
+    h.0
+}
+
+/// The fingerprint of a design matrix, column by column.
+fn fingerprint_design(x: MatRef<'_, f64>) -> u64 {
+    let mut h = Fnv::new();
+    h.word(x.nrows() as u64);
+    h.word(x.ncols() as u64);
+    for j in 0..x.ncols() {
+        for i in 0..x.nrows() {
+            h.word(x[(i, j)].to_bits());
+        }
+    }
+    h.0
+}
+
+impl CoxModelFit {
+    /// One coefficient per column of the design, on the log scale, `None` for
+    /// an aliased column and for every column when the fit is degenerate or
+    /// a coefficient diverges.
+    #[must_use]
+    pub fn coefficients(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
+    /// The covariance of the coefficients of `kind`: the inverse
+    /// information for [`VarianceKind::ModelBased`], `vcov(fit)` with
+    /// `robust = FALSE`, and the cluster-robust sandwich for
+    /// [`VarianceKind::Robust`]. An entry is `None` where its row or column
+    /// is a coefficient that is `None`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for the robust covariance of a fit that has none: a
+    /// Cox fit without a cluster column, or a fit with exact ties.
+    pub fn vcov(&self, kind: VarianceKind) -> Result<&Covariance> {
+        match kind {
+            VarianceKind::Robust => self.robust_covariance.as_ref().ok_or_else(no_robust),
+            _ => Ok(&self.covariance),
+        }
+    }
+
+    /// The standard errors of `kind`, the square roots of the diagonal of
+    /// [`vcov`](Self::vcov), `None` where the coefficient is.
+    ///
+    /// # Errors
+    ///
+    /// As [`vcov`](Self::vcov).
+    pub fn se(&self, kind: VarianceKind) -> Result<&[Option<f64>]> {
+        match kind {
+            VarianceKind::Robust => self.robust_se.as_deref().ok_or_else(no_robust),
+            _ => Ok(&self.se),
+        }
+    }
+
+    /// The coefficient table at `level` with the standard errors of
+    /// `variance`, [`Tidy::coefficients`], which the getter
+    /// [`coefficients`](Self::coefficients) of the estimates shadows in a
+    /// method call. [`Tidy::tidy`] gives it at 95% with the default variance.
+    ///
+    /// # Errors
+    ///
+    /// As [`vcov`](Self::vcov).
+    pub fn coefficient_table(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
+        Tidy::coefficients(self, level, variance)
+    }
+
+    /// Whether the fit has a robust covariance.
+    #[must_use]
+    pub fn has_robust(&self) -> bool {
+        self.robust_covariance.is_some()
+    }
+
+    /// The variance this fit reports by default, the one R prints as
+    /// `se(coef)`: the robust covariance for a Cox fit with clusters and for
+    /// every Fine-Gray fit, as `coxph` with `cluster()` and `cmprsk::crr`, and
+    /// the model-based covariance otherwise.
+    #[must_use]
+    pub fn variance_used(&self) -> VarianceKind {
+        if self.has_robust() {
+            VarianceKind::Robust
+        } else {
+            VarianceKind::ModelBased
+        }
+    }
+
+    /// The model this is a fit of.
+    #[must_use]
+    pub fn model(&self) -> CoxModel {
+        self.record.model
+    }
+
+    /// The names of the columns of the design, `x0, x1, ..` unless
+    /// [`with_names`](Self::with_names) gave others.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        self.names
+            .clone()
+            .unwrap_or_else(|| Coefficients::positional_names(self.coefficients.len()))
+    }
+
+    /// The same fit with names for the columns of the design, which the
+    /// coefficient table reports.
+    ///
+    /// # Errors
+    ///
+    /// An input error when there is not one name per column.
+    pub fn with_names<S: Into<String>>(
+        mut self,
+        names: impl IntoIterator<Item = S>,
+    ) -> Result<Self> {
+        let names: Vec<String> = names.into_iter().map(Into::into).collect();
+        crate::check::check_lengths(&[
+            ("coefficients", self.coefficients.len()),
+            ("names", names.len()),
+        ])?;
+        self.names = Some(names);
+        Ok(self)
+    }
+
+    /// The same fit with another estimate: `coefficients`, their model-based
+    /// `covariance` and, where given, their `robust` covariance, as an
+    /// external fit such as R's gives them,
+    /// for comparing what follows from an estimate (predictions, curves,
+    /// standardised risks) apart from the fit that found it.
+    ///
+    /// The fit keeps its record of the data and design. What belonged to its
+    /// own estimate goes: the log likelihood at the estimate, the tests and
+    /// the divergent columns; the rank is that of the coefficients given.
+    ///
+    /// # Errors
+    ///
+    /// An input error when there is not one coefficient per column of the
+    /// design or a covariance is not of that dimension.
+    pub fn with_estimate(
+        mut self,
+        coefficients: Vec<Option<f64>>,
+        covariance: Covariance,
+        robust: Option<Covariance>,
+    ) -> Result<Self> {
+        let p = self.coefficients.len();
+        crate::check::check_lengths(&[
+            ("design columns", p),
+            ("coefficients", coefficients.len()),
+            ("covariance", covariance.dim()),
+        ])?;
+        if let Some(robust) = &robust {
+            crate::check::check_lengths(&[("design columns", p), ("robust", robust.dim())])?;
+        }
+        self.se = covariance.standard_errors();
+        self.rank = coefficients.iter().filter(|b| b.is_some()).count();
+        self.coefficients = coefficients;
+        self.covariance = covariance;
+        self.robust_se = robust.as_ref().map(Covariance::standard_errors);
+        self.robust_covariance = robust;
+        self.log_partial_likelihood = None;
+        self.tests = CoxTests::default();
+        self.monotone_columns.clear();
+        Ok(self)
+    }
+
+    /// The log partial likelihood at the estimate, `None` when there is no
+    /// estimate.
+    #[must_use]
+    pub fn log_likelihood(&self) -> Option<f64> {
+        self.log_partial_likelihood
+    }
+
+    /// The log partial likelihood at zero, `None` when it is not finite or
+    /// there are no events.
+    #[must_use]
+    pub fn null_log_likelihood(&self) -> Option<f64> {
+        self.null_log_partial_likelihood
+    }
+
+    /// The tests that the coefficients equal the starting coefficients.
+    #[must_use]
+    pub fn tests(&self) -> &CoxTests {
+        &self.tests
+    }
+
+    /// The summed weight of the events among the rows fitted.
+    #[must_use]
+    pub fn n_events(&self) -> f64 {
+        self.n_events
+    }
+
+    /// The rows of the input, every row, as `n` of a `coxph` fit.
+    #[must_use]
+    pub fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
+    /// The rows fitted: those with a weight above zero.
+    #[must_use]
+    pub fn n_used(&self) -> usize {
+        self.n_used
+    }
+
+    /// The columns that are not aliased, 0 when there is no estimate.
+    #[must_use]
+    pub fn rank(&self) -> usize {
+        self.rank
+    }
+
+    /// The trial points computed, as `iter` of a `coxph` fit.
+    #[must_use]
+    pub fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// Whether the log partial likelihood stopped changing within the
+    /// iteration limit.
+    #[must_use]
+    pub fn converged(&self) -> bool {
+        self.converged
+    }
+
+    /// The fit, or an error when it did not converge, for a caller that
+    /// treats non-convergence as R's warning made an error.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] when the fit did not converge.
+    pub fn require_converged(self) -> Result<Self> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+            })
+        }
+    }
+
+    /// The columns whose coefficient diverges, which `coxph` warns about as
+    /// possibly infinite. Empty when none do.
+    #[must_use]
+    pub fn monotone_columns(&self) -> &[usize] {
+        &self.monotone_columns
+    }
+
+    /// The options a Cox fit was made with, as the record holds them, for the
+    /// calls that take the fit back.
+    pub(crate) fn recorded_options(&self) -> Result<CoxOptions> {
+        let recorded = self.record.options.ok_or_else(|| {
+            Error::not_applicable("this fit was made by a step of another estimator and keeps no record of its options")
+        })?;
+        Ok(CoxOptions {
+            ties: recorded.ties,
+            timefix: recorded.timefix,
+            cause: recorded.cause,
+            ..CoxOptions::default()
+        })
+    }
+
+    /// Check that `data` and `x` are those the fit was made on, and that
+    /// `options`, where given, agree with the options it was made with.
+    ///
+    /// # Errors
+    ///
+    /// An input error naming what does not match.
+    pub(crate) fn check_input(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        options: Option<&CoxOptions>,
+    ) -> Result<()> {
+        if let CoxModel::FineGray { .. } = self.record.model {
+            return Err(Error::not_applicable(
+                "this is a Fine-Gray fit, which has no cause-specific baseline hazard; the \
+                 calls that take a fit back take a Cox fit",
+            ));
+        }
+        let recorded = self.recorded_options()?;
+        if let Some(options) = options
+            && (options.ties != recorded.ties
+                || options.timefix != recorded.timefix
+                || options.cause != recorded.cause)
+        {
+            return Err(Error::options(
+                "the options differ from those the fit was made with in ties, timefix or cause",
+            ));
+        }
+        if x.ncols() != self.record.columns || fingerprint_design(x) != self.record.design {
+            return Err(Error::not_applicable(
+                "the design is not the one the fit was made on",
+            ));
+        }
+        if fingerprint_data(data) != self.record.data {
+            return Err(Error::not_applicable(
+                "the data are not those the fit was made on",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl CoxModelFit {
+    /// Check that the fit is a Cox fit of `x` on one of `data`, with the
+    /// event code `cause` and the ties `ties`, for a fit that stands in a
+    /// slot of a set of models, as those of cause-specific Cox models.
+    pub(crate) fn check_slot(
+        &self,
+        data: &[&SurvData<'_>],
+        x: MatRef<'_, f64>,
+        cause: Option<u32>,
+        ties: Ties,
+        slot: &str,
+    ) -> Result<()> {
+        let mut last = Ok(());
+        for d in data {
+            last = self.check_input(d, x, None);
+            if last.is_ok() {
+                break;
+            }
+        }
+        last.map_err(|e| Error::not_applicable(format!("{slot}: {e}")))?;
+        let recorded = self.recorded_options()?;
+        if recorded.cause != cause || recorded.ties != ties {
+            return Err(Error::not_applicable(format!(
+                "{slot}: the fit is of cause {:?} with {:?} ties, and the slot holds cause {cause:?} \
+                 with {ties:?} ties",
+                recorded.cause, recorded.ties
+            )));
+        }
+        Ok(())
+    }
+}
+
+fn no_robust() -> Error {
+    Error::not_applicable(
+        "the fit has no robust covariance: a Cox fit has one with a cluster column, and a fit \
+         with exact ties has none",
+    )
+}
+
+impl Tidy for CoxModelFit {
+    type Error = Error;
+
+    /// The table of log hazard ratios, or log subdistribution hazard ratios
+    /// for a Fine-Gray fit, with Wald intervals and p-values from the
+    /// covariance of `variance`, as `summary(coxph(..))$coefficients` and
+    /// `$conf.int` on the log scale. [`Coefficients::exp`] gives the ratios.
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
+        let effect = match self.record.model {
+            CoxModel::FineGray { .. } => EffectScale::LogSubdistributionHazardRatio,
+            CoxModel::Cox => EffectScale::LogHazardRatio,
+        };
+        Ok(epistat_stats::coefficients(
+            self.names(),
+            &self.coefficients,
+            self.vcov(variance)?.clone(),
+            level,
+            variance,
+            effect,
+            None,
+        )?)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        self.variance_used()
+    }
+
+    fn glance(&self) -> Glance {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a count of events of unit weight is a whole number below the row count"
+        )]
+        let events = (self.n_events.fract() == 0.0 && self.n_events >= 0.0)
+            .then_some(self.n_events as usize);
+        Glance::new(self.n_rows, self.n_used, self.converged)
+            .with_events(events)
+            .with_log_likelihood(
+                self.log_partial_likelihood,
+                self.null_log_partial_likelihood,
+            )
+            .with_information(
+                self.log_partial_likelihood
+                    .map(|ll| 2.0 * self.rank as f64 - 2.0 * ll),
+                None,
+            )
+            .with_iterations(Some(self.iterations))
+    }
+}

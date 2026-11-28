@@ -256,6 +256,7 @@ use epistat_linalg::{Mat, MatRef};
 
 use crate::check::{check_lengths, check_row_count, refuse_non_finite_matrix};
 use crate::cox::design::{DenseClusters, Newton, Stepping, newton};
+use crate::cox::fitted::{CoxModel, Record, RecordedOptions};
 use crate::cox::{CoxModelFit, CoxOptions, Ties};
 use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
@@ -922,6 +923,16 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGrayOptions) -> R
     )?;
     fit.n_rows = data.n_rows();
     fit.n_used = data.n_used();
+    fit.record = Record::of(
+        CoxModel::FineGray { cause: opts.cause },
+        data,
+        x,
+        RecordedOptions {
+            ties: opts.ties,
+            timefix: opts.timefix,
+            cause: Some(opts.cause),
+        },
+    );
     Ok(fit)
 }
 

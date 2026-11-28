@@ -547,15 +547,12 @@ fn curves_match_r() {
             ..CoxOptions::default()
         };
         let mut model = fit(&data, x.as_ref(), &opts).unwrap();
-        model.coefficients = r.coefficients.iter().copied().map(Some).collect();
-        model.covariance = flatten(&r.var);
-        model.robust_covariance = None;
-        let fitted = FittedModel {
-            data: &data,
-            x: x.as_ref(),
-            fit: &model,
-            options: &opts,
-        };
+        let new_coefficients: Vec<Option<f64>> = r.coefficients.iter().copied().map(Some).collect();
+        model = model
+            .clone()
+            .with_estimate(new_coefficients, flatten(&r.var), None)
+            .unwrap();
+        let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
 
         // Relative risks of the fitted rows, the new rows and the path rows.
         let case_weight = |i: usize| if r.weights { r.weight[i] } else { 1.0 };

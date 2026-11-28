@@ -270,12 +270,7 @@ pub(super) fn fit_parts<'a>(
         }
         let zero = vec![0.0; x.ncols()];
         let base = basehaz(
-            &FittedModel {
-                data: &process,
-                x,
-                fit: &model_fit,
-                options: &cox_opts,
-            },
+            &FittedModel::trusted(&process, x, &model_fit, cox_opts.clone()),
             &BaselineOptions {
                 centring: Centring::Given(zero.clone()),
                 hazard: None,

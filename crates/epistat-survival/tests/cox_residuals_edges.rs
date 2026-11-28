@@ -47,8 +47,8 @@ fn rows_of_weight_zero_are_dropped() {
         .unwrap();
     let (xs, xb) = (x_matrix(&X), x_matrix(&values));
     let (ms, mb) = (model(&small, &xs), model(&big, &xb));
-    assert_eq!(mb.n_rows, 15);
-    assert_eq!(mb.n_used, 12);
+    assert_eq!(mb.n_rows(), 15);
+    assert_eq!(mb.n_used(), 12);
     for kind in [
         CoxResidualKind::Martingale,
         CoxResidualKind::Deviance,
@@ -184,7 +184,7 @@ fn a_fit_without_an_estimate_has_no_residuals() {
     let data = SurvData::builder(&STOP, &status).build().unwrap();
     let x = x_matrix(&X);
     let fitted = model(&data, &x);
-    assert!(fitted.coefficients.iter().all(Option::is_none));
+    assert!(fitted.coefficients().iter().all(Option::is_none));
     assert!(
         residuals(
             &data,

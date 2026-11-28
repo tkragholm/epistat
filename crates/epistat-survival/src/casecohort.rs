@@ -137,7 +137,6 @@ use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::cox::{
     Collapse, CoxModelFit, CoxOptions, CoxResidualKind, ResidualOptions, Ties, fit as cox_fit,
-    residuals,
 };
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
@@ -323,7 +322,13 @@ impl Stack {
         let mut options = ResidualOptions::new(kind, Self::options(control, None, ITER_DEFAULT));
         options.weighted = Some(false);
         options.collapse = Collapse::None;
-        Ok(residuals(&self.data()?, self.x.as_ref(), model, &options)?.columns)
+        Ok(crate::cox::residuals::residuals_trusted(
+            &self.data()?,
+            self.x.as_ref(),
+            model,
+            &options,
+        )?
+        .columns)
     }
 }
 

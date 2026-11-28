@@ -528,9 +528,9 @@ fn time_varying_fits_match_coxph() {
             },
         )
         .unwrap();
-        assert!(model.fit.converged, "{}", case.name);
+        assert!(model.fit.converged(), "{}", case.name);
         assert_eq!(
-            model.fit.iterations,
+            model.fit.iterations(),
             case.iterations.unwrap(),
             "{}",
             case.name
@@ -543,19 +543,29 @@ fn time_varying_fits_match_coxph() {
         let vcov = case.vcov.as_ref().unwrap();
         let kappa = case.information_condition.unwrap();
         let bound = 8.0 * kappa * f64::EPSILON;
-        let got: Vec<f64> = model.fit.coefficients.iter().map(|c| c.unwrap()).collect();
+        let got: Vec<f64> = model
+            .fit
+            .coefficients()
+            .iter()
+            .map(|c| c.unwrap())
+            .collect();
         let coefficient = worst_deviation(&got, coefficients, bound, 1.0, NanRule::Coincide);
         let p = coefficients.len();
         let mut covariance = 0.0f64;
         for a in 0..p {
             for b in 0..p {
                 let scale = (vcov[a][a] * vcov[b][b]).sqrt();
-                let g = model.fit.covariance.get(a, b).unwrap();
+                let g = model
+                    .fit
+                    .vcov(epistat_core::VarianceKind::ModelBased)
+                    .unwrap()
+                    .get(a, b)
+                    .unwrap();
                 covariance = covariance.max((g - vcov[a][b]).abs() / (p as f64 * bound * scale));
             }
         }
         let sums = case.n_events.unwrap() as f64 * model.n_stacked as f64 * f64::EPSILON;
-        let loglik_got = model.fit.log_partial_likelihood.unwrap();
+        let loglik_got = model.fit.log_likelihood().unwrap();
         let loglik_want = case.loglik.unwrap();
         let loglik = (loglik_got - loglik_want).abs() / (bound * loglik_want.abs().max(1.0) + sums);
         eprintln!(

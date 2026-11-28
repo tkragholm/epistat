@@ -66,28 +66,49 @@ fn cox_fit_and_residuals() {
         };
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &options).unwrap();
-            assert!(model.converged && model.coefficients[0].is_some());
-            assert!(model.coefficients[3].is_none(), "the duplicate is aliased");
-            let mut out = absent_all(&model.coefficients);
-            out.extend(absent_all(&model.se));
-            out.extend(absent_all(model.robust_se.as_ref().unwrap()));
-            out.extend([
-                absent(model.log_partial_likelihood),
-                absent(model.null_log_partial_likelihood),
-                model.n_events,
-                model.n_rows as f64,
-                model.n_used as f64,
-                model.rank as f64,
-                f64::from(u32::try_from(model.iterations).unwrap()),
-                f64::from(u8::from(model.converged)),
-            ]);
-            out.extend(model.monotone_columns.iter().map(|&c| c as f64));
-            out.extend(absent_all(model.covariance.as_slice()));
+            assert!(model.converged() && model.coefficients()[0].is_some());
+            assert!(
+                model.coefficients()[3].is_none(),
+                "the duplicate is aliased"
+            );
+            let mut out = absent_all(model.coefficients());
             out.extend(absent_all(
-                model.robust_covariance.as_ref().unwrap().as_slice(),
+                model.se(epistat_core::VarianceKind::ModelBased).unwrap(),
+            ));
+            out.extend(absent_all(
+                model
+                    .se(epistat_core::VarianceKind::Robust)
+                    .ok()
+                    .as_ref()
+                    .unwrap(),
+            ));
+            out.extend([
+                absent(model.log_likelihood()),
+                absent(model.null_log_likelihood()),
+                model.n_events(),
+                model.n_rows() as f64,
+                model.n_used() as f64,
+                model.rank() as f64,
+                f64::from(u32::try_from(model.iterations()).unwrap()),
+                f64::from(u8::from(model.converged())),
+            ]);
+            out.extend(model.monotone_columns().iter().map(|&c| c as f64));
+            out.extend(absent_all(
+                model
+                    .vcov(epistat_core::VarianceKind::ModelBased)
+                    .unwrap()
+                    .as_slice(),
+            ));
+            out.extend(absent_all(
+                model
+                    .vcov(epistat_core::VarianceKind::Robust)
+                    .ok()
+                    .as_ref()
+                    .unwrap()
+                    .as_slice(),
             ));
             let residuals =
-                score_residuals(&data, x.as_ref(), &model.coefficients, &options).unwrap();
+                score_residuals(&data, x.as_ref(), model.coefficients(), &options).unwrap();
             for column in residuals {
                 out.extend(column.unwrap_or_default());
             }

@@ -363,6 +363,7 @@ pub fn from_fit(
     opts: &FitOptions,
 ) -> Result<Royston> {
     check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
+    fitted.check_input(data, x, Some(cox))?;
     if x.ncols() != fitted.coefficients.len() {
         return Err(Error::mismatch(format!(
             "x has {} columns but the fit has {} coefficients",
@@ -374,12 +375,7 @@ pub fn from_fit(
         return Err(Error::fit("fit: the fit has no estimate"));
     }
     let eta = predict(
-        &FittedModel {
-            data,
-            x,
-            fit: fitted,
-            options: cox,
-        },
+        &FittedModel::trusted(data, x, fitted, cox.clone()),
         CoxPredictType::LinearPredictor,
         None,
         &CoxPredictOptions::default(),

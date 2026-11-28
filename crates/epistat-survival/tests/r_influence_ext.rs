@@ -179,21 +179,21 @@ fn run_case(case: &Case, std_err: bool, influence: InfluenceForm) -> Standardise
             },
             ..CoxOptions::default()
         };
-        let mut fit = if survival_type && m == 1 {
+        let fit = if survival_type && m == 1 {
             cox::fit(&any_data, *design, &options).unwrap()
         } else {
             cox::fit(&data, *design, &options).unwrap()
         };
-        fit.coefficients = case.coefficients[m].iter().copied().map(Some).collect();
         let p = case.coefficients[m].len();
-        fit.covariance = epistat_survival::Covariance::new(
+        let covariance = epistat_survival::Covariance::new(
             p,
             (0..p * p)
                 .map(|i| Some(case.var[m][i / p][i % p]))
                 .collect(),
         )
         .unwrap();
-        fits.push(fit);
+        let coefficients = case.coefficients[m].iter().copied().map(Some).collect();
+        fits.push(fit.with_estimate(coefficients, covariance, None).unwrap());
     }
     let sets: Vec<Vec<(usize, f64)>> = (0..case.nlevels)
         .map(|l| setting(l, case.nlevels))

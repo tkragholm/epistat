@@ -453,13 +453,9 @@ pub fn baseline(
     }
     let clusters: Vec<u32> = (0..data.n_rows() as u32).collect();
     let weighted = weighted_data(data, weights, &clusters)?;
+    fit.check_input(&weighted, x, Some(opts))?;
     let zeros = vec![0.0; x.ncols()];
-    let model = FittedModel {
-        data: &weighted,
-        x,
-        fit,
-        options: opts,
-    };
+    let model = FittedModel::trusted(&weighted, x, fit, opts.clone());
     let result = basehaz(
         &model,
         &BaselineOptions {

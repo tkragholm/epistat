@@ -1,0 +1,103 @@
+//! What a Cox and a Fine-Gray fit hand out: the covariance of either kind,
+//! the coefficient table with its effect scale and default variance, and the
+//! refusal of a fit passed back with data or a design it was not made on.
+
+use epistat_core::{EffectScale, Level, Scale, Tidy, VarianceKind};
+use epistat_linalg::Mat;
+use epistat_survival::SurvData;
+use epistat_survival::cox::predict::FittedModel;
+use epistat_survival::cox::residuals::{CoxResidualKind, ResidualOptions, residuals};
+use epistat_survival::cox::{CoxModel, CoxOptions, fit};
+use epistat_survival::fine_gray::{self, FineGrayOptions};
+
+const STOP: [f64; 12] = [1.0, 2.0, 2.5, 3.0, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+const STATUS: [i32; 12] = [1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1];
+const CAUSE: [i32; 12] = [1, 0, 2, 1, 0, 2, 1, 0, 2, 1, 0, 1];
+const X: [f64; 12] = [
+    0.5, 1.0, -1.0, 0.0, 2.0, 1.0, -0.5, 0.3, 1.5, -1.0, 0.2, 0.7,
+];
+
+fn design() -> Mat<f64> {
+    Mat::from_fn(12, 1, |i, _| X[i])
+}
+
+#[test]
+fn a_cox_fit_reports_hazard_ratios_and_the_variance_it_has() {
+    let data = SurvData::builder(&STOP, &STATUS).build().unwrap();
+    let x = design();
+    let model = fit(&data, x.as_ref(), &CoxOptions::default())
+        .unwrap()
+        .with_names(["dose"])
+        .unwrap();
+    assert_eq!(model.model(), CoxModel::Cox);
+    assert_eq!(model.variance_used(), VarianceKind::ModelBased);
+    assert!(model.vcov(VarianceKind::Robust).is_err());
+    assert!(model.se(VarianceKind::Robust).is_err());
+    let table = model.tidy().unwrap();
+    assert_eq!(table.effect(), EffectScale::LogHazardRatio);
+    assert_eq!(table.variance(), VarianceKind::ModelBased);
+    let term = table.get("dose").and_then(|t| t.estimate).unwrap();
+    assert_eq!(Some(term.estimate), model.coefficients()[0]);
+    assert_eq!(term.se, model.se(VarianceKind::ModelBased).unwrap()[0]);
+    let ratio = table.exp().unwrap();
+    let hr = ratio.get("dose").and_then(|t| t.estimate).unwrap();
+    assert_eq!(hr.scale, Scale::Log);
+    assert_eq!(hr.estimate, term.estimate.exp());
+    assert!(model.with_names(["a", "b"]).is_err());
+
+    // With clusters the robust variance is the default, as coxph prints it.
+    let cluster: Vec<u32> = (0..12).map(|i| i / 2).collect();
+    let clustered = SurvData::builder(&STOP, &STATUS)
+        .cluster(&cluster)
+        .build()
+        .unwrap();
+    let model = fit(&clustered, x.as_ref(), &CoxOptions::default()).unwrap();
+    assert_eq!(model.variance_used(), VarianceKind::Robust);
+    let table = model
+        .coefficient_table(Level::P95, VarianceKind::Robust)
+        .unwrap();
+    assert_eq!(
+        table.term(0).and_then(|t| t.estimate).and_then(|e| e.se),
+        model.se(VarianceKind::Robust).unwrap()[0]
+    );
+    assert_eq!(model.glance().n, 12);
+}
+
+#[test]
+fn a_fine_gray_fit_reports_subdistribution_ratios_with_the_robust_variance() {
+    let data = SurvData::builder(&STOP, &CAUSE).n_codes(2).build().unwrap();
+    let x = design();
+    let model = fine_gray::fit(&data, x.as_ref(), &FineGrayOptions::new(1)).unwrap();
+    assert_eq!(model.model(), CoxModel::FineGray { cause: 1 });
+    assert_eq!(model.variance_used(), VarianceKind::Robust);
+    let table = model.tidy().unwrap();
+    assert_eq!(table.effect(), EffectScale::LogSubdistributionHazardRatio);
+    assert_eq!(table.variance(), VarianceKind::Robust);
+    // The fit has no cause-specific baseline to predict from.
+    assert!(FittedModel::new(&model, &data, x.as_ref()).is_err());
+}
+
+#[test]
+fn a_fit_passed_back_is_checked_against_its_data_and_design() {
+    let data = SurvData::builder(&STOP, &STATUS).build().unwrap();
+    let x = design();
+    let model = fit(&data, x.as_ref(), &CoxOptions::default()).unwrap();
+    assert!(FittedModel::new(&model, &data, x.as_ref()).is_ok());
+    // The same shape with the rows of the design permuted.
+    let permuted = Mat::from_fn(12, 1, |i, _| X[11 - i]);
+    assert!(FittedModel::new(&model, &data, permuted.as_ref()).is_err());
+    // Other times.
+    let mut later = STOP;
+    later[0] = 1.5;
+    let other = SurvData::builder(&later, &STATUS).build().unwrap();
+    assert!(FittedModel::new(&model, &other, x.as_ref()).is_err());
+    // Residuals with options the fit was not made with.
+    let breslow = CoxOptions {
+        ties: epistat_survival::cox::Ties::Breslow,
+        ..CoxOptions::default()
+    };
+    let martingale = ResidualOptions::new(CoxResidualKind::Martingale, breslow);
+    assert!(residuals(&data, x.as_ref(), &model, &martingale).is_err());
+    let martingale = ResidualOptions::new(CoxResidualKind::Martingale, CoxOptions::default());
+    assert!(residuals(&data, x.as_ref(), &model, &martingale).is_ok());
+}

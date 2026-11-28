@@ -229,9 +229,9 @@ fn the_analysis_equals_clogit_on_the_same_windows() {
             ..ClogitOptions::default()
         };
         let exact = clogit(&MatchedSets::new(&w.is_case, &w.set), x.as_ref(), &opts).unwrap();
-        let db = worst(&exact.coefficients, &c.fit.coef, &c.fit.vcov);
+        let db = worst(exact.coefficients(), &c.fit.coef, &c.fit.vcov);
         assert!(db <= 1e-8, "{}: coefficients {db} s", c.label);
-        let ll = exact.log_partial_likelihood.unwrap();
+        let ll = exact.log_likelihood().unwrap();
         assert!(
             (ll - c.fit.loglik[1]).abs() <= 1e-10 * ll.abs(),
             "{}",
@@ -239,7 +239,11 @@ fn the_analysis_equals_clogit_on_the_same_windows() {
         );
         for j in 0..p {
             for k in 0..p {
-                let got = exact.covariance.get(j, k).unwrap();
+                let got = exact
+                    .vcov(epistat_core::VarianceKind::ModelBased)
+                    .unwrap()
+                    .get(j, k)
+                    .unwrap();
                 let want = c.fit.vcov[j][k];
                 let scale = (c.fit.vcov[j][j] * c.fit.vcov[k][k]).sqrt();
                 assert!(
@@ -260,12 +264,15 @@ fn the_analysis_equals_clogit_on_the_same_windows() {
         )
         .unwrap();
         let dr = worst(
-            &robust.coefficients,
+            robust.coefficients(),
             &c.fit.approx_coef,
             &c.fit.approx_robust_vcov,
         );
         assert!(dr <= 1e-8, "{}: approximate coefficients {dr} s", c.label);
-        let rcov = robust.robust_covariance.as_ref().unwrap();
+        let rcov = robust
+            .vcov(epistat_core::VarianceKind::Robust)
+            .ok()
+            .unwrap();
         for j in 0..p {
             for k in 0..p {
                 let got = rcov.get(j, k).unwrap();

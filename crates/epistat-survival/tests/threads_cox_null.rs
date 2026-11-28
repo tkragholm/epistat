@@ -58,16 +58,11 @@ fn model_without_covariates() {
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &opts).unwrap();
             let mut out = vec![
-                model.log_partial_likelihood.unwrap(),
-                model.null_log_partial_likelihood.unwrap(),
-                model.n_events,
+                model.log_likelihood().unwrap(),
+                model.null_log_likelihood().unwrap(),
+                model.n_events(),
             ];
-            let fitted = FittedModel {
-                data: &data,
-                x: x.as_ref(),
-                fit: &model,
-                options: &opts,
-            };
+            let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
             let b = basehaz(&fitted, &BaselineOptions::default()).unwrap();
             for s in &b.strata {
                 out.extend(&s.time);

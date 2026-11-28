@@ -94,7 +94,7 @@ fn loglik_equals_the_enumeration() {
         };
         let model = fit(&data, x.as_ref(), &options).unwrap();
         let expected = enumerated_loglik(&start, &stop, &event, &stratum, &x, &beta);
-        let got = model.log_partial_likelihood.unwrap();
+        let got = model.log_likelihood().unwrap();
         // About 2^10 subsets are added at the largest risk set.
         assert!(
             (got - expected).abs() <= 1024.0 * f64::EPSILON * expected.abs().max(1.0),
@@ -122,8 +122,8 @@ fn one_event_per_time_is_the_breslow_fit() {
     };
     let exact = run(Ties::Exact);
     let breslow = run(Ties::Breslow);
-    assert_eq!(exact.coefficients, breslow.coefficients);
-    assert_eq!(exact.log_partial_likelihood, breslow.log_partial_likelihood);
+    assert_eq!(exact.coefficients(), breslow.coefficients());
+    assert_eq!(exact.log_likelihood(), breslow.log_likelihood());
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn what_coxph_refuses_is_an_error() {
         .build()
         .unwrap();
     let model = fit(&dropped, x.as_ref(), &exact).unwrap();
-    assert_eq!((model.n_rows, model.n_used), (4, 3));
+    assert_eq!((model.n_rows(), model.n_used()), (4, 3));
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn clogit_rules() {
         &ClogitOptions::default(),
     )
     .unwrap();
-    assert_eq!((model.n_rows, model.n_events), (5, 2.0));
+    assert_eq!((model.n_rows(), model.n_events()), (5, 2.0));
     assert!(
         clogit(
             &MatchedSets::new(&case[..4], &set),
@@ -197,5 +197,5 @@ fn clogit_rules() {
         &ClogitOptions::default(),
     )
     .unwrap();
-    assert!(none.coefficients[0].is_none());
+    assert!(none.coefficients()[0].is_none());
 }

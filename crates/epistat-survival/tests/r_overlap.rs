@@ -349,7 +349,10 @@ fn cox_variances_match_finite_differences_of_refits() {
         .unwrap();
         let eta = eta_bounds(&z, &ri.coefficients, ri.kappa);
         let omega = eta.iter().map(|e| 2.0 * e + 4.0 * EPS).fold(0.0, f64::max);
-        let v = &fit.fit.covariance;
+        let v = &fit
+            .fit
+            .vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap();
         let diag: Vec<f64> = (0..p).map(|i| v.get(i, i).unwrap().sqrt()).collect();
         let scaled = Mat::from_fn(p, p, |i, j| v.get(i, j).unwrap() / (diag[i] * diag[j]));
         let inv = epistat_linalg::inverse(scaled.as_ref(), &epistat_linalg::Attempt::SYMMETRIC)

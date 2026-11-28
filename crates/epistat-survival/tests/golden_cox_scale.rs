@@ -32,37 +32,42 @@ fn hash_options(h: Fingerprint, values: &[Option<f64>]) -> Fingerprint {
 }
 
 fn hash_fit(fit: &CoxModelFit) -> Fingerprint {
-    let mut h = hash_options(Fingerprint::new(), &fit.coefficients);
-    h = hash_options(h, &fit.se);
-    h = hash_options(h, fit.covariance.as_slice());
-    h = match &fit.robust_se {
+    let mut h = hash_options(Fingerprint::new(), fit.coefficients());
+    h = hash_options(h, fit.se(epistat_core::VarianceKind::ModelBased).unwrap());
+    h = hash_options(
+        h,
+        fit.vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap()
+            .as_slice(),
+    );
+    h = match &fit.se(epistat_core::VarianceKind::Robust).ok() {
         Some(v) => hash_options(h.u64(1), v),
         None => h.u64(0),
     };
-    h = match &fit.robust_covariance {
+    h = match &fit.vcov(epistat_core::VarianceKind::Robust).ok() {
         Some(v) => hash_options(h.u64(1), v.as_slice()),
         None => h.u64(0),
     };
     for test in [
-        fit.tests.wald,
-        fit.tests.robust_wald,
-        fit.tests.score,
-        fit.tests.robust_score,
-        fit.tests.likelihood_ratio,
+        fit.tests().wald,
+        fit.tests().robust_wald,
+        fit.tests().score,
+        fit.tests().robust_score,
+        fit.tests().likelihood_ratio,
     ] {
         h = match test {
             Some(t) => h.u64(1).f64(t.statistic).u64(t.df as u64).f64(t.p_value),
             None => h.u64(0),
         };
     }
-    h.option_f64(fit.log_partial_likelihood)
-        .option_f64(fit.null_log_partial_likelihood)
-        .f64(fit.n_events)
-        .u64(fit.n_rows as u64)
-        .u64(fit.n_used as u64)
-        .u64(fit.rank as u64)
-        .u64(u64::try_from(fit.iterations).unwrap())
-        .u64(u64::from(fit.converged))
+    h.option_f64(fit.log_likelihood())
+        .option_f64(fit.null_log_likelihood())
+        .f64(fit.n_events())
+        .u64(fit.n_rows() as u64)
+        .u64(fit.n_used() as u64)
+        .u64(fit.rank() as u64)
+        .u64(u64::try_from(fit.iterations()).unwrap())
+        .u64(u64::from(fit.converged()))
 }
 
 struct Sample {
@@ -160,10 +165,10 @@ fn run(s: &Sample, case: Case) -> u64 {
         ..CoxOptions::default()
     };
     let fitted = fit(&data, s.x.as_ref(), &opts).unwrap();
-    assert!(fitted.converged);
+    assert!(fitted.converged());
     let mut h = hash_fit(&fitted);
     if case.ties != Ties::Exact {
-        for column in score_residuals(&data, s.x.as_ref(), &fitted.coefficients, &opts).unwrap() {
+        for column in score_residuals(&data, s.x.as_ref(), fitted.coefficients(), &opts).unwrap() {
             h = match column {
                 Some(values) => h.u64(1).f64s(&values),
                 None => h.u64(0),

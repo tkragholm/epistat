@@ -411,7 +411,25 @@ fn case_weights_are_row_repeats() {
     let rep_designs = [x1.as_ref(), x2.as_ref()];
     let b = CauseSpecificCox::fit(&repeated, &rep_designs, &opts).unwrap();
     // The same coefficients in both, from the repeated data.
-    let a = CauseSpecificCox::from_fits(&weighted, &designs, b.fits().to_vec(), &opts).unwrap();
+    let own = CauseSpecificCox::fit(&weighted, &designs, &opts).unwrap();
+    let fits = own
+        .fits()
+        .iter()
+        .zip(b.fits())
+        .map(|(fit, other)| {
+            fit.clone()
+                .with_estimate(
+                    other.coefficients().to_vec(),
+                    other
+                        .vcov(epistat_core::VarianceKind::ModelBased)
+                        .unwrap()
+                        .clone(),
+                    None,
+                )
+                .unwrap()
+        })
+        .collect();
+    let a = CauseSpecificCox::from_fits(&weighted, &designs, fits, &opts).unwrap();
     let new_x1 = Mat::from_fn(2, 1, |i, _| i as f64);
     let new_x2 = Mat::from_fn(2, 2, |i, j| (i + j) as f64 * 0.4);
     let new_designs = [new_x1.as_ref(), new_x2.as_ref()];

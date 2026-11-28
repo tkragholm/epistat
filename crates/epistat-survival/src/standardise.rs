@@ -434,6 +434,7 @@ pub fn standardise_cox<'a>(
     times: &[f64],
     opts: &StandardiseOptions,
 ) -> Result<Standardised> {
+    fit.check_input(data, design, Some(options))?;
     let fixed = data.clone().with_timefix(options.timefix)?;
     let models = vec![ModelInput {
         data: fixed,
@@ -507,6 +508,7 @@ pub fn standardise_cause_specific<'a>(
                     },
                 })
                 .collect();
+            check_models(data, &models)?;
             let survival: Vec<usize> = (0..models.len()).collect();
             run(
                 &models,
@@ -551,9 +553,25 @@ pub fn standardise_cause_specific<'a>(
                     },
                 },
             ];
+            check_models(data, &models)?;
             run(&models, Some((0, &[1])), levels, times, opts)
         }
     }
+}
+
+/// Check that each fit is the Cox fit of its model: of its design, on the
+/// data as given or as the model reads it, for the model's cause and ties.
+fn check_models(data: &SurvData<'_>, models: &[ModelInput<'_>]) -> Result<()> {
+    for (k, m) in models.iter().enumerate() {
+        m.fit.check_slot(
+            &[data, &m.data],
+            m.x,
+            m.options.cause,
+            m.options.ties,
+            &format!("fits[{k}]"),
+        )?;
+    }
+    Ok(())
 }
 
 /// The rows of a level for one model.

@@ -138,17 +138,23 @@ fn nested_case_control_outputs_are_recorded() {
         let opts = CoxOptions::default();
         let model = fit_weighted(&data, x.as_ref(), &w, &opts).unwrap();
         let flat = |v: &[Option<f64>]| v.iter().copied().map(absent).collect::<Vec<f64>>();
-        check(&format!("{name}/coefficients"), &flat(&model.coefficients));
+        check(&format!("{name}/coefficients"), &flat(model.coefficients()));
         check(
             &format!("{name}/robust_covariance"),
-            &flat(model.robust_covariance.as_ref().unwrap().as_slice()),
+            &flat(
+                model
+                    .vcov(epistat_core::VarianceKind::Robust)
+                    .ok()
+                    .unwrap()
+                    .as_slice(),
+            ),
         );
         let base = baseline(&model, &data, x.as_ref(), &w, &opts).unwrap();
         check(&format!("{name}/baseline"), &base.cumulative_hazard);
         let profile = Mat::from_fn(2, 2, |i, j| [[0.0, 0.0], [1.0, 1.0]][i][j]);
         let risk = absolute_risk(
             &base,
-            &model.coefficients,
+            model.coefficients(),
             profile.as_ref(),
             &[1.0, 3.0, 5.0],
         )

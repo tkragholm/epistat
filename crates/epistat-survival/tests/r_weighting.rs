@@ -333,7 +333,10 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
     // Kappa of the information of the Cox fit on the scaled columns: from R
     // when it recorded one, otherwise from the covariance of the fit.
     let kappa = c.kappa.unwrap_or_else(|| {
-        let v = &fit.fit.covariance;
+        let v = &fit
+            .fit
+            .vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap();
         let diag: Vec<f64> = (0..p).map(|i| v.get(i, i).unwrap().sqrt()).collect();
         let scaled = Mat::from_fn(p, p, |i, j| v.get(i, j).unwrap() / (diag[i] * diag[j]));
         let inv = epistat_linalg::inverse(scaled.as_ref(), &epistat_linalg::Attempt::SYMMETRIC)

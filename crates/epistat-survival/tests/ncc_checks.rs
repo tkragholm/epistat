@@ -12,7 +12,7 @@ use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
 use epistat_survival::clogit::{ClogitOptions, MatchedSets, clogit};
-use epistat_survival::cox::{CoxOptions, fit};
+use epistat_survival::cox::CoxOptions;
 use epistat_survival::ncc::{
     NccDesign, absolute_risk, baseline, fit_weighted, inclusion_probabilities, weights,
 };
@@ -233,10 +233,10 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
             .build()
             .unwrap();
         let opts = CoxOptions::default();
-        let full = fit(&full_data, all_x.as_ref(), &opts).unwrap();
         let ones = vec![1.0; n];
+        let full = fit_weighted(&full_data, all_x.as_ref(), &ones, &opts).unwrap();
         let full_base = baseline(&full, &full_data, all_x.as_ref(), &ones, &opts).unwrap();
-        let full_risk = absolute_risk(&full_base, &full.coefficients, profile.as_ref(), &at)
+        let full_risk = absolute_risk(&full_base, full.coefficients(), profile.as_ref(), &at)
             .unwrap()[0][0]
             .unwrap();
 
@@ -252,10 +252,10 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
         let data = SurvData::builder(&stop, &st).start(&start).build().unwrap();
         let model = fit_weighted(&data, x.as_ref(), &w, &opts).unwrap();
         let base = baseline(&model, &data, x.as_ref(), &w, &opts).unwrap();
-        let risk = absolute_risk(&base, &model.coefficients, profile.as_ref(), &at).unwrap()[0][0]
+        let risk = absolute_risk(&base, model.coefficients(), profile.as_ref(), &at).unwrap()[0][0]
             .unwrap();
         for (j, d) in d_beta.iter_mut().enumerate() {
-            d.push(model.coefficients[j].unwrap() - full.coefficients[j].unwrap());
+            d.push(model.coefficients()[j].unwrap() - full.coefficients()[j].unwrap());
         }
         d_risk.push(risk - full_risk);
 
@@ -279,7 +279,7 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
         )
         .unwrap();
         for (j, d) in d_clogit.iter_mut().enumerate() {
-            d.push(cl.coefficients[j].unwrap() - model.coefficients[j].unwrap());
+            d.push(cl.coefficients()[j].unwrap() - model.coefficients()[j].unwrap());
         }
     }
     let check = |name: &str, d: &[f64]| {

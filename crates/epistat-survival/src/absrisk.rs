@@ -375,6 +375,7 @@ impl<'a> CauseSpecificCox<'a> {
     ) -> Result<Self> {
         let plan = Plan::new(data, designs, opts)?;
         check_lengths(&[("designs", designs.len()), ("fits", fits.len())])?;
+        plan.check_fits(data, designs, &fits)?;
         Ok(plan.into_model(designs, fits))
     }
 
@@ -516,6 +517,33 @@ impl<'a> Plan<'a> {
             options,
             surv_type: opts.surv_type,
         })
+    }
+
+    /// Check that each fit is the Cox fit of its slot: of its design, on the
+    /// data as given or with the tie rule applied, for the cause of the slot
+    /// and with the ties of the options.
+    fn check_fits(
+        &self,
+        data: &SurvData<'_>,
+        designs: &[MatRef<'a, f64>],
+        fits: &[CoxModelFit],
+    ) -> Result<()> {
+        let overall = self.overall.as_ref().map(SurvBuf::as_data);
+        for (k, ((fit, design), options)) in fits.iter().zip(designs).zip(&self.options).enumerate()
+        {
+            let candidates: Vec<&SurvData<'_>> = match (&overall, k) {
+                (Some(overall), 1) => vec![overall],
+                _ => vec![data, &self.data],
+            };
+            fit.check_slot(
+                &candidates,
+                *design,
+                options.cause,
+                options.ties,
+                &format!("fit {k}"),
+            )?;
+        }
+        Ok(())
     }
 
     fn into_model(

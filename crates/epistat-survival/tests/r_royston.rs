@@ -247,12 +247,7 @@ fn from_fit_matches_r() {
         let model = fit(&data, x.as_ref(), &cox).unwrap();
         // The predictor of the fit against R's, after R's centring.
         let eta_ours = predict(
-            &FittedModel {
-                data: &data,
-                x: x.as_ref(),
-                fit: &model,
-                options: &cox,
-            },
+            &FittedModel::new(&model, &data, x.as_ref()).unwrap(),
             CoxPredictType::LinearPredictor,
             None,
             &CoxPredictOptions::default(),

@@ -136,11 +136,16 @@ fn a_fit_on_the_informative_sets_equals_the_fit_on_all() {
         &ClogitOptions::default(),
     )
     .unwrap();
-    for (a, b) in all.coefficients.iter().zip(&part.coefficients) {
+    for (a, b) in all.coefficients().iter().zip(part.coefficients()) {
         let (a, b) = (a.unwrap(), b.unwrap());
         assert!((a - b).abs() <= 1e-9 * a.abs().max(1.0), "{a} {b}");
     }
-    for (a, b) in all.se.iter().zip(&part.se) {
+    for (a, b) in all
+        .se(epistat_core::VarianceKind::ModelBased)
+        .unwrap()
+        .iter()
+        .zip(part.se(epistat_core::VarianceKind::ModelBased).unwrap())
+    {
         let (a, b) = (a.unwrap(), b.unwrap());
         assert!((a - b).abs() <= 1e-9 * a, "{a} {b}");
     }
@@ -154,8 +159,8 @@ fn a_fit_on_the_informative_sets_equals_the_fit_on_all() {
         .map(|s| -ln_choose(s.rows, s.cases))
         .sum();
     let (la, lb) = (
-        all.log_partial_likelihood.unwrap(),
-        part.log_partial_likelihood.unwrap(),
+        all.log_likelihood().unwrap(),
+        part.log_likelihood().unwrap(),
     );
     assert!(
         (la - lb - constants).abs() <= 1e-9 * la.abs(),

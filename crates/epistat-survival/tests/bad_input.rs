@@ -395,7 +395,7 @@ fn cox_models_refuse_bad_columns() {
     rejects("cox::score_residuals", |bad| {
         let x = column(&col(bad, &COVARIATE));
         unordered(bad).then(|| {
-            cox::score_residuals(&data, x.as_ref(), &fitted.coefficients, &options).map(|_| ())
+            cox::score_residuals(&data, x.as_ref(), fitted.coefficients(), &options).map(|_| ())
         })
     });
     let both = competing();
@@ -611,7 +611,7 @@ fn sampled_cohorts_refuse_bad_columns() {
         non_finite(bad).then(|| {
             ncc::absolute_risk(
                 &baseline,
-                &fitted.coefficients,
+                fitted.coefficients(),
                 new_x.as_ref(),
                 &col(bad, &times),
             )
@@ -621,7 +621,7 @@ fn sampled_cohorts_refuse_bad_columns() {
     rejects("ncc::absolute_risk new_x", |bad| {
         let new_x = column(&col(bad, &[0.0, 1.0, 2.0, 3.0]));
         non_finite(bad).then(|| {
-            ncc::absolute_risk(&baseline, &fitted.coefficients, new_x.as_ref(), &times).map(|_| ())
+            ncc::absolute_risk(&baseline, fitted.coefficients(), new_x.as_ref(), &times).map(|_| ())
         })
     });
     rejects("casecohort::fit x", |bad| {

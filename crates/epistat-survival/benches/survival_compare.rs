@@ -271,15 +271,11 @@ fn run_cox(ties: Ties, f: &Frame, c: &Cohort, reps: usize) -> Timed {
         let _ = writeln!(
             lines,
             "coef_{name},{}\nse_{name},{}",
-            fit.coefficients[k].expect("coefficient"),
-            fit.se[k].expect("se")
+            fit.coefficients()[k].expect("coefficient"),
+            fit.se(epistat_core::VarianceKind::ModelBased).unwrap()[k].expect("se")
         );
     }
-    let _ = writeln!(
-        lines,
-        "loglik,{}",
-        fit.log_partial_likelihood.expect("loglik")
-    );
+    let _ = writeln!(lines, "loglik,{}", fit.log_likelihood().expect("loglik"));
     Timed { times, lines }
 }
 
@@ -377,8 +373,8 @@ fn run_finegray(c: &Cohort, reps: usize) -> Timed {
         let _ = writeln!(
             lines,
             "coef_{name},{}\nse_{name},{}",
-            fit.coefficients[k].expect("coefficient"),
-            fit.se[k].expect("se")
+            fit.coefficients()[k].expect("coefficient"),
+            fit.se(epistat_core::VarianceKind::ModelBased).unwrap()[k].expect("se")
         );
     }
     Timed { times, lines }

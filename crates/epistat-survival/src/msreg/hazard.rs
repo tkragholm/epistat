@@ -290,12 +290,8 @@ impl MsModel {
             ..CoxOptions::default()
         };
         let data = self.stacked.as_data();
-        let model = FittedModel {
-            data: &data,
-            x: self.design.as_ref(),
-            fit: &self.fit,
-            options: &cox_options,
-        };
+        let model =
+            FittedModel::trusted(&data, self.design.as_ref(), &self.fit, cox_options.clone());
         let baseline = basehaz(
             &model,
             &BaselineOptions {

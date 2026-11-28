@@ -2,20 +2,15 @@
 //! that do not need R: a case worked by hand, rows of weight zero, the
 //! independence of the curves from the means, and the refusals.
 
-#![expect(
-    clippy::cast_possible_truncation,
-    reason = "the inputs are a few hundred rows, far below the limits of the casts"
-)]
-
-use epistat_core::{Classify, ErrorKind};
-use epistat_linalg::Mat;
-use epistat_survival::cox::predict::{
+use crate::cox::predict::{
     BaselineOptions, Centring, ConfType, CoxHazardType, CoxPredictOptions, CoxPredictType,
     CoxSurvfitOptions, CoxVariance, FittedModel, NewData, Reference, basehaz, predict,
     predict_terms, survfit,
 };
-use epistat_survival::cox::{CoxModelFit, CoxOptions, Ties, fit};
-use epistat_survival::{Covariance, SurvData};
+use crate::cox::{CoxModelFit, CoxOptions, Ties, fit};
+use crate::{Covariance, SurvData};
+use epistat_core::{Classify, ErrorKind};
+use epistat_linalg::Mat;
 
 fn with_coefficients(mut model: CoxModelFit, beta: &[f64], variance: &[f64]) -> CoxModelFit {
     model.coefficients = beta.iter().copied().map(Some).collect();
@@ -37,12 +32,7 @@ fn worked_case() {
         ..CoxOptions::default()
     };
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.0], &[0.5]);
-    let fitted = FittedModel {
-        data: &data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let b = basehaz(&fitted, &BaselineOptions::default()).unwrap();
     let s = &b.strata[0];
     assert_eq!(s.time, [1.0, 2.0]);
@@ -150,21 +140,11 @@ fn rows_of_weight_zero_change_no_baseline_bit() {
         ..BaselineOptions::default()
     };
     let b1 = basehaz(
-        &FittedModel {
-            data: &data,
-            x: x.as_ref(),
-            fit: &model,
-            options: &opts,
-        },
+        &FittedModel::new(&model, &data, x.as_ref()).unwrap(),
         &given,
     )
     .unwrap();
-    let f2 = FittedModel {
-        data: &data2,
-        x: x2.as_ref(),
-        fit: &model2,
-        options: &opts,
-    };
+    let f2 = FittedModel::new(&model2, &data2, x2.as_ref()).unwrap();
     let b2 = basehaz(&f2, &given).unwrap();
     for (s1, s2) in b1.strata.iter().zip(&b2.strata) {
         let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
@@ -199,12 +179,7 @@ fn curves_do_not_depend_on_the_means() {
         &[0.4, -0.3],
         &[0.02, 0.001, 0.001, 0.03],
     );
-    let fitted = FittedModel {
-        data: &data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let new_x = Mat::from_fn(2, 2, |i, j| 0.5 * (i + j) as f64);
     let strata = [0u32, 1];
     let mut new = NewData::new(new_x.as_ref());
@@ -272,18 +247,13 @@ fn refusals() {
         &[0.4, -0.3],
         &[0.02, 0.0, 0.0, 0.03],
     );
-    let fitted = FittedModel {
-        data: &data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let new_x = Mat::from_fn(1, 2, |_, j| j as f64);
     let strata = [0u32];
     let strata_unknown = [9u32];
     let t0 = [0.5];
     let t1 = [2.0];
-    let expect_err = |r: Result<_, epistat_survival::Error>, what: &str| {
+    let expect_err = |r: Result<_, crate::Error>, what: &str| {
         assert!(
             matches!(
                 r,
@@ -366,12 +336,7 @@ fn refusals() {
     empty.coefficients = vec![None, None];
     expect_err(
         basehaz(
-            &FittedModel {
-                data: &data,
-                x: x.as_ref(),
-                fit: &empty,
-                options: &opts,
-            },
+            &FittedModel::new(&empty, &data, x.as_ref()).unwrap(),
             &BaselineOptions::default(),
         )
         .map(|_| ()),

@@ -68,12 +68,8 @@ impl Baselines {
                     "model {m}: a coefficient is not defined; drop the aliased column"
                 )));
             }
-            let fitted = FittedModel {
-                data: &model.data,
-                x: model.x,
-                fit: model.fit,
-                options: &model.options,
-            };
+            let fitted =
+                FittedModel::trusted(&model.data, model.x, model.fit, model.options.clone());
             let zero = vec![0.0; model.x.ncols()];
             let opts = BaselineOptions {
                 centring: Centring::Given(zero.clone()),

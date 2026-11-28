@@ -381,12 +381,14 @@ fn terms_of(groups: Option<&[Vec<usize>]>, keep: &[usize], columns: usize) -> Re
 /// The test of proportional hazards of a Cox fit, as `cox.zph`.
 ///
 /// `data`, `x` and `opts.cox` are those the fit was made with, and `fit` is its
-/// result. See the module documentation for the test, the transforms and the
-/// scaled residuals.
+/// result, which is checked against the record the fit keeps of them. See the
+/// module documentation for the test, the transforms and the scaled residuals.
 ///
 /// # Errors
 ///
-/// An input error for the invalid input of [`fit`](super::fit), for a fit
+/// An input error when `data`, `x` or the ties, tie rule or cause of
+/// `opts.cox` are not those of the fit, for a Fine-Gray fit, for the invalid
+/// input of [`fit`](super::fit), for a fit
 /// without a coefficient or without an event, for ties other than Breslow and
 /// Efron, for `groups` that name a column outside the design, name a column
 /// twice or hold an empty term, for the `Log` transform with an event time that
@@ -398,6 +400,7 @@ pub fn zph(
     fit: &CoxModelFit,
     opts: &ZphOptions,
 ) -> Result<CoxZph> {
+    fit.check_input(data, x, Some(&opts.cox))?;
     let columns = x.ncols();
     check_lengths(&[
         ("x columns", columns),

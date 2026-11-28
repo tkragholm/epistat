@@ -69,15 +69,22 @@ fn cox_control_and_tests() {
             };
             assert_same_on_pools(&POOLS, || {
                 let model = fit(&data, x.as_ref(), &options).unwrap();
-                assert!(model.tests.score.is_some() && model.tests.wald.is_some());
-                let mut out: Vec<f64> = model.coefficients.iter().copied().map(absent).collect();
-                out.extend(model.se.iter().copied().map(absent));
+                assert!(model.tests().score.is_some() && model.tests().wald.is_some());
+                let mut out: Vec<f64> = model.coefficients().iter().copied().map(absent).collect();
+                out.extend(
+                    model
+                        .se(epistat_core::VarianceKind::ModelBased)
+                        .unwrap()
+                        .iter()
+                        .copied()
+                        .map(absent),
+                );
                 out.extend([
-                    absent(model.log_partial_likelihood),
-                    absent(model.null_log_partial_likelihood),
-                    f64::from(u32::try_from(model.iterations).unwrap()),
+                    absent(model.log_likelihood()),
+                    absent(model.null_log_likelihood()),
+                    f64::from(u32::try_from(model.iterations()).unwrap()),
                 ]);
-                let t = model.tests;
+                let t = model.tests();
                 for value in [
                     t.wald,
                     t.robust_wald,

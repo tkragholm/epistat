@@ -88,13 +88,10 @@ fn a_zero_offset_changes_nothing_and_a_shift_changes_nothing_in_value() {
         .unwrap();
     let with_shift = fit(&shifted_data, x.as_ref(), &CoxOptions::default()).unwrap();
     // A constant offset is absorbed by the baseline hazard.
-    for (a, b) in plain.coefficients.iter().zip(&with_shift.coefficients) {
+    for (a, b) in plain.coefficients().iter().zip(with_shift.coefficients()) {
         assert!((a.unwrap() - b.unwrap()).abs() < 1e-12);
     }
-    assert!(
-        (plain.log_partial_likelihood.unwrap() - with_shift.log_partial_likelihood.unwrap()).abs()
-            < 1e-10
-    );
+    assert!((plain.log_likelihood().unwrap() - with_shift.log_likelihood().unwrap()).abs() < 1e-10);
 }
 
 #[test]
@@ -111,13 +108,13 @@ fn iteration_limit_zero_is_the_model_at_the_starting_values() {
         },
     )
     .unwrap();
-    assert_eq!(model.iterations, 0);
-    assert!(!model.converged);
-    assert_eq!(model.coefficients, vec![Some(0.25), Some(-0.5)]);
+    assert_eq!(model.iterations(), 0);
+    assert!(!model.converged());
+    assert_eq!(model.coefficients(), vec![Some(0.25), Some(-0.5)]);
     // At the starting values the Wald and likelihood-ratio statistics are zero.
     let (wald, lr) = (
-        model.tests.wald.unwrap(),
-        model.tests.likelihood_ratio.unwrap(),
+        model.tests().wald.unwrap(),
+        model.tests().likelihood_ratio.unwrap(),
     );
     assert!(wald.statistic.abs() < 1e-12 && lr.statistic == 0.0);
     assert_eq!((wald.p_value, wald.df), (1.0, 2));
@@ -132,11 +129,8 @@ fn iteration_limit_zero_is_the_model_at_the_starting_values() {
         },
     )
     .unwrap();
-    assert_eq!(from_zero.tests.score, at_zero.tests.score);
-    assert_eq!(
-        from_zero.null_log_partial_likelihood,
-        at_zero.log_partial_likelihood
-    );
+    assert_eq!(from_zero.tests().score, at_zero.tests().score);
+    assert_eq!(from_zero.null_log_likelihood(), at_zero.log_likelihood());
 }
 
 #[test]
@@ -152,10 +146,7 @@ fn the_null_likelihood_stays_at_zero_when_the_start_is_not() {
         },
     )
     .unwrap();
-    assert_eq!(
-        started.null_log_partial_likelihood,
-        plain.null_log_partial_likelihood
-    );
+    assert_eq!(started.null_log_likelihood(), plain.null_log_likelihood());
 }
 
 #[test]
@@ -163,12 +154,12 @@ fn tests_are_undefined_without_events_and_rank() {
     let x = design();
     let none = SurvData::builder(&STOP, &[0; 10]).build().unwrap();
     let model = fit(&none, x.as_ref(), &CoxOptions::default()).unwrap();
-    assert_eq!(model.tests, epistat_survival::cox::CoxTests::default());
+    assert_eq!(*model.tests(), epistat_survival::cox::CoxTests::default());
     // Two columns without variation have rank zero.
     let constant = Mat::from_fn(10, 2, |_, j| f64::from(j == 1));
     let model = fit(&data(), constant.as_ref(), &CoxOptions::default()).unwrap();
-    assert_eq!(model.rank, 0);
-    assert_eq!(model.tests, epistat_survival::cox::CoxTests::default());
+    assert_eq!(model.rank(), 0);
+    assert_eq!(*model.tests(), epistat_survival::cox::CoxTests::default());
 }
 
 #[test]
@@ -182,8 +173,8 @@ fn a_diverging_coefficient_keeps_the_score_test_only() {
         }
     });
     let model = fit(&data(), x.as_ref(), &CoxOptions::default()).unwrap();
-    assert_ne!(model.monotone_columns, Vec::<usize>::new());
-    let t = model.tests;
+    assert_ne!(model.monotone_columns(), Vec::<usize>::new());
+    let t = model.tests();
     assert!(t.score.is_some());
     assert!(t.wald.is_none() && t.likelihood_ratio.is_none() && t.robust_wald.is_none());
 }

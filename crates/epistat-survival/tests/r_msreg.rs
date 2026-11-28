@@ -195,9 +195,9 @@ fn fits_match_coxph() {
             ..MsOptions::default()
         };
         let model = fit(&data, x.as_ref(), &opts).unwrap();
-        assert!(model.fit.converged, "{}", r.name);
-        assert_eq!(model.fit.iterations, r.iterations, "{}", r.name);
-        assert_eq!(model.fit.n_rows, d.stop.len());
+        assert!(model.fit.converged(), "{}", r.name);
+        assert_eq!(model.fit.iterations(), r.iterations, "{}", r.name);
+        assert_eq!(model.fit.n_rows(), d.stop.len());
         assert_eq!(model.n_ids, 700);
         assert_eq!(
             model.transitions.iter().map(|t| t.n_events).sum::<usize>(),
@@ -207,7 +207,12 @@ fn fits_match_coxph() {
         );
         let p = r.coefficients.len() as f64;
         let bound = 8.0 * r.information_condition * f64::EPSILON;
-        let coefficients: Vec<f64> = model.fit.coefficients.iter().map(|c| c.unwrap()).collect();
+        let coefficients: Vec<f64> = model
+            .fit
+            .coefficients()
+            .iter()
+            .map(|c| c.unwrap())
+            .collect();
         let coefficient = worst_deviation(
             &coefficients,
             &r.coefficients,
@@ -220,14 +225,27 @@ fn fits_match_coxph() {
         // sum of `m` operations, and each of the `D` events takes the logarithm
         // of one, so the log likelihood carries `D m eps` more.
         let sums = r.n_events as f64 * model.n_stacked as f64 * f64::EPSILON;
-        let loglik = (model.fit.log_partial_likelihood.unwrap() - r.loglik).abs()
+        let loglik = (model.fit.log_likelihood().unwrap() - r.loglik).abs()
             / (bound * r.loglik.abs().max(1.0) + sums);
-        let null = (model.fit.null_log_partial_likelihood.unwrap() - r.loglik_null).abs()
+        let null = (model.fit.null_log_likelihood().unwrap() - r.loglik_null).abs()
             / (bound * r.loglik_null.abs().max(1.0) + sums);
-        let covariance =
-            covariance_deviation(model.fit.covariance.as_slice(), &r.vcov_model, p * bound);
+        let covariance = covariance_deviation(
+            model
+                .fit
+                .vcov(epistat_core::VarianceKind::ModelBased)
+                .unwrap()
+                .as_slice(),
+            &r.vcov_model,
+            p * bound,
+        );
         let robust = covariance_deviation(
-            model.fit.robust_covariance.as_ref().unwrap().as_slice(),
+            model
+                .fit
+                .vcov(epistat_core::VarianceKind::Robust)
+                .ok()
+                .as_ref()
+                .unwrap()
+                .as_slice(),
             &r.vcov_robust,
             4.0 * p * bound + 2.0 * d.stop.len() as f64 * f64::EPSILON,
         );
