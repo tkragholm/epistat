@@ -17,6 +17,42 @@
 //! | [`cluster`] | k-means from given centres |
 //! | [`compat`] | older normal approximations and a rounded-rank quantile, for reproducing earlier results |
 //!
+//! A 95% interval for a mean, from the t distribution:
+//!
+//! ```
+//! use epistat_stats::prelude::*;
+//!
+//! let x = [4.1, 5.0, 5.6, 4.8, 5.3, 6.0, 4.4, 5.1];
+//! let n = x.len() as f64;
+//! let (mean, sd) = moments::mean_sd(&x, moments::Divisor::NMinusOne).expect("finite values");
+//! let t = StudentT::new(n - 1.0)?;
+//! let half = t.quantile(0.975) * sd / n.sqrt();
+//! println!("{mean:.2} ({:.2} to {:.2}), p = {:.3}", mean - half, mean + half, t.sf(2.1));
+//! assert!((t.quantile(0.975) - 2.364_624_251_592_785).abs() < 1e-12);
+//! # Ok::<(), epistat_stats::Error>(())
+//! ```
+//!
+//! The [`prelude`] holds the names a first program uses.
+//!
+//! ## From R
+//!
+//! The scalar functions take the variable first and the parameters in R's
+//! order. `lower.tail = FALSE` is `sf` or `isf`.
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `dnorm(x)`, `pnorm(x)`, `qnorm(p)` | `dist::normal::pdf(x)`, `cdf(x)`, `quantile(p)` |
+//! | `pnorm(x, 10, 2)` | `Normal::new(10.0, 2.0)?.cdf(x)` |
+//! | `pt(x, df)`, `qt(p, df)` | `dist::t::cdf(x, df)`, `dist::t::quantile(p, df)` |
+//! | `pt(x, df, lower.tail = FALSE)` | `dist::t::sf(x, df)` |
+//! | `pchisq(x, df)` | `dist::chi_square::cdf(x, df)` |
+//! | `pf(x, df1, df2, lower.tail = FALSE)` | `dist::f::sf(x, df1, df2)` |
+//! | `qgamma(p, shape, rate = r)` | `Gamma::with_rate(shape, r)?.quantile(p)` |
+//! | `ppois(x, lambda)` | `dist::poisson::cdf(x, lambda)` |
+//! | `qbinom(p, n, prob)` | `dist::binomial::quantile(p, n, prob)` |
+//! | `quantile(x, p, type = 7)` | `quantile::type7(&sorted, p)`, with `x` sorted |
+//! | `mean(x)`, `sd(x)` | `moments::mean_sd(&x, moments::Divisor::NMinusOne)` |
+//!
 //! The distribution functions return NaN for a parameter outside the domain,
 //! as R's do; every other function reports an undefined result as `None` and
 //! invalid input as an [`Error`].
@@ -52,3 +88,28 @@ pub mod weighted;
 
 pub use error::Error;
 pub use wald::{coefficients, wald};
+
+/// The names a first program uses, for `use epistat_stats::prelude::*;`.
+///
+/// ```
+/// use epistat_stats::prelude::*;
+///
+/// let z = Normal::new(0.0, 1.0)?;
+/// assert!((z.quantile(0.975) - 1.959_963_984_540_054).abs() < 1e-12);
+/// let hr = wald(0.51_f64.ln().exp(), Some(0.09), Level::P95, Scale::Log);
+/// assert!(hr.interval.is_some());
+/// # Ok::<(), epistat_stats::Error>(())
+/// ```
+pub mod prelude {
+    pub use crate::dist::{
+        self, Beta, Binomial, ChiSquared, FisherF, Gamma, Normal, Poisson, StudentT,
+    };
+    pub use crate::{
+        cluster, coefficients, likelihood, logistic, mcmc, moments, quantile, sum, wald, weighted,
+    };
+    pub use epistat_core::{CaseWeights, Coefficients, Estimate, Interval, Level, Scale};
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
