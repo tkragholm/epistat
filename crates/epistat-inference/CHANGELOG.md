@@ -23,6 +23,7 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 
 ### Added
 
+- A `prelude` module, a compiled example and a `From R` table (`sandwich`, `stats::p.adjust`, `mice`, `quantile`) in the crate root docs, and a README example that is compiled as a doctest.
 - `Influence`, the influence function of one or more estimates, with `ClusterRule` for the small-sample rule, `variance` and `variance_with` for the clustered covariance, and `combine`, `select` and `with_values`. It is keyed either by unit codes (`Influence::new`, `from_dfbeta`) or by rows (`over_rows`, `from_dfbeta_over_rows`), and `KeyedBy` names which.
 - `Clusters::per_unit` and `Clusters::per_row`, which key clusters by unit codes or by rows, `Clusters::from_codes`, `for_keys`, `keys` and `keyed_by`. `Influence::variance` refuses clusters keyed the other way with `Error::KeyMismatch`. Clusters given by position work with either.
 - `Clusters::from_labels_first_seen`, the numbering of `from_labels` under a name that states its order.

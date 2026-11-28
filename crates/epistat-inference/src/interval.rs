@@ -314,7 +314,7 @@ pub fn trimmed_percentile(
 /// kept within `[0.5 / n, 1 - 0.5 / n]`, and the bounds are the replicates at
 /// probabilities `Phi(2 z0 -/+ z)`, read at the nearest rank of `p (n - 1)`.
 /// It uses the Abramowitz-Stegun normal CDF and Acklam's quantile, as the
-/// cost models whose intervals it reproduces did.
+/// software whose intervals it reproduces does.
 ///
 /// # Errors
 ///
