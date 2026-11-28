@@ -9,6 +9,7 @@ mod display;
 mod tables;
 
 pub use tables::{LongTable, PairTable, UnitTable};
+pub(crate) use tables::{field as csv_field, write_lines};
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -478,11 +479,26 @@ pub struct Matched {
     distance: Option<Vec<f64>>,
     propensity: Option<Box<PropensityScoreEstimate>>,
     strata: Option<StrataColumns>,
-    /// The units of the other group outside common support.
-    other_discarded: usize,
+    /// The rows of the other group outside common support.
+    other_discarded: Vec<u32>,
     sampling_weights: Option<Vec<f64>>,
     report: Option<MethodReport>,
+    /// The data's fingerprint, which [`Matched::balance`] checks; `None` for
+    /// a result built from engine outcomes.
+    data_key: Option<DataKey>,
+    /// Whether the subclasses are those of subclassification, whose pair
+    /// distances `summary.matchit()` leaves out unless asked.
+    score_subclasses: bool,
     membership: OnceLock<[Membership; 2]>,
+}
+
+/// The rows of the data a match was run on and a fingerprint of their ids
+/// and groups, as [`DataKey::of_treatment`] and [`DataKey::of_risk_set`]
+/// take it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DataKey {
+    pub n_rows: usize,
+    pub fingerprint: u64,
 }
 
 /// The parts of a [`Matched`], as a matcher builds them.
@@ -514,16 +530,20 @@ pub(crate) struct MatchedParts {
     /// [`MatchKind::Strata`] and [`MatchKind::Selection`]; `sets` is then
     /// empty.
     pub strata: Option<Strata>,
-    /// The units of the other group outside common support.
-    pub other_discarded: usize,
+    /// The rows of the other group outside common support.
+    pub other_discarded: Vec<u32>,
     /// The sampling weights of the rows, when the data had them.
     pub sampling_weights: Option<Vec<f64>>,
     /// What the method found besides the sets.
     pub report: Option<MethodReport>,
+    /// The data the match was run on; `None` for engine outcomes.
+    pub data_key: Option<DataKey>,
+    /// Whether the subclasses are those of subclassification.
+    pub score_subclasses: bool,
 }
 
 /// One unit of the unit table: its row, role, set, raw weight.
-pub(super) struct UnitRow {
+pub(crate) struct UnitRow {
     pub row: u32,
     pub role: Role,
     pub set: Option<u32>,
@@ -618,6 +638,8 @@ impl Matched {
             other_discarded: parts.other_discarded,
             sampling_weights: parts.sampling_weights,
             report: parts.report,
+            data_key: parts.data_key,
+            score_subclasses: parts.score_subclasses,
             membership: OnceLock::new(),
         }
     }
@@ -684,6 +706,21 @@ impl Matched {
     #[must_use]
     pub fn sampling_weights(&self) -> Option<&[f64]> {
         self.sampling_weights.as_deref()
+    }
+
+    /// The data the match was run on, `None` for engine outcomes.
+    pub(crate) const fn data_key(&self) -> Option<DataKey> {
+        self.data_key
+    }
+
+    /// Whether the subclasses are those of subclassification.
+    pub(crate) const fn score_subclasses(&self) -> bool {
+        self.score_subclasses
+    }
+
+    /// The rows of the other group outside common support.
+    pub(crate) fn other_discarded_rows(&self) -> &[u32] {
+        &self.other_discarded
     }
 
     /// What the method found besides the sets: the search of genetic
@@ -948,7 +985,7 @@ impl Matched {
     /// with the treated focal and for the ATC with the untreated focal. For
     /// subclasses and strata the weights are the method's, by the estimand,
     /// and a unit of weight 0 is left out.
-    pub(super) fn unit_rows(&self) -> Vec<UnitRow> {
+    pub(crate) fn unit_rows(&self) -> Vec<UnitRow> {
         let mut rows = Vec::new();
         if let Some(strata) = &self.strata {
             for row in 0..self.n_rows {
@@ -1063,10 +1100,68 @@ impl Matched {
                 all: self.n_other,
                 matched_ess: ess(self.other_role),
                 matched: other_matched,
-                unmatched: self.n_other - other_matched - self.other_discarded,
-                discarded: self.other_discarded,
+                unmatched: self.n_other - other_matched - self.other_discarded.len(),
+                discarded: self.other_discarded.len(),
             },
         }
+    }
+}
+
+impl DataKey {
+    /// The key of treatment-group data: the ids in row order and whether
+    /// each row is treated.
+    pub(crate) fn of_treatment(data: &crate::TreatmentData) -> Self {
+        let mut hash = Fnv::new();
+        for (record, &treated) in data.cohort().rows().zip(data.treated()) {
+            hash.write(crate::MatchingRecord::id(&record).as_bytes());
+            hash.write(&[0xff, u8::from(treated)]);
+        }
+        Self {
+            n_rows: data.len(),
+            fingerprint: hash.finish(),
+        }
+    }
+
+    /// The key of a risk-set cohort: the ids in row order, and each row's
+    /// index date and whether it may be a case.
+    pub(crate) fn of_risk_set(cohort: &crate::RiskSetCohort) -> Self {
+        let mut hash = Fnv::new();
+        let rows = cohort.cohort();
+        for (record, &can_be_case) in rows.rows().zip(cohort.can_be_case()) {
+            hash.write(crate::MatchingRecord::id(&record).as_bytes());
+            hash.write(&[0xff, u8::from(can_be_case)]);
+            match rows.event_of(record.index()) {
+                Some(day) => {
+                    hash.write(&[1]);
+                    hash.write(&chrono::Datelike::num_days_from_ce(&day).to_le_bytes());
+                }
+                None => hash.write(&[0]),
+            }
+        }
+        Self {
+            n_rows: cohort.len(),
+            fingerprint: hash.finish(),
+        }
+    }
+}
+
+/// The 64-bit FNV-1a hash, the same on every platform and run.
+struct Fnv(u64);
+
+impl Fnv {
+    const fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.0 ^= u64::from(byte);
+            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+
+    const fn finish(&self) -> u64 {
+        self.0
     }
 }
 

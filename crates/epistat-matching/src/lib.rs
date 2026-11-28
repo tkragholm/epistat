@@ -266,7 +266,9 @@ pub use views::{
 };
 
 pub use balance::{
-    BalanceWeights, balance_diagnostics, balance_improvement, balance_report, balance_summary,
+    Balance, BalanceInput, BalanceOptions, BalanceRow, BalanceWeights, BinaryDifference,
+    MaxImbalance, Statistic, Stats, TermKind, ThresholdCheck, Thresholds, TidyBalance,
+    balance_diagnostics, balance_improvement, balance_report, balance_summary,
     balance_threshold_summary,
 };
 #[expect(

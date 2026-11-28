@@ -9,8 +9,8 @@ use super::{
 };
 use crate::cohort::CohortRow;
 use crate::matched::{
-    EstimandReport, MatchKind, Matched, MatchedParts, MethodReport, PassSummary, Role, Strata,
-    Unmatched, UnmatchedUnit,
+    DataKey, EstimandReport, MatchKind, Matched, MatchedParts, MethodReport, PassSummary, Role,
+    Strata, Unmatched, UnmatchedUnit,
 };
 use crate::matching::{
     CemVariable, DistanceConfig, DistanceMetric, MatchingRecord, PropensityScoreEstimate,
@@ -290,11 +290,12 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
             *reason = Unmatched::Discarded;
         }
     }
-    let other_discarded = groups
+    let other_discarded: Vec<u32> = groups
         .other
         .iter()
-        .filter(|&&row| discarded[row as usize])
-        .count();
+        .copied()
+        .filter(|&row| discarded[row as usize])
+        .collect();
     let n_discarded = built
         .unmatched
         .iter()
@@ -375,6 +376,8 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         other_discarded,
         sampling_weights: data.sampling_weights().map(<[f64]>::to_vec),
         report,
+        data_key: Some(DataKey::of_treatment(data)),
+        score_subclasses: matches!(options.method, Method::Subclass(_)),
     }))
 }
 

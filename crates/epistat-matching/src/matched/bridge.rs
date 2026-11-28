@@ -194,9 +194,11 @@ impl Matched {
             distance: None,
             propensity: None,
             strata: None,
-            other_discarded: 0,
+            other_discarded: Vec::new(),
             sampling_weights: None,
             report: None,
+            data_key: None,
+            score_subclasses: false,
         }))
     }
 

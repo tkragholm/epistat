@@ -225,7 +225,7 @@ fn label<L>(labels: &[L], row: u32) -> Result<&L, Error> {
 
 /// `text` as a CSV field: quoted, with quotes doubled, when it holds a
 /// comma, a quote or a line break.
-fn field(text: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn field(text: &str) -> std::borrow::Cow<'_, str> {
     if text.contains([',', '"', '\n', '\r']) {
         std::borrow::Cow::Owned(format!("\"{}\"", text.replace('"', "\"\"")))
     } else {
@@ -245,7 +245,7 @@ fn write_error(error: &io::Error) -> Error {
 }
 
 /// Writes `lines` after `header`, each a row's fields.
-fn write_lines(
+pub(crate) fn write_lines(
     out: impl Write,
     header: &[&str],
     lines: impl Iterator<Item = Result<Vec<String>, Error>>,

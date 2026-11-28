@@ -135,6 +135,13 @@ pub enum Error {
         /// The columns the view has, in the order they were added.
         known: Vec<String>,
     },
+    /// The data given to [`Matched::balance`](crate::Matched::balance) are
+    /// not the data the match was run on.
+    #[error("these are not the data the match was run on: {reason}")]
+    DataMismatch {
+        /// What differs.
+        reason: String,
+    },
     /// A column has another kind than the option that names it needs.
     #[error("column {name} is {found}, and a {expected} column is needed here")]
     WrongColumnKind {
@@ -981,6 +988,7 @@ impl Classify for Error {
             Self::AmbiguousLabel { .. } => "matching.ambiguous_label",
             Self::NonFiniteValue { .. } => "matching.non_finite_value",
             Self::UnknownColumn { .. } => "matching.unknown_column",
+            Self::DataMismatch { .. } => "matching.data_mismatch",
             Self::WrongColumnKind { .. } => "matching.wrong_column_kind",
             Self::NullKey { .. } => "matching.null_key",
             Self::IndexBeforeBirth { .. } => "matching.index_before_birth",
@@ -1154,6 +1162,9 @@ mod tests {
             Error::UnknownColumn {
                 name: String::new(),
                 known: Vec::new(),
+            },
+            Error::DataMismatch {
+                reason: String::new(),
             },
             Error::WrongColumnKind {
                 name: String::new(),
@@ -1381,6 +1392,7 @@ mod tests {
                 | Error::AmbiguousLabel { .. }
                 | Error::NonFiniteValue { .. }
                 | Error::UnknownColumn { .. }
+                | Error::DataMismatch { .. }
                 | Error::WrongColumnKind { .. }
                 | Error::NullKey { .. }
                 | Error::IndexBeforeBirth { .. }

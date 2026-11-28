@@ -1,9 +1,14 @@
 mod diagnostics;
+mod door;
 mod input;
 mod report;
 mod stats;
 
 pub use diagnostics::balance_diagnostics;
+pub use door::{
+    Balance, BalanceInput, BalanceOptions, BalanceRow, BinaryDifference, MaxImbalance, Statistic,
+    Stats, TermKind, ThresholdCheck, Thresholds, TidyBalance,
+};
 pub use input::BalanceWeights;
 pub use report::{balance_improvement, balance_report, balance_summary, balance_threshold_summary};
 

@@ -16,7 +16,7 @@ use super::{ControlReuse, Options, PassSeeds};
 use crate::cohort::CohortRow;
 use crate::constraints::{MustBeAlive, MustBeResidentInSpells, ResidenceSpell, caliper_on_field};
 use crate::matched::{
-    MatchKind, Matched, MatchedParts, PassSummary, Role, Unmatched, UnmatchedUnit,
+    DataKey, MatchKind, Matched, MatchedParts, PassSummary, Role, Unmatched, UnmatchedUnit,
 };
 use crate::named_constraints::Rule;
 use crate::role_transition::RecordedOutcome;
@@ -473,9 +473,11 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         distance: None,
         propensity: None,
         strata: None,
-        other_discarded: 0,
+        other_discarded: Vec::new(),
         sampling_weights: None,
         report: None,
+        data_key: Some(DataKey::of_risk_set(cohort)),
+        score_subclasses: false,
     }))
 }
 
