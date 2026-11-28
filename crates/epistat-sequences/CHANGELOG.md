@@ -19,6 +19,7 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 - `Attempt` and `Agreement` are `#[non_exhaustive]`.
 - `best_attempt`, `rank_labels` and `weighted_average` are no longer public.
 - The minimum supported Rust version is 1.89.
+- Every seed is an `epistat_core::Seed`, so it cannot be passed where a count is meant: `Restarts::from_seed(Seed(seed), count)`, `Restarts::from_seeds(Vec<Seed>)`, `Restarts::seeds() -> &[Seed]`, and the `seed` arguments of `null_sequences`, `fit_typology` and `refit_agreements`. Wrap an integer as `Seed(20_381)`; the draws are unchanged.
 - `Panel` is renamed `SequenceSet`, so that a prelude can hold it beside `epistat_core::Panel`, the person-period key. `Panel` remains as a deprecated alias for one release.
 
 ### Added

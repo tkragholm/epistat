@@ -72,7 +72,7 @@ fn fingerprint() -> u64 {
     let encoded = encoded();
     let weights = weights();
     let panel = SequenceSet::new(&encoded, LENGTH, ALPHABET, None).unwrap();
-    let restarts = Restarts::from_seed(11, 4).unwrap();
+    let restarts = Restarts::from_seed(Seed(11), 4).unwrap();
     let mut h = Fingerprint::new();
 
     // Dynamic Hamming: the costs, the fit, its sums and silhouette.
@@ -125,7 +125,7 @@ fn fingerprint() -> u64 {
         Distance::DynamicHamming,
         Distance::OptimalMatching,
     ] {
-        let typology = fit_typology(&panel, &weights, settings(distance), 3).unwrap();
+        let typology = fit_typology(&panel, &weights, settings(distance), Seed(3)).unwrap();
         h = attempt(h, &typology.attempt);
         h = h.option_f64(typology.silhouette);
         if distance == Distance::Hamming {
@@ -136,7 +136,7 @@ fn fingerprint() -> u64 {
     // The validation draws: null sequences and silhouettes under each model,
     // and refits under replicate weights.
     for model in NullModel::ALL {
-        let drawn = null_sequences(&panel, &weights, model, 19).unwrap();
+        let drawn = null_sequences(&panel, &weights, model, Seed(19)).unwrap();
         h = drawn.iter().fold(h, |h, &s| h.u64(u64::from(s)));
         for distance in [Distance::Hamming, Distance::OptimalMatching] {
             let silhouettes = null_silhouettes(
@@ -159,7 +159,7 @@ fn fingerprint() -> u64 {
             &replicate_weights,
             &reference,
             settings(distance),
-            3,
+            Seed(3),
         )
         .unwrap();
         for entry in agreements {

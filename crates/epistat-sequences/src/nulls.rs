@@ -64,6 +64,7 @@
     reason = "sequence indices are bounded by the u32 limit checked when a panel or triangle is built, symbol ranks by the alphabet, and cluster ranks by the number of labels"
 )]
 
+use epistat_core::Seed;
 use epistat_rng::Stream;
 
 use crate::Error;
@@ -161,7 +162,7 @@ pub fn null_sequences(
     panel: &SequenceSet<'_>,
     weights: &[f64],
     model: NullModel,
-    seed: u64,
+    seed: Seed,
 ) -> Result<Vec<u8>, Error> {
     length("weights", panel.count, weights.len())?;
     check_weight_values("weights", weights)?;
@@ -171,7 +172,7 @@ pub fn null_sequences(
     let (length, alphabet) = (panel.length, panel.alphabet);
 
     let drawn = {
-        let mut stream = Stream::seeded(seed);
+        let mut stream = Stream::seeded(seed.value());
         let mut drawn: Vec<u8> = Vec::with_capacity(panel.count * length);
 
         match model {
@@ -248,6 +249,7 @@ pub fn null_sequences(
 mod tests {
     use super::{NullModel, null_sequences};
     use crate::SequenceSet;
+    use epistat_core::Seed;
 
     // Three sequences over three states, the first with two spells.
     const ENCODED: [u8; 12] = [0, 0, 1, 1, 2, 2, 2, 0, 1, 0, 1, 2];
@@ -260,8 +262,8 @@ mod tests {
     #[test]
     fn a_draw_is_reproducible_and_has_the_panel_shape() {
         for model in NullModel::ALL {
-            let first = null_sequences(&panel(), &WEIGHTS, model, 11).unwrap();
-            let again = null_sequences(&panel(), &WEIGHTS, model, 11).unwrap();
+            let first = null_sequences(&panel(), &WEIGHTS, model, Seed(11)).unwrap();
+            let again = null_sequences(&panel(), &WEIGHTS, model, Seed(11)).unwrap();
             assert_eq!(first.len(), 12);
             assert_eq!(first, again);
             assert!(first.iter().all(|&symbol| symbol < 3));
@@ -276,12 +278,12 @@ mod tests {
             copy
         };
         let sequencing =
-            null_sequences(&panel(), &WEIGHTS, NullModel::RandomisedSequencing, 5).unwrap();
+            null_sequences(&panel(), &WEIGHTS, NullModel::RandomisedSequencing, Seed(5)).unwrap();
         for (drawn, observed) in sequencing.chunks(4).zip(ENCODED.chunks(4)) {
             assert_eq!(sorted(drawn), sorted(observed));
         }
         let duration =
-            null_sequences(&panel(), &WEIGHTS, NullModel::RandomisedDuration, 5).unwrap();
+            null_sequences(&panel(), &WEIGHTS, NullModel::RandomisedDuration, Seed(5)).unwrap();
         for (drawn, observed) in duration.chunks(4).zip(ENCODED.chunks(4)) {
             assert_eq!(drawn[0], observed[0]);
         }
@@ -292,7 +294,8 @@ mod tests {
         // State 1 is never left, so once drawn it repeats.
         let encoded = [0u8, 1, 1, 1, 1, 1, 1, 1];
         let panel = SequenceSet::new(&encoded, 4, 2, None).unwrap();
-        let drawn = null_sequences(&panel, &[1.0, 1.0], NullModel::FirstOrderMarkov, 3).unwrap();
+        let drawn =
+            null_sequences(&panel, &[1.0, 1.0], NullModel::FirstOrderMarkov, Seed(3)).unwrap();
         for sequence in drawn.chunks(4) {
             if let Some(at) = sequence.iter().position(|&symbol| symbol == 1) {
                 assert!(sequence[at..].iter().all(|&symbol| symbol == 1));
@@ -302,8 +305,10 @@ mod tests {
 
     #[test]
     fn bad_weights_are_refused_and_models_are_indexed() {
-        assert!(null_sequences(&panel(), &[1.0], NullModel::StateIndependence, 0).is_err());
-        assert!(null_sequences(&panel(), &[0.0; 3], NullModel::StateIndependence, 0).is_err());
+        assert!(null_sequences(&panel(), &[1.0], NullModel::StateIndependence, Seed(0)).is_err());
+        assert!(
+            null_sequences(&panel(), &[0.0; 3], NullModel::StateIndependence, Seed(0)).is_err()
+        );
         assert_eq!(
             NullModel::from_index(3),
             Some(NullModel::RandomisedDuration)

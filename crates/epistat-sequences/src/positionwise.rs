@@ -461,6 +461,7 @@ pub fn silhouette(
 mod tests {
     use super::{SequenceSet, kmedoids, silhouette};
     use crate::Restarts;
+    use epistat_core::Seed;
 
     #[test]
     fn plain_hamming_counts_the_bytes_that_differ() {
@@ -474,7 +475,8 @@ mod tests {
         for length in [1usize, 2, 7, 8, 9, 15, 16, 17, 31, 64, 100, 121] {
             for alphabet in [2u8, 6, 200] {
                 let encoded: Vec<u8> = (0..length * 6).map(|_| next() % alphabet).collect();
-                let panel = SequenceSet::new(&encoded, length, usize::from(alphabet), None).unwrap();
+                let panel =
+                    SequenceSet::new(&encoded, length, usize::from(alphabet), None).unwrap();
                 for a in 0..6 {
                     for b in 0..6 {
                         let (left, right) = (panel.at(a), panel.at(b));
@@ -492,7 +494,7 @@ mod tests {
     }
 
     fn one() -> Restarts {
-        Restarts::from_seed(1, 1).unwrap()
+        Restarts::from_seed(Seed(1), 1).unwrap()
     }
 
     /// Twelve sequences with weights, and the partition `wcKMedoids` of
@@ -564,7 +566,7 @@ mod tests {
         }
         let panel = SequenceSet::new(&encoded, 5, 3, None).unwrap();
         let weights: Vec<f64> = (0..12).map(|i| 1.0 + f64::from(i % 6)).collect();
-        let four = Restarts::from_seed(3, 4).unwrap();
+        let four = Restarts::from_seed(Seed(3), 4).unwrap();
         let fit = kmedoids(&panel, &weights, 2, &four, 20).unwrap();
         assert!(fit.converged);
         assert_eq!(fit.labels.len(), 12);
@@ -583,7 +585,7 @@ mod tests {
             .collect();
         let panel = SequenceSet::new(&encoded, 3, 3, None).unwrap();
         let weights: Vec<f64> = (0..12).map(|i| 1.0 + f64::from(i % 4)).collect();
-        let seeds = vec![5, 5 + 7919, 5 + 2 * 7919, 5 + 3 * 7919];
+        let seeds: Vec<Seed> = [5, 5 + 7919, 5 + 2 * 7919, 5 + 3 * 7919].map(Seed).to_vec();
         let all = kmedoids(
             &panel,
             &weights,

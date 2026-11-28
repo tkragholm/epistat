@@ -688,6 +688,7 @@ pub fn condensed(
 mod tests {
     use super::{CondensedMatrix, TILE, align, condensed};
     use crate::Restarts;
+    use epistat_core::Seed;
     use epistat_rng::Stream;
 
     #[test]
@@ -761,7 +762,7 @@ mod tests {
     }
 
     fn one() -> Restarts {
-        Restarts::from_seed(1, 1).unwrap()
+        Restarts::from_seed(Seed(1), 1).unwrap()
     }
 
     fn bits(values: &[f64]) -> Vec<u64> {
@@ -1000,7 +1001,7 @@ mod tests {
     fn the_weighted_fit_separates_the_reference_groups() {
         let matrix = hamming_triangle(&SEQUENCES);
         let offsets: Vec<u32> = (0..12).collect();
-        let six = Restarts::from_seed(1, 6).unwrap();
+        let six = Restarts::from_seed(Seed(1), 6).unwrap();
         let fit = matrix.kmedoids(&offsets, &WEIGHTS, 3, &six, 30).unwrap();
         assert!(fit.converged);
         // The two heavy sequences differ at two positions and belong to

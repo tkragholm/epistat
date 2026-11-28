@@ -91,7 +91,7 @@ use std::collections::{HashMap, HashSet};
 
 use rayon::prelude::*;
 
-use epistat_core::{Bootstrap, InputError};
+use epistat_core::{Bootstrap, InputError, Seed};
 use epistat_rng::replicate_seed;
 use epistat_stats::sum::compensated;
 
@@ -585,7 +585,7 @@ fn fit(
     order: &[u32],
     fit_weights: &[f64],
     settings: FitSettings,
-    seed: u64,
+    seed: Seed,
     score: bool,
 ) -> Result<Typology, Error> {
     let FitSettings {
@@ -660,7 +660,7 @@ pub fn fit_typology(
     panel: &SequenceSet<'_>,
     weights: &[f64],
     settings: FitSettings,
-    seed: u64,
+    seed: Seed,
 ) -> Result<Typology, Error> {
     length("weights", panel.count, weights.len())?;
     check_weight_values("weights", weights)?;
@@ -722,7 +722,7 @@ pub fn null_silhouettes(
     }
     check_restarts(settings)?;
     each_replicate(bootstrap.replicates, settings.distance, |replicate| {
-        let seed = replicate_seed(bootstrap.seed.value(), replicate as u64);
+        let seed = Seed(replicate_seed(bootstrap.seed.value(), replicate as u64));
         let drawn = nulls::null_sequences(panel, weights, model, seed)?;
         let (encoded, merged, alphabet) = collapse(&drawn, panel.length, weights, panel.alphabet);
         if merged.len() < settings.k {
@@ -763,7 +763,7 @@ pub fn refit_agreements(
     replicate_weights: &[f64],
     reference: &[u32],
     settings: FitSettings,
-    seed: u64,
+    seed: Seed,
 ) -> Result<Vec<AgreementPair>, Error> {
     let count = panel.count;
     length("weights", count, weights.len())?;
@@ -816,7 +816,7 @@ pub fn refit_agreements(
 #[cfg(test)]
 mod tests {
     use super::{
-        Distance, FitSettings, NullModel, SequenceSet, Restarts, collapse, fit_typology, indel_for,
+        Distance, FitSettings, NullModel, Restarts, SequenceSet, collapse, fit_typology, indel_for,
         null_silhouettes, partition_agreement, refit_agreements, substitution_costs,
         transition_costs,
     };
@@ -977,7 +977,7 @@ mod tests {
             &replicate_weights,
             &reference,
             settings(Distance::Hamming, 2),
-            3,
+            Seed(3),
         )
         .unwrap();
         assert_eq!(result.len(), 2);
@@ -994,7 +994,7 @@ mod tests {
             &sparse,
             &reference,
             settings(Distance::Hamming, 2),
-            3,
+            Seed(3),
         )
         .unwrap();
         assert_eq!(none, vec![None]);
@@ -1005,7 +1005,7 @@ mod tests {
             &replicate_weights,
             &reference,
             settings(Distance::Hamming, 2),
-            3,
+            Seed(3),
         )
         .unwrap();
         assert_eq!(weightless, vec![Some((None, None)); 2]);
@@ -1030,7 +1030,7 @@ mod tests {
             null_silhouettes(&panel, &weights, model, given, Bootstrap::new(4, Seed(7))).unwrap();
         let by_hand: Vec<Option<f64>> = (0..4u64)
             .map(|r| {
-                let seed = replicate_seed(7, r);
+                let seed = Seed(replicate_seed(7, r));
                 let drawn = nulls::null_sequences(&panel, &weights, model, seed).unwrap();
                 let (encoded, merged, alphabet) = collapse(&drawn, 4, &weights, 3);
                 if merged.len() < 2 {
@@ -1055,7 +1055,7 @@ mod tests {
         let weights: Vec<f64> = (0..10).map(|i| 10.0 - f64::from(i)).collect();
         let costs = transition_costs(&panel, &weights).unwrap();
         let costed = SequenceSet::new(&encoded, 4, 3, Some(&costs)).unwrap();
-        let restarts = Restarts::from_seed(5, 3).unwrap();
+        let restarts = Restarts::from_seed(Seed(5), 3).unwrap();
         let attempt = positionwise::kmedoids(&costed, &weights, 2, &restarts, 10).unwrap();
         let silhouette = positionwise::silhouette(&costed, &weights, &attempt.labels).unwrap();
         let given = FitSettings {
@@ -1064,7 +1064,7 @@ mod tests {
             restarts: 3,
             max_iterations: 10,
         };
-        let typology = fit_typology(&panel, &weights, given, 5).unwrap();
+        let typology = fit_typology(&panel, &weights, given, Seed(5)).unwrap();
         assert_eq!(typology.attempt, attempt);
         assert_eq!(
             typology.silhouette.map(f64::to_bits),
@@ -1073,7 +1073,7 @@ mod tests {
         for distance in [Distance::Hamming, Distance::OptimalMatching] {
             let settings = FitSettings { distance, ..given };
             assert_eq!(
-                fit_typology(&panel, &weights, settings, 5)
+                fit_typology(&panel, &weights, settings, Seed(5))
                     .unwrap()
                     .attempt
                     .labels
@@ -1088,7 +1088,8 @@ mod tests {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
         let panel = SequenceSet::new(&encoded, 4, 3, None).unwrap();
         let weights = vec![1.0; 10];
-        let typology = fit_typology(&panel, &weights, settings(Distance::Hamming, 1), 5).unwrap();
+        let typology =
+            fit_typology(&panel, &weights, settings(Distance::Hamming, 1), Seed(5)).unwrap();
         assert_eq!(typology.silhouette, None);
     }
 
