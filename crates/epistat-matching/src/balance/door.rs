@@ -325,6 +325,36 @@ pub trait BalanceInput: private::Input {}
 impl BalanceInput for TreatmentData {}
 impl BalanceInput for RiskSetCohort {}
 
+/// What [`Matched::from_outcome_on`] reads of the view an engine's records
+/// came from.
+pub(crate) struct ViewParts {
+    /// The ids in row order.
+    pub ids: Vec<String>,
+    /// Whether each row is treated, or may be a case of a risk set.
+    pub first: Vec<bool>,
+    /// Whether the view is a risk-set cohort.
+    pub risk_set: bool,
+    /// The rank of each row in the order of the ids' codes.
+    pub rank: Vec<u32>,
+    pub key: DataKey,
+}
+
+/// The parts of `data` a result of engine outcomes takes on.
+pub(crate) fn view_parts(data: &impl BalanceInput) -> ViewParts {
+    let view = private::Input::view(data);
+    ViewParts {
+        ids: view
+            .cohort
+            .rows()
+            .map(|row| MatchingRecord::id(&row).to_string())
+            .collect(),
+        first: view.first,
+        risk_set: view.everyone_second,
+        rank: view.rank,
+        key: view.key,
+    }
+}
+
 mod private {
     use super::{Cohort, ColumnKind, DataKey, RiskSetCohort, TreatmentData};
 
@@ -336,6 +366,8 @@ mod private {
         pub(crate) first: Vec<bool>,
         /// Whether every row is in the second group, as in a risk set.
         pub(crate) everyone_second: bool,
+        /// The rank of each row in the order of the ids' codes.
+        pub(crate) rank: Vec<u32>,
         pub(crate) key: DataKey,
     }
 
@@ -350,6 +382,9 @@ mod private {
                 columns: self.columns().collect(),
                 first: self.treated().to_vec(),
                 everyone_second: false,
+                rank: (0..self.len())
+                    .map(|row| self.id_order().rank(row))
+                    .collect(),
                 key: DataKey::of_treatment(self),
             }
         }
@@ -366,6 +401,9 @@ mod private {
                 columns: self.columns().collect(),
                 first,
                 everyone_second: true,
+                rank: (0..self.len())
+                    .map(|row| self.id_order().rank(row))
+                    .collect(),
                 key: DataKey::of_risk_set(self),
             }
         }

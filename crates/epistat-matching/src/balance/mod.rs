@@ -9,6 +9,7 @@ mod stats;
     reason = "the deprecated items stay at their paths for one release"
 )]
 pub use diagnostics::balance_diagnostics;
+pub(crate) use door::view_parts;
 pub use door::{
     Balance, BalanceInput, BalanceOptions, BalanceRow, BinaryDifference, MaxImbalance, Statistic,
     Stats, TermKind, ThresholdCheck, Thresholds, TidyBalance,
