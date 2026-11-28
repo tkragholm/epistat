@@ -1291,6 +1291,7 @@ impl MatchSpec {
             allow_replacement: self.replace,
             estimand: self.estimand,
             common_support: self.discard.map(Into::into),
+            ..Default::default()
         }
     }
 
@@ -1763,6 +1764,7 @@ pub(crate) fn propensity_config(
                 .collect::<RapidHashMap<_, _>>()
         }),
         reestimate,
+        ..Default::default()
     })
 }
 
@@ -1833,6 +1835,7 @@ pub(crate) fn build_distance<R: CovariateRecord>(
                     TransformSpec::Rank => MahalanobisTransform::Rank,
                     TransformSpec::RankTieAdjusted => MahalanobisTransform::RankTieAdjusted,
                 },
+                ..Default::default()
             };
             BuiltDistance {
                 config: Some(
@@ -1875,6 +1878,7 @@ pub(crate) fn build_distance<R: CovariateRecord>(
                 } else {
                     EuclideanScale::None
                 },
+                ..Default::default()
             };
             BuiltDistance {
                 config: Some(
@@ -2295,6 +2299,7 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                 subclasses: spec.subclass.n,
                 reference_group: spec.subclass.reference.map(Into::into),
                 min_n: spec.subclass.min_n,
+                ..Default::default()
             };
             let outcome = subclassify_by_propensity_score_map(
                 anchors,
@@ -2328,6 +2333,7 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                 size: spec.quick.size,
                 caliper: spec.distance.caliper(),
                 seed_method: spec.quick.seed_method,
+                ..Default::default()
             };
             let outcome = run_quick(config, anchors, candidates, &spec.exact, &options)?;
             return Ok(SpecOutput::Quick(Box::new(outcome)));
@@ -2380,6 +2386,7 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                     min_controls: spec.full.min_controls,
                     max_controls: spec.full.max_controls.unwrap_or(f64::INFINITY),
                     retain,
+                    ..Default::default()
                 };
                 let outcome = match_full(anchors, candidates, &request, &config)?;
                 return Ok(SpecOutput::Full(Box::new(outcome)));
@@ -2650,6 +2657,7 @@ fn run_trimmed_subclass<R: MatchingRecord>(
         subclasses: spec.subclass.n,
         reference_group: spec.subclass.reference.map(Into::into),
         min_n: spec.subclass.min_n,
+        ..Default::default()
     };
     let set_aside = |rows: &[R], out: &std::collections::HashSet<usize>| -> Vec<f64> {
         rows.iter()

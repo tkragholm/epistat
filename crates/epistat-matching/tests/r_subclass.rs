@@ -93,6 +93,7 @@ fn ours(data: &Dataset, run: &RRun) -> SubclassificationOutcome {
         subclasses: run.subclass,
         reference_group: None,
         min_n: run.min_n,
+        ..Default::default()
     };
     subclassify_by_propensity_score_map(
         &anchors,

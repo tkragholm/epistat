@@ -577,6 +577,7 @@ fn run_with_balance_and_balance_reports() {
                     } else {
                         SupplementalBalanceCovariates::default()
                     },
+                    ..Default::default()
                 };
                 let report = balance_report(&cases, &controls, &first, &options)
                     .expect("a matched estimand");
@@ -839,6 +840,7 @@ fn nearest_matching_on_prepared_distances() {
                 encoding: impute.clone(),
                 covariance_strategy: MahalanobisCovarianceStrategy::FullSample,
                 transform: MahalanobisTransform::RankTieAdjusted,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -849,6 +851,7 @@ fn nearest_matching_on_prepared_distances() {
             &EuclideanPreparationConfig {
                 encoding: impute.clone(),
                 scale: EuclideanScale::PooledWithinGroupSd,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -894,6 +897,7 @@ fn mahalanobis_preparation_and_matching() {
                     missing_value_policy: MissingValuePolicy::Impute,
                     ..CovariateEncodingConfig::default()
                 },
+                ..Default::default()
             };
             assert_same_on_pools(&POOLS, || {
                 let mut d = Digest::default();
@@ -940,6 +944,7 @@ fn euclidean_preparation_and_matching() {
                 missing_value_policy: MissingValuePolicy::Impute,
                 ..CovariateEncodingConfig::default()
             },
+            ..Default::default()
         };
         assert_same_on_pools(&POOLS, || {
             let mut d = Digest::default();
@@ -1015,6 +1020,7 @@ fn subclassification() {
                         subclasses,
                         reference_group: None,
                         min_n: 1,
+                        ..Default::default()
                     },
                 )
                 .expect("valid subclassification settings");
@@ -1382,6 +1388,7 @@ fn generalised_full_matching() {
                     size,
                     caliper,
                     seed_method: method,
+                    ..Default::default()
                 };
                 let labels = quick_clusters(&line, 1, &anchor_line, &options).unwrap();
                 assert!(labels.iter().flatten().count() > 0, "vacuous");
