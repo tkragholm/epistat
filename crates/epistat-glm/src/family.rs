@@ -2,8 +2,47 @@
 //!
 //! A [`Family`] gives the variance function `V(μ)`, the unit deviance, the
 //! starting mean and the valid responses. A [`Link`] gives the link `g(μ)`, its
-//! inverse and the derivative `dμ/dη` of the inverse. Any family can be combined
-//! with any link. The model is `g(μ) = η`, with `η` the linear predictor.
+//! inverse and the derivative `dμ/dη` of the inverse. The model is `g(μ) = η`,
+//! with `η` the linear predictor.
+//!
+//! # Families and links
+//!
+//! Every family takes the identity and log links. The logit, probit and
+//! complementary log-log links map a probability to the line, so they are
+//! refused for a family whose mean is a count or a positive amount, as R's
+//! `poisson(link = logit)` is refused:
+//!
+//! ```text
+//! family                                        links           canonical
+//! Binomial, QuasiBinomial                       all five        logit
+//! Gaussian                                      all five        identity
+//! Poisson, QuasiPoisson, NegativeBinomial       identity, log   log
+//! Gamma, Tweedie                                identity, log   log
+//! ```
+//!
+//! The Gaussian family takes the links of a probability because a
+//! quasi-likelihood fit of a mean in `(0, 1)`, such as a regression on
+//! pseudo-values, uses it with them. R's canonical gamma link is the inverse,
+//! which is not among the links here; the log link is the one used for costs
+//! and the one [`Family::canonical_link`] gives. A model refuses a pair this
+//! table does not list with [`Error::Unsupported`](crate::Error::Unsupported)
+//! before it fits.
+//!
+//! ```
+//! use epistat_glm::{Error, Family, Glm, GlmData, Link};
+//! use epistat_linalg::Mat;
+//!
+//! assert!(Family::Poisson.supports(Link::Log));
+//! assert!(!Family::Poisson.supports(Link::Logit));
+//! assert_eq!(Family::Binomial.canonical_link(), Link::Logit);
+//!
+//! let x = Mat::from_fn(4, 1, |_, _| 1.0);
+//! let y = [0.0, 1.0, 2.0, 1.0];
+//! let data = GlmData::builder(x.as_ref(), &y).build()?;
+//! let refused = Glm::new(Family::Poisson, Link::Logit).fit(&data);
+//! assert!(matches!(refused, Err(Error::Unsupported { .. })));
+//! # Ok::<(), Error>(())
+//! ```
 //!
 //! # Families
 //!
@@ -377,6 +416,56 @@ impl Family {
             }
             .into())
         }
+    }
+
+    /// Whether a model of this family may use `link`, as the table of the
+    /// module lists.
+    #[must_use]
+    pub const fn supports(self, link: Link) -> bool {
+        match link {
+            Link::Identity | Link::Log => true,
+            Link::Logit | Link::Probit | Link::Cloglog => {
+                matches!(self, Self::Gaussian | Self::Binomial | Self::QuasiBinomial)
+            }
+        }
+    }
+
+    /// The link a model of this family takes by default: logit for the
+    /// binomial families, identity for the Gaussian and log for the others.
+    #[must_use]
+    pub const fn canonical_link(self) -> Link {
+        match self {
+            Self::Binomial | Self::QuasiBinomial => Link::Logit,
+            Self::Gaussian => Link::Identity,
+            Self::Poisson
+            | Self::QuasiPoisson
+            | Self::NegativeBinomial { .. }
+            | Self::Gamma
+            | Self::Tweedie { .. } => Link::Log,
+        }
+    }
+
+    /// `link` is one this family takes, or [`Error::Unsupported`] naming the
+    /// family's canonical link.
+    ///
+    /// [`Error::Unsupported`]: crate::Error::Unsupported
+    pub(crate) const fn check_link(self, link: Link) -> Result<(), crate::Error> {
+        if self.supports(link) {
+            return Ok(());
+        }
+        let what = match self {
+            Self::Poisson | Self::QuasiPoisson => {
+                "a link of a probability for a Poisson family; its links are log, the canonical one, and identity"
+            }
+            Self::NegativeBinomial { .. } => {
+                "a link of a probability for the negative binomial family; its links are log, the canonical one, and identity"
+            }
+            Self::Gamma => {
+                "a link of a probability for the gamma family; its links are log and identity"
+            }
+            _ => "a link of a probability for the Tweedie family; its links are log and identity",
+        };
+        Err(crate::Error::Unsupported { what })
     }
 
     /// Whether the dispersion is fixed at 1 rather than estimated.

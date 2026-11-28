@@ -15,6 +15,8 @@ Models take their data as one checked value instead of five loose arguments, err
 - `Family` has three new variants, `NegativeBinomial`, `QuasiPoisson` and `QuasiBinomial`.
 - `Fit` has a new field `residual_df`.
 - The crate depends on `epistat-core` and `epistat-inference`, and its minimum supported Rust version is 1.89, up from 1.85.
+- `Glm::fit`, `Glm::fit_rows`, `Gee::fit` and the models built on them refuse a family with a link it does not take, `Error::Unsupported`: the logit, probit and complementary log-log links with the Poisson, quasi-Poisson, negative binomial, gamma and Tweedie families. `Family::supports` and `Family::canonical_link` give the table. A 0.2 caller that fitted such a pair gets an error in place of a fit.
+- A nonzero `Glm::ridge`, which spares the first column as the intercept, refuses a design whose first column is not constant with the new `Error::NotIntercept` (`glm.not_intercept`).
 - `ordinal::BrantTest` holds its tests as `epistat_core::Test`, which `epistat_inference::wald::wald` now returns: `omnibus.statistic` and `p_value` are `Option`s and `df` is an `Option<f64>`.
 
 ### Added

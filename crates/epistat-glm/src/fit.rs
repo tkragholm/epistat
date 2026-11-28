@@ -192,8 +192,9 @@
 //! # Ridge
 //!
 //! `ridge` is added to the diagonal of `X'WX` for every coefficient but the first.
-//! The first column of `X` is taken to be the intercept, which is not penalised.
-//! The default is 0, which is R's fit. The covariance above includes the ridge,
+//! The first column of `X` is taken to be the intercept, which is not penalised,
+//! so a nonzero ridge refuses a design whose first column is not constant with
+//! [`Error::NotIntercept`]. The default is 0, which is R's fit. The covariance above includes the ridge,
 //! so with a nonzero ridge it is the covariance of the penalised normal
 //! equations and not `φ (X'WX)⁻¹`.
 //!
@@ -262,7 +263,8 @@ pub struct Glm {
     /// R's `maxit`.
     pub max_iterations: usize,
     /// Added to the diagonal of `X'WX` for every coefficient but the first,
-    /// which is 0 in R.
+    /// which is 0 in R. The first column is then the intercept and must be
+    /// constant.
     pub ridge: f64,
 }
 
@@ -351,6 +353,12 @@ impl Fit {
     }
 }
 
+/// Whether every entry of column `j` of `x` equals the first.
+#[expect(clippy::float_cmp, reason = "an intercept column is exactly constant")]
+pub(crate) fn constant(x: MatRef<'_, f64>, j: usize) -> bool {
+    (0..x.nrows()).all(|i| x[(i, j)] == x[(0, j)])
+}
+
 /// The covariance with the row-major `values`, an entry that is not finite
 /// read as undefined.
 pub(crate) fn covariance(dim: usize, mut values: Vec<Option<f64>>) -> Result<Covariance, Error> {
@@ -376,7 +384,10 @@ impl Glm {
     /// # Errors
     ///
     /// [`Error::Input`] for a tolerance that is not positive and finite or a
-    /// family parameter outside its range, [`Error::Response`] for a response
+    /// family parameter outside its range, [`Error::Unsupported`] for a link
+    /// the family does not take (see [`Family::supports`]),
+    /// [`Error::NotIntercept`] for a ridge with a first column that is not
+    /// constant, [`Error::Response`] for a response
     /// outside the family's support, [`Error::NoValidStart`] and
     /// [`Error::StepHalving`] when the iteration leaves the family's domain,
     /// and [`Error::Design`] and [`Error::Solve`] when the normal equations
@@ -387,6 +398,10 @@ impl Glm {
         let (n, p) = (x.nrows(), x.ncols());
         crate::error::tolerance("tolerance", self.tolerance)?;
         self.family.check()?;
+        self.family.check_link(self.link)?;
+        if self.ridge != 0.0 && p > 0 && !constant(x, 0) {
+            return Err(Error::NotIntercept { column: 0 });
+        }
         if let Some((row, &value)) = y
             .iter()
             .enumerate()
@@ -1201,6 +1216,34 @@ mod tests {
         .fit5(x.as_ref(), &y, None, None, None)
         .unwrap();
         assert!(ridged.coefficients[1].unwrap().abs() < plain.coefficients[1].unwrap().abs());
+    }
+
+    #[test]
+    fn a_ridge_needs_a_constant_first_column() {
+        let (x, y) = data();
+        let swapped = Mat::from_fn(x.nrows(), 2, |i, j| x[(i, 1 - j)]);
+        let ridged = Glm {
+            ridge: 50.0,
+            ..Glm::new(Family::Gaussian, Link::Identity)
+        };
+        assert_eq!(
+            ridged.fit5(swapped.as_ref(), &y, None, None, None).err(),
+            Some(Error::NotIntercept { column: 0 })
+        );
+    }
+
+    #[test]
+    fn a_family_refuses_the_links_of_a_probability_for_a_count() {
+        let (x, y) = data();
+        for family in [Family::Poisson, Family::Gamma, Family::QuasiPoisson] {
+            for link in [Link::Logit, Link::Probit, Link::Cloglog] {
+                assert!(matches!(
+                    Glm::new(family, link).fit5(x.as_ref(), &y, None, None, None),
+                    Err(Error::Unsupported { .. })
+                ));
+            }
+            assert!(family.supports(family.canonical_link()));
+        }
     }
 
     #[test]

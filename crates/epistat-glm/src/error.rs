@@ -50,6 +50,14 @@ pub enum Error {
         /// The column.
         column: usize,
     },
+    /// `glm.not_intercept`: column `column` of the design is taken as the
+    /// intercept, by a ridge that spares it or a penalty that leaves it out,
+    /// but is not constant.
+    #[error("column {column} is taken as the intercept but is not constant")]
+    NotIntercept {
+        /// The column.
+        column: usize,
+    },
     /// A class or category of the outcome has no row with positive weight.
     #[error("class {class} has no row with positive weight")]
     EmptyClass {
@@ -133,6 +141,7 @@ impl Classify for Error {
             | Self::Invalid(_)
             | Self::DuplicateWave { .. }
             | Self::Intercept { .. }
+            | Self::NotIntercept { .. }
             | Self::EmptyClass { .. }
             | Self::ConstantResponse => ErrorKind::Input,
             Self::Unsupported { .. } => ErrorKind::Unsupported,
@@ -157,6 +166,7 @@ impl Classify for Error {
             Self::Invalid(_) => "glm.invalid",
             Self::DuplicateWave { .. } => "glm.duplicate_wave",
             Self::Intercept { .. } => "glm.intercept",
+            Self::NotIntercept { .. } => "glm.not_intercept",
             Self::EmptyClass { .. } => "glm.empty_class",
             Self::ConstantResponse => "glm.constant_response",
             Self::Unsupported { .. } => "glm.unsupported",
@@ -283,6 +293,7 @@ mod tests {
                 wave: 2,
             },
             Error::Intercept { column: 0 },
+            Error::NotIntercept { column: 0 },
             Error::EmptyClass { class: 1 },
             Error::ConstantResponse,
             Error::Unsupported { what: "a link" },
@@ -300,11 +311,11 @@ mod tests {
             Error::Undefined("the dispersion"),
         ];
         epistat_testkit::assert_codes_unique("glm", &own);
-        for error in &own[..6] {
+        for error in &own[..7] {
             assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
         }
-        assert_eq!(own[6].kind(), ErrorKind::Unsupported);
-        for error in &own[7..] {
+        assert_eq!(own[7].kind(), ErrorKind::Unsupported);
+        for error in &own[8..] {
             assert_eq!(error.kind(), ErrorKind::Numerical, "{error:?}");
         }
         let wrapped = Error::from(InputError::Empty { what: "y" });
