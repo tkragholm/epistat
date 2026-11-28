@@ -190,7 +190,7 @@ pub enum Error {
     )]
     MissingStratum {
         /// The strata key.
-        key: &'static str,
+        key: String,
         /// `"case"` or `"control"`.
         group: &'static str,
     },
@@ -1159,7 +1159,7 @@ mod tests {
                 row: 0,
             },
             Error::MissingStratum {
-                key: "x",
+                key: "x".to_string(),
                 group: "case",
             },
             Error::Unaccounted {

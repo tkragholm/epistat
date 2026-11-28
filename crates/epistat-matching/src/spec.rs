@@ -2146,6 +2146,9 @@ where
     R: MatchingRecord + CovariateRecord,
 {
     spec.validate()?;
+    if spec.match_sex {
+        require_sex_key(&spec.sex_key, &input)?;
+    }
     match (spec.mode, input) {
         (
             MatchMode::Standard,
@@ -2163,6 +2166,26 @@ where
         }
         (MatchMode::SequentialTrials, SpecInput::Trials { panel }) => run_trials(spec, panel),
         (mode, _) => Err(Error::InputMode { mode }),
+    }
+}
+
+/// Refuses `match_sex` when no case, or no control, has a value under the
+/// sex key, as when sex is stored under another name: every pair would be
+/// refused on it. In risk-set input the cases are the records with a
+/// transition date and every record may be a control.
+fn require_sex_key<R: MatchingRecord>(key: &str, input: &SpecInput<'_, R>) -> Result<(), Error> {
+    match input {
+        SpecInput::Standard { cases, controls } => {
+            crate::matching::job::require_keys([key], &cases.iter(), &controls.iter())
+        }
+        SpecInput::RiskSet { cohort } => crate::matching::job::require_keys(
+            [key],
+            &cohort
+                .iter()
+                .filter(|record| record.transition_date.is_some()),
+            &cohort.iter(),
+        ),
+        SpecInput::Trials { .. } => Ok(()),
     }
 }
 

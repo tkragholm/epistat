@@ -277,7 +277,7 @@ fn every_variant_kind_and_code_is_stable() {
             known: vec!["gender".into()],
         },
         Error::MissingStratum {
-            key: "sex",
+            key: "sex".into(),
             group: "control",
         },
         Error::Trial {

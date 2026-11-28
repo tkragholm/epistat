@@ -637,7 +637,7 @@ where
         self.constraints.check()?;
         let cohort = self.mode.cohort;
         let cases = cohort.iter().filter(|record| record.event_date().is_some());
-        require_keys(&self.required_keys, &cases, &cohort.iter())?;
+        require_keys(self.required_keys.iter().copied(), &cases, &cohort.iter())?;
         let window = birth_window(
             self.mode.birth_window_set && self.mode.distance_config.is_some(),
             &self.criteria,
@@ -705,7 +705,7 @@ where
         matched_estimand(self.criteria.estimand, "matching")?;
         self.constraints.check()?;
         require_keys(
-            &self.required_keys,
+            self.required_keys.iter().copied(),
             &self.mode.anchors.iter(),
             &self.mode.candidates.iter(),
         )?;
@@ -732,22 +732,24 @@ where
 
 /// Refuses a job in which no case, or no control, has a value for one of
 /// `keys`: every pair would be refused on it.
-fn require_keys<'r, R: MatchingRecord + 'r>(
-    keys: &[&'static str],
+pub(crate) fn require_keys<'r, 'k, R: MatchingRecord + 'r>(
+    keys: impl IntoIterator<Item = &'k str>,
     cases: &(impl Iterator<Item = &'r R> + Clone),
     controls: &(impl Iterator<Item = &'r R> + Clone),
 ) -> Result<(), Error> {
-    for &key in keys {
+    for key in keys {
         let carried = |record: &R| record.stratum(key).is_some();
-        if !cases.clone().any(carried) {
-            return Err(Error::MissingStratum { key, group: "case" });
-        }
-        if !controls.clone().any(carried) {
-            return Err(Error::MissingStratum {
-                key,
-                group: "control",
-            });
-        }
+        let group = if !cases.clone().any(carried) {
+            "case"
+        } else if !controls.clone().any(carried) {
+            "control"
+        } else {
+            continue;
+        };
+        return Err(Error::MissingStratum {
+            key: key.to_string(),
+            group,
+        });
     }
     Ok(())
 }
@@ -840,7 +842,7 @@ mod tests {
                 .run()
                 .unwrap_err(),
             Error::MissingStratum {
-                key: "sex",
+                key: "sex".to_string(),
                 group: "control"
             }
         );
@@ -855,7 +857,7 @@ mod tests {
                 .run()
                 .unwrap_err(),
             Error::MissingStratum {
-                key: "sex",
+                key: "sex".to_string(),
                 group: "case"
             }
         );
