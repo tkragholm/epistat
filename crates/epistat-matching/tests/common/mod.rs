@@ -408,7 +408,7 @@ pub fn two_pass_options(seed: u64, with_caliper: bool, pass_seeds: PassSeeds) ->
 
 /// The pairs of `pass` of a door's result, as the transition jobs give them.
 pub fn door_pairs(matched: &Matched, ids: &[&str], pass: u16) -> Vec<MatchedPair> {
-    let table = matched.pair_table();
+    let table = matched.pair_table().expect("risk sets are pairs");
     (0..table.len())
         .filter(|&i| table.pass[i] == pass)
         .map(|i| MatchedPair::new(ids[table.focal[i] as usize], ids[table.control[i] as usize]))

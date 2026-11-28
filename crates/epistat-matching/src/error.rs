@@ -206,6 +206,23 @@ pub enum Error {
         /// The cases in a set or listed as unmatched.
         accounted: usize,
     },
+    /// A table of a match names a row that the labels given have no label
+    /// for: they are not the id column of the data matched.
+    #[error(
+        "the table names row {row}, and {labels} labels were given; give the id column of the data matched"
+    )]
+    TooFewLabels {
+        /// The row.
+        row: u32,
+        /// The labels given.
+        labels: usize,
+    },
+    /// Writing a table failed.
+    #[error("writing the table failed: {message}")]
+    Write {
+        /// The error of the writer, as text.
+        message: String,
+    },
     /// A column has another type than the one asked for.
     #[error(
         "column {column} has type {found}, expected {expected}; cast it before building the records"
@@ -971,6 +988,8 @@ impl Classify for Error {
             Self::SpellOrder { .. } => "matching.spell_order",
             Self::MissingStratum { .. } => "matching.missing_stratum",
             Self::Unaccounted { .. } => "matching.unaccounted",
+            Self::TooFewLabels { .. } => "matching.too_few_labels",
+            Self::Write { .. } => "matching.write",
             Self::WrongType { .. } => "matching.wrong_type",
             Self::NullValue { .. } => "matching.null_value",
             Self::DateOutOfRange { .. } => "matching.date_out_of_range",
@@ -1165,6 +1184,10 @@ mod tests {
             Error::Unaccounted {
                 cases: 2,
                 accounted: 1,
+            },
+            Error::TooFewLabels { row: 3, labels: 2 },
+            Error::Write {
+                message: String::new(),
             },
             Error::WrongType {
                 column: String::new(),
@@ -1365,6 +1388,8 @@ mod tests {
                 | Error::SpellOrder { .. }
                 | Error::MissingStratum { .. }
                 | Error::Unaccounted { .. }
+                | Error::TooFewLabels { .. }
+                | Error::Write { .. }
                 | Error::WrongType { .. }
                 | Error::NullValue { .. }
                 | Error::DateOutOfRange { .. }

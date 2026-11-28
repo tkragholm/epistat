@@ -17,7 +17,7 @@ use common::{
 use epistat_core::Estimand;
 use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
-use epistat_matching::{Constraint, Matched};
+use epistat_matching::{Constraint, Matched, Role, UnitRole};
 use epistat_matching::{DeterministicSelection, NearestBirthDateSelection};
 use epistat_matching::{
     MatchDiagnostics, MatchWeightMethod, match_weights_from_pairs, pair_weights_from_pairs,
@@ -104,16 +104,64 @@ fn sparse_strata_many_municipalities() {
     check("sparse_pass2", &p2, E_SPARSE_PASS2, true);
 }
 
-/// The pairs of the door's passes against the weight hashes recorded for the
-/// transition jobs: the same pairs in the same order.
+/// The door's passes against the hashes recorded for the transition jobs:
+/// the same pairs in the same order (the weight hashes) and the same counts
+/// and diagnostics (the outcome hashes). The door's unit weights, summed
+/// over every pass's sets, are the engine's tables of all the pairs, and
+/// its effective sample sizes those a caller summed from them.
 fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64, u64)]) {
     let ids: Vec<&str> = people.iter().map(|p| p.id.as_str()).collect();
+    let mut all = Vec::new();
     for (pass, expected) in expected.iter().enumerate() {
-        let pass = u16::try_from(pass).expect("two passes");
-        let pairs = door_pairs(matched, &ids, pass);
+        let number = u16::try_from(pass).expect("two passes");
+        let pairs = door_pairs(matched, &ids, number);
         assert!(!pairs.is_empty(), "{name}: no pairs in pass {pass}");
         assert_eq!(pairs_hash(&pairs), expected.1, "{name}, pass {pass}");
+        let outcome = matched
+            .to_outcome(pass, &ids)
+            .expect("a label per row")
+            .expect("the pass ran");
+        assert_eq!(outcome.pairs, pairs, "{name}, pass {pass}");
+        assert_eq!(
+            outcome_hash(&outcome),
+            expected.0,
+            "{name}, outcome of pass {pass}"
+        );
+        all.extend(pairs);
     }
+    let method = MatchWeightMethod::CaseUnitControlFractional;
+    let unit = match_weights_from_pairs(&all, method).to_table();
+    let ess = |role: Option<UnitRole>| {
+        epistat_stats::weighted::effective_sample_size(
+            &unit
+                .rows
+                .iter()
+                .filter(|row| role.is_none_or(|role| row.role == role))
+                .map(|row| row.match_weight)
+                .collect::<Vec<_>>(),
+        )
+        .expect("weights from the matcher")
+        .map(f64::to_bits)
+    };
+    let bits = |ess: Option<f64>| ess.map(f64::to_bits);
+    assert_eq!(
+        bits(matched.effective_sample_size(Role::Case)),
+        ess(Some(UnitRole::Case)),
+        "{name}"
+    );
+    assert_eq!(
+        bits(matched.effective_sample_size(Role::Control)),
+        ess(Some(UnitRole::Control)),
+        "{name}"
+    );
+    assert_eq!(
+        bits(matched.total_effective_sample_size()),
+        ess(None),
+        "{name}"
+    );
+    let total: f64 = unit.rows.iter().map(|row| row.match_weight).sum();
+    let door_total: f64 = matched.unit_table().weight.iter().sum();
+    assert_eq!(door_total.to_bits(), total.to_bits(), "{name}");
 }
 
 /// The risk-set door with legacy pass seeds draws the matched sets of the

@@ -335,6 +335,7 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
     let mut reason_of: Vec<Option<Unmatched>> = vec![None; n];
     let mut sets: Vec<(u32, u16, Vec<u32>)> = Vec::new();
     let mut passes = Vec::with_capacity(options.passes.len());
+    let mut engine = Vec::with_capacity(options.passes.len());
     let mut left = true;
     for (k, pass) in options.passes.iter().enumerate() {
         let index = u16::try_from(k).expect("checked: at most u16::MAX passes");
@@ -343,12 +344,14 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
             passes.push(PassSummary {
                 name: pass.name.clone(),
                 ran: false,
-                seed,
+                seed: Some(seed),
                 cases: 0,
                 matched: 0,
                 unmatched: 0,
                 discarded: 0,
+                set_sizes: Vec::new(),
             });
+            engine.push(None);
             continue;
         }
         let RecordedOutcome {
@@ -386,13 +389,17 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         passes.push(PassSummary {
             name: pass.name.clone(),
             ran: true,
-            seed,
+            seed: Some(seed),
             cases: outcome.diagnostics.total_cases_evaluated,
             matched: outcome.matched_cases,
             unmatched: outcome.unmatched_cases,
             discarded: trimmed,
+            set_sizes: Vec::new(),
         });
         left = outcome.unmatched_cases + trimmed > 0;
+        let mut kept = outcome;
+        kept.pairs = Vec::new();
+        engine.push(Some(kept));
     }
 
     let mut unmatched = Vec::new();
@@ -435,6 +442,13 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
                 .expect("a case has an index date")
         })
         .collect();
+    let case_day = records
+        .iter()
+        .zip(&cases)
+        .map(|(record, &case)| record.transition_date.filter(|_| case).map(unix_days))
+        .collect();
+    let order = cohort.id_order();
+    let rank = (0..n).map(|row| order.rank(row)).collect();
     let header = header(cohort, options, &cases, &records);
     Ok(Matched::from_parts(MatchedParts {
         n_rows: n,
@@ -443,8 +457,13 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         header,
         sets,
         set_index_day: Some(set_index_day),
+        case_day: Some(case_day),
+        replacement: options.controls == ControlReuse::Replace,
+        rank,
         unmatched,
+        unlisted: 0,
         passes,
+        engine,
     }))
 }
 

@@ -86,6 +86,7 @@ pub use weights::{
 
 pub use engine::{build_outcome, refused_outcome, to_f64};
 pub(crate) use index::CandidateIndex;
+pub(crate) use weights::kish;
 
 pub use engine::CandidatePoolRequest;
 pub use engine::{MatchEngine, finalize_estimand_diagnostics};

@@ -389,7 +389,7 @@ fn run_door(
     };
     let matched = risk_set::match_cases(&cohort, &options).expect("a valid match");
 
-    let table = matched.pair_table();
+    let table = matched.pair_table().expect("risk sets are pairs");
     let pass_name = ["municipality", "region"];
     let pairs = (0..table.len())
         .map(|i| MatchedPairRow {

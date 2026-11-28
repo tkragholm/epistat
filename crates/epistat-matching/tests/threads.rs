@@ -337,7 +337,7 @@ fn risk_set_door() {
         for (pass_seeds, caliper) in [(PassSeeds::Replicate, true), (PassSeeds::Legacy, false)] {
             let options = two_pass_options(13, caliper, pass_seeds);
             let matched = risk_set::match_cases(&cohort, &options).expect("a valid match");
-            let table = matched.pair_table();
+            let table = matched.pair_table().expect("risk sets are pairs");
             assert!(!table.is_empty(), "no output, test is vacuous");
             for i in 0..table.len() {
                 d.int(table.focal[i] as usize);

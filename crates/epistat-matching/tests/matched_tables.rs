@@ -1,0 +1,221 @@
+//! `Matched`'s tables, weights, effective sample sizes and summary, on a
+//! risk set small enough to check by hand.
+
+mod common;
+
+use common::{cohort, door_cohort, two_pass_options};
+use epistat_matching::risk_set::{self, ControlReuse, Options, PassSeeds, Ratio};
+use epistat_matching::{Col, MatchKind, Matched, RiskSetCohort, Role};
+
+/// Three cases, "a" indexed on day 800, "b" on day 900 and "p3" on day
+/// 1000, and six others, so that with a ratio of up to 2 each case gets two
+/// controls, drawn once.
+fn small() -> (Vec<&'static str>, RiskSetCohort) {
+    let ids = vec!["a", "b", "p3", "p4", "p5", "p6", "p7", "p8", "p9"];
+    let birth = [0_i64, 1, 2, 3, 4, 5, 6, 7, 8];
+    let index = [
+        Some(800_i64),
+        Some(900),
+        Some(1_000),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ];
+    let cohort = RiskSetCohort::builder(&ids, Col::unix_days(&birth[..]))
+        .index_date(Col::unix_days_nullable(&index[..]))
+        .build()
+        .expect("a valid cohort");
+    (ids, cohort)
+}
+
+fn options() -> Options {
+    Options {
+        resident: false,
+        ..Options::new(3, Ratio::up_to(2).expect("valid ratio"))
+    }
+}
+
+fn matched() -> Matched {
+    risk_set::match_cases(&small().1, &options()).expect("a valid match")
+}
+
+#[test]
+fn the_unit_table_has_each_unit_and_role_once_in_id_order() {
+    let matched = matched();
+    assert_eq!(matched.kind(), MatchKind::Pairs);
+    assert_eq!(matched.n_sets(), 3);
+    let units = matched.unit_table();
+    assert_eq!(units.len(), units.weight.len());
+    // Rows in the order of the ids, a person's focal row before its control row.
+    let keys: Vec<(u32, Role)> = units
+        .row
+        .iter()
+        .copied()
+        .zip(units.role.iter().copied())
+        .collect();
+    let mut sorted = keys.clone();
+    sorted.sort_by_key(|&(row, role)| (row, role != Role::Case));
+    assert_eq!(keys, sorted);
+    for i in 0..units.len() {
+        if units.role[i] == Role::Case {
+            assert_eq!(units.weight[i], 1.0);
+        } else {
+            let sets = matched.sets_of(units.row[i], Role::Control);
+            assert_eq!(sets.len(), 1, "drawn once");
+            let m = matched.set_size(sets[0]) as f64;
+            assert_eq!(units.weight[i], 1.0 / m);
+        }
+        assert!(units.set[i].is_some());
+    }
+    // match_data(): each role rescaled to a mean of 1.
+    for role in [Role::Case, Role::Control] {
+        let normalized: Vec<f64> = (0..units.len())
+            .filter(|&i| units.role[i] == role)
+            .map(|i| units.weight_normalized[i])
+            .collect();
+        let mean = normalized.iter().sum::<f64>() / normalized.len() as f64;
+        assert!((mean - 1.0).abs() < 1e-12, "{role}: {mean}");
+    }
+}
+
+#[test]
+fn the_long_table_lists_each_set_focal_first_with_the_later_index_date() {
+    let matched = matched();
+    let long = matched.long_table();
+    let pairs = matched.pair_table().expect("pairs");
+    assert_eq!(long.len(), matched.n_sets() + pairs.len());
+    let days = long.index_day.as_ref().expect("risk-set days");
+    let later = long.later_index_day.as_ref().expect("risk-set days");
+    let mut row = 0;
+    for set in matched.sets() {
+        assert_eq!(
+            (long.row[row], long.role[row], long.weight[row]),
+            (set.focal, Role::Case, 1.0)
+        );
+        assert_eq!(later[row], None);
+        let m = set.controls.len() as f64;
+        for (k, &control) in set.controls.iter().enumerate() {
+            let at = row + 1 + k;
+            assert_eq!(
+                (long.row[at], long.role[at], long.set[at]),
+                (control, Role::Control, set.set)
+            );
+            assert_eq!(long.weight[at], 1.0 / m);
+            assert_eq!(days[at], days[row]);
+            // p3 is a case on day 1000, after every other set's date.
+            let expected = (control == 2 && days[row] < 1_000).then_some(1_000);
+            assert_eq!(later[at], expected);
+        }
+        row += 1 + set.controls.len();
+    }
+}
+
+#[test]
+fn a_unit_can_be_a_control_of_an_earlier_set_and_the_case_of_a_later_one() {
+    let matched = matched();
+    for set in matched.sets() {
+        assert_eq!(matched.sets_of(set.focal, Role::Case), &[set.set]);
+        for &control in set.controls {
+            assert!(matched.sets_of(control, Role::Control).contains(&set.set));
+        }
+    }
+    assert_eq!(matched.sets_of(99, Role::Control), &[] as &[u32]);
+    assert_eq!(matched.sets_of(0, Role::Treated), &[] as &[u32]);
+}
+
+#[test]
+fn the_effective_sample_sizes_are_kish_of_the_unit_weights() {
+    let matched = matched();
+    let units = matched.unit_table();
+    let kish = |weights: Vec<f64>| {
+        let sum: f64 = weights.iter().sum();
+        let squares: f64 = weights.iter().map(|w| w * w).sum();
+        sum * sum / squares
+    };
+    for role in [Role::Case, Role::Control] {
+        let weights = (0..units.len())
+            .filter(|&i| units.role[i] == role)
+            .map(|i| units.weight[i])
+            .collect();
+        let got = matched.effective_sample_size(role).expect("matched units");
+        assert!((got - kish(weights)).abs() < 1e-12);
+    }
+    let total = matched
+        .total_effective_sample_size()
+        .expect("matched units");
+    assert!((total - kish(units.weight.clone())).abs() < 1e-12);
+    assert_eq!(matched.effective_sample_size(Role::Treated), None);
+
+    let sizes = matched.sample_sizes();
+    assert_eq!(sizes.focal_role, Role::Case);
+    assert_eq!((sizes.focal.all, sizes.focal.matched), (3, 3));
+    assert_eq!(sizes.control.all, 9);
+    assert_eq!(
+        sizes.control.matched + sizes.control.unmatched,
+        sizes.control.all
+    );
+}
+
+#[test]
+fn the_summary_is_laid_out_as_matchit_prints_it() {
+    let people = cohort(2_000, 120, 20, 7);
+    let options = two_pass_options(7, true, PassSeeds::Replicate);
+    let matched =
+        risk_set::match_cases(&door_cohort(&people, true, false), &options).expect("a valid match");
+    let text = matched.to_string();
+    let lines: Vec<&str> = text.lines().collect();
+    let table = lines
+        .iter()
+        .position(|line| line.starts_with("pass "))
+        .expect("the pass table");
+    assert!(lines[table].contains("cases   matched"), "{text}");
+    assert!(lines[table].contains(":1"), "{text}");
+    assert!(lines[table].ends_with("unmatched"), "{text}");
+    assert!(lines[table + 1].starts_with("municipality"), "{text}");
+    assert!(lines[table + 2].starts_with("region"), "{text}");
+    let sizes = lines
+        .iter()
+        .position(|line| *line == "Sample sizes:")
+        .expect("the sample sizes");
+    for (offset, label) in [
+        "",
+        "All",
+        "Matched (ESS)",
+        "Matched",
+        "Unmatched",
+        "Discarded",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert!(lines[sizes + 1 + offset].starts_with(label), "{text}");
+    }
+    assert!(lines[sizes + 1].contains("cases") && lines[sizes + 1].contains("controls"));
+    let set_sizes = &matched.passes()[0].set_sizes;
+    assert!(set_sizes.windows(2).all(|pair| pair[0].0 > pair[1].0));
+    let sets: usize = matched
+        .passes()
+        .iter()
+        .flat_map(|pass| &pass.set_sizes)
+        .map(|&(_, n)| n)
+        .sum();
+    assert_eq!(sets, matched.n_sets());
+}
+
+#[test]
+fn with_replacement_no_unit_has_a_set() {
+    let people = cohort(1_000, 150, 3, 4);
+    let options = Options {
+        controls: ControlReuse::Replace,
+        ..two_pass_options(4, false, PassSeeds::Replicate)
+    };
+    let matched =
+        risk_set::match_cases(&door_cohort(&people, true, false), &options).expect("a valid match");
+    let units = matched.unit_table();
+    assert!(units.set.iter().all(Option::is_none));
+    assert!((0..units.len()).any(|i| units.role[i] == Role::Control
+        && matched.sets_of(units.row[i], Role::Control).len() > 1));
+}

@@ -253,7 +253,10 @@ pub use test_utils::{date, record, test_outcome};
 pub use cohort::{Cohort, CohortBuilder, CohortRow};
 pub use constraints::CaliperMissing;
 pub use epistat_core::Day;
-pub use matched::{Matched, MatchedSet, PairTable, PassSummary, Role, Unmatched, UnmatchedUnit};
+pub use matched::{
+    GroupSizes, LongTable, MatchKind, Matched, MatchedSet, PairTable, PassSummary, Role,
+    SampleSizes, UnitTable, Unmatched, UnmatchedUnit,
+};
 pub use named_constraints::{Constraint, OnMissing, Rule};
 pub use views::{
     Col, ColumnKind, ExactMissing, Label, LabelColumn, Residence, RiskSetCohort,

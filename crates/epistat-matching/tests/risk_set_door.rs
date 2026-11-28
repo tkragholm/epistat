@@ -328,10 +328,10 @@ fn every_case_is_matched_or_listed_with_its_pass() {
     };
     assert!(first.ran && second.ran);
     assert_eq!(second.cases, first.unmatched);
-    assert_eq!(first.seed, epistat_rng::replicate_seed(5, 0));
-    assert_eq!(second.seed, epistat_rng::replicate_seed(5, 1));
+    assert_eq!(first.seed, Some(epistat_rng::replicate_seed(5, 0)));
+    assert_eq!(second.seed, Some(epistat_rng::replicate_seed(5, 1)));
     // A control is drawn once across both passes.
-    let table = matched.pair_table();
+    let table = matched.pair_table().expect("risk sets are pairs");
     let mut controls = table.control.clone();
     controls.sort_unstable();
     controls.dedup();
@@ -363,7 +363,7 @@ fn controls_may_repeat_with_replacement() {
         ..two_pass_options(9, false, PassSeeds::Replicate)
     };
     let matched = run(&cohort, &options).expect("a valid match");
-    let table = matched.pair_table();
+    let table = matched.pair_table().expect("risk sets are pairs");
     let mut controls = table.control.clone();
     controls.sort_unstable();
     controls.dedup();
