@@ -37,11 +37,20 @@ pub struct TransitionMode<'a, R: RoleIndexedRecord> {
 /// A job mode that remembers whether the birth window was set by the caller.
 ///
 /// The window then holds under a distance configuration too. Without a
-/// configuration the window is the matching distance itself.
-pub trait BirthWindowMode {
+/// configuration the window is the matching distance itself. The trait is
+/// sealed: the two modes of the job are the types it has.
+pub trait BirthWindowMode: sealed::Mode {
     #[doc(hidden)]
     fn note_birth_window(&mut self);
 }
+
+/// The supertrait that keeps [`BirthWindowMode`] to the job's modes.
+mod sealed {
+    pub trait Mode {}
+}
+
+impl<R: MatchingRecord> sealed::Mode for StandardMode<'_, R> {}
+impl<R: RoleIndexedRecord> sealed::Mode for TransitionMode<'_, R> {}
 
 impl<R: MatchingRecord> BirthWindowMode for StandardMode<'_, R> {
     fn note_birth_window(&mut self) {
