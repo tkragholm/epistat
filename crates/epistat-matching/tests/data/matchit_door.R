@@ -21,14 +21,14 @@
 # Optimal and full matching are run with tol = 1e-9, so that optmatch's
 # rounding of the distances to integers does not leave it short of the
 # optimum, as its default of 1e-3 does here.
-# For every run the file holds the distance (the score, for a score
-# distance), match.matrix as 0-based rows and the total distance of the
-# pairs (pairs), the subclass of every
-# row (subclasses), and the weights with normalize = FALSE and TRUE. Full
-# matching on one score has many optima too, since two subclasses of one
-# treated and one control unit can exchange their controls at no cost; its
-# total distance, the sum over subclasses of the distances between their
-# treated and control units, is written as well.
+# For every run the file holds the weights with normalize = FALSE and
+# TRUE, the distance (for a score distance), match.matrix as 0-based rows
+# (for pairs) and the subclass of every row (for subclasses). Full matching
+# on one score has many optima too, since two subclasses of one treated and
+# one control unit can exchange their controls at no cost, so for optimal
+# and full matching the total distance is written as well: the sum over
+# pairs, or over subclasses of the distances between their treated and
+# control units.
 #
 # Run from the crate directory:
 #   PATH=/opt/homebrew/opt/r/bin:$PATH Rscript tests/data/matchit_door.R
