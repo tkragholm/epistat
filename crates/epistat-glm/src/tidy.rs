@@ -27,7 +27,7 @@
 //! need the response again, for the Gaussian, binomial and Poisson families.
 //! The quasi families have no likelihood.
 
-use epistat_core::{Coefficients, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_core::{Coefficients, EffectScale, Glance, Level, Tidy, VarianceKind, WeightKind};
 use epistat_inference::Clusters;
 use epistat_stats::dist::{binomial, poisson};
 
@@ -174,6 +174,9 @@ impl Fit {
     /// of R's `logLik`, `AIC` and `BIC`, which need the response and
     /// weights: for the Gaussian, binomial and Poisson families, `None` for
     /// the others. BIC counts the rows of positive weight, as R's `nobs`.
+    /// Under frequency weights each is that of the expanded rows, a 0/1
+    /// binomial response and BIC on `sum(w)` rows; under sampling weights
+    /// there is no likelihood.
     ///
     /// ```
     /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
@@ -196,11 +199,22 @@ impl Fit {
         let y = data.y();
         let w = |i: usize| data.weights().map_or(1.0, |w| w[i]);
         let used: Vec<usize> = (0..y.len()).filter(|&i| w(i) > 0.0).collect();
-        let nobs = used.len() as f64;
+        let kind = self.weight_kind();
+        let frequency = kind == WeightKind::Frequency;
+        let nobs = if frequency {
+            used.iter().map(|&i| w(i)).sum::<f64>()
+        } else {
+            used.len() as f64
+        };
         let rank = self.rank as f64;
         let (log_likelihood, k) = match self.model().family {
+            _ if kind == WeightKind::Sampling => (None, rank),
             Family::Gaussian => {
-                let log_w: f64 = used.iter().map(|&i| w(i).ln()).sum();
+                let log_w: f64 = if frequency {
+                    0.0
+                } else {
+                    used.iter().map(|&i| w(i).ln()).sum()
+                };
                 let ll = -nobs / 2.0
                     * ((2.0 * std::f64::consts::PI * self.deviance / nobs).ln() + 1.0)
                     + log_w / 2.0;
@@ -218,7 +232,11 @@ impl Fit {
                     .iter()
                     .map(|&i| {
                         let m = w(i);
-                        binomial::ln_pmf((m * y[i]).round(), m.round(), self.fitted[i])
+                        if frequency {
+                            m * binomial::ln_pmf(y[i], 1.0, self.fitted[i])
+                        } else {
+                            binomial::ln_pmf((m * y[i]).round(), m.round(), self.fitted[i])
+                        }
                     })
                     .sum();
                 (Some(ll), rank)
@@ -262,10 +280,15 @@ impl Tidy for Fit {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for [`VarianceKind::Robust`], which needs the
-    /// data ([`Fit::robust_coefficients`]), and [`Error::Table`] when the
-    /// table cannot be formed.
+    /// data ([`Fit::robust_coefficients`]), and for a model-based table under
+    /// sampling weights; [`Error::Table`] when the table cannot be formed.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         match variance {
+            VarianceKind::ModelBased if self.weight_kind() == WeightKind::Sampling => {
+                Err(Error::Unsupported {
+                    what: "model-based standard errors under sampling weights; use Fit::robust_coefficients",
+                })
+            }
             VarianceKind::ModelBased => {
                 let df = (!self.model().family.fixed_dispersion() && self.residual_df > 0)
                     .then_some(self.residual_df as f64);
@@ -277,8 +300,13 @@ impl Tidy for Fit {
         }
     }
 
+    /// Model-based, as `summary.glm`; robust under sampling weights.
     fn default_variance(&self) -> VarianceKind {
-        VarianceKind::ModelBased
+        if self.weight_kind() == WeightKind::Sampling {
+            VarianceKind::Robust
+        } else {
+            VarianceKind::ModelBased
+        }
     }
 
     fn glance(&self) -> Glance {
@@ -295,6 +323,7 @@ mod tests {
 
     const X: [f64; 8] = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
     const W: [f64; 8] = [1.0, 2.0, 1.0, 1.0, 2.0, 1.0, 3.0, 1.0];
+    const COUNTS: [usize; 8] = [1, 2, 1, 1, 2, 1, 3, 1];
 
     /// `logLik`, `AIC` and `BIC` of R 4.5's `glm(y ~ x, family, weights = w)`.
     #[test]
@@ -394,6 +423,70 @@ mod tests {
         assert_eq!(table.names().collect::<Vec<_>>(), ["x0", "x1"]);
         assert_eq!(fit.position("x1"), Some(1));
         assert_eq!(fit.position("x01"), None);
+    }
+
+    /// A frequency-weighted fit is the fit of the expanded rows.
+    #[test]
+    fn frequency_weights_fit_the_expanded_rows() {
+        let x = from_columns(&[&X], true).unwrap();
+        let y = [1.2, 2.3, 3.1, 2.2, 5.4, 4.1, 1.9, 6.3];
+        let expanded: Vec<usize> = (0..8).flat_map(|i| vec![i; COUNTS[i]]).collect();
+        let xe =
+            from_columns(&[&expanded.iter().map(|&i| X[i]).collect::<Vec<_>>()], true).unwrap();
+        for family in [Family::Gaussian, Family::Gamma, Family::Poisson] {
+            let yy: Vec<f64> = if family == Family::Poisson {
+                y.iter().map(|v: &f64| v.round()).collect()
+            } else {
+                y.to_vec()
+            };
+            let yye: Vec<f64> = expanded.iter().map(|&i| yy[i]).collect();
+            let data = GlmData::builder(x.as_ref(), &yy)
+                .case_weights(epistat_core::CaseWeights::frequency(&W).unwrap())
+                .build()
+                .unwrap();
+            let long = GlmData::builder(xe.as_ref(), &yye).build().unwrap();
+            let model = Glm::new(family, family.canonical_link());
+            let (a, b) = (model.fit(&data).unwrap(), model.fit(&long).unwrap());
+            assert_eq!(a.residual_df, b.residual_df);
+            let close = |u: f64, v: f64| (u - v).abs() <= 1e-9 * v.abs().max(1.0);
+            for (u, v) in a.standard_errors().iter().zip(b.standard_errors()) {
+                assert!(close(u.unwrap(), v.unwrap()), "{family:?} {u:?} {v:?}");
+            }
+            let (ga, gb) = (a.glance_with(&data).unwrap(), b.glance_with(&long).unwrap());
+            assert_eq!(ga.log_likelihood.is_some(), gb.log_likelihood.is_some());
+            if let (Some(u), Some(v)) = (ga.bic, gb.bic) {
+                assert!(close(u, v), "{family:?} {u} {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn sampling_weights_have_only_the_sandwich() {
+        let x = from_columns(&[&X], true).unwrap();
+        let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+        let sampled = GlmData::builder(x.as_ref(), &y)
+            .case_weights(epistat_core::CaseWeights::sampling(&W).unwrap())
+            .build()
+            .unwrap();
+        let prior = GlmData::builder(x.as_ref(), &y)
+            .weights(&W)
+            .build()
+            .unwrap();
+        let model = Glm::new(Family::Binomial, Link::Logit);
+        let (s, p) = (model.fit(&sampled).unwrap(), model.fit(&prior).unwrap());
+        assert_eq!(s.coefficients, p.coefficients);
+        assert!(s.standard_errors().iter().all(Option::is_none));
+        assert_eq!(s.default_variance(), VarianceKind::Robust);
+        assert!(matches!(s.tidy(), Err(Error::Unsupported { .. })));
+        assert_eq!(
+            s.sandwich(&sampled, None, SandwichType::Hc0).unwrap(),
+            p.sandwich(&prior, None, SandwichType::Hc0).unwrap()
+        );
+        assert_eq!(s.glance_with(&sampled).unwrap().log_likelihood, None);
+        assert!(matches!(
+            crate::NegBin::new().fit(&sampled),
+            Err(Error::Unsupported { .. })
+        ));
     }
 
     #[test]

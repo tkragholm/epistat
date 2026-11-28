@@ -133,7 +133,7 @@ fn bread(fit: &Fit, columns: &[usize]) -> Result<Mat<f64>, Error> {
         .filter(|&d| d > 0.0)
         .ok_or(Error::Undefined("a positive dispersion"))?;
     Ok(Mat::from_fn(columns.len(), columns.len(), |a, b| {
-        fit.covariance
+        fit.information_covariance()
             .get(columns[a], columns[b])
             .map_or(f64::NAN, |v| v / dispersion)
     }))

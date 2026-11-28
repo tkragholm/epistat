@@ -191,6 +191,7 @@ pub fn attributable_logistic(
     clusters: Option<&Clusters>,
     options: &AfOptions,
 ) -> Result<Attributable, Error> {
+    data.prior_weights_only("frequency or sampling weights for an attributable fraction")?;
     let (x, y) = (data.x(), data.y());
     let n = y.len();
     let p = fit.coefficients.len();

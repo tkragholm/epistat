@@ -46,7 +46,7 @@
 //! cost), so the model checks it when it fits, with
 //! [`Error::Response`](crate::Error::Response).
 
-use epistat_core::{InputError, check};
+use epistat_core::{CaseWeights, InputError, WeightKind, check};
 use epistat_linalg::MatRef;
 
 use crate::Error;
@@ -59,6 +59,7 @@ struct Common<'a> {
     weights: Option<&'a [f64]>,
     offset: Option<&'a [f64]>,
     names: Option<&'a [&'a str]>,
+    kind: WeightKind,
 }
 
 impl Common<'_> {
@@ -123,6 +124,7 @@ impl<'a> GlmData<'a> {
                     weights: None,
                     offset: None,
                     names: None,
+                    kind: WeightKind::Prior,
                 },
                 y,
                 start: None,
@@ -148,10 +150,18 @@ impl<'a> GlmData<'a> {
         self.y
     }
 
-    /// The prior weights, 1 for every row when `None`.
+    /// The weights, 1 for every row when `None`, of the kind
+    /// [`weight_kind`](Self::weight_kind) gives.
     #[must_use]
     pub const fn weights(&self) -> Option<&'a [f64]> {
         self.common.weights
+    }
+
+    /// What the weights mean: [`WeightKind::Prior`] unless the view was
+    /// built with [`case_weights`](GlmDataBuilder::case_weights).
+    #[must_use]
+    pub const fn weight_kind(&self) -> WeightKind {
+        self.common.kind
     }
 
     /// The offset, 0 for every row when `None`.
@@ -176,6 +186,15 @@ impl<'a> GlmData<'a> {
     #[must_use]
     pub fn n_columns(&self) -> usize {
         self.common.x.ncols()
+    }
+
+    /// The weights are prior weights, or [`Error::Unsupported`] naming
+    /// `what`, a model that takes no other kind.
+    pub(crate) fn prior_weights_only(&self, what: &'static str) -> Result<(), Error> {
+        match self.common.kind {
+            WeightKind::Prior => Ok(()),
+            _ => Err(Error::Unsupported { what }),
+        }
     }
 
     /// The view with other starting coefficients, checked as `build` checks
@@ -206,9 +225,46 @@ impl<'a> GlmData<'a> {
 
 impl<'a> GlmDataBuilder<'a> {
     /// Prior weights, as R's `weights`: 1 when not given, and a row of weight
-    /// 0 does not enter the fit.
+    /// 0 does not enter the fit. Frequency and sampling weights are given
+    /// with [`case_weights`](Self::case_weights).
     pub const fn weights(mut self, weights: &'a [f64]) -> Self {
         self.data.common.weights = Some(weights);
+        self.data.common.kind = WeightKind::Prior;
+        self
+    }
+
+    /// Weights of a kind, checked where they were built. [`Glm::fit`]
+    /// treats them as the table of [`epistat_core::weights`] says:
+    ///
+    /// - prior weights as [`weights`](Self::weights) does;
+    /// - frequency weights as rows that occur `w` times, so the residual
+    ///   degrees of freedom are `sum(w) - rank` and the dispersion, the
+    ///   standard errors and the likelihood are those of the expanded rows;
+    /// - sampling weights in the estimating equations only: the fit has no
+    ///   model-based covariance, and its standard errors are those of
+    ///   [`Fit::sandwich`](crate::Fit::sandwich), as `survey::svyglm`.
+    ///
+    /// The other models of the crate take prior weights only and refuse the
+    /// other two kinds.
+    ///
+    /// ```
+    /// use epistat_core::CaseWeights;
+    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    ///
+    /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0]], true)?;
+    /// let (y, count) = ([1.1, 1.9, 3.2, 3.9], [2.0, 1.0, 3.0, 2.0]);
+    /// let data = GlmData::builder(x.as_ref(), &y)
+    ///     .case_weights(CaseWeights::frequency(&count)?)
+    ///     .build()?;
+    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
+    /// assert_eq!(fit.residual_df, 6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// [`Glm::fit`]: crate::Glm::fit
+    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+        self.data.common.weights = Some(weights.as_slice());
+        self.data.common.kind = weights.kind();
         self
     }
 
@@ -282,6 +338,7 @@ impl<'a> GeeData<'a> {
                     weights: None,
                     offset: None,
                     names: None,
+                    kind: WeightKind::Prior,
                 },
                 y,
                 clusters,
@@ -411,6 +468,7 @@ impl<'a> OrdinalData<'a> {
                     weights: None,
                     offset: None,
                     names: None,
+                    kind: WeightKind::Prior,
                 },
                 nominal: None,
                 y,
@@ -548,6 +606,7 @@ impl<'a> MultinomData<'a> {
                     weights: None,
                     offset: None,
                     names: None,
+                    kind: WeightKind::Prior,
                 },
                 y,
                 classes,

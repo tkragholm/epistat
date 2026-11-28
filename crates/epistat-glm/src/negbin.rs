@@ -395,6 +395,7 @@ impl NegBin {
                 what: "a negative binomial link other than log or identity",
             });
         }
+        data.prior_weights_only("frequency or sampling weights for a negative binomial fit")?;
         crate::error::tolerance("tolerance", self.tolerance)?;
         crate::error::iterations("max_iterations", self.max_iterations)?;
         let (y, weights) = (data.y(), data.weights());

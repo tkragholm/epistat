@@ -238,7 +238,7 @@
 //!    inner products, triangular inversion and the Cholesky factorisation.
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
-use epistat_core::Covariance;
+use epistat_core::{Covariance, WeightKind};
 use epistat_linalg::design::select_columns;
 use epistat_linalg::{Attempt, Factor, weighted_gram, xtv};
 use epistat_linalg::{Mat, MatRef};
@@ -298,7 +298,8 @@ pub struct Fit {
     pub rank: usize,
     /// The number of rows with positive prior weight less the rank, the
     /// degrees of freedom of the t distribution of a coefficient when the
-    /// dispersion is estimated.
+    /// dispersion is estimated; under frequency weights the sum of the
+    /// weights less the rank.
     pub residual_df: usize,
     /// The fitted means.
     pub fitted: Vec<f64>,
@@ -321,7 +322,9 @@ pub struct Fit {
     /// `dispersion * (X'WX + ridge)^-1`, the ridge on every diagonal entry
     /// but the first, with the last iteration's weights, as R's
     /// `summary.glm` computes it, `p x p`. The rows and columns of aliased
-    /// coefficients are `None`, and so is every entry when the dispersion is.
+    /// coefficients are `None`, and so is every entry when the dispersion is
+    /// or the weights are sampling weights, whose standard errors are those
+    /// of [`Fit::sandwich`].
     pub covariance: Covariance,
     /// The model that was fitted.
     model: Glm,
@@ -329,6 +332,11 @@ pub struct Fit {
     names: Option<Vec<String>>,
     /// The rows with a positive prior weight.
     n_used: usize,
+    /// What the weights of the data meant.
+    weight_kind: WeightKind,
+    /// The inverse information times the dispersion, where `covariance` is
+    /// undefined because the weights are sampling weights.
+    bread: Option<Covariance>,
 }
 
 impl Fit {
@@ -449,6 +457,29 @@ impl Fit {
     pub const fn n_used(&self) -> usize {
         self.n_used
     }
+
+    /// What the weights of the fit's data meant.
+    #[must_use]
+    pub const fn weight_kind(&self) -> WeightKind {
+        self.weight_kind
+    }
+
+    /// The model-based covariance the sandwich is formed from: `covariance`,
+    /// or under sampling weights the one kept in its place.
+    pub(crate) fn information_covariance(&self) -> &Covariance {
+        self.bread.as_ref().unwrap_or(&self.covariance)
+    }
+}
+
+/// The number of rows `rows` stands for, a whole number of at least 0 by the
+/// checks of the weights.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a count of rows or a sum of whole frequency weights"
+)]
+const fn whole_rows(rows: f64) -> usize {
+    rows as usize
 }
 
 /// Whether every entry of column `j` of `x` equals the first.
@@ -635,13 +666,20 @@ impl Glm {
         }
 
         let used = (0..n).filter(|&i| weight(i) > 0.0).count();
+        // The rows the data stand for: under frequency weights each row
+        // counts its weight times, a whole number the weights have checked.
+        let kind = data.weight_kind();
+        let represented = match (kind, weights) {
+            (WeightKind::Frequency, Some(w)) => w.iter().sum::<f64>(),
+            _ => used as f64,
+        };
         let columns: Vec<usize> = active
             .as_ref()
             .map_or_else(|| (0..p).collect(), |(columns, _)| columns.clone());
         let rank = columns.len();
         let dispersion = if family.fixed_dispersion() {
             Some(1.0)
-        } else if used > rank {
+        } else if represented > rank as f64 {
             // As summary.glm: the working weights of the last iteration times
             // the working residuals at the final mean, formed in parallel and
             // added in row order over the rows with a positive weight.
@@ -655,7 +693,7 @@ impl Glm {
                 .filter(|&i| last_weights[i] > 0.0)
                 .map(|i| z[i])
                 .sum();
-            Some(pearson / (used as f64 - rank as f64))
+            Some(pearson / (represented - rank as f64))
         } else {
             None
         };
@@ -669,14 +707,22 @@ impl Glm {
                 }
             }
         }
-        let covariance = covariance(p, values)?;
+        let mut covariance = covariance(p, values)?;
+        // Under sampling weights the inverse information is no variance of
+        // the coefficients; it is kept as the bread of the sandwich only.
+        let bread = if kind == WeightKind::Sampling {
+            let undefined = Covariance::new(p, vec![None; p * p])?;
+            Some(std::mem::replace(&mut covariance, undefined))
+        } else {
+            None
+        };
         let coefficients = (0..p)
             .map(|j| columns.contains(&j).then_some(beta[j]))
             .collect();
         Ok(Fit {
             coefficients,
             rank,
-            residual_df: used.saturating_sub(rank),
+            residual_df: whole_rows(represented).saturating_sub(rank),
             fitted: mu,
             linear_predictor: eta,
             deviance: current_deviance,
@@ -691,6 +737,8 @@ impl Glm {
                 .names()
                 .map(|names| names.iter().map(|&n| n.to_owned()).collect()),
             n_used: used,
+            weight_kind: kind,
+            bread,
         })
     }
 

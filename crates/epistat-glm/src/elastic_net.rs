@@ -1010,6 +1010,7 @@ impl ElasticNet {
     /// [`Error::ConstantResponse`] when glmnet's scaling has no spread to
     /// scale by.
     pub fn fit(&self, data: &GlmData<'_>) -> Result<ElasticNetFit, Error> {
+        data.prior_weights_only("frequency or sampling weights for an elastic net")?;
         let covariance = data.n_columns() <= COVARIANCE_MAX_COLUMNS;
         self.fit_with(covariance, data)
     }
