@@ -30,6 +30,7 @@ First release. The crate holds the types the other epistat crates share, so that
 - `ErrorKind` (`Input`, `Numerical`, `Unsupported`) and the `Classify` trait, which give every error a kind and a stable code such as `input.length`. A `Classify` type is an `Error` that is `Send`, `Sync` and `'static`, so a binding can take `&dyn Classify`, print it and walk its sources, and an error can cross threads. `Tidy`'s error type implements `Classify`.
 - `Extensible`, a hidden type that options structs carry as a hidden field `_extensible`. A literal of options then ends in `..Default::default()`, a literal that names only the documented fields does not compile, and a new option is a minor change. The crate documentation says how a crate adds it to its options.
 - The `serde` feature, which derives serialisation for the shared types. Types whose fields must agree with each other are validated when deserialised, and `Bootstrap` refuses unknown fields.
+- A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
 
 ### Results
 
