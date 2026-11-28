@@ -8,6 +8,8 @@ use chrono::{Months, NaiveDate, TimeDelta};
 use epistat_matching::ResidentAtIndexRecord;
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::prelude::*;
+use epistat_matching::risk_set::{AgeLimit, Options, Pass, PassSeeds, Ratio};
+use epistat_matching::{Col, Constraint, Matched, Residence, RiskSetCohort};
 use epistat_matching::{DefaultRiskSetPolicy, RiskSetPolicy};
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -335,4 +337,80 @@ pub fn golden_weights_debug(unit: &str, pair: &str) -> String {
         .replace("case_id: ", "anchor_id: ")
         .replace("control_id: ", "candidate_id: ");
     format!("{unit}{pair}")
+}
+
+/// The people as the risk-set door's cohort: the same ids, dates, strata and
+/// parent years as [`records`] gives the transition jobs. With `register`,
+/// the exposure is `can_be_case`, the eligibility end `comparator_until` and
+/// residence lasts until emigration, as [`PassPolicy`] and [`two_pass`] have
+/// them; without it every index date makes a case, as under the default
+/// policy. With `strip_keys`, the rows on which the golden test of missing
+/// keys removes sex or municipality have a null there.
+pub fn door_cohort(people: &[Person], register: bool, strip_keys: bool) -> RiskSetCohort {
+    let ids: Vec<&str> = people.iter().map(|p| p.id.as_str()).collect();
+    let birth: Vec<NaiveDate> = people.iter().map(|p| p.birth).collect();
+    let index: Vec<Option<NaiveDate>> = people.iter().map(|p| p.first_date).collect();
+    let death: Vec<Option<NaiveDate>> = people.iter().map(|p| p.death).collect();
+    let emigration: Vec<Option<NaiveDate>> = people.iter().map(|p| p.emigration).collect();
+    let until: Vec<Option<NaiveDate>> = people.iter().map(|p| p.eligible_until).collect();
+    let exposed: Vec<bool> = people.iter().map(|p| p.exposed).collect();
+    let sex: Vec<Option<&str>> = people
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (!strip_keys || i % 7 != 0).then_some(p.sex))
+        .collect();
+    let municipality: Vec<Option<&str>> = people
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (!strip_keys || i % 3 != 0).then_some(p.municipality.as_str()))
+        .collect();
+    let region: Vec<&str> = people.iter().map(|p| p.region.as_str()).collect();
+    let parent_year: Vec<Option<f64>> = people.iter().map(|p| p.parent_year).collect();
+    let mut builder = RiskSetCohort::builder(&ids, Col::dates(&birth))
+        .index_date(Col::dates_nullable(&index))
+        .death_date(Col::dates_nullable(&death));
+    if register {
+        builder = builder
+            .can_be_case(&exposed)
+            .comparator_until(Col::dates_nullable(&until))
+            .residence(Residence::until_emigration(Col::dates_nullable(
+                &emigration,
+            )));
+    }
+    builder
+        .categorical("sex", &sex)
+        .categorical("municipality", &municipality)
+        .categorical("region", &region)
+        .numeric("parent_year", &parent_year)
+        .build()
+        .expect("a valid cohort")
+}
+
+/// The options of [`two_pass`] for the risk-set door: municipality, then
+/// region, 4 controls with 2 and 1 accepted, a 30-day birth window, an age
+/// limit of 6 and, with `with_caliper`, parent years within 5.
+pub fn two_pass_options(seed: u64, with_caliper: bool, pass_seeds: PassSeeds) -> Options {
+    let mut constraints = vec![Constraint::birth_window(30)];
+    if with_caliper {
+        constraints.push(Constraint::within("parent_year", 5.0));
+    }
+    Options {
+        passes: vec![
+            Pass::new("municipality", ["sex", "municipality"]),
+            Pass::new("region", ["sex", "region"]),
+        ],
+        constraints,
+        age_limit: Some(AgeLimit::civil_years(6)),
+        pass_seeds,
+        ..Options::new(seed, Ratio::tiers([4, 2, 1]).expect("valid tiers"))
+    }
+}
+
+/// The pairs of `pass` of a door's result, as the transition jobs give them.
+pub fn door_pairs(matched: &Matched, ids: &[&str], pass: u16) -> Vec<MatchedPair> {
+    let table = matched.pair_table();
+    (0..table.len())
+        .filter(|&i| table.pass[i] == pass)
+        .map(|i| MatchedPair::new(ids[table.focal[i] as usize], ids[table.control[i] as usize]))
+        .collect()
 }

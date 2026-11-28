@@ -230,11 +230,13 @@ mod error;
 pub use error::Error;
 pub mod imputation;
 mod kdtree;
+mod matched;
 mod matching;
 pub mod multigroup;
 mod named_constraints;
 pub mod output;
 mod overlap;
+pub mod risk_set;
 mod role_transition;
 pub mod sensitivity;
 mod sorting;
@@ -251,6 +253,7 @@ pub use test_utils::{date, record, test_outcome};
 pub use cohort::{Cohort, CohortBuilder, CohortRow};
 pub use constraints::CaliperMissing;
 pub use epistat_core::Day;
+pub use matched::{Matched, MatchedSet, PairTable, PassSummary, Role, Unmatched, UnmatchedUnit};
 pub use named_constraints::{Constraint, OnMissing, Rule};
 pub use views::{
     Col, ColumnKind, ExactMissing, Label, LabelColumn, Residence, RiskSetCohort,

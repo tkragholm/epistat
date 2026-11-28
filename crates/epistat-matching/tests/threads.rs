@@ -14,9 +14,10 @@ mod common;
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use chrono::NaiveDate;
-use common::{Level, cohort, records, two_pass};
+use common::{Level, cohort, door_cohort, records, two_pass, two_pass_options};
 use epistat_core::Estimand;
 use epistat_matching::prelude::*;
+use epistat_matching::risk_set::{self, PassSeeds};
 use epistat_matching::spec::MatchMode;
 use epistat_matching::{
     BalanceRecord, BalanceReportOptions, ControlReuse, CovariateEncodingConfig, CovariateValue,
@@ -323,6 +324,33 @@ fn transition_matching() {
         let (pass1, pass2) = two_pass(&people, 7, true);
         d.outcome(&pass1);
         d.outcome(&pass2);
+        d.0
+    });
+}
+
+#[test]
+fn risk_set_door() {
+    let people = cohort(6_000, 90, 12, 33);
+    let cohort = door_cohort(&people, true, false);
+    assert_same_on_pools(&POOLS, || {
+        let mut d = Digest::default();
+        for (pass_seeds, caliper) in [(PassSeeds::Replicate, true), (PassSeeds::Legacy, false)] {
+            let options = two_pass_options(13, caliper, pass_seeds);
+            let matched = risk_set::match_cases(&cohort, &options).expect("a valid match");
+            let table = matched.pair_table();
+            assert!(!table.is_empty(), "no output, test is vacuous");
+            for i in 0..table.len() {
+                d.int(table.focal[i] as usize);
+                d.int(table.control[i] as usize);
+                d.int(table.set[i] as usize);
+                d.int(usize::from(table.pass[i]));
+            }
+            for unit in matched.unmatched() {
+                d.int(unit.row as usize);
+                d.debug(&unit.reason);
+            }
+            d.text(&matched.to_string());
+        }
         d.0
     });
 }

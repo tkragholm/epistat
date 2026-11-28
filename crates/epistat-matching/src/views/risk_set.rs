@@ -219,6 +219,7 @@ pub struct RiskSetCohort {
     can_be_case: Vec<bool>,
     comparator_until: Option<Vec<Option<NaiveDate>>>,
     residence: Option<Vec<Option<Vec<ResidenceSpell>>>>,
+    has_death_dates: bool,
 }
 
 impl RiskSetCohort {
@@ -274,6 +275,12 @@ impl RiskSetCohort {
     #[must_use]
     pub const fn has_residence(&self) -> bool {
         self.residence.is_some()
+    }
+
+    /// Whether the cohort has a death date column.
+    #[must_use]
+    pub const fn has_death_dates(&self) -> bool {
+        self.has_death_dates
     }
 
     /// The named columns and their kinds, in the order they were added.
@@ -494,6 +501,7 @@ impl<'a> RiskSetCohortBuilder<'a> {
         let index = dates("index date", self.index.as_ref())?;
         let entry = dates("entry date", self.entry.as_ref())?;
         let death = dates("death date", self.death.as_ref())?;
+        let has_death_dates = death.is_some();
         let comparator_until = dates("comparator until", self.comparator_until.as_ref())?;
         let residence = self
             .residence
@@ -519,6 +527,7 @@ impl<'a> RiskSetCohortBuilder<'a> {
             can_be_case,
             comparator_until,
             residence,
+            has_death_dates,
         })
     }
 }

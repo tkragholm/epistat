@@ -1162,7 +1162,10 @@ fn cases_by_comparing_ids<R: RoleIndexedRecord>(
         .collect_vec()
 }
 
-fn is_case_before_age_limit<R: RoleIndexedRecord>(row: &R, age_limit_years: Option<u8>) -> bool {
+pub(crate) fn is_case_before_age_limit<R: RoleIndexedRecord>(
+    row: &R,
+    age_limit_years: Option<u8>,
+) -> bool {
     let Some(event_date) = row.event_date() else {
         return false;
     };

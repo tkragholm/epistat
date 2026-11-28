@@ -6,6 +6,7 @@ mod sweep;
 pub(crate) use id_order::IdOrder;
 
 pub(crate) use algorithm::TransitionMatchRequest;
+pub(crate) use algorithm::is_case_before_age_limit;
 pub(crate) use algorithm::match_transition_ordered;
 pub use algorithm::{AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSetPolicy};
 mod exposure_density;

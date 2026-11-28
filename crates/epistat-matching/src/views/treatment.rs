@@ -111,11 +111,25 @@ impl TreatmentData {
 
     /// The engine's cohort of the units, in row order. Its birth dates are
     /// all 1970-01-01, since the task reads none.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "read by the views' tests until the treatment door runs on it"
+        )
+    )]
     pub(crate) const fn cohort(&self) -> &Cohort {
         &self.columns.cohort
     }
 
     /// The order of the units' ids.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "read by the views' tests until the treatment door runs on it"
+        )
+    )]
     pub(crate) const fn id_order(&self) -> &IdOrder {
         &self.columns.order
     }

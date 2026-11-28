@@ -167,6 +167,24 @@ impl Constraint {
         self.missing
     }
 
+    /// The policy of an exact key: [`ExactMissing::Refuse`] unless
+    /// [`missing_as_level`](Self::missing_as_level) was given.
+    pub(crate) const fn exact_missing(&self) -> ExactMissing {
+        match self.missing {
+            Some(OnMissing::Exact(missing)) => missing,
+            _ => ExactMissing::Refuse,
+        }
+    }
+
+    /// The policy of a caliper: [`CaliperMissing::Refuse`] unless
+    /// [`on_missing`](Self::on_missing) gave another.
+    pub(crate) const fn caliper_missing(&self) -> CaliperMissing {
+        match self.missing {
+            Some(OnMissing::Caliper(missing)) => missing,
+            _ => CaliperMissing::Refuse,
+        }
+    }
+
     /// Checks the constraint without the data: a missing-value policy that
     /// fits the rule, a finite width that is not negative, and a column name
     /// that is not empty.

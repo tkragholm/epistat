@@ -194,6 +194,18 @@ pub enum Error {
         /// `"case"` or `"control"`.
         group: &'static str,
     },
+    /// A match ended with cases that are neither in a matched set nor listed
+    /// as unmatched. It is a defect of the matcher, not of the input.
+    #[error(
+        "the match accounts for {accounted} of its {cases} cases; this is a defect of \
+         epistat-matching, please report it"
+    )]
+    Unaccounted {
+        /// The cases of the cohort.
+        cases: usize,
+        /// The cases in a set or listed as unmatched.
+        accounted: usize,
+    },
     /// A column has another type than the one asked for.
     #[error(
         "column {column} has type {found}, expected {expected}; cast it before building the records"
@@ -921,7 +933,8 @@ impl Classify for Error {
             | Self::CommonSupport(_)
             | Self::NoSubclass
             | Self::TooFewUnits { .. }
-            | Self::EmptySupport { .. } => ErrorKind::Numerical,
+            | Self::EmptySupport { .. }
+            | Self::Unaccounted { .. } => ErrorKind::Numerical,
             _ => ErrorKind::Input,
         }
     }
@@ -957,6 +970,7 @@ impl Classify for Error {
             Self::UnknownSpellPerson { .. } => "matching.unknown_spell_person",
             Self::SpellOrder { .. } => "matching.spell_order",
             Self::MissingStratum { .. } => "matching.missing_stratum",
+            Self::Unaccounted { .. } => "matching.unaccounted",
             Self::WrongType { .. } => "matching.wrong_type",
             Self::NullValue { .. } => "matching.null_value",
             Self::DateOutOfRange { .. } => "matching.date_out_of_range",
@@ -1147,6 +1161,10 @@ mod tests {
             Error::MissingStratum {
                 key: "x",
                 group: "case",
+            },
+            Error::Unaccounted {
+                cases: 2,
+                accounted: 1,
             },
             Error::WrongType {
                 column: String::new(),
@@ -1346,6 +1364,7 @@ mod tests {
                 | Error::UnknownSpellPerson { .. }
                 | Error::SpellOrder { .. }
                 | Error::MissingStratum { .. }
+                | Error::Unaccounted { .. }
                 | Error::WrongType { .. }
                 | Error::NullValue { .. }
                 | Error::DateOutOfRange { .. }

@@ -16,15 +16,6 @@
 //! the data, which refuse a name the data do not have with the names they
 //! do have.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the engine side of a view, its cohort and id order, is read by its tests alone \
-                  until a matcher runs on views"
-    )
-)]
-
 mod col;
 mod risk_set;
 mod treatment;
