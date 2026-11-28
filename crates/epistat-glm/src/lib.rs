@@ -38,6 +38,10 @@
 //! attributable fraction of an exposure from a logistic fit with a sandwich
 //! standard error, as `AFglm` of the R package AF.
 //!
+//! [`tidy`] describes the coefficient tables every fit gives through
+//! [`epistat_core::Tidy`], by the data's column names, and
+//! [`Fit::sandwich`], the robust covariance from the fit and its data.
+//!
 //! # Conventions
 //!
 //! Each model takes its data as one borrowed view built by a builder that
@@ -69,6 +73,7 @@ pub mod robust;
 pub mod rows;
 #[cfg(test)]
 mod test_support;
+pub mod tidy;
 
 pub use absorb::{Absorb, AbsorbMethod, Demeaned, FixedEffectValues, FixedEffects, Singletons};
 pub use between::between_within;
@@ -77,6 +82,8 @@ pub use data::{
     OrdinalData, OrdinalDataBuilder,
 };
 pub use elastic_net::{ElasticNet, ElasticNetFit, ResponseScaling};
+pub use epistat_linalg::design::from_columns;
+pub use epistat_linalg::{Mat, MatRef};
 pub use epistat_stats::logistic::expit;
 pub use error::Error;
 pub use family::{Family, Link};

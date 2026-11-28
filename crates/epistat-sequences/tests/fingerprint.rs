@@ -10,7 +10,7 @@
 //! on that target and paste the printed constant.
 
 use epistat_core::{Bootstrap, Seed};
-use epistat_sequences::positionwise::{self, Panel};
+use epistat_sequences::positionwise::{self, SequenceSet};
 use epistat_sequences::{
     Attempt, Distance, FitSettings, NullModel, Restarts, condensed, fit_typology, indel_for,
     null_sequences, null_silhouettes, partition_agreement, refit_agreements, substitution_costs,
@@ -61,24 +61,23 @@ fn attempt(h: Fingerprint, attempt: &Attempt) -> Fingerprint {
 
 fn settings(distance: Distance) -> FitSettings {
     FitSettings {
-        distance,
-        k: K,
         restarts: 4,
         max_iterations: 50,
+        ..FitSettings::new(distance, K)
     }
 }
 
 fn fingerprint() -> u64 {
     let encoded = encoded();
     let weights = weights();
-    let panel = Panel::new(&encoded, LENGTH, ALPHABET, None).unwrap();
-    let restarts = Restarts::from_seed(11, 4).unwrap();
+    let panel = SequenceSet::new(&encoded, LENGTH, ALPHABET, None).unwrap();
+    let restarts = Restarts::from_seed(Seed(11), 4).unwrap();
     let mut h = Fingerprint::new();
 
     // Dynamic Hamming: the costs, the fit, its sums and silhouette.
     let costs = transition_costs(&panel, &weights).unwrap();
     h = h.f64s(&costs);
-    let costed = Panel::new(&encoded, LENGTH, ALPHABET, Some(&costs)).unwrap();
+    let costed = SequenceSet::new(&encoded, LENGTH, ALPHABET, Some(&costs)).unwrap();
     let fit = positionwise::kmedoids(&costed, &weights, K, &restarts, 50).unwrap();
     h = attempt(h, &fit);
     h = h.f64s(&positionwise::cluster_distance_sums(&costed, &weights, &fit.labels, K).unwrap());
@@ -122,10 +121,11 @@ fn fingerprint() -> u64 {
     let mut reference = Vec::new();
     for distance in [
         Distance::Hamming,
-        Distance::DynamicHamming,
-        Distance::OptimalMatching,
+        Distance::dynamic_hamming(),
+        Distance::optimal_matching(),
     ] {
-        let typology = fit_typology(&panel, &weights, settings(distance), 3).unwrap();
+        let typology =
+            fit_typology(&panel, &weights, &settings(distance.clone()), Seed(3)).unwrap();
         h = attempt(h, &typology.attempt);
         h = h.option_f64(typology.silhouette);
         if distance == Distance::Hamming {
@@ -136,14 +136,14 @@ fn fingerprint() -> u64 {
     // The validation draws: null sequences and silhouettes under each model,
     // and refits under replicate weights.
     for model in NullModel::ALL {
-        let drawn = null_sequences(&panel, &weights, model, 19).unwrap();
+        let drawn = null_sequences(&panel, &weights, model, Seed(19)).unwrap();
         h = drawn.iter().fold(h, |h, &s| h.u64(u64::from(s)));
-        for distance in [Distance::Hamming, Distance::OptimalMatching] {
+        for distance in [Distance::Hamming, Distance::optimal_matching()] {
             let silhouettes = null_silhouettes(
                 &panel,
                 &weights,
                 model,
-                settings(distance),
+                &settings(distance.clone()),
                 Bootstrap::new(5, Seed(23)),
             )
             .unwrap();
@@ -152,14 +152,14 @@ fn fingerprint() -> u64 {
     }
     let mut generator = SplitMix64::new(31);
     let replicate_weights: Vec<f64> = (0..6 * COUNT).map(|_| generator.below(3) as f64).collect();
-    for distance in [Distance::DynamicHamming, Distance::OptimalMatching] {
+    for distance in [Distance::dynamic_hamming(), Distance::optimal_matching()] {
         let agreements = refit_agreements(
             &panel,
             &weights,
             &replicate_weights,
             &reference,
-            settings(distance),
-            3,
+            &settings(distance.clone()),
+            Seed(3),
         )
         .unwrap();
         for entry in agreements {

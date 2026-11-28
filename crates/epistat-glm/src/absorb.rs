@@ -360,8 +360,8 @@ pub struct FixedEffects {
 #[derive(Clone, Debug)]
 pub struct Demeaned {
     /// The residuals, one per row that enters ([`FixedEffects::rows`]), one
-    /// column per input column.
-    pub columns: epistat_linalg::Mat<f64>,
+    /// column per input column; [`Demeaned::column`] reads one.
+    pub(crate) columns: epistat_linalg::Mat<f64>,
     /// The root mean square `s` of each centred column, as in the criterion.
     pub scale: Vec<f64>,
     /// The iterations each column took.
@@ -369,6 +369,30 @@ pub struct Demeaned {
     /// The coefficients of each column: factor by factor, level by level in
     /// the order of [`FixedEffects::levels`], before normalisation.
     pub(crate) coefficients: Vec<Vec<Vec<f64>>>,
+}
+
+impl Demeaned {
+    /// The residuals of input column `j`, one per row that enters.
+    ///
+    /// # Panics
+    ///
+    /// When `j` is not below [`n_columns`](Self::n_columns).
+    #[must_use]
+    pub fn column(&self, j: usize) -> &[f64] {
+        self.columns.col_as_slice(j)
+    }
+
+    /// The number of demeaned columns.
+    #[must_use]
+    pub fn n_columns(&self) -> usize {
+        self.columns.ncols()
+    }
+
+    /// The number of rows of each column, the rows that enter.
+    #[must_use]
+    pub fn n_rows(&self) -> usize {
+        self.columns.nrows()
+    }
 }
 
 /// The fixed effects of a fit, normalised by the rule of the module
@@ -475,6 +499,15 @@ fn grouping(codes: &[u32], levels: usize) -> (Vec<usize>, Option<Vec<u32>>) {
     (bounds, order)
 }
 
+/// The codes a factor of [`FixedEffects::new`] may use per input row: a
+/// factor's largest code plus one is at most this many times the rows, so its
+/// tables, about 20 bytes per code, stay within a small multiple of the data.
+pub const MAX_CODES_PER_ROW: usize = 4;
+
+/// The code limit of [`FixedEffects::new`] for few rows, so that a small
+/// example need not number its levels from 0.
+pub const MIN_CODE_LIMIT: usize = 4_096;
+
 /// The number of rows of each code among `rows`.
 fn counts(codes: &[u32], rows: &[usize], levels: usize) -> Vec<u32> {
     let mut count = vec![0u32; levels];
@@ -487,9 +520,28 @@ fn counts(codes: &[u32], rows: &[usize], levels: usize) -> Vec<u32> {
 
 impl FixedEffects {
     /// The factors of a model: one slice of level codes per factor, with one
-    /// code per input row. Codes are any numbers; a code's coefficient is
-    /// reported at that position, so the memory is proportional to the largest
-    /// code. `weights` are prior weights, 1 when `None`. Rows with weight zero
+    /// code per input row. A code's coefficient is reported at that position,
+    /// so the tables are as long as the largest code, and a code of
+    /// [`MAX_CODES_PER_ROW`] times the rows or more (at least
+    /// [`MIN_CODE_LIMIT`]) is refused. Raw identifiers, such as personal
+    /// numbers, are coded densely first with
+    /// [`Codes::from_labels`](epistat_core::Codes::from_labels), whose labels
+    /// map the reported positions back:
+    ///
+    /// ```
+    /// use epistat_core::Codes;
+    /// use epistat_glm::{FixedEffects, Singletons};
+    ///
+    /// let person: [u32; 4] = [3_000_000_000, 17, 3_000_000_000, 17];
+    /// assert!(FixedEffects::new(&[&person], None, Singletons::Keep).is_err());
+    /// let codes = Codes::from_labels(&person)?;
+    /// let fe = FixedEffects::new(&[codes.codes()], None, Singletons::Keep)?;
+    /// assert_eq!(fe.levels(), vec![2]);
+    /// assert_eq!(codes.labels(), &[17, 3_000_000_000]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// `weights` are prior weights, 1 when `None`. Rows with weight zero
     /// do not enter, so 0/1 weights fit a subset of the rows, and with
     /// [`Singletons::Remove`] the rows of levels with one row are removed until
     /// none is left.
@@ -498,8 +550,8 @@ impl FixedEffects {
     ///
     /// [`Error::Input`] for no factors, slices of the wrong length, a weight
     /// that is negative or not finite, more rows than 32-bit row numbers
-    /// hold, and no rows left after the rows of weight zero and the
-    /// singletons are removed.
+    /// hold, a code above the limit ([`InputError::TooLarge`]), and no rows
+    /// left after the rows of weight zero and the singletons are removed.
     pub fn new(
         factors: &[&[u32]],
         weights: Option<&[f64]>,
@@ -538,6 +590,15 @@ impl FixedEffects {
             .iter()
             .map(|f| f.par_iter().max().map_or(0, |&m| m as usize + 1))
             .collect();
+        let limit = n.saturating_mul(MAX_CODES_PER_ROW).max(MIN_CODE_LIMIT);
+        if let Some(&found) = input_levels.iter().find(|&&levels| levels > limit) {
+            return Err(InputError::TooLarge {
+                what: "factor code range",
+                limit: limit as u64,
+                found: found as u64,
+            }
+            .into());
+        }
         let mut kept: Vec<usize> = match weights {
             Some(w) => (0..n).filter(|&i| w[i] > 0.0).collect(),
             None => (0..n).collect(),

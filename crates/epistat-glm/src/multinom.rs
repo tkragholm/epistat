@@ -75,6 +75,7 @@ impl Default for Multinom {
 /// A fitted multinomial logit.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct MultinomFit {
     /// The number of classes `K`.
     pub classes: usize,
@@ -99,9 +100,28 @@ pub struct MultinomFit {
     /// Whether a fitted probability lies within ten machine epsilons of 0 or
     /// 1, which marks separation.
     pub fitted_at_boundary: bool,
+    /// The names of the columns of the design.
+    pub(crate) names: Vec<String>,
 }
 
 impl MultinomFit {
+    /// The fit, if it converged; one that stopped at its iteration limit is
+    /// otherwise returned with `converged` false.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+
     /// The coefficient of column `j` for class `k`, with `k` in
     /// `1..classes`; `None` for the baseline class 0 or outside the model.
     #[must_use]
@@ -238,6 +258,7 @@ impl Multinom {
             iterations,
             converged,
             fitted_at_boundary: boundary,
+            names: crate::tidy::names_of(data.names(), p),
         })
     }
 

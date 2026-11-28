@@ -43,6 +43,7 @@
 use epistat_core::Covariance;
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
+use epistat_mixed::Nodes;
 use epistat_mixed::quadrature::gauss_hermite;
 use epistat_mixed::{Error, Glmm, GlmmFit, MixedData};
 use epistat_testkit::load_json;
@@ -143,8 +144,8 @@ fn deviation(a: &[f64], b: &[f64]) -> f64 {
 
 fn model(case: &Case, nodes: usize) -> Glmm {
     match case.family.as_str() {
-        "binomial" => Glmm::new(Family::Binomial, Link::Logit, nodes),
-        _ => Glmm::new(Family::Poisson, Link::Log, nodes),
+        "binomial" => Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(nodes)),
+        _ => Glmm::new(Family::Poisson, Link::Log, Nodes::Adaptive(nodes)),
     }
 }
 
@@ -284,7 +285,7 @@ fn fixed_parameters_match_glmer() {
                         Some(inv[0].sqrt()),
                     )
                 };
-                let dc = deviation(&entries(got.beta_covariance.as_ref().unwrap()), &cov_beta);
+                let dc = deviation(&entries(&got.covariance), &cov_beta);
                 assert!(
                     dc < 1e-6,
                     "{} nAGQ {}: covariance deviates by {dc:e}",
@@ -365,7 +366,7 @@ fn the_optimum_matches_glmer() {
                 .collect();
             let norm = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
             let mut ours = vec![fit.theta];
-            ours.extend_from_slice(&fit.beta);
+            ours.extend_from_slice(&fit.coefficients);
             let mut theirs = vec![entry.theta];
             theirs.extend_from_slice(&entry.beta);
             let distance = norm(
@@ -405,7 +406,7 @@ fn the_optimum_matches_glmer() {
             assert!(deviation(&[fit.log_likelihood], &[reported]) < 1e-9);
             let dm = deviation(&fit.modes, &entry.modes)
                 .max(deviation(&fit.mode_variances, &entry.mode_var));
-            let dv = deviation(&entries(fit.beta_covariance.as_ref().unwrap()), &entry.vcov);
+            let dv = deviation(&entries(&fit.covariance), &entry.vcov);
             eprintln!("    modes {dm:e}, vcov {dv:e}");
             assert!(
                 dm < 1e-5 && dv < 5e-5,

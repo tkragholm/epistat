@@ -10,7 +10,7 @@
 //! computes it and, when `EPISTAT_HASH_OUT` is set, appends it to that file.
 
 use epistat_impute::{
-    Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, MatchType, Method, impute,
+    Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, MatchType, Method, Seed, impute,
 };
 use epistat_testkit::SplitMix64;
 
@@ -67,7 +67,7 @@ fn problem(n: usize) -> (Incomplete, ImputeSpec) {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[3] = Some(Method::Pmm {
         donors: 3,
         match_type: MatchType::Drawn,
@@ -106,8 +106,9 @@ fn golden_fingerprint() {
         &ImputeOptions {
             m: 5,
             max_iterations: 4,
+            ..ImputeOptions::default()
         },
-        20_261_124,
+        Seed(20_261_124),
     )
     .unwrap();
     let values = flatten(&imputed);

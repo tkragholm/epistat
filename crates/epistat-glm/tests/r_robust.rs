@@ -107,7 +107,7 @@ fn modified_poisson_matches_sandwich() {
         let bound = 1e-12;
         let none = |kind| robust_covariance(&model, &fit, x.as_ref(), &case.y, None, kind).unwrap();
         for (kind, want, label) in [
-            (SandwichType::Hc0, &case.hc0, "hc0"),
+            (SandwichType::Unadjusted, &case.hc0, "hc0"),
             (SandwichType::Hc1, &case.hc1, "hc1"),
             (SandwichType::Hc3, &case.hc3, "hc3"),
         ] {
@@ -123,7 +123,7 @@ fn modified_poisson_matches_sandwich() {
                     "cluster hc1",
                 ),
                 (
-                    SandwichType::Hc0,
+                    SandwichType::Unadjusted,
                     case.cl_hc0.as_ref().unwrap(),
                     "cluster hc0",
                 ),
@@ -168,7 +168,7 @@ fn risk_regression_is_modified_poisson_with_its_diagnostics() {
         RiskScale::Ratio,
         &glm_data(x.as_ref(), &[2.0; 1589], None, None, None).unwrap(),
         None,
-        SandwichType::Hc0,
+        SandwichType::Unadjusted,
     );
     assert!(bad.is_err());
     // HC3 is not defined with clusters.
@@ -193,7 +193,7 @@ fn risk_difference_matches_binomial_identity() {
     let x = matrix(&d.x);
     let clusters = Clusters::from_labels_first_seen(&d.cluster).unwrap();
     for (kind, want, with_clusters) in [
-        (SandwichType::Hc0, &d.hc0, false),
+        (SandwichType::Unadjusted, &d.hc0, false),
         (SandwichType::Hc1, &d.hc1, false),
         (SandwichType::Hc3, &d.hc3, false),
         (SandwichType::Hc1, &d.cl_hc1, true),

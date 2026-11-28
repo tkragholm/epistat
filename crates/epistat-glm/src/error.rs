@@ -50,6 +50,14 @@ pub enum Error {
         /// The column.
         column: usize,
     },
+    /// `glm.not_intercept`: column `column` of the design is taken as the
+    /// intercept, by a ridge that spares it or a penalty that leaves it out,
+    /// but is not constant.
+    #[error("column {column} is taken as the intercept but is not constant")]
+    NotIntercept {
+        /// The column.
+        column: usize,
+    },
     /// A class or category of the outcome has no row with positive weight.
     #[error("class {class} has no row with positive weight")]
     EmptyClass {
@@ -121,6 +129,13 @@ pub enum Error {
     /// A sandwich variance or cluster sum could not be formed.
     #[error(transparent)]
     Inference(#[from] epistat_inference::Error),
+    /// `glm.other_data`: data passed with a fit are not the data it was
+    /// fitted to, as their linear predictor or deviance shows.
+    #[error("the data are not those the fit was made from")]
+    OtherData,
+    /// A coefficient table could not be formed.
+    #[error(transparent)]
+    Table(epistat_stats::Error),
 }
 
 impl Classify for Error {
@@ -129,10 +144,13 @@ impl Classify for Error {
             Self::Input(error) => error.kind(),
             Self::Design(error) | Self::Solve(error) => error.kind(),
             Self::Inference(error) => error.kind(),
+            Self::Table(error) => error.kind(),
             Self::Response { .. }
+            | Self::OtherData
             | Self::Invalid(_)
             | Self::DuplicateWave { .. }
             | Self::Intercept { .. }
+            | Self::NotIntercept { .. }
             | Self::EmptyClass { .. }
             | Self::ConstantResponse => ErrorKind::Input,
             Self::Unsupported { .. } => ErrorKind::Unsupported,
@@ -153,10 +171,13 @@ impl Classify for Error {
             Self::Input(error) => error.code(),
             Self::Design(error) | Self::Solve(error) => error.code(),
             Self::Inference(error) => error.code(),
+            Self::Table(error) => error.code(),
+            Self::OtherData => "glm.other_data",
             Self::Response { .. } => "glm.response",
             Self::Invalid(_) => "glm.invalid",
             Self::DuplicateWave { .. } => "glm.duplicate_wave",
             Self::Intercept { .. } => "glm.intercept",
+            Self::NotIntercept { .. } => "glm.not_intercept",
             Self::EmptyClass { .. } => "glm.empty_class",
             Self::ConstantResponse => "glm.constant_response",
             Self::Unsupported { .. } => "glm.unsupported",
@@ -283,6 +304,8 @@ mod tests {
                 wave: 2,
             },
             Error::Intercept { column: 0 },
+            Error::NotIntercept { column: 0 },
+            Error::OtherData,
             Error::EmptyClass { class: 1 },
             Error::ConstantResponse,
             Error::Unsupported { what: "a link" },
@@ -300,11 +323,11 @@ mod tests {
             Error::Undefined("the dispersion"),
         ];
         epistat_testkit::assert_codes_unique("glm", &own);
-        for error in &own[..6] {
+        for error in &own[..8] {
             assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
         }
-        assert_eq!(own[6].kind(), ErrorKind::Unsupported);
-        for error in &own[7..] {
+        assert_eq!(own[8].kind(), ErrorKind::Unsupported);
+        for error in &own[9..] {
             assert_eq!(error.kind(), ErrorKind::Numerical, "{error:?}");
         }
         let wrapped = Error::from(InputError::Empty { what: "y" });

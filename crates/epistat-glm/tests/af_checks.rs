@@ -100,6 +100,7 @@ fn an_exposure_effect_of_one_sided_size_keeps_the_log_limits_below_one() {
         design: Design::CaseControl,
         scale: IntervalScale::LogComplement,
         level: Level::confidence(0.999_999).unwrap(),
+        ..AfOptions::default()
     };
     let a = run(&fit, &x, &x0, &y, None, None, &options).unwrap();
     assert!(a.af.unwrap().upper().unwrap() < 1.0);

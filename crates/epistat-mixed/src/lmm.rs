@@ -170,12 +170,13 @@ pub struct Convergence {
 /// A fitted linear mixed model.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `convergence` or call `require_converged()`"]
 pub struct LmmFit {
     /// The fixed effects.
-    pub beta: Vec<f64>,
+    pub coefficients: Vec<f64>,
     /// Their covariance `σ² M^{-1}`, `p x p`; an entry that is not finite is
     /// `None`.
-    pub beta_covariance: Covariance,
+    pub covariance: Covariance,
     /// The residual standard deviation `σ`.
     pub sigma: f64,
     /// `lme4`'s `θ`, the lower triangle of `Λ` by columns, with a
@@ -207,6 +208,39 @@ pub struct LmmFit {
     pub singular: bool,
     /// How the optimisation ended, `None` for [`Lmm::evaluate`].
     pub convergence: Option<Convergence>,
+    /// The names of the columns of the design.
+    pub(crate) names: Vec<String>,
+    /// The rows of the data.
+    pub(crate) n_rows: usize,
+}
+
+impl LmmFit {
+    /// The fit, if its optimisation converged; a fit that stopped at its
+    /// iteration limit is otherwise returned with `converged` false in
+    /// [`convergence`](Self::convergence), as `lme4` returns one with a
+    /// warning.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run, and with none for a
+    /// fit made by `evaluate`, which did not optimise.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        match self.convergence {
+            Some(c) if c.converged => Ok(self),
+            c => Err(Error::NotConverged {
+                iterations: c.map_or(0, |c| c.iterations),
+            }),
+        }
+    }
+
+    /// The conditional modes of group `label`: its random intercept, then
+    /// its slope when the model has one. `None` for a label without rows.
+    #[must_use]
+    pub fn mode(&self, label: u32) -> Option<&[f64]> {
+        let q = self.random_covariance.dim();
+        let g = self.groups.binary_search(&label).ok()?;
+        self.modes.get(g * q..(g + 1) * q)
+    }
 }
 
 impl Lmm {
@@ -260,6 +294,8 @@ impl Lmm {
             iterations,
             converged,
         });
+        fit.names = data.term_names();
+        fit.n_rows = data.n_rows();
         Ok(fit)
     }
 
@@ -277,7 +313,10 @@ impl Lmm {
         let k = problem.q * (problem.q + 1) / 2;
         check::same_length("theta", k, theta.len())?;
         check::finite("theta", theta)?;
-        problem.at(theta)
+        let mut fit = problem.at(theta)?;
+        fit.names = data.term_names();
+        fit.n_rows = data.n_rows();
+        Ok(fit)
     }
 
     /// Minimises the criterion over the free entries of `theta`, in place,
@@ -951,8 +990,8 @@ impl<'a> Problem<'a> {
         });
         let singular = theta[0] == 0.0 || (q == 2 && theta[2] == 0.0);
         Ok(LmmFit {
-            beta: e.beta,
-            beta_covariance: covariance(p, &beta_covariance)?,
+            coefficients: e.beta,
+            covariance: covariance(p, &beta_covariance)?,
             sigma: sigma2.sqrt(),
             theta: theta.to_vec(),
             random_covariance: covariance(q, &random_covariance)?,
@@ -965,6 +1004,8 @@ impl<'a> Problem<'a> {
             icc,
             singular,
             convergence: None,
+            names: Vec::new(),
+            n_rows: 0,
         })
     }
 }

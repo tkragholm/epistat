@@ -23,12 +23,17 @@ use crate::Error;
 /// - a value of the design, the response, the slope or the offset that is
 ///   NaN or infinite ([`InputError::NotFinite`], with the row, and for the
 ///   design the column),
-/// - a weight that is NaN or infinite ([`InputError::NotFinite`]) or
-///   negative ([`InputError::Domain`]).
+/// - a weight that is NaN or infinite ([`InputError::NotFinite`]), or not
+///   positive ([`InputError::Domain`]): neither model leaves a row of weight
+///   0 out, so such a row is refused here rather than at the fit,
+/// - column names, when given, that are not one per column of the design
+///   ([`InputError::Length`]) or repeat an earlier name
+///   ([`InputError::Duplicate`]).
 ///
-/// What else the data must satisfy depends on the model: [`Lmm`](crate::Lmm)
-/// needs positive weights, [`Glmm`](crate::Glmm) a response in the support
-/// of its family and no slope. Each checks that when it fits.
+/// No intercept is added: the design is the model's fixed-effects design as
+/// given, with a column of ones for an intercept. What else the data must
+/// satisfy depends on the model: [`Glmm`](crate::Glmm) needs a response in
+/// the support of its family and no slope, and checks that when it fits.
 ///
 /// ```
 /// use epistat_linalg::Mat;
@@ -50,6 +55,7 @@ pub struct MixedData<'a> {
     slope: Option<&'a [f64]>,
     weights: Option<&'a [f64]>,
     offset: Option<&'a [f64]>,
+    names: Option<&'a [&'a str]>,
 }
 
 /// The builder of [`MixedData`].
@@ -75,6 +81,7 @@ impl<'a> MixedData<'a> {
                 slope: None,
                 weights: None,
                 offset: None,
+                names: None,
             },
         }
     }
@@ -115,6 +122,20 @@ impl<'a> MixedData<'a> {
         self.offset
     }
 
+    /// The names of the columns of the design, if given.
+    #[must_use]
+    pub const fn names(&self) -> Option<&'a [&'a str]> {
+        self.names
+    }
+
+    /// The column names, or `x0`, `x1`, ...
+    pub(crate) fn term_names(&self) -> Vec<String> {
+        self.names.map_or_else(
+            || epistat_core::Coefficients::positional_names(self.x.ncols()),
+            |names| names.iter().map(|&n| n.to_owned()).collect(),
+        )
+    }
+
     /// The number of rows.
     #[must_use]
     pub fn n_rows(&self) -> usize {
@@ -146,6 +167,13 @@ impl<'a> MixedDataBuilder<'a> {
     /// A known part of the linear predictor, as R's `offset`.
     pub const fn offset(mut self, offset: &'a [f64]) -> Self {
         self.data.offset = Some(offset);
+        self
+    }
+
+    /// A name for each column of the design, which the coefficient tables
+    /// of the fits use; `x0`, `x1`, ... when not given.
+    pub const fn names(mut self, names: &'a [&'a str]) -> Self {
+        self.data.names = Some(names);
         self
     }
 
@@ -187,7 +215,13 @@ impl<'a> MixedDataBuilder<'a> {
             check::finite("offset", offset)?;
         }
         if let Some(weights) = data.weights {
-            check::weights("weights", weights)?;
+            check::positive_weights("weights", weights)?;
+        }
+        if let Some(names) = data.names {
+            check::same_length("names", data.x.ncols(), names.len())?;
+            if let Some(row) = (1..names.len()).find(|&j| names[..j].contains(&names[j])) {
+                return Err(epistat_core::InputError::Duplicate { what: "names", row }.into());
+            }
         }
         Ok(data)
     }

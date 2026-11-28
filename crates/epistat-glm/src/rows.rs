@@ -170,6 +170,7 @@ enum Source {
 /// have one value per row.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct RowsFit {
     /// The coefficients, `None` for an aliased column.
     pub coefficients: Vec<Option<f64>>,
@@ -277,6 +278,8 @@ impl Glm {
         let mut used = 0_usize;
         let mut old_deviance = empty_sum();
         let start = Source::Start;
+        let ridge = self.ridge != 0.0;
+        let mut column_range: Option<(f64, f64)> = None;
         in_order(
             rows,
             |b| {
@@ -285,8 +288,14 @@ impl Glm {
                 let mut bf = None;
                 let mut by = None;
                 let mut used = 0;
+                let mut first_column: Option<(f64, f64)> = None;
                 let mut terms = Vec::with_capacity(b.y.len());
                 for k in 0..b.y.len() {
+                    if ridge && p > 0 {
+                        let v = b.x[(k, 0)];
+                        let (lo, hi) = first_column.get_or_insert((v, v));
+                        (*lo, *hi) = (lo.min(v), hi.max(v));
+                    }
                     let (y, w) = (b.y[k], b.w[k]);
                     if bw.is_none() && !(w.is_finite() && w >= 0.0) {
                         bw = Some((b.start + k, w));
@@ -304,9 +313,13 @@ impl Glm {
                     let r = self.at(&start, b.x.as_ref(), k, y, w);
                     terms.push(family.deviance(y, r.mu, w));
                 }
-                (bw, bx, bf, by, used, terms)
+                (bw, bx, bf, by, used, first_column, terms)
             },
-            |(bw, bx, bf, by, u, terms)| {
+            |(bw, bx, bf, by, u, c0, terms)| {
+                if let Some((lo, hi)) = c0 {
+                    let (a, b) = column_range.get_or_insert((lo, hi));
+                    (*a, *b) = (a.min(lo), b.max(hi));
+                }
                 bad_weight = bad_weight.or(bw);
                 bad_x = bad_x.or(bx);
                 bad_y = bad_y.or(bf);
@@ -338,6 +351,10 @@ impl Glm {
         }
         crate::error::tolerance("tolerance", self.tolerance)?;
         family.check()?;
+        family.check_link(self.link)?;
+        if column_range.is_some_and(|(lo, hi)| lo < hi) {
+            return Err(Error::NotIntercept { column: 0 });
+        }
         if let Some((row, value)) = bad_response {
             return Err(Error::Response { row, value });
         }
@@ -731,6 +748,23 @@ fn sums(
 }
 
 impl RowsFit {
+    /// The fit, if it converged; one that stopped at its iteration limit is
+    /// otherwise returned with `converged` false.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+
     /// The fitted mean of each row, as [`Fit::fitted`](crate::Fit::fitted).
     #[must_use]
     pub fn fitted(&self, rows: &dyn Rows) -> Vec<f64> {

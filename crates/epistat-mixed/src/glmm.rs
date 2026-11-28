@@ -152,8 +152,8 @@ pub struct Glmm {
     /// The link: [`Link::Logit`] for the binomial, [`Link::Log`] for the
     /// Poisson family.
     pub link: Link,
-    /// Quadrature nodes, `nAGQ`: 1 is the Laplace approximation.
-    pub nodes: usize,
+    /// The quadrature, `nAGQ`.
+    pub nodes: Nodes,
     /// The fit has converged when the Newton step from the returned
     /// `(θ, β)` is below this times `max(1, |(θ, β)|)`, Euclidean norms. BFGS
     /// also stops when the norm of the gradient of `-2 ln L / N` is below it.
@@ -163,10 +163,25 @@ pub struct Glmm {
 }
 
 impl Glmm {
-    /// A model with `nodes` quadrature nodes, tolerance `1e-8` and 200
-    /// iterations.
+    /// The binomial model with the logit link by the Laplace approximation,
+    /// `glmer(.., family = binomial)`, with the controls of [`Glmm::new`].
     #[must_use]
-    pub const fn new(family: Family, link: Link, nodes: usize) -> Self {
+    pub const fn binomial() -> Self {
+        Self::new(Family::Binomial, Link::Logit, Nodes::Laplace)
+    }
+
+    /// The Poisson model with the log link by the Laplace approximation,
+    /// `glmer(.., family = poisson)`, with the controls of [`Glmm::new`].
+    #[must_use]
+    pub const fn poisson() -> Self {
+        Self::new(Family::Poisson, Link::Log, Nodes::Laplace)
+    }
+
+    /// A model with the quadrature `nodes`, tolerance `1e-8` and 200
+    /// iterations. Only the two pairs of [`binomial`](Self::binomial) and
+    /// [`poisson`](Self::poisson) fit; [`Glmm::fit`] refuses the others.
+    #[must_use]
+    pub const fn new(family: Family, link: Link, nodes: Nodes) -> Self {
         Self {
             family,
             link,
@@ -180,13 +195,14 @@ impl Glmm {
 /// A fitted generalised linear mixed model.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `convergence` or call `require_converged()`"]
 pub struct GlmmFit {
     /// The fixed effects.
-    pub beta: Vec<f64>,
+    pub coefficients: Vec<f64>,
     /// Their covariance, `p x p`, from the Hessian of the likelihood in
-    /// `(θ, β)`; `None` when that Hessian is not positive definite, and an
-    /// entry that is not finite is `None`.
-    pub beta_covariance: Option<Covariance>,
+    /// `(θ, β)`; every entry `None` when that Hessian is not positive
+    /// definite, and an entry that is not finite is `None`.
+    pub covariance: Covariance,
     /// The standard deviation `θ` of the random intercept.
     pub theta: f64,
     /// The standard error of `θ`; `None` at `θ = 0` or when the Hessian is
@@ -209,10 +225,69 @@ pub struct GlmmFit {
     pub icc_latent: Option<f64>,
     /// Whether `θ` is 0.
     pub singular: bool,
-    /// The number of quadrature nodes.
-    pub nodes: usize,
+    /// The quadrature of the likelihood.
+    pub nodes: Nodes,
     /// How the optimisation ended, `None` for [`Glmm::evaluate`].
     pub convergence: Option<Convergence>,
+    /// The names of the columns of the design.
+    pub(crate) names: Vec<String>,
+    /// The scale of the coefficients.
+    pub(crate) effect: epistat_core::EffectScale,
+    /// The rows of the data.
+    pub(crate) n_rows: usize,
+}
+
+impl GlmmFit {
+    /// The fit, if its optimisation converged; a fit that stopped at its
+    /// iteration limit is otherwise returned with `converged` false in
+    /// [`convergence`](Self::convergence), as `lme4` returns one with a
+    /// warning.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run, and with none for a
+    /// fit made by `evaluate`, which did not optimise.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        match self.convergence {
+            Some(c) if c.converged => Ok(self),
+            c => Err(Error::NotConverged {
+                iterations: c.map_or(0, |c| c.iterations),
+            }),
+        }
+    }
+
+    /// The conditional mode `b_i` of group `label`, `None` for a label
+    /// without rows.
+    #[must_use]
+    pub fn mode(&self, label: u32) -> Option<f64> {
+        let g = self.groups.binary_search(&label).ok()?;
+        self.modes.get(g).copied()
+    }
+}
+
+/// How the marginal likelihood of a [`Glmm`] is approximated, `lme4`'s
+/// `nAGQ`.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Nodes {
+    /// The Laplace approximation, one node, `nAGQ = 1`.
+    #[default]
+    Laplace,
+    /// Adaptive Gauss-Hermite quadrature on this many nodes, from 1 to
+    /// [`MAX_NODES`](crate::quadrature::MAX_NODES); one node is the Laplace
+    /// approximation.
+    Adaptive(usize),
+}
+
+impl Nodes {
+    /// The number of nodes.
+    #[must_use]
+    pub const fn count(self) -> usize {
+        match self {
+            Self::Laplace => 1,
+            Self::Adaptive(k) => k,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -338,7 +413,7 @@ impl<'a> Problem<'a> {
         }
         tolerance(model.tolerance)?;
         iterations(model.max_iterations)?;
-        let (nodes, node_weights) = gauss_hermite(model.nodes)?;
+        let (nodes, node_weights) = gauss_hermite(model.nodes.count())?;
         let log_weights = nodes
             .iter()
             .zip(&node_weights)
@@ -709,7 +784,7 @@ impl<'a> Problem<'a> {
         &self,
         params: &[f64],
         modes: &mut [f64],
-        nodes: usize,
+        nodes: Nodes,
         hessian: Option<Vec<f64>>,
     ) -> Result<GlmmFit, Error> {
         let e = self.evaluate(params, modes, true)?;
@@ -734,14 +809,14 @@ impl<'a> Problem<'a> {
             None => None,
         };
         let (beta_covariance, theta_se) = match inverse {
-            Some(c) if singular => (Some(covariance(p, &c)?), None),
+            Some(c) if singular => (covariance(p, &c)?, None),
             Some(c) => {
                 let k = p + 1;
                 let beta_cov: Vec<f64> =
                     (0..p * p).map(|i| c[(1 + i / p) * k + 1 + i % p]).collect();
-                (Some(covariance(p, &beta_cov)?), Some(c[0].max(0.0).sqrt()))
+                (covariance(p, &beta_cov)?, Some(c[0].max(0.0).sqrt()))
             }
-            None => (None, None),
+            None => (Covariance::new(p, vec![None; p * p])?, None),
         };
         let modes_b: Vec<f64> = modes.iter().map(|u| theta * u).collect();
         let mode_variances = e.curvature.iter().map(|a| theta * theta / a).collect();
@@ -750,8 +825,8 @@ impl<'a> Problem<'a> {
             t2 / (t2 + std::f64::consts::PI * std::f64::consts::PI / 3.0)
         });
         Ok(GlmmFit {
-            beta: params[1..].to_vec(),
-            beta_covariance,
+            coefficients: params[1..].to_vec(),
+            covariance: beta_covariance,
             theta: theta.abs(),
             theta_se,
             log_likelihood: -e.value / 2.0 + self.constant,
@@ -763,6 +838,12 @@ impl<'a> Problem<'a> {
             singular,
             nodes,
             convergence: None,
+            names: Vec::new(),
+            effect: match self.kind {
+                Kind::Binomial => epistat_core::EffectScale::LogOddsRatio,
+                Kind::Poisson => epistat_core::EffectScale::LogRateRatio,
+            },
+            n_rows: self.n,
         })
     }
 
@@ -911,6 +992,7 @@ impl Glmm {
             iterations,
             converged,
         });
+        fit.names = data.term_names();
         Ok(fit)
     }
 
@@ -936,6 +1018,8 @@ impl Glmm {
         let mut params = vec![theta.abs()];
         params.extend_from_slice(beta);
         let mut modes = vec![0.0; problem.groups.count()];
-        problem.at(&params, &mut modes, self.nodes, None)
+        let mut fit = problem.at(&params, &mut modes, self.nodes, None)?;
+        fit.names = data.term_names();
+        Ok(fit)
     }
 }
