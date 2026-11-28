@@ -1640,7 +1640,7 @@ impl MatchSpec {
 }
 
 /// The propensity model of a propensity distance, from its spec.
-fn propensity_config(
+pub(crate) fn propensity_config(
     spec: &DistanceSpec,
     estimand: Estimand,
     seed: u64,
@@ -1740,12 +1740,12 @@ fn propensity_config(
 }
 
 /// The distance of a spec, built from the units, and the model behind it.
-struct BuiltDistance {
-    config: Option<DistanceConfig>,
-    propensity: Option<PropensityScoreEstimate>,
+pub(crate) struct BuiltDistance {
+    pub(crate) config: Option<DistanceConfig>,
+    pub(crate) propensity: Option<PropensityScoreEstimate>,
 }
 
-fn build_distance<R: CovariateRecord>(
+pub(crate) fn build_distance<R: CovariateRecord>(
     spec: &DistanceSpec,
     anchors: &[R],
     candidates: &[R],

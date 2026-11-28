@@ -241,6 +241,7 @@ mod role_transition;
 pub mod sensitivity;
 mod sorting;
 pub mod spec;
+pub mod treatment;
 mod trials;
 mod types;
 mod views;
