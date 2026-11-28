@@ -568,8 +568,9 @@ pub fn evalues_hr(
 ///
 /// # Errors
 ///
-/// [`crate::Error`], [`crate::Error`], and
-/// those of [`evalues`].
+/// [`Error::Input`] for a difference or standard error that is not finite,
+/// [`Error::Invalid`] for a negative standard error, and those of
+/// [`evalues`].
 #[doc(hidden)]
 #[deprecated(
     since = "0.1.0",
