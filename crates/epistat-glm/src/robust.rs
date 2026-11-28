@@ -23,16 +23,16 @@
 //! `K` the rank of the model and `G` the number of clusters:
 //!
 //! ```text
-//! type   no clusters                    clusters
-//! Hc0    1                              1
-//! Hc1    N / (N - K)                    G/(G-1) (N-1)/(N-K)
-//! Cr1    N / (N - 1)                    G/(G-1)
-//! Hc3    r_i replaced by r_i/(1-h_i)    not defined
+//! type          no clusters                    clusters
+//! Unadjusted    1                              1
+//! Hc1           N / (N - K)                    G/(G-1) (N-1)/(N-K)
+//! ClusterCount  N / (N - 1)                    G/(G-1)
+//! Hc3           r_i replaced by r_i/(1-h_i)    not defined
 //! ```
 //!
-//! where `h_i = W_i x_i' A^-1 x_i` is the leverage. `Hc0` with clusters has no
-//! small-sample factor, and `Cr1` is `sandwich::vcovCL(type = "HC0", cadjust =
-//! TRUE)`, every row its own cluster when there are none. The factors are
+//! where `h_i = W_i x_i' A^-1 x_i` is the leverage. `Unadjusted` with clusters
+//! has no small-sample factor, and `ClusterCount` is `sandwich::vcovCL(type =
+//! "HC0", cadjust = TRUE)`, every row its own cluster when there are none. The factors are
 //! those of [`SandwichAdjustment`]. The covariance is `None` throughout where the
 //! factor does not exist (`N <= K` for `Hc1`, fewer than two clusters), and
 //! `None` for an aliased coefficient. A dispersion in the fit is divided out,
@@ -78,18 +78,51 @@ use epistat_linalg::{Mat, MatRef};
 use crate::fit::covariance;
 use crate::{Error, Family, Glm, GlmData, Link, fit::Fit};
 
-/// The small-sample form of the sandwich.
+/// The small-sample form of the sandwich, named by what is computed.
+///
+/// With `N` rows, `K` the rank and `G` clusters, the factor `c` of the
+/// module's `V = c A^-1 M A^-1` and the matching calls in R and Stata:
+///
+/// ```text
+/// variant       no clusters          R                      Stata
+/// Unadjusted    1                    vcovHC(type = "HC0")   -
+/// Hc1           N / (N - K)          vcovHC(type = "HC1")   vce(robust)
+/// ClusterCount  N / (N - 1)          vcovCL(type = "HC0")   -
+/// Hc3           r_i / (1 - h_i)      vcovHC(type = "HC3")   vce(hc3)
+///
+/// variant       clusters             R                                  Stata
+/// Unadjusted    1                    vcovCL(type = "HC0", cadjust = F)  -
+/// Hc1           G/(G-1) (N-1)/(N-K)  vcovCL(type = "HC1")               vce(cluster id)
+/// ClusterCount  G / (G - 1)          vcovCL(type = "HC0"), the default  -
+/// Hc3           not defined
+/// ```
+///
+/// Without clusters each row is its own cluster, which is why
+/// `ClusterCount` gives `N / (N - 1)` there. The 0.3 names `Hc0` and `Cr1`
+/// are associated constants for `Unadjusted` and `ClusterCount`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SandwichType {
-    /// No correction.
-    Hc0,
-    /// `N/(N-K)`, and with clusters `G/(G-1) (N-1)/(N-K)`.
+    /// No factor: HC0, and CR0 with clusters.
+    Unadjusted,
+    /// `N/(N-K)`, and with clusters `G/(G-1) (N-1)/(N-K)`, Stata's factor.
     Hc1,
     /// Each score divided by `1 - h_i`. Not defined with clusters.
     Hc3,
-    /// `G/(G-1)` with clusters, `N/(N-1)` without.
-    Cr1,
+    /// `G/(G-1)`, the number of clusters' factor of `sandwich::vcovCL`;
+    /// `N/(N-1)` without clusters.
+    ClusterCount,
+}
+
+#[expect(
+    non_upper_case_globals,
+    reason = "the 0.3 variant names, kept as constants so that matches on them compile"
+)]
+impl SandwichType {
+    /// The 0.3 name of [`SandwichType::Unadjusted`].
+    pub const Hc0: Self = Self::Unadjusted;
+    /// The 0.3 name of [`SandwichType::ClusterCount`].
+    pub const Cr1: Self = Self::ClusterCount;
 }
 
 impl SandwichType {
@@ -97,9 +130,9 @@ impl SandwichType {
     /// clusters (`None` without clusters), or `None` where it does not exist.
     pub(crate) fn factor(self, rows: usize, rank: usize, clusters: Option<usize>) -> Option<f64> {
         let rule = match self {
-            Self::Hc0 | Self::Hc3 => SandwichAdjustment::None,
+            Self::Unadjusted | Self::Hc3 => SandwichAdjustment::None,
             Self::Hc1 => SandwichAdjustment::Hc1,
-            Self::Cr1 => SandwichAdjustment::ClusterCount,
+            Self::ClusterCount => SandwichAdjustment::ClusterCount,
         };
         rule.factor(rows, rank, clusters)
     }

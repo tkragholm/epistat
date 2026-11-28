@@ -290,7 +290,7 @@ fn independence_is_glm_with_the_clustered_sandwich() {
         x.as_ref(),
         &case.y,
         Some(&clusters),
-        SandwichType::Hc0,
+        SandwichType::Unadjusted,
     )
     .unwrap();
     let c = worst(

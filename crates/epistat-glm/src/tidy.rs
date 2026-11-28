@@ -98,7 +98,7 @@ impl Fit {
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
     /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
-    /// let v = fit.sandwich(&data, None, SandwichType::Hc0)?;
+    /// let v = fit.sandwich(&data, None, SandwichType::Unadjusted)?;
     /// assert!(v.get(1, 1).is_some_and(|v| v > 0.0));
     /// # Ok::<(), epistat_glm::Error>(())
     /// ```
@@ -131,7 +131,7 @@ impl Fit {
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).names(&["(Intercept)", "t"]).build()?;
     /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
-    /// let table = fit.robust_coefficients(&data, None, SandwichType::Hc0, Level::P95)?;
+    /// let table = fit.robust_coefficients(&data, None, SandwichType::Unadjusted, Level::P95)?;
     /// let ratio = table.exp().expect("log risk ratios");
     /// assert!(ratio.get("t").is_some());
     /// # Ok::<(), epistat_glm::Error>(())
@@ -599,12 +599,12 @@ mod tests {
         let y = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0];
         let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
         let fit = Glm::new(Family::Poisson, Link::Log).fit(&data).unwrap();
-        assert!(fit.sandwich(&data, None, SandwichType::Hc0).is_ok());
+        assert!(fit.sandwich(&data, None, SandwichType::Unadjusted).is_ok());
         let mut other_y = y;
         other_y[2] = 4.0;
         let other = GlmData::builder(x.as_ref(), &other_y).build().unwrap();
         assert_eq!(
-            fit.sandwich(&other, None, SandwichType::Hc0),
+            fit.sandwich(&other, None, SandwichType::Unadjusted),
             Err(Error::OtherData)
         );
         let mut other_x = x.clone();
@@ -623,14 +623,18 @@ mod tests {
             .unwrap();
         let model = Glm::new(Family::Binomial, Link::Logit);
         let fit = model.fit(&data).unwrap();
-        for kind in [SandwichType::Hc0, SandwichType::Hc1, SandwichType::Hc3] {
+        for kind in [
+            SandwichType::Unadjusted,
+            SandwichType::Hc1,
+            SandwichType::Hc3,
+        ] {
             assert_eq!(
                 fit.sandwich(&data, None, kind).unwrap(),
                 crate::robust_covariance(&model, &fit, x.as_ref(), &y, None, kind).unwrap()
             );
         }
         let table = fit
-            .robust_coefficients(&data, None, SandwichType::Hc0, Level::P95)
+            .robust_coefficients(&data, None, SandwichType::Unadjusted, Level::P95)
             .unwrap();
         assert_eq!(table.names().collect::<Vec<_>>(), ["x0", "x1"]);
         assert_eq!(fit.position("x1"), Some(1));
@@ -691,8 +695,9 @@ mod tests {
         assert_eq!(s.default_variance(), VarianceKind::Robust);
         assert!(matches!(s.tidy(), Err(Error::Unsupported { .. })));
         assert_eq!(
-            s.sandwich(&sampled, None, SandwichType::Hc0).unwrap(),
-            p.sandwich(&prior, None, SandwichType::Hc0).unwrap()
+            s.sandwich(&sampled, None, SandwichType::Unadjusted)
+                .unwrap(),
+            p.sandwich(&prior, None, SandwichType::Unadjusted).unwrap()
         );
         assert_eq!(s.glance_with(&sampled).unwrap().log_likelihood, None);
         assert!(matches!(

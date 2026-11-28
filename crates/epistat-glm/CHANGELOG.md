@@ -29,7 +29,7 @@ Models take their data as one checked value instead of five loose arguments, err
 - `GlmData`, `GeeData`, `OrdinalData` and `MultinomData`, with builders, which check lengths, finiteness and weights once.
 - `Glm::linear_predictor` and `Glm::predict`, `Fit::full_rank`, which returns the coefficients or an error when a column is aliased or the fit did not converge, and `Link::inverse_and_derivative`.
 - `NegBin` and `NegBinFit`, the negative binomial model with an estimated or fixed `theta` (`ThetaRule`), and the quasi-Poisson and quasi-binomial families.
-- `robust_covariance` and `SandwichType`, sandwich covariances of a fit, and `risk_regression` with `RiskScale`, risk ratios by a Poisson model with a log link and risk differences by a binomial model with an identity link.
+- `robust_covariance` and `SandwichType` (`Unadjusted`, `Hc1`, `Hc3`, `ClusterCount`, named by the factor computed, with a table against `sandwich::vcovHC`, `vcovCL` and Stata; `Hc0` and `Cr1` are constants for the first and last), sandwich covariances of a fit, and `risk_regression` with `RiskScale`, risk ratios by a Poisson model with a log link and risk differences by a binomial model with an identity link.
 - `between_within`, the within-family estimator.
 - `Gee`, `GeeFit`, `Correlation`, `Association` and `RobustVariance`, generalised estimating equations with four working correlations.
 - `Ordinal`, `OrdinalFit` and `OrdinalLink`, ordinal regression with partial proportional odds, and `brant`, the Brant test.

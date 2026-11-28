@@ -143,10 +143,10 @@ fn same(model: Glm, held: &Held) {
     );
     let clusters = Clusters::from_labels_first_seen(&held.cluster).unwrap();
     for (clustered, kind) in [
-        (false, SandwichType::Hc0),
+        (false, SandwichType::Unadjusted),
         (false, SandwichType::Hc1),
         (false, SandwichType::Hc3),
-        (true, SandwichType::Hc0),
+        (true, SandwichType::Unadjusted),
         (true, SandwichType::Hc1),
     ] {
         let expected = robust_covariance(
