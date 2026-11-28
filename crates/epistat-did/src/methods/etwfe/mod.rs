@@ -172,8 +172,10 @@ use epistat_inference::Influence;
 use epistat_linalg::Mat;
 
 use crate::error::Error;
+use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
+use epistat_core::{EffectScale, VarianceKind};
 
 /// The family of the regression, each with its canonical link.
 #[non_exhaustive]
@@ -252,11 +254,14 @@ pub struct EtwfeOptions {
     pub max_iterations: usize,
     /// The level of the intervals.
     pub level: Level,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for EtwfeOptions {
     fn default() -> Self {
         Self {
+            _extensible: epistat_core::Extensible::NEW,
             family: EtwfeFamily::Gaussian,
             control: EtwfeControl::NotYetTreated,
             effects: EtwfeEffects::Cohort,
@@ -359,6 +364,7 @@ pub struct EtwfeEffect {
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct EtwfeFit {
+    pub(crate) table: TableSpec,
     /// The coefficients in `etwfe`'s order: for the Poisson and logit models
     /// the intercept first; the covariates and their cohort and period
     /// slopes; for the Poisson and logit models the cohort and period
@@ -856,7 +862,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
     let fit_weights = layout.fit_weights();
     let cohort_code: Vec<u32>;
     let first_factor: &[u32] = match options.effects {
-        EtwfeEffects::Unit => panel.unit(),
+        EtwfeEffects::Unit => panel.panel_unit()?,
         EtwfeEffects::Cohort => {
             cohort_code = layout
                 .row_key
@@ -875,9 +881,17 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
         absorb: options.absorb,
     }
     .fit_owned(x, panel.outcome(), &fe)?;
-    let ways = [panel.clusters().unwrap_or(panel.unit())];
+    let ways = [panel.clusters().unwrap_or(panel.panel_unit()?)];
     let cov = fit.vcov(&fe, vcov(options.vcov, &ways), options.ssc)?;
     let reference = Reference::fixest_linear(&cov, fe.n_rows());
+    let table = TableSpec {
+        reference,
+        variance: match options.vcov {
+            EtwfeVcov::Iid => VarianceKind::ModelBased,
+            _ => VarianceKind::Robust,
+        },
+        effect: EffectScale::Identity,
+    };
     let coefficients: Vec<EtwfeCoefficient> = terms
         .iter()
         .enumerate()
@@ -891,7 +905,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
         .collect();
 
     // Influence by unit: the units are the panel's units in either case.
-    let (units, unit_codes) = unit_codes(panel.unit(), fe.rows());
+    let (units, unit_codes) = unit_codes(panel.panel_unit()?, fe.rows());
     let n_units = units.len();
     let sums = fit.influence_sums(&fe, &unit_codes, n_units)?;
     let mut influence = vec![None; q];
@@ -990,6 +1004,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
     let rule = fe_output::fixest_rule(options.ssc.g_adj);
 
     Ok(EtwfeFit {
+        table,
         coefficients,
         covariance: cov.matrix,
         effects,

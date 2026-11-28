@@ -16,11 +16,22 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 - `sunab`, `etwfe`, `imputation`, `two_stage` and `synthdid`: the interaction-weighted estimator of Sun and Abraham, Wooldridge's extended two-way fixed effects (linear, Poisson and logit), the imputation estimator of Borusyak, Jaravel and Spiess, the two-stage estimator of Gardner, and synthetic difference-in-differences with synthetic control.
 - `missing::estimate` and `missing::from_predictions`: the two-period ATT with a missing pre-treatment outcome (Testa, Kennedy and Reimherr) on a validated `MissingData`, which holds the covariates and cluster codes. `MissingOptions` holds the missing-at-random assumption, the covariates of each nuisance model (`NuisanceModels`, every covariate by default), the cross-fitting folds, the propensity ceiling and the missingness floor. `missing::cross_fit_folds` gives the folds. `MissingAtt::influence` is an `Influence` keyed by row under `ClusterRule::NoSmallSample`.
 - Inference by influence functions: analytic and cluster-robust standard errors, and multiplier-bootstrap simultaneous bands as `did::mboot`. `did_cluster_sums`, `did_standard_error` and `did_covariance` expose the cluster sums.
+- `StaggeredPanel::cross_sections` builds repeated cross-sections without unit codes; the view records its design, `att_gt::estimate` reads it, and the estimators that follow units refuse it. `StaggeredPanel::key` and `unit` are `Option`.
+- `att_gt::Inference` (`Analytic`, `Bootstrap`, `UniformBand`) in `AggteOptions::inference`. The points of a uniform band carry a simultaneous `Interval` with the band's critical value and no p-value; `AttGtBand::estimate` is such an `Estimate`.
+- `AttGt::event_study` takes `EventStudyOptions { balance_e, min_e, max_e, weights }` and refuses a varying base period before aggregating, naming `BasePeriod::Universal`.
+- `cohort::from_r` converts R's never-treated codes 0, `Inf` and `NA` to `None`. A cohort of 0 among positive periods is refused by `StaggeredPanel`.
+- The data views take `CaseWeights` and their nullable columns as `impl Into<Col>`; the views hold those columns and are `Clone` rather than `Copy`.
+- `Tidy` for `TwfeFit`, `SunabFit`, `EtwfeFit`, `Imputation` and `TwoStage`.
+- Every options struct has a hidden extensibility field: literals end in `..Default::default()`.
+- `did_cc::CrossFitting::seed`, `missing::MissingFolds::CrossFit::seed` and `missing::cross_fit_folds` take a `Seed`.
+- A table of the estimators in the crate documentation.
 - `Error` with `Classify` and stable `did.*` codes. Confidence levels are `epistat_core::Level` and bootstraps are `epistat_core::Bootstrap`, with no default seed. Results do not depend on the number of threads.
 
 ### Deprecated
 
 Deprecated items are removed in the next release that breaks the API.
+
+- `AttGtOptions::design`, use `StaggeredPanel::cross_sections`; `AggteOptions::bootstrap` and `AggteOptions::band`, use `AggteOptions::inference`. They give the same bits; setting both forms is refused.
 
 - `att_missing_pre`, `att_missing_pre_from_predictions` and `missing_cross_fit_folds`, use `missing::estimate`, `missing::from_predictions` and `missing::cross_fit_folds`. They take the earlier `MissingPreData` and `MissingModels`, also deprecated, and give the same bits.
 

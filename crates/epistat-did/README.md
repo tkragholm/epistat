@@ -13,6 +13,13 @@ panel or estimate it as repeated cross-sections; what they changed is
 reported with the estimates. The effects aggregate by event time, cohort,
 calendar time or overall, as `aggte` does.
 
+The crate documentation has a table of the estimators: their data,
+comparison group by default, anticipation, covariates, whether they give the
+event study `epistat-honestdid` takes, and the R function each follows. A
+never-treated unit's first treated period is `None`; R's 0 is refused among
+positive periods, and `cohort::from_r` converts R's coding. Repeated
+cross-sections are built with `StaggeredPanel::cross_sections`.
+
 Also the two-period doubly robust estimators of `DRDID`, including the
 improved and locally efficient ones; the efficient ATT(g,t) that combines all
 baseline periods (Chen, Sant'Anna and Xie); compositional changes in repeated

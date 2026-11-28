@@ -79,8 +79,10 @@ use epistat_inference::Influence;
 use epistat_linalg::Mat;
 
 use crate::error::Error;
+use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
+use epistat_core::{EffectScale, VarianceKind};
 
 /// The treatment terms.
 #[non_exhaustive]
@@ -121,6 +123,8 @@ pub struct TwfeOptions {
     pub ssc: Ssc,
     /// The level of the intervals.
     pub level: Level,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// One treatment coefficient.
@@ -138,6 +142,7 @@ pub struct TwfeTerm {
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct TwfeFit {
+    pub(crate) table: TableSpec,
     /// The treatment coefficients, in increasing relative period.
     pub terms: Vec<TwfeTerm>,
     /// The relative period left out of the event study, `None` for the
@@ -289,16 +294,25 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit,
         }
     }
 
-    let fe = FixedEffects::new(&[panel.unit(), &time], panel.weights(), Singletons::Remove)?;
+    let fe = FixedEffects::new(
+        &[panel.panel_unit()?, &time],
+        panel.weights(),
+        Singletons::Remove,
+    )?;
     let fit = Feols {
         absorb: options.absorb,
     }
     .fit(x.as_ref(), panel.outcome(), &fe)?;
-    let clusters = panel.clusters().unwrap_or(panel.unit());
+    let clusters = panel.clusters().unwrap_or(panel.panel_unit()?);
     let ways = [clusters];
     let cov = fit.vcov(&fe, Vcov::Cluster(&ways), options.ssc)?;
     let p = k_terms + p_cov;
     let reference = Reference::fixest_linear(&cov, fe.n_rows());
+    let table = TableSpec {
+        reference,
+        variance: VarianceKind::Robust,
+        effect: EffectScale::Identity,
+    };
     let coefficient = |j: usize| -> Option<Estimate> {
         let se = cov.matrix.as_slice()[j * p + j].map(|v| v.max(0.0).sqrt());
         fit.coefficients[j].map(|b| fe_output::estimate(b, se, options.level, reference))
@@ -333,6 +347,7 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit,
         TwfeSpec::EventStudy { reference, .. } => Some(reference),
     };
     Ok(TwfeFit {
+        table,
         terms,
         reference,
         covariate_coefficients,

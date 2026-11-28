@@ -13,8 +13,10 @@ use super::{
     Layout, effect_influence, unit_codes,
 };
 use crate::error::Error;
+use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
+use epistat_core::{EffectScale, VarianceKind};
 
 /// The family and link of a Poisson or logit model, `None` for the linear
 /// one.
@@ -241,7 +243,7 @@ pub(super) fn fit(
 ) -> Result<EtwfeFit, Error> {
     let layout = Layout::new(panel, options.control)?;
     let n = layout.n();
-    let way = panel.clusters().unwrap_or(panel.unit());
+    let way = panel.clusters().unwrap_or(panel.panel_unit()?);
     let columns = Columns::new(&layout);
     let k_all = columns.total;
     let rows: Vec<usize> = (0..n)
@@ -404,7 +406,7 @@ pub(super) fn fit(
         .collect();
 
     // Influence by unit.
-    let (units, codes) = unit_codes(panel.unit(), &design.rows);
+    let (units, codes) = unit_codes(panel.panel_unit()?, &design.rows);
     let n_units = units.len();
     let unit_sums = group_sums(&codes, n_units);
     let mut influence = vec![None; k_all];
@@ -523,6 +525,17 @@ pub(super) fn fit(
     let rule = fe_output::fixest_rule(options.ssc.g_adj);
 
     Ok(EtwfeFit {
+        table: TableSpec {
+            reference: Reference::Normal,
+            variance: match options.vcov {
+                EtwfeVcov::Iid => VarianceKind::ModelBased,
+                _ => VarianceKind::Robust,
+            },
+            effect: match options.family {
+                EtwfeFamily::Logit => EffectScale::LogOddsRatio,
+                _ => EffectScale::LogRateRatio,
+            },
+        },
         coefficients,
         covariance: Covariance::new(k_all, covariance)?,
         effects,

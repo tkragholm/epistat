@@ -1,10 +1,11 @@
 //! The panel of staggered adoption, the data view of the estimators that
 //! follow units over periods.
 
-use epistat_core::{InputError, Panel, check};
+use epistat_core::{CaseWeights, Col, InputError, Panel, check};
 use epistat_linalg::MatRef;
 
 use crate::error::Error;
+use crate::methods::att_gt::Design;
 
 /// A validated panel with staggered adoption, one entry per row.
 ///
@@ -27,9 +28,16 @@ use crate::error::Error;
 /// | `unit`, `period` | the same length, at least one row, sorted by unit then period, no repeated pair |
 /// | every other column | one entry per row |
 /// | `outcome` | finite |
-/// | `weights` | finite and not negative; a zero weight is allowed and its meaning documented by each estimator |
+/// | `weights` | a [`CaseWeights`]: finite, not negative and not all zero; a zero weight is allowed and its meaning documented by each estimator, which reads the column and not its kind |
 /// | `covariates` | finite |
 /// | `first_treated`, `clusters`, `comparison_cohort` | constant within a unit |
+/// | `first_treated` | not `Some(0)` when every period is positive, R's `did` coding of never treated, which is `None` here |
+///
+/// [`StaggeredPanel::cross_sections`] builds a repeated cross-section
+/// instead: each row is its own observation, in any order, with no unit
+/// code, and the unit-level checks do not apply. Only
+/// [`att_gt::estimate`](crate::att_gt::estimate) takes one; the estimators
+/// that follow units over periods refuse it with [`Error::Unsupported`].
 ///
 /// Each unit is first treated in one period, or never, and stays treated
 /// from then on: row `i` is treated when `period[i] >= first_treated[i]`.
@@ -64,45 +72,54 @@ use crate::error::Error;
 /// assert_eq!(panel.first_treated()[0], None);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct StaggeredPanel<'a> {
-    key: Panel<'a>,
-    first_treated: &'a [Option<i64>],
+    /// `None` for repeated cross-sections, which have no unit codes.
+    key: Option<Panel<'a>>,
+    period: &'a [i64],
+    first_treated: Vec<Option<i64>>,
     outcome: &'a [f64],
     weights: Option<&'a [f64]>,
     covariates: Option<MatRef<'a, f64>>,
     clusters: Option<&'a [u32]>,
-    comparison_cohort: Option<&'a [Option<i64>]>,
+    comparison_cohort: Option<Vec<Option<i64>>>,
 }
 
 /// The builder of a [`StaggeredPanel`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 #[must_use]
 pub struct StaggeredPanelBuilder<'a> {
-    unit: &'a [u32],
+    unit: Option<&'a [u32]>,
     period: &'a [i64],
-    first_treated: &'a [Option<i64>],
+    first_treated: Vec<Option<i64>>,
     outcome: &'a [f64],
     weights: Option<&'a [f64]>,
     covariates: Option<MatRef<'a, f64>>,
     clusters: Option<&'a [u32]>,
-    comparison_cohort: Option<&'a [Option<i64>]>,
+    comparison_cohort: Option<Vec<Option<i64>>>,
+}
+
+/// The rows of a nullable column, a null row `None`.
+fn rows<'a>(column: impl Into<Col<'a, i64>>) -> Vec<Option<i64>> {
+    column.into().iter().collect()
 }
 
 impl<'a> StaggeredPanel<'a> {
     /// The panel of the unit codes `unit`, the periods `period`, the first
-    /// treated period of each row's unit (`None` for never treated) and the
-    /// outcome.
-    pub const fn builder(
+    /// treated period of each row's unit (null for never treated) and the
+    /// outcome. The first treated periods are a nullable column: a
+    /// `&[Option<i64>]`, or a [`Col`] over an Arrow column's values and
+    /// validity.
+    pub fn builder(
         unit: &'a [u32],
         period: &'a [i64],
-        first_treated: &'a [Option<i64>],
+        first_treated: impl Into<Col<'a, i64>>,
         outcome: &'a [f64],
     ) -> StaggeredPanelBuilder<'a> {
         StaggeredPanelBuilder {
-            unit,
+            unit: Some(unit),
             period,
-            first_treated,
+            first_treated: rows(first_treated),
             outcome,
             weights: None,
             covariates: None,
@@ -111,29 +128,98 @@ impl<'a> StaggeredPanel<'a> {
         }
     }
 
-    /// The key: the unit code and period of each row.
+    /// Repeated cross-sections of the periods `period`, the first treated
+    /// period of each row's group (`None` for never treated) and the
+    /// outcome, `did`'s `panel = FALSE`: each row is its own observation, so
+    /// the rows need no unit code and may come in any order.
+    ///
+    /// ```
+    /// use epistat_did::StaggeredPanel;
+    /// use epistat_did::att_gt::Design;
+    ///
+    /// let year = [2005, 2004, 2005, 2004];
+    /// let first_treated = [Some(2005), Some(2005), None, None];
+    /// let y = [2.0, 1.0, 1.6, 1.5];
+    /// let rows = StaggeredPanel::cross_sections(&year, &first_treated[..], &y).build()?;
+    /// assert_eq!(rows.design(), Design::RepeatedCrossSection);
+    /// assert_eq!(rows.unit(), None);
+    /// # Ok::<(), epistat_did::Error>(())
+    /// ```
+    pub fn cross_sections(
+        period: &'a [i64],
+        first_treated: impl Into<Col<'a, i64>>,
+        outcome: &'a [f64],
+    ) -> StaggeredPanelBuilder<'a> {
+        StaggeredPanelBuilder {
+            unit: None,
+            period,
+            first_treated: rows(first_treated),
+            outcome,
+            weights: None,
+            covariates: None,
+            clusters: None,
+            comparison_cohort: None,
+        }
+    }
+
+    /// Whether the rows are units followed over periods or repeated
+    /// cross-sections.
     #[must_use]
-    pub const fn key(&self) -> Panel<'a> {
+    pub const fn design(&self) -> Design {
+        match self.key {
+            Some(_) => Design::Panel,
+            None => Design::RepeatedCrossSection,
+        }
+    }
+
+    /// The key: the unit code and period of each row; `None` for repeated
+    /// cross-sections.
+    #[must_use]
+    pub const fn key(&self) -> Option<Panel<'a>> {
         self.key
     }
 
-    /// The unit code of each row.
+    /// The unit code of each row; `None` for repeated cross-sections.
     #[must_use]
-    pub const fn unit(&self) -> &'a [u32] {
-        self.key.unit()
+    pub const fn unit(&self) -> Option<&'a [u32]> {
+        match self.key {
+            Some(key) => Some(key.unit()),
+            None => None,
+        }
+    }
+
+    /// The key of a panel, or [`Error::Unsupported`] for repeated
+    /// cross-sections, for the estimators that follow units.
+    pub(crate) const fn panel_key(&self) -> Result<Panel<'a>, Error> {
+        match self.key {
+            Some(key) => Ok(key),
+            None => Err(Error::Unsupported {
+                what: "repeated cross-sections in an estimator that follows units over \
+                       periods; att_gt::estimate takes them",
+            }),
+        }
+    }
+
+    /// The unit codes of a panel, or [`Error::Unsupported`] as
+    /// [`panel_key`](Self::panel_key).
+    pub(crate) const fn panel_unit(&self) -> Result<&'a [u32], Error> {
+        match self.panel_key() {
+            Ok(key) => Ok(key.unit()),
+            Err(error) => Err(error),
+        }
     }
 
     /// The period of each row.
     #[must_use]
     pub const fn period(&self) -> &'a [i64] {
-        self.key.period()
+        self.period
     }
 
     /// The first treated period of each row's unit, `None` for never
     /// treated.
     #[must_use]
-    pub const fn first_treated(&self) -> &'a [Option<i64>] {
-        self.first_treated
+    pub fn first_treated(&self) -> &[Option<i64>] {
+        &self.first_treated
     }
 
     /// The outcome of each row.
@@ -165,27 +251,28 @@ impl<'a> StaggeredPanel<'a> {
     /// to as a comparator, `None` for a unit matched to none; `None` for the
     /// whole column when the design is not matched.
     #[must_use]
-    pub const fn comparison_cohort(&self) -> Option<&'a [Option<i64>]> {
-        self.comparison_cohort
+    pub fn comparison_cohort(&self) -> Option<&[Option<i64>]> {
+        self.comparison_cohort.as_deref()
     }
 
     /// The number of rows.
     #[must_use]
     pub const fn len(&self) -> usize {
-        self.key.len()
+        self.period.len()
     }
 
     /// Whether the panel has no rows, which the builder refuses, so always
     /// false.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.key.is_empty()
+        self.period.is_empty()
     }
 
-    /// The number of distinct units.
+    /// The number of distinct units; on repeated cross-sections the number
+    /// of rows, each its own observation.
     #[must_use]
     pub fn n_units(&self) -> usize {
-        self.key.n_units()
+        self.key.map_or(self.period.len(), |key| key.n_units())
     }
 
     /// The periods as fixed-effect codes `period - min(period)`, `None` when
@@ -201,9 +288,9 @@ impl<'a> StaggeredPanel<'a> {
 }
 
 impl<'a> StaggeredPanelBuilder<'a> {
-    /// Prior weights, one per row.
-    pub const fn weights(mut self, weights: &'a [f64]) -> Self {
-        self.weights = Some(weights);
+    /// Case weights, one per row.
+    pub const fn weights(mut self, weights: CaseWeights<'a>) -> Self {
+        self.weights = Some(weights.as_slice());
         self
     }
 
@@ -213,7 +300,7 @@ impl<'a> StaggeredPanelBuilder<'a> {
         self
     }
 
-    /// Cluster codes, one per row and constant within a unit.
+    /// Cluster codes, one per row and, on a panel, constant within a unit.
     pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
         self.clusters = Some(clusters);
         self
@@ -221,8 +308,8 @@ impl<'a> StaggeredPanelBuilder<'a> {
 
     /// The cohort each never-treated unit was matched to as a comparator,
     /// one entry per row and constant within a unit.
-    pub const fn comparison_cohort(mut self, comparison_cohort: &'a [Option<i64>]) -> Self {
-        self.comparison_cohort = Some(comparison_cohort);
+    pub fn comparison_cohort(mut self, comparison_cohort: impl Into<Col<'a, i64>>) -> Self {
+        self.comparison_cohort = Some(rows(comparison_cohort));
         self
     }
 
@@ -234,27 +321,23 @@ impl<'a> StaggeredPanelBuilder<'a> {
     /// fails: [`InputError::Length`], [`InputError::Empty`],
     /// [`InputError::Unsorted`] or [`InputError::Duplicate`] for the key,
     /// [`InputError::Length`] for another column of the wrong length,
-    /// [`InputError::NotFinite`] for an outcome, weight or covariate that is
-    /// not finite, [`InputError::Domain`] for a negative weight and
-    /// [`InputError::NotConstant`] for a column that changes within a unit.
+    /// [`InputError::NotFinite`] for an outcome or covariate that is not
+    /// finite, [`InputError::Domain`] for a cohort coded 0 among positive
+    /// periods, and [`InputError::NotConstant`] for a column that changes
+    /// within a unit.
     pub fn build(self) -> Result<StaggeredPanel<'a>, Error> {
-        let key = Panel::new(self.unit, self.period)?;
-        let n = key.len();
+        let key = if let Some(unit) = self.unit {
+            Some(Panel::new(unit, self.period)?)
+        } else {
+            check::non_empty("period", self.period.len())?;
+            None
+        };
+        let n = self.period.len();
         check::same_length("first_treated", n, self.first_treated.len())?;
         check::same_length("outcome", n, self.outcome.len())?;
         check::finite("outcome", self.outcome)?;
         if let Some(weights) = self.weights {
             check::same_length("weights", n, weights.len())?;
-            check::finite("weights", weights)?;
-            if let Some(&value) = weights.iter().find(|&&w| w < 0.0) {
-                return Err(InputError::Domain {
-                    what: "weights",
-                    value,
-                    domain: "[0, inf)",
-                    row: None,
-                }
-                .into());
-            }
         }
         if let Some(x) = self.covariates {
             check::same_length("covariates", n, x.nrows())?;
@@ -269,17 +352,25 @@ impl<'a> StaggeredPanelBuilder<'a> {
                 }
             }
         }
-        constant_by_unit(key, "first_treated", self.first_treated)?;
+        check_r_never_treated(self.period, &self.first_treated)?;
         if let Some(clusters) = self.clusters {
             check::same_length("clusters", n, clusters.len())?;
-            constant_by_unit(key, "clusters", clusters)?;
         }
-        if let Some(cohort) = self.comparison_cohort {
+        if let Some(cohort) = &self.comparison_cohort {
             check::same_length("comparison_cohort", n, cohort.len())?;
-            constant_by_unit(key, "comparison_cohort", cohort)?;
+        }
+        if let Some(key) = key {
+            constant_by_unit(key, "first_treated", &self.first_treated)?;
+            if let Some(clusters) = self.clusters {
+                constant_by_unit(key, "clusters", clusters)?;
+            }
+            if let Some(cohort) = &self.comparison_cohort {
+                constant_by_unit(key, "comparison_cohort", cohort)?;
+            }
         }
         Ok(StaggeredPanel {
             key,
+            period: self.period,
             first_treated: self.first_treated,
             outcome: self.outcome,
             weights: self.weights,
@@ -288,6 +379,25 @@ impl<'a> StaggeredPanelBuilder<'a> {
             comparison_cohort: self.comparison_cohort,
         })
     }
+}
+
+/// A cohort of 0 among periods that are all positive is R's `did` coding of
+/// a never-treated unit, which here would be a cohort treated before the
+/// panel and dropped; it is refused with the coding to use.
+fn check_r_never_treated(period: &[i64], first_treated: &[Option<i64>]) -> Result<(), InputError> {
+    if period.iter().all(|&t| t > 0)
+        && let Some(row) = first_treated.iter().position(|&g| g == Some(0))
+    {
+        return Err(InputError::Domain {
+            what: "first_treated",
+            value: 0.0,
+            domain: "a period, or None for never treated: R's did codes never treated as 0, \
+                     which here is a cohort treated before the panel; pass None, or convert \
+                     R's column with epistat_did::cohort::from_r",
+            row: Some(row),
+        });
+    }
+    Ok(())
 }
 
 /// `value` is the same on every row of a unit. The rows of a unit are
@@ -330,17 +440,17 @@ mod tests {
         let x = Mat::from_fn(6, 1, |i, _| f64::from(u32::try_from(i).unwrap()));
         let clusters = [7, 7, 7, 3, 3, 3];
         let matched = [None, None, None, Some(2001), Some(2001), Some(2001)];
-        let panel = StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT, &Y)
-            .weights(&w)
+        let panel = StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &Y)
+            .weights(epistat_core::CaseWeights::new(&w).expect("weights"))
             .covariates(x.as_ref())
             .clusters(&clusters)
-            .comparison_cohort(&matched)
+            .comparison_cohort(&matched[..])
             .build()
             .unwrap();
         assert_eq!(panel.len(), 6);
         assert!(!panel.is_empty());
         assert_eq!(panel.n_units(), 2);
-        assert_eq!(panel.unit(), &UNIT);
+        assert_eq!(panel.unit(), Some(&UNIT[..]));
         assert_eq!(panel.period(), &PERIOD);
         assert_eq!(panel.first_treated(), &COHORT);
         assert_eq!(panel.outcome(), &Y);
@@ -353,7 +463,7 @@ mod tests {
     #[test]
     fn the_key_must_be_sorted_and_unique() {
         let period = [2001, 2000, 2002, 2000, 2001, 2002];
-        let error = input(StaggeredPanel::builder(&UNIT, &period, &COHORT, &Y).build());
+        let error = input(StaggeredPanel::builder(&UNIT, &period, &COHORT[..], &Y).build());
         assert_eq!(
             error,
             InputError::Unsorted {
@@ -362,7 +472,7 @@ mod tests {
             }
         );
         let period = [2000, 2000, 2002, 2000, 2001, 2002];
-        let error = input(StaggeredPanel::builder(&UNIT, &period, &COHORT, &Y).build());
+        let error = input(StaggeredPanel::builder(&UNIT, &period, &COHORT[..], &Y).build());
         assert_eq!(
             error,
             InputError::Duplicate {
@@ -370,7 +480,7 @@ mod tests {
                 row: 1
             }
         );
-        let error = input(StaggeredPanel::builder(&[], &[], &[], &[]).build());
+        let error = input(StaggeredPanel::builder(&[], &[], &[] as &[Option<i64>], &[]).build());
         assert_eq!(error.code(), "input.empty");
     }
 
@@ -386,14 +496,14 @@ mod tests {
             }
         );
         let error = input(
-            StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT, &Y)
+            StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &Y)
                 .clusters(&[0, 0])
                 .build(),
         );
         assert_eq!(error.code(), "input.length");
         let x = Mat::<f64>::zeros(5, 1);
         let error = input(
-            StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT, &Y)
+            StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &Y)
                 .covariates(x.as_ref())
                 .build(),
         );
@@ -404,7 +514,7 @@ mod tests {
     fn values_outside_their_domain_are_refused() {
         let mut y = Y;
         y[4] = f64::NAN;
-        let error = input(StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT, &y).build());
+        let error = input(StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &y).build());
         assert_eq!(
             error,
             InputError::NotFinite {
@@ -414,19 +524,31 @@ mod tests {
             }
         );
         let w = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0];
-        let error = input(
-            StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT, &Y)
-                .weights(&w)
-                .build(),
-        );
+        let error = CaseWeights::new(&w).unwrap_err();
         assert_eq!(error.code(), "input.domain");
+        let error = input(StaggeredPanel::builder(&UNIT, &PERIOD, &[Some(0); 6][..], &Y).build());
+        assert_eq!(error.code(), "input.domain");
+        assert!(
+            error
+                .to_string()
+                .contains("R's did codes never treated as 0"),
+            "{error}"
+        );
+        // A cohort of 0 among periods that start at 0 is a real period.
+        let period = [0, 1, 2, 0, 1, 2];
+        let cohort = [Some(0), Some(0), Some(0), None, None, None];
+        assert!(
+            StaggeredPanel::builder(&UNIT, &period, &cohort[..], &Y)
+                .build()
+                .is_ok()
+        );
         let x = Mat::from_fn(
             6,
             2,
             |i, j| if i == 3 && j == 1 { f64::INFINITY } else { 0.0 },
         );
         let error = input(
-            StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT, &Y)
+            StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &Y)
                 .covariates(x.as_ref())
                 .build(),
         );
@@ -448,10 +570,12 @@ mod tests {
             let y = bad.column(&Y);
             let built = match bad {
                 BadInput::Unsorted => {
-                    StaggeredPanel::builder(&UNIT, &reversed, &COHORT, &Y).build()
+                    StaggeredPanel::builder(&UNIT, &reversed, &COHORT[..], &Y).build()
                 }
-                BadInput::Empty => StaggeredPanel::builder(&[], &[], &[], &y).build(),
-                _ => StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT, &y).build(),
+                BadInput::Empty => {
+                    StaggeredPanel::builder(&[], &[], &[] as &[Option<i64>], &y).build()
+                }
+                _ => StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &y).build(),
             };
             Some(built.map(|panel| panel.len()))
         });
@@ -460,7 +584,7 @@ mod tests {
     #[test]
     fn unit_level_columns_must_be_constant_within_a_unit() {
         let cohort = [Some(2001), Some(2002), Some(2001), None, None, None];
-        let error = input(StaggeredPanel::builder(&UNIT, &PERIOD, &cohort, &Y).build());
+        let error = input(StaggeredPanel::builder(&UNIT, &PERIOD, &cohort[..], &Y).build());
         assert_eq!(
             error,
             InputError::NotConstant {
@@ -470,7 +594,7 @@ mod tests {
         );
         let clusters = [1, 1, 1, 4, 5, 4];
         let error = input(
-            StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT, &Y)
+            StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &Y)
                 .clusters(&clusters)
                 .build(),
         );
