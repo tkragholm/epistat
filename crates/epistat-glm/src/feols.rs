@@ -121,7 +121,8 @@ pub struct FeolsFit {
     pub dropped_columns: Vec<usize>,
     /// The covariates that are not aliased.
     pub rank: usize,
-    /// The residuals, one per row that enters ([`FixedEffects::rows`]).
+    /// The residuals, one per row that enters ([`FixedEffects::rows`]);
+    /// [`FeolsFit::residuals_by_row`] places them at the input rows.
     pub residuals: Vec<f64>,
     /// `sum w e^2`.
     pub rss: f64,
@@ -139,6 +140,8 @@ pub struct FeolsFit {
     /// The input rows, the rows that enter and the levels of each factor of
     /// the fixed effects of the fit.
     shape: (usize, usize, Vec<usize>),
+    /// The input row of each row that enters.
+    rows: Vec<usize>,
     /// The kept covariates.
     columns: Vec<usize>,
     /// The demeaned kept covariates.
@@ -491,6 +494,7 @@ impl Feols {
             iterations,
             n_parameters,
             shape: (fe.n_input(), n, levels),
+            rows: fe.rows().to_vec(),
             columns,
             design,
             bread,
@@ -522,6 +526,32 @@ impl FeolsFit {
             ));
         }
         Ok(())
+    }
+
+    /// The residuals at the input rows, `None` at a row that did not enter
+    /// the fit: a row of weight zero or a removed singleton.
+    ///
+    /// ```
+    /// use epistat_glm::{Feols, FixedEffects, Singletons};
+    /// use epistat_linalg::Mat;
+    ///
+    /// let group = [0, 0, 1, 1, 2];
+    /// let fe = FixedEffects::new(&[&group], None, Singletons::Remove)?;
+    /// let x = Mat::from_fn(5, 1, |i, _| i as f64 * i as f64);
+    /// let y = [1.0, 2.0, 2.0, 5.0, 3.0];
+    /// let fit = Feols::default().fit(x.as_ref(), &y, &fe)?;
+    /// let by_row = fit.residuals_by_row();
+    /// assert_eq!(by_row.len(), 5);
+    /// assert_eq!(by_row[4], None);
+    /// # Ok::<(), epistat_glm::Error>(())
+    /// ```
+    #[must_use]
+    pub fn residuals_by_row(&self) -> Vec<Option<f64>> {
+        let mut out = vec![None; self.shape.0];
+        for (&row, &residual) in self.rows.iter().zip(&self.residuals) {
+            out[row] = Some(residual);
+        }
+        out
     }
 
     /// The demeaned covariates that are not aliased, one row per row that

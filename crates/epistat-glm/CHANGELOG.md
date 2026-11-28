@@ -17,6 +17,7 @@ Models take their data as one checked value instead of five loose arguments, err
 - The crate depends on `epistat-core` and `epistat-inference`, and its minimum supported Rust version is 1.89, up from 1.85.
 - `Glm::fit`, `Glm::fit_rows`, `Gee::fit` and the models built on them refuse a family with a link it does not take, `Error::Unsupported`: the logit, probit and complementary log-log links with the Poisson, quasi-Poisson, negative binomial, gamma and Tweedie families. `Family::supports` and `Family::canonical_link` give the table. A 0.2 caller that fitted such a pair gets an error in place of a fit.
 - A nonzero `Glm::ridge`, which spares the first column as the intercept, refuses a design whose first column is not constant with the new `Error::NotIntercept` (`glm.not_intercept`).
+- `FixedEffects::new` refuses a factor whose largest code is `absorb::MAX_CODES_PER_ROW` (4) times the input rows or more, and at least `absorb::MIN_CODE_LIMIT` (4,096), with `InputError::TooLarge`, where a raw identifier such as a personal number made it allocate a table as long as the code and abort. Code such identifiers with `epistat_core::Codes::from_labels` first.
 - `ordinal::BrantTest` holds its tests as `epistat_core::Test`, which `epistat_inference::wald::wald` now returns: `omnibus.statistic` and `p_value` are `Option`s and `df` is an `Option<f64>`.
 
 ### Added
@@ -31,6 +32,7 @@ Models take their data as one checked value instead of five loose arguments, err
 - `attributable::attributable_logistic`, attributable fractions from logistic models, with `Design`, `IntervalScale` and `AfOptions`.
 - `Glm::fit_rows`, `Rows`, `RowsFit` and `Block`, models fitted to rows formed block by block, with the same bits as `Glm::fit` on the matrix those rows make.
 - `Feols`, `FeolsFit`, `FixedEffects`, `Absorb`, `Demeaned` and `FixedEffectValues`, least squares with absorbed fixed effects solved by conjugate gradients, with the covariances of `Vcov`, `Ssc`, `KFixef` and `GDf`.
+- `FeolsFit::residuals_by_row`, the residuals at the input rows with `None` where a row did not enter.
 - `expit`, re-exported from `epistat_stats::logistic`.
 - `Error`, which implements `Classify`.
 
