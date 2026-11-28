@@ -11,7 +11,7 @@ use crate::Error;
 /// One row per matched unit and role, as `match_data()`: columns of equal
 /// length, ordered by the codes of the ids (the sorted labels) and, for a
 /// person who is both a control and a case, the focal row first. Units in no
-/// set are left out.
+/// set, and units of weight 0, are left out.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitTable {
@@ -19,15 +19,21 @@ pub struct UnitTable {
     pub row: Vec<u32>,
     /// Its role.
     pub role: Vec<Role>,
-    /// The set it is in; `None` with replacement, where a unit can be in
-    /// several, as `match_data()` drops `subclass` then.
+    /// The set, subclass or stratum it is in; `None` with replacement,
+    /// where a unit can be in several, as `match_data()` drops `subclass`
+    /// then.
     pub set: Vec<Option<u32>>,
-    /// The raw weight: 1 for a focal unit, the sum over its sets of 1/m for
-    /// a control, m the set's controls, as `matchit(normalize = FALSE)`.
+    /// The raw weight, as `matchit(normalize = FALSE)`: for pairs 1 for a
+    /// focal unit and the sum over its sets of 1/m for a unit of the other
+    /// group, m the units matched to the set's focal unit; for subclasses
+    /// and strata the method's weight for the estimand.
     pub weight: Vec<f64>,
     /// The weight rescaled to a mean of 1 in each role, as `match_data()`
     /// gives it by default.
     pub weight_normalized: Vec<f64>,
+    /// The unit's score, `match_data()`'s `distance`, when the match had
+    /// one score per unit.
+    pub distance: Option<Vec<f64>>,
 }
 
 /// One row per unit and set, as `get_matches()`: each set's focal unit with
@@ -60,7 +66,8 @@ pub struct LongTable {
 pub struct PairTable {
     /// The focal unit's row.
     pub focal: Vec<u32>,
-    /// The control's row.
+    /// The row of the unit matched to it: a control, or a treated unit when
+    /// the untreated are focal, under the ATC.
     pub control: Vec<u32>,
     /// The set's number.
     pub set: Vec<u32>,
@@ -98,19 +105,39 @@ impl Matched {
     #[must_use]
     pub fn unit_table(&self) -> UnitTable {
         let units = self.unit_rows();
-        let weight_normalized = normalized(&units);
+        let weight_normalized = normalized(&units, self.focal_role);
         UnitTable {
             row: units.iter().map(|unit| unit.row).collect(),
             role: units.iter().map(|unit| unit.role).collect(),
             set: units.iter().map(|unit| unit.set).collect(),
             weight: units.iter().map(|unit| unit.weight).collect(),
             weight_normalized,
+            distance: self.distance.as_ref().map(|distance| {
+                units
+                    .iter()
+                    .map(|unit| distance[unit.row as usize])
+                    .collect()
+            }),
         }
     }
 
-    /// One row per unit and set, as `get_matches()`.
+    /// One row per unit and set, as `get_matches()`. For subclasses and
+    /// strata, which `get_matches()` does not take, one row per unit in a
+    /// subclass with its weight, as [`Self::unit_table`].
     #[must_use]
     pub fn long_table(&self) -> LongTable {
+        if self.kind != MatchKind::Pairs {
+            let units = self.unit_rows();
+            return LongTable {
+                row: units.iter().map(|unit| unit.row).collect(),
+                set: units.iter().map(|unit| unit.set.unwrap_or(0)).collect(),
+                role: units.iter().map(|unit| unit.role).collect(),
+                weight: units.iter().map(|unit| unit.weight).collect(),
+                pass: vec![0; units.len()],
+                index_day: None,
+                later_index_day: None,
+            };
+        }
         let weights = self.pair_weights();
         let n = self.n_sets() + self.controls.len();
         let mut table = LongTable {
@@ -138,7 +165,7 @@ impl Matched {
                 table.role.push(if focal {
                     self.focal_role
                 } else {
-                    Role::Control
+                    self.other_role
                 });
                 table.weight.push(if focal { 1.0 } else { weights[slot] });
                 table.pass.push(set.pass);
@@ -238,8 +265,9 @@ fn label_field<L: Display>(labels: &[L], row: u32) -> Result<String, Error> {
 impl UnitTable {
     /// Writes a header and one line per row, with the row replaced by its
     /// label from `labels`, the caller's id column: `id, role, set, weight,
-    /// weight_normalized`. A set left out is an empty field, and weights are
-    /// written in the shortest form that reads back to the same bits.
+    /// weight_normalized` and `distance` when there is one. A set left out
+    /// is an empty field, and numbers are written in the shortest form that
+    /// reads back to the same bits.
     ///
     /// ```
     /// use epistat_matching::risk_set::{self, Options, Ratio};
@@ -270,18 +298,25 @@ impl UnitTable {
     /// [`Error::TooFewLabels`] when `labels` has no label for a row, and
     /// [`Error::Write`] when writing fails.
     pub fn write_csv<L: Display>(&self, out: impl Write, labels: &[L]) -> Result<(), Error> {
-        let header = ["id", "role", "set", "weight", "weight_normalized"];
+        let mut header = vec!["id", "role", "set", "weight", "weight_normalized"];
+        if self.distance.is_some() {
+            header.push("distance");
+        }
         write_lines(
             out,
             &header,
             (0..self.len()).map(|i| {
-                Ok(vec![
+                let mut line = vec![
                     label_field(labels, self.row[i])?,
                     self.role[i].as_str().to_string(),
                     self.set[i].map(|set| set.to_string()).unwrap_or_default(),
                     self.weight[i].to_string(),
                     self.weight_normalized[i].to_string(),
-                ])
+                ];
+                if let Some(distance) = &self.distance {
+                    line.push(distance[i].to_string());
+                }
+                Ok(line)
             }),
         )
     }
@@ -463,14 +498,14 @@ mod arrow_out {
         /// The table as an Arrow record batch with the columns of
         /// [`Self::write_csv`]: `id` from `labels`, the caller's id column,
         /// taken by row and of its type, `role` as text, `set` as a nullable
-        /// `UInt32`, the weights as `Float64`.
+        /// `UInt32`, the weights and the distance as `Float64`.
         ///
         /// # Errors
         ///
         /// [`Error::TooFewLabels`] when `labels` has no label for a row, and
         /// [`Error::WrongType`] for a label column of another type.
         pub fn to_record_batch(&self, labels: &dyn Array) -> Result<RecordBatch, Error> {
-            batch(vec![
+            let mut columns: Vec<(&str, ArrayRef)> = vec![
                 ("id", take(labels, &self.row)?),
                 ("role", roles(&self.role)),
                 ("set", Arc::new(UInt32Array::from(self.set.clone()))),
@@ -479,7 +514,11 @@ mod arrow_out {
                     "weight_normalized",
                     Arc::new(Float64Array::from(self.weight_normalized.clone())),
                 ),
-            ])
+            ];
+            if let Some(distance) = &self.distance {
+                columns.push(("distance", Arc::new(Float64Array::from(distance.clone()))));
+            }
+            batch(columns)
         }
     }
 

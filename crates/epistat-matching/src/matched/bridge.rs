@@ -175,8 +175,12 @@ impl Matched {
         )];
         Ok(Self::from_parts(MatchedParts {
             n_rows,
+            kind: super::MatchKind::Pairs,
             focal_role: Role::Case,
+            other_role: Role::Control,
             n_focal,
+            n_other: n_rows,
+            estimand: None,
             header,
             sets,
             set_index_day: None,
@@ -187,6 +191,9 @@ impl Matched {
             unlisted,
             passes: summaries,
             engine,
+            distance: None,
+            propensity: None,
+            strata: None,
         }))
     }
 
@@ -234,7 +241,7 @@ impl Matched {
             .map(|unit| {
                 Ok(UnitWeightRow {
                     unit_id: text(labels, unit.row)?,
-                    role: if unit.role.is_focal_side() {
+                    role: if unit.role == self.focal_role {
                         UnitRole::Case
                     } else {
                         UnitRole::Control

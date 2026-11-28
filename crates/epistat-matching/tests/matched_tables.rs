@@ -157,11 +157,8 @@ fn the_effective_sample_sizes_are_kish_of_the_unit_weights() {
     let sizes = matched.sample_sizes();
     assert_eq!(sizes.focal_role, Role::Case);
     assert_eq!((sizes.focal.all, sizes.focal.matched), (3, 3));
-    assert_eq!(sizes.control.all, 9);
-    assert_eq!(
-        sizes.control.matched + sizes.control.unmatched,
-        sizes.control.all
-    );
+    assert_eq!(sizes.other.all, 9);
+    assert_eq!(sizes.other.matched + sizes.other.unmatched, sizes.other.all);
 }
 
 #[test]

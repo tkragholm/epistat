@@ -15,7 +15,9 @@ use rapidhash::RapidHashMap;
 use super::{ControlReuse, Options, PassSeeds};
 use crate::cohort::CohortRow;
 use crate::constraints::{MustBeAlive, MustBeResidentInSpells, ResidenceSpell, caliper_on_field};
-use crate::matched::{Matched, MatchedParts, PassSummary, Role, Unmatched, UnmatchedUnit};
+use crate::matched::{
+    MatchKind, Matched, MatchedParts, PassSummary, Role, Unmatched, UnmatchedUnit,
+};
 use crate::named_constraints::Rule;
 use crate::role_transition::RecordedOutcome;
 use crate::role_transition::is_case_before_age_limit;
@@ -452,8 +454,12 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
     let header = header(cohort, options, &cases, &records);
     Ok(Matched::from_parts(MatchedParts {
         n_rows: n,
+        kind: MatchKind::Pairs,
         focal_role: Role::Case,
+        other_role: Role::Control,
         n_focal: n_cases,
+        n_other: n,
+        estimand: None,
         header,
         sets,
         set_index_day: Some(set_index_day),
@@ -464,6 +470,9 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         unlisted: 0,
         passes,
         engine,
+        distance: None,
+        propensity: None,
+        strata: None,
     }))
 }
 

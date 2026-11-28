@@ -15,8 +15,10 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::matching::to_f64;
-use crate::types::{ConstraintReason, MatchDiagnostics, MatchOutcome};
+use crate::matching::{PropensityScoreEstimate, to_f64};
+use crate::types::{
+    ConstraintReason, Estimand, EstimandDriftReason, MatchDiagnostics, MatchOutcome,
+};
 
 /// The role of a unit in a matched set.
 #[non_exhaustive]
@@ -32,7 +34,9 @@ pub enum Role {
 }
 
 impl Role {
-    /// Whether the role is the focal side of a set: the case or the treated.
+    /// Whether the role is the focal side of a set under the ATT: the case
+    /// or the treated. Under the ATC the untreated are focal;
+    /// [`Matched::focal_role`] says which role is focal in a result.
     #[must_use]
     pub const fn is_focal_side(self) -> bool {
         matches!(self, Self::Treated | Self::Case)
@@ -89,6 +93,13 @@ pub enum Unmatched {
     /// The index date is at or past the age limit, so the person is no case;
     /// the person stays a comparator before it.
     OverAgeLimit,
+    /// In a subclass or stratum without a unit of the other group: exact,
+    /// coarsened exact, subclass and quick matching.
+    EmptyStratum,
+    /// Eligible units of the other group, but the method's solution leaves
+    /// the unit out, as full matching does under `omit_fraction` or
+    /// `mean_controls`.
+    NotSelected,
 }
 
 impl Unmatched {
@@ -106,6 +117,8 @@ impl Unmatched {
             Self::UsedUp => "used_up",
             Self::BelowRatio { .. } => "below_ratio",
             Self::OverAgeLimit => "over_age_limit",
+            Self::EmptyStratum => "empty_stratum",
+            Self::NotSelected => "not_selected",
         }
     }
 }
@@ -134,6 +147,8 @@ impl fmt::Display for Unmatched {
             Self::UsedUp => "every candidate already drawn",
             Self::BelowRatio { .. } => "below ratio",
             Self::OverAgeLimit => "over the age limit",
+            Self::EmptyStratum => "no unit of the other group in its subclass",
+            Self::NotSelected => "left out by the method",
         };
         f.write_str(words)
     }
@@ -186,6 +201,108 @@ pub enum MatchKind {
     /// nearest-neighbour, optimal, genetic, random-eligible and risk-set
     /// matching.
     Pairs,
+    /// Subclasses of any number of units of each group, with weights from
+    /// the subclass: full, quick and subclass matching.
+    Subclasses,
+    /// Strata of units that share their values, with weights from the
+    /// stratum: exact and coarsened exact matching.
+    Strata,
+}
+
+/// The estimand a match was asked for and the one its matched units
+/// estimate, as `matchit()` reports a change of estimand.
+///
+/// The realised estimand is the requested one when every focal unit is
+/// matched as asked, and the ATM, the effect in the matched sample, when the
+/// match left focal units out ([`drift`](Self::drift) says why).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EstimandReport {
+    /// The estimand of the options.
+    pub requested: Estimand,
+    /// The estimand of the matched units.
+    pub realised: Estimand,
+    /// Why the two differ; empty when they do not.
+    pub drift: Vec<EstimandDriftReason>,
+}
+
+impl EstimandReport {
+    /// The report of a match that matched every focal unit, or left
+    /// `unmatched` of them out.
+    pub(crate) fn of(requested: Estimand, unmatched: usize) -> Self {
+        if unmatched == 0 {
+            Self {
+                requested,
+                realised: requested,
+                drift: Vec::new(),
+            }
+        } else {
+            Self {
+                requested,
+                realised: Estimand::Atm,
+                drift: vec![EstimandDriftReason::UnmatchedCases],
+            }
+        }
+    }
+
+    /// The report of an engine run, from its diagnostics.
+    pub(crate) fn from_diagnostics(diagnostics: &MatchDiagnostics) -> Self {
+        Self {
+            requested: diagnostics.requested_estimand,
+            realised: diagnostics.realized_estimand,
+            drift: diagnostics.estimand_drift_reasons.clone(),
+        }
+    }
+}
+
+/// `match.matrix` of `matchit()`: one row per focal unit, in row order, with
+/// the units matched to it in the order they were assigned. A focal unit
+/// left unmatched has an empty row.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchMatrix {
+    /// The focal units' rows.
+    pub focal: Vec<u32>,
+    /// The rows matched to each focal unit, in order of assignment.
+    pub matched: Vec<Vec<u32>>,
+}
+
+/// One subclass or stratum of a [`MatchKind::Subclasses`] or
+/// [`MatchKind::Strata`] result: its units of each group, in row order.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subclass {
+    /// The subclass's number, from 0.
+    pub set: u32,
+    /// The rows of its focal units.
+    pub focal: Vec<u32>,
+    /// The rows of its units of the other group.
+    pub others: Vec<u32>,
+}
+
+/// Marks a row in no subclass.
+const NO_SUBCLASS: u32 = u32::MAX;
+
+/// The subclasses of a [`MatchKind::Subclasses`] or [`MatchKind::Strata`]
+/// result, by row.
+#[derive(Clone, Debug)]
+pub(crate) struct Strata {
+    /// The subclass of each row; `None` for a row in none.
+    pub subclass: Vec<Option<u32>>,
+    /// The raw weight of each row in a subclass.
+    pub weight: Vec<f64>,
+    /// Whether each row is of the focal group.
+    pub focal: Vec<bool>,
+}
+
+/// [`Strata`] with the subclass numbers as one column, so a row's subclass
+/// can be given as a slice.
+#[derive(Clone, Debug)]
+struct StrataColumns {
+    number: Vec<u32>,
+    weight: Vec<f64>,
+    focal: Vec<bool>,
+    n: u32,
 }
 
 /// One matched set: a focal unit and its controls, in the order drawn.
@@ -222,14 +339,18 @@ pub struct GroupSizes {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SampleSizes {
-    /// The focal role: [`Role::Case`] or [`Role::Treated`].
+    /// The focal role: [`Role::Case`], [`Role::Treated`], or
+    /// [`Role::Control`] under the ATC.
     pub focal_role: Role,
     /// The focal units.
     pub focal: GroupSizes,
-    /// The controls. In risk-set matching every row is a comparator until
-    /// its own index date, so `all` counts every row and `unmatched` those
-    /// never drawn.
-    pub control: GroupSizes,
+    /// The role of the other group: [`Role::Control`], or [`Role::Treated`]
+    /// under the ATC.
+    pub other_role: Role,
+    /// The units of the other group. In risk-set matching every row is a
+    /// comparator until its own index date, so `all` counts every row and
+    /// `unmatched` those never drawn.
+    pub other: GroupSizes,
 }
 
 /// The sets each row is in, for one role, as compressed rows.
@@ -315,7 +436,10 @@ pub struct Matched {
     n_rows: usize,
     kind: MatchKind,
     focal_role: Role,
+    other_role: Role,
     n_focal: usize,
+    n_other: usize,
+    estimand: EstimandReport,
     header: Vec<String>,
     set_focal: Vec<u32>,
     set_pass: Vec<u16>,
@@ -335,14 +459,24 @@ pub struct Matched {
     /// The engine's outcome of each pass without its pairs; `None` for a
     /// pass that did not run.
     engine: Vec<Option<MatchOutcome>>,
+    /// The score of each row, `matchit()`'s `distance`.
+    distance: Option<Vec<f64>>,
+    propensity: Option<Box<PropensityScoreEstimate>>,
+    strata: Option<StrataColumns>,
     membership: OnceLock<[Membership; 2]>,
 }
 
 /// The parts of a [`Matched`], as a matcher builds them.
 pub(crate) struct MatchedParts {
     pub n_rows: usize,
+    pub kind: MatchKind,
     pub focal_role: Role,
+    pub other_role: Role,
     pub n_focal: usize,
+    /// The units of the other group; every row in risk-set matching.
+    pub n_other: usize,
+    /// `None` reads it off the unmatched units, for the ATT.
+    pub estimand: Option<EstimandReport>,
     pub header: Vec<String>,
     /// Each set's focal row, pass and controls, in the order made.
     pub sets: Vec<(u32, u16, Vec<u32>)>,
@@ -355,6 +489,11 @@ pub(crate) struct MatchedParts {
     pub unlisted: usize,
     pub passes: Vec<PassSummary>,
     pub engine: Vec<Option<MatchOutcome>>,
+    pub distance: Option<Vec<f64>>,
+    pub propensity: Option<Box<PropensityScoreEstimate>>,
+    /// The subclasses, for [`MatchKind::Subclasses`] and
+    /// [`MatchKind::Strata`]; `sets` is then empty.
+    pub strata: Option<Strata>,
 }
 
 /// One unit of the unit table: its row, role, set, raw weight.
@@ -403,11 +542,37 @@ impl Matched {
             sizes.sort_unstable_by_key(|&(size, _)| std::cmp::Reverse(size));
             pass.set_sizes = sizes;
         }
+        let estimand = parts.estimand.unwrap_or_else(|| {
+            EstimandReport::of(Estimand::Att, parts.unmatched.len() + parts.unlisted)
+        });
+        let strata = parts.strata.map(|strata| {
+            let number: Vec<u32> = strata
+                .subclass
+                .iter()
+                .map(|subclass| subclass.unwrap_or(NO_SUBCLASS))
+                .collect();
+            let n = strata
+                .subclass
+                .iter()
+                .flatten()
+                .map(|&subclass| subclass + 1)
+                .max()
+                .unwrap_or(0);
+            StrataColumns {
+                number,
+                weight: strata.weight,
+                focal: strata.focal,
+                n,
+            }
+        });
         Self {
             n_rows: parts.n_rows,
-            kind: MatchKind::Pairs,
+            kind: parts.kind,
             focal_role: parts.focal_role,
+            other_role: parts.other_role,
             n_focal: parts.n_focal,
+            n_other: parts.n_other,
+            estimand,
             header: parts.header,
             set_focal,
             set_pass,
@@ -421,11 +586,14 @@ impl Matched {
             unlisted: parts.unlisted,
             passes,
             engine: parts.engine,
+            distance: parts.distance,
+            propensity: parts.propensity,
+            strata,
             membership: OnceLock::new(),
         }
     }
 
-    /// What the match made: pairs, for every matcher of the door so far.
+    /// What the match made: pairs, subclasses or strata.
     #[must_use]
     pub const fn kind(&self) -> MatchKind {
         self.kind
@@ -437,29 +605,70 @@ impl Matched {
         self.n_rows
     }
 
-    /// The role of the focal units: [`Role::Case`] or [`Role::Treated`].
+    /// The role of the focal units: [`Role::Case`], [`Role::Treated`], or
+    /// [`Role::Control`] when the untreated are focal, under the ATC.
     #[must_use]
     pub const fn focal_role(&self) -> Role {
         self.focal_role
     }
 
-    /// The number of focal units: the cases, or the treated.
+    /// The role of the units matched to the focal ones: [`Role::Control`],
+    /// or [`Role::Treated`] under the ATC.
+    #[must_use]
+    pub const fn other_role(&self) -> Role {
+        self.other_role
+    }
+
+    /// The number of focal units: the cases, the treated, or the untreated
+    /// under the ATC.
     #[must_use]
     pub const fn n_focal(&self) -> usize {
         self.n_focal
     }
 
-    /// The number of matched sets.
+    /// The estimand asked for and the one the matched units estimate.
     #[must_use]
-    pub const fn n_sets(&self) -> usize {
-        self.set_focal.len()
+    pub const fn estimand(&self) -> &EstimandReport {
+        &self.estimand
     }
 
-    /// The number of controls in set `set`, 0 past the last set.
+    /// The score of each row, in row order, `matchit()`'s `distance`: the
+    /// propensity score on the scale asked for, or the score column given.
+    /// `None` for a distance without one score per unit and for risk sets.
+    #[must_use]
+    pub fn distance(&self) -> Option<&[f64]> {
+        self.distance.as_deref()
+    }
+
+    /// The fitted propensity model, when the distance was a propensity
+    /// score. Its units are the treated, then the untreated, each in row
+    /// order.
+    #[must_use]
+    pub fn propensity(&self) -> Option<&PropensityScoreEstimate> {
+        self.propensity.as_deref()
+    }
+
+    /// The number of matched sets: the pairs' sets, or the subclasses or
+    /// strata.
+    #[must_use]
+    pub fn n_sets(&self) -> usize {
+        self.strata
+            .as_ref()
+            .map_or(self.set_focal.len(), |strata| strata.n as usize)
+    }
+
+    /// The number of units of the other group in set `set`: the controls of
+    /// a pair's set, the other group's units of a subclass. 0 past the last
+    /// set.
     #[must_use]
     pub fn set_size(&self, set: u32) -> usize {
+        if let Some(strata) = &self.strata {
+            return (0..self.n_rows)
+                .filter(|&row| strata.number[row] == set && !strata.focal[row])
+                .count();
+        }
         let set = set as usize;
-        if set < self.n_sets() {
+        if set < self.set_focal.len() {
             self.set_start[set + 1] - self.set_start[set]
         } else {
             0
@@ -470,10 +679,12 @@ impl Matched {
         &self.controls[self.set_start[set]..self.set_start[set + 1]]
     }
 
-    /// The matched sets in the order they were made.
+    /// The matched sets of a [`MatchKind::Pairs`] result in the order they
+    /// were made: each focal unit with the units drawn for it. A result of
+    /// subclasses or strata has none; see [`Self::subclasses`].
     pub fn sets(&self) -> impl ExactSizeIterator<Item = MatchedSet<'_>> + '_ {
         // Each set has its own focal row, and rows fit u32.
-        let n = u32::try_from(self.n_sets()).unwrap_or(u32::MAX);
+        let n = u32::try_from(self.set_focal.len()).unwrap_or(u32::MAX);
         (0..n).map(move |number| {
             let set = number as usize;
             MatchedSet {
@@ -485,15 +696,98 @@ impl Matched {
         })
     }
 
+    /// The subclasses or strata of a [`MatchKind::Subclasses`] or
+    /// [`MatchKind::Strata`] result, by number, each with its units of the
+    /// two groups in row order. Empty for pairs; see [`Self::sets`].
+    #[must_use]
+    pub fn subclasses(&self) -> Vec<Subclass> {
+        let Some(strata) = &self.strata else {
+            return Vec::new();
+        };
+        let mut subclasses: Vec<Subclass> = (0..strata.n)
+            .map(|set| Subclass {
+                set,
+                focal: Vec::new(),
+                others: Vec::new(),
+            })
+            .collect();
+        for (row, (&number, &focal)) in (0_u32..).zip(strata.number.iter().zip(&strata.focal)) {
+            if number == NO_SUBCLASS {
+                continue;
+            }
+            let subclass = &mut subclasses[number as usize];
+            if focal {
+                subclass.focal.push(row);
+            } else {
+                subclass.others.push(row);
+            }
+        }
+        subclasses
+    }
+
+    /// The subclass or stratum of the unit at `row`; `None` for a unit in
+    /// none and for a result of pairs.
+    #[must_use]
+    pub fn subclass_of(&self, row: u32) -> Option<u32> {
+        let strata = self.strata.as_ref()?;
+        strata
+            .number
+            .get(row as usize)
+            .copied()
+            .filter(|&number| number != NO_SUBCLASS)
+    }
+
+    /// `match.matrix` of `matchit()` for a [`MatchKind::Pairs`] result:
+    /// every focal unit in row order with the units matched to it in the
+    /// order assigned, over all its sets. `None` for subclasses and strata,
+    /// which `matchit()` gives no match matrix either.
+    #[must_use]
+    pub fn match_matrix(&self) -> Option<MatchMatrix> {
+        if self.kind != MatchKind::Pairs {
+            return None;
+        }
+        let mut matched: Vec<Option<Vec<u32>>> = vec![None; self.n_rows];
+        for set in self.sets() {
+            matched[set.focal as usize]
+                .get_or_insert_with(Vec::new)
+                .extend_from_slice(set.controls);
+        }
+        for unit in &self.unmatched {
+            matched[unit.row as usize].get_or_insert_with(Vec::new);
+        }
+        let (focal, matched) = (0_u32..)
+            .zip(matched)
+            .filter_map(|(row, controls)| controls.map(|controls| (row, controls)))
+            .unzip();
+        Some(MatchMatrix { focal, matched })
+    }
+
     /// The sets the unit at `row` is in as `role`, in the order made: one
     /// for a matched focal unit, several for a control drawn with
     /// replacement, none for a unit not matched in that role. A person of a
     /// risk set can be a control of earlier sets and the case of a later
-    /// one.
+    /// one. In a result of subclasses or strata, the unit's subclass when
+    /// `role` is its role.
     #[must_use]
     pub fn sets_of(&self, row: u32, role: Role) -> &[u32] {
+        if let Some(strata) = &self.strata {
+            let at = row as usize;
+            let Some(number) = strata.number.get(at) else {
+                return &[];
+            };
+            let its_role = if strata.focal[at] {
+                self.focal_role
+            } else {
+                self.other_role
+            };
+            return if *number != NO_SUBCLASS && role == its_role {
+                std::slice::from_ref(number)
+            } else {
+                &[]
+            };
+        }
         let [focal, control] = self.membership.get_or_init(|| {
-            let numbers = 0..u32::try_from(self.n_sets()).unwrap_or(u32::MAX);
+            let numbers = 0..u32::try_from(self.set_focal.len()).unwrap_or(u32::MAX);
             let focal = Membership::new(
                 self.n_rows,
                 numbers
@@ -512,7 +806,7 @@ impl Matched {
         });
         if role == self.focal_role {
             focal.of(row as usize)
-        } else if role == Role::Control {
+        } else if role == self.other_role {
             control.of(row as usize)
         } else {
             &[]
@@ -543,7 +837,8 @@ impl Matched {
 
     /// The engine's diagnostics of pass `pass`, from 0: the exclusion counts
     /// by reason, the cases below the ratio or on a lower tier, the
-    /// estimand realised. `None` for a pass that did not run.
+    /// estimand realised. `None` for a pass that did not run and for a
+    /// method whose result is not an engine outcome of pairs.
     #[must_use]
     pub fn diagnostics(&self, pass: usize) -> Option<&MatchDiagnostics> {
         self.engine
@@ -566,7 +861,7 @@ impl Matched {
     /// the weights.
     fn controls_per_focal(&self) -> Vec<u32> {
         let mut count = vec![0_u32; self.n_rows];
-        for set in 0..self.n_sets() {
+        for set in 0..self.set_focal.len() {
             let size = u32::try_from(self.set_controls(set).len()).unwrap_or(u32::MAX);
             count[self.set_focal[set] as usize] += size;
         }
@@ -578,7 +873,7 @@ impl Matched {
     pub(super) fn pair_weights(&self) -> Vec<f64> {
         let count = self.controls_per_focal();
         let mut weights = Vec::with_capacity(self.controls.len());
-        for set in 0..self.n_sets() {
+        for set in 0..self.set_focal.len() {
             let weight = 1.0 / f64::from(count[self.set_focal[set] as usize]);
             weights.extend(std::iter::repeat_n(weight, self.set_controls(set).len()));
         }
@@ -586,9 +881,36 @@ impl Matched {
     }
 
     /// The matched units with their raw weights, ordered by the codes of
-    /// their ids and, for a person in both roles, focal first. A control's
-    /// weight is summed over its sets in the order they were made.
+    /// their ids and, for a person in both roles, focal first.
+    ///
+    /// For pairs a focal unit weighs 1 and a unit of the other group the sum
+    /// over its sets of 1/m, summed in the order the sets were made: the
+    /// weights of the effect in the focal group, `matchit()`'s for the ATT
+    /// with the treated focal and for the ATC with the untreated focal. For
+    /// subclasses and strata the weights are the method's, by the estimand,
+    /// and a unit of weight 0 is left out.
     pub(super) fn unit_rows(&self) -> Vec<UnitRow> {
+        let mut rows = Vec::new();
+        if let Some(strata) = &self.strata {
+            for row in 0..self.n_rows {
+                let number = strata.number[row];
+                if number == NO_SUBCLASS || strata.weight[row] <= 0.0 {
+                    continue;
+                }
+                rows.push(UnitRow {
+                    row: u32::try_from(row).expect("rows fit u32"),
+                    role: if strata.focal[row] {
+                        self.focal_role
+                    } else {
+                        self.other_role
+                    },
+                    set: Some(number),
+                    weight: strata.weight[row],
+                });
+            }
+            rows.sort_by_key(|unit| self.rank[unit.row as usize]);
+            return rows;
+        }
         let count = self.controls_per_focal();
         let mut control_weight: Vec<Option<f64>> = vec![None; self.n_rows];
         let mut control_set: Vec<Option<u32>> = vec![None; self.n_rows];
@@ -604,7 +926,6 @@ impl Matched {
                 control_set[control as usize].get_or_insert(set.set);
             }
         }
-        let mut rows = Vec::new();
         for row in 0..self.n_rows {
             let number = u32::try_from(row).expect("rows fit u32");
             if focal_sets[row] > 0 {
@@ -618,13 +939,13 @@ impl Matched {
             if let Some(weight) = control_weight[row] {
                 rows.push(UnitRow {
                     row: number,
-                    role: Role::Control,
+                    role: self.other_role,
                     set: control_set[row].filter(|_| !self.replacement),
                     weight,
                 });
             }
         }
-        rows.sort_by_key(|unit| (self.rank[unit.row as usize], !unit.role.is_focal_side()));
+        rows.sort_by_key(|unit| (self.rank[unit.row as usize], unit.role != self.focal_role));
         rows
     }
 
@@ -653,41 +974,37 @@ impl Matched {
     #[must_use]
     pub fn sample_sizes(&self) -> SampleSizes {
         let units = self.unit_rows();
-        let ess = |focal: bool| {
+        let ess = |role: Role| {
             kish(
                 units
                     .iter()
-                    .filter(|unit| unit.role.is_focal_side() == focal)
+                    .filter(|unit| unit.role == role)
                     .map(|unit| unit.weight),
             )
         };
-        let matched = |focal: bool| {
-            units
-                .iter()
-                .filter(|unit| unit.role.is_focal_side() == focal)
-                .count()
-        };
+        let matched = |role: Role| units.iter().filter(|unit| unit.role == role).count();
         let discarded = self
             .unmatched
             .iter()
             .filter(|unit| unit.reason == Unmatched::Discarded)
             .count();
-        let focal_matched = matched(true);
-        let control_matched = matched(false);
+        let focal_matched = matched(self.focal_role);
+        let other_matched = matched(self.other_role);
         SampleSizes {
             focal_role: self.focal_role,
             focal: GroupSizes {
                 all: self.n_focal,
-                matched_ess: ess(true),
+                matched_ess: ess(self.focal_role),
                 matched: focal_matched,
                 unmatched: self.n_focal - focal_matched - discarded,
                 discarded,
             },
-            control: GroupSizes {
-                all: self.n_rows,
-                matched_ess: ess(false),
-                matched: control_matched,
-                unmatched: self.n_rows - control_matched,
+            other_role: self.other_role,
+            other: GroupSizes {
+                all: self.n_other,
+                matched_ess: ess(self.other_role),
+                matched: other_matched,
+                unmatched: self.n_other - other_matched,
                 discarded: 0,
             },
         }
@@ -703,11 +1020,11 @@ fn kish(weights: impl IntoIterator<Item = f64>) -> Option<f64> {
 /// weights of each role apart, with the mean over the positive weights
 /// summed in the order given. A role with no positive weight, or whose sum
 /// is not finite, is left as it is.
-pub(super) fn normalized(units: &[UnitRow]) -> Vec<f64> {
+pub(super) fn normalized(units: &[UnitRow], focal_role: Role) -> Vec<f64> {
     let mut weights: Vec<f64> = units.iter().map(|unit| unit.weight).collect();
     for focal in [true, false] {
         let positive: Vec<usize> = (0..units.len())
-            .filter(|&at| units[at].role.is_focal_side() == focal && weights[at] > 0.0)
+            .filter(|&at| (units[at].role == focal_role) == focal && weights[at] > 0.0)
             .collect();
         let sum = positive.iter().fold(0.0_f64, |acc, &at| acc + weights[at]);
         if positive.is_empty() || !sum.is_finite() {

@@ -219,6 +219,57 @@ impl Constraint {
     }
 }
 
+/// A caliper width with its unit. A caliper is never a bare number, so the
+/// unit is written where the caliper is.
+///
+/// ```
+/// use epistat_matching::Caliper;
+///
+/// // matchit(caliper = 0.2), whose std.caliper = TRUE reads it in SDs.
+/// let sd = Caliper::Sd(0.2);
+/// // matchit(caliper = 0.05, std.caliper = FALSE).
+/// let units = Caliper::Units(0.05);
+/// assert_eq!((sd.width(), units.width()), (0.2, 0.05));
+/// assert!(Caliper::Sd(-1.0).check("caliper").is_err());
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Caliper {
+    /// In standard deviations of the distance, as `matchit()` reads a
+    /// caliper by default (`std.caliper = TRUE`). The standard deviation is
+    /// that of the scores of every unit, with n - 1.
+    Sd(f64),
+    /// In the units of the distance (`std.caliper = FALSE`).
+    Units(f64),
+}
+
+impl Caliper {
+    /// The width as written, in its unit.
+    #[must_use]
+    pub const fn width(self) -> f64 {
+        match self {
+            Self::Sd(width) | Self::Units(width) => width,
+        }
+    }
+
+    /// Refuses a width that is negative or not finite.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Option`] for `option`.
+    pub fn check(self, option: &'static str) -> Result<(), Error> {
+        let width = self.width();
+        if width.is_finite() && width >= 0.0 {
+            Ok(())
+        } else {
+            Err(Error::option(
+                option,
+                format!("the caliper is {width}; give a finite width of 0 or more"),
+            ))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
