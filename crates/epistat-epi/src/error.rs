@@ -23,7 +23,7 @@ pub enum Error {
     /// An argument's value cannot be used.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// The input breaks a rule of the method.
+    /// `epi.invalid`: the input breaks a rule of the method.
     #[error("{what}: {rule}")]
     Invalid {
         /// The argument or arguments.
@@ -31,30 +31,34 @@ pub enum Error {
         /// The rule they break.
         rule: &'static str,
     },
-    /// A table corrected for bias has a negative cell: the assumed bias
-    /// parameters are incompatible with the observed table.
+    /// `epi.negative_cell`: a table corrected for bias has a negative cell: the
+    /// assumed bias parameters are incompatible with the observed table.
     #[error("the parameters give a negative cell in the corrected table")]
     NegativeCell,
-    /// Every draw of a probabilistic bias analysis was discarded.
+    /// `epi.no_valid_draws`: every draw of a probabilistic bias analysis was
+    /// discarded.
     #[error("all {discarded} draws were discarded: the parameters are incompatible with the table")]
     NoValidDraws {
         /// The number of draws discarded.
         discarded: usize,
     },
-    /// No matched set carries information, such as pairs without a non-zero
-    /// difference.
+    /// `epi.no_information`: no matched set carries information, such as pairs
+    /// without a non-zero difference.
     #[error("no matched set carries information")]
     NoInformation,
-    /// The variance of a test statistic is zero.
+    /// `epi.zero_variance`: the variance of a test statistic is zero.
     #[error("the variance of the statistic is zero")]
     ZeroVariance,
-    /// The scale of the scores is zero, so the scores are undefined.
+    /// `epi.zero_scale`: the scale of the scores is zero, so the scores are
+    /// undefined.
     #[error("the scale of the scores is zero")]
     ZeroScale,
-    /// A stratum has no expected events, so its ratio is undefined.
+    /// `epi.zero_expected`: a stratum has no expected events, so its ratio is
+    /// undefined.
     #[error("a stratum has no expected events")]
     ZeroExpected,
-    /// The exact distribution asked for is too large to tabulate.
+    /// `epi.too_large`: the exact distribution asked for is too large to
+    /// tabulate.
     #[error("the exact distribution is too large to tabulate")]
     TooLarge,
 }
@@ -281,18 +285,17 @@ mod tests {
         assert_eq!(gamma.code(), "input.domain");
         assert_eq!(Error::NoInformation.kind(), ErrorKind::Numerical);
         assert_eq!(Error::TooLarge.kind(), ErrorKind::Unsupported);
-        epistat_testkit::assert_codes_unique(
-            "epi",
-            &[
-                Error::NegativeCell,
-                Error::NoValidDraws { discarded: 1 },
-                Error::NoInformation,
-                Error::ZeroVariance,
-                Error::ZeroScale,
-                Error::ZeroExpected,
-                Error::TooLarge,
-                level,
-            ],
-        );
+        let own = [
+            Error::NegativeCell,
+            Error::NoValidDraws { discarded: 1 },
+            Error::NoInformation,
+            Error::ZeroVariance,
+            Error::ZeroScale,
+            Error::ZeroExpected,
+            Error::TooLarge,
+            level,
+        ];
+        epistat_testkit::assert_codes_unique("epi", &own);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
     }
 }

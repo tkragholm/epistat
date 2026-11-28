@@ -22,8 +22,8 @@ pub enum Error {
     /// range.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// A response lies outside the support of the family, or a class label
-    /// outside the classes.
+    /// `glm.response`: a response lies outside the support of the family, or a
+    /// class label outside the classes.
     #[error("response {row} is {value}, outside the model's support")]
     Response {
         /// The row of the response.
@@ -31,11 +31,11 @@ pub enum Error {
         /// Its value.
         value: f64,
     },
-    /// Codes of a factor, of a cluster variable or of a group are not usable,
-    /// or an outcome has too few categories.
+    /// `glm.invalid`: codes of a factor, of a cluster variable or of a group
+    /// are not usable, or an outcome has too few categories.
     #[error("{0}")]
     Invalid(&'static str),
-    /// A cluster of a GEE has two rows at one wave.
+    /// `glm.duplicate_wave`: a cluster of a GEE has two rows at one wave.
     #[error("cluster {cluster} has two rows at wave {wave}")]
     DuplicateWave {
         /// The cluster label.
@@ -43,8 +43,8 @@ pub enum Error {
         /// The wave.
         wave: u32,
     },
-    /// A column of an ordinal model's design is constant and not zero: the
-    /// thresholds are the intercepts of the model.
+    /// `glm.intercept`: a column of an ordinal model's design is constant and
+    /// not zero: the thresholds are the intercepts of the model.
     #[error("column {column} is constant, and the thresholds already are the intercepts")]
     Intercept {
         /// The column.
@@ -58,31 +58,35 @@ pub enum Error {
         /// The column.
         column: usize,
     },
-    /// A class or category of the outcome has no row with positive weight.
+    /// `glm.empty_class`: a class or category of the outcome has no row with
+    /// positive weight.
     #[error("class {class} has no row with positive weight")]
     EmptyClass {
         /// The class.
         class: usize,
     },
-    /// The response does not vary, so glmnet's scaling is undefined.
+    /// `glm.constant_response`: the response does not vary, so glmnet's scaling
+    /// is undefined.
     #[error("the response has no weighted variation to scale by")]
     ConstantResponse,
-    /// The model does not do what the options ask: a link or family it is not
-    /// defined for, a covariance it does not have.
+    /// `glm.unsupported`: the model does not do what the options ask: a link or
+    /// family it is not defined for, a covariance it does not have.
     #[error("not available: {what}")]
     Unsupported {
         /// What was asked for.
         what: &'static str,
     },
-    /// The first iterate left the model's domain, with no earlier one to halve
-    /// toward.
+    /// `glm.no_valid_start`: the first iterate left the model's domain, with no
+    /// earlier one to halve toward.
     #[error("no valid coefficients were found; supply starting values")]
     NoValidStart,
-    /// Halving a step did not bring the fit back into the domain.
+    /// `glm.step_halving`: halving a step did not bring the fit back into the
+    /// domain.
     #[error("the step could not be corrected by halving")]
     StepHalving,
-    /// The iteration did not meet its criterion: a fit asked to be strict
-    /// that did not converge, or the demeaning of column `column`.
+    /// `glm.not_converged`: the iteration did not meet its criterion: a fit
+    /// asked to be strict that did not converge, or the demeaning of column
+    /// `column`.
     #[error("no convergence in {iterations} iterations")]
     NotConverged {
         /// The iterations run.
@@ -90,34 +94,34 @@ pub enum Error {
         /// The demeaned column, for the absorption of fixed effects.
         column: Option<usize>,
     },
-    /// Column `column` of the design is a combination of the columns before
-    /// it, where a fit must have every coefficient.
+    /// `glm.aliased`: column `column` of the design is a combination of the
+    /// columns before it, where a fit must have every coefficient.
     #[error("design column {column} is aliased")]
     Aliased {
         /// The first aliased column.
         column: usize,
     },
-    /// The information matrix is singular.
+    /// `glm.singular`: the information matrix is singular.
     #[error("the information matrix is singular")]
     Singular,
-    /// The information matrix became singular with fitted probabilities at 0
-    /// or 1: the covariates separate the classes and the likelihood has no
-    /// maximum.
+    /// `glm.separation`: the information matrix became singular with fitted
+    /// probabilities at 0 or 1: the covariates separate the classes and the
+    /// likelihood has no maximum.
     #[error("the classes are separated by the covariates")]
     Separation,
-    /// The estimated unstructured correlation matrix of a GEE is not positive
-    /// definite.
+    /// `glm.not_positive_definite`: the estimated unstructured correlation
+    /// matrix of a GEE is not positive definite.
     #[error("the estimated unstructured correlation matrix is not positive definite")]
     NotPositiveDefinite,
-    /// The estimated correlation of a GEE is outside the range for which the
-    /// working correlation matrix is positive definite.
+    /// `glm.correlation_range`: the estimated correlation of a GEE is outside
+    /// the range for which the working correlation matrix is positive definite.
     #[error(
         "the estimated correlation {0} gives a working correlation that is not positive definite"
     )]
     CorrelationRange(f64),
-    /// A quantity the computation needs does not exist for this input, such
-    /// as a dispersion without residual degrees of freedom or a correlation
-    /// without pairs of rows.
+    /// `glm.undefined`: a quantity the computation needs does not exist for
+    /// this input, such as a dispersion without residual degrees of freedom or
+    /// a correlation without pairs of rows.
     #[error("undefined: {0}")]
     Undefined(&'static str),
     /// The design could not be reduced to its identifiable columns.
@@ -323,6 +327,7 @@ mod tests {
             Error::Undefined("the dispersion"),
         ];
         epistat_testkit::assert_codes_unique("glm", &own);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
         for error in &own[..8] {
             assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
         }

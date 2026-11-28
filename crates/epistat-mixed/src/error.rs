@@ -18,7 +18,7 @@ pub enum Error {
     /// not positive), a control or a parameter outside its range.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// A response lies outside the support of the family.
+    /// `mixed.response`: a response lies outside the support of the family.
     #[error("response {row} is {value}, outside the family's support")]
     Response {
         /// The row.
@@ -26,8 +26,8 @@ pub enum Error {
         /// The response.
         value: f64,
     },
-    /// The design has no more rows than columns, so the fixed effects and
-    /// the residual variance are not identified.
+    /// `mixed.too_few_rows`: the design has no more rows than columns, so the
+    /// fixed effects and the residual variance are not identified.
     #[error("{rows} rows for {coefficients} coefficients, more rows are needed")]
     TooFewRows {
         /// The rows of the design.
@@ -35,19 +35,19 @@ pub enum Error {
         /// Its columns.
         coefficients: usize,
     },
-    /// The columns of the design are linearly dependent, so the fixed
-    /// effects are not identified.
+    /// `mixed.rank_deficient`: the columns of the design are linearly
+    /// dependent, so the fixed effects are not identified.
     #[error("the design matrix does not have full column rank")]
     RankDeficient,
-    /// The model does not fit what was asked: a family and link other than
-    /// the binomial with the logit and the Poisson with the log, or a random
-    /// slope in a generalised linear mixed model.
+    /// `mixed.unsupported`: the model does not fit what was asked: a family and
+    /// link other than the binomial with the logit and the Poisson with the
+    /// log, or a random slope in a generalised linear mixed model.
     #[error("not available: {what}")]
     Unsupported {
         /// What was asked for.
         what: &'static str,
     },
-    /// The conditional mode of a cluster could not be found.
+    /// `mixed.mode`: the conditional mode of a cluster could not be found.
     #[error("the conditional mode of cluster {cluster} did not converge")]
     Mode {
         /// The cluster, as its position among the increasing labels.
@@ -61,7 +61,8 @@ pub enum Error {
         /// The iterations run.
         iterations: usize,
     },
-    /// The criterion is not finite at the start of the optimisation.
+    /// `mixed.not_finite_start`: the criterion is not finite at the start of
+    /// the optimisation.
     #[error("the criterion is not finite at the starting values")]
     NotFiniteStart,
     /// The starting fit without random effects failed.
@@ -149,6 +150,7 @@ mod tests {
             Error::NotConverged { iterations: 200 },
         ];
         epistat_testkit::assert_codes_unique("mixed", &own);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
         for error in &own[..2] {
             assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
         }

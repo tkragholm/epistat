@@ -80,13 +80,14 @@ pub enum Error {
     /// The input cannot be used.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// The result is NaN or infinite.
+    /// `inference.not_finite`: the result is NaN or infinite.
     #[error("the result is not finite")]
     NotFinite,
-    /// A covariance matrix is not symmetric.
+    /// `inference.not_symmetric`: a covariance matrix is not symmetric.
     #[error("a covariance matrix is not symmetric")]
     NotSymmetric,
-    /// Too few imputed data sets for a test of several parameters.
+    /// `inference.imputations`: too few imputed data sets for a test of several
+    /// parameters.
     #[error("{what} needs k (m - 1) > 4, with k = {k} parameters and m = {m} data sets")]
     Imputations {
         /// The method that needs more data sets.
@@ -96,9 +97,9 @@ pub enum Error {
         /// The number of imputed data sets.
         m: usize,
     },
-    /// Clusters looked up by key are keyed otherwise than the influence
-    /// function they cluster: by unit codes against rows, or by rows against
-    /// unit codes.
+    /// `inference.key_mismatch`: clusters looked up by key are keyed otherwise
+    /// than the influence function they cluster: by unit codes against rows, or
+    /// by rows against unit codes.
     #[error(
         "the influence function is keyed by {influence} and the clusters by {clusters}: \
          build the clusters with Clusters::per_unit for unit codes or Clusters::per_row \
@@ -110,7 +111,7 @@ pub enum Error {
         /// The keys of the clusters.
         clusters: KeyedBy,
     },
-    /// A linear system could not be solved.
+    /// `inference.solve`: a linear system could not be solved.
     #[error(transparent)]
     Solve(#[from] epistat_linalg::Error),
 }
@@ -171,6 +172,8 @@ mod tests {
             Error::Solve(epistat_linalg::Error::Singular),
         ];
         epistat_testkit::assert_codes_unique("inference", &errors);
+        // The last error wraps linalg's, whose code linalg documents.
+        epistat_testkit::assert_codes_documented(include_str!("lib.rs"), &errors[..4]);
         assert_eq!(Error::NotFinite.kind(), ErrorKind::Numerical);
         assert_eq!(Error::NotSymmetric.kind(), ErrorKind::Input);
         let input = Error::from(InputError::Empty { what: "x" });
