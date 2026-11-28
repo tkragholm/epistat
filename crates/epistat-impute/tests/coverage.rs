@@ -29,9 +29,10 @@
 )]
 
 use epistat_impute::{
-    Column, ImputeOptions, ImputeSpec, Incomplete, Method, Seed, Ties, impute, nelson_aalen,
+    Analysis, Column, Dfcom, ImputeOptions, ImputeSpec, Incomplete, Method, Seed, Ties, impute,
+    nelson_aalen,
 };
-use epistat_inference::pooling::{Pooled, dfcom_events, dfcom_residual};
+use epistat_inference::pooling::Pooled;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::{CoxOptions, fit};
@@ -108,9 +109,9 @@ fn linear_study(study: usize, method: &Method) -> (f64, bool) {
     )
     .unwrap();
     let pooled = imputed
-        .pool(Some(dfcom_residual(n, 3)), |c| {
+        .pool(Dfcom::residual(n, 3), |c| {
             let (coef, var) = common::lm(&[&c[0], &c[1]], &c[2]);
-            Ok::<_, std::convert::Infallible>((coef[1], var[1]))
+            Ok::<_, std::convert::Infallible>(Analysis::with_variance(coef[1], var[1]))
         })
         .unwrap();
     (pooled.estimate, covers(&pooled, truth))
@@ -234,11 +235,11 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
     .unwrap();
     let events = status.iter().filter(|&&s| s == 1).count();
     let pooled = imputed
-        .pool(Some(dfcom_events(events, 2)), |c| {
+        .pool(Dfcom::events(events, 2), |c| {
             let surv = SurvData::builder(&time, &status).build()?;
             let x = Mat::from_fn(n, 2, |i, j| c[j][i]);
             let model = fit(&surv, x.as_ref(), &CoxOptions::default())?;
-            Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(Analysis::with_variance(
                 model.coefficients[0].unwrap(),
                 model.covariance.get(0, 0).unwrap(),
             ))

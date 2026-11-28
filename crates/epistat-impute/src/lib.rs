@@ -6,8 +6,12 @@
 //! and repeatedly, so that mixed variable types need no joint model. The
 //! imputed data sets are analysed one by one and pooled by Rubin's rules:
 //! [`Imputed::pool`] and [`Imputed::pool_vector`] hand the completed data
-//! to an analysis function and pool its estimates with
-//! `epistat_inference::pooling`.
+//! to an analysis function, which returns an [`Analysis`] (an estimate with
+//! its standard error or its variance) or a [`VectorAnalysis`] (estimates
+//! with their covariance), and pool the estimates with
+//! `epistat_inference::pooling`. The complete-data degrees of freedom are a
+//! [`Dfcom`]; `Dfcom::Infinite` differs from `mice`, which takes the
+//! residual degrees of freedom of the analysis model when it has them.
 //!
 //! # Methods
 //!
@@ -142,5 +146,6 @@ pub use data::{Column, Incomplete, Mask};
 pub use epistat_core::Seed;
 pub use error::{Error, Result};
 pub use impute::{Imputed, impute};
+pub use pool::{Analysis, Dfcom, VectorAnalysis};
 pub use spec::{ImputeOptions, ImputeSpec, MatchType, Method, PassiveFn};
 pub use survival::{Ties, nelson_aalen};

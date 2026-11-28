@@ -134,6 +134,13 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    /// `impute.undefined_covariance`: the covariance an analysis passed to
+    /// the vector pooling returned has an undefined entry.
+    #[error("the covariance of the analysis of data set {set} has an undefined entry")]
+    UndefinedCovariance {
+        /// The data set.
+        set: usize,
+    },
     /// A regression could not be fitted.
     #[error(transparent)]
     Glm(#[from] GlmError),
@@ -170,7 +177,8 @@ impl Classify for Error {
             Self::Covariance { .. }
             | Self::NotConverged { .. }
             | Self::NotFinite { .. }
-            | Self::Analysis { .. } => ErrorKind::Numerical,
+            | Self::Analysis { .. }
+            | Self::UndefinedCovariance { .. } => ErrorKind::Numerical,
         }
     }
 
@@ -196,6 +204,7 @@ impl Classify for Error {
             Self::NotConverged { .. } => "impute.not_converged",
             Self::NotFinite { .. } => "impute.not_finite",
             Self::Analysis { .. } => "impute.analysis",
+            Self::UndefinedCovariance { .. } => "impute.undefined_covariance",
         }
     }
 }
@@ -256,6 +265,7 @@ mod tests {
                 set: 0,
                 source: "failed".into(),
             },
+            Error::UndefinedCovariance { set: 1 },
         ];
         epistat_testkit::assert_codes_unique("impute", &own);
         for error in &own[..12] {

@@ -6,10 +6,10 @@
     reason = "exact comparisons of imputed values with their sources are intended"
 )]
 
-use epistat_core::{Classify, InputError};
+use epistat_core::{Classify, Covariance, InputError};
 use epistat_impute::{
-    Column, Error, ImputeOptions, ImputeSpec, Incomplete, Method, PassiveFn, Seed, Ties, impute,
-    nelson_aalen,
+    Analysis, Column, Dfcom, Error, ImputeOptions, ImputeSpec, Incomplete, Method, PassiveFn, Seed,
+    Ties, VectorAnalysis, impute, nelson_aalen,
 };
 use epistat_inference::pooling::rubin;
 use epistat_testkit::{
@@ -538,32 +538,59 @@ fn chains_started_at_the_observed_distribution_stay_there() {
 fn pooling_the_completed_sets_is_rubins_rule() {
     let (data, spec) = small(150);
     let imputed = impute(&data, &spec, &OPTIONS, SEED).unwrap();
-    let analysis = |c: &[Vec<f64>]| -> Result<(f64, f64), std::convert::Infallible> {
+    let analysis = |c: &[Vec<f64>]| -> Result<Analysis, std::convert::Infallible> {
         let n = c[0].len() as f64;
         let mean = c[0].iter().sum::<f64>() / n;
         let var = c[0].iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
-        Ok((mean, var / n))
+        Ok(Analysis::with_variance(mean, var / n))
     };
-    let pooled = imputed.pool(Some(149.0), analysis).unwrap();
+    let pooled = imputed.pool(Dfcom::Finite(149.0), analysis).unwrap();
     let (mut q, mut u) = (vec![], vec![]);
     for s in 0..OPTIONS.m {
-        let (a, b) = analysis(&imputed.completed(s).unwrap()).unwrap();
-        q.push(a);
-        u.push(b);
+        let a = analysis(&imputed.completed(s).unwrap()).unwrap();
+        q.push(a.estimate());
+        u.push(a.variance());
     }
     assert_eq!(pooled, rubin(&q, &u, Some(149.0)).unwrap());
-    let failing = |_: &[Vec<f64>]| -> Result<(f64, f64), std::fmt::Error> { Err(std::fmt::Error) };
+    // The same analysis with its standard error pools to the same estimate.
+    let by_se = imputed
+        .pool(Dfcom::Finite(149.0), |c| {
+            analysis(c).map(|a| Analysis::with_se(a.estimate(), a.se()))
+        })
+        .unwrap();
+    assert_eq!(by_se.estimate, pooled.estimate);
+    assert!((by_se.total - pooled.total).abs() <= 1e-12 * pooled.total);
+    let failing = |_: &[Vec<f64>]| -> Result<Analysis, std::fmt::Error> { Err(std::fmt::Error) };
     assert!(matches!(
-        imputed.pool(None, failing),
+        imputed.pool(Dfcom::Infinite, failing),
         Err(Error::Analysis { set: 0, .. })
     ));
+    let negative = imputed
+        .pool(Dfcom::Infinite, |c| {
+            analysis(c).map(|a| Analysis::with_se(a.estimate(), -1.0))
+        })
+        .unwrap_err();
+    assert_eq!(negative.code(), "input.domain");
     let vector = imputed
-        .pool_vector(1, |c| {
-            let (a, b) = analysis(c)?;
-            Ok::<_, std::convert::Infallible>((vec![a], vec![b]))
+        .pool_vector(|c| {
+            let a = analysis(c)?;
+            Ok::<_, std::convert::Infallible>(VectorAnalysis {
+                estimates: vec![a.estimate()],
+                covariance: Covariance::from_values(1, &[a.variance()]).unwrap(),
+            })
         })
         .unwrap();
     assert!((vector.estimate[0] - pooled.estimate).abs() < 1e-15);
+    let undefined = imputed
+        .pool_vector(|c| {
+            let a = analysis(c)?;
+            Ok::<_, std::convert::Infallible>(VectorAnalysis {
+                estimates: vec![a.estimate()],
+                covariance: Covariance::new(1, vec![None]).unwrap(),
+            })
+        })
+        .unwrap_err();
+    assert!(matches!(undefined, Error::UndefinedCovariance { set: 0 }));
 }
 
 /// The data and the survival predictor refuse an empty, non-finite or short
