@@ -46,7 +46,12 @@ impl Matched {
         writeln!(f, "  {:>9}", "unmatched")?;
         for pass in &self.passes {
             if !pass.ran {
-                writeln!(f, "{:<width$}  not run, no {roles} left", pass.name)?;
+                writeln!(
+                    f,
+                    "{:<width$}  not run, no {} left",
+                    pass.name,
+                    self.focal_role.as_str()
+                )?;
                 continue;
             }
             write!(
