@@ -32,6 +32,11 @@ Models take their data as one checked value instead of five loose arguments, err
 - `attributable::attributable_logistic`, attributable fractions from logistic models, with `Design`, `IntervalScale` and `AfOptions`.
 - `Glm::fit_rows`, `Rows`, `RowsFit` and `Block`, models fitted to rows formed block by block, with the same bits as `Glm::fit` on the matrix those rows make.
 - `Feols`, `FeolsFit`, `FixedEffects`, `Absorb`, `Demeaned` and `FixedEffectValues`, least squares with absorbed fixed effects solved by conjugate gradients, with the covariances of `Vcov`, `Ssc`, `KFixef` and `GDf`.
+- `Tidy` for `Fit`: the coefficient table of `epistat_stats::coefficients` with the fit's column names, on the scale of its link (log odds, log risk, log rate or log mean ratios, so `exp()` gives the ratios), referred to t on the residual degrees of freedom when the dispersion is estimated, as `summary.glm`; and `glance` with the deviance, residual degrees of freedom, iterations and convergence. `Fit::glance_with(&data)` adds R's `logLik`, `AIC` and `BIC` for the Gaussian, binomial and Poisson families.
+- `.names(&[..])` on the builders of `GlmData`, `GeeData`, `OrdinalData` and `MultinomData`, checked to be one per column and distinct, and `Fit::names`, `Fit::position` and `Fit::coefficient(name)`.
+- `Fit::sandwich(&data, clusters, kind)` and `Fit::robust_coefficients`, the sandwich from the fit's own family and link, refusing data whose linear predictor or deviance differ from the fit's with the new `Error::OtherData` (`glm.other_data`); `robust_covariance` took the model and data again and checked only their lengths.
+- `Fit::require_converged`, `Fit::model` and `Fit::n_used`; `Fit` is `#[must_use]` with a message naming `converged`.
+- `Mat`, `MatRef` and `from_columns` re-exported from `epistat-linalg`, so a caller needs no other crate to build a design.
 - `FeolsFit::residuals_by_row`, the residuals at the input rows with `None` where a row did not enter.
 - `expit`, re-exported from `epistat_stats::logistic`.
 - `Error`, which implements `Classify`.

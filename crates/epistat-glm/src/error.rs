@@ -129,6 +129,13 @@ pub enum Error {
     /// A sandwich variance or cluster sum could not be formed.
     #[error(transparent)]
     Inference(#[from] epistat_inference::Error),
+    /// `glm.other_data`: data passed with a fit are not the data it was
+    /// fitted to, as their linear predictor or deviance shows.
+    #[error("the data are not those the fit was made from")]
+    OtherData,
+    /// A coefficient table could not be formed.
+    #[error(transparent)]
+    Table(epistat_stats::Error),
 }
 
 impl Classify for Error {
@@ -137,7 +144,9 @@ impl Classify for Error {
             Self::Input(error) => error.kind(),
             Self::Design(error) | Self::Solve(error) => error.kind(),
             Self::Inference(error) => error.kind(),
+            Self::Table(error) => error.kind(),
             Self::Response { .. }
+            | Self::OtherData
             | Self::Invalid(_)
             | Self::DuplicateWave { .. }
             | Self::Intercept { .. }
@@ -162,6 +171,8 @@ impl Classify for Error {
             Self::Input(error) => error.code(),
             Self::Design(error) | Self::Solve(error) => error.code(),
             Self::Inference(error) => error.code(),
+            Self::Table(error) => error.code(),
+            Self::OtherData => "glm.other_data",
             Self::Response { .. } => "glm.response",
             Self::Invalid(_) => "glm.invalid",
             Self::DuplicateWave { .. } => "glm.duplicate_wave",
@@ -294,6 +305,7 @@ mod tests {
             },
             Error::Intercept { column: 0 },
             Error::NotIntercept { column: 0 },
+            Error::OtherData,
             Error::EmptyClass { class: 1 },
             Error::ConstantResponse,
             Error::Unsupported { what: "a link" },
@@ -311,11 +323,11 @@ mod tests {
             Error::Undefined("the dispersion"),
         ];
         epistat_testkit::assert_codes_unique("glm", &own);
-        for error in &own[..7] {
+        for error in &own[..8] {
             assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
         }
-        assert_eq!(own[7].kind(), ErrorKind::Unsupported);
-        for error in &own[8..] {
+        assert_eq!(own[8].kind(), ErrorKind::Unsupported);
+        for error in &own[9..] {
             assert_eq!(error.kind(), ErrorKind::Numerical, "{error:?}");
         }
         let wrapped = Error::from(InputError::Empty { what: "y" });

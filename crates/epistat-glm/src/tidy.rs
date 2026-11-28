@@ -1,0 +1,412 @@
+//! Coefficient tables, one-row summaries and sandwich covariances of the
+//! fits, through [`epistat_core::Tidy`].
+//!
+//! Each table is formed by [`epistat_stats::coefficients`] from the fit's
+//! coefficients and the covariance asked for, with the fit's column names or
+//! `x0`, `x1`, ... The scale of the coefficients follows the link:
+//!
+//! ```text
+//! link    family                                   scale       exp(b)
+//! logit   any                                      log odds    odds ratio
+//! log     Binomial, QuasiBinomial                  log risk    risk ratio
+//! log     Poisson, QuasiPoisson, NegativeBinomial  log rate    rate ratio
+//! log     Gaussian, Gamma, Tweedie                 log mean    ratio of means
+//! other   any                                      identity    none
+//! ```
+//!
+//! As R's `summary.glm`, a family whose dispersion is estimated refers the
+//! statistics to Student's t on the residual degrees of freedom, and the
+//! binomial, Poisson and negative binomial families to the standard normal.
+//! The model-based covariance is the fit's own. A robust covariance needs the
+//! data again, so [`Fit::sandwich`] and [`Fit::robust_coefficients`] take them
+//! and check that they are the data of the fit; its table refers to the
+//! normal, as `lmtest::coeftest(fit, vcov = sandwich)` does for a `glm`.
+//!
+//! [`Tidy::glance`] has the deviance, residual degrees of freedom and
+//! iterations; [`Fit::glance_with`] adds R's `logLik`, `AIC` and `BIC`, which
+//! need the response again, for the Gaussian, binomial and Poisson families.
+//! The quasi families have no likelihood.
+
+use epistat_core::{Coefficients, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_inference::Clusters;
+use epistat_stats::dist::{binomial, poisson};
+
+use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
+use crate::fit::Fit;
+use crate::robust::{SandwichType, sandwich_of};
+use crate::{Error, Family, GlmData, Link};
+
+/// The scale of the coefficients of `family` under `link`, as the module's
+/// table gives it.
+pub(crate) const fn effect_scale(family: Family, link: Link) -> EffectScale {
+    match link {
+        Link::Logit => EffectScale::LogOddsRatio,
+        Link::Log => match family {
+            Family::Binomial | Family::QuasiBinomial => EffectScale::LogRiskRatio,
+            Family::Poisson | Family::QuasiPoisson | Family::NegativeBinomial { .. } => {
+                EffectScale::LogRateRatio
+            }
+            Family::Gaussian | Family::Gamma | Family::Tweedie { .. } => EffectScale::LogMeanRatio,
+        },
+        Link::Identity | Link::Probit | Link::Cloglog => EffectScale::Identity,
+    }
+}
+
+impl Fit {
+    /// The data are those the fit was made from: the same shape, the linear
+    /// predictor of the fit's coefficients on the design and the deviance of
+    /// its means on the response, each to the bit, which a fit reproduces on
+    /// its own data.
+    fn check_data(&self, data: &GlmData<'_>) -> Result<(), Error> {
+        let (x, y) = (data.x(), data.y());
+        crate::error::length("rows of the data", self.fitted.len(), x.nrows())?;
+        crate::error::length("columns of the data", self.coefficients.len(), x.ncols())?;
+        let beta: Vec<f64> = self.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
+        let copy = contiguous_copy(x);
+        let columns = column_slices(x, &copy);
+        let mut eta = vec![0.0; x.nrows()];
+        linear_predictor_into(&columns, &beta, data.offset(), &mut eta);
+        let same_eta = eta
+            .iter()
+            .zip(&self.linear_predictor)
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+        let family = self.model().family;
+        let weights = data.weights();
+        let deviance: f64 = (0..y.len())
+            .map(|i| family.deviance(y[i], self.fitted[i], weights.map_or(1.0, |w| w[i])))
+            .sum();
+        if same_eta && deviance.to_bits() == self.deviance.to_bits() {
+            Ok(())
+        } else {
+            Err(Error::OtherData)
+        }
+    }
+
+    /// The sandwich covariance of the coefficients, from the fit's own model
+    /// and its data `data`, with the scores summed within `clusters` first
+    /// when given. See [`robust`](crate::robust) for the formulas and the
+    /// small-sample forms of `kind`.
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
+    /// use epistat_linalg::Mat;
+    ///
+    /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+    /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let v = fit.sandwich(&data, None, SandwichType::Hc0)?;
+    /// assert!(v.get(1, 1).is_some_and(|v| v > 0.0));
+    /// # Ok::<(), epistat_glm::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when `data` or `clusters` do not have the fit's rows
+    /// and columns, [`Error::OtherData`] when `data` are not the data of the
+    /// fit, and the errors of [`robust_covariance`](crate::robust_covariance).
+    pub fn sandwich(
+        &self,
+        data: &GlmData<'_>,
+        clusters: Option<&Clusters>,
+        kind: SandwichType,
+    ) -> Result<epistat_core::Covariance, Error> {
+        self.check_data(data)?;
+        sandwich_of(self.model().link, self, data.x(), data.y(), clusters, kind)
+    }
+
+    /// The coefficient table with the standard errors of
+    /// [`sandwich`](Self::sandwich), its statistics referred to the standard
+    /// normal.
+    ///
+    /// ```
+    /// use epistat_core::Level;
+    /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
+    /// use epistat_linalg::Mat;
+    ///
+    /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+    /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).names(&["(Intercept)", "t"]).build()?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let table = fit.robust_coefficients(&data, None, SandwichType::Hc0, Level::P95)?;
+    /// let ratio = table.exp().expect("log risk ratios");
+    /// assert!(ratio.get("t").is_some());
+    /// # Ok::<(), epistat_glm::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`sandwich`](Self::sandwich), and [`Error::Inference`] when the
+    /// table cannot be formed.
+    pub fn robust_coefficients(
+        &self,
+        data: &GlmData<'_>,
+        clusters: Option<&Clusters>,
+        kind: SandwichType,
+        level: Level,
+    ) -> Result<Coefficients, Error> {
+        let covariance = self.sandwich(data, clusters, kind)?;
+        self.table(covariance, level, VarianceKind::Robust, None)
+    }
+
+    /// The table of the fit's coefficients with `covariance`.
+    fn table(
+        &self,
+        covariance: epistat_core::Covariance,
+        level: Level,
+        variance: VarianceKind,
+        df: Option<f64>,
+    ) -> Result<Coefficients, Error> {
+        let model = self.model();
+        epistat_stats::coefficients(
+            self.names(),
+            &self.coefficients,
+            covariance,
+            level,
+            variance,
+            effect_scale(model.family, model.link),
+            df,
+        )
+        .map_err(Error::Table)
+    }
+
+    /// The summary of [`Tidy::glance`] with the log likelihood, AIC and BIC
+    /// of R's `logLik`, `AIC` and `BIC`, which need the response and
+    /// weights: for the Gaussian, binomial and Poisson families, `None` for
+    /// the others. BIC counts the rows of positive weight, as R's `nobs`.
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    ///
+    /// let x = from_columns(&[&[30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0]], true)?;
+    /// let y = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let glance = fit.glance_with(&data)?;
+    /// assert!(glance.aic.is_some_and(|aic| aic > 0.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
+    /// of the fit.
+    pub fn glance_with(&self, data: &GlmData<'_>) -> Result<Glance, Error> {
+        self.check_data(data)?;
+        let y = data.y();
+        let w = |i: usize| data.weights().map_or(1.0, |w| w[i]);
+        let used: Vec<usize> = (0..y.len()).filter(|&i| w(i) > 0.0).collect();
+        let nobs = used.len() as f64;
+        let rank = self.rank as f64;
+        let (log_likelihood, k) = match self.model().family {
+            Family::Gaussian => {
+                let log_w: f64 = used.iter().map(|&i| w(i).ln()).sum();
+                let ll = -nobs / 2.0
+                    * ((2.0 * std::f64::consts::PI * self.deviance / nobs).ln() + 1.0)
+                    + log_w / 2.0;
+                (Some(ll), rank + 1.0)
+            }
+            Family::Poisson => {
+                let ll: f64 = used
+                    .iter()
+                    .map(|&i| w(i) * poisson::ln_pmf(y[i], self.fitted[i]))
+                    .sum();
+                (Some(ll), rank)
+            }
+            Family::Binomial => {
+                let ll: f64 = used
+                    .iter()
+                    .map(|&i| {
+                        let m = w(i);
+                        binomial::ln_pmf((m * y[i]).round(), m.round(), self.fitted[i])
+                    })
+                    .sum();
+                (Some(ll), rank)
+            }
+            _ => (None, rank),
+        };
+        let log_likelihood = log_likelihood.filter(|ll| ll.is_finite());
+        Ok(self
+            .glance()
+            .with_log_likelihood(log_likelihood, None)
+            .with_information(
+                log_likelihood.map(|ll| 2.0 * k - 2.0 * ll),
+                log_likelihood.map(|ll| k * nobs.ln() - 2.0 * ll),
+            ))
+    }
+}
+
+/// The coefficient table of a fit, with the model-based covariance of
+/// [`Fit::covariance`]; see the [module](self).
+///
+/// ```
+/// use epistat_core::{Level, Tidy, VarianceKind};
+/// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+///
+/// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
+/// let x = from_columns(&[&age], true)?;
+/// let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+/// let data = GlmData::builder(x.as_ref(), &y).names(&["(Intercept)", "age"]).build()?;
+/// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+/// let table = fit.tidy()?;
+/// let age = table.get("age").and_then(|t| t.estimate).expect("a slope");
+/// assert_eq!(Some(age.estimate), fit.coefficient("age"));
+/// let odds_ratios = table.exp().expect("log odds ratios");
+/// assert!(odds_ratios.get("age").is_some());
+/// assert!(fit.glance().converged);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+impl Tidy for Fit {
+    type Error = Error;
+
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for [`VarianceKind::Robust`], which needs the
+    /// data ([`Fit::robust_coefficients`]), and [`Error::Table`] when the
+    /// table cannot be formed.
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        match variance {
+            VarianceKind::ModelBased => {
+                let df = (!self.model().family.fixed_dispersion() && self.residual_df > 0)
+                    .then_some(self.residual_df as f64);
+                self.table(self.covariance.clone(), level, variance, df)
+            }
+            _ => Err(Error::Unsupported {
+                what: "a robust table without the data; use Fit::robust_coefficients",
+            }),
+        }
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.fitted.len(), self.n_used(), self.converged)
+            .with_deviance(Some(self.deviance), Some(self.residual_df as f64))
+            .with_iterations(Some(self.iterations))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Glm, from_columns};
+
+    const X: [f64; 8] = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
+    const W: [f64; 8] = [1.0, 2.0, 1.0, 1.0, 2.0, 1.0, 3.0, 1.0];
+
+    /// `logLik`, `AIC` and `BIC` of R 4.5's `glm(y ~ x, family, weights = w)`.
+    #[test]
+    fn the_likelihood_summaries_are_those_of_r() {
+        let x = from_columns(&[&X], true).unwrap();
+        let cases: [(Family, [f64; 8], [f64; 3]); 3] = [
+            (
+                Family::Binomial,
+                [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0],
+                [
+                    -3.494_945_244_676_8,
+                    10.989_890_489_353_6,
+                    11.148_773_572_713_3,
+                ],
+            ),
+            (
+                Family::Poisson,
+                [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0],
+                [
+                    -16.824_103_496_221_2,
+                    37.648_206_992_442_38,
+                    37.807_090_075_802_05,
+                ],
+            ),
+            (
+                Family::Gaussian,
+                [1.2, 2.3, 3.1, 2.2, 5.4, 4.1, 1.9, 6.3],
+                [
+                    -7.360_323_672_956_3,
+                    20.720_647_345_912_6,
+                    20.958_971_970_952_1,
+                ],
+            ),
+        ];
+        for (family, y, [ll, aic, bic]) in cases {
+            let data = GlmData::builder(x.as_ref(), &y)
+                .weights(&W)
+                .build()
+                .unwrap();
+            let fit = Glm::new(family, family.canonical_link())
+                .fit(&data)
+                .unwrap();
+            let glance = fit.glance_with(&data).unwrap();
+            for (got, want) in [
+                (glance.log_likelihood, ll),
+                (glance.aic, aic),
+                (glance.bic, bic),
+            ] {
+                let got = got.unwrap();
+                assert!(
+                    (got - want).abs() <= 1e-8 * want.abs(),
+                    "{family:?} {got} {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn data_other_than_the_fit_are_refused() {
+        let x = from_columns(&[&X], true).unwrap();
+        let y = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0];
+        let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+        let fit = Glm::new(Family::Poisson, Link::Log).fit(&data).unwrap();
+        assert!(fit.sandwich(&data, None, SandwichType::Hc0).is_ok());
+        let mut other_y = y;
+        other_y[2] = 4.0;
+        let other = GlmData::builder(x.as_ref(), &other_y).build().unwrap();
+        assert_eq!(
+            fit.sandwich(&other, None, SandwichType::Hc0),
+            Err(Error::OtherData)
+        );
+        let mut other_x = x.clone();
+        other_x[(3, 1)] = 39.0;
+        let other = GlmData::builder(other_x.as_ref(), &y).build().unwrap();
+        assert_eq!(fit.glance_with(&other).err(), Some(Error::OtherData));
+    }
+
+    #[test]
+    fn the_sandwich_is_that_of_the_free_function() {
+        let x = from_columns(&[&X], true).unwrap();
+        let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+        let data = GlmData::builder(x.as_ref(), &y)
+            .weights(&W)
+            .build()
+            .unwrap();
+        let model = Glm::new(Family::Binomial, Link::Logit);
+        let fit = model.fit(&data).unwrap();
+        for kind in [SandwichType::Hc0, SandwichType::Hc1, SandwichType::Hc3] {
+            assert_eq!(
+                fit.sandwich(&data, None, kind).unwrap(),
+                crate::robust_covariance(&model, &fit, x.as_ref(), &y, None, kind).unwrap()
+            );
+        }
+        let table = fit
+            .robust_coefficients(&data, None, SandwichType::Hc0, Level::P95)
+            .unwrap();
+        assert_eq!(table.names().collect::<Vec<_>>(), ["x0", "x1"]);
+        assert_eq!(fit.position("x1"), Some(1));
+        assert_eq!(fit.position("x01"), None);
+    }
+
+    #[test]
+    fn estimated_dispersion_refers_to_t() {
+        let x = from_columns(&[&X], true).unwrap();
+        let y = [1.2, 2.3, 3.1, 2.2, 5.4, 4.1, 1.9, 6.3];
+        let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+        let fit = Glm::new(Family::Gamma, Link::Log).fit(&data).unwrap();
+        let table = fit.tidy().unwrap();
+        assert_eq!(table.df(), Some(6.0));
+        assert_eq!(
+            effect_scale(Family::Gamma, Link::Log),
+            EffectScale::LogMeanRatio
+        );
+    }
+}

@@ -25,16 +25,28 @@
 //!   row; for the design the row of the first such entry, columns read in
 //!   order),
 //! - a weight that is NaN or infinite ([`InputError::NotFinite`]) or
-//!   negative ([`InputError::Domain`]).
+//!   negative ([`InputError::Domain`]),
+//! - column names, when given, that are not one per column of the design
+//!   ([`InputError::Length`]) or repeat an earlier name
+//!   ([`InputError::Duplicate`], with the position of the repeat).
+//!
+//! # Intercept
+//!
+//! No view adds an intercept: the design is the model's design as given,
+//! as R's `model.matrix` gives it. A model with an intercept has a column of
+//! ones, which [`from_columns`](epistat_linalg::design::from_columns)`(.., true)`
+//! puts first. [`Glm`](crate::Glm) fits a design without one, as R's
+//! `y ~ 0 + x` does, and a ridge or penalty that spares the intercept takes
+//! it to be the first column and checks that it is constant. The ordinal
+//! model is the exception: its thresholds are the intercepts, so its design
+//! must have none.
 //!
 //! A weight of 0 is allowed: its row does not enter the fit. What the
 //! response must be depends on the model (a count, a proportion, a positive
 //! cost), so the model checks it when it fits, with
 //! [`Error::Response`](crate::Error::Response).
 
-#[cfg(doc)]
-use epistat_core::InputError;
-use epistat_core::check;
+use epistat_core::{InputError, check};
 use epistat_linalg::MatRef;
 
 use crate::Error;
@@ -46,12 +58,19 @@ struct Common<'a> {
     x: MatRef<'a, f64>,
     weights: Option<&'a [f64]>,
     offset: Option<&'a [f64]>,
+    names: Option<&'a [&'a str]>,
 }
 
 impl Common<'_> {
     fn check(self) -> Result<Self, Error> {
         let n = self.x.nrows();
         check::non_empty("x", n)?;
+        if let Some(names) = self.names {
+            length("names", self.x.ncols(), names.len())?;
+            if let Some(row) = (1..names.len()).find(|&j| names[..j].contains(&names[j])) {
+                return Err(InputError::Duplicate { what: "names", row }.into());
+            }
+        }
         if let Some(w) = self.weights {
             length("weights", n, w.len())?;
             check_weights("weights", w)?;
@@ -103,11 +122,18 @@ impl<'a> GlmData<'a> {
                     x,
                     weights: None,
                     offset: None,
+                    names: None,
                 },
                 y,
                 start: None,
             },
         }
+    }
+
+    /// The names of the columns of the design, if given.
+    #[must_use]
+    pub const fn names(&self) -> Option<&'a [&'a str]> {
+        self.common.names
     }
 
     /// The design.
@@ -198,6 +224,14 @@ impl<'a> GlmDataBuilder<'a> {
         self
     }
 
+    /// A name for each column of the design, which the fit's coefficient
+    /// table and [`Fit::coefficient`](crate::Fit::coefficient) use; `x0`,
+    /// `x1`, ... when not given.
+    pub const fn names(mut self, names: &'a [&'a str]) -> Self {
+        self.data.common.names = Some(names);
+        self
+    }
+
     /// The view, checked as the module documentation describes.
     ///
     /// # Errors
@@ -247,12 +281,19 @@ impl<'a> GeeData<'a> {
                     x,
                     weights: None,
                     offset: None,
+                    names: None,
                 },
                 y,
                 clusters,
                 waves: None,
             },
         }
+    }
+
+    /// The names of the columns of the design, if given.
+    #[must_use]
+    pub const fn names(&self) -> Option<&'a [&'a str]> {
+        self.common.names
     }
 
     /// The design.
@@ -312,6 +353,14 @@ impl<'a> GeeDataBuilder<'a> {
         self
     }
 
+    /// A name for each column of the design, which the fit's coefficient
+    /// table and [`Fit::coefficient`](crate::Fit::coefficient) use; `x0`,
+    /// `x1`, ... when not given.
+    pub const fn names(mut self, names: &'a [&'a str]) -> Self {
+        self.data.common.names = Some(names);
+        self
+    }
+
     /// The view, checked as the module documentation describes.
     ///
     /// # Errors
@@ -361,12 +410,19 @@ impl<'a> OrdinalData<'a> {
                     x,
                     weights: None,
                     offset: None,
+                    names: None,
                 },
                 nominal: None,
                 y,
                 clusters: None,
             },
         }
+    }
+
+    /// The names of the columns of the design, if given.
+    #[must_use]
+    pub const fn names(&self) -> Option<&'a [&'a str]> {
+        self.common.names
     }
 
     /// The design.
@@ -432,6 +488,14 @@ impl<'a> OrdinalDataBuilder<'a> {
         self
     }
 
+    /// A name for each column of the design, which the fit's coefficient
+    /// table and [`Fit::coefficient`](crate::Fit::coefficient) use; `x0`,
+    /// `x1`, ... when not given.
+    pub const fn names(mut self, names: &'a [&'a str]) -> Self {
+        self.data.common.names = Some(names);
+        self
+    }
+
     /// The view, checked as the module documentation describes.
     ///
     /// # Errors
@@ -483,11 +547,18 @@ impl<'a> MultinomData<'a> {
                     x,
                     weights: None,
                     offset: None,
+                    names: None,
                 },
                 y,
                 classes,
             },
         }
+    }
+
+    /// The names of the columns of the design, if given.
+    #[must_use]
+    pub const fn names(&self) -> Option<&'a [&'a str]> {
+        self.common.names
     }
 
     /// The design.
@@ -531,6 +602,13 @@ impl<'a> MultinomDataBuilder<'a> {
     /// Case weights: a row of weight 0 does not enter.
     pub const fn weights(mut self, weights: &'a [f64]) -> Self {
         self.data.common.weights = Some(weights);
+        self
+    }
+
+    /// A name for each column of the design, which the fit's coefficient
+    /// table uses; `x0`, `x1`, ... when not given.
+    pub const fn names(mut self, names: &'a [&'a str]) -> Self {
+        self.data.common.names = Some(names);
         self
     }
 

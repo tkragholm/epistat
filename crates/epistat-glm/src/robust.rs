@@ -166,7 +166,9 @@ fn meat_of(
 ///
 /// `model` is the [`Glm`] that produced `fit`, `x` and `y` its data, and
 /// `clusters` the cluster of each row, which sums the scores within a cluster
-/// first. See the module for the formulas.
+/// first. See the module for the formulas. Nothing ties `model`, `x` and `y`
+/// to the fit beyond their lengths; [`Fit::sandwich`] takes the fit's own
+/// model and checks that the data are those it was fitted to.
 ///
 /// # Errors
 ///
@@ -177,6 +179,18 @@ fn meat_of(
 /// cannot be formed.
 pub fn robust_covariance(
     model: &Glm,
+    fit: &Fit,
+    x: MatRef<'_, f64>,
+    y: &[f64],
+    clusters: Option<&Clusters>,
+    kind: SandwichType,
+) -> Result<Covariance, Error> {
+    sandwich_of(model.link, fit, x, y, clusters, kind)
+}
+
+/// The sandwich of `fit` under `link`, from the design `x` and response `y`.
+pub(crate) fn sandwich_of(
+    link: Link,
     fit: &Fit,
     x: MatRef<'_, f64>,
     y: &[f64],
@@ -206,7 +220,7 @@ pub fn robust_covariance(
         .map(|i| {
             let w = fit.working_weights[i];
             if w > 0.0 {
-                w * (y[i] - fit.fitted[i]) / model.link.derivative(fit.linear_predictor[i])
+                w * (y[i] - fit.fitted[i]) / link.derivative(fit.linear_predictor[i])
             } else {
                 0.0
             }

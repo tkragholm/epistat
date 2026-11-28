@@ -351,7 +351,7 @@ impl Glm {
         crate::error::tolerance("tolerance", self.tolerance)?;
         family.check()?;
         family.check_link(self.link)?;
-        if column_range.is_some_and(|(lo, hi)| lo != hi) {
+        if column_range.is_some_and(|(lo, hi)| lo < hi) {
             return Err(Error::NotIntercept { column: 0 });
         }
         if let Some((row, value)) = bad_response {

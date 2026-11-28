@@ -283,8 +283,14 @@ impl Glm {
 }
 
 /// A fitted model.
+///
+/// A fit that stopped at its iteration limit is returned with `converged`
+/// false, as R's `glm` returns one with a warning;
+/// [`require_converged`](Self::require_converged) turns it into an error.
+/// [`Tidy`](epistat_core::Tidy) gives the coefficient table.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct Fit {
     /// The coefficients, `None` for an aliased column, as R reports `NA`.
     pub coefficients: Vec<Option<f64>>,
@@ -317,6 +323,12 @@ pub struct Fit {
     /// `summary.glm` computes it, `p x p`. The rows and columns of aliased
     /// coefficients are `None`, and so is every entry when the dispersion is.
     pub covariance: Covariance,
+    /// The model that was fitted.
+    model: Glm,
+    /// The names of the columns of the design, when the data had them.
+    names: Option<Vec<String>>,
+    /// The rows with a positive prior weight.
+    n_used: usize,
 }
 
 impl Fit {
@@ -350,6 +362,92 @@ impl Fit {
             .enumerate()
             .map(|(column, c)| c.ok_or(Error::Aliased { column }))
             .collect()
+    }
+
+    /// The fit, if it converged, as R's `glm` warns when it does not; a fit
+    /// that stopped at its iteration limit is otherwise returned as `Ok`
+    /// with [`converged`](Self::converged) false.
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link};
+    /// use epistat_linalg::Mat;
+    ///
+    /// let x = Mat::from_fn(6, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+    /// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?.require_converged()?;
+    /// assert!(fit.converged);
+    /// # Ok::<(), epistat_glm::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+
+    /// The family and link that were fitted, with the controls of the fit.
+    #[must_use]
+    pub const fn model(&self) -> &Glm {
+        &self.model
+    }
+
+    /// The name of each coefficient: the data's column names, or `x0`, `x1`,
+    /// ... when the data had none.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        self.names.clone().unwrap_or_else(|| {
+            epistat_core::Coefficients::positional_names(self.coefficients.len())
+        })
+    }
+
+    /// The position of the coefficient named `name`, as
+    /// [`names`](Self::names) gives the names.
+    #[must_use]
+    pub fn position(&self, name: &str) -> Option<usize> {
+        match &self.names {
+            Some(names) => names.iter().position(|n| n == name),
+            None => name
+                .strip_prefix('x')
+                .and_then(|k| k.parse::<usize>().ok())
+                .filter(|&k| k < self.coefficients.len() && name == format!("x{k}")),
+        }
+    }
+
+    /// The coefficient named `name`, `None` when no column has that name or
+    /// the column is aliased.
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    ///
+    /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0];
+    /// let x = from_columns(&[&age], true)?;
+    /// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y)
+    ///     .names(&["(Intercept)", "age"])
+    ///     .build()?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+    /// assert_eq!(fit.coefficient("age"), fit.coefficients[1]);
+    /// assert_eq!(fit.coefficient("sex"), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn coefficient(&self, name: &str) -> Option<f64> {
+        self.position(name).and_then(|j| self.coefficients[j])
+    }
+
+    /// The rows that entered the fit, those with a positive prior weight.
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
     }
 }
 
@@ -588,6 +686,11 @@ impl Glm {
             working_weights: last_weights,
             dispersion,
             covariance,
+            model: *self,
+            names: data
+                .names()
+                .map(|names| names.iter().map(|&n| n.to_owned()).collect()),
+            n_used: used,
         })
     }
 
