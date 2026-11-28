@@ -33,6 +33,7 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 
 ### Changed
 
+- Under optimal matching, `fit_typology` merges identical sequences with summed weights before it builds the triangle, so the triangle is quadratic in the distinct sequences rather than in the rows (800 MB became 1.3 MB for 20,000 people with 800 distinct sequences). Labels are given for every row, and a medoid is the first row of its sequence. A set without repeated sequences fits to the same bits; with repeats the fit is that of the merged sequences, and `k` above the number of distinct sequences is `Error::Types`.
 - K-medoids is fitted once over a distance trait, and eight-sequence blocks of equal length are aligned together, with the same results on any number of threads.
 
 ### Deprecated

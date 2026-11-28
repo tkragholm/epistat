@@ -81,6 +81,8 @@
 //! - `k` greater than the number of sequences, or zero, is refused.
 //! - Optimal matching holds `n (n - 1) / 2` single-precision values, 4 bytes
 //!   each. At 10 000 sequences that is 200 MB, and at 100 000 it is 20 GB.
+//!   [`fit_typology`] merges identical sequences first, so `n` is the number
+//!   of distinct sequences there.
 //! - A negative or NaN weight is refused by the validation loops, because the
 //!   seeding draws in proportion to it.
 //!

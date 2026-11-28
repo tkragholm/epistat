@@ -726,6 +726,16 @@ fn fit(
 /// [`OmCosts::trate`]); given costs are used as they are. The restarts use the
 /// seeds of [`Restarts::from_seed`]`(seed, settings.restarts)`.
 ///
+/// Under optimal matching the costs are derived from every row, and then
+/// identical sequences are merged, their weights summed in row order, as
+/// WeightedCluster's `wcAggregateCases` does before a fit. The triangle then
+/// holds one distance per pair of distinct sequences: 20,000 people with 800
+/// distinct sequences need 1.3 MB rather than 800 MB. The fit walks the
+/// distinct sequences in order of first appearance; its labels are mapped back
+/// to every row, and each medoid is the first row of its sequence. A set
+/// without repeated sequences is left as it is, so its fit is that over every
+/// row to the bit.
+///
 /// ```
 /// use epistat_core::Seed;
 /// use epistat_sequences::{Distance, FitSettings, SequenceSet, fit_typology};
@@ -752,7 +762,7 @@ fn fit(
 /// negative or NaN, or given costs do not fit the set; [`Error::CostsOnSet`]
 /// when the set carries a cost table; [`Error::NoRestarts`] when
 /// `settings.restarts` is zero, and [`Error::Types`] when `settings.k` is zero
-/// or more than the sequences.
+/// or more than the sequences, the distinct sequences under optimal matching.
 pub fn fit_typology(
     set: &SequenceSet<'_>,
     weights: &[f64],
@@ -762,8 +772,83 @@ pub fn fit_typology(
     length("weights", set.count, weights.len())?;
     check_weight_values("weights", weights)?;
     check_costs(set, &settings.distance)?;
+    if let Distance::OptimalMatching { costs } = &settings.distance {
+        let derived;
+        let costs = match costs {
+            Costs::Given(costs) => costs,
+            Costs::Derived => {
+                derived = OmCosts::trate(set, weights)?;
+                &derived
+            }
+        };
+        return fit_distinct(set, weights, costs, settings, seed);
+    }
     let order: Vec<u32> = (0..set.count as u32).collect();
     fit(set, weights, &order, weights, settings, seed, true)
+}
+
+/// The rows of `set` grouped by sequence: the first row of each distinct
+/// sequence in order of first appearance, the distinct sequence of every row,
+/// and the weights summed in row order, the first weight of a sequence as it
+/// is.
+fn distinct(set: &SequenceSet<'_>, weights: &[f64]) -> (Vec<u32>, Vec<u32>, Vec<f64>) {
+    let mut index: HashMap<&[u8], u32> = HashMap::new();
+    let mut first: Vec<u32> = Vec::new();
+    let mut of_row: Vec<u32> = Vec::with_capacity(set.count);
+    let mut summed: Vec<f64> = Vec::new();
+    for (row, &weight) in weights.iter().enumerate() {
+        let next = first.len() as u32;
+        let at = *index.entry(set.at(row)).or_insert(next);
+        if at == next {
+            first.push(row as u32);
+            summed.push(weight);
+        } else {
+            summed[at as usize] += weight;
+        }
+        of_row.push(at);
+    }
+    (first, of_row, summed)
+}
+
+/// The optimal-matching typology of [`fit_typology`], fitted to the distinct
+/// sequences of `set` and mapped back to its rows.
+fn fit_distinct(
+    set: &SequenceSet<'_>,
+    weights: &[f64],
+    costs: &OmCosts,
+    settings: &FitSettings,
+    seed: Seed,
+) -> Result<Typology, Error> {
+    let restarts = Restarts::from_seed(seed, settings.restarts)?;
+    let (first, of_row, summed) = distinct(set, weights);
+    let encoded = gather(set, &first);
+    let sequences = SequenceSet::new(&encoded, set.length, set.alphabet, None)?;
+    let matrix = CondensedMatrix::optimal_matching(&sequences, costs)?;
+    let order: Vec<u32> = (0..first.len() as u32).collect();
+    let fitted = matrix.kmedoids(
+        &order,
+        &summed,
+        settings.k,
+        &restarts,
+        settings.max_iterations,
+    )?;
+    let silhouette = matrix.silhouette(&order, &summed, &fitted.labels)?;
+    let attempt = Attempt {
+        medoids: fitted
+            .medoids
+            .iter()
+            .map(|&medoid| first[medoid as usize])
+            .collect(),
+        labels: of_row
+            .iter()
+            .map(|&at| fitted.labels[at as usize])
+            .collect(),
+        ..fitted
+    };
+    Ok(Typology {
+        attempt,
+        silhouette,
+    })
 }
 
 /// That a fit has at least one restart, before any replicate is drawn.
@@ -1343,5 +1428,63 @@ mod tests {
             v.iter().map(|x| x.map(f64::to_bits)).collect()
         };
         assert_eq!(bits(&got), bits(&by_hand));
+    }
+
+    /// Repeated sequences are merged before the optimal-matching triangle:
+    /// the fit equals that of the distinct sequences with summed weights,
+    /// mapped back to the rows, and a set without repeats is unchanged.
+    #[test]
+    fn optimal_matching_fits_the_distinct_sequences() {
+        let distinct: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
+        let weights: Vec<f64> = (0..10).map(|i| 10.0 - f64::from(i)).collect();
+        // Rows 10 to 14 repeat rows 0, 2, 4, 6 and 8.
+        let mut encoded = distinct.clone();
+        let mut repeated = weights.clone();
+        for row in [0usize, 2, 4, 6, 8] {
+            encoded.extend_from_slice(&distinct[row * 4..row * 4 + 4]);
+            repeated.push(0.5);
+        }
+        let set = SequenceSet::new(&encoded, 4, 3, None).unwrap();
+        let costs = OmCosts::trate(&set, &repeated).unwrap();
+        let given = settings(
+            Distance::OptimalMatching {
+                costs: Costs::Given(costs.clone()),
+            },
+            2,
+        );
+        let typology = fit_typology(&set, &repeated, &given, Seed(5)).unwrap();
+
+        let unique = SequenceSet::new(&distinct, 4, 3, None).unwrap();
+        let mut summed = weights.clone();
+        for row in [0usize, 2, 4, 6, 8] {
+            summed[row] += 0.5;
+        }
+        let alone = fit_typology(&unique, &summed, &given, Seed(5)).unwrap();
+        assert_eq!(
+            &typology.attempt.labels[..10],
+            alone.attempt.labels.as_slice()
+        );
+        for (offset, row) in [0usize, 2, 4, 6, 8].into_iter().enumerate() {
+            assert_eq!(
+                typology.attempt.labels[10 + offset],
+                alone.attempt.labels[row]
+            );
+        }
+        assert_eq!(typology.attempt.medoids, alone.attempt.medoids);
+        assert_eq!(
+            typology.attempt.objective.to_bits(),
+            alone.attempt.objective.to_bits()
+        );
+        assert_eq!(
+            typology.silhouette.map(f64::to_bits),
+            alone.silhouette.map(f64::to_bits)
+        );
+
+        // Without repeats, the fit is the one over the full triangle.
+        let matrix = crate::CondensedMatrix::optimal_matching(&unique, &costs).unwrap();
+        let order: Vec<u32> = (0..10).collect();
+        let restarts = Restarts::from_seed(Seed(5), 2).unwrap();
+        let full = matrix.kmedoids(&order, &summed, 2, &restarts, 10).unwrap();
+        assert_eq!(alone.attempt, full);
     }
 }
