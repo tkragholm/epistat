@@ -41,6 +41,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `poisson::cipoisson`, `Method`, `Interval`, `PoissonError` and `gamma_quantile`, use `dist::poisson::cipoisson` with a `Level`, `dist::poisson::Method`, `epistat_core::Interval`, `epistat_stats::Error` and `dist::gamma::quantile`.
 - `quantile::rounded_rank`, use `compat::rounded_rank`.
 - `cluster::KMeansError`, use `epistat_stats::Error`.
+- `weighted::mean` and `weighted::variance`, which take the weights as a bare slice and return `None` without a reason, use `weighted::try_mean` and `weighted::try_variance` with `epistat_core::CaseWeights`. The bits are the same.
 - Everything in `balance`, `decomposition`, `evalue`, `rosenbaum`, `signed_rank` and `standardisation` has moved to the same module name in `epistat-epi`. The deprecation note on each item gives its new path.
 
 ### Fixed

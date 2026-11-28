@@ -3,13 +3,13 @@
 //!
 //! # Algorithm
 //!
-//! With values `x_i`, weights `w_i > 0` and `W = sum w_i`, [`mean`] is
+//! With values `x_i`, weights `w_i > 0` and `W = sum w_i`, [`try_mean`] is
 //!
 //! ```text
 //! mean = sum(w_i x_i) / W
 //! ```
 //!
-//! and [`variance`] is the reliability-weight estimator \[1\]
+//! and [`try_variance`] is the reliability-weight estimator \[1\]
 //!
 //! ```text
 //! var = sum(w_i (x_i - mean)^2) / (W - sum(w_i^2) / W).
@@ -24,7 +24,7 @@
 //!
 //! # Summation order
 //!
-//! [`mean`] rounds each term `x_i w_i` and each `w_i` to 15 decimals, to the
+//! [`try_mean`] rounds each term `x_i w_i` and each `w_i` to 15 decimals, to the
 //! nearest with ties to even, and adds them as integers, so the result does
 //! not depend on the order of the rows. [`fixed_point_sum`] is that sum for any
 //! number of decimals, and it gives the bits of a polars `Decimal(38, places)`
@@ -34,31 +34,32 @@
 //!
 //! Each term that is not zero loses at most `0.5e-15` to the rounding, so a
 //! sum of `k` such terms is within `k 0.5e-15` of the exact sum of the
-//! terms. [`mean`] refuses a numerator or denominator whose bound exceeds
+//! terms. [`try_mean`] refuses a numerator or denominator whose bound exceeds
 //! [`ROUNDING_LIMIT`], `1e-12`, times the sum of the magnitudes of its terms:
 //! for values `1e-9` with weights `1e-7` every term rounds to zero and the
 //! mean would be 0. The magnitude, not the sum itself, is the scale, so a mean
 //! near zero from terms of both signs is kept.
 //!
-//! [`variance`] adds `w_i`, `w_i^2`, `w_i x_i` and the weighted squared
+//! [`try_variance`] adds `w_i`, `w_i^2`, `w_i x_i` and the weighted squared
 //! deviations with [`crate::sum::blocked`], the order of the polars float sum
 //! over one chunk. The result depends on the order of the rows, as that sum
 //! does. The unweighted case uses the row count for `W` and `sum(w_i^2)`.
 //!
 //! # Edge cases
 //!
-//! Rows with a weight of zero are dropped. `None` is returned when the values
-//! and weights differ in length, a value or weight is NaN or infinite, a
-//! weight is negative, no row remains, `W` is not positive and, for
-//! [`variance`], when fewer than two rows remain or the divisor is not
-//! positive. [`mean`] is also `None` when the rounding of its fixed-point
-//! sums could take more than [`ROUNDING_LIMIT`] of their magnitude (below);
-//! [`try_mean`] says which of these applies.
+//! Rows with a weight of zero are dropped. [`CaseWeights`] refuses a weight
+//! that is NaN, infinite or negative, and weights that are all zero. The two
+//! functions then return an error when the values and weights differ in
+//! length, a value is NaN or infinite, or no row remains and, for
+//! [`try_variance`], when fewer than two rows remain or the divisor is not
+//! positive. [`try_mean`] also refuses a mean whose fixed-point sums could
+//! lose more than [`ROUNDING_LIMIT`] of their magnitude to the rounding.
 //!
 //! # Agreement with other software
 //!
-//! The tests compare [`variance`] with R's `cov.wt()` on normalised weights, which
-//! uses the same divisor, to `1e-14` relative, and [`mean`] and [`variance`] with
+//! The tests compare [`try_variance`] with R's `cov.wt()` on normalised weights,
+//! which uses the same divisor, to `1e-14` relative, and [`try_mean`] and
+//! [`try_variance`] with
 //! the same computation in polars, a `Decimal(38, 15)` sum for the mean and
 //! the float sum of one chunk for the variance, bit for bit, on fixed data.
 //!
@@ -231,6 +232,10 @@ fn guarded_sum(terms: &[f64]) -> Result<f64, Error> {
 /// The weights are a bare column, checked here as [`CaseWeights`] checks
 /// them. `None` where [`try_mean`] returns an error for the same weights,
 /// and when every weight is zero.
+#[deprecated(
+    since = "0.3.0",
+    note = "use try_mean with the weights as CaseWeights, which says why there is no mean"
+)]
 #[must_use]
 pub fn mean(values: &[f64], weights: Option<&[f64]>) -> Option<f64> {
     mean_of(values, weights).ok()
@@ -316,6 +321,10 @@ fn mean_of(values: &[f64], weights: Option<&[f64]>) -> Result<f64, Error> {
 /// The weights are a bare column, checked here as [`CaseWeights`] checks
 /// them; [`try_variance`] takes `CaseWeights`. `None` for the cases in the
 /// module documentation.
+#[deprecated(
+    since = "0.3.0",
+    note = "use try_variance with the weights as CaseWeights, which says why there is no variance"
+)]
 #[must_use]
 pub fn variance(values: &[f64], weights: Option<&[f64]>) -> Option<f64> {
     variance_of(values, weights).ok()
@@ -550,6 +559,7 @@ impl ProbabilityBounds {
 }
 
 #[cfg(test)]
+#[expect(deprecated, reason = "the slice forms keep their results until they are removed")]
 mod tests {
     use super::*;
 
