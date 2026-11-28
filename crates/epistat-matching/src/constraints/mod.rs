@@ -180,7 +180,8 @@ pub(crate) fn sample_sd(values: &[f64]) -> Option<f64> {
 /// What a caliper does when a record does not carry the value.
 ///
 /// It is a choice of the caller, with [`Self::Refuse`] as the default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CaliperMissing {
     /// Refuse the pair. An unverifiable constraint has not been satisfied.
     ///

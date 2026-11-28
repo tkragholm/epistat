@@ -232,6 +232,7 @@ pub mod imputation;
 mod kdtree;
 mod matching;
 pub mod multigroup;
+mod named_constraints;
 pub mod output;
 mod overlap;
 mod role_transition;
@@ -248,7 +249,9 @@ pub mod test_utils;
 pub use test_utils::{date, record, test_outcome};
 
 pub use cohort::{Cohort, CohortBuilder, CohortRow};
+pub use constraints::CaliperMissing;
 pub use epistat_core::Day;
+pub use named_constraints::{Constraint, OnMissing, Rule};
 pub use views::{
     Col, ColumnKind, ExactMissing, Label, LabelColumn, Residence, RiskSetCohort,
     RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder, UnixDays,
