@@ -360,8 +360,8 @@ pub struct FixedEffects {
 #[derive(Clone, Debug)]
 pub struct Demeaned {
     /// The residuals, one per row that enters ([`FixedEffects::rows`]), one
-    /// column per input column.
-    pub columns: epistat_linalg::Mat<f64>,
+    /// column per input column; [`Demeaned::column`] reads one.
+    pub(crate) columns: epistat_linalg::Mat<f64>,
     /// The root mean square `s` of each centred column, as in the criterion.
     pub scale: Vec<f64>,
     /// The iterations each column took.
@@ -369,6 +369,30 @@ pub struct Demeaned {
     /// The coefficients of each column: factor by factor, level by level in
     /// the order of [`FixedEffects::levels`], before normalisation.
     pub(crate) coefficients: Vec<Vec<Vec<f64>>>,
+}
+
+impl Demeaned {
+    /// The residuals of input column `j`, one per row that enters.
+    ///
+    /// # Panics
+    ///
+    /// When `j` is not below [`n_columns`](Self::n_columns).
+    #[must_use]
+    pub fn column(&self, j: usize) -> &[f64] {
+        self.columns.col_as_slice(j)
+    }
+
+    /// The number of demeaned columns.
+    #[must_use]
+    pub fn n_columns(&self) -> usize {
+        self.columns.ncols()
+    }
+
+    /// The number of rows of each column, the rows that enter.
+    #[must_use]
+    pub fn n_rows(&self) -> usize {
+        self.columns.nrows()
+    }
 }
 
 /// The fixed effects of a fit, normalised by the rule of the module

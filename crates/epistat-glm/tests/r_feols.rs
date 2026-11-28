@@ -187,7 +187,7 @@ fn the_criterion_bounds_the_distance_to_the_exact_projection() {
         let m: usize = fe.levels().iter().sum();
         for (j, column) in columns.iter().enumerate() {
             let s = out.scale[j];
-            let r = out.columns.col_as_slice(j);
+            let r = out.column(j);
             let largest_r = r.iter().fold(0.0_f64, |a, &b| a.max(b.abs()));
             let mut gamma2 = 0.0;
             for q in 0..fe.n_factors() {
@@ -250,8 +250,8 @@ fn demeaning_error(case: &Case, fe: &FixedEffects, control: &Absorb) -> f64 {
     let out = fe.demean(&refs, control).unwrap();
     let mut worst = 0.0_f64;
     for j in 0..columns.len() {
-        for k in 0..columns[j].len() {
-            let d = (out.columns[(k, j)] - case.exact_residuals[k][j]).abs() / out.scale[j];
+        for (k, &r) in out.column(j).iter().enumerate().take(columns[j].len()) {
+            let d = (r - case.exact_residuals[k][j]).abs() / out.scale[j];
             worst = worst.max(d);
         }
     }
