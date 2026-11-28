@@ -1646,6 +1646,10 @@ mod tests {
                 .collect();
             let table = VectorTable::from_map(&vectors, dimension);
             let metric = IdMapMahalanobisDistance::new(&table, &inverse);
+            #[expect(
+                clippy::iter_over_hash_type,
+                reason = "each pair is asserted on its own"
+            )]
             for (a, left) in &vectors {
                 for (b, right) in &vectors {
                     let got = metric
