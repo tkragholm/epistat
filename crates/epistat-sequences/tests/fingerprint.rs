@@ -122,10 +122,11 @@ fn fingerprint() -> u64 {
     let mut reference = Vec::new();
     for distance in [
         Distance::Hamming,
-        Distance::DynamicHamming,
-        Distance::OptimalMatching,
+        Distance::dynamic_hamming(),
+        Distance::optimal_matching(),
     ] {
-        let typology = fit_typology(&panel, &weights, settings(distance), Seed(3)).unwrap();
+        let typology =
+            fit_typology(&panel, &weights, &settings(distance.clone()), Seed(3)).unwrap();
         h = attempt(h, &typology.attempt);
         h = h.option_f64(typology.silhouette);
         if distance == Distance::Hamming {
@@ -138,12 +139,12 @@ fn fingerprint() -> u64 {
     for model in NullModel::ALL {
         let drawn = null_sequences(&panel, &weights, model, Seed(19)).unwrap();
         h = drawn.iter().fold(h, |h, &s| h.u64(u64::from(s)));
-        for distance in [Distance::Hamming, Distance::OptimalMatching] {
+        for distance in [Distance::Hamming, Distance::optimal_matching()] {
             let silhouettes = null_silhouettes(
                 &panel,
                 &weights,
                 model,
-                settings(distance),
+                &settings(distance.clone()),
                 Bootstrap::new(5, Seed(23)),
             )
             .unwrap();
@@ -152,13 +153,13 @@ fn fingerprint() -> u64 {
     }
     let mut generator = SplitMix64::new(31);
     let replicate_weights: Vec<f64> = (0..6 * COUNT).map(|_| generator.below(3) as f64).collect();
-    for distance in [Distance::DynamicHamming, Distance::OptimalMatching] {
+    for distance in [Distance::dynamic_hamming(), Distance::optimal_matching()] {
         let agreements = refit_agreements(
             &panel,
             &weights,
             &replicate_weights,
             &reference,
-            settings(distance),
+            &settings(distance.clone()),
             Seed(3),
         )
         .unwrap();

@@ -54,11 +54,11 @@ fn weights_of_a_typology_are_checked() {
     let panel = panel();
     for distance in [
         Distance::Hamming,
-        Distance::DynamicHamming,
-        Distance::OptimalMatching,
+        Distance::dynamic_hamming(),
+        Distance::optimal_matching(),
     ] {
         assert_rejects_bad_input_with_codes("fit_typology", code, |bad| {
-            weights(bad).map(|w| fit_typology(&panel, &w, settings(distance), Seed(1)))
+            weights(bad).map(|w| fit_typology(&panel, &w, &settings(distance.clone()), Seed(1)))
         });
         assert_rejects_bad_input_with_codes("null_silhouettes", code, |bad| {
             weights(bad).map(|w| {
@@ -66,7 +66,7 @@ fn weights_of_a_typology_are_checked() {
                     &panel,
                     &w,
                     NullModel::StateIndependence,
-                    settings(distance),
+                    &settings(distance.clone()),
                     Bootstrap::new(2, Seed(1)),
                 )
             })
@@ -84,7 +84,7 @@ fn weights_of_the_replicate_loops_are_checked() {
                 &w,
                 &WEIGHTS,
                 &LABELS,
-                settings(Distance::Hamming),
+                &settings(Distance::Hamming),
                 Seed(1),
             )
         })

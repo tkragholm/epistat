@@ -105,6 +105,7 @@
 //!    J R Stat Soc Ser A. 2016;179(2):481-511. doi:10.1111/rssa.12125
 #![warn(missing_docs)]
 
+mod costs;
 mod error;
 mod fit;
 pub mod nulls;
@@ -114,6 +115,7 @@ mod restarts;
 pub mod silhouette;
 pub mod validation;
 
+pub use costs::{Costs, OmCosts};
 pub use error::Error;
 
 /// The name of the error before the crates shared one error type.

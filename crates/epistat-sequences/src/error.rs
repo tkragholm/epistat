@@ -47,6 +47,14 @@ pub enum Error {
     /// No sequence has a positive weight, so there is nothing to draw from.
     #[error("no sequence has a positive weight; there is nothing to draw from")]
     NoPositiveWeight,
+    /// `sequences.costs_on_set`: a [`SequenceSet`](crate::SequenceSet) that
+    /// carries a cost table was given to a function that reads its costs from
+    /// the [`Distance`](crate::Distance); give the table as
+    /// `Distance::DynamicHamming { costs: Costs::Given(table) }`.
+    #[error(
+        "the sequence set carries a cost table, which this function does not read; give the costs on the distance"
+    )]
+    CostsOnSet,
     /// A distance name other than `"dhd"`, `"hamming"` and `"om"`.
     #[error("unknown distance {name:?}; choose from \"dhd\", \"hamming\" and \"om\"")]
     UnknownDistance {
@@ -63,6 +71,7 @@ impl Classify for Error {
             | Self::NoRestarts
             | Self::Types { .. }
             | Self::NoPositiveWeight
+            | Self::CostsOnSet
             | Self::UnknownDistance { .. } => ErrorKind::Input,
         }
     }
@@ -74,6 +83,7 @@ impl Classify for Error {
             Self::NoRestarts => "sequences.no_restarts",
             Self::Types { .. } => "sequences.types",
             Self::NoPositiveWeight => "sequences.no_positive_weight",
+            Self::CostsOnSet => "sequences.costs_on_set",
             Self::UnknownDistance { .. } => "sequences.unknown_distance",
         }
     }
@@ -176,6 +186,7 @@ mod tests {
                 Error::NoRestarts,
                 Error::Types { k: 0, sequences: 1 },
                 Error::NoPositiveWeight,
+                Error::CostsOnSet,
                 Error::UnknownDistance {
                     name: String::new(),
                 },

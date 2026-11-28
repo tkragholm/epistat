@@ -191,6 +191,18 @@ impl<'a> SequenceSet<'a> {
         self.alphabet
     }
 
+    /// The position-wise cost table the set carries, `None` for plain
+    /// Hamming distance.
+    #[must_use]
+    pub fn costs(&self) -> Option<&'a [f64]> {
+        self.costs
+    }
+
+    /// Every symbol, sequence after sequence.
+    pub(crate) fn encoded(&self) -> &'a [u8] {
+        self.encoded
+    }
+
     /// The sequence at `index`.
     #[must_use]
     pub fn at(&self, index: usize) -> &[u8] {

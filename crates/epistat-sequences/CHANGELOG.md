@@ -20,10 +20,14 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 - `best_attempt`, `rank_labels` and `weighted_average` are no longer public.
 - The minimum supported Rust version is 1.89.
 - Every seed is an `epistat_core::Seed`, so it cannot be passed where a count is meant: `Restarts::from_seed(Seed(seed), count)`, `Restarts::from_seeds(Vec<Seed>)`, `Restarts::seeds() -> &[Seed]`, and the `seed` arguments of `null_sequences`, `fit_typology` and `refit_agreements`. Wrap an integer as `Seed(20_381)`; the draws are unchanged.
+- `Distance` carries its costs: `Distance::DynamicHamming { costs }` and `Distance::OptimalMatching { costs }`, each `Costs::Derived` (from the weights of each fit, as before) or `Costs::Given`. `Distance::dynamic_hamming()`, `Distance::optimal_matching()` and `Distance::named` give the derived forms. `FitSettings` is no longer `Copy`, and `fit_typology`, `null_silhouettes` and `refit_agreements` take it by reference.
+- `fit_typology`, `null_silhouettes` and `refit_agreements` refuse a set that carries a cost table (`Error::CostsOnSet`, `sequences.costs_on_set`). They read costs from the distance only, and before they dropped the set's table without a word.
 - `Panel` is renamed `SequenceSet`, so that a prelude can hold it beside `epistat_core::Panel`, the person-period key. `Panel` remains as a deprecated alias for one release.
 
 ### Added
 
+- `OmCosts { substitution, indel }` in `f64`, built by `OmCosts::new`, `OmCosts::trate` (TraMineR's `TRATE`, the costs the fits derive) and `OmCosts::constant` (`CONSTANT`); `CondensedMatrix::optimal_matching(&set, &costs)` narrows them to the triangle's `f32` once.
+- `SequenceSet::costs()` returns the set's cost table.
 - `fit_typology(panel, weights, settings, seed)` derives the costs, fits and scores in one call and returns a `Typology` with the `Attempt` and the silhouette.
 - `Error` implements `Classify`, with kinds and stable `sequences.*` codes.
 
