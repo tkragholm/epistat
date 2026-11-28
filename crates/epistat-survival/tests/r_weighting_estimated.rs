@@ -323,9 +323,9 @@ fn run(reference: &Reference, c: &Case) -> Output {
                 .collect()
         };
         Output {
-            estimate: fit.coefficients.clone(),
+            estimate: fit.coefficients.iter().map(|c| c.unwrap()).collect(),
             adjusted: flat(&fit.covariance),
-            known: flat(&fit.robust_covariance),
+            known: flat(&fit.known_weights_covariance),
             weights,
         }
     }

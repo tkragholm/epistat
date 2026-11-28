@@ -315,7 +315,11 @@ fn variances_match_the_jackknife_of_refits() {
         let mut worst = [0.0f64; 3];
         for (slot, (mine, theirs, plain)) in [
             (flat(&fit.covariance), &c.covariance, &c.covariance_plain),
-            (flat(&fit.robust_covariance), &c.known, &c.known_plain),
+            (
+                flat(&fit.known_weights_covariance),
+                &c.known,
+                &c.known_plain,
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -341,13 +345,14 @@ fn variances_match_the_jackknife_of_refits() {
         }
         for i in 0..m {
             let tol = 16.0 * omega * (n * c.known[i][i]).sqrt() + 64.0 * rows as f64 * EPS;
-            let dev = (fit.coefficients[i] - c.estimate[i]).abs() / tol;
+            let dev = (fit.coefficients[i].unwrap() - c.estimate[i]).abs() / tol;
             assert!(dev <= 1.0, "{} estimate {i}", c.name);
             worst[2] = worst[2].max(dev);
         }
         let differs = (0..m).any(|i| {
-            (fit.covariance.get(i, i).unwrap() - fit.robust_covariance.get(i, i).unwrap()).abs()
-                > 1e-6 * fit.robust_covariance.get(i, i).unwrap()
+            (fit.covariance.get(i, i).unwrap() - fit.known_weights_covariance.get(i, i).unwrap())
+                .abs()
+                > 1e-6 * fit.known_weights_covariance.get(i, i).unwrap()
         });
         assert!(
             differs,

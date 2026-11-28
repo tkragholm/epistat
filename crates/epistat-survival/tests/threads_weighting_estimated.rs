@@ -161,9 +161,14 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
             ];
             for est in &cox_cases {
                 let fit = wcox::fit(&plain, x_out.as_ref(), &cox_opts, est).unwrap();
-                out.extend(&fit.coefficients);
+                out.extend(fit.coefficients.iter().map(|c| c.unwrap()));
                 out.extend(fit.covariance.as_slice().iter().map(|v| v.unwrap()));
-                out.extend(fit.robust_covariance.as_slice().iter().map(|v| v.unwrap()));
+                out.extend(
+                    fit.known_weights_covariance
+                        .as_slice()
+                        .iter()
+                        .map(|v| v.unwrap()),
+                );
             }
             let km_cases = [
                 Weights {

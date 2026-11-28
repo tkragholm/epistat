@@ -373,7 +373,7 @@ fn cox_variances_match_finite_differences_of_refits() {
             .sum();
         let rel = 16.0 * (bound * big_x + omega) + 16.0 * n as f64 * EPS;
         for j in 0..p {
-            let d = (fit.coefficients[j] - c.coefficients[j]).abs()
+            let d = (fit.coefficients[j].unwrap() - c.coefficients[j]).abs()
                 / (bound * c.coefficients[j].abs().max(1.0)
                     + 2.0 * omega * c.coefficients[j].abs());
             assert!(d <= 1.0, "{} coefficient {j}", c.estimand);
@@ -382,7 +382,7 @@ fn cox_variances_match_finite_differences_of_refits() {
         for (mine, theirs, plain, slot) in [
             (&fit.covariance, &c.covariance, &c.covariance_plain, 0),
             (
-                &fit.robust_covariance,
+                &fit.known_weights_covariance,
                 &c.robust_covariance,
                 &c.robust_covariance_plain,
                 1,
@@ -408,7 +408,7 @@ fn cox_variances_match_finite_differences_of_refits() {
                 }
             }
         }
-        assert_ne!(fit.covariance, fit.robust_covariance);
+        assert_ne!(fit.covariance, fit.known_weights_covariance);
         println!(
             "{}: worst deviation in tolerances: adjusted {:.3e}, robust {:.3e}",
             c.estimand, worst.0, worst.1

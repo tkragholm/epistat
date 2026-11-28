@@ -249,14 +249,18 @@ fn fit_iptw(
             .collect()
     };
     let covariance = flat(&stacked, k, p);
-    let robust_covariance = flat(&ignoring, 0, p);
-    let se = |c: &[f64]| (0..p).map(|i| c[i * p + i].max(0.0).sqrt()).collect();
+    let known_weights_covariance = flat(&ignoring, 0, p);
+    let se = |c: &[f64]| {
+        (0..p)
+            .map(|i| Some(c[i * p + i]).filter(|v| *v >= 0.0).map(f64::sqrt))
+            .collect()
+    };
     Ok(EstimatedCox {
-        coefficients,
+        coefficients: coefficients.iter().copied().map(Some).collect(),
         se: se(&covariance),
-        robust_se: se(&robust_covariance),
+        known_weights_se: se(&known_weights_covariance),
         covariance: covariance::from_values(p, &covariance)?,
-        robust_covariance: covariance::from_values(p, &robust_covariance)?,
+        known_weights_covariance: covariance::from_values(p, &known_weights_covariance)?,
         weight_covariance: Some(covariance::from_values(k, &flat(&stacked, 0, k))?),
         n_units,
         fit: model,
@@ -269,17 +273,18 @@ fn fit_iptw(
 pub struct EstimatedCox {
     /// The weighted fit of [`crate::cox::fit`].
     pub fit: CoxModelFit,
-    /// The coefficients.
-    pub coefficients: Vec<f64>,
+    /// The coefficients, every one defined: an aliased column is an error.
+    pub coefficients: Vec<Option<f64>>,
     /// The covariance of the coefficients that accounts for the estimation of
-    /// every model of the weights, `p` by `p`.
+    /// every model of the weights, `p` by `p`. This is the variance to report.
     pub covariance: Covariance,
-    /// The standard errors from `covariance`.
-    pub se: Vec<f64>,
-    /// The covariance that takes the weights as known, over the same units.
-    pub robust_covariance: Covariance,
-    /// The standard errors from `robust_covariance`.
-    pub robust_se: Vec<f64>,
+    /// The standard errors from `covariance`, `None` for a negative variance.
+    pub se: Vec<Option<f64>>,
+    /// The covariance that takes the weights as known, over the same units:
+    /// the sandwich of the weighted Cox fit alone, which is smaller.
+    pub known_weights_covariance: Covariance,
+    /// The standard errors from `known_weights_covariance`.
+    pub known_weights_se: Vec<Option<f64>>,
     /// For propensity weights alone, the covariance of the parameters of the
     /// weights from the stacked sandwich: the propensity coefficients, then
     /// the marginal probability of treatment for stabilised weights.
@@ -359,14 +364,18 @@ fn fit_general(
             .collect()
     };
     let covariance = flat(&adjusted);
-    let robust_covariance = flat(&ignoring);
-    let se = |c: &[f64]| (0..p).map(|i| c[i * p + i].max(0.0).sqrt()).collect();
+    let known_weights_covariance = flat(&ignoring);
+    let se = |c: &[f64]| {
+        (0..p)
+            .map(|i| Some(c[i * p + i]).filter(|v| *v >= 0.0).map(f64::sqrt))
+            .collect()
+    };
     Ok(EstimatedCox {
-        coefficients,
+        coefficients: coefficients.iter().copied().map(Some).collect(),
         se: se(&covariance),
-        robust_se: se(&robust_covariance),
+        known_weights_se: se(&known_weights_covariance),
         covariance: covariance::from_values(p, &covariance)?,
-        robust_covariance: covariance::from_values(p, &robust_covariance)?,
+        known_weights_covariance: covariance::from_values(p, &known_weights_covariance)?,
         weight_covariance: None,
         n_units: prepared.n_units,
         fit: model,

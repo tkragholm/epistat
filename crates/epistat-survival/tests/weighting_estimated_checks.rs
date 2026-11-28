@@ -304,7 +304,7 @@ fn propensity_weights_alone_give_the_propensity_only_variance() {
         assert_eq!(old.coefficients, new.coefficients);
         for (a, b) in [
             (&old.covariance, &new.covariance),
-            (&old.robust_covariance, &new.robust_covariance),
+            (&old.known_weights_covariance, &new.known_weights_covariance),
         ] {
             for (u, v) in a.as_slice().iter().zip(b.as_slice()) {
                 let scale = old

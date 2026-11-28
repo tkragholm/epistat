@@ -359,11 +359,11 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
     let rel = 16.0 * (bound * big_x + omega) + 16.0 * rows as f64 * EPS;
     let mut worst = (0.0f64, 0.0f64);
     for j in 0..p {
-        let d = (fit.coefficients[j] - c.coefficients[j]).abs()
+        let d = (fit.coefficients[j].unwrap() - c.coefficients[j]).abs()
             / (bound * c.coefficients[j].abs().max(1.0) + 2.0 * omega * c.coefficients[j].abs());
         assert!(
             d <= 1.0,
-            "{} coefficient {j}: {} against {}",
+            "{} coefficient {j}: {:?} against {}",
             c.name,
             fit.coefficients[j],
             c.coefficients[j]
@@ -388,7 +388,7 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
             0,
         ),
         (
-            &fit.robust_covariance,
+            &fit.known_weights_covariance,
             &c.robust_covariance,
             &c.robust_covariance_plain,
             "robust",
@@ -457,7 +457,7 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
         c.name, worst.0, worst.1
     );
     // The adjustment is not the identity: the adjusted and the robust variance differ.
-    assert_ne!(fit.covariance, fit.robust_covariance);
+    assert_ne!(fit.covariance, fit.known_weights_covariance);
     worst
 }
 

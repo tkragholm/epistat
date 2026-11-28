@@ -101,3 +101,18 @@ fn a_fit_passed_back_is_checked_against_its_data_and_design() {
     let martingale = ResidualOptions::new(CoxResidualKind::Martingale, CoxOptions::default());
     assert!(residuals(&data, x.as_ref(), &model, &martingale).is_ok());
 }
+
+#[test]
+fn a_survreg_fit_reports_log_time_ratios_without_the_scale() {
+    use epistat_survival::survreg::{SurvregOptions, fit as survreg};
+    let data = SurvData::builder(&STOP, &STATUS).build().unwrap();
+    let x = Mat::from_fn(12, 2, |i, j| if j == 0 { 1.0 } else { X[i] });
+    let model = survreg(&data, x.as_ref(), &SurvregOptions::default()).unwrap();
+    let table = model.tidy().unwrap();
+    assert_eq!(table.effect(), EffectScale::LogTimeRatio);
+    assert_eq!(table.len(), 2);
+    assert_eq!(
+        table.term(1).and_then(|t| t.estimate).map(|e| e.estimate),
+        model.coefficients[1]
+    );
+}

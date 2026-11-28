@@ -193,6 +193,7 @@ pub mod survcheck;
 pub mod survdiff;
 pub mod survfit;
 pub mod survreg;
+mod tidy;
 pub mod timefix;
 pub mod tmerge;
 pub mod weighting;
