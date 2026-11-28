@@ -509,12 +509,18 @@ pub use types::{
 )]
 pub use spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
 
-/// The estimand of the matchers, the weights, the balance statistics and the
-/// effect estimates is [`epistat_core::Estimand`]. A method refuses an
-/// estimand it does not target with [`Error::UnsupportedEstimand`].
-#[doc(hidden)]
-#[deprecated(note = "use epistat_core::Estimand; removed in 0.4.0")]
-pub type Estimand = epistat_core::Estimand;
+// The types of other epistat crates that the public items name, so a
+// caller needs no second dependency, and no second version of one. Wrapped
+// errors keep their crate's name.
+pub use epistat_core::{
+    Bootstrap, CaseWeights, Classify, ErrorKind, Estimand, InputError, Interval, Level, Panel,
+};
+pub use epistat_epi::Error as EpiError;
+pub use epistat_glm::{Error as GlmError, Multinom};
+pub use epistat_inference::{Error as InferenceError, pooling::Pooled};
+pub use epistat_optim::Error as OptimError;
+pub use epistat_register::residence::Spells;
+pub use epistat_stats::{Error as StatsError, cluster::KMeansAlgorithm};
 
 /// The two eCDF distance statistics of `case_values` against `control_values`, for benchmarks. `None` when either slice is empty.
 #[cfg(feature = "bench-internals")]
