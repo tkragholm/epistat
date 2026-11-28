@@ -351,11 +351,12 @@ fn imputed_values_are_valid_for_their_column() {
     }
     assert_eq!(imputed.chain_mean[0].len(), 0);
     // Completed data hold the observed values where they exist.
-    let done = imputed.completed(&data, 2).unwrap();
+    assert_eq!(imputed.data(), &data);
+    let done = imputed.completed(2).unwrap();
     for i in (0..n).filter(|&i| !masks[1][i]) {
         assert_eq!(done[1][i], income[i]);
     }
-    assert!(imputed.completed(&data, 5).is_err());
+    assert!(imputed.completed(5).is_err());
 }
 
 #[test]
@@ -398,7 +399,7 @@ fn passive_columns_follow_the_columns_they_are_computed_from() {
     )
     .unwrap();
     for s in 0..3 {
-        let c = imputed.completed(&data, s).unwrap();
+        let c = imputed.completed(s).unwrap();
         for (i, ((p, a), b)) in c[2].iter().zip(&c[0]).zip(&c[1]).enumerate() {
             assert_eq!(*p, a * b, "set {s} row {i}");
         }
@@ -543,21 +544,21 @@ fn pooling_the_completed_sets_is_rubins_rule() {
         let var = c[0].iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
         Ok((mean, var / n))
     };
-    let pooled = imputed.pool(&data, Some(149.0), analysis).unwrap();
+    let pooled = imputed.pool(Some(149.0), analysis).unwrap();
     let (mut q, mut u) = (vec![], vec![]);
     for s in 0..OPTIONS.m {
-        let (a, b) = analysis(&imputed.completed(&data, s).unwrap()).unwrap();
+        let (a, b) = analysis(&imputed.completed(s).unwrap()).unwrap();
         q.push(a);
         u.push(b);
     }
     assert_eq!(pooled, rubin(&q, &u, Some(149.0)).unwrap());
     let failing = |_: &[Vec<f64>]| -> Result<(f64, f64), std::fmt::Error> { Err(std::fmt::Error) };
     assert!(matches!(
-        imputed.pool(&data, None, failing),
+        imputed.pool(None, failing),
         Err(Error::Analysis { set: 0, .. })
     ));
     let vector = imputed
-        .pool_vector(&data, 1, |c| {
+        .pool_vector(1, |c| {
             let (a, b) = analysis(c)?;
             Ok::<_, std::convert::Infallible>((vec![a], vec![b]))
         })

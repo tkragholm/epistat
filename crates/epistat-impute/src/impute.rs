@@ -17,8 +17,10 @@ use crate::spec::{ImputeOptions, ImputeSpec, MatchType, Method};
 /// chains and what the imputation had to repair.
 ///
 /// Only the imputed cells are stored, as `mids$imp` of `mice` does, not `m`
-/// copies of the data. [`completed`](Imputed::completed) builds a completed
-/// data set.
+/// copies of the data. The result keeps the data it was imputed from, shared
+/// and not copied, so [`completed`](Imputed::completed) builds a completed
+/// data set and [`pool`](Imputed::pool) analyses them without being handed
+/// the data again.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Imputed {
@@ -44,6 +46,16 @@ pub struct Imputed {
     pub n_aliased_dropped: usize,
     /// The number of regressions that had the rows of `mice:::augment` added.
     pub n_augmented: usize,
+    /// The data that were imputed.
+    data: Incomplete,
+}
+
+impl Imputed {
+    /// The data that were imputed, with their missing cells.
+    #[must_use]
+    pub const fn data(&self) -> &Incomplete {
+        &self.data
+    }
 }
 
 struct Context<'a> {
@@ -205,6 +217,7 @@ pub fn impute(
         chain_variance,
         n_aliased_dropped: aliased,
         n_augmented: augmented,
+        data: data.clone(),
     })
 }
 

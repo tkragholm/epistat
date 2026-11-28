@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use epistat_core::{InputError, check};
 
 use crate::error::{Error, Result, length};
@@ -123,8 +125,20 @@ impl Column {
 }
 
 /// Columns of equal length and, for each, the cells that are missing.
+///
+/// The columns are shared, not copied, by a clone, so the [`Imputed`]
+/// result of [`impute`] keeps the data it was made from at the cost of a
+/// reference count.
+///
+/// [`Imputed`]: crate::Imputed
+/// [`impute`]: crate::impute
 #[derive(Clone, Debug, PartialEq)]
 pub struct Incomplete {
+    parts: Arc<Parts>,
+}
+
+#[derive(Debug, PartialEq)]
+struct Parts {
     columns: Vec<Column>,
     missing: Vec<Mask>,
     rows: usize,
@@ -179,31 +193,33 @@ impl Incomplete {
             }
         }
         Ok(Self {
-            missing: missing
-                .iter()
-                .map(|flags| Mask::from_flags(flags))
-                .collect(),
-            columns,
-            rows,
+            parts: Arc::new(Parts {
+                missing: missing
+                    .iter()
+                    .map(|flags| Mask::from_flags(flags))
+                    .collect(),
+                columns,
+                rows,
+            }),
         })
     }
 
     /// The number of rows.
     #[must_use]
-    pub const fn rows(&self) -> usize {
-        self.rows
+    pub fn rows(&self) -> usize {
+        self.parts.rows
     }
 
     /// The number of columns.
     #[must_use]
-    pub const fn n_columns(&self) -> usize {
-        self.columns.len()
+    pub fn n_columns(&self) -> usize {
+        self.parts.columns.len()
     }
 
     /// The columns.
     #[must_use]
     pub fn columns(&self) -> &[Column] {
-        &self.columns
+        &self.parts.columns
     }
 
     /// The mask of the missing cells of column `column`.
@@ -213,6 +229,6 @@ impl Incomplete {
     /// If `column` is out of range.
     #[must_use]
     pub fn missing(&self, column: usize) -> &Mask {
-        &self.missing[column]
+        &self.parts.missing[column]
     }
 }

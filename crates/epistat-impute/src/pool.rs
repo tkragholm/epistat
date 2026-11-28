@@ -3,27 +3,25 @@ use epistat_inference::Error as InferenceError;
 use epistat_inference::pooling::{Pooled, PooledVector, rubin, rubin_vector};
 use epistat_linalg::{Mat, MatRef};
 
-use crate::data::Incomplete;
 use epistat_core::InputError;
 
-use crate::error::{Error, Result, length};
+use crate::error::{Error, Result};
 use crate::impute::Imputed;
 
 impl Imputed {
     /// The completed data of set `set`: every column as numbers (a binary or
-    /// categorical value as its code), observed values from `data` and
-    /// missing cells from the imputation.
+    /// categorical value as its code), observed values from the data that
+    /// were imputed and missing cells from the imputation.
     ///
     /// # Errors
     ///
     /// [`Error::Input`] when `set` is not below the number of data sets
-    /// ([`InputError::NotBelow`]) or `data` does not have the columns and
-    /// rows of the data that were imputed ([`InputError::Length`]).
+    /// ([`InputError::NotBelow`]).
     #[expect(
         clippy::cast_precision_loss,
         reason = "the set number is reported, not computed with"
     )]
-    pub fn completed(&self, data: &Incomplete, set: usize) -> Result<Vec<Vec<f64>>> {
+    pub fn completed(&self, set: usize) -> Result<Vec<Vec<f64>>> {
         if set >= self.m {
             return Err(InputError::NotBelow {
                 what: "set",
@@ -32,19 +30,7 @@ impl Imputed {
             }
             .into());
         }
-        length("columns", self.values.len(), data.n_columns())?;
-        for (j, rows) in self.missing_rows.iter().enumerate() {
-            if rows.last().is_some_and(|&row| row >= data.rows())
-                || rows.len() != data.missing(j).count()
-            {
-                return Err(InputError::Length {
-                    what: "missing",
-                    expected: rows.len(),
-                    found: data.missing(j).count(),
-                }
-                .into());
-            }
-        }
+        let data = self.data();
         Ok((0..data.n_columns())
             .map(|j| {
                 let mut column: Vec<f64> = (0..data.rows())
@@ -70,7 +56,6 @@ impl Imputed {
     /// [`rubin`](epistat_inference::pooling::rubin).
     pub fn pool<E>(
         &self,
-        data: &Incomplete,
         dfcom: Option<f64>,
         analysis: impl Fn(&[Vec<f64>]) -> std::result::Result<(f64, f64), E>,
     ) -> Result<Pooled>
@@ -79,7 +64,7 @@ impl Imputed {
     {
         let (mut estimates, mut variances) = (Vec::new(), Vec::new());
         for set in 0..self.m {
-            let completed = self.completed(data, set)?;
+            let completed = self.completed(set)?;
             let (q, u) = analysis(&completed).map_err(|e| Error::Analysis {
                 set,
                 source: e.into(),
@@ -99,7 +84,6 @@ impl Imputed {
     /// As [`pool`](Self::pool).
     pub fn pool_vector<E>(
         &self,
-        data: &Incomplete,
         k: usize,
         analysis: impl Fn(&[Vec<f64>]) -> std::result::Result<(Vec<f64>, Vec<f64>), E>,
     ) -> Result<PooledVector>
@@ -108,7 +92,7 @@ impl Imputed {
     {
         let (mut estimates, mut covariances) = (Vec::new(), Vec::new());
         for set in 0..self.m {
-            let completed = self.completed(data, set)?;
+            let completed = self.completed(set)?;
             let (q, u) = analysis(&completed).map_err(|e| Error::Analysis {
                 set,
                 source: e.into(),

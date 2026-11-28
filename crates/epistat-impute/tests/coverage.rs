@@ -108,7 +108,7 @@ fn linear_study(study: usize, method: &Method) -> (f64, bool) {
     )
     .unwrap();
     let pooled = imputed
-        .pool(&data, Some(dfcom_residual(n, 3)), |c| {
+        .pool(Some(dfcom_residual(n, 3)), |c| {
             let (coef, var) = common::lm(&[&c[0], &c[1]], &c[2]);
             Ok::<_, std::convert::Infallible>((coef[1], var[1]))
         })
@@ -234,7 +234,7 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
     .unwrap();
     let events = status.iter().filter(|&&s| s == 1).count();
     let pooled = imputed
-        .pool(&data, Some(dfcom_events(events, 2)), |c| {
+        .pool(Some(dfcom_events(events, 2)), |c| {
             let surv = SurvData::builder(&time, &status).build()?;
             let x = Mat::from_fn(n, 2, |i, j| c[j][i]);
             let model = fit(&surv, x.as_ref(), &CoxOptions::default())?;

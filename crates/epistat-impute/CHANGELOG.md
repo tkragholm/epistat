@@ -10,6 +10,7 @@ First release of `epistat-impute`: multiple imputation by chained equations as R
 - A predictor list per column, a visit order, and counts of the repairs made: predictors dropped for collinearity and fits that needed augmentation.
 - `nelson_aalen` with `Ties`: the Nelson-Aalen cumulative hazard at each person's own time, with `mice`'s tie rule or the textbook one, for use with the event indicator as predictors of an incomplete covariate (White and Royston).
 - A trace of the mean and variance of the imputed cells by iteration.
+- `Imputed` keeps the data it was imputed from, shared and not copied (`Imputed::data`), so `Imputed::completed(set)` and the pooling take no data argument and cannot be handed another data set of the same shape.
 - `Imputed::pool` and `pool_vector`: the completed data sets are analysed by a closure and pooled by Rubin's rules through `epistat-inference::pooling`, for a scalar or a vector.
 - Every draw comes from an `epistat-rng` stream seeded by chain, iteration, column and row, so the imputed values are the same on any number of threads.
 - `Error`, the one error of the crate, with the shared `InputError` for invalid input and a stable code for every variant through `Classify`.
