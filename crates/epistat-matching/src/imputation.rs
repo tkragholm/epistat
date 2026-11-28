@@ -47,7 +47,12 @@
 //! 3. Rubin DB. Multiple Imputation for Nonresponse in Surveys. New York:
 //!    Wiley; 1987.
 
-use crate::Error;
+#![expect(
+    deprecated,
+    reason = "the engine's path of matching after imputation works on the deprecated tables for one more release"
+)]
+
+use crate::{Error, Matched};
 use std::sync::Arc;
 
 use rayon::prelude::*;
@@ -58,10 +63,6 @@ use crate::constraints::ConstraintGroup;
 use crate::effects::{
     Effect, EffectEstimates, EffectSpec, MatchedSample, UnitData, estimate_effects,
 };
-#[expect(
-    deprecated,
-    reason = "matching after imputation runs on estimate_propensity_and_match until it takes the door's options"
-)]
 use crate::matching::{
     CovariateRecord, DistanceConfig, MatchingRecord, PropensityMatchedOutcome,
     PropensityScoreConfig, ScoreTable, SelectionStrategy, StandardMatchRequest,
@@ -71,6 +72,11 @@ use crate::output::{MatchDataOptions, Units, match_data};
 use crate::types::{MatchRatio, MatchingCriteria};
 
 /// How the imputed data sets are combined in matching.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "match each set with treatment::match_groups, as imputation::pooled_from_matched describes; removed in 0.4.0"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImputationApproach {
     /// Match each data set on its own propensity score.
@@ -81,6 +87,11 @@ pub enum ImputationApproach {
 
 /// One completed data set: the cases and the controls with imputed
 /// covariates.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "match each set with treatment::match_groups, as imputation::pooled_from_matched describes; removed in 0.4.0"
+)]
 #[derive(Debug)]
 pub struct ImputedSet<'a, R> {
     /// The cases, the treated units for the effect in the treated.
@@ -98,6 +109,11 @@ impl<R> Clone for ImputedSet<'_, R> {
 impl<R> Copy for ImputedSet<'_, R> {}
 
 /// The matches of the imputed data sets.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "match each set with treatment::match_groups, as imputation::pooled_from_matched describes; removed in 0.4.0"
+)]
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ImputedMatches {
@@ -117,9 +133,10 @@ pub struct ImputedMatches {
 /// # Errors
 ///
 /// See [`Error`].
-#[expect(
-    deprecated,
-    reason = "matching after imputation runs on estimate_propensity_and_match until it takes the door's options"
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "match each set with treatment::match_groups, as imputation::pooled_from_matched describes; removed in 0.4.0"
 )]
 pub fn match_imputed<R, S, G>(
     sets: &[ImputedSet<'_, R>],
@@ -357,6 +374,56 @@ pub fn pool_effects(
     })
 }
 
+/// Estimates the effect in every matched data set and pools it, from the
+/// matches of the door.
+///
+/// `matched` holds the match of each completed data set, as
+/// [`treatment::match_groups`](crate::treatment::match_groups) gives it for
+/// that set, and `data` the treatment, the outcome and the covariates of the
+/// same set, in its row order. Each set's sample is
+/// [`MatchedSample::from_matched`], its effect [`estimate_effects`] with
+/// `spec`, and the effects are pooled as [`pool_effects`] pools them with
+/// the complete-data degrees of freedom `df`.
+///
+/// Matching within each set is one call of the door per set. Matching
+/// across the sets is the door with the averaged score: match each set
+/// once, average [`Matched::distance`] over the sets, add the average to
+/// every set as a numeric column and match each set again with
+/// [`treatment::Distance::Score`](crate::treatment::Distance::Score) on it.
+///
+/// # Errors
+///
+/// [`Error::TooFewSets`] for fewer than two sets, [`Error::Input`] when
+/// `data` has another number of sets than `matched`, and those of
+/// [`MatchedSample::from_matched`], [`estimate_effects`] and
+/// [`pool_effects`].
+pub fn pooled_from_matched(
+    matched: &[Matched],
+    data: &[UnitData],
+    spec: &EffectSpec,
+    df: CompleteDataDf,
+) -> Result<ImputedEffects, Error> {
+    if matched.len() < 2 {
+        return Err(Error::TooFewSets {
+            found: matched.len(),
+        });
+    }
+    if data.len() != matched.len() {
+        return Err(Error::length("data", matched.len(), data.len()));
+    }
+    let per_set = in_set_order(
+        matched
+            .par_iter()
+            .zip(data)
+            .map(|(matched, units)| {
+                estimate_effects(&MatchedSample::from_matched(matched, units)?, spec)
+            })
+            .collect(),
+    )?;
+    let pooled = pool_effects(&per_set, df)?;
+    Ok(ImputedEffects { per_set, pooled })
+}
+
 /// Estimates the effect in every matched data set and pools it.
 ///
 /// `data` holds the treatment, outcome and covariates of each set, which may
@@ -366,6 +433,11 @@ pub fn pool_effects(
 /// # Errors
 ///
 /// See [`Error`].
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use imputation::pooled_from_matched; removed in 0.4.0"
+)]
 pub fn estimate_pooled<R: MatchingRecord>(
     sets: &[ImputedSet<'_, R>],
     matches: &ImputedMatches,

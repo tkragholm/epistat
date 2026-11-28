@@ -14,9 +14,9 @@
 //! # Algorithm
 //!
 //! Units are numbered by their position in the data, and each output is built
-//! by one pass over the pairs. A row of the match matrix is an case, in the
+//! by one pass over the pairs. A row of the match matrix is a case, in the
 //! order of the units, with its controls in the order they were assigned. In
-//! the long shape an case row weighs 1 and a control row weighs the
+//! the long shape a case row weighs 1 and a control row weighs the
 //! reciprocal of the number of controls its case got. Weights are rescaled to
 //! a mean of 1 in each group when the options ask for it, as `normalize = TRUE`
 //! does in `matchit()`. No random number is drawn.
@@ -46,6 +46,11 @@ use std::collections::{HashMap, HashSet};
 ///
 /// The cases are the focal group of the match, the treated units for the
 /// effect in the treated.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use the views, TreatmentData or RiskSetCohort, whose results name units by row; removed in 0.4.0"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Units {
     ids: Vec<String>,
@@ -54,7 +59,7 @@ pub struct Units {
 }
 
 impl Units {
-    /// The units, in the order of the data, and whether each is an case.
+    /// The units, in the order of the data, and whether each is a case.
     ///
     /// # Errors
     ///
@@ -117,7 +122,7 @@ impl Units {
         &self.ids
     }
 
-    /// Whether each unit is an case, in input order.
+    /// Whether each unit is a case, in input order.
     #[must_use]
     pub fn case_flags(&self) -> &[bool] {
         &self.anchor
@@ -192,16 +197,17 @@ impl MatchMatrix {
 
 /// The match matrix of an outcome.
 ///
-/// Every case has a row, in the order of `units`. An case that found no
+/// Every case has a row, in the order of `units`. A case that found no
 /// control has a row of `None`, as `match.matrix` has a row of `NA`. The
 /// matrix has `ratio` columns, as MatchIt's has, or as many as the most any
 /// case got when that is more.
 ///
 /// # Errors
 ///
-/// [`Error::UnknownCase`] when a pair's case is not an case in
+/// [`Error::UnknownCase`] when a pair's case is not a case in
 /// `units`.
-#[deprecated(since = "0.3.0", note = "use Matched::match_matrix")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::match_matrix; removed in 0.4.0")]
 pub fn match_matrix(
     outcome: &MatchOutcome,
     units: &Units,
@@ -239,6 +245,8 @@ pub fn match_matrix(
 }
 
 /// MatchIt's `get_matches()`: one row per unit per pair.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::long_table; removed in 0.4.0")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct LongMatches {
     /// The unit of each row.
@@ -271,7 +279,7 @@ impl LongMatches {
 /// Each case with controls is a pair, numbered from 1 in the order of
 /// `units`. A pair has one row for the case and one for each of its controls,
 /// the case first. Pairs follow in order of their number. With
-/// `include_unmatched`, an case without controls follows the pairs with no
+/// `include_unmatched`, a case without controls follows the pairs with no
 /// pair number and weight 0, where MatchIt leaves it out.
 ///
 /// The controls of a pair are in the order MatchIt's `get_matches()` lists
@@ -281,7 +289,7 @@ impl LongMatches {
 /// replacement a control that an earlier pair used comes before one that is
 /// new to this pair.
 ///
-/// An case row weighs 1 and a control row its pair weight, the reciprocal of
+/// A case row weighs 1 and a control row its pair weight, the reciprocal of
 /// the number of controls its case got. These are the weights of
 /// `get_matches()` without rescaling. With replacement a control has a row in
 /// each pair it is in.
@@ -300,6 +308,8 @@ impl LongMatches {
 /// pair names a unit that is not in `units` in that role, and
 /// [`Error::NoFixedRoles`] when `include_unmatched` is set for units with
 /// no fixed roles.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::long_table; removed in 0.4.0")]
 pub fn get_matches(
     outcome: &MatchOutcome,
     units: &Units,
@@ -365,7 +375,7 @@ struct PairLayout {
     /// The pairs as (case position, control position), in the order of the
     /// outcome.
     pairs: Vec<(usize, usize)>,
-    /// The number of pairs of each unit as an case.
+    /// The number of pairs of each unit as a case.
     count: Vec<usize>,
     /// The controls of the case at position `p` are
     /// `controls[start[p]..start[p + 1]]`, in the order of the pairs.
@@ -440,6 +450,11 @@ impl PairLayout {
 }
 
 /// What [`match_data`] puts in the table.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use Matched::unit_table, whose weights need no options; removed in 0.4.0"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MatchDataOptions {
     /// The weighting. The default is the weighting of the effect in the
@@ -470,11 +485,13 @@ impl Default for MatchDataOptions {
 
 /// MatchIt's `match_data()`: the units with their weight and subclass, in the
 /// order of the data.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchData {
     /// The unit of each row.
     pub id: Vec<String>,
-    /// Whether the unit is an case or a control.
+    /// Whether the unit is a case or a control.
     pub role: Vec<UnitRole>,
     /// The weight of the unit.
     pub weight: Vec<f64>,
@@ -507,6 +524,8 @@ impl MatchData {
 ///
 /// [`Error::UnknownCase`] or [`Error::UnknownControl`] when a
 /// pair names a unit that is not in `units` in that role.
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
 pub fn match_data(
     outcome: &MatchOutcome,
     units: &Units,
@@ -642,7 +661,8 @@ fn check_column(column: &'static str, units: &Units, length: usize) -> Result<()
 /// [`Error::ColumnLength`] when a column is not as long as `units`,
 /// [`Error::InvalidWeight`] for a weight that is NaN, infinite or
 /// negative, and [`Error::NoFixedRoles`] for units with no fixed group.
-#[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
 pub fn match_data_from_weights(
     weights: &[f64],
     pair: &[Option<usize>],
@@ -725,7 +745,8 @@ pub fn match_data_from_weights(
 /// [`Error::InvalidWeight`] for a selected unit whose weight is NaN,
 /// infinite or negative, and [`Error::NoFixedRoles`] for units with no
 /// fixed group.
-#[deprecated(since = "0.3.0", note = "use Matched::long_table")]
+#[doc(hidden)]
+#[deprecated(since = "0.3.0", note = "use Matched::long_table; removed in 0.4.0")]
 pub fn get_matches_from_pairs(
     pair: &[Option<usize>],
     weights: &[f64],
@@ -818,9 +839,10 @@ fn sorted_pairs<'a, V>(entries: impl Iterator<Item = (&'a str, V)>) -> (Vec<&'a 
 impl SubclassedUnits {
     /// The subclass of each kept unit, sorted by id.
     #[must_use]
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "use Matched::unit_table, whose subclass column holds the assignments"
+        note = "use Matched::unit_table, whose subclass column holds the assignments; removed in 0.4.0"
     )]
     pub fn assignments_sorted(&self) -> (Vec<&str>, Vec<usize>) {
         sorted_pairs(self.assignments())
@@ -829,7 +851,8 @@ impl SubclassedUnits {
     /// The weights of the kept units for an estimand, sorted by id, or `None`
     /// for an estimand other than the ATT, the ATC and the ATE.
     #[must_use]
-    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
     pub fn weights_sorted(&self, estimand: Estimand) -> Option<(Vec<&str>, Vec<f64>)> {
         if !has_subclass_weights(estimand) {
             return None;
@@ -844,21 +867,24 @@ impl SubclassedUnits {
 
     /// The weights for the effect in the cases, sorted by id.
     #[must_use]
-    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
     pub fn att_weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
         self.weights_sorted(Estimand::Att).unwrap_or_default()
     }
 
     /// The weights for the effect in the controls, sorted by id.
     #[must_use]
-    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
     pub fn atc_weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
         self.weights_sorted(Estimand::Atc).unwrap_or_default()
     }
 
     /// The weights for the effect in the whole population, sorted by id.
     #[must_use]
-    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
     pub fn ate_weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
         self.weights_sorted(Estimand::Ate).unwrap_or_default()
     }
@@ -895,6 +921,8 @@ impl SubclassedUnits {
     /// [`Error::DuplicateId`] when an id occurs twice, and
     /// [`Error::InvalidWeight`] for a weight that is not finite and
     /// non-negative.
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
     pub fn match_data(
         &self,
         estimand: Estimand,
@@ -920,6 +948,8 @@ impl SubclassedUnits {
     /// not kept has weight 0 and no subclass, and is left out with
     /// `drop_unmatched`. `None` for an estimand other than the ATT, the ATC and
     /// the ATE.
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
     #[must_use]
     pub fn match_data_for(
         &self,
@@ -981,9 +1011,10 @@ impl SubclassedUnits {
 impl SubclassificationOutcome {
     /// The subclass of each retained unit, sorted by id.
     #[must_use]
+    #[doc(hidden)]
     #[deprecated(
         since = "0.3.0",
-        note = "use Matched::unit_table, whose subclass column holds the assignments"
+        note = "use Matched::unit_table, whose subclass column holds the assignments; removed in 0.4.0"
     )]
     pub fn assignments_sorted(&self) -> (Vec<&str>, Vec<usize>) {
         sorted_pairs(self.assignments())
@@ -991,7 +1022,8 @@ impl SubclassificationOutcome {
 
     /// The weight of each retained unit, sorted by id.
     #[must_use]
-    #[deprecated(since = "0.3.0", note = "use Matched::unit_table")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
     pub fn weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
         sorted_pairs(
             self.ids.iter().enumerate().filter_map(|(position, id)| {

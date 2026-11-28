@@ -63,7 +63,7 @@
 //! solver is the network simplex method. A stratum of 2,000 cases and 8,000
 //! controls within a caliper that leaves a few hundred controls per case
 //! has a few hundred thousand arcs. A stratum without a caliper has one arc for
-//! every pair of an case and a control, which takes memory in proportion to
+//! every pair of a case and a control, which takes memory in proportion to
 //! their product (about 100 bytes per pair).
 //!
 //! # References
@@ -549,7 +549,7 @@ fn connected_groups(matched: &[(usize, usize)], rows: usize, cols: usize) -> Vec
 ///
 /// With fewer controls than cases the problem is solved with the groups
 /// exchanged, so each control gets one case. With more than 1 and fewer
-/// than `ratio` controls per case, every control is used and an case
+/// than `ratio` controls per case, every control is used and a case
 /// gets between the whole number of controls per case, rounded down, and
 /// `ratio`.
 fn pair_match_stratum(
@@ -624,7 +624,7 @@ struct PairBuilder<'a, R: MatchingRecord, G: ?Sized> {
 }
 
 impl<R: MatchingRecord, G: ConstraintGroup<R> + ?Sized> PairBuilder<'_, R, G> {
-    /// The distance of an case and a control, by their positions in the
+    /// The distance of a case and a control, by their positions in the
     /// case and control slices, or `None` when the pair has none. Every
     /// cost of the network is read here.
     fn pair_distance(
@@ -914,8 +914,8 @@ where
 ///
 /// The cases are the focal group, as in the nearest neighbour method, so a
 /// match for the effect in the controls is made with the controls as cases.
-/// The pairs are in the order of the cases, and an case's controls in the
-/// order of the control slice. An case gets `ratio` controls unless there
+/// The pairs are in the order of the cases, and a case's controls in the
+/// order of the control slice. A case gets `ratio` controls unless there
 /// are fewer than `ratio` controls per case in its exact stratum, and then
 /// the controls are shared out as evenly as the limits allow. With fewer
 /// controls than cases in a stratum, each control gets one case
@@ -1285,6 +1285,10 @@ mod tests {
 
     /// The subclasses of a full match as they were built with maps keyed by id,
     /// kept to check the columns against.
+    #[expect(
+        deprecated,
+        reason = "the reference builds the deprecated table it checks"
+    )]
     mod reference {
         use super::*;
         use crate::matching::subclassification::subclass_weight_for_estimand;
@@ -1413,6 +1417,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(deprecated, reason = "the reference is the deprecated table")]
     fn the_columns_equal_the_maps_keyed_by_id() {
         use crate::output::Units;
         use crate::types::BaseRecord;

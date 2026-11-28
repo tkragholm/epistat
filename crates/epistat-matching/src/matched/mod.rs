@@ -656,6 +656,13 @@ impl Matched {
         self.n_rows
     }
 
+    /// Whether a unit of the other group is in more than one set, as after
+    /// matching with replacement. [`Self::unit_table`] then gives no set.
+    #[must_use]
+    pub const fn replacement(&self) -> bool {
+        self.replacement
+    }
+
     /// The role of the focal units: [`Role::Case`], [`Role::Treated`], or
     /// [`Role::Control`] when the untreated are focal, under the ATC.
     #[must_use]

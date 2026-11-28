@@ -31,6 +31,10 @@
 //! deviation is 2e-7. The script runs R's logistic fits to a relative deviance
 //! change of 1e-14, where its default of 1e-8 would add an error of the same
 //! order as the bound.
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 
 #[path = "common/r_reference.rs"]
 mod r_reference;

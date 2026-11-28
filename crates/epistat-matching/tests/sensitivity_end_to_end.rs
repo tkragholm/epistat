@@ -2,6 +2,10 @@
 //! its `get_matches`, the matched sets and the bounds. The R comparisons in
 //! `r_sensitivity.rs` start from numbers; this test checks that the crate's
 //! output reaches the bounds with the right treated and control outcomes.
+#![expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 
 use chrono::NaiveDate;
 use epistat_matching::Error;

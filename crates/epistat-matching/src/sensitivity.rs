@@ -42,12 +42,12 @@
 //!
 //! # E-values
 //!
-//! The E-values need only an estimate and its limits, so they take plain
-//! numbers: [`evalues_rr`], [`evalues_or`], [`evalues_hr`] and
-//! [`evalues_md`], and [`selection_evalues_rr`] for selection.
-//! [`evalues_rd`] takes the table of a risk difference.
-//! [`bounding_factor`] gives the most a confounder of two given strengths
-//! can move a risk ratio, for benchmarks.
+//! [`evalues`] takes an effect as an [`Estimate`](epistat_core::Estimate),
+//! a ratio on the log scale with its interval or a mean difference with its
+//! standard error, and the [`EffectMeasure`] it is. [`evalues_rd`] takes the
+//! table of a risk difference. [`bounding_factor`] gives the most a
+//! confounder of two given strengths can move a risk ratio, for benchmarks.
+//! The E-values for selection bias are in [`epistat_epi::evalue`].
 //!
 //! # Validation
 //!
@@ -58,14 +58,13 @@
 //! `mhLS`, the binomial tail and `uniroot` searches for the sensitivity
 //! values in `tests/r_rosenbaum_methods.rs`.
 
-use crate::Error;
+use crate::{Error, MatchKind, Matched, Role};
 #[cfg(test)]
 use std::collections::BTreeMap;
 
 use epistat_core::Level;
 pub use epistat_epi::evalue::{
-    EValues, Outcome, RdEValues, SelectionBias, bounding_factor, evalues_hr, evalues_md,
-    evalues_or, evalues_rd, evalues_rr, selection_evalues_rr,
+    EValues, EffectMeasure, Outcome, RdEValues, SelectionBias, bounding_factor, evalues, evalues_rd,
 };
 use epistat_epi::rosenbaum::{self, BinaryStratum};
 pub use epistat_epi::rosenbaum::{
@@ -75,6 +74,10 @@ pub use epistat_epi::rosenbaum::{
 };
 
 use crate::effects::UnitData;
+#[expect(
+    deprecated,
+    reason = "the long table of the engine, read by the deprecated matched_sets"
+)]
 use crate::output::LongMatches;
 
 /// A matched set: the outcome of the treated unit and of its controls.
@@ -84,6 +87,104 @@ pub struct MatchedSet {
     pub treated: f64,
     /// The outcomes of the controls, at least one.
     pub controls: Vec<f64>,
+}
+
+/// The matched sets of a [`Matched`], with `outcome` the outcome of each
+/// row of the data matched, in row order.
+///
+/// A set of pairs is the focal unit with its controls; a subclass or a
+/// stratum is its units of both groups. The treated unit of a set is the
+/// one in the treated role, or the case after risk-set matching, so under
+/// the ATC a set of one untreated unit has one treated unit only when it
+/// was matched 1:1.
+///
+/// ```
+/// use epistat_matching::sensitivity::{self, WilcoxonDistribution};
+/// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
+/// use epistat_matching::TreatmentData;
+///
+/// let ids = ["a", "b", "c", "d", "e", "f"];
+/// let treated = [true, true, true, false, false, false];
+/// let age = [30.0, 40.0, 50.0, 31.0, 52.0, 39.0];
+/// let y = [5.0, 6.5, 7.0, 4.0, 6.0, 5.5];
+/// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
+/// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
+/// let matched = treatment::match_groups(&data, &options)?;
+///
+/// let sets = sensitivity::matched_sets_from(&matched, &y)?;
+/// assert_eq!(sets.len(), 3);
+/// let bounds = sensitivity::wilcoxon_bounds(&sets, &[1.0, 2.0], WilcoxonDistribution::Exact)?;
+/// assert_eq!(bounds.len(), 2);
+/// # Ok::<(), epistat_matching::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Input`] when `outcome` has another length than the data
+/// matched, [`Error::Value`] for an outcome of a matched row that is not
+/// finite, [`Error::NotOneTreated`] and [`Error::NoControl`] for a set
+/// that is not one treated unit with controls, [`Error::ReusedUnit`] for a
+/// row in more than one set, as after matching with replacement, and
+/// [`Error::NoSets`].
+pub fn matched_sets_from(matched: &Matched, outcome: &[f64]) -> Result<Vec<MatchedSet>, Error> {
+    if outcome.len() != matched.n_rows() {
+        return Err(Error::length("outcome", matched.n_rows(), outcome.len()));
+    }
+    let focal_treated = matches!(matched.focal_role(), Role::Treated | Role::Case);
+    let groups: Vec<(usize, Vec<u32>, Vec<u32>)> = match matched.kind() {
+        MatchKind::Pairs => matched
+            .sets()
+            .map(|set| (set.set as usize, vec![set.focal], set.controls.to_vec()))
+            .collect(),
+        _ => matched
+            .subclasses()
+            .into_iter()
+            .map(|subclass| (subclass.set as usize, subclass.focal, subclass.others))
+            .collect(),
+    };
+    let mut used = vec![false; outcome.len()];
+    let mut sets = Vec::with_capacity(groups.len());
+    for (number, focal, others) in groups {
+        if focal.is_empty() && others.is_empty() {
+            continue;
+        }
+        for &row in focal.iter().chain(&others) {
+            let row = row as usize;
+            if std::mem::replace(&mut used[row], true) {
+                return Err(Error::ReusedUnit {
+                    id: format!("in row {row}"),
+                });
+            }
+            if !outcome[row].is_finite() {
+                return Err(Error::Value {
+                    what: "outcome",
+                    row,
+                });
+            }
+        }
+        let (treated, controls) = if focal_treated {
+            (focal, others)
+        } else {
+            (others, focal)
+        };
+        if treated.len() != 1 {
+            return Err(Error::NotOneTreated {
+                set: number,
+                treated: treated.len(),
+            });
+        }
+        if controls.is_empty() {
+            return Err(Error::NoControl { set: number });
+        }
+        sets.push(MatchedSet {
+            treated: outcome[treated[0] as usize],
+            controls: controls.iter().map(|&row| outcome[row as usize]).collect(),
+        });
+    }
+    if sets.is_empty() {
+        return Err(Error::NoSets);
+    }
+    Ok(sets)
 }
 
 /// The matched sets of a match in long form, with the outcomes from `units`.
@@ -99,6 +200,12 @@ pub struct MatchedSet {
 /// controls, [`Error::ReusedUnit`] for a unit that appears in more than one row
 /// with a pair number, in one set or in several, and
 /// [`Error::NoSets`].
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use matched_sets_from on a Matched; removed in 0.4.0"
+)]
+#[expect(deprecated, reason = "reads the deprecated long table")]
 pub fn matched_sets(long: &LongMatches, units: &UnitData) -> Result<Vec<MatchedSet>, Error> {
     // Each row is read once: its unit's row in `units`, which identifies the
     // unit because `units` has no id twice, marks the unit as used.
@@ -456,6 +563,10 @@ pub fn censored_sensitivity_value(
 }
 
 #[cfg(test)]
+#[expect(
+    deprecated,
+    reason = "the tests check the deprecated items until they are removed"
+)]
 mod tests {
     use super::*;
     use crate::UnitRole;
