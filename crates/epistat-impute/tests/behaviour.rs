@@ -37,7 +37,7 @@ fn small(n: usize) -> (Incomplete, ImputeSpec) {
         &[miss, vec![false; n]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data);
+    let spec = ImputeSpec::default_for(&data).unwrap();
     (data, spec)
 }
 
@@ -175,7 +175,7 @@ fn invalid_data_are_errors() {
         &[vec![true; 5], vec![false; 5]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data);
+    let spec = ImputeSpec::default_for(&data).unwrap();
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
         Error::NothingObserved { column: 0 }
@@ -186,7 +186,7 @@ fn invalid_data_are_errors() {
         &[vec![false, false, true, true], vec![false; 4]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data);
+    let spec = ImputeSpec::default_for(&data).unwrap();
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
         Error::TooFewObserved { .. }
@@ -206,7 +206,7 @@ fn invalid_data_are_errors() {
         ],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data);
+    let spec = ImputeSpec::default_for(&data).unwrap();
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
         Error::EmptyLevel {
@@ -229,11 +229,26 @@ fn invalid_data_are_errors() {
         ],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data);
+    // The default spec refuses it where it is made, and a spec without a
+    // method for it is refused by the imputation.
+    assert!(matches!(
+        ImputeSpec::default_for(&data),
+        Err(Error::NoMethod { column: 0 })
+    ));
+    let spec = ImputeSpec {
+        methods: vec![None, None],
+        predictors: vec![vec![1], vec![0]],
+        visit_order: vec![0],
+    };
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
         Error::NoMethod { column: 0 }
     ));
+    let sampled = ImputeSpec {
+        methods: vec![Some(Method::Sample), None],
+        ..spec
+    };
+    assert!(impute(&data, &sampled, &OPTIONS, SEED).is_ok());
 }
 
 #[test]
@@ -307,7 +322,7 @@ fn imputed_values_are_valid_for_their_column() {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[4] = Some(Method::Sample);
     spec.predictors[4] = vec![];
     let imputed = impute(
@@ -380,7 +395,7 @@ fn passive_columns_follow_the_columns_they_are_computed_from() {
         &[miss_a, miss_b, miss_p, vec![false; n]],
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[2] = Some(Method::Passive(PassiveFn::new(|c| {
         c[0].iter().zip(&c[1]).map(|(x, y)| x * y).collect()
     })));
@@ -423,7 +438,7 @@ fn a_collinear_predictor_is_dropped_and_counted() {
         &[miss, vec![false; n], vec![false; n]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data);
+    let spec = ImputeSpec::default_for(&data).unwrap();
     let imputed = impute(&data, &spec, &OPTIONS, SEED).unwrap();
     assert_eq!(
         imputed.n_aliased_dropped,
@@ -445,7 +460,7 @@ fn perfect_prediction_is_handled_by_augmentation() {
         &[miss.clone(), vec![false; n]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data);
+    let spec = ImputeSpec::default_for(&data).unwrap();
     let imputed = impute(
         &data,
         &spec,
@@ -498,7 +513,7 @@ fn chains_started_at_the_observed_distribution_stay_there() {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[0] = Some(Method::Norm);
     spec.methods[1] = Some(Method::Norm);
     let (m, maxit) = (200, 8);

@@ -227,7 +227,7 @@ impl Imputed {
     ///     vec![Column::Continuous(x), Column::Continuous(y)],
     ///     &[missing, vec![false; 40]],
     /// )?;
-    /// let spec = ImputeSpec::default_for(&data);
+    /// let spec = ImputeSpec::default_for(&data)?;
     /// let imputed = impute(&data, &spec, &ImputeOptions::default(), Seed(7))?;
     /// // the mean of the first column and its standard error
     /// let pooled = imputed.pool(Dfcom::residual(40, 1), |columns| {

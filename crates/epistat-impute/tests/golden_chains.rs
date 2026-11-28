@@ -67,7 +67,7 @@ fn problem(n: usize) -> (Incomplete, ImputeSpec) {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[3] = Some(Method::Pmm {
         donors: 3,
         match_type: MatchType::Drawn,

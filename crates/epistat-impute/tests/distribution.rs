@@ -126,7 +126,7 @@ fn nhanes_data(n: &Nhanes) -> Incomplete {
 }
 
 fn spec_of(data: &Incomplete, methods: Vec<Option<Method>>) -> ImputeSpec {
-    let mut spec = ImputeSpec::default_for(data);
+    let mut spec = ImputeSpec::default_for(data).unwrap();
     spec.methods = methods;
     spec
 }

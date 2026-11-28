@@ -7,6 +7,7 @@ First release of `epistat-impute`: multiple imputation by chained equations as R
 ### Added
 
 - `impute` with `ImputeSpec`, `ImputeOptions` (with `mice`'s defaults of 5 data sets and 5 iterations) and a seed, an `epistat_core::Seed` (re-exported), which is an argument and has no default. The methods are `norm` (linear regression with a parameter draw), `pmm` (predictive mean matching with a sorted donor search), `logreg` (logistic regression with `mice`'s augmentation rows), `polyreg` (multinomial regression with coefficients drawn from their sampling distribution, where `mice` ignores that uncertainty), `sample` (random draws of observed values) and passive columns computed from the others.
+- `ImputeSpec::default_for` gives `mice`'s default methods and returns `Result`: an incomplete ordered column, for which `mice` would use ordered logistic regression, is `Error::NoMethod` naming the column where the spec is made.
 - A predictor list per column, a visit order, and counts of the repairs made: predictors dropped for collinearity and fits that needed augmentation.
 - `nelson_aalen` with `Ties`: the Nelson-Aalen cumulative hazard at each person's own time, with `mice`'s tie rule or the textbook one, for use with the event indicator as predictors of an incomplete covariate (White and Royston).
 - A trace of the mean and variance of the imputed cells by iteration.

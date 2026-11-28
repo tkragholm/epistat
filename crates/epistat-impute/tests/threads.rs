@@ -63,7 +63,7 @@ fn problem(n: usize) -> (Incomplete, ImputeSpec) {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[2] = Some(Method::pmm());
     spec.methods[3] = Some(Method::Norm);
     spec.methods[6] = Some(Method::Passive(PassiveFn::new(|cols| {

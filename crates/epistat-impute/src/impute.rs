@@ -133,7 +133,7 @@ struct ChainOutput {
 ///     vec![Column::Continuous(x), Column::Continuous(y)],
 ///     &[vec![false; 40], missing_y],
 /// )?;
-/// let spec = ImputeSpec::default_for(&data);
+/// let spec = ImputeSpec::default_for(&data)?;
 /// let imputed = impute(&data, &spec, &ImputeOptions::default(), Seed(2026))?;
 /// assert_eq!(imputed.values[1].len(), 5); // five data sets
 /// assert_eq!(imputed.values[1][0].len(), 8); // eight missing cells each

@@ -2,6 +2,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::data::{Column, Incomplete};
+use crate::error::{Error, Result};
 
 /// A function that gives a passive column from the current completed data.
 ///
@@ -110,31 +111,53 @@ impl ImputeSpec {
     /// `mice`'s defaults for `data`: predictive mean matching of continuous
     /// columns, logistic regression of binary ones and multinomial regression
     /// of nominal ones, every other column as a predictor, and the incomplete
-    /// columns visited from left to right. An incomplete ordered column gets
-    /// no method, which [`impute`](crate::impute) refuses.
-    #[must_use]
-    pub fn default_for(data: &Incomplete) -> Self {
+    /// columns visited from left to right.
+    ///
+    /// `mice` imputes an ordered column by ordered logistic regression, which
+    /// this crate does not have, so an incomplete ordered column has no
+    /// default and is refused here, where the spec is made, rather than by
+    /// [`impute`](crate::impute). Give it [`Method::Sample`] by hand, or code
+    /// it as nominal, to impute it.
+    ///
+    /// ```
+    /// use epistat_impute::{Column, Error, ImputeSpec, Incomplete, Method};
+    ///
+    /// let data = Incomplete::new(
+    ///     vec![
+    ///         Column::Continuous(vec![1.0, 2.0, 3.0, 4.0]),
+    ///         Column::Ordered { codes: vec![0, 1, 2, 1], levels: 3 },
+    ///     ],
+    ///     &[vec![true, false, false, false], vec![false, false, true, false]],
+    /// )?;
+    /// assert!(matches!(ImputeSpec::default_for(&data), Err(Error::NoMethod { column: 1 })));
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoMethod`] naming the first incomplete ordered column.
+    pub fn default_for(data: &Incomplete) -> Result<Self> {
         let n = data.n_columns();
         let methods = (0..n)
             .map(|j| {
                 if data.missing(j).count() == 0 {
-                    return None;
+                    return Ok(None);
                 }
                 match &data.columns()[j] {
-                    Column::Continuous(_) => Some(Method::pmm()),
-                    Column::Binary(_) => Some(Method::Logreg),
-                    Column::Nominal { .. } => Some(Method::Polyreg { proper: true }),
-                    Column::Ordered { .. } => None,
+                    Column::Continuous(_) => Ok(Some(Method::pmm())),
+                    Column::Binary(_) => Ok(Some(Method::Logreg)),
+                    Column::Nominal { .. } => Ok(Some(Method::Polyreg { proper: true })),
+                    Column::Ordered { .. } => Err(Error::NoMethod { column: j }),
                 }
             })
-            .collect();
-        Self {
+            .collect::<Result<_>>()?;
+        Ok(Self {
             methods,
             predictors: (0..n)
                 .map(|j| (0..n).filter(|&k| k != j).collect())
                 .collect(),
             visit_order: (0..n).filter(|&j| data.missing(j).count() > 0).collect(),
-        }
+        })
     }
 }
 

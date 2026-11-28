@@ -96,7 +96,7 @@ fn linear_study(study: usize, method: &Method) -> (f64, bool) {
         &[missing, vec![false; n], vec![false; n]],
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[0] = Some(method.clone());
     let imputed = impute(
         &data,
@@ -220,7 +220,7 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
         ],
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data);
+    let mut spec = ImputeSpec::default_for(&data).unwrap();
     spec.methods[0] = Some(Method::Norm);
     spec.predictors[0] = if with_outcome { vec![1, 2, 3] } else { vec![1] };
     let imputed = impute(
