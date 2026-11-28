@@ -102,11 +102,12 @@ pub struct WeightedKm {
 }
 
 impl WeightedKm {
-    /// The standard error of the curve of `group` (a position in `groups`) at
+    /// The standard error of the curve of `group` (the caller's code, an entry of `groups`) at
     /// `times[time]`, accounting for the estimation of the weights. `None`
     /// where the variance is undefined and for a group or time out of range.
     #[must_use]
-    pub fn se(&self, group: usize, time: usize) -> Option<f64> {
+    pub fn se(&self, group: u32, time: usize) -> Option<f64> {
+        let group = self.position(group)?;
         self.covariance
             .get(time)?
             .get(group, group)
@@ -116,7 +117,8 @@ impl WeightedKm {
     /// The standard error with the weights taken as known, as
     /// `survfit(robust = TRUE)`.
     #[must_use]
-    pub fn se_known(&self, group: usize, time: usize) -> Option<f64> {
+    pub fn se_known(&self, group: u32, time: usize) -> Option<f64> {
+        let group = self.position(group)?;
         self.covariance_known
             .get(time)?
             .get(group, group)
@@ -126,28 +128,31 @@ impl WeightedKm {
     /// The standard error of the curve of `group` at `times[time]`.
     #[must_use]
     #[deprecated(since = "0.4.0", note = "use `se`")]
-    pub fn standard_error(&self, group: usize, time: usize) -> Option<f64> {
+    pub fn standard_error(&self, group: u32, time: usize) -> Option<f64> {
         self.se(group, time)
     }
 
     /// The standard error with the weights taken as known.
     #[must_use]
     #[deprecated(since = "0.4.0", note = "use `se_known`")]
-    pub fn standard_error_known(&self, group: usize, time: usize) -> Option<f64> {
+    pub fn standard_error_known(&self, group: u32, time: usize) -> Option<f64> {
         self.se_known(group, time)
     }
 
     /// The covariance of the curves of two groups at `times[time]`, `None`
     /// where it is undefined and for a group or time out of range.
     #[must_use]
-    pub fn covariance_between(&self, group: usize, other: usize, time: usize) -> Option<f64> {
-        self.covariance.get(time)?.get(group, other)
+    pub fn covariance_between(&self, group: u32, other: u32, time: usize) -> Option<f64> {
+        self.covariance
+            .get(time)?
+            .get(self.position(group)?, self.position(other)?)
     }
 
-    /// The survival of `group` (a position in `groups`) at `times[time]`,
+    /// The survival of `group` (the caller's code, an entry of `groups`) at `times[time]`,
     /// `None` for a position beyond the groups or times.
     #[must_use]
-    pub fn survival(&self, group: usize, time: usize) -> Option<f64> {
+    pub fn survival(&self, group: u32, time: usize) -> Option<f64> {
+        let group = self.position(group)?;
         let m = self.times.len();
         if group < self.groups.len() && time < m {
             self.surv.get(group * m + time).copied()
@@ -163,17 +168,18 @@ impl WeightedKm {
         self.times.iter().rposition(|&x| x <= t)
     }
 
-    /// The risk `1 - S` of `group` (a position in `groups`) at `times[time]`,
+    /// The risk `1 - S` of `group` (the caller's code, an entry of `groups`) at `times[time]`,
     /// with its standard error accounting for the estimation of the weights
     /// and its normal interval at `level`.
     ///
     /// # Errors
     ///
-    /// An input error when `group` or `time` is beyond the groups or times.
-    pub fn risk(&self, group: usize, time: usize, level: Level) -> Result<Estimate> {
-        self.check_positions(&[group], time)?;
+    /// An input error when `group` is not a code of the groups or `time` is
+    /// beyond the times.
+    pub fn risk(&self, group: u32, time: usize, level: Level) -> Result<Estimate> {
+        let g = self.check_positions(&[group], time)?[0];
         let m = self.times.len();
-        let risk = 1.0 - self.surv[group * m + time];
+        let risk = 1.0 - self.surv[g * m + time];
         Ok(wald(risk, self.se(group, time), level, Scale::Identity))
     }
 
@@ -182,7 +188,7 @@ impl WeightedKm {
     /// for the estimation of the weights and that take them as known,
     /// `sqrt(V_gg + V_hh - 2 V_gh)` from the covariances of the two curves,
     /// and normal intervals at `level` with the p-values of no difference.
-    /// `group` and `other` are positions in `groups`, such as the treated and
+    /// `group` and `other` are the caller's codes, entries of `groups`, such as the treated and
     /// the control arm.
     ///
     /// A standard error, and with it the interval, is `None` when a
@@ -190,19 +196,21 @@ impl WeightedKm {
     ///
     /// # Errors
     ///
-    /// An input error when `group`, `other` or `time` is beyond the groups or
-    /// times.
+    /// An input error when `group` or `other` is not a code of the groups, or
+    /// `time` is beyond the times.
     pub fn risk_difference(
         &self,
-        group: usize,
-        other: usize,
+        group: u32,
+        other: u32,
         time: usize,
         level: Level,
     ) -> Result<KmDifference> {
-        self.check_positions(&[group, other], time)?;
+        let [g, h] = self.check_positions(&[group, other], time)?[..] else {
+            unreachable!("one position per group asked for")
+        };
         let m = self.times.len();
         let se = |known: bool| -> Option<f64> {
-            let var = |a: usize, b: usize| {
+            let var = |a: u32, b: u32| {
                 if known {
                     self.covariance_known_between(a, b, time)
                 } else {
@@ -212,18 +220,18 @@ impl WeightedKm {
             let (gg, hh, gh) = (var(group, group)?, var(other, other)?, var(group, other)?);
             Some((gg + hh - 2.0 * gh).max(0.0).sqrt())
         };
-        let difference = self.surv[other * m + time] - self.surv[group * m + time];
+        let difference = self.surv[h * m + time] - self.surv[g * m + time];
         Ok(KmDifference {
             difference: wald(difference, se(false), level, Scale::Identity),
             known: wald(difference, se(true), level, Scale::Identity),
         })
     }
 
-    /// The curve of `group` (a position in `groups`) at `t`, read at the last
+    /// The curve of `group` (the caller's code, an entry of `groups`) at `t`, read at the last
     /// chosen time at or before `t`; `None` before the first chosen time and
     /// for a group out of range.
     #[must_use]
-    pub fn at(&self, group: usize, t: f64) -> Option<WeightedKmAt> {
+    pub fn at(&self, group: u32, t: f64) -> Option<WeightedKmAt> {
         let time = self.position_at(t)?;
         Some(WeightedKmAt {
             time: self.times[time],
@@ -233,8 +241,8 @@ impl WeightedKm {
         })
     }
 
-    /// The risks `1 - S` of `group` and `other` (positions in `groups`, such
-    /// as the treated and the control arm) at `times[time]`, their difference
+    /// The risks `1 - S` of `group` and `other` (the caller's codes, entries of
+    /// `groups`, such as the treated and the control arm) at `times[time]`, their difference
     /// `risk_group - risk_other` and their ratio `risk_group / risk_other`,
     /// with standard errors that account for the estimation of the weights
     /// and normal intervals at `level`.
@@ -249,32 +257,25 @@ impl WeightedKm {
     ///
     /// # Errors
     ///
-    /// An input error when `group`, `other` or `time` is beyond the groups or
-    /// times.
-    pub fn contrast(
-        &self,
-        group: usize,
-        other: usize,
-        time: usize,
-        level: Level,
-    ) -> Result<Contrast> {
-        self.check_positions(&[group, other], time)?;
+    /// An input error when `group` or `other` is not a code of the groups, or
+    /// `time` is beyond the times.
+    pub fn contrast(&self, group: u32, other: u32, time: usize, level: Level) -> Result<Contrast> {
+        let [g, h] = self.check_positions(&[group, other], time)?[..] else {
+            unreachable!("one position per group asked for")
+        };
         let m = self.times.len();
-        let (r1, r0) = (
-            1.0 - self.surv[group * m + time],
-            1.0 - self.surv[other * m + time],
-        );
+        let (r1, r0) = (1.0 - self.surv[g * m + time], 1.0 - self.surv[h * m + time]);
         let covariance = &self.covariance[time];
         let mut w = vec![0.0; covariance.dim()];
-        w[group] = 1.0;
-        w[other] -= 1.0;
+        w[g] = 1.0;
+        w[h] -= 1.0;
         let difference_se = covariance.quadratic(&w).map(|v| v.max(0.0).sqrt());
         let ratio = (r0 != 0.0).then(|| {
             let se = (|| {
                 let (gg, hh, gh) = (
-                    covariance.get(group, group)?,
-                    covariance.get(other, other)?,
-                    covariance.get(group, other)?,
+                    covariance.get(g, g)?,
+                    covariance.get(h, h)?,
+                    covariance.get(g, h)?,
                 );
                 let v = gg / (r1 * r1) + hh / (r0 * r0) - 2.0 * gh / (r1 * r0);
                 v.is_finite().then(|| v.max(0.0).sqrt())
@@ -292,17 +293,33 @@ impl WeightedKm {
     /// The covariance of the curves of two groups at `times[time]` with the
     /// weights taken as known.
     #[must_use]
-    pub fn covariance_known_between(&self, group: usize, other: usize, time: usize) -> Option<f64> {
-        self.covariance_known.get(time)?.get(group, other)
+    pub fn covariance_known_between(&self, group: u32, other: u32, time: usize) -> Option<f64> {
+        self.covariance_known
+            .get(time)?
+            .get(self.position(group)?, self.position(other)?)
     }
 
-    fn check_positions(&self, groups: &[usize], time: usize) -> Result<()> {
+    /// The position in [`Self::groups`] of the group with the caller's code
+    /// `code`.
+    fn position(&self, code: u32) -> Option<usize> {
+        self.groups.iter().position(|&g| g == code)
+    }
+
+    /// The positions of the groups with the codes `groups`, checked with
+    /// `time` against the shape of the result.
+    fn check_positions(&self, groups: &[u32], time: usize) -> Result<Vec<usize>> {
         let n = self.groups.len();
-        if let Some(&g) = groups.iter().find(|&&g| g >= n) {
-            return Err(Error::out_of_range(format!(
-                "group: position {g} is beyond the {n} groups"
-            )));
-        }
+        let positions = groups
+            .iter()
+            .map(|&code| {
+                self.position(code).ok_or_else(|| {
+                    Error::out_of_range(format!(
+                        "group: {code} is not one of the groups {:?}",
+                        self.groups
+                    ))
+                })
+            })
+            .collect::<Result<Vec<usize>>>()?;
         if time >= self.times.len() {
             return Err(Error::out_of_range(format!(
                 "time: position {time} is beyond the {} times",
@@ -316,7 +333,7 @@ impl WeightedKm {
                 self.times.len()
             )));
         }
-        Ok(())
+        Ok(positions)
     }
 }
 
