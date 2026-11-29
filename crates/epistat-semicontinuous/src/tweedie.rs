@@ -67,10 +67,9 @@
 //! normal equations, about `κ 10^-16` with `κ` the condition number of the
 //! information on the scaled columns, so `1e-8` is reached up to `κ` near
 //! `10^7`, and a tolerance below about `1e-13` may not be reached at all.
-//! The fit then reports [`Error::NotConverged`](crate::Error::NotConverged)
-//! after `max_iterations`, 50 by default, which leaves room for slow
-//! iterations: a contraction of 0.3 per step goes from a distance of 1 to
-//! `1e-8` in 16 steps.
+//! The fit then reports [`Error::NotConverged`] after `max_iterations`, 50 by
+//! default, which leaves room for slow iterations: a contraction of 0.3 per
+//! step goes from a distance of 1 to `1e-8` in 16 steps.
 //!
 //! # Standard errors
 //!
