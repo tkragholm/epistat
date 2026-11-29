@@ -74,19 +74,38 @@ pub struct SensitivitySummary {
     pub solver: SolverCounts,
 }
 
-fn smoothness_variant_label(
-    bias_direction: Option<HonestBiasDirection>,
-    monotonicity_direction: Option<HonestMonotonicityDirection>,
-) -> Result<&'static str, EngineError> {
-    match (bias_direction, monotonicity_direction) {
-        (Some(_), Some(_)) => Err(EngineError::Unsupported(
-            "a sign and a monotonicity restriction together",
-        )),
-        (None, None) => Ok("DeltaSD"),
-        (Some(HonestBiasDirection::Positive), None) => Ok("DeltaSDPB"),
-        (Some(HonestBiasDirection::Negative), None) => Ok("DeltaSDNB"),
-        (None, Some(HonestMonotonicityDirection::Increasing)) => Ok("DeltaSDI"),
-        (None, Some(HonestMonotonicityDirection::Decreasing)) => Ok("DeltaSDD"),
+/// The smoothness class: `DeltaSD` alone, or with a sign or a monotonicity
+/// restriction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SmoothnessVariant {
+    Base,
+    Signed(HonestBiasDirection),
+    Monotone(HonestMonotonicityDirection),
+}
+
+impl SmoothnessVariant {
+    fn new(
+        bias_direction: Option<HonestBiasDirection>,
+        monotonicity_direction: Option<HonestMonotonicityDirection>,
+    ) -> Result<Self, EngineError> {
+        match (bias_direction, monotonicity_direction) {
+            (Some(_), Some(_)) => Err(EngineError::Unsupported(
+                "a sign and a monotonicity restriction together",
+            )),
+            (None, None) => Ok(Self::Base),
+            (Some(direction), None) => Ok(Self::Signed(direction)),
+            (None, Some(direction)) => Ok(Self::Monotone(direction)),
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Base => "DeltaSD",
+            Self::Signed(HonestBiasDirection::Positive) => "DeltaSDPB",
+            Self::Signed(HonestBiasDirection::Negative) => "DeltaSDNB",
+            Self::Monotone(HonestMonotonicityDirection::Increasing) => "DeltaSDI",
+            Self::Monotone(HonestMonotonicityDirection::Decreasing) => "DeltaSDD",
+        }
     }
 }
 
@@ -351,9 +370,18 @@ pub(in crate::sensitivity) fn summarize_smoothness_sensitivity_counted(
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<SensitivitySummary, EngineError> {
     validate_api_inputs(input, post_weights, inference)?;
-    let delta = smoothness_variant_label(bias_direction, monotonicity_direction)?;
+    let variant = SmoothnessVariant::new(bias_direction, monotonicity_direction)?;
+    let delta = variant.label();
     let method =
         method.unwrap_or_else(|| default_smoothness_method(bias_direction, monotonicity_direction));
+    let hybrid = match method {
+        SensitivitySummaryMethod::Flci => None,
+        SensitivitySummaryMethod::Conditional => Some(SmoothnessHybrid::ArpOnly),
+        SensitivitySummaryMethod::ConditionalFlci => Some(SmoothnessHybrid::Flci),
+        SensitivitySummaryMethod::ConditionalLeastFavorable => {
+            Some(SmoothnessHybrid::LeastFavorable)
+        }
+    };
     let m_values = match m_values {
         Some(values) => values.to_vec(),
         None => default_smoothness_m_values(input)?,
@@ -364,8 +392,8 @@ pub(in crate::sensitivity) fn summarize_smoothness_sensitivity_counted(
             if !m.is_finite() || m < 0.0 {
                 return Err(EngineError::domain("M", m, "finite and non-negative"));
             }
-            let row = match method {
-                SensitivitySummaryMethod::Flci => {
+            let row = match hybrid {
+                None => {
                     let problem = crate::sensitivity::smoothness::least_favorable_intervals::build_smoothness_flci_problem_counted(input, post_weights, m, inference, counter)?;
                     let flci = crate::sensitivity::smoothness::least_favorable_intervals::compute_smoothness_flci_with_config_counted(
                         &problem,
@@ -381,30 +409,20 @@ pub(in crate::sensitivity) fn summarize_smoothness_sensitivity_counted(
                         identified: None,
                     }
                 }
-                SensitivitySummaryMethod::Conditional
-                | SensitivitySummaryMethod::ConditionalFlci
-                | SensitivitySummaryMethod::ConditionalLeastFavorable => {
-                    let hybrid = match method {
-                        SensitivitySummaryMethod::Conditional => SmoothnessHybrid::ArpOnly,
-                        SensitivitySummaryMethod::ConditionalFlci => SmoothnessHybrid::Flci,
-                        SensitivitySummaryMethod::ConditionalLeastFavorable => {
-                            SmoothnessHybrid::LeastFavorable
-                        }
-                        SensitivitySummaryMethod::Flci => unreachable!(),
-                    };
+                Some(hybrid) => {
                     let config = SmoothnessConfidenceSetConfig {
                         hybrid,
                         ..SmoothnessConfidenceSetConfig::from_inference(inference)
                     };
-                    let conditional = match (bias_direction, monotonicity_direction) {
-                        (None, None) => crate::sensitivity::smoothness::compute_smoothness_confidence_set_with_config_counted(
+                    let conditional = match variant {
+                        SmoothnessVariant::Base => crate::sensitivity::smoothness::compute_smoothness_confidence_set_with_config_counted(
                             input,
                             post_weights,
                             m,
                             inference,
                             config, simulation, counter,
                         )?,
-                        (Some(direction), None) => {
+                        SmoothnessVariant::Signed(direction) => {
                             crate::sensitivity::smoothness::compute_signed_smoothness_confidence_set_with_config_counted(
                                 input,
                                 post_weights,
@@ -414,7 +432,7 @@ pub(in crate::sensitivity) fn summarize_smoothness_sensitivity_counted(
                                 config, simulation, counter,
                             )?
                         }
-                        (None, Some(direction)) => {
+                        SmoothnessVariant::Monotone(direction) => {
                             crate::sensitivity::smoothness::compute_monotone_smoothness_confidence_set_with_config_counted(
                                 input,
                                 post_weights,
@@ -424,7 +442,6 @@ pub(in crate::sensitivity) fn summarize_smoothness_sensitivity_counted(
                                 config, simulation, counter,
                             )?
                         }
-                        (Some(_), Some(_)) => unreachable!("validated above"),
                     };
                     collect_interval(&conditional, method, delta, "M", m, None)
                 }
@@ -630,27 +647,22 @@ pub(in crate::sensitivity) fn summarize_relative_magnitude_sensitivity_many_coun
     )?;
     let delta = variant.label();
     let method = method.unwrap_or(SensitivitySummaryMethod::ConditionalLeastFavorable);
-    if matches!(
-        method,
-        SensitivitySummaryMethod::Flci | SensitivitySummaryMethod::ConditionalFlci
-    ) {
-        return Err(EngineError::Unsupported(
-            "the FLCI and C-F under the relative-magnitude restriction",
-        ));
-    }
+    let hybrid = match method {
+        SensitivitySummaryMethod::Conditional => RelativeMagnitudeHybrid::ArpOnly,
+        SensitivitySummaryMethod::ConditionalLeastFavorable => {
+            RelativeMagnitudeHybrid::LeastFavorable
+        }
+        SensitivitySummaryMethod::Flci | SensitivitySummaryMethod::ConditionalFlci => {
+            return Err(EngineError::Unsupported(
+                "the FLCI and C-F under the relative-magnitude restriction",
+            ));
+        }
+    };
     let mbar_values = mbar_values.map_or_else(default_relative_magnitude_mbar_values, |values| {
         values.to_vec()
     });
     let config = RelativeMagnitudeConfidenceSetConfig {
-        hybrid: match method {
-            SensitivitySummaryMethod::Conditional => RelativeMagnitudeHybrid::ArpOnly,
-            SensitivitySummaryMethod::ConditionalLeastFavorable => {
-                RelativeMagnitudeHybrid::LeastFavorable
-            }
-            SensitivitySummaryMethod::Flci | SensitivitySummaryMethod::ConditionalFlci => {
-                unreachable!()
-            }
-        },
+        hybrid,
         ..RelativeMagnitudeConfidenceSetConfig::from_inference(inference, simulation)
     };
     config.validate(inference)?;
@@ -760,23 +772,26 @@ pub(crate) fn smoothness_identified_set(
         compute_signed_smoothness_identified_set_counted,
         compute_smoothness_identified_set_counted,
     };
-    smoothness_variant_label(bias_direction, monotonicity_direction)?;
-    match (bias_direction, monotonicity_direction) {
-        (Some(direction), _) => compute_signed_smoothness_identified_set_counted(
+    match SmoothnessVariant::new(bias_direction, monotonicity_direction)? {
+        SmoothnessVariant::Signed(direction) => compute_signed_smoothness_identified_set_counted(
             input,
             post_weights,
             m,
             direction,
             counter,
         ),
-        (None, Some(direction)) => compute_monotone_smoothness_identified_set_counted(
-            input,
-            post_weights,
-            m,
-            direction,
-            counter,
-        ),
-        (None, None) => compute_smoothness_identified_set_counted(input, post_weights, m, counter),
+        SmoothnessVariant::Monotone(direction) => {
+            compute_monotone_smoothness_identified_set_counted(
+                input,
+                post_weights,
+                m,
+                direction,
+                counter,
+            )
+        }
+        SmoothnessVariant::Base => {
+            compute_smoothness_identified_set_counted(input, post_weights, m, counter)
+        }
     }
 }
 
