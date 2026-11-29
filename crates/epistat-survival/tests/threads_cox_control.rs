@@ -47,7 +47,7 @@ fn cox_control_and_tests() {
     });
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .cluster(&cluster)
         .offset(&offset)

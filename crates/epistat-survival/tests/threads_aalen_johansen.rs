@@ -70,7 +70,7 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
     for start in [None, Some(s.start.as_slice())] {
         let mut builder = SurvData::builder(&s.stop, &s.status)
             .n_codes(3)
-            .weight(&s.weight);
+            .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
         if let Some(start) = start {
             builder = builder.start(start);
         }
@@ -101,7 +101,7 @@ fn bootstrap_does_not_depend_on_the_number_of_threads() {
     let exposed: Vec<bool> = (0..n).map(|_| rng.below(2) == 0).collect();
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .cluster(&s.cluster)
         .build()
         .unwrap();

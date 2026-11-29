@@ -199,7 +199,7 @@ fn record() -> Vec<(String, Vec<u64>)> {
         let x = Mat::from_fn(n, 1, |i, _| s.x[i]);
         let plain = SurvData::builder(&s.time, &s.event)
             .n_codes(3)
-            .weight(&s.weight)
+            .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
             .build()
             .unwrap();
         for cause in 1..=3 {
@@ -224,7 +224,7 @@ fn record() -> Vec<(String, Vec<u64>)> {
                 ] {
                     let mut builder = SurvData::builder(&s.time, &s.event)
                         .n_codes(3)
-                        .weight(&s.weight);
+                        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
                     if let Some(cluster) = cluster {
                         builder = builder.cluster(cluster);
                     }
@@ -248,7 +248,7 @@ fn refusals_keep_their_messages() {
     let x = Mat::from_fn(n, 1, |i, _| s.x[i]);
     let data = SurvData::builder(&s.time, &s.event)
         .n_codes(3)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .build()
         .unwrap();
     let zero = fit(&data, x.as_ref(), &options(0, Ties::Breslow));

@@ -204,7 +204,8 @@ fn cause_specific(f: &Frame, keep: &[usize], clustered: bool, stratified: bool) 
     let stop: Vec<f64> = keep.iter().map(|&i| f.time[i]).collect();
     let weight: Vec<f64> = keep.iter().map(|&i| f.weight[i]).collect();
     let family: Vec<u32> = keep.iter().map(|&i| f.family[i]).collect();
-    let mut builder = SurvData::builder(&stop, &status).weight(&weight);
+    let mut builder = SurvData::builder(&stop, &status)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap());
     if stratified {
         builder = builder.stratum(&family);
     }
@@ -227,7 +228,7 @@ fn cause_specific(f: &Frame, keep: &[usize], clustered: bool, stratified: bool) 
 fn subdistribution(f: &Frame, clustered: bool) -> CoxModelFit {
     let mut builder = SurvData::builder(&f.time, &f.event)
         .n_codes(2)
-        .weight(&f.weight);
+        .case_weights(epistat_survival::CaseWeights::new(&f.weight).unwrap());
     if clustered {
         builder = builder.cluster(&f.family);
     }

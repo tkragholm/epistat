@@ -124,7 +124,7 @@ fn outcome_input_is_checked() {
     // Weights already on the data.
     let weights = vec![1.0; 30];
     let weighted = SurvData::builder(&stop, &status)
-        .weight(&weights)
+        .case_weights(epistat_survival::CaseWeights::new(&weights).unwrap())
         .build()
         .unwrap();
     assert!(

@@ -133,7 +133,7 @@ fn constant_path_equals_the_curve() {
     let weight: Vec<f64> = (0..n).map(|i| 1.0 + (i % 4) as f64 * 0.5).collect();
     let data = SurvData::builder(&stop, &status)
         .stratum(&stratum)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let x = Mat::from_fn(n, 2, |i, j| ((i * (j + 3)) % 11) as f64 / 5.0);

@@ -56,7 +56,7 @@ fn predictions_and_curves() {
     let new_offset = [0.1, 0.0, -0.1, 0.2];
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .offset(&offset)
         .build()

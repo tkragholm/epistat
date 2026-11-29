@@ -121,7 +121,7 @@ fn anova_matches_r() {
             builder = builder.stratum(&c.stratum);
         }
         if c.weights {
-            builder = builder.weight(&c.weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&c.weight).unwrap());
         }
         let data = builder.build().unwrap();
         let opts = CoxOptions {

@@ -91,7 +91,7 @@ fn case_weights_act_as_repeated_rows() {
         ..CoxOptions::default()
     };
     let weighted = SurvData::builder(&stop, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let mut rows = Vec::new();

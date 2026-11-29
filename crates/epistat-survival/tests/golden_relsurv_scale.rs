@@ -47,7 +47,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     let data = SurvData::builder(&c.time, &c.status)
         .start(&c.start)
         .stratum(&c.group)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let expected = ExpectedHazard::from_table(&t, &data, &[&c.age0, &c.date0], &[&c.sex]).unwrap();
@@ -118,7 +118,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
 
     let plain = SurvData::builder(&c.time, &c.status)
         .start(&c.start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let cuts = [0.0, 180.0, 365.0, 1095.0, 2000.0];

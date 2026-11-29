@@ -299,7 +299,7 @@ impl<'a> ArrowSurv<'a> {
             builder = builder.start(floats("start", array)?);
         }
         if let Some(array) = self.weight {
-            builder = builder.weight(floats("weight", array)?);
+            builder = builder.prior_weight(floats("weight", array)?);
         }
         if let Some(array) = self.offset {
             builder = builder.offset(floats("offset", array)?);

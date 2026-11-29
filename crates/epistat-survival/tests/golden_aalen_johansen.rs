@@ -107,6 +107,10 @@ const EXACT: AalenJohansenOptions = AalenJohansenOptions {
 
 /// The curves of rows with the given columns, one stratum per group code, and
 /// `n_codes` causes.
+#[expect(
+    deprecated,
+    reason = "inputs with weights of zero in every row, which CaseWeights refuses where it is made"
+)]
 fn curves(
     time: &[f64],
     event: &[i32],

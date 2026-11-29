@@ -127,7 +127,8 @@ fn matches_r_survfit() {
             _ => {}
         }
         if case.weight.iter().any(|&w| w != 1.0) {
-            builder = builder.weight(&case.weight);
+            builder =
+                builder.case_weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
         }
         let data = builder.build().unwrap();
 

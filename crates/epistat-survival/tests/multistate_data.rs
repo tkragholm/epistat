@@ -131,7 +131,7 @@ fn data<'a>(p: &'a Process, c: &'a Columns, weighted: bool) -> SurvData<'a> {
         .istate(&c.istate)
         .cluster(&c.cluster);
     if weighted {
-        builder.weight(&p.weight)
+        builder.case_weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
     } else {
         builder
     }
@@ -273,7 +273,7 @@ fn rows_of_weight_zero_are_not_used_and_change_nothing() {
         .n_codes(3)
         .id(&id)
         .istate(&istate)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let got = estimate(&padded, &times, &MultistateOptions::default()).unwrap();
@@ -289,6 +289,10 @@ struct Cols<'a> {
     status: &'a [i32],
     cluster: &'a [u32],
 }
+#[expect(
+    deprecated,
+    reason = "inputs with weights of zero in every row, which CaseWeights refuses where it is made"
+)]
 fn build<'a>(
     cols: &Cols<'a>,
     start: &'a [f64],

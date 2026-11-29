@@ -124,7 +124,8 @@ fn matches_r_survfit() {
             builder = builder.cluster(&case.cluster);
         }
         if case.weights != "none" {
-            builder = builder.weight(&case.weight);
+            builder =
+                builder.case_weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
         }
         let data = builder.build().unwrap();
         let opts = MultistateOptions {

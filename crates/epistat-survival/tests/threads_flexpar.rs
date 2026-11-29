@@ -64,7 +64,7 @@ fn flexpar_fit_predict_contrast() {
     }
     let data = SurvData::builder(&time, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .cluster(&cluster)
         .build()
         .unwrap();

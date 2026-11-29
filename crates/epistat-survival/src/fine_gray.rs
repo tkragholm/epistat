@@ -991,7 +991,7 @@ fn exact(
     let rows = SurvData::builder(&stop, &status)
         .n_codes(1)
         .start(&start)
-        .weight(expansion.weight)
+        .prior_weight(expansion.weight)
         .build()?;
     crate::cox::fit(
         &rows,
@@ -1229,7 +1229,7 @@ mod tests {
                 let mut builder = SurvData::builder(&rows.stop, &rows.status)
                     .n_codes(1)
                     .start(&rows.start)
-                    .weight(&rows.weight);
+                    .prior_weight(&rows.weight);
                 if let Some(cluster) = &cluster {
                     builder = builder.cluster(cluster);
                 }
@@ -1313,7 +1313,7 @@ mod tests {
         let data = SurvData::builder(&rows.stop, &rows.status)
             .n_codes(1)
             .start(&rows.start)
-            .weight(&rows.weight)
+            .prior_weight(&rows.weight)
             .build()
             .unwrap();
         crate::cox::fit(
@@ -1470,7 +1470,9 @@ mod tests {
         weight: &'a [f64],
         cluster: Option<&'a [u32]>,
     ) -> SurvData<'a> {
-        let mut builder = SurvData::builder(time, event).n_codes(2).weight(weight);
+        let mut builder = SurvData::builder(time, event)
+            .n_codes(2)
+            .prior_weight(weight);
         if let Some(cluster) = cluster {
             builder = builder.cluster(cluster);
         }
@@ -1747,7 +1749,7 @@ mod tests {
         fn data(&self, strata: bool, clusters: bool) -> SurvData<'_> {
             let mut builder = SurvData::builder(&self.time, &self.event)
                 .n_codes(3)
-                .weight(&self.weight);
+                .prior_weight(&self.weight);
             if strata {
                 builder = builder.stratum(&self.stratum);
             }
@@ -2018,7 +2020,7 @@ mod tests {
         let single = vec![4u32; 300];
         let one = SurvData::builder(&c.time, &c.event)
             .n_codes(3)
-            .weight(&c.weight)
+            .prior_weight(&c.weight)
             .stratum(&single)
             .cluster(&c.cluster)
             .build()

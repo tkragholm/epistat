@@ -243,7 +243,7 @@ fn predictions_match_r() {
             builder = builder.stratum(&r.stratum);
         }
         if r.weights {
-            builder = builder.weight(&r.weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
         }
         if r.offset {
             builder = builder.offset(&r.offset_values);

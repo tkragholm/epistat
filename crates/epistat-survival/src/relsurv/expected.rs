@@ -71,7 +71,7 @@ impl ExpectedHazard {
         let from_origin = {
             let mut b = SurvData::builder(surv.stop(), surv.status());
             if let Some(w) = data.weight() {
-                b = b.weight(w);
+                b = b.prior_weight(w);
             }
             b.build()?
         };

@@ -278,7 +278,7 @@ impl Stack {
     fn data(&self) -> Result<SurvData<'_>> {
         let mut builder = SurvData::builder(&self.stop, &self.status).start(&self.start);
         if let Some(weight) = &self.weight {
-            builder = builder.weight(weight);
+            builder = builder.prior_weight(weight);
         }
         if let Some(offset) = &self.offset {
             builder = builder.offset(offset);

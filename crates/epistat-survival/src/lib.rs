@@ -298,7 +298,8 @@ pub use surv::{
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{
-    Classify, Contrast, ErrorKind, Estimand, Estimate, InputError, Interval, Panel, WeightKind,
+    CaseWeights, Classify, Contrast, ErrorKind, Estimand, Estimate, InputError, Interval, Panel,
+    WeightKind,
 };
 pub use epistat_glm::attributable::IntervalScale;
 pub use epistat_glm::{Error as GlmError, Fit as GlmFit, Link, SandwichType};

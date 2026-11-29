@@ -26,7 +26,7 @@ fn reading_does_not_depend_on_the_number_of_threads() {
         for sum in [None, Some(false)] {
             assert_same_on_pools(&POOLS, || {
                 let data = SurvData::builder(&stop, &status)
-                    .weight(&weight)
+                    .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
                     .build()
                     .unwrap();
                 let fit = estimate(&data, Some(&stratum), &SurvfitOptions::default()).unwrap();

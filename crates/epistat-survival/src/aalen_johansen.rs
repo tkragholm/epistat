@@ -1413,7 +1413,7 @@ mod curve_tests {
             .unsigned_abs();
         let mut builder = SurvData::builder(time, event)
             .n_codes(n_codes)
-            .weight(weight)
+            .prior_weight(weight)
             .stratum(group);
         if let Some(entry) = entry {
             builder = builder.start(entry);
@@ -1843,7 +1843,7 @@ mod estimate_tests {
         let data = SurvData::builder(&TIME, &EVENT)
             .start(&START)
             .n_codes(2)
-            .weight(&WEIGHT)
+            .prior_weight(&WEIGHT)
             .stratum(&GROUP)
             .build()
             .unwrap();
@@ -1883,7 +1883,7 @@ mod estimate_tests {
         let weight = [1.0, 0.0, 2.0, 1.5, 0.0, 1.0, 1.0, 3.0];
         let data = SurvData::builder(&TIME, &EVENT)
             .n_codes(2)
-            .weight(&weight)
+            .prior_weight(&weight)
             .stratum(&GROUP)
             .build()
             .unwrap();
@@ -1895,7 +1895,7 @@ mod estimate_tests {
         let (kept_time, kept_weight) = (pick(&TIME), pick(&weight));
         let kept = SurvData::builder(&kept_time, &kept_event)
             .n_codes(2)
-            .weight(&kept_weight)
+            .prior_weight(&kept_weight)
             .stratum(&kept_group)
             .build()
             .unwrap();
@@ -1928,7 +1928,7 @@ mod estimate_tests {
     #[test]
     fn nothing_used_gives_no_rows() {
         let data = SurvData::builder(&TIME, &EVENT)
-            .weight(&[0.0; 8])
+            .prior_weight(&[0.0; 8])
             .n_codes(2)
             .build()
             .unwrap();
@@ -1979,7 +1979,7 @@ mod estimate_tests {
         let ages = [0.5, 6.0, 3.0, 30.0];
         let data = SurvData::builder(&time, &event)
             .n_codes(2)
-            .weight(&weight)
+            .prior_weight(&weight)
             .cluster(&family)
             .build()
             .unwrap();
@@ -2010,7 +2010,7 @@ mod estimate_tests {
         let exposed = [true, true, true, false, false, false];
         let data = SurvData::builder(&time, &event)
             .n_codes(2)
-            .weight(&weight)
+            .prior_weight(&weight)
             .cluster(&family)
             .build()
             .unwrap();
@@ -2032,7 +2032,7 @@ mod estimate_tests {
         .unwrap();
         let first_five = SurvData::builder(&time[..5], &event[..5])
             .n_codes(2)
-            .weight(&weight[..5])
+            .prior_weight(&weight[..5])
             .cluster(&family[..5])
             .build()
             .unwrap();
@@ -2181,7 +2181,7 @@ mod variance_tests {
         let weight: Vec<f64> = (0..n).map(|i| 0.5 + ((i * 13) % 5) as f64 * 0.25).collect();
         let data = SurvData::builder(&stop, &outcome)
             .n_codes(3)
-            .weight(&weight)
+            .prior_weight(&weight)
             .build()
             .unwrap();
         let times: Vec<f64> = (1..=24).map(f64::from).collect();

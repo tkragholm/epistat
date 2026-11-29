@@ -106,7 +106,7 @@ fn rows_of_weight_zero_are_left_out_and_counted() {
         |i, j| if i < 20 { x[(i, j)] } else { 100.0 * j as f64 },
     );
     let data = SurvData::builder(&time2, &status2)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let got = fit(&data, x2.as_ref(), &SurvregOptions::default()).unwrap();
@@ -172,6 +172,10 @@ fn bad_input_is_refused() {
     assert!(message(fit(&multi, x.as_ref(), &base)).contains("event codes"));
     // No row used.
     let w = vec![0.0; 20];
+    #[expect(
+        deprecated,
+        reason = "the estimator's own refusal of weights that are zero in every row, which CaseWeights refuses where it is made"
+    )]
     let none_used = SurvData::builder(&time, &status)
         .weight(&w)
         .build()

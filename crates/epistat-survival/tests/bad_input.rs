@@ -254,9 +254,9 @@ fn survival_data_refuses_bad_columns() {
     rejects("SurvData weight", |bad| {
         let weight = col(bad, &WEIGHT);
         unordered(bad).then(|| {
-            SurvData::builder(&STOP, &STATUS)
-                .weight(&weight)
-                .build()
+            epistat_survival::CaseWeights::new(&weight)
+                .map_err(epistat_survival::Error::from)
+                .and_then(|w| SurvData::builder(&STOP, &STATUS).case_weights(w).build())
                 .map(|_| ())
         })
     });

@@ -68,7 +68,7 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
     let data = SurvData::builder(&stop, &status)
         .n_codes(2)
         .stratum(&stratum)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .start(&start)
         .offset(&offset)
         .build()

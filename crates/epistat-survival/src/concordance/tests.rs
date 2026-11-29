@@ -105,7 +105,7 @@ fn simulate(seed: u64, n: usize, delayed: bool) -> Sim {
 }
 
 fn check(sim: &Sim, delayed: bool, strata: bool) {
-    let mut builder = SurvData::builder(&sim.stop, &sim.status).weight(&sim.weight);
+    let mut builder = SurvData::builder(&sim.stop, &sim.status).prior_weight(&sim.weight);
     if delayed {
         builder = builder.start(&sim.start);
     }

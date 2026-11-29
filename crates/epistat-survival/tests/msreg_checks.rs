@@ -197,7 +197,7 @@ fn rows_of_weight_zero_change_nothing() {
         .start(&d.start)
         .id(&d.id)
         .istate(&d.istate)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .n_codes(3)
         .build()
         .unwrap();

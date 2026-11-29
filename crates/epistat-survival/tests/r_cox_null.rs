@@ -130,7 +130,7 @@ fn null_cox_matches_r() {
             builder = builder.stratum(&r.stratum);
         }
         if r.weights {
-            builder = builder.weight(&r.weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
         }
         if r.cluster {
             builder = builder.cluster(&r.id);

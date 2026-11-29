@@ -169,7 +169,7 @@ fn influence_cox_tied_strata() {
     let estimator = |w: &[f64]| -> Vec<f64> {
         let data = SurvData::builder(&s.stop, status)
             .stratum(&s.stratum)
-            .weight(w)
+            .case_weights(epistat_survival::CaseWeights::new(w).unwrap())
             .build()
             .unwrap();
         let options = precise(None);
@@ -221,7 +221,7 @@ fn csc_run(
         .n_codes(2)
         .stratum(&s.stratum);
     if let Some(w) = w {
-        builder = builder.weight(w);
+        builder = builder.case_weights(epistat_survival::CaseWeights::new(w).unwrap());
     }
     let data = builder.build().unwrap();
     let x2 = Mat::from_fn(s.design.nrows(), 2, |i, j| s.design[(i, j)]);
@@ -365,7 +365,7 @@ fn build<'a>(s: &'a Sim, w: Option<&'a [f64]>) -> SurvData<'a> {
         .n_codes(2)
         .stratum(&s.stratum);
     if let Some(w) = w {
-        builder = builder.weight(w);
+        builder = builder.case_weights(epistat_survival::CaseWeights::new(w).unwrap());
     }
     builder.build().unwrap()
 }

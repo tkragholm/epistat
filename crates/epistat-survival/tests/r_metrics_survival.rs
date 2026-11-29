@@ -166,7 +166,7 @@ fn rttright_against_survival() {
         let mut builder = SurvData::builder(&d.time, status).n_codes(n_codes);
         if let Some(name) = &case.weights {
             assert_eq!(name, "w");
-            builder = builder.weight(&d.w);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.w).unwrap());
         }
         if case.rhs.contains("strata") {
             builder = builder.stratum(&d.sex);
@@ -268,7 +268,7 @@ fn brier_against_survival() {
         let nf = n as f64;
         let mut builder = SurvData::builder(&d.time, &d.event);
         if case.weights.is_some() {
-            builder = builder.weight(&d.wb);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.wb).unwrap());
         }
         let data = builder.build().unwrap();
         let opts = BrierOptions {

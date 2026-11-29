@@ -93,7 +93,7 @@ fn strata_with_weights_agree_with_the_count_in_r() {
     let status = d.status.as_ref().unwrap();
     let data = SurvData::builder(time, status)
         .stratum(&d.set)
-        .weight(weight)
+        .case_weights(epistat_survival::CaseWeights::new(weight).unwrap())
         .build()
         .unwrap();
     // The data set numbers the strata by first appearance, in place of the
