@@ -84,6 +84,7 @@ fn checked<'a>(
     weights: Option<CaseWeights<'a>>,
     n_strata: usize,
 ) -> Result<Cow<'a, [f64]>, Error> {
+    check::non_empty("stratum", stratum.len())?;
     check::same_length("exposed", stratum.len(), exposed.len())?;
     let weights = match weights {
         Some(weights) => {
@@ -109,9 +110,9 @@ fn checked<'a>(
 ///
 /// # Errors
 ///
-/// [`InputError::Length`] when `exposed` or the weights differ in length
-/// from `stratum`, and [`InputError::Domain`] at the first stratum code of
-/// `n_strata` or more.
+/// [`InputError::Empty`] when there are no persons, [`InputError::Length`]
+/// when `exposed` or the weights differ in length from `stratum`, and
+/// [`InputError::Domain`] at the first stratum code of `n_strata` or more.
 pub fn stratum_counts(
     stratum: &[u32],
     exposed: &[bool],
@@ -223,6 +224,21 @@ mod tests {
         );
         let weights = standardisation_weights(&STRATUM, &EXPOSED, Some(g), 3).unwrap();
         assert_eq!(weights[2].to_bits(), (3.0 * 0.75 / 6.625_f64).to_bits());
+    }
+
+    #[test]
+    fn no_persons_is_an_error_with_weights_or_without() {
+        let none = CaseWeights::new(&[]).unwrap();
+        for weights in [None, Some(none)] {
+            assert_eq!(
+                stratum_counts(&[], &[], weights, 3),
+                Err(Error::Input(InputError::Empty { what: "stratum" }))
+            );
+            assert_eq!(
+                standardisation_weights(&[], &[], weights, 3),
+                Err(Error::Input(InputError::Empty { what: "stratum" }))
+            );
+        }
     }
 
     #[test]

@@ -49,9 +49,12 @@ fn weights_are_refused_when_empty_or_not_finite() {
         matches!(bad, BadInput::Nan | BadInput::Infinite)
             .then(|| effective_sample_size(&bad.column(&WEIGHTS)))
     });
+    // An empty column is weights for no rows, which the estimator refuses.
     assert_rejects_bad_input_with_codes("CaseWeights", single, |bad| {
-        one(bad).then(|| CaseWeights::new(&bad.column(&WEIGHTS)).map(|_| ()))
+        matches!(bad, BadInput::Nan | BadInput::Infinite)
+            .then(|| CaseWeights::new(&bad.column(&WEIGHTS)).map(|_| ()))
     });
+    assert!(CaseWeights::new(&[]).is_ok());
     let weights = CaseWeights::new(&WEIGHTS).unwrap();
     assert_rejects_bad_input_with_codes("try_mean values", single, |bad| {
         one(bad).then(|| try_mean(&bad.column(&WEIGHTS), None))

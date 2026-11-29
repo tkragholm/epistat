@@ -214,39 +214,58 @@ fn a_cohort_without_a_case_is_refused() {
 }
 
 #[test]
-fn a_caliper_no_case_has_a_value_of_is_refused_under_refuse() {
+fn a_caliper_no_case_has_a_value_of_leaves_every_case_unmatched() {
+    // The case's value is null and the controls' are known, or every value
+    // is null: under Refuse each pair is refused, as for any case with a
+    // null value, and the result says why.
     let ids = ["c1", "p2", "p3"];
     let birth = [0_i64, 1, 2];
     let index = [Some(800_i64), None, None];
-    let parent = [None, Some(1.0), Some(2.0)];
-    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
-        .index_date(DateCol::unix_days(&index[..]))
-        .numeric("parent_year", &parent[..])
-        .build()
-        .expect("a valid cohort");
-    let refuse = Options {
-        constraints: vec![Constraint::within("parent_year", 1.0)],
+    let refused = Unmatched::Refused(epistat_matching::ConstraintReason::CaliperExceeded);
+    for parent in [[None, Some(1.0), Some(2.0)], [None; 3]] {
+        let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+            .index_date(DateCol::unix_days(&index[..]))
+            .numeric("parent_year", &parent[..])
+            .build()
+            .expect("a valid cohort");
+        for (on_missing, said) in [
+            (CaliperMissing::Refuse, true),
+            (CaliperMissing::MatchMissing, false),
+        ] {
+            let options = Options {
+                constraints: vec![Constraint::within("parent_year", 1.0).on_missing(on_missing)],
+                ..base()
+            };
+            let matched = run(&cohort, &options).expect("a valid match");
+            let shown = matched.to_string();
+            assert_eq!(
+                shown.contains("no case has a value of parent_year"),
+                said,
+                "{shown}"
+            );
+            if parent[1].is_some() || on_missing == CaliperMissing::Refuse {
+                assert_eq!(matched.unmatched().len(), 1);
+                assert_eq!(matched.unmatched()[0].reason, refused);
+                assert_eq!(matched.unmatched()[0].pass, Some(0));
+                assert_eq!(matched.passes()[0].unmatched, 1);
+            } else {
+                // Two nulls agree under MatchMissing.
+                assert_eq!(matched.unmatched(), []);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_caliper_on_a_column_the_cohort_lacks_is_refused() {
+    let options = Options {
+        constraints: vec![Constraint::within("parent_yr", 1.0)],
         ..base()
     };
     assert!(matches!(
-        run(&cohort, &refuse),
-        Err(Error::Option {
-            option: "constraints",
-            ..
-        })
+        run(&small(&SEX), &options),
+        Err(Error::UnknownColumn { .. })
     ));
-    let match_missing = Options {
-        constraints: vec![
-            Constraint::within("parent_year", 1.0).on_missing(CaliperMissing::MatchMissing),
-        ],
-        ..base()
-    };
-    let matched = run(&cohort, &match_missing).expect("a valid match");
-    assert_eq!(matched.unmatched().len(), 1);
-    assert_eq!(
-        matched.unmatched()[0].reason,
-        Unmatched::Refused(epistat_matching::ConstraintReason::CaliperExceeded)
-    );
 }
 
 #[test]
