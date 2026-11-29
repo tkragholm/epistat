@@ -165,6 +165,10 @@ path = "tests/fingerprint.rs"
 name = "study_path"
 path = "tests/study_path.rs"
 
+[[test]]
+name = "bad_input"
+path = "tests/bad_input.rs"
+
 [[bench]]
 name = "tier1_did"
 harness = false
