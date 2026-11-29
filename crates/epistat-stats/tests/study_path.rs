@@ -4,8 +4,9 @@
 //! Each case makes the studies' calls with the arguments they pass: the
 //! compatibility approximations of the normal distribution with the studies'
 //! clamping, the accurate normal quantile, the
-//! chi-square tail, the rounded-rank quantile, weighted moments, direct
-//! standardisation, the Kitagawa decomposition and the two exact sums. A change
+//! chi-square tail, the rounded-rank quantile, weighted moments and the two
+//! exact sums. Standardisation and the Kitagawa decomposition are pinned in
+//! epistat-epi, where they live. A change
 //! that moves a hash moves a protected study, so a port of these calls to new
 //! paths must reproduce every hash.
 //!
@@ -13,12 +14,13 @@
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test study_path -- --nocapture`.
-// The 0.2 paths of decomposition and standardisation are what the studies
-// compile against; epistat-epi hashes the same calls at their new paths.
-#![expect(deprecated, reason = "the hashes cover the deprecated 0.2 paths too")]
+#![expect(
+    deprecated,
+    reason = "the studies call the slice forms of the weighted moments"
+)]
 
 use epistat_stats::dist::{chi_square, normal};
-use epistat_stats::{compat, decomposition, standardisation, sum, weighted};
+use epistat_stats::{compat, sum, weighted};
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 /// A fingerprint that hashes NaN and `None` alike, so a value that becomes
@@ -53,16 +55,16 @@ fn probabilities() -> Vec<f64> {
     p
 }
 
-/// Positive costs with about a third zeros, weights, strata and an exposure,
-/// shaped like a slice of the cost study's data.
+/// Positive costs with about a third zeros and weights, shaped like a slice
+/// of the cost study's data.
 struct Slice {
     cost: Vec<f64>,
     weight: Vec<f64>,
-    stratum: Vec<u32>,
-    exposed: Vec<bool>,
 }
 
-const N_STRATA: usize = 12;
+/// The number of strata the generator draws, as epistat-epi's study-path test
+/// does, so that both tests read the same stream.
+const N_STRATA: u64 = 12;
 
 fn slice() -> Slice {
     let mut stream = SplitMix64::new(20_261_126);
@@ -70,8 +72,6 @@ fn slice() -> Slice {
     let mut slice = Slice {
         cost: Vec::with_capacity(n),
         weight: Vec::with_capacity(n),
-        stratum: Vec::with_capacity(n),
-        exposed: Vec::with_capacity(n),
     };
     for _ in 0..n {
         let zero = stream.unit() < 0.35;
@@ -84,10 +84,9 @@ fn slice() -> Slice {
         slice
             .weight
             .push(0.25 * f64::from(1 + u32::try_from(stream.below(4)).expect("small")));
-        slice
-            .stratum
-            .push(u32::try_from(stream.below(N_STRATA as u64)).expect("small"));
-        slice.exposed.push(stream.unit() < 0.2);
+        // The stratum and the exposure, drawn and not used here.
+        stream.below(N_STRATA);
+        stream.unit();
     }
     slice
 }
@@ -146,49 +145,6 @@ fn cases() -> Vec<(&'static str, u64)> {
     h.f(f64::from(weighted::WEIGHTED_DECIMAL_PLACES));
     out.push(("weighted_moments", h.finish()));
 
-    // Standardisation columns, with unit and bootstrap weights.
-    let mut h = Hash::new();
-    let ones = vec![1.0; data.cost.len()];
-    for weights in [ones.as_slice(), data.weight.as_slice()] {
-        let counts =
-            standardisation::stratum_counts(&data.stratum, &data.exposed, weights, N_STRATA)
-                .expect("counts");
-        let standardised = standardisation::standardisation_weights(
-            &data.stratum,
-            &data.exposed,
-            weights,
-            N_STRATA,
-        )
-        .expect("weights");
-        for [comparators, exposed] in counts {
-            h.f(comparators);
-            h.f(exposed);
-        }
-        for &w in &standardised {
-            h.f(w);
-        }
-    }
-    out.push(("standardisation", h.finish()));
-
-    // Kitagawa parts of the excess-cost gap.
-    let mut h = Hash::new();
-    let mut stream = SplitMix64::new(7);
-    for _ in 0..200 {
-        let mut draw =
-            |k: usize, scale: f64| -> Vec<f64> { (0..k).map(|_| scale * stream.unit()).collect() };
-        let (shares, excess, ref_shares, ref_excess) =
-            (draw(6, 1.0), draw(6, 5e4), draw(6, 1.0), draw(6, 5e4));
-        let total: f64 = shares.iter().sum();
-        let shares: Vec<f64> = shares.iter().map(|s| s / total).collect();
-        let total: f64 = ref_shares.iter().sum();
-        let ref_shares: Vec<f64> = ref_shares.iter().map(|s| s / total).collect();
-        let parts = decomposition::kitagawa_parts(&shares, &excess, &ref_shares, &ref_excess);
-        h.o(parts.gap);
-        h.o(parts.composition);
-        h.o(parts.rate);
-    }
-    out.push(("kitagawa_parts", h.finish()));
-
     // The compensated and the exact float sums.
     let mut h = Hash::new();
     for chunk in data.cost.chunks(97) {
@@ -207,8 +163,6 @@ const GOLDEN: &[(&str, u64)] = &[
     ("normal_quantile_chi_square_sf", 0x1389_f9cd_138a_ac97),
     ("rounded_rank", 0xa822_9567_b4df_a6f7),
     ("weighted_moments", 0x43b3_eae4_9d1c_c391),
-    ("standardisation", 0xe413_b9e2_bf88_91fa),
-    ("kitagawa_parts", 0x380b_80c5_92d3_9da9),
     ("sums", 0xd236_98d2_f484_6ab8),
 ];
 
