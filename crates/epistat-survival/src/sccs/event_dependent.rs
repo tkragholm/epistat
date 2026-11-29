@@ -443,12 +443,13 @@ pub fn fit_event_dependent(
             return Ok(result);
         }
         estimate = f.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
-        let change: f64 = estimate[..n_expo]
-            .iter()
-            .zip(&beta)
-            .map(|(a, b)| (a - b) * (a - b))
-            .sum::<f64>()
-            .sqrt();
+        let change = epistat_stats::sum::compensated(
+            estimate[..n_expo]
+                .iter()
+                .zip(&beta)
+                .map(|(a, b)| (a - b) * (a - b)),
+        )
+        .sqrt();
         beta.copy_from_slice(&estimate[..n_expo]);
         if change <= opts.tolerance * n_expo as f64 {
             result.converged = true;
@@ -474,7 +475,10 @@ pub fn fit_event_dependent(
         let total: f64 = events[k..e].iter().sum();
         if total > 0.0 && e - k > 1 {
             let eta: Vec<f64> = (k..e)
-                .map(|r| length[r].ln() + (0..p).map(|j| x[(r, j)] * estimate[j]).sum::<f64>())
+                .map(|r| {
+                    length[r].ln()
+                        + epistat_stats::sum::compensated((0..p).map(|j| x[(r, j)] * estimate[j]))
+                })
                 .collect();
             let top = eta.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             let w: Vec<f64> = eta.iter().map(|v| (v - top).exp()).collect();
