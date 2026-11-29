@@ -88,6 +88,13 @@
 //! Without starting coefficients the first iteration has nothing to compare
 //! with and does not stop. The default, `None`, is R's rule alone.
 //!
+//! The coefficient rule only extends the iteration. When it has not held by
+//! `max_iterations` but the deviance rule holds in the last iteration, the
+//! fit is converged after `max_iterations` iterations, where the deviance
+//! rule alone would have stopped earlier and further from the maximum. When
+//! the deviance rule does not hold in the last iteration either, the fit has
+//! `converged = false`, as without the coefficient rule ([`converges`]).
+//!
 //! The deviance rule alone stops further from the maximum the more rows there
 //! are. Near the maximum `D - D_min ≈ φ z²`, with `z` the distance from it in
 //! standard errors (the Mahalanobis distance under the covariance), and
@@ -98,7 +105,12 @@
 //! gamma family and log link, contracts linearly and stops there; Newton's
 //! method, as with a canonical link, contracts quadratically and lands far
 //! nearer. The coefficient rule bounds the last step instead, whatever `n`,
-//! and the distance after it is about `ρ / (1 - ρ)` times that step.
+//! and the distance after it is about `ρ / (1 - ρ)` times that step, below
+//! the step when `ρ < 1/2`. On large samples `ρ` is small. On a small,
+//! dispersed sample, such as a few dozen weighted costs, `ρ` can be 0.8 with
+//! alternating signs; the coefficient rule may then not hold within
+//! `max_iterations`, and the fit stops there, still nearer the maximum than
+//! the deviance rule alone leaves it.
 //!
 //! # Aliased columns
 //!
@@ -297,7 +309,8 @@ pub struct Glm {
     /// constant.
     pub ridge: f64,
     /// When set, the fit converges only when the change of the coefficients
-    /// ([`coefficient_change`]) is also below it, as described in the
+    /// ([`coefficient_change`]) is also below it, or when the deviance rule
+    /// holds in the last of `max_iterations` iterations, as described in the
     /// [module documentation](self#convergence). `None`, the default, is R's
     /// rule on the deviance alone.
     pub coefficient_tolerance: Option<f64>,
@@ -380,6 +393,23 @@ pub fn coefficient_change(current: &[f64], previous: &[f64], scales: &[f64]) -> 
                 largest.max(change)
             }
         })
+}
+
+/// Whether an iteration stops converged, by the rule of the
+/// [module documentation](self#convergence): when the deviance rule holds and
+/// either the coefficient rule holds or the iteration is the last one.
+/// `coefficients_settled` is true for a fit without a coefficient tolerance,
+/// which is then R's rule on the deviance alone.
+///
+/// Exposed for fitters that take [`Glm::fit`]'s steps on their own, so that
+/// they stop by the same rule.
+#[must_use]
+pub const fn converges(
+    deviance_settled: bool,
+    coefficients_settled: bool,
+    last_iteration: bool,
+) -> bool {
+    deviance_settled && (coefficients_settled || last_iteration)
 }
 
 /// A fitted model.
@@ -770,7 +800,11 @@ impl Glm {
                     .is_some_and(|old| coefficient_change(&beta, old, scales) < tolerance),
                 _ => true,
             };
-            if deviance_settled && coefficients_settled {
+            if converges(
+                deviance_settled,
+                coefficients_settled,
+                iteration == self.max_iterations,
+            ) {
                 converged = true;
                 break;
             }
@@ -1648,6 +1682,40 @@ mod tests {
         let distance = coefficient_change(&both, &tight, &scales);
         assert!(distance < 1e-8, "{distance}");
         assert!(coefficient_change(&deviance_only, &tight, &scales) > distance);
+    }
+
+    #[test]
+    fn the_coefficient_rule_extends_the_iteration_but_fails_no_fit() {
+        let (x, y) = data();
+        let model = Glm::new(Family::Gamma, Link::Log);
+        let deviance_only = model.fit5(x.as_ref(), &y, None, None, None).unwrap();
+        assert!(deviance_only.converged);
+        let limit = deviance_only.iterations + 2;
+        // A coefficient tolerance no step reaches: the deviance rule holds
+        // in the last iteration, so the fit is converged at the limit.
+        let unreachable = Glm {
+            coefficient_tolerance: Some(1e-300),
+            max_iterations: limit,
+            ..model
+        };
+        let fit = unreachable.fit5(x.as_ref(), &y, None, None, None).unwrap();
+        assert!(fit.converged);
+        assert_eq!(fit.iterations, limit);
+        // Stopped before the deviance rule holds, the fit has not converged,
+        // with or without the coefficient rule.
+        for coefficient_tolerance in [None, Some(1e-300)] {
+            let short = Glm {
+                coefficient_tolerance,
+                max_iterations: deviance_only.iterations - 1,
+                ..model
+            };
+            let fit = short.fit5(x.as_ref(), &y, None, None, None).unwrap();
+            assert!(!fit.converged);
+            assert_eq!(fit.iterations, deviance_only.iterations - 1);
+        }
+        assert!(converges(true, false, true));
+        assert!(!converges(true, false, false));
+        assert!(!converges(false, true, true));
     }
 
     #[test]
