@@ -12,8 +12,8 @@
 //! - Tweedie robustness: the same fit at power 1.5;
 //! - log-normal robustness: `lognormal::fit` with robust standard errors on
 //!   the data without their weights, which the log-normal model does not use;
-//! - two-part: `two_part::fit` with `TwoPartOptions::stable_defaults` on the
-//!   weighted, clustered data, replicates without covariance on `with_weights`
+//! - two-part: `two_part::fit` with `TwoPartOptions::stable_defaults` and the
+//!   model-based covariance on the weighted, clustered data, replicates without covariance on `with_weights`
 //!   views without clusters, warm-started from the full-sample fit, and the
 //!   replicate coefficients through `two_part::percentile_intervals` and
 //!   `two_part::summary` at alpha 0.05;
