@@ -245,7 +245,7 @@ pub struct AttGtOptions {
     #[deprecated(
         since = "0.1.0",
         note = "build repeated cross-sections with StaggeredPanel::cross_sections, which \
-                records the design; this field is removed in the next release"
+                records the design; removed in 0.2.0"
     )]
     pub design: Design,
     /// The comparison group, `control_group`.
