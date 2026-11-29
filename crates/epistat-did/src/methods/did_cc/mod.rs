@@ -62,6 +62,7 @@ use crate::error::Error;
 use crate::methods::two_period::{
     Design, NuisanceOptions, TwoPeriodData, domain, repeated_rows, row_influence,
 };
+use epistat_stats::sum::lanes;
 
 /// The identifying assumption of the estimate.
 #[non_exhaustive]
@@ -1079,9 +1080,9 @@ fn empirical_generalized_propensity(
     for (class_idx, weight) in class_labels.iter().zip(sampling_weights.iter()) {
         weighted_counts[*class_idx] += *weight;
     }
-    let total = weighted_counts.iter().sum::<f64>().max(f64::EPSILON);
+    let total = lanes::sum(&weighted_counts).max(f64::EPSILON);
     let mut shares = weighted_counts.map(|count| (count / total).clamp(propensity_clip, 1.0));
-    let share_sum = shares.iter().sum::<f64>().max(f64::EPSILON);
+    let share_sum = lanes::sum(&shares).max(f64::EPSILON);
     for share in &mut shares {
         *share /= share_sum;
     }
@@ -1093,7 +1094,7 @@ fn empirical_pooled_treated_propensity(
     query_rows: usize,
     propensity_clip: f64,
 ) -> Vec<f64> {
-    let treated_share = (treated.iter().sum::<f64>() / crate::util::usize_to_f64(treated.len()))
+    let treated_share = (lanes::sum(treated) / crate::util::usize_to_f64(treated.len()))
         .clamp(propensity_clip, 1.0 - propensity_clip);
     vec![treated_share; query_rows]
 }
@@ -1146,7 +1147,7 @@ fn build_did_cc_estimate(
     propensity_fallbacks: Vec<PropensityFallback>,
 ) -> DidCcEstimate {
     let n = crate::util::usize_to_f64(scores.len());
-    let att = scores.iter().sum::<f64>() / n;
+    let att = lanes::sum(scores) / n;
     let influence_function = scores.iter().map(|score| score - att).collect::<Vec<_>>();
     let se = standard_error_from_influence(&influence_function);
     let (ci_low, ci_high) = if config.bootstrap_confidence_intervals {
@@ -1285,7 +1286,7 @@ fn precompute_stationary_weights(
 }
 
 fn normalize_cell_weight_vector_in_place(weights: &mut [f64]) {
-    let denominator = weights.iter().sum::<f64>() / crate::util::usize_to_f64(weights.len());
+    let denominator = lanes::sum(weights) / crate::util::usize_to_f64(weights.len());
     if denominator <= 0.0 {
         weights.fill(0.0);
     } else {
