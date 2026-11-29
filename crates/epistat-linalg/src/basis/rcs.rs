@@ -139,6 +139,8 @@ impl RestrictedCubic {
     }
 }
 
+impl super::sealed::Sealed for RestrictedCubic {}
+
 impl Basis for RestrictedCubic {
     fn len(&self) -> usize {
         self.knots.len() - 2 + self.offset()

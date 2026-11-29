@@ -98,8 +98,18 @@ use epistat_core::check;
 use crate::{Error, Mat};
 use rayon::prelude::*;
 
+/// The supertrait that keeps [`Basis`] to the types of the epistat crates.
+#[doc(hidden)]
+pub mod sealed {
+    /// Implemented by the bases of the epistat crates only.
+    pub trait Sealed {}
+}
+
 /// A finite set of functions of one variable and their derivatives.
-pub trait Basis {
+///
+/// The trait is sealed: the bases are those of this crate and of the epistat
+/// crates built on it, and a basis of another crate cannot implement it.
+pub trait Basis: sealed::Sealed {
     /// The number of functions.
     fn len(&self) -> usize;
 
@@ -135,6 +145,8 @@ pub struct Polynomial {
     /// The highest power of `x`.
     pub degree: usize,
 }
+
+impl sealed::Sealed for Polynomial {}
 
 impl Basis for Polynomial {
     fn len(&self) -> usize {
@@ -357,6 +369,8 @@ impl BSpline {
         value
     }
 }
+
+impl sealed::Sealed for BSpline {}
 
 impl Basis for BSpline {
     fn len(&self) -> usize {
