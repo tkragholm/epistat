@@ -55,15 +55,8 @@ fn the_glm_views_refuse_bad_columns() {
     let x = design();
     let (y, w) = (counts(), weights());
     for which in ["x", "y", "weights", "offset"] {
-        // The design fixes the number of rows: an empty design is empty, and
-        // so is an empty weight column, which CaseWeights refuses itself.
-        let code = |bad: BadInput| {
-            if matches!(which, "x" | "weights") {
-                bad.code()
-            } else {
-                code(bad)
-            }
-        };
+        // The design fixes the number of rows: an empty design is empty.
+        let code = |bad: BadInput| if which == "x" { bad.code() } else { code(bad) };
         assert_rejects_bad_input_with_codes(&format!("GlmData {which}"), code, |bad| {
             if bad == BadInput::Unsorted {
                 return None;
