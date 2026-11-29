@@ -302,6 +302,8 @@ pub struct PartFit {
     pub meta: FitMetadata,
     part: Part,
     variance: Option<VarianceKind>,
+    /// The names of the data's columns, when it had them.
+    names: Option<Vec<String>>,
 }
 
 impl Tidy for PartFit {
@@ -322,6 +324,7 @@ impl Tidy for PartFit {
         table(
             &TableParts {
                 coefficients: &self.coefficients,
+                names: self.names.as_deref(),
                 covariance: self.covariance.as_ref(),
                 computed: self.variance,
                 effect,
@@ -551,7 +554,16 @@ pub fn fit(
     let mut model = retried.fit;
     model.report.attempts = retried.attempts;
     model.report.meta.fallback_attempts = retried.attempt_idx;
+    let names = column_names(data);
+    model.logit.names.clone_from(&names);
+    model.gamma.names = names;
     Ok(model)
+}
+
+/// The data's column names as owned strings.
+pub(crate) fn column_names(data: &CostData<'_>) -> Option<Vec<String>> {
+    data.names()
+        .map(|names| names.iter().map(|&name| name.to_owned()).collect())
 }
 
 /// The weighted fit of checked columns, with the covariance `inference`
@@ -676,6 +688,7 @@ pub(crate) fn fit_two_part_weighted(
             meta: meta(estimate.iterations()),
             part,
             variance: inference.variance,
+            names: None,
         }
     };
     let cluster_count = clusters.map(|labels| {
@@ -1018,6 +1031,28 @@ mod tests {
             "clamp must keep exp(eta) finite at extreme covariates"
         );
         assert!(prediction.mean[0].is_finite());
+    }
+
+    #[test]
+    fn the_tables_carry_the_names_of_the_columns() {
+        let (x, y) = linear_sample(60, 20.0);
+        let names = ["(Intercept)", "age"];
+        let data = CostData::builder(x.as_ref(), &y)
+            .names(&names)
+            .build()
+            .expect("data");
+        let model = fit(&data, &TwoPartOptions::default(), None).expect("fit");
+        for part in [&model.logit, &model.gamma] {
+            let table = part.tidy().expect("table");
+            assert!(table.get("age").is_some());
+            assert!(table.get("x1").is_none());
+        }
+        let unnamed = fitted(&x, &y, TwoPartOptions::default());
+        assert!(unnamed.logit.tidy().expect("table").get("x1").is_some());
+        assert!(matches!(
+            CostData::builder(x.as_ref(), &y).names(&names[..1]).build(),
+            Err(Error::Input(_))
+        ));
     }
 
     #[test]

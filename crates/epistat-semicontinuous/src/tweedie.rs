@@ -212,6 +212,8 @@ pub struct TweedieModel {
     pub n_used: usize,
     /// Fit diagnostics.
     pub report: TweedieReport,
+    /// The names of the data's columns, when it had them.
+    names: Option<Vec<String>>,
 }
 
 /// The diagnostics of a Tweedie fit.
@@ -244,6 +246,7 @@ impl Tidy for TweedieModel {
         table(
             &TableParts {
                 coefficients: &self.coefficients,
+                names: self.names.as_deref(),
                 covariance: self.covariance.as_ref(),
                 computed: self.report.variance,
                 effect: EffectScale::LogMeanRatio,
@@ -756,6 +759,7 @@ fn finalize_fit(
         n: x.nrows(),
         n_used,
         report,
+        names: None,
     })
 }
 
@@ -788,7 +792,7 @@ pub fn fit(
         None => own.insert(TweedieScratch::default()),
     };
     let warm = warm.map(column_mat);
-    fit_tweedie_weighted(
+    let mut model = fit_tweedie_weighted(
         data.x(),
         data.y_column(),
         data.weights_column(),
@@ -798,7 +802,9 @@ pub fn fit(
         inference,
         warm.as_ref(),
         scratch,
-    )
+    )?;
+    model.names = crate::two_part::column_names(data);
+    Ok(model)
 }
 
 /// The unweighted Tweedie deviance of `y` at the means `mu`, NaN for a power

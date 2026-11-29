@@ -58,7 +58,8 @@
 //! [`Covariance`](epistat_core::Covariance) and tables of draws
 //! [`Matrix`], so no result depends on the version of
 //! faer. Every fit implements [`Tidy`](epistat_core::Tidy) for its coefficient
-//! table: the two parts of a two-part model each
+//! table, by the column names of [`CostDataBuilder::names`], `x0`, `x1`, ...
+//! without them: the two parts of a two-part model each
 //! ([`two_part::PartFit`]), the logit part on the log odds ratio scale and
 //! the gamma part on the log mean ratio scale, the Tweedie and log-normal
 //! models on the log mean ratio scale. [`Variance`] chooses the covariance of

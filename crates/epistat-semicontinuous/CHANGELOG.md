@@ -33,6 +33,7 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 - `Error::Glm` holds a refusal of epistat-glm, such as a response outside its family's support, and `GlmError` is re-exported.
 - The Tweedie solves and sandwich retry a failed factorisation with linalg's ridged LU, from `1e-10` growing tenfold eight times. The log-skew-normal likelihood of `mtp` takes `epistat_stats::dist::normal::log_cdf`, which is not floored at `ln(1e-12)`.
 - `CounterfactualDesign::new(x, y, exposure_column, tolerance)` builds the exposed and unexposed designs from a design and an outcome; `build_counterfactual_input`, which read them through closures over the caller's rows, is gone. Build the design with `epistat_linalg::design::from_columns` or `Mat::from_fn` and pass it.
+- `CostDataBuilder::names` names the columns of the design, and the coefficient tables of the two-part, Tweedie and log-normal fits use the names, `x0`, `x1`, ... without them. Names that are not one per column are refused with `InputError::Length`.
 
 ### Results
 

@@ -135,6 +135,8 @@ pub struct LogNormalModel {
     pub n_used: usize,
     /// Fit diagnostics.
     pub report: LogNormalReport,
+    /// The names of the data's columns, when it had them.
+    names: Option<Vec<String>>,
 }
 
 /// The diagnostics of a log-normal fit.
@@ -169,6 +171,7 @@ impl Tidy for LogNormalModel {
         table(
             &TableParts {
                 coefficients: &self.coefficients,
+                names: self.names.as_deref(),
                 covariance: self.covariance.as_ref(),
                 computed: self.report.variance,
                 effect: EffectScale::LogMeanRatio,
@@ -312,14 +315,16 @@ pub(crate) fn log_likelihood(
 /// solved and the strategy does not recover it.
 pub fn fit(data: &CostData<'_>, options: &LogNormalOptions) -> Result<LogNormalModel, Error> {
     let inference = options.variance.resolve(data)?;
-    fit_lognormal(
+    let mut model = fit_lognormal(
         data.x(),
         data.y_column(),
         data.weights(),
         data.clusters(),
         *options,
         inference,
-    )
+    )?;
+    model.names = crate::two_part::column_names(data);
+    Ok(model)
 }
 
 /// The fit of checked columns, under the strategy of `options`.
@@ -433,6 +438,7 @@ fn fit_lognormal_with_lambda(
         n: (0..y.nrows()).filter(|&i| y[(i, 0)] > 0.0).count(),
         n_used,
         report,
+        names: None,
     })
 }
 
