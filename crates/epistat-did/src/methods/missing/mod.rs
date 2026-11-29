@@ -183,7 +183,7 @@
 mod fit;
 
 use epistat_core::{Col, Estimate, InputError, Level, Seed, check};
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::MatRef;
 
 use crate::error::Error;
@@ -894,7 +894,13 @@ impl Core {
         let rows = (0..self.influence.len())
             .map(|i| check::fits_u32("units", i))
             .collect::<Result<_, _>>()?;
-        let influence = Influence::over_rows(self.influence, rows, 1, ClusterRule::NoSmallSample)?;
+        let influence = Influence::from_values(
+            self.influence,
+            Keys::Rows(rows),
+            1,
+            InfluenceScale::PerUnit,
+            ClusterRule::NoSmallSample,
+        )?;
         Ok(MissingAtt {
             estimate: self.estimate,
             influence,

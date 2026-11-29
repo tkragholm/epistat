@@ -78,7 +78,7 @@
 use std::fmt;
 
 use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, InputError, Level};
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
 use crate::inference::did_clusters::standard_error;
@@ -942,10 +942,11 @@ fn assemble(
         })
         .collect();
     let influence = if options.keep_influence {
-        Some(Influence::new(
+        Some(Influence::from_values(
             influence,
-            sample.units.clone(),
+            Keys::Units(sample.units.clone()),
             column,
+            InfluenceScale::PerUnit,
             ClusterRule::NoSmallSample,
         )?)
     } else {

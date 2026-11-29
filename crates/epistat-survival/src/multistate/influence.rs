@@ -79,7 +79,7 @@
     reason = "row, cluster and time counts are checked to fit in u32 by the entry points"
 )]
 
-use epistat_inference::{ClusterRule, Influence};
+use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use rayon::prelude::*;
 
 use crate::error::Result;
@@ -622,10 +622,11 @@ pub(crate) fn per_cluster(
             by_column[j * n + c] = value;
         }
     }
-    Ok(Some(Influence::from_dfbeta(
+    Ok(Some(Influence::from_values(
         by_column,
-        units.to_vec(),
+        Keys::Units(units.to_vec()),
         columns,
+        InfluenceScale::Dfbeta,
         ClusterRule::NoSmallSample,
     )?))
 }

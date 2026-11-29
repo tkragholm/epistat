@@ -81,7 +81,7 @@ pub mod entropy;
 use epistat_core::{
     Coefficients, Contrast, Covariance, EffectScale, Estimand, Glance, Level, Tidy, VarianceKind,
 };
-use epistat_inference::Influence;
+use epistat_inference::{Influence, InfluenceScale, Keys};
 use epistat_linalg::design::independent_columns;
 use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram, weighted_xtz};
 
@@ -452,10 +452,11 @@ impl BalanceWeights {
     /// per-unit scale, with the rule of the module documentation.
     fn influence(&self, columns: &[&[f64]], clustered: bool) -> Result<Influence> {
         let values: Vec<f64> = columns.iter().flat_map(|c| c.iter().copied()).collect();
-        Influence::from_dfbeta_over_rows(
+        Influence::from_values(
             values,
-            row_keys(0..self.n())?,
+            Keys::Rows(row_keys(0..self.n())?),
             columns.len(),
+            InfluenceScale::Dfbeta,
             rule(clustered),
         )
         .map_err(Error::from)

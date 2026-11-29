@@ -64,10 +64,9 @@
 //! defaults differ, and an estimator documents which it uses.
 //!
 //! [`defined_standard_errors`] is `sqrt(V_ii)`, `None` for a negative or NaN
-//! diagonal entry, as `epistat_core::Covariance::standard_errors` reads one.
-//! [`standard_errors`] is `sqrt(max(V_ii, 0))`, which reads a negative
-//! diagonal entry, as rounding can produce when `V` is near singular, as
-//! zero. [`covariance`] returns the sandwich as an
+//! diagonal entry, as `epistat_core::Covariance::standard_errors` reads one:
+//! rounding can make a diagonal entry negative when `V` is near singular,
+//! and its standard error is then undefined. [`covariance`] returns the sandwich as an
 //! `epistat_core::Covariance`, the type the tests and intervals of the
 //! workspace take.
 //!
@@ -304,6 +303,11 @@ pub fn defined_standard_errors(covariance: MatRef<'_, f64>) -> Vec<Option<f64>> 
 /// The square roots of the diagonal, with negative variances read as zero.
 /// [`defined_standard_errors`] gives `None` for them instead.
 #[must_use]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use defined_standard_errors, which gives None for a negative variance; removed in 0.5.0"
+)]
 pub fn standard_errors(covariance: MatRef<'_, f64>) -> Vec<f64> {
     (0..covariance.nrows())
         .map(|i| covariance[(i, i)].max(0.0).sqrt())
@@ -326,8 +330,8 @@ mod tests {
         let covariance = sandwich(information.as_ref(), m.as_ref(), &Attempt::SYMMETRIC).unwrap();
         assert!((covariance[(0, 0)] - 10.0 / 16.0).abs() < 1e-15);
         assert_eq!(
-            standard_errors(covariance.as_ref()),
-            [covariance[(0, 0)].sqrt()]
+            defined_standard_errors(covariance.as_ref()),
+            [Some(covariance[(0, 0)].sqrt())]
         );
         let shared =
             super::covariance(information.as_ref(), m.as_ref(), &Attempt::SYMMETRIC).unwrap();
@@ -335,6 +339,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(deprecated, reason = "the clamping form stays until its removal")]
     fn a_negative_variance_has_no_standard_error() {
         let v = mat![[-4.0, 0.0, 0.0], [0.0, 9.0, 0.0], [0.0, 0.0, f64::NAN]];
         assert_eq!(standard_errors(v.as_ref())[..2], [0.0, 3.0]);

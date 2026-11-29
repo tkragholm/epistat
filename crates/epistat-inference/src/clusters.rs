@@ -168,7 +168,7 @@ impl Clusters {
 
     /// The cluster of each row of an estimator's input, from its cluster
     /// code, keyed by row, for an influence function keyed by rows
-    /// ([`crate::Influence::over_rows`]) over all rows or a subset of them.
+    /// ([`crate::influence::Keys::Rows`]) over all rows or a subset of them.
     /// The clusters are numbered in increasing cluster code.
     ///
     /// # Errors

@@ -25,7 +25,7 @@ use epistat_core::{
     Level, Scale, VarianceKind,
 };
 use epistat_glm::{Fit, Glm, GlmData};
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use epistat_core::check;
 
@@ -264,7 +264,8 @@ pub(crate) fn influence(d: [&[f64]; 2], rows: Vec<u32>, rule: ClusterRule) -> Re
     let mut values = Vec::with_capacity(2 * rows.len());
     values.extend_from_slice(d[0]);
     values.extend_from_slice(d[1]);
-    Influence::from_dfbeta_over_rows(values, rows, 2, rule).map_err(Error::from)
+    Influence::from_values(values, Keys::Rows(rows), 2, InfluenceScale::Dfbeta, rule)
+        .map_err(Error::from)
 }
 
 /// The variance of `influence`, which has one column.

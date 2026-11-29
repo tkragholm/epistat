@@ -165,7 +165,7 @@
 use std::cmp::Ordering;
 
 use epistat_core::InputError;
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use rayon::prelude::*;
 
 use crate::check::{check_lengths, refuse_non_finite};
@@ -490,10 +490,11 @@ pub fn estimate(
                 found: data.n_rows() as u64,
             })
         })?;
-        let rows = Influence::from_dfbeta_over_rows(
+        let rows = Influence::from_values(
             dfbeta,
-            (0..n_rows).collect(),
+            Keys::Rows((0..n_rows).collect()),
             1,
+            InfluenceScale::Dfbeta,
             ClusterRule::NoSmallSample,
         )?;
         let clusters = data.cluster().map(Clusters::from_codes);

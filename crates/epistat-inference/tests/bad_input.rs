@@ -77,12 +77,13 @@ fn intervals_refuse_bad_replicates() {
 #[test]
 fn influence_and_bootstraps_refuse_bad_columns() {
     let units: Vec<u32> = (0..6).collect();
-    assert_rejects_bad_input_with_codes("Influence::new", several, |bad| {
+    assert_rejects_bad_input_with_codes("Influence::from_values", several, |bad| {
         columns(bad).then(|| {
-            Influence::new(
+            Influence::from_values(
                 bad.column(&VALUES),
-                units.clone(),
+                Keys::Units(units.clone()),
                 1,
+                InfluenceScale::PerUnit,
                 ClusterRule::SmallSample,
             )
         })

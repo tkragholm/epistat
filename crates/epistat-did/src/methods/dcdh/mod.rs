@@ -237,7 +237,7 @@ pub use self::het::{DcdhHeterogeneity, heterogeneity};
 pub use self::subsets::{DcdhPathResult, DcdhSubgroup, by, by_path};
 
 use epistat_core::{Bootstrap, Covariance, Estimate, InputError, Interval, Level};
-use epistat_inference::{ClusterRule, Influence};
+use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::Mat;
 use epistat_stats::dist::normal;
 
@@ -1070,10 +1070,11 @@ fn assemble(
         None
     } else {
         let n_columns = columns.len();
-        Some(Influence::new(
+        Some(Influence::from_values(
             columns.concat(),
-            units.clone(),
+            Keys::Units(units.clone()),
             n_columns,
+            InfluenceScale::PerUnit,
             ClusterRule::NoSmallSample,
         )?)
     };

@@ -184,7 +184,7 @@ mod staggered;
 mod variance;
 
 use epistat_core::{Bootstrap, Estimate, InputError, Level, Scale};
-use epistat_inference::{ClusterRule, Influence};
+use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
 use crate::methods::staggered::StaggeredPanel;
@@ -480,7 +480,15 @@ impl Variance {
     fn replicates(self, units: &[u32]) -> Result<SynthReplicates, Error> {
         let influence = self
             .influence
-            .map(|values| Influence::new(values, units.to_vec(), 1, ClusterRule::NoSmallSample))
+            .map(|values| {
+                Influence::from_values(
+                    values,
+                    Keys::Units(units.to_vec()),
+                    1,
+                    InfluenceScale::PerUnit,
+                    ClusterRule::NoSmallSample,
+                )
+            })
             .transpose()?;
         Ok(SynthReplicates {
             replicates: self.replicates,
