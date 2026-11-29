@@ -28,6 +28,7 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 - `Error` with `Classify` and stable `did.*` codes. Confidence levels are `epistat_core::Level` and bootstraps are `epistat_core::Bootstrap`, with no default seed. Results do not depend on the number of threads.
 - Each error variant's documentation starts with its code, such as `did.no_estimable_cells`, and a test checks that every code is named.
 - `epistat_did::prelude`, a compiled example of ATT(g,t), its aggregation and its event study, and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
 
 ### Deprecated
 

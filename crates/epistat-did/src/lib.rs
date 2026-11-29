@@ -284,6 +284,17 @@ pub use methods::two_period::{TwoPeriodData, TwoPeriodDataBuilder};
 pub use methods::two_stage;
 pub use methods::two_stage::{TwoStage, TwoStageOptions, TwoStageSpec, TwoStageTerm};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{
+    Classify, Coefficients, Col, ErrorKind, Glance, InputError, Panel, VarianceKind,
+};
+pub use epistat_glm::{Absorb, Error as GlmError, Ssc};
+pub use epistat_inference::{Clusters, Error as InferenceError, Influence};
+pub use epistat_linalg::MatRef;
+pub use epistat_optim::Error as OptimError;
+pub use epistat_stats::Error as StatsError;
+
 /// The names a first program needs: the data views and their builders, the
 /// entry modules with their options, and the `epistat_core` types their
 /// signatures use.

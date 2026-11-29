@@ -56,7 +56,7 @@
 //!
 //! Coefficients are `Vec<f64>`, covariances
 //! [`Covariance`](epistat_core::Covariance) and tables of draws
-//! [`Matrix`](epistat_core::Matrix), so no result depends on the version of
+//! [`Matrix`], so no result depends on the version of
 //! faer. Every fit implements [`Tidy`](epistat_core::Tidy) for its coefficient
 //! table: the two parts of a two-part model each
 //! ([`two_part::PartFit`]), the logit part on the log odds ratio scale and
@@ -101,6 +101,14 @@ pub use data::{CostData, CostDataBuilder, LongitudinalData, LongitudinalDataBuil
 pub use error::Error;
 pub use fit::{AttemptDiagnostics, AttemptOutcome, FitMetadata, FitStrategy, Model, SolverKind};
 pub use variance::Variance;
+
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{
+    Bootstrap, Classify, ErrorKind, Glance, InputError, Interval, Matrix, VarianceKind,
+};
+pub use epistat_linalg::Error as LinalgError;
+pub use epistat_stats::Error as StatsError;
 
 /// The names a first program needs: the data views and their builders, the
 /// entry modules with their options and models, and the `epistat_core` and

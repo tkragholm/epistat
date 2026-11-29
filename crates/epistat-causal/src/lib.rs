@@ -120,6 +120,16 @@ pub use epistat_inference::{ClusterRule, Clusters, Influence, KeyedBy};
 pub use epistat_stats::weighted::ProbabilityBounds;
 pub use error::{Error, Model, Result};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{
+    Classify, Coefficients, Covariance, ErrorKind, Glance, InputError, Interval, Matrix,
+    VarianceKind,
+};
+pub use epistat_glm::Error as GlmError;
+pub use epistat_inference::Error as InferenceError;
+pub use epistat_linalg::Error as LinalgError;
+
 /// The names a first program needs: the entry modules with their inputs,
 /// options and results, and the `epistat_core` and `epistat_glm` types their
 /// signatures use.

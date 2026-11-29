@@ -82,6 +82,12 @@ mod util;
 
 pub use error::{Error, SolverStatus};
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_inference::Error as InferenceError;
+pub use epistat_optim::Error as OptimError;
+
 /// The names a first program needs: the two entry modules, their options,
 /// restrictions and targets, and the `epistat_core` types their signatures
 /// use.

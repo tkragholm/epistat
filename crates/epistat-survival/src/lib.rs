@@ -295,6 +295,19 @@ pub use surv::{
     UsedRows,
 };
 
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{
+    Classify, Contrast, ErrorKind, Estimand, Estimate, InputError, Interval, Panel, WeightKind,
+};
+pub use epistat_glm::attributable::IntervalScale;
+pub use epistat_glm::{Error as GlmError, Fit as GlmFit, Link, SandwichType};
+pub use epistat_inference::{Error as InferenceError, Influence};
+pub use epistat_linalg::Error as LinalgError;
+pub use epistat_optim::Error as OptimError;
+pub use epistat_stats::Error as StatsError;
+pub use epistat_stats::weighted::ProbabilityBounds;
+
 /// The names a first program needs: the data view and its builder, the
 /// entry modules of the common estimators with their options, and the
 /// `epistat_core` and faer types their signatures use.
