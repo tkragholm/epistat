@@ -1424,6 +1424,13 @@ mod tests {
             above_two.fit5(x.as_ref(), &zero, None, None, None),
             Err(Error::Response { row: 0, .. })
         ));
+        let gamma = Glm::new(Family::Gamma, Link::Log);
+        assert!(matches!(
+            gamma.fit5(x.as_ref(), &zero, None, None, None),
+            Err(Error::Response { row: 0, .. })
+        ));
+        let two = Glm::new(Family::Tweedie { power: 2.0 }, Link::Log);
+        assert!(two.fit5(x.as_ref(), &zero, None, None, None).is_ok());
         let compound = Glm::new(Family::Tweedie { power: 1.5 }, Link::Log);
         assert!(compound.fit5(x.as_ref(), &zero, None, None, None).is_ok());
     }

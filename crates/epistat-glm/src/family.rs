@@ -84,6 +84,17 @@
 //! Gaussian, Poisson and gamma deviances. For `1 < p < 2` the distribution is a
 //! compound Poisson-gamma law with a point mass at 0 \[1\] \[2\].
 //!
+//! At `p = 2` a response of 0 has no gamma density, but the fit accepts it as
+//! the quasi-likelihood of `statmod::tweedie(var.power = 2)` does, with the
+//! unit deviance
+//!
+//! ```text
+//! d(y, μ) = 2 [ y/μ - y/y₁ + ln(μ/y₁) ],    y₁ = y, or 0.1 if y = 0
+//! ```
+//!
+//! which is the gamma deviance for `y > 0` and `2 ln(10 μ)` for `y = 0`. Above
+//! 2 the deviance of a zero is infinite and a zero is refused.
+//!
 //! # Valid responses and means
 //!
 //! ```text
@@ -91,8 +102,8 @@
 //! Gaussian           finite                         finite
 //! Binomial           0 <= y <= 1                    0 < μ < 1
 //! Poisson            finite, y >= 0                 finite, μ > 0
-//! Tweedie, p < 2     finite, y >= 0                 finite, μ > 0
-//! Tweedie, p >= 2    finite, y > 0                  finite, μ > 0
+//! Tweedie, p <= 2    finite, y >= 0                 finite, μ > 0
+//! Tweedie, p > 2     finite, y > 0                  finite, μ > 0
 //! Gamma              finite, y > 0                  finite, μ > 0
 //! NegBin, QuasiPoisson   finite, y >= 0             finite, μ > 0
 //! QuasiBinomial      0 <= y <= 1                    0 < μ < 1
@@ -323,6 +334,9 @@ impl Family {
                     return Self::Poisson.deviance(y, mu, weight);
                 }
                 if power == 2.0 {
+                    if y == 0.0 {
+                        return 2.0 * weight * (mu / 0.1).ln();
+                    }
                     return Self::Gamma.deviance(y, mu, weight);
                 }
                 let y_term = if y > 0.0 {
@@ -368,8 +382,9 @@ impl Family {
             Self::Poisson | Self::QuasiPoisson | Self::NegativeBinomial { .. } => {
                 y.is_finite() && y >= 0.0
             }
-            // Zero has probability mass only for powers between 1 and 2.
-            Self::Tweedie { power } => y.is_finite() && (y > 0.0 || (y == 0.0 && power < 2.0)),
+            // Zero has probability mass for powers between 1 and 2, and at 2 it
+            // enters the quasi-likelihood; above 2 its deviance is infinite.
+            Self::Tweedie { power } => y.is_finite() && (y > 0.0 || (y == 0.0 && power <= 2.0)),
             Self::Gamma => y.is_finite() && y > 0.0,
         }
     }
