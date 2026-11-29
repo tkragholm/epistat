@@ -33,6 +33,7 @@ pub fn accepted_grid_range_from_flags(flags: &[bool]) -> Option<AcceptedGridRang
     })
 }
 
+#[cfg(test)]
 pub fn compute_accepted_grid_range_adaptive<F>(
     grid: &[f64],
     anchor_idx: usize,
@@ -183,6 +184,42 @@ where
     ))
 }
 
+/// The first and the last accepted point of `grid`, scanning inward from
+/// both ends, as `HonestDiD` reports a confidence set read off a grid: the
+/// outermost accepted points, whatever lies between them. Every point outside
+/// the range is evaluated and none inside it, so a set with holes gets the
+/// same range as a scan of the whole grid at the cost of the rejected points
+/// at its two ends.
+pub fn compute_outermost_accepted_range<F>(
+    grid: &[f64],
+    mut evaluate: F,
+) -> Result<Option<AcceptedGridRange>, EngineError>
+where
+    F: FnMut(f64) -> Result<bool, EngineError>,
+{
+    let mut lower_idx = None;
+    for (idx, theta) in grid.iter().enumerate() {
+        if evaluate(*theta)? {
+            lower_idx = Some(idx);
+            break;
+        }
+    }
+    let Some(lower_idx) = lower_idx else {
+        return Ok(None);
+    };
+    let mut upper_idx = lower_idx;
+    for idx in (lower_idx + 1..grid.len()).rev() {
+        if evaluate(grid[idx])? {
+            upper_idx = idx;
+            break;
+        }
+    }
+    Ok(Some(AcceptedGridRange {
+        lower_idx,
+        upper_idx,
+    }))
+}
+
 fn find_nearest_accepted_index<F>(
     anchor_idx: usize,
     grid_len: usize,
@@ -297,6 +334,31 @@ mod tests {
         assert_eq!(accepted.lower_idx, 70);
         assert_eq!(accepted.upper_idx, 82);
         assert!(eval_count < grid.len());
+    }
+
+    #[test]
+    fn the_outermost_scan_spans_every_run_and_skips_the_inside() {
+        let grid = (0..64).map(f64::from).collect::<Vec<_>>();
+        let mut evaluated = Vec::new();
+        let accepted = compute_outermost_accepted_range(&grid, |theta| {
+            evaluated.push(theta);
+            Ok(matches!(theta as usize, 10..=14 | 30..=31 | 50..=52))
+        })
+        .expect("scan succeeds")
+        .expect("interval exists");
+        assert_eq!((accepted.lower_idx, accepted.upper_idx), (10, 52));
+        assert_eq!(evaluated.len(), 11 + 12);
+        assert!(
+            evaluated
+                .iter()
+                .all(|theta| *theta <= 10.0 || *theta >= 52.0)
+        );
+        let none = compute_outermost_accepted_range(&grid, |_| Ok(false)).expect("scan");
+        assert!(none.is_none());
+        let single = compute_outermost_accepted_range(&grid, |theta| Ok(theta == 63.0))
+            .expect("scan")
+            .expect("one point");
+        assert_eq!((single.lower_idx, single.upper_idx), (63, 63));
     }
 
     #[test]

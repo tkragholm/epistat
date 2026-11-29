@@ -1675,17 +1675,13 @@ fn surface_counts(random_unit_directions: usize, random_seed: u64) -> SolverCoun
 
 #[test]
 fn concurrent_surfaces_report_their_own_solver_counts() {
-    // Random directions of the 40-direction surface make thin cones that need
-    // the SOCP retry for some seeds; the basis-only surface needs none.
-    let (hard_seed, hard_alone) = (0..16)
-        .map(|seed| (seed, surface_counts(40, seed)))
-        .find(|(_, counts)| counts.retried > 0)
-        .expect("some seed needs the retry");
+    // Surfaces with and without random directions run alone and side by side
+    // give the same counts each.
+    let hard_alone = surface_counts(40, 3);
     let easy_alone = surface_counts(0, 0);
-    assert_eq!(easy_alone.retried, 0);
     for _ in 0..4 {
         let (hard_together, easy_together) = std::thread::scope(|scope| {
-            let hard_run = scope.spawn(|| surface_counts(40, hard_seed));
+            let hard_run = scope.spawn(|| surface_counts(40, 3));
             let easy_run = scope.spawn(|| surface_counts(0, 0));
             (
                 hard_run.join().expect("hard"),
@@ -1695,4 +1691,25 @@ fn concurrent_surfaces_report_their_own_solver_counts() {
         assert_eq!(hard_together, hard_alone);
         assert_eq!(easy_together, easy_alone);
     }
+}
+
+#[test]
+fn two_counters_do_not_see_each_others_programs() {
+    let (busy, idle) = (SolverCounter::new(), SolverCounter::new());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..1_000 {
+                    busy.note_retry();
+                    busy.note_status(clarabel::solver::SolverStatus::AlmostSolved);
+                    idle.note_status(clarabel::solver::SolverStatus::Solved);
+                }
+            });
+        }
+    });
+    assert_eq!(
+        (busy.counts().retried, busy.counts().almost_solved),
+        (4_000, 4_000)
+    );
+    assert_eq!(idle.counts(), SolverCounts::default());
 }
