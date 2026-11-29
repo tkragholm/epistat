@@ -144,6 +144,7 @@ pub mod counterfactual;
 pub mod data;
 mod error;
 mod fit;
+mod glm_part;
 pub mod lognormal;
 pub mod mtp;
 pub mod prepared;
@@ -168,6 +169,7 @@ pub use variance::Variance;
 pub use epistat_core::{
     Bootstrap, Classify, ErrorKind, Glance, InputError, Interval, Matrix, VarianceKind,
 };
+pub use epistat_glm::Error as GlmError;
 pub use epistat_linalg::Error as LinalgError;
 pub use epistat_stats::Error as StatsError;
 

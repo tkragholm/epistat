@@ -35,10 +35,11 @@ pub(crate) fn log_standard_normal_pdf(value: f64) -> f64 {
     -0.5 * (value * value + std::f64::consts::TAU.ln())
 }
 
-/// Log-CDF of standard normal with finite clipping.
+/// `ln P(Z <= value)` for a standard normal `Z`, finite far below the point
+/// where the distribution function underflows.
 #[must_use]
 pub(crate) fn log_standard_normal_cdf(value: f64) -> f64 {
-    clamp_probability(normal::cdf(value)).ln()
+    normal::log_cdf(value)
 }
 
 /// Zero branch log-likelihood for `y == 0`.

@@ -75,16 +75,18 @@ fn tweedie_unit_dispersion_se(model: &TweedieModel) -> Vec<f64> {
 }
 
 /// HC0 standard errors from R 4 on the rows of `two_part_fixture`:
-/// `glm(pos ~ x1 + x2, binomial)` for the logit part and
-/// `glm(y ~ x1 + x2, Gamma(link = "log"), subset = y > 0)` for the positive part,
-/// each with `B %*% crossprod(X * r) %*% B`, `B = solve(crossprod(X * sqrt(w)))`,
-/// `w` the working weights and `r` the score residual.
-const R_HC0_LOGIT: [f64; 3] = [0.017_497_413_181, 0.025_828_785_236, 0.031_797_081_066];
+/// `sandwich::vcovHC(fit, type = "HC0")` of `glm(pos ~ x1 + x2, binomial)` for
+/// the logit part (sandwich 3.1.3), and for
+/// `glm(y ~ x1 + x2, Gamma(link = "log"), subset = y > 0)`, the positive part,
+/// `B %*% crossprod(X * r) %*% B`, `B = solve(crossprod(X * sqrt(w)))`, `w` the
+/// working weights and `r` the score residual.
+const R_HC0_LOGIT: [f64; 3] = [0.017_497_413_177_1, 0.025_828_785_166, 0.031_797_081_016_5];
 const R_HC0_GAMMA: [f64; 3] = [0.011_792_762_166, 0.018_088_586_845, 0.022_420_902_035];
 
 /// Model-based standard errors with dispersion fixed at 1, from the same R fits
-/// (R 4.6.2, statmod 1.5.2).
-const R_MODEL_LOGIT: [f64; 3] = [0.017_465_963_733, 0.025_869_203_396, 0.031_874_374_141];
+/// (R 4.6.2, statmod 1.5.2): `vcov(fit)` for the logit part, which `summary.glm`
+/// forms at the working weights of the last iteration.
+const R_MODEL_LOGIT: [f64; 3] = [0.017_465_961_758_1, 0.025_869_198_471, 0.031_874_370_077_5];
 const R_MODEL_GAMMA: [f64; 3] = [0.011_592_833_511, 0.017_520_811_121, 0.022_584_796_660];
 
 /// Model-based and HC0 standard errors of `glm(y ~ x1 + x2, tweedie(var.power = 1.5, link.power = 0))`

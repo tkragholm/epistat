@@ -26,7 +26,7 @@ use crate::data::CostData;
 /// `None`, and its coefficient table is refused with
 /// [`Error::NoCovariance`](crate::Error::NoCovariance). The information
 /// matrix is not stabilised for this, except in the Tweedie sandwich, which
-/// retries it with a diagonal jitter growing from `1e-10`.
+/// retries a failed factorisation with a ridge growing from `1e-10`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Variance {

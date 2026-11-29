@@ -115,6 +115,10 @@ pub enum Error {
     /// A coefficient table could not be formed.
     #[error(transparent)]
     Stats(#[from] epistat_stats::Error),
+    /// A generalised linear model of epistat-glm refused its input, such as
+    /// a response outside its family's support.
+    #[error(transparent)]
+    Glm(#[from] epistat_glm::Error),
 }
 
 impl Error {
@@ -134,6 +138,7 @@ impl Classify for Error {
             Self::Input(error) => error.kind(),
             Self::Linalg(error) => error.kind(),
             Self::Stats(error) => error.kind(),
+            Self::Glm(error) => error.kind(),
             Self::Invalid { .. } | Self::NoPositiveOutcome | Self::MissingFamilies => {
                 ErrorKind::Input
             }
@@ -154,6 +159,7 @@ impl Classify for Error {
             Self::Input(error) => error.code(),
             Self::Linalg(error) => error.code(),
             Self::Stats(error) => error.code(),
+            Self::Glm(error) => error.code(),
             Self::Invalid { .. } => "semicontinuous.invalid",
             Self::NoPositiveOutcome => "semicontinuous.no_positive_outcome",
             Self::MissingFamilies => "semicontinuous.missing_families",

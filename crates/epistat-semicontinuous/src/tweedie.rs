@@ -51,7 +51,7 @@
 
 use epistat_linalg::{Mat, MatRef};
 
-use crate::covariance::{sandwich, score_meat};
+use crate::covariance::score_meat;
 use crate::data::CostData;
 use crate::fit::{
     AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
@@ -63,8 +63,7 @@ use crate::matrix_ops::{
 use crate::tidy::{TableParts, table};
 use crate::utils::{
     add_ridge_to_diagonal, cached_factor, col_slice, fill_constant_irls_weights, linear_predictor,
-    matvec_into, max_abs_diff, solve_linear_system_ref, weighted_xtx_ref,
-    weighted_xtz_ref_with_buffer,
+    matvec_into, max_abs_diff, weighted_xtx_ref, weighted_xtz_ref_with_buffer,
 };
 use crate::utils::{column_mat, column_values, solve_linear_system};
 use crate::variance::{
@@ -72,6 +71,7 @@ use crate::variance::{
 };
 use crate::{Error, check_columns};
 use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_linalg::{Attempt, Method, Ridge};
 
 pub(crate) const LINEAR_PREDICTOR_CLIP: f64 = 30.0;
 pub(crate) const BACKTRACKING_STEPS: usize = 12;
@@ -1016,48 +1016,35 @@ pub(crate) fn exp_clamped(value: f64) -> f64 {
         .exp()
 }
 
-/// Solve `lhs * x = rhs`, retrying with growing diagonal jitter from 1e-10 when the
-/// unregularised solve fails.
-fn solve_with_stabilization(lhs: MatRef<'_, f64>, rhs: MatRef<'_, f64>) -> Result<Mat<f64>, Error> {
-    if let Ok(solution) = solve_linear_system_ref(lhs, rhs) {
-        return Ok(solution);
-    }
+/// The symmetric fallback sequence, then partial-pivot LU with a ridge of
+/// `1e-10` growing tenfold up to eight times: the factorisation of a Tweedie
+/// solve and of its sandwich.
+const STABILISED: [Attempt; 5] = [
+    Attempt::SYMMETRIC[0],
+    Attempt::SYMMETRIC[1],
+    Attempt::SYMMETRIC[2],
+    Attempt::SYMMETRIC[3],
+    Attempt::ridged(
+        Method::PartialPivLu,
+        Ridge {
+            start: 1e-10,
+            growth: 10.0,
+            tries: 8,
+        },
+    ),
+];
 
-    let mut stabilized = Mat::from_fn(lhs.nrows(), lhs.ncols(), |row, col| lhs[(row, col)]);
-    let dim = lhs.nrows().min(lhs.ncols());
-    let mut jitter = 1e-10;
-    for _ in 0..8 {
-        for idx in 0..dim {
-            stabilized[(idx, idx)] = lhs[(idx, idx)] + jitter;
-        }
-        if let Ok(solution) = solve_linear_system_ref(stabilized.as_ref(), rhs) {
-            return Ok(solution);
-        }
-        jitter *= 10.0;
-    }
-    Err(Error::Singular)
+/// Solve `lhs * x = rhs` by [`STABILISED`].
+fn solve_with_stabilization(lhs: MatRef<'_, f64>, rhs: MatRef<'_, f64>) -> Result<Mat<f64>, Error> {
+    epistat_linalg::solve(lhs, rhs, &STABILISED)
+        .map(|solution| solution.x)
+        .map_err(|_| Error::Singular)
 }
 
-/// [`sandwich`] with the same growing diagonal jitter from 1e-10 as
-/// [`solve_with_stabilization`], added to the information matrix when the plain one
-/// fails; `None` when no jitter gives a finite sandwich.
+/// The sandwich `A^-1 M A^-1` of the information `A` and meat `M` by
+/// [`STABILISED`], `None` when no factorisation gives a finite one.
 fn stabilized_sandwich(information: &Mat<f64>, meat: &Mat<f64>) -> Option<Mat<f64>> {
-    if let Some(cov) = sandwich(information.as_ref(), meat.as_ref()) {
-        return Some(cov);
-    }
-    let mut stabilized = information.clone();
-    let dim = information.nrows().min(information.ncols());
-    let mut jitter = 1e-10;
-    for _ in 0..8 {
-        for idx in 0..dim {
-            stabilized[(idx, idx)] = information[(idx, idx)] + jitter;
-        }
-        if let Some(cov) = sandwich(stabilized.as_ref(), meat.as_ref()) {
-            return Some(cov);
-        }
-        jitter *= 10.0;
-    }
-    None
+    epistat_inference::sandwich::sandwich(information.as_ref(), meat.as_ref(), &STABILISED).ok()
 }
 
 #[cfg(test)]

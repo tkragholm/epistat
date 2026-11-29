@@ -1,14 +1,13 @@
 //! Row-resampling bootstrap and its percentile summaries.
 
-use epistat_core::{Bootstrap, Interval, Level, Matrix};
+use epistat_core::{Bootstrap, CaseWeights, Interval, Level, Matrix, WeightKind};
 use epistat_inference::interval::{Percentile, percentile};
-use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
 use super::{TwoPartOptions, fit_two_part_weighted};
 use crate::Error;
 use crate::data::CostData;
-use crate::matrix_ops::{select_rows_ref, select_values_ref};
+use crate::matrix_ops::select_rows_ref;
 use crate::utils::usize_to_f64;
 use crate::variance::Variance;
 
@@ -71,11 +70,15 @@ pub fn bootstrap(
     }
     let options = *options;
     let inference = Variance::None.resolve(data)?;
-    let (x, y) = (data.x(), data.y_column());
+    let (x, y) = (data.x(), data.y());
     let n = data.n_rows();
     let p = data.n_columns();
-    let ones = Mat::from_fn(n, 1, |_, _| 1.0);
-    let weights = data.weights_column().unwrap_or(ones.as_ref());
+    let ones = vec![1.0; n];
+    let (weights, kind) = data
+        .weights()
+        .map_or((ones.as_slice(), WeightKind::Prior), |w| {
+            (w.as_slice(), w.kind())
+        });
 
     let mut rng = Stream::seeded(draws.seed.value());
     let mut logit = Vec::with_capacity(draws.replicates * p);
@@ -85,12 +88,12 @@ pub fn bootstrap(
     for _ in 0..draws.replicates {
         let indices = (0..n).map(|_| rng.below(n)).collect::<Vec<_>>();
         let x_sample = select_rows_ref(x, &indices);
-        let y_sample = select_values_ref(y, &indices);
-        let w_sample = select_values_ref(weights, &indices);
+        let y_sample: Vec<f64> = indices.iter().map(|&i| y[i]).collect();
+        let w_sample: Vec<f64> = indices.iter().map(|&i| weights[i]).collect();
         match fit_two_part_weighted(
             x_sample.as_ref(),
-            y_sample.as_ref(),
-            w_sample.as_ref(),
+            &y_sample,
+            CaseWeights::of_kind(&w_sample, kind)?,
             None,
             options,
             inference,

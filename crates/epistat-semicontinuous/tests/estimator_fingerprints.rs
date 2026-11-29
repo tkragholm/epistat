@@ -414,7 +414,6 @@ fn two_part_variants(out: &mut Golden, input: &Fixture) -> TwoPartWarmStart {
         regularization: Regularization::ElasticNet {
             lambda: 0.02,
             alpha: 0.5,
-            exclude_intercept: true,
         },
         variance: Variance::ModelBased,
         ..TwoPartOptions::default()
@@ -519,7 +518,6 @@ fn selection(out: &mut Golden, input: &Fixture) {
             regularization: Regularization::ElasticNet {
                 lambda: 0.01,
                 alpha: 0.8,
-                exclude_intercept: true,
             },
             ..TwoPartOptions::default()
         }),
@@ -668,17 +666,17 @@ fn collect() -> Golden {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("bootstrap/draws", 0x1665_116b_57fa_c17c),
-    ("bootstrap/summary", 0x4549_f231_09c3_8c6d),
-    ("two_part/clustered/robust", 0x6a64_4648_2b3b_5d48),
-    ("two_part/elastic_net", 0x49f8_ae27_c9ff_809d),
-    ("two_part/prevalidated/warm", 0x4c27_0d6a_28a3_1585),
+    ("bootstrap/draws", 0xc4d6_7b53_076d_5c62),
+    ("bootstrap/summary", 0xc5a8_f8f0_8ff5_4279),
+    ("two_part/clustered/robust", 0x2420_4141_6fe6_af7a),
+    ("two_part/elastic_net", 0xd7b5_97eb_a836_b80f),
+    ("two_part/prevalidated/warm", 0xc640_9f38_e0d0_3c60),
     ("compact/gamma", 0x80f0_ce43_a94a_35d6),
-    ("compact/two_part", 0xbc06_d03e_59d9_f18a),
-    ("comparison/default", 0x4c6a_4476_aa44_0911),
-    ("comparison/elastic_net", 0x430c_752d_4dd1_77e5),
-    ("selection", 0x09be_a268_6a5f_8f61),
-    ("lognormal/weighted", 0x22f8_bede_7fbf_6966),
+    ("compact/two_part", 0x2d89_7f8b_d9f8_8bfe),
+    ("comparison/default", 0x9447_99ee_2a6c_83d5),
+    ("comparison/elastic_net", 0x0b1c_6ce5_cf99_c6ce),
+    ("selection", 0xefe8_0ae4_bf7a_d2bd),
+    ("lognormal/weighted", 0x8b97_794e_8bd6_190f),
     ("mtp/draws", 0x900b_fb33_9133_23ac),
     ("mtp/convergence", 0x773a_aa56_aa7d_bb2f),
     ("mtp/posterior_predictive", 0x85e2_6592_dc8a_198c),

@@ -1534,7 +1534,6 @@ mod tests {
                 regularization: Regularization::ElasticNet {
                     lambda: 0.05,
                     alpha: 0.5,
-                    exclude_intercept: true,
                 },
                 ..TwoPartOptions::default()
             }),

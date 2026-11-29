@@ -26,6 +26,13 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 - A converged fit whose covariance is undefined stands: when the information matrix at the estimate has no inverse, the two-part, Tweedie and log-normal fits return their coefficients with `covariance` `None` and every standard error `None`, as the `Variance` documentation states. The model-based covariance is not stabilised for this.
 - A section of the crate documentation, "Settings of the earlier releases", with a compiled example that sets the variance, separation and fold choices of `semicontinuous_models` 0.x explicitly.
 
+- The logit and gamma parts of the two-part model and the log-normal regression are fitted by `epistat_glm::Glm`: R's `glm.fit` iteration, step halving and convergence rule, on a design whose non-intercept columns are centred. Their model-based covariances are glm's, at the working weights of the last iteration as `summary.glm`, and their sandwiches glm's `Fit::sandwich` without a small-sample factor. The gamma part starts from the intercept-only model when it has no warm start. An aliased column has the coefficient 0, as in R's predictions, and the fit then has no covariance.
+- `TwoPartOptions::tolerance` is glm's `epsilon` on the relative change of the deviance, default `1e-8`; `deviance_tolerance`, `max_step_halvings` and `min_weight` are gone, and `min_prevalence` bounds the intercept-only prevalence. `LogNormalOptions` loses `max_iterations`, `tolerance` and `l2_penalty_exclude_intercept`. Set the remaining fields with `..Default::default()`.
+- No penalty touches the intercept: `Regularization::Ridge`, `ElasticNet` and `BayesianRidge` lose `exclude_intercept`, and a penalty on a design whose first column is not constant is refused with `Error::Unsupported`.
+- An elastic-net two-part fit and an intercept-only logit part have no covariance, as glmnet reports none. The binomial elastic net is glm's `ElasticNet`; the gamma part's runs glm's iteration with Gaussian elastic-net steps.
+- `Error::Glm` holds a refusal of epistat-glm, such as a response outside its family's support, and `GlmError` is re-exported.
+- The Tweedie solves and sandwich retry a failed factorisation with linalg's ridged LU, from `1e-10` growing tenfold eight times. The log-skew-normal likelihood of `mtp` takes `epistat_stats::dist::normal::log_cdf`, which is not floored at `ln(1e-12)`.
+
 ### Results
 
 These results differ from `semicontinuous_models` 0.x.
@@ -41,3 +48,5 @@ The weighted log-normal fit. 0.x refused weights there; the fit now uses them, w
 The warm start of `two_part::fit` is used on unweighted data. 0.x ignored it there and started cold, so a warm-started fit of unweighted data can differ from 0.x in the last bits and can take fewer iterations.
 
 Fused multiply-add. 0.x rounded each product and sum once with `mul_add`; every product is now rounded before it is added, as in R, so every result differs from 0.x in its last bits.
+
+The two-part and log-normal fits. They converge by glm's rule on the deviance where 0.x stopped on the change of the coefficients, so their estimates differ from 0.x at about the convergence tolerance (up to 1e-5 relative), and their iteration counts differ. The logit's model-based covariance is that of `summary.glm`, at the working weights of the last iteration.

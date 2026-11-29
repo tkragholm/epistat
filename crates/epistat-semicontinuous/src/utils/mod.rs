@@ -138,21 +138,6 @@ pub(crate) fn fill_constant_irls_weights(
     }
 }
 
-#[must_use]
-pub fn mean_column(vector: &Mat<f64>) -> f64 {
-    mean_column_ref(vector.as_ref())
-}
-
-/// [`mean_column`] on a borrowed column.
-#[must_use]
-pub fn mean_column_ref(vector: MatRef<'_, f64>) -> f64 {
-    let mut sum = 0.0;
-    for i in 0..vector.nrows() {
-        sum += vector[(i, 0)];
-    }
-    sum / f64::from(u32::try_from(vector.nrows()).unwrap_or(u32::MAX))
-}
-
 /// The contiguous slice behind column `j` of a column-major view.
 ///
 /// # Panics

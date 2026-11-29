@@ -2,9 +2,10 @@
 # Run: Rscript tests/r/robust_se_reference.R fixture1.csv fixture2.csv
 # The CSV files hold the rows of the two fixtures the test generates, columns
 # x1, x2, y, written with the shortest decimal that reads back exactly.
-# Needs statmod. Prints, for each fit, the model-based standard errors with
+# Needs statmod and sandwich. Prints, for each fit, the model-based standard errors with
 # dispersion fixed at 1 and the HC0 sandwich standard errors.
 suppressMessages(library(statmod))
+cat("sandwich", as.character(packageVersion("sandwich")), "\n")
 args <- commandArgs(trailingOnly = TRUE)
 cat("R", as.character(getRversion()), "statmod", as.character(packageVersion("statmod")), "\n")
 options(digits = 12)
@@ -22,11 +23,9 @@ d <- read.csv(args[1])
 X <- cbind(1, d$x1, d$x2)
 pos <- as.numeric(d$y > 0)
 fit <- glm(pos ~ d$x1 + d$x2, family = binomial)
-mu <- fitted(fit)
-bread <- solve(crossprod(X, X * (mu * (1 - mu))))
-score <- X * (pos - mu)
-cat("logit model-based:", sqrt(diag(bread)), "\n")
-cat("logit HC0:", sqrt(diag(bread %*% crossprod(score) %*% bread)), "\n")
+# summary.glm's covariance, at the working weights of the last iteration.
+cat("logit model-based:", sqrt(diag(vcov(fit))), "\n")
+cat("logit HC0:", sqrt(diag(sandwich::vcovHC(fit, type = "HC0"))), "\n")
 dp <- d[d$y > 0, ]
 Xp <- cbind(1, dp$x1, dp$x2)
 fit <- glm(y ~ x1 + x2, data = dp, family = Gamma(link = "log"),
