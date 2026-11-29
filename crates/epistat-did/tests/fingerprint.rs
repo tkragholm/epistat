@@ -1186,7 +1186,7 @@ const GOLDEN: &[(&str, u64)] = &[
     ("panel_propensity", 0x0392_1b18_f042_d985),
     ("independent_columns", 0x45f2_030f_bd17_1265),
     ("dr_ddd", 0x598c_6118_d850_fd9b),
-    ("acrt_sieve", 0x451b_b80b_6bbb_49fd),
+    ("acrt_sieve", 0xda25_4ef2_6112_2179),
     ("did_cc_robust", 0x7ec1_3f9d_b725_4536),
     ("did_cc_stationary", 0x07de_af1c_9adf_b3f1),
     ("did_cc_test", 0xfc02_2b62_c0e7_f61e),

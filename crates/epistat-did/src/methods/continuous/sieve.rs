@@ -7,6 +7,7 @@ use crate::error::Error;
 use crate::estimators::common::linalg::{solve_spd_system, solve_spd_system_multi_rhs};
 use crate::inference::standard_error_from_influence;
 use crate::util::usize_to_f64;
+use epistat_stats::sum::compensated;
 
 /// The numbers of one sieve fit, before they become a result.
 pub(super) struct SieveFit {
@@ -86,7 +87,7 @@ pub(super) fn estimate(
     let mut mean_deriv = vec![0.0; k];
 
     for deriv in &deriv_vecs {
-        let acrt_i = (0..k).map(|j| deriv[j] * theta[j]).sum::<f64>();
+        let acrt_i = compensated((0..k).map(|j| deriv[j] * theta[j]));
         acrt_sum += acrt_i;
         acrt_i_vals.push(acrt_i);
         for (acc, &value) in mean_deriv.iter_mut().zip(deriv.iter()) {
@@ -110,9 +111,9 @@ pub(super) fn estimate(
     let mut alpha_s = 0.0;
     for (slot, &idx) in treated_indices.iter().enumerate() {
         let psi_i = &psi_vecs[slot];
-        let alpha_psi = (0..k).map(|j| alpha[j] * psi_i[j]).sum::<f64>();
+        let alpha_psi = compensated((0..k).map(|j| alpha[j] * psi_i[j]));
         alpha_s += weight(idx) * alpha_psi;
-        let fitted = (0..k).map(|j| psi_i[j] * theta[j]).sum::<f64>();
+        let fitted = compensated((0..k).map(|j| psi_i[j] * theta[j]));
         let resid = change[idx] - m0 - fitted;
         influence_function[idx] = units / treated * (acrt_i_vals[slot] - acrt_glob)
             + units * weight(idx) * alpha_psi * resid;
