@@ -71,7 +71,7 @@ use crate::error::Error;
 pub use crate::sensitivity::SolverCounts;
 use crate::sensitivity::{
     self as engine, HonestAssessment, HonestBiasDirection, HonestEventStudyInput,
-    HonestJointPathConfig, HonestJointPathMethod, HonestMonotonicityDirection, HonestOptimizationSurfaceAdaptiveConfig,
+    HonestJointPathConfig, HonestMonotonicityDirection, HonestOptimizationSurfaceAdaptiveConfig,
     HonestOptimizationSurfaceAdaptiveRunConfig, HonestOptimizationSurfaceConfig,
     HonestRelativeMagnitudeBound, HonestSensitivity, LeastFavorableSimulation,
     RelativeMagnitudeConfidenceSetConfig, RelativeMagnitudeHybrid, SensitivitySummaryMethod,
@@ -1188,9 +1188,12 @@ pub struct JointPathRegion {
     pub level: Level,
     /// The pointwise confidence level of each interval.
     pub pointwise_level: Level,
-    /// The simulated max-`|t|` critical value, under
-    /// [`Calibration::Gaussian`].
-    pub critical_value: Option<f64>,
+    /// The critical value of each interval at the pointwise level: the
+    /// simulated max-`|t|` critical value under [`Calibration::Gaussian`], and
+    /// `z_{1 - alpha / (2 k)}` for `k` targets under
+    /// [`Calibration::Bonferroni`], the normal quantile of the pointwise
+    /// level. With one target it is `z_{1 - alpha / 2}` under either.
+    pub critical_value: f64,
     /// The value of `M` or `Mbar`.
     pub value: f64,
     /// One point per target.
@@ -1264,11 +1267,6 @@ pub fn joint_path(
     };
     let n_post = input.num_post_periods();
     let level = options.level;
-    let critical = |method: HonestJointPathMethod, value: f64| {
-        (method == HonestJointPathMethod::GaussianSimulated)
-            .then_some(value)
-            .and_then(defined)
-    };
     let directions = match &options.directions {
         Directions::Weights(weights) => {
             for direction in weights {
@@ -1347,7 +1345,7 @@ pub fn joint_path(
         return Ok(JointPathRegion {
             level,
             pointwise_level: pointwise,
-            critical_value: critical(result.method, result.calibrated_max_t_critical_value),
+            critical_value: result.calibrated_max_t_critical_value,
             value,
             points,
             diagnostics: None,
@@ -1383,7 +1381,7 @@ pub fn joint_path(
             return Ok(JointPathRegion {
                 level,
                 pointwise_level: pointwise,
-                critical_value: critical(region.method, region.calibrated_max_t_critical_value),
+                critical_value: region.calibrated_max_t_critical_value,
                 value,
                 points,
                 diagnostics: None,
@@ -1435,7 +1433,7 @@ pub fn joint_path(
     Ok(JointPathRegion {
         level,
         pointwise_level: pointwise,
-        critical_value: critical(region.method, region.calibrated_max_t_critical_value),
+        critical_value: region.calibrated_max_t_critical_value,
         value,
         points: region
             .points

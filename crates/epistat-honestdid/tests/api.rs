@@ -393,8 +393,17 @@ fn joint_regions_cover_every_period_and_calibrate_below_bonferroni() {
     .expect("calibrated path");
     assert_eq!(bonferroni.points.len(), 2);
     assert_eq!(bonferroni.points[1].period, Some(1));
-    assert_eq!(bonferroni.critical_value, None);
-    assert!(gaussian.critical_value.is_some());
+    // Bonferroni's critical value is the normal quantile of its pointwise
+    // level; the simulated one is smaller.
+    assert_eq!(
+        bonferroni.critical_value.to_bits(),
+        epistat_stats::dist::normal::quantile(f64::midpoint(
+            1.0,
+            bonferroni.pointwise_level.confidence_value()
+        ))
+        .to_bits()
+    );
+    assert!(gaussian.critical_value < bonferroni.critical_value);
     // Two intervals at 1 - 0.05 / 2 each; the simulated level is lower.
     let pointwise = |region: &honest::JointPathRegion| region.pointwise_level.confidence_value();
     assert!((pointwise(&bonferroni) - 0.975).abs() < 1e-12);
