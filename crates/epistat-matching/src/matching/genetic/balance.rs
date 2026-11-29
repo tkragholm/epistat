@@ -14,6 +14,7 @@ use std::cmp::Ordering;
 use epistat_epi::balance::ecdf_gaps_sorted;
 use epistat_rng::Stream;
 use epistat_stats::dist::t;
+use epistat_stats::quantile;
 
 use super::ks;
 
@@ -250,16 +251,10 @@ fn qq_summaries(treated: &[f64], control: &[f64]) -> (f64, f64, f64) {
     (mean, median, max)
 }
 
-/// The median, the mean of the two middle values for an even count. Sorts
-/// `values`.
+/// The median, the mean of the two middle values for an even count, NaN for
+/// no values, as the mean of no values is. Reorders `values`.
 fn median_of(values: &mut [f64]) -> f64 {
-    values.sort_by(f64::total_cmp);
-    let half = values.len() / 2;
-    if values.len() % 2 == 1 {
-        values[half]
-    } else {
-        f64::midpoint(values[half - 1], values[half])
-    }
+    quantile::type7_unsorted(values, 0.5).unwrap_or(f64::NAN)
 }
 
 /// The loss of a match. `columns[k]` holds the treated and control values of
