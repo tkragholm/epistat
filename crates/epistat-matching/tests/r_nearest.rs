@@ -47,6 +47,8 @@
 //! distance equals the caliper to that bit would move, and the references
 //! have none.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
@@ -154,7 +156,7 @@ fn split(scenario: &Scenario, focal: u8) -> (Vec<usize>, Vec<BaseRecord>, Vec<Ba
     let mut candidates = Vec::new();
     for (row, treat) in scenario.treat.iter().enumerate() {
         let mut record =
-            BaseRecord::new((row + 1).to_string(), birth()).with_numeric("age", scenario.age[row]);
+            BaseRecord::new(codes::number(row + 1), birth()).with_numeric("age", scenario.age[row]);
         record
             .strata
             .insert("s".to_string(), scenario.s[row].clone());
@@ -171,24 +173,24 @@ fn split(scenario: &Scenario, focal: u8) -> (Vec<usize>, Vec<BaseRecord>, Vec<Ba
     (focal_rows, anchors, candidates)
 }
 
-fn scores(scenario: &Scenario) -> RapidHashMap<String, f64> {
+fn scores(scenario: &Scenario) -> RapidHashMap<u32, f64> {
     scenario
         .dist
         .as_ref()
         .expect("scores")
         .iter()
         .enumerate()
-        .map(|(row, value)| ((row + 1).to_string(), *value))
+        .map(|(row, value)| (codes::number(row + 1), *value))
         .collect()
 }
 
 fn mahalanobis(scenario: &Scenario) -> DistanceConfig {
     let columns = scenario.maha.as_ref().expect("covariates");
     let dimension = columns.len();
-    let vectors: RapidHashMap<String, Vec<f64>> = (0..scenario.treat.len())
+    let vectors: RapidHashMap<u32, Vec<f64>> = (0..scenario.treat.len())
         .map(|row| {
             (
-                (row + 1).to_string(),
+                codes::number(row + 1),
                 columns.iter().map(|column| column[row]).collect(),
             )
         })
@@ -267,9 +269,9 @@ fn rows_of(outcome: &MatchOutcome, focal_rows: &[usize]) -> Vec<Vec<usize>> {
     let mut by_anchor: HashMap<usize, Vec<usize>> = HashMap::new();
     for pair in &outcome.pairs {
         by_anchor
-            .entry(pair.case_id.as_str().parse().expect("row number"))
+            .entry(codes::unnumber(pair.case_id))
             .or_default()
-            .push(pair.control_id.as_str().parse().expect("row number"));
+            .push(codes::unnumber(pair.control_id));
     }
     focal_rows
         .iter()
@@ -363,20 +365,20 @@ fn ties_are_broken_by_row_order_where_matchit_is_not() {
             .iter()
             .enumerate()
             .filter(|(_, treat)| **treat == 1)
-            .map(|(row, _)| BaseRecord::new((row + 1).to_string(), birth()))
+            .map(|(row, _)| BaseRecord::new(codes::number(row + 1), birth()))
             .collect();
         let candidates: Vec<BaseRecord> = case
             .treat
             .iter()
             .enumerate()
             .filter(|(_, treat)| **treat == 0)
-            .map(|(row, _)| BaseRecord::new((row + 1).to_string(), birth()))
+            .map(|(row, _)| BaseRecord::new(codes::number(row + 1), birth()))
             .collect();
-        let scores: RapidHashMap<String, f64> = case
+        let scores: RapidHashMap<u32, f64> = case
             .dist
             .iter()
             .enumerate()
-            .map(|(row, value)| ((row + 1).to_string(), *value))
+            .map(|(row, value)| (codes::number(row + 1), *value))
             .collect();
         let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_nearest()
@@ -385,10 +387,7 @@ fn ties_are_broken_by_row_order_where_matchit_is_not() {
             .run()
             .expect("a valid job");
         assert_eq!(outcome.pairs.len(), 1);
-        assert_eq!(
-            outcome.pairs[0].control_id.as_str(),
-            ours_expected.to_string()
-        );
+        assert_eq!(outcome.pairs[0].control_id, codes::number(ours_expected));
     }
 }
 
@@ -436,8 +435,8 @@ fn random_order_keeps_the_rules_and_is_reproducible() {
             let mut used = HashSet::new();
             let mut matched_rows = HashSet::new();
             for pair in &outcome.pairs {
-                let a: usize = pair.case_id.as_str().parse().expect("row");
-                let c: usize = pair.control_id.as_str().parse().expect("row");
+                let a: usize = codes::unnumber(pair.case_id);
+                let c: usize = codes::unnumber(pair.control_id);
                 matched_rows.insert(a);
                 if !replace {
                     assert!(used.insert(c), "{name}: control {c} used twice");
@@ -465,7 +464,7 @@ fn random_order_keeps_the_rules_and_is_reproducible() {
                     continue;
                 }
                 for candidate in &candidates {
-                    let c: usize = candidate.id.parse().expect("row");
+                    let c: usize = codes::unnumber(candidate.id);
                     if used.contains(&c) && !replace {
                         continue;
                     }
@@ -534,7 +533,7 @@ fn rounds_for_the_existing_strategies_follow_matchit() {
         let mut anchors = Vec::new();
         let mut candidates = Vec::new();
         for (row, treat) in scenario.treat.iter().enumerate() {
-            let mut record = BaseRecord::new((row + 1).to_string(), birth());
+            let mut record = BaseRecord::new(codes::number(row + 1), birth());
             for (name, values) in &scenario.strata {
                 record.strata.insert(name.clone(), values[row].clone());
             }

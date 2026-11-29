@@ -19,6 +19,8 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
@@ -105,7 +107,7 @@ fn matching_after_reestimation_keeps_the_units_matchit_keeps() {
         let mut anchors = Vec::new();
         let mut candidates = Vec::new();
         for (row, label) in data.treat.iter().enumerate() {
-            let mut record = BalanceRecord::new((row + 1).to_string(), birth);
+            let mut record = BalanceRecord::new(codes::number(row + 1), birth);
             for (name, column) in data.names.iter().zip(&data.covariates) {
                 record
                     .covariates
@@ -149,7 +151,7 @@ fn matching_after_reestimation_keeps_the_units_matchit_keeps() {
             .discarded_cases
             .iter()
             .chain(&matched.propensity.discarded_controls)
-            .map(|id| id.parse().expect("row"))
+            .map(|&id| codes::unnumber(id))
             .collect();
         discarded.sort_unstable();
         assert_eq!(discarded, run.discarded, "{label}: discarded");
@@ -157,9 +159,9 @@ fn matching_after_reestimation_keeps_the_units_matchit_keeps() {
         let mut by_anchor: HashMap<usize, Vec<usize>> = HashMap::new();
         for pair in &matched.outcome.pairs {
             by_anchor
-                .entry(pair.case_id.as_str().parse().expect("row"))
+                .entry(codes::unnumber(pair.case_id))
                 .or_default()
-                .push(pair.control_id.as_str().parse().expect("row"));
+                .push(codes::unnumber(pair.control_id));
         }
         let ours: Vec<Vec<usize>> = run
             .treated_rows
@@ -173,7 +175,7 @@ fn matching_after_reestimation_keeps_the_units_matchit_keeps() {
             .cases
             .iter()
             .chain(&reported.controls)
-            .map(|id| id.parse().expect("row"))
+            .map(|&id| codes::unnumber(id))
             .collect();
         reported_rows.sort_unstable();
         assert_eq!(reported_rows, run.discarded, "{label}: reported ids");

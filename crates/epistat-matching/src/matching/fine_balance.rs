@@ -2229,7 +2229,7 @@ mod tests {
     struct Case {
         anchors: Vec<BaseRecord>,
         candidates: Vec<BaseRecord>,
-        scores: RapidHashMap<String, f64>,
+        scores: RapidHashMap<u32, f64>,
     }
 
     /// Cases and controls in a few exact strata, each with a coarse and a
@@ -2237,11 +2237,11 @@ mod tests {
     /// distances are exactly equal.
     fn case(rng: &mut Lcg, anchors: usize, candidates: usize, strata: usize, grid: usize) -> Case {
         let birth = Day::from_civil(2000, 1, 1).expect("date");
-        let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
-        let mut make = |id: String, rng: &mut Lcg, tilt: usize| {
+        let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
+        let mut make = |id: u32, rng: &mut Lcg, tilt: usize| {
             let coarse = rng.below(2 + tilt);
             let fine = rng.below(2);
-            let mut record = BaseRecord::new(id.clone(), birth);
+            let mut record = BaseRecord::new(id, birth);
             record
                 .strata
                 .insert("s".into(), rng.below(strata).to_string());
@@ -2251,10 +2251,10 @@ mod tests {
             record
         };
         let anchors: Vec<BaseRecord> = (0..anchors)
-            .map(|i| make(format!("a{i}"), rng, 0))
+            .map(|i| make(crate::test_utils::numbered(b'a', i), rng, 0))
             .collect();
         let candidates: Vec<BaseRecord> = (0..candidates)
-            .map(|i| make(format!("c{i}"), rng, 1))
+            .map(|i| make(crate::test_utils::numbered(b'c', i), rng, 1))
             .collect();
         Case {
             anchors,
@@ -2320,7 +2320,7 @@ mod tests {
             let units = 1 + rng.below(60);
             let mut records = Vec::new();
             for i in 0..units {
-                let mut record = BaseRecord::new(format!("u{i}"), birth);
+                let mut record = BaseRecord::new(crate::test_utils::numbered(b'u', i), birth);
                 // Values of different lengths and prefixes, and some missing.
                 for (key, width) in [("a", 3), ("b", 4), ("c", 2)] {
                     let pick = rng.below(width + 1);
@@ -2364,14 +2364,14 @@ mod tests {
         }
     }
 
-    fn matched_pairs(outcome: &FineBalanceOutcome) -> Vec<(String, String)> {
-        let mut pairs: Vec<(String, String)> = outcome
+    fn matched_pairs(outcome: &FineBalanceOutcome) -> Vec<(u32, u32)> {
+        let mut pairs: Vec<(u32, u32)> = outcome
             .outcome
             .pairs
             .iter()
-            .map(|p| (p.case_id.clone(), p.control_id.clone()))
+            .map(|p| (p.case_id, p.control_id))
             .collect();
-        pairs.sort();
+        pairs.sort_unstable();
         pairs
     }
 
@@ -2443,8 +2443,8 @@ mod tests {
                             let (full_pairs, our_pairs) =
                                 (matched_pairs(full), matched_pairs(&ours));
                             assert_eq!(full_pairs.len(), our_pairs.len());
-                            let key = |id: &str| data.scores[id];
-                            let total = |pairs: &[(String, String)]| -> f64 {
+                            let key = |id: &u32| data.scores[id];
+                            let total = |pairs: &[(u32, u32)]| -> f64 {
                                 pairs.iter().map(|(a, c)| (key(a) - key(c)).abs()).sum()
                             };
                             // Equal optimal values mean equal total distance up
@@ -2481,19 +2481,19 @@ mod tests {
             levels: vec![vec!["a".to_string()], vec!["b".to_string()]],
             ..FineBalance::default()
         };
-        let index: RapidHashMap<&str, f64> = data
+        let index: RapidHashMap<u32, f64> = data
             .anchors
             .iter()
             .chain(&data.candidates)
             .enumerate()
-            .map(|(i, record)| (record.id.as_str(), i as f64))
+            .map(|(i, record)| (record.id, i as f64))
             .collect();
         epistat_testkit::assert_same_on_pools(&[1, 2, 4, 12], || {
             let got = match_fine_balance(&data.anchors, &data.candidates, &request, &balance)
                 .expect("feasible");
             matched_pairs(&got)
                 .iter()
-                .flat_map(|(a, c)| [index[a.as_str()], index[c.as_str()]])
+                .flat_map(|(a, c)| [index[a], index[c]])
                 .collect()
         });
     }

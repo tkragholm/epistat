@@ -6,6 +6,9 @@
 //! The units are enough to pass the sizes at which the candidate pool is sorted
 //! on the rayon pool and the anchors are searched together.
 
+#[path = "common/codes.rs"]
+mod codes;
+
 use epistat_core::{Day, Seed};
 use epistat_matching::{BaseRecord, ScoreTable};
 use epistat_matching::{DistanceConfig, MatchOrder};
@@ -34,7 +37,7 @@ struct Units {
     /// Ids of the anchors and then the candidates, and their scores. Scores
     /// are rounded to three digits so that many are equal, and one in 50 of
     /// the candidates has none.
-    ids: Vec<String>,
+    ids: Vec<u32>,
     scores: Vec<f64>,
 }
 
@@ -47,7 +50,7 @@ fn units(seed: u64) -> Units {
     let mut candidates = Vec::new();
     for i in 0..ANCHORS + CANDIDATES {
         let anchor = i < ANCHORS;
-        let id = format!("{}{i}", if anchor { "a" } else { "c" });
+        let id = codes::numbered(if anchor { b'a' } else { b'c' }, i);
         let base = (rng.next() % 1000) as f64 / 1000.0;
         let score = if anchor { base * 0.6 + 0.4 } else { base };
         let score = if !anchor && rng.next().is_multiple_of(50) {
@@ -55,7 +58,7 @@ fn units(seed: u64) -> Units {
         } else {
             score
         };
-        let record = BaseRecord::new(id.clone(), birth);
+        let record = BaseRecord::new(id, birth);
         if anchor {
             anchors.push(record);
         } else {
@@ -84,12 +87,10 @@ fn run(units: &Units, config: DistanceConfig, replacement: bool, ratio: usize) -
         .pairs
 }
 
-fn by_anchor(pairs: &[MatchedPair]) -> RapidHashMap<&str, Vec<&str>> {
-    let mut map: RapidHashMap<&str, Vec<&str>> = RapidHashMap::default();
+fn by_anchor(pairs: &[MatchedPair]) -> RapidHashMap<u32, Vec<u32>> {
+    let mut map: RapidHashMap<u32, Vec<u32>> = RapidHashMap::default();
     for pair in pairs {
-        map.entry(pair.case_id.as_str())
-            .or_default()
-            .push(pair.control_id.as_str());
+        map.entry(pair.case_id).or_default().push(pair.control_id);
     }
     map
 }
@@ -98,10 +99,10 @@ fn by_anchor(pairs: &[MatchedPair]) -> RapidHashMap<&str, Vec<&str>> {
 fn a_table_in_the_order_of_the_units_matches_as_one_looked_up_by_id() {
     let units = units(11);
     let aligned = ScoreTable::new(units.ids.clone().into(), units.scores.clone().into());
-    let by_id: RapidHashMap<String, f64> = units
+    let by_id: RapidHashMap<u32, f64> = units
         .ids
         .iter()
-        .cloned()
+        .copied()
         .zip(units.scores.iter().copied())
         .collect();
     // The same table with its units in another order is read by id.
@@ -153,13 +154,13 @@ fn matching_with_replacement_takes_the_nearest_candidates_by_slice_position() {
                 .map(|(j, s)| ((x - s).abs(), j))
                 .collect();
             ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let want: Vec<&str> = ranked
+            let want: Vec<u32> = ranked
                 .iter()
                 .take(ratio)
                 .map(|(_, j)| units.candidates[*j].id())
                 .collect();
             assert_eq!(
-                got.get(anchor.id()).map(Vec::as_slice),
+                got.get(&anchor.id()).map(Vec::as_slice),
                 Some(want.as_slice()),
                 "anchor {i}, ratio {ratio}"
             );
@@ -182,14 +183,8 @@ fn matching_with_replacement_is_the_same_on_every_pool() {
             );
             digest.push(pairs.len() as f64);
             for pair in &pairs {
-                for text in [&pair.case_id, &pair.control_id] {
-                    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-                    for byte in text.bytes() {
-                        hash ^= u64::from(byte);
-                        hash = hash.wrapping_mul(0x0100_0000_01b3);
-                    }
-                    digest.push(f64::from_bits(hash));
-                }
+                digest.push(f64::from(pair.case_id));
+                digest.push(f64::from(pair.control_id));
             }
         }
         digest

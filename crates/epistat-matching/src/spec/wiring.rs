@@ -179,7 +179,7 @@ pub struct CardinalitySpec {
     /// Relaxations the search of each stratum may solve. `None` for no limit.
     pub nodes: Option<u64>,
     /// Sampling weights by unit id, for profile matching.
-    pub sampling_weights: Option<BTreeMap<String, f64>>,
+    pub sampling_weights: Option<BTreeMap<u32, f64>>,
 }
 
 impl Default for CardinalitySpec {
@@ -207,7 +207,7 @@ pub struct CardinalityMatch {
     pub outcome: CardinalityOutcome,
     /// The ids of the units, the cases first and then the controls, each in
     /// the order given.
-    pub ids: Vec<String>,
+    pub ids: Vec<u32>,
     /// Whether each unit is a case.
     pub anchor: Vec<bool>,
 }
@@ -227,12 +227,12 @@ impl CardinalityMatch {
     /// report takes through
     /// [`BalanceWeights::from_unit_weights`](crate::BalanceWeights::from_unit_weights).
     #[must_use]
-    pub fn unit_weights(&self) -> HashMap<String, f64> {
+    pub fn unit_weights(&self) -> HashMap<u32, f64> {
         self.ids
             .iter()
             .zip(&self.outcome.weights)
             .filter(|(_, weight)| **weight > 0.0)
-            .map(|(id, weight)| (id.clone(), *weight))
+            .map(|(&id, &weight)| (id, weight))
             .collect()
     }
 
@@ -501,7 +501,7 @@ pub(super) fn run_genetic<R: MatchingRecord + CovariateRecord>(
     candidates: &[R],
 ) -> Result<SpecOutput, Error> {
     let genetic = &spec.genetic;
-    let ids: Vec<&str> = anchors
+    let ids: Vec<u32> = anchors
         .iter()
         .chain(candidates)
         .map(MatchingRecord::id)
@@ -545,7 +545,7 @@ pub(super) fn run_genetic<R: MatchingRecord + CovariateRecord>(
         .map(|scores| {
             ids.iter()
                 .map(|id| {
-                    scores.get(id).copied().ok_or_else(|| {
+                    scores.get(*id).copied().ok_or_else(|| {
                         Error::option("distance", format!("the unit {id} has no score"))
                     })
                 })
@@ -691,10 +691,10 @@ pub(super) fn run_cardinality<R: MatchingRecord + CovariateRecord>(
     candidates: &[R],
 ) -> Result<SpecOutput, Error> {
     let options = &spec.cardinality;
-    let ids: Vec<String> = anchors
+    let ids: Vec<u32> = anchors
         .iter()
         .chain(candidates)
-        .map(|record| record.id().to_string())
+        .map(MatchingRecord::id)
         .collect();
     let treated: Vec<bool> = (0..ids.len()).map(|i| i < anchors.len()).collect();
 

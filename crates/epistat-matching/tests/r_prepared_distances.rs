@@ -21,6 +21,8 @@
 //! preparation's distance values are compared with MatchIt's in
 //! `r_distances.rs`; here the selection is compared.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
@@ -114,7 +116,7 @@ fn split(data: &Data, focal: u8) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in data.treat.iter().enumerate() {
-        let mut record = BalanceRecord::new((row + 1).to_string(), birth);
+        let mut record = BalanceRecord::new(codes::number(row + 1), birth);
         for (name, values) in &data.numerics {
             record
                 .covariates
@@ -232,9 +234,9 @@ fn prepared_distances_give_matchits_pairs() {
         let mut by_anchor: HashMap<usize, Vec<usize>> = HashMap::new();
         for pair in &outcome.pairs {
             by_anchor
-                .entry(pair.case_id.as_str().parse().expect("row"))
+                .entry(codes::unnumber(pair.case_id))
                 .or_default()
-                .push(pair.control_id.as_str().parse().expect("row"));
+                .push(codes::unnumber(pair.control_id));
         }
         let ours: Vec<Vec<usize>> = run
             .focal_rows

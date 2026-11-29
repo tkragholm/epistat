@@ -220,7 +220,7 @@ fn compare(
         if skip[idx] {
             continue;
         }
-        let got = ours.estimate.distance_score(&id(idx)).unwrap();
+        let got = ours.estimate.distance_score(id(idx)).unwrap();
         let deviation = (got - want).abs();
         worst = worst.max(deviation);
         assert!(
@@ -370,7 +370,7 @@ fn invalid_sampling_weights_are_errors() {
         let err = prepare_propensity_distance_config(&anchors, &candidates, &config, None)
             .expect_err("an invalid weight is refused");
         assert!(
-            matches!(err, Error::InvalidSamplingWeight { ref id } if id == "u7"),
+            matches!(err, Error::InvalidSamplingWeight { id: bad } if bad == id(7)),
             "{err:?}"
         );
     }
@@ -423,22 +423,22 @@ fn reestimated_scores_match_matchit() {
                         discard: Some(policy),
                     },
                 );
-                let mut ours_discarded: Vec<String> = ours
+                let mut ours_discarded: Vec<u32> = ours
                     .estimate
                     .discarded_cases
                     .iter()
                     .chain(&ours.estimate.discarded_controls)
-                    .cloned()
+                    .copied()
                     .collect();
-                ours_discarded.sort();
-                let mut expected_discarded: Vec<String> = r
+                ours_discarded.sort_unstable();
+                let mut expected_discarded: Vec<u32> = r
                     .discarded
                     .iter()
                     .enumerate()
                     .filter(|(_, dropped)| **dropped)
                     .map(|(idx, _)| id(idx))
                     .collect();
-                expected_discarded.sort();
+                expected_discarded.sort_unstable();
                 assert_eq!(ours_discarded, expected_discarded, "{name}");
 
                 let kept_max = max_abs(&r.distance);

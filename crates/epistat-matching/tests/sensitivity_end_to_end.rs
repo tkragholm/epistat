@@ -7,6 +7,10 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
 use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::Error;
@@ -24,9 +28,9 @@ fn pairs_from_the_engine_give_the_bounds_of_their_differences() {
     let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
     let (mut ids, mut treated, mut outcome) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..120_u32 {
-        let id = format!("u{i:03}");
+        let id = code(&format!("u{i:03}"));
         let is_case = i < 40;
-        let record = BaseRecord::new(id.clone(), birth);
+        let record = BaseRecord::new(id, birth);
         if is_case {
             anchors.push(record);
         } else {
@@ -47,11 +51,11 @@ fn pairs_from_the_engine_give_the_bounds_of_their_differences() {
     let sets = matched_sets(&long, &data).expect("pairs");
     assert_eq!(sets.len(), 40);
 
-    let row = |id: &str| ids.iter().position(|u| u == id).expect("known id");
+    let row = |id: u32| ids.iter().position(|&u| u == id).expect("known id");
     let mut by_hand: Vec<f64> = matched
         .pairs
         .iter()
-        .map(|p| outcome[row(&p.case_id)] - outcome[row(&p.control_id)])
+        .map(|p| outcome[row(p.case_id)] - outcome[row(p.control_id)])
         .collect();
     let mut got = pair_differences(&sets).expect("1:1 pairs");
     by_hand.sort_by(f64::total_cmp);
@@ -71,7 +75,7 @@ fn a_control_in_two_sets_is_refused() {
     // Matching with replacement puts c1 in both sets; the bounds need
     // independent sets.
     let long = LongMatches {
-        id: ["t1", "c1", "t2", "c1"].map(String::from).to_vec(),
+        id: ["t1", "c1", "t2", "c1"].map(code).to_vec(),
         role: vec![
             UnitRole::Case,
             UnitRole::Control,
@@ -82,13 +86,15 @@ fn a_control_in_two_sets_is_refused() {
         weight: vec![1.0; 4],
     };
     let data = UnitData::new(
-        ["t1", "t2", "c1"].map(String::from).to_vec(),
+        ["t1", "t2", "c1"].map(code).to_vec(),
         vec![true, true, false],
         vec![2.0, 3.0, 1.0],
     )
     .expect("valid units");
     assert_eq!(
         matched_sets(&long, &data),
-        Err(Error::ReusedUnit { id: "c1".into() })
+        Err(Error::ReusedUnit {
+            id: code("c1").to_string()
+        })
     );
 }

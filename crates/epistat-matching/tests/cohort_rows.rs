@@ -36,8 +36,8 @@ use epistat_matching::effects::{
     Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
 use epistat_matching::{
-    AgeLimitYears, BirthDateWindowDays, MatchJob, MatchRatio, MatchSpec, MatchingRecord,
-    RoleTransitionRecord, SpecInput, run_spec,
+    AgeLimitYears, BirthDateWindowDays, MatchJob, MatchRatio, MatchSpec, RoleTransitionRecord,
+    SpecInput, run_spec,
 };
 use epistat_matching::{Cohort, CohortRow};
 
@@ -192,6 +192,7 @@ impl Percent for Rng {
 /// The values of one unit, from which both kinds of record are made.
 struct Unit {
     id: String,
+    code: u32,
     birth: Day,
     treated: bool,
     strata: Vec<(&'static str, Option<String>)>,
@@ -219,7 +220,7 @@ fn day(offset: u64) -> Day {
 /// tie, and every column has some rows without a value.
 fn units(seed: u64, n: usize) -> Vec<Unit> {
     let mut rng = Rng::new(seed);
-    (0..n)
+    let mut units = (0..n)
         .map(|i| {
             let half_steps = rng.below(5);
             let x1 = half_steps as f64 / 2.0;
@@ -233,6 +234,7 @@ fn units(seed: u64, n: usize) -> Vec<Unit> {
             let event = rng.chance(8).then(|| day(400 + rng.below(1500)));
             Unit {
                 id: format!("u{i}"),
+                code: 0,
                 birth: day(rng.below(6)),
                 treated,
                 strata: vec![
@@ -255,11 +257,23 @@ fn units(seed: u64, n: usize) -> Vec<Unit> {
                 outcome: x1 + 0.5 * f64::from(u8::from(treated)) + rng.below(7) as f64 / 3.0,
             }
         })
-        .collect()
+        .collect::<Vec<Unit>>();
+    // The codes a cohort gives the ids: their positions in text order.
+    let codes = {
+        let ids: Vec<&str> = units.iter().map(|u| u.id.as_str()).collect();
+        epistat_core::Codes::from_labels(&ids)
+            .expect("fewer than 2^32 units")
+            .into_parts()
+            .0
+    };
+    for (unit, code) in units.iter_mut().zip(codes) {
+        unit.code = code;
+    }
+    units
 }
 
 fn owned(unit: &Unit) -> BalanceRecord {
-    let mut record = BalanceRecord::new(unit.id.clone(), unit.birth);
+    let mut record = BalanceRecord::new(unit.code, unit.birth);
     for (key, value) in &unit.strata {
         if let Some(value) = value {
             record.core.strata.insert((*key).to_string(), value.clone());
@@ -831,15 +845,18 @@ fn balance_and_effects_are_the_same_on_rows() {
             "diagnostics_owned",
         );
 
-        let effect = |ids: Vec<String>| {
-            let treated = (0..ids.len()).map(|i| i < g.anchors.len()).collect();
-            let y = ids
+        let unit_of = |code: u32| {
+            units
                 .iter()
-                .map(|id| units[id[1..].parse::<usize>().expect("numeric id")].outcome)
-                .collect();
+                .find(|unit| unit.code == code)
+                .expect("a unit of the code")
+        };
+        let effect = |ids: Vec<u32>| {
+            let treated = (0..ids.len()).map(|i| i < g.anchors.len()).collect();
+            let y = ids.iter().map(|&id| unit_of(id).outcome).collect();
             let x1 = ids
                 .iter()
-                .map(|id| units[id[1..].parse::<usize>().expect("numeric id")].x[0].expect("x1"))
+                .map(|&id| unit_of(id).x[0].expect("x1"))
                 .collect();
             let data = UnitData::new(ids.clone(), treated, y)
                 .expect("unit data")
@@ -857,13 +874,13 @@ fn balance_and_effects_are_the_same_on_rows() {
             .anchors
             .iter()
             .chain(&g.candidates)
-            .map(|r| r.id().to_string())
+            .map(epistat_matching::MatchingRecord::id)
             .collect();
         let ids_rows = g
             .anchor_rows
             .iter()
             .chain(&g.candidate_rows)
-            .map(|r| r.id().to_string())
+            .map(epistat_matching::MatchingRecord::id)
             .collect();
         assert_eq!(
             format!("{:?}", effect(ids_owned)),

@@ -29,8 +29,11 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
@@ -178,15 +181,15 @@ fn subclasses_totals_and_weights_match_matchit() {
         let focal = u8::from(run.estimand != "ATC");
         let mut anchors = Vec::new();
         let mut candidates = Vec::new();
-        let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
-        let mut vectors: RapidHashMap<String, Vec<f64>> = RapidHashMap::default();
+        let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
+        let mut vectors: RapidHashMap<u32, Vec<f64>> = RapidHashMap::default();
         for (row, treat) in scenario.treat.iter().enumerate() {
-            let id = (row + 1).to_string();
-            let mut record = BaseRecord::new(id.clone(), birth);
+            let id = codes::number(row + 1);
+            let mut record = BaseRecord::new(id, birth);
             record
                 .strata
                 .insert("g".to_string(), scenario.g[row].clone());
-            scores.insert(id.clone(), scenario.x[row]);
+            scores.insert(id, scenario.x[row]);
             vectors.insert(id, vec![scenario.x[row], scenario.x2[row]]);
             if *treat == focal {
                 anchors.push(record);
@@ -227,9 +230,9 @@ fn subclasses_totals_and_weights_match_matchit() {
         let n = r_subclass.len();
 
         // Our subclasses by row.
-        let subclass_of: HashMap<&str, usize> = outcome.assignments().collect();
+        let subclass_of: HashMap<u32, usize> = outcome.assignments().collect();
         let ours: Vec<Option<usize>> = (1..=n)
-            .map(|row| subclass_of.get(row.to_string().as_str()).copied())
+            .map(|row| subclass_of.get(&codes::number(row)).copied())
             .collect();
         assert_eq!(
             ours.iter().flatten().count(),
@@ -290,7 +293,7 @@ fn subclasses_totals_and_weights_match_matchit() {
                 _ => Estimand::Att,
             };
             let units = Units::new(
-                (1..=n).map(|row| row.to_string()).collect(),
+                (1..=n).map(codes::number).collect(),
                 (1..=n)
                     .map(|row| scenario.treat[row - 1] == focal)
                     .collect(),
@@ -301,7 +304,7 @@ fn subclasses_totals_and_weights_match_matchit() {
                 .expect("weights");
             let expected = run.weights.as_ref().expect("weights");
             for (position, id) in data.id.iter().enumerate() {
-                let want = expected[row_of(id) - 1];
+                let want = expected[row_of(*id) - 1];
                 let got = data.weight[position];
                 assert!(
                     (got - want).abs() <= 1e-12 * want.abs().max(1.0),
@@ -309,7 +312,7 @@ fn subclasses_totals_and_weights_match_matchit() {
                 );
                 assert_eq!(
                     data.subclass[position].is_some(),
-                    r_subclass[row_of(id) - 1].is_some(),
+                    r_subclass[row_of(*id) - 1].is_some(),
                     "{label}: subclass of row {id}"
                 );
             }
@@ -321,8 +324,8 @@ fn subclasses_totals_and_weights_match_matchit() {
     assert!(errors >= 5, "only {errors} runs where R failed");
 }
 
-fn row_of(id: &str) -> usize {
-    id.parse().expect("row number")
+fn row_of(id: u32) -> usize {
+    codes::unnumber(id)
 }
 
 #[test]
@@ -335,9 +338,8 @@ fn match_data_numbers_subclasses_from_one_and_leaves_out_unmatched_units() {
         ("c2", 5.2),
         ("c3", 5.3),
     ];
-    let scores: RapidHashMap<String, f64> =
-        rows.iter().map(|(id, x)| ((*id).to_string(), *x)).collect();
-    let make = |id: &str| BaseRecord::new(id, birth);
+    let scores: RapidHashMap<u32, f64> = rows.iter().map(|(id, x)| (codes::code(id), *x)).collect();
+    let make = |id: &str| BaseRecord::new(codes::code(id), birth);
     let anchors = vec![make("a1"), make("a2")];
     let candidates = vec![make("c1"), make("c2"), make("c3")];
     let distance = DistanceConfig::propensity_score_map(scores, None);
@@ -348,13 +350,7 @@ fn match_data_numbers_subclasses_from_one_and_leaves_out_unmatched_units() {
     assert_eq!(outcome.retained_units(), 5);
     assert_eq!(outcome.subclasses.len(), 2);
     let units = Units::new(
-        vec![
-            "a1".into(),
-            "a2".into(),
-            "c1".into(),
-            "c2".into(),
-            "c3".into(),
-        ],
+        vec![code("a1"), code("a2"), code("c1"), code("c2"), code("c3")],
         vec![true, true, false, false, false],
     )
     .expect("unique");
@@ -388,10 +384,10 @@ fn optmatch_negative_omit_fraction_is_not_the_transposed_problem() {
     let birth = Day::from_civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
-    let mut vectors: RapidHashMap<String, Vec<f64>> = RapidHashMap::default();
+    let mut vectors: RapidHashMap<u32, Vec<f64>> = RapidHashMap::default();
     for (index, point) in defect.points.iter().enumerate() {
-        let id = format!("u{index}");
-        vectors.insert(id.clone(), point.clone());
+        let id = u32::try_from(index).expect("a small index");
+        vectors.insert(id, point.clone());
         let record = BaseRecord::new(id, birth);
         if index < defect.n_treated {
             anchors.push(record);
@@ -407,7 +403,7 @@ fn optmatch_negative_omit_fraction_is_not_the_transposed_problem() {
         ..FullMatchConfig::default()
     };
     let outcome = match_full(&anchors, &candidates, &request, &config).expect("feasible");
-    let mut groups: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+    let mut groups: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
     for (id, subclass) in outcome.assignments() {
         groups.entry(subclass).or_default().push(id);
     }
@@ -415,13 +411,13 @@ fn optmatch_negative_omit_fraction_is_not_the_transposed_problem() {
     for members in groups.values() {
         for a in members
             .iter()
-            .filter(|id| id[1..].parse::<usize>().expect("index") < defect.n_treated)
+            .filter(|&&id| (id as usize) < defect.n_treated)
         {
             for b in members
                 .iter()
-                .filter(|id| id[1..].parse::<usize>().expect("index") >= defect.n_treated)
+                .filter(|&&id| id as usize >= defect.n_treated)
             {
-                let (pa, pb) = (&vectors[*a], &vectors[*b]);
+                let (pa, pb) = (&vectors[a], &vectors[b]);
                 total += ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2)).sqrt();
             }
         }

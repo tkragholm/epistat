@@ -598,12 +598,12 @@ fn resolve_transition_common_support<
 }
 
 /// The ids of the rows at `indices`, in the order of the cohort.
-fn trimmed_row_ids<R: RoleIndexedRecord>(cohort: &[R], indices: &HashSet<usize>) -> Vec<String> {
+fn trimmed_row_ids<R: RoleIndexedRecord>(cohort: &[R], indices: &HashSet<usize>) -> Vec<u32> {
     cohort
         .iter()
         .enumerate()
         .filter(|(idx, _)| indices.contains(idx))
-        .map(|(_, row)| row.id().to_string())
+        .map(|(_, row)| row.id())
         .collect()
 }
 
@@ -1267,13 +1267,11 @@ fn invalid_record<R: RoleIndexedRecord>(
             .is_some_and(|event| event < row.birth_date())
     });
     match (repeat, before_birth) {
-        (Some(repeat), Some(before)) if before < repeat => Some(ExclusionReason::EventBeforeBirth(
-            cohort[before].id().to_owned(),
-        )),
-        (Some(repeat), _) => Some(ExclusionReason::DuplicateId(cohort[repeat].id().to_owned())),
-        (None, Some(before)) => Some(ExclusionReason::EventBeforeBirth(
-            cohort[before].id().to_owned(),
-        )),
+        (Some(repeat), Some(before)) if before < repeat => {
+            Some(ExclusionReason::EventBeforeBirth(cohort[before].id()))
+        }
+        (Some(repeat), _) => Some(ExclusionReason::DuplicateId(cohort[repeat].id())),
+        (None, Some(before)) => Some(ExclusionReason::EventBeforeBirth(cohort[before].id())),
         (None, None) => None,
     }
 }
@@ -1281,16 +1279,16 @@ fn invalid_record<R: RoleIndexedRecord>(
 /// [`invalid_record`] by a set of the ids seen so far, for a cohort too large
 /// for an [`IdOrder`].
 fn invalid_record_by_hashing<R: RoleIndexedRecord>(cohort: &[R]) -> Option<ExclusionReason> {
-    let mut seen: HashSet<&str> = HashSet::with_capacity(cohort.len());
+    let mut seen: HashSet<u32> = HashSet::with_capacity(cohort.len());
     for row in cohort {
         if !seen.insert(row.id()) {
-            return Some(ExclusionReason::DuplicateId(row.id().to_owned()));
+            return Some(ExclusionReason::DuplicateId(row.id()));
         }
         if row
             .event_date()
             .is_some_and(|event| event < row.birth_date())
         {
-            return Some(ExclusionReason::EventBeforeBirth(row.id().to_owned()));
+            return Some(ExclusionReason::EventBeforeBirth(row.id()));
         }
     }
     None
@@ -1365,7 +1363,7 @@ fn cases_by_comparing_ids<R: RoleIndexedRecord>(
             let right = &cohort[*right_idx];
             left.event_date()
                 .cmp(&right.event_date())
-                .then_with(|| left.id().cmp(right.id()))
+                .then_with(|| left.id().cmp(&right.id()))
         })
         .collect_vec()
 }
@@ -1403,6 +1401,7 @@ mod tests {
     use super::*;
     use crate::date;
     use crate::matching::{DeterministicSelection, DistanceConfig, RandomSelection};
+    use crate::test_utils::code;
     use crate::types::{AgeLimitYears, BaseRecord, Estimand, MatchRatio, RoleTransitionRecord};
     use epistat_core::Day;
     use epistat_core::Seed;
@@ -1453,8 +1452,10 @@ mod tests {
                 let first = crate::test_utils::days_after(birth, -400);
                 for offset in 0..9000 {
                     let event = crate::test_utils::days_after(first, offset);
-                    let row =
-                        RoleTransitionRecord::from_record(BaseRecord::new("a", birth), Some(event));
+                    let row = RoleTransitionRecord::from_record(
+                        BaseRecord::new(code("a"), birth),
+                        Some(event),
+                    );
                     assert_eq!(
                         is_case_before_age_limit(&row, Some(limit)),
                         event < limit_date,
@@ -1516,7 +1517,7 @@ mod tests {
     impl ResidencyRecord {
         fn new(id: &str, birth_date: Day, resident_until: Option<Day>) -> Self {
             Self {
-                base: BaseRecord::new(id, birth_date),
+                base: BaseRecord::new(code(id), birth_date),
                 resident_until,
             }
         }
@@ -1563,10 +1564,13 @@ mod tests {
 
         let cohort = vec![
             RoleTransitionRecord::from_record(
-                BaseRecord::new("case", date(2010, 1, 1)),
+                BaseRecord::new(code("case"), date(2010, 1, 1)),
                 Some(date(2014, 1, 1)),
             ),
-            RoleTransitionRecord::from_record(BaseRecord::new("candidate", date(2010, 1, 2)), None),
+            RoleTransitionRecord::from_record(
+                BaseRecord::new(code("cand"), date(2010, 1, 2)),
+                None,
+            ),
         ];
 
         let outcome = run_transition(
@@ -1593,10 +1597,13 @@ mod tests {
 
         let cohort = vec![
             RoleTransitionRecord::from_record(
-                BaseRecord::new("case", date(2010, 1, 1)),
+                BaseRecord::new(code("case"), date(2010, 1, 1)),
                 Some(date(2014, 1, 1)),
             ),
-            RoleTransitionRecord::from_record(BaseRecord::new("candidate", date(2010, 1, 2)), None),
+            RoleTransitionRecord::from_record(
+                BaseRecord::new(code("cand"), date(2010, 1, 2)),
+                None,
+            ),
         ];
 
         let outcome = run_transition(
@@ -1626,15 +1633,11 @@ mod tests {
                 Some(date(2014, 1, 1)),
             ),
             RoleTransitionRecord::from_record(
-                ResidencyRecord::new(
-                    "candidate_not_resident",
-                    date(2010, 1, 2),
-                    Some(date(2013, 12, 31)),
-                ),
+                ResidencyRecord::new("cnr", date(2010, 1, 2), Some(date(2013, 12, 31))),
                 None,
             ),
             RoleTransitionRecord::from_record(
-                ResidencyRecord::new("candidate_resident", date(2010, 1, 3), None),
+                ResidencyRecord::new("cres", date(2010, 1, 3), None),
                 None,
             ),
         ];
@@ -1650,7 +1653,7 @@ mod tests {
         );
         assert_eq!(outcome.matched_cases, 1);
         assert_eq!(outcome.pairs.len(), 1);
-        assert_eq!(outcome.pairs[0].control_id.as_str(), "candidate_resident");
+        assert_eq!(outcome.pairs[0].control_id, code("cres"));
     }
 
     #[test]
@@ -1666,19 +1669,15 @@ mod tests {
         };
         let cohort = vec![
             RoleTransitionRecord::from_record(
-                ResidencyRecord::new(
-                    "ineligible_case",
-                    date(2010, 1, 1),
-                    Some(date(2013, 12, 31)),
-                ),
+                ResidencyRecord::new("inel", date(2010, 1, 1), Some(date(2013, 12, 31))),
                 Some(date(2014, 1, 1)),
             ),
             RoleTransitionRecord::from_record(
-                ResidencyRecord::new("eligible_case", date(2010, 1, 2), None),
+                ResidencyRecord::new("elig", date(2010, 1, 2), None),
                 Some(date(2014, 2, 1)),
             ),
             RoleTransitionRecord::from_record(
-                ResidencyRecord::new("candidate", date(2010, 1, 3), None),
+                ResidencyRecord::new("cand", date(2010, 1, 3), None),
                 None,
             ),
         ];
@@ -1694,7 +1693,7 @@ mod tests {
         );
         assert_eq!(outcome.matched_cases, 1);
         assert_eq!(outcome.pairs.len(), 1);
-        assert_eq!(outcome.pairs[0].case_id.as_str(), "eligible_case");
+        assert_eq!(outcome.pairs[0].case_id, code("elig"));
     }
 
     #[test]
@@ -1710,18 +1709,18 @@ mod tests {
         };
         let cohort = vec![
             RoleTransitionRecord::from_record(
-                BaseRecord::new("case", date(2010, 1, 1)),
+                BaseRecord::new(code("case"), date(2010, 1, 1)),
                 Some(date(2014, 1, 1)),
             ),
-            RoleTransitionRecord::from_record(BaseRecord::new("candidate", date(2010, 7, 1)), None),
+            RoleTransitionRecord::from_record(
+                BaseRecord::new(code("cand"), date(2010, 7, 1)),
+                None,
+            ),
         ];
 
-        let scores: RapidHashMap<String, f64> = [
-            ("case".to_string(), 0.20_f64),
-            ("candidate".to_string(), 0.24_f64),
-        ]
-        .into_iter()
-        .collect();
+        let scores: RapidHashMap<u32, f64> = [(code("case"), 0.20_f64), (code("cand"), 0.24_f64)]
+            .into_iter()
+            .collect();
         let config = DistanceConfig::propensity_score_map(
             scores,
             Some(crate::types::DistanceCaliper::new(0.05).expect("valid positive caliper")),
@@ -1755,10 +1754,13 @@ mod tests {
 
         let cohort = vec![
             RoleTransitionRecord::from_record(
-                BaseRecord::new("case", date(2010, 1, 1)),
+                BaseRecord::new(code("case"), date(2010, 1, 1)),
                 Some(date(2014, 1, 1)),
             ),
-            RoleTransitionRecord::from_record(BaseRecord::new("candidate", date(2010, 1, 2)), None),
+            RoleTransitionRecord::from_record(
+                BaseRecord::new(code("cand"), date(2010, 1, 2)),
+                None,
+            ),
         ];
 
         let outcome = run_transition(
@@ -1790,10 +1792,13 @@ mod tests {
 
         let cohort = vec![
             RoleTransitionRecord::from_record(
-                BaseRecord::new("case", date(2010, 1, 1)),
+                BaseRecord::new(code("case"), date(2010, 1, 1)),
                 Some(date(2014, 1, 1)),
             ),
-            RoleTransitionRecord::from_record(BaseRecord::new("candidate", date(2010, 1, 2)), None),
+            RoleTransitionRecord::from_record(
+                BaseRecord::new(code("cand"), date(2010, 1, 2)),
+                None,
+            ),
         ];
 
         let outcome = run_transition(
@@ -1823,10 +1828,13 @@ mod tests {
         };
         let cohort = vec![
             RoleTransitionRecord::from_record(
-                BaseRecord::new("case", date(2010, 1, 1)),
+                BaseRecord::new(code("case"), date(2010, 1, 1)),
                 Some(date(2014, 1, 1)),
             ),
-            RoleTransitionRecord::from_record(BaseRecord::new("candidate", date(2010, 1, 2)), None),
+            RoleTransitionRecord::from_record(
+                BaseRecord::new(code("cand"), date(2010, 1, 2)),
+                None,
+            ),
         ];
 
         let outcome = run_transition(
@@ -1865,22 +1873,16 @@ mod tests {
         };
         let cohort = vec![
             RoleTransitionRecord::from_record(
-                BaseRecord::new("case", date(2010, 1, 1)),
+                BaseRecord::new(code("case"), date(2010, 1, 1)),
                 Some(date(2014, 1, 1)),
             ),
-            RoleTransitionRecord::from_record(
-                BaseRecord::new("candidate_overlap", date(2010, 1, 2)),
-                None,
-            ),
-            RoleTransitionRecord::from_record(
-                BaseRecord::new("candidate_trimmed", date(2010, 1, 3)),
-                None,
-            ),
+            RoleTransitionRecord::from_record(BaseRecord::new(code("cov"), date(2010, 1, 2)), None),
+            RoleTransitionRecord::from_record(BaseRecord::new(code("ctr"), date(2010, 1, 3)), None),
         ];
-        let scores: RapidHashMap<String, f64> = [
-            ("case".to_string(), 0.35_f64),
-            ("candidate_overlap".to_string(), 0.35_f64),
-            ("candidate_trimmed".to_string(), 0.90_f64),
+        let scores: RapidHashMap<u32, f64> = [
+            (code("case"), 0.35_f64),
+            (code("cov"), 0.35_f64),
+            (code("ctr"), 0.90_f64),
         ]
         .into_iter()
         .collect();
@@ -1929,7 +1931,7 @@ mod tests {
         (0..n)
             .map(|_| {
                 let birth = crate::test_utils::days_after(date(2000, 1, 1), next(400));
-                let id = format!("{}", next(n as u64 * 4));
+                let id = u32::try_from(next(n as u64 * 4)).expect("a small code");
                 let event = match next(10) {
                     0 => Some(crate::test_utils::days_after(
                         birth,
@@ -1958,7 +1960,7 @@ mod tests {
                 // Without repeats or cases before birth, so that a case
                 // order exists to compare with nothing reported.
                 for (i, row) in cohort.iter_mut().enumerate() {
-                    row.record.id = format!("u{}", (i * 7919) % 100_003);
+                    row.record.id = u32::try_from((i * 7919) % 100_003).expect("a small code");
                     if row.event_date().is_some_and(|e| e < row.record.birth_date) {
                         row.transition_date = None;
                     }

@@ -12,8 +12,11 @@
 //! computes the smallest and largest score in each set in R. The file records
 //! the versions of R and Epi. The other tests use small cohorts built by hand.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Seed;
@@ -72,7 +75,7 @@ fn person_with(
     death: Option<i64>,
     emigration: Option<i64>,
 ) -> Rec {
-    let mut base = BaseRecord::new(id, birth());
+    let mut base = BaseRecord::new(codes::code(id), birth());
     if let Some(d) = death {
         base = base.with_death_date(day(d));
     }
@@ -89,11 +92,11 @@ fn person_with(
 /// returned with the outcome.
 fn run<P: RiskSetPolicy<Rec> + Send + Sync>(
     cohort: &[Rec],
-    scores: &[(String, f64)],
+    scores: &[(u32, f64)],
     support: Option<CommonSupport>,
     policy: P,
-) -> (BTreeSet<String>, MatchOutcome) {
-    let config = DistanceConfig::propensity_score_map(scores.iter().cloned().collect(), None);
+) -> (BTreeSet<u32>, MatchOutcome) {
+    let config = DistanceConfig::propensity_score_map(scores.iter().copied().collect(), None);
     let outcome = MatchJob::new_transition(cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).expect("ratio"))
         .with_birth_window(BirthDateWindowDays::new(30_000).expect("window"))
@@ -105,19 +108,19 @@ fn run<P: RiskSetPolicy<Rec> + Send + Sync>(
         .with_strategy(DeterministicSelection)
         .run()
         .expect("a valid job");
-    let matched = outcome.pairs.iter().map(|p| p.case_id.clone()).collect();
+    let matched = outcome.pairs.iter().map(|p| p.case_id).collect();
     (matched, outcome)
 }
 
 /// As [`run`] with the alive check, the resident check, or both.
 fn run_checked(
     cohort: &[Rec],
-    scores: &[(String, f64)],
+    scores: &[(u32, f64)],
     support: Option<CommonSupport>,
     alive: bool,
     resident: bool,
-) -> (BTreeSet<String>, MatchOutcome) {
-    let config = DistanceConfig::propensity_score_map(scores.iter().cloned().collect(), None);
+) -> (BTreeSet<u32>, MatchOutcome) {
+    let config = DistanceConfig::propensity_score_map(scores.iter().copied().collect(), None);
     let job = MatchJob::new_transition(cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).expect("ratio"))
         .with_birth_window(BirthDateWindowDays::new(30_000).expect("window"))
@@ -136,13 +139,13 @@ fn run_checked(
         (false, true) => job.with_resident_check().run().expect("a valid job"),
         (false, false) => job.run().expect("a valid job"),
     };
-    let matched = outcome.pairs.iter().map(|p| p.case_id.clone()).collect();
+    let matched = outcome.pairs.iter().map(|p| p.case_id).collect();
     (matched, outcome)
 }
 
-fn scores_of(ids: &[&str], values: &[f64]) -> Vec<(String, f64)> {
+fn scores_of(ids: &[&str], values: &[f64]) -> Vec<(u32, f64)> {
     ids.iter()
-        .map(|id| (*id.to_string()).to_string())
+        .map(|id| code(id))
         .zip(values.iter().copied())
         .collect()
 }
@@ -177,14 +180,16 @@ fn trimmed_cases_agree_with_ranges_over_the_ccwc_risk_sets() {
             )
         })
         .collect();
-    let scores: Vec<(String, f64)> = (0..n).map(|i| (id(i + 1), reference.score[i])).collect();
-    let kept = |outside: &[bool]| -> BTreeSet<String> {
+    let scores: Vec<(u32, f64)> = (0..n)
+        .map(|i| (code(&id(i + 1)), reference.score[i]))
+        .collect();
+    let kept = |outside: &[bool]| -> BTreeSet<u32> {
         reference
             .cases
             .iter()
             .zip(outside)
             .filter(|(_, outside)| !**outside)
-            .map(|(row, _)| id(*row))
+            .map(|(row, _)| code(&id(*row)))
             .collect()
     };
 
@@ -197,20 +202,20 @@ fn trimmed_cases_agree_with_ranges_over_the_ccwc_risk_sets() {
     assert_eq!(outcome.diagnostics.common_support_trimmed_cases, trimmed);
     assert_eq!(outcome.diagnostics.common_support_trimmed_controls, 0);
     // The ids are the cases that ccwc's ranges leave out, in cohort order.
-    let outside_ids: BTreeSet<String> = reference
+    let outside_ids: BTreeSet<u32> = reference
         .cases
         .iter()
         .zip(&reference.outside)
         .filter(|(_, outside)| **outside)
-        .map(|(row, _)| id(*row))
+        .map(|(row, _)| code(&id(*row)))
         .collect();
     let reported = &outcome.diagnostics.common_support_trimmed_ids;
     assert_eq!(
-        reported.cases.iter().cloned().collect::<BTreeSet<_>>(),
+        reported.cases.iter().copied().collect::<BTreeSet<_>>(),
         outside_ids
     );
     assert!(reported.cases.windows(2).all(|w| w[0] < w[1]));
-    assert_eq!(reported.controls, Vec::<String>::new());
+    assert_eq!(reported.controls, Vec::<u32>::new());
 
     // Without it the dead stay in the range.
     let (matched, _) = run_checked(&cohort, &scores, Some(CommonSupport::Treated), false, false);
@@ -226,7 +231,7 @@ fn trimmed_cases_agree_with_ranges_over_the_ccwc_risk_sets() {
         .with_age_limit(AgeLimitYears::new(100).expect("age limit"))
         .with_replacement(true)
         .with_distance_config(DistanceConfig::propensity_score_map(
-            scores.iter().cloned().collect(),
+            scores.iter().copied().collect(),
             None,
         ))
         .with_common_support(Some(CommonSupport::Treated))
@@ -235,11 +240,7 @@ fn trimmed_cases_agree_with_ranges_over_the_ccwc_risk_sets() {
         .with_strategy(DeterministicSelection)
         .run()
         .expect("a valid job");
-    let scanned_alive: BTreeSet<String> = scanned_alive
-        .pairs
-        .iter()
-        .map(|p| p.case_id.clone())
-        .collect();
+    let scanned_alive: BTreeSet<u32> = scanned_alive.pairs.iter().map(|p| p.case_id).collect();
     assert_eq!(scanned_alive, expected);
 }
 
@@ -256,7 +257,7 @@ impl RiskSetPolicy<Rec> for SameRule {
 /// 1 and 2. Case `c2` enters on day 20, has score 9 on day 100 and then has
 /// `a`, `b` and `d` (score 8) at risk, so the cohort as a whole spans 1 to 9 and
 /// contains 5.
-fn outside_own_risk_set() -> (Vec<Rec>, Vec<(String, f64)>) {
+fn outside_own_risk_set() -> (Vec<Rec>, Vec<(u32, f64)>) {
     let cohort = vec![
         person("a", Some(0), None),
         person("b", Some(0), None),
@@ -272,7 +273,7 @@ fn outside_own_risk_set() -> (Vec<Rec>, Vec<(String, f64)>) {
 fn a_case_outside_its_own_risk_set_but_inside_the_cohort_is_trimmed() {
     let (cohort, scores) = outside_own_risk_set();
     let (matched, outcome) = run(&cohort, &scores, None, DefaultRiskSetPolicy);
-    assert_eq!(matched, ["c1", "c2"].map(String::from).into());
+    assert_eq!(matched, ["c1", "c2"].map(code).into());
     assert_eq!(outcome.diagnostics.common_support_trimmed_cases, 0);
 
     for policy in [CommonSupport::Treated, CommonSupport::Both] {
@@ -302,7 +303,7 @@ fn a_case_inside_its_own_risk_set_range_is_kept_whatever_the_cohort_holds() {
         Some(CommonSupport::Treated),
         DefaultRiskSetPolicy,
     );
-    assert_eq!(matched, ["c1"].map(String::from).into());
+    assert_eq!(matched, ["c1"].map(code).into());
     assert_eq!(outcome.diagnostics.common_support_trimmed_cases, 1);
 }
 
@@ -322,7 +323,7 @@ fn a_score_equal_to_an_end_of_the_range_is_kept() {
         Some(CommonSupport::Treated),
         DefaultRiskSetPolicy,
     );
-    assert_eq!(matched, ["lo", "hi"].map(String::from).into());
+    assert_eq!(matched, ["lo", "hi"].map(code).into());
     assert_eq!(outcome.diagnostics.common_support_trimmed_cases, 0);
 }
 
@@ -379,11 +380,11 @@ fn candidates_outside_the_range_of_the_cases_are_trimmed_under_control() {
         assert_eq!(outcome.diagnostics.common_support_trimmed_controls, 1);
         assert_eq!(
             outcome.diagnostics.common_support_trimmed_ids.controls,
-            ["z".to_string()]
+            [code("z")]
         );
-        assert!(outcome.pairs.iter().all(|p| p.control_id != "z"));
+        assert!(outcome.pairs.iter().all(|p| p.control_id != code("z")));
         if policy == CommonSupport::Control {
-            assert_eq!(matched, ["c1", "c2"].map(String::from).into());
+            assert_eq!(matched, ["c1", "c2"].map(code).into());
         }
     }
 }
@@ -396,7 +397,9 @@ fn trimming_does_not_depend_on_the_number_of_threads() {
     let cohort: Vec<Rec> = (0..n)
         .map(|i| person(&id(i + 1), Some(reference.entry[i]), reference.event[i]))
         .collect();
-    let scores: Vec<(String, f64)> = (0..n).map(|i| (id(i + 1), reference.score[i])).collect();
+    let scores: Vec<(u32, f64)> = (0..n)
+        .map(|i| (code(&id(i + 1)), reference.score[i]))
+        .collect();
     assert_same_on_pools(&POOLS, || {
         let (_, outcome) = run(
             &cohort,
@@ -409,9 +412,8 @@ fn trimming_does_not_depend_on_the_number_of_threads() {
             outcome.diagnostics.common_support_trimmed_controls as f64,
         ];
         for pair in &outcome.pairs {
-            digest.push(pair.case_id.len() as f64);
-            digest.extend(pair.case_id.bytes().map(f64::from));
-            digest.extend(pair.control_id.bytes().map(f64::from));
+            digest.push(f64::from(pair.case_id));
+            digest.push(f64::from(pair.control_id));
         }
         digest
     });
@@ -431,7 +433,7 @@ fn the_dead_do_not_widen_the_range_of_a_risk_set() {
     ];
     let scores = scores_of(&["a", "b", "d", "c"], &[1.0, 2.0, 50.0, 5.0]);
     let (matched, _) = run_checked(&cohort, &scores, Some(CommonSupport::Treated), false, false);
-    assert_eq!(matched, ["c"].map(String::from).into());
+    assert_eq!(matched, ["c"].map(code).into());
     let (matched, outcome) =
         run_checked(&cohort, &scores, Some(CommonSupport::Treated), true, false);
     assert!(matched.is_empty(), "{matched:?}");
@@ -450,7 +452,7 @@ fn the_dead_do_not_widen_the_range_of_a_risk_set() {
     // d11 has score 5 here, so c is on the end of the range and is kept.
     let scores = scores_of(&["a", "d10", "d11", "c"], &[1.0, 50.0, 5.0, 5.0]);
     let (matched, _) = run_checked(&cohort, &scores, Some(CommonSupport::Treated), true, false);
-    assert_eq!(matched, ["c"].map(String::from).into());
+    assert_eq!(matched, ["c"].map(code).into());
 }
 
 #[test]
@@ -463,7 +465,7 @@ fn those_who_have_left_the_country_do_not_widen_the_range() {
     ];
     let scores = scores_of(&["a", "b", "e", "c"], &[1.0, 2.0, 40.0, 5.0]);
     let (matched, _) = run_checked(&cohort, &scores, Some(CommonSupport::Treated), true, false);
-    assert_eq!(matched, ["c"].map(String::from).into());
+    assert_eq!(matched, ["c"].map(code).into());
     let (matched, _) = run_checked(&cohort, &scores, Some(CommonSupport::Treated), false, true);
     assert!(matched.is_empty(), "{matched:?}");
 }

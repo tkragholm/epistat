@@ -29,6 +29,8 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
@@ -104,7 +106,7 @@ fn records(data: &BTreeMap<String, Vec<f64>>) -> (Vec<BalanceRecord>, Vec<Balanc
         });
         (
             *treat > 0.5,
-            covariate_unit((row + 1).to_string(), covariates),
+            covariate_unit(codes::number(row + 1), covariates),
         )
     }))
 }
@@ -135,7 +137,7 @@ fn matches_and_pooled_effects_agree_with_matchthem() {
         .data
         .iter()
         .map(|d| {
-            let ids = (1..=d["treat"].len()).map(|i| i.to_string()).collect();
+            let ids = (1..=d["treat"].len()).map(codes::number).collect();
             let treated = d["treat"].iter().map(|t| *t > 0.5).collect();
             UnitData::new(ids, treated, d["re78"].clone()).unwrap()
         })
@@ -170,12 +172,7 @@ fn matches_and_pooled_effects_agree_with_matchthem() {
                 .outcome
                 .pairs
                 .iter()
-                .map(|p| {
-                    (
-                        p.case_id.as_str().parse().unwrap(),
-                        p.control_id.as_str().parse().unwrap(),
-                    )
-                })
+                .map(|p| (codes::unnumber(p.case_id), codes::unnumber(p.control_id)))
                 .collect();
             assert_eq!(by_anchor.len(), rs.treated.len(), "{label}: pairs");
             for (t, c) in rs.treated.iter().zip(&rs.control) {
@@ -184,7 +181,7 @@ fn matches_and_pooled_effects_agree_with_matchthem() {
             for (row, want) in rs.distance.iter().enumerate() {
                 let got = ours
                     .propensity
-                    .distance_score(&(row + 1).to_string())
+                    .distance_score(codes::number(row + 1))
                     .unwrap();
                 worst_score = worst_score.max((got - want).abs());
             }

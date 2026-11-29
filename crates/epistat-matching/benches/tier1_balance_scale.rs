@@ -71,7 +71,9 @@ fn main() {
     assert_eq!(method, "balance_weights", "unknown method {method}");
     let cohort = cohort(n);
     let rows: Vec<CohortRow<'_>> = cohort.rows().collect();
-    let id = |i: usize| format!("u{i:08}");
+    // The ids are zero-padded, so their text order is their numeric order and
+    // the code of row `i` is `i`.
+    let id = |i: usize| u32::try_from(i).expect("fewer than 2^32 rows");
     let (mut cases, mut controls) = (Vec::new(), Vec::new());
     let mut anchor = RapidHashMap::default();
     let mut candidate = RapidHashMap::default();

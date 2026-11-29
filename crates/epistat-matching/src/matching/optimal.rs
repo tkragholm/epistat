@@ -1307,11 +1307,11 @@ mod tests {
         use std::collections::HashMap;
 
         pub struct Maps {
-            pub assignments: HashMap<String, usize>,
-            pub dropped_ids: Vec<String>,
-            pub att_weights: HashMap<String, f64>,
-            pub atc_weights: HashMap<String, f64>,
-            pub ate_weights: HashMap<String, f64>,
+            pub assignments: HashMap<u32, usize>,
+            pub dropped_ids: Vec<u32>,
+            pub att_weights: HashMap<u32, f64>,
+            pub atc_weights: HashMap<u32, f64>,
+            pub ate_weights: HashMap<u32, f64>,
         }
 
         pub fn maps_by_sets<R: MatchingRecord>(
@@ -1319,10 +1319,10 @@ mod tests {
             candidates: &[R],
             sets: &[Vec<(usize, usize)>],
         ) -> Maps {
-            let mut assignments: HashMap<String, usize> = HashMap::new();
+            let mut assignments: HashMap<u32, usize> = HashMap::new();
             let mut anchor_counts = Vec::with_capacity(sets.len());
             let mut candidate_counts = Vec::with_capacity(sets.len());
-            let mut case_flags: Vec<(String, bool, usize)> = Vec::new();
+            let mut case_flags: Vec<(u32, bool, usize)> = Vec::new();
             for (subclass, set) in sets.iter().enumerate() {
                 let mut anchor_positions: Vec<usize> = set.iter().map(|pair| pair.0).collect();
                 anchor_positions.sort_unstable();
@@ -1333,10 +1333,10 @@ mod tests {
                 anchor_counts.push(anchor_positions.len());
                 candidate_counts.push(candidate_positions.len());
                 for position in anchor_positions {
-                    case_flags.push((anchors[position].id().to_string(), true, subclass));
+                    case_flags.push((anchors[position].id(), true, subclass));
                 }
                 for position in candidate_positions {
-                    case_flags.push((candidates[position].id().to_string(), false, subclass));
+                    case_flags.push((candidates[position].id(), false, subclass));
                 }
             }
             let subclasses = build_subclass_summaries(&anchor_counts, &candidate_counts);
@@ -1348,15 +1348,15 @@ mod tests {
                     continue;
                 };
                 anchor_effect.insert(
-                    id.clone(),
+                    id,
                     subclass_weight_for_estimand(Estimand::Att, share, is_case),
                 );
                 candidate_effect.insert(
-                    id.clone(),
+                    id,
                     subclass_weight_for_estimand(Estimand::Atc, share, is_case),
                 );
                 population_effect.insert(
-                    id.clone(),
+                    id,
                     subclass_weight_for_estimand(Estimand::Ate, share, is_case),
                 );
                 assignments.insert(id, subclass);
@@ -1364,8 +1364,8 @@ mod tests {
             let mut dropped_ids = Vec::new();
             for rows in [anchors, candidates] {
                 for row in rows {
-                    if !assignments.contains_key(row.id()) {
-                        dropped_ids.push(row.id().to_string());
+                    if !assignments.contains_key(&row.id()) {
+                        dropped_ids.push(row.id());
                     }
                 }
             }
@@ -1381,7 +1381,7 @@ mod tests {
         pub fn match_data(
             maps: &Maps,
             units: &Units,
-            weights: &HashMap<String, f64>,
+            weights: &HashMap<u32, f64>,
             normalize: bool,
             drop_unmatched: bool,
         ) -> MatchData {
@@ -1391,9 +1391,9 @@ mod tests {
                     continue;
                 };
                 if *is_case {
-                    set.case.insert(id.clone(), *weight);
+                    set.case.insert(*id, *weight);
                 } else {
-                    set.control.insert(id.clone(), *weight);
+                    set.control.insert(*id, *weight);
                 }
             }
             let set = if normalize { set.normalized() } else { set };
@@ -1409,7 +1409,7 @@ mod tests {
                 if weight.is_none() && drop_unmatched {
                     continue;
                 }
-                out.id.push(id.clone());
+                out.id.push(*id);
                 out.role.push(if *is_case {
                     UnitRole::Case
                 } else {
@@ -1443,10 +1443,10 @@ mod tests {
             let n_anchors = 2 + below(30);
             let n_candidates = 2 + below(60);
             let anchors: Vec<BaseRecord> = (0..n_anchors)
-                .map(|i| BaseRecord::new(format!("a{i}"), date))
+                .map(|i| BaseRecord::new(crate::test_utils::numbered(b'a', i), date))
                 .collect();
             let candidates: Vec<BaseRecord> = (0..n_candidates)
-                .map(|i| BaseRecord::new(format!("c{i}"), date))
+                .map(|i| BaseRecord::new(crate::test_utils::numbered(b'c', i), date))
                 .collect();
             // Subclasses of one anchor or more with candidates, some units left out.
             let mut sets: Vec<Vec<(usize, usize)>> = Vec::new();
@@ -1470,10 +1470,9 @@ mod tests {
             let old = reference::maps_by_sets(&anchors, &candidates, &sets);
             assert_eq!(new.assignments().count(), old.assignments.len(), "{round}");
             for (id, subclass) in new.assignments() {
-                assert_eq!(old.assignments.get(id), Some(&subclass), "{round} {id}");
+                assert_eq!(old.assignments.get(&id), Some(&subclass), "{round} {id}");
             }
-            let dropped: Vec<&str> = old.dropped_ids.iter().map(String::as_str).collect();
-            assert_eq!(new.dropped_ids(), dropped, "{round}");
+            assert_eq!(new.dropped_ids(), old.dropped_ids, "{round}");
             for (estimand, map) in [
                 (Estimand::Att, &old.att_weights),
                 (Estimand::Atc, &old.atc_weights),
@@ -1482,7 +1481,7 @@ mod tests {
                 for position in 0..new.len() {
                     assert_eq!(
                         new.weight(estimand, position),
-                        map.get(new.id(position)).copied(),
+                        map.get(&new.id(position)).copied(),
                         "{round} {estimand:?}"
                     );
                 }
@@ -1492,7 +1491,7 @@ mod tests {
                     order.swap(i, below(i + 1));
                 }
                 let units = Units::new(
-                    order.iter().map(|p| new.id(*p).to_string()).collect(),
+                    order.iter().map(|p| new.id(*p)).collect(),
                     order.iter().map(|p| new.is_case(*p)).collect(),
                 )
                 .unwrap();

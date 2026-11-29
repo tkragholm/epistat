@@ -1268,8 +1268,8 @@ impl Options {
     /// matrix is filled in from the data by the run.
     pub(crate) fn spec_distance(
         &self,
-        scores: BTreeMap<String, f64>,
-        sampling: Option<&BTreeMap<String, f64>>,
+        scores: BTreeMap<u32, f64>,
+        sampling: Option<&BTreeMap<u32, f64>>,
     ) -> DistanceSpec {
         match &self.distance {
             Distance::Propensity(propensity) if self.reestimate() => {
@@ -1301,7 +1301,7 @@ impl Options {
     pub(crate) fn propensity_spec(
         &self,
         propensity: Propensity,
-        sampling: Option<&BTreeMap<String, f64>>,
+        sampling: Option<&BTreeMap<u32, f64>>,
     ) -> DistanceSpec {
         DistanceSpec::Propensity {
             covariates: self.covariates_spec(),

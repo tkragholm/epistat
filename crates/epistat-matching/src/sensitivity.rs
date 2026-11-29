@@ -215,10 +215,10 @@ pub fn matched_sets(long: &LongMatches, units: &UnitData) -> Result<Vec<MatchedS
         let Some(pair) = long.pair_id[row] else {
             continue;
         };
-        let unit = units.row_of(&long.id[row])?;
+        let unit = units.row_of(long.id[row])?;
         if std::mem::replace(&mut used[unit], true) {
             return Err(Error::ReusedUnit {
-                id: long.id[row].clone(),
+                id: long.id[row].to_string(),
             });
         }
         let (treated, outcome) = units.treatment_and_outcome_at(unit);
@@ -576,10 +576,11 @@ pub fn censored_sensitivity_value(
 mod tests {
     use super::*;
     use crate::UnitRole;
+    use crate::test_utils::code;
 
     fn units() -> UnitData {
         UnitData::new(
-            ["a", "b", "c", "d", "e"].map(String::from).to_vec(),
+            ["a", "b", "c", "d", "e"].map(code).to_vec(),
             vec![true, false, true, false, false],
             vec![5.0, 3.0, 7.0, 4.0, 1.0],
         )
@@ -589,7 +590,7 @@ mod tests {
     #[test]
     fn sets_are_read_from_the_long_form() {
         let long = LongMatches {
-            id: ["a", "b", "c", "d", "e"].map(String::from).to_vec(),
+            id: ["a", "b", "c", "d", "e"].map(code).to_vec(),
             role: vec![
                 UnitRole::Case,
                 UnitRole::Control,
@@ -616,7 +617,7 @@ mod tests {
     #[test]
     fn a_set_without_one_treated_unit_is_an_error() {
         let long = LongMatches {
-            id: ["b", "d"].map(String::from).to_vec(),
+            id: ["b", "d"].map(code).to_vec(),
             role: vec![UnitRole::Case, UnitRole::Control],
             pair_id: vec![Some(1), Some(1)],
             weight: vec![1.0, 1.0],
@@ -630,28 +631,30 @@ mod tests {
     #[test]
     fn a_unit_twice_in_one_set_is_an_error() {
         let long = LongMatches {
-            id: ["a", "b", "b"].map(String::from).to_vec(),
+            id: ["a", "b", "b"].map(code).to_vec(),
             role: vec![UnitRole::Case, UnitRole::Control, UnitRole::Control],
             pair_id: vec![Some(1), Some(1), Some(1)],
             weight: vec![1.0, 0.5, 0.5],
         };
         assert_eq!(
             matched_sets(&long, &units()),
-            Err(Error::ReusedUnit { id: "b".into() })
+            Err(Error::ReusedUnit {
+                id: code("b").to_string()
+            })
         );
     }
     fn matched_sets_by_map(long: &LongMatches, units: &UnitData) -> Result<Vec<MatchedSet>, Error> {
         let mut by_pair: BTreeMap<usize, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
-        let mut set_of: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut set_of: BTreeMap<u32, usize> = BTreeMap::new();
         for row in 0..long.len() {
             let Some(pair) = long.pair_id[row] else {
                 continue;
             };
-            let id = long.id[row].as_str();
+            let id = long.id[row];
             if set_of.insert(id, pair).is_some() {
-                return Err(Error::ReusedUnit { id: id.to_owned() });
+                return Err(Error::ReusedUnit { id: id.to_string() });
             }
-            let (treated, outcome) = units.treatment_and_outcome(&long.id[row])?;
+            let (treated, outcome) = units.treatment_and_outcome(long.id[row])?;
             let entry = by_pair.entry(pair).or_default();
             if treated {
                 entry.0.push(outcome);
@@ -688,12 +691,12 @@ mod tests {
     /// units and a set with no control.
     #[test]
     fn matched_sets_equal_the_reference() {
-        let ids: Vec<String> = (0..12).map(|i| format!("u{i}")).collect();
+        let ids: Vec<u32> = (0..12).map(|i| code(&format!("u{i}"))).collect();
         let treated: Vec<bool> = (0..12).map(|i| i % 3 == 0).collect();
         let outcome: Vec<f64> = (0..12).map(|i| f64::from(i) * 1.5 - 4.0).collect();
         let data = UnitData::new(ids.clone(), treated, outcome).unwrap();
-        let row = |id: &str, pair: Option<usize>| (id.to_string(), pair);
-        let cases: Vec<Vec<(String, Option<usize>)>> = vec![
+        let row = |id: &str, pair: Option<usize>| (code(id), pair);
+        let cases: Vec<Vec<(u32, Option<usize>)>> = vec![
             // Pairs and a set of three, numbered with gaps and out of order.
             vec![
                 row("u3", Some(7)),
@@ -720,7 +723,7 @@ mod tests {
         ];
         for rows in cases {
             let long = LongMatches {
-                id: rows.iter().map(|r| r.0.clone()).collect(),
+                id: rows.iter().map(|r| r.0).collect(),
                 role: rows.iter().map(|_| UnitRole::Case).collect(),
                 pair_id: rows.iter().map(|r| r.1).collect(),
                 weight: rows.iter().map(|_| 1.0).collect(),

@@ -53,7 +53,7 @@ use std::collections::{HashMap, HashSet};
 )]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Units {
-    ids: Vec<String>,
+    ids: Vec<u32>,
     anchor: Vec<bool>,
     fixed_roles: bool,
 }
@@ -65,14 +65,14 @@ impl Units {
     ///
     /// an [`Error::Input`] when the two lists differ in length and
     /// [`Error::DuplicateId`] when an id occurs twice.
-    pub fn new(ids: Vec<String>, anchor: Vec<bool>) -> Result<Self, Error> {
+    pub fn new(ids: Vec<u32>, anchor: Vec<bool>) -> Result<Self, Error> {
         if ids.len() != anchor.len() {
             return Err(Error::length("case flags", ids.len(), anchor.len()));
         }
-        let mut seen: HashSet<&str> = HashSet::with_capacity(ids.len());
+        let mut seen: HashSet<u32> = HashSet::with_capacity(ids.len());
         for id in &ids {
-            if !seen.insert(id.as_str()) {
-                return Err(Error::DuplicateId { id: id.clone() });
+            if !seen.insert(*id) {
+                return Err(Error::DuplicateId { id: *id });
             }
         }
         Ok(Self {
@@ -93,7 +93,7 @@ impl Units {
     /// # Errors
     ///
     /// [`Error::DuplicateId`] when an id occurs twice.
-    pub fn without_fixed_roles(ids: Vec<String>) -> Result<Self, Error> {
+    pub fn without_fixed_roles(ids: Vec<u32>) -> Result<Self, Error> {
         let anchor = vec![false; ids.len()];
         let mut units = Self::new(ids, anchor)?;
         units.fixed_roles = false;
@@ -118,7 +118,7 @@ impl Units {
 
     /// The ids in input order.
     #[must_use]
-    pub fn ids(&self) -> &[String] {
+    pub fn ids(&self) -> &[u32] {
         &self.ids
     }
 
@@ -142,20 +142,20 @@ impl Units {
 
     /// The cases' ids in input order.
     #[must_use]
-    pub fn case_ids(&self) -> Vec<&str> {
+    pub fn case_ids(&self) -> Vec<u32> {
         self.ids
             .iter()
             .zip(&self.anchor)
             .filter(|(_, is_case)| **is_case)
-            .map(|(id, _)| id.as_str())
+            .map(|(id, _)| *id)
             .collect()
     }
 
-    fn positions(&self) -> HashMap<&str, usize> {
+    fn positions(&self) -> HashMap<u32, usize> {
         self.ids
             .iter()
             .enumerate()
-            .map(|(position, id)| (id.as_str(), position))
+            .map(|(position, id)| (*id, position))
             .collect()
     }
 }
@@ -166,10 +166,10 @@ impl Units {
 #[non_exhaustive]
 pub struct MatchMatrix {
     /// The case of each row.
-    pub case_id: Vec<String>,
+    pub case_id: Vec<u32>,
     /// Column `j` holds the `j`-th control of each case, `None` where the
     /// case has fewer.
-    pub columns: Vec<Vec<Option<String>>>,
+    pub columns: Vec<Vec<Option<u32>>>,
 }
 
 impl MatchMatrix {
@@ -187,10 +187,10 @@ impl MatchMatrix {
 
     /// The controls of one row, in order of assignment.
     #[must_use]
-    pub fn controls_of_row(&self, row: usize) -> Vec<&str> {
+    pub fn controls_of_row(&self, row: usize) -> Vec<u32> {
         self.columns
             .iter()
-            .filter_map(|column| column[row].as_deref())
+            .filter_map(|column| column[row])
             .collect()
     }
 }
@@ -215,31 +215,29 @@ pub fn match_matrix(
 ) -> Result<MatchMatrix, Error> {
     units.require_fixed_roles("match_matrix")?;
     let anchors = units.case_ids();
-    let row_of: HashMap<&str, usize> = anchors
+    let row_of: HashMap<u32, usize> = anchors
         .iter()
         .enumerate()
         .map(|(row, id)| (*id, row))
         .collect();
-    let mut controls: Vec<Vec<&str>> = vec![Vec::new(); anchors.len()];
+    let mut controls: Vec<Vec<u32>> = vec![Vec::new(); anchors.len()];
     for pair in &outcome.pairs {
         let row = *row_of
-            .get(pair.case_id.as_str())
-            .ok_or_else(|| Error::UnknownCase {
-                id: pair.case_id.as_str().to_string(),
-            })?;
-        controls[row].push(pair.control_id.as_str());
+            .get(&pair.case_id)
+            .ok_or(Error::UnknownCase { id: pair.case_id })?;
+        controls[row].push(pair.control_id);
     }
     let width = controls.iter().map(Vec::len).fold(ratio, usize::max);
     let columns = (0..width)
         .map(|column| {
             controls
                 .iter()
-                .map(|row| row.get(column).map(|id| (*id).to_string()))
+                .map(|row| row.get(column).copied())
                 .collect()
         })
         .collect();
     Ok(MatchMatrix {
-        case_id: anchors.iter().map(|id| (*id).to_string()).collect(),
+        case_id: anchors,
         columns,
     })
 }
@@ -250,7 +248,7 @@ pub fn match_matrix(
 #[derive(Debug, Clone, PartialEq)]
 pub struct LongMatches {
     /// The unit of each row.
-    pub id: Vec<String>,
+    pub id: Vec<u32>,
     /// Whether the unit is the case or a control of its pair.
     pub role: Vec<UnitRole>,
     /// The pair, numbered from 1 in the order of the cases. `None` for an
@@ -347,12 +345,12 @@ pub fn get_matches(
         let mut controls = layout.controls_of(anchor).to_vec();
         controls.sort_by_key(|control| first_met[*control]);
         let weight = 1.0 / to_f64(layout.count[anchor]);
-        out.id.push(units.ids[anchor].clone());
+        out.id.push(units.ids[anchor]);
         out.role.push(UnitRole::Case);
         out.pair_id.push(Some(next_pair));
         out.weight.push(1.0);
         for control in controls {
-            out.id.push(units.ids[control].clone());
+            out.id.push(units.ids[control]);
             out.role.push(UnitRole::Control);
             out.pair_id.push(Some(next_pair));
             out.weight.push(weight);
@@ -360,7 +358,7 @@ pub fn get_matches(
     }
     if include_unmatched {
         for anchor in unmatched {
-            out.id.push(units.ids[anchor].clone());
+            out.id.push(units.ids[anchor]);
             out.role.push(UnitRole::Case);
             out.pair_id.push(None);
             out.weight.push(0.0);
@@ -391,18 +389,16 @@ impl PairLayout {
         let mut pairs = Vec::with_capacity(outcome.pairs.len());
         for pair in &outcome.pairs {
             let anchor = position
-                .get(pair.case_id.as_str())
+                .get(&pair.case_id)
                 .copied()
                 .filter(|at| !units.fixed_roles || units.anchor[*at])
-                .ok_or_else(|| Error::UnknownCase {
-                    id: pair.case_id.as_str().to_string(),
-                })?;
+                .ok_or(Error::UnknownCase { id: pair.case_id })?;
             let control = position
-                .get(pair.control_id.as_str())
+                .get(&pair.control_id)
                 .copied()
                 .filter(|at| !units.fixed_roles || !units.anchor[*at])
-                .ok_or_else(|| Error::UnknownControl {
-                    id: pair.control_id.as_str().to_string(),
+                .ok_or(Error::UnknownControl {
+                    id: pair.control_id,
                 })?;
             pairs.push((anchor, control));
         }
@@ -490,7 +486,7 @@ impl Default for MatchDataOptions {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchData {
     /// The unit of each row.
-    pub id: Vec<String>,
+    pub id: Vec<u32>,
     /// Whether the unit is a case or a control.
     pub role: Vec<UnitRole>,
     /// The weight of the unit.
@@ -565,7 +561,7 @@ pub fn match_data(
         if weight.is_none() && options.drop_unmatched {
             continue;
         }
-        out.id.push(id.clone());
+        out.id.push(*id);
         out.role.push(if *is_case {
             UnitRole::Case
         } else {
@@ -618,7 +614,7 @@ impl PairLayout {
 /// in the order of the ids, so that it does not depend on the order of the
 /// units. A group with no positive weight, or whose sum is not finite, is left
 /// as it is.
-pub(crate) fn normalize_columns(ids: &[String], anchor: &[bool], weights: &mut [Option<f64>]) {
+pub(crate) fn normalize_columns(ids: &[u32], anchor: &[bool], weights: &mut [Option<f64>]) {
     for group in [true, false] {
         let mut positive: Vec<usize> = (0..ids.len())
             .filter(|&at| anchor[at] == group && weights[at].is_some_and(|weight| weight > 0.0))
@@ -675,7 +671,7 @@ pub fn match_data_from_weights(
     for (id, weight) in units.ids.iter().zip(weights) {
         if !weight.is_finite() || *weight < 0.0 {
             return Err(Error::InvalidWeight {
-                id: id.clone(),
+                id: *id,
                 weight: *weight,
             });
         }
@@ -697,7 +693,7 @@ pub fn match_data_from_weights(
             } else {
                 &mut set.control
             };
-            group.insert(id.clone(), *weight);
+            group.insert(*id, *weight);
         }
     }
     let set = if options.normalize {
@@ -717,7 +713,7 @@ pub fn match_data_from_weights(
         if weight.is_none() && options.drop_unmatched {
             continue;
         }
-        out.id.push(id.clone());
+        out.id.push(*id);
         out.role.push(if *is_case {
             UnitRole::Case
         } else {
@@ -763,7 +759,7 @@ pub fn get_matches_from_pairs(
             let weight = weights[position];
             if !weight.is_finite() || weight < 0.0 {
                 return Err(Error::InvalidWeight {
-                    id: units.ids[position].clone(),
+                    id: units.ids[position],
                     weight,
                 });
             }
@@ -787,7 +783,7 @@ pub fn get_matches_from_pairs(
         let anchors = positions.iter().filter(|p| units.anchor[**p]);
         let candidates = positions.iter().filter(|p| !units.anchor[**p]);
         for position in anchors.chain(candidates) {
-            out.id.push(units.ids[*position].clone());
+            out.id.push(units.ids[*position]);
             out.role.push(role_of(*position));
             out.pair_id.push(Some(number + 1));
             out.weight.push(weights[*position]);
@@ -796,7 +792,7 @@ pub fn get_matches_from_pairs(
     if include_unmatched {
         for (position, pair) in pair.iter().enumerate() {
             if pair.is_none() && units.anchor[position] {
-                out.id.push(units.ids[position].clone());
+                out.id.push(units.ids[position]);
                 out.role.push(UnitRole::Case);
                 out.pair_id.push(None);
                 out.weight.push(0.0);
@@ -808,31 +804,31 @@ pub fn get_matches_from_pairs(
 
 /// Rows of a map sorted by key, as a pair of vectors.
 fn sorted_by_key<'a, V: Copy + 'a>(
-    entries: impl Iterator<Item = (&'a String, &'a V)>,
-) -> (Vec<&'a str>, Vec<V>) {
-    let mut rows: Vec<(&str, V)> = entries.map(|(key, value)| (key.as_str(), *value)).collect();
-    rows.sort_unstable_by(|left, right| left.0.cmp(right.0));
+    entries: impl Iterator<Item = (&'a u32, &'a V)>,
+) -> (Vec<u32>, Vec<V>) {
+    let mut rows: Vec<(u32, V)> = entries.map(|(key, value)| (*key, *value)).collect();
+    rows.sort_unstable_by_key(|row| row.0);
     rows.into_iter().unzip()
 }
 
 impl UnitWeightSet {
     /// The cases' weights sorted by id, as parallel vectors.
     #[must_use]
-    pub fn case_sorted(&self) -> (Vec<&str>, Vec<f64>) {
+    pub fn case_sorted(&self) -> (Vec<u32>, Vec<f64>) {
         sorted_by_key(self.case.iter())
     }
 
     /// The controls' weights sorted by id, as parallel vectors.
     #[must_use]
-    pub fn control_sorted(&self) -> (Vec<&str>, Vec<f64>) {
+    pub fn control_sorted(&self) -> (Vec<u32>, Vec<f64>) {
         sorted_by_key(self.control.iter())
     }
 }
 
 /// Kept units with their values, sorted by id.
-fn sorted_pairs<'a, V>(entries: impl Iterator<Item = (&'a str, V)>) -> (Vec<&'a str>, Vec<V>) {
-    let mut rows: Vec<(&str, V)> = entries.collect();
-    rows.sort_unstable_by(|left, right| left.0.cmp(right.0));
+fn sorted_pairs<V>(entries: impl Iterator<Item = (u32, V)>) -> (Vec<u32>, Vec<V>) {
+    let mut rows: Vec<(u32, V)> = entries.collect();
+    rows.sort_unstable_by_key(|row| row.0);
     rows.into_iter().unzip()
 }
 
@@ -844,7 +840,7 @@ impl SubclassedUnits {
         since = "0.3.0",
         note = "use Matched::unit_table, whose subclass column holds the assignments; removed in 0.4.0"
     )]
-    pub fn assignments_sorted(&self) -> (Vec<&str>, Vec<usize>) {
+    pub fn assignments_sorted(&self) -> (Vec<u32>, Vec<usize>) {
         sorted_pairs(self.assignments())
     }
 
@@ -853,15 +849,12 @@ impl SubclassedUnits {
     #[must_use]
     #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
-    pub fn weights_sorted(&self, estimand: Estimand) -> Option<(Vec<&str>, Vec<f64>)> {
+    pub fn weights_sorted(&self, estimand: Estimand) -> Option<(Vec<u32>, Vec<f64>)> {
         if !has_subclass_weights(estimand) {
             return None;
         }
         Some(sorted_pairs(self.ids.iter().enumerate().filter_map(
-            |(position, id)| {
-                self.weight(estimand, position)
-                    .map(|weight| (id.as_str(), weight))
-            },
+            |(position, id)| self.weight(estimand, position).map(|weight| (*id, weight)),
         )))
     }
 
@@ -869,7 +862,7 @@ impl SubclassedUnits {
     #[must_use]
     #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
-    pub fn att_weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
+    pub fn att_weights_sorted(&self) -> (Vec<u32>, Vec<f64>) {
         self.weights_sorted(Estimand::Att).unwrap_or_default()
     }
 
@@ -877,7 +870,7 @@ impl SubclassedUnits {
     #[must_use]
     #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
-    pub fn atc_weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
+    pub fn atc_weights_sorted(&self) -> (Vec<u32>, Vec<f64>) {
         self.weights_sorted(Estimand::Atc).unwrap_or_default()
     }
 
@@ -885,7 +878,7 @@ impl SubclassedUnits {
     #[must_use]
     #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
-    pub fn ate_weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
+    pub fn ate_weights_sorted(&self) -> (Vec<u32>, Vec<f64>) {
         self.weights_sorted(Estimand::Ate).unwrap_or_default()
     }
 }
@@ -905,7 +898,7 @@ impl SubclassedUnits {
                 } else {
                     &mut set.control
                 };
-                group.insert(id.clone(), weights[position]);
+                group.insert(*id, weights[position]);
             }
         }
         Some(set)
@@ -961,17 +954,13 @@ impl SubclassedUnits {
         if !has_subclass_weights(estimand) {
             return None;
         }
-        let at: HashMap<&str, usize> = self
+        let at: HashMap<u32, usize> = self
             .ids
             .iter()
             .enumerate()
-            .map(|(position, id)| (id.as_str(), position))
+            .map(|(position, id)| (*id, position))
             .collect();
-        let found: Vec<Option<usize>> = units
-            .ids
-            .iter()
-            .map(|id| at.get(id.as_str()).copied())
-            .collect();
+        let found: Vec<Option<usize>> = units.ids.iter().map(|id| at.get(id).copied()).collect();
         let mut weights: Vec<Option<f64>> = found
             .iter()
             .map(|position| position.and_then(|p| self.weight(estimand, p)))
@@ -990,7 +979,7 @@ impl SubclassedUnits {
             if weight.is_none() && drop_unmatched {
                 continue;
             }
-            out.id.push(id.clone());
+            out.id.push(*id);
             out.role.push(if *is_case {
                 UnitRole::Case
             } else {
@@ -1016,7 +1005,7 @@ impl SubclassificationOutcome {
         since = "0.3.0",
         note = "use Matched::unit_table, whose subclass column holds the assignments; removed in 0.4.0"
     )]
-    pub fn assignments_sorted(&self) -> (Vec<&str>, Vec<usize>) {
+    pub fn assignments_sorted(&self) -> (Vec<u32>, Vec<usize>) {
         sorted_pairs(self.assignments())
     }
 
@@ -1024,11 +1013,12 @@ impl SubclassificationOutcome {
     #[must_use]
     #[doc(hidden)]
     #[deprecated(since = "0.3.0", note = "use Matched::unit_table; removed in 0.4.0")]
-    pub fn weights_sorted(&self) -> (Vec<&str>, Vec<f64>) {
+    pub fn weights_sorted(&self) -> (Vec<u32>, Vec<f64>) {
         sorted_pairs(
-            self.ids.iter().enumerate().filter_map(|(position, id)| {
-                self.weight(position).map(|weight| (id.as_str(), weight))
-            }),
+            self.ids
+                .iter()
+                .enumerate()
+                .filter_map(|(position, id)| self.weight(position).map(|weight| (*id, weight))),
         )
     }
 }
@@ -1036,19 +1026,19 @@ impl SubclassificationOutcome {
 impl PropensityScoreEstimate {
     /// The scores matching used, sorted by id.
     #[must_use]
-    pub fn distance_scores_sorted(&self) -> (Vec<&str>, Vec<f64>) {
+    pub fn distance_scores_sorted(&self) -> (Vec<u32>, Vec<f64>) {
         sorted_by_key(self.ids.iter().zip(self.distance_scores.iter()))
     }
 
     /// The fitted probabilities, sorted by id.
     #[must_use]
-    pub fn probabilities_sorted(&self) -> (Vec<&str>, Vec<f64>) {
+    pub fn probabilities_sorted(&self) -> (Vec<u32>, Vec<f64>) {
         sorted_by_key(self.ids.iter().zip(self.probabilities.iter()))
     }
 
     /// The fitted linear predictors, sorted by id.
     #[must_use]
-    pub fn linear_predictor_sorted(&self) -> (Vec<&str>, Vec<f64>) {
+    pub fn linear_predictor_sorted(&self) -> (Vec<u32>, Vec<f64>) {
         sorted_by_key(self.ids.iter().zip(self.linear_predictor.iter()))
     }
 }
@@ -1056,15 +1046,14 @@ impl PropensityScoreEstimate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::code;
     use crate::test_utils::test_outcome;
     use crate::types::MatchedPair;
 
     fn units() -> Units {
         // Rows in data order: c1, a1, c2, a2, c3, a3.
         Units::new(
-            ["c1", "a1", "c2", "a2", "c3", "a3"]
-                .map(String::from)
-                .to_vec(),
+            ["c1", "a1", "c2", "a2", "c3", "a3"].map(code).to_vec(),
             vec![false, true, false, true, false, true],
         )
         .expect("valid units")
@@ -1074,9 +1063,9 @@ mod tests {
         // a1 got c3 then c1, a2 got c2, a3 got nobody.
         test_outcome(
             vec![
-                MatchedPair::new("a1", "c3"),
-                MatchedPair::new("a2", "c2"),
-                MatchedPair::new("a1", "c1"),
+                MatchedPair::new(code("a1"), code("c3")),
+                MatchedPair::new(code("a2"), code("c2")),
+                MatchedPair::new(code("a1"), code("c1")),
             ],
             2,
             1,
@@ -1086,10 +1075,10 @@ mod tests {
     #[test]
     fn matrix_has_a_row_per_anchor_in_input_order_with_controls_in_assignment_order() {
         let matrix = match_matrix(&outcome(), &units(), 3).expect("matrix");
-        assert_eq!(matrix.case_id, ["a1", "a2", "a3"]);
+        assert_eq!(matrix.case_id, ["a1", "a2", "a3"].map(code));
         assert_eq!(matrix.ncol(), 3);
-        assert_eq!(matrix.controls_of_row(0), ["c3", "c1"]);
-        assert_eq!(matrix.controls_of_row(1), ["c2"]);
+        assert_eq!(matrix.controls_of_row(0), ["c3", "c1"].map(code));
+        assert_eq!(matrix.controls_of_row(1), ["c2"].map(code));
         assert_eq!(matrix.controls_of_row(2).len(), 0);
         assert_eq!(matrix.columns[2], [None, None, None]);
         // More controls than the ratio widens the matrix.
@@ -1104,7 +1093,7 @@ mod tests {
     #[test]
     fn long_form_orders_pairs_by_anchor_and_controls_by_assignment() {
         let long = get_matches(&outcome(), &units(), false).expect("long");
-        assert_eq!(long.id, ["a1", "c3", "c1", "a2", "c2"]);
+        assert_eq!(long.id, ["a1", "c3", "c1", "a2", "c2"].map(code));
         assert_eq!(long.pair_id, [Some(1), Some(1), Some(1), Some(2), Some(2)]);
         assert_eq!(long.weight, [1.0, 0.5, 0.5, 1.0, 1.0]);
         assert_eq!(long.role[0], UnitRole::Case);
@@ -1112,7 +1101,7 @@ mod tests {
 
         let with_unmatched = get_matches(&outcome(), &units(), true).expect("long");
         assert_eq!(with_unmatched.len(), 6);
-        assert_eq!(with_unmatched.id[5], "a3");
+        assert_eq!(with_unmatched.id[5], code("a3"));
         assert_eq!(with_unmatched.pair_id[5], None);
         assert!((with_unmatched.weight[5]).abs() < f64::EPSILON);
     }
@@ -1124,17 +1113,20 @@ mod tests {
         // by its first occurrence over all pairs. Here that is c1 before c3.
         let reused = test_outcome(
             vec![
-                MatchedPair::new("a1", "c1"),
-                MatchedPair::new("a1", "c3"),
-                MatchedPair::new("a2", "c3"),
-                MatchedPair::new("a2", "c2"),
-                MatchedPair::new("a2", "c1"),
+                MatchedPair::new(code("a1"), code("c1")),
+                MatchedPair::new(code("a1"), code("c3")),
+                MatchedPair::new(code("a2"), code("c3")),
+                MatchedPair::new(code("a2"), code("c2")),
+                MatchedPair::new(code("a2"), code("c1")),
             ],
             2,
             0,
         );
         let long = get_matches(&reused, &units(), false).expect("long");
-        assert_eq!(long.id, ["a1", "c1", "c3", "a2", "c1", "c3", "c2"]);
+        assert_eq!(
+            long.id,
+            ["a1", "c1", "c3", "a2", "c1", "c3", "c2"].map(code)
+        );
         // a2's controls by first occurrence: c1, c3, c2.
         assert_eq!(long.pair_id[3..], [Some(2); 4]);
     }
@@ -1143,22 +1135,22 @@ mod tests {
     fn risk_set_units_have_a_role_in_each_pair() {
         // p1 is a case with p2 and p3 as controls, p2 is a case with p3 and p1
         // as controls. p1 and p2 are controls in the other's pair.
-        let ids = ["p3", "p1", "p2", "p4"].map(String::from).to_vec();
+        let ids = ["p3", "p1", "p2", "p4"].map(code).to_vec();
         let units = Units::without_fixed_roles(ids).expect("units");
         assert!(!units.has_fixed_roles());
         let outcome = test_outcome(
             vec![
-                MatchedPair::new("p2", "p3"),
-                MatchedPair::new("p1", "p2"),
-                MatchedPair::new("p2", "p1"),
-                MatchedPair::new("p1", "p3"),
+                MatchedPair::new(code("p2"), code("p3")),
+                MatchedPair::new(code("p1"), code("p2")),
+                MatchedPair::new(code("p2"), code("p1")),
+                MatchedPair::new(code("p1"), code("p3")),
             ],
             2,
             0,
         );
         let long = get_matches(&outcome, &units, false).expect("long");
         // Pairs follow the order of the units: p1 before p2.
-        assert_eq!(long.id, ["p1", "p2", "p3", "p2", "p3", "p1"]);
+        assert_eq!(long.id, ["p1", "p2", "p3", "p2", "p3", "p1"].map(code));
         assert_eq!(
             long.pair_id,
             [Some(1), Some(1), Some(1), Some(2), Some(2), Some(2)]
@@ -1189,10 +1181,10 @@ mod tests {
                 .to_string()
                 .contains("a role in each pair")
         );
-        let stray = test_outcome(vec![MatchedPair::new("zz", "p1")], 1, 0);
+        let stray = test_outcome(vec![MatchedPair::new(code("zz"), code("p1"))], 1, 0);
         assert_eq!(
             get_matches(&stray, &units, false),
-            Err(Error::UnknownCase { id: "zz".into() })
+            Err(Error::UnknownCase { id: code("zz") })
         );
     }
 
@@ -1207,7 +1199,7 @@ mod tests {
             },
         )
         .expect("data");
-        assert_eq!(data.id, ["c1", "a1", "c2", "a2", "c3"]);
+        assert_eq!(data.id, ["c1", "a1", "c2", "a2", "c3"].map(code));
         assert_eq!(data.weight, [0.5, 1.0, 1.0, 1.0, 0.5]);
         assert_eq!(data.subclass, [Some(1), Some(1), Some(2), Some(2), Some(1)]);
 
@@ -1230,42 +1222,42 @@ mod tests {
 
     #[test]
     fn a_pair_outside_the_units_is_an_error() {
-        let stray = test_outcome(vec![MatchedPair::new("zz", "c1")], 1, 0);
+        let stray = test_outcome(vec![MatchedPair::new(code("zz"), code("c1"))], 1, 0);
         assert_eq!(
             match_matrix(&stray, &units(), 1),
-            Err(Error::UnknownCase { id: "zz".into() })
+            Err(Error::UnknownCase { id: code("zz") })
         );
-        let stray = test_outcome(vec![MatchedPair::new("a1", "a2")], 1, 0);
+        let stray = test_outcome(vec![MatchedPair::new(code("a1"), code("a2"))], 1, 0);
         assert_eq!(
             get_matches(&stray, &units(), false),
-            Err(Error::UnknownControl { id: "a2".into() })
+            Err(Error::UnknownControl { id: code("a2") })
         );
         assert!(
-            Units::new(vec!["x".into(), "x".into()], vec![true, false])
+            Units::new(vec![code("x"), code("x")], vec![true, false])
                 .expect_err("duplicate")
                 .to_string()
                 .contains("more than once")
         );
-        assert!(Units::new(vec!["x".into()], vec![]).is_err());
+        assert!(Units::new(vec![code("x")], vec![]).is_err());
     }
 
     #[test]
     fn sorted_views_follow_the_key_order_whatever_the_map_order() {
         let mut set = UnitWeightSet::default();
         for (id, weight) in [("b", 2.0), ("c", 3.0), ("a", 1.0), ("d", 4.0)] {
-            set.case.insert(id.to_string(), weight);
+            set.case.insert(code(id), weight);
         }
-        set.control.insert("z".into(), 9.0);
+        set.control.insert(code("z"), 9.0);
         let (ids, weights) = set.case_sorted();
-        assert_eq!(ids, ["a", "b", "c", "d"]);
+        assert_eq!(ids, ["a", "b", "c", "d"].map(code));
         assert_eq!(weights, [1.0, 2.0, 3.0, 4.0]);
-        assert_eq!(set.control_sorted().0, ["z"]);
+        assert_eq!(set.control_sorted().0, [code("z")]);
     }
 
     #[test]
     fn match_data_from_weights_numbers_labels_from_one_with_gaps_closed() {
         let units = Units::new(
-            vec!["a".into(), "b".into(), "c".into(), "d".into()],
+            vec![code("a"), code("b"), code("c"), code("d")],
             vec![true, false, true, false],
         )
         .unwrap();
@@ -1285,7 +1277,7 @@ mod tests {
 
     #[test]
     fn invalid_weights_are_errors() {
-        let units = Units::new(vec!["a".into(), "b".into()], vec![true, false]).unwrap();
+        let units = Units::new(vec![code("a"), code("b")], vec![true, false]).unwrap();
         let pair = [Some(0), Some(0)];
         for bad in [f64::NAN, -1.0, f64::INFINITY] {
             let weights = [1.0, bad];
@@ -1306,7 +1298,7 @@ mod tests {
     fn subclassed_units_give_match_data_and_weight_maps() {
         let units = SubclassedUnits {
             ids: ["a1", "a2", "a3", "c1", "c2", "c3", "c4"]
-                .map(String::from)
+                .map(code)
                 .to_vec(),
             case_count: 3,
             // a3 and c4 are dropped.
@@ -1336,7 +1328,7 @@ mod tests {
             ..MatchDataOptions::default()
         };
         let data = units.match_data(Estimand::Att, options).unwrap().unwrap();
-        assert_eq!(data.id, ["a1", "a2", "c1", "c2", "c3"]);
+        assert_eq!(data.id, ["a1", "a2", "c1", "c2", "c3"].map(code));
         assert_eq!(data.subclass, [Some(1), Some(1), Some(1), Some(1), Some(2)]);
         assert_eq!(data.weight, [1.0, 1.0, 1.0, 1.0, 1.0]);
         assert!(units.match_data(Estimand::Atm, options).unwrap().is_none());
@@ -1357,25 +1349,21 @@ mod tests {
             }
             let position = units.positions();
             let pair_weights = outcome.pair_weights(MatchWeightMethod::CaseUnitControlFractional);
-            let mut by_anchor: HashMap<&str, Vec<(&str, f64)>> = HashMap::new();
+            let mut by_anchor: HashMap<u32, Vec<(u32, f64)>> = HashMap::new();
             for entry in &pair_weights.pairs {
-                let anchor = entry.pair.case_id.as_str();
-                let control = entry.pair.control_id.as_str();
+                let anchor = entry.pair.case_id;
+                let control = entry.pair.control_id;
                 let anchor_known = position
-                    .get(anchor)
+                    .get(&anchor)
                     .is_some_and(|at| !units.fixed_roles || units.anchor[*at]);
                 if !anchor_known {
-                    return Err(Error::UnknownCase {
-                        id: anchor.to_string(),
-                    });
+                    return Err(Error::UnknownCase { id: anchor });
                 }
                 let control_known = position
-                    .get(control)
+                    .get(&control)
                     .is_some_and(|at| !units.fixed_roles || !units.anchor[*at]);
                 if !control_known {
-                    return Err(Error::UnknownControl {
-                        id: control.to_string(),
-                    });
+                    return Err(Error::UnknownControl { id: control });
                 }
                 by_anchor
                     .entry(anchor)
@@ -1383,21 +1371,21 @@ mod tests {
                     .push((control, entry.weight));
             }
 
-            let anchors: Vec<&str> = if units.fixed_roles {
+            let anchors: Vec<u32> = if units.fixed_roles {
                 units.case_ids()
             } else {
                 units
                     .ids
                     .iter()
-                    .map(String::as_str)
+                    .copied()
                     .filter(|id| by_anchor.contains_key(id))
                     .collect()
             };
-            let mut first_met: HashMap<&str, usize> = HashMap::new();
+            let mut first_met: HashMap<u32, usize> = HashMap::new();
             for anchor in &anchors {
                 for (control, _) in by_anchor.get(anchor).into_iter().flatten() {
                     let next = first_met.len();
-                    first_met.entry(control).or_insert(next);
+                    first_met.entry(*control).or_insert(next);
                 }
             }
 
@@ -1408,20 +1396,20 @@ mod tests {
                 weight: Vec::new(),
             };
             let mut next_pair = 0_usize;
-            let mut unmatched: Vec<&str> = Vec::new();
+            let mut unmatched: Vec<u32> = Vec::new();
             for anchor in anchors {
-                let Some(mut controls) = by_anchor.remove(anchor) else {
+                let Some(mut controls) = by_anchor.remove(&anchor) else {
                     unmatched.push(anchor);
                     continue;
                 };
                 next_pair += 1;
                 controls.sort_by_key(|(control, _)| first_met[control]);
-                out.id.push(anchor.to_string());
+                out.id.push(anchor);
                 out.role.push(UnitRole::Case);
                 out.pair_id.push(Some(next_pair));
                 out.weight.push(1.0);
                 for (control, weight) in controls {
-                    out.id.push(control.to_string());
+                    out.id.push(control);
                     out.role.push(UnitRole::Control);
                     out.pair_id.push(Some(next_pair));
                     out.weight.push(weight);
@@ -1429,7 +1417,7 @@ mod tests {
             }
             if include_unmatched {
                 for anchor in unmatched {
-                    out.id.push(anchor.to_string());
+                    out.id.push(anchor);
                     out.role.push(UnitRole::Case);
                     out.pair_id.push(None);
                     out.weight.push(0.0);
@@ -1445,10 +1433,10 @@ mod tests {
         ) -> Result<MatchData, Error> {
             units.require_fixed_roles("match_data")?;
             let long = get_matches_by_maps(outcome, units, false)?;
-            let mut subclass_of: HashMap<&str, usize> = HashMap::new();
+            let mut subclass_of: HashMap<u32, usize> = HashMap::new();
             for (id, pair) in long.id.iter().zip(&long.pair_id) {
                 if let Some(pair) = pair {
-                    subclass_of.entry(id.as_str()).or_insert(*pair);
+                    subclass_of.entry(*id).or_insert(*pair);
                 }
             }
             let weights = {
@@ -1475,7 +1463,7 @@ mod tests {
                 if weight.is_none() && options.drop_unmatched {
                     continue;
                 }
-                out.id.push(id.clone());
+                out.id.push(*id);
                 out.role.push(if *is_case {
                     UnitRole::Case
                 } else {
@@ -1485,7 +1473,7 @@ mod tests {
                 out.subclass.push(if options.replacement {
                     None
                 } else {
-                    subclass_of.get(id.as_str()).copied()
+                    subclass_of.get(id).copied()
                 });
             }
             Ok(out)
@@ -1514,20 +1502,20 @@ mod tests {
                 order.swap(i, rng.below(i + 1));
             }
             let case_flags: Vec<bool> = (0..n).map(|_| rng.below(3) == 0).collect();
-            let ids: Vec<String> = order.iter().map(|i| format!("u{i:03}")).collect();
+            let ids: Vec<u32> = order.iter().map(|i| code(&format!("u{i:03}"))).collect();
             let flags: Vec<bool> = order.iter().map(|i| case_flags[*i]).collect();
             let units = Units::new(ids.clone(), flags.clone()).unwrap();
-            let anchors: Vec<&String> = ids
+            let anchors: Vec<u32> = ids
                 .iter()
                 .zip(&flags)
                 .filter(|f| *f.1)
-                .map(|f| f.0)
+                .map(|f| *f.0)
                 .collect();
-            let controls: Vec<&String> = ids
+            let controls: Vec<u32> = ids
                 .iter()
                 .zip(&flags)
                 .filter(|f| !*f.1)
-                .map(|f| f.0)
+                .map(|f| *f.0)
                 .collect();
             if anchors.is_empty() || controls.is_empty() {
                 continue;
@@ -1538,18 +1526,18 @@ mod tests {
             for anchor in &anchors {
                 for _ in 0..rng.below(4) {
                     let control = controls[rng.below(controls.len())];
-                    if replace || used.insert(control.clone()) {
-                        pairs.push(MatchedPair::new(anchor.as_str(), control.as_str()));
+                    if replace || used.insert(control) {
+                        pairs.push(MatchedPair::new(*anchor, control));
                     }
                 }
             }
             // A pair naming an unknown unit, now and then.
             if round % 11 == 0 {
-                pairs.push(MatchedPair::new("zzz", controls[0].as_str()));
+                pairs.push(MatchedPair::new(code("zzz"), controls[0]));
             }
             let matched = pairs
                 .iter()
-                .map(|pair: &MatchedPair| pair.case_id.as_str())
+                .map(|pair: &MatchedPair| pair.case_id)
                 .collect::<HashSet<_>>()
                 .len();
             let outcome = test_outcome(pairs, matched, anchors.len().saturating_sub(matched));

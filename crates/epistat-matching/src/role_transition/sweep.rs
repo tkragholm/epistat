@@ -1103,7 +1103,9 @@ mod tests {
         (0..n)
             .map(|i| {
                 let birth = crate::test_utils::days_after(origin(), rng.next(birth_days));
-                let id = format!("{:x}-{i}", rng.next(1 << 20));
+                // A random high part, so the codes are not in cohort order.
+                let id = (u32::try_from(rng.next(1 << 11)).expect("11 bits") << 20)
+                    | u32::try_from(i).expect("below 2^20");
                 let mut base = BaseRecord::new(id, birth);
                 if !rng.chance(5) {
                     let sex = if rng.chance(50) { "F" } else { "M" };
@@ -1252,28 +1254,28 @@ mod tests {
     /// is at risk under the default rule, until a date of its own when it has
     /// one, and never when it is banned. With `declare` it gives its spans.
     struct Spanned<'a> {
-        until: &'a HashMap<String, Day>,
-        banned: &'a HashSet<String>,
+        until: &'a HashMap<u32, Day>,
+        banned: &'a HashSet<u32>,
         declare: bool,
     }
 
     impl RiskSetPolicy<Member> for Spanned<'_> {
         fn is_control_at_risk(&self, case: &Member, control: &Member, date: Day) -> bool {
-            !self.banned.contains(control.id())
+            !self.banned.contains(&control.id())
                 && self
                     .until
-                    .get(control.id())
+                    .get(&control.id())
                     .is_none_or(|until| *until > date)
                 && super::super::DefaultRiskSetPolicy.is_control_at_risk(case, control, date)
         }
 
         fn control_at_risk_span(&self, control: &Member) -> Option<AtRiskSpan> {
             self.declare.then(|| {
-                if self.banned.contains(control.id()) {
+                if self.banned.contains(&control.id()) {
                     AtRiskSpan::Never
                 } else {
                     AtRiskSpan::of_default_rule(control)
-                        .ending_by(self.until.get(control.id()).copied())
+                        .ending_by(self.until.get(&control.id()).copied())
                 }
             })
         }
@@ -1284,9 +1286,9 @@ mod tests {
     /// with gaps for some, none for others and an empty list for a few, and a
     /// numeric field that some records lack.
     struct Shape {
-        until: HashMap<String, Day>,
-        banned: HashSet<String>,
-        spells: HashMap<String, Vec<ResidenceSpell>>,
+        until: HashMap<u32, Day>,
+        banned: HashSet<u32>,
+        spells: HashMap<u32, Vec<ResidenceSpell>>,
     }
 
     fn shape(seed: u64, people: &mut [Member]) -> Shape {
@@ -1298,17 +1300,17 @@ mod tests {
         };
         for person in people.iter_mut() {
             let birth = person.record.birth_date;
-            let id = person.record.id.clone();
+            let id = person.record.id;
             let around = |rng: &mut Lcg| crate::test_utils::days_after(birth, rng.next(60) * 30);
             if rng.chance(15) {
-                shape.until.insert(id.clone(), around(&mut rng));
+                shape.until.insert(id, around(&mut rng));
             }
             if rng.chance(5) {
-                shape.banned.insert(id.clone());
+                shape.banned.insert(id);
             }
             match rng.next(10) {
                 0 => {
-                    shape.spells.insert(id.clone(), Vec::new());
+                    shape.spells.insert(id, Vec::new());
                 }
                 1..=3 => {
                     let out = around(&mut rng);
@@ -1326,7 +1328,7 @@ mod tests {
                     if rng.chance(30) {
                         periods.pop();
                     }
-                    shape.spells.insert(id.clone(), periods);
+                    shape.spells.insert(id, periods);
                 }
                 _ => {}
             }
@@ -1370,7 +1372,7 @@ mod tests {
             .with_age_limit(AgeLimitYears::new(6).expect("age limit"))
             .with_replacement(replace)
             .with_exact_matches(["sex"]);
-        let spells = |record: &Member| shape.spells.get(record.id()).map(Vec::as_slice);
+        let spells = |record: &Member| shape.spells.get(&record.id()).map(Vec::as_slice);
         let resident = |record: &Member, date: Day| {
             spells(record).is_none_or(|periods| periods.iter().any(|p| p.contains(date)))
         };
@@ -1471,7 +1473,7 @@ mod tests {
             LIST_LIMIT_IN_TESTS.with(|cell| cell.set(limit));
             let mut people = cohort(seed, n, birth_days);
             let shape = shape(seed, &mut people);
-            let spells = |record: &Member| shape.spells.get(record.id()).map(Vec::as_slice);
+            let spells = |record: &Member| shape.spells.get(&record.id()).map(Vec::as_slice);
             for window in [10, 36_500] {
                 let job = |policy| {
                     let job = MatchJob::new_transition(&people, Seed(seed))

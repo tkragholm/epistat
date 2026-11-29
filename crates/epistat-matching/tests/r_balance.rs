@@ -42,8 +42,11 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
@@ -149,7 +152,7 @@ fn groups(data: &HashMap<String, Vec<Value>>, matched_on: &[&str], addl: &[&str]
     for (i, id) in data["id"].iter().enumerate() {
         let id = id.as_str().unwrap().to_string();
         let treated = data["treat"][i].as_i64() == Some(1);
-        let mut record = BalanceRecord::new(id.clone(), day());
+        let mut record = BalanceRecord::new(code(&id), day());
         for name in matched_on {
             let value = match &data[*name][i] {
                 Value::String(text) => CovariateValue::Categorical(text.clone()),
@@ -168,10 +171,10 @@ fn groups(data: &HashMap<String, Vec<Value>>, matched_on: &[&str], addl: &[&str]
             .collect::<HashMap<_, _>>();
         out.treated.insert(id.clone(), treated);
         if treated {
-            out.supplemental.cases.insert(id, extra);
+            out.supplemental.cases.insert(code(&id), extra);
             out.cases.push(record);
         } else {
-            out.supplemental.controls.insert(id, extra);
+            out.supplemental.controls.insert(code(&id), extra);
             out.controls.push(record);
         }
     }
@@ -196,9 +199,9 @@ fn outcome(pairs: &[(String, String)], estimand: Estimand) -> MatchOutcome {
             .iter()
             .map(|(treated, control)| {
                 if estimand == Estimand::Atc {
-                    MatchedPair::new(control.clone(), treated.clone())
+                    MatchedPair::new(code(control), code(treated))
                 } else {
-                    MatchedPair::new(treated.clone(), control.clone())
+                    MatchedPair::new(code(treated), code(control))
                 }
             })
             .collect(),
@@ -552,10 +555,13 @@ fn unit_weights_and_sample_sizes_agree_with_matchit() {
                             .expect("a matched estimand"),
                     );
                     let groups: [HashMap<String, f64>; 2] = [
-                        weights.cases().map(|(id, w)| (id.to_string(), w)).collect(),
+                        weights
+                            .cases()
+                            .map(|(id, w)| (codes::label(id), w))
+                            .collect(),
                         weights
                             .controls()
-                            .map(|(id, w)| (id.to_string(), w))
+                            .map(|(id, w)| (codes::label(id), w))
                             .collect(),
                     ];
                     // MatchIt scales the weights of the matched controls (ATT) or

@@ -23,6 +23,8 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
@@ -111,9 +113,9 @@ fn rescaled(data: &Dataset, outcome: &SubclassificationOutcome) -> Vec<f64> {
     let mut sum = [0.0_f64; 2];
     let mut count = [0.0_f64; 2];
     let group = |idx: usize| usize::from(data.treat[idx] < 0.5);
-    let weights: HashMap<String, f64> = {
+    let weights: HashMap<u32, f64> = {
         let (ids, values) = outcome.weights_sorted();
-        ids.into_iter().map(str::to_owned).zip(values).collect()
+        ids.into_iter().zip(values).collect()
     };
     for idx in 0..data.treat.len() {
         if let Some(w) = weights.get(&id(idx)) {
@@ -166,13 +168,10 @@ fn subclasses_and_weights_match_matchit() {
             }
 
             let expected = run.assignment.as_ref().expect("assignment");
-            let assigned: HashMap<String, usize> = got
-                .assignments()
-                .map(|(id, subclass)| (id.to_owned(), subclass))
-                .collect();
+            let assigned: HashMap<u32, usize> = got.assignments().collect();
             let kept: BTreeSet<usize> = assigned
                 .keys()
-                .map(|key| key[1..].parse().expect("unit id"))
+                .map(|&key| codes::label(key)[1..].parse().expect("unit id"))
                 .collect();
             let expected_kept: BTreeSet<usize> = expected
                 .iter()

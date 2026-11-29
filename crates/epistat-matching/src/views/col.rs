@@ -324,12 +324,12 @@ impl<'a, L: Label + 'a> LabelColumn<'a> for Vec<Option<L>> {
 
 /// A type of ids and category values: strings and integers.
 ///
-/// A view codes a label column once, in the sorted order of its distinct
-/// labels (`epistat_core::Codes`): `str::cmp` for strings, numeric for
-/// integers, so the integer ids 9 and 10 are in that order and not in the
-/// order of their text. A label's `Display` is its text in messages and in
-/// the engine's records, so distinct labels must display differently; a view
-/// refuses a column where two do not.
+/// A view codes its ids once, in the text order of the labels: the order of
+/// `str::cmp` on each label's `Display`, for integers too, so the integer
+/// ids 10 and 9 are in that order, as their text is. Ties between equally
+/// good controls break in that order. A label's `Display` is its text in
+/// messages and in the engine's records, so distinct labels must display
+/// differently; a view refuses a column where two do not.
 pub trait Label: Ord + Clone + fmt::Debug + fmt::Display + Send + Sync {}
 
 impl Label for String {}

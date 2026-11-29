@@ -242,7 +242,7 @@ fn origin() -> Day {
 }
 
 fn record(row: &Row) -> BalanceRecord {
-    let mut r = BalanceRecord::new(row.id.to_string(), origin());
+    let mut r = BalanceRecord::new(row_code(row.id), origin());
     for (name, value) in COVARIATES.iter().zip(row.x) {
         r.covariates
             .insert((*name).to_string(), CovariateValue::Numeric(value));
@@ -615,11 +615,36 @@ fn write_lines(path: &std::path::Path, header: &str, lines: &[(u64, u64)]) {
     }
 }
 
-fn id_number(id: &str) -> u64 {
-    id.parse().expect("numeric id")
+/// The code of the id `n.to_string()`: the digits plus one in base 11, padded
+/// with zeros to nine places, so that codes order as the decimal texts do.
+fn row_code(n: u64) -> u32 {
+    let digits = n.to_string();
+    let mut code = 0_u32;
+    for place in 0..9 {
+        let digit = digits
+            .as_bytes()
+            .get(place)
+            .map_or(0, |&b| u32::from(b - b'0') + 1);
+        code = code * 11 + digit;
+    }
+    code
 }
 
-fn subclass_lines<'a>(rows: impl Iterator<Item = (&'a str, usize)>) -> Vec<(u64, u64)> {
+/// The number whose id [`row_code`] coded.
+fn id_number(code: u32) -> u64 {
+    let mut places = [0_u32; 9];
+    let mut rest = code;
+    for place in (0..9).rev() {
+        places[place] = rest % 11;
+        rest /= 11;
+    }
+    places
+        .iter()
+        .take_while(|&&digit| digit > 0)
+        .fold(0, |n, &digit| n * 10 + u64::from(digit - 1))
+}
+
+fn subclass_lines(rows: impl Iterator<Item = (u32, usize)>) -> Vec<(u64, u64)> {
     let mut v: Vec<(u64, u64)> = rows.map(|(k, v)| (id_number(k), v as u64)).collect();
     v.sort_unstable();
     v
@@ -631,12 +656,7 @@ fn output_lines(out: &SpecOutput) -> (usize, Vec<(u64, u64)>, &'static str) {
             let mut lines: Vec<(u64, u64)> = outcome
                 .pairs
                 .iter()
-                .map(|p| {
-                    (
-                        id_number(p.case_id.as_str()),
-                        id_number(p.control_id.as_str()),
-                    )
-                })
+                .map(|p| (id_number(p.case_id), id_number(p.control_id)))
                 .collect();
             lines.sort_unstable();
             (outcome.matched_cases, lines, "anchor,control")
@@ -874,7 +894,7 @@ fn units_of<R: MatchingRecord>(input: &Inputs<R>) -> Units {
         .anchors
         .iter()
         .chain(&input.candidates)
-        .map(|r| r.id().to_owned())
+        .map(epistat_matching::MatchingRecord::id)
         .collect();
     let anchor = (0..input.anchors.len() + input.candidates.len())
         .map(|i| i < input.anchors.len())
@@ -884,7 +904,7 @@ fn units_of<R: MatchingRecord>(input: &Inputs<R>) -> Units {
 
 fn unit_data_of<R: MatchingRecord>(input: &Inputs<R>, y: &[f64]) -> UnitData {
     let all = || input.anchors.iter().chain(&input.candidates);
-    let ids: Vec<String> = all().map(|r| r.id().to_owned()).collect();
+    let ids: Vec<u32> = all().map(epistat_matching::MatchingRecord::id).collect();
     let treated: Vec<bool> = (0..ids.len()).map(|i| i < input.anchors.len()).collect();
     let outcome: Vec<f64> = all()
         .map(|r| y[usize::try_from(id_number(r.id())).expect("id") - 1])

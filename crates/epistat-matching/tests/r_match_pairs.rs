@@ -48,6 +48,8 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
@@ -144,7 +146,7 @@ fn records(scenario: &Scenario, focal_value: u8) -> (Vec<usize>, Vec<BaseRecord>
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in scenario.treat.iter().enumerate() {
-        let mut record = BaseRecord::new((row + 1).to_string(), birth_date);
+        let mut record = BaseRecord::new(codes::number(row + 1), birth_date);
         for (name, values) in &scenario.strata {
             record.strata.insert(name.clone(), values[row].clone());
         }
@@ -187,9 +189,7 @@ fn run_ours(run: &Run, anchors: &[BaseRecord], candidates: &[BaseRecord]) -> Mat
 /// The units of a run in row order, with the focal group as anchors.
 fn units_of(scenario: &Scenario, focal_value: u8) -> Units {
     Units::new(
-        (1..=scenario.treat.len())
-            .map(|row| row.to_string())
-            .collect(),
+        (1..=scenario.treat.len()).map(codes::number).collect(),
         scenario.treat.iter().map(|t| *t == focal_value).collect(),
     )
     .expect("row numbers are unique")
@@ -205,18 +205,18 @@ fn rows_of(outcome: &MatchOutcome, units: &Units, ratio: usize) -> Vec<Vec<usize
             matrix
                 .controls_of_row(row)
                 .into_iter()
-                .map(|id| id.parse().expect("row number"))
+                .map(codes::unnumber)
                 .collect()
         })
         .collect()
 }
 
 fn weight_of(set: &UnitWeightSet, treat: &[u8], focal_value: u8, unit: usize) -> f64 {
-    let id = unit.to_string();
+    let id = codes::number(unit);
     if treat[unit - 1] == focal_value {
-        set.case_weight(&id)
+        set.case_weight(id)
     } else {
-        set.control_weight(&id)
+        set.control_weight(id)
     }
     .unwrap_or(0.0)
 }
@@ -279,7 +279,7 @@ fn long_rows(outcome: &MatchOutcome, units: &Units, treat: &[u8]) -> Vec<(usize,
     let mut out: Vec<(usize, usize, f64)> = (0..long.len())
         .map(|row| {
             (
-                long.id[row].parse().expect("row number"),
+                codes::unnumber(long.id[row]),
                 long.pair_id[row].expect("matched rows only"),
                 long.weight[row],
             )
@@ -457,7 +457,7 @@ fn pairs_weights_and_shapes_agree_with_matchit() {
             matrix
                 .case_id
                 .iter()
-                .map(|id| id.parse::<usize>().expect("row"))
+                .map(|&id| codes::unnumber(id))
                 .collect::<Vec<_>>(),
             focal_idx,
             "{label}: anchors in input order"
@@ -488,7 +488,7 @@ fn pairs_weights_and_shapes_agree_with_matchit() {
                 .filter(|(_, weight)| *weight > 0.0)
                 .collect();
             let units_in_order: Vec<usize> =
-                data.id.iter().map(|id| id.parse().expect("row")).collect();
+                data.id.iter().map(|&id| codes::unnumber(id)).collect();
             assert!(
                 units_in_order.windows(2).all(|pair| pair[0] < pair[1]),
                 "{label}: match_data keeps the order of the data"

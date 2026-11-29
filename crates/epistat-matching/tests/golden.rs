@@ -36,17 +36,17 @@ fn fnv(text: &str) -> u64 {
     hash
 }
 
-fn outcome_hash(outcome: &MatchOutcome) -> u64 {
-    fnv(&common::golden_debug(outcome))
+fn outcome_hash(outcome: &MatchOutcome, labels: &[String]) -> u64 {
+    fnv(&common::golden_debug(outcome, labels))
 }
 
-fn weights_hash(outcome: &MatchOutcome) -> u64 {
-    pairs_hash(&outcome.pairs)
+fn weights_hash(outcome: &MatchOutcome, labels: &[String]) -> u64 {
+    pairs_hash(&outcome.pairs, labels)
 }
 
 /// The hash of the unit and pair weights of `pairs`, which reads the pairs in
 /// order.
-fn pairs_hash(pairs: &[MatchedPair]) -> u64 {
+fn pairs_hash(pairs: &[MatchedPair], labels: &[String]) -> u64 {
     let unit =
         match_weights_from_pairs(pairs, MatchWeightMethod::CaseUnitControlFractional).to_table();
     let pair =
@@ -54,11 +54,18 @@ fn pairs_hash(pairs: &[MatchedPair]) -> u64 {
     fnv(&common::golden_weights_debug(
         &format!("{unit:?}"),
         &format!("{pair:?}"),
+        labels,
     ))
 }
 
-fn check(name: &str, outcome: &MatchOutcome, expected: (u64, u64), nonempty: bool) {
-    let got = (outcome_hash(outcome), weights_hash(outcome));
+fn check(
+    name: &str,
+    outcome: &MatchOutcome,
+    labels: &[String],
+    expected: (u64, u64),
+    nonempty: bool,
+) {
+    let got = (outcome_hash(outcome, labels), weights_hash(outcome, labels));
     if nonempty {
         assert!(
             !outcome.pairs.is_empty(),
@@ -83,28 +90,31 @@ fn check(name: &str, outcome: &MatchOutcome, expected: (u64, u64), nonempty: boo
 #[test]
 fn two_pass_municipality_then_region() {
     let people = cohort(6_000, 90, 12, 11);
+    let labels = common::labels(&people);
     let (p1, p2) = two_pass(&people, 7, false);
     assert!(p2.matched_cases > 0, "region pass must do work");
-    check("tp_pass1", &p1, E_TP_PASS1, true);
-    check("tp_pass2", &p2, E_TP_PASS2, true);
+    check("tp_pass1", &p1, &labels, E_TP_PASS1, true);
+    check("tp_pass2", &p2, &labels, E_TP_PASS2, true);
 }
 
 #[test]
 fn two_pass_with_numeric_caliper() {
     let people = cohort(6_000, 90, 12, 12);
+    let labels = common::labels(&people);
     let (p1, p2) = two_pass(&people, 21, true);
-    check("tpc_pass1", &p1, E_TPC_PASS1, true);
-    check("tpc_pass2", &p2, E_TPC_PASS2, true);
+    check("tpc_pass1", &p1, &labels, E_TPC_PASS1, true);
+    check("tpc_pass2", &p2, &labels, E_TPC_PASS2, true);
 }
 
 #[test]
 fn sparse_strata_many_municipalities() {
     // Few people per stratum: many cases find no comparator.
     let people = cohort(3_000, 120, 90, 13);
+    let labels = common::labels(&people);
     let (p1, p2) = two_pass(&people, 3, false);
     assert!(p1.unmatched_cases > 0);
-    check("sparse_pass1", &p1, E_SPARSE_PASS1, true);
-    check("sparse_pass2", &p2, E_SPARSE_PASS2, true);
+    check("sparse_pass1", &p1, &labels, E_SPARSE_PASS1, true);
+    check("sparse_pass2", &p2, &labels, E_SPARSE_PASS2, true);
 }
 
 /// The door's passes against the hashes recorded for the transition jobs:
@@ -115,19 +125,24 @@ fn sparse_strata_many_municipalities() {
 /// pass the door's own weight tables give the recorded weight hash.
 fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64, u64)]) {
     let ids: Vec<&str> = people.iter().map(|p| p.id.as_str()).collect();
+    let labels = common::labels(people);
     let mut all = Vec::new();
     for (pass, expected) in expected.iter().enumerate() {
         let number = u16::try_from(pass).expect("two passes");
-        let pairs = door_pairs(matched, &ids, number);
+        let pairs = door_pairs(matched, people, number);
         assert!(!pairs.is_empty(), "{name}: no pairs in pass {pass}");
-        assert_eq!(pairs_hash(&pairs), expected.1, "{name}, pass {pass}");
+        assert_eq!(
+            pairs_hash(&pairs, &labels),
+            expected.1,
+            "{name}, pass {pass}"
+        );
         let outcome = matched
             .to_outcome(pass, &ids)
             .expect("a label per row")
             .expect("the pass ran");
         assert_eq!(outcome.pairs, pairs, "{name}, pass {pass}");
         assert_eq!(
-            outcome_hash(&outcome),
+            outcome_hash(&outcome, &labels),
             expected.0,
             "{name}, outcome of pass {pass}"
         );
@@ -141,8 +156,11 @@ fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64
     assert_eq!(door_unit, unit, "{name}");
     assert_eq!(door_pair, pair, "{name}");
     if let [(_, weights)] = expected {
-        let debug =
-            common::golden_weights_debug(&format!("{door_unit:?}"), &format!("{door_pair:?}"));
+        let debug = common::golden_weights_debug(
+            &format!("{door_unit:?}"),
+            &format!("{door_pair:?}"),
+            &labels,
+        );
         assert_eq!(fnv(&debug), *weights, "{name}, the door's weight tables");
     }
     let ess = |role: Option<UnitRole>| {
@@ -272,6 +290,7 @@ fn transition(
 #[test]
 fn default_policy_nearest_selection() {
     let people = cohort(4_000, 100, 10, 14);
+    let labels = common::labels(&people);
     let out = transition(
         &people,
         Level::Municipality,
@@ -280,12 +299,13 @@ fn default_policy_nearest_selection() {
         None,
         true,
     );
-    check("nearest", &out, E_NEAREST, true);
+    check("nearest", &out, &labels, E_NEAREST, true);
 }
 
 #[test]
 fn unique_by_strata_key() {
     let people = cohort(4_000, 100, 10, 15);
+    let labels = common::labels(&people);
     let out = transition(
         &people,
         Level::Municipality,
@@ -294,14 +314,15 @@ fn unique_by_strata_key() {
         Some("family"),
         false,
     );
-    check("unique_family", &out, E_UNIQUE_FAMILY, true);
+    check("unique_family", &out, &labels, E_UNIQUE_FAMILY, true);
 }
 
 #[test]
 fn no_strata_at_all() {
     let people = cohort(2_000, 100, 10, 16);
+    let labels = common::labels(&people);
     let out = transition(&people, Level::Region, &[], false, None, false);
-    check("no_strata", &out, E_NO_STRATA, true);
+    check("no_strata", &out, &labels, E_NO_STRATA, true);
 }
 
 #[test]
@@ -309,6 +330,7 @@ fn required_key_missing_on_some_records() {
     // Half the records carry no "municipality" at all, and "absent" must not
     // equal "absent" differently than before.
     let people = cohort(4_000, 100, 10, 17);
+    let labels = common::labels(&people);
     let mut recs: Vec<Rec> = records(&people, Level::Municipality, false, false);
     for (i, r) in recs.iter_mut().enumerate() {
         if i % 3 == 0 {
@@ -325,15 +347,15 @@ fn required_key_missing_on_some_records() {
         .with_exact_matches(["sex", "municipality"])
         .run()
         .expect("a valid job");
-    check("missing_key", &out, E_MISSING_KEY, true);
+    check("missing_key", &out, &labels, E_MISSING_KEY, true);
 }
 
-fn standard_inputs(seed: u64) -> (Vec<BaseRecord>, Vec<BaseRecord>) {
+fn standard_inputs(seed: u64) -> (Vec<BaseRecord>, Vec<BaseRecord>, Vec<String>) {
     let people = cohort(5_000, 200, 8, seed);
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for p in &people {
-        let mut r = BaseRecord::new(&p.id, p.birth);
+        let mut r = BaseRecord::new(p.code, p.birth);
         r.strata.insert("sex".to_string(), p.sex.to_string());
         r.strata
             .insert("municipality".to_string(), p.municipality.clone());
@@ -350,12 +372,12 @@ fn standard_inputs(seed: u64) -> (Vec<BaseRecord>, Vec<BaseRecord>) {
         twin.birth_date = twin.birth_date.checked_add_days(1).expect("a day in range");
         candidates.push(twin);
     }
-    (anchors, candidates)
+    (anchors, candidates, common::labels(&people))
 }
 
 #[test]
 fn standard_without_replacement_with_fallback() {
-    let (anchors, candidates) = standard_inputs(18);
+    let (anchors, candidates, labels) = standard_inputs(18);
     let out = MatchJob::new_standard(&anchors, &candidates, Seed(4))
         .with_ratio(MatchRatio::new(5).unwrap())
         .with_ratio_fallback(vec![
@@ -366,12 +388,12 @@ fn standard_without_replacement_with_fallback() {
         .with_exact_matches(["sex", "municipality"])
         .run()
         .expect("a valid job");
-    check("std_norepl", &out, E_STD_NOREPL, true);
+    check("std_norepl", &out, &labels, E_STD_NOREPL, true);
 }
 
 #[test]
 fn standard_with_replacement() {
-    let (anchors, candidates) = standard_inputs(19);
+    let (anchors, candidates, labels) = standard_inputs(19);
     let out = MatchJob::new_standard(&anchors, &candidates, Seed(8))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(30).unwrap())
@@ -379,12 +401,12 @@ fn standard_with_replacement() {
         .with_replacement(true)
         .run()
         .expect("a valid job");
-    check("std_repl", &out, E_STD_REPL, true);
+    check("std_repl", &out, &labels, E_STD_REPL, true);
 }
 
 #[test]
 fn standard_unique_by_key() {
-    let (anchors, candidates) = standard_inputs(20);
+    let (anchors, candidates, labels) = standard_inputs(20);
     let out = MatchJob::new_standard(&anchors, &candidates, Seed(6))
         .with_ratio(MatchRatio::new(3).unwrap())
         .with_birth_window(BirthDateWindowDays::new(40).unwrap())
@@ -392,29 +414,30 @@ fn standard_unique_by_key() {
         .with_unique_by_key(Some("family".to_string()))
         .run()
         .expect("a valid job");
-    check("std_unique", &out, E_STD_UNIQUE, true);
+    check("std_unique", &out, &labels, E_STD_UNIQUE, true);
 }
 
 #[test]
 fn standard_no_strata_deterministic() {
-    let (anchors, candidates) = standard_inputs(21);
+    let (anchors, candidates, labels) = standard_inputs(21);
     let out = MatchJob::new_standard(&anchors, &candidates, Seed(6))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(10).unwrap())
         .with_strategy(DeterministicSelection)
         .run()
         .expect("a valid job");
-    check("std_nostrata", &out, E_STD_NOSTRATA, true);
+    check("std_nostrata", &out, &labels, E_STD_NOSTRATA, true);
 }
 
 #[test]
 fn hash_is_sensitive_to_order() {
     // The golden hashes see pair order: swapping two pairs changes them.
     let people = cohort(1_000, 100, 4, 22);
+    let labels = common::labels(&people);
     let (mut p1, _) = two_pass(&people, 1, false);
-    let before = outcome_hash(&p1);
+    let before = outcome_hash(&p1, &labels);
     p1.pairs.swap(0, 1);
-    assert_ne!(before, outcome_hash(&p1));
+    assert_ne!(before, outcome_hash(&p1, &labels));
     let _: HashMap<u8, Day> = HashMap::new();
 }
 
@@ -435,12 +458,18 @@ const E_STD_NOSTRATA: (u64, u64) = (0xd72f85f8c74df990, 0x1a8b1221f7c395a3);
 
 #[test]
 fn the_golden_rendering_writes_the_average_as_the_plain_number() {
-    let pair = MatchedPair::new("a", "c");
+    let pair = MatchedPair::new(0, 1);
+    let labels = ["a", "c"].map(String::from);
     let mut matched = MatchOutcome::from_pairs(vec![pair], Estimand::Att);
     matched.diagnostics = MatchDiagnostics::default();
     let mut unmatched = MatchOutcome::from_pairs(Vec::new(), Estimand::Att);
     unmatched.unmatched_cases = 1;
     unmatched.diagnostics = MatchDiagnostics::default();
-    assert!(common::golden_debug(&matched).contains("avg_controls_per_case: 1.0, diagnostics"));
-    assert!(common::golden_debug(&unmatched).contains("avg_controls_per_case: 0.0, diagnostics"));
+    assert!(
+        common::golden_debug(&matched, &labels).contains("avg_controls_per_case: 1.0, diagnostics")
+    );
+    assert!(
+        common::golden_debug(&unmatched, &labels)
+            .contains("avg_controls_per_case: 0.0, diagnostics")
+    );
 }

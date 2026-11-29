@@ -347,7 +347,7 @@ impl<R: MatchingRecord> SelectionStrategy<R> for NearestSelection {
             .enumerate()
             .min_by(|(_, left), (_, right)| {
                 left.cmp(right)
-                    .then_with(|| controls[**left].id().cmp(controls[**right].id()))
+                    .then_with(|| controls[**left].id().cmp(&controls[**right].id()))
             })
             .map(|(pos, _)| pos)
     }
@@ -567,7 +567,7 @@ impl<'v> Vectors<'v> {
         }
     }
 
-    fn vector(self, id: &str) -> Option<&'v [f64]> {
+    fn vector(self, id: u32) -> Option<&'v [f64]> {
         match self {
             Self::Whitened(metric, _) => metric.vector(id),
             Self::Plain(metric) => metric.vector(id),
@@ -1989,6 +1989,7 @@ mod tests {
         CovarianceSpec, CovariatesSpec, DistanceSpec, MatchMethod, MissingSpec, NearestSpec,
         OrderSpec, TransformSpec,
     };
+    use crate::test_utils::code;
     use crate::{BalanceRecord, CovariateValue, SpecOutput};
 
     #[test]
@@ -2089,7 +2090,7 @@ mod tests {
                         crate::date(2000, 1, 1),
                         next() % if seed == 2 { 40 } else { 1 },
                     );
-                    let mut r = BalanceRecord::new(format!("{i}"), birth);
+                    let mut r = BalanceRecord::new(i, birth);
                     for name in names {
                         let value = (next() % 4) as f64 + if seed == 3 { 0.5 } else { 0.0 };
                         r.covariates
@@ -2169,7 +2170,7 @@ mod tests {
                                     outcome
                                         .pairs
                                         .iter()
-                                        .map(|p| (p.case_id.clone(), p.control_id.clone()))
+                                        .map(|p| (p.case_id, p.control_id))
                                         .collect::<Vec<_>>(),
                                     format!("{diagnostics:?}"),
                                     format!("{counts:?}"),
@@ -2207,8 +2208,8 @@ mod tests {
     fn std_caliper_without_a_score_distance_is_invalid() {
         use crate::types::BaseRecord;
         use rapidhash::RapidHashMap;
-        let anchors = vec![BaseRecord::new("a", crate::date(2010, 1, 1))];
-        let candidates = vec![BaseRecord::new("c", crate::date(2010, 1, 1))];
+        let anchors = vec![BaseRecord::new(code("a"), crate::date(2010, 1, 1))];
+        let candidates = vec![BaseRecord::new(code("c"), crate::date(2010, 1, 1))];
         let config = DistanceConfig::mahalanobis_map(
             RapidHashMap::default(),
             vec![1.0],
@@ -2231,10 +2232,13 @@ mod tests {
     fn nearest_matching_counts_the_candidates_the_constraints_refuse() {
         use crate::types::{BaseRecord, ConstraintReason, ExclusionReason};
         let date = crate::date(2010, 1, 1);
-        let anchors = vec![BaseRecord::new("self", date), BaseRecord::new("a", date)];
-        let mut candidates = vec![BaseRecord::new("self", date)];
+        let anchors = vec![
+            BaseRecord::new(code("self"), date),
+            BaseRecord::new(code("a"), date),
+        ];
+        let mut candidates = vec![BaseRecord::new(code("self"), date)];
         for (id, value) in [("near", 0.5), ("far1", 9.0), ("far2", 9.5)] {
-            let mut record = BaseRecord::new(id, date);
+            let mut record = BaseRecord::new(code(id), date);
             record.numerics.insert("x".into(), value);
             candidates.push(record);
         }
@@ -2265,8 +2269,8 @@ mod tests {
     #[test]
     fn ratio_fallbacks_with_the_nearest_mode_are_invalid() {
         use crate::types::{BaseRecord, MatchRatio};
-        let anchors = vec![BaseRecord::new("a", crate::date(2010, 1, 1))];
-        let candidates = vec![BaseRecord::new("c", crate::date(2010, 1, 1))];
+        let anchors = vec![BaseRecord::new(code("a"), crate::date(2010, 1, 1))];
+        let candidates = vec![BaseRecord::new(code("c"), crate::date(2010, 1, 1))];
         for variable in [false, true] {
             let mut job = crate::MatchJob::new_standard(&anchors, &candidates, Seed(0))
                 .with_nearest()

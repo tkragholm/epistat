@@ -18,6 +18,10 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
 use epistat_core::Day;
 use epistat_matching::spec::{
     AssignmentSpec, CovariatesSpec, DiscardSpec, DistanceSpec, EstimatorSpec, LinkSpec,
@@ -48,8 +52,8 @@ struct Case {
     control: Vec<usize>,
 }
 
-fn id(row: usize) -> String {
-    format!("r{row}")
+fn id(row: usize) -> u32 {
+    code(&format!("r{row}"))
 }
 
 fn pairs_from_spec(
@@ -126,11 +130,11 @@ fn pairs_from_spec(
     let SpecOutput::Pairs { outcome, .. } = output else {
         panic!("nearest matching returns pairs");
     };
-    let row = |text: &str| text[1..].parse::<usize>().expect("row id");
+    let row = |id: u32| codes::label(id)[1..].parse::<usize>().expect("row id");
     outcome
         .pairs
         .iter()
-        .map(|pair| (row(pair.case_id.as_str()), row(pair.control_id.as_str())))
+        .map(|pair| (row(pair.case_id), row(pair.control_id)))
         .collect()
 }
 

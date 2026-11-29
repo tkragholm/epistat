@@ -30,8 +30,11 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
@@ -364,7 +367,7 @@ fn units(data: &Dataset, point_of: &[Vec<f64>]) -> (Vec<BaseRecord>, Vec<BaseRec
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in data.treat.iter().enumerate() {
-        let record = BaseRecord::new(format!("u{row}"), birth);
+        let record = BaseRecord::new(code(&format!("u{row}")), birth);
         assert_eq!(point_of[row].len(), data.dim);
         if *treat == 1 {
             anchors.push(record);
@@ -376,7 +379,7 @@ fn units(data: &Dataset, point_of: &[Vec<f64>]) -> (Vec<BaseRecord>, Vec<BaseRec
 }
 
 fn row_of(record: &BaseRecord) -> usize {
-    record.id()[1..].parse().expect("row")
+    codes::label(record.id())[1..].parse().expect("row")
 }
 
 /// Rescale the weights of each group to sum to the number of its kept units.
@@ -420,23 +423,20 @@ fn check_against_matchit(
     );
     let got = quick(data, run);
     let n = data.treat.len();
-    let assigned: HashMap<String, usize> = got
-        .assignments()
-        .map(|(id, subclass)| (id.to_owned(), subclass))
-        .collect();
-    let dropped: Vec<String> = got.dropped_ids().into_iter().map(str::to_owned).collect();
+    let assigned: HashMap<u32, usize> = got.assignments().collect();
+    let dropped: Vec<u32> = got.dropped_ids();
     let ours: Vec<Option<usize>> = (0..n)
-        .map(|row| assigned.get(&format!("u{row}")).copied())
+        .map(|row| assigned.get(&code(&format!("u{row}"))).copied())
         .collect();
     assert!(same_partition(&ours, &run.subclass), "{label}: partition");
-    let weights: HashMap<String, f64> = {
+    let weights: HashMap<u32, f64> = {
         let (ids, values) = got
             .weights_sorted(estimand_of(&run.estimand))
             .expect("weights");
-        ids.into_iter().map(str::to_owned).zip(values).collect()
+        ids.into_iter().zip(values).collect()
     };
     let unscaled: Vec<Option<f64>> = (0..n)
-        .map(|row| weights.get(&format!("u{row}")).copied())
+        .map(|row| weights.get(&code(&format!("u{row}"))).copied())
         .collect();
     let scaled = rescaled(&data.treat, &unscaled);
     for row in 0..n {
@@ -451,7 +451,7 @@ fn check_against_matchit(
             "{label}: unscaled weight of {row}"
         );
         assert_eq!(
-            dropped.contains(&format!("u{row}")),
+            dropped.contains(&code(&format!("u{row}"))),
             run.subclass[row].is_none(),
             "{label}: dropped {row}"
         );
@@ -511,7 +511,7 @@ fn mahalanobis_spec_equals_matchit() {
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in data.treat.iter().enumerate() {
-        let mut record = BalanceRecord::new(format!("u{row}"), birth);
+        let mut record = BalanceRecord::new(code(&format!("u{row}")), birth);
         record
             .covariates
             .insert("z1".into(), CovariateValue::Numeric(data.z1[row]));

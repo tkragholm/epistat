@@ -172,7 +172,7 @@ impl<R: MatchingRecord> SelectionStrategy<R> for NearestBirthDateSelection {
 
                 left_distance
                     .cmp(&right_distance)
-                    .then_with(|| controls[**left_idx].id().cmp(controls[**right_idx].id()))
+                    .then_with(|| controls[**left_idx].id().cmp(&controls[**right_idx].id()))
                     .then_with(|| left_idx.cmp(right_idx))
                     .then_with(|| left_pos.cmp(right_pos))
             })
@@ -196,7 +196,7 @@ impl<R: MatchingRecord> SelectionStrategy<R> for DeterministicSelection {
             .enumerate()
             .min_by(|(_, left), (_, right)| {
                 left.cmp(right)
-                    .then_with(|| controls[**left].id().cmp(controls[**right].id()))
+                    .then_with(|| controls[**left].id().cmp(&controls[**right].id()))
             })
             .map(|(pos, _)| pos)
     }

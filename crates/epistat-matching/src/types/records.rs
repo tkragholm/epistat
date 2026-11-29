@@ -56,8 +56,9 @@ impl CovariateRef<'_> {
 /// Generic matching record with minimal core fields.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BaseRecord {
-    /// Stable record identifier.
-    pub id: String,
+    /// The record's code, in the text order of the labels of the records
+    /// matched together (see [`MatchingRecord::id`](crate::MatchingRecord::id)).
+    pub id: u32,
     /// Reference date used for date-caliper matching.
     pub birth_date: Day,
     /// Exact-match strata fields.
@@ -85,9 +86,9 @@ pub struct BaseRecord {
 impl BaseRecord {
     /// Construct a record with empty optional fields.
     #[must_use]
-    pub fn new(id: impl Into<String>, birth_date: Day) -> Self {
+    pub fn new(id: u32, birth_date: Day) -> Self {
         Self {
-            id: id.into(),
+            id,
             birth_date,
             strata: HashMap::new(),
             numerics: HashMap::new(),
@@ -140,7 +141,7 @@ pub struct BalanceRecord {
 impl BalanceRecord {
     /// Construct a balance record with empty covariates.
     #[must_use]
-    pub fn new(id: impl Into<String>, birth_date: Day) -> Self {
+    pub fn new(id: u32, birth_date: Day) -> Self {
         Self {
             core: BaseRecord::new(id, birth_date),
             covariates: HashMap::new(),
@@ -148,22 +149,23 @@ impl BalanceRecord {
     }
 
     /// Construct a builder for declarative record creation.
-    pub fn builder(id: impl Into<String>, birth_date: Day) -> BalanceRecordBuilder {
+    #[must_use]
+    pub fn builder(id: u32, birth_date: Day) -> BalanceRecordBuilder {
         BalanceRecordBuilder::new(id, birth_date)
     }
 }
 
 /// Builder for [`BalanceRecord`] with declarative covariate policies.
 pub struct BalanceRecordBuilder {
-    id: String,
+    id: u32,
     birth_date: Day,
     covariates: HashMap<String, CovariateValue>,
 }
 
 impl BalanceRecordBuilder {
-    fn new(id: impl Into<String>, birth_date: Day) -> Self {
+    fn new(id: u32, birth_date: Day) -> Self {
         Self {
-            id: id.into(),
+            id,
             birth_date,
             covariates: HashMap::new(),
         }
@@ -262,23 +264,24 @@ impl<R> DerefMut for RoleTransitionRecord<R> {
 mod tests {
     use super::*;
     use crate::date;
+    use crate::test_utils::code;
 
     #[test]
     fn role_transition_record_constructor_sets_fields() {
-        let record = BaseRecord::new("a", date(2010, 1, 1));
+        let record = BaseRecord::new(code("a"), date(2010, 1, 1));
         let transition_date = Some(date(2014, 1, 1));
         let row = RoleTransitionRecord::from_record(record, transition_date);
-        assert_eq!(row.record.id, "a");
+        assert_eq!(row.record.id, code("a"));
         assert_eq!(row.transition_date, transition_date);
     }
 
     #[test]
     fn role_transition_record_deref_allows_direct_core_field_access() {
         let mut row =
-            RoleTransitionRecord::from_record(BaseRecord::new("a", date(2010, 1, 1)), None);
+            RoleTransitionRecord::from_record(BaseRecord::new(code("a"), date(2010, 1, 1)), None);
         row.death_date = Some(date(2020, 1, 1));
         let selector = |r: &RoleTransitionRecord<BaseRecord>| r.death_date;
-        assert_eq!(row.id, "a");
+        assert_eq!(row.id, code("a"));
         assert_eq!(selector(&row), Some(date(2020, 1, 1)));
     }
 }

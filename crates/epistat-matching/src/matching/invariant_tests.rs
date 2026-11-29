@@ -4,6 +4,7 @@
 use crate::constraints::Constraint;
 use crate::matching::{StandardMatchRequest, match_standard};
 use crate::role_transition::{TransitionMatchRequest, match_transition_ordered};
+use crate::test_utils::code;
 use crate::{
     AgeLimitYears, BaseRecord, DefaultRiskSetPolicy, DeterministicSelection, MatchRatio,
     MatchingCriteria, MatchingRecord, RandomSelection, RoleTransitionOptions, RoleTransitionRecord,
@@ -15,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 fn base_record(id: &str, day_offset: i64) -> BaseRecord {
     let base = date(2010, 1, 1);
-    BaseRecord::new(id, crate::test_utils::days_after(base, day_offset))
+    BaseRecord::new(code(id), crate::test_utils::days_after(base, day_offset))
 }
 
 #[test]
@@ -28,10 +29,10 @@ fn property_no_self_match_and_no_reuse_without_replacement() {
 
     for seed in 0_u64..100 {
         let anchors = (0..20)
-            .map(|idx| base_record(&format!("id_{idx}"), i64::from(idx)))
+            .map(|idx| base_record(&format!("i{idx}"), i64::from(idx)))
             .collect::<Vec<_>>();
         let candidates = (0..40)
-            .map(|idx| base_record(&format!("id_{idx}"), i64::from(idx % 20)))
+            .map(|idx| base_record(&format!("i{idx}"), i64::from(idx % 20)))
             .collect::<Vec<_>>();
 
         let outcome = match_standard(
@@ -47,13 +48,13 @@ fn property_no_self_match_and_no_reuse_without_replacement() {
         );
 
         for pair in &outcome.pairs {
-            assert_ne!(pair.case_id.as_str(), pair.control_id.as_str());
+            assert_ne!(pair.case_id, pair.control_id);
         }
 
         let unique_controls = outcome
             .pairs
             .iter()
-            .map(|pair: &crate::MatchedPair| pair.control_id.as_str())
+            .map(|pair: &crate::MatchedPair| pair.control_id)
             .collect::<HashSet<_>>();
         assert_eq!(unique_controls.len(), outcome.pairs.len());
         assert_eq!(outcome.used_controls, outcome.pairs.len());
@@ -102,7 +103,7 @@ fn property_role_transition_respects_age_threshold() {
                     .checked_add_months(6 * 12)
                     .expect("valid age-limit date");
                 if event < age_limit {
-                    Some(row.record.id.as_str())
+                    Some(row.record.id)
                 } else {
                     None
                 }
@@ -123,8 +124,8 @@ fn property_role_transition_respects_age_threshold() {
         );
 
         for pair in &outcome.pairs {
-            assert!(eligible_ids.contains(pair.case_id.as_str()));
-            assert_ne!(pair.case_id.as_str(), pair.control_id.as_str());
+            assert!(eligible_ids.contains(&pair.case_id));
+            assert_ne!(pair.case_id, pair.control_id);
         }
     }
 }
@@ -133,14 +134,14 @@ fn property_role_transition_respects_age_threshold() {
 fn property_anchor_candidate_api_supports_multiple_record_shapes() {
     #[derive(Clone)]
     struct CompactRecord {
-        id: String,
+        id: u32,
         when: Day,
         strata: HashMap<String, String>,
     }
 
     impl MatchingRecord for CompactRecord {
-        fn id(&self) -> &str {
-            &self.id
+        fn id(&self) -> u32 {
+            self.id
         }
 
         fn birth_date(&self) -> Day {
@@ -181,12 +182,12 @@ fn property_anchor_candidate_api_supports_multiple_record_shapes() {
     assert_eq!(outcome_a.matched_cases, 2);
 
     let anchors_b = vec![CompactRecord {
-        id: "a0".to_string(),
+        id: code("a0"),
         when: date(2010, 1, 1),
         strata: HashMap::new(),
     }];
     let candidates_b = vec![CompactRecord {
-        id: "c0".to_string(),
+        id: code("c0"),
         when: date(2010, 1, 2),
         strata: HashMap::new(),
     }];
@@ -252,15 +253,15 @@ fn requests_accept_an_owned_list_of_boxed_constraints() {
 
     // Standard.
     let anchors = vec![
-        BaseRecord::new("a", date(2010, 1, 1))
+        BaseRecord::new(code("a"), date(2010, 1, 1))
             .with_numeric("mother_birth_year", 1980.0)
             .with_numeric("father_birth_year", 1978.0),
     ];
     let candidates = vec![
-        BaseRecord::new("far", date(2010, 1, 1))
+        BaseRecord::new(code("far"), date(2010, 1, 1))
             .with_numeric("mother_birth_year", 1996.0)
             .with_numeric("father_birth_year", 1978.0),
-        BaseRecord::new("near", date(2010, 1, 1))
+        BaseRecord::new(code("near"), date(2010, 1, 1))
             .with_numeric("mother_birth_year", 1981.0)
             .with_numeric("father_birth_year", 1978.0),
     ];
@@ -282,7 +283,7 @@ fn requests_accept_an_owned_list_of_boxed_constraints() {
         },
     );
     assert_eq!(outcome.pairs.len(), 1);
-    assert_eq!(outcome.pairs[0].control_id, "near");
+    assert_eq!(outcome.pairs[0].control_id, code("near"));
 
     // Role transition.
     let records = vec![
@@ -305,5 +306,5 @@ fn requests_accept_an_owned_list_of_boxed_constraints() {
         None,
     );
     assert_eq!(outcome.pairs.len(), 1);
-    assert_eq!(outcome.pairs[0].control_id, "near");
+    assert_eq!(outcome.pairs[0].control_id, code("near"));
 }

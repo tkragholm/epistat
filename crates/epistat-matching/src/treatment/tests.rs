@@ -421,7 +421,12 @@ fn the_door_gives_the_pairs_weights_and_diagnostics_of_run_spec() {
     let ids: Vec<String> = data
         .cohort()
         .rows()
-        .map(|record| record.id().to_string())
+        .map(|record| {
+            data.cohort()
+                .label(record.id())
+                .expect("a label")
+                .to_string()
+        })
         .collect();
     for (method, spec_method, ratio) in [
         (
@@ -509,11 +514,11 @@ fn a_method_that_draws_nothing_gives_the_same_bits_for_any_seed() {
             .distance()
             .expect("scores")
             .to_vec();
-        let map: std::collections::BTreeMap<String, f64> = data
+        let map: std::collections::BTreeMap<u32, f64> = data
             .cohort()
             .rows()
             .zip(&scores)
-            .map(|(record, &score)| (record.id().to_string(), score))
+            .map(|(record, &score)| (record.id(), score))
             .collect();
         let run = |seed| {
             let spec = MatchSpec {
@@ -1001,7 +1006,13 @@ fn sampling_weights_are_checked_where_they_enter_and_refused_where_unread() {
     let ids: Vec<String> = plain
         .cohort()
         .rows()
-        .map(|record| record.id().to_string())
+        .map(|record| {
+            plain
+                .cohort()
+                .label(record.id())
+                .expect("a label")
+                .to_string()
+        })
         .collect();
     let weighted = rebuild_with_weights(&plain, &ids, &weights);
     assert_eq!(weighted.sampling_weights(), Some(&weights[..]));
@@ -1059,16 +1070,22 @@ fn fine_balance_and_k2k_through_the_door_are_those_of_run_spec() {
     let ids: Vec<String> = data
         .cohort()
         .rows()
-        .map(|record| record.id().to_string())
+        .map(|record| {
+            data.cohort()
+                .label(record.id())
+                .expect("a label")
+                .to_string()
+        })
         .collect();
     let options = with_method(Method::Optimal(Optimal {
         fine_balance: Some(FineBalance::on_keys(["region"])),
         ..Optimal::default()
     }));
     let matched = match_groups(&data, &options).expect("matches");
-    let scores: std::collections::BTreeMap<String, f64> = ids
-        .iter()
-        .cloned()
+    let scores: std::collections::BTreeMap<u32, f64> = data
+        .cohort()
+        .rows()
+        .map(|record| record.id())
         .zip(matched.distance().expect("scores").iter().copied())
         .collect();
     let spec = options.to_spec(options.spec_distance(scores, None));
@@ -1284,7 +1301,12 @@ fn the_penalised_and_balancing_models_are_those_of_run_spec() {
         let ids: Vec<String> = data
             .cohort()
             .rows()
-            .map(|record| record.id().to_string())
+            .map(|record| {
+                data.cohort()
+                    .label(record.id())
+                    .expect("a label")
+                    .to_string()
+            })
             .collect();
         let through_door = matched.to_outcome(0, &ids).expect("labels").expect("ran");
         assert_eq!(

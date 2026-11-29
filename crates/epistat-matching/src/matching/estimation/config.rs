@@ -311,10 +311,10 @@ pub struct PropensityScoreConfig {
     pub output_scale: PropensityScoreOutputScale,
     /// Optional caliper on selected output scale.
     pub caliper: Option<DistanceCaliper>,
-    /// Sampling weights by record id, entered into the fit as prior weights as
+    /// Sampling weights by record code, entered into the fit as prior weights as
     /// MatchIt passes `s.weights` to `glm()`. Every record needs a finite,
     /// non-negative weight. `None` is a weight of 1 for every record.
-    pub sampling_weights: Option<RapidHashMap<String, f64>>,
+    pub sampling_weights: Option<RapidHashMap<u32, f64>>,
     /// Refit the model on the units that common-support trimming keeps, as
     /// `matchit(reestimate = TRUE)` does. It needs a trimming policy, which
     /// [`prepare_propensity_distance_config`](super::prepare_propensity_distance_config)

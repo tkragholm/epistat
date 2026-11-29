@@ -8,7 +8,6 @@
 //! it is at risk, so the engine keeps the risk sets by its sweep.
 
 use epistat_core::Seed;
-use std::collections::HashMap;
 
 use epistat_core::Day;
 use rapidhash::RapidHashMap;
@@ -256,9 +255,9 @@ fn run_pass<'c>(
         job = job.with_age_limit(AgeLimitYears::new(limit.years()).expect("checked: not 0"));
     }
     if let Some(score) = &options.score {
-        let scores: RapidHashMap<String, f64> = records
+        let scores: RapidHashMap<u32, f64> = records
             .iter()
-            .filter_map(|record| Some((record.id().to_string(), record.numeric(score)?)))
+            .filter_map(|record| Some((record.id(), record.numeric(score)?)))
             .collect();
         job = job.with_distance_config(DistanceConfig::propensity_score_map(scores, None));
     }
@@ -285,11 +284,9 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
                 .is_some_and(|limit| !is_case_before_age_limit(record, Some(limit.years())))
         })
         .collect();
-    let row_of: HashMap<&str, u32> = records
-        .iter()
-        .enumerate()
-        .map(|(row, record)| (record.id(), u32::try_from(row).expect("rows fit u32")))
-        .collect();
+    // A row's code is its position in the order of the ids, so the row of a
+    // code is read off that order.
+    let row_of = cohort.id_order().by_id();
 
     let mut cascade = Cascade {
         matched: vec![false; n],
@@ -336,11 +333,11 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
             reason_of[row] = Some(reason);
         }
         for id in &outcome.diagnostics.common_support_trimmed_ids.cases {
-            discarded[row_of[id.as_str()] as usize] = true;
+            discarded[row_of[*id as usize] as usize] = true;
         }
         for pair in &outcome.pairs {
-            let case = row_of[pair.case_id.as_str()];
-            let control = row_of[pair.control_id.as_str()];
+            let case = row_of[pair.case_id as usize];
+            let control = row_of[pair.control_id as usize];
             match sets.last_mut() {
                 Some((focal, set_pass, controls)) if *focal == case && *set_pass == index => {
                     controls.push(control);

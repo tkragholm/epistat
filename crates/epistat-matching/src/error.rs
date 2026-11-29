@@ -57,19 +57,19 @@ pub enum Error {
         /// The mode of the spec.
         mode: MatchMode,
     },
-    /// `matching.duplicate_id`: two units share an id where every unit needs
+    /// `matching.duplicate_id`: two units share a code where every unit needs
     /// its own.
-    #[error("the id `{id}` occurs more than once; give every unit its own id")]
+    #[error("the code {id} occurs more than once; give every unit its own code")]
     DuplicateId {
-        /// The id.
-        id: String,
+        /// The code.
+        id: u32,
     },
     /// `matching.event_before_birth`: a case's event date is before its birth
     /// date.
-    #[error("the event date of `{id}` is before its birth date")]
+    #[error("the event date of unit {id} is before its birth date")]
     EventBeforeBirth {
-        /// The id of the case.
-        id: String,
+        /// The code of the case.
+        id: u32,
     },
     /// `matching.column_length`: a column has `found` rows where the ids have
     /// `expected`.
@@ -290,16 +290,16 @@ pub enum Error {
     /// `matching.invalid_weight`: a weight is negative or not finite.
     #[error("the weight {weight} of {id} is not a finite number of at least 0")]
     InvalidWeight {
-        /// The unit.
-        id: String,
+        /// The unit's code.
+        id: u32,
         /// The weight.
         weight: f64,
     },
     /// `matching.unknown_unit`: a matched unit is not among the units given.
     #[error("the matched unit {id} is not in the unit data")]
     UnknownUnit {
-        /// The unit.
-        id: String,
+        /// The unit's code.
+        id: u32,
     },
     /// `matching.unknown_case`: a pair names a case that is not a case among
     /// the units given.
@@ -308,8 +308,8 @@ pub enum Error {
          pass the units the match was run on"
     )]
     UnknownCase {
-        /// The case.
-        id: String,
+        /// The case's code.
+        id: u32,
     },
     /// `matching.unknown_control`: a pair names a control that is not a control
     /// among the units given.
@@ -318,8 +318,8 @@ pub enum Error {
          pass the units the match was run on"
     )]
     UnknownControl {
-        /// The control.
-        id: String,
+        /// The control's code.
+        id: u32,
     },
     /// `matching.no_fixed_roles`: an output needs every unit to keep one role,
     /// and a unit is a case in one pair and a control in another.
@@ -336,21 +336,21 @@ pub enum Error {
     NotPaired,
     /// `matching.inconsistent_pair`: an exposure-density pair does not match
     /// the cohort.
-    #[error("the pair `{case_id}`, `{control_id}` does not match the cohort")]
+    #[error("the pair of units {case_id} and {control_id} does not match the cohort")]
     InconsistentPair {
-        /// The case.
-        case_id: String,
-        /// The control.
-        control_id: String,
+        /// The case's code.
+        case_id: u32,
+        /// The control's code.
+        control_id: u32,
     },
     /// `matching.periods_not_increasing`: the periods of a person do not
     /// increase.
     #[error(
-        "the periods of `{id}` do not increase: period {period} does not follow the one before it"
+        "the periods of unit {id} do not increase: period {period} does not follow the one before it"
     )]
     PeriodsNotIncreasing {
-        /// The person.
-        id: String,
+        /// The person's code.
+        id: u32,
         /// The first period out of order.
         period: i64,
     },
@@ -385,12 +385,12 @@ pub enum Error {
     /// `matching.unknown_member`: a member of a matched trial is not enrolled
     /// in it.
     #[error(
-        "`{id}` is a member of the trial of period {period} but is not enrolled in it; \
+        "unit {id} is a member of the trial of period {period} but is not enrolled in it; \
          give the panel and options the trials were matched with"
     )]
     UnknownMember {
-        /// The member.
-        id: String,
+        /// The member's code.
+        id: u32,
         /// The period at which the trial starts.
         period: i64,
     },
@@ -410,8 +410,8 @@ pub enum Error {
     /// matched on.
     #[error("unit {id} has no value for the variable {variable}")]
     MissingValue {
-        /// The unit.
-        id: String,
+        /// The unit's code.
+        id: u32,
         /// The variable.
         variable: String,
     },
@@ -453,8 +453,8 @@ pub enum Error {
          give it a finite value or mark it missing"
     )]
     NonFiniteCovariate {
-        /// The unit.
-        id: String,
+        /// The unit's code.
+        id: u32,
         /// The covariate.
         covariate: String,
     },
@@ -520,8 +520,8 @@ pub enum Error {
          every unit needs a finite weight of 0 or more"
     )]
     InvalidSamplingWeight {
-        /// The unit.
-        id: String,
+        /// The unit's code.
+        id: u32,
     },
     /// `matching.reestimate_without_discard`: refitting the propensity score
     /// needs a common-support rule.
@@ -619,8 +619,8 @@ pub enum Error {
     /// length.
     #[error("unit {id} has no coordinates of the right length")]
     MissingCoordinates {
-        /// The unit.
-        id: String,
+        /// The unit's code.
+        id: u32,
     },
     /// `matching.subclass_minimum`: a subclass minimum is below one.
     #[error(
@@ -759,8 +759,8 @@ pub enum Error {
     UnitsDiffer {
         /// The data set.
         set: usize,
-        /// The unit.
-        id: String,
+        /// The unit's code.
+        id: u32,
     },
     /// `matching.groups`: the group labels do not lie in `0..groups` with at
     /// least two groups, or the focal group is not one of them.
@@ -1212,8 +1212,8 @@ mod tests {
             Error::InputMode {
                 mode: MatchMode::Standard,
             },
-            Error::DuplicateId { id: String::new() },
-            Error::EventBeforeBirth { id: String::new() },
+            Error::DuplicateId { id: 0 },
+            Error::EventBeforeBirth { id: 0 },
             Error::ColumnLength {
                 column: String::new(),
                 found: 0,
@@ -1298,36 +1298,27 @@ mod tests {
                 row: 0,
             },
             Error::Value { what: "x", row: 0 },
-            Error::InvalidWeight {
-                id: String::new(),
-                weight: 0.0,
-            },
-            Error::UnknownUnit { id: String::new() },
-            Error::UnknownCase { id: String::new() },
-            Error::UnknownControl { id: String::new() },
+            Error::InvalidWeight { id: 0, weight: 0.0 },
+            Error::UnknownUnit { id: 0 },
+            Error::UnknownCase { id: 0 },
+            Error::UnknownControl { id: 0 },
             Error::NoFixedRoles { output: "x" },
             Error::NotPaired,
             Error::InconsistentPair {
-                case_id: String::new(),
-                control_id: String::new(),
+                case_id: 0,
+                control_id: 0,
             },
-            Error::PeriodsNotIncreasing {
-                id: String::new(),
-                period: 0,
-            },
+            Error::PeriodsNotIncreasing { id: 0, period: 0 },
             Error::InconsistentDate { period: 0 },
             Error::DatesNotIncreasing { period: 0 },
             Error::StrataRows {
                 expected: 0,
                 found: 0,
             },
-            Error::UnknownMember {
-                id: String::new(),
-                period: 0,
-            },
+            Error::UnknownMember { id: 0, period: 0 },
             Error::NoVariables,
             Error::MissingValue {
-                id: String::new(),
+                id: 0,
                 variable: String::new(),
             },
             Error::NoSharedStratum,
@@ -1341,7 +1332,7 @@ mod tests {
                 covariate: String::new(),
             },
             Error::NonFiniteCovariate {
-                id: String::new(),
+                id: 0,
                 covariate: String::new(),
             },
             Error::MixedCovariateType {
@@ -1358,7 +1349,7 @@ mod tests {
             Error::InvalidElasticNet,
             Error::InvalidModelControl,
             Error::InvalidCrossValidation,
-            Error::InvalidSamplingWeight { id: String::new() },
+            Error::InvalidSamplingWeight { id: 0 },
             Error::ReestimateWithoutDiscard,
             Error::NoCommonSupport,
             Error::CbpsNeedsIntercept,
@@ -1380,7 +1371,7 @@ mod tests {
             },
             Error::Coordinates,
             Error::NonFiniteCoordinate { unit: 0 },
-            Error::MissingCoordinates { id: String::new() },
+            Error::MissingCoordinates { id: 0 },
             Error::SubclassMinimum,
             Error::SizeBelowMinimums,
             Error::InvalidCaliper,
@@ -1413,10 +1404,7 @@ mod tests {
             Error::TooFewRows,
             Error::Bootstrap,
             Error::TooFewSets { found: 0 },
-            Error::UnitsDiffer {
-                set: 0,
-                id: String::new(),
-            },
+            Error::UnitsDiffer { set: 0, id: 0 },
             Error::Groups { groups: 0 },
             Error::Clusters,
             Error::EmptySupport { group: 0 },

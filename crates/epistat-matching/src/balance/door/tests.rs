@@ -67,7 +67,8 @@ fn balance_refuses_other_data() {
     );
 
     let outcome = crate::MatchOutcome::from_pairs(
-        vec![MatchedPair::new("a", "c"), MatchedPair::new("b", "e")],
+        // The codes of the ids a to f are their positions.
+        vec![MatchedPair::new(0, 2), MatchedPair::new(1, 4)],
         Estimand::Att,
     );
     let bridged = Matched::from_outcome(&outcome, &IDS).expect("a result");

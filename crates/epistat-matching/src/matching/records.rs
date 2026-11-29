@@ -10,7 +10,7 @@ fn empty_strata() -> &'static HashMap<String, String> {
     &EMPTY
 }
 
-/// A unit that can be matched: an identifier, a birth date and the values the
+/// A unit that can be matched: a code, a birth date and the values the
 /// constraints and distances read.
 ///
 /// Three methods are required: [`id`](Self::id),
@@ -20,8 +20,19 @@ fn empty_strata() -> &'static HashMap<String, String> {
 /// every method with [`delegate_matching_record!`](crate::delegate_matching_record),
 /// so a default of the trait never hides a value of the inner record.
 pub trait MatchingRecord: Send + Sync {
-    /// Unique identifier for the record.
-    fn id(&self) -> &str;
+    /// The record's code: the position of its label in the text order of the
+    /// labels of the records matched together, so that `"10"` comes before
+    /// `"9"`.
+    ///
+    /// Codes are what the matchers compare: ties between equally good
+    /// controls break in the order of their codes, every sum over units runs
+    /// in that order, and the pairs, weights and reasons of an outcome name
+    /// units by code. Records matched together carry distinct codes.
+    /// `epistat_core::Codes::from_labels` of `String` labels gives codes in
+    /// text order, and [`Cohort`](crate::Cohort) codes its ids that way and
+    /// maps a code back to its label; any other coding that keeps the text
+    /// order of the labels gives the same matches.
+    fn id(&self) -> u32;
     /// The individual's birth date (used for caliper matching).
     fn birth_date(&self) -> Day;
     /// Every stratum of the record by key, for a caller that wants them all.
@@ -173,8 +184,8 @@ pub trait CovariateRecord: MatchingRecord {
 }
 
 impl MatchingRecord for BaseRecord {
-    fn id(&self) -> &str {
-        &self.id
+    fn id(&self) -> u32 {
+        self.id
     }
 
     fn stratum(&self, key: &str) -> Option<&str> {
@@ -211,8 +222,8 @@ impl MatchingRecord for BaseRecord {
 }
 
 impl MatchingRecord for BalanceRecord {
-    fn id(&self) -> &str {
-        self.core.id.as_str()
+    fn id(&self) -> u32 {
+        self.core.id
     }
 
     fn stratum(&self, key: &str) -> Option<&str> {
@@ -403,6 +414,7 @@ impl NameScan {
 mod tests {
     use super::*;
     use crate::constraints::caliper_on_field;
+    use crate::test_utils::code;
     use crate::test_utils::date;
     use crate::{MatchJob, MatchRatio};
     use epistat_core::Seed;
@@ -473,7 +485,7 @@ mod tests {
 
     #[test]
     fn wrapper_returns_what_its_inner_record_returns() {
-        let inner = BaseRecord::new("r1", date(2010, 3, 4))
+        let inner = BaseRecord::new(code("r1"), date(2010, 3, 4))
             .with_numeric("mother_birth_year", 1980.0)
             .with_death_date(date(2030, 1, 1))
             .with_emigration_date(date(2025, 6, 1))
@@ -498,7 +510,7 @@ mod tests {
 
     fn base(id: &str, mother: f64, emigrated: Option<Day>) -> BaseRecord {
         let record =
-            BaseRecord::new(id, date(2010, 1, 1)).with_numeric("mother_birth_year", mother);
+            BaseRecord::new(code(id), date(2010, 1, 1)).with_numeric("mother_birth_year", mother);
         match emigrated {
             Some(day) => record.with_emigration_date(day),
             None => record,
@@ -541,15 +553,12 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(direct.pairs.len(), 1);
-        assert_eq!(direct.pairs[0].control_id, "near");
+        assert_eq!(direct.pairs[0].control_id, code("near"));
         assert_eq!(through_macro.pairs.len(), direct.pairs.len());
+        assert_eq!(through_macro.pairs[0].case_id, direct.pairs[0].case_id);
         assert_eq!(
-            through_macro.pairs[0].case_id.as_str(),
-            direct.pairs[0].case_id.as_str()
-        );
-        assert_eq!(
-            through_macro.pairs[0].control_id.as_str(),
-            direct.pairs[0].control_id.as_str()
+            through_macro.pairs[0].control_id,
+            direct.pairs[0].control_id
         );
         assert_eq!(through_macro.matched_cases, direct.matched_cases);
         assert_eq!(through_macro.unmatched_cases, direct.unmatched_cases);

@@ -35,8 +35,11 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
@@ -166,7 +169,10 @@ fn plain_panel(cols: &PanelCols) -> Panel {
     order
         .into_iter()
         .map(|id| PanelPerson {
-            record: BalanceRecord::new(id.to_string(), day(1)),
+            record: BalanceRecord::new(
+                codes::number(usize::try_from(id).expect("positive id")),
+                day(1),
+            ),
             periods: rows.remove(&id).expect("listed"),
         })
         .collect()
@@ -191,7 +197,7 @@ fn simulated_panel(reference: &Reference) -> Panel {
     ids.into_iter()
         .map(|id| {
             let i = usize::try_from(id - 1).expect("positive id");
-            let mut base = BaseRecord::new(p.id[i].clone(), day(p.birth[i]));
+            let mut base = BaseRecord::new(code(&p.id[i]), day(p.birth[i]));
             base.strata.insert("sex".into(), p.sex[i].clone());
             base.strata.insert("area".into(), p.area[i].clone());
             base = base.with_entry_date(day(p.entry[i]));
@@ -201,7 +207,7 @@ fn simulated_panel(reference: &Reference) -> Panel {
             if let Some(d) = p.emigration[i] {
                 base = base.with_emigration_date(day(d));
             }
-            let record = BalanceRecord::new(base.id.clone(), base.birth_date);
+            let record = BalanceRecord::new(base.id, base.birth_date);
             PanelPerson {
                 record: BalanceRecord {
                     core: base,
@@ -222,10 +228,10 @@ struct Summary {
 
 /// Rows, assignment and outcome time of each person and trial, from the
 /// expanded rows.
-fn summarise(rows: &[ExpandedRow]) -> BTreeMap<(String, i64), Summary> {
-    let mut map: BTreeMap<(String, i64), Summary> = BTreeMap::new();
+fn summarise(rows: &[ExpandedRow]) -> BTreeMap<(u32, i64), Summary> {
+    let mut map: BTreeMap<(u32, i64), Summary> = BTreeMap::new();
     for row in rows {
-        let key = (row.id.clone(), row.trial_period);
+        let key = (row.id, row.trial_period);
         let entry = map.entry(key).or_insert(Summary {
             itt_rows: 0,
             assigned: row.assigned,
@@ -248,7 +254,7 @@ fn check_expansion(
     panel: &Panel,
     expansion: &Expansion,
     label: &str,
-    name: &dyn Fn(i64) -> String,
+    code_of: &dyn Fn(i64) -> u32,
 ) {
     let itt = TrialOptions {
         censor_at_deviation: false,
@@ -264,7 +270,7 @@ fn check_expansion(
     );
     let mut cut = 0;
     for i in 0..expansion.id.len() {
-        let key = (name(expansion.id[i]), expansion.trial_period[i]);
+        let key = (code_of(expansion.id[i]), expansion.trial_period[i]);
         let want_itt = Summary {
             itt_rows: expansion.itt_rows[i],
             assigned: flag(expansion.assigned[i]),
@@ -305,13 +311,13 @@ fn expansion_equals_trial_emulation_on_its_example_data() {
         &plain_panel(&reference.data_censored.panel),
         &reference.data_censored.expansion,
         "data_censored",
-        &|id| id.to_string(),
+        &|id| codes::number(usize::try_from(id).expect("positive id")),
     );
     check_expansion(
         &plain_panel(&reference.trial_example.panel),
         &reference.trial_example.expansion,
         "trial_example",
-        &|id| id.to_string(),
+        &|id| codes::number(usize::try_from(id).expect("positive id")),
     );
 }
 
@@ -324,7 +330,7 @@ fn expansion_equals_trial_emulation_on_the_simulated_panel() {
         &simulated_panel(&reference),
         &reference.simulated.expansion,
         "simulated",
-        &|id| format!("p{id:03}"),
+        &|id| code(&format!("p{id:03}")),
     );
 }
 
@@ -380,9 +386,9 @@ fn controls_by_initiator(outcome: &TrialOutcome) -> BTreeMap<String, Vec<String>
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for trial in &outcome.trials {
         for pair in &trial.outcome.pairs {
-            map.entry(key(trial.period, pair.case_id.as_str()))
+            map.entry(key(trial.period, &codes::label(pair.case_id)))
                 .or_default()
-                .push(pair.control_id.as_str().to_string());
+                .push(codes::label(pair.control_id));
         }
     }
     for controls in map.values_mut() {
@@ -460,7 +466,7 @@ fn deviation_and_follow_up_equal_the_expansion() {
     let (mut deviating, mut staying) = (0, 0);
     for trial in &outcome.trials {
         for member in &trial.members {
-            let (pp, itt, assigned) = truth[&(member.id.clone(), trial.period)];
+            let (pp, itt, assigned) = truth[&(codes::label(member.id), trial.period)];
             assert_eq!(member.assigned, assigned);
             assert_eq!(member.follow_up_start_period, trial.period);
             assert_eq!(
@@ -495,7 +501,7 @@ fn deviation_and_follow_up_equal_the_expansion() {
     let outcome = run(&reference, &panel, &itt, 3, true, 4);
     for trial in &outcome.trials {
         for member in &trial.members {
-            let (pp, itt_rows, _) = truth[&(member.id.clone(), trial.period)];
+            let (pp, itt_rows, _) = truth[&(codes::label(member.id), trial.period)];
             assert_eq!(member.last_period, trial.period + itt_rows - 1);
             assert_eq!(
                 member.deviation_period,
@@ -512,17 +518,17 @@ fn deviation_and_follow_up_equal_the_expansion() {
 fn control_reuse_across_trials() {
     let reference = reference();
     let panel = simulated_panel(&reference);
-    let uses = |outcome: &TrialOutcome| -> HashMap<String, usize> {
-        let mut seen: HashMap<String, usize> = HashMap::new();
+    let uses = |outcome: &TrialOutcome| -> HashMap<u32, usize> {
+        let mut seen: HashMap<u32, usize> = HashMap::new();
         for trial in &outcome.trials {
-            let controls: BTreeSet<&str> = trial
+            let controls: BTreeSet<u32> = trial
                 .outcome
                 .pairs
                 .iter()
-                .map(|pair: &MatchedPair| pair.control_id.as_str())
+                .map(|pair: &MatchedPair| pair.control_id)
                 .collect();
             for control in controls {
-                *seen.entry(control.to_string()).or_default() += 1;
+                *seen.entry(control).or_default() += 1;
             }
         }
         seen
@@ -540,21 +546,16 @@ fn control_reuse_across_trials() {
     assert!(!outcome.trials.is_empty());
     assert!(uses(&outcome).values().all(|n| *n == 1));
     // A control of an early trial is an initiator of a later one.
-    let controls: BTreeSet<String> = outcome
+    let controls: BTreeSet<u32> = outcome
         .trials
         .iter()
-        .flat_map(|t| {
-            t.outcome
-                .pairs
-                .iter()
-                .map(|p| p.control_id.as_str().to_string())
-        })
+        .flat_map(|t| t.outcome.pairs.iter().map(|p| p.control_id))
         .collect();
     let initiators_later = outcome.trials.iter().any(|t| {
         t.outcome
             .pairs
             .iter()
-            .any(|p| controls.contains(p.case_id.as_str()))
+            .any(|p| controls.contains(&p.case_id))
     });
     assert!(initiators_later, "an earlier control initiates later");
 }
@@ -575,15 +576,18 @@ fn initiators_as_earlier_controls_option() {
             *last = (*last).max(e.trial_period[i]);
         }
     }
-    let later_initiator =
-        |id: &str, period: i64| last_initiation.get(id).is_some_and(|last| *last > period);
+    let later_initiator = |id: u32, period: i64| {
+        last_initiation
+            .get(&codes::label(id))
+            .is_some_and(|last| *last > period)
+    };
     let by_default = run(&reference, &panel, &TrialOptions::default(), 3, true, 2);
     assert!(
         by_default.trials.iter().any(|t| t
             .outcome
             .pairs
             .iter()
-            .any(|p| later_initiator(p.control_id.as_str(), t.period))),
+            .any(|p| later_initiator(p.control_id, t.period))),
         "by default a later initiator is a control"
     );
     let options = TrialOptions {
@@ -595,9 +599,9 @@ fn initiators_as_earlier_controls_option() {
     for trial in &outcome.trials {
         for pair in &trial.outcome.pairs {
             assert!(
-                !later_initiator(pair.control_id.as_str(), trial.period),
+                !later_initiator(pair.control_id, trial.period),
                 "{} controls in trial {} and initiates later",
-                pair.control_id.as_str(),
+                pair.control_id,
                 trial.period
             );
         }

@@ -177,17 +177,14 @@ fn subclasses_and_weights_match_matchit() {
             let one_based: Vec<Option<usize>> = r_subclass.clone();
             assert_eq!(by_first_row, one_based, "{label}: MatchIt numbering");
 
-            let weights: HashMap<String, f64> = {
+            let weights: HashMap<u32, f64> = {
                 let (ids, values) = got
                     .weights_sorted(estimand_of(&run.estimand))
                     .expect("weights");
-                ids.into_iter().map(str::to_owned).zip(values).collect()
+                ids.into_iter().zip(values).collect()
             };
-            let assigned: HashMap<String, usize> = got
-                .assignments()
-                .map(|(id, subclass)| (id.to_owned(), subclass))
-                .collect();
-            let dropped: Vec<String> = got.dropped_ids().into_iter().map(str::to_owned).collect();
+            let assigned: HashMap<u32, usize> = got.assignments().collect();
+            let dropped: Vec<u32> = got.dropped_ids();
             let unscaled: Vec<Option<f64>> =
                 (0..n).map(|idx| weights.get(&id(idx)).copied()).collect();
             let scaled = rescaled(&data.treat, &unscaled);

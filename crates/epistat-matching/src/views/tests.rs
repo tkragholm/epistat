@@ -27,7 +27,8 @@ fn the_rows_of_a_view_equal_base_records_of_the_same_values() {
         .expect("a valid view");
     let birth = date(1970, 1, 1);
     for (row, record) in data.cohort().rows().enumerate() {
-        let mut base = BaseRecord::new(ids[row], birth);
+        assert_eq!(data.cohort().label(record.id()), Some(ids[row]));
+        let mut base = BaseRecord::new(record.id(), birth);
         if let Some(value) = x[row] {
             base = base.with_numeric("x", value);
         }
@@ -61,7 +62,7 @@ fn the_rows_of_a_view_equal_base_records_of_the_same_values() {
         .expect("a valid cohort");
     let day = |days: Option<i64>| days.map(|days| Day::from_unix_days(days).expect("a day"));
     for (row, record) in cohort.cohort().risk_set_rows().iter().enumerate() {
-        assert_eq!(record.id(), ids[row]);
+        assert_eq!(cohort.cohort().label(record.id()), Some(ids[row]));
         assert_eq!(Some(record.birth_date()), day(Some(birth[row])));
         assert_eq!(record.event_date(), day(index[row]));
         assert_eq!(record.death_date(), day(death[row]));
@@ -75,8 +76,8 @@ fn the_rows_of_a_view_equal_base_records_of_the_same_values() {
     assert!(!cohort.has_residence());
 }
 
-/// The order of a view's rows, from the codes of its ids, is the order the
-/// engine finds by comparing string ids, and numeric for integer ids.
+/// The order of a view's rows, from the codes of its ids, is the text order
+/// of the ids, for integer ids too: 10, 100, 9.
 #[test]
 fn the_order_from_the_codes_of_string_ids_is_the_engines() {
     let mut state = 7_u64;
@@ -93,7 +94,20 @@ fn the_order_from_the_codes_of_string_ids_is_the_engines() {
         .build()
         .expect("distinct ids");
     let birth = date(1970, 1, 1);
-    let records: Vec<BaseRecord> = ids.iter().map(|id| BaseRecord::new(id, birth)).collect();
+    let mut by_text: Vec<usize> = (0..ids.len()).collect();
+    by_text.sort_by(|&a, &b| ids[a].cmp(&ids[b]));
+    let by_id: Vec<usize> = data
+        .id_order()
+        .by_id()
+        .iter()
+        .map(|&idx| idx as usize)
+        .collect();
+    assert_eq!(by_id, by_text);
+    let records: Vec<BaseRecord> = data
+        .cohort()
+        .rows()
+        .map(|row| BaseRecord::new(row.id(), birth))
+        .collect();
     let engine = IdOrder::of(&records).expect("fits");
     assert_eq!(data.id_order().by_id(), engine.by_id());
     for idx in 0..ids.len() {
@@ -105,12 +119,10 @@ fn the_order_from_the_codes_of_string_ids_is_the_engines() {
     let data = TreatmentData::builder(&numbers, &[true, false, false])
         .build()
         .expect("distinct ids");
-    assert_eq!(data.id_order().by_id(), &[1, 0, 2]);
-    let text: Vec<BaseRecord> = numbers
-        .iter()
-        .map(|id| BaseRecord::new(id.to_string(), birth))
-        .collect();
-    assert_eq!(IdOrder::of(&text).expect("fits").by_id(), &[0, 2, 1]);
+    assert_eq!(data.id_order().by_id(), &[0, 2, 1]);
+    let codes: Vec<u32> = data.cohort().rows().map(|row| row.id()).collect();
+    assert_eq!(codes, [0, 2, 1]);
+    assert_eq!(data.cohort().label(2), Some("9"));
 }
 
 #[test]

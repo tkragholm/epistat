@@ -28,8 +28,11 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Seed;
@@ -100,7 +103,7 @@ fn day(days: i64) -> Day {
 fn records(people: &People) -> Vec<Rec> {
     (0..people.id.len())
         .map(|i| {
-            let mut base = BaseRecord::new(people.id[i].clone(), day(people.birth[i]));
+            let mut base = BaseRecord::new(code(&people.id[i]), day(people.birth[i]));
             base.strata.insert("sex".into(), people.sex[i].clone());
             base.strata.insert("area".into(), people.area[i].clone());
             base = base.with_entry_date(day(people.entry[i]));
@@ -110,7 +113,7 @@ fn records(people: &People) -> Vec<Rec> {
             if let Some(d) = people.emigration[i] {
                 base = base.with_emigration_date(day(d));
             }
-            let record = BalanceRecord::new(base.id.clone(), base.birth_date);
+            let record = BalanceRecord::new(base.id, base.birth_date);
             RoleTransitionRecord::from_record(
                 BalanceRecord {
                     core: base,
@@ -164,9 +167,9 @@ fn run(
 fn by_exposed(sets: &ExposureDensityOutcome) -> BTreeMap<String, Vec<String>> {
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for control in &sets.controls {
-        map.entry(control.exposed_id.clone())
+        map.entry(codes::label(control.exposed_id))
             .or_default()
-            .push(control.control_id.clone());
+            .push(codes::label(control.control_id));
     }
     map
 }
@@ -227,12 +230,12 @@ fn sets_carry_index_dates_and_later_exposure() {
     assert_ne!(sets.controls.len(), 0);
     let (mut later, mut never) = (0, 0);
     for control in &sets.controls {
-        let exposed = position[control.exposed_id.as_str()];
+        let exposed = position[codes::label(control.exposed_id).as_str()];
         assert_eq!(
             control.index_date,
             day(people.exposure[exposed].expect("exposed"))
         );
-        let own = position[control.control_id.as_str()];
+        let own = position[codes::label(control.control_id).as_str()];
         assert_eq!(control.exposure_date, people.exposure[own].map(day));
         match control.days_to_exposure() {
             Some(days) => {
@@ -244,19 +247,19 @@ fn sets_carry_index_dates_and_later_exposure() {
     }
     assert!(later > 0 && never > 0, "later {later}, never {never}");
 
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
     for control in &sets.controls {
-        *counts.entry(control.exposed_id.as_str()).or_default() += 1;
+        *counts.entry(control.exposed_id).or_default() += 1;
     }
     assert_eq!(sets.exposed.len(), counts.len());
     for window in sets.exposed.windows(2) {
         assert!((window[0].index_date, &window[0].id) < (window[1].index_date, &window[1].id));
     }
     for person in &sets.exposed {
-        assert_eq!(person.n_controls, counts[person.id.as_str()]);
+        assert_eq!(person.n_controls, counts[&person.id]);
         assert_eq!(
             person.index_date,
-            day(people.exposure[position[person.id.as_str()]].expect("exposed"))
+            day(people.exposure[position[codes::label(person.id).as_str()]].expect("exposed"))
         );
     }
 }
@@ -271,14 +274,14 @@ fn controls_are_exposed_later_and_reused_with_replacement() {
     let recs = records(&reference.people);
     assert!(reference.heaven_k3_controls_in_several_sets > 0);
     assert!(reference.heaven_k3_future_cases_as_controls > 0);
-    let cases: BTreeSet<&String> = reference.cases.iter().collect();
+    let cases: BTreeSet<u32> = reference.cases.iter().map(|id| code(id)).collect();
 
     let with = run(&reference, &recs, 3, true, 11);
-    let exposed_ids: BTreeSet<&String> = with.exposed.iter().map(|p| &p.id).collect();
-    let mut uses: HashMap<&str, usize> = HashMap::new();
+    let exposed_ids: BTreeSet<u32> = with.exposed.iter().map(|p| p.id).collect();
+    let mut uses: HashMap<u32, usize> = HashMap::new();
     let mut future_cases = 0;
     for control in &with.controls {
-        *uses.entry(control.control_id.as_str()).or_default() += 1;
+        *uses.entry(control.control_id).or_default() += 1;
         if cases.contains(&control.control_id) {
             future_cases += 1;
             assert!(exposed_ids.contains(&control.control_id));
@@ -288,9 +291,9 @@ fn controls_are_exposed_later_and_reused_with_replacement() {
     assert!(future_cases > 0);
 
     let without = run(&reference, &recs, 3, false, 11);
-    let mut uses: HashMap<&str, usize> = HashMap::new();
+    let mut uses: HashMap<u32, usize> = HashMap::new();
     for control in &without.controls {
-        *uses.entry(control.control_id.as_str()).or_default() += 1;
+        *uses.entry(control.control_id).or_default() += 1;
     }
     assert!(uses.values().all(|n| *n == 1));
     assert!(

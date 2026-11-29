@@ -3,8 +3,9 @@
 //!
 //! A view takes the caller's columns ([`Col`]) by name, each once, and checks
 //! them when it is built. Ids and categories are any [`Label`]; the ids are
-//! coded once with `epistat_core::Codes`, so the rows are ordered by id as a
-//! sort of the labels orders them. Dates name their epoch
+//! coded once, in the text order of the labels, so the rows are ordered by
+//! id as a sort of the ids' text orders them: `"10"` before `"9"`, for
+//! integer ids as for strings. Dates name their epoch
 //! ([`DateCol::unix_days`], [`DateCol::sas_days`], [`DateCol::dates`]). Inside, a view holds the engine's
 //! columnar [`Cohort`] and the order of its ids, which the matchers read.
 //!
@@ -130,7 +131,9 @@ impl Columns {
     fn id(&self, row: usize) -> String {
         self.cohort
             .row(row)
-            .map_or_else(String::new, |record| record.id().to_string())
+            .and_then(|record| self.cohort.label(record.id()))
+            .unwrap_or_default()
+            .to_string()
     }
 }
 
@@ -147,7 +150,7 @@ struct Pending {
 }
 
 impl Pending {
-    /// The ids, coded once in the sorted order of the labels.
+    /// The ids, coded once in the text order of the labels.
     fn new<L: Label>(ids: &[L]) -> Self {
         let mut pending = Self {
             ids: Vec::new(),
@@ -307,7 +310,8 @@ impl Pending {
     }
 }
 
-/// The text of each id and its rank in the sorted order of the labels.
+/// The text of each id and its code, its position in the text order of the
+/// labels.
 ///
 /// # Errors
 ///
@@ -335,8 +339,9 @@ fn code_ids<L: Label>(ids: &[L]) -> Result<(Vec<String>, Vec<u32>), Error> {
         }
     }
     distinct_text("ids", codes.labels())?;
-    let text = ids.iter().map(ToString::to_string).collect();
-    Ok((text, codes.into_parts().0))
+    let text: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    let by_text = Codes::from_labels(&text)?;
+    Ok((text, by_text.into_parts().0))
 }
 
 /// Refuses two distinct labels that print alike, which the engine, reading

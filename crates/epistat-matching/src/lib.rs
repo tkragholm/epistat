@@ -274,7 +274,7 @@ macro_rules! impl_with_distance_config {
 /// }
 ///
 /// let birth = Day::from_civil(2010, 1, 1).unwrap();
-/// let mut base = BaseRecord::new("p1", birth);
+/// let mut base = BaseRecord::new(0, birth);
 /// base.strata.insert("sex".into(), "F".into());
 /// let person = Person { base, exposed: true };
 /// assert_eq!(person.stratum("sex"), Some("F"));
@@ -296,7 +296,7 @@ macro_rules! delegate_matching_record {
 #[macro_export]
 macro_rules! delegate_matching_methods {
     ($this:ident, $target:expr) => {
-        fn id(&$this) -> &str {
+        fn id(&$this) -> u32 {
             $target.id()
         }
         fn birth_date(&$this) -> $crate::Day {
@@ -437,7 +437,7 @@ mod views;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod test_utils;
 #[cfg(any(test, feature = "test-utils"))]
-pub use test_utils::{date, record, test_outcome};
+pub use test_utils::{code, date, label, numbered, record, test_outcome};
 
 pub use cohort::{Cohort, CohortBuilder, CohortRow};
 pub use constraints::CaliperMissing;
@@ -551,7 +551,8 @@ pub use spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
 // errors keep their crate's name.
 pub use epistat_causal::Error as CausalError;
 pub use epistat_core::{
-    Bootstrap, CaseWeights, Classify, ErrorKind, Estimand, InputError, Interval, Level, Panel, Seed,
+    Bootstrap, CaseWeights, Classify, Codes, ErrorKind, Estimand, InputError, Interval, Level,
+    Panel, Seed,
 };
 pub use epistat_epi::Error as EpiError;
 pub use epistat_glm::{Error as GlmError, Multinom};

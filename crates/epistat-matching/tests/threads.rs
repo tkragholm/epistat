@@ -14,6 +14,8 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 mod common;
 
 #[path = "common/trial_panel.rs"]
@@ -98,22 +100,22 @@ impl Digest {
 
     /// The weights of one group, in the order of the ids, as the set gives
     /// them.
-    fn weight_group<'a>(&mut self, values: impl Iterator<Item = (&'a str, f64)>) {
+    fn weight_group(&mut self, values: impl Iterator<Item = (u32, f64)>) {
         let entries: Vec<_> = values.collect();
         self.int(entries.len());
         for (key, value) in entries {
-            self.text(key);
+            self.int(key as usize);
             self.float(value);
         }
     }
 
     /// Folds the values of a column by id, sorted by id.
-    fn columns(&mut self, ids: &[String], values: &[f64]) {
+    fn columns(&mut self, ids: &[u32], values: &[f64]) {
         let mut entries: Vec<_> = ids.iter().zip(values).collect();
         entries.sort_by(|a, b| a.0.cmp(b.0));
         self.int(entries.len());
         for (key, value) in entries {
-            self.text(key);
+            self.int(*key as usize);
             self.float(*value);
         }
     }
@@ -189,7 +191,7 @@ fn balance_inputs(
         };
         let missing_income = rng.below(40) == 0;
         let mut record = BalanceRecord::builder(
-            format!("{prefix}{i:06}"),
+            codes::numbered(prefix.as_bytes()[0], i),
             date(i64::try_from(rng.below(900)).unwrap()),
         )
         .numeric("age", age)
@@ -500,7 +502,7 @@ fn run_with_balance_and_balance_reports() {
     let mut supplemental = SupplementalBalanceCovariates::default();
     for (i, r) in cases.iter().enumerate() {
         supplemental.cases.insert(
-            r.core.id.clone(),
+            r.core.id,
             HashMap::from([(
                 "score".to_string(),
                 CovariateValue::Numeric(i as f64 % 17.0),
@@ -509,7 +511,7 @@ fn run_with_balance_and_balance_reports() {
     }
     for (i, r) in controls.iter().enumerate() {
         supplemental.controls.insert(
-            r.core.id.clone(),
+            r.core.id,
             HashMap::from([
                 (
                     "score".to_string(),
@@ -610,7 +612,7 @@ fn transition_run_with_balance() {
     let balance: Vec<BalanceRecord> = people
         .iter()
         .map(|p| {
-            BalanceRecord::builder(p.id.clone(), p.birth)
+            BalanceRecord::builder(p.code, p.birth)
                 .numeric("parent_year", p.parent_year)
                 .categorical("municipality", Some(p.municipality.clone()))
                 .build()
@@ -933,7 +935,7 @@ fn mahalanobis_preparation_and_matching() {
                 let mut vectors: Vec<_> = vector_map.iter().collect();
                 vectors.sort_by(|a, b| a.0.cmp(b.0));
                 for (id, vector) in vectors {
-                    d.text(id);
+                    d.int(*id as usize);
                     for v in vector {
                         d.float(*v);
                     }
@@ -984,7 +986,7 @@ fn euclidean_preparation_and_matching() {
             let mut vectors: Vec<_> = vector_map.iter().collect();
             vectors.sort_by(|a, b| a.0.cmp(b.0));
             for (id, vector) in vectors {
-                d.text(id);
+                d.int(*id as usize);
                 for v in vector {
                     d.float(*v);
                 }
@@ -1025,12 +1027,12 @@ fn subclassification() {
         None,
     )
     .unwrap();
-    let scores: HashMap<String, f64> = prepared
+    let scores: HashMap<u32, f64> = prepared
         .estimate
         .ids
         .iter()
         .zip(&prepared.estimate.probabilities)
-        .map(|(k, v)| (k.clone(), *v))
+        .map(|(k, v)| (*k, *v))
         .collect();
     assert_same_on_pools(&POOLS, || {
         let mut d = Digest::default();
@@ -1123,14 +1125,14 @@ fn nearest_matching_in_every_order() {
     use rapidhash::RapidHashMap;
     let (mut anchors, mut candidates) = base_pair(300, 1_200, 21);
     let mut rng = common::Lcg::new(77);
-    let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
-    let mut vectors: RapidHashMap<String, Vec<f64>> = RapidHashMap::default();
+    let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
+    let mut vectors: RapidHashMap<u32, Vec<f64>> = RapidHashMap::default();
     for record in anchors.iter_mut().chain(candidates.iter_mut()) {
         // Scores on a grid, so that many candidates share a distance.
         let score = rng.below(400) as f64 / 400.0;
-        scores.insert(record.id.clone(), score);
+        scores.insert(record.id, score);
         vectors.insert(
-            record.id.clone(),
+            record.id,
             vec![
                 score + rng.below(100) as f64 / 500.0,
                 rng.below(1000) as f64 / 100.0,
@@ -1331,8 +1333,8 @@ fn nearest_matching_on_a_distance_matrix() {
         }
     }
     let matrix = PairDistanceMatrix::new(
-        anchors.iter().map(|r| r.core.id.clone()).collect(),
-        candidates.iter().map(|r| r.core.id.clone()).collect(),
+        anchors.iter().map(|r| r.core.id).collect(),
+        candidates.iter().map(|r| r.core.id).collect(),
         values,
     )
     .unwrap();
@@ -1381,13 +1383,13 @@ fn generalised_full_matching() {
     let birth = Day::from_civil(2000, 1, 1).unwrap();
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
-    let mut coordinates: HashMap<String, Vec<f64>> = HashMap::new();
+    let mut coordinates: HashMap<u32, Vec<f64>> = HashMap::new();
     for row in 0..3_000_usize {
-        let mut record = BaseRecord::new(format!("r{row}"), birth);
+        let mut record = BaseRecord::new(codes::numbered(b'r', row), birth);
         record
             .strata
             .insert("sex".into(), ["f", "m"][row % 2].into());
-        coordinates.insert(record.id().to_string(), vec![next(), next()]);
+        coordinates.insert(record.id(), vec![next(), next()]);
         if next() < 0.35 {
             anchors.push(record);
         } else {
@@ -1427,7 +1429,7 @@ fn generalised_full_matching() {
             let out = quick_match_subclasses(
                 &anchors,
                 &candidates,
-                |record: &BaseRecord| coordinates.get(record.id()).map(Vec::as_slice),
+                |record: &BaseRecord| coordinates.get(&record.id()).map(Vec::as_slice),
                 2,
                 &["sex"],
                 &QuickMatchOptions {
@@ -1464,14 +1466,14 @@ fn optimal_and_full_matching() {
     let birth = date(0);
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
-    let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
+    let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
     for (rows, prefix, count, shift) in [
         (&mut anchors, "a", 400, 0.2),
         (&mut candidates, "c", 1_200, 0.0),
     ] {
         for index in 0..count {
-            let id = format!("{prefix}{index}");
-            let mut record = BaseRecord::new(id.clone(), birth);
+            let id = codes::numbered(prefix.as_bytes()[0], index);
+            let mut record = BaseRecord::new(id, birth);
             record
                 .strata
                 .insert("g".to_string(), (draw() * 8.0).floor().to_string());
@@ -1529,14 +1531,14 @@ fn fine_balance_matching() {
     let birth = date(0);
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
-    let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
+    let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
     for (rows, prefix, count, shift) in [
         (&mut anchors, "a", 300, 0.2),
         (&mut candidates, "c", 1_000, 0.0),
     ] {
         for index in 0..count {
-            let id = format!("{prefix}{index}");
-            let mut record = BaseRecord::new(id.clone(), birth);
+            let id = codes::numbered(prefix.as_bytes()[0], index);
+            let mut record = BaseRecord::new(id, birth);
             let coarse = (draw() * 3.0).floor();
             let fine = coarse * 2.0 + (draw() * 2.0).floor();
             record

@@ -7,6 +7,10 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::Error;
@@ -25,7 +29,7 @@ fn day(day: i64) -> Day {
 
 fn units() -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
     let record = |id: &str, birth: i64, x: f64| {
-        let mut record = BalanceRecord::builder(id, day(birth))
+        let mut record = BalanceRecord::builder(codes::code(id), day(birth))
             .numeric("x", x)
             .build();
         record.core.strata.insert("sex".into(), "1".into());
@@ -61,16 +65,16 @@ fn names(error: &Error, option: &str) {
     );
 }
 
-fn scores(score: impl Fn(&str) -> Option<f64>) -> BTreeMap<String, f64> {
+fn scores(score: impl Fn(&str) -> Option<f64>) -> BTreeMap<u32, f64> {
     let (anchors, candidates) = units();
     anchors
         .iter()
         .chain(&candidates)
-        .filter_map(|record| score(&record.core.id).map(|s| (record.core.id.clone(), s)))
+        .filter_map(|record| score(&codes::label(record.core.id)).map(|s| (record.core.id, s)))
         .collect()
 }
 
-fn nearest_on(scores: BTreeMap<String, f64>) -> MatchSpec {
+fn nearest_on(scores: BTreeMap<u32, f64>) -> MatchSpec {
     MatchSpec {
         method: MatchMethod::Nearest,
         distance: DistanceSpec::Scores {
@@ -235,24 +239,36 @@ fn a_score_that_is_not_finite_is_an_error_naming_the_unit() {
         ("c3", f64::NEG_INFINITY),
     ] {
         let spec = nearest_on(scores(|unit| Some(if unit == id { value } else { 0.5 })));
-        names(&run(&spec).expect_err("non-finite score"), id);
+        names(
+            &run(&spec).expect_err("non-finite score"),
+            &code(id).to_string(),
+        );
         let subclass = MatchSpec {
             method: MatchMethod::Subclass,
             ..spec
         };
-        names(&run(&subclass).expect_err("non-finite score"), id);
+        names(
+            &run(&subclass).expect_err("non-finite score"),
+            &code(id).to_string(),
+        );
     }
 }
 
 #[test]
 fn a_unit_without_a_score_is_an_error_naming_the_unit() {
     let spec = nearest_on(scores(|id| (id != "c1").then_some(0.5)));
-    names(&run(&spec).expect_err("missing score"), "c1");
+    names(
+        &run(&spec).expect_err("missing score"),
+        &code("c1").to_string(),
+    );
     let subclass = MatchSpec {
         method: MatchMethod::Subclass,
         ..spec
     };
-    names(&run(&subclass).expect_err("missing score"), "c1");
+    names(
+        &run(&subclass).expect_err("missing score"),
+        &code("c1").to_string(),
+    );
 }
 
 /// `match_sex` on a key that no case or no control carries is refused, in

@@ -346,7 +346,12 @@ pub(crate) fn view_parts(data: &impl BalanceInput) -> ViewParts {
         ids: view
             .cohort
             .rows()
-            .map(|row| MatchingRecord::id(&row).to_string())
+            .map(|row| {
+                view.cohort
+                    .label(MatchingRecord::id(&row))
+                    .unwrap_or_default()
+                    .to_string()
+            })
             .collect(),
         first: view.first,
         risk_set: view.everyone_second,
@@ -763,7 +768,7 @@ fn check_weights(
     sampling: Option<&[f64]>,
 ) -> Result<(), Error> {
     let bad = |weight: f64| !weight.is_finite() || weight < 0.0;
-    let mut found: Vec<(&str, f64)> = first
+    let mut found: Vec<(u32, f64)> = first
         .iter()
         .chain(second)
         .chain(sampling.into_iter().flatten())
@@ -771,12 +776,9 @@ fn check_weights(
         .filter(|(_, weight)| bad(**weight))
         .map(|(at, weight)| (rows[at % rows.len()].id(), *weight))
         .collect();
-    found.sort_by(|left, right| left.0.cmp(right.0));
+    found.sort_by_key(|found| found.0);
     match found.first() {
-        Some((id, weight)) => Err(Error::InvalidWeight {
-            id: (*id).to_string(),
-            weight: *weight,
-        }),
+        Some(&(id, weight)) => Err(Error::InvalidWeight { id, weight }),
         None => Ok(()),
     }
 }

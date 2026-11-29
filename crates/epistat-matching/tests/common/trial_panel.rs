@@ -99,7 +99,7 @@ impl<R: MatchingRecord> PanelRows<R> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpandedRow {
     pub trial_period: i64,
-    pub id: String,
+    pub id: u32,
     pub follow_up_time: i64,
     pub assigned: bool,
     pub treatment: Option<bool>,
@@ -116,7 +116,7 @@ pub fn expand_trials<R: MatchingRecord + Clone>(
     Ok((0..columns.len())
         .map(|i| ExpandedRow {
             trial_period: columns.trial_period[i],
-            id: people[columns.unit[i] as usize].record.id().to_string(),
+            id: people[columns.unit[i] as usize].record.id(),
             follow_up_time: columns.follow_up_time[i],
             assigned: columns.assigned[i],
             treatment: columns.treatment[i],

@@ -3,7 +3,7 @@ use epistat_matching::MatchJob;
 
 fn main() {
     let anchors = vec![epistat_matching::BaseRecord::new(
-        "a",
+        0,
         Day::from_civil(2010, 1, 1).expect("valid date"),
     )];
     let candidates = anchors.clone();

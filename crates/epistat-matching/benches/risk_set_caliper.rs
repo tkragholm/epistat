@@ -25,19 +25,19 @@ use std::hash::{Hash, Hasher};
 use std::time::Instant;
 
 struct Own<'a> {
-    until: &'a HashMap<String, Day>,
+    until: &'a HashMap<u32, Day>,
 }
 
 impl RiskSetPolicy<Rec> for Own<'_> {
     fn is_control_at_risk(&self, case: &Rec, control: &Rec, date: Day) -> bool {
         self.until
-            .get(control.id())
+            .get(&control.id())
             .is_none_or(|until| *until > date)
             && DefaultRiskSetPolicy.is_control_at_risk(case, control, date)
     }
 
     fn control_at_risk_span(&self, control: &Rec) -> Option<AtRiskSpan> {
-        Some(AtRiskSpan::of_default_rule(control).ending_by(self.until.get(control.id()).copied()))
+        Some(AtRiskSpan::of_default_rule(control).ending_by(self.until.get(&control.id()).copied()))
     }
 }
 
@@ -55,12 +55,12 @@ fn main() {
     let municipalities = env("MUNICIPALITIES", 98) as u64;
     let people = common::cohort(n, 50, municipalities, 2026);
     let cohort = common::records(&people, common::Level::Municipality, false, true);
-    let until: HashMap<String, Day> = people
+    let until: HashMap<u32, Day> = people
         .iter()
-        .filter_map(|p| p.eligible_until.map(|d| (p.id.clone(), d)))
+        .filter_map(|p| p.eligible_until.map(|d| (p.code, d)))
         .collect();
     let mut rng = Lcg::new(11);
-    let spells: HashMap<String, Vec<ResidenceSpell>> = people
+    let spells: HashMap<u32, Vec<ResidenceSpell>> = people
         .iter()
         .filter_map(|p: &Person| {
             if rng.below(10) >= 3 {
@@ -74,7 +74,7 @@ fn main() {
                 .checked_add_days(i64::try_from(30 + rng.below(600)).expect("a day count"))
                 .expect("a day in range");
             Some((
-                p.id.clone(),
+                p.code,
                 vec![
                     ResidenceSpell {
                         from: None,
@@ -103,7 +103,7 @@ fn main() {
             .with_age_limit(AgeLimitYears::new(6).expect("age limit"))
             .with_exact_matches(["sex", "municipality"])
             .with_alive_check()
-            .with_resident_spells(|r: &Rec| spells.get(r.id()).map(Vec::as_slice))
+            .with_resident_spells(|r: &Rec| spells.get(&r.id()).map(Vec::as_slice))
             .with_constraints(vec![
                 caliper_on_field::<Rec>("parent_year", 5.0).on_missing(CaliperMissing::Refuse),
             ])

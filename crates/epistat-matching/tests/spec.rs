@@ -19,7 +19,10 @@
     reason = "the hashes are pasted as the test prints them"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 mod common;
+use codes::code;
 
 use common::{Level, Person, cohort, records};
 use epistat_core::Estimand;
@@ -65,7 +68,7 @@ fn fnv(text: &str) -> u64 {
     hash
 }
 
-fn hashes(outcome: &MatchOutcome) -> (u64, u64) {
+fn hashes(outcome: &MatchOutcome, labels: &[String]) -> (u64, u64) {
     let unit =
         match_weights_from_pairs(&outcome.pairs, MatchWeightMethod::CaseUnitControlFractional)
             .to_table();
@@ -73,10 +76,11 @@ fn hashes(outcome: &MatchOutcome) -> (u64, u64) {
         pair_weights_from_pairs(&outcome.pairs, MatchWeightMethod::CaseUnitControlFractional)
             .to_table();
     (
-        fnv(&common::golden_debug(outcome)),
+        fnv(&common::golden_debug(outcome, labels)),
         fnv(&common::golden_weights_debug(
             &format!("{unit:?}"),
             &format!("{pair:?}"),
+            labels,
         )),
     )
 }
@@ -94,7 +98,7 @@ fn standard_inputs(seed: u64) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for p in &people {
-        let mut r = BaseRecord::new(&p.id, p.birth);
+        let mut r = BaseRecord::new(p.code, p.birth);
         r.strata.insert("sex".to_string(), p.sex.to_string());
         r.strata
             .insert("municipality".to_string(), p.municipality.clone());
@@ -174,7 +178,10 @@ fn spec_reproduces_golden_standard_without_replacement_with_fallback() {
         .run()
         .expect("a valid job");
     same(&by_spec, &by_hand);
-    assert_eq!(hashes(&by_spec), (0x1520dffbb17aef3e, 0x08198f3ecb4ed043));
+    assert_eq!(
+        hashes(&by_spec, &common::labels(&cohort(5_000, 200, 8, 18))),
+        (0x1520dffbb17aef3e, 0x08198f3ecb4ed043)
+    );
 }
 
 #[test]
@@ -189,7 +196,10 @@ fn spec_reproduces_golden_standard_with_replacement() {
         ..MatchSpec::default()
     };
     let by_spec = run_pairs(&spec, &anchors, &candidates);
-    assert_eq!(hashes(&by_spec), (0xc088ea6cbef91878, 0x74d78bbc0371530c));
+    assert_eq!(
+        hashes(&by_spec, &common::labels(&cohort(5_000, 200, 8, 19))),
+        (0xc088ea6cbef91878, 0x74d78bbc0371530c)
+    );
 }
 
 #[test]
@@ -204,7 +214,10 @@ fn spec_reproduces_golden_standard_unique_by_key() {
         ..MatchSpec::default()
     };
     let by_spec = run_pairs(&spec, &anchors, &candidates);
-    assert_eq!(hashes(&by_spec), (0x0182c20be256ce19, 0x4a4e53faf807cda6));
+    assert_eq!(
+        hashes(&by_spec, &common::labels(&cohort(5_000, 200, 8, 20))),
+        (0x0182c20be256ce19, 0x4a4e53faf807cda6)
+    );
 }
 
 #[test]
@@ -218,7 +231,10 @@ fn spec_reproduces_golden_lowest_index() {
         ..MatchSpec::default()
     };
     let by_spec = run_pairs(&spec, &anchors, &candidates);
-    assert_eq!(hashes(&by_spec), (0xd72f85f8c74df990, 0x1a8b1221f7c395a3));
+    assert_eq!(
+        hashes(&by_spec, &common::labels(&cohort(5_000, 200, 8, 21))),
+        (0xd72f85f8c74df990, 0x1a8b1221f7c395a3)
+    );
 }
 
 #[test]
@@ -256,7 +272,10 @@ fn spec_reproduces_golden_risk_set_nearest_birth_date() {
         .run()
         .expect("a valid job");
     same(&outcome, &by_hand);
-    assert_eq!(hashes(&outcome), (0x2c4ad6fd67c312f7, 0x585c1833c1e022cf));
+    assert_eq!(
+        hashes(&outcome, &common::labels(&people)),
+        (0x2c4ad6fd67c312f7, 0x585c1833c1e022cf)
+    );
 }
 
 #[test]
@@ -284,7 +303,10 @@ fn spec_reproduces_golden_risk_set_unique_by_family() {
     let SpecOutput::Pairs { outcome, .. } = output else {
         panic!("expected pairs");
     };
-    assert_eq!(hashes(&outcome), (0x2bbae3fb40e82c17, 0x790c1ec42bf6ecb7));
+    assert_eq!(
+        hashes(&outcome, &common::labels(&people)),
+        (0x2bbae3fb40e82c17, 0x790c1ec42bf6ecb7)
+    );
 }
 
 #[test]
@@ -860,7 +882,7 @@ fn a_spec_round_trips_through_json() {
                 standardize: true,
             },
             scale: ScaleSpec::Linear,
-            sampling_weights: Some(BTreeMap::from([("a".to_string(), 1.5)])),
+            sampling_weights: Some(BTreeMap::from([(code("a"), 1.5)])),
             caliper: Some(0.1),
         },
         calipers: BTreeMap::from([("age".to_string(), 2.0)]),
@@ -1324,7 +1346,7 @@ fn spec_nearest_on_a_distance_matrix_matches_the_typed_job() {
                 .collect()
         })
         .collect();
-    let ids = |records: &[BalanceRecord]| records.iter().map(|r| r.core.id.clone()).collect();
+    let ids = |records: &[BalanceRecord]| records.iter().map(|r| r.core.id).collect();
     let spec = MatchSpec {
         method: MatchMethod::Nearest,
         distance: DistanceSpec::Matrix {
@@ -1428,8 +1450,8 @@ fn invalid_cem_and_matrix_specs_are_errors_that_name_the_option() {
     let ragged = MatchSpec {
         method: MatchMethod::Nearest,
         distance: DistanceSpec::Matrix {
-            case_ids: vec!["a".into()],
-            control_ids: vec!["x".into(), "y".into()],
+            case_ids: vec![code("a")],
+            control_ids: vec![code("x"), code("y")],
             values: vec![vec![Some(1.0)]],
             caliper: None,
         },
@@ -1440,8 +1462,8 @@ fn invalid_cem_and_matrix_specs_are_errors_that_name_the_option() {
     let scored = MatchSpec {
         method: MatchMethod::Nearest,
         distance: DistanceSpec::Matrix {
-            case_ids: vec!["a".into()],
-            control_ids: vec!["x".into()],
+            case_ids: vec![code("a")],
+            control_ids: vec![code("x")],
             values: vec![vec![Some(1.0)]],
             caliper: None,
         },
@@ -1462,8 +1484,8 @@ fn cem_and_matrix_specs_round_trip_through_json() {
         r#"{"method": "cem", "cem": {"variables": [
               {"kind": "numeric", "name": "age", "binning": {"kind": "quantiles", "n": 4}},
               {"kind": "categorical", "name": "region", "groups": [["r0", "r1"]]}],
-            "k2k": {"distance": {"kind": "matrix", "case_ids": ["a"],
-                                 "control_ids": ["x"], "values": [[null]]},
+            "k2k": {"distance": {"kind": "matrix", "case_ids": [0],
+                                 "control_ids": [1], "values": [[null]]},
                     "m_order": "farthest"}}}"#,
     )
     .unwrap();
@@ -1640,8 +1662,8 @@ fn spec_nearest_with_a_variable_ratio_matches_the_typed_job() {
     let counts: std::collections::BTreeSet<usize> = by_spec
         .pairs
         .iter()
-        .fold(BTreeMap::<&str, usize>::new(), |mut counts, pair| {
-            *counts.entry(pair.case_id.as_str()).or_default() += 1;
+        .fold(BTreeMap::<u32, usize>::new(), |mut counts, pair| {
+            *counts.entry(pair.case_id).or_default() += 1;
             counts
         })
         .into_values()
@@ -1772,7 +1794,7 @@ fn spec_reestimate_matches_estimate_propensity_and_match() {
                     .ids
                     .iter()
                     .zip(&estimate.probabilities)
-                    .map(|(id, value)| (id.clone(), value.to_bits()))
+                    .map(|(id, value)| (*id, value.to_bits()))
                     .collect::<BTreeMap<_, _>>()
             };
             assert_eq!(by_id(&propensity), by_id(&by_hand.propensity));
@@ -2171,17 +2193,17 @@ fn a_risk_set_outcome_has_a_long_form_with_a_role_in_each_pair() {
     let SpecOutput::Pairs { outcome, .. } = output else {
         panic!("expected pairs");
     };
-    let ids: Vec<String> = cohort_records
+    let ids: Vec<u32> = cohort_records
         .iter()
-        .map(|row| row.id().to_string())
+        .map(epistat_matching::MatchingRecord::id)
         .collect();
     let units = Units::without_fixed_roles(ids).expect("unique ids");
     let long = get_matches(&outcome, &units, false).expect("long form of a risk-set match");
 
-    let cases: std::collections::BTreeSet<&str> = outcome
+    let cases: std::collections::BTreeSet<u32> = outcome
         .pairs
         .iter()
-        .map(|pair: &MatchedPair| pair.case_id.as_str())
+        .map(|pair: &MatchedPair| pair.case_id)
         .collect();
     let anchor_rows = long.role.iter().filter(|r| **r == UnitRole::Case).count();
     assert_eq!(anchor_rows, cases.len(), "one pair per case");
@@ -2189,19 +2211,19 @@ fn a_risk_set_outcome_has_a_long_form_with_a_role_in_each_pair() {
     assert_eq!(long.pair_id.last().copied().flatten(), Some(cases.len()));
 
     // A case can be a control in the pairs of earlier cases.
-    let controls: std::collections::BTreeSet<&str> = outcome
+    let controls: std::collections::BTreeSet<u32> = outcome
         .pairs
         .iter()
-        .map(|pair: &MatchedPair| pair.control_id.as_str())
+        .map(|pair: &MatchedPair| pair.control_id)
         .collect();
-    let both: Vec<&str> = cases.intersection(&controls).copied().collect();
+    let both: Vec<u32> = cases.intersection(&controls).copied().collect();
     assert!(!both.is_empty(), "some case is also a control");
-    let person: &str = both.first().expect("one");
+    let person: u32 = *both.first().expect("one");
     let roles_of_person: std::collections::BTreeSet<_> = long
         .id
         .iter()
         .zip(&long.role)
-        .filter(|(id, _)| id.as_str() == person)
+        .filter(|(id, _)| **id == person)
         .map(|(_, role)| format!("{role:?}"))
         .collect();
     assert_eq!(roles_of_person.len(), 2, "both roles for {person}");
@@ -2224,21 +2246,21 @@ fn a_risk_set_outcome_has_a_long_form_with_a_role_in_each_pair() {
         start = end;
     }
     // The controls of each case are the pairs of the outcome, as a set.
-    let mut from_long: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    let mut current = "";
-    for (id, role) in long.id.iter().zip(&long.role) {
+    let mut from_long: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    let mut current = 0;
+    for (&id, role) in long.id.iter().zip(&long.role) {
         if *role == UnitRole::Case {
             current = id;
         } else {
             from_long.entry(current).or_default().push(id);
         }
     }
-    let mut from_outcome: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut from_outcome: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for pair in &outcome.pairs {
         from_outcome
-            .entry(pair.case_id.as_str())
+            .entry(pair.case_id)
             .or_default()
-            .push(pair.control_id.as_str());
+            .push(pair.control_id);
     }
     for controls in from_long.values_mut().chain(from_outcome.values_mut()) {
         controls.sort_unstable();
@@ -2297,10 +2319,10 @@ fn fine_balance_spec_equals_the_typed_call() {
 fn spec_discard_in_risk_set_mode_matches_the_typed_job_with_common_support() {
     let people = cohort(1_500, 100, 10, 14);
     let records = transition_cohort(&people, false);
-    let scores: BTreeMap<String, f64> = records
+    let scores: BTreeMap<u32, f64> = records
         .iter()
         .enumerate()
-        .map(|(i, r)| (r.id().to_string(), ((i * 37) % 101) as f64 / 10.0))
+        .map(|(i, r)| (r.id(), ((i * 37) % 101) as f64 / 10.0))
         .collect();
     let spec = MatchSpec {
         mode: MatchMode::RiskSet,
@@ -2445,14 +2467,14 @@ fn spec_genetic_equals_the_direct_search() {
         None,
     )
     .unwrap();
-    let ids: Vec<&str> = anchors
+    let ids: Vec<u32> = anchors
         .iter()
         .chain(&candidates)
-        .map(|row| row.core.id.as_str())
+        .map(|row| row.core.id)
         .collect();
     let score: Vec<f64> = ids
         .iter()
-        .map(|id| prepared.estimate.distance_score(id).unwrap())
+        .map(|&id| prepared.estimate.distance_score(id).unwrap())
         .collect();
     let age = numeric_column(&anchors, &candidates, "age");
     let income = numeric_column(&anchors, &candidates, "income");
@@ -2484,17 +2506,17 @@ fn spec_genetic_equals_the_direct_search() {
     assert_eq!(search.weights, by_hand.weights);
     assert_eq!(search.matches, by_hand.matches);
     assert_eq!(search.generations, by_hand.generations);
-    let pairs: Vec<(String, String)> = by_hand
+    let pairs: Vec<(u32, u32)> = by_hand
         .matches
         .focal
         .iter()
         .zip(&by_hand.matches.control)
-        .map(|(f, c)| (ids[*f].to_string(), ids[*c].to_string()))
+        .map(|(f, c)| (ids[*f], ids[*c]))
         .collect();
-    let from_spec: Vec<(String, String)> = outcome
+    let from_spec: Vec<(u32, u32)> = outcome
         .pairs
         .iter()
-        .map(|pair| (pair.case_id.clone(), pair.control_id.clone()))
+        .map(|pair| (pair.case_id, pair.control_id))
         .collect();
     assert_eq!(from_spec, pairs);
     assert_eq!(
@@ -2551,7 +2573,7 @@ fn spec_genetic_constraints_hold_in_the_pairs() {
         panic!("expected genetic output");
     };
     assert!(outcome.matched_cases > 0);
-    let find = |id: &str| {
+    let find = |id: u32| {
         anchors
             .iter()
             .chain(&candidates)
@@ -2559,7 +2581,7 @@ fn spec_genetic_constraints_hold_in_the_pairs() {
             .unwrap()
     };
     for pair in &outcome.pairs {
-        let (a, c) = (find(&pair.case_id), find(&pair.control_id));
+        let (a, c) = (find(pair.case_id), find(pair.control_id));
         assert_eq!(a.core.strata["g"], c.core.strata["g"]);
         assert_ne!(a.core.strata["h"], c.core.strata["h"]);
         assert!((a.core.numerics["age"] - c.core.numerics["age"]).abs() <= 6.0);
@@ -2672,10 +2694,10 @@ fn spec_genetic_feeds_effects_and_balance() {
     .unwrap() else {
         panic!("expected genetic output");
     };
-    let ids: Vec<String> = anchors
+    let ids: Vec<u32> = anchors
         .iter()
         .chain(&candidates)
-        .map(|row| row.core.id.clone())
+        .map(|row| row.core.id)
         .collect();
     let treated: Vec<bool> = (0..ids.len()).map(|i| i < anchors.len()).collect();
     let units = Units::new(ids.clone(), treated.clone()).unwrap();
@@ -2807,7 +2829,7 @@ fn spec_cardinality_profile_and_errors() {
         anchors
             .iter()
             .chain(&candidates)
-            .map(|row| (row.core.id.clone(), 1.0))
+            .map(|row| (row.core.id, 1.0))
             .collect(),
     );
     let SpecOutput::Cardinality(found) = run_spec(&profile, input.clone()).unwrap() else {
@@ -2903,7 +2925,7 @@ fn spec_cardinality_profile_and_errors() {
         .enumerate()
     {
         let mut row = BalanceRecord {
-            core: BaseRecord::new(format!("u{i}"), Day::from_civil(2000, 1, 1).unwrap()),
+            core: BaseRecord::new(code(&format!("u{i}")), Day::from_civil(2000, 1, 1).unwrap()),
             covariates: std::collections::HashMap::new(),
         };
         row.covariates

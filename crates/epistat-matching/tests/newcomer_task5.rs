@@ -5,6 +5,9 @@
 //! `"gender"` the gender match refused every control. Both are now refused
 //! or reported, on the door and on the engine.
 
+#[path = "common/codes.rs"]
+mod codes;
+
 use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::risk_set::{self, Options, Pass, Ratio};
@@ -105,7 +108,10 @@ fn records(p: &People, key: &str) -> Vec<RoleTransitionRecord<BaseRecord>> {
     let day = |unix: i64| epoch().checked_add_days(unix).expect("a day in range");
     (0..p.ids.len())
         .map(|i| {
-            let mut base = BaseRecord::new(p.ids[i].clone(), day(p.birth[i]));
+            let mut base = BaseRecord::new(
+                codes::numbered(b'p', p.ids[i][1..].parse::<usize>().expect("a number")),
+                day(p.birth[i]),
+            );
             base.strata.insert(key.to_string(), p.sex[i].to_string());
             RoleTransitionRecord::from_record(base, p.index[i].map(day))
         })

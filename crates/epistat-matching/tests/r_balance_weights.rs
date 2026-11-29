@@ -44,8 +44,11 @@
     reason = "statistics that are exactly zero or one in the reference are compared for equality"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
@@ -162,7 +165,7 @@ fn same_improvement(label: &str, got: Option<f64>, expected: Cell, before_is_zer
 struct Sample {
     cases: Vec<BalanceRecord>,
     controls: Vec<BalanceRecord>,
-    sampling: HashMap<String, f64>,
+    sampling: HashMap<u32, f64>,
     treated: HashMap<String, bool>,
 }
 
@@ -176,7 +179,7 @@ fn sample(data: &HashMap<String, Vec<Value>>, covariates: &[&str]) -> Sample {
     for (i, id) in data["id"].iter().enumerate() {
         let id = id.as_str().unwrap().to_string();
         let treated = data["treat"][i].as_i64() == Some(1);
-        let mut record = BalanceRecord::new(id.clone(), day());
+        let mut record = BalanceRecord::new(code(&id), day());
         for name in covariates {
             let value = match &data[*name][i] {
                 Value::String(text) => CovariateValue::Categorical(text.clone()),
@@ -185,7 +188,7 @@ fn sample(data: &HashMap<String, Vec<Value>>, covariates: &[&str]) -> Sample {
             record.covariates.insert((*name).to_string(), value);
         }
         out.sampling
-            .insert(id.clone(), data["sw"][i].as_f64().unwrap());
+            .insert(code(&id), data["sw"][i].as_f64().unwrap());
         out.treated.insert(id, treated);
         if treated {
             out.cases.push(record);
@@ -209,7 +212,7 @@ fn outcome(pairs: &[(String, String)], estimand: Estimand) -> MatchOutcome {
     MatchOutcome::from_pairs(
         pairs
             .iter()
-            .map(|(treated, control)| MatchedPair::new(treated.clone(), control.clone()))
+            .map(|(treated, control)| MatchedPair::new(code(treated), code(control)))
             .collect(),
         estimand,
     )
@@ -234,11 +237,7 @@ fn pair_weights(fit: &Fit) -> BalanceWeights {
         .collect();
     let derived =
         BalanceWeights::from_outcome(&outcome(&reversed, estimand)).expect("a matched estimand");
-    let owned = |group: &mut dyn Iterator<Item = (&str, f64)>| {
-        group
-            .map(|(id, weight)| (id.to_string(), weight))
-            .collect::<Vec<_>>()
-    };
+    let owned = |group: &mut dyn Iterator<Item = (u32, f64)>| group.collect::<Vec<_>>();
     let matching = UnitWeightSet::new(
         owned(&mut derived.matching.controls()),
         owned(&mut derived.matching.cases()),
@@ -283,7 +282,7 @@ fn weights_for(fit: &Fit, ids: &[String], sample: &Sample, source: Source) -> Ba
             .iter()
             .zip(&fit.weights)
             .filter(|(_, weight)| **weight > 0.0)
-            .map(|(id, weight)| (id.clone(), *weight))
+            .map(|(id, weight)| (code(id), *weight))
             .collect::<HashMap<_, _>>();
         BalanceWeights::from_unit_weights(
             &sample.cases,
@@ -294,7 +293,7 @@ fn weights_for(fit: &Fit, ids: &[String], sample: &Sample, source: Source) -> Ba
         .with_pairs(
             fit.pairs
                 .iter()
-                .map(|(case, control)| MatchedPair::new(case.clone(), control.clone()))
+                .map(|(case, control)| MatchedPair::new(code(case), code(control)))
                 .collect(),
         )
     };
@@ -305,7 +304,7 @@ fn weights_for(fit: &Fit, ids: &[String], sample: &Sample, source: Source) -> Ba
         ids.iter()
             .zip(&fit.discarded)
             .filter(|(_, flag)| **flag)
-            .map(|(id, _)| id.clone()),
+            .map(|(id, _)| code(id)),
     )
 }
 

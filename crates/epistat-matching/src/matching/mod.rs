@@ -95,6 +95,6 @@ pub(crate) use index::CandidateIndex;
 pub(crate) use weights::kish;
 
 pub use engine::CandidatePoolRequest;
+pub(crate) use engine::intern_unique;
 pub use engine::{MatchEngine, finalize_estimand_diagnostics};
-pub(crate) use engine::{id_keys, intern_unique};
 pub use job::MatchJob;

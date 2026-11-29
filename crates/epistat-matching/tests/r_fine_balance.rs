@@ -27,8 +27,11 @@
 //! Exact mode is checked on the runs with no deviation, which it must
 //! reproduce, and on those with deviation, which it must refuse.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 use epistat_core::Day;
 use epistat_matching::Error;
@@ -89,7 +92,7 @@ struct Run {
     designmatch: Option<DesignMatch>,
 }
 
-fn record(id: String, units: &Units, i: usize) -> BaseRecord {
+fn record(id: u32, units: &Units, i: usize) -> BaseRecord {
     let mut record = BaseRecord::new(id, Day::from_civil(2000, 1, 1).expect("date"));
     for (key, values) in [("a", &units.a), ("b", &units.b), ("s", &units.s)] {
         record.strata.insert(key.to_string(), values[i].clone());
@@ -99,17 +102,17 @@ fn record(id: String, units: &Units, i: usize) -> BaseRecord {
 
 fn run_ours(run: &Run, mode: BalanceMode) -> Result<FineBalanceOutcome, Error> {
     let anchors: Vec<BaseRecord> = (0..run.t.a.len())
-        .map(|i| record(format!("t{}", i + 1), &run.t, i))
+        .map(|i| record(code(&format!("t{}", i + 1)), &run.t, i))
         .collect();
     let candidates: Vec<BaseRecord> = (0..run.c.a.len())
-        .map(|i| record(format!("c{}", i + 1), &run.c, i))
+        .map(|i| record(code(&format!("c{}", i + 1)), &run.c, i))
         .collect();
-    let mut vectors: RapidHashMap<String, Vec<f64>> = RapidHashMap::default();
+    let mut vectors: RapidHashMap<u32, Vec<f64>> = RapidHashMap::default();
     for i in 0..anchors.len() {
-        vectors.insert(format!("t{}", i + 1), vec![run.t.x1[i], run.t.x2[i]]);
+        vectors.insert(code(&format!("t{}", i + 1)), vec![run.t.x1[i], run.t.x2[i]]);
     }
     for i in 0..candidates.len() {
-        vectors.insert(format!("c{}", i + 1), vec![run.c.x1[i], run.c.x2[i]]);
+        vectors.insert(code(&format!("c{}", i + 1)), vec![run.c.x1[i], run.c.x2[i]]);
     }
     let width = run
         .caliper
@@ -138,8 +141,8 @@ fn pairs_of(outcome: &MatchOutcome) -> BTreeSet<(usize, usize)> {
         .iter()
         .map(|pair| {
             (
-                pair.case_id[1..].parse().expect("row"),
-                pair.control_id[1..].parse().expect("row"),
+                codes::label(pair.case_id)[1..].parse().expect("row"),
+                codes::label(pair.control_id)[1..].parse().expect("row"),
             )
         })
         .collect()

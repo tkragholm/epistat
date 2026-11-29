@@ -153,7 +153,7 @@ fn in_row_order(
     n: usize,
 ) -> Vec<f64> {
     (0..n)
-        .map(|idx| column[estimate.position(&id(idx)).expect("a unit")])
+        .map(|idx| column[estimate.position(id(idx)).expect("a unit")])
         .collect()
 }
 
@@ -506,7 +506,7 @@ fn equal_sampling_weights_change_nothing_and_bad_settings_are_errors() {
         .iter()
         .zip(&plain.estimate.linear_predictor)
     {
-        let got = weighted.estimate.linear_predictor_of(key).expect("a unit");
+        let got = weighted.estimate.linear_predictor_of(*key).expect("a unit");
         assert!((got - want).abs() <= 3e-7, "{key}: {got} against {want}");
     }
 

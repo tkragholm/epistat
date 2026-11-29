@@ -88,11 +88,14 @@ type WithResidentConstraint<Mode, R, S, G, P> = MatchJob<
 ///
 /// ### Example (Standard)
 /// ```rust
-/// use Day;
-/// use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, Seed};
+/// use epistat_matching::{BaseRecord, BirthDateWindowDays, Codes, Day, MatchJob, MatchRatio, Seed};
 ///
-/// let person = |id: &str, sex: &str, day: u32| {
-///     let mut record = BaseRecord::new(id, Day::from_civil(2010, 1, day).unwrap());
+/// // Records carry the codes of their ids, in the text order of the ids.
+/// let ids = ["case1", "case2", "control1", "control2", "control3"];
+/// let codes = Codes::from_labels(&ids)?;
+/// let person = |id: &str, sex: &str, day: i64| {
+///     let code = codes.code_of(&id).expect("one of the ids");
+///     let mut record = BaseRecord::new(code, Day::from_civil(2010, 1, day).unwrap());
 ///     record.strata.insert("sex".to_string(), sex.to_string());
 ///     record
 /// };
@@ -820,6 +823,7 @@ fn birth_window<R: MatchingRecord>(
 mod tests {
     use super::*;
     use crate::date;
+    use crate::test_utils::code;
     use crate::types::{BaseRecord, EstimandDriftReason};
 
     #[test]
@@ -828,10 +832,10 @@ mod tests {
 
         let records = vec![
             RoleTransitionRecord::from_record(
-                BaseRecord::new("a1", date(2010, 1, 1)),
+                BaseRecord::new(code("a1"), date(2010, 1, 1)),
                 Some(date(2012, 1, 1)),
             ),
-            RoleTransitionRecord::from_record(BaseRecord::new("c1", date(2010, 1, 2)), None),
+            RoleTransitionRecord::from_record(BaseRecord::new(code("c1"), date(2010, 1, 2)), None),
         ];
 
         let result = MatchJob::new_transition(&records, Seed(42))
@@ -851,10 +855,10 @@ mod tests {
 
         let records = vec![
             RoleTransitionRecord::from_record(
-                BaseRecord::new("a1", date(1980, 1, 1)),
+                BaseRecord::new(code("a1"), date(1980, 1, 1)),
                 Some(date(2015, 1, 1)),
             ),
-            RoleTransitionRecord::from_record(BaseRecord::new("c1", date(1980, 1, 2)), None),
+            RoleTransitionRecord::from_record(BaseRecord::new(code("c1"), date(1980, 1, 2)), None),
         ];
         let job = || {
             MatchJob::new_transition(&records, Seed(42))
@@ -876,7 +880,7 @@ mod tests {
         use crate::types::RoleTransitionRecord;
 
         let person = |id: &str, key: &str| {
-            let mut record = BaseRecord::new(id, date(2010, 1, 1));
+            let mut record = BaseRecord::new(code(id), date(2010, 1, 1));
             record.strata.insert(key.to_string(), "F".to_string());
             record
         };
@@ -921,11 +925,11 @@ mod tests {
     #[test]
     fn with_replacement_counts_anchors_without_candidates_as_unmatched() {
         let anchors = vec![
-            BaseRecord::new("a1", date(2010, 1, 1)),
-            BaseRecord::new("a2", date(2010, 1, 1)),
-            BaseRecord::new("a3", date(2015, 1, 1)),
+            BaseRecord::new(code("a1"), date(2010, 1, 1)),
+            BaseRecord::new(code("a2"), date(2010, 1, 1)),
+            BaseRecord::new(code("a3"), date(2015, 1, 1)),
         ];
-        let candidates = vec![BaseRecord::new("c1", date(2010, 1, 2))];
+        let candidates = vec![BaseRecord::new(code("c1"), date(2010, 1, 2))];
 
         for replacement in [false, true] {
             let result = MatchJob::new_standard(&anchors, &candidates, Seed(42))
@@ -948,8 +952,8 @@ mod tests {
 
     #[test]
     fn match_job_runs_standard() {
-        let anchors = vec![BaseRecord::new("a1", date(2010, 1, 1))];
-        let candidates = vec![BaseRecord::new("c1", date(2010, 1, 2))];
+        let anchors = vec![BaseRecord::new(code("a1"), date(2010, 1, 1))];
+        let candidates = vec![BaseRecord::new(code("c1"), date(2010, 1, 2))];
 
         let result = MatchJob::new_standard(&anchors, &candidates, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
@@ -962,13 +966,13 @@ mod tests {
 
     #[test]
     fn match_job_with_gender_match_helper() {
-        let mut a1 = BaseRecord::new("a1", date(2010, 1, 1));
+        let mut a1 = BaseRecord::new(code("a1"), date(2010, 1, 1));
         a1.strata.insert("sex".to_string(), "M".to_string());
 
-        let mut c1_m = BaseRecord::new("c1_m", date(2010, 1, 1));
+        let mut c1_m = BaseRecord::new(code("c1_m"), date(2010, 1, 1));
         c1_m.strata.insert("sex".to_string(), "M".to_string());
 
-        let mut c2_f = BaseRecord::new("c2_f", date(2010, 1, 1));
+        let mut c2_f = BaseRecord::new(code("c2_f"), date(2010, 1, 1));
         c2_f.strata.insert("sex".to_string(), "F".to_string());
 
         let anchors = vec![a1];
@@ -981,22 +985,22 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "c1_m");
+        assert_eq!(result.pairs[0].control_id, code("c1_m"));
     }
 
     #[test]
     fn match_job_with_exact_matches_helper() {
-        let mut a1 = BaseRecord::new("a1", date(2010, 1, 1));
+        let mut a1 = BaseRecord::new(code("a1"), date(2010, 1, 1));
         a1.strata.insert("sex".to_string(), "M".to_string());
         a1.strata.insert("region".to_string(), "A".to_string());
 
-        let mut c1_match = BaseRecord::new("c1_match", date(2010, 1, 1));
+        let mut c1_match = BaseRecord::new(code("c1m"), date(2010, 1, 1));
         c1_match.strata.insert("sex".to_string(), "M".to_string());
         c1_match
             .strata
             .insert("region".to_string(), "A".to_string());
 
-        let mut c2_wrong_region = BaseRecord::new("c2_wrong_region", date(2010, 1, 1));
+        let mut c2_wrong_region = BaseRecord::new(code("c2w"), date(2010, 1, 1));
         c2_wrong_region
             .strata
             .insert("sex".to_string(), "M".to_string());
@@ -1014,7 +1018,7 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "c1_match");
+        assert_eq!(result.pairs[0].control_id, code("c1m"));
     }
 
     #[test]
@@ -1022,15 +1026,15 @@ mod tests {
         use crate::types::RoleTransitionRecord;
 
         let a1 = RoleTransitionRecord::from_record(
-            BaseRecord::new("a1", date(2010, 1, 1)),
+            BaseRecord::new(code("a1"), date(2010, 1, 1)),
             Some(date(2012, 1, 1)),
         );
 
-        let mut c1_dead = BaseRecord::new("c1_dead", date(2010, 1, 1));
+        let mut c1_dead = BaseRecord::new(code("c1d"), date(2010, 1, 1));
         c1_dead.death_date = Some(date(2011, 1, 1)); // dead before index
         let c1_dead = RoleTransitionRecord::from_record(c1_dead, None);
 
-        let mut c2_alive = BaseRecord::new("c2_alive", date(2010, 1, 1));
+        let mut c2_alive = BaseRecord::new(code("c2a"), date(2010, 1, 1));
         c2_alive.death_date = Some(date(2015, 1, 1)); // alive at index
         let c2_alive = RoleTransitionRecord::from_record(c2_alive, None);
 
@@ -1043,7 +1047,7 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "c2_alive");
+        assert_eq!(result.pairs[0].control_id, code("c2a"));
     }
 
     #[test]
@@ -1053,30 +1057,26 @@ mod tests {
         const NOT_RESIDENT: &[ResidenceSpell] = &[];
 
         let a1 = RoleTransitionRecord::from_record(
-            BaseRecord::new("a1", date(2010, 1, 1)),
+            BaseRecord::new(code("a1"), date(2010, 1, 1)),
             Some(date(2012, 1, 1)),
         );
-        let c1_non_resident = RoleTransitionRecord::from_record(
-            BaseRecord::new("c1_non_resident", date(2010, 1, 1)),
-            None,
-        );
-        let c2_resident = RoleTransitionRecord::from_record(
-            BaseRecord::new("c2_resident", date(2010, 1, 1)),
-            None,
-        );
+        let c1_non_resident =
+            RoleTransitionRecord::from_record(BaseRecord::new(code("c1n"), date(2010, 1, 1)), None);
+        let c2_resident =
+            RoleTransitionRecord::from_record(BaseRecord::new(code("c2r"), date(2010, 1, 1)), None);
 
         let records = vec![a1, c1_non_resident, c2_resident];
 
         let result = MatchJob::new_transition(&records, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_resident_spells(|record: &RoleTransitionRecord<BaseRecord>| {
-                (record.record.id != "c2_resident").then_some(NOT_RESIDENT)
+                (record.record.id != code("c2r")).then_some(NOT_RESIDENT)
             })
             .run()
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "c2_resident");
+        assert_eq!(result.pairs[0].control_id, code("c2r"));
     }
 
     #[test]
@@ -1084,18 +1084,17 @@ mod tests {
         use crate::types::RoleTransitionRecord;
 
         let a1 = RoleTransitionRecord::from_record(
-            BaseRecord::new("a1", date(2010, 1, 1)),
+            BaseRecord::new(code("a1"), date(2010, 1, 1)),
             Some(date(2012, 1, 1)),
         );
         // Emigrated before the case index date -> non-resident at index.
         let c1_emigrated = RoleTransitionRecord::from_record(
-            BaseRecord::new("c1_emigrated", date(2010, 1, 1))
-                .with_emigration_date(date(2011, 1, 1)),
+            BaseRecord::new(code("c1e"), date(2010, 1, 1)).with_emigration_date(date(2011, 1, 1)),
             None,
         );
         // Emigrated after the case index date -> still resident at index.
         let c2_resident = RoleTransitionRecord::from_record(
-            BaseRecord::new("c2_resident", date(2010, 1, 1)).with_emigration_date(date(2015, 1, 1)),
+            BaseRecord::new(code("c2r"), date(2010, 1, 1)).with_emigration_date(date(2015, 1, 1)),
             None,
         );
 
@@ -1108,7 +1107,7 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "c2_resident");
+        assert_eq!(result.pairs[0].control_id, code("c2r"));
     }
 
     #[test]
@@ -1116,13 +1115,13 @@ mod tests {
         use crate::types::RoleTransitionRecord;
 
         let a1 = RoleTransitionRecord::from_record(
-            BaseRecord::new("a1", date(2010, 1, 1)),
+            BaseRecord::new(code("a1"), date(2010, 1, 1)),
             Some(date(2012, 1, 1)),
         );
         // Emigration exactly on the case index date: residency is strict (> index),
         // so this control is non-resident and the only candidate is dropped.
         let c_boundary = RoleTransitionRecord::from_record(
-            BaseRecord::new("c_boundary", date(2010, 1, 1)).with_emigration_date(date(2012, 1, 1)),
+            BaseRecord::new(code("c_b"), date(2010, 1, 1)).with_emigration_date(date(2012, 1, 1)),
             None,
         );
 
@@ -1147,7 +1146,7 @@ mod tests {
         father: f64,
     ) -> crate::types::RoleTransitionRecord<BaseRecord> {
         crate::types::RoleTransitionRecord::from_record(
-            BaseRecord::new(id, date(2010, 1, 1))
+            BaseRecord::new(code(id), date(2010, 1, 1))
                 .with_numeric("mother_birth_year", mother)
                 .with_numeric("father_birth_year", father),
             transition,
@@ -1173,7 +1172,7 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "near");
+        assert_eq!(result.pairs[0].control_id, code("near"));
     }
 
     #[test]
@@ -1197,7 +1196,7 @@ mod tests {
         // the assertion would hold whether or not the caliper bound.
         let refused = vec![
             child("case", Some(date(2012, 1, 1)), 1980.0, 1978.0),
-            child("mother_only", None, 1980.0, 1990.0),
+            child("mo", None, 1980.0, 1990.0),
         ];
         let result = MatchJob::new_transition(&refused, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
@@ -1211,7 +1210,7 @@ mod tests {
         // caliper and not something else about the pool.
         let admitted = vec![
             child("case", Some(date(2012, 1, 1)), 1980.0, 1978.0),
-            child("mother_only", None, 1980.0, 1990.0),
+            child("mo", None, 1980.0, 1990.0),
             child("both", None, 1980.0, 1978.0),
         ];
         let result = MatchJob::new_transition(&admitted, Seed(42))
@@ -1220,7 +1219,7 @@ mod tests {
             .run()
             .expect("a valid job");
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "both");
+        assert_eq!(result.pairs[0].control_id, code("both"));
     }
 
     #[test]
@@ -1253,7 +1252,7 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "far");
+        assert_eq!(result.pairs[0].control_id, code("far"));
     }
 
     #[test]
@@ -1271,8 +1270,8 @@ mod tests {
         // proves nothing about `Chained`.
         let records = vec![
             child("case", Some(date(2012, 1, 1)), 1980.0, 1978.0),
-            child("fails_the_earlier_one", None, 1980.0, 1990.0),
-            child("passes_both", None, 1980.0, 1978.0),
+            child("fe", None, 1980.0, 1990.0),
+            child("pb", None, 1980.0, 1978.0),
         ];
 
         let result = MatchJob::new_transition(&records, Seed(42))
@@ -1286,7 +1285,7 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "passes_both");
+        assert_eq!(result.pairs[0].control_id, code("pb"));
     }
 
     #[test]
@@ -1304,14 +1303,14 @@ mod tests {
         case.record
             .strata
             .insert("sex".to_string(), "F".to_string());
-        let mut wrong_sex = child("wrong_sex", None, 1980.0, 1978.0);
+        let mut wrong_sex = child("ws", None, 1980.0, 1978.0);
         wrong_sex
             .record
             .strata
             .insert("sex".to_string(), "M".to_string());
         let mut far = child("far", None, 1996.0, 1978.0);
         far.record.strata.insert("sex".to_string(), "F".to_string());
-        let mut right = child("right", None, 1981.0, 1978.0);
+        let mut right = child("rt", None, 1981.0, 1978.0);
         right
             .record
             .strata
@@ -1332,6 +1331,6 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "right");
+        assert_eq!(result.pairs[0].control_id, code("rt"));
     }
 }

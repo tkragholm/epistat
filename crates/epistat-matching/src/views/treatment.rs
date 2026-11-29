@@ -13,10 +13,10 @@ use crate::role_transition::IdOrder;
 /// One row per unit: an id, whether the unit is treated, and named columns,
 /// as `matchit()` reads a data frame.
 ///
-/// The ids are any [`Label`] and are coded once, in the sorted order of the
-/// labels, so the rows are ordered by id as `str::cmp` orders strings and as
-/// numbers are ordered for integers. A column is entered once, by name; what
-/// it is used for comes from the options of a match.
+/// The ids are any [`Label`] and are coded once, in the text order of the
+/// labels, so the rows are ordered by id as `str::cmp` orders the ids' text,
+/// for integer ids too: `10` comes before `9`. A column is entered once, by
+/// name; what it is used for comes from the options of a match.
 ///
 /// ```
 /// use epistat_matching::{ColumnKind, ExactMissing, TreatmentData};

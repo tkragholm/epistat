@@ -142,8 +142,8 @@ impl PairWeightSet {
                 .pairs
                 .iter()
                 .map(|entry| PairWeightRow {
-                    case_id: entry.pair.case_id.as_str().to_string(),
-                    control_id: entry.pair.control_id.as_str().to_string(),
+                    case_id: entry.pair.case_id,
+                    control_id: entry.pair.control_id,
                     pair_weight: entry.weight,
                 })
                 .collect(),
@@ -156,9 +156,9 @@ impl PairWeightSet {
 #[non_exhaustive]
 pub struct PairWeightRow {
     /// Case-side unit identifier.
-    pub case_id: String,
+    pub case_id: u32,
     /// Control-side unit identifier.
-    pub control_id: String,
+    pub control_id: u32,
     /// Pair-level weight.
     pub pair_weight: f64,
 }
@@ -213,7 +213,7 @@ impl UnitRole {
 #[non_exhaustive]
 pub struct UnitWeightRow {
     /// Unit identifier.
-    pub unit_id: String,
+    pub unit_id: u32,
     /// Case/control role.
     pub role: UnitRole,
     /// Pure matching-derived unit weight.
@@ -248,8 +248,8 @@ impl UnitWeightTable {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct UnitWeightSet {
-    pub(crate) case: BTreeMap<String, f64>,
-    pub(crate) control: BTreeMap<String, f64>,
+    pub(crate) case: BTreeMap<u32, f64>,
+    pub(crate) control: BTreeMap<u32, f64>,
 }
 
 impl UnitWeightSet {
@@ -257,8 +257,8 @@ impl UnitWeightSet {
     /// A later weight of an id replaces an earlier one.
     #[must_use]
     pub fn new(
-        cases: impl IntoIterator<Item = (String, f64)>,
-        controls: impl IntoIterator<Item = (String, f64)>,
+        cases: impl IntoIterator<Item = (u32, f64)>,
+        controls: impl IntoIterator<Item = (u32, f64)>,
     ) -> Self {
         Self {
             case: cases.into_iter().collect(),
@@ -267,35 +267,33 @@ impl UnitWeightSet {
     }
 
     /// The cases and their weights, in the order of their ids.
-    pub fn cases(&self) -> impl Iterator<Item = (&str, f64)> {
-        self.case.iter().map(|(id, weight)| (id.as_str(), *weight))
+    pub fn cases(&self) -> impl Iterator<Item = (u32, f64)> {
+        self.case.iter().map(|(&id, &weight)| (id, weight))
     }
 
     /// The controls and their weights, in the order of their ids.
-    pub fn controls(&self) -> impl Iterator<Item = (&str, f64)> {
-        self.control
-            .iter()
-            .map(|(id, weight)| (id.as_str(), *weight))
+    pub fn controls(&self) -> impl Iterator<Item = (u32, f64)> {
+        self.control.iter().map(|(&id, &weight)| (id, weight))
     }
 
     /// The weight of the case `id`, `None` for a unit that is not a case.
     #[must_use]
-    pub fn case_weight(&self, id: &str) -> Option<f64> {
-        self.case.get(id).copied()
+    pub fn case_weight(&self, id: u32) -> Option<f64> {
+        self.case.get(&id).copied()
     }
 
     /// The weight of the control `id`, `None` for a unit that is not a
     /// control.
     #[must_use]
-    pub fn control_weight(&self, id: &str) -> Option<f64> {
-        self.control.get(id).copied()
+    pub fn control_weight(&self, id: u32) -> Option<f64> {
+        self.control.get(&id).copied()
     }
 
     /// Compose match weights with external sampling weights (`analysis = match * sampling`).
     ///
     /// Missing sampling weights default to `1.0`.
     #[must_use]
-    pub fn composed_with_sampling(&self, sampling_weights: &HashMap<String, f64>) -> Self {
+    pub fn composed_with_sampling(&self, sampling_weights: &HashMap<u32, f64>) -> Self {
         Self {
             case: compose_with_sampling(&self.case, sampling_weights),
             control: compose_with_sampling(&self.control, sampling_weights),
@@ -370,10 +368,7 @@ impl UnitWeightSet {
 
     /// Convert to a flat table with composed analysis weights.
     #[must_use]
-    pub fn to_table_with_sampling(
-        &self,
-        sampling_weights: &HashMap<String, f64>,
-    ) -> UnitWeightTable {
+    pub fn to_table_with_sampling(&self, sampling_weights: &HashMap<u32, f64>) -> UnitWeightTable {
         unit_weight_table_from_set(self, Some(sampling_weights))
     }
 }
@@ -413,27 +408,19 @@ pub fn pair_weights_from_pairs(pairs: &[MatchedPair], method: MatchWeightMethod)
         MatchWeightMethod::PairCount => PairWeightSet {
             pairs: pairs
                 .iter()
-                .cloned()
+                .copied()
                 .map(|pair| PairWeight { pair, weight: 1.0 })
                 .collect(),
         },
         MatchWeightMethod::CaseUnitControlFractional => {
-            let anchor_counts = pairs
-                .iter()
-                .map(|pair: &MatchedPair| pair.case_id.as_str())
-                .counts();
+            let anchor_counts = pairs.iter().map(|pair: &MatchedPair| pair.case_id).counts();
             PairWeightSet {
                 pairs: pairs
                     .iter()
-                    .cloned()
+                    .copied()
                     .map(|pair| PairWeight {
                         weight: 1.0
-                            / to_f64(
-                                anchor_counts
-                                    .get(pair.case_id.as_str())
-                                    .copied()
-                                    .unwrap_or(1),
-                            ),
+                            / to_f64(anchor_counts.get(&pair.case_id).copied().unwrap_or(1)),
                         pair,
                     })
                     .collect(),
@@ -442,20 +429,15 @@ pub fn pair_weights_from_pairs(pairs: &[MatchedPair], method: MatchWeightMethod)
         MatchWeightMethod::ControlUnitCaseFractional => {
             let candidate_counts = pairs
                 .iter()
-                .map(|pair: &MatchedPair| pair.control_id.as_str())
+                .map(|pair: &MatchedPair| pair.control_id)
                 .counts();
             PairWeightSet {
                 pairs: pairs
                     .iter()
-                    .cloned()
+                    .copied()
                     .map(|pair| PairWeight {
                         weight: 1.0
-                            / to_f64(
-                                candidate_counts
-                                    .get(pair.control_id.as_str())
-                                    .copied()
-                                    .unwrap_or(1),
-                            ),
+                            / to_f64(candidate_counts.get(&pair.control_id).copied().unwrap_or(1)),
                         pair,
                     })
                     .collect(),
@@ -493,38 +475,24 @@ pub(crate) fn kish(weights: impl IntoIterator<Item = f64>) -> Result<Option<f64>
 fn pair_count_weights(pairs: &[MatchedPair]) -> UnitWeightSet {
     let mut weights = UnitWeightSet::default();
     for pair in pairs {
-        *weights
-            .case
-            .entry(pair.case_id.as_str().to_string())
-            .or_insert(0.0) += 1.0;
-        *weights
-            .control
-            .entry(pair.control_id.as_str().to_string())
-            .or_insert(0.0) += 1.0;
+        *weights.case.entry(pair.case_id).or_insert(0.0) += 1.0;
+        *weights.control.entry(pair.control_id).or_insert(0.0) += 1.0;
     }
     weights
 }
 
 fn anchor_unit_candidate_fractional_weights(pairs: &[MatchedPair]) -> UnitWeightSet {
-    let anchor_counts = pairs
-        .iter()
-        .map(|pair: &MatchedPair| pair.case_id.as_str())
-        .counts();
+    let anchor_counts = pairs.iter().map(|pair: &MatchedPair| pair.case_id).counts();
 
     let anchor = anchor_counts
         .keys()
-        .map(|id| ((*id).to_string(), 1.0_f64))
+        .map(|id| (*id, 1.0_f64))
         .collect::<BTreeMap<_, _>>();
     let mut candidate = BTreeMap::new();
 
     for pair in pairs {
-        let count = anchor_counts
-            .get(pair.case_id.as_str())
-            .copied()
-            .unwrap_or(1);
-        *candidate
-            .entry(pair.control_id.as_str().to_string())
-            .or_insert(0.0) += 1.0 / to_f64(count);
+        let count = anchor_counts.get(&pair.case_id).copied().unwrap_or(1);
+        *candidate.entry(pair.control_id).or_insert(0.0) += 1.0 / to_f64(count);
     }
 
     UnitWeightSet {
@@ -536,23 +504,18 @@ fn anchor_unit_candidate_fractional_weights(pairs: &[MatchedPair]) -> UnitWeight
 fn candidate_unit_anchor_fractional_weights(pairs: &[MatchedPair]) -> UnitWeightSet {
     let candidate_counts = pairs
         .iter()
-        .map(|pair: &MatchedPair| pair.control_id.as_str())
+        .map(|pair: &MatchedPair| pair.control_id)
         .counts();
 
     let candidate = candidate_counts
         .keys()
-        .map(|id| ((*id).to_string(), 1.0_f64))
+        .map(|id| (*id, 1.0_f64))
         .collect::<BTreeMap<_, _>>();
     let mut anchor = BTreeMap::new();
 
     for pair in pairs {
-        let count = candidate_counts
-            .get(pair.control_id.as_str())
-            .copied()
-            .unwrap_or(1);
-        *anchor
-            .entry(pair.case_id.as_str().to_string())
-            .or_insert(0.0) += 1.0 / to_f64(count);
+        let count = candidate_counts.get(&pair.control_id).copied().unwrap_or(1);
+        *anchor.entry(pair.case_id).or_insert(0.0) += 1.0 / to_f64(count);
     }
 
     UnitWeightSet {
@@ -564,15 +527,15 @@ fn candidate_unit_anchor_fractional_weights(pairs: &[MatchedPair]) -> UnitWeight
 /// The weights of a group in the order of their unit identifiers. Each
 /// `RapidHashMap` is seeded at random, so a sum over its iteration order
 /// would differ from run to run in the last bits.
-fn in_id_order(group: &BTreeMap<String, f64>) -> Vec<f64> {
+fn in_id_order(group: &BTreeMap<u32, f64>) -> Vec<f64> {
     group.values().copied().collect()
 }
 
-fn normalize_group(group: &BTreeMap<String, f64>) -> BTreeMap<String, f64> {
-    let positive: Vec<(&String, f64)> = group
+fn normalize_group(group: &BTreeMap<u32, f64>) -> BTreeMap<u32, f64> {
+    let positive: Vec<(u32, f64)> = group
         .iter()
         .filter(|(_, weight)| **weight > 0.0)
-        .map(|(id, weight)| (id, *weight))
+        .map(|(&id, &weight)| (id, weight))
         .collect();
     let sum = positive
         .iter()
@@ -589,28 +552,28 @@ fn normalize_group(group: &BTreeMap<String, f64>) -> BTreeMap<String, f64> {
             } else {
                 *weight
             };
-            (id.clone(), scaled)
+            (*id, scaled)
         })
         .collect()
 }
 
 fn compose_with_sampling(
-    match_weights: &BTreeMap<String, f64>,
-    sampling_weights: &HashMap<String, f64>,
-) -> BTreeMap<String, f64> {
+    match_weights: &BTreeMap<u32, f64>,
+    sampling_weights: &HashMap<u32, f64>,
+) -> BTreeMap<u32, f64> {
     match_weights
         .iter()
         .map(|(id, weight)| {
             let sampling = sampling_weights.get(id).copied().unwrap_or(1.0);
-            (id.clone(), *weight * sampling)
+            (*id, *weight * sampling)
         })
         .collect()
 }
 
 fn unit_weight_rows_for_group(
-    group: &BTreeMap<String, f64>,
+    group: &BTreeMap<u32, f64>,
     role: UnitRole,
-    sampling_weights: Option<&HashMap<String, f64>>,
+    sampling_weights: Option<&HashMap<u32, f64>>,
 ) -> Vec<UnitWeightRow> {
     group
         .iter()
@@ -619,7 +582,7 @@ fn unit_weight_rows_for_group(
             let analysis_weight = *match_weight * sampling_weight.unwrap_or(1.0);
 
             UnitWeightRow {
-                unit_id: id.clone(),
+                unit_id: *id,
                 role,
                 match_weight: *match_weight,
                 sampling_weight,
@@ -631,7 +594,7 @@ fn unit_weight_rows_for_group(
 
 fn unit_weight_table_from_set(
     weights: &UnitWeightSet,
-    sampling_weights: Option<&HashMap<String, f64>>,
+    sampling_weights: Option<&HashMap<u32, f64>>,
 ) -> UnitWeightTable {
     let mut rows = unit_weight_rows_for_group(&weights.case, UnitRole::Case, sampling_weights);
     rows.extend(unit_weight_rows_for_group(
@@ -652,6 +615,7 @@ use super::to_f64;
 
 #[cfg(test)]
 mod tests {
+    use crate::test_utils::code;
 
     use super::*;
     use crate::types::MatchDiagnostics;
@@ -674,36 +638,36 @@ mod tests {
     fn pair_count_weights_are_raw_pair_frequencies() {
         let outcome = outcome_with_pairs(
             vec![
-                MatchedPair::new("a1", "c1"),
-                MatchedPair::new("a1", "c2"),
-                MatchedPair::new("a2", "c2"),
+                MatchedPair::new(code("a1"), code("c1")),
+                MatchedPair::new(code("a1"), code("c2")),
+                MatchedPair::new(code("a2"), code("c2")),
             ],
             Estimand::Att,
         );
 
         let weights = outcome.match_weights(MatchWeightMethod::PairCount);
-        assert_eq!(weights.case.get("a1").copied(), Some(2.0));
-        assert_eq!(weights.case.get("a2").copied(), Some(1.0));
-        assert_eq!(weights.control.get("c1").copied(), Some(1.0));
-        assert_eq!(weights.control.get("c2").copied(), Some(2.0));
+        assert_eq!(weights.case.get(&code("a1")).copied(), Some(2.0));
+        assert_eq!(weights.case.get(&code("a2")).copied(), Some(1.0));
+        assert_eq!(weights.control.get(&code("c1")).copied(), Some(1.0));
+        assert_eq!(weights.control.get(&code("c2")).copied(), Some(2.0));
     }
 
     #[test]
     fn att_style_weights_normalize_candidate_side_by_anchor_ratio() {
         let outcome = outcome_with_pairs(
             vec![
-                MatchedPair::new("a1", "c1"),
-                MatchedPair::new("a1", "c2"),
-                MatchedPair::new("a2", "c2"),
+                MatchedPair::new(code("a1"), code("c1")),
+                MatchedPair::new(code("a1"), code("c2")),
+                MatchedPair::new(code("a2"), code("c2")),
             ],
             Estimand::Att,
         );
 
         let weights = outcome.match_weights(MatchWeightMethod::CaseUnitControlFractional);
-        assert_eq!(weights.case.get("a1").copied(), Some(1.0));
-        assert_eq!(weights.case.get("a2").copied(), Some(1.0));
-        assert_eq!(weights.control.get("c1").copied(), Some(0.5));
-        assert_eq!(weights.control.get("c2").copied(), Some(1.5));
+        assert_eq!(weights.case.get(&code("a1")).copied(), Some(1.0));
+        assert_eq!(weights.case.get(&code("a2")).copied(), Some(1.0));
+        assert_eq!(weights.control.get(&code("c1")).copied(), Some(0.5));
+        assert_eq!(weights.control.get(&code("c2")).copied(), Some(1.5));
 
         let total_anchor: f64 = weights.case.values().sum();
         let total_candidate: f64 = weights.control.values().sum();
@@ -713,25 +677,25 @@ mod tests {
     #[test]
     fn normalized_weights_have_mean_one_in_each_group_and_keep_zeros() {
         let mut weights = UnitWeightSet::default();
-        weights.case.insert("a1".into(), 1.0);
-        weights.case.insert("a2".into(), 1.0);
-        weights.control.insert("c1".into(), 0.5);
-        weights.control.insert("c2".into(), 1.5);
-        weights.control.insert("c3".into(), 0.0);
-        weights.control.insert("c4".into(), 1.0);
+        weights.case.insert(code("a1"), 1.0);
+        weights.case.insert(code("a2"), 1.0);
+        weights.control.insert(code("c1"), 0.5);
+        weights.control.insert(code("c2"), 1.5);
+        weights.control.insert(code("c3"), 0.0);
+        weights.control.insert(code("c4"), 1.0);
 
         let normalized = weights.normalized();
-        assert_eq!(normalized.case.get("a1").copied(), Some(1.0));
+        assert_eq!(normalized.case.get(&code("a1")).copied(), Some(1.0));
         // The positive candidate weights have mean 1, so they are unchanged.
-        assert_eq!(normalized.control.get("c1").copied(), Some(0.5));
-        assert_eq!(normalized.control.get("c2").copied(), Some(1.5));
-        assert_eq!(normalized.control.get("c3").copied(), Some(0.0));
+        assert_eq!(normalized.control.get(&code("c1")).copied(), Some(0.5));
+        assert_eq!(normalized.control.get(&code("c2")).copied(), Some(1.5));
+        assert_eq!(normalized.control.get(&code("c3")).copied(), Some(0.0));
 
         let mut scaled = UnitWeightSet::default();
-        scaled.control.insert("c1".into(), 1.0 / 3.0);
-        scaled.control.insert("c2".into(), 1.0 / 3.0);
+        scaled.control.insert(code("c1"), 1.0 / 3.0);
+        scaled.control.insert(code("c2"), 1.0 / 3.0);
         let scaled = scaled.normalized();
-        assert!((scaled.control["c1"] - 1.0).abs() < 1e-15);
+        assert!((scaled.control[&code("c1")] - 1.0).abs() < 1e-15);
         assert!((scaled.control_total_weight() - 2.0).abs() < 1e-15);
         assert!(UnitWeightSet::default().normalized().case.is_empty());
     }
@@ -742,10 +706,10 @@ mod tests {
     fn realized_estimand_method_resolves_expected_scheme() {
         let outcome = outcome_with_pairs(
             vec![
-                MatchedPair::new("a1", "c1"),
-                MatchedPair::new("a1", "c2"),
-                MatchedPair::new("a2", "c2"),
-                MatchedPair::new("a2", "c3"),
+                MatchedPair::new(code("a1"), code("c1")),
+                MatchedPair::new(code("a1"), code("c2")),
+                MatchedPair::new(code("a2"), code("c2")),
+                MatchedPair::new(code("a2"), code("c3")),
             ],
             Estimand::Atc,
         );
@@ -754,30 +718,28 @@ mod tests {
                 .expect("a matched estimand"),
         );
 
-        assert_eq!(weights.case.get("a1").copied(), Some(1.0));
-        assert_eq!(weights.case.get("a2").copied(), Some(1.0));
-        assert_eq!(weights.control.get("c1").copied(), Some(0.5));
-        assert_eq!(weights.control.get("c2").copied(), Some(1.0));
-        assert_eq!(weights.control.get("c3").copied(), Some(0.5));
+        assert_eq!(weights.case.get(&code("a1")).copied(), Some(1.0));
+        assert_eq!(weights.case.get(&code("a2")).copied(), Some(1.0));
+        assert_eq!(weights.control.get(&code("c1")).copied(), Some(0.5));
+        assert_eq!(weights.control.get(&code("c2")).copied(), Some(1.0));
+        assert_eq!(weights.control.get(&code("c3")).copied(), Some(0.5));
     }
 
     #[test]
     fn sampling_composition_and_ess_work() {
         let weights = UnitWeightSet {
-            case: [("a1".to_string(), 1.0_f64), ("a2".to_string(), 2.0)]
+            case: [(code("a1"), 1.0_f64), (code("a2"), 2.0)]
                 .into_iter()
                 .collect(),
-            control: std::iter::once(("c1".to_string(), 0.5_f64)).collect(),
+            control: std::iter::once((code("c1"), 0.5_f64)).collect(),
         };
-        let sampling: std::collections::HashMap<String, f64> =
-            [("a2".to_string(), 3.0), ("c1".to_string(), 4.0)]
-                .into_iter()
-                .collect();
+        let sampling: std::collections::HashMap<u32, f64> =
+            [(code("a2"), 3.0), (code("c1"), 4.0)].into_iter().collect();
 
         let composed = weights.composed_with_sampling(&sampling);
-        assert_eq!(composed.case.get("a1").copied(), Some(1.0));
-        assert_eq!(composed.case.get("a2").copied(), Some(6.0));
-        assert_eq!(composed.control.get("c1").copied(), Some(2.0));
+        assert_eq!(composed.case.get(&code("a1")).copied(), Some(1.0));
+        assert_eq!(composed.case.get(&code("a2")).copied(), Some(6.0));
+        assert_eq!(composed.control.get(&code("c1")).copied(), Some(2.0));
 
         let ess = kish([1.0, 2.0, 3.0]).unwrap().unwrap();
         assert!((ess - (36.0 / 14.0)).abs() < 1e-12);
@@ -787,9 +749,9 @@ mod tests {
     fn pair_weights_support_pair_level_extraction_and_realized_estimand_resolution() {
         let outcome = outcome_with_pairs(
             vec![
-                MatchedPair::new("a1", "c1"),
-                MatchedPair::new("a1", "c2"),
-                MatchedPair::new("a2", "c2"),
+                MatchedPair::new(code("a1"), code("c1")),
+                MatchedPair::new(code("a1"), code("c2")),
+                MatchedPair::new(code("a2"), code("c2")),
             ],
             Estimand::Att,
         );
@@ -809,10 +771,10 @@ mod tests {
     #[test]
     fn unit_weight_total_helpers_return_expected_sums() {
         let weights = UnitWeightSet {
-            case: [("a1".to_string(), 1.0_f64), ("a2".to_string(), 2.0)]
+            case: [(code("a1"), 1.0_f64), (code("a2"), 2.0)]
                 .into_iter()
                 .collect(),
-            control: [("c1".to_string(), 0.5_f64), ("c2".to_string(), 1.5)]
+            control: [(code("c1"), 0.5_f64), (code("c2"), 1.5)]
                 .into_iter()
                 .collect(),
         };
@@ -826,9 +788,9 @@ mod tests {
     fn explicit_estimand_presets_cover_ate_and_atm() {
         let outcome = outcome_with_pairs(
             vec![
-                MatchedPair::new("a1", "c1"),
-                MatchedPair::new("a1", "c2"),
-                MatchedPair::new("a2", "c3"),
+                MatchedPair::new(code("a1"), code("c1")),
+                MatchedPair::new(code("a1"), code("c2")),
+                MatchedPair::new(code("a2"), code("c3")),
             ],
             Estimand::Att,
         );
@@ -841,25 +803,25 @@ mod tests {
         );
 
         assert_eq!(ate, atm);
-        assert_eq!(ate.case.get("a1").copied(), Some(2.0));
-        assert_eq!(ate.control.get("c2").copied(), Some(1.0));
+        assert_eq!(ate.case.get(&code("a1")).copied(), Some(2.0));
+        assert_eq!(ate.control.get(&code("c2")).copied(), Some(1.0));
     }
 
     #[test]
     fn dataframe_tables_include_sampling_composition() {
         let outcome = outcome_with_pairs(
             vec![
-                MatchedPair::new("a1", "c1"),
-                MatchedPair::new("a1", "c2"),
-                MatchedPair::new("a2", "c2"),
+                MatchedPair::new(code("a1"), code("c1")),
+                MatchedPair::new(code("a1"), code("c2")),
+                MatchedPair::new(code("a2"), code("c2")),
             ],
             Estimand::Att,
         );
-        let sampling: std::collections::HashMap<String, f64> = [
-            ("a1".to_string(), 2.0),
-            ("a2".to_string(), 1.0),
-            ("c1".to_string(), 4.0),
-            ("c2".to_string(), 0.5),
+        let sampling: std::collections::HashMap<u32, f64> = [
+            (code("a1"), 2.0),
+            (code("a2"), 1.0),
+            (code("c1"), 4.0),
+            (code("c2"), 0.5),
         ]
         .into_iter()
         .collect();
@@ -869,17 +831,20 @@ mod tests {
             .to_table_with_sampling(&sampling);
 
         assert_eq!(table.rows.len(), 4);
-        assert!(table.rows.iter().any(|row| row.unit_id == "a1"
+        assert!(table.rows.iter().any(|row| row.unit_id == code("a1")
             && row.role == UnitRole::Case
             && (row.analysis_weight - 2.0).abs() < 1e-12));
-        assert!(table.rows.iter().any(|row| row.unit_id == "c2"
+        assert!(table.rows.iter().any(|row| row.unit_id == code("c2")
             && row.role == UnitRole::Control
             && (row.analysis_weight - 0.75).abs() < 1e-12));
     }
 
     #[test]
     fn pair_weight_table_flattens_pairs() {
-        let outcome = outcome_with_pairs(vec![MatchedPair::new("a1", "c1")], Estimand::Ate);
+        let outcome = outcome_with_pairs(
+            vec![MatchedPair::new(code("a1"), code("c1"))],
+            Estimand::Ate,
+        );
 
         let table = outcome
             .pair_weights(
@@ -888,8 +853,8 @@ mod tests {
             )
             .to_table();
         assert_eq!(table.rows.len(), 1);
-        assert_eq!(table.rows[0].case_id, "a1");
-        assert_eq!(table.rows[0].control_id, "c1");
+        assert_eq!(table.rows[0].case_id, code("a1"));
+        assert_eq!(table.rows[0].control_id, code("c1"));
         assert!((table.rows[0].pair_weight - 1.0).abs() < 1e-12);
     }
 }

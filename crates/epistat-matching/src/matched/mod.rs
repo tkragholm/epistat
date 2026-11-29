@@ -1120,8 +1120,10 @@ impl DataKey {
     /// each row is treated.
     pub(crate) fn of_treatment(data: &crate::TreatmentData) -> Self {
         let mut hash = Fnv::new();
-        for (record, &treated) in data.cohort().rows().zip(data.treated()) {
-            hash.write(crate::MatchingRecord::id(&record).as_bytes());
+        let cohort = data.cohort();
+        for (record, &treated) in cohort.rows().zip(data.treated()) {
+            let id = cohort.label(crate::MatchingRecord::id(&record));
+            hash.write(id.unwrap_or_default().as_bytes());
             hash.write(&[0xff, u8::from(treated)]);
         }
         Self {
@@ -1136,7 +1138,8 @@ impl DataKey {
         let mut hash = Fnv::new();
         let rows = cohort.cohort();
         for (record, &can_be_case) in rows.rows().zip(cohort.can_be_case()) {
-            hash.write(crate::MatchingRecord::id(&record).as_bytes());
+            let id = rows.label(crate::MatchingRecord::id(&record));
+            hash.write(id.unwrap_or_default().as_bytes());
             hash.write(&[0xff, u8::from(can_be_case)]);
             match rows.event_of(record.index()) {
                 Some(day) => {

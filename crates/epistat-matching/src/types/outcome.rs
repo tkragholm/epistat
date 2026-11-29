@@ -19,12 +19,12 @@ pub enum ExclusionReason {
     InvalidCriteria(InvalidCriteriaReason),
     /// The job was refused because common support could not be set.
     CommonSupportFailure(CommonSupportFailureReason),
-    /// A case whose event date is before its birth date, by id. Risk-set
+    /// A case whose event date is before its birth date, by code. Risk-set
     /// matching under the default policy refuses such a cohort.
-    EventBeforeBirth(String),
-    /// An id that two units of the cohort share. Risk-set matching under the
-    /// default policy refuses such a cohort.
-    DuplicateId(String),
+    EventBeforeBirth(u32),
+    /// A code that two units of the cohort share. Risk-set matching under
+    /// the default policy refuses such a cohort.
+    DuplicateId(u32),
 }
 
 impl ExclusionReason {
@@ -54,8 +54,8 @@ impl ExclusionReason {
             Self::InvalidCriteria(InvalidCriteriaReason::ZeroMatchRatio) => Error::ZeroMatchRatio,
             Self::InvalidCriteria(reason) => Error::InvalidCriteria(*reason),
             Self::CommonSupportFailure(reason) => Error::CommonSupport(*reason),
-            Self::EventBeforeBirth(id) => Error::EventBeforeBirth { id: id.clone() },
-            Self::DuplicateId(id) => Error::DuplicateId { id: id.clone() },
+            Self::EventBeforeBirth(id) => Error::EventBeforeBirth { id: *id },
+            Self::DuplicateId(id) => Error::DuplicateId { id: *id },
             Self::AdditionalFilter | Self::Constraint(_) | Self::DistanceCaliper(_) => return None,
         })
     }
@@ -310,17 +310,17 @@ impl Display for ExclusionReason {
     }
 }
 
-/// The ids of the units that common-support trimming left out, cases and
+/// The codes of the units that common-support trimming left out, cases and
 /// controls apart, each in the order of the units given.
 ///
 /// Both lists are empty when nothing was trimmed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TrimmedUnits {
-    /// Ids of the trimmed cases.
-    pub cases: Vec<String>,
-    /// Ids of the trimmed controls.
-    pub controls: Vec<String>,
+    /// Codes of the trimmed cases.
+    pub cases: Vec<u32>,
+    /// Codes of the trimmed controls.
+    pub controls: Vec<u32>,
 }
 
 impl TrimmedUnits {
@@ -332,22 +332,23 @@ impl TrimmedUnits {
 }
 
 /// A case and one of its controls.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct MatchedPair {
-    /// The id of the case.
-    pub case_id: String,
-    /// The id of the control.
-    pub control_id: String,
+    /// The code of the case.
+    pub case_id: u32,
+    /// The code of the control.
+    pub control_id: u32,
 }
 
 impl MatchedPair {
-    /// The pair of the case `case_id` and the control `control_id`.
+    /// The pair of the case coded `case_id` and the control coded
+    /// `control_id`.
     #[must_use]
-    pub fn new(case_id: impl Into<String>, control_id: impl Into<String>) -> Self {
+    pub const fn new(case_id: u32, control_id: u32) -> Self {
         Self {
-            case_id: case_id.into(),
-            control_id: control_id.into(),
+            case_id,
+            control_id,
         }
     }
 }
@@ -381,10 +382,10 @@ impl MatchOutcome {
     /// the pairs do not say which cases were eligible.
     #[must_use]
     pub fn from_pairs(pairs: Vec<MatchedPair>, estimand: Estimand) -> Self {
-        let cases: std::collections::BTreeSet<&str> =
-            pairs.iter().map(|pair| pair.case_id.as_str()).collect();
-        let controls: std::collections::BTreeSet<&str> =
-            pairs.iter().map(|pair| pair.control_id.as_str()).collect();
+        let cases: std::collections::BTreeSet<u32> =
+            pairs.iter().map(|pair| pair.case_id).collect();
+        let controls: std::collections::BTreeSet<u32> =
+            pairs.iter().map(|pair| pair.control_id).collect();
         let matched_cases = cases.len();
         let used_controls = controls.len();
         let avg_controls_per_case =
@@ -582,13 +583,14 @@ impl std::fmt::Debug for MatchDiagnostics {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::code;
 
     #[test]
     fn an_outcome_from_pairs_counts_its_cases_and_controls() {
         let pairs = vec![
-            MatchedPair::new("a", "x"),
-            MatchedPair::new("a", "y"),
-            MatchedPair::new("b", "x"),
+            MatchedPair::new(code("a"), code("x")),
+            MatchedPair::new(code("a"), code("y")),
+            MatchedPair::new(code("b"), code("x")),
         ];
         let outcome = MatchOutcome::from_pairs(pairs, Estimand::Atc);
         assert_eq!(outcome.matched_cases, 2);
@@ -603,9 +605,9 @@ mod tests {
 
     #[test]
     fn matched_pair_and_outcome_accessors_are_consistent() {
-        let pair = MatchedPair::new("anchor", "candidate");
-        assert_eq!(pair.case_id.as_str(), "anchor");
-        assert_eq!(pair.control_id.as_str(), "candidate");
+        let pair = MatchedPair::new(code("a"), code("c"));
+        assert_eq!(pair.case_id, code("a"));
+        assert_eq!(pair.control_id, code("c"));
 
         let outcome = MatchOutcome {
             pairs: vec![pair],

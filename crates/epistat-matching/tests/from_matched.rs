@@ -16,7 +16,10 @@ use epistat_matching::treatment::{self, Method, Nearest, Options};
 use epistat_matching::{Error, Matched, TreatmentData};
 
 struct Data {
-    ids: Vec<String>,
+    /// The ids, zero-padded so that their text order is their row order.
+    labels: Vec<String>,
+    /// The code of each id, its position in that order.
+    ids: Vec<u32>,
     treated: Vec<bool>,
     x: Vec<f64>,
     y: Vec<f64>,
@@ -25,7 +28,8 @@ struct Data {
 /// 30 treated units and 90 controls with one covariate and an outcome.
 fn data(shift: f64) -> Data {
     let n = 120_u32;
-    let ids = (0..n).map(|i| format!("u{i:03}")).collect();
+    let labels = (0..n).map(|i| format!("u{i:03}")).collect();
+    let ids = (0..n).collect();
     let treated: Vec<bool> = (0..n).map(|i| i % 4 == 0).collect();
     let x: Vec<f64> = (0..n).map(|i| f64::from((i * 37) % 101) / 10.0).collect();
     let y = treated
@@ -36,11 +40,17 @@ fn data(shift: f64) -> Data {
             2.0 * f64::from(u8::from(*t)) + 0.5 * x + shift + f64::from(i % 7) / 10.0
         })
         .collect();
-    Data { ids, treated, x, y }
+    Data {
+        labels,
+        ids,
+        treated,
+        x,
+        y,
+    }
 }
 
 fn view(d: &Data) -> TreatmentData {
-    TreatmentData::builder(&d.ids, &d.treated)
+    TreatmentData::builder(&d.labels, &d.treated)
         .numeric("x", &d.x[..])
         .build()
         .expect("a valid view")
@@ -76,7 +86,7 @@ fn the_sample_of_a_match_without_replacement_is_that_of_match_data() {
     let door =
         estimate_effects(&MatchedSample::from_matched(&m, &units(&d)).unwrap(), &spec).unwrap();
 
-    let outcome = m.to_outcome(0, &d.ids).unwrap().expect("one pass");
+    let outcome = m.to_outcome(0, &d.labels).unwrap().expect("one pass");
     let old_units = Units::new(d.ids.clone(), d.treated.clone()).unwrap();
     let table = match_data(&outcome, &old_units, MatchDataOptions::default()).unwrap();
     let old = estimate_effects(
@@ -96,7 +106,7 @@ fn the_sample_of_a_match_with_replacement_is_that_of_get_matches() {
     let sample = MatchedSample::from_matched(&m, &units(&d)).unwrap();
     assert_eq!(sample.len(), m.long_table().len());
 
-    let outcome = m.to_outcome(0, &d.ids).unwrap().expect("one pass");
+    let outcome = m.to_outcome(0, &d.labels).unwrap().expect("one pass");
     let old_units = Units::new(d.ids.clone(), d.treated.clone()).unwrap();
     let long = get_matches(&outcome, &old_units, false).unwrap();
     let spec = EffectSpec::new(OutcomeModel::Linear);
@@ -143,7 +153,7 @@ fn the_sets_of_a_match_are_those_of_its_long_table() {
     let m = treatment::match_groups(&view(&d), &options).unwrap();
     let door = matched_sets_from(&m, &d.y).unwrap();
 
-    let outcome = m.to_outcome(0, &d.ids).unwrap().expect("one pass");
+    let outcome = m.to_outcome(0, &d.labels).unwrap().expect("one pass");
     let old_units = Units::new(d.ids.clone(), d.treated.clone()).unwrap();
     let long = get_matches(&outcome, &old_units, false).unwrap();
     let old = sensitivity::matched_sets(&long, &units(&d)).unwrap();

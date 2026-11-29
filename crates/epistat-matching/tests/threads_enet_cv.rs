@@ -7,6 +7,10 @@
 //! probabilities. The cohort is simulated from a fixed seed, with a column of
 //! large mean and small spread and one that is nearly collinear with another.
 
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
 use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::{
@@ -40,7 +44,7 @@ fn cohort(seed: u64, n: usize) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
         let e = f64::from(u8::from(rng.next() < 0.3));
         let score = 0.9 * a - 0.6 * b + 0.05 * (c - 2000.0) + 0.5 * e - 1.0;
         let treated = rng.next() < 1.0 / (1.0 + (-score).exp());
-        let mut record = BalanceRecord::new(format!("u{idx}"), birth);
+        let mut record = BalanceRecord::new(code(&format!("u{idx}")), birth);
         for (name, value) in [("a", a), ("b", b), ("c", c), ("d", d), ("e", e)] {
             record
                 .covariates

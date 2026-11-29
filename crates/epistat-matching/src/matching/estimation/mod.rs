@@ -91,7 +91,7 @@ pub struct PropensityScoreEstimate {
     /// The ids of the units, the cases first and then the controls, each
     /// in the order it was given. The three score columns below are in this
     /// order.
-    pub ids: Arc<[String]>,
+    pub ids: Arc<[u32]>,
     /// Probability-scale propensity scores, by position in `ids`.
     pub probabilities: Vec<f64>,
     /// Linear predictor values, by position in `ids`.
@@ -101,7 +101,7 @@ pub struct PropensityScoreEstimate {
     pub distance_scores: Arc<[f64]>,
     /// Finds the position of an id; built by the first call of
     /// [`Self::position`].
-    index: Arc<OnceLock<RapidHashMap<String, usize>>>,
+    index: Arc<OnceLock<RapidHashMap<u32, usize>>>,
     /// Fitted coefficients aligned with `column_names`. `None` for a column
     /// the generalised linear model could not identify, which R reports as
     /// `NA`; the names are in `aliased_columns`.
@@ -136,9 +136,9 @@ pub struct PropensityScoreEstimate {
     pub cbps: Option<CbpsFit>,
     /// Case ids discarded by common-support trimming before the refit, when
     /// the model was re-estimated. Their scores are those of the first fit.
-    pub discarded_cases: Vec<String>,
+    pub discarded_cases: Vec<u32>,
     /// Control ids discarded by common-support trimming before the refit.
-    pub discarded_controls: Vec<String>,
+    pub discarded_controls: Vec<u32>,
 }
 
 impl PropensityScoreEstimate {
@@ -151,12 +151,12 @@ impl PropensityScoreEstimate {
     pub(crate) fn with_refit(
         mut self,
         refit: Self,
-        discarded_cases: &[String],
-        discarded_controls: &[String],
+        discarded_cases: &[u32],
+        discarded_controls: &[u32],
     ) -> Self {
         let mut distance = self.distance_scores.to_vec();
         for (from, id) in refit.ids.iter().enumerate() {
-            if let Some(to) = self.position(id) {
+            if let Some(to) = self.position(*id) {
                 self.probabilities[to] = refit.probabilities[from];
                 self.linear_predictor[to] = refit.linear_predictor[from];
                 distance[to] = refit.distance_scores[from];
@@ -177,36 +177,36 @@ impl PropensityScoreEstimate {
     /// The position of the unit `id` in the score columns, `None` when it
     /// was not among the units. The first call builds a lookup of every id.
     #[must_use]
-    pub fn position(&self, id: &str) -> Option<usize> {
+    pub fn position(&self, id: u32) -> Option<usize> {
         self.index
             .get_or_init(|| {
                 self.ids
                     .iter()
                     .enumerate()
-                    .map(|(position, id)| (id.clone(), position))
+                    .map(|(position, id)| (*id, position))
                     .collect()
             })
-            .get(id)
+            .get(&id)
             .copied()
     }
 
     /// The probability-scale score of the unit `id`.
     #[must_use]
-    pub fn probability(&self, id: &str) -> Option<f64> {
+    pub fn probability(&self, id: u32) -> Option<f64> {
         self.position(id)
             .map(|position| self.probabilities[position])
     }
 
     /// The linear predictor of the unit `id`.
     #[must_use]
-    pub fn linear_predictor_of(&self, id: &str) -> Option<f64> {
+    pub fn linear_predictor_of(&self, id: u32) -> Option<f64> {
         self.position(id)
             .map(|position| self.linear_predictor[position])
     }
 
     /// The distance-scale score of the unit `id`.
     #[must_use]
-    pub fn distance_score(&self, id: &str) -> Option<f64> {
+    pub fn distance_score(&self, id: u32) -> Option<f64> {
         self.position(id)
             .map(|position| self.distance_scores[position])
     }
@@ -220,7 +220,7 @@ impl PropensityScoreEstimate {
             self.distance_scores = self
                 .ids
                 .iter()
-                .map(|id| scores.get(id).copied().unwrap_or(f64::NAN))
+                .map(|id| scores.get(*id).copied().unwrap_or(f64::NAN))
                 .collect();
         }
     }
@@ -424,7 +424,7 @@ pub fn prepare_propensity_distance_config<R: CovariateRecord>(
                 .iter()
                 .map(|id| match by_id.get(id) {
                     Some(weight) if weight.is_finite() && *weight >= 0.0 => Ok(*weight),
-                    _ => Err(Error::InvalidSamplingWeight { id: id.clone() }),
+                    _ => Err(Error::InvalidSamplingWeight { id: *id }),
                 })
                 .collect::<Result<Vec<_>, _>>()
         })
@@ -465,7 +465,7 @@ pub fn prepare_propensity_distance_config<R: CovariateRecord>(
             distance[row] = refit_distance[position];
         }
         for &row in &outside {
-            let id = matrix.row_ids[row].clone();
+            let id = matrix.row_ids[row];
             if row < anchors.len() {
                 discarded_cases.push(id);
             } else {
@@ -720,12 +720,12 @@ pub fn estimate_propensity_and_match<
     };
     let outcome = if propensity_config.reestimate {
         let discarded = DiscardedUnits {
-            cases: prepared.estimate.discarded_cases.iter().cloned().collect(),
+            cases: prepared.estimate.discarded_cases.iter().copied().collect(),
             controls: prepared
                 .estimate
                 .discarded_controls
                 .iter()
-                .cloned()
+                .copied()
                 .collect(),
         };
         match_standard_with_discard(anchors, candidates, request, Some(&discarded))
@@ -748,12 +748,13 @@ mod tests {
     use super::*;
     use crate::date;
     use crate::matching::DeterministicSelection;
+    use crate::test_utils::code;
     use crate::types::{BalanceRecord, CovariateValue, MatchDiagnostics, MatchedPair};
     use epistat_core::Day;
     use epistat_core::Seed;
 
     fn record(id: &str, birth_date: Day, age: f64, region: &str) -> BalanceRecord {
-        let mut row = BalanceRecord::new(id, birth_date);
+        let mut row = BalanceRecord::new(code(id), birth_date);
         row.covariates
             .insert("age".to_string(), CovariateValue::Numeric(age));
         row.covariates.insert(
@@ -792,12 +793,12 @@ mod tests {
         );
 
         let anchor_mean = f64::midpoint(
-            prepared.estimate.probability("a1").unwrap(),
-            prepared.estimate.probability("a2").unwrap(),
+            prepared.estimate.probability(code("a1")).unwrap(),
+            prepared.estimate.probability(code("a2")).unwrap(),
         );
         let candidate_mean = f64::midpoint(
-            prepared.estimate.probability("c1").unwrap(),
-            prepared.estimate.probability("c2").unwrap(),
+            prepared.estimate.probability(code("c1")).unwrap(),
+            prepared.estimate.probability(code("c2")).unwrap(),
         );
         assert!(anchor_mean > candidate_mean);
     }
@@ -890,7 +891,7 @@ mod tests {
             .zip(prepared.estimate.distance_scores.iter())
         {
             assert!(
-                (*score - prepared.estimate.linear_predictor_of(id).unwrap()).abs() < 1e-12,
+                (*score - prepared.estimate.linear_predictor_of(*id).unwrap()).abs() < 1e-12,
                 "distance score should equal linear predictor for {id}"
             );
         }
@@ -1025,19 +1026,17 @@ mod tests {
                 .run()
                 .expect("a valid job");
             let mut ids: Vec<_> = outcome.pairs.into_iter().map(|p| p.control_id).collect();
-            ids.sort();
+            ids.sort_unstable();
             ids
         };
-        assert_eq!(matched(5.0), ["c1", "c2"]);
-        assert_eq!(matched(2.0), ["c1"]);
+        assert_eq!(matched(5.0), [code("c1"), code("c2")]);
+        assert_eq!(matched(2.0), [code("c1")]);
     }
 
     #[test]
     fn pooled_covariance_by_degrees_of_freedom_weights_groups_by_size() {
         let matrix = CovariateMatrix {
-            row_ids: ["a1", "a2", "c1", "c2", "c3", "c4"]
-                .map(str::to_string)
-                .to_vec(),
+            row_ids: ["a1", "a2", "c1", "c2", "c3", "c4"].map(code).to_vec(),
             column_names: vec!["x".to_string()],
             values: vec![0.0, 2.0, 10.0, 12.0, 14.0, 20.0],
             n_rows: 6,
@@ -1067,12 +1066,7 @@ mod tests {
     #[test]
     fn covariance_strategy_changes_covariance_matrix() {
         let matrix = CovariateMatrix {
-            row_ids: vec![
-                "a1".to_string(),
-                "a2".to_string(),
-                "c1".to_string(),
-                "c2".to_string(),
-            ],
+            row_ids: vec![code("a1"), code("a2"), code("c1"), code("c2")],
             column_names: vec!["x".to_string()],
             values: vec![0.0, 2.0, 10.0, 12.0],
             n_rows: 4,
@@ -1098,7 +1092,7 @@ mod tests {
     #[test]
     fn rank_transform_columns_uses_average_ranks_for_ties() {
         let mut matrix = CovariateMatrix {
-            row_ids: vec!["r1".to_string(), "r2".to_string(), "r3".to_string()],
+            row_ids: vec![code("r1"), code("r2"), code("r3")],
             column_names: vec!["x".to_string(), "y".to_string()],
             values: vec![
                 5.0, 10.0, //
@@ -1122,11 +1116,11 @@ mod tests {
 
     #[test]
     fn missing_value_policy_error_rejects_missing_covariate() {
-        let mut anchor = BalanceRecord::new("a1", date(2010, 1, 1));
+        let mut anchor = BalanceRecord::new(code("a1"), date(2010, 1, 1));
         anchor
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(5.0));
-        let candidate = BalanceRecord::new("c1", date(2010, 1, 1));
+        let candidate = BalanceRecord::new(code("c1"), date(2010, 1, 1));
 
         let config = PropensityScoreConfig {
             encoding: CovariateEncodingConfig {
@@ -1144,11 +1138,11 @@ mod tests {
 
     #[test]
     fn impute_policy_handles_missing_values() {
-        let mut anchor = BalanceRecord::new("a1", date(2010, 1, 1));
+        let mut anchor = BalanceRecord::new(code("a1"), date(2010, 1, 1));
         anchor
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(5.0));
-        let candidate = BalanceRecord::new("c1", date(2010, 1, 1));
+        let candidate = BalanceRecord::new(code("c1"), date(2010, 1, 1));
 
         let config = PropensityScoreConfig {
             encoding: CovariateEncodingConfig {
@@ -1166,7 +1160,7 @@ mod tests {
     }
 
     fn record_with_duplicate_age(id: &str, day: i64, age: f64) -> BalanceRecord {
-        let mut row = BalanceRecord::new(id, date(2010, 1, day));
+        let mut row = BalanceRecord::new(code(id), date(2010, 1, day));
         row.covariates
             .insert("age".to_string(), CovariateValue::Numeric(age));
         row.covariates
@@ -1367,7 +1361,7 @@ mod tests {
     fn helper_type_is_constructible_for_external_use() {
         let _unused = PropensityMatchedOutcome {
             outcome: MatchOutcome {
-                pairs: vec![MatchedPair::new("a", "c")],
+                pairs: vec![MatchedPair::new(code("a"), code("c"))],
                 unmatched_cases: 0,
                 used_controls: 1,
                 matched_cases: 1,
@@ -1375,7 +1369,7 @@ mod tests {
                 diagnostics: MatchDiagnostics::default(),
             },
             propensity: PropensityScoreEstimate {
-                ids: Arc::from(Vec::<String>::new()),
+                ids: Arc::from(Vec::<u32>::new()),
                 probabilities: Vec::new(),
                 linear_predictor: Vec::new(),
                 distance_scores: Arc::from(Vec::<f64>::new()),

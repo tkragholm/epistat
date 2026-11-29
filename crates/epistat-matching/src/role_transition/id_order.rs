@@ -1,41 +1,35 @@
-//! The records of a cohort in the order of their ids, computed once per job
-//! (once per panel for sequential trials) and read by every step that orders
-//! records by id: the validation of the cohort, the order of the cases, the
-//! pools of the scan and the strata of the sweep.
+//! The records of a cohort in the order of their codes, computed once per
+//! job (once per panel for sequential trials) and read by every step that
+//! orders records by code: the validation of the cohort, the order of the
+//! cases, the pools of the scan and the strata of the sweep.
 //!
 //! # Algorithm
 //!
-//! Each record is keyed by the first eight bytes of its id as a big-endian
-//! integer, or by its first sixteen digits at four bits each when every id is
-//! a string of digits, and by its index. The keys are sorted, reading the ids
-//! themselves only when two keys are equal, so the order is that of `(id, index)`
-//! under `str::cmp`. The rank of a record is its position in that order.
-//! Comparing ranks therefore compares ids, and records with equal ids by
-//! index, which is the order a stable sort by id leaves them in.
+//! Each record is keyed by its code in the high 32 bits and its index in the
+//! low 32 bits, and the keys are sorted, so the order is that of
+//! `(code, index)`. The rank of a record is its position in that order.
+//! Comparing ranks therefore compares codes, and records with equal codes by
+//! index, which is the order a stable sort by code leaves them in.
 //!
 //! The order of a subset of the records, listed in increasing index, is the
 //! order of the whole restricted to the subset, read off in one pass over it.
 //!
 //! # Complexity
 //!
-//! `O(n log n)` comparisons of integers for `n` records, plus one comparison
-//! of ids for each comparison of equal prefixes; `2 n` words. A subset of `m`
-//! records of a cohort of `n` costs `O(n)` time and `n + 2 m` words.
+//! One radix sort of `n` 64-bit keys for `n` records, `O(n)`, and `2 n`
+//! words. A subset of `m` records of a cohort of `n` costs `O(n)` time and
+//! `n + 2 m` words.
 
-use crate::matching::{MatchingRecord, id_keys};
-use rayon::slice::ParallelSliceMut;
+use crate::matching::MatchingRecord;
 
-/// Below this many records the keys are sorted on one thread.
-const PARALLEL_SORT: usize = 1 << 16;
-
-/// The records of a cohort in the order of `(id, index)`.
+/// The records of a cohort in the order of `(code, index)`.
 #[derive(Debug, Clone)]
 pub(crate) struct IdOrder {
-    /// Record indices in the order of `(id, index)`.
+    /// Record indices in the order of `(code, index)`.
     by_id: Vec<u32>,
     /// `rank[idx]`: the position of record `idx` in `by_id`.
     rank: Vec<u32>,
-    /// Whether every id occurs once.
+    /// Whether every code occurs once.
     distinct: bool,
 }
 
@@ -46,35 +40,23 @@ impl IdOrder {
         Self::of_ids(records.len(), |idx| records[idx].id())
     }
 
-    /// The order of `n` records whose ids `id` gives, or `None` when there
+    /// The order of `n` records whose codes `id` gives, or `None` when there
     /// are more than `u32::MAX` of them.
-    pub(crate) fn of_ids<'r>(n: usize, id: impl Fn(usize) -> &'r str + Sync) -> Option<Self> {
+    pub(crate) fn of_ids(n: usize, id: impl Fn(usize) -> u32) -> Option<Self> {
         let n = u32::try_from(n).ok()?;
-        let keys = id_keys((0..n).map(|idx| id(idx as usize)));
-        let mut keyed: Vec<(u64, u32)> = keys.into_iter().zip(0..n).collect();
-        let compare = |left: &(u64, u32), right: &(u64, u32)| {
-            left.0
-                .cmp(&right.0)
-                .then_with(|| id(left.1 as usize).cmp(id(right.1 as usize)))
-                .then_with(|| left.1.cmp(&right.1))
-        };
-        // A total order, so the parallel sort gives the same order as the
-        // sequential one.
-        if keyed.len() < PARALLEL_SORT {
-            keyed.sort_unstable_by(compare);
-        } else {
-            keyed.par_sort_unstable_by(compare);
-        }
-        let by_id: Vec<u32> = keyed.iter().map(|&(_, idx)| idx).collect();
+        let mut keyed: Vec<(u64, u32)> = (0..n)
+            .map(|idx| ((u64::from(id(idx as usize)) << 32) | u64::from(idx), idx))
+            .collect();
+        crate::sorting::sort_keyed(&mut keyed);
         let distinct = keyed
             .windows(2)
-            .all(|pair| pair[0].0 != pair[1].0 || id(pair[0].1 as usize) != id(pair[1].1 as usize));
+            .all(|pair| pair[0].0 >> 32 != pair[1].0 >> 32);
+        let by_id: Vec<u32> = keyed.iter().map(|&(_, idx)| idx).collect();
         Some(Self::from_sorted(by_id, distinct))
     }
 
-    /// The order of records whose ids have the ranks `ranks`, distinct and
-    /// from 0, as the codes of `epistat_core::Codes` give them: the record of
-    /// rank 0 comes first. No id is compared.
+    /// The order of records whose codes are `ranks`, distinct and from 0, as
+    /// `epistat_core::Codes` gives them: the record of code 0 comes first.
     pub(crate) fn from_ranks(ranks: &[u32]) -> Self {
         let mut by_id = vec![0_u32; ranks.len()];
         for (idx, &rank) in ranks.iter().enumerate() {
@@ -110,7 +92,7 @@ impl IdOrder {
             .map(|&idx| position[idx as usize])
             .filter(|&k| k != u32::MAX)
             .collect();
-        // Distinct ids stay distinct in a subset. Otherwise the subset is
+        // Distinct codes stay distinct in a subset. Otherwise the subset is
         // marked as possibly repeating, which [`Self::first_repeat`] settles.
         Self::from_sorted(by_id, self.distinct)
     }
@@ -120,7 +102,7 @@ impl IdOrder {
         self.by_id.len()
     }
 
-    /// Record indices in the order of `(id, index)`.
+    /// Record indices in the order of `(code, index)`.
     pub(crate) fn by_id(&self) -> &[u32] {
         &self.by_id
     }
@@ -130,14 +112,14 @@ impl IdOrder {
         self.rank[idx]
     }
 
-    /// Whether every id occurs once.
+    /// Whether every code occurs once.
     pub(crate) const fn distinct(&self) -> bool {
         self.distinct
     }
 
-    /// The record with this id, or the first of them in index order when
+    /// The record with this code, or the first of them in index order when
     /// several have it. `records` are the records the order was made from.
-    pub(crate) fn position_of<R: MatchingRecord>(&self, records: &[R], id: &str) -> Option<usize> {
+    pub(crate) fn position_of<R: MatchingRecord>(&self, records: &[R], id: u32) -> Option<usize> {
         let at = self
             .by_id
             .partition_point(|&idx| records[idx as usize].id() < id);
@@ -145,7 +127,7 @@ impl IdOrder {
         (records[idx].id() == id).then_some(idx)
     }
 
-    /// Sort record indices into the order of `(id, index)`. The indices must
+    /// Sort record indices into the order of `(code, index)`. The indices must
     /// be distinct.
     pub(crate) fn sort(&self, indices: &mut Vec<usize>) {
         let mut ranks: Vec<u32> = indices.iter().map(|&idx| self.rank[idx]).collect();
@@ -158,7 +140,7 @@ impl IdOrder {
         );
     }
 
-    /// Merge runs of record indices that are each in the order of `(id, index)`
+    /// Merge runs of record indices that are each in the order of `(code, index)`
     /// into one run.
     pub(crate) fn merge(&self, mut runs: Vec<Vec<usize>>) -> Vec<usize> {
         while runs.len() > 1 {
@@ -192,12 +174,12 @@ impl IdOrder {
         out
     }
 
-    /// The first record, in index order, whose id an earlier record has.
+    /// The first record, in index order, whose code an earlier record has.
     pub(crate) fn first_repeat<R: MatchingRecord>(&self, records: &[R]) -> Option<usize> {
         if self.distinct {
             return None;
         }
-        // Within a run of equal ids the indices increase, so the second entry
+        // Within a run of equal codes the indices increase, so the second entry
         // of a run is its first repeat.
         self.by_id
             .windows(2)
@@ -213,78 +195,52 @@ mod tests {
     use crate::types::BaseRecord;
     use epistat_core::Day;
 
-    fn records(ids: &[&str]) -> Vec<BaseRecord> {
+    fn records(ids: &[u32]) -> Vec<BaseRecord> {
         let birth = Day::from_civil(2000, 1, 1).expect("valid date");
-        ids.iter().map(|id| BaseRecord::new(*id, birth)).collect()
+        ids.iter().map(|&id| BaseRecord::new(id, birth)).collect()
     }
 
-    /// Ids of every length around the eight bytes of the prefix, with shared
-    /// prefixes, zero bytes, repeats and bytes above ASCII.
-    fn awkward_ids(seed: u64, n: usize) -> Vec<String> {
-        let alphabet: [&str; 7] = ["a", "b", "\0", "é", "ab", "aaaaaaaa", "aaaaaaab"];
+    /// Codes from a small range, so that many repeat, and from the whole
+    /// range of a `u32`.
+    fn codes(seed: u64, n: usize) -> Vec<u32> {
         let mut state = seed;
         (0..n)
-            .map(|_| {
+            .map(|k| {
                 state = state
                     .wrapping_mul(6_364_136_223_846_793_005)
                     .wrapping_add(1_442_695_040_888_963_407);
-                let parts = (state >> 60) as usize % 4 + 1;
-                (0..parts)
-                    .map(|k| alphabet[usize::try_from((state >> (8 * k + 8)) % 7).expect("small")])
-                    .collect()
+                let word = u32::try_from(state >> 32).expect("32 bits");
+                if k % 2 == 0 { word % 50 } else { word }
             })
             .collect()
     }
 
-    /// The order is that of a stable sort by id, the ranks invert it, and the
-    /// first repeat is the first record whose id was seen before.
+    /// The order is that of a stable sort by code, the ranks invert it, and
+    /// the first repeat is the first record whose code was seen before.
     #[test]
-    fn the_order_is_a_stable_sort_by_id() {
+    fn the_order_is_a_stable_sort_by_code() {
         for (seed, n) in [(1, 0), (2, 1), (3, 40), (4, 500), (5, 70_000)] {
-            let ids = awkward_ids(seed, n);
-            let people = records(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+            let ids = codes(seed, n);
+            let people = records(&ids);
             let order = IdOrder::of(&people).expect("fits");
             let mut stable: Vec<usize> = (0..n).collect();
-            stable.sort_by(|&a, &b| ids[a].cmp(&ids[b]));
+            stable.sort_by_key(|&a| ids[a]);
             let got: Vec<usize> = order.by_id().iter().map(|&idx| idx as usize).collect();
             assert_eq!(got, stable, "seed {seed}");
             for (position, &idx) in order.by_id().iter().enumerate() {
                 assert_eq!(order.rank(idx as usize) as usize, position);
             }
             let mut seen = std::collections::HashSet::new();
-            let repeat = ids.iter().position(|id| !seen.insert(id.clone()));
+            let repeat = ids.iter().position(|&id| !seen.insert(id));
             assert_eq!(order.first_repeat(&people), repeat, "seed {seed}");
             assert_eq!(order.distinct(), repeat.is_none());
         }
     }
 
-    /// Ids that are all digit strings, with long shared prefixes, sort as
-    /// strings do.
-    #[test]
-    fn digit_ids_sort_as_strings() {
-        let ids: Vec<String> = (0..5000_u64)
-            .map(|i| {
-                let head = format!("{:010}", (i * 2_654_435_761) % 7);
-                match i % 4 {
-                    0 => format!("{head}{}", i % 13),
-                    1 => head,
-                    2 => format!("{head}{:08}", i % 5),
-                    _ => format!("{}", i % 31),
-                }
-            })
-            .collect();
-        let people = records(&ids.iter().map(String::as_str).collect::<Vec<_>>());
-        let order = IdOrder::of(&people).expect("fits");
-        let mut stable: Vec<usize> = (0..ids.len()).collect();
-        stable.sort_by(|&a, &b| ids[a].cmp(&ids[b]));
-        let got: Vec<usize> = order.by_id().iter().map(|&idx| idx as usize).collect();
-        assert_eq!(got, stable);
-    }
-
     #[test]
     fn a_subset_is_ordered_as_its_own_cohort() {
-        let ids: Vec<String> = (0..300).map(|i| format!("{}", (i * 7919) % 1000)).collect();
-        let people = records(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+        let ids: Vec<u32> = (0..300).map(|i| (i * 7919) % 1000).collect();
+        let people = records(&ids);
         let order = IdOrder::of(&people).expect("fits");
         let members: Vec<u32> = (0..300).filter(|i| i % 3 != 1).collect();
         let sub: Vec<BaseRecord> = members
@@ -300,16 +256,17 @@ mod tests {
         assert_eq!(derived.len(), sub.len());
     }
 
-    /// Sorting and merging index lists gives the order of a stable sort by id,
-    /// repeated ids included, and a lookup finds the first record of an id.
+    /// Sorting and merging index lists gives the order of a stable sort by
+    /// code, repeated codes included, and a lookup finds the first record of
+    /// a code.
     #[test]
-    fn sort_merge_and_lookup_follow_id_then_index() {
-        let ids = awkward_ids(7, 400);
-        let people = records(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+    fn sort_merge_and_lookup_follow_code_then_index() {
+        let ids = codes(7, 400);
+        let people = records(&ids);
         let order = IdOrder::of(&people).expect("fits");
         let mut picked: Vec<usize> = (0..400).filter(|i| i % 3 != 0).rev().collect();
         let mut expected = picked.clone();
-        expected.sort_by(|&a, &b| ids[a].cmp(&ids[b]).then(a.cmp(&b)));
+        expected.sort_by_key(|&a| (ids[a], a));
         order.sort(&mut picked);
         assert_eq!(picked, expected);
         let runs: Vec<Vec<usize>> = (0..5)
@@ -320,13 +277,13 @@ mod tests {
             })
             .collect();
         let mut all: Vec<usize> = (0..400).collect();
-        all.sort_by(|&a, &b| ids[a].cmp(&ids[b]).then(a.cmp(&b)));
+        all.sort_by_key(|&a| (ids[a], a));
         assert_eq!(order.merge(runs), all);
         assert_eq!(order.merge(Vec::new()), Vec::<usize>::new());
-        for (idx, id) in ids.iter().enumerate() {
-            let first = ids.iter().position(|other| other == id);
+        for (idx, &id) in ids.iter().enumerate() {
+            let first = ids.iter().position(|&other| other == id);
             assert_eq!(order.position_of(&people, id), first, "record {idx}");
         }
-        assert_eq!(order.position_of(&people, "no such id"), None);
+        assert_eq!(order.position_of(&people, 50), None);
     }
 }

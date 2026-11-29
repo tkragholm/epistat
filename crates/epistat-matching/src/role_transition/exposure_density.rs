@@ -32,8 +32,8 @@ use rapidhash::RapidHashMap;
 /// An exposed person and the date they became exposed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExposedPerson {
-    /// The exposed person.
-    pub id: String,
+    /// The exposed person's code.
+    pub id: u32,
     /// The day the person became exposed. The controls of the set are
     /// unexposed on this day.
     pub index_date: Day,
@@ -45,10 +45,10 @@ pub struct ExposedPerson {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ExposureDensityControl {
-    /// The exposed person whose set the control is in.
-    pub exposed_id: String,
-    /// The control.
-    pub control_id: String,
+    /// The code of the exposed person whose set the control is in.
+    pub exposed_id: u32,
+    /// The control's code.
+    pub control_id: u32,
     /// The index date of the set, which is the control's start of follow-up.
     pub index_date: Day,
     /// The day the control becomes exposed, if ever. After the index date
@@ -100,43 +100,41 @@ pub fn exposure_density_sets<R: RoleIndexedRecord>(
     cohort: &[R],
     outcome: MatchOutcome,
 ) -> Result<ExposureDensityOutcome, Error> {
-    let mut position: RapidHashMap<&str, usize> = RapidHashMap::default();
+    let mut position: RapidHashMap<u32, usize> = RapidHashMap::default();
     for (idx, unit) in cohort.iter().enumerate() {
         if position.insert(unit.id(), idx).is_some() {
-            return Err(Error::DuplicateId {
-                id: unit.id().to_string(),
-            });
+            return Err(Error::DuplicateId { id: unit.id() });
         }
     }
     let mut controls = Vec::with_capacity(outcome.pairs.len());
-    let mut counts: RapidHashMap<&str, usize> = RapidHashMap::default();
+    let mut counts: RapidHashMap<u32, usize> = RapidHashMap::default();
     for pair in &outcome.pairs {
         let inconsistent = || Error::InconsistentPair {
-            case_id: pair.case_id.as_str().to_string(),
-            control_id: pair.control_id.as_str().to_string(),
+            case_id: pair.case_id,
+            control_id: pair.control_id,
         };
         let exposed = position
-            .get(pair.case_id.as_str())
+            .get(&pair.case_id)
             .and_then(|idx| cohort[*idx].event_date())
             .ok_or_else(inconsistent)?;
         let control = position
-            .get(pair.control_id.as_str())
+            .get(&pair.control_id)
             .map(|idx| &cohort[*idx])
             .ok_or_else(inconsistent)?;
         controls.push(ExposureDensityControl {
-            exposed_id: pair.case_id.as_str().to_string(),
-            control_id: pair.control_id.as_str().to_string(),
+            exposed_id: pair.case_id,
+            control_id: pair.control_id,
             index_date: exposed,
             exposure_date: control.event_date(),
         });
-        *counts.entry(pair.case_id.as_str()).or_insert(0) += 1;
+        *counts.entry(pair.case_id).or_insert(0) += 1;
     }
     let mut exposed: Vec<ExposedPerson> = counts
         .into_iter()
         .filter_map(|(id, n_controls)| {
-            let index_date = cohort[position[id]].event_date()?;
+            let index_date = cohort[position[&id]].event_date()?;
             Some(ExposedPerson {
-                id: id.to_string(),
+                id,
                 index_date,
                 n_controls,
             })

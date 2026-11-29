@@ -13,9 +13,9 @@
 //!
 //! `ArrowRecords`, deprecated, reads the columns into the engine's records,
 //! [`BaseRecord`] and [`BalanceRecord`] and the records of risk-set
-//! matching, or into a [`Cohort`]. It turns integer ids into decimal text,
-//! so `"10"` sorts before `"9"`, where the views order integer ids as
-//! numbers.
+//! matching, or into a [`Cohort`]. It turns integer ids into decimal text
+//! and codes the ids in text order, so `"10"` comes before `"9"`, as in the
+//! views.
 //!
 //! # The columns of `ArrowRecords`
 //!
@@ -402,7 +402,8 @@ impl<'a> ArrowRecords<'a> {
         self
     }
 
-    /// One [`BaseRecord`] per row.
+    /// One [`BaseRecord`] per row. A record's code is the position of its
+    /// id among the distinct ids in text order, [`Self::labels`].
     ///
     /// # Errors
     ///
@@ -410,6 +411,30 @@ impl<'a> ArrowRecords<'a> {
     /// null in the id or birth date column.
     pub fn base_records(&self) -> Result<Vec<BaseRecord>> {
         self.build(|core, _row| Ok(core))
+    }
+
+    /// The distinct ids in text order: the id of code `c` is entry `c`.
+    ///
+    /// # Errors
+    ///
+    /// An [`Error`] for an id column of the wrong type or with a null.
+    pub fn labels(&self) -> Result<Vec<String>> {
+        let (_, labels) = self.codes()?;
+        Ok(labels)
+    }
+
+    /// The code of each row's id and the distinct ids in text order.
+    fn codes(&self) -> Result<(Vec<u32>, Vec<String>)> {
+        let ids = Ids::new(self.id)?;
+        let texts = (0..self.id.len())
+            .map(|row| {
+                ids.get(row).ok_or_else(|| Error::NullValue {
+                    column: "id".to_string(),
+                    row,
+                })
+            })
+            .collect::<Result<Vec<String>>>()?;
+        Ok(epistat_core::Codes::from_labels(&texts)?.into_parts())
     }
 
     /// One [`BalanceRecord`] per row, with the covariates added.
@@ -569,7 +594,7 @@ impl<'a> ArrowRecords<'a> {
 
     fn build<T>(&self, finish: impl Fn(BaseRecord, usize) -> Result<T>) -> Result<Vec<T>> {
         let len = self.id.len();
-        let ids = Ids::new(self.id)?;
+        let (codes, _) = self.codes()?;
         let birth = Dates::new("birth_date", self.birth_date, len)?;
         let strata = self
             .strata
@@ -593,12 +618,8 @@ impl<'a> ArrowRecords<'a> {
         let entry = optional_date("entry_date", self.entry_date)?;
 
         let mut out = Vec::with_capacity(len);
-        for row in 0..len {
-            let id = ids.get(row).ok_or_else(|| Error::NullValue {
-                column: "id".to_string(),
-                row,
-            })?;
-            let mut record = BaseRecord::new(id, birth.required(row)?);
+        for (row, &code) in codes.iter().enumerate() {
+            let mut record = BaseRecord::new(code, birth.required(row)?);
             for (name, text) in &strata {
                 if let Some(value) = text.get(row) {
                     record.strata.insert((*name).clone(), value.to_string());
@@ -640,7 +661,8 @@ fn validity(array: &dyn Array) -> (Option<&[u8]>, usize) {
 }
 
 /// The builder of a view with the ids of `array` and the treatment
-/// `treated`; integer ids stay integers, so that they order as numbers.
+/// `treated`. Integer ids stay integers, and the view orders them by their
+/// text.
 fn builder_of(array: &dyn Array, treated: Vec<bool>) -> Result<TreatmentDataBuilder<'static>> {
     let null = |row| Error::NullValue {
         column: "id".to_string(),
@@ -673,9 +695,9 @@ impl TreatmentData {
     /// treatment from the `Boolean` column `treated`, and every other column
     /// by its type, `Float64` as numeric, text as categorical and `Date32`
     /// as a date. Numbers and dates are borrowed with their null buffers;
-    /// text is read once into labels. Integer ids are kept as integers, so
-    /// they order as numbers. More columns, or the sampling weights, are
-    /// added to the builder before it is built.
+    /// text is read once into labels. Integer ids are kept as integers and
+    /// ordered by their text, `10` before `9`. More columns, or the sampling
+    /// weights, are added to the builder before it is built.
     ///
     /// ```
     /// use std::sync::Arc;

@@ -235,23 +235,22 @@ fn average_scores<R: MatchingRecord>(
                 .iter()
                 .chain(sets[index].controls)
                 .map(MatchingRecord::id)
-                .find(|id| first.position(id).is_none())
-                .unwrap_or("")
-                .to_string();
+                .find(|&id| first.position(id).is_none())
+                .unwrap_or_default();
             return Err(Error::UnitsDiffer { set: index, id });
         }
         for (position, id) in estimate.ids.iter().enumerate() {
             let at = if same_order {
                 Some(position)
             } else {
-                first.position(id)
+                first.position(*id)
             };
             match at {
                 Some(at) => total[at] += estimate.distance_scores[position],
                 None => {
                     return Err(Error::UnitsDiffer {
                         set: index,
-                        id: id.clone(),
+                        id: *id,
                     });
                 }
             }
@@ -480,7 +479,7 @@ fn estimate_set<R: MatchingRecord>(
         .cases
         .iter()
         .chain(set.controls)
-        .map(|r| r.id().to_string())
+        .map(MatchingRecord::id)
         .collect();
     let anchor = (0..set.cases.len() + set.controls.len())
         .map(|i| i < set.cases.len())

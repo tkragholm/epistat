@@ -36,6 +36,8 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
@@ -101,7 +103,7 @@ fn reference() -> Reference {
 
 fn units(r: &Reference, binary: bool, covariates: &[String]) -> UnitData {
     let n = r.lalonde.treat.len();
-    let ids = (1..=n).map(|i| format!("u{i}")).collect();
+    let ids = (1..=n).map(|i| codes::numbered(b'u', i)).collect();
     let treated = r.lalonde.treat.iter().map(|t| *t > 0.5).collect();
     let outcome = r
         .lalonde
@@ -128,7 +130,11 @@ fn units(r: &Reference, binary: bool, covariates: &[String]) -> UnitData {
 }
 
 fn sample(case: &Case, units: &UnitData) -> MatchedSample {
-    let id: Vec<String> = case.rows.iter().map(|r| format!("u{r}")).collect();
+    let id: Vec<u32> = case
+        .rows
+        .iter()
+        .map(|&r| codes::numbered(b'u', r))
+        .collect();
     let role = vec![UnitRole::Case; id.len()];
     if case.name.starts_with("replace") {
         let long = LongMatches {

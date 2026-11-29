@@ -10,7 +10,7 @@ fn synthetic_records(count: usize) -> Vec<BaseRecord> {
     let base_date = date(1980, 1, 1);
     (0..count)
         .map(|idx| {
-            let id = format!("r{idx}");
+            let id = u32::try_from(idx).expect("fewer than 2^32 records");
             let day_offset = i64::try_from(idx % 12_000).expect("modulo keeps offset in i64 range");
             let date = base_date
                 .checked_add_days(day_offset)
@@ -37,7 +37,7 @@ fn synthetic_pairs(record_count: usize, pair_count: usize) -> Vec<(usize, usize)
     pairs
 }
 
-fn synthetic_scores(records: &[BaseRecord]) -> RapidHashMap<String, f64> {
+fn synthetic_scores(records: &[BaseRecord]) -> RapidHashMap<u32, f64> {
     records
         .iter()
         .enumerate()
@@ -45,12 +45,12 @@ fn synthetic_scores(records: &[BaseRecord]) -> RapidHashMap<String, f64> {
             let score_num =
                 u32::try_from(idx % 10_000).expect("modulo keeps score numerator in u32 range");
             let score = f64::from(score_num) / 10_000.0;
-            (record.id.clone(), score)
+            (record.id, score)
         })
         .collect()
 }
 
-fn synthetic_vectors(records: &[BaseRecord], dimension: usize) -> RapidHashMap<String, Vec<f64>> {
+fn synthetic_vectors(records: &[BaseRecord], dimension: usize) -> RapidHashMap<u32, Vec<f64>> {
     records
         .iter()
         .enumerate()
@@ -62,7 +62,7 @@ fn synthetic_vectors(records: &[BaseRecord], dimension: usize) -> RapidHashMap<S
                     f64::from(raw) / 100.0
                 })
                 .collect();
-            (record.id.clone(), vec)
+            (record.id, vec)
         })
         .collect()
 }

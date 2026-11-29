@@ -27,7 +27,7 @@ use epistat_matching::{
 };
 use std::collections::{HashMap, HashSet};
 
-use epistat_core::Day;
+use epistat_core::{Codes, Day};
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
 use epistat_matching::delegate_matching_record;
 use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
@@ -79,6 +79,8 @@ struct MatchOutput {
     pair_weights: PairWeightTable,
     effective_sample_sizes: [Option<f64>; 3],
     unit_weight_total: f64,
+    /// The person ids in text order, the label of each code.
+    labels: Vec<String>,
 }
 
 struct Person {
@@ -94,19 +96,19 @@ impl MatchingRecord for Person {
 }
 
 struct PassPolicy<'a> {
-    matched_case_ids: &'a HashSet<&'a str>,
-    used_control_ids: &'a HashSet<&'a str>,
+    matched_case_ids: &'a HashSet<u32>,
+    used_control_ids: &'a HashSet<u32>,
 }
 
 impl RiskSetPolicy<Member> for PassPolicy<'_> {
     fn is_case_eligible(&self, row: &Member, age_limit_years: Option<u8>) -> bool {
         !row.unexposed
-            && !self.matched_case_ids.contains(row.id())
+            && !self.matched_case_ids.contains(&row.id())
             && DefaultRiskSetPolicy.is_case_eligible(row, age_limit_years)
     }
 
     fn is_control_at_risk(&self, case: &Member, control: &Member, case_event_date: Day) -> bool {
-        !self.used_control_ids.contains(control.id())
+        !self.used_control_ids.contains(&control.id())
             && control
                 .eligible_until
                 .is_none_or(|until| until > case_event_date)
@@ -114,7 +116,7 @@ impl RiskSetPolicy<Member> for PassPolicy<'_> {
     }
 
     fn control_at_risk_span(&self, control: &Member) -> Option<AtRiskSpan> {
-        Some(if self.used_control_ids.contains(control.id()) {
+        Some(if self.used_control_ids.contains(&control.id()) {
             AtRiskSpan::Never
         } else {
             AtRiskSpan::of_default_rule(control).ending_by(control.eligible_until)
@@ -122,8 +124,8 @@ impl RiskSetPolicy<Member> for PassPolicy<'_> {
     }
 }
 
-fn make_member(row: &CohortRow) -> Member {
-    let mut record = BaseRecord::new(&row.person_id, row.birth_date);
+fn make_member(row: &CohortRow, code: u32) -> Member {
+    let mut record = BaseRecord::new(code, row.birth_date);
     record.strata = HashMap::with_capacity(3);
     record.strata.insert("sex".to_string(), row.sex.clone());
     record
@@ -149,19 +151,23 @@ fn make_member(row: &CohortRow) -> Member {
     RoleTransitionRecord::from_record(person, row.first_scd_date)
 }
 
-fn matched_rows(outcome: &MatchOutcome, match_type: &'static str) -> Vec<MatchedPairRow> {
-    let mut ratio_by_case: HashMap<&str, i32> = HashMap::new();
+fn matched_rows(
+    outcome: &MatchOutcome,
+    match_type: &'static str,
+    labels: &[String],
+) -> Vec<MatchedPairRow> {
+    let mut ratio_by_case: HashMap<u32, i32> = HashMap::new();
     for pair in &outcome.pairs {
-        *ratio_by_case.entry(pair.case_id.as_str()).or_insert(0) += 1;
+        *ratio_by_case.entry(pair.case_id).or_insert(0) += 1;
     }
     outcome
         .pairs
         .iter()
         .map(|pair| MatchedPairRow {
-            exposed_id: pair.case_id.clone(),
-            control_id: pair.control_id.clone(),
+            exposed_id: labels[pair.case_id as usize].clone(),
+            control_id: labels[pair.control_id as usize].clone(),
             match_type,
-            match_ratio: ratio_by_case[pair.case_id.as_str()],
+            match_ratio: ratio_by_case[&pair.case_id],
         })
         .collect()
 }
@@ -188,15 +194,25 @@ fn run_matching(
     let birth_window = BirthDateWindowDays::new(cfg.birth_window_days).expect("window");
     let age_limit = AgeLimitYears::new(cfg.age_limit_years).expect("age limit");
     let no_ids = HashSet::new();
-    let cohort: Vec<Member> = rows.iter().map(make_member).collect();
-    let periods: HashMap<String, Vec<ResidenceSpell>> = match spells {
-        Some(spells) => spells.clone(),
+    // The records carry the codes of the person ids, in their text order.
+    let ids: Vec<String> = rows.iter().map(|r| r.person_id.clone()).collect();
+    let codes = Codes::from_labels(&ids).expect("fewer than 2^32 people");
+    let cohort: Vec<Member> = rows
+        .iter()
+        .zip(codes.codes())
+        .map(|(row, &code)| make_member(row, code))
+        .collect();
+    let periods: HashMap<u32, Vec<ResidenceSpell>> = match spells {
+        Some(spells) => spells
+            .iter()
+            .map(|(person, periods)| (codes.code_of(person).expect("a person"), periods.clone()))
+            .collect(),
         None => cohort
             .iter()
             .filter_map(|m| {
                 m.emigration_date().map(|e| {
                     (
-                        m.id().to_string(),
+                        m.id(),
                         vec![ResidenceSpell {
                             from: None,
                             to: Some(e),
@@ -206,7 +222,7 @@ fn run_matching(
             })
             .collect(),
     };
-    let resident = |record: &Member| periods.get(record.id()).map(Vec::as_slice);
+    let resident = |record: &Member| periods.get(&record.id()).map(Vec::as_slice);
 
     let pass1 = MatchJob::new_transition(&cohort, Seed(cfg.seed))
         .with_ratio(ratio)
@@ -223,9 +239,10 @@ fn run_matching(
         })
         .run()
         .expect("a valid job");
-    let matched: HashSet<&str> = pass1.pairs.iter().map(|p| p.case_id.as_str()).collect();
-    let used: HashSet<&str> = pass1.pairs.iter().map(|p| p.control_id.as_str()).collect();
-    let mut pairs = matched_rows(&pass1, "municipality");
+    let labels = codes.labels();
+    let matched: HashSet<u32> = pass1.pairs.iter().map(|p| p.case_id).collect();
+    let used: HashSet<u32> = pass1.pairs.iter().map(|p| p.control_id).collect();
+    let mut pairs = matched_rows(&pass1, "municipality", labels);
     let mut passes = [(pass1.matched_cases, pass1.unmatched_cases), (0, 0)];
     if pass1.unmatched_cases > 0 && !cohort.is_empty() {
         let pass2 = MatchJob::new_transition(&cohort, Seed(cfg.seed.wrapping_add(1)))
@@ -244,16 +261,24 @@ fn run_matching(
             .run()
             .expect("a valid job");
         passes[1] = (pass2.matched_cases, pass2.unmatched_cases);
-        pairs.extend(matched_rows(&pass2, "region"));
+        pairs.extend(matched_rows(&pass2, "region", labels));
     }
-    finish(pairs, passes)
+    finish(pairs, passes, labels.to_vec())
 }
 
 /// The weights and diagnostics of the pairs, as the studies compute them.
-fn finish(pairs: Vec<MatchedPairRow>, passes: [(usize, usize); 2]) -> MatchOutput {
+fn finish(
+    pairs: Vec<MatchedPairRow>,
+    passes: [(usize, usize); 2],
+    labels: Vec<String>,
+) -> MatchOutput {
+    let code = |label: &str| {
+        let at = labels.binary_search_by(|known| known.as_str().cmp(label));
+        u32::try_from(at.expect("a person")).expect("fewer than 2^32 people")
+    };
     let matched_pairs: Vec<MatchedPair> = pairs
         .iter()
-        .map(|row| MatchedPair::new(row.exposed_id.clone(), row.control_id.clone()))
+        .map(|row| MatchedPair::new(code(&row.exposed_id), code(&row.control_id)))
         .collect();
     let method = MatchWeightMethod::CaseUnitControlFractional;
     let unit_weights = match_weights_from_pairs(&matched_pairs, method).to_table();
@@ -285,6 +310,7 @@ fn finish(pairs: Vec<MatchedPairRow>, passes: [(usize, usize); 2]) -> MatchOutpu
         pair_weights,
         effective_sample_sizes,
         unit_weight_total,
+        labels,
     }
 }
 
@@ -411,7 +437,9 @@ fn run_door(
         matched.n_focal(),
         "a case is unaccounted for"
     );
-    finish(pairs, passes)
+    let mut labels: Vec<String> = ids.iter().map(|id| (*id).to_string()).collect();
+    labels.sort_unstable();
+    finish(pairs, passes, labels)
 }
 
 /// A birth cohort over 16 years with about 9% cases diagnosed in their first
@@ -533,16 +561,17 @@ fn digest(output: &MatchOutput) -> [u64; 3] {
         pairs.word(u64::from(row.match_ratio.unsigned_abs()));
     }
     let mut units = Hash::new();
+    let label = |code: u32| output.labels[code as usize].as_str();
     for row in &output.unit_weights.rows {
-        units.text(&row.unit_id);
+        units.text(label(row.unit_id));
         units.word(u64::from(row.role == UnitRole::Case));
         units.f(row.match_weight);
         units.o(row.sampling_weight);
         units.f(row.analysis_weight);
     }
     for row in &output.pair_weights.rows {
-        units.text(&row.case_id);
-        units.text(&row.control_id);
+        units.text(label(row.case_id));
+        units.text(label(row.control_id));
         units.f(row.pair_weight);
     }
     let mut diagnostics = Hash::new();

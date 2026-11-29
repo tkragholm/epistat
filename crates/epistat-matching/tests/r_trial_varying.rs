@@ -9,8 +9,11 @@
 //! same flare status in the trial's period, entered, alive and resident on the
 //! initiator's own date.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
@@ -71,10 +74,13 @@ fn panel(r: &Reference) -> (Vec<PanelPerson<BaseRecord>>, PeriodStrata) {
     let c = &r.panel;
     let mut panel: Vec<PanelPerson<BaseRecord>> = Vec::new();
     for i in 0..c.id.len() {
-        if panel.last().is_none_or(|last| last.record.id != c.id[i]) {
+        if panel
+            .last()
+            .is_none_or(|last| last.record.id != code(&c.id[i]))
+        {
             let k = p.id.iter().position(|id| *id == c.id[i]).expect("a person");
             let mut record =
-                BaseRecord::new(p.id[k].clone(), day(p.birth[k])).with_entry_date(day(p.entry[k]));
+                BaseRecord::new(code(&p.id[k]), day(p.birth[k])).with_entry_date(day(p.entry[k]));
             record.strata.insert("sex".into(), p.sex[k].clone());
             if let Some(d) = p.death[k] {
                 record = record.with_death_date(day(d));
@@ -123,9 +129,9 @@ fn sets(
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for trial in &outcome.trials {
         for pair in &trial.outcome.pairs {
-            map.entry(format!("{}:{}", trial.period, pair.case_id.as_str()))
+            map.entry(format!("{}:{}", trial.period, codes::label(pair.case_id)))
                 .or_default()
-                .push(pair.control_id.as_str().to_string());
+                .push(codes::label(pair.control_id));
         }
         // Each member starts follow-up on the date of its own period.
         for m in &trial.members {

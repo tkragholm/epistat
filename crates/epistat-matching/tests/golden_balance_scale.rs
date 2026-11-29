@@ -18,8 +18,8 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use epistat_core::Day;
 use epistat_core::Estimand;
+use epistat_core::{Codes, Day};
 use epistat_matching::{
     BalanceRecord, BalanceReportOptions, BalanceSummary, BalanceWeights, Cohort, CohortRow,
     CovariateValue, MatchedPair, NumericBalanceTransform, SupplementalBalanceCovariates,
@@ -46,7 +46,7 @@ fn date() -> Day {
 
 /// Every seventh unit a case, the next unit its paired control with weight
 /// one, the one after with weight one third, and every 89th unit discarded.
-fn weights(n: usize, id: impl Fn(usize) -> String) -> BalanceWeights {
+fn weights(n: usize, id: impl Fn(usize) -> u32) -> BalanceWeights {
     let mut anchor = RapidHashMap::default();
     let mut candidate = RapidHashMap::default();
     let mut pairs = Vec::new();
@@ -110,16 +110,27 @@ fn cohort(n: usize) -> Cohort {
         .expect("a valid cohort")
 }
 
+/// The label of record `i`: units 1 and 8 are both controls called "r1".
+fn record_label(i: usize) -> String {
+    if i == 8 {
+        "r1".to_owned()
+    } else {
+        format!("r{i}")
+    }
+}
+
+/// The codes of the labels of `n` records, in the text order of the labels.
+fn record_codes(n: usize) -> Codes<String> {
+    let labels: Vec<String> = (0..n).map(record_label).collect();
+    Codes::from_labels(&labels).expect("fewer than 2^32 records")
+}
+
 fn records(n: usize) -> Vec<BalanceRecord> {
     let mut rng = SplitMix64::new(20_261_125);
+    let codes = record_codes(n);
     (0..n)
         .map(|i| {
-            // Units 1 and 8 are both controls called "r1".
-            let id = if i == 8 {
-                "r1".to_owned()
-            } else {
-                format!("r{i}")
-            };
+            let id = codes.codes()[i];
             let shift = if i % 7 == 0 { 0.3 } else { 0.0 };
             BalanceRecord::builder(id, date())
                 .numeric("dose", (i % 11 != 2).then(|| rng.unit() + shift))
@@ -140,16 +151,17 @@ fn summaries() -> Vec<u64> {
     let cohort = cohort(n);
     let rows: Vec<CohortRow<'_>> = cohort.rows().collect();
     let (cases, controls) = split(&rows);
-    let sampling: HashMap<String, f64> = (0..n)
+    // The codes of the cohort's ids, in their text order.
+    let code = |i: usize| {
+        cohort
+            .code_of(&format!("c{i}"))
+            .expect("an id of the cohort")
+    };
+    let sampling: HashMap<u32, f64> = (0..n)
         .filter(|i| i % 3 == 1)
-        .map(|i| {
-            (
-                format!("c{i}"),
-                0.5 + f64::from(u8::try_from(i % 4).unwrap()),
-            )
-        })
+        .map(|i| (code(i), 0.5 + f64::from(u8::try_from(i % 4).unwrap())))
         .collect();
-    let on_cohort = weights(n, |i| format!("c{i}")).with_sampling_weights(sampling);
+    let on_cohort = weights(n, code).with_sampling_weights(sampling);
     let all_terms = BalanceReportOptions {
         numeric_transforms: NumericBalanceTransform::SquaresAndPairwiseInteractions,
         ..BalanceReportOptions::default()
@@ -173,13 +185,8 @@ fn summaries() -> Vec<u64> {
     let (cases, controls) = split(&refs);
     let cases: Vec<BalanceRecord> = cases.into_iter().cloned().collect();
     let controls: Vec<BalanceRecord> = controls.into_iter().cloned().collect();
-    let id = |i: usize| {
-        if i == 8 {
-            "r1".to_owned()
-        } else {
-            format!("r{i}")
-        }
-    };
+    let codes = record_codes(m);
+    let id = |i: usize| codes.codes()[i];
     let mut supplemental = SupplementalBalanceCovariates::default();
     for i in (0..m).filter(|i| i % 4 == 0) {
         let target = if i % 7 == 0 {

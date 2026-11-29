@@ -7,6 +7,9 @@
 //! distance. The crate's match must have the same deviations, and a total
 //! distance equal to the best to the arithmetic of its integer costs.
 
+#[path = "common/codes.rs"]
+mod codes;
+
 use epistat_core::Day;
 use epistat_matching::BaseRecord;
 use epistat_matching::{DistanceConfig, MatchingCriteria, OptimalRequest};
@@ -81,10 +84,10 @@ fn matches_exhaustive_search() {
             .collect();
         let x: Vec<f64> = (0..na + nc).map(|_| rng.next()).collect();
         let mut records = Vec::new();
-        let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
+        let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
         for (i, (a, b)) in units.iter().enumerate() {
-            let id = i.to_string();
-            let mut record = BaseRecord::new(id.clone(), birth);
+            let id = codes::number(i);
+            let mut record = BaseRecord::new(id, birth);
             record.strata.insert("a".into(), a.to_string());
             record.strata.insert("b".into(), format!("{a}{b}"));
             scores.insert(id, x[i]);
@@ -146,8 +149,8 @@ fn matches_exhaustive_search() {
             .pairs
             .iter()
             .map(|p| {
-                let a: usize = p.case_id.parse().expect("id");
-                let c: usize = p.control_id.parse().expect("id");
+                let a: usize = codes::unnumber(p.case_id);
+                let c: usize = codes::unnumber(p.control_id);
                 (x[a] - x[c]).abs()
             })
             .sum();

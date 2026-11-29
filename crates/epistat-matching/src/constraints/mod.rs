@@ -714,6 +714,7 @@ where
 mod tests {
     use super::*;
     use crate::constraints::{ConstraintContext, UsedControlsVec};
+    use crate::test_utils::code;
     use crate::types::{BaseRecord, ControlIdx};
     use rapidhash::RapidHashMap;
     use rustc_hash::FxHashSet;
@@ -779,10 +780,10 @@ mod tests {
         let mut case = record("case", date(2010, 1, 1));
         case.strata.insert("sex".to_string(), "M".to_string());
 
-        let mut control_m = record("control_m", date(2010, 1, 2));
+        let mut control_m = record("ctm", date(2010, 1, 2));
         control_m.strata.insert("sex".to_string(), "M".to_string());
 
-        let mut control_f = record("control_f", date(2010, 1, 3));
+        let mut control_f = record("ctf", date(2010, 1, 3));
         control_f.strata.insert("sex".to_string(), "F".to_string());
 
         let criteria = crate::types::MatchingCriteria::default();
@@ -810,7 +811,7 @@ mod tests {
         let mut case = record("case", date(2010, 1, 1));
         case.strata.insert("sex".to_string(), "M".to_string());
 
-        let control_no_gender = record("control_none", date(2010, 1, 2));
+        let control_no_gender = record("ctn", date(2010, 1, 2));
 
         let criteria = crate::types::MatchingCriteria::default();
         let used_controls = UsedControlsVec::with_capacity(0);
@@ -839,9 +840,9 @@ mod tests {
     fn gender_match_is_exact_match_on_a_key_with_its_reason() {
         let mut case = record("case", date(2010, 1, 1));
         case.strata.insert("sex".to_string(), "M".to_string());
-        let mut control_f = record("control_f", date(2010, 1, 3));
+        let mut control_f = record("ctf", date(2010, 1, 3));
         control_f.strata.insert("sex".to_string(), "F".to_string());
-        let control_none = record("control_none", date(2010, 1, 2));
+        let control_none = record("ctn", date(2010, 1, 2));
         let criteria = crate::types::MatchingCriteria::default();
         let used_controls = UsedControlsVec::with_capacity(0);
         let used_unique = FxHashSet::default();
@@ -910,15 +911,15 @@ mod tests {
         use crate::types::RoleTransitionRecord;
         use std::collections::HashMap;
 
-        let death_dates: HashMap<String, Day> = [
-            ("ctrl_alive".to_string(), date(2025, 1, 1)),
-            ("ctrl_dead".to_string(), date(2015, 1, 1)),
+        let death_dates: HashMap<u32, Day> = [
+            (code("cua"), date(2025, 1, 1)),
+            (code("cud"), date(2015, 1, 1)),
         ]
         .into_iter()
         .collect();
 
         let constraint = MustBeAlive::at_index_date(move |r: &RoleTransitionRecord<BaseRecord>| {
-            death_dates.get(r.id()).copied()
+            death_dates.get(&r.id()).copied()
         });
 
         let case = RoleTransitionRecord::from_record(
@@ -926,11 +927,9 @@ mod tests {
             Some(date(2020, 1, 1)), // index date
         );
 
-        let ctrl_alive =
-            RoleTransitionRecord::from_record(record("ctrl_alive", date(2010, 1, 1)), None);
+        let ctrl_alive = RoleTransitionRecord::from_record(record("cua", date(2010, 1, 1)), None);
 
-        let ctrl_dead =
-            RoleTransitionRecord::from_record(record("ctrl_dead", date(2010, 1, 1)), None);
+        let ctrl_dead = RoleTransitionRecord::from_record(record("cud", date(2010, 1, 1)), None);
 
         let criteria = crate::types::MatchingCriteria::default();
         let used_controls = UsedControlsVec::with_capacity(0);
@@ -963,11 +962,11 @@ mod tests {
             Some(date(2020, 1, 1)),
         );
 
-        let mut ctrl_dead = BaseRecord::new("dead", date(2010, 1, 1));
+        let mut ctrl_dead = BaseRecord::new(code("dead"), date(2010, 1, 1));
         ctrl_dead.death_date = Some(date(2015, 1, 1));
         let ctrl_dead = RoleTransitionRecord::from_record(ctrl_dead, None);
 
-        let mut ctrl_alive = BaseRecord::new("alive", date(2010, 1, 1));
+        let mut ctrl_alive = BaseRecord::new(code("aliv"), date(2010, 1, 1));
         ctrl_alive.death_date = Some(date(2025, 1, 1));
         let ctrl_alive = RoleTransitionRecord::from_record(ctrl_alive, None);
 
@@ -1001,7 +1000,7 @@ mod tests {
             Some(date(2020, 1, 1)),
         );
         let control = |emigration: Option<Day>| {
-            let mut base = record("control", date(2010, 1, 1));
+            let mut base = record("ct", date(2010, 1, 1));
             base.emigration_date = emigration;
             RoleTransitionRecord::from_record(base, None)
         };
@@ -1034,6 +1033,7 @@ mod tests {
 #[cfg(test)]
 mod named_caliper_tests {
     use super::*;
+    use crate::test_utils::code;
     use crate::types::BaseRecord;
     use epistat_core::Day;
 
@@ -1042,7 +1042,7 @@ mod named_caliper_tests {
     }
 
     fn record(id: &str, value: Option<f64>) -> BaseRecord {
-        let base = BaseRecord::new(id, day(2000, 1, 1));
+        let base = BaseRecord::new(code(id), day(2000, 1, 1));
         match value {
             Some(v) => base.with_numeric("parent_birth_year", v),
             None => base,
@@ -1146,10 +1146,10 @@ mod named_caliper_tests {
     fn calipers_on_different_fields_are_independent() {
         // The point of naming them: N constraints from a list, not one baked
         // into the record type.
-        let case = BaseRecord::new("a", day(2000, 1, 1))
+        let case = BaseRecord::new(code("a"), day(2000, 1, 1))
             .with_numeric("mother_birth_year", 1980.0)
             .with_numeric("father_birth_year", 1975.0);
-        let control = BaseRecord::new("b", day(2000, 1, 1))
+        let control = BaseRecord::new(code("b"), day(2000, 1, 1))
             .with_numeric("mother_birth_year", 1981.0)
             .with_numeric("father_birth_year", 1990.0);
         assert!(allows_field("mother_birth_year", &case, &control, 1.0));
@@ -1160,7 +1160,7 @@ mod named_caliper_tests {
     fn a_record_carries_no_numerics_unless_given_one() {
         // The field is `#[serde(default)]`, so a cohort serialised without it
         // deserialises with an empty map, and every caliper over it refuses.
-        let record = BaseRecord::new("a", day(2000, 1, 1));
+        let record = BaseRecord::new(code("a"), day(2000, 1, 1));
         assert!(record.numerics.is_empty());
         assert_eq!(record.numeric("parent_birth_year"), None);
     }
@@ -1177,7 +1177,7 @@ mod named_caliper_tests {
 
         let wrap = |id: &str, year: f64| {
             RoleTransitionRecord::from_record(
-                BaseRecord::new(id, day(2000, 1, 1)).with_numeric("parent_birth_year", year),
+                BaseRecord::new(code(id), day(2000, 1, 1)).with_numeric("parent_birth_year", year),
                 Some(day(2010, 1, 1)),
             )
         };
@@ -1201,7 +1201,7 @@ mod named_caliper_tests {
         use crate::types::BalanceRecord;
 
         let wrap = |id: &str, year: f64| {
-            let mut record = BalanceRecord::new(id, day(2000, 1, 1));
+            let mut record = BalanceRecord::new(code(id), day(2000, 1, 1));
             record
                 .core
                 .numerics
@@ -1355,7 +1355,7 @@ mod named_caliper_tests {
                 assert_eq!(by_slot, by_name, "row {}", row.id());
             }
         }
-        let base = BaseRecord::new("p", date(2010, 1, 1));
+        let base = BaseRecord::new(code("p"), date(2010, 1, 1));
         assert_eq!(reader.read(&base), None);
     }
 }

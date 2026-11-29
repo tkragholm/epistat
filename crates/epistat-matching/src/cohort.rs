@@ -193,6 +193,39 @@ impl Numbers {
     }
 }
 
+/// The distinct ids in text order end to end, the end of each, the code of
+/// each row, and the error for more distinct ids than `u32` codes number.
+fn code_ids<S: AsRef<str>>(ids: &[S]) -> (String, Vec<usize>, Vec<u32>, Option<Error>) {
+    let mut order: Vec<usize> = (0..ids.len()).collect();
+    order.sort_unstable_by(|&a, &b| ids[a].as_ref().cmp(ids[b].as_ref()).then(a.cmp(&b)));
+    let mut text = String::new();
+    let mut ends: Vec<usize> = Vec::new();
+    let mut codes = vec![0_u32; ids.len()];
+    let mut previous: Option<&str> = None;
+    for &row in &order {
+        let id = ids[row].as_ref();
+        if previous != Some(id) {
+            text.push_str(id);
+            ends.push(text.len());
+            previous = Some(id);
+        }
+        match u32::try_from(ends.len() - 1) {
+            Ok(code) => codes[row] = code,
+            Err(_) => {
+                return (
+                    String::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Some(Error::TooManyUnits),
+                );
+            }
+        }
+    }
+    text.shrink_to_fit();
+    ends.shrink_to_fit();
+    (text, ends, codes, None)
+}
+
 /// Where a covariate's values are.
 #[derive(Debug, Clone)]
 enum Covariate {
@@ -206,11 +239,12 @@ enum Covariate {
 ///
 /// The owned records, [`BaseRecord`](crate::BaseRecord) and
 /// [`BalanceRecord`](crate::BalanceRecord), keep their strata, numeric fields
-/// and covariates in hash maps keyed by name and their id in a string of its
-/// own, which costs about 1.9 KiB per unit with five strata and five
-/// covariates. A [`Cohort`] keeps one column per field instead:
+/// and covariates in hash maps keyed by name, which costs about 1.9 KiB per
+/// unit with five strata and five covariates. A [`Cohort`] keeps one column
+/// per field instead:
 ///
-/// - the ids end to end in one string, with the end of each;
+/// - the distinct ids end to end in one string, in text order, and a
+///   four-byte code per row, the position of the row's id in that order;
 /// - dates as days since 1970-01-01, four bytes each;
 /// - strata, the unique key and categorical covariates as a dictionary per
 ///   column, the distinct values once and a four-byte code per row;
@@ -266,8 +300,12 @@ enum Covariate {
 /// ```
 pub struct Cohort {
     len: usize,
-    id_text: String,
-    id_ends: Vec<usize>,
+    /// The distinct ids in text order, end to end.
+    label_text: String,
+    /// The end of each distinct id in `label_text`.
+    label_ends: Vec<usize>,
+    /// The code of each row's id.
+    codes: Vec<u32>,
     birth: Days,
     death: Option<Days>,
     emigration: Option<Days>,
@@ -306,24 +344,21 @@ impl Cohort {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let ids = ids.into_iter();
-        let mut id_text = String::new();
-        let mut id_ends = Vec::with_capacity(ids.size_hint().0);
-        for id in ids {
-            id_text.push_str(id.as_ref());
-            id_ends.push(id_text.len());
-        }
-        id_text.shrink_to_fit();
-        id_ends.shrink_to_fit();
-        let (birth, error) = match Days::new("birth_date", birth_dates.into_iter().map(Some)) {
-            Ok(birth) => (birth, None),
-            Err(error) => (Days::default(), Some(error)),
+        let ids: Vec<S> = ids.into_iter().collect();
+        let (label_text, label_ends, codes, error) = code_ids(&ids);
+        let (birth, error) = match (
+            error,
+            Days::new("birth_date", birth_dates.into_iter().map(Some)),
+        ) {
+            (None, Ok(birth)) => (birth, None),
+            (Some(error), _) | (None, Err(error)) => (Days::default(), Some(error)),
         };
         CohortBuilder {
             cohort: Self {
-                len: id_ends.len(),
-                id_text,
-                id_ends,
+                len: codes.len(),
+                label_text,
+                label_ends,
+                codes,
                 birth,
                 death: None,
                 emigration: None,
@@ -342,6 +377,39 @@ impl Cohort {
             },
             error,
         }
+    }
+
+    /// The id of the code `code`, `None` for a code no row has.
+    ///
+    /// A row's code, [`MatchingRecord::id`], is the position of its id among
+    /// the distinct ids in text order, so the pairs and weights of an outcome
+    /// on the rows are read back by id through this.
+    #[must_use]
+    pub fn label(&self, code: u32) -> Option<&str> {
+        let code = usize::try_from(code).ok()?;
+        let end = *self.label_ends.get(code)?;
+        let start = if code == 0 {
+            0
+        } else {
+            self.label_ends[code - 1]
+        };
+        Some(&self.label_text[start..end])
+    }
+
+    /// The code of the id `label`, `None` when no row has it.
+    #[must_use]
+    pub fn code_of(&self, label: &str) -> Option<u32> {
+        let (mut low, mut high) = (0_usize, self.label_ends.len());
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let text = self.label(u32::try_from(mid).ok()?)?;
+            match text.cmp(label) {
+                std::cmp::Ordering::Less => low = mid + 1,
+                std::cmp::Ordering::Greater => high = mid,
+                std::cmp::Ordering::Equal => return u32::try_from(mid).ok(),
+            }
+        }
+        None
     }
 
     /// The number of rows.
@@ -420,9 +488,8 @@ impl Cohort {
         Self::date(self.event.as_ref(), row)
     }
 
-    fn id(&self, row: usize) -> &str {
-        let start = if row == 0 { 0 } else { self.id_ends[row - 1] };
-        &self.id_text[start..self.id_ends[row]]
+    fn id(&self, row: usize) -> u32 {
+        self.codes[row]
     }
 
     fn stratum(&self, row: usize, key: &str) -> Option<&str> {
@@ -723,13 +790,13 @@ impl fmt::Debug for CohortRow<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CohortRow")
             .field("row", &self.row)
-            .field("id", &self.cohort.id(self.row))
+            .field("id", &self.cohort.label(self.cohort.id(self.row)))
             .finish()
     }
 }
 
 impl MatchingRecord for CohortRow<'_> {
-    fn id(&self) -> &str {
+    fn id(&self) -> u32 {
         self.cohort.id(self.row)
     }
 
@@ -827,10 +894,16 @@ mod tests {
     fn a_row_reads_the_values_it_was_given() {
         let cohort = small();
         let rows: Vec<_> = cohort.rows().collect();
+        // The codes follow the text order of the ids: "", "a", "bb".
         assert_eq!(
             rows.iter().map(MatchingRecord::id).collect::<Vec<_>>(),
-            ["a", "bb", ""]
+            [1, 2, 0]
         );
+        let labels: Vec<_> = rows.iter().map(|row| cohort.label(row.id())).collect();
+        assert_eq!(labels, [Some("a"), Some("bb"), Some("")]);
+        assert_eq!(cohort.code_of("bb"), Some(2));
+        assert_eq!(cohort.code_of("b"), None);
+        assert_eq!(cohort.label(3), None);
         assert_eq!(rows[0].stratum("s"), Some("x"));
         assert_eq!(rows[1].stratum("s"), None);
         assert_eq!(rows[0].stratum("absent"), None);

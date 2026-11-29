@@ -39,8 +39,11 @@
 //! reference file. The crate adds no ridge to these matrices, and the plain
 //! factorisation succeeds.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 use epistat_matching::DistanceMetric;
 use epistat_matching::Error;
@@ -107,9 +110,9 @@ fn records(case: &Case) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
             )
         }));
         if *treat == 1 {
-            anchors.push(covariate_unit(format!("t{row}"), covariates));
+            anchors.push(covariate_unit(code(&format!("t{row}")), covariates));
         } else {
-            candidates.push(covariate_unit(format!("c{row}"), covariates));
+            candidates.push(covariate_unit(code(&format!("c{row}")), covariates));
         }
     }
     (anchors, candidates)
@@ -333,7 +336,7 @@ fn only_constant_columns_are_an_error() {
     assert!(reference.constant_only.distances.iter().all(|d| *d == 0.0));
     let constant = |id: &str| {
         covariate_unit(
-            id.to_string(),
+            code(id),
             vec![("k".to_string(), CovariateValue::Numeric(3.0))],
         )
     };
@@ -371,7 +374,7 @@ fn column_without_variance_within_groups_cannot_be_scaled() {
     );
     let unit = |id: &str, a: f64, b: f64| {
         covariate_unit(
-            id.to_string(),
+            code(id),
             vec![
                 ("a".to_string(), CovariateValue::Numeric(a)),
                 ("b".to_string(), CovariateValue::Numeric(b)),

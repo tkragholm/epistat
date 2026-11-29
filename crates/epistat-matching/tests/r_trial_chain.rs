@@ -25,6 +25,8 @@
 //! `1e-6`. Without weights (intention to treat) the outcome model agrees to
 //! `8 kappa eps = 2e-12`, which `1e-9` covers.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use epistat_core::Day;
@@ -104,7 +106,10 @@ fn panel(p: &PanelJson) -> Vec<PanelPerson<BaseRecord>> {
     for i in 0..p.id.len() {
         if i == 0 || p.id[i] != p.id[i - 1] {
             panel.push(PanelPerson {
-                record: BaseRecord::new(p.id[i].to_string(), day(0)),
+                record: BaseRecord::new(
+                    codes::number(usize::try_from(p.id[i]).expect("positive")),
+                    day(0),
+                ),
                 periods: Vec::new(),
             });
         }
