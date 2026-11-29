@@ -256,7 +256,7 @@ impl RowLikelihoodCache {
                 &mean_offset,
             )
             .ok_or(Error::NotFinite)?;
-        let total = row_log_likelihood.iter().sum::<f64>();
+        let total = epistat_stats::sum::lanes::sum(&row_log_likelihood);
 
         if !total.is_finite() {
             return Err(Error::NotFinite);
