@@ -99,7 +99,7 @@ use crate::two_part::{
     InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartWarmStart,
 };
 use crate::utils::add_ridge_to_diagonal;
-use epistat_glm::fit::coefficient_change;
+use epistat_glm::fit::{coefficient_change, converges};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Attempt, Factor, Method};
 
@@ -843,8 +843,9 @@ struct CompactGammaControl {
 /// information is factored once; a step is halved only while the deviance is not
 /// finite; and the fit stops when `|D - D_old| / (|D| + 0.1)` and glm's coefficient
 /// change ([`epistat_glm::fit::coefficient_change`]) on the centred design are both
-/// below the tolerance. The column scales are those of the centred columns, read off
-/// the diagonal of the centred information, and 1 for the intercept.
+/// below the tolerance, or when the first holds in the last iteration
+/// ([`epistat_glm::fit::converges`]). The column scales are those of the centred
+/// columns, read off the diagonal of the centred information, and 1 for the intercept.
 /// Returns the raw-scale coefficients and the iterations.
 fn fit_compact_gamma(
     design: &CompactRows,
@@ -948,10 +949,13 @@ fn fit_compact_gamma(
         beta.copy_from_slice(candidate);
         let deviance_settled =
             (deviance - old_deviance).abs() / (0.1 + deviance.abs()) < control.tolerance;
-        if deviance_settled
-            && coefficient_tolerance
-                .is_none_or(|tolerance| coefficient_change(beta, previous, scales) < tolerance)
-        {
+        let coefficients_settled = coefficient_tolerance
+            .is_none_or(|tolerance| coefficient_change(beta, previous, scales) < tolerance);
+        if converges(
+            deviance_settled,
+            coefficients_settled,
+            iteration == control.max_iterations,
+        ) {
             let max_eta = eta.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
             if max_eta >= control.eta_bound {
                 return Err(Error::Saturated);

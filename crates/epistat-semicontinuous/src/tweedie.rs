@@ -54,8 +54,15 @@
 //!
 //! After a step that moves the coefficients by less than `tolerance` in the
 //! measure above, the fit is about `ρ / (1 - ρ)` times that step from the
-//! maximum, so within `tolerance` when `ρ < 1/2`; the weighted cost fits of
-//! this crate's tests contract by 0.02 to 0.08 per step. The `+ 1` and the
+//! maximum, so within `tolerance` when `ρ < 1/2`. On thousands of weighted
+//! costs, as in this crate's tests, `ρ` is 0.02 to 0.08. On a small, dispersed
+//! sample, such as a bootstrap or subgroup slice of a few dozen rows, it can
+//! be near 0.8 with alternating signs, and the coefficient rule may not hold
+//! within `max_iterations`. The coefficient rule therefore only extends the
+//! iteration: when the deviance rule holds in the last of `max_iterations`
+//! iterations, the fit is converged there
+//! ([`epistat_glm::fit::converges`]), after more steps, and so nearer the
+//! maximum, than the deviance rule alone would take. The `+ 1` and the
 //! scales `s_j` make the measure a relative change for a coefficient whose
 //! term `s_j b_j` of the linear predictor exceeds 1, and an absolute change of
 //! the linear predictor, in the units of `log(mu)`, for a smaller one,
@@ -67,9 +74,10 @@
 //! normal equations, about `κ 10^-16` with `κ` the condition number of the
 //! information on the scaled columns, so `1e-8` is reached up to `κ` near
 //! `10^7`, and a tolerance below about `1e-13` may not be reached at all.
-//! The fit then reports [`Error::NotConverged`] after `max_iterations`, 50 by
-//! default, which leaves room for slow iterations: a contraction of 0.3 per
-//! step goes from a distance of 1 to `1e-8` in 16 steps.
+//! The fit then stops at `max_iterations`, 50 by default, by the rule above.
+//! A fit whose deviance rule does not hold in the last iteration reports
+//! [`Error::NotConverged`]. Fifty iterations leave room for slow iterations: a
+//! contraction of 0.3 per step goes from a distance of 1 to `1e-8` in 16 steps.
 //!
 //! # Standard errors
 //!
@@ -123,14 +131,16 @@ pub(crate) const LINEAR_PREDICTOR_CLIP: f64 = 30.0;
 /// `max_iterations` and `tolerance` are R's `maxit` and `epsilon` of
 /// `glm.control`, with `maxit` at 50 rather than 25, and `tolerance` bounds the
 /// change of the coefficients as well ([convergence](self#convergence)).
-/// Below about `1e-13` that change may not be reached in rounding.
+/// Below about `1e-13` that change may not be reached in rounding, and the fit
+/// then runs to `max_iterations`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TweedieOptions {
     /// The most IRLS iterations.
     pub max_iterations: usize,
     /// The fit has converged when the relative change of the deviance,
     /// `|D - D_old| / (|D| + 0.1)`, and the change of the coefficients are
-    /// both below this ([convergence](self#convergence)); R's `epsilon` and
+    /// both below this, or when the first is in the last iteration
+    /// ([convergence](self#convergence)); R's `epsilon` and
     /// its default.
     pub tolerance: f64,
     /// L2 (ridge) penalty on the sum scale of the weights, on every
