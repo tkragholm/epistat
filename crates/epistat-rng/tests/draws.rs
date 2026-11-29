@@ -112,9 +112,17 @@ fn a_scale_that_is_not_a_covariance_is_refused() {
         Err(Error::Input(InputError::Empty { what: "scale" }))
     ));
     // Not symmetric, as a Cholesky factor passed for the scale is not.
-    assert!(stream.wishart_from_scale(4.0, &scale(&[2.0, 0.0, 1.0, 3.0])).is_err());
+    assert!(
+        stream
+            .wishart_from_scale(4.0, &scale(&[2.0, 0.0, 1.0, 3.0]))
+            .is_err()
+    );
     // Symmetric but indefinite.
-    assert!(stream.wishart_from_scale(4.0, &scale(&[1.0, 2.0, 2.0, 1.0])).is_err());
+    assert!(
+        stream
+            .wishart_from_scale(4.0, &scale(&[1.0, 2.0, 2.0, 1.0]))
+            .is_err()
+    );
     let undefined = Covariance::new(2, vec![Some(1.0), None, None, Some(1.0)]).unwrap();
     assert!(matches!(
         stream.wishart_from_scale(4.0, &undefined),
@@ -125,9 +133,17 @@ fn a_scale_that_is_not_a_covariance_is_refused() {
         }))
     ));
     // Asymmetric only by rounding is taken.
-    assert!(stream.wishart_from_scale(4.0, &scale(&[1.0, 0.3, 0.3 + 1e-17, 1.0])).is_ok());
+    assert!(
+        stream
+            .wishart_from_scale(4.0, &scale(&[1.0, 0.3, 0.3 + 1e-17, 1.0]))
+            .is_ok()
+    );
     // And df must exceed the dimension minus 1, as for the factor form.
-    assert!(stream.wishart_from_scale(0.5, &scale(&[1.0, 0.0, 0.0, 1.0])).is_err());
+    assert!(
+        stream
+            .wishart_from_scale(0.5, &scale(&[1.0, 0.0, 0.0, 1.0]))
+            .is_err()
+    );
 }
 
 #[test]
