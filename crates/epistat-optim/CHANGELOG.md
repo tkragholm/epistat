@@ -6,7 +6,7 @@ Every solver now returns one error type with stable codes and refuses non-finite
 
 ### Breaking changes
 
-- The per-solver error types `BfgsError`, `NelderMeadError`, `LpError`, `BoundedLpError`, `MipError` and `FlowError` are replaced by `epistat_optim::Error`, a non-exhaustive enum. It wraps `epistat_core::InputError` for bad input and is not `Copy`. The variants that carried a count (for example `NelderMeadError` with vertices and dimension) are now `Error::Input` with the name of the argument, the expected length and the length found. Match on `Error` or read `code()` through `epistat_core::Classify`.
+- The per-solver error types `BfgsError`, `NelderMeadError`, `LpError`, `BoundedLpError`, `MipError` and `FlowError` are replaced by `epistat_optim::Error`, a non-exhaustive enum. It wraps `epistat_core::InputError` for bad input and is not `Copy` or `Eq`. The variants that carried a count (for example `NelderMeadError` with vertices and dimension) are now `Error::Input` with the name of the argument, the expected length and the length found. Match on `Error` or read `code()` through `epistat_core::Classify`.
 - `DenseSimplex::new(columns, g)` returns `Result<DenseSimplex, Error>` and refuses no columns, an empty `g`, ragged columns and non-finite values. Write `DenseSimplex::new(&columns, &g)?`.
 - `branch_and_bound::solve` checks the lengths and finiteness of its input before indexing, so a column bound that is too short returns an error instead of panicking.
 - `NelderMead::minimize` refuses a starting simplex with a non-finite vertex, and `Bfgs::minimize` refuses a non-finite starting point, with `Error::Input`.
