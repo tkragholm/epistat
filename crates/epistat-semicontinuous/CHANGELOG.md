@@ -51,4 +51,4 @@ The warm start of `two_part::fit` is used on unweighted data. 0.x ignored it the
 
 Fused multiply-add. 0.x rounded each product and sum once with `mul_add`; every product is now rounded before it is added, as in R, so every result differs from 0.x in its last bits.
 
-The two-part and log-normal fits. They converge by glm's rule on the deviance where 0.x stopped on the change of the coefficients, so their estimates differ from 0.x at about the convergence tolerance (up to 1e-5 relative), and their iteration counts differ. The logit's model-based covariance is that of `summary.glm`, at the working weights of the last iteration.
+The two-part and log-normal fits. They converge by glm's rule on the deviance where 0.x stopped on the change of the coefficients, so their estimates differ from 0.x at about the convergence tolerance (up to 1e-5 relative in the full-sample fit, and up to 2e-3 relative in the coefficients of warm-started bootstrap replicates, which stop at glm's tolerance of `1e-8` where 0.x stopped at `1e-6`), and their iteration counts differ. The logit's model-based covariance is that of `summary.glm`, at the working weights of the last iteration.
