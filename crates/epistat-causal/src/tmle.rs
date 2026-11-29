@@ -156,6 +156,7 @@ use epistat_core::{
 use epistat_glm::{Family, Fit, Glm, Link};
 use epistat_inference::{ClusterRule, Influence};
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::logistic::expit;
 use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::aipw::{AipwInput, GlmInput, fitted_mean};
@@ -407,12 +408,6 @@ fn logit(p: f64) -> f64 {
     (p / (1.0 - p)).ln()
 }
 
-/// R's `plogis`, in its single form `1 / (1 + exp(-x))`; `stats::logistic::expit`
-/// takes `exp(x) / (1 + exp(x))` below zero, which moves the last bits.
-fn plogis(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
-}
-
 fn flag(t: bool) -> f64 {
     f64::from(u8::from(t))
 }
@@ -646,8 +641,8 @@ fn population(
         Model::Fluctuation,
     )?;
     let back = |x: f64| x * p.width + p.lower;
-    let s1: Vec<f64> = (0..n).map(|i| back(plogis(l1[i] + e1 / g1[i]))).collect();
-    let s0: Vec<f64> = (0..n).map(|i| back(plogis(l0[i] + e0 / g0[i]))).collect();
+    let s1: Vec<f64> = (0..n).map(|i| back(expit(l1[i] + e1 / g1[i]))).collect();
+    let s0: Vec<f64> = (0..n).map(|i| back(expit(l0[i] + e0 / g0[i]))).collect();
     let total = compensated(p.w.iter().copied());
     let mean1 = compensated((0..n).map(|i| p.w[i] * s1[i])) / total;
     let mean0 = compensated((0..n).map(|i| p.w[i] * s0[i])) / total;
@@ -763,7 +758,7 @@ fn intercept(rows: &[usize], a: &[f64], g: &[f64]) -> Result<Vec<f64>> {
         std::iter::repeat_n(1.0, rows.len()),
         what,
     )?;
-    Ok(offset.iter().map(|&l| plogis(c + l)).collect())
+    Ok(offset.iter().map(|&l| expit(c + l)).collect())
 }
 
 /// The state of the one-step path.
@@ -849,11 +844,11 @@ fn one_step(
         let mut g1 = vec![0.0; m];
         let mut g0 = vec![0.0; m];
         for i in 0..m {
-            let gn = plogis(logit(s.g1[i]) - h * (s.q[2][i] - s.q[1][i] - lag));
+            let gn = expit(logit(s.g1[i]) - h * (s.q[2][i] - s.q[1][i] - lag));
             let odds = s.g1[i] / (1.0 - s.g1[i]);
             let hh = [a[i] - (1.0 - a[i]) * odds, -odds, 1.0];
             for c in 0..3 {
-                next_q[c][i] = plogis(logit(s.q[c][i]) - h * hh[c]).clamp(delta, 1.0 - delta);
+                next_q[c][i] = expit(logit(s.q[c][i]) - h * hh[c]).clamp(delta, 1.0 - delta);
             }
             g0[i] = (1.0 - gn).clamp(b, 1.0);
             g1[i] = gn.clamp(b, 1.0);
@@ -903,7 +898,7 @@ fn on_arm(
     let y: Vec<f64> = rows.iter().map(|&i| p.ystar[i]).collect();
     let sum_rows = compensated(rows.iter().map(|&i| p.w[i]));
     let w: Vec<f64> = rows.iter().map(|&i| p.w[i] / sum_rows * m as f64).collect();
-    let pick = |v: &[f64], i: usize| plogis(logit(v[i]));
+    let pick = |v: &[f64], i: usize| expit(logit(v[i]));
     let (own, other) = if treated_arm { (q1, q0) } else { (q0, q1) };
     let q = [
         rows.iter()

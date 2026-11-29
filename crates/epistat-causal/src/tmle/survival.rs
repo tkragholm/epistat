@@ -113,8 +113,9 @@ use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Mat, MatRef};
 
-use super::{PlugIn, PropensityBound, fluctuation_coefficient, logit, plogis};
+use super::{PlugIn, PropensityBound, fluctuation_coefficient, logit};
 use epistat_core::{InputError, check};
+use epistat_stats::logistic::expit;
 
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
@@ -354,7 +355,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
             what,
         )?;
         for (l, &hk) in lam.iter_mut().zip(&h) {
-            *l = plogis(logit(*l) + e * hk);
+            *l = expit(logit(*l) + e * hk);
         }
         epsilon.push(e);
     }
@@ -638,7 +639,7 @@ fn predictions(
         for k in 0..columns {
             (design.fill)(i, k + 1, treated, &mut values);
             let eta: f64 = values.iter().zip(b).map(|(x, c)| x * c).sum();
-            m[(i, k)] = plogis(eta);
+            m[(i, k)] = expit(eta);
         }
     }
     m
@@ -734,7 +735,7 @@ pub fn tmle_survival_glm(
             let eta: f64 = (0..z.ncols())
                 .map(|j| z[(i, j)] * propensity_coefficients[j])
                 .sum();
-            plogis(eta)
+            expit(eta)
         })
         .collect();
     let columns = t.max(1);
