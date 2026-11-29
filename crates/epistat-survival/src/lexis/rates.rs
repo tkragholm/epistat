@@ -432,8 +432,7 @@ impl Rates {
                 se,
                 lower: se.map(|s| estimate - z * s),
                 upper: se.map(|s| estimate + z * s),
-                p_value: se
-                    .and_then(|s| (s > 0.0).then(|| 2.0 * normal::cdf(-(estimate / s).abs()))),
+                p_value: se.and_then(|s| (s > 0.0).then(|| normal::two_sided_p(estimate / s))),
                 unestimable: None,
             });
         }

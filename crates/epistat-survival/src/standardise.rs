@@ -401,7 +401,7 @@ fn inference(estimate: &[Option<f64>], se: &[Option<f64>], null: f64, z: f64) ->
         if let (Some(e), Some(s)) = (e, s) {
             lower.push(Some(e - z * s));
             upper.push(Some(e + z * s));
-            p_value.push((*s > 0.0).then(|| 2.0 * normal::cdf(-((e - null) / s).abs())));
+            p_value.push((*s > 0.0).then(|| normal::two_sided_p((e - null) / s)));
         } else {
             lower.push(None);
             upper.push(None);

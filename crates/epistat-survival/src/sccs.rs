@@ -723,7 +723,7 @@ impl SccsFit {
                     lower: (b - z * s).exp(),
                     upper: (b + z * s).exp(),
                     z: wald,
-                    p_value: 2.0 * epistat_stats::dist::normal::cdf(-wald.abs()),
+                    p_value: epistat_stats::dist::normal::two_sided_p(wald),
                 })
             })
             .collect())
