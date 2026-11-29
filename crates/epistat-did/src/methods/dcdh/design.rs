@@ -77,7 +77,9 @@ pub(super) fn group_paths(panel: &Panel, l: usize) -> Vec<(usize, Vec<f64>, f64)
         if path.iter().any(|v| v.is_nan()) {
             continue;
         }
-        let weight: f64 = panel.weight[cells].iter().filter(|w| !w.is_nan()).sum();
+        let weight = epistat_stats::sum::lanes::sum_map(&panel.weight[cells], |w| {
+            if w.is_nan() { 0.0 } else { w }
+        });
         out.push((g, path, weight));
     }
     out
@@ -86,7 +88,7 @@ pub(super) fn group_paths(panel: &Panel, l: usize) -> Vec<(usize, Vec<f64>, f64)
 /// All paths with their switchers, in the order of [`DcdhDesign::paths`].
 pub(super) fn ranked_paths(panel: &Panel, l: usize) -> (Vec<(DcdhPath, Vec<usize>)>, usize) {
     let groups = group_paths(panel, l);
-    let total_weight: f64 = groups.iter().map(|(_, _, w)| w).sum();
+    let total_weight = epistat_stats::sum::compensated(groups.iter().map(|(_, _, w)| *w));
     let mut by_path: BTreeMap<Vec<i64>, (Vec<f64>, Vec<usize>, f64)> = BTreeMap::new();
     for (g, path, w) in &groups {
         let key: Vec<i64> = path.iter().map(|&v| ordered(v)).collect();

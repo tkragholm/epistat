@@ -8,6 +8,7 @@
 
 use super::controls::Controls;
 use super::panel::{NA, Panel, index_of, ordered};
+use epistat_stats::sum::lanes;
 
 /// The terms of one effect or placebo in one direction.
 pub(super) struct Terms {
@@ -472,8 +473,8 @@ fn switcher_counts(panel: &Panel, dist: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>
             n_dw_t[c % nt] += v;
         }
     }
-    let n: f64 = n_t.iter().sum();
-    let n_dw: f64 = n_dw_t.iter().sum();
+    let n: f64 = lanes::sum(&n_t);
+    let n_dw: f64 = lanes::sum(&n_dw_t);
     (n_t, n_dw_t, n_t_g, n, n_dw)
 }
 
@@ -737,7 +738,7 @@ pub(super) fn direction(
 
     // The average total effect: the effects weighted by their numbers of
     // switchers, over the switchers' mean change in treatment.
-    let sum_n: f64 = out_effects.iter().map(|e| e.n).sum();
+    let sum_n = epistat_stats::sum::compensated(out_effects.iter().map(|e| e.n));
     let mut num = vec![0.0; gn];
     let mut num_var = vec![0.0; gn];
     let mut den = 0.0;
