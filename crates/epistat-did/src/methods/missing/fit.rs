@@ -112,6 +112,8 @@ fn design(
     }
     let q = columns.len() + usize::from(y1.is_some());
     let cols = q + 1;
+    // Column `j` runs below `q`, which counts a column past the covariates
+    // only when `y1` is given, so the last arm is never taken.
     let value = |i: usize, j: usize| match (j < columns.len(), y1) {
         (true, _) => covariates[(i, columns[j])],
         (false, Some(y1)) => y1[i],

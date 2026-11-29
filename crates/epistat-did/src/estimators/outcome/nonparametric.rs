@@ -479,25 +479,17 @@ fn gaussian_kernel_weight(
 mod tests {
     use super::*;
 
+    /// An intercept and the covariate `x`, one row per value.
+    fn design(x: &[f64]) -> Mat<f64> {
+        Mat::from_fn(x.len(), 2, |row, col| if col == 0 { 1.0 } else { x[row] })
+    }
+
     #[test]
     fn local_linear_recovers_smooth_signal() {
-        let train_design = Mat::from_fn(5, 2, |row, col| match (row, col) {
-            (0, 1) => -1.0,
-            (1, 1) => -0.5,
-            (2, 1) => 0.0,
-            (3, 1) => 0.5,
-            (_, 0) | (4, 1) => 1.0,
-            _ => unreachable!(),
-        });
+        let train_design = design(&[-1.0, -0.5, 0.0, 0.5, 1.0]);
         let train_outcome = vec![0.0, 0.5, 1.0, 1.5, 2.0];
         let train_weight = vec![1.0; 5];
-        let query_design = Mat::from_fn(3, 2, |row, col| match (row, col) {
-            (_, 0) => 1.0,
-            (0, 1) => -0.25,
-            (1, 1) => 0.25,
-            (2, 1) => 0.75,
-            _ => unreachable!(),
-        });
+        let query_design = design(&[-0.25, 0.25, 0.75]);
 
         let estimator = LocalLinearOutcome::default();
         let mut scratch = LocalLinearScratch::new(1);
@@ -542,23 +534,10 @@ mod tests {
 
     #[test]
     fn local_linear_handles_duplicate_query_rows() {
-        let train_design = Mat::from_fn(5, 2, |row, col| match (row, col) {
-            (_, 0) | (4, 1) => 1.0,
-            (0, 1) => -1.0,
-            (1, 1) => -0.5,
-            (2, 1) => 0.0,
-            (3, 1) => 0.5,
-            _ => unreachable!(),
-        });
+        let train_design = design(&[-1.0, -0.5, 0.0, 0.5, 1.0]);
         let train_outcome = vec![0.0, 0.5, 1.0, 1.5, 2.0];
         let train_weight = vec![1.0; 5];
-        let query_design = Mat::from_fn(5, 2, |row, col| match (row, col) {
-            (_, 0) => 1.0,
-            (0 | 1, 1) => -0.25,
-            (2 | 4, 1) => 0.25,
-            (3, 1) => 0.75,
-            _ => unreachable!(),
-        });
+        let query_design = design(&[-0.25, -0.25, 0.25, 0.75, 0.25]);
 
         let estimator = LocalLinearOutcome::default();
         let mut scratch = LocalLinearScratch::new(1);
