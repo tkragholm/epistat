@@ -103,10 +103,8 @@ fn influence_and_bootstraps_refuse_bad_columns() {
         one(bad)
             .then(|| bootstrap::multiplier(0.0, &bad.column(&VALUES), Bootstrap::new(5, Seed(1))))
     });
-    // The per-cluster columns are resampled as they are, NaN included: the
-    // function keeps its 0.3 behaviour for a downstream study.
     assert_rejects_bad_input_with_codes("bootstrap::cluster_totals", several, |bad| {
-        matches!(bad, BadInput::Empty | BadInput::Mismatched).then(|| {
+        (bad != BadInput::Unsorted).then(|| {
             bootstrap::cluster_totals(&[&VALUES, &bad.column(&VALUES)], Bootstrap::new(5, Seed(1)))
         })
     });
