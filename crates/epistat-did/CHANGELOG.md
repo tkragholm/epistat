@@ -31,6 +31,7 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 - `epistat_did::prelude`, a compiled example of ATT(g,t), its aggregation and its event study, and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
 - `DidCcTest::df`, the degrees of freedom of the Hausman statistic.
+- `AttGtOptions::efficient()`, the options the efficient ATT(g,t) takes on a panel, and a table in `att_gt::Estimator` of what each estimator fits on a panel and on repeated cross-sections.
 
 ### Deprecated
 
