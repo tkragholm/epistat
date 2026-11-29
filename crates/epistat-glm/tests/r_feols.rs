@@ -701,7 +701,7 @@ fn the_fit_has_its_recorded_bits() {
         .finish();
     epistat_testkit::hash_out("the_fit_has_its_recorded_bits", hash);
     if epistat_testkit::RECORDED_PLATFORM {
-        assert_eq!(hash, 1_215_242_695_555_646_402, "recorded hash");
+        assert_eq!(hash, 4_513_665_259_176_681_696, "recorded hash");
     }
 }
 

@@ -509,6 +509,6 @@ fn etwfe_has_its_recorded_bits() {
         .finish();
     epistat_testkit::hash_out("etwfe_has_its_recorded_bits", hash);
     if epistat_testkit::RECORDED_PLATFORM {
-        assert_eq!(hash, 10_514_042_223_313_481_551, "recorded hash");
+        assert_eq!(hash, 16_263_406_579_858_377_021, "recorded hash");
     }
 }

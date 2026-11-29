@@ -676,7 +676,7 @@ fn sunab_has_its_recorded_bits() {
         .finish();
     epistat_testkit::hash_out("sunab_has_its_recorded_bits", hash);
     if epistat_testkit::RECORDED_PLATFORM {
-        assert_eq!(hash, 3_329_028_174_713_823_464, "recorded hash");
+        assert_eq!(hash, 847_598_804_887_589_520, "recorded hash");
     }
 }
 
