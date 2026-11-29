@@ -1,7 +1,7 @@
 //! The person-period data and the references of `data/trial_msm.R`, and the
 //! analysis of Rust run on them.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test file uses part of this module")]
 #![expect(
     clippy::cast_precision_loss,
     reason = "periods and times are small integers"
