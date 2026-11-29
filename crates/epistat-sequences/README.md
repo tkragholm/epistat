@@ -33,4 +33,5 @@ silhouette of the result and validation of a typology against null models.
 Sequences are rank-encoded `u8` slices with a weight each, held in a
 `SequenceSet`; an `Alphabet` makes the ranks from state labels. Every draw comes from
 the `epistat-rng` stream, restarts and replicates run in parallel, and the
-results are the same on any number of threads.
+results are the same on any number of threads. No computation uses fused
+multiply-add, so each product is rounded before it is added.
