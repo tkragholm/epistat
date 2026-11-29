@@ -1309,10 +1309,16 @@ pub(crate) fn variance_dfbeta(
     };
 
     // Clusters: the cluster column, else the ids.
-    let (codes, levels) = match (prepared.data.cluster(), prepared.data.id()) {
-        (Some(codes), _) => (codes, prepared.data.cluster_levels()),
-        (None, Some(codes)) => (codes, prepared.data.id_levels()),
-        (None, None) => unreachable!("Prepared::new needs an id column"),
+    let (codes, levels) = match prepared.data.cluster() {
+        Some(codes) => (codes, prepared.data.cluster_levels()),
+        None => (
+            prepared.data.id().ok_or_else(|| {
+                Error::missing(
+                    "multi-state estimates need an id column to know which rows belong together",
+                )
+            })?,
+            prepared.data.id_levels(),
+        ),
     };
     let rows_used: Cow<'_, [u32]> = prepared.index.as_deref().map_or_else(
         || Cow::Owned((0..prepared.data.n_rows() as u32).collect()),

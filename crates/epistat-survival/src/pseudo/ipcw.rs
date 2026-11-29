@@ -122,6 +122,16 @@ impl PseudoIpcwOptions {
 )]
 pub type IpcwOptions = PseudoIpcwOptions;
 
+/// The outcome of a subject that a target weights: the targets with a
+/// cumulative hazard have none.
+#[derive(Clone, Copy)]
+enum Outcome {
+    EventFree,
+    Incidence,
+    RestrictedMean,
+    TimeLost,
+}
+
 /// The pseudo-observations of every row of `data` at `times`, by inverse
 /// probability of censoring weighting with a Cox model of the censoring on the
 /// columns of `censoring`.
@@ -182,19 +192,22 @@ pub fn pseudo_ipcw(
     let surv = data.followup();
     let (stop, status) = (surv.stop(), surv.status());
     let n_codes = surv.n_codes();
-    match opts.target {
-        Target::CumulativeHazard | Target::CauseHazard { .. } => {
-            return Err(Error::options(
-                "a cumulative hazard is not the outcome of a subject",
-            ));
-        }
+    let outcome = match opts.target {
         Target::Survival | Target::RestrictedMean if n_codes != 1 => {
             return Err(Error::not_applicable(
                 "the survival and the restricted mean need a single event code",
             ));
         }
-        _ => {}
-    }
+        Target::Survival => Outcome::EventFree,
+        Target::CumulativeIncidence { .. } => Outcome::Incidence,
+        Target::RestrictedMean => Outcome::RestrictedMean,
+        Target::RestrictedTimeLost { .. } => Outcome::TimeLost,
+        _ => {
+            return Err(Error::options(
+                "a cumulative hazard is not the outcome of a subject",
+            ));
+        }
+    };
     let cause = opts
         .target
         .cause()
@@ -252,14 +265,11 @@ pub fn pseudo_ipcw(
         let mut observed = vec![0.0f64; n];
         for i in 0..n {
             let (ti, di) = (stop[i], status[i]);
-            let v = match opts.target {
-                Target::Survival => 1.0 - f64::from(u8::from(ti < t && di > 0)),
-                Target::CumulativeIncidence { .. } => f64::from(u8::from(ti < t && di == cause)),
-                Target::RestrictedMean => ti.min(t),
-                Target::RestrictedTimeLost { .. } => {
-                    (t - ti.min(t)) * f64::from(u8::from(di == cause))
-                }
-                _ => unreachable!("hazards were refused"),
+            let v = match outcome {
+                Outcome::EventFree => 1.0 - f64::from(u8::from(ti < t && di > 0)),
+                Outcome::Incidence => f64::from(u8::from(ti < t && di == cause)),
+                Outcome::RestrictedMean => ti.min(t),
+                Outcome::TimeLost => (t - ti.min(t)) * f64::from(u8::from(di == cause)),
             };
             if ti >= t || di > 0 {
                 if g[i].is_nan() || g[i] <= 0.0 {

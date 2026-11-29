@@ -83,7 +83,9 @@ struct Group {
     cumulative: Vec<f64>,
 }
 
-struct CoxPart {
+struct CoxPart<'a> {
+    /// The design of the censoring model.
+    x: MatRef<'a, f64>,
     p: usize,
     risk: Vec<f64>,
     /// `V` row-major.
@@ -97,7 +99,7 @@ pub(super) struct ProcessNuisance<'a> {
     at: WeightAt,
     unit_of_row: Vec<usize>,
     groups: Vec<Group>,
-    cox: Option<CoxPart>,
+    cox: Option<CoxPart<'a>>,
     /// The factor of `Lambda^km` in the log weight.
     km_sign: f64,
 }
@@ -258,6 +260,7 @@ impl<'a> ProcessNuisance<'a> {
                     }
                 }
                 Some(CoxPart {
+                    x: *x,
                     p,
                     risk,
                     covariance: v,
@@ -312,7 +315,8 @@ impl<'a> ProcessNuisance<'a> {
             let (mut h_w, mut h_s, mut h_e) = (vec![0.0; l], vec![0.0; l], vec![0.0; l]);
             let (mut s1, mut e1) = (Vec::new(), Vec::new());
             let mut cumulative = vec![0.0; l + 1];
-            if let (Some(c), Some(x)) = (&cox, &parts.x) {
+            if let Some(c) = &cox {
+                let x = &c.x;
                 let p = c.p;
                 let risk = &c.risk;
                 let s0 = at_risk_sums(&by_stop, &by_start, stop, start, &times, &|r| risk[r]);
@@ -458,10 +462,7 @@ impl Nuisance for ProcessNuisance<'_> {
                     if hi < grp.times.len() && grp.times[hi].total_cmp(&stop[r]).is_eq() {
                         cox_point[g][hi] += point;
                     }
-                    let x = parts
-                        .x
-                        .as_ref()
-                        .map_or_else(|| unreachable!("a Cox part has a design"), |x| *x);
+                    let x = cox.x;
                     let h_open = grp.cumulative[hi]
                         - grp.cumulative[grp.times.partition_point(|&t| t <= start[r])];
                     let h_point = grp.cumulative[grp.times.partition_point(|&t| t <= stop[r])]
