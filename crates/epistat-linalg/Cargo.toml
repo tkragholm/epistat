@@ -20,12 +20,18 @@ repository.workspace = true
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+[features]
+# Threads: faer's rayon support and the row-blocked loops on the rayon pool.
+# Without it the crate is serial and builds for WebAssembly.
+default = ["parallel"]
+parallel = ["dep:rayon", "faer/rayon"]
+
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
 dyn-stack = "0.13"
 epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
-faer = { version = "0.24", default-features = false, features = ["std", "linalg", "rayon"] }
-rayon = "1.10"
+faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
+rayon = { version = "1.10", optional = true }
 thiserror = "2"
 
 [dev-dependencies]

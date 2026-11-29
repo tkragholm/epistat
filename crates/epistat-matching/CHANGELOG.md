@@ -56,6 +56,7 @@ This release adds a new front door, `treatment::match_groups` as `matchit()` and
 - `TreatmentData::from_record_batch(&batch, id, treated)` with the `arrow` feature: the ids, the Boolean treatment and every other column by its type, numbers and dates borrowed with their null buffers. Integer ids stay integers and order as numbers.
 - The crate root re-exports the types of other epistat crates that its public items name: `Bootstrap`, `CaseWeights`, `Classify`, `ErrorKind`, `Estimand`, `InputError`, `Interval`, `Level` and `Panel` of core, `Multinom`, `Pooled`, `Spells`, `KMeansAlgorithm`, and the wrapped errors as `EpiError`, `GlmError`, `InferenceError`, `OptimError` and `StatsError`.
 - Each error code is named in its variant's doc, which the codes test checks; the README's programs run as doctests; trybuild cases check that a caliper given as a bare number, and one method's options given to another, do not compile.
+- The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
 - `MatchSpec.discard` and `reestimate` apply to subclass, full, optimal, quick and genetic matching as they do to nearest matching. Exact, CEM and cardinality matching still refuse `discard`.
 - Diagnostics and the subclass, full and quick outcomes list the ids of the units that common-support trimming leaves out (`TrimmedUnits`).
 - `match_trials_with` takes `TrialMatching` with `PeriodDates::PerPerson` for each person's own period dates and `PeriodStrata` for strata that change between trials.

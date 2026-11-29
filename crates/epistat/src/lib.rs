@@ -36,7 +36,9 @@
 //! of the same name to the crates that are on: Apache Arrow input to
 //! matching and survival, serde for core's types and register's ICD-10
 //! chapters, Statistics Denmark's price index in register, and `rand`'s
-//! traits on rng's streams.
+//! traits on rng's streams. The default feature `parallel` turns on faer's
+//! threads in the numerical crates that are on; without it faer runs on one
+//! thread and the crates build for WebAssembly.
 //!
 //! [`prelude`] holds the names a first program needs from every crate that
 //! is on. With the default features, a rate ratio and a Cox model:

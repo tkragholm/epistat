@@ -65,6 +65,7 @@ use crate::error::{Error, check_length, check_weights};
 use faer::linalg::matmul::matmul;
 use faer::linalg::matmul::triangular::{self, BlockStructure};
 use faer::{Accum, Mat, MatMut, MatRef, Par};
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
 /// The rows per block. Changing it changes the order of additions, and so
@@ -321,23 +322,25 @@ pub fn matvec_into(out: &mut [f64], x: MatRef<'_, f64>, beta: MatRef<'_, f64>) {
         (x.ncols(), 1),
         "beta is a p x 1 column"
     );
-    out.par_chunks_mut(ROW_BLOCK)
-        .enumerate()
-        .for_each(|(block, chunk)| {
-            let len = chunk.len();
-            matmul(
-                MatMut::from_column_major_slice_mut(chunk, len, 1),
-                Accum::Replace,
-                x.subrows(block * ROW_BLOCK, len),
-                beta,
-                1.0,
-                Par::Seq,
-            );
-        });
+    let product = |(block, chunk): (usize, &mut [f64])| {
+        let len = chunk.len();
+        matmul(
+            MatMut::from_column_major_slice_mut(chunk, len, 1),
+            Accum::Replace,
+            x.subrows(block * ROW_BLOCK, len),
+            beta,
+            1.0,
+            Par::Seq,
+        );
+    };
+    #[cfg(feature = "parallel")]
+    out.par_chunks_mut(ROW_BLOCK).enumerate().for_each(product);
+    #[cfg(not(feature = "parallel"))]
+    out.chunks_mut(ROW_BLOCK).enumerate().for_each(product);
 }
 
 /// The sum over blocks of `n` rows of the `rows x cols` partials that
-/// `block_term` writes, added in block order. Blocks run in parallel.
+/// `block_term` writes, added in block order. Blocks run in parallel with the `parallel` feature.
 fn sum_over_row_blocks<F>(n: usize, rows: usize, cols: usize, block_term: F) -> Mat<f64>
 where
     F: Fn(Range<usize>, MatMut<'_, f64>) + Sync,
@@ -347,17 +350,19 @@ where
         block_term(0..n, total.as_mut());
         return total;
     }
-    let partials: Vec<Mat<f64>> = (0..n.div_ceil(ROW_BLOCK))
-        .into_par_iter()
-        .map(|block| {
-            let mut partial = Mat::<f64>::zeros(rows, cols);
-            block_term(
-                block * ROW_BLOCK..((block + 1) * ROW_BLOCK).min(n),
-                partial.as_mut(),
-            );
-            partial
-        })
-        .collect();
+    let term = |block: usize| {
+        let mut partial = Mat::<f64>::zeros(rows, cols);
+        block_term(
+            block * ROW_BLOCK..((block + 1) * ROW_BLOCK).min(n),
+            partial.as_mut(),
+        );
+        partial
+    };
+    let blocks = 0..n.div_ceil(ROW_BLOCK);
+    #[cfg(feature = "parallel")]
+    let partials: Vec<Mat<f64>> = blocks.into_par_iter().map(term).collect();
+    #[cfg(not(feature = "parallel"))]
+    let partials: Vec<Mat<f64>> = blocks.map(term).collect();
     for partial in &partials {
         for j in 0..cols {
             for i in 0..rows {

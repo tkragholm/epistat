@@ -22,15 +22,18 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
-default = []
+default = ["parallel"]
+# On by default. Turns on faer's threads in the crates this one builds on.
+# Without it faer runs on one thread and the crate builds for WebAssembly.
+parallel = ["epistat-linalg/parallel", "epistat-inference/parallel", "epistat-glm/parallel"]
 # The R parity suites that take longest.
 parity-tests = []
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
-epistat-inference = { path = "../epistat-inference", version = "0.4.0" }
-epistat-glm = { path = "../epistat-glm", version = "0.3.0" }
-epistat-linalg = { path = "../epistat-linalg", version = "0.4.0" }
+epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
+epistat-glm = { path = "../epistat-glm", version = "0.3.0", default-features = false }
+epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
 epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.3.0" }

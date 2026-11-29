@@ -44,7 +44,10 @@ epistat = { version = "0.1", features = ["matching", "did"] }
 ```
 
 The features `arrow`, `serde`, `denmark` and `rand` pass on the features of
-the same name to the crates that are on.
+the same name to the crates that are on. The default feature `parallel` turns
+on faer's threads in the numerical crates that are on. With
+`default-features = false` faer runs on one thread and the crates build for
+WebAssembly.
 
 A name that two crates' preludes give to different items, such as `Method`,
 is left out of `epistat::prelude` and reached through its module, so that
