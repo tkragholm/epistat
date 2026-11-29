@@ -27,7 +27,7 @@
 //! | [`csr_offsets`] | offsets that are not a layout of the rows | `Empty`, `Domain`, `Unsorted`, `Length` |
 //! | [`constant_within`] | a value that changes within a unit | `NotConstant` |
 //! | [`fits_u32`] | a count above `u32::MAX` | `TooLarge` |
-//! | [`CaseWeights::new`](crate::CaseWeights::new) | a weight [`weights`] refuses, or weights all zero | `NotFinite`, `Domain`, `Empty`, `AllZero` |
+//! | [`CaseWeights::new`](crate::CaseWeights::new) | a weight [`weights`] refuses, or rows whose weights are all zero | `NotFinite`, `Domain`, `AllZero` |
 //!
 //! The checks are written for each argument once, where it enters, and an
 //! estimator does not repeat them on input a validated view already holds.
@@ -294,7 +294,7 @@ pub fn finite_column(what: &'static str, column: usize, values: &[f64]) -> Resul
 
 /// Case weights: every weight finite and not negative. A weight of 0 is
 /// allowed. [`CaseWeights`](crate::CaseWeights) runs this check and also
-/// refuses weights that are all zero.
+/// refuses rows whose weights are all zero.
 ///
 /// # Errors
 ///
