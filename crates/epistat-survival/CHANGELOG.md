@@ -60,6 +60,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - Each error variant's documentation starts with its code, such as `survival.not_converged`, and a test checks that every code is named.
 - `epistat_survival::prelude`, a compiled example (a Cox hazard ratio, Kaplan-Meier curves by arm, Fine-Gray and Aalen-Johansen) and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
+- `multistate::OccupationEstimate::at(time)` and `OccupationVariance::se_at(time)`, the probability or standard error of each state after one time, in place of slicing the row-major vectors by `n_states`.
 
 ### Changed
 

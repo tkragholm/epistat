@@ -767,6 +767,16 @@ pub struct OccupationEstimate {
     pub n_used: usize,
 }
 
+impl OccupationEstimate {
+    /// The probability of each state after the time at position `time`, a
+    /// row of [`OccupationEstimate::probabilities`]; `None` beyond the times.
+    #[must_use]
+    pub fn at(&self, time: usize) -> Option<&[f64]> {
+        let s = self.n_states;
+        self.probabilities.get(time * s..(time + 1) * s)
+    }
+}
+
 /// `OccupationEstimate`, under its name in 0.3.
 #[doc(hidden)]
 #[deprecated(
@@ -1215,6 +1225,17 @@ pub struct OccupationVariance {
     pub n_rows: usize,
     /// The number of rows of positive weight, which are the rows used.
     pub n_used: usize,
+}
+
+impl OccupationVariance {
+    /// The standard error of the probability of each state after the time at
+    /// position `time`, a row of [`OccupationVariance::se`]; `None` beyond the
+    /// times.
+    #[must_use]
+    pub fn se_at(&self, time: usize) -> Option<&[f64]> {
+        let s = self.n_states;
+        self.se.get(time * s..(time + 1) * s)
+    }
 }
 
 /// `OccupationVariance`, under its name in 0.3.
