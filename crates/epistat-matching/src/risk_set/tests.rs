@@ -33,6 +33,16 @@ fn a_ratio_of_zero_or_tiers_out_of_order_are_refused() {
 }
 
 #[test]
+fn tiers_read_at_run_time_are_checked_as_tiers_in_the_code() {
+    let read: Vec<u32> = "4,3,2".split(',').map(|n| n.parse().unwrap()).collect();
+    assert_eq!(Ratio::tiers(&read), Ratio::tiers([4, 3, 2]));
+    assert_eq!(Ratio::tiers(read.clone()), Ratio::tiers(&read[..]));
+    for refused in [vec![], vec![3, 0], vec![2, 3], vec![3, 3]] {
+        assert_eq!(refused_option(Ratio::tiers(&refused).map(|_| ())), "ratio");
+    }
+}
+
+#[test]
 fn exactly_n_is_one_strict_tier() {
     let exactly = Ratio::exactly(3).expect("valid ratio");
     assert_eq!(exactly.primary_and_fallbacks(), (3, vec![3]));

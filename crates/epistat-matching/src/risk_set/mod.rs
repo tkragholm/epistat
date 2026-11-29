@@ -400,12 +400,31 @@ impl Ratio {
 
     /// The first of `tiers` a case can fill, as Study I's 4, then 3, then 2.
     ///
+    /// The tiers are an array written in the code or a list read at run
+    /// time, such as a configuration's ratio and its fallbacks.
+    ///
+    /// ```
+    /// use epistat_matching::risk_set::Ratio;
+    ///
+    /// let study_i = Ratio::tiers([4, 3, 2])?;
+    /// let configured: Vec<u32> = vec![4, 3, 2];
+    /// assert_eq!(Ratio::tiers(&configured)?, study_i);
+    /// assert_eq!(study_i.to_string(), "ratio 4 then 3 then 2");
+    ///
+    /// assert!(Ratio::tiers([2, 3]).is_err());
+    /// assert!(Ratio::tiers(&configured[..0]).is_err());
+    /// # Ok::<(), epistat_matching::Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`Error::Option`] for `ratio` when a tier is 0, or the tiers are empty
-    /// or not strictly descending. They are not sorted for the caller.
-    pub fn tiers<const N: usize>(tiers: [u32; N]) -> Result<Self, Error> {
+    /// or not strictly descending. They are not sorted for the caller, so a
+    /// list given out of order or with a tier twice is refused, not read as
+    /// another design.
+    pub fn tiers(tiers: impl AsRef<[u32]>) -> Result<Self, Error> {
         let tiers = tiers
+            .as_ref()
             .iter()
             .map(|&n| nonzero(n))
             .collect::<Result<Vec<_>, _>>()?;
