@@ -192,7 +192,7 @@ pub struct TweedieModel {
     /// The Tweedie power `p`.
     pub power: f64,
     /// The covariance of the coefficients, `None` when the options asked for
-    /// none ([`Variance::None`]).
+    /// none ([`Variance::None`]) and when it is undefined ([`Variance`]).
     pub covariance: Option<Covariance>,
     /// The standard errors, the roots of the covariance's diagonal; `None`
     /// where the variance is undefined or negative, and for every coefficient
@@ -716,11 +716,19 @@ fn finalize_fit(
             if kind == VarianceKind::Robust {
                 let (cov, cluster_count) =
                     robust_covariance(x, y, &mu, sample_weights, power, clusters, &xtwx)?;
-                (Some(to_covariance(&cov, 1.0)), dispersion, cluster_count)
+                (
+                    cov.map(|cov| to_covariance(&cov, 1.0)),
+                    dispersion,
+                    cluster_count,
+                )
             } else {
+                // A singular information matrix leaves the converged coefficients
+                // without a covariance.
                 let identity = Mat::<f64>::identity(p, p);
-                let inverse = solve_linear_system(&xtwx, &identity).map_err(|_| Error::Singular)?;
-                let covariance = dispersion.map(|phi| to_covariance(&inverse, phi));
+                let inverse = solve_linear_system(&xtwx, &identity).ok();
+                let covariance = inverse
+                    .zip(dispersion)
+                    .map(|(inverse, phi)| to_covariance(&inverse, phi));
                 (covariance, dispersion, None)
             }
         }
@@ -863,7 +871,8 @@ pub(crate) fn quasi_log_likelihood(y: MatRef<'_, f64>, mu: &Mat<f64>, power: f64
     if dev.is_finite() { -0.5 * dev } else { dev }
 }
 
-/// Sandwich covariance from the Tweedie log-link quasi-score.
+/// Sandwich covariance from the Tweedie log-link quasi-score, `None` when the
+/// information matrix has no stabilised inverse.
 ///
 /// Row `i` contributes `u_i = x_i * w_i * (y_i - mu_i) * (dmu/deta) / V(mu_i)` with
 /// prior weight `w_i`, `V(mu) = mu^power` and `dmu/deta = mu`, so the score residual
@@ -877,15 +886,14 @@ fn robust_covariance(
     power: f64,
     clusters: Option<&[u32]>,
     xtwx: &Mat<f64>,
-) -> Result<(Mat<f64>, Option<usize>), Error> {
+) -> Result<(Option<Mat<f64>>, Option<usize>), Error> {
     let score_residual = |i: usize| {
         sample_weight_at(sample_weights, i)
             * (y[(i, 0)] - mu[(i, 0)])
             * mu[(i, 0)].powf(1.0 - power)
     };
     let (meat, cluster_count) = score_meat(x, score_residual, clusters)?;
-    let cov = stabilized_sandwich(xtwx, &meat)?;
-    Ok((cov, cluster_count))
+    Ok((stabilized_sandwich(xtwx, &meat), cluster_count))
 }
 
 /// Returns the accepted step's `(beta, deviance, scratch_holds_beta)`. The last is true
@@ -1032,10 +1040,11 @@ fn solve_with_stabilization(lhs: MatRef<'_, f64>, rhs: MatRef<'_, f64>) -> Resul
 }
 
 /// [`sandwich`] with the same growing diagonal jitter from 1e-10 as
-/// [`solve_with_stabilization`], added to the information matrix when the plain one fails.
-fn stabilized_sandwich(information: &Mat<f64>, meat: &Mat<f64>) -> Result<Mat<f64>, Error> {
+/// [`solve_with_stabilization`], added to the information matrix when the plain one
+/// fails; `None` when no jitter gives a finite sandwich.
+fn stabilized_sandwich(information: &Mat<f64>, meat: &Mat<f64>) -> Option<Mat<f64>> {
     if let Some(cov) = sandwich(information.as_ref(), meat.as_ref()) {
-        return Ok(cov);
+        return Some(cov);
     }
     let mut stabilized = information.clone();
     let dim = information.nrows().min(information.ncols());
@@ -1045,11 +1054,11 @@ fn stabilized_sandwich(information: &Mat<f64>, meat: &Mat<f64>) -> Result<Mat<f6
             stabilized[(idx, idx)] = information[(idx, idx)] + jitter;
         }
         if let Some(cov) = sandwich(stabilized.as_ref(), meat.as_ref()) {
-            return Ok(cov);
+            return Some(cov);
         }
         jitter *= 10.0;
     }
-    Err(Error::Singular)
+    None
 }
 
 #[cfg(test)]
@@ -1496,6 +1505,39 @@ mod tests {
                 asked: VarianceKind::ModelBased
             }
         );
+    }
+
+    #[rstest::rstest]
+    #[case::compound_poisson(1.5)]
+    #[case::gamma(2.0)]
+    fn a_converged_fit_with_a_singular_information_keeps_its_coefficients(#[case] power: f64) {
+        // A column of zeros: the IRLS solves through its stabilised path and
+        // converges, but the information matrix has a zero row and no inverse.
+        let (x, y) = tidy_sample();
+        let y: Vec<f64> = y.iter().map(|&v| if v > 0.0 { v } else { 1.5 }).collect();
+        let with_zeros = Mat::from_fn(x.nrows(), 3, |i, j| if j < 2 { x[(i, j)] } else { 0.0 });
+        let data = CostData::builder(with_zeros.as_ref(), &y)
+            .build()
+            .expect("data");
+        let model = fit(&data, power, &TweedieOptions::default(), None, None).expect("fit");
+        assert!(model.report.meta.converged);
+        assert_eq!(model.report.variance, Some(VarianceKind::ModelBased));
+        assert!(model.covariance.is_none());
+        assert_eq!(model.se, vec![None; 3]);
+        assert!(model.dispersion.is_some());
+        assert_eq!(
+            model.tidy().expect_err("no covariance"),
+            Error::NoCovariance {
+                asked: VarianceKind::ModelBased
+            }
+        );
+
+        let reduced = CostData::builder(x.as_ref(), &y).build().expect("data");
+        let reduced = fit(&reduced, power, &TweedieOptions::default(), None, None).expect("fit");
+        assert_eq!(model.coefficients[2], 0.0);
+        for (with, without) in model.coefficients.iter().zip(&reduced.coefficients) {
+            assert!((with - without).abs() < 1e-6, "{with} against {without}");
+        }
     }
 
     #[test]

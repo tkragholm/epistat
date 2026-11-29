@@ -101,8 +101,9 @@ pub enum Error {
     },
     /// `semicontinuous.no_covariance`: a coefficient table asked for a
     /// covariance the fit did not compute, such as the sandwich from a fit with
-    /// a model-based covariance or any covariance from a fit with
-    /// [`Variance::None`](crate::Variance::None).
+    /// a model-based covariance, any covariance from a fit with
+    /// [`Variance::None`](crate::Variance::None), or a covariance that is
+    /// undefined at the estimate.
     #[error("the fit has no {asked} covariance")]
     NoCovariance {
         /// The covariance asked for.
