@@ -1592,6 +1592,14 @@ mod tests {
         }
         assert!(warm.logit.meta.iterations <= cold.logit.meta.iterations);
         assert!(warm.gamma.meta.iterations <= cold.gamma.meta.iterations);
+
+        // Unweighted data take the same start as unit weights.
+        let unweighted = CostData::builder(x.as_ref(), &y).build().expect("data");
+        let unweighted = fit(&unweighted, &options, Some(&warm_start)).expect("warm fit");
+        assert_eq!(unweighted.logit.coefficients, warm.logit.coefficients);
+        assert_eq!(unweighted.gamma.coefficients, warm.gamma.coefficients);
+        assert_eq!(unweighted.logit.meta.iterations, warm.logit.meta.iterations);
+        assert_eq!(unweighted.gamma.meta.iterations, warm.gamma.meta.iterations);
     }
 
     #[test]

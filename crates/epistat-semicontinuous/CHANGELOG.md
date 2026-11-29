@@ -23,4 +23,10 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 
 ### Results
 
-No released result changes, apart from the R-squared of an outcome that does not vary. `semicontinuous_models` reported it as 0 and averaged that 0 into the cross-validated R-squared, which pulled the mean toward 0 and could carry a fit that failed on the other folds past the ranking guard. A cross-validation with a constant held-out fold now has a different `r2` and can rank differently; one without such a fold gives the same bits.
+These results differ from `semicontinuous_models` 0.x.
+
+The R-squared of an outcome that does not vary. `semicontinuous_models` reported it as 0 and averaged that 0 into the cross-validated R-squared, which pulled the mean toward 0 and could carry a fit that failed on the other folds past the ranking guard. A cross-validation with a constant held-out fold now has a different `r2` and can rank differently; one without such a fold gives the same bits.
+
+The model-based covariance of the two-part model's gamma part is the inverse information times the Pearson dispersion, as R's `summary.glm` reports it. 0.x reported it at unit dispersion, so its standard errors grow by the square root of the dispersion.
+
+The warm start of `two_part::fit` is used on unweighted data. 0.x ignored it there and started cold, so a warm-started fit of unweighted data can differ from 0.x in the last bits and can take fewer iterations.

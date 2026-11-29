@@ -219,10 +219,12 @@ fn collect() -> Golden {
     let mut out = Golden::new();
 
     // Two-part: robust clustered SEs, weighted and unweighted, plain model-based SEs,
-    // ridge with the relaxed strategy, and bootstrap-style warm starts.
+    // ridge with the relaxed strategy, and bootstrap-style warm starts, weighted
+    // and unweighted.
     let zeros_unweighted = fixture(true, false, true);
     let zeros_weighted = fixture(true, true, true);
     let zeros_plain = fixture(true, true, false);
+    let zeros_unclustered = fixture(true, false, false);
     let model_based = TwoPartOptions {
         variance: Variance::ModelBased,
         ..TwoPartOptions::default()
@@ -237,10 +239,10 @@ fn collect() -> Golden {
         },
         None,
     );
-    two_part(
+    let warm_unweighted = two_part(
         &mut out,
         "two_part/unweighted/model_se",
-        &fixture(true, false, false),
+        &zeros_unclustered,
         model_based,
         None,
     );
@@ -289,6 +291,13 @@ fn collect() -> Golden {
         &zeros_plain,
         model_based,
         Some(&warm),
+    );
+    two_part(
+        &mut out,
+        "two_part/unweighted/warm/model_se",
+        &zeros_unclustered,
+        model_based,
+        Some(&warm_unweighted),
     );
 
     // Tweedie: gamma (power 2) with cached factor, power 1.5 with per-iteration
@@ -405,6 +414,7 @@ const GOLDEN: &[(&str, u64)] = &[
     ("two_part/weighted/stable", 0x632c_5596_a633_2171),
     ("two_part/weighted/warm/no_cov", 0xc925_fead_5cba_18f0),
     ("two_part/weighted/warm/model_se", 0x070c_025a_5aab_372c),
+    ("two_part/unweighted/warm/model_se", 0x13fa_0e2c_cd83_870c),
     ("tweedie2/weighted/robust/clustered", 0x00c1_506a_4a88_5bb7),
     ("tweedie2/unweighted/plain", 0x66ca_3ead_887a_50d8),
     ("tweedie2/weighted/warm", 0x1699_4634_4253_d936),
