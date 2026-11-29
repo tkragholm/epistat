@@ -598,7 +598,7 @@ const GOLDEN: &[(&str, u64)] = &[
     ("two_part/replicates", 0x3549_b84d_95c8_e178),
     ("compact", 0xf89e_b555_9bfa_7930),
     ("model_comparison", 0xf647_20a4_a490_9cde),
-    ("mtp_exploratory", 0x77f1_a57b_4c16_445c),
+    ("mtp_exploratory", 0x4a6d_7823_9208_233e),
 ];
 
 #[test]

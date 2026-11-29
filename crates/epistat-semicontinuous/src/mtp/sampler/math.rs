@@ -246,7 +246,7 @@ pub(super) fn residual_variance_with_subject_offsets(
     subject_effects: &[Vec<f64>],
     structure: RandomEffectsStructure,
 ) -> f64 {
-    let sum_squared = positive_indices
+    let squares: Vec<f64> = positive_indices
         .iter()
         .map(|row| {
             let row_idx = *row;
@@ -259,7 +259,8 @@ pub(super) fn residual_variance_with_subject_offsets(
             let residual = input.outcome[(row_idx, 0)].ln() - mean_value;
             residual * residual
         })
-        .sum::<f64>();
+        .collect();
+    let sum_squared = epistat_stats::sum::lanes::sum(&squares);
 
     (sum_squared / usize_to_f64(positive_indices.len())).max(1.0e-8)
 }
@@ -357,11 +358,8 @@ pub(super) fn covariance_from_subject_effects(subject_effects: &[Vec<f64>]) -> M
 
     let means = (0..dim)
         .map(|idx| {
-            subject_effects
-                .iter()
-                .map(|effect| effect[idx])
-                .sum::<f64>()
-                / n
+            let column: Vec<f64> = subject_effects.iter().map(|effect| effect[idx]).collect();
+            epistat_stats::sum::lanes::sum(&column) / n
         })
         .collect::<Vec<_>>();
 

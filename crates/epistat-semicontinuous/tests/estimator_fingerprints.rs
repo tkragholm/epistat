@@ -677,10 +677,10 @@ const GOLDEN: &[(&str, u64)] = &[
     ("comparison/elastic_net", 0x2e1a_f523_3a82_55b3),
     ("selection", 0x6417_d753_5de5_6518),
     ("lognormal/weighted", 0x0ff3_a53d_6429_de6d),
-    ("mtp/draws", 0x900b_fb33_9133_23ac),
-    ("mtp/convergence", 0x54bf_b8d5_f518_81c7),
-    ("mtp/posterior_predictive", 0x85e2_6592_dc8a_198c),
-    ("mtp/autocorrelation", 0x9774_2492_a8de_f4be),
+    ("mtp/draws", 0xaef9_a14a_3642_9263),
+    ("mtp/convergence", 0x8881_7d80_aa62_b96e),
+    ("mtp/posterior_predictive", 0x5e41_9296_6d1e_bcfa),
+    ("mtp/autocorrelation", 0xad43_a61a_ca5f_573e),
 ];
 
 #[test]
