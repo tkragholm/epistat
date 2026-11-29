@@ -8,7 +8,7 @@
 use epistat_core::{Covariance, InputError};
 use epistat_glm::robust::SandwichType;
 use epistat_glm::rows::{Block, Rows};
-use epistat_glm::{Error, Family, Glm, Link};
+use epistat_glm::{Error, Family, Glm, GlmData, Link};
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 use epistat_testkit::{SplitMix64, assert_same_on_pools};
@@ -194,14 +194,22 @@ fn a_ridge_is_added_as_by_the_fit() {
 }
 
 #[test]
+#[expect(
+    deprecated,
+    reason = "rows take their weights as a slice and check them as the slice builder does"
+)]
 fn errors_are_those_of_the_fit() {
     let model = Glm::new(Family::Binomial, Link::Logit);
     let mut held = problem(6_000, Family::Binomial, false, false, 9);
     held.w[5_000] = -1.0;
     held.w[5_100] = f64::NAN;
-    let expected = model
-        .fit5(held.x.as_ref(), &held.y, Some(&held.w), None, None)
-        .unwrap_err();
+    let sliced = |held: &Held| {
+        GlmData::builder(held.x.as_ref(), &held.y)
+            .weights(&held.w)
+            .build()
+            .and_then(|data| model.fit(&data))
+    };
+    let expected = sliced(&held).unwrap_err();
     assert_eq!(model.fit_rows(&held).unwrap_err(), expected);
     assert!(matches!(
         expected,
@@ -213,9 +221,7 @@ fn errors_are_those_of_the_fit() {
     held.w[5_000] = 1.0;
     held.w[5_100] = 1.0;
     held.y[4_500] = 2.0;
-    let expected = model
-        .fit5(held.x.as_ref(), &held.y, Some(&held.w), None, None)
-        .unwrap_err();
+    let expected = sliced(&held).unwrap_err();
     assert_eq!(model.fit_rows(&held).unwrap_err(), expected);
 }
 
