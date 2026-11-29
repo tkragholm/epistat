@@ -25,8 +25,8 @@ The draws that take parameters now return one error type that carries a stable c
 
 ### Deprecated
 
-- `DrawError`, use `Error`. Deprecated items are removed in the next release that breaks the API.
-- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
+- `DrawError`, use `Error`. Deprecated items are removed in 0.3.0.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.3.0.
 
 ### Results
 

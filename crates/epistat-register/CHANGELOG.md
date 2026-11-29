@@ -37,10 +37,10 @@ The crate grows from person-time, spans and deflation into the main tools for re
 
 ### Deprecated
 
-- `RegisterError`, an alias of `Error`, use `Error`. Deprecated items are removed in the next release that breaks the API.
+- `RegisterError`, an alias of `Error`, use `Error`. Deprecated items are removed in 0.3.0.
 - `person_time::sas_days_to_unix`, `unix_days_to_sas`, `days_from_civil_sas`, `civil_from_days_sas` and `civil_from_sas_seconds`, the SAS date functions of 0.1 on bare `i64`, whose results a caller could pass where a Unix day is read: use `epistat_core::Day::from_sas_days`, `Day::sas_days`, `Day::from_civil` and `day_from_sas_seconds`. `sas_seconds_to_unix`, `unix_seconds_to_sas` and the two offsets stay.
 - `CpiTable::new`, which keeps a zero index and lets the later of two rows for a year win, use `CpiTable::try_new`, which refuses both.
-- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.3.0.
 
 ### Results
 

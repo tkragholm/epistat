@@ -38,8 +38,8 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 
 ### Deprecated
 
-- `DesignError`, `SolveError` and `basis::KnotError`, aliases of `Error`, use `Error`. Deprecated items are removed in the next release that breaks the API.
-- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
+- `DesignError`, `SolveError` and `basis::KnotError`, aliases of `Error`, use `Error`. Deprecated items are removed in 0.5.0.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.5.0.
 
 ### Results
 

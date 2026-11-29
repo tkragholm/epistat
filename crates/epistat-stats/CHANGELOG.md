@@ -37,7 +37,7 @@ The distribution functions move into a `dist` module, the epidemiological method
 
 ### Deprecated
 
-Deprecated items are removed in the next release that breaks the API.
+Deprecated items are removed in 0.4.0.
 
 - `normal::pdf`, `cdf`, `quantile`, `truncated_quantile`, `two_sided_z` and `folded_quantile`, use the functions of the same name in `dist::normal`. The new `truncated_quantile` and `folded_quantile` return NaN where the old ones returned `None`, and `two_sided_z` takes a `Level`.
 - `normal::cdf_as26`, `erf_as26` and `quantile_acklam`, use `compat`.
@@ -47,7 +47,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `quantile::rounded_rank`, use `compat::rounded_rank`.
 - `cluster::KMeansError`, use `epistat_stats::Error`.
 - `weighted::mean` and `weighted::variance`, which take the weights as a bare slice and return `None` without a reason, use `weighted::try_mean` and `weighted::try_variance` with `epistat_core::CaseWeights`. The bits are the same.
-- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.4.0.
 
 ### Fixed
 

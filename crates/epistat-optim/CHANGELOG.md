@@ -33,8 +33,8 @@ Every solver now returns one error type with stable codes and refuses non-finite
 
 ### Deprecated
 
-- `BfgsError`, `NelderMeadError`, `LpError`, `BoundedLpError`, `MipError` and `FlowError`, all aliases of `Error`, use `Error`. Deprecated items are removed in the next release that breaks the API.
-- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
+- `BfgsError`, `NelderMeadError`, `LpError`, `BoundedLpError`, `MipError` and `FlowError`, all aliases of `Error`, use `Error`. Deprecated items are removed in 0.3.0.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.3.0.
 
 ### Results
 
