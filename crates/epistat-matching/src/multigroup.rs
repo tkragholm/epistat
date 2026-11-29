@@ -274,9 +274,9 @@ pub fn match_within_clusters(
             // cluster whose scores are all equal has no caliper to apply.
             let width = caliper.and_then(|c| {
                 let values: Vec<f64> = members.iter().map(|&i| score[i]).collect();
-                let mean = values.iter().sum::<f64>() / values.len() as f64;
-                let variance = values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>()
-                    / values.len() as f64;
+                let mean = epistat_stats::sum::lanes::sum(&values) / values.len() as f64;
+                let variance =
+                    epistat_stats::sum::lanes::centred_squares(&values, mean) / values.len() as f64;
                 DistanceCaliper::new(c * variance.sqrt())
             });
             MatchJob::new_standard(&anchors, &candidates, Seed(0))
