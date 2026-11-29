@@ -75,8 +75,10 @@
 //! | `n`, `n_used` | the rows fitted to, and those with a positive weight |
 //! | `mean`, `mean_positive`, `prob_positive` | predictions of `E[y]`, `E[y \| y > 0]` and `Pr(y > 0)` |
 //!
-//! The fits use their own IRLS with fused multiply-add, so results are the same
-//! on any number of threads but can differ between platforms in the last bits.
+//! No computation uses fused multiply-add, and results are the same on any
+//! number of threads. Between platforms the last bits can differ, through the
+//! system's mathematical library and the vector instructions faer selects at
+//! run time.
 //!
 //! # Settings of the earlier releases
 //!

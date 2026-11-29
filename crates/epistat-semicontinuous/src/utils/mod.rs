@@ -220,7 +220,7 @@ pub fn quadratic_form_vec(vector: &[f64], matrix: &Mat<f64>) -> f64 {
     let mut quadratic = 0.0;
     for row in 0..vector.len() {
         for col in 0..vector.len() {
-            quadratic = (vector[row] * matrix[(row, col)]).mul_add(vector[col], quadratic);
+            quadratic += (vector[row] * matrix[(row, col)]) * vector[col];
         }
     }
     quadratic

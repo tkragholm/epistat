@@ -169,7 +169,7 @@ pub fn summary(draws: &Matrix, level: Level) -> BootstrapSummary {
         let mut squares = 0.0_f64;
         for &value in &values {
             let diff = value - m;
-            squares = diff.mul_add(diff, squares);
+            squares += diff * diff;
         }
         mean.push(m);
         se.push((r > 1).then(|| (squares / (count - 1.0)).sqrt()));

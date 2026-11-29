@@ -865,7 +865,7 @@ fn compute_model_fit_metrics(
         let yi = y[(i, 0)];
         let mui = mu[i];
         let diff = yi - mui;
-        mse = diff.mul_add(diff, mse);
+        mse += diff * diff;
         mae += diff.abs();
         let log_diff = yi.max(0.0).ln_1p() - mui.max(0.0).ln_1p();
         log_error_sq_sum += log_diff * log_diff;
@@ -1356,7 +1356,7 @@ mod tests {
                     if i % every == 0 {
                         0.0
                     } else {
-                        step.mul_add(usize_to_f64(i), base)
+                        step * usize_to_f64(i) + base
                     }
                 })
                 .collect(),

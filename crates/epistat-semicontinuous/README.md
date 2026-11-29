@@ -45,6 +45,7 @@ not depend on the number of threads, and golden hashes pin the fits.
 
 The `bench-internals` feature exposes the products the benchmarks time.
 
-Unlike the other epistat crates, the fits use fused multiply-add, so results
-are the same on any number of threads but can differ between platforms in
-the last bits.
+No computation uses fused multiply-add, so each product is rounded before it
+is added, as in R. Results do not depend on the number of threads. Between
+platforms the last bits can still differ, through the system's mathematical
+library (libm) and the vector instructions faer selects at run time.

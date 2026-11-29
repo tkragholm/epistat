@@ -45,7 +45,7 @@ pub(super) fn fit_logit_weighted(
             }
         }
         weighted_sum += wi;
-        weighted_positive = yi.mul_add(wi, weighted_positive);
+        weighted_positive += yi * wi;
     }
     // Minority-class count, which decides whether a logit is identified at all.
     let minority = count_positive.min(count_used - count_positive);
@@ -180,8 +180,8 @@ fn logit_deviance(y: MatRef<'_, f64>, p: &Mat<f64>, weights: MatRef<'_, f64>) ->
     for i in 0..y.nrows() {
         let prob = p[(i, 0)].clamp(EPS, 1.0 - EPS);
         let outcome = f64::from(y[(i, 0)] > 0.0);
-        let term = outcome.mul_add(prob.ln(), (1.0 - outcome) * (1.0 - prob).ln());
-        deviance = weights[(i, 0)].mul_add(-2.0 * term, deviance);
+        let term = outcome * prob.ln() + ((1.0 - outcome) * (1.0 - prob).ln());
+        deviance += weights[(i, 0)] * (-2.0 * term);
     }
     deviance
 }

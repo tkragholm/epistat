@@ -273,10 +273,10 @@ pub(crate) fn log_likelihood(
         if yi > 0.0 && wi > 0.0 {
             let resid = yi.ln() - eta[(i, 0)];
             if weights.is_some() {
-                sumsq = (wi * resid).mul_add(resid, sumsq);
+                sumsq += (wi * resid) * resid;
                 n_pos += wi;
             } else {
-                sumsq = resid.mul_add(resid, sumsq);
+                sumsq += resid * resid;
                 n_pos += 1.0;
             }
         }
@@ -291,10 +291,9 @@ pub(crate) fn log_likelihood(
         let wi = weight_at(weights, i);
         if yi > 0.0 && wi > 0.0 {
             let resid = yi.ln() - eta[(i, 0)];
-            let term = (-0.5f64).mul_add(
-                std::f64::consts::TAU.ln() + sigma2.ln() + resid * resid / sigma2,
-                -yi.ln(),
-            );
+            let term = (-0.5f64)
+                * (std::f64::consts::TAU.ln() + sigma2.ln() + resid * resid / sigma2)
+                + (-yi.ln());
             if weights.is_some() {
                 loglik += wi * term;
             } else {
@@ -339,7 +338,7 @@ pub(crate) fn fit_lognormal(
         options,
         options.strategy,
         |base, fallback_lambda, scale| LogNormalOptions {
-            l2_penalty: fallback_lambda.mul_add(scale, base.l2_penalty).max(1e-8),
+            l2_penalty: (fallback_lambda * scale + base.l2_penalty).max(1e-8),
             ..base
         },
         |current| current.l2_penalty,
@@ -510,7 +509,7 @@ mod tests {
             if i % 7 == 0 {
                 0.0
             } else {
-                0.3f64.mul_add(usize_to_f64(i), 2.0)
+                0.3f64 * usize_to_f64(i) + 2.0
             }
         });
         let y: Vec<f64> = (0..n).map(|i| y[(i, 0)]).collect();
@@ -533,7 +532,7 @@ mod tests {
             if i % 3 == 0 {
                 0.0
             } else {
-                0.2f64.mul_add(usize_to_f64(i), 1.5)
+                0.2f64 * usize_to_f64(i) + 1.5
             }
         });
         let clusters: Vec<u32> = (0..n)
@@ -591,7 +590,7 @@ mod tests {
                 if i % 7 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0).exp() * [0.6, 1.0, 1.5][i % 3]
+                    (0.1f64 * usize_to_f64(i) + 1.0).exp() * [0.6, 1.0, 1.5][i % 3]
                 }
             })
             .collect();
@@ -635,8 +634,8 @@ mod tests {
             }
         }
         let half_trace = f64::midpoint(information[0][0], information[1][1]);
-        let det = information[0][0].mul_add(information[1][1], -information[0][1].powi(2));
-        let root = half_trace.mul_add(half_trace, -det).sqrt();
+        let det = information[0][0] * information[1][1] + (-information[0][1].powi(2));
+        let root = (half_trace * half_trace + (-det)).sqrt();
         let kappa = (half_trace + root) / (half_trace - root);
         let m = usize_to_f64(rows.len());
         let gamma_m = m * f64::EPSILON / (1.0 - m * f64::EPSILON);

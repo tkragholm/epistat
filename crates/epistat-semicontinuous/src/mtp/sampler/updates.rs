@@ -16,7 +16,7 @@ use super::{
 /// the variance of a skew-normal with shape `kappa` to its squared scale `omega_sq`.
 /// It is 0 at `kappa = 0` and lies above `log(1 - 2 / pi)`.
 pub(super) fn log_skew_variance_factor(kappa: f64) -> f64 {
-    let delta_sq = kappa * kappa / kappa.mul_add(kappa, 1.0);
+    let delta_sq = kappa * kappa / (kappa * kappa + 1.0);
     (-2.0 * delta_sq / std::f64::consts::PI).ln_1p()
 }
 
@@ -137,7 +137,7 @@ pub(super) fn update_kappa_block(
 ) -> bool {
     let previous_kappa = state.kappa;
     let previous_omega_sq = state.omega_sq;
-    let candidate_kappa = scale.mul_add(sample_standard_normal(rng), previous_kappa);
+    let candidate_kappa = scale * sample_standard_normal(rng) + previous_kappa;
     let candidate_kappa_prior = context.log_kappa_prior(candidate_kappa);
     let candidate_omega_sq = previous_omega_sq
         * (log_skew_variance_factor(previous_kappa) - log_skew_variance_factor(candidate_kappa))
@@ -378,12 +378,8 @@ pub(super) fn update_family_effects_block(
         let current_log_prior = context.family_effect_log_prior(current);
 
         let candidate_effect = [
-            scales[0]
-                .max(min_draw_scale)
-                .mul_add(sample_standard_normal(rng), current[0]),
-            scales[1]
-                .max(min_draw_scale)
-                .mul_add(sample_standard_normal(rng), current[1]),
+            scales[0].max(min_draw_scale) * sample_standard_normal(rng) + current[0],
+            scales[1].max(min_draw_scale) * sample_standard_normal(rng) + current[1],
         ];
         if !context.family_candidate_rows_into(
             family_row_scratch,

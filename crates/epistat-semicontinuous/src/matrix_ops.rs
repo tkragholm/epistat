@@ -64,7 +64,7 @@ pub(crate) fn weighted_column_means(
     x: MatRef<'_, f64>,
     weights: Option<MatRef<'_, f64>>,
 ) -> Option<Vec<f64>> {
-    // Each column is one sequential fused-multiply-add chain over the rows. A group
+    // Each column is one sequential chain of products and sums over the rows. A group
     // of columns shares a pass over the weights, so the independent chains overlap.
     const GROUP: usize = 8;
     let (n, p) = (x.nrows(), x.ncols());
@@ -92,7 +92,7 @@ pub(crate) fn weighted_column_means(
         let mut acc = [0.0_f64; GROUP];
         for (i, &w) in weight_column.iter().enumerate() {
             for (slot, column) in acc.iter_mut().zip(&columns) {
-                *slot = w.mul_add(column[i], *slot);
+                *slot += w * column[i];
             }
         }
         for (&j, &sum) in group.iter().zip(&acc) {

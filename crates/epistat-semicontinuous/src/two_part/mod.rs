@@ -751,9 +751,8 @@ pub(crate) fn log_likelihood(y: &[f64], prob: &[f64], mean_pos: &[f64]) -> f64 {
         if yi > 0.0 {
             let mu = mean_pos[i].max(1e-12);
             let scale = mu * phi;
-            loglik += (shape - 1.0).mul_add(yi.ln(), -(yi / scale))
-                - ln_gamma(shape)
-                - shape * scale.ln();
+            loglik +=
+                (shape - 1.0) * yi.ln() + (-(yi / scale)) - ln_gamma(shape) - shape * scale.ln();
         }
     }
     loglik
@@ -822,9 +821,9 @@ mod tests {
         let mut y = vec![0.0; n];
         let mut rng = epistat_rng::Stream::seeded(42);
         for i in 0..n {
-            let p = 1.0 / (1.0 + (-0.5f64.mul_add(x[(i, 1)], -1.0)).exp());
+            let p = 1.0 / (1.0 + (-(0.5f64 * x[(i, 1)] + (-1.0))).exp());
             if rng.uniform() < p {
-                let mean = 0.3f64.mul_add(x[(i, 1)], 1.0).exp();
+                let mean = (0.3f64 * x[(i, 1)] + 1.0).exp();
                 y[i] = mean * (0.5 + rng.uniform());
             }
         }
@@ -869,7 +868,7 @@ mod tests {
                 if i % 3 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0)
+                    0.1f64 * usize_to_f64(i) + 1.0
                 }
             })
             .collect();
@@ -1125,13 +1124,13 @@ mod tests {
     /// The inverse of a symmetric positive-definite 2 x 2 matrix in closed
     /// form, with its condition number in the 2-norm.
     fn inverse_2x2(a: [[f64; 2]; 2]) -> ([[f64; 2]; 2], f64) {
-        let det = a[0][0].mul_add(a[1][1], -(a[0][1] * a[1][0]));
+        let det = a[0][0] * a[1][1] + (-(a[0][1] * a[1][0]));
         let inverse = [
             [a[1][1] / det, -a[0][1] / det],
             [-a[1][0] / det, a[0][0] / det],
         ];
         let half_trace = f64::midpoint(a[0][0], a[1][1]);
-        let root = half_trace.mul_add(half_trace, -det).sqrt();
+        let root = (half_trace * half_trace + (-det)).sqrt();
         let condition = (half_trace + root) / (half_trace - root);
         (inverse, condition)
     }
@@ -1160,7 +1159,7 @@ mod tests {
         let pearson: f64 = positive
             .iter()
             .map(|&i| {
-                let mu = beta[0].mul_add(x[(i, 0)], beta[1] * x[(i, 1)]).exp();
+                let mu = (beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)])).exp();
                 ((y[i] - mu) / mu).powi(2)
             })
             .sum::<f64>()
@@ -1294,8 +1293,7 @@ mod tests {
                 let weight = if positive_only {
                     1.0
                 } else {
-                    let prob =
-                        1.0 / (1.0 + (-beta[0].mul_add(x[(i, 0)], beta[1] * x[(i, 1)])).exp());
+                    let prob = 1.0 / (1.0 + (-(beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)]))).exp());
                     prob * (1.0 - prob)
                 };
                 for (a, row) in information.iter_mut().enumerate() {
@@ -1349,13 +1347,13 @@ mod tests {
         let d = 2.0 * kappa * gamma_m * 2.0_f64.sqrt() * largest;
         let (mut squares, mut moved) = (0.0, 0.0);
         for &i in kept.iter().filter(|&&i| y[i] > 0.0) {
-            let ratio = y[i] / beta[0].mul_add(x[(i, 0)], beta[1] * x[(i, 1)]).exp();
+            let ratio = y[i] / (beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)])).exp();
             let r = ratio - 1.0;
             squares += r * r;
             moved += 2.0 * r.abs() * ratio * 3.95 * d;
         }
         let df = removed.gamma.df_residual.expect("df");
-        let tolerance = gamma_m.mul_add(squares, moved) / df;
+        let tolerance = (gamma_m * squares + moved) / df;
         let (phi_a, phi_b) = (
             weighted.gamma.dispersion.expect("dispersion"),
             removed.gamma.dispersion.expect("dispersion"),
@@ -1379,7 +1377,7 @@ mod tests {
                 if i % 4 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0)
+                    0.1f64 * usize_to_f64(i) + 1.0
                 }
             })
             .collect();
@@ -1482,7 +1480,7 @@ mod tests {
             let betas = Matrix::from_fn(reps, 4, |draw, coef| {
                 let d = usize_to_f64(draw);
                 let c = usize_to_f64(coef);
-                0.001f64.mul_add(-d, 0.05f64.mul_add(c, (0.17f64.mul_add(d, 0.31 * c)).sin()))
+                0.001f64 * (-d) + (0.05f64 * c + (0.17f64 * d + (0.31 * c)).sin())
             })
             .expect("draws");
             for alpha in [0.01, 0.05, 0.10, 0.20] {
@@ -1530,7 +1528,7 @@ mod tests {
                 if i % 4 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0)
+                    0.1f64 * usize_to_f64(i) + 1.0
                 }
             })
             .collect();
@@ -1627,7 +1625,7 @@ mod tests {
                 if i % 3 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0) * [0.8, 1.25][i % 2]
+                    (0.1f64 * usize_to_f64(i) + 1.0) * [0.8, 1.25][i % 2]
                 }
             })
             .collect();

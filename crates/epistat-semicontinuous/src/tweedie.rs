@@ -388,7 +388,7 @@ fn fit_tweedie_weighted(
         options,
         options.strategy,
         |base, fallback_lambda, scale| TweedieOptions {
-            l2_penalty: fallback_lambda.mul_add(scale, base.l2_penalty).max(1e-8),
+            l2_penalty: (fallback_lambda * scale + base.l2_penalty).max(1e-8),
             ..base
         },
         |current| current.l2_penalty,
@@ -637,7 +637,7 @@ fn initial_beta(
     let mut weight_sum = 0.0;
     for i in 0..y.nrows() {
         let weight = sample_weight_at(sample_weights, i);
-        mean_y = weight.mul_add(y[(i, 0)], mean_y);
+        mean_y += weight * y[(i, 0)];
         weight_sum += weight;
     }
     mean_y /= weight_sum.max(1.0);
@@ -824,9 +824,9 @@ fn weighted_deviance(
             let mui = mu[(i, 0)].max(1e-12);
             let weight = sample_weight_at(sample_weights, i);
             if yi == 0.0 {
-                result = (weight * 2.0).mul_add(mui, result);
+                result += (weight * 2.0) * mui;
             } else {
-                result = (weight * 2.0).mul_add(yi * (yi / mui).ln() - (yi - mui), result);
+                result += (weight * 2.0) * (yi * (yi / mui).ln() - (yi - mui));
             }
         }
         return result;
@@ -842,7 +842,7 @@ fn weighted_deviance(
             if yi <= 0.0 {
                 return f64::INFINITY;
             }
-            result = (weight * 2.0).mul_add(((yi - mui) / mui) - (yi / mui).ln(), result);
+            result += (weight * 2.0) * (((yi - mui) / mui) - (yi / mui).ln());
         }
         return result;
     }
@@ -858,8 +858,7 @@ fn weighted_deviance(
             let term1 = yi.powf(2.0 - power) / ((1.0 - power) * (2.0 - power));
             let term2 = yi * mui.powf(1.0 - power) / (1.0 - power);
             let term3 = mui.powf(2.0 - power) / (2.0 - power);
-            deviance = (sample_weight_at(sample_weights, i) * 2.0)
-                .mul_add(term1 - term2 + term3, deviance);
+            deviance += (sample_weight_at(sample_weights, i) * 2.0) * (term1 - term2 + term3);
         }
     }
     deviance
@@ -990,7 +989,7 @@ fn blend_betas_into(
 ) {
     for row in 0..output.nrows() {
         let current = beta_current[(row, 0)];
-        output[(row, 0)] = (beta_candidate[(row, 0)] - current).mul_add(step, current);
+        output[(row, 0)] = (beta_candidate[(row, 0)] - current) * step + current;
     }
 }
 
@@ -1006,7 +1005,7 @@ pub(crate) fn gamma_deviance(y: &[f64], mu: &[f64], weights: &[f64]) -> f64 {
     let mut result = 0.0;
     for ((&yi, &mu_i), &weight) in y.iter().zip(mu).zip(weights) {
         let mui = mu_i.max(1e-12);
-        result = (weight * 2.0).mul_add(((yi - mui) / mui) - (yi / mui).ln(), result);
+        result += (weight * 2.0) * (((yi - mui) / mui) - (yi / mui).ln());
     }
     result
 }
@@ -1098,7 +1097,7 @@ mod tests {
             if i % 5 == 0 {
                 0.0
             } else {
-                0.2f64.mul_add(usize_to_f64(i), 2.0)
+                0.2f64 * usize_to_f64(i) + 2.0
             }
         });
         let model =
@@ -1143,7 +1142,7 @@ mod tests {
         let y = Mat::from_fn(n, 1, |i, _| {
             let cov = 1000.0 + usize_to_f64(i % 50);
             let exposed = f64::from(u32::try_from(i % 2).unwrap());
-            let lin = 1.3f64.mul_add(exposed, 0.02f64.mul_add(cov - 1025.0, 9.0));
+            let lin = 1.3f64 * exposed + (0.02f64 * (cov - 1025.0) + 9.0);
             let perturb = [0.7, 1.0, 1.4][i % 3];
             lin.exp() * perturb
         });
@@ -1193,7 +1192,7 @@ mod tests {
         });
         let y = Mat::from_fn(n, 1, |i, _| {
             let cov = 1000.0 + usize_to_f64(i % 40);
-            0.01f64.mul_add(cov - 1020.0, 8.5).exp() * [0.8, 1.0, 1.2][i % 3]
+            (0.01f64 * (cov - 1020.0) + 8.5).exp() * [0.8, 1.0, 1.2][i % 3]
         });
 
         let model =
@@ -1241,7 +1240,7 @@ mod tests {
             if i % 5 == 0 {
                 0.0
             } else {
-                0.2f64.mul_add(usize_to_f64(i), 2.0)
+                0.2f64 * usize_to_f64(i) + 2.0
             }
         });
         let clusters: Vec<u32> = (0..n)
@@ -1273,8 +1272,8 @@ mod tests {
         // the residuals (and hence the robust SE) are non-degenerate.
         let make_y = |scale: f64| {
             Mat::from_fn(n, 1, |i, _| {
-                let lin = 0.4f64.mul_add(usize_to_f64(i % 6), 1.0);
-                let perturb = 0.4f64.mul_add(usize_to_f64(i % 3) - 1.0, 1.0); // 0.6, 1.0, 1.4
+                let lin = 0.4f64 * usize_to_f64(i % 6) + 1.0;
+                let perturb = 0.4f64 * (usize_to_f64(i % 3) - 1.0) + 1.0; // 0.6, 1.0, 1.4
                 lin.exp() * perturb * scale
             })
         };
@@ -1450,7 +1449,7 @@ mod tests {
                 if i % 5 == 0 {
                     0.0
                 } else {
-                    0.2f64.mul_add(usize_to_f64(i), 2.0) * [0.7, 1.0, 1.3][i % 3]
+                    (0.2f64 * usize_to_f64(i) + 2.0) * [0.7, 1.0, 1.3][i % 3]
                 }
             })
             .collect();

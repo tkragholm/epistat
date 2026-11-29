@@ -19,7 +19,7 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 - `CostData` and `LongitudinalData`, checked views of the columns built with `CostData::builder(x, y)`. Bad input is `Error::Input(InputError)`.
 - Each fit returns the model with its report. A relaxed ridge ladder for fits that fail is opt-in and reported, and an intercept-only logit is reported as `AllPositive`, `AllZero` or `Separable`. Undefined quantities (AIC, BIC, outcome shares, the Park test, MTP summaries) are `Option`.
 - `Error` with `Classify` and stable `semicontinuous.*` codes. Intervals are `epistat_core::Interval` and levels are `Level`. `MtpOptions`, `CompareOptions` and `CrossValidationOptions` are built with `new(seed)`, with no default seed.
-- Results do not depend on the number of threads. The fits use fused multiply-add, so they can differ between platforms in the last bits.
+- Results do not depend on the number of threads. No computation uses fused multiply-add, as in the other epistat crates; between platforms the last bits can differ through libm and the vector instructions faer selects.
 - Each error variant's documentation starts with its code, such as `semicontinuous.singular`, and a test checks that every code is named.
 - `epistat_semicontinuous::prelude`, a compiled example of the two-part model and a "From R" table in the crate documentation, and a README example that is compiled as a doctest. `Model` is sealed: the three fitted models of the crate implement it.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
@@ -39,3 +39,5 @@ The model comparison. The log-normal models the mean of the positive outcome, no
 The weighted log-normal fit. 0.x refused weights there; the fit now uses them, with weighted smearing.
 
 The warm start of `two_part::fit` is used on unweighted data. 0.x ignored it there and started cold, so a warm-started fit of unweighted data can differ from 0.x in the last bits and can take fewer iterations.
+
+Fused multiply-add. 0.x rounded each product and sum once with `mul_add`; every product is now rounded before it is added, as in R, so every result differs from 0.x in its last bits.

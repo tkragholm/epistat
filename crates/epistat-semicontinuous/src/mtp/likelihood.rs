@@ -32,7 +32,7 @@ pub(crate) fn log_one_minus_probability(probability: f64) -> f64 {
 /// Log-density of standard normal.
 #[must_use]
 pub(crate) fn log_standard_normal_pdf(value: f64) -> f64 {
-    -0.5 * value.mul_add(value, std::f64::consts::TAU.ln())
+    -0.5 * (value * value + std::f64::consts::TAU.ln())
 }
 
 /// Log-CDF of standard normal with finite clipping.

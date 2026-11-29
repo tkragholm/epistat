@@ -657,7 +657,7 @@ impl PreparedGammaDesign {
                     for ((slot, &c), &b) in
                         proposal.iter_mut().zip(candidate.iter()).zip(beta.iter())
                     {
-                        *slot = (c - b).mul_add(step, b);
+                        *slot = (c - b) * step + b;
                     }
                 }
                 rows.linear_predictor(
@@ -876,7 +876,7 @@ impl PreparedTwoPartDesign {
             let mut weighted_positive = 0.0_f64;
             for (&yi, &wi) in y.iter().zip(weights) {
                 weighted_sum += wi;
-                weighted_positive = yi.mul_add(wi, weighted_positive);
+                weighted_positive += yi * wi;
             }
             let mut beta = Mat::<f64>::zeros(p, 1);
             let share = (weighted_positive / weighted_sum)
@@ -1089,8 +1089,8 @@ fn logit_deviance(y: &[f64], prob: &[f64], weights: &[f64]) -> f64 {
     for ((&yi, &pi), &wi) in y.iter().zip(prob).zip(weights) {
         let clamped = pi.clamp(EPS, 1.0 - EPS);
         let outcome = f64::from(yi > 0.0);
-        let term = outcome.mul_add(clamped.ln(), (1.0 - outcome) * (1.0 - clamped).ln());
-        deviance = wi.mul_add(-2.0 * term, deviance);
+        let term = outcome * clamped.ln() + ((1.0 - outcome) * (1.0 - clamped).ln());
+        deviance += wi * (-2.0 * term);
     }
     deviance
 }

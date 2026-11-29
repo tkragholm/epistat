@@ -669,20 +669,20 @@ fn collect() -> Golden {
 
 const GOLDEN: &[(&str, u64)] = &[
     ("bootstrap/draws", 0x1665_116b_57fa_c17c),
-    ("bootstrap/summary", 0xda0e_70c4_2c70_b7ca),
-    ("two_part/clustered/robust", 0x6a61_5d52_a469_116e),
+    ("bootstrap/summary", 0x4549_f231_09c3_8c6d),
+    ("two_part/clustered/robust", 0x6a64_4648_2b3b_5d48),
     ("two_part/elastic_net", 0x49f8_ae27_c9ff_809d),
-    ("two_part/prevalidated/warm", 0x45cb_4451_1f4c_3630),
-    ("compact/gamma", 0xfbca_6c2d_3c43_fbf8),
+    ("two_part/prevalidated/warm", 0x4c27_0d6a_28a3_1585),
+    ("compact/gamma", 0x80f0_ce43_a94a_35d6),
     ("compact/two_part", 0xbc06_d03e_59d9_f18a),
-    ("comparison/default", 0x7569_e6b8_0190_0fb6),
-    ("comparison/elastic_net", 0xd611_0d5d_497b_dd4e),
-    ("selection", 0xafe9_b6f6_142d_59cc),
+    ("comparison/default", 0x4c6a_4476_aa44_0911),
+    ("comparison/elastic_net", 0x430c_752d_4dd1_77e5),
+    ("selection", 0x09be_a268_6a5f_8f61),
     ("lognormal/weighted", 0x22f8_bede_7fbf_6966),
-    ("mtp/draws", 0xf090_2e04_a16e_a2fd),
-    ("mtp/convergence", 0x062b_db42_0fa8_775c),
-    ("mtp/posterior_predictive", 0x2a81_8f18_ff31_a831),
-    ("mtp/autocorrelation", 0xe7e8_46cf_e5a1_e143),
+    ("mtp/draws", 0x900b_fb33_9133_23ac),
+    ("mtp/convergence", 0x773a_aa56_aa7d_bb2f),
+    ("mtp/posterior_predictive", 0x85e2_6592_dc8a_198c),
+    ("mtp/autocorrelation", 0x9774_2492_a8de_f4be),
 ];
 
 #[test]

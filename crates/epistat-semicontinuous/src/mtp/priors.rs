@@ -80,7 +80,7 @@ pub(crate) fn log_inverse_gamma_density(value: f64, shape: f64, scale: f64) -> f
         return f64::NEG_INFINITY;
     }
 
-    shape.mul_add(scale.ln(), -ln_gamma(shape)) - (shape + 1.0).mul_add(value.ln(), scale / value)
+    (shape * scale.ln() + (-ln_gamma(shape))) - ((shape + 1.0) * value.ln() + (scale / value))
 }
 
 /// Log-density for `Normal(0, variance)`.
