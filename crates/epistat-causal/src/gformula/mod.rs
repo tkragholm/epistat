@@ -568,6 +568,10 @@ pub struct Strategy {
 }
 
 /// A fitted model.
+///
+/// It has no [`Tidy`](epistat_core::Tidy) table: the g-formula keeps no
+/// covariance of the coefficients, whose uncertainty enters through the
+/// bootstrap of [`GFormula`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct FittedModel {
@@ -649,6 +653,10 @@ impl SimulatedCourse {
 }
 
 /// The result of [`gformula`].
+///
+/// It has no [`Tidy`](epistat_core::Tidy) table: its estimates are simulated,
+/// with Monte Carlo and bootstrap errors in [`SimulatedEstimate`] rather than
+/// a covariance.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct GFormula {

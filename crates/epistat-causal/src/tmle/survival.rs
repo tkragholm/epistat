@@ -559,6 +559,10 @@ pub struct SurvivalGlmInput<'a> {
 
 /// The result of [`tmle_survival_glm`]: the estimator and the fitted models
 /// with their predictions.
+///
+/// It has no [`Tidy`](epistat_core::Tidy) table: the hazard and propensity
+/// models are nuisance fits whose covariances the estimator does not keep,
+/// and the risks and their contrast are in [`SurvivalTmleGlm::tmle`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct SurvivalTmleGlm {
