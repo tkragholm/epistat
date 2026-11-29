@@ -1077,7 +1077,7 @@ fn prepare(
     }
 
     // Centre and scale as `coxph` does.
-    let total_weight: f64 = total.iter().sum();
+    let total_weight = epistat_stats::sum::compensated(total.iter().copied());
     let mut centre = vec![0.0f64; p];
     let mut factor = vec![0.0f64; p];
     for a in 0..p {
@@ -1085,11 +1085,11 @@ fn prepare(
         if (0..n).all(|i| x[(source(i), a)] - first == 0.0) {
             continue;
         }
-        let mean: f64 = (0..n).map(|i| total[i] * x[(source(i), a)]).sum::<f64>() / total_weight;
-        let deviation: f64 = (0..n)
-            .map(|i| total[i] * (x[(source(i), a)] - mean).abs())
-            .sum::<f64>()
+        let mean = epistat_stats::sum::compensated((0..n).map(|i| total[i] * x[(source(i), a)]))
             / total_weight;
+        let deviation = epistat_stats::sum::compensated(
+            (0..n).map(|i| total[i] * (x[(source(i), a)] - mean).abs()),
+        ) / total_weight;
         centre[a] = mean;
         factor[a] = if deviation > 0.0 {
             1.0 / deviation
@@ -1799,7 +1799,7 @@ mod tests {
         let information = crate::ldl::inverse(&factor, p);
         let norm = |m: &dyn Fn(usize, usize) -> f64| {
             (0..p)
-                .map(|b| (0..p).map(|a| m(a, b).abs()).sum::<f64>())
+                .map(|b| epistat_stats::sum::compensated((0..p).map(|a| m(a, b).abs())))
                 .fold(0.0, f64::max)
         };
         let d = |a: usize| information[a * p + a].sqrt();
