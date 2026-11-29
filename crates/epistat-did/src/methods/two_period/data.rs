@@ -317,9 +317,9 @@ mod tests {
                 len(TwoPeriodData::repeated_cross_section(&TREATED, &POST, &outcome).build())
             })
         });
-        // Empty weights are refused by `CaseWeights` itself, before their
-        // length is compared with the rows.
-        assert_rejects_bad_input_with_codes("TwoPeriodData weights", BadInput::code, |bad| {
+        // `CaseWeights` refuses a value that is not finite, and the view a
+        // column of the wrong length, an empty one among them.
+        assert_rejects_bad_input_with_codes("TwoPeriodData weights", code, |bad| {
             (bad != BadInput::Unsorted).then(|| {
                 let weights = bad.column(&[1.0; 6]);
                 len(epistat_core::CaseWeights::new(&weights)

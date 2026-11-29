@@ -44,23 +44,13 @@ fn ones() -> Vec<f64> {
     vec![1.0; N]
 }
 
-/// The code of a bad column beside the treatment.
+/// The code of a bad column beside the treatment, case weights among them:
+/// [`CaseWeights`] checks the values, and the estimator the length.
 fn code(bad: BadInput) -> &'static str {
     match bad {
         BadInput::Empty => "input.length",
         other => other.code(),
     }
-}
-
-/// The code of bad case weights, which [`CaseWeights`] checks itself, an
-/// empty column among them.
-fn weight_code(bad: BadInput) -> &'static str {
-    bad.code()
-}
-
-/// The code of a bad column named `name`.
-fn code_of(name: &str) -> fn(BadInput) -> &'static str {
-    if name == "weight" { weight_code } else { code }
 }
 
 /// The kinds a column of numbers can carry.
@@ -89,7 +79,7 @@ fn the_augmented_and_targeted_estimators_refuse_bad_columns() {
         ("weight", &ones()),
     ] {
         let label = format!("aipw {name}");
-        assert_rejects_bad_input_with_codes(&label, code_of(name), |bad| {
+        assert_rejects_bad_input_with_codes(&label, code, |bad| {
             column(bad, good).map(|c| {
                 let input = match name {
                     "outcome" => AipwInput {
@@ -118,7 +108,7 @@ fn the_augmented_and_targeted_estimators_refuse_bad_columns() {
     }
     for (name, good) in [("outcome", &y), ("propensity", &e), ("weight", &ones())] {
         let label = format!("tmle {name}");
-        assert_rejects_bad_input_with_codes(&label, code_of(name), |bad| {
+        assert_rejects_bad_input_with_codes(&label, code, |bad| {
             column(bad, good).map(|c| {
                 let input = match name {
                     "outcome" => AipwInput {
@@ -150,7 +140,7 @@ fn the_balancing_weights_refuse_bad_columns() {
     let a = treatment();
     let design = Mat::from_fn(N, 2, |i, j| if j == 0 { 1.0 } else { x(i) });
     let covariates = Mat::from_fn(N, 1, |i, _| x(i));
-    assert_rejects_bad_input_with_codes("cbps sample_weight", weight_code, |bad| {
+    assert_rejects_bad_input_with_codes("cbps sample_weight", code, |bad| {
         column(bad, &ones()).map(|w| {
             CaseWeights::new(&w).map_err(Error::from).and_then(|w| {
                 let input = CbpsInput {
@@ -168,8 +158,7 @@ fn the_balancing_weights_refuse_bad_columns() {
         } else {
             "entropy_balance sample_weight"
         };
-        let codes = if base { code } else { weight_code };
-        assert_rejects_bad_input_with_codes(label, codes, |bad| {
+        assert_rejects_bad_input_with_codes(label, code, |bad| {
             column(bad, &ones()).map(|w| {
                 let sample = (!base)
                     .then(|| CaseWeights::new(&w))
@@ -233,7 +222,7 @@ fn the_survival_estimator_refuses_bad_columns() {
     };
     for (name, good) in [("propensity", &e), ("weight", &ones())] {
         let label = format!("tmle_survival {name}");
-        assert_rejects_bad_input_with_codes(&label, code_of(name), |bad| {
+        assert_rejects_bad_input_with_codes(&label, code, |bad| {
             column(bad, good).map(|c| {
                 if name == "propensity" {
                     let input = SurvivalInput {
