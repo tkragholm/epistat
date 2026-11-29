@@ -276,7 +276,11 @@ pub struct CompareOptions {
     pub tweedie: TweedieOptions,
     /// Options of the log-normal fit.
     pub lognormal: LogNormalOptions,
-    /// The number of folds of the cross-validation.
+    /// The number of folds of the cross-validation. The units, rows or clusters, are
+    /// shuffled and cut into pieces of `ceil(units / folds)`, so when that
+    /// size leaves the last pieces empty fewer folds are used: 10 clusters in
+    /// 6 folds give 5 folds of 2. [`CrossValidation::folds_used`] reports the
+    /// number.
     pub folds: usize,
     /// How the folds are cut.
     pub fold_rule: FoldRule,
@@ -361,7 +365,11 @@ pub struct ModelComparison {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CrossValidationOptions {
     /// The number of folds, at least 2 and at most the number of rows, or of
-    /// clusters when whole clusters go to folds.
+    /// clusters when whole clusters go to folds. The units, rows or clusters, are
+    /// shuffled and cut into pieces of `ceil(units / folds)`, so when that
+    /// size leaves the last pieces empty fewer folds are used: 10 clusters in
+    /// 6 folds give 5 folds of 2. [`CrossValidation::folds_used`] reports the
+    /// number.
     pub folds: usize,
     /// How the folds are cut.
     pub fold_rule: FoldRule,
@@ -404,7 +412,8 @@ impl CrossValidationOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CrossValidation {
-    /// The number of folds.
+    /// The number of folds used: the folds asked for, or fewer when the
+    /// pieces of `ceil(units / folds)` leave the last ones empty.
     pub folds_used: usize,
     /// How the folds were cut: [`FoldRule::Rows`] for data without clusters.
     pub fold_rule: FoldRule,
@@ -907,8 +916,9 @@ fn positive_metrics(y: &[f64], mu: &[f64]) -> Result<Option<ModelFitMetrics>, Er
 
 /// The test rows of each fold: a shuffle of the rows, or of the distinct
 /// clusters under [`FoldRule::Clusters`] for data with clusters, cut into
-/// `folds` consecutive pieces of `ceil(units / folds)`. Returns the rule
-/// applied with the folds.
+/// consecutive pieces of `ceil(units / folds)`, at most `folds` of them and
+/// fewer when the last pieces would be empty. Returns the rule applied with
+/// the folds.
 fn fold_rows(
     data: &CostData<'_>,
     folds: usize,
@@ -1325,6 +1335,18 @@ fn pick_best(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fold_rows_uses_fewer_folds_when_the_last_pieces_are_empty() {
+        let x = Mat::from_fn(10, 1, |_, _| 1.0);
+        let y = vec![1.0; 10];
+        let data = CostData::builder(x.as_ref(), &y).build().expect("data");
+        let (_, folds) = fold_rows(&data, 6, FoldRule::Rows, Seed(1)).expect("folds");
+        assert_eq!(folds.len(), 5);
+        assert!(folds.iter().all(|fold| fold.len() == 2));
+        let (_, folds) = fold_rows(&data, 4, FoldRule::Rows, Seed(1)).expect("folds");
+        assert_eq!(folds.len(), 4);
+    }
     use crate::two_part::Regularization;
     use crate::utils::usize_to_f64;
     use epistat_core::InputError;
