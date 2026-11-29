@@ -1,5 +1,28 @@
 # epistat-survival
 
+```rust
+use epistat_survival::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
+    let status = [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0];
+    let arm: [u32; 12] = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0];
+    let data = SurvData::builder(&time, &status).build()?;
+
+    // coxph(Surv(time, status) ~ arm) and its hazard ratio.
+    let x = from_columns(&[&arm.map(f64::from)], false)?;
+    let fit = cox::fit(&data, x.as_ref(), &CoxOptions::default())?;
+    println!("{:?}", fit.tidy()?.exp());
+
+    // survfit(Surv(time, status) ~ arm): the median in each arm.
+    let km = survfit::estimate(&data, Some(&arm), &SurvfitOptions::default())?;
+    for curve in &km.groups {
+        println!("arm {}: median {:?}", curve.group, curve.median()?.time);
+    }
+    Ok(())
+}
+```
+
 Survival analysis for follow-up data in R's vocabulary, checked against `survival`,
 `mstate`, `cmprsk`, `riskRegression` and other R packages.
 
