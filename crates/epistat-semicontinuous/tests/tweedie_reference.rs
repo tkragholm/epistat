@@ -63,9 +63,16 @@ fn tweedie_matches_statmod_glm() {
             input = input.weights(CaseWeights::new(&fixture.weights).expect("weights"));
         }
         let input = input.build().expect("data");
+        // The deviance of these 60 rows is a sum whose rounding is at most
+        // about 60 u, 7e-15 relative, and the coefficient change of a step
+        // stops falling near the same level, so a tolerance below that, such
+        // as 1e-16, is met only where the iteration happens to repeat its
+        // last bits, which depends on the platform's exp and pow. 1e-12 is
+        // reached on every platform and leaves the fit within 1e-12 of its
+        // maximum by the coefficient rule.
         let options = TweedieOptions {
             max_iterations: 200,
-            tolerance: 1e-16,
+            tolerance: 1e-12,
             variance: Variance::Sandwich,
             ..TweedieOptions::default()
         };
@@ -81,8 +88,10 @@ fn tweedie_matches_statmod_glm() {
         }
     }
     eprintln!("worst relative deviation: beta {worst_beta:.3e}, se {worst_se:.3e}");
-    // IRLS stops on a small step or a small relative change of the deviance, so the
-    // coefficients agree with a fully converged glm to about 1e-8.
+    // The reference stops by R's deviance rule alone at epsilon 1e-14, which leaves
+    // it short of the maximum by about rho sqrt(1e-14 n) standard errors; the
+    // largest gap measured is 1.7e-8 in a coefficient and 3.2e-9 in a standard
+    // error, the same at tolerances from 1e-12 to 1e-16 here, so it is R's.
     assert!(worst_beta < 1e-7, "beta {worst_beta}");
     assert!(worst_se < 1e-7, "se {worst_se}");
 }
