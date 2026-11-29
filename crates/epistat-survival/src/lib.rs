@@ -223,10 +223,15 @@
 //! # Arithmetic
 //!
 //! The operations and their order are fixed, with no fused multiply-add and no
-//! reassociation by thread count. Sums that must agree with a compensated
-//! reference use [`epistat_stats::sum::compensated`], and the rest are plain
-//! loops in input order. `ln` and `cos`, used for the cluster weights and the
-//! normal multipliers, come from the platform's maths library.
+//! reassociation by thread count. A sum over a column, such as a mean, a
+//! total weight or a centring, is [`epistat_stats::sum::compensated`], and
+//! the dot products over clusters in a hot loop use the eight-lane sums of
+//! [`epistat_stats::sum::lanes`]. The running sums inside a sweep over the
+//! times are plain additions in input order, compensated where a reference
+//! is. The mean that recentres the log frailties each iteration stays a plain
+//! sum: a compensated one changes the number of steps a fixed-theta fit
+//! takes. `ln` and `cos`, used for the cluster weights and the normal
+//! multipliers, come from the platform's maths library.
 #![warn(missing_docs)]
 
 pub mod aalen_johansen;

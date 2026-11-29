@@ -115,6 +115,7 @@ All of these are removed in the next release that breaks the API.
 - `fine_gray::fit`: the sweep over event times changes coefficients and standard errors by at most 1.3e-14 relative. A fit on data with strata is refused unless `CensoringStrata::ByStratum` asks for them as censoring strata, which changes the result by more than rounding.
 - `weighting::pooled::fit`: the covariance of the weighted Cox coefficients with truncated weights changes by up to 1.5 per cent on the test data, because the limits' derivative is included. Weights and coefficients are bit-identical on that path. The treatment weights' coefficients change by up to 9.4e-14 relative because of glm's inverse link.
 - `concordance`: the returned influence values are n times the old values, since they are now on the per-unit scale. The variance and standard error are unchanged.
+- The means, total weights and centrings that were plain sums are compensated sums from `epistat-stats`, and `WeightedKm`'s covariance takes its dot products from `stats::sum::lanes`. Cox and Fine-Gray fits, and those built on them (case-cohort, nested case-control, attributable fractions, AIPW, treatment weights, frailty), change in their last bits: at most 2.6e-12 relative on the test designs, 9.5e-13 on the register-study configurations of `study_path`, with no count, iteration or convergence flag changing. The case-cohort Lin-Ying and Borgan II variances change by at most 3.5e-16 relative.
 
 ## [0.3.0] - 2026-11-22
 
