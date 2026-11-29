@@ -1,12 +1,8 @@
 //! Weighted least squares with the elastic-net penalty, fitted by
 //! [`epistat_glm::ElasticNet`] with the Gaussian family.
 
-#![expect(
-    deprecated,
-    reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
-)]
-
-use epistat_glm::{ElasticNet, Family, ResponseScaling};
+use epistat_core::CaseWeights;
+use epistat_glm::{ElasticNet, Family, GlmData, ResponseScaling};
 use epistat_linalg::{Mat, MatRef};
 
 use super::Regularization;
@@ -58,12 +54,21 @@ pub(super) fn elastic_net_wls(
         })
         .collect();
 
-    let mut model = ElasticNet::new(Family::Gaussian, lambda / total_weight, alpha);
-    model.tolerance = TOLERANCE;
-    model.scaling = ResponseScaling::None;
-    let fit = model
-        .fit_slices(x, &target, Some(&w), None, Some(&penalty_factor), None)
+    let model = ElasticNet {
+        family: Family::Gaussian,
+        lambda: lambda / total_weight,
+        alpha,
+        tolerance: TOLERANCE,
+        scaling: ResponseScaling::None,
+        penalty_factor: Some(penalty_factor),
+        ..ElasticNet::default()
+    };
+    let weights = CaseWeights::new(&w).map_err(|_| Error::Singular)?;
+    let data = GlmData::builder(x, &target)
+        .case_weights(weights)
+        .build()
         .map_err(|_| Error::Singular)?;
+    let fit = model.fit(&data).map_err(|_| Error::Singular)?;
     Ok(Mat::from_fn(p, 1, |j, _| fit.coefficients[j]))
 }
 

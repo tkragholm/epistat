@@ -23,7 +23,47 @@
 //!   time.
 //!
 //! The risk by a time with right censoring is in `epistat_survival::aipw`, which
-//! has the Cox and censoring models it needs.
+//! has the Cox and censoring models it needs. The [`prelude`] holds the names
+//! a first program needs.
+//!
+//! An average treatment effect by AIPW from fitted logistic models of the
+//! outcome and the treatment:
+//!
+//! ```
+//! use epistat_causal::prelude::*;
+//!
+//! let n = 200;
+//! let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
+//! let treatment: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+//! let outcome: Vec<f64> = (0..n)
+//!     .map(|i| f64::from(u8::from((i * 13) % 10 < 4 + usize::from(treatment[i]) * 2)))
+//!     .collect();
+//! let design = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { age[i] });
+//! let input = GlmInput {
+//!     outcome: &outcome,
+//!     treatment: &treatment,
+//!     outcome_design: design.as_ref(),
+//!     propensity_design: design.as_ref(),
+//!     weight: None,
+//!     cluster: None,
+//! };
+//! let fit = aipw::aipw_glm(&input, Family::Binomial, &AipwOptions::default())?;
+//! let risk_difference = fit.contrast.difference;
+//! assert!(risk_difference.se.is_some());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `riskRegression::ate(event = glm(y ~ x), treatment = glm(a ~ x), estimator = "AIPTW")` | [`aipw::aipw_glm`]`(&input, family, &`[`AipwOptions`](aipw::AipwOptions)`::default())`; [`aipw::aipw`] on given predictions |
+//! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`tmle::tmle_glm`]; [`tmle::tmle`] on given predictions |
+//! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`tmle::survival::tmle_survival_glm`]; [`tmle::survival::tmle_survival`] on given hazards |
+//! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |
+//! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`](fn@balance::cbps) with [`Identification`](balance::Identification) |
+//! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
+//! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |
 //!
 //! # Results
 //!
@@ -79,3 +119,56 @@ pub use epistat_core::{Bootstrap, CaseWeights, Contrast, Estimand, Estimate, Lev
 pub use epistat_inference::{ClusterRule, Clusters, Influence, KeyedBy};
 pub use epistat_stats::weighted::ProbabilityBounds;
 pub use error::{Error, Model, Result};
+
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{
+    Classify, Coefficients, Covariance, ErrorKind, Glance, InputError, Interval, Matrix,
+    VarianceKind,
+};
+pub use epistat_glm::Error as GlmError;
+pub use epistat_inference::Error as InferenceError;
+pub use epistat_linalg::Error as LinalgError;
+
+/// The names a first program needs: the entry modules with their inputs,
+/// options and results, and the `epistat_core` and `epistat_glm` types their
+/// signatures use.
+///
+/// ```
+/// use epistat_causal::prelude::*;
+///
+/// let outcome = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0];
+/// let treatment = [true, false, true, false, true, false];
+/// let input = AipwInput {
+///     outcome: &outcome,
+///     treatment: &treatment,
+///     mu1: &[0.7; 6],
+///     mu0: &[0.4; 6],
+///     propensity: &[0.5; 6],
+///     weight: None,
+///     cluster: None,
+/// };
+/// let fit = aipw::aipw(&input, &AipwOptions::default())?;
+/// assert!(fit.contrast.mean1.estimate > fit.contrast.mean0.estimate);
+/// # Ok::<(), epistat_causal::Error>(())
+/// ```
+pub mod prelude {
+    pub use crate::aipw::{self, Aipw, AipwInput, AipwOptions, GlmInput};
+    pub use crate::balance::{
+        self, Cbps, CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification,
+    };
+    pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
+    pub use crate::tmle::survival::{SurvivalGlmInput, SurvivalInput, SurvivalOptions};
+    pub use crate::tmle::{self, Tmle, TmleGlmOptions, TmleOptions};
+    pub use crate::{
+        Bootstrap, CaseWeights, ClusterRule, Clusters, Contrast, Estimand, Estimate, Influence,
+        Level, Seed,
+    };
+    pub use epistat_core::Tidy;
+    pub use epistat_glm::Family;
+    pub use epistat_linalg::{Mat, MatRef};
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

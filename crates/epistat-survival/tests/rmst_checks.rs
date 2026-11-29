@@ -7,7 +7,7 @@
 )]
 
 use epistat_survival::SurvData;
-use epistat_survival::rmst::{RmstOptions, Tau, rmst2};
+use epistat_survival::rmst::{RmstOptions, Tau};
 
 fn two_arms() -> (Vec<f64>, Vec<i32>, Vec<u32>) {
     let stop = vec![1.0, 2.0, 2.0, 3.0, 4.0, 5.0, 1.0, 2.0, 3.0, 3.0, 6.0, 7.0];
@@ -20,7 +20,8 @@ fn two_arms() -> (Vec<f64>, Vec<i32>, Vec<u32>) {
 fn a_horizon_of_zero_leaves_every_ratio_undefined() {
     let (stop, status, arm) = two_arms();
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let r = rmst2(&data, &arm, &RmstOptions::new(Tau::Fixed(0.0))).unwrap();
+    let r =
+        epistat_survival::rmst::estimate(&data, &arm, &RmstOptions::new(Tau::Fixed(0.0))).unwrap();
     assert_eq!(r.group0.rmst.to_bits(), 0.0f64.to_bits());
     assert_eq!(r.difference.estimate, Some(0.0));
     // 0 / 0: no statistic and so no p-value.
@@ -51,8 +52,8 @@ fn whole_number_weights_act_as_counts() {
     let repeated = SurvData::builder(&s2, &st2).build().unwrap();
     let opts = RmstOptions::new(Tau::Fixed(3.5));
     let (a, b) = (
-        rmst2(&weighted, &arm, &opts).unwrap(),
-        rmst2(&repeated, &a2, &opts).unwrap(),
+        epistat_survival::rmst::estimate(&weighted, &arm, &opts).unwrap(),
+        epistat_survival::rmst::estimate(&repeated, &a2, &opts).unwrap(),
     );
     for (x, y) in [
         (a.group0.rmst, b.group0.rmst),
@@ -77,7 +78,8 @@ fn the_rows_of_weight_zero_are_not_used() {
         .weight(&weight)
         .build()
         .unwrap();
-    let r = rmst2(&data, &arm, &RmstOptions::new(Tau::Fixed(3.0))).unwrap();
+    let r =
+        epistat_survival::rmst::estimate(&data, &arm, &RmstOptions::new(Tau::Fixed(3.0))).unwrap();
     assert_eq!((r.n_rows, r.n_used), (12, 11));
     assert_eq!(r.group0.n, 5);
 }
@@ -88,19 +90,31 @@ fn refusals() {
     let ok = SurvData::builder(&stop, &status).build().unwrap();
     // Both arms end in an event, at 5 and at 7, so both curves are determined
     // beyond their last time and the horizon is limited by the later of them.
-    let r = rmst2(&ok, &arm, &RmstOptions::new(Tau::Largest)).unwrap();
+    let r = epistat_survival::rmst::estimate(&ok, &arm, &RmstOptions::new(Tau::Largest)).unwrap();
     assert_eq!(r.tau.to_bits(), 7.0f64.to_bits());
     assert!(r.group0.ends_in_event && r.group1.ends_in_event);
-    assert!(rmst2(&ok, &arm, &RmstOptions::new(Tau::Fixed(7.5))).is_err());
-    assert!(rmst2(&ok, &arm, &RmstOptions::new(Tau::Fixed(f64::NAN))).is_err());
-    assert!(rmst2(&ok, &arm, &RmstOptions::new(Tau::Fixed(-1.0))).is_err());
+    assert!(
+        epistat_survival::rmst::estimate(&ok, &arm, &RmstOptions::new(Tau::Fixed(7.5))).is_err()
+    );
+    assert!(
+        epistat_survival::rmst::estimate(&ok, &arm, &RmstOptions::new(Tau::Fixed(f64::NAN)))
+            .is_err()
+    );
+    assert!(
+        epistat_survival::rmst::estimate(&ok, &arm, &RmstOptions::new(Tau::Fixed(-1.0))).is_err()
+    );
     // One group, three groups, a group with only rows of weight 0, and two
     // event codes.
     let one = SurvData::builder(&stop, &status).build().unwrap();
-    assert!(rmst2(&one, &[0u32; 12], &RmstOptions::new(Tau::Largest)).is_err());
+    assert!(
+        epistat_survival::rmst::estimate(&one, &[0u32; 12], &RmstOptions::new(Tau::Largest))
+            .is_err()
+    );
     let three: Vec<u32> = (0..12).map(|i| i % 3).collect();
     let many = SurvData::builder(&stop, &status).build().unwrap();
-    assert!(rmst2(&many, &three, &RmstOptions::new(Tau::Largest)).is_err());
+    assert!(
+        epistat_survival::rmst::estimate(&many, &three, &RmstOptions::new(Tau::Largest)).is_err()
+    );
     let weight: Vec<f64> = arm
         .iter()
         .map(|&a| if a == 9 { 0.0 } else { 1.0 })
@@ -109,13 +123,18 @@ fn refusals() {
         .weight(&weight)
         .build()
         .unwrap();
-    assert!(rmst2(&empty, &arm, &RmstOptions::new(Tau::Largest)).is_err());
+    assert!(
+        epistat_survival::rmst::estimate(&empty, &arm, &RmstOptions::new(Tau::Largest)).is_err()
+    );
     let causes = vec![1, 2, 0, 1, 2, 1, 1, 0, 2, 1, 0, 1];
     let competing = SurvData::builder(&stop, &causes)
         .n_codes(2)
         .build()
         .unwrap();
-    assert!(rmst2(&competing, &arm, &RmstOptions::new(Tau::Largest)).is_err());
+    assert!(
+        epistat_survival::rmst::estimate(&competing, &arm, &RmstOptions::new(Tau::Largest))
+            .is_err()
+    );
 }
 
 /// A curve that ends in a censoring is determined only to its last time.
@@ -125,9 +144,11 @@ fn a_curve_ending_in_censoring_limits_the_horizon() {
     let status = vec![1, 1, 1, 0, 1, 0, 1, 1];
     let arm = vec![0, 0, 0, 0, 1, 1, 1, 1];
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let r = rmst2(&data, &arm, &RmstOptions::new(Tau::Largest)).unwrap();
+    let r = epistat_survival::rmst::estimate(&data, &arm, &RmstOptions::new(Tau::Largest)).unwrap();
     // Arm 0 is censored at 4, arm 1 ends in an event at 6.
     assert_eq!(r.tau.to_bits(), 4.0f64.to_bits());
     assert!(!r.group0.ends_in_event && r.group1.ends_in_event);
-    assert!(rmst2(&data, &arm, &RmstOptions::new(Tau::Fixed(4.5))).is_err());
+    assert!(
+        epistat_survival::rmst::estimate(&data, &arm, &RmstOptions::new(Tau::Fixed(4.5))).is_err()
+    );
 }

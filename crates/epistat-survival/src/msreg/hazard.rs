@@ -103,9 +103,10 @@ pub struct CumulativeHazards {
 impl CumulativeHazards {
     /// The position of the pair `(a, b)` of transitions, for `a <= b`, in
     /// the pairs taken in the order of `a` and then `b`.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.4.0",
-        note = "the covariance is one matrix per time: use `covariance[t].get(a, b)` or `covariance_of`"
+        note = "the covariance is one matrix per time: use `covariance[t].get(a, b)` or `covariance_of`; removed in 0.5.0"
     )]
     #[must_use]
     pub fn pair_index(&self, a: usize, b: usize) -> usize {

@@ -78,9 +78,10 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
 /// A weighted Cox fit and its two variances, under its name in 0.3.
+#[doc(hidden)]
 #[deprecated(
     since = "0.4.0",
-    note = "`fit` returns an `EstimatedCox` for every kind of weights"
+    note = "`fit` returns an `EstimatedCox` for every kind of weights; removed in 0.5.0"
 )]
 pub type WeightedCox = EstimatedCox;
 
@@ -135,7 +136,8 @@ pub fn fit(
 /// # Errors
 ///
 /// As [`fit`].
-#[deprecated(since = "0.4.0", note = "use `fit`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use `fit`; removed in 0.5.0")]
 pub fn fit_estimated(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,

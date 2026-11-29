@@ -15,9 +15,7 @@ use epistat_survival::cox::{self, CoxOptions};
 use epistat_survival::standardise::yates::{
     InverseLink, YatesLevel, YatesOptions, YatesTest, wald_tests, yates,
 };
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, StandardiseOptions, standardise_cox,
-};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
 
 fn design() -> Mat<f64> {
     Mat::from_fn(6, 3, |i, j| match j {
@@ -264,7 +262,7 @@ fn standardised_risks_are_tested_with_their_covariance() {
         .map(|s| ExposureLevel::single(Counterfactual::Columns(s)))
         .collect();
     let times = [2.0, 5.0];
-    let with = standardise_cox(
+    let with = epistat_survival::standardise::cox(
         &data,
         design.as_ref(),
         &fit,
@@ -282,7 +280,7 @@ fn standardised_risks_are_tested_with_their_covariance() {
     assert!(global[0].chi_square.is_finite() && global[0].chi_square >= 0.0);
     assert_eq!(with.tests(1, YatesTest::Pairwise).unwrap().len(), 3);
     assert!(with.tests(5, YatesTest::Global).is_err());
-    let without = standardise_cox(
+    let without = epistat_survival::standardise::cox(
         &data,
         design.as_ref(),
         &fit,

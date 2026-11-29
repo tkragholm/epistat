@@ -3,6 +3,7 @@
 //! weights, offset or start.
 #![allow(dead_code)]
 
+use epistat_core::CaseWeights;
 use epistat_glm::{
     ElasticNet, ElasticNetFit, Error, Fit, Gee, GeeData, GeeFit, Glm, GlmData, Multinom,
     MultinomData, MultinomFit, NegBin, NegBinFit, Ordinal, OrdinalData, OrdinalFit,
@@ -19,7 +20,7 @@ pub fn glm_data<'a>(
 ) -> Result<GlmData<'a>, Error> {
     let mut builder = GlmData::builder(x, y);
     if let Some(w) = weights {
-        builder = builder.weights(w);
+        builder = builder.case_weights(CaseWeights::new(w)?);
     }
     if let Some(o) = offset {
         builder = builder.offset(o);
@@ -144,7 +145,7 @@ impl MultinomParts for Multinom {
     ) -> Result<MultinomFit, Error> {
         let mut builder = MultinomData::builder(x, y, classes);
         if let Some(w) = weights {
-            builder = builder.weights(w);
+            builder = builder.case_weights(CaseWeights::new(w)?);
         }
         self.fit(&builder.build()?)
     }
@@ -177,7 +178,7 @@ impl GeeParts for Gee {
             builder = builder.waves(w);
         }
         if let Some(w) = weights {
-            builder = builder.weights(w);
+            builder = builder.case_weights(CaseWeights::new(w)?);
         }
         if let Some(o) = offset {
             builder = builder.offset(o);
@@ -200,7 +201,7 @@ pub fn ordinal_data<'a>(
         builder = builder.nominal(m);
     }
     if let Some(w) = weights {
-        builder = builder.weights(w);
+        builder = builder.case_weights(CaseWeights::new(w)?);
     }
     if let Some(o) = offset {
         builder = builder.offset(o);

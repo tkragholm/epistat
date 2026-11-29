@@ -15,6 +15,9 @@ First release of `epistat-honestdid`. It holds the HonestDiD sensitivity analysi
 - An event study whose relative periods, with the reference among them, are not consecutive is refused, since the restrictions compare neighbouring periods.
 - Rows of the identified set have no confidence interval: `SensitivityRow::interval` is `None` for them and the set is in `identified`.
 - `smoothness_bound_from_pretrends` takes its level as a `OneSided` level, and `PretrendOptions::critical` is a `Critical::Level` or `Critical::Value` in place of a level and a threshold that overrode it. `Surface::new` takes a `Seed`.
+- Each error variant's documentation starts with its code, such as `honestdid.solver`, and a test checks that every code is named.
+- `epistat_honestdid::prelude`, a "From R" table in the crate documentation, and a README example, from `att_gt` to the sensitivity analysis, that is compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `InferenceError`, so a caller needs no second dependency to use them.
 
 ### Results
 

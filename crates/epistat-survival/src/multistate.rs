@@ -39,7 +39,7 @@
 //! [`estimate`] and [`bootstrap`] read a [`SurvData`]. Its states are the
 //! codes `1..=n_codes`, so `S` is `n_codes` and state rank `r` is code `r + 1`.
 //! The state a row starts in is its `istate`, as resolved by
-//! [`survcheck`]: the given `istate`, or the state
+//! [`survcheck`](crate::survcheck::check): the given `istate`, or the state
 //! the earlier rows of the subject led to when there is none. The state it
 //! ends in is its `status`. A status of 0 is censoring, and it is the one
 //! way to say "outside the state space": a move to a state that is left out of
@@ -51,7 +51,7 @@
 //!
 //! The data must have an id column and a start column, and [`bootstrap`] a
 //! cluster column. A subject's rows are checked with
-//! [`survcheck`] and the policy for multi-state
+//! [`survcheck`](crate::survcheck::check) and the policy for multi-state
 //! data, so overlapping rows, jumps and teleports are errors, and gaps in the
 //! follow-up of a subject are allowed. The times first go through the tie rule
 //! of [`TimeFix`], `survival::aeqSurv` by default, as
@@ -163,7 +163,7 @@ use crate::check::{check_ascending, check_lengths, refuse_non_finite};
 use crate::error::{Error, Result};
 use crate::order::{dense_index, dense_of_present, pick_used};
 use crate::surv::SurvData;
-use crate::survcheck::{Policy, survcheck};
+use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
 pub(crate) mod influence;
@@ -565,9 +565,10 @@ pub(crate) fn integrate_unchecked(
 
 /// The restricted mean time in each state up to `horizon`, under its name in
 /// 0.3, which does not check its slices.
+#[doc(hidden)]
 #[deprecated(
     since = "0.4.0",
-    note = "use `lowlevel::integrate`, which checks its slices"
+    note = "use `lowlevel::integrate`, which checks its slices; removed in 0.5.0"
 )]
 #[must_use]
 pub fn integrate(
@@ -726,7 +727,11 @@ pub struct MultistateOptions {
 }
 
 /// `MultistateOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `MultistateOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `MultistateOptions`; removed in 0.5.0"
+)]
 pub type Options = MultistateOptions;
 
 /// The tolerance of the leaving-rate check: the one given, checked, or the
@@ -763,7 +768,11 @@ pub struct OccupationEstimate {
 }
 
 /// `OccupationEstimate`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `OccupationEstimate`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `OccupationEstimate`; removed in 0.5.0"
+)]
 pub type Estimate = OccupationEstimate;
 
 /// The replicates of a clustered bootstrap, with the rows behind them.
@@ -786,7 +795,8 @@ pub struct Replicates {
 }
 
 /// The replicates of [`bootstrap`], under their name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `Replicates`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `Replicates`; removed in 0.5.0")]
 pub type Bootstrap = Replicates;
 
 /// What the data give the shared code, once checked: the ranks of the states,
@@ -810,7 +820,7 @@ impl<'a> Prepared<'a> {
     /// states of the rows used.
     fn new(data: &SurvData<'a>, timefix: TimeFix, clustered: bool) -> Result<Self> {
         let data = data.clone().with_timefix(timefix)?;
-        let check = survcheck(&data)?;
+        let check = crate::survcheck::check(&data)?;
         check.enforce(Policy::for_data(&data))?;
         let surv = data.followup();
         let stop = surv.stop();
@@ -1138,7 +1148,11 @@ impl OccupationVarianceOptions {
 }
 
 /// `OccupationVarianceOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `OccupationVarianceOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `OccupationVarianceOptions`; removed in 0.5.0"
+)]
 pub type VarianceOptions = OccupationVarianceOptions;
 
 /// The standard errors of the occupation probabilities and the cumulative
@@ -1204,7 +1218,11 @@ pub struct OccupationVariance {
 }
 
 /// `OccupationVariance`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `OccupationVariance`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `OccupationVariance`; removed in 0.5.0"
+)]
 pub type Variance = OccupationVariance;
 
 /// For each of `at`, the index of the last of `times` not after it, or `None`

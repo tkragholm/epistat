@@ -11,6 +11,39 @@
 //! only, through [`epistat_rng`]. Invalid input is an [`Error`] of kind
 //! input; confidence levels are a [`Level`].
 //!
+//! The [`prelude`] holds the names a first program needs. A Cox model with
+//! its hazard ratio, Kaplan-Meier curves by arm, and the Fine-Gray model and
+//! Aalen-Johansen incidence of a cause with a competing event:
+//!
+//! ```
+//! use epistat_survival::prelude::*;
+//!
+//! // Twelve persons in two arms: the time of the first event or of
+//! // censoring, and the status, 1 for the event of interest, 2 for a
+//! // competing event and 0 for censoring.
+//! let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
+//! let status = [1, 0, 1, 2, 1, 1, 0, 2, 1, 0, 1, 0];
+//! let arm: [u32; 12] = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0];
+//! let x = from_columns(&[&arm.map(f64::from)], false)?;
+//!
+//! // The event of interest alone, the competing event as censoring.
+//! let event: Vec<i32> = status.iter().map(|&s| i32::from(s == 1)).collect();
+//! let single = SurvData::builder(&time, &event).build()?;
+//! let cox = cox::fit(&single, x.as_ref(), &CoxOptions::default())?;
+//! let hazard_ratio = cox.tidy()?.exp().expect("log hazard ratios");
+//! assert!(hazard_ratio.get("x0").is_some());
+//! let km = survfit::estimate(&single, Some(&arm), &SurvfitOptions::default())?;
+//! assert_eq!(km.groups.len(), 2);
+//!
+//! // Both causes: the subdistribution hazard of cause 1 and its incidence.
+//! let both = SurvData::builder(&time, &status).n_codes(2).build()?;
+//! let fine_gray = fine_gray::fit(&both, x.as_ref(), &FineGrayOptions::new(1))?;
+//! assert_eq!(fine_gray.coefficients().len(), 1);
+//! let incidence = aalen_johansen::estimate(&both, None, &AalenJohansenOptions::default())?;
+//! assert_eq!(incidence.causes, [1, 2]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # Contents
 //!
 //! - [`absrisk`]: the absolute risk of a cause from cause-specific Cox models, with
@@ -139,6 +172,28 @@
 //! - [`timefix`]: the tie policy of `survival::aeqSurv`, which makes times equal
 //!   up to rounding error equal.
 //!
+//! # From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `Surv(time, status)`, `Surv(start, stop, status)` | [`SurvData::builder`]`(&stop, &status)`, with [`start`](SurvDataBuilder::start) for delayed entry |
+//! | `coxph(Surv(t, d) ~ x, ties = "efron")` | [`cox::fit`]`(&data, x, &`[`CoxOptions`](cox::CoxOptions)`::default())` |
+//! | `coxph(... + strata(s) + cluster(id), weights = w)` | [`SurvDataBuilder::stratum`], [`cluster`](SurvDataBuilder::cluster) and [`case_weights`](SurvDataBuilder::case_weights) |
+//! | `summary(fit)$conf.int`, `exp(coef(fit))` | [`Tidy::tidy`] on the fit, then `exp()` on the table |
+//! | `cox.zph(fit)`, `residuals(fit, type = "dfbeta")`, `predict(fit)`, `survfit(fit, newdata)` | [`cox::zph`](fn@cox::zph), [`cox::residuals`](fn@cox::residuals), [`cox::predict`](fn@cox::predict), [`cox::survfit`] |
+//! | `survfit(Surv(t, d) ~ arm)` | [`survfit::estimate`]`(&data, Some(&arm), &`[`SurvfitOptions`](survfit::SurvfitOptions)`::default())` |
+//! | `survdiff(Surv(t, d) ~ arm)` | [`survdiff::test`] |
+//! | `survfit(Surv(t, factor(status)) ~ 1)`, `cmprsk::cuminc` | [`aalen_johansen::estimate`] |
+//! | `cmprsk::crr`, `coxph(Surv(fgstart, fgstop, fgstatus) ~ x, data = finegray(...))` | [`fine_gray::fit`] with [`FineGrayOptions::new`](fine_gray::FineGrayOptions::new)`(cause)` |
+//! | `survreg(Surv(t, d) ~ x, dist = "weibull")` | [`survreg::fit`] |
+//! | `clogit(case ~ x + strata(set))` | [`clogit::fit`] |
+//! | `survRM2::rmst2(time, status, arm, tau)` | [`rmst::estimate`] |
+//! | `pyears(Surv(t, d) ~ age + year)` | [`pyears::estimate`] |
+//! | `survSplit`, `survcondense`, `survcheck` | [`split::expand`], [`condense::apply`], [`survcheck::check`] |
+//! | `pseudo(survfit(...), times)`, `eventglm` | [`pseudo::estimate`], [`pseudo::regression`] |
+//! | `riskRegression::ate(...)` | [`aipw`], [`standardise::cox`] |
+//! | `coxph(... + frailty(id))`, `flexsurvspline`, `relsurv::rs.surv` | [`frailty::fit`], [`flexpar::fit`], [`relsurv::net_survival`] |
+//!
 //! # Ties in time
 //!
 //! Most entry points apply the rule of `survival::aeqSurv` to the times first
@@ -239,3 +294,49 @@ pub use surv::{
     Levels, Outcome, OutcomeKind, Surv, SurvBuf, SurvBufBuilder, SurvData, SurvDataBuilder,
     UsedRows,
 };
+
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{
+    Classify, Contrast, ErrorKind, Estimand, Estimate, InputError, Interval, Panel, WeightKind,
+};
+pub use epistat_glm::attributable::IntervalScale;
+pub use epistat_glm::{Error as GlmError, Fit as GlmFit, Link, SandwichType};
+pub use epistat_inference::{Error as InferenceError, Influence};
+pub use epistat_linalg::Error as LinalgError;
+pub use epistat_optim::Error as OptimError;
+pub use epistat_stats::Error as StatsError;
+pub use epistat_stats::weighted::ProbabilityBounds;
+
+/// The names a first program needs: the data view and its builder, the
+/// entry modules of the common estimators with their options, and the
+/// `epistat_core` and faer types their signatures use.
+///
+/// ```
+/// use epistat_survival::prelude::*;
+///
+/// let time = [1.0, 2.0, 3.0, 4.0, 5.0];
+/// let status = [1, 0, 1, 1, 0];
+/// let data = SurvData::builder(&time, &status).build()?;
+/// let km = survfit::estimate(&data, None, &SurvfitOptions::default())?;
+/// assert_eq!(km.groups[0].time, [1.0, 2.0, 3.0, 4.0, 5.0]);
+/// # Ok::<(), epistat_survival::Error>(())
+/// ```
+pub mod prelude {
+    pub use crate::aalen_johansen::{self, AalenJohansenOptions, Curves};
+    pub use crate::cox::{self, CoxModelFit, CoxOptions, Ties};
+    pub use crate::fine_gray::{self, CensoringStrata, FineGrayOptions};
+    pub use crate::survfit::{self, Survfit, SurvfitOptions};
+    pub use crate::{
+        Bootstrap, Coefficients, Covariance, Level, Mat, MatRef, Seed, SurvBuf, SurvData,
+        SurvDataBuilder, Tidy, VarianceKind, from_columns,
+    };
+    pub use crate::{
+        clogit, multistate, pseudo, pyears, rmst, survdiff, survreg, timefix, weighting,
+    };
+    pub use epistat_core::CaseWeights;
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

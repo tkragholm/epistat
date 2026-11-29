@@ -63,7 +63,12 @@ pub fn feols_bound(
     factor: f64,
 ) -> FitBound {
     let fe = FixedEffects::new(factors, weights, Singletons::Remove).unwrap();
-    let fit = Feols { absorb }.fit(design.as_ref(), outcome, &fe).unwrap();
+    let fit = Feols {
+        absorb,
+        ..Feols::default()
+    }
+    .fit(design.as_ref(), outcome, &fe)
+    .unwrap();
     let rows = fe.rows();
     let m = rows.len();
     let w: Vec<f64> = (0..m).map(|k| fe.weights().map_or(1.0, |w| w[k])).collect();

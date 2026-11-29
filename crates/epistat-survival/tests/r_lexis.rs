@@ -12,7 +12,7 @@
 use epistat_survival::Level;
 use epistat_survival::SurvData;
 use epistat_survival::lexis::rates::{RateOptions, fit_rates};
-use epistat_survival::lexis::{Lexis, LexisOptions, TimeScale, split_lexis};
+use epistat_survival::lexis::{Lexis, LexisOptions, TimeScale};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -93,7 +93,7 @@ fn run(case: &Case, breaks: &[Vec<f64>], crop: bool) -> Lexis {
             breaks: b,
         })
         .collect();
-    split_lexis(
+    epistat_survival::lexis::expand(
         &data,
         &scales,
         &LexisOptions {

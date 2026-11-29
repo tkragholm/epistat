@@ -16,8 +16,7 @@
 //! of `glm` is bounded at `1e-6` as in `r_sccs`.
 
 use epistat_survival::sccs::{
-    Calendar, Column, ExposureSeries, PieceSpec, Pieces, SccsOptions, SeasonStart, WindowSpec,
-    build_pieces, fit,
+    Calendar, Column, ExposureSeries, PieceSpec, Pieces, SccsOptions, SeasonStart, WindowSpec, fit,
 };
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -117,7 +116,7 @@ fn build(case: &Case) -> Pieces {
             day: s.day,
         })
         .collect();
-    build_pieces(&PieceSpec {
+    epistat_survival::sccs::build(&PieceSpec {
         start: &case.start,
         end: &case.end,
         event_offsets: &case.event_offsets,

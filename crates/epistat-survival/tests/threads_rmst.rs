@@ -9,7 +9,7 @@
 
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
-use epistat_survival::rmst::{Rmst2, RmstContrast, RmstOptions, Tau, rmst2};
+use epistat_survival::rmst::{Rmst2, RmstContrast, RmstOptions, Tau};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 fn flatten(r: &Rmst2, out: &mut Vec<f64>) {
@@ -80,14 +80,15 @@ fn rmst2_does_not_depend_on_the_number_of_threads() {
         for tau in [Tau::Fixed(2.0), Tau::Fixed(5.0)] {
             assert_same_on_pools(&POOLS, || {
                 let mut out = Vec::new();
-                match rmst2(&data, &arm, &RmstOptions::new(tau)) {
+                match epistat_survival::rmst::estimate(&data, &arm, &RmstOptions::new(tau)) {
                     Ok(r) => flatten(&r, &mut out),
                     Err(_) => out.push(absent(None)),
                 }
                 out
             });
         }
-        let r = rmst2(&data, &arm, &RmstOptions::new(Tau::Fixed(2.0))).unwrap();
+        let r = epistat_survival::rmst::estimate(&data, &arm, &RmstOptions::new(Tau::Fixed(2.0)))
+            .unwrap();
         assert_eq!((r.group0.group, r.group1.group), (2, 7));
     }
 }

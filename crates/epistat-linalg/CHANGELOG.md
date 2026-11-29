@@ -12,6 +12,7 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 - The `nightly` feature is removed. It enabled faer's AVX-512 kernels. A program that wants them can turn on faer's `nightly` feature in its own manifest, and results then differ in the last bits on a machine with AVX-512. On x86, last bits also depend on which vector instructions the processor offers.
 - The crate depends on `epistat-core` and `epistat-stats`, and its minimum supported Rust version is 1.89, up from 1.85.
 - `SolveOptions` has a hidden field, so a literal ends in `..Default::default()`; a new option is then not a breaking change.
+- `basis::Basis` is sealed: the bases of this crate and of the epistat crates built on it implement it, and a type of another crate cannot. Sealing it later would break such an impl.
 
 ### Added
 

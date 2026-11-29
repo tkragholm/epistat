@@ -124,7 +124,10 @@ pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
-pub use robust::{RiskFit, RiskScale, SandwichType, risk_regression, robust_covariance};
+#[doc(hidden)]
+#[expect(deprecated, reason = "the 0.2 path stays reachable for one release")]
+pub use robust::robust_covariance;
+pub use robust::{RiskFit, RiskScale, SandwichType, risk_regression};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.

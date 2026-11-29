@@ -1,14 +1,14 @@
 //! `Glm::fit_rows` and `RowsFit::robust_covariance` on rows formed block by
-//! block give the bits of `Glm::fit` and `robust_covariance` on the same rows
+//! block give the bits of `Glm::fit` and `Fit::sandwich` on the same rows
 //! held as a matrix: the coefficients, the deviance, the iterations, the
 //! dispersion, the model covariance and every sandwich, for several families,
 //! for designs of one block and of several, with an aliased column, with prior
 //! weights of 0, and with clusters that are and are not contiguous.
 
 use epistat_core::{Covariance, InputError};
-use epistat_glm::robust::{SandwichType, robust_covariance};
+use epistat_glm::robust::SandwichType;
 use epistat_glm::rows::{Block, Rows};
-use epistat_glm::{Error, Family, Glm, Link};
+use epistat_glm::{Error, Family, Glm, GlmData, Link};
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 use epistat_testkit::{SplitMix64, assert_same_on_pools};
@@ -111,9 +111,8 @@ fn flatten_covariance(v: &Covariance) -> Vec<u64> {
 }
 
 fn same(model: Glm, held: &Held) {
-    let fit = model
-        .fit5(held.x.as_ref(), &held.y, Some(&held.w), None, None)
-        .unwrap();
+    let data = glm_data(held.x.as_ref(), &held.y, Some(&held.w), None, None).unwrap();
+    let fit = model.fit(&data).unwrap();
     let rows = model.fit_rows(held).unwrap();
     assert_eq!(flatten(&rows.coefficients), flatten(&fit.coefficients));
     assert_eq!(rows.deviance.to_bits(), fit.deviance.to_bits());
@@ -149,14 +148,7 @@ fn same(model: Glm, held: &Held) {
         (true, SandwichType::Unadjusted),
         (true, SandwichType::Hc1),
     ] {
-        let expected = robust_covariance(
-            &model,
-            &fit,
-            held.x.as_ref(),
-            &held.y,
-            clustered.then_some(&clusters),
-            kind,
-        );
+        let expected = fit.sandwich(&data, clustered.then_some(&clusters), kind);
         let got = rows.robust_covariance(held, clustered, kind);
         match (got, expected) {
             (Ok(g), Ok(e)) => assert_eq!(
@@ -202,14 +194,22 @@ fn a_ridge_is_added_as_by_the_fit() {
 }
 
 #[test]
+#[expect(
+    deprecated,
+    reason = "rows take their weights as a slice and check them as the slice builder does"
+)]
 fn errors_are_those_of_the_fit() {
     let model = Glm::new(Family::Binomial, Link::Logit);
     let mut held = problem(6_000, Family::Binomial, false, false, 9);
     held.w[5_000] = -1.0;
     held.w[5_100] = f64::NAN;
-    let expected = model
-        .fit5(held.x.as_ref(), &held.y, Some(&held.w), None, None)
-        .unwrap_err();
+    let sliced = |held: &Held| {
+        GlmData::builder(held.x.as_ref(), &held.y)
+            .weights(&held.w)
+            .build()
+            .and_then(|data| model.fit(&data))
+    };
+    let expected = sliced(&held).unwrap_err();
     assert_eq!(model.fit_rows(&held).unwrap_err(), expected);
     assert!(matches!(
         expected,
@@ -221,9 +221,7 @@ fn errors_are_those_of_the_fit() {
     held.w[5_000] = 1.0;
     held.w[5_100] = 1.0;
     held.y[4_500] = 2.0;
-    let expected = model
-        .fit5(held.x.as_ref(), &held.y, Some(&held.w), None, None)
-        .unwrap_err();
+    let expected = sliced(&held).unwrap_err();
     assert_eq!(model.fit_rows(&held).unwrap_err(), expected);
 }
 

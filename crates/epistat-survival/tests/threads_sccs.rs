@@ -6,9 +6,7 @@
 //! part, age bands and one to four events per person.
 
 use epistat_rng::Stream;
-use epistat_survival::sccs::{
-    ExposureSeries, PieceSpec, SccsOptions, WindowSpec, build_pieces, fit,
-};
+use epistat_survival::sccs::{ExposureSeries, PieceSpec, SccsOptions, WindowSpec, fit};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -63,7 +61,7 @@ fn sccs_does_not_depend_on_the_number_of_threads() {
         calendar: None,
     };
     assert_same_on_pools(&POOLS, || {
-        let pieces = build_pieces(&spec).unwrap();
+        let pieces = epistat_survival::sccs::build(&spec).unwrap();
         let length = pieces.length();
         let x = pieces.design();
         let opts = SccsOptions {

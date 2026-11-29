@@ -179,15 +179,18 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
+#[doc(hidden)]
 #[expect(deprecated, reason = "the 0.3 name stays for one release")]
 pub use ipcw::IpcwOptions;
 pub use ipcw::{IpcwMethod, PseudoIpcwOptions, pseudo_ipcw};
+#[doc(hidden)]
 #[expect(deprecated, reason = "the 0.3 names stay for one release")]
 pub use regression::{Covariance, GeeFit, GeeOptions};
 pub use regression::{PseudoData, PseudoDataBuilder, PseudoRegression, PseudoRegressionOptions};
 
 /// The link of a regression on pseudo-values, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `epistat_glm::Link`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use `epistat_glm::Link`; removed in 0.5.0")]
 pub type Link = epistat_glm::Link;
 pub use states::{StateEstimate, StateOptions, StatePseudo, StateTarget, pseudo_states};
 
@@ -246,10 +249,11 @@ pub enum PseudoMethod {
 }
 
 /// `PseudoMethod`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `PseudoMethod`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `PseudoMethod`; removed in 0.5.0")]
 pub type Method = PseudoMethod;
 
-/// What [`pseudo`] does besides the data and the times.
+/// What [`estimate`] does besides the data and the times.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PseudoOptions {
     /// What is estimated. It has no default.
@@ -335,7 +339,7 @@ pub struct Pseudo {
 /// than one stratum, the tie rule fails (see [`SurvData::with_timefix`]), a
 /// cause is outside `1..=n_codes`, the exact jackknife meets a group of fewer
 /// than two subjects, or the bound on influence values is exceeded.
-pub fn pseudo(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Result<Pseudo> {
+pub fn estimate(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Result<Pseudo> {
     if times.is_empty() {
         return Err(Error::from(InputError::Empty { what: "times" }));
     }
@@ -485,6 +489,13 @@ pub fn pseudo(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Resul
     Ok(out)
 }
 
+/// The 0.3 name of [`estimate`].
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use pseudo::estimate; removed in 0.5.0")]
+pub fn pseudo(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Result<Pseudo> {
+    estimate(data, times, opts)
+}
+
 /// The rows of a regression on pseudo-observations: one row for each subject
 /// and time.
 #[derive(Debug, Clone)]
@@ -587,7 +598,3 @@ impl Pseudo {
         )
     }
 }
-
-/// The pseudo-observations under the name of the method, as the crate's entry points are
-/// named; [`pseudo`] is the same function.
-pub use self::pseudo as estimate;

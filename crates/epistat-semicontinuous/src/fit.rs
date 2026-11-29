@@ -5,8 +5,18 @@ use epistat_linalg::MatRef;
 
 use crate::Error;
 
+mod sealed {
+    /// Implemented by the fitted models of this crate only.
+    pub trait Sealed {}
+    impl Sealed for crate::two_part::TwoPartModel {}
+    impl Sealed for crate::tweedie::TweedieModel {}
+    impl Sealed for crate::lognormal::LogNormalModel {}
+}
+
 /// Predictions and diagnostics of a fitted cost model.
-pub trait Model {
+///
+/// The trait is sealed: the models of this crate are the types it has.
+pub trait Model: sealed::Sealed {
     /// The predictions, such as [`TwoPartPrediction`](crate::two_part::TwoPartPrediction).
     type Prediction;
     /// The diagnostics, such as [`TwoPartReport`](crate::two_part::TwoPartReport).

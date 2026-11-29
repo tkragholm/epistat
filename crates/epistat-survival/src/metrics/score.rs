@@ -190,7 +190,7 @@
 )]
 
 use epistat_core::InputError;
-use epistat_inference::{ClusterRule, Influence};
+use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::MatRef;
 use rayon::prelude::*;
 
@@ -222,7 +222,8 @@ pub enum ScoreCensoring<'a> {
 }
 
 /// [`ScoreCensoring`], under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `ScoreCensoring`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `ScoreCensoring`; removed in 0.5.0")]
 pub type Censoring<'a> = ScoreCensoring<'a>;
 
 /// Censoring probabilities from a model of the caller's.
@@ -598,10 +599,11 @@ impl<'a> Core<'a> {
                 None => values.extend(std::iter::repeat_n(0.0, n)),
             }
         }
-        Ok(Influence::over_rows(
+        Ok(Influence::from_values(
             values,
-            self.units.clone(),
+            Keys::Rows(self.units.clone()),
             columns.len(),
+            InfluenceScale::PerUnit,
             ClusterRule::SmallSample,
         )?)
     }
@@ -618,10 +620,11 @@ pub(super) fn se_of(influence: &[f64], units: &[u32]) -> Result<Option<f64>> {
     if influence.len() < 2 {
         return Ok(None);
     }
-    let one = Influence::over_rows(
+    let one = Influence::from_values(
         influence.to_vec(),
-        units.to_vec(),
+        Keys::Rows(units.to_vec()),
         1,
+        InfluenceScale::PerUnit,
         ClusterRule::SmallSample,
     )?;
     Ok(one.variance(None)?.get(0, 0).map(|v| v.max(0.0).sqrt()))

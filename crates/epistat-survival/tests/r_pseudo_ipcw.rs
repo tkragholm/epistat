@@ -47,7 +47,7 @@ use std::collections::HashMap;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::pseudo::{
-    IpcwMethod, PseudoIpcwOptions, PseudoMethod, PseudoOptions, Target, pseudo, pseudo_ipcw,
+    IpcwMethod, PseudoIpcwOptions, PseudoMethod, PseudoOptions, Target, pseudo_ipcw,
 };
 use epistat_testkit::{load_json, na_f64_vec};
 use serde::Deserialize;
@@ -244,7 +244,8 @@ fn eventglm_pseudo_observations_agree() {
             let data = builder.build().unwrap();
             let mut opts = PseudoOptions::new(target);
             opts.method = PseudoMethod::Jackknife;
-            let got = pseudo(&data, &case.times, &opts).unwrap_or_else(|e| panic!("{label}: {e}"));
+            let got = epistat_survival::pseudo::estimate(&data, &case.times, &opts)
+                .unwrap_or_else(|e| panic!("{label}: {e}"));
             // The subjects are in the order of the strata and then the rows, and
             // eventglm's are in the order of the rows.
             let mut position = vec![0usize; n];

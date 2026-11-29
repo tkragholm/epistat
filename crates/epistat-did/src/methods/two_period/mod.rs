@@ -72,7 +72,7 @@ pub mod nuisance;
 pub use data::{Design, TwoPeriodData, TwoPeriodDataBuilder};
 
 use epistat_core::{Bootstrap, Estimate, InputError, Level};
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
 use crate::inference::did_clusters::standard_error;
@@ -419,10 +419,11 @@ pub(crate) fn row_influence(values: Vec<f64>) -> Result<Influence, Error> {
     let units = (0..values.len())
         .map(|i| u32::try_from(i).expect("the data have at most u32::MAX rows"))
         .collect();
-    Ok(Influence::new(
+    Ok(Influence::from_values(
         values,
-        units,
+        Keys::Units(units),
         1,
+        InfluenceScale::PerUnit,
         ClusterRule::NoSmallSample,
     )?)
 }

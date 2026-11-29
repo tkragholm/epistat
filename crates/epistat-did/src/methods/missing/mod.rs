@@ -183,7 +183,7 @@
 mod fit;
 
 use epistat_core::{Col, Estimate, InputError, Level, Seed, check};
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::MatRef;
 
 use crate::error::Error;
@@ -403,9 +403,10 @@ impl<'a> MissingDataBuilder<'a> {
 
 /// The outcomes and treatment of each unit, as [`att_missing_pre`] took
 /// them.
+#[doc(hidden)]
 #[deprecated(
     since = "0.1.0",
-    note = "use MissingData::builder, with the covariates and cluster codes in the data"
+    note = "use MissingData::builder, with the covariates and cluster codes in the data; removed in 0.2.0"
 )]
 #[derive(Debug, Clone, Copy)]
 pub struct MissingPreData<'a> {
@@ -439,7 +440,11 @@ pub struct NuisanceModels {
 }
 
 /// The covariates of each nuisance model, as [`att_missing_pre`] took them.
-#[deprecated(since = "0.1.0", note = "use NuisanceModels in MissingOptions::models")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use NuisanceModels in MissingOptions::models; removed in 0.2.0"
+)]
 #[derive(Debug, Clone, Copy)]
 pub struct MissingModels<'a> {
     /// The propensity score `pi(x)`.
@@ -764,7 +769,11 @@ fn view<'a>(
 ///
 /// [`Error::Input`] for fewer than 2 folds or more folds than units (or
 /// clusters), and for clusters of another length.
-#[deprecated(since = "0.1.0", note = "use missing::cross_fit_folds")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.1.0",
+    note = "use missing::cross_fit_folds; removed in 0.2.0"
+)]
 pub fn missing_cross_fit_folds(
     units: usize,
     clusters: Option<&Clusters>,
@@ -781,10 +790,11 @@ pub fn missing_cross_fit_folds(
 /// # Errors
 ///
 /// As [`estimate`], and [`Error::Input`] for data that are invalid.
+#[doc(hidden)]
 #[deprecated(
     since = "0.1.0",
     note = "use missing::estimate, with the covariates in MissingData and the assumption, \
-            models and folds in MissingOptions"
+            models and folds in MissingOptions; removed in 0.2.0"
 )]
 #[expect(deprecated, reason = "the deprecated entry point takes the old data")]
 pub fn att_missing_pre(
@@ -816,9 +826,10 @@ pub fn att_missing_pre(
 /// # Errors
 ///
 /// As [`from_predictions`], and [`Error::Input`] for data that are invalid.
+#[doc(hidden)]
 #[deprecated(
     since = "0.1.0",
-    note = "use missing::from_predictions, with the assumption in MissingOptions"
+    note = "use missing::from_predictions, with the assumption in MissingOptions; removed in 0.2.0"
 )]
 #[expect(deprecated, reason = "the deprecated entry point takes the old data")]
 pub fn att_missing_pre_from_predictions(
@@ -894,7 +905,13 @@ impl Core {
         let rows = (0..self.influence.len())
             .map(|i| check::fits_u32("units", i))
             .collect::<Result<_, _>>()?;
-        let influence = Influence::over_rows(self.influence, rows, 1, ClusterRule::NoSmallSample)?;
+        let influence = Influence::from_values(
+            self.influence,
+            Keys::Rows(rows),
+            1,
+            InfluenceScale::PerUnit,
+            ClusterRule::NoSmallSample,
+        )?;
         Ok(MissingAtt {
             estimate: self.estimate,
             influence,

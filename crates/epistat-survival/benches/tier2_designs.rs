@@ -37,13 +37,9 @@ use epistat_survival::crossover::{
     ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
     exposure_in_windows,
 };
-use epistat_survival::sccs::{
-    ExposureSeries, PieceSpec, SccsOptions, WindowSpec, build_pieces, fit as sccs_fit,
-};
+use epistat_survival::sccs::{ExposureSeries, PieceSpec, SccsOptions, WindowSpec, fit as sccs_fit};
 use epistat_survival::standardise::attributable::af_from_standardised;
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, StandardiseOptions, standardise_cox,
-};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
 
 const SEED: u64 = 20_261_207;
 
@@ -174,7 +170,7 @@ fn main() {
                 ..SccsOptions::default()
             };
             let (times, result) = common::timed(common::reps(), || {
-                let pieces = build_pieces(&spec).expect("pieces");
+                let pieces = epistat_survival::sccs::build(&spec).expect("pieces");
                 let length = pieces.length();
                 let x = pieces.design();
                 let f = sccs_fit(&pieces.data(&length), x.as_ref(), &opts).expect("sccs");
@@ -255,7 +251,7 @@ fn main() {
             let model = fit(&data, x.as_ref(), &options).expect("cox");
             let at = [1.0, 2.0, 4.0, 8.0, 16.0];
             let (times, curve) = common::timed(common::reps(), || {
-                let s = standardise_cox(
+                let s = epistat_survival::standardise::cox(
                     &data,
                     x.as_ref(),
                     &model,

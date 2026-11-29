@@ -15,7 +15,7 @@ Every solver now returns one error type with stable codes and refuses non-finite
 - Items of `bounded_simplex` that exposed the internals of the branch and bound search are no longer public: `DualBound`, `TableauRow`, `BoundedSimplex::basic_columns`, `relaxation_bound`, `perturbation_total`, `perturb_costs`, `scale_perturbation`, `reduced_costs`, `tableau_row`, `dual_bound`, `row_activity`, `row_tolerance` and `solve_within`. Use `BoundedSimplex::value`, `values`, `objective`, `slack` and `at_bound` to read a solution.
 - The crate depends on `epistat-core` and `epistat-rng`.
 - `bfgs::Minimum`, `nelder_mead::Minimum`, `brent::Minimum`, `root::Root` and `frank_wolfe::FrankWolfeSolution` are `#[must_use]` and have a new field `termination`. Code that drops one of them now gets a warning.
-- `Bfgs`, `MoreThuente`, `NelderMead`, `Brent`, `Bisection`, `Itp` and `branch_and_bound::Options` have a hidden field, so a literal ends in `..Default::default()`; a new option is then not a breaking change.
+- `Bfgs`, `MoreThuente`, `NelderMead`, `Brent`, `Bisection`, `Itp`, `branch_and_bound::Options` and `frank_wolfe::FrankWolfeOptions` have a hidden field, so a literal ends in `..Default::default()`; a new option is then not a breaking change.
 
 ### Added
 

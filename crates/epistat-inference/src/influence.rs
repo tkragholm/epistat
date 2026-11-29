@@ -175,7 +175,9 @@ pub enum Keys {
     /// column.
     Units(Vec<u32>),
     /// Row positions in the estimator's input, for an estimator whose data
-    /// carry no unit column.
+    /// carry no unit column. The variance of an influence function keyed by
+    /// rows takes positional clusters or clusters from
+    /// [`Clusters::per_row`], and refuses clusters keyed by unit codes.
     Rows(Vec<u32>),
 }
 
@@ -207,9 +209,9 @@ impl fmt::Display for KeyedBy {
 ///
 /// Column `j` holds the values of estimate `j` over the `n` keys that
 /// [`Influence::keys`] gives. The keys are the caller's unit codes
-/// ([`Influence::new`]) or, for an estimator whose data have no unit column,
-/// the rows of its input ([`Influence::over_rows`]); [`Influence::keyed_by`]
-/// says which. Clusters looked up by key must be keyed the same way, so unit
+/// ([`Keys::Units`]) or, for an estimator whose data have no unit column,
+/// the rows of its input ([`Keys::Rows`]); [`Influence::keyed_by`] says
+/// which. Clusters looked up by key must be keyed the same way, so unit
 /// clusters are never matched to row positions. The rule is the one the
 /// estimator's own standard errors used, so [`Influence::variance`]
 /// reproduces them.
@@ -267,6 +269,11 @@ impl Influence {
     /// [`InputError::Length`] unless there are `columns * units.len()` values,
     /// [`InputError::NotFinite`] for a value that is not finite, and
     /// [`InputError::Duplicate`] for a unit code that repeats.
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.4.0",
+        note = "use Influence::from_values with Keys::Units and InfluenceScale::PerUnit; removed in 0.5.0"
+    )]
     pub fn new(
         values: Vec<f64>,
         units: Vec<u32>,
@@ -285,6 +292,11 @@ impl Influence {
     /// # Errors
     ///
     /// As [`Influence::new`].
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.4.0",
+        note = "use Influence::from_values with Keys::Rows and InfluenceScale::PerUnit; removed in 0.5.0"
+    )]
     pub fn over_rows(
         values: Vec<f64>,
         rows: Vec<u32>,
@@ -302,6 +314,11 @@ impl Influence {
     /// # Errors
     ///
     /// As [`Influence::new`].
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.4.0",
+        note = "use Influence::from_values with Keys::Units and InfluenceScale::Dfbeta; removed in 0.5.0"
+    )]
     pub fn from_dfbeta(
         values: Vec<f64>,
         units: Vec<u32>,
@@ -309,7 +326,7 @@ impl Influence {
         rule: ClusterRule,
     ) -> Result<Self, Error> {
         let scaled = scale_dfbeta(values, units.len());
-        Self::new(scaled, units, columns, rule)
+        Self::build(scaled, units, KeyedBy::Units, columns, rule)
     }
 
     /// [`Influence::from_dfbeta`] keyed by rows, as [`Influence::over_rows`]:
@@ -319,6 +336,11 @@ impl Influence {
     /// # Errors
     ///
     /// As [`Influence::new`].
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.4.0",
+        note = "use Influence::from_values with Keys::Rows and InfluenceScale::Dfbeta; removed in 0.5.0"
+    )]
     pub fn from_dfbeta_over_rows(
         values: Vec<f64>,
         rows: Vec<u32>,
@@ -326,7 +348,7 @@ impl Influence {
         rule: ClusterRule,
     ) -> Result<Self, Error> {
         let scaled = scale_dfbeta(values, rows.len());
-        Self::over_rows(scaled, rows, columns, rule)
+        Self::build(scaled, rows, KeyedBy::Rows, columns, rule)
     }
 
     fn build(
@@ -463,7 +485,7 @@ impl Influence {
 
     /// An influence function of `columns` other estimates over the keys of
     /// this one, under `rule`, with the values laid out as in
-    /// [`Influence::new`]. The keys are not checked again.
+    /// [`Influence::from_values`]. The keys are not checked again.
     ///
     /// # Errors
     ///
@@ -747,9 +769,41 @@ mod tests {
     use epistat_core::Classify;
     use epistat_testkit::Tolerance;
 
+    /// An influence function keyed by unit codes, on the per-unit scale.
+    fn by_units(
+        values: Vec<f64>,
+        keys: Vec<u32>,
+        columns: usize,
+        rule: ClusterRule,
+    ) -> Result<Influence, Error> {
+        Influence::from_values(
+            values,
+            Keys::Units(keys),
+            columns,
+            InfluenceScale::PerUnit,
+            rule,
+        )
+    }
+
+    /// An influence function keyed by rows, on the per-unit scale.
+    fn by_rows(
+        values: Vec<f64>,
+        keys: Vec<u32>,
+        columns: usize,
+        rule: ClusterRule,
+    ) -> Result<Influence, Error> {
+        Influence::from_values(
+            values,
+            Keys::Rows(keys),
+            columns,
+            InfluenceScale::PerUnit,
+            rule,
+        )
+    }
+
     fn one(values: &[f64], rule: ClusterRule) -> Influence {
         let units = (0..u32::try_from(values.len()).unwrap()).collect();
-        Influence::new(values.to_vec(), units, 1, rule).unwrap()
+        by_units(values.to_vec(), units, 1, rule).unwrap()
     }
 
     /// A relative tolerance for sums of a handful of exactly representable
@@ -813,8 +867,7 @@ mod tests {
     #[test]
     fn per_unit_clusters_are_looked_up_by_unit() {
         let values = vec![1.0, -2.0, 0.5, 3.0];
-        let influence =
-            Influence::new(values, vec![9, 4, 1, 2], 1, ClusterRule::SmallSample).unwrap();
+        let influence = by_units(values, vec![9, 4, 1, 2], 1, ClusterRule::SmallSample).unwrap();
         // Unit 5 is in the data but not kept by the estimator.
         let clusters = Clusters::per_unit(&[1, 2, 4, 5, 9], &[0, 0, 1, 1, 2]).unwrap();
         let by_unit = influence.variance(Some(&clusters)).unwrap();
@@ -830,7 +883,7 @@ mod tests {
         // 3, 0, 2, 1. Every row number is also a unit code, so a lookup by
         // code would succeed and pair each row with another person's cluster.
         let values = vec![1.0, -2.0, 0.5, 3.0];
-        let rows = Influence::over_rows(
+        let rows = by_rows(
             values.clone(),
             vec![0, 1, 2, 3],
             1,
@@ -861,7 +914,7 @@ mod tests {
         assert_eq!(per_row, positional);
         // And row clusters are refused on an influence function keyed by
         // units.
-        let units = Influence::new(values, vec![0, 1, 2, 3], 1, ClusterRule::SmallSample).unwrap();
+        let units = by_units(values, vec![0, 1, 2, 3], 1, ClusterRule::SmallSample).unwrap();
         let error = units
             .variance(Some(&Clusters::per_row(&family_by_row).unwrap()))
             .unwrap_err();
@@ -871,7 +924,7 @@ mod tests {
 
     #[test]
     fn row_clusters_are_looked_up_by_row() {
-        let rows = Influence::over_rows(
+        let rows = by_rows(
             vec![1.0, -2.0, 0.5],
             vec![1, 3, 4],
             1,
@@ -889,16 +942,16 @@ mod tests {
     #[test]
     fn units_in_any_order_are_checked_for_repeats() {
         let rule = ClusterRule::NoSmallSample;
-        assert!(Influence::new(vec![1.0, 2.0, 3.0], vec![5, 1, 3], 1, rule).is_ok());
+        assert!(by_units(vec![1.0, 2.0, 3.0], vec![5, 1, 3], 1, rule).is_ok());
         assert_eq!(
-            Influence::new(vec![1.0, 2.0, 3.0], vec![5, 1, 5], 1, rule),
+            by_units(vec![1.0, 2.0, 3.0], vec![5, 1, 5], 1, rule),
             Err(Error::Input(InputError::Duplicate {
                 what: "influence units",
                 row: 2
             }))
         );
         assert_eq!(
-            Influence::over_rows(vec![1.0, 2.0], vec![4, 4], 1, rule),
+            by_rows(vec![1.0, 2.0], vec![4, 4], 1, rule),
             Err(Error::Input(InputError::Duplicate {
                 what: "influence rows",
                 row: 1
@@ -911,7 +964,7 @@ mod tests {
         let a = [1.0, -2.0, 0.5];
         let b = [0.0, 1.0, -1.0];
         let c = [2.0, 0.25, 4.0];
-        let all = Influence::over_rows(
+        let all = by_rows(
             [a, b, c].concat(),
             vec![2, 5, 9],
             3,
@@ -919,7 +972,7 @@ mod tests {
         )
         .unwrap();
         let picked = all.select(&[2, 0]).unwrap();
-        let direct = Influence::over_rows(
+        let direct = by_rows(
             [c, a].concat(),
             vec![2, 5, 9],
             2,
@@ -954,7 +1007,7 @@ mod tests {
     fn the_covariance_diagonal_is_the_variance_of_each_column() {
         let a = [1.0, -2.0, 0.5, 0.5, 3.0];
         let b = [0.0, 1.0, -1.0, 2.0, 0.5];
-        let both = Influence::new(
+        let both = by_units(
             [a, b].concat(),
             (0..5).collect(),
             2,
@@ -979,7 +1032,7 @@ mod tests {
     fn a_combination_has_the_variance_of_the_quadratic_form() {
         let a = [1.0, -2.0, 0.5, 0.5, 3.0];
         let b = [0.0, 1.0, -1.0, 2.0, 0.5];
-        let both = Influence::new(
+        let both = by_units(
             [a, b].concat(),
             (0..5).collect(),
             2,
@@ -1001,13 +1054,22 @@ mod tests {
 
     #[test]
     fn dfbeta_values_are_multiplied_by_n() {
-        let influence =
-            Influence::from_dfbeta(vec![0.25, -0.5], vec![0, 1], 1, ClusterRule::NoSmallSample)
-                .unwrap();
+        let influence = Influence::from_values(
+            vec![0.25, -0.5],
+            Keys::Units(vec![0, 1]),
+            1,
+            InfluenceScale::Dfbeta,
+            ClusterRule::NoSmallSample,
+        )
+        .unwrap();
         assert_eq!(influence.column(0), [0.5, -1.0]);
     }
 
     #[test]
+    #[expect(
+        deprecated,
+        reason = "the deprecated constructors must keep building the same values"
+    )]
     fn one_constructor_with_the_scale_named_builds_the_four_old_ones() {
         let values = vec![0.25, -0.5, 0.125, 1.5, -0.75, 0.0];
         let keys = vec![4, 1, 7];
@@ -1061,19 +1123,19 @@ mod tests {
     fn invalid_input_is_an_input_error() {
         let rule = ClusterRule::SmallSample;
         assert!(matches!(
-            Influence::new(vec![], vec![], 1, rule),
+            by_units(vec![], vec![], 1, rule),
             Err(Error::Input(InputError::Empty { .. }))
         ));
         assert!(matches!(
-            Influence::new(vec![1.0], vec![0, 1], 1, rule),
+            by_units(vec![1.0], vec![0, 1], 1, rule),
             Err(Error::Input(InputError::Length { .. }))
         ));
         assert!(matches!(
-            Influence::new(vec![1.0, f64::NAN], vec![0, 1], 1, rule),
+            by_units(vec![1.0, f64::NAN], vec![0, 1], 1, rule),
             Err(Error::Input(InputError::NotFinite { row: 1, .. }))
         ));
         assert!(matches!(
-            Influence::new(vec![1.0, 2.0], vec![3, 3], 1, rule),
+            by_units(vec![1.0, 2.0], vec![3, 3], 1, rule),
             Err(Error::Input(InputError::Duplicate { row: 1, .. }))
         ));
         let influence = one(&[1.0, 2.0], rule);

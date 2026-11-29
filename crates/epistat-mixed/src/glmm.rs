@@ -125,7 +125,7 @@
 //! 4. Liu Q, Pierce DA. A note on Gauss-Hermite quadrature. Biometrika.
 //!    1994;81(3):624-9.
 
-use epistat_core::{Covariance, Extensible, check};
+use epistat_core::{CaseWeights, Covariance, Extensible, check};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
@@ -946,7 +946,8 @@ impl Glmm {
         let p = problem.p;
         let mut start = GlmData::builder(data.x(), data.y());
         if let Some(weights) = data.weights() {
-            start = start.weights(weights);
+            let weights = CaseWeights::new(weights).map_err(epistat_glm::Error::from)?;
+            start = start.case_weights(weights);
         }
         if let Some(offset) = data.offset() {
             start = start.offset(offset);

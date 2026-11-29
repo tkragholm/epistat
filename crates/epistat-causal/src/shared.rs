@@ -25,7 +25,7 @@ use epistat_core::{
     Level, Scale, VarianceKind,
 };
 use epistat_glm::{Fit, Glm, GlmData};
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use epistat_core::check;
 
@@ -196,7 +196,8 @@ pub(crate) fn glm_data<'a>(
 ) -> Result<GlmData<'a>> {
     let mut builder = GlmData::builder(x, y);
     if let Some(w) = weights {
-        builder = builder.weights(w);
+        let w = CaseWeights::new(w).map_err(|e| Error::fit(model, e.into()))?;
+        builder = builder.case_weights(w);
     }
     if let Some(o) = offset {
         builder = builder.offset(o);
@@ -264,7 +265,8 @@ pub(crate) fn influence(d: [&[f64]; 2], rows: Vec<u32>, rule: ClusterRule) -> Re
     let mut values = Vec::with_capacity(2 * rows.len());
     values.extend_from_slice(d[0]);
     values.extend_from_slice(d[1]);
-    Influence::from_dfbeta_over_rows(values, rows, 2, rule).map_err(Error::from)
+    Influence::from_values(values, Keys::Rows(rows), 2, InfluenceScale::Dfbeta, rule)
+        .map_err(Error::from)
 }
 
 /// The variance of `influence`, which has one column.
@@ -302,7 +304,8 @@ pub(crate) fn ratio_estimate(ratio: f64, variance: Option<f64>, level: Level) ->
     let Some(s) = se.filter(|s| s.is_finite()) else {
         return point;
     };
-    let interval: Interval = epistat_inference::interval::normal(ratio, s, level);
+    let interval = epistat_inference::interval::try_normal(ratio, s, level)
+        .unwrap_or_else(|_| Interval::new(None, None, level));
     let p_value =
         (s > 0.0).then(|| 2.0 * epistat_stats::dist::normal::cdf(-((ratio - 1.0) / s).abs()));
     point.with_interval(Some(interval)).with_p_value(p_value)

@@ -150,7 +150,8 @@ pub enum CoxResidualKind {
 }
 
 /// `CoxResidualKind`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `CoxResidualKind`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `CoxResidualKind`; removed in 0.5.0")]
 pub type ResidualKind = CoxResidualKind;
 
 /// The groups whose residuals are summed, as `collapse` of `residuals.coxph`.

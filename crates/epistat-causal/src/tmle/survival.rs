@@ -108,7 +108,7 @@
 
 use epistat_core::{CaseWeights, Contrast, Level, Matrix};
 use epistat_glm::{Family, Glm, Link};
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Mat, MatRef};
 
 use super::{PlugIn, PropensityBound, fluctuation_coefficient, logit, plogis};
@@ -295,16 +295,22 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
         let influence: Vec<f64> = (0..n)
             .map(|i| c.w[i] * (first[i] + s[i * t + t - 1] - psi) / c.total)
             .collect();
-        let se = Influence::from_dfbeta_over_rows(influence.clone(), c.rows.clone(), 1, c.rule)
-            .and_then(|f| f.variance(c.clusters.as_ref()))
-            .map_err(Error::from)?
-            .get(0, 0)
-            .ok_or(Error::invalid(
-                "cluster",
-                "the stopping rule needs two clusters",
-            ))?
-            .max(0.0)
-            .sqrt();
+        let se = Influence::from_values(
+            influence.clone(),
+            Keys::Rows(c.rows.clone()),
+            1,
+            InfluenceScale::Dfbeta,
+            c.rule,
+        )
+        .and_then(|f| f.variance(c.clusters.as_ref()))
+        .map_err(Error::from)?
+        .get(0, 0)
+        .ok_or(Error::invalid(
+            "cluster",
+            "the stopping rule needs two clusters",
+        ))?
+        .max(0.0)
+        .sqrt();
         let score = compensated((0..n).map(|i| c.w[i] * first[i])) / c.total;
         if score.abs() <= se / rule {
             return Ok(Arm {
@@ -650,6 +656,9 @@ pub fn tmle_survival_glm(
     opts: &SurvivalOptions,
 ) -> Result<SurvivalTmleGlm> {
     let n = input.treatment.len();
+    if n == 0 {
+        return Err(empty("treatment"));
+    }
     check_len("time", input.time.len(), n)?;
     check_len("event", input.event.len(), n)?;
     let raw = case_weights("weight", input.weight, n)?;

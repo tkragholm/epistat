@@ -405,7 +405,7 @@ fn weighted_data<'a>(
 /// An input error for the invalid input of the Cox fit, for `data` with
 /// weights or clusters, and for weights of another length than the data or
 /// that are not finite.
-pub fn fit_weighted(
+pub fn fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     weights: &[f64],
@@ -414,6 +414,18 @@ pub fn fit_weighted(
     let clusters: Vec<u32> = (0..data.n_rows() as u32).collect();
     let weighted = weighted_data(data, weights, &clusters)?;
     cox_fit(&weighted, x, opts)
+}
+
+/// The 0.3 name of [`fit`].
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use ncc::fit; removed in 0.5.0")]
+pub fn fit_weighted(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    weights: &[f64],
+    opts: &CoxOptions,
+) -> Result<CoxModelFit> {
+    fit(data, x, weights, opts)
 }
 
 /// The cumulative baseline hazard of a weighted fit, for the subject whose
@@ -539,7 +551,3 @@ pub fn absolute_risk(
         })
         .collect())
 }
-
-/// The weighted Cox fit under the name of the method, as the crate's entry points are
-/// named; [`fit_weighted`] is the same function.
-pub use self::fit_weighted as fit;

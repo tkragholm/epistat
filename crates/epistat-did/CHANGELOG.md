@@ -26,6 +26,9 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 - `did_cc::CrossFitting::seed`, `missing::MissingFolds::CrossFit::seed` and `missing::cross_fit_folds` take a `Seed`.
 - A table of the estimators in the crate documentation.
 - `Error` with `Classify` and stable `did.*` codes. Confidence levels are `epistat_core::Level` and bootstraps are `epistat_core::Bootstrap`, with no default seed. Results do not depend on the number of threads.
+- Each error variant's documentation starts with its code, such as `did.no_estimable_cells`, and a test checks that every code is named.
+- `epistat_did::prelude`, a compiled example of ATT(g,t), its aggregation and its event study, and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
 
 ### Deprecated
 
@@ -34,6 +37,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `AttGtOptions::design`, use `StaggeredPanel::cross_sections`; `AggteOptions::bootstrap` and `AggteOptions::band`, use `AggteOptions::inference`. They give the same bits; setting both forms is refused.
 
 - `att_missing_pre`, `att_missing_pre_from_predictions` and `missing_cross_fit_folds`, use `missing::estimate`, `missing::from_predictions` and `missing::cross_fit_folds`. They take the earlier `MissingPreData` and `MissingModels`, also deprecated, and give the same bits.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.2.0.
 
 ### Results
 

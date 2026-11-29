@@ -43,6 +43,9 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - `gather` on the outputs that expand their input (`split`, `condense`, `lexis`, `fine_gray::rows`, `surv2`, `tmerge`, `clone_censor`, `crossover`, `sccs`), and `to_surv_buf` on those with start, stop and status.
 - `clogit` and stratified Cox fits report the number of informative sets.
 - `Error::Counted`, `Classify` for `Error` with stable `survival.*` codes, and re-exports of `Bootstrap`, `Covariance` and `Level` at the crate root.
+- Each error variant's documentation starts with its code, such as `survival.not_converged`, and a test checks that every code is named.
+- `epistat_survival::prelude`, a compiled example (a Cox hazard ratio, Kaplan-Meier curves by arm, Fine-Gray and Aalen-Johansen) and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
 
 ### Changed
 
@@ -53,7 +56,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - Large Cox strata (2^14 rows or more) are swept in parallel blocks of event times, and rows are prepared in parallel. Results are the same on 1, 3 and 8 threads.
 - The covariance of a pooled weighted Cox fit with truncated weights includes the derivative of the truncation limits.
 - The logistic nuisance models (pooled censoring and treatment weights, AIPW propensity, trial and clone models) use `epistat_glm`'s inverse link, so a fitted probability of exactly 0 or 1 that was refused can now be bounded.
-- The trial outcome models use `SandwichType::Cr1` from `epistat-glm`. Recalibration is fitted through `pseudo::regression::fit`, with `epistat_glm::Link` and `SandwichType` in place of the module's own `Link` and `Covariance`.
+- The trial outcome models use `SandwichType::ClusterCount` from `epistat-glm`. Recalibration is fitted through `pseudo::regression::fit`, with `epistat_glm::Link` and `SandwichType` in place of the module's own `Link` and `Covariance`.
 - `ProbTrans::probability_of` and `se_of` return `None` for an index out of range. Entry points that panicked on caller input (landmark grids, horizons, times and exposures that are not finite, short columns) return an error.
 - Types that shared a name across modules carry the method as a prefix, for example `CoxPrediction`, `SurvregPrediction`, `MarkovOptions`, `MultistateOptions`, `SurvdiffOptions`, `OccupationEstimate`, `FineGrayRows`, `ExposureLevel`, `RoystonAdjustment`, `PseudoRegression` and `PseudoRegressionOptions`. The 0.3.0 names remain as deprecated aliases.
 - The minimum supported Rust version is 1.89.
@@ -74,6 +77,8 @@ All of these are removed in the next release that breaks the API.
 - `standardise`: `Level` (use `ExposureLevel`), `Contrast` (use `StandardiseContrast`), `yates::Test` (use `YatesTest`). `rmst::Contrast` (use `RmstContrast`). `survdiff::Options` (use `SurvdiffOptions`).
 - `weighting`: `estimated::Censoring` (use `OutcomeCensoring`), `estimated::Estimated` (use `Weights`), `cox::WeightedCox` (use `EstimatedCox`), `cox::fit_estimated` (use `cox::fit`), `km::estimate_estimated` and `km::estimate_known` (use `km::estimate`, with `Weights::known()` for known weights), `WeightedKm::standard_error` and `standard_error_known` (use `se` and `se_known`).
 - `Tmerge::tstart` and `tstop` (use `start` and `stop`), `ProbTrans::std_err_of` (use `se_of`), the pair-index layout of the `msreg` cumulative hazard covariance (use `covariance[t].get(a, b)` or `covariance_of`).
+- The entry points named after their R function, use the name of the method beside them, the same function: `pyears::pyears` (use `pyears::estimate`), `rmst::rmst2` (use `rmst::estimate`), `clogit::clogit` (use `clogit::fit`), `survcheck::survcheck` (use `survcheck::check`), `split::split` (use `split::expand`), `lexis::split_lexis` (use `lexis::expand`), `pseudo::pseudo` (use `pseudo::estimate`), `sccs::build_pieces` (use `sccs::build`), `ncc::fit_weighted` (use `ncc::fit`), `condense::condense` (use `condense::apply`), `standardise::standardise_cox` and `standardise_cause_specific` (use `standardise::cox` and `standardise::cause_specific`).
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.5.0.
 
 ### Removed
 

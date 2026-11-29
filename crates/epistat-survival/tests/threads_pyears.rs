@@ -9,7 +9,7 @@
 
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
-use epistat_survival::pyears::{Dimension, PyearsOptions, pyears};
+use epistat_survival::pyears::{Dimension, PyearsOptions};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -59,7 +59,7 @@ fn pyears_does_not_depend_on_the_number_of_threads() {
         ..PyearsOptions::default()
     };
     assert_same_on_pools(&POOLS, || {
-        let table = pyears(&data, &dims, &opts).unwrap();
+        let table = epistat_survival::pyears::estimate(&data, &dims, &opts).unwrap();
         let mut out = table.person_time;
         out.extend(table.n.iter().map(|&c| c as f64));
         out.extend(table.events);

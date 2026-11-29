@@ -3,7 +3,7 @@
 
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
-use epistat_survival::clogit::{ClogitMethod, ClogitOptions, MatchedSets, clogit};
+use epistat_survival::clogit::{ClogitMethod, ClogitOptions, MatchedSets};
 use epistat_survival::cox::{CoxOptions, Ties, fit, score_residuals};
 
 /// The log partial likelihood at `beta` by listing every subset of the risk
@@ -164,7 +164,7 @@ fn clogit_rules() {
     let case = [true, false, false, true, false];
     let set = [1, 1, 1, 2, 2];
     let x = Mat::from_fn(5, 1, |i, _| [0.5, -0.2, 1.1, 0.9, 0.1][i]);
-    let model = clogit(
+    let model = epistat_survival::clogit::fit(
         &MatchedSets::new(&case, &set),
         x.as_ref(),
         &ClogitOptions::default(),
@@ -172,7 +172,7 @@ fn clogit_rules() {
     .unwrap();
     assert_eq!((model.n_rows(), model.n_events()), (5, 2.0));
     assert!(
-        clogit(
+        epistat_survival::clogit::fit(
             &MatchedSets::new(&case[..4], &set),
             x.as_ref(),
             &ClogitOptions::default()
@@ -181,17 +181,21 @@ fn clogit_rules() {
     );
     let weight = [1.0, 1.0, 1.0, 2.0, 1.0];
     let weighted = MatchedSets::new(&case, &set).weight(&weight);
-    assert!(clogit(&weighted, x.as_ref(), &ClogitOptions::default()).is_err());
+    assert!(
+        epistat_survival::clogit::fit(&weighted, x.as_ref(), &ClogitOptions::default()).is_err()
+    );
     let approximate = ClogitOptions {
         method: ClogitMethod::Approximate,
         ..ClogitOptions::default()
     };
-    assert!(clogit(&weighted, x.as_ref(), &approximate).is_ok());
+    assert!(epistat_survival::clogit::fit(&weighted, x.as_ref(), &approximate).is_ok());
     let cluster = [0, 0, 0, 1, 1];
     let clustered = MatchedSets::new(&case, &set).cluster(&cluster);
-    assert!(clogit(&clustered, x.as_ref(), &ClogitOptions::default()).is_err());
+    assert!(
+        epistat_survival::clogit::fit(&clustered, x.as_ref(), &ClogitOptions::default()).is_err()
+    );
     // No case at all gives no estimate, as in the Cox fit.
-    let none = clogit(
+    let none = epistat_survival::clogit::fit(
         &MatchedSets::new(&[false; 5], &set),
         x.as_ref(),
         &ClogitOptions::default(),

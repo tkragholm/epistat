@@ -13,6 +13,10 @@ First release of `epistat-causal`: augmented inverse probability weighting, targ
 - Estimators of a contrast return the two means, their difference and ratio as `Contrast`, and the influence functions of both means on the per-unit scale as `Influence`. Standard errors are those of `Influence::variance` under the cluster rule of each estimator's R reference: AIPW, the balancing weights and the survival TMLE use the `n` divisor without clusters and `G / (G - 1)` with `G` clusters, and TMLE uses `tmle`'s `n - 1` divisor. With fewer than two clusters the standard error, interval and p-value are `None`.
 - `Error` with `Classify` and stable `causal.*` codes, and a `Model` enum that names the model that failed. Weights, clusters, `Level`, `Estimand` and `Bootstrap` are the shared types of the epistat crates. Results do not depend on the number of threads.
 - Not included: continuous and multi-valued treatments, non-parametric CBPS, categorical and truncated covariates in the g-formula, restrictions on its outcome model and hazard ratios.
+- Each error variant's documentation starts with its code, such as `causal.no_rows`, and a test checks that every code is named.
+- `aipw_glm` and `tmle_survival_glm` refuse data without persons with `InputError::Empty` for `treatment`, as `aipw` and `tmle_survival` do, before any model is fitted.
+- `epistat_causal::prelude`, a compiled example of `aipw_glm` and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
+- The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
 
 ### Results
 

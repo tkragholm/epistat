@@ -190,6 +190,8 @@ impl NaturalSpline {
     }
 }
 
+impl super::sealed::Sealed for NaturalSpline {}
+
 impl Basis for NaturalSpline {
     fn len(&self) -> usize {
         self.columns

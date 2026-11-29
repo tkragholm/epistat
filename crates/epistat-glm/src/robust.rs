@@ -98,8 +98,7 @@ use crate::{Error, Family, Glm, GlmData, Link, fit::Fit};
 /// ```
 ///
 /// Without clusters each row is its own cluster, which is why
-/// `ClusterCount` gives `N / (N - 1)` there. The 0.3 names `Hc0` and `Cr1`
-/// are associated constants for `Unadjusted` and `ClusterCount`.
+/// `ClusterCount` gives `N / (N - 1)` there.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SandwichType {
@@ -120,8 +119,18 @@ pub enum SandwichType {
 )]
 impl SandwichType {
     /// The 0.3 name of [`SandwichType::Unadjusted`].
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use SandwichType::Unadjusted; removed in 0.4.0"
+    )]
     pub const Hc0: Self = Self::Unadjusted;
     /// The 0.3 name of [`SandwichType::ClusterCount`].
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use SandwichType::ClusterCount; removed in 0.4.0"
+    )]
     pub const Cr1: Self = Self::ClusterCount;
 }
 
@@ -210,6 +219,11 @@ fn meat_of(
 /// when the fit has no positive dispersion, [`Error::Unsupported`] for `Hc3`
 /// with clusters, and [`Error::Inference`] when a cluster sum or the sandwich
 /// cannot be formed.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.3.0",
+    note = "use Fit::sandwich, which checks that the data are those of the fit; removed in 0.4.0"
+)]
 pub fn robust_covariance(
     model: &Glm,
     fit: &Fit,
@@ -314,7 +328,7 @@ pub struct RiskFit {
 /// # Errors
 ///
 /// [`Error::Response`] for a response outside `[0, 1]`, and the errors of
-/// [`Glm::fit`] and [`robust_covariance`].
+/// [`Glm::fit`] and [`Fit::sandwich`](crate::Fit::sandwich).
 pub fn risk_regression(
     scale: RiskScale,
     data: &GlmData<'_>,
@@ -351,7 +365,7 @@ pub fn risk_regression(
             }
         }
     };
-    let robust_covariance = robust_covariance(&model, &fit, x, y, clusters, kind)?;
+    let robust_covariance = sandwich_of(model.link, &fit, x, y, clusters, kind)?;
     let n_fitted_above_one = fit.fitted.iter().filter(|&&m| m > 1.0).count();
     let max_fitted = fit.fitted.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     Ok(RiskFit {

@@ -1,5 +1,48 @@
 # epistat-honestdid
 
+```rust
+use epistat_did::StaggeredPanel;
+use epistat_did::att_gt::{self, AttGtOptions, BasePeriod, EventStudyOptions};
+use epistat_honestdid::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Forty units over six periods: twenty first treated in period 4, whose
+    // outcome rises by 1 from then on, and twenty never treated.
+    let (mut unit, mut period, mut cohort, mut y) = (vec![], vec![], vec![], vec![]);
+    for u in 0..40_u32 {
+        for t in 1..=6_i64 {
+            unit.push(u);
+            period.push(t);
+            cohort.push((u < 20).then_some(4));
+            let noise = f64::from((u * 7 + t as u32 * 3) % 5) / 10.0;
+            let effect = if u < 20 && t >= 4 { 1.0 } else { 0.0 };
+            y.push(f64::from(u % 4) + 0.5 * t as f64 + effect + noise);
+        }
+    }
+    let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
+    let options = AttGtOptions {
+        base_period: BasePeriod::Universal,
+        ..AttGtOptions::default()
+    };
+    let study = att_gt::estimate(&panel, &options)?.event_study(&EventStudyOptions::default())?;
+
+    // The average effect over the three post-treatment periods, if the trend
+    // may bend by up to M per period per period.
+    let summary = honest::summarize(
+        &study,
+        &Target::Average { first: 0, last: 2 },
+        &Restriction::Smoothness {
+            m: Grid::Values(vec![0.0, 0.05, 0.1]),
+        },
+        &HonestOptions::default(),
+    )?;
+    for row in &summary.rows {
+        println!("{:?}", row.interval);
+    }
+    Ok(())
+}
+```
+
 How much can parallel trends fail before an event study's conclusion
 changes? The sensitivity analysis of Rambachan and Roth (2023), as R's
 `HonestDiD` computes it: smoothness and relative-magnitude restrictions on

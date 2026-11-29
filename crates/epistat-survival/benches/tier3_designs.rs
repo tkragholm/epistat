@@ -38,7 +38,7 @@ use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::casecohort::{CaseCohortMethod, CaseCohortOptions, fit as cch_fit};
 use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{NccDesign, fit_weighted, inclusion_probabilities, weights};
+use epistat_survival::ncc::{NccDesign, inclusion_probabilities, weights};
 
 const SEED: u64 = 20_261_209;
 const CONTROLS: usize = 3;
@@ -208,7 +208,8 @@ fn main() {
                     let inc = inclusion_probabilities(&design).expect("probabilities");
                     let w_all = weights(&inc, &sampled, &case).expect("weights");
                     let w: Vec<f64> = rows.iter().map(|&i| w_all[i]).collect();
-                    fit_weighted(&data, x.as_ref(), &w, &CoxOptions::default()).expect("fit")
+                    epistat_survival::ncc::fit(&data, x.as_ref(), &w, &CoxOptions::default())
+                        .expect("fit")
                 });
                 let robust = model
                     .vcov(epistat_core::VarianceKind::Robust)

@@ -301,6 +301,7 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit,
     )?;
     let fit = Feols {
         absorb: options.absorb,
+        ..Feols::default()
     }
     .fit(x.as_ref(), panel.outcome(), &fe)?;
     let clusters = panel.clusters().unwrap_or(panel.panel_unit()?);

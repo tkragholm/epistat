@@ -27,7 +27,7 @@ use epistat_core::{
     VarianceKind,
 };
 use epistat_glm::FeolsCovariance;
-use epistat_inference::{ClusterRule, Influence};
+use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_stats::dist::t;
 
 use crate::error::Error;
@@ -102,7 +102,13 @@ pub(crate) fn influence(
     }
     let k = defined.len();
     let values: Vec<f64> = defined.into_iter().flatten().collect();
-    Ok(Some(Influence::new(values, units, k, rule)?))
+    Ok(Some(Influence::from_values(
+        values,
+        Keys::Units(units),
+        k,
+        InfluenceScale::PerUnit,
+        rule,
+    )?))
 }
 
 /// The column of `influence` that belongs to entry `j` of a list whose

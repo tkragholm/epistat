@@ -55,15 +55,20 @@ pub(crate) fn validate_confidence_level(confidence_level: f64) -> bool {
 }
 
 /// The Wald interval `estimate -/+ z se` at the given confidence level, `NaN`
-/// at both ends when the level is outside (0, 1).
+/// at both ends when the level is outside (0, 1), the estimate or the
+/// standard error is NaN, or the standard error is negative.
 pub(crate) fn normal_interval(estimate: f64, se: f64, confidence_level: f64) -> (f64, f64) {
     let Ok(level) = epistat_core::Level::alpha(1.0 - confidence_level) else {
         return (f64::NAN, f64::NAN);
     };
-    let interval = epistat_inference::interval::normal(estimate, se, level);
-    (
-        interval.lower.unwrap_or(f64::NAN),
-        interval.upper.unwrap_or(f64::NAN),
+    epistat_inference::interval::try_normal(estimate, se, level).map_or(
+        (f64::NAN, f64::NAN),
+        |interval| {
+            (
+                interval.lower.unwrap_or(f64::NAN),
+                interval.upper.unwrap_or(f64::NAN),
+            )
+        },
     )
 }
 

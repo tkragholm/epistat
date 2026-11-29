@@ -6,9 +6,9 @@ Models take their data as one checked value instead of five loose arguments, err
 
 ### Breaking changes
 
-- `AfOptions`, `Glm`, `Gee`, `NegBin`, `ElasticNet`, `Absorb`, `Ordinal` and `Multinom` have a hidden field, so a literal ends in `..Default::default()` or `..Glm::new(family, link)` and the like; a new option is then not a breaking change. `Feols` has none yet.
+- `AfOptions`, `Glm`, `Gee`, `NegBin`, `ElasticNet`, `Absorb`, `Ordinal`, `Multinom` and `Feols` have a hidden field, so a literal ends in `..Default::default()` or `..Glm::new(family, link)` and the like; a new option is then not a breaking change.
 - `GlmError`, `ElasticNetError` and `MultinomError` are replaced by `epistat_glm::Error`, a non-exhaustive enum. Its variants include `Input` (wrapping `epistat_core::InputError`), `Response { row, value }`, `NotConverged`, `Aliased { column }`, `Singular`, `Separation`, `StepHalving`, `NoValidStart`, `ConstantResponse` and `Solve`. Match on `Error` or read `code()` through `epistat_core::Classify`.
-- `Glm::fit(&data)`, `ElasticNet::fit(&data)` and `Multinom::fit(&data)` take a `GlmData` or `MultinomData`, built with `GlmData::builder(x, y).weights(w).offset(o).start(s).build()?`. The five-argument forms are `fit_slices`, deprecated.
+- `Glm::fit(&data)`, `ElasticNet::fit(&data)` and `Multinom::fit(&data)` take a `GlmData` or `MultinomData`, built with `GlmData::builder(x, y).case_weights(CaseWeights::new(w)?).offset(o).start(s).build()?`. The five-argument forms are `fit_slices`, deprecated.
 - Penalty factors of the elastic net are the field `ElasticNet::penalty_factor` and no longer an argument of `fit`.
 - `Fit::covariance` and `MultinomFit::covariance` are `epistat_core::Covariance`, in place of `Vec<Option<f64>>` and `Vec<f64>`. Use `covariance.get(i, j)` or `standard_errors()`.
 - `MultinomFit::coefficient`, `row_probabilities` and `linear_predictor` return `Option`, and `standard_errors` returns `Vec<Option<f64>>`, with `None` where the value is undefined.
@@ -31,7 +31,7 @@ Models take their data as one checked value instead of five loose arguments, err
 - `GlmData`, `GeeData`, `OrdinalData` and `MultinomData`, with builders, which check lengths, finiteness and weights once.
 - `Glm::linear_predictor` and `Glm::predict`, `Fit::full_rank`, which returns the coefficients or an error when a column is aliased or the fit did not converge, and `Link::inverse_and_derivative`.
 - `NegBin` and `NegBinFit`, the negative binomial model with an estimated or fixed `theta` (`ThetaRule`), and the quasi-Poisson and quasi-binomial families.
-- `robust_covariance` and `SandwichType` (`Unadjusted`, `Hc1`, `Hc3`, `ClusterCount`, named by the factor computed, with a table against `sandwich::vcovHC`, `vcovCL` and Stata; `Hc0` and `Cr1` are constants for the first and last), sandwich covariances of a fit, and `risk_regression` with `RiskScale`, risk ratios by a Poisson model with a log link and risk differences by a binomial model with an identity link.
+- `robust_covariance` and `SandwichType` (`Unadjusted`, `Hc1`, `Hc3`, `ClusterCount`, named by the factor computed, with a table against `sandwich::vcovHC`, `vcovCL` and Stata; `Hc0` and `Cr1` are deprecated constants for the first and last), sandwich covariances of a fit, and `risk_regression` with `RiskScale`, risk ratios by a Poisson model with a log link and risk differences by a binomial model with an identity link.
 - `between_within`, the within-family estimator.
 - `Gee`, `GeeFit`, `Correlation`, `Association` and `RobustVariance`, generalised estimating equations with four working correlations.
 - `Ordinal`, `OrdinalFit` and `OrdinalLink`, ordinal regression with partial proportional odds, and `brant`, the Brant test.
@@ -39,7 +39,8 @@ Models take their data as one checked value instead of five loose arguments, err
 - `Glm::fit_rows`, `Rows`, `RowsFit` and `Block`, models fitted to rows formed block by block, with the same bits as `Glm::fit` on the matrix those rows make.
 - `Feols`, `FeolsFit`, `FixedEffects`, `Absorb`, `Demeaned` and `FixedEffectValues`, least squares with absorbed fixed effects solved by conjugate gradients, with the covariances of `Vcov`, `Ssc`, `KFixef` and `GDf`.
 - `Tidy` for `Fit`: the coefficient table of `epistat_stats::coefficients` with the fit's column names, on the scale of its link (log odds, log risk, log rate or log mean ratios, so `exp()` gives the ratios), referred to t on the residual degrees of freedom when the dispersion is estimated, as `summary.glm`; and `glance` with the deviance, residual degrees of freedom, iterations and convergence. `Fit::glance_with(&data)` adds R's `logLik`, `AIC` and `BIC` for the Gaussian, binomial and Poisson families.
-- `GlmDataBuilder::case_weights(CaseWeights)` and `GlmData::weight_kind`. `Glm::fit` counts frequency weights as repeated rows, so the residual degrees of freedom are `sum(w) - rank` and the dispersion, standard errors and likelihood are those of the expanded data; under sampling weights the fit's `covariance` is undefined, `Tidy` refuses a model-based table and defaults to the robust one, and `Fit::sandwich` gives the standard errors. `NegBin`, `ElasticNet` and `attributable_logistic` refuse the two new kinds with `Error::Unsupported`. `weights(&[f64])` keeps its meaning of prior weights; `Fit::weight_kind` reports the kind.
+- `GlmDataBuilder::case_weights(CaseWeights)` and `GlmData::weight_kind`. `Glm::fit` counts frequency weights as repeated rows, so the residual degrees of freedom are `sum(w) - rank` and the dispersion, standard errors and likelihood are those of the expanded data; under sampling weights the fit's `covariance` is undefined, `Tidy` refuses a model-based table and defaults to the robust one, and `Fit::sandwich` gives the standard errors. `NegBin`, `ElasticNet` and `attributable_logistic` refuse the two new kinds with `Error::Unsupported`. `Fit::weight_kind` reports the kind.
+- `case_weights(CaseWeights)` on the builders of `GeeData`, `OrdinalData` and `MultinomData`, for prior weights checked where they are built; their `build` refuses frequency and sampling weights with `Error::Unsupported`.
 - `.names(&[..])` on the builders of `GlmData`, `GeeData`, `OrdinalData` and `MultinomData`, checked to be one per column and distinct, and `Fit::names`, `Fit::position` and `Fit::coefficient(name)`.
 - `Fit::sandwich(&data, clusters, kind)` and `Fit::robust_coefficients`, the sandwich from the fit's own family and link, refusing data whose linear predictor or deviance differ from the fit's with the new `Error::OtherData` (`glm.other_data`); `robust_covariance` took the model and data again and checked only their lengths.
 - `Fit::require_converged`, `Fit::model` and `Fit::n_used`; `Fit` is `#[must_use]` with a message naming `converged`.
@@ -61,6 +62,9 @@ Deprecated items are removed in the next release that breaks the API.
 - `Glm::fit_slices`, use `GlmData::builder` and `Glm::fit`.
 - `ElasticNet::fit_slices`, use `GlmData::builder`, set `ElasticNet::penalty_factor` and call `ElasticNet::fit`.
 - `Multinom::fit_slices`, use `MultinomData::builder` and `Multinom::fit`.
+- `weights(&[f64])` on the builders of `GlmData`, `GeeData`, `OrdinalData` and `MultinomData`, use `case_weights(CaseWeights::new(w)?)`, which checks the weights once where they are built and refuses a column of zeros.
+- `robust_covariance`, use `Fit::sandwich`, which takes the model from the fit and checks that the data are those it was fitted to.
+- `SandwichType::Hc0` and `SandwichType::Cr1`, use `SandwichType::Unadjusted` and `SandwichType::ClusterCount`.
 - Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Results

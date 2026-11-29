@@ -64,10 +64,11 @@ pub enum Error {
     /// that is not finite or outside its domain. Nothing was estimated.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// The input breaks a rule of the method that involves several arguments
-    /// or no single value, such as a treatment arm without persons or two
-    /// rules for one variable. `index` is the row, variable or intervention
-    /// the rule concerns, where there is one. Nothing was estimated.
+    /// `causal.invalid`: the input breaks a rule of the method that involves
+    /// several arguments or no single value, such as a treatment arm without
+    /// persons or two rules for one variable. `index` is the row, variable or
+    /// intervention the rule concerns, where there is one. Nothing was
+    /// estimated.
     #[error("{what}{}: {rule}", index.map(|i| format!(" {i}")).unwrap_or_default())]
     Invalid {
         /// The argument, or what `index` counts.
@@ -77,9 +78,10 @@ pub enum Error {
         /// The rule it breaks.
         rule: &'static str,
     },
-    /// A term of a model's formula names a variable that does not exist, a
-    /// lag of 0, a current value simulated after the modelled variable, or an
-    /// indicator of a value that is not finite; or the formula has no terms.
+    /// `causal.term`: a term of a model's formula names a variable that does
+    /// not exist, a lag of 0, a current value simulated after the modelled
+    /// variable, or an indicator of a value that is not finite; or the formula
+    /// has no terms.
     #[error("{model}: {rule}{}", variable.map(|v| format!(" (variable {v})")).unwrap_or_default())]
     Term {
         /// The model whose formula holds the term.
@@ -89,15 +91,15 @@ pub enum Error {
         /// What is wrong with the term.
         rule: &'static str,
     },
-    /// The data leave a model no rows to fit, as when every person has an
-    /// event before the periods it models.
+    /// `causal.no_rows`: the data leave a model no rows to fit, as when every
+    /// person has an event before the periods it models.
     #[error("{model}: no rows to fit")]
     NoRows {
         /// The model.
         model: Model,
     },
-    /// A fitted probability of person `row` is numerically 0 or 1, as a
-    /// logistic fit reaches only under separation.
+    /// `causal.separation`: a fitted probability of person `row` is numerically
+    /// 0 or 1, as a logistic fit reaches only under separation.
     #[error("{model}: person {row} has a fitted probability numerically 0 or 1")]
     Separation {
         /// The model.
@@ -105,7 +107,8 @@ pub enum Error {
         /// The person, as its row.
         row: usize,
     },
-    /// A column of a model's design is a linear combination of the others.
+    /// `causal.aliased`: a column of a model's design is a linear combination
+    /// of the others.
     #[error("{model}: design column {column} is aliased")]
     Aliased {
         /// The model.
@@ -113,14 +116,14 @@ pub enum Error {
         /// The column.
         column: usize,
     },
-    /// A linear system of a model or step is singular.
+    /// `causal.singular`: a linear system of a model or step is singular.
     #[error("{model}: a linear system is singular")]
     Singular {
         /// The model or step.
         model: Model,
     },
-    /// No weights meet the conditions the method asks of them, for example
-    /// target moments outside the range of the group.
+    /// `causal.infeasible`: no weights meet the conditions the method asks of
+    /// them, for example target moments outside the range of the group.
     #[error("{model}: {why}")]
     Infeasible {
         /// The model or step.
@@ -128,7 +131,7 @@ pub enum Error {
         /// Why the conditions cannot be met.
         why: &'static str,
     },
-    /// An iteration did not reach its tolerance.
+    /// `causal.not_converged`: an iteration did not reach its tolerance.
     #[error("{model}: no convergence{}", iterations.map(|n| format!(" in {n} iterations")).unwrap_or_default())]
     NotConverged {
         /// The model or step.
@@ -299,6 +302,7 @@ mod tests {
             },
         ];
         epistat_testkit::assert_codes_unique("causal", &own);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
         assert_eq!(own[0].kind(), ErrorKind::Input);
         assert_eq!(own[1].kind(), ErrorKind::Input);
         assert_eq!(own[2].kind(), ErrorKind::Input);

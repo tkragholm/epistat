@@ -74,6 +74,11 @@
 //!
 //! # What is not checked here
 //!
+//! Data without rows, with or without a weight column, are built: what
+//! nothing means depends on the estimator. Aalen-Johansen returns curves
+//! without times, and an estimator that needs rows, such as the multi-state
+//! occupation probabilities or the Markov test, refuses them itself.
+//!
 //! Relations between rows are not checked: overlapping intervals of one id,
 //! gaps, a state that does not continue from the previous row's status, or an
 //! initial state that contradicts the row before. Those are the structural

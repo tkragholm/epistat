@@ -39,6 +39,16 @@ fn no_rows_is_a_valid_input() {
     let data = SurvData::builder(&[], &[]).build().unwrap();
     assert_eq!((data.n_rows(), data.n_used()), (0, 0));
     assert!(data.followup().is_empty());
+    // An empty weight column beside the empty times is the same empty data,
+    // with the weights recorded.
+    let weighted = SurvData::builder(&[], &[]).weight(&[]).build().unwrap();
+    assert_eq!((weighted.n_rows(), weighted.n_used()), (0, 0));
+    assert_eq!(weighted.weight(), Some(&[][..]));
+    let owned = SurvBuf::builder(Vec::new(), Vec::new())
+        .weight(Vec::new())
+        .build()
+        .unwrap();
+    assert_eq!(owned.as_data().n_rows(), 0);
 }
 
 #[test]

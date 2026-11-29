@@ -29,9 +29,7 @@ use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::{CoxOptions, Ties, fit};
 use epistat_survival::standardise::attributable::af_from_standardised;
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, StandardiseOptions, standardise_cox,
-};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -104,7 +102,7 @@ fn the_attributable_fraction_function_matches_afcoxph() {
             se: true,
             ..StandardiseOptions::default()
         };
-        let s = standardise_cox(
+        let s = epistat_survival::standardise::cox(
             &data,
             x.as_ref(),
             &model,

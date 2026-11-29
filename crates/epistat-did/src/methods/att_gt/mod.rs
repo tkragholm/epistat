@@ -78,7 +78,7 @@
 use std::fmt;
 
 use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, InputError, Level};
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
 use crate::inference::did_clusters::standard_error;
@@ -241,6 +241,7 @@ pub struct AttGtOptions {
     /// Panel or repeated cross-section, `panel`. Repeated cross-sections
     /// built as a panel with invented unit codes are estimated as such when
     /// this says so; the view records its design instead.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.1.0",
         note = "build repeated cross-sections with StaggeredPanel::cross_sections, which \
@@ -942,10 +943,11 @@ fn assemble(
         })
         .collect();
     let influence = if options.keep_influence {
-        Some(Influence::new(
+        Some(Influence::from_values(
             influence,
-            sample.units.clone(),
+            Keys::Units(sample.units.clone()),
             column,
+            InfluenceScale::PerUnit,
             ClusterRule::NoSmallSample,
         )?)
     } else {

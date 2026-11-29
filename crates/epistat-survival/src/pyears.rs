@@ -242,7 +242,11 @@ impl<'a> Walker<'a> {
 /// index, the scale is not finite and positive, the cause is missing with
 /// several event codes or outside them, a row has a negative stop with no
 /// start column, or the tie rule fails, see [`SurvData::with_timefix`].
-pub fn pyears(data: &SurvData<'_>, dims: &[Dimension<'_>], opts: &PyearsOptions) -> Result<Pyears> {
+pub fn estimate(
+    data: &SurvData<'_>,
+    dims: &[Dimension<'_>],
+    opts: &PyearsOptions,
+) -> Result<Pyears> {
     let Layout {
         data,
         code,
@@ -293,6 +297,13 @@ pub fn pyears(data: &SurvData<'_>, dims: &[Dimension<'_>], opts: &PyearsOptions)
         n_rows,
         n_used: data.n_used(),
     })
+}
+
+/// The 0.3 name of [`estimate`].
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use pyears::estimate; removed in 0.5.0")]
+pub fn pyears(data: &SurvData<'_>, dims: &[Dimension<'_>], opts: &PyearsOptions) -> Result<Pyears> {
+    estimate(data, dims, opts)
 }
 
 /// The checked data and dimensions of a table.
@@ -608,10 +619,6 @@ fn length_error(what: &'static str, got: usize, rows: usize) -> Error {
     })
 }
 
-/// The person-time table under the name of the method, as the crate's entry points are
-/// named; [`pyears`] is the same function.
-pub use self::pyears as estimate;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -643,7 +650,7 @@ mod tests {
                 cuts: &[1990.0, 2000.0, 2010.0],
             },
         ];
-        let table = pyears(&data, &dims, &opts()).unwrap();
+        let table = estimate(&data, &dims, &opts()).unwrap();
         assert_eq!(table.n, [1, 0, 0, 1]);
         assert!((table.person_time[0] - 1.9).abs() < 1e-12);
         assert!((table.person_time[3] - 1.1).abs() < 1e-12);
@@ -661,7 +668,7 @@ mod tests {
         }];
         // 0.3 - 0.1 is below 0.2 by rounding, though the follow-up only
         // reaches the cut at its end.
-        let table = pyears(&data, &dims, &opts()).unwrap();
+        let table = estimate(&data, &dims, &opts()).unwrap();
         assert_eq!(table.events, [1.0, 0.0]);
         assert_eq!(table.n, [1, 0]);
     }
@@ -676,7 +683,7 @@ mod tests {
             origin: &origin,
             cuts: &[0.0, 5.0],
         }];
-        let table = pyears(&data, &dims, &opts()).unwrap();
+        let table = estimate(&data, &dims, &opts()).unwrap();
         // Row 0 is off the table for 2, in for 5 and off again for 3, and its
         // event is off the table. Row 1 is in for 4 and has its event there.
         assert_eq!(table.person_time, [9.0]);
@@ -694,7 +701,7 @@ mod tests {
             .weight(&weight)
             .build()
             .unwrap();
-        let table = pyears(&data, &[], &opts()).unwrap();
+        let table = estimate(&data, &[], &opts()).unwrap();
         assert_eq!(
             (table.person_time[0], table.n[0], table.events[0]),
             (2.0, 1, 1.0)
@@ -710,12 +717,12 @@ mod tests {
             .n_codes(2)
             .build()
             .unwrap();
-        assert!(pyears(&data, &[], &opts()).is_err());
+        assert!(estimate(&data, &[], &opts()).is_err());
         let two = PyearsOptions {
             cause: Some(2),
             ..opts()
         };
-        assert_eq!(pyears(&data, &[], &two).unwrap().events, [1.0]);
+        assert_eq!(estimate(&data, &[], &two).unwrap().events, [1.0]);
     }
 
     #[test]
@@ -752,13 +759,13 @@ mod tests {
                 cuts: &[2.0, 1.0],
             },
         ] {
-            assert!(pyears(&data, &[dim], &opts()).is_err(), "{dim:?}");
+            assert!(estimate(&data, &[dim], &opts()).is_err(), "{dim:?}");
         }
         let bad_scale = PyearsOptions {
             scale: 0.0,
             ..opts()
         };
-        assert!(pyears(&data, &[], &bad_scale).is_err());
+        assert!(estimate(&data, &[], &bad_scale).is_err());
     }
 
     #[test]

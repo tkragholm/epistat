@@ -464,14 +464,16 @@ impl Tmerge {
     }
 
     /// The start of each output row, under its name in 0.3.
-    #[deprecated(since = "0.4.0", note = "use `start`")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.4.0", note = "use `start`; removed in 0.5.0")]
     #[must_use]
     pub fn tstart(&self) -> &[f64] {
         &self.tstart
     }
 
     /// The stop of each output row, under its name in 0.3.
-    #[deprecated(since = "0.4.0", note = "use `stop`")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.4.0", note = "use `stop`; removed in 0.5.0")]
     #[must_use]
     pub fn tstop(&self) -> &[f64] {
         &self.tstop

@@ -11,9 +11,7 @@ use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
 use epistat_survival::cox::{self, CoxOptions, Ties};
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, StandardiseOptions, standardise_cox,
-};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
 
 fn sim(n: usize) -> (Vec<f64>, Vec<i32>, Mat<f64>) {
     let mut rng = Stream::seeded(3);
@@ -42,7 +40,7 @@ fn refused_input_and_undefined_times() {
     let fit = cox::fit(&data, x.as_ref(), &options).unwrap();
     let level = ExposureLevel::single(Counterfactual::Columns(&SET));
     let run = |levels: &[ExposureLevel<'_>], times: &[f64], opts: &StandardiseOptions| {
-        standardise_cox(&data, x.as_ref(), &fit, &options, levels, times, opts)
+        epistat_survival::standardise::cox(&data, x.as_ref(), &fit, &options, levels, times, opts)
     };
     let plain = StandardiseOptions::default();
     assert!(run(&[], &[1.0], &plain).is_err());
@@ -110,7 +108,7 @@ fn case_weights_act_as_repeated_rows() {
     let times = [1.0, 3.0, 6.0];
     let est = |data: &SurvData<'_>, design: &Mat<f64>| {
         let fit = cox::fit(data, design.as_ref(), &options).unwrap();
-        standardise_cox(
+        epistat_survival::standardise::cox(
             data,
             design.as_ref(),
             &fit,
@@ -134,7 +132,7 @@ fn case_weights_act_as_repeated_rows() {
     }
     // The standard error is defined for case weights.
     let fitted = cox::fit(&weighted, x.as_ref(), &options).unwrap();
-    let out = standardise_cox(
+    let out = epistat_survival::standardise::cox(
         &weighted,
         x.as_ref(),
         &fitted,

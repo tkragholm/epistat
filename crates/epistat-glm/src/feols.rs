@@ -109,6 +109,8 @@ const ALIAS_TOLERANCE: f64 = 1e-7;
 pub struct Feols {
     /// The controls of the demeaning.
     pub absorb: Absorb,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 /// A linear fit with absorbed fixed effects.

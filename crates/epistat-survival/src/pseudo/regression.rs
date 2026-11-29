@@ -110,7 +110,11 @@ fn admits(link: Link, mu: f64) -> Option<bool> {
 }
 
 /// The covariance of a regression on pseudo-values, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `epistat_glm::robust::SandwichType`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use `epistat_glm::robust::SandwichType`; removed in 0.5.0"
+)]
 pub type Covariance = SandwichType;
 
 /// What [`fit`] does besides the data.
@@ -119,11 +123,11 @@ pub struct PseudoRegressionOptions {
     /// The link: identity, log, logit or complementary log-log, as
     /// `eventglm`'s `link`. It has no default.
     pub link: Link,
-    /// The sandwich: [`SandwichType::Hc0`], Liang and Zeger's with no
+    /// The sandwich: [`SandwichType::Unadjusted`], Liang and Zeger's with no
     /// small-sample correction, the one of `geese`, or [`SandwichType::Hc3`],
     /// each score divided by one less the leverage of its observation, as
     /// `sandwich::vcovHC(type = "HC3")`, which needs one observation in each
-    /// cluster. The default is `Hc0`.
+    /// cluster. The default is `Unadjusted`.
     pub covariance: SandwichType,
     /// A step of Fisher scoring smaller than this, relative to the larger of 1
     /// and the largest coefficient, ends the iteration.
@@ -144,7 +148,7 @@ impl PseudoRegressionOptions {
     pub const fn new(link: Link) -> Self {
         Self {
             link,
-            covariance: SandwichType::Hc0,
+            covariance: SandwichType::Unadjusted,
             tolerance: 1e-8,
             max_iterations: 25,
             start: None,
@@ -266,11 +270,16 @@ pub struct PseudoRegression {
 }
 
 /// The options of [`fit`], under their name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `PseudoRegressionOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `PseudoRegressionOptions`; removed in 0.5.0"
+)]
 pub type GeeOptions = PseudoRegressionOptions;
 
 /// The result of [`fit`], under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `PseudoRegression`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `PseudoRegression`; removed in 0.5.0")]
 pub type GeeFit = PseudoRegression;
 
 impl PseudoRegression {
@@ -286,7 +295,8 @@ impl PseudoRegression {
     }
 
     /// The standard errors, under their name in 0.3.
-    #[deprecated(since = "0.4.0", note = "use `se`")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.4.0", note = "use `se`; removed in 0.5.0")]
     #[must_use]
     pub fn standard_errors(&self) -> Vec<f64> {
         self.se()
@@ -380,7 +390,10 @@ fn fit_parts(
             format!("link: {link:?}; the regression takes identity, log, logit and cloglog"),
         ));
     }
-    if !matches!(opts.covariance, SandwichType::Hc0 | SandwichType::Hc3) {
+    if !matches!(
+        opts.covariance,
+        SandwichType::Unadjusted | SandwichType::Hc3
+    ) {
         return Err(Error::unsupported(
             "covariance",
             format!(

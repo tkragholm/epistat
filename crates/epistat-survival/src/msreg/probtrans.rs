@@ -131,7 +131,8 @@ impl ProbTrans {
     }
 
     /// The standard error, under its name in 0.3.
-    #[deprecated(since = "0.4.0", note = "use `se_of`")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.4.0", note = "use `se_of`; removed in 0.5.0")]
     #[must_use]
     pub fn std_err_of(&self, t: usize, from: usize, to: usize) -> Option<f64> {
         self.se_of(t, from, to)

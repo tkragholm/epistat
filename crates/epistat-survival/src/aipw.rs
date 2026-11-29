@@ -148,7 +148,7 @@ use epistat_core::Covariance;
 use epistat_core::InputError;
 use epistat_core::Level;
 use epistat_glm::{Family, Glm, Link};
-use epistat_inference::{ClusterRule, Influence};
+use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::MatRef;
 use epistat_stats::weighted::ProbabilityBounds;
 use rayon::prelude::*;
@@ -278,10 +278,10 @@ pub struct AipwSurv {
     pub times: Vec<f64>,
     /// The influence function of the risks per person, `phi - est`: column
     /// `l * times.len() + s` is level `l` at `times[s]`, keyed by the rows of
-    /// the data ([`Influence::over_rows`]), so it is clustered by position or
-    /// by `Clusters::per_row`, not by unit codes. Its rule is that of the standard errors, without a
-    /// small-sample factor, so the variance of the two columns of a time is
-    /// the covariance in `risks`.
+    /// the data ([`Keys::Rows`]), so it is clustered by position or by
+    /// `Clusters::per_row`, not by unit codes. Its rule is that of the standard
+    /// errors, without a small-sample factor, so the variance of the two
+    /// columns of a time is the covariance in `risks`.
     pub influence: Influence,
     /// The number of propensities set to a limit of the truncation.
     pub n_trimmed: usize,
@@ -1238,7 +1238,13 @@ impl Model {
                 })
             })
             .collect::<Result<_>>()?;
-        let influence = Influence::over_rows(values, rows, 2 * k, ClusterRule::NoSmallSample)?;
+        let influence = Influence::from_values(
+            values,
+            Keys::Rows(rows),
+            2 * k,
+            InfluenceScale::PerUnit,
+            ClusterRule::NoSmallSample,
+        )?;
         // The covariance of the two levels at each time from a two-column
         // influence function of that time: the variance of all `2k` columns at
         // once would form a `2k` by `2k` matrix, `k` times the work.

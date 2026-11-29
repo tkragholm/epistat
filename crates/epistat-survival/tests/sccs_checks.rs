@@ -5,9 +5,7 @@
 
 use epistat_linalg::Mat;
 use epistat_survival::Level;
-use epistat_survival::sccs::{
-    ExposureSeries, PieceSpec, SccsData, SccsOptions, WindowSpec, build_pieces, fit,
-};
+use epistat_survival::sccs::{ExposureSeries, PieceSpec, SccsData, SccsOptions, WindowSpec, fit};
 
 fn one_person<'a>(
     events: &'a [f64],
@@ -37,7 +35,7 @@ const W: WindowSpec = WindowSpec {
 
 #[test]
 fn a_window_cut_by_the_end_of_observation_is_shorter() {
-    let p = build_pieces(&one_person(&[5.0], &[95.0], &[W], &[])).unwrap();
+    let p = epistat_survival::sccs::build(&one_person(&[5.0], &[95.0], &[W], &[])).unwrap();
     assert_eq!(p.start, vec![0.0, 95.0]);
     assert_eq!(p.end, vec![95.0, 100.0]);
     assert_eq!(p.window, vec![vec![None, Some(0)]]);
@@ -45,18 +43,19 @@ fn a_window_cut_by_the_end_of_observation_is_shorter() {
 
 #[test]
 fn an_exposure_before_observation_gives_the_rest_of_its_window() {
-    let p = build_pieces(&one_person(&[5.0], &[-4.0], &[W], &[])).unwrap();
+    let p = epistat_survival::sccs::build(&one_person(&[5.0], &[-4.0], &[W], &[])).unwrap();
     assert_eq!(p.start, vec![0.0, 6.0]);
     assert_eq!(p.window, vec![vec![Some(0), None]]);
     // An exposure whose window ends before observation starts adds no cut.
-    let q = build_pieces(&one_person(&[5.0], &[-40.0], &[W], &[])).unwrap();
+    let q = epistat_survival::sccs::build(&one_person(&[5.0], &[-40.0], &[W], &[])).unwrap();
     assert_eq!(q.start, vec![0.0]);
     assert_eq!(q.window, vec![vec![None]]);
 }
 
 #[test]
 fn an_event_on_a_boundary_belongs_to_the_piece_that_starts_there() {
-    let p = build_pieces(&one_person(&[10.0, 20.0, 0.0], &[10.0], &[W], &[20.0])).unwrap();
+    let p = epistat_survival::sccs::build(&one_person(&[10.0, 20.0, 0.0], &[10.0], &[W], &[20.0]))
+        .unwrap();
     assert_eq!(p.start, vec![0.0, 10.0, 20.0]);
     assert_eq!(p.events, vec![1.0, 1.0, 1.0]);
     assert_eq!(p.age_band, vec![0, 0, 1]);
@@ -74,7 +73,8 @@ fn the_latest_exposure_date_takes_an_overlapping_piece() {
     };
     // Doses on 20 and 40: days 35 to 39 are in the pre window of the second
     // dose and in the late window of the first, and take the second's.
-    let p = build_pieces(&one_person(&[], &[20.0, 40.0], &[pre, after], &[])).unwrap();
+    let p =
+        epistat_survival::sccs::build(&one_person(&[], &[20.0, 40.0], &[pre, after], &[])).unwrap();
     let at = |t: f64| {
         let i = p.start.iter().rposition(|&s| s <= t).unwrap();
         p.window[0][i]
@@ -87,7 +87,7 @@ fn the_latest_exposure_date_takes_an_overlapping_piece() {
 
 #[test]
 fn input_that_is_not_usable_is_refused() {
-    let bad = |spec: PieceSpec<'_>| assert!(build_pieces(&spec).is_err());
+    let bad = |spec: PieceSpec<'_>| assert!(epistat_survival::sccs::build(&spec).is_err());
     bad(one_person(&[100.0], &[], &[], &[]));
     bad(one_person(&[-1.0], &[], &[], &[]));
     bad(one_person(&[f64::NAN], &[], &[], &[]));
@@ -266,7 +266,7 @@ fn two_exposure_series_have_their_own_windows_and_columns() {
         exposures: &series,
         ..PieceSpec::default()
     };
-    let p = build_pieces(&spec).unwrap();
+    let p = epistat_survival::sccs::build(&spec).unwrap();
     assert_eq!(p.start, vec![0.0, 20.0, 25.0, 30.0, 55.0, 65.0, 0.0]);
     assert_eq!(
         p.window,
@@ -302,7 +302,7 @@ fn two_exposure_series_have_their_own_windows_and_columns() {
 fn calendar_input_that_is_not_usable_is_refused() {
     use epistat_survival::sccs::{Calendar, SeasonStart};
     let with = |calendar: Calendar<'_>| {
-        build_pieces(&PieceSpec {
+        epistat_survival::sccs::build(&PieceSpec {
             start: &[0.0],
             end: &[400.0],
             event_offsets: &[0, 0],

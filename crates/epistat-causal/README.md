@@ -1,5 +1,28 @@
 # epistat-causal
 
+```rust
+use epistat_causal::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // An outcome, a treatment and the predictions of the two models, here
+    // given; aipw::aipw_glm fits logistic models instead.
+    let outcome = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+    let treatment = [true, false, true, false, true, false, false, true];
+    let input = AipwInput {
+        outcome: &outcome,
+        treatment: &treatment,
+        mu1: &[0.7; 8],
+        mu0: &[0.4; 8],
+        propensity: &[0.5; 8],
+        weight: None,
+        cluster: None,
+    };
+    let fit = aipw::aipw(&input, &AipwOptions::default())?;
+    println!("risk difference {}", fit.contrast.difference);
+    Ok(())
+}
+```
+
 Causal effect estimators for cohort data.
 
 - Augmented inverse probability weighting (AIPW) for binary and continuous

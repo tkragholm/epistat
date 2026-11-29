@@ -1,4 +1,4 @@
-use super::{Policy, Transition, survcheck};
+use super::{Policy, Transition};
 use crate::surv::SurvData;
 
 fn rows(flag: &super::Flagged) -> Vec<u32> {
@@ -8,7 +8,7 @@ fn rows(flag: &super::Flagged) -> Vec<u32> {
 #[test]
 fn it_needs_an_id() {
     let data = SurvData::builder(&[1.0], &[1]).build().unwrap();
-    let message = survcheck(&data).unwrap_err().to_string();
+    let message = super::check(&data).unwrap_err().to_string();
     assert!(message.contains("id column"), "{message}");
 }
 
@@ -24,7 +24,7 @@ fn clean_follow_up_has_no_flags_and_chains_the_state() {
         .istate(&istate)
         .build()
         .unwrap();
-    let check = survcheck(&data).unwrap();
+    let check = super::check(&data).unwrap();
     assert!(check.is_clean());
     assert_eq!(check.istate, [1, 2, 1]);
     assert_eq!(
@@ -69,7 +69,7 @@ fn each_flag_is_found_on_its_own_row_in_input_order() {
         .istate(&istate)
         .build()
         .unwrap();
-    let check = survcheck(&data).unwrap();
+    let check = super::check(&data).unwrap();
     assert_eq!(rows(&check.gap), [5]);
     assert_eq!(rows(&check.teleport), [2]);
     assert_eq!(rows(&check.jump), [0]);
@@ -87,7 +87,7 @@ fn without_istate_a_start_column_gives_no_jumps_or_teleports() {
         .id(&id)
         .build()
         .unwrap();
-    let check = survcheck(&data).unwrap();
+    let check = super::check(&data).unwrap();
     // Order by stop: (0,3], (5,8], (4,9]. The third starts before 8.
     assert_eq!(rows(&check.gap), [1]);
     assert_eq!(rows(&check.overlap), [2]);
@@ -99,7 +99,7 @@ fn without_istate_a_start_column_gives_no_jumps_or_teleports() {
 fn right_censored_rows_of_one_id_overlap_from_time_zero() {
     let (stop, status, id) = ([4.0, 9.0], [1, 0], [3, 3]);
     let data = SurvData::builder(&stop, &status).id(&id).build().unwrap();
-    let check = survcheck(&data).unwrap();
+    let check = super::check(&data).unwrap();
     assert_eq!(rows(&check.overlap), [1]);
     assert_eq!(check.teleport.count(), 0);
     assert_eq!(check.istate, [0, 1]);
@@ -115,7 +115,7 @@ fn right_censored_rows_after_an_event_overlap_rather_than_teleport() {
         .id(&id)
         .build()
         .unwrap();
-    let check = survcheck(&data).unwrap();
+    let check = super::check(&data).unwrap();
     assert_eq!(rows(&check.overlap), [1]);
     assert_eq!(check.teleport.count(), 0);
 }
@@ -128,7 +128,7 @@ fn the_row_order_of_equal_keys_is_the_input_order() {
         .id(&id)
         .build()
         .unwrap();
-    assert_eq!(rows(&survcheck(&data).unwrap().overlap), [1]);
+    assert_eq!(rows(&super::check(&data).unwrap().overlap), [1]);
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn policy_follows_the_number_of_codes_and_names_the_first_row() {
         .build()
         .unwrap();
     assert_eq!(Policy::for_data(&binary), Policy::Report);
-    let check = survcheck(&binary).unwrap();
+    let check = super::check(&binary).unwrap();
     assert_eq!(check.overlap.count(), 1);
     check.enforce(Policy::for_data(&binary)).unwrap();
 
@@ -151,7 +151,7 @@ fn policy_follows_the_number_of_codes_and_names_the_first_row() {
         .build()
         .unwrap();
     assert_eq!(Policy::for_data(&multi), Policy::Strict);
-    let message = survcheck(&multi)
+    let message = super::check(&multi)
         .unwrap()
         .enforce(Policy::Strict)
         .unwrap_err()
@@ -171,7 +171,7 @@ fn gaps_alone_are_allowed_under_the_strict_policy() {
         .id(&id)
         .build()
         .unwrap();
-    let check = survcheck(&data).unwrap();
+    let check = super::check(&data).unwrap();
     assert_eq!(check.gap.count(), 1);
     check.enforce(Policy::Strict).unwrap();
 }
@@ -188,7 +188,7 @@ fn the_sparse_table_agrees_with_the_dense_one() {
             .istate(&istate)
             .build()
             .unwrap();
-        survcheck(&data).unwrap().transitions
+        super::check(&data).unwrap().transitions
     };
     assert_eq!(build(3), build(1 << 20));
 }

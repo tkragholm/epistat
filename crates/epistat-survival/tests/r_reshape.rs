@@ -3,8 +3,8 @@
 //! numbers in table order, so every output must agree exactly, bit for bit.
 
 use epistat_survival::SurvData;
-use epistat_survival::condense::{CondenseOptions, condense};
-use epistat_survival::split::{SplitOptions, split};
+use epistat_survival::condense::CondenseOptions;
+use epistat_survival::split::SplitOptions;
 use epistat_survival::timefix::TimeFix;
 use epistat_survival::tmerge::{Counts, Observations, Spans, Tmerge, TmergeOptions};
 use epistat_testkit::{bits, load_json, na_f64_vec};
@@ -74,10 +74,9 @@ fn split_matches_survsplit_exactly() {
             },
             ..Default::default()
         };
-        let got = builder
-            .build()
-            .map_err(|e| e.to_string())
-            .and_then(|data| split(&data, &case.cut, &options).map_err(|e| e.to_string()));
+        let got = builder.build().map_err(|e| e.to_string()).and_then(|data| {
+            epistat_survival::split::expand(&data, &case.cut, &options).map_err(|e| e.to_string())
+        });
         if case.error.is_some() {
             assert!(got.is_err(), "{}: R refuses, this accepts", case.name);
             continue;
@@ -326,7 +325,7 @@ fn condense_matches_survcondense_exactly() {
             .n_codes(1)
             .build()
             .unwrap();
-        let got = condense(
+        let got = epistat_survival::condense::apply(
             &data,
             &key,
             &CondenseOptions {

@@ -90,8 +90,6 @@
 use epistat_core::InputError;
 use epistat_linalg::Mat;
 
-use crate::survcheck::survcheck;
-
 use super::censoring::CensoringKm;
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
@@ -270,7 +268,7 @@ fn counting(
             "rttright is for one starting state: the data has an istate column",
         ));
     }
-    let check = survcheck(data)?;
+    let check = crate::survcheck::check(data)?;
     check.enforce(crate::survcheck::Policy::Strict)?;
     if !check.gap.rows.is_empty() {
         return Err(Error::order(format!(

@@ -178,7 +178,8 @@ pub enum YatesTest {
 }
 
 /// `YatesTest`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `YatesTest`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `YatesTest`; removed in 0.5.0")]
 pub type Test = YatesTest;
 
 /// The options of [`yates`].

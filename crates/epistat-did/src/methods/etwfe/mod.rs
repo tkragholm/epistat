@@ -879,6 +879,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
     )?;
     let fit = Feols {
         absorb: options.absorb,
+        ..Feols::default()
     }
     .fit_owned(x, panel.outcome(), &fe)?;
     let ways = [panel.clusters().unwrap_or(panel.panel_unit()?)];

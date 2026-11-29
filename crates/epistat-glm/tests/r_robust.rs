@@ -2,7 +2,7 @@
 //! `sandwich::vcovHC` and `vcovCL` (sandwich 3.1.3).
 
 use epistat_core::Covariance;
-use epistat_glm::{Family, Glm, Link, RiskScale, SandwichType, risk_regression, robust_covariance};
+use epistat_glm::{Family, Glm, Link, RiskScale, SandwichType, risk_regression};
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 use epistat_testkit::{assert_same_on_threads, load_json};
@@ -105,7 +105,15 @@ fn modified_poisson_matches_sandwich() {
         // about 1e-14 of the largest entry; 1e-12 allows for the conditioning of
         // the bread.
         let bound = 1e-12;
-        let none = |kind| robust_covariance(&model, &fit, x.as_ref(), &case.y, None, kind).unwrap();
+        let data = glm_data(
+            x.as_ref(),
+            &case.y,
+            case.weights.as_deref(),
+            case.offset.as_deref(),
+            None,
+        )
+        .unwrap();
+        let none = |kind| fit.sandwich(&data, None, kind).unwrap();
         for (kind, want, label) in [
             (SandwichType::Unadjusted, &case.hc0, "hc0"),
             (SandwichType::Hc1, &case.hc1, "hc1"),
@@ -128,9 +136,7 @@ fn modified_poisson_matches_sandwich() {
                     "cluster hc0",
                 ),
             ] {
-                let got =
-                    robust_covariance(&model, &fit, x.as_ref(), &case.y, Some(clusters), kind)
-                        .unwrap();
+                let got = fit.sandwich(&data, Some(clusters), kind).unwrap();
                 let d = worst(&got, want, &format!("{} {label}", case.name));
                 assert!(d <= bound, "{} {label}: {d:e}", case.name);
                 overall = overall.max(d);
@@ -173,17 +179,12 @@ fn risk_regression_is_modified_poisson_with_its_diagnostics() {
     assert!(bad.is_err());
     // HC3 is not defined with clusters.
     let model = Glm::new(Family::Poisson, Link::Log);
-    let plain = model.fit5(x.as_ref(), &case.y, None, None, None).unwrap();
+    let data = glm_data(x.as_ref(), &case.y, None, None, None).unwrap();
+    let plain = model.fit(&data).unwrap();
     assert!(
-        robust_covariance(
-            &model,
-            &plain,
-            x.as_ref(),
-            &case.y,
-            Some(&clusters),
-            SandwichType::Hc3
-        )
-        .is_err()
+        plain
+            .sandwich(&data, Some(&clusters), SandwichType::Hc3)
+            .is_err()
     );
 }
 

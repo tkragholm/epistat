@@ -115,7 +115,11 @@ impl PseudoIpcwOptions {
 }
 
 /// `PseudoIpcwOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `PseudoIpcwOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `PseudoIpcwOptions`; removed in 0.5.0"
+)]
 pub type IpcwOptions = PseudoIpcwOptions;
 
 /// The pseudo-observations of every row of `data` at `times`, by inverse
@@ -125,7 +129,7 @@ pub type IpcwOptions = PseudoIpcwOptions;
 /// Every row is a subject, so the data have no delayed entry, case weights,
 /// strata, clusters or ids. `censoring` has one row per row of `data` and may
 /// have no column, which models the censoring without covariates. The result is
-/// in the form of [`pseudo`](super::pseudo()) with one group, and
+/// in the form of [`pseudo`](super::estimate()) with one group, and
 /// [`Pseudo::subject`] the row numbers. See [inverse probability of censoring
 /// weighting](crate::pseudo#inverse-probability-of-censoring-weighting).
 ///

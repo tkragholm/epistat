@@ -69,21 +69,27 @@ fn a_harmful_exposure_gives_a_positive_fraction_and_a_protective_one_a_negative(
 }
 
 #[test]
+#[expect(
+    deprecated,
+    reason = "only the slice weights admit a column of zeros, which CaseWeights refuses"
+)]
 fn nobody_exposed_gives_zero_and_no_events_gives_nothing() {
     let (x, _, y) = data(false);
     let fit = fitted(&x, &y);
     let same = run(&fit, &x, &x, &y, None, None, &AfOptions::default()).unwrap();
     assert!(same.af.unwrap().estimate.abs() < 1e-12);
     let zeros = vec![0.0; y.len()];
-    let none_fit = Glm::new(Family::Binomial, Link::Logit)
-        .fit5(x.as_ref(), &y, Some(&zeros), None, None)
+    let zero_data = epistat_glm::GlmData::builder(x.as_ref(), &y)
+        .weights(&zeros)
+        .build()
         .unwrap();
-    let a = run(
+    let none_fit = Glm::new(Family::Binomial, Link::Logit)
+        .fit(&zero_data)
+        .unwrap();
+    let a = attributable_logistic(
         &none_fit,
-        &x,
-        &x,
-        &y,
-        Some(&zeros),
+        &zero_data,
+        x.as_ref(),
         None,
         &AfOptions::default(),
     )

@@ -12,9 +12,7 @@
 //! that file.
 
 use epistat_rng::Stream;
-use epistat_survival::sccs::{
-    ExposureSeries, PieceSpec, SccsOptions, WindowSpec, build_pieces, fit,
-};
+use epistat_survival::sccs::{ExposureSeries, PieceSpec, SccsOptions, WindowSpec, fit};
 use epistat_testkit::{Fingerprint, absent_all};
 
 /// `(name, length, digest)` of each recorded field.
@@ -107,7 +105,7 @@ fn sccs_bits_are_recorded() {
         age_cuts: &[150.0, 300.0, 450.0],
         calendar: None,
     };
-    let pieces = build_pieces(&spec).unwrap();
+    let pieces = epistat_survival::sccs::build(&spec).unwrap();
     check("pieces/start", &pieces.start);
     check("pieces/end", &pieces.end);
     check("pieces/events", &pieces.events);

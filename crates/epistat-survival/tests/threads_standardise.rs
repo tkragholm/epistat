@@ -15,7 +15,6 @@ use epistat_survival::absrisk::{CauseSpecificCox, CscOptions};
 use epistat_survival::cox::{self, CoxOptions};
 use epistat_survival::standardise::{
     Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions, Standardised,
-    standardise_cause_specific, standardise_cox,
 };
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -75,7 +74,7 @@ fn standardised_risks_are_the_same_on_every_pool() {
             ExposureLevel::single(Counterfactual::Columns(&one)),
             ExposureLevel::single(Counterfactual::Columns(&two)),
         ];
-        let out = standardise_cox(
+        let out = epistat_survival::standardise::cox(
             &data,
             x.as_ref(),
             &fit,
@@ -107,7 +106,7 @@ fn standardised_risks_are_the_same_on_every_pool() {
                     designs: vec![Counterfactual::Columns(&two), Counterfactual::Columns(&two)],
                 },
             ];
-            let out = standardise_cause_specific(
+            let out = epistat_survival::standardise::cause_specific(
                 &data,
                 &designs,
                 model.fits(),

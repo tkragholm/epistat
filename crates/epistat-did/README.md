@@ -1,5 +1,32 @@
 # epistat-did
 
+```rust
+use epistat_did::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Twenty units over four periods: ten first treated in period 3, whose
+    // outcome rises by 2 from then on, and ten never treated.
+    let (mut unit, mut period, mut cohort, mut y) = (vec![], vec![], vec![], vec![]);
+    for u in 0..20_u32 {
+        for t in 1..=4_i64 {
+            unit.push(u);
+            period.push(t);
+            cohort.push((u < 10).then_some(3));
+            let effect = if u < 10 && t >= 3 { 2.0 } else { 0.0 };
+            y.push(f64::from(u % 4) + 0.5 * t as f64 + effect);
+        }
+    }
+    let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
+    let fit = att_gt::estimate(&panel, &AttGtOptions::default())?;
+    let dynamic = fit.aggregate(&AggteOptions {
+        aggregation: AggteType::Dynamic,
+        ..AggteOptions::default()
+    })?;
+    println!("{:?}", dynamic.overall);
+    Ok(())
+}
+```
+
 Difference-in-differences. Group-time average treatment effects ATT(g,t) for
 staggered adoption (Callaway and Sant'Anna), by outcome regression, inverse
 probability weighting or the doubly robust estimator, on panels and repeated

@@ -33,7 +33,7 @@
 )]
 
 use epistat_linalg::Mat;
-use epistat_survival::clogit::{ClogitOptions, MatchedSets, clogit};
+use epistat_survival::clogit::{ClogitOptions, MatchedSets};
 use epistat_survival::crossover::{
     EventStrata, Observation, Referent, StratumUnit, Windows, build_windows,
     build_windows_in_strata,
@@ -172,7 +172,7 @@ fn fit_series(c: &Casecross, referent: Referent) -> (f64, f64, usize) {
     )
     .unwrap();
     let x = Mat::from_fn(w.len(), 1, |i, _| c.x[(w.start[i] + 1 - c.first) as usize]);
-    let f = clogit(
+    let f = epistat_survival::clogit::fit(
         &MatchedSets::new(&w.is_case, &w.set),
         x.as_ref(),
         &ClogitOptions::default(),

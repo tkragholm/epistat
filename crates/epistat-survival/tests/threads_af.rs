@@ -7,9 +7,7 @@ use epistat_rng::Stream;
 use epistat_survival::SurvData;
 use epistat_survival::cox::{CoxOptions, Ties, fit};
 use epistat_survival::standardise::attributable::af_from_standardised;
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, StandardiseOptions, standardise_cox,
-};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
 use epistat_testkit::{POOLS, absent_all, assert_same_on_pools};
 
 #[test]
@@ -41,7 +39,7 @@ fn the_attributable_fraction_function_does_not_depend_on_the_number_of_threads()
     let model = fit(&data, x.as_ref(), &options).unwrap();
     let times = [1.0, 2.0, 4.0, 8.0];
     assert_same_on_pools(&POOLS, || {
-        let s = standardise_cox(
+        let s = epistat_survival::standardise::cox(
             &data,
             x.as_ref(),
             &model,

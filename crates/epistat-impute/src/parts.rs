@@ -66,6 +66,7 @@
 
 use std::ops::Range;
 
+use epistat_core::CaseWeights;
 use epistat_glm::{Family, Glm, GlmData, Link, Multinom, MultinomData};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::design::{independent_columns, select_columns};
@@ -425,7 +426,9 @@ pub fn logistic_fit(
     weights: &[f64],
     column: usize,
 ) -> Result<LogisticFit> {
-    let data = GlmData::builder(x, y).weights(weights).build()?;
+    let data = GlmData::builder(x, y)
+        .case_weights(CaseWeights::new(weights).map_err(epistat_glm::Error::from)?)
+        .build()?;
     let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
     if !fit.converged {
         return Err(Error::NotConverged { column });
@@ -481,8 +484,9 @@ pub fn multinomial_fit(
     let active = independent_columns(x, weights, None, 1e-8)
         .map_err(|e| Error::Glm(epistat_glm::Error::Design(e)))?;
     let reduced = select_columns(x, &active);
+    let weights = CaseWeights::new(weights).map_err(|e| Error::Multinom(e.into()))?;
     let data = MultinomData::builder(reduced.as_ref(), y, classes)
-        .weights(weights)
+        .case_weights(weights)
         .build()
         .map_err(Error::Multinom)?;
     let fit = Multinom::default().fit(&data).map_err(Error::Multinom)?;

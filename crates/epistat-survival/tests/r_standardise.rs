@@ -37,7 +37,6 @@ use epistat_survival::absrisk::CscOptions;
 use epistat_survival::cox::{self, CoxModelFit, CoxOptions, Ties};
 use epistat_survival::standardise::{
     Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions, Standardised,
-    standardise_cause_specific, standardise_cox,
 };
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -216,7 +215,7 @@ fn run_case(
             ties,
             ..CoxOptions::default()
         };
-        standardise_cox(
+        epistat_survival::standardise::cox(
             &data,
             refs[0],
             &fits[0],
@@ -227,7 +226,7 @@ fn run_case(
         )
         .unwrap()
     } else {
-        standardise_cause_specific(
+        epistat_survival::standardise::cause_specific(
             &data,
             &refs,
             &fits,
@@ -481,7 +480,7 @@ fn stdreg_check(reference: &StdReg, case: &Case, b_se: f64) {
         ExposureLevel::single(Counterfactual::Columns(&set0)),
         ExposureLevel::single(Counterfactual::Columns(&set1)),
     ];
-    let out = standardise_cox(
+    let out = epistat_survival::standardise::cox(
         &data,
         design.as_ref(),
         &fit,

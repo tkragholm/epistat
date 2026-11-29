@@ -103,6 +103,8 @@ impl Default for BasisSpec {
 /// The powers of a polynomial without its constant.
 struct WithoutConstant(Polynomial);
 
+impl epistat_linalg::basis::sealed::Sealed for WithoutConstant {}
+
 impl Basis for WithoutConstant {
     fn len(&self) -> usize {
         self.0.degree

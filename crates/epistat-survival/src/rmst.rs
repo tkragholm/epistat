@@ -134,7 +134,7 @@ pub enum Tau {
     Largest,
 }
 
-/// What [`rmst2`] does besides the data.
+/// What [`estimate`] does besides the data.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RmstOptions {
     /// The horizon. It has no default.
@@ -209,7 +209,8 @@ pub struct RmstContrast {
 }
 
 /// `RmstContrast`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `RmstContrast`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `RmstContrast`; removed in 0.5.0")]
 pub type Contrast = RmstContrast;
 
 /// The restricted means of two groups and their contrasts.
@@ -251,7 +252,7 @@ pub struct Rmst2 {
 /// or no row of positive weight, or an arm has no row used, the tie rule fails (see
 /// [`SurvData::with_timefix`]), or the horizon is not finite, is before the
 /// origin of the curves or is above the largest the data determine.
-pub fn rmst2(data: &SurvData<'_>, arm: &[u32], opts: &RmstOptions) -> Result<Rmst2> {
+pub fn estimate(data: &SurvData<'_>, arm: &[u32], opts: &RmstOptions) -> Result<Rmst2> {
     let data = &with_arm(data, arm)?;
     let (curve0, curve1, tau, tau_largest) = horizon(data, opts)?;
     let (curve0, curve1) = (&curve0, &curve1);
@@ -296,6 +297,13 @@ pub fn rmst2(data: &SurvData<'_>, arm: &[u32], opts: &RmstOptions) -> Result<Rms
         n_rows: data.n_rows(),
         n_used: data.n_used(),
     })
+}
+
+/// The 0.3 name of [`estimate`].
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use rmst::estimate; removed in 0.5.0")]
+pub fn rmst2(data: &SurvData<'_>, arm: &[u32], opts: &RmstOptions) -> Result<Rmst2> {
+    estimate(data, arm, opts)
 }
 
 /// The data with `arm` as its groups, checked to have two levels.
@@ -492,7 +500,7 @@ pub fn rmst2_adjusted(
 ///
 /// # Errors
 ///
-/// An input error as for [`rmst2`], and when the data have case weights or
+/// An input error as for [`estimate`], and when the data have case weights or
 /// delayed entry, `covariates` has the wrong number of rows or a value that is
 /// not finite, the design is rank deficient, or the fit does not converge.
 pub fn rmst2_regression(
@@ -689,7 +697,3 @@ pub fn rmst2_regression(
         n_rows: n,
     })
 }
-
-/// The restricted means of two arms under the name of the method, as the crate's entry points are
-/// named; [`rmst2`] is the same function.
-pub use self::rmst2 as estimate;
