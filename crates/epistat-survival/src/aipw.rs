@@ -1900,12 +1900,11 @@ mod tests {
                     let phi = f64::EPSILON * 4.0 * (1.0 + (f + aug[i * 3 + t].abs()) / m.pi[i]);
                     *slot = tol * absolute_terms(&m, i, p) / m.pi[i] + phi;
                 }
-                let d_est = bound.iter().sum::<f64>() / nf;
-                let d_se = bound
-                    .iter()
-                    .map(|v| (v + d_est) * (v + d_est))
-                    .sum::<f64>()
-                    .sqrt()
+                let d_est = epistat_stats::sum::compensated(bound.iter().copied()) / nf;
+                let d_se = epistat_stats::sum::compensated(
+                    bound.iter().map(|v| (v + d_est) * (v + d_est)),
+                )
+                .sqrt()
                     / nf;
                 for l in 0..2 {
                     let idx = l * 3 + t;
