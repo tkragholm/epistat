@@ -26,6 +26,7 @@ use epistat_core::{CaseWeights, Covariance, VarianceKind};
 use epistat_glm::{Family, Fit, Glm, GlmData, Link, SandwichType};
 use epistat_inference::Clusters;
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::lanes;
 
 use crate::Error;
 use crate::matrix_ops::{center_columns, weighted_column_means};
@@ -217,14 +218,14 @@ impl Fitted {
 /// `b~` from `b`: the intercept takes `sum_j m_j b_j`.
 fn centre(beta: &[f64], means: &[f64]) -> Vec<f64> {
     let mut out = beta.to_vec();
-    out[0] += (1..beta.len()).map(|j| beta[j] * means[j]).sum::<f64>();
+    out[0] += lanes::dot(&beta[1..], &means[1..]);
     out
 }
 
 /// `b` from `b~`: the intercept gives up `sum_j m_j b~_j`.
 fn uncentre(beta: &[f64], means: &[f64]) -> Vec<f64> {
     let mut out = beta.to_vec();
-    out[0] -= (1..beta.len()).map(|j| beta[j] * means[j]).sum::<f64>();
+    out[0] -= lanes::dot(&beta[1..], &means[1..]);
     out
 }
 
@@ -235,12 +236,13 @@ fn transform(v: &[f64], means: &[f64]) -> Vec<f64> {
     // `T V` changes only the first row: row 0 less `m_k` times row `k`.
     let mut tv = v.to_vec();
     for j in 0..p {
-        tv[j] -= (1..p).map(|k| means[k] * v[k * p + j]).sum::<f64>();
+        let column: Vec<f64> = (1..p).map(|k| v[k * p + j]).collect();
+        tv[j] -= lanes::dot(&means[1..], &column);
     }
     // `(T V) T'` changes only the first column in the same way.
     let mut out = tv.clone();
     for i in 0..p {
-        out[i * p] -= (1..p).map(|k| means[k] * tv[i * p + k]).sum::<f64>();
+        out[i * p] -= lanes::dot(&means[1..], &tv[i * p + 1..(i + 1) * p]);
     }
     out
 }

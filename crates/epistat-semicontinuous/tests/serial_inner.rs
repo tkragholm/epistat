@@ -256,9 +256,9 @@ fn serial_fits_do_not_depend_on_rayon_num_threads() {
 #[test]
 fn serial_fits_match_the_recorded_bit_patterns() {
     const GOLDEN: &[(&str, u64)] = &[
-        ("two_part/robust/clustered", 0x0465_7bbd_a4d6_7ad4),
-        ("two_part/model_se", 0xbca5_528f_d8ae_af1e),
-        ("two_part/warm/no_cov", 0x53bf_6f3e_2db9_7d38),
+        ("two_part/robust/clustered", 0x5c7e_d503_bb69_d43d),
+        ("two_part/model_se", 0xd18e_6642_bf38_549d),
+        ("two_part/warm/no_cov", 0x2f41_5729_b730_0512),
         ("tweedie2/robust/clustered", 0xa83e_c48b_3762_4448),
         ("tweedie1.5/robust/clustered", 0x3df6_3a35_0529_688a),
     ];
