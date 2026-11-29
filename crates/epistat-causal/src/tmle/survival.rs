@@ -656,6 +656,9 @@ pub fn tmle_survival_glm(
     opts: &SurvivalOptions,
 ) -> Result<SurvivalTmleGlm> {
     let n = input.treatment.len();
+    if n == 0 {
+        return Err(empty("treatment"));
+    }
     check_len("time", input.time.len(), n)?;
     check_len("event", input.event.len(), n)?;
     let raw = case_weights("weight", input.weight, n)?;

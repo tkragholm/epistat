@@ -469,6 +469,9 @@ fn block(
 /// and [`Error::NotConverged`] for a model that does not converge.
 pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Result<Aipw> {
     let n = input.treatment.len();
+    if n == 0 {
+        return Err(empty("treatment"));
+    }
     check_estimand(opts.estimand)?;
     check_len("outcome", input.outcome.len(), n)?;
     check_design("outcome_design", input.outcome_design, n)?;

@@ -14,6 +14,7 @@ First release of `epistat-causal`: augmented inverse probability weighting, targ
 - `Error` with `Classify` and stable `causal.*` codes, and a `Model` enum that names the model that failed. Weights, clusters, `Level`, `Estimand` and `Bootstrap` are the shared types of the epistat crates. Results do not depend on the number of threads.
 - Not included: continuous and multi-valued treatments, non-parametric CBPS, categorical and truncated covariates in the g-formula, restrictions on its outcome model and hazard ratios.
 - Each error variant's documentation starts with its code, such as `causal.no_rows`, and a test checks that every code is named.
+- `aipw_glm` and `tmle_survival_glm` refuse data without persons with `InputError::Empty` for `treatment`, as `aipw` and `tmle_survival` do, before any model is fitted.
 
 ### Results
 
