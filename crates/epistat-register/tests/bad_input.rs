@@ -85,6 +85,7 @@ fn drug_use_periods_reject_bad_packages() {
         upper_ddd_per_day: 2.0,
         min_period_days: 14.0,
         max_refill_days: 90.0,
+        ..GroupParameters::UNSET
     }];
     let code = |bad: BadInput| match bad {
         BadInput::Empty => "input.length",

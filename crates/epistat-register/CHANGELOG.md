@@ -24,7 +24,7 @@ The crate grows from person-time, spans and deflation into the main tools for re
 - `lexis`, follow-up cut on integer days at calendar years, civil birthdays, periods and times since entry.
 - `pedigree`, siblings, cousins, multiple births, family clusters and relatedness from the mother and father of each person.
 - `residence`, residence spells and the end of observation from dated emigrations and immigrations.
-- `wtd`, the parametric waiting time distribution and the duration of a prescription as a percentile of the time between redemptions, and `pre2dup`, drug use periods from each person's own pattern of purchases by the PRE2DUP method.
+- `wtd`, the parametric waiting time distribution and the duration of a prescription as a percentile of the time between redemptions, and `pre2dup`, drug use periods from each person's own pattern of purchases by the PRE2DUP method. Its `GroupParameters` and `GlobalParameters` have a hidden field: a literal of group parameters names every field and ends in `..GroupParameters::UNSET`, whose fields are NaN so that one left out is refused naming it, and a literal of global parameters ends in `..GlobalParameters::TANSKANEN_2015`.
 - `age::birthday_on_age`, and `person_time::add_months` and `add_years`.
 - `MergedSpans::bounds`, the start and end of each merged span.
 - `Error`, with `CodeItemProblem`, `CrosswalkProblem` and `PedigreeProblem`, which implements `Classify`.
