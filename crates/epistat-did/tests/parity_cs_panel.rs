@@ -1197,7 +1197,7 @@ fn efficient_rc_route_matches_did_panel_false() {
 /// the right thing for `Equal` and `ByTotalWeight`, which are not cohort shares
 /// and which `did` has no counterpart for. It is a guard, so that a caller who
 /// wires `ByTreatedCount` into an event study learns the cost from a test
-/// rather than from a referee. `register-studies` had it wired for months.
+/// rather than from a referee.
 ///
 /// The measured shape is the useful part: **the point estimates agree exactly,
 /// and the standard errors agree only where a single cohort contributes.**
