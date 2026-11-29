@@ -22,6 +22,7 @@ pub(crate) use rules::{
 
 use crate::matching::{CachedSlot, MatchingRecord, RoleIndexedRecord, SlotCache};
 use chrono::NaiveDate;
+use epistat_stats::sum::lanes;
 use std::marker::PhantomData;
 
 /// Equal values of one key of the strata map, refused under `gender_mismatch`.
@@ -170,12 +171,8 @@ pub(crate) fn sample_sd(values: &[f64]) -> Option<f64> {
         return None;
     }
     let n = values.len() as f64;
-    let mean = values.iter().sum::<f64>() / n;
-    let sum_sq: f64 = values
-        .iter()
-        .map(|value| (value - mean) * (value - mean))
-        .sum();
-    Some((sum_sq / (n - 1.0)).sqrt())
+    let mean = lanes::sum(values) / n;
+    Some((lanes::centred_squares(values, mean) / (n - 1.0)).sqrt())
 }
 
 /// What a caliper does when a record does not carry the value.
