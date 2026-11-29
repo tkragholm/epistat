@@ -195,8 +195,9 @@ pub struct TwoPartOptions {
     /// The relative change of the deviance below which a part has converged,
     /// `|D - D_old| / (|D| + 0.1)`, R's `epsilon` and its default; for the
     /// gamma part also the bound on the change of its coefficients
-    /// ([`tweedie`](crate::tweedie#convergence)). Below about `1e-13` that
-    /// change may not be reached in rounding.
+    /// ([`tweedie`](crate::tweedie#convergence)), which only extends the
+    /// iteration up to `max_iterations`. Below about `1e-13` that change may
+    /// not be reached in rounding.
     pub tolerance: f64,
     /// The intercept-only prevalence of [`Separation::InterceptOnly`] is kept
     /// in `[min_prevalence, 1 - min_prevalence]`.

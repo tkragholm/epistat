@@ -6,8 +6,8 @@
 //! documents on top:
 //!
 //! - the gamma and Tweedie fits stop only when glm's coefficient rule holds as
-//!   well as its deviance rule, both at the deviance tolerance
-//!   ([`coefficient_tolerance`]);
+//!   well as its deviance rule, both at the deviance tolerance, or when the
+//!   deviance rule holds in the last iteration ([`coefficient_tolerance`]);
 //! - the non-intercept columns of the design are centred on their weighted
 //!   means before the fit, when column 0 is a constant intercept, and the
 //!   coefficients and covariances are mapped back to the design as given;
@@ -52,8 +52,11 @@ pub(crate) const GLM_TOLERANCE: f64 = 1e-8;
 /// standard errors short of it, a distance that grows with the rows `n`. After a
 /// step whose coefficient change is below `tolerance` the fit is about
 /// `ρ / (1 - ρ)` times that change from the maximum, below the change when
-/// `ρ < 1/2`. The logit converges by Newton's method, quadratically, and the
-/// log-normal model in one step, so neither needs the rule.
+/// `ρ < 1/2`. The rule only extends the iteration: a fit whose deviance rule
+/// holds in its last iteration is converged there
+/// ([`epistat_glm::fit::converges`]). The logit converges by Newton's method,
+/// quadratically, and the log-normal model in one step, so neither needs the
+/// rule.
 pub(crate) const fn coefficient_tolerance(family: Family, tolerance: f64) -> Option<f64> {
     match family {
         Family::Gamma | Family::Tweedie { .. } => Some(tolerance),

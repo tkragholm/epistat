@@ -14,6 +14,10 @@
 //! linear predictor is at least 0.07, as every slope here is, the bound is
 //! `1.5e-7` relative or better.
 //!
+//! A small, dispersed slice contracts by about 0.8 per step instead
+//! (`slow`). Its fits reach the iteration limit before the coefficient rule
+//! holds and are converged there, since the deviance rule holds.
+//!
 //! `1e-13` is the tightest tolerance the coefficient rule reaches with some
 //! margin: the step stops falling at the rounding of the normal equations,
 //! near `1e-14` here, and the compact fit, whose centred information is formed
@@ -287,6 +291,216 @@ fn compact_replicates_end_near_the_maximum() {
         within(
             &format!("compact two-part gamma {replicate}"),
             distance(&data.x, &data.y, &weights, true, &default, &tight),
+        );
+    }
+}
+
+/// Seventeen weighted positive costs from 0.01 to 844 on two columns, where
+/// Fisher scoring contracts the error by about -0.8 per step, and a start a
+/// few tenths from the maximum: the deviance rule holds after 22 iterations,
+/// the coefficient rule not within 50.
+struct Slow {
+    x: Mat<f64>,
+    y: Vec<f64>,
+    weights: Vec<f64>,
+    warm: Vec<f64>,
+}
+
+const SLOW_X: [[f64; 2]; 17] = [
+    [-0.57, 1.37],
+    [-0.41, -0.11],
+    [1.46, 0.31],
+    [-0.83, -0.22],
+    [-1.66, 0.21],
+    [-0.24, -0.42],
+    [-0.84, 0.79],
+    [-0.05, -0.82],
+    [-0.8, 1.1],
+    [0.13, 1.19],
+    [-1.39, -0.09],
+    [1.22, -0.27],
+    [0.76, -1.78],
+    [-0.42, 0.5],
+    [0.9, 1.24],
+    [1.02, -2.15],
+    [-1.0, -0.72],
+];
+const SLOW_Y: [f64; 17] = [
+    47.73, 17.05, 44.15, 7.01, 0.01, 0.03, 28.34, 67.95, 54.46, 79.57, 0.02, 11.96, 0.2, 37.06,
+    4.83, 843.52, 16.36,
+];
+const SLOW_W: [f64; 17] = [
+    1.2, 2.12, 0.58, 2.44, 1.43, 0.21, 0.91, 1.2, 1.92, 2.83, 1.51, 2.01, 1.85, 1.48, 1.81, 0.31,
+    2.79,
+];
+
+fn slow() -> Slow {
+    let x = Mat::from_fn(17, 3, |i, j| if j == 0 { 1.0 } else { SLOW_X[i][j - 1] });
+    Slow {
+        x,
+        y: SLOW_Y.to_vec(),
+        weights: SLOW_W.to_vec(),
+        warm: vec![3.85, 0.97, 0.12],
+    }
+}
+
+/// The gamma fit of `slow` by glm's deviance rule alone.
+fn deviance_rule_only(slow: &Slow, max_iterations: usize) -> epistat_glm::Fit {
+    let data = epistat_glm::GlmData::builder(slow.x.as_ref(), &slow.y)
+        .case_weights(CaseWeights::new(&slow.weights).expect("weights"))
+        .start(&slow.warm)
+        .build()
+        .expect("data");
+    epistat_glm::Glm {
+        max_iterations,
+        ..epistat_glm::Glm::new(epistat_glm::Family::Gamma, epistat_glm::Link::Log)
+    }
+    .fit(&data)
+    .expect("deviance-rule fit")
+}
+
+/// Five zero costs added to `slow` for the two-part fits, whose gamma part is
+/// then the fit of `slow`.
+fn with_zeros(slow: &Slow) -> (Mat<f64>, Vec<f64>, Vec<f64>) {
+    const ZERO_X: [[f64; 2]; 5] = [
+        [0.3, -0.5],
+        [-1.2, 0.8],
+        [0.7, 0.4],
+        [-0.2, -1.1],
+        [1.1, 0.9],
+    ];
+    const ZERO_W: [f64; 5] = [1.0, 1.5, 0.7, 2.2, 1.3];
+    let x = Mat::from_fn(22, 3, |i, j| {
+        if i < 17 {
+            slow.x[(i, j)]
+        } else if j == 0 {
+            1.0
+        } else {
+            ZERO_X[i - 17][j - 1]
+        }
+    });
+    let mut y = slow.y.clone();
+    y.extend([0.0; 5]);
+    let mut weights = slow.weights.clone();
+    weights.extend(ZERO_W);
+    (x, y, weights)
+}
+
+/// The coefficients and the iterations of the gamma part, or the error.
+type SlowFit = Result<(Vec<f64>, usize), String>;
+
+/// The gamma fit of `slow` by each fitter with the coefficient rule, at the
+/// default tolerance with at most `max_iterations` iterations or at `TIGHT`
+/// with 400: the coefficients and the iterations of the gamma part.
+fn slow_fits(slow: &Slow, max_iterations: usize, tight: bool) -> Vec<(&'static str, SlowFit)> {
+    let (tolerance, max_iterations) = if tight {
+        (TIGHT, 400)
+    } else {
+        (1e-8, max_iterations)
+    };
+    let weights = CaseWeights::new(&slow.weights).expect("weights");
+    let input = CostData::builder(slow.x.as_ref(), &slow.y)
+        .weights(weights)
+        .build()
+        .expect("data");
+    let options = TweedieOptions {
+        max_iterations,
+        tolerance,
+        variance: Variance::None,
+        ..TweedieOptions::default()
+    };
+    let (zx, zy, zw) = with_zeros(slow);
+    let zero_weights = CaseWeights::new(&zw).expect("weights");
+    let two_part_input = CostData::builder(zx.as_ref(), &zy)
+        .weights(zero_weights)
+        .build()
+        .expect("data");
+    let two_part_options = TwoPartOptions {
+        max_iterations,
+        tolerance,
+        variance: Variance::None,
+        ..TwoPartOptions::default()
+    };
+    let warm = TwoPartWarmStart {
+        logit: vec![0.0; 3],
+        gamma: slow.warm.clone(),
+    };
+    let mut scratch = PreparedScratch::default();
+    let shown = |e: epistat_semicontinuous::Error| format!("{e:?}");
+    vec![
+        (
+            "tweedie 2",
+            tweedie::fit(&input, 2.0, &options, Some(&slow.warm))
+                .map(|m| (m.coefficients, m.report.meta.iterations))
+                .map_err(shown),
+        ),
+        (
+            "two-part gamma",
+            two_part::fit(&two_part_input, &two_part_options, Some(&warm))
+                .map(|m| (m.gamma.coefficients, m.gamma.meta.iterations))
+                .map_err(shown),
+        ),
+        (
+            "compact gamma",
+            PreparedGammaDesign::new(slow.x.as_ref(), &slow.y)
+                .expect("design")
+                .fit(weights, &slow.warm, &options, &mut scratch)
+                .map(|f| (f.coefficients, f.iterations))
+                .map_err(shown),
+        ),
+        (
+            "compact two-part gamma",
+            PreparedTwoPartDesign::new(zx.as_ref(), &zy)
+                .expect("design")
+                .fit(zero_weights, &warm, &two_part_options, &mut scratch)
+                .map(|f| (f.gamma, f.iterations_gamma))
+                .map_err(shown),
+        ),
+    ]
+}
+
+#[test]
+fn a_slowly_contracting_fit_converges_at_the_iteration_limit() {
+    let slow = slow();
+    let deviance_only = deviance_rule_only(&slow, 50);
+    assert!(deviance_only.converged);
+    assert!(
+        deviance_only.iterations < 30,
+        "{}",
+        deviance_only.iterations
+    );
+    let deviance_only: Vec<f64> = deviance_only
+        .coefficients
+        .iter()
+        .map(|b| b.expect("not aliased"))
+        .collect();
+    let tight = slow_fits(&slow, 400, true);
+    for ((label, fit), (_, tight)) in slow_fits(&slow, 50, false).into_iter().zip(tight) {
+        let (beta, iterations) = fit.unwrap_or_else(|e| panic!("{label}: {e}"));
+        let (tight, _) = tight.unwrap_or_else(|e| panic!("{label} tight: {e}"));
+        assert_eq!(iterations, 50, "{label}");
+        let measure = |b: &[f64]| distance(&slow.x, &slow.y, &slow.weights, false, b, &tight);
+        let (reached, deviance_rule) = (measure(&beta), measure(&deviance_only));
+        eprintln!("{label}: {reached:.2e} from the tight fit, deviance rule {deviance_rule:.2e}");
+        // About 25 more steps contracting by 0.8 each shrink the distance by
+        // 0.8^25, about 4e-3.
+        assert!(
+            reached < 1e-2 * deviance_rule,
+            "{label}: {reached:e} against {deviance_rule:e}"
+        );
+    }
+}
+
+#[test]
+fn a_fit_whose_deviance_rule_does_not_hold_still_fails() {
+    let slow = slow();
+    // The deviance rule first holds after 22 iterations.
+    assert!(!deviance_rule_only(&slow, 10).converged);
+    for (label, fit) in slow_fits(&slow, 10, false) {
+        assert_eq!(
+            fit.map(|(_, iterations)| iterations),
+            Err("NotConverged { iterations: 10 }".to_owned()),
+            "{label}"
         );
     }
 }
