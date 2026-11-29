@@ -600,11 +600,11 @@ fn cluster_sums(panel: &Panel, psi: &[f64]) -> Vec<f64> {
 }
 
 fn sum_sq(v: &[f64]) -> f64 {
-    v.iter().map(|x| x * x).sum()
+    epistat_stats::sum::lanes::sum_squares(v)
 }
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
+    epistat_stats::sum::lanes::dot(a, b)
 }
 
 fn wald(estimates: &[f64], cov: &[Vec<f64>]) -> Option<f64> {
@@ -650,7 +650,7 @@ fn equality_test(estimates: &[Option<f64>], sums: &[Option<Vec<f64>>]) -> Option
         .map(|x| s.iter().map(|y| dot(x, y)).collect())
         .collect();
     let db: Vec<f64> = (0..k - 1)
-        .map(|i| (0..k).map(|j| d(i, j) * b[j]).sum())
+        .map(|i| epistat_stats::sum::compensated((0..k).map(|j| d(i, j) * b[j])))
         .collect();
     let mut dvd = vec![vec![0.0; k - 1]; k - 1];
     for (i, row) in dvd.iter_mut().enumerate() {
@@ -898,7 +898,7 @@ fn assemble(
         let sums = c.psi.as_ref().map(|p| cluster_sums(panel, p));
         let se = sums.as_ref().map(|s| sum_sq(s).sqrt());
         let n_cells = c.count.iter().filter(|&&v| v > 0.0).count();
-        let n_cells_weighted: f64 = c.count.iter().sum();
+        let n_cells_weighted = epistat_stats::sum::lanes::sum(&c.count);
         let estimate = c.estimate.map(|e| normal_estimate(e, se, z, options.level));
         let defined = estimate.is_some_and(|e| e.se.is_some());
         let influence = c.psi.as_ref().filter(|_| defined).map(|p| expand(panel, p));

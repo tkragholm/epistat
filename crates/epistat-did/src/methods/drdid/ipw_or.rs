@@ -96,6 +96,7 @@ use crate::estimators::common::linalg::solve_spd_system;
 use crate::inference::standard_error_from_influence;
 use crate::types::{DidCell, DrDidConfig, DrDidError, DrDidEstimate, DrDidRepeatedObservation};
 use crate::util::usize_to_f64;
+use epistat_stats::sum::lanes;
 
 /// Comparators at or above this propensity score are trimmed, as at
 /// `DRDID`'s default `trim.level`.
@@ -187,7 +188,7 @@ fn sample(
             }
         }
     }
-    let total_weight = raw_weights.iter().sum::<f64>();
+    let total_weight = lanes::sum(raw_weights);
     let weights = normalize_weights_to_n(raw_weights)
         .map_err(|_| DrDidError::InvalidConfig("sum of weights must be > 0".to_string()))?;
 
@@ -305,7 +306,7 @@ fn repeated_sample(
 }
 
 fn mean(values: &[f64]) -> f64 {
-    values.iter().sum::<f64>() / usize_to_f64(values.len())
+    lanes::sum(values) / usize_to_f64(values.len())
 }
 
 /// `sum_i c_i X_i / n`.
@@ -338,7 +339,7 @@ fn gram(sample: &Sample, c: &[f64]) -> Result<Vec<f64>, DrDidError> {
 }
 
 fn dot(left: &[f64], right: &[f64]) -> f64 {
-    left.iter().zip(right).map(|(a, b)| a * b).sum::<f64>()
+    lanes::dot(left, right)
 }
 
 /// The fitted propensity score of every row, capped at `1 - propensity_clip`.

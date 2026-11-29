@@ -18,9 +18,9 @@ impl CellStats {
     fn add(&mut self, weight: f64, outcome: f64) {
         self.observations += 1;
         self.weight += weight;
-        self.weight_sq = weight.mul_add(weight, self.weight_sq);
-        self.outcome_w = weight.mul_add(outcome, self.outcome_w);
-        self.outcome_sq_w = (weight * outcome).mul_add(outcome, self.outcome_sq_w);
+        self.weight_sq += weight * weight;
+        self.outcome_w += weight * outcome;
+        self.outcome_sq_w += (weight * outcome) * outcome;
     }
 
     fn validate_non_empty(self, cell: DidCell) -> Result<Self, Error> {
@@ -53,8 +53,7 @@ impl CellStats {
 
     fn variance(self) -> f64 {
         let mean = self.mean();
-        mean.mul_add(-mean, self.outcome_sq_w / self.weight)
-            .max(0.0)
+        self.outcome_sq_w / self.weight - mean * mean.max(0.0)
     }
 }
 

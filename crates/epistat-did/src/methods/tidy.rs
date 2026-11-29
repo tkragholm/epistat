@@ -1,24 +1,56 @@
-//! The coefficient tables of the fixed-effects fits, [`Tidy`] as every
-//! epistat fit implements it.
+//! The coefficient tables of the fits, [`Tidy`] as every epistat fit
+//! implements it.
 //!
-//! Each table holds the coefficients with the covariance the fit reports:
-//! the clustered covariance, [`VarianceKind::Robust`], except for `etwfe`
-//! with `vcov = "iid"`, [`VarianceKind::ModelBased`]. Its intervals use the
-//! reference distribution of the fit's own intervals: Student t with the
-//! degrees of freedom of `fixest` for the linear regressions, the normal for
-//! the imputation estimator and the Poisson and logit `etwfe` models. At the
-//! fit's level the table's intervals are those of the fit. Terms are named
-//! `rel(e)` for relative period `e`, `treated` for a static coefficient,
-//! `cohort(g):rel(e)` for a Sun and Abraham cell and `x0`, `x1`, ... for the
-//! covariates.
+//! The fixed-effects fits hold their coefficients with the covariance the
+//! fit reports: the clustered covariance, [`VarianceKind::Robust`], except
+//! for `etwfe` with `vcov = "iid"`, [`VarianceKind::ModelBased`]. Their
+//! intervals use the reference distribution of the fit's own intervals:
+//! Student t with the degrees of freedom of `fixest` for the linear
+//! regressions, the normal for the imputation estimator and the Poisson and
+//! logit `etwfe` models. At the fit's level the table's intervals are those
+//! of the fit. Terms are named `rel(e)` for relative period `e`, `treated`
+//! for a static coefficient, `cohort(g):rel(e)` for a Sun and Abraham cell
+//! and `x0`, `x1`, ... for the covariates.
+//!
+//! The estimators whose results are estimates with their own intervals
+//! give a table on a normal reference with [`VarianceKind::Robust`], their
+//! only kind:
+//!
+//! - [`AttGt`]: the cells `cohort(g):period(t)`, on the covariance of their
+//!   influence functions, clustered as `did` clusters it when the panel has
+//!   clusters. A cell without an estimate has none in the table.
+//! - [`Aggte`]: the points `rel(e)`, `cohort(g)` or `period(t)` and the
+//!   term `overall`, on the covariance of their influence functions.
+//! - [`Dcdh`]: `effect(l)`, `placebo(l)` for `l = 1, 2, ...` and `average`, on the fit's
+//!   covariance of the effects and placebos; the average total effect has
+//!   only its own variance.
+//! - [`SynthDid`]: `att` and the post periods `rel(e)`, from `e = 0`, each
+//!   with the variance of [`SynthDidOptions::variance`](crate::SynthDidOptions::variance)
+//!   and no covariance between them. The replicate variances of synthdid
+//!   are not sandwiches; the table names them `Robust` because the
+//!   coefficient table has no other kind for them.
+//! - [`BaconDecomposition`]: each 2x2 estimate, named
+//!   `treated(g):untreated(h)` or `treated(g):never`, and `within`, without
+//!   standard errors.
+//!
+//! At the fit's level and without a bootstrap, the intervals of [`AttGt`],
+//! [`Aggte`] and [`Dcdh`] are those of the fit to rounding. With a
+//! bootstrap or a uniform band the fit's own intervals are the bootstrap's;
+//! the table's stay normal and pointwise.
 
-use epistat_core::{Coefficients, Glance, Level, Tidy, VarianceKind};
+use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_inference::{Clusters, Influence};
 
 use crate::error::Error;
+use crate::inference::did_variance;
+use crate::methods::att_gt::{Aggte, AggteType, AttGt};
+use crate::methods::bacon::BaconDecomposition;
+use crate::methods::dcdh::Dcdh;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
 use crate::methods::fe_output::{covariate_names, relative_period_name};
 use crate::methods::imputation::{Imputation, ImputationTerm};
 use crate::methods::sunab::SunabFit;
+use crate::methods::synthdid::SynthDid;
 use crate::methods::twfe::TwfeFit;
 use crate::methods::two_stage::TwoStage;
 
@@ -201,6 +233,261 @@ impl Tidy for TwoStage {
     }
 }
 
+/// The variance kind of the tables built here, or [`Error::Unsupported`] for
+/// another.
+fn robust_only(variance: VarianceKind) -> Result<(), Error> {
+    if variance == VarianceKind::Robust {
+        Ok(())
+    } else {
+        Err(Error::Unsupported {
+            what: "a coefficient table with another covariance than the fit's; the fit \
+                   has one covariance, its default_variance",
+        })
+    }
+}
+
+/// The table of `names` and `estimates` on `covariance`, normal intervals at
+/// `level`.
+fn normal_table(
+    names: Vec<String>,
+    estimates: &[Option<f64>],
+    covariance: Covariance,
+    level: Level,
+    variance: VarianceKind,
+) -> Result<Coefficients, Error> {
+    robust_only(variance)?;
+    Ok(epistat_stats::coefficients(
+        names,
+        estimates,
+        covariance,
+        level,
+        variance,
+        EffectScale::Identity,
+        None,
+    )?)
+}
+
+/// The covariance of `columns` terms, term `i` being column `column[i]` of
+/// `influence` or no column, clustered by the cluster codes `clusters` as
+/// `did` clusters it.
+fn influence_covariance(
+    influence: &Influence,
+    column: &[Option<usize>],
+    clusters: Option<&[u32]>,
+) -> Result<Covariance, Error> {
+    let clusters = clusters.map(Clusters::from_codes);
+    let all = did_variance(influence, clusters.as_ref());
+    let k = column.len();
+    let mut values = vec![None; k * k];
+    if let Some(all) = all {
+        for (i, a) in column.iter().enumerate() {
+            for (j, b) in column.iter().enumerate() {
+                if let (Some(a), Some(b)) = (a, b) {
+                    values[i * k + j] = all.get(*a, *b);
+                }
+            }
+        }
+    }
+    Ok(Covariance::new(k, values)?)
+}
+
+/// A covariance with `variances` on its diagonal and nothing off it.
+fn diagonal(variances: &[Option<f64>]) -> Result<Covariance, Error> {
+    let k = variances.len();
+    let mut values = vec![None; k * k];
+    for (i, v) in variances.iter().enumerate() {
+        values[i * k + i] = *v;
+    }
+    Ok(Covariance::new(k, values)?)
+}
+
+/// The columns of the terms that have an estimate, in order, and `None` for
+/// the others.
+fn columns_of(estimated: impl Iterator<Item = bool>) -> Vec<Option<usize>> {
+    let mut next = 0;
+    estimated
+        .map(|has| {
+            has.then(|| {
+                next += 1;
+                next - 1
+            })
+        })
+        .collect()
+}
+
+impl Tidy for AttGt {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        robust_only(variance)?;
+        let influence = self.influence().ok_or(Error::NoInfluence)?;
+        let cells = self.cells();
+        let names = cells
+            .iter()
+            .map(|c| format!("cohort({}):period({})", c.group, c.time))
+            .collect();
+        let estimates: Vec<Option<f64>> =
+            cells.iter().map(|c| value(c.estimate.as_ref())).collect();
+        let column = columns_of(cells.iter().map(|c| c.estimate.is_some()));
+        let covariance = influence_covariance(influence, &column, self.clusters())?;
+        normal_table(names, &estimates, covariance, level, variance)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Robust
+    }
+
+    fn glance(&self) -> Glance {
+        let units = self.sample().units.len();
+        Glance::new(units, units, true)
+    }
+}
+
+impl Tidy for Aggte {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        robust_only(variance)?;
+        let name = |key: i64| match self.aggregation {
+            AggteType::Dynamic => relative_period_name(Some(key)),
+            AggteType::Group => format!("cohort({key})"),
+            _ => format!("period({key})"),
+        };
+        let mut names: Vec<String> = self.points.iter().map(|p| name(p.key)).collect();
+        let mut estimates: Vec<Option<f64>> = self
+            .points
+            .iter()
+            .map(|p| Some(p.estimate.estimate))
+            .collect();
+        if let Some(overall) = &self.overall {
+            names.push("overall".to_owned());
+            estimates.push(Some(overall.estimate.estimate));
+        }
+        let column: Vec<Option<usize>> = (0..estimates.len()).map(Some).collect();
+        let covariance = influence_covariance(self.influence(), &column, self.cluster_codes())?;
+        normal_table(names, &estimates, covariance, level, variance)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Robust
+    }
+
+    fn glance(&self) -> Glance {
+        let units = self.influence().n_units();
+        Glance::new(units, units, true)
+    }
+}
+
+impl Tidy for Dcdh {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        robust_only(variance)?;
+        let terms = self
+            .effects
+            .iter()
+            .map(|t| (format!("effect({})", t.relative_period), t))
+            .chain(
+                self.placebos
+                    .iter()
+                    .map(|t| (format!("placebo({})", -t.relative_period), t)),
+            )
+            .chain(std::iter::once((
+                "average".to_owned(),
+                &self.average_total_effect,
+            )));
+        let (names, estimates): (Vec<String>, Vec<Option<f64>>) = terms
+            .map(|(name, term)| (name, value(term.estimate.as_ref())))
+            .unzip();
+        let k = estimates.len();
+        let inner = self.covariance.dim();
+        let mut values = vec![None; k * k];
+        for i in 0..inner.min(k) {
+            for j in 0..inner.min(k) {
+                values[i * k + j] = self.covariance.get(i, j);
+            }
+        }
+        values[k * k - 1] = self
+            .average_total_effect
+            .estimate
+            .and_then(|e| e.se)
+            .map(|se| se * se);
+        normal_table(
+            names,
+            &estimates,
+            Covariance::new(k, values)?,
+            level,
+            variance,
+        )
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Robust
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_units, self.n_units, true)
+    }
+}
+
+impl Tidy for SynthDid {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        let all = std::iter::once(&self.estimate).chain(&self.effect_curve);
+        let names = std::iter::once("att".to_owned())
+            .chain(
+                (0_i64..)
+                    .zip(&self.effect_curve)
+                    .map(|(e, _)| relative_period_name(Some(e))),
+            )
+            .collect();
+        let estimates: Vec<Option<f64>> = all.clone().map(|e| Some(e.estimate)).collect();
+        let variances: Vec<Option<f64>> = all.map(|e| e.se.map(|se| se * se)).collect();
+        normal_table(names, &estimates, diagonal(&variances)?, level, variance)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Robust
+    }
+
+    fn glance(&self) -> Glance {
+        let units = self.controls.len() + self.treated.len();
+        Glance::new(units, units, true)
+    }
+}
+
+impl Tidy for BaconDecomposition {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        let mut names: Vec<String> = self
+            .comparisons
+            .iter()
+            .map(|c| match c.untreated {
+                Some(h) => format!("treated({}):untreated({h})", c.treated),
+                None => format!("treated({}):never", c.treated),
+            })
+            .collect();
+        let mut estimates: Vec<Option<f64>> = self.comparisons.iter().map(|c| c.estimate).collect();
+        if let Some(within) = self.within {
+            names.push("within".to_owned());
+            estimates.push(Some(within.estimate));
+        }
+        let none = vec![None; estimates.len()];
+        normal_table(names, &estimates, diagonal(&none)?, level, variance)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Robust
+    }
+
+    fn glance(&self) -> Glance {
+        let n = self.comparisons.len();
+        Glance::new(n, n, true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use epistat_core::{Classify, Estimate};
@@ -302,5 +589,120 @@ mod tests {
                 .unwrap();
         let own: Vec<Option<Estimate>> = imputation.effects.iter().map(|e| e.estimate).collect();
         check(&imputation.tidy().unwrap(), &own);
+    }
+
+    #[test]
+    fn the_estimand_tables_repeat_the_fits_at_their_level() {
+        let (unit, period, cohort, y, cluster) = panel_columns();
+        for clustered in [false, true] {
+            let builder = StaggeredPanel::builder(&unit, &period, &cohort, &y);
+            let builder = if clustered {
+                builder.clusters(&cluster)
+            } else {
+                builder
+            };
+            let panel = builder.build().unwrap();
+            let fit =
+                crate::att_gt::estimate(&panel, &crate::att_gt::AttGtOptions::default()).unwrap();
+            let own: Vec<Option<Estimate>> = fit.cells().iter().map(|c| c.estimate).collect();
+            let table = fit.tidy().unwrap();
+            check(&table, &own);
+            assert!(table.get("cohort(3):period(4)").is_some());
+            assert_eq!(fit.default_variance(), VarianceKind::Robust);
+            assert_eq!(
+                fit.coefficients(Level::default(), VarianceKind::ModelBased)
+                    .unwrap_err()
+                    .code(),
+                "did.unsupported"
+            );
+            for aggregation in [
+                crate::att_gt::AggteType::Dynamic,
+                crate::att_gt::AggteType::Group,
+                crate::att_gt::AggteType::Calendar,
+                crate::att_gt::AggteType::Simple,
+            ] {
+                let aggte = fit
+                    .aggregate(&crate::att_gt::AggteOptions {
+                        aggregation,
+                        ..crate::att_gt::AggteOptions::default()
+                    })
+                    .unwrap();
+                let own: Vec<Option<Estimate>> = aggte
+                    .points
+                    .iter()
+                    .map(|p| Some(p.estimate))
+                    .chain(aggte.overall.as_ref().map(|o| Some(o.estimate)))
+                    .collect();
+                check(&aggte.tidy().unwrap(), &own);
+            }
+        }
+    }
+
+    #[test]
+    fn the_other_estimators_have_tables() {
+        let (unit, period, cohort, y, _) = panel_columns();
+        let treatment: Vec<Option<f64>> = period
+            .iter()
+            .zip(&cohort)
+            .map(|(&t, g)| Some(f64::from(u8::from(g.is_some_and(|g| t >= g)))))
+            .collect();
+        let outcome: Vec<Option<f64>> = y.iter().copied().map(Some).collect();
+        let switching = crate::SwitchingPanel::builder(&unit, &period, &outcome, &treatment)
+            .build()
+            .unwrap();
+        let dcdh = crate::dcdh::estimate(
+            &switching,
+            &crate::DcdhOptions {
+                effects: 2,
+                placebo: 1,
+                ..crate::DcdhOptions::default()
+            },
+        )
+        .unwrap();
+        let own: Vec<Option<Estimate>> = dcdh
+            .effects
+            .iter()
+            .chain(&dcdh.placebos)
+            .chain(std::iter::once(&dcdh.average_total_effect))
+            .map(|t| t.estimate)
+            .collect();
+        let table = dcdh.tidy().unwrap();
+        check(&table, &own);
+        assert!(table.get("placebo(1)").is_some() && table.get("average").is_some());
+
+        // One adoption period for synthdid: the cohort first treated in 4.
+        let keep: Vec<usize> = (0..unit.len())
+            .filter(|&i| cohort[i].is_none_or(|g| g == 4))
+            .collect();
+        let pick =
+            |column: &dyn Fn(usize) -> f64| keep.iter().map(|&i| column(i)).collect::<Vec<_>>();
+        let (u, t): (Vec<u32>, Vec<i64>) = keep.iter().map(|&i| (unit[i], period[i])).unzip();
+        let g: Vec<Option<i64>> = keep.iter().map(|&i| cohort[i]).collect();
+        let yy = pick(&|i| y[i]);
+        let panel = StaggeredPanel::builder(&u, &t, &g, &yy).build().unwrap();
+        let synth = crate::synthdid::estimate(&panel, &crate::SynthDidOptions::default()).unwrap();
+        let table = synth.tidy().unwrap();
+        assert_eq!(table.terms().len(), 1 + synth.effect_curve.len());
+        assert_eq!(
+            table
+                .get("att")
+                .unwrap()
+                .estimate
+                .unwrap()
+                .estimate
+                .to_bits(),
+            synth.estimate.estimate.to_bits()
+        );
+
+        let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y)
+            .build()
+            .unwrap();
+        let bacon = crate::bacon::decompose(&panel).unwrap();
+        let table = bacon.tidy().unwrap();
+        assert_eq!(table.terms().len(), bacon.comparisons.len());
+        for (term, comparison) in table.terms().iter().zip(&bacon.comparisons) {
+            assert_eq!(term.estimate.map(|e| e.estimate), comparison.estimate);
+            assert_eq!(term.estimate.and_then(|e| e.se), None);
+        }
     }
 }

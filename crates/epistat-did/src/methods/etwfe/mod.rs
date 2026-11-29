@@ -176,6 +176,7 @@ use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
 use epistat_core::{EffectScale, VarianceKind};
+use epistat_stats::sum::compensated;
 
 /// The family of the regression, each with its canonical link.
 #[non_exhaustive]
@@ -984,11 +985,12 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
         .enumerate()
         .map(|(a, &term)| {
             let zero = jacobian[a].iter().all(|&v| v == 0.0);
-            let estimate = jacobian[a]
-                .iter()
-                .zip(&fit.coefficients)
-                .map(|(j, b)| j * b.unwrap_or(0.0))
-                .sum();
+            let estimate = compensated(
+                jacobian[a]
+                    .iter()
+                    .zip(&fit.coefficients)
+                    .map(|(j, b)| j * b.unwrap_or(0.0)),
+            );
             let se = if zero {
                 None
             } else {

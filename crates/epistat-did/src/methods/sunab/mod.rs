@@ -97,6 +97,7 @@ use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
 use epistat_core::{EffectScale, VarianceKind};
+use epistat_stats::sum::compensated;
 
 /// The cohorts that serve as controls besides the never treated.
 #[non_exhaustive]
@@ -595,7 +596,7 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &SunabOptions) -> Result<SunabFi
     let shares: Vec<Vec<(usize, f64)>> = groups
         .iter()
         .map(|(_, members)| {
-            let total: f64 = members.iter().map(|&j| cell_weight[j]).sum();
+            let total = compensated(members.iter().map(|&j| cell_weight[j]));
             members
                 .iter()
                 .map(|&j| (j, cell_weight[j] / total))
@@ -626,9 +627,10 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &SunabOptions) -> Result<SunabFi
         .map(|(a, ((term, members), s))| SunabAggregate {
             term: *term,
             estimate: fe_output::estimate(
-                s.iter()
-                    .map(|&(j, w)| w * fit.coefficients[j].unwrap_or(0.0))
-                    .sum(),
+                compensated(
+                    s.iter()
+                        .map(|&(j, w)| w * fit.coefficients[j].unwrap_or(0.0)),
+                ),
                 estimate_covariance[a * m + a].map(|v| v.max(0.0).sqrt()),
                 options.level,
                 reference,

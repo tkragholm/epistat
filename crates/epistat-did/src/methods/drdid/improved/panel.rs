@@ -7,6 +7,7 @@ use crate::types::{DrDidConfig, DrDidError, DrDidEstimate, DrDidObservation};
 use crate::util::usize_to_f64;
 
 use super::pscore::{calibrated_propensity_scores, linear_index, weighted_least_squares};
+use epistat_stats::sum::lanes;
 
 const TRIM_LEVEL: f64 = 0.995;
 const SCORE_CAP: f64 = 1.0 - 1e-6;
@@ -100,12 +101,7 @@ pub fn estimate_drdid_improved_panel(
     let fitted = linear_index(&design, p, &beta);
 
     let n_f = usize_to_f64(n);
-    let mean_treated_weight = treated
-        .iter()
-        .zip(&weights)
-        .map(|(d, w)| d * w)
-        .sum::<f64>()
-        / n_f;
+    let mean_treated_weight = lanes::dot(&treated, &weights) / n_f;
     let trim: Vec<f64> = (0..n)
         .map(|i| {
             if treated[i] < 0.5 && scores[i] >= TRIM_LEVEL {
@@ -118,13 +114,7 @@ pub fn estimate_drdid_improved_panel(
     let summand: Vec<f64> = (0..n)
         .map(|i| trim[i] * (1.0 - (1.0 - treated[i]) / (1.0 - scores[i])) * (delta[i] - fitted[i]))
         .collect();
-    let att = summand
-        .iter()
-        .zip(&weights)
-        .map(|(s, w)| w * s)
-        .sum::<f64>()
-        / n_f
-        / mean_treated_weight;
+    let att = lanes::dot(&summand, &weights) / n_f / mean_treated_weight;
     let influence_function: Vec<f64> = (0..n)
         .map(|i| weights[i] * trim[i] * (summand[i] - treated[i] * att) / mean_treated_weight)
         .collect();

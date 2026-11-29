@@ -248,14 +248,7 @@ impl<'a> ContinuousDataBuilder<'a> {
         if n == 0 {
             return Err(InputError::Empty { what: "dose" }.into());
         }
-        if u32::try_from(n).is_err() {
-            return Err(InputError::TooLarge {
-                what: "units of a continuous treatment",
-                limit: u64::from(u32::MAX),
-                found: u64::try_from(n).unwrap_or(u64::MAX),
-            }
-            .into());
-        }
+        check::fits_u32("units of a continuous treatment", n)?;
         check::finite("dose", self.dose)?;
         check::same_length("change", n, self.change.len())?;
         check::finite("change", self.change)?;

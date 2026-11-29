@@ -173,8 +173,11 @@ with correctly and wrongly specified models.
 Inference uses influence functions: analytic and cluster-robust standard
 errors, and multiplier-bootstrap simultaneous bands, as `did::mboot` does.
 Every bootstrap replicate is seeded from the caller's seed, and results do not
-depend on the number of threads. A fingerprint test pins the outputs of the
-main estimators.
+depend on the number of threads. No computation uses fused multiply-add, so
+each product is rounded before it is added, as in R. Between platforms the
+last bits can still differ, through the system's mathematical library (libm)
+and the vector instructions faer selects at run time. A fingerprint test pins
+the outputs of the main estimators.
 
 The HonestDiD sensitivity analysis of Rambachan and Roth and the power of the
 pre-trends test (Roth, 2022) are in the crate `epistat-honestdid`, which takes

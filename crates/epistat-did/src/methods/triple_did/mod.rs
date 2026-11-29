@@ -169,14 +169,7 @@ impl<'a> TripleDidDataBuilder<'a> {
         if n == 0 {
             return Err(InputError::Empty { what: "change" }.into());
         }
-        if u32::try_from(n).is_err() {
-            return Err(InputError::TooLarge {
-                what: "units of a triple difference",
-                limit: u64::from(u32::MAX),
-                found: u64::try_from(n).unwrap_or(u64::MAX),
-            }
-            .into());
-        }
+        check::fits_u32("units of a triple difference", n)?;
         check::finite("change", data.change)?;
         check::same_length("group", n, data.group.len())?;
         check::same_length("partition", n, data.partition.len())?;
@@ -289,12 +282,9 @@ pub fn estimate(data: &TripleDidData<'_>, options: &TripleDidOptions) -> Result<
         let res = estimate_drdid_panel(&cell_obs, config)?;
 
         let scale = full_sample_n / comparison_n;
-        att_ddd = sign.mul_add(res.att, att_ddd);
+        att_ddd += sign * res.att;
         for (local_idx, &global_idx) in selected_indices.iter().enumerate() {
-            influence_function[global_idx] = (sign * scale).mul_add(
-                res.influence_function[local_idx],
-                influence_function[global_idx],
-            );
+            influence_function[global_idx] += (sign * scale) * res.influence_function[local_idx];
         }
     }
 

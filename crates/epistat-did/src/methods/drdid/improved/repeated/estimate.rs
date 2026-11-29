@@ -28,6 +28,7 @@
 
 use super::data::RepeatedPreparedData;
 use super::nuisance::ImprovedRepeatedNuisanceFits;
+use epistat_stats::sum::lanes;
 
 pub(super) struct ImprovedRepeatedAttEstimate {
     pub(super) att: f64,
@@ -249,5 +250,5 @@ fn scale_by_mean(values: &mut [f64], mean_value: f64) {
 }
 
 fn mean(values: &[f64]) -> f64 {
-    values.iter().sum::<f64>() / crate::util::usize_to_f64(values.len())
+    lanes::sum(values) / crate::util::usize_to_f64(values.len())
 }
