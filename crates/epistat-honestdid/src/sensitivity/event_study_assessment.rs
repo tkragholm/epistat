@@ -1,8 +1,5 @@
 #[path = "event_study_regions.rs"]
 mod regions;
-#[cfg(test)]
-#[path = "event_study_workflow.rs"]
-mod workflow;
 
 use crate::sensitivity::EngineError;
 use crate::util::InferenceConfig;
@@ -43,10 +40,6 @@ pub(crate) use regions::{
     assess_honest_event_study_joint_path_region_with_config,
     assess_honest_event_study_optimization_surface_region_adaptive_with_config,
     assess_honest_event_study_optimization_surface_region_with_config,
-};
-#[cfg(test)]
-pub(crate) use workflow::{
-    assess_honest_event_study_workflow, assess_honest_event_study_workflow_with_config,
 };
 
 /// Compute a scalar `HonestDiD` result for each post-treatment coefficient of
