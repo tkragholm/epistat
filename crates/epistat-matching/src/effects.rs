@@ -117,6 +117,8 @@
 
 use crate::{Error, Matched, Role};
 use epistat_core::Estimand;
+use epistat_stats::sum::compensated;
+use epistat_stats::sum::lanes;
 use std::collections::HashMap;
 
 use epistat_core::{Bootstrap, Interval, Level};
@@ -874,9 +876,9 @@ fn covariance(
 fn standard_error(gradient: &[f64], v: Option<&Mat<f64>>) -> Option<f64> {
     let v = v?;
     let p = gradient.len();
-    let variance: f64 = (0..p)
-        .map(|a| gradient[a] * (0..p).map(|b| v[(a, b)] * gradient[b]).sum::<f64>())
-        .sum();
+    let variance = compensated(
+        (0..p).map(|a| gradient[a] * compensated((0..p).map(|b| v[(a, b)] * gradient[b]))),
+    );
     (variance.is_finite() && variance > 0.0).then(|| variance.sqrt())
 }
 
@@ -1054,8 +1056,8 @@ pub fn bootstrap(
         .collect::<Result<Vec<_>, _>>()?;
     let summarise = |estimate: f64, values: Vec<f64>| -> Result<BootstrapStatistic, Error> {
         let n = values.len() as f64;
-        let mean = values.iter().sum::<f64>() / n;
-        let se = (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n - 1.0)).sqrt();
+        let mean = lanes::sum(&values) / n;
+        let se = (lanes::centred_squares(&values, mean) / (n - 1.0)).sqrt();
         // A NaN se, from fewer than two replicates, gives an interval without
         // limits.
         let normal = interval::try_normal(estimate, se, settings.level)
