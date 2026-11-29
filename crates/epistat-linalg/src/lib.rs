@@ -98,6 +98,10 @@
 //! `epistat-linalg`. The products over the rows of a design run in parallel in
 //! fixed blocks, added in block order.
 //!
+//! The default `parallel` feature turns on faer's rayon support, the pool of
+//! one thread and the parallel loops over blocks. Without it the crate is
+//! serial, results are the same bit for bit, and it builds for WebAssembly.
+//!
 //! # Errors
 //!
 //! Every fallible function returns [`Error`], whose `Input` variant carries

@@ -94,6 +94,7 @@
 //! 4. Hager WW. Condition estimates. SIAM J Sci Stat Comput.
 //!    1984;5(2):311-6.
 
+#[cfg(feature = "parallel")]
 use std::sync::OnceLock;
 
 use dyn_stack::{MemBuffer, MemStack};
@@ -783,7 +784,16 @@ fn cholesky_solve(lower: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
 }
 
 /// Runs `f` on a rayon pool of one thread, where faer's default parallelism
+/// is one thread. Without the `parallel` feature faer has no threads and `f`
+/// runs as it is.
+#[cfg(not(feature = "parallel"))]
+pub(crate) fn on_one_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    f()
+}
+
+/// Runs `f` on a rayon pool of one thread, where faer's default parallelism
 /// is one thread.
+#[cfg(feature = "parallel")]
 pub(crate) fn on_one_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
     POOL.get_or_init(|| {
