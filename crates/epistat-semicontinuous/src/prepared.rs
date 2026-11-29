@@ -86,6 +86,7 @@
 
 use epistat_core::CaseWeights;
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::lanes;
 
 use crate::Error;
 use crate::matrix_ops::column_is_constant;
@@ -176,7 +177,7 @@ impl CompactRows {
         let mut shifts = vec![0.0_f64; p];
         let mut dense = vec![0.0_f64; n * d];
         for (k, &j) in dense_cols.iter().enumerate() {
-            let shift = columns[j].iter().sum::<f64>() / n as f64;
+            let shift = lanes::sum(columns[j]) / n as f64;
             shifts[j] = shift;
             for (i, &value) in columns[j].iter().enumerate() {
                 dense[i * d + k] = value - shift;
@@ -262,12 +263,12 @@ impl CompactRows {
 
     /// The intercept on the shifted design of coefficients on the raw design.
     fn shifted_from_raw(&self, raw: &[f64]) -> f64 {
-        raw[0] + (1..self.p).map(|j| raw[j] * self.shifts[j]).sum::<f64>()
+        raw[0] + lanes::dot(&raw[1..self.p], &self.shifts[1..])
     }
 
     /// The raw-design intercept of an intercept on the shifted design.
     fn raw_from_shifted(&self, shifted: f64, slopes: &[f64]) -> f64 {
-        shifted - (1..self.p).map(|j| slopes[j] * self.shifts[j]).sum::<f64>()
+        shifted - lanes::dot(&slopes[1..self.p], &self.shifts[1..])
     }
 
     /// `out = X'w` on the shifted design, with the sum of `w` in position 0.
@@ -600,10 +601,9 @@ impl PreparedGammaDesign {
         // On the centred scale, as the dense fit iterates: `beta[0]` is the intercept of
         // the centred design and `eta = beta[0] + sum_j beta[j] (x'_j - m_j)` for the
         // shifted columns `x'_j` and their weighted means `m_j`.
-        beta[0] = rows.shifted_from_raw(beta) + (1..p).map(|j| beta[j] * means[j]).sum::<f64>();
-        let shifted_intercept = |centred: f64, slopes: &[f64]| {
-            centred - (1..p).map(|j| slopes[j] * means[j]).sum::<f64>()
-        };
+        beta[0] = rows.shifted_from_raw(beta) + lanes::dot(&beta[1..p], &means[1..p]);
+        let shifted_intercept =
+            |centred: f64, slopes: &[f64]| centred - lanes::dot(&slopes[1..p], &means[1..p]);
 
         let wz = column_buffer(weighted_response, n);
         let mut eta_now = column_buffer(eta, n);
@@ -977,10 +977,9 @@ impl PreparedTwoPartDesign {
         add_ridge_to_diagonal(&mut information, ridge, true);
         let factor = factor_checked(&information)?;
 
-        beta[0] = design.shifted_from_raw(beta) + (1..p).map(|j| beta[j] * means[j]).sum::<f64>();
-        let shifted_intercept = |centred: f64, slopes: &[f64]| {
-            centred - (1..p).map(|j| slopes[j] * means[j]).sum::<f64>()
-        };
+        beta[0] = design.shifted_from_raw(beta) + lanes::dot(&beta[1..p], &means[1..p]);
+        let shifted_intercept =
+            |centred: f64, slopes: &[f64]| centred - lanes::dot(&slopes[1..p], &means[1..p]);
 
         let eta = column_buffer(eta, n);
         let mu = column_buffer(mu, n);
