@@ -58,18 +58,15 @@
 //! invalid input as an [`Error`].
 //!
 //! The modules `normal`, `gamma`, `student` and `poisson` are deprecated
-//! forwarders to [`dist`]. `balance`, `decomposition`, `evalue`, `rosenbaum`,
-//! `signed_rank` and `standardisation` are deprecated; their items are in
-//! `epistat-epi`, and each deprecation note names the new path.
+//! forwarders to [`dist`]. Covariate balance, decompositions, E-values,
+//! Rosenbaum bounds, the signed rank distribution and standardisation are in
+//! `epistat-epi`.
 #![warn(missing_docs)]
 
-pub mod balance;
 pub mod cluster;
 pub mod compat;
-pub mod decomposition;
 pub mod dist;
 mod error;
-pub mod evalue;
 pub mod gamma;
 pub mod likelihood;
 pub mod logistic;
@@ -78,9 +75,6 @@ pub mod moments;
 pub mod normal;
 pub mod poisson;
 pub mod quantile;
-pub mod rosenbaum;
-pub mod signed_rank;
-pub mod standardisation;
 pub mod student;
 pub mod sum;
 mod wald;

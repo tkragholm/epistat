@@ -650,7 +650,7 @@ impl Rows for DesignRows<'_> {
             }
             block.y[i] = f64::from(u8::from(self.input.outcome[r]));
             block.weight[i] = self.input.weight[r];
-            block.cluster[i] = self.cluster[r] as usize;
+            block.cluster[i] = self.cluster[r];
         }
     }
 }
@@ -875,7 +875,7 @@ impl Rows for TrialStack<'_> {
             }
             block.y[i] = f64::from(u8::from(self.outcome[row]));
             block.weight[i] = self.cumulative[row] / self.cumulative[first];
-            block.cluster[i] = cluster;
+            block.cluster[i] = u32::try_from(cluster).expect("one cluster per person code");
             offset += 1;
         }
     }

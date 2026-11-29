@@ -53,8 +53,9 @@
 //!
 //! - An empty influence function is [`InputError::Empty`], and one with a
 //!   value that is not finite is [`InputError::NotFinite`].
-//! - No columns is [`InputError::Empty`] and columns of different lengths
-//!   are [`InputError::Length`]. Columns of length zero give an empty
+//! - No columns is [`InputError::Empty`], columns of different lengths
+//!   are [`InputError::Length`] and a value that is not finite is
+//!   [`InputError::NotFinite`]. Columns of length zero give an empty
 //!   result.
 //! - Zero replicates give an empty result.
 //!
@@ -69,9 +70,9 @@
 //! 4. Efron B, Tibshirani RJ. An introduction to the bootstrap. New York:
 //!    Chapman & Hall; 1993.
 
-use epistat_core::Bootstrap;
 #[cfg(doc)]
 use epistat_core::InputError;
+use epistat_core::{Bootstrap, check};
 use epistat_rng::{Stream, rademacher_sum, rademacher_sums, replicate_seed, resample_counts};
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;
@@ -128,16 +129,18 @@ const LANES: usize = 8;
 ///
 /// # Errors
 ///
-/// [`InputError::Empty`] for no columns and [`InputError::Length`] when they
-/// differ in length.
+/// [`InputError::Empty`] for no columns, [`InputError::Length`] when they
+/// differ in length, and [`InputError::NotFinite`] for a NaN or infinite
+/// value, at its row and column.
 pub fn cluster_totals(columns: &[&[f64]], bootstrap: Bootstrap) -> Result<Vec<f64>, Error> {
     let Bootstrap { replicates, seed } = bootstrap;
     let clusters = columns
         .first()
         .ok_or_else(|| empty("per-cluster columns"))?
         .len();
-    for column in columns {
+    for (index, column) in columns.iter().enumerate() {
         check_length("per-cluster column", clusters, column.len())?;
+        check::finite_column("per-cluster column", index, column)?;
     }
     if clusters == 0 {
         return Ok(Vec::new());

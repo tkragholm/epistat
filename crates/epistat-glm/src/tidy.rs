@@ -208,7 +208,10 @@ impl Fit {
         let kind = self.weight_kind();
         let frequency = kind == WeightKind::Frequency;
         let nobs = if frequency {
-            used.iter().map(|&i| w(i)).sum::<f64>()
+            // A weight of 0 adds nothing, so the total over all rows is the
+            // total over the rows used.
+            data.weights()
+                .map_or(used.len() as f64, epistat_stats::sum::lanes::sum)
         } else {
             used.len() as f64
         };

@@ -15,7 +15,7 @@ mod common;
 use common::Lines;
 use epistat_core::{Bootstrap, Estimate, Level, Seed};
 use epistat_epi::Counts2x2;
-use epistat_epi::bias::{Dist, Kind, Pair, ProbOptions, probabilistic_misclass};
+use epistat_epi::bias::{Dist, Misclassification, Pair, ProbOptions, probabilistic_misclass};
 
 const TABLE: Counts2x2 = Counts2x2 {
     exposed_cases: 215.0,
@@ -34,39 +34,37 @@ fn main() {
     let (method, n) = (common::method(), common::size());
     let mut lines = Lines::default();
     let opts = ProbOptions {
-        bootstrap: Bootstrap::new(n, Seed(20_261_223)),
         random_error: true,
         level: Level::alpha(0.05).expect("a level"),
+        ..ProbOptions::new(Bootstrap::new(n, Seed(20_261_223)))
     };
-    let (kind, se, sp) = match method.as_str() {
-        "bias_exposure" => (
-            Kind::Exposure,
-            Pair::Same(Dist::Trapezoidal {
+    let misclassification = match method.as_str() {
+        "bias_exposure" => Misclassification::Exposure {
+            se: Pair::Same(Dist::Trapezoidal {
                 a: 0.75,
                 b: 0.85,
                 c: 0.95,
                 d: 1.0,
             }),
-            Pair::Same(Dist::Triangular {
+            sp: Pair::Same(Dist::Triangular {
                 lo: 0.9,
                 mode: 0.97,
                 hi: 1.0,
             }),
-        ),
-        "bias_outcome" => (
-            Kind::Outcome,
-            Pair::Same(Dist::TruncatedNormal {
+        },
+        "bias_outcome" => Misclassification::Outcome {
+            se: Pair::Same(Dist::TruncatedNormal {
                 lo: 0.7,
                 hi: 0.95,
                 mean: 0.85,
                 sd: 0.05,
             }),
-            Pair::Same(Dist::Uniform { lo: 0.95, hi: 1.0 }),
-        ),
+            sp: Pair::Same(Dist::Uniform { lo: 0.95, hi: 1.0 }),
+        },
         other => panic!("unknown method {other}"),
     };
     let (times, result) = common::timed(common::reps(), || {
-        probabilistic_misclass(&TABLE, kind, &se, &sp, &opts).expect("bias analysis")
+        probabilistic_misclass(&TABLE, &misclassification, &opts).expect("bias analysis")
     });
     push(&mut lines, "rr", result.risk_ratio);
     push(&mut lines, "or", result.odds_ratio);

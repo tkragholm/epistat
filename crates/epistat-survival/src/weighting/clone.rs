@@ -1039,7 +1039,7 @@ impl Rows for CloneRows<'_> {
             }
             block.y[i] = f64::from(u8::from(c.outcome[r]));
             block.weight[i] = self.weight[r];
-            block.cluster[i] = cluster;
+            block.cluster[i] = u32::try_from(cluster).expect("one cluster per person code");
             r += 1;
         }
     }

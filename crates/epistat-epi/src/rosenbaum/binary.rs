@@ -48,6 +48,7 @@ use crate::Error;
 use std::collections::BTreeMap;
 
 use super::{SensitivityError, check_gamma, sensitivity_value};
+use epistat_core::Level;
 use epistat_stats::dist::normal;
 
 /// The largest number of multiplications the exact convolution may take.
@@ -372,18 +373,19 @@ pub fn binary_bounds(
 }
 
 /// The sensitivity value of the Mantel-Haenszel test: the smallest `gamma`
-/// at which the upper bound of [`binary_bounds`] reaches `alpha`.
+/// at which the upper bound of [`binary_bounds`] reaches the alpha of
+/// `level`.
 ///
 /// # Errors
 ///
 /// As [`binary_bounds`] and [`sensitivity_value`].
 pub fn binary_sensitivity_value(
     strata: &[BinaryStratum],
-    alpha: f64,
+    level: Level,
     distribution: BinaryDistribution,
 ) -> Result<f64, Error> {
     let prepared = prepare(strata)?;
-    sensitivity_value(alpha, |gamma| {
+    sensitivity_value(level, |gamma| {
         prepared.bounds(gamma, distribution).map(|b| b.p_upper)
     })
 }

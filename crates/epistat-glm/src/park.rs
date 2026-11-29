@@ -52,6 +52,7 @@
 //!    Help pages of the stats package of R.
 
 use epistat_linalg::Mat;
+use epistat_stats::sum::lanes;
 
 use crate::error::{length, weights as check_weights};
 use crate::{Error, Family, Glm, GlmData, Link};
@@ -190,27 +191,19 @@ pub fn classic_park_test(
             (r * r).ln()
         })
         .collect();
-    let mean_x = x.iter().sum::<f64>() / n;
-    let mean_y = y.iter().sum::<f64>() / n;
-    let sxx: f64 = x.iter().map(|v| (v - mean_x) * (v - mean_x)).sum();
+    let mean_x = lanes::sum(&x) / n;
+    let mean_y = lanes::sum(&y) / n;
+    let sxx = lanes::centred_squares(&x, mean_x);
     if sxx <= 0.0 || !sxx.is_finite() {
         return Ok(None);
     }
-    let sxy: f64 = x
-        .iter()
-        .zip(&y)
-        .map(|(a, b)| (a - mean_x) * (b - mean_y))
-        .sum();
+    let sxy = lanes::sum_map2(&x, &y, |a, b| (a - mean_x) * (b - mean_y));
     let power = sxy / sxx;
     let intercept = mean_y - power * mean_x;
-    let rss: f64 = x
-        .iter()
-        .zip(&y)
-        .map(|(a, b)| {
-            let e = b - intercept - power * a;
-            e * e
-        })
-        .sum();
+    let rss = lanes::sum_map2(&x, &y, |a, b| {
+        let e = b - intercept - power * a;
+        e * e
+    });
     Ok(Some(ClassicParkTest {
         intercept,
         power,

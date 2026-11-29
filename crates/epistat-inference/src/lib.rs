@@ -251,7 +251,7 @@ mod tests {
 /// # Ok::<(), epistat_inference::Error>(())
 /// ```
 pub mod prelude {
-    pub use crate::curve::{Band, ContrastCurve};
+    pub use crate::curve::{Band, ContrastCurve, CurvePoint};
     pub use crate::interval::Percentile;
     pub use crate::multiplicity::Adjustment;
     pub use crate::pooling::{

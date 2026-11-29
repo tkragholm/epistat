@@ -49,7 +49,7 @@
 //!
 //! 1. Paris RB. Incomplete gamma and related functions. In: Olver FWJ, et
 //!    al., editors. NIST Digital Library of Mathematical Functions, release
-//!    1.2.4. Chapter 8. <https://dlmf.nist.gov/8>
+//!    1.2.8 of 15 September 2026. Chapter 8. <https://dlmf.nist.gov/8>
 //! 2. Gil A, Segura J, Temme NM. Efficient and accurate algorithms for the
 //!    computation and inversion of the incomplete gamma function ratios.
 //!    SIAM J Sci Comput 2012;34(6):A2965-81.

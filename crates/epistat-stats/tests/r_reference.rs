@@ -417,3 +417,53 @@ fn pt_and_pbeta_at_large_shapes() {
     }
     println!("worst deviation at large shapes, in units of its bound: {worst:e}");
 }
+
+mod student_far_tail_values {
+    include!("data/student_far_tail.rs");
+}
+
+/// `qt`, `pt` and `dt(log = TRUE)` far in the tail at small degrees of
+/// freedom (`tests/data/student_far_tail.R`), where `t^2` overflows or
+/// `nu / (nu + t^2)` is subnormal. The tail is `exp` of a sum of terms of
+/// size `a |ln x|`, so it carries their rounding: `eps (a |ln x| + 64)`
+/// relative, and the quantile that relative error divided by `nu`. A tail
+/// below the smallest normal double is compared to a few units of the
+/// smallest subnormal.
+#[test]
+fn the_t_distribution_far_in_the_tail_agrees_with_r() {
+    use epistat_stats::dist::t;
+    for &(p, nu, want) in student_far_tail_values::QT_FAR {
+        let (p, nu, want) = (f64::from_bits(p), f64::from_bits(nu), f64::from_bits(want));
+        let got = t::quantile(p, nu);
+        if want.is_infinite() {
+            assert_eq!(got, want, "qt({p}, {nu})");
+            continue;
+        }
+        let a = 0.5 * nu;
+        let ln_x = nu.ln() - 2.0 * want.abs().ln();
+        let tail_error = f64::EPSILON * (a * ln_x.abs() + 64.0);
+        let deviation = ((got - want) / want).abs();
+        assert!(
+            deviation <= 4.0 * tail_error / nu,
+            "qt({p}, {nu}) = {got:e}, R {want:e}, deviation {deviation:e}"
+        );
+    }
+    for &(z, nu, cdf, ln_density) in student_far_tail_values::PT_FAR {
+        let (z, nu) = (f64::from_bits(z), f64::from_bits(nu));
+        let (want, want_ln) = (f64::from_bits(cdf), f64::from_bits(ln_density));
+        let got = t::cdf(z, nu);
+        let a = 0.5 * nu;
+        let ln_x = nu.ln() - 2.0 * z.abs().ln();
+        let allowed = f64::EPSILON * (a * ln_x.abs() + 64.0) * want + 4.0 * f64::from_bits(1);
+        assert!(
+            (got - want).abs() <= allowed,
+            "pt({z}, {nu}) = {got:e}, R {want:e}"
+        );
+        assert_eq!(t::sf(-z, nu).to_bits(), got.to_bits(), "symmetry at {z}");
+        let got_ln = t::ln_pdf(z, nu);
+        assert!(
+            (got_ln - want_ln).abs() <= 8.0 * f64::EPSILON * want_ln.abs(),
+            "dt({z}, {nu}, log = TRUE) = {got_ln}, R {want_ln}"
+        );
+    }
+}

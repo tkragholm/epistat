@@ -50,14 +50,16 @@
 //! freedom and scale `S`, and mean `df S`. [`Stream::inverse_wishart`] draws
 //! the same `A` and returns `(L A^-T)(L A^-T)'`, which is the inverse of a
 //! Wishart matrix with scale `S^-1` and so has mean `S / (df - p - 1)` for
-//! `df > p + 1`. It needs only the triangular inverse of `A`, not a general
-//! matrix inverse.
+//! `df > p + 1`. It is not the inverse of the matrix [`Stream::wishart`]
+//! returns from the same stream, and it needs only the triangular inverse of
+//! `A`, not a general matrix inverse.
 //!
 //! # Edge cases
 //!
 //! A non-positive or non-finite shape, scale or degrees of freedom, a binomial
-//! probability outside `[0, 1]`, a Wishart with `df <= p - 1`, or a scale
-//! factor with a non-positive or non-finite diagonal is an [`Error`], whose
+//! probability outside `[0, 1]`, a Wishart with `df <= p - 1`, a scale
+//! factor with a non-positive or non-finite diagonal, or a scale
+//! [`Covariance`] with an undefined entry is an [`Error`], whose
 //! [`InputError`] names the parameter. No draw is taken before the check.
 //!
 //! # Reproducibility
@@ -82,7 +84,7 @@
 
 use std::f64::consts::PI;
 
-use epistat_core::{InputError, check};
+use epistat_core::{Covariance, InputError, check};
 
 use crate::{Error, Stream};
 
@@ -244,29 +246,30 @@ impl Stream {
     }
 
     /// A Wishart matrix with `df` degrees of freedom and scale `S`, given as
-    /// the row-major `S` itself, by the Bartlett decomposition: the draws of
+    /// a [`Covariance`], by the Bartlett decomposition: the draws of
     /// [`Stream::wishart`] with `L` the Cholesky factor of `S`, computed
-    /// here, and the dimension read from the length of `scale`. The mean of
-    /// the result is `df S`.
+    /// here, and the dimension that of `scale`. The result is row-major, and
+    /// its mean is `df S`.
     ///
     /// ```
-    /// use epistat_rng::Stream;
+    /// use epistat_rng::{Covariance, Stream};
     ///
-    /// let scale = [2.0, 0.5, 0.5, 1.0];
+    /// let scale = Covariance::from_values(2, &[2.0, 0.5, 0.5, 1.0])?;
     /// let w = Stream::seeded(7).wishart_from_scale(5.0, &scale)?;
     /// assert_eq!(w.len(), 4);
     /// assert_eq!(w[1], w[2]);
     /// // A factor given where the scale belongs is not symmetric.
-    /// assert!(Stream::seeded(7).wishart_from_scale(5.0, &[1.4, 0.0, 0.3, 0.9]).is_err());
-    /// # Ok::<(), epistat_rng::Error>(())
+    /// let factor = Covariance::from_values(2, &[1.4, 0.0, 0.3, 0.9])?;
+    /// assert!(Stream::seeded(7).wishart_from_scale(5.0, &factor).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
     ///
-    /// [`Error`] when `scale` is empty or its length is not a square, an
-    /// entry is not finite, it is not symmetric to `1e-12` relative, it is
-    /// not positive definite, or `df` is not above the dimension minus 1.
-    pub fn wishart_from_scale(&mut self, df: f64, scale: &[f64]) -> Result<Vec<f64>, Error> {
+    /// [`Error`] when `scale` has no rows, an entry is undefined, it is not
+    /// symmetric to `1e-12` relative, it is not positive definite, or `df` is
+    /// not above the dimension minus 1.
+    pub fn wishart_from_scale(&mut self, df: f64, scale: &Covariance) -> Result<Vec<f64>, Error> {
         let (factor, dim) = scale_factor(scale)?;
         self.wishart(df, &factor, dim)
     }
@@ -281,7 +284,7 @@ impl Stream {
     pub fn inverse_wishart_from_scale(
         &mut self,
         df: f64,
-        scale: &[f64],
+        scale: &Covariance,
     ) -> Result<Vec<f64>, Error> {
         let (factor, dim) = scale_factor(scale)?;
         self.inverse_wishart(df, &factor, dim)
@@ -326,8 +329,12 @@ impl Stream {
     /// matrix `L L'`, row-major, so that its inverse is Wishart with scale
     /// `(L L')^-1`. The mean is `L L' / (df - dim - 1)` for `df > dim + 1`.
     ///
-    /// `scale_cholesky` is `L`, row-major and lower triangular. The draws are
-    /// those of [`Stream::wishart`] for the same stream and arguments.
+    /// `scale_cholesky` is `L`, row-major and lower triangular, read and
+    /// checked as by [`Stream::wishart`]. The stream draws the same Bartlett
+    /// factor `A` as [`Stream::wishart`] does from the same state, and the
+    /// result is `(L A^-T)(L A^-T)'`. It is therefore not the inverse of the
+    /// matrix [`Stream::wishart`] returns for the same stream and arguments,
+    /// which would be an inverse Wishart with scale `(L L')^-1`.
     ///
     /// # Errors
     ///
@@ -383,27 +390,26 @@ impl Stream {
 /// [`scale_factor`] takes for rounding.
 const SYMMETRY_TOLERANCE: f64 = 1e-12;
 
-/// The lower Cholesky factor of the row-major symmetric `scale` and its
+/// The lower Cholesky factor of the symmetric `scale`, row-major, and its
 /// dimension, by the column-by-column algorithm in a fixed order, reading
 /// the lower triangle.
-fn scale_factor(scale: &[f64]) -> Result<(Vec<f64>, usize), Error> {
-    if scale.is_empty() {
+fn scale_factor(covariance: &Covariance) -> Result<(Vec<f64>, usize), Error> {
+    let dim = covariance.dim();
+    if dim == 0 {
         return Err(Error::Input(InputError::Empty { what: "scale" }));
     }
-    let dim = scale.len().isqrt();
-    if dim * dim != scale.len() {
-        return Err(Error::Input(InputError::Length {
-            what: "scale",
-            expected: (dim + 1) * (dim + 1),
-            found: scale.len(),
-        }));
-    }
-    if let Some(at) = scale.iter().position(|v| !v.is_finite()) {
-        return Err(Error::Input(InputError::NotFinite {
-            what: "scale",
-            row: at / dim,
-            column: Some(at % dim),
-        }));
+    let mut scale = Vec::with_capacity(dim * dim);
+    for row in 0..dim {
+        for col in 0..dim {
+            let Some(value) = covariance.get(row, col) else {
+                return Err(Error::Input(InputError::NotFinite {
+                    what: "scale",
+                    row,
+                    column: Some(col),
+                }));
+            };
+            scale.push(value);
+        }
     }
     for row in 0..dim {
         for col in 0..row {

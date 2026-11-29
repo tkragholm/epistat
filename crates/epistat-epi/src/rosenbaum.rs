@@ -156,7 +156,7 @@
 
 use crate::Error;
 use crate::error::finite_set;
-use epistat_core::{Extensible, check};
+use epistat_core::{Extensible, Level, check};
 use std::fmt::{Display, Formatter};
 
 mod binary;
@@ -278,20 +278,19 @@ pub fn wilcoxon_bounds(
 }
 
 /// The sensitivity value of the one-sided signed rank test: the smallest
-/// `gamma` at which the upper bound of the p-value reaches `alpha`, found as
-/// [`sensitivity_value`] does. The ranks are computed once.
+/// `gamma` at which the upper bound of the p-value reaches the alpha of
+/// `level`, found as [`sensitivity_value`] does. The ranks are computed once.
 ///
 /// # Errors
 ///
-/// As [`wilcoxon_bounds`], and [`crate::Error`] for `alpha`
-/// outside `(0, 1)`.
+/// As [`wilcoxon_bounds`].
 pub fn wilcoxon_sensitivity_value(
     differences: &[f64],
-    alpha: f64,
+    level: Level,
     distribution: WilcoxonDistribution,
 ) -> Result<f64, Error> {
     let ranks = SignedRanks::new(differences)?;
-    sensitivity_value(alpha, |gamma| {
+    sensitivity_value(level, |gamma| {
         ranks.bounds(gamma, distribution).map(|b| b.p_upper)
     })
 }
@@ -350,11 +349,12 @@ impl SignedRanks {
 }
 
 /// The sensitivity value: the smallest `gamma` at which `p_upper(gamma)`, the
-/// upper bound of a one-sided p-value, reaches `alpha` \[5\].
+/// upper bound of a one-sided p-value, reaches the alpha of `level` \[5\].
 ///
-/// `alpha` is the significance level of the one-sided test, not the level of
-/// an interval, so it is a number and not an [`epistat_core::Level`]; the same
-/// holds for the `alpha` of every sensitivity value in this module.
+/// The alpha is the significance level of the one-sided test, as it is for
+/// every sensitivity value in this module: `Level::alpha(0.05)` compares the
+/// bound with 0.05 itself, and `Level::confidence(0.95)` with `1 - 0.95`,
+/// which is not the same double.
 ///
 /// `p_upper` must not decrease in `gamma`, which holds for every bound in
 /// this module. The search doubles `gamma` from 2 until the bound reaches
@@ -366,15 +366,13 @@ impl SignedRanks {
 ///
 /// # Errors
 ///
-/// [`crate::Error`] for `alpha` outside `(0, 1)` or a bound
-/// that is not a number, and those of `p_upper`.
+/// [`crate::Error`] for a bound that is not a number, and those of
+/// `p_upper`.
 pub fn sensitivity_value<E: From<Error>>(
-    alpha: f64,
+    level: Level,
     mut p_upper: impl FnMut(f64) -> Result<f64, E>,
 ) -> Result<f64, E> {
-    if !(alpha > 0.0 && alpha < 1.0) {
-        return Err(Error::from(SensitivityError::Parameter("alpha")).into());
-    }
+    let alpha = level.alpha_value();
     let mut reached = |gamma: f64| -> Result<bool, E> {
         let p = p_upper(gamma)?;
         if p.is_nan() {
@@ -921,14 +919,14 @@ pub fn set_bounds(scores: &[Vec<f64>], gamma: f64) -> Result<SetBounds, Error> {
 
 /// The sensitivity value of a test on the treated unit's score summed over
 /// sets: the smallest `gamma` at which the upper bound of [`set_bounds`]
-/// reaches `alpha`. The scores can be those of [`m_scores`] or
+/// reaches the alpha of `level`. The scores can be those of [`m_scores`] or
 /// [`gehan_scores`], or any scores fixed under the null hypothesis.
 ///
 /// # Errors
 ///
 /// As [`set_bounds`] and [`sensitivity_value`].
-pub fn scores_sensitivity_value(scores: &[Vec<f64>], alpha: f64) -> Result<f64, Error> {
-    sensitivity_value(alpha, |gamma| set_bounds(scores, gamma).map(|b| b.p_upper))
+pub fn scores_sensitivity_value(scores: &[Vec<f64>], level: Level) -> Result<f64, Error> {
+    sensitivity_value(level, |gamma| set_bounds(scores, gamma).map(|b| b.p_upper))
 }
 
 /// The m-statistic bound for matched sets of raw responses, the treated unit
@@ -1173,17 +1171,17 @@ mod tests {
     #[test]
     fn the_sensitivity_value_is_the_crossing() {
         let d: Vec<f64> = (0..40).map(|i| f64::from(i % 7) - 1.5).collect();
-        let g = wilcoxon_sensitivity_value(&d, 0.05, WilcoxonDistribution::Normal).unwrap();
+        let five = Level::alpha(0.05).unwrap();
+        let g = wilcoxon_sensitivity_value(&d, five, WilcoxonDistribution::Normal).unwrap();
         let below = wilcoxon_bounds(&d, g * (1.0 - 1e-12), WilcoxonDistribution::Normal).unwrap();
         let at = wilcoxon_bounds(&d, g, WilcoxonDistribution::Normal).unwrap();
         assert!(below.p_upper < 0.05 && at.p_upper >= 0.05);
         // Not significant without hidden bias.
         let none = [1.0, -1.0, 2.0, -2.0];
         assert_eq!(
-            wilcoxon_sensitivity_value(&none, 0.05, WilcoxonDistribution::Exact).unwrap(),
+            wilcoxon_sensitivity_value(&none, five, WilcoxonDistribution::Exact).unwrap(),
             1.0
         );
-        assert!(wilcoxon_sensitivity_value(&d, 0.0, WilcoxonDistribution::Normal).is_err());
     }
 
     #[test]

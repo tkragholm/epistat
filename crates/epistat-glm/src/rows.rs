@@ -86,8 +86,9 @@ pub struct Block<'a> {
     /// The cluster of each row, numbered from 0 in the order in which the
     /// clusters first appear among the rows, as
     /// `epistat_inference::Clusters::from_labels_first_seen` numbers labels. Read only by
-    /// a clustered covariance.
-    pub cluster: &'a mut [usize],
+    /// a clustered covariance. The codes are `u32`, as those of
+    /// `epistat_inference::Clusters` are.
+    pub cluster: &'a mut [u32],
 }
 
 /// Rows of a model that are formed when they are needed.
@@ -110,7 +111,7 @@ struct Filled {
     x: Mat<f64>,
     y: Vec<f64>,
     w: Vec<f64>,
-    cluster: Vec<usize>,
+    cluster: Vec<u32>,
 }
 
 fn fill_block(rows: &dyn Rows, start: usize, len: usize, p: usize) -> Filled {
@@ -861,6 +862,7 @@ impl RowsFit {
                 },
                 |(reduced, r, cluster)| {
                     for (k, &c) in cluster.iter().enumerate() {
+                        let c = c as usize;
                         if c > count {
                             disordered = true;
                             continue;
