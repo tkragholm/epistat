@@ -77,7 +77,7 @@
 
 use std::fmt;
 
-use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, InputError, Level};
+use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, InputError, Level, check};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
@@ -840,14 +840,7 @@ fn validate(
             }
         }
         Design::RepeatedCrossSection => {
-            if u32::try_from(panel.len()).is_err() {
-                return Err(InputError::TooLarge {
-                    what: "rows of a repeated cross-section",
-                    limit: u64::from(u32::MAX),
-                    found: u64::try_from(panel.len()).unwrap_or(u64::MAX),
-                }
-                .into());
-            }
+            check::fits_u32("rows of a repeated cross-section", panel.len())?;
         }
     }
     Ok(())

@@ -161,6 +161,12 @@
 //! | `triplediff::ddd` | [`triple_did::estimate`] |
 //! | `contdid::cont_did` | [`continuous::estimate`] |
 //!
+//! Two refusals have no counterpart in R. [`continuous::estimate`] refuses a
+//! dose outside the boundary of its B-spline basis, where `splines::bs`
+//! extrapolates with a warning. [`did_cc::estimate`] refuses clusters: its
+//! cross-fitting folds are drawn by row within the four cells, so the rows
+//! of one cluster could fall in different folds.
+//!
 //! # Inference
 //!
 //! Each estimator returns the influence function `psi_i` of every unit, and

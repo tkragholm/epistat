@@ -320,6 +320,7 @@ impl<'a> StaggeredPanelBuilder<'a> {
     /// [`Error::Input`] for the first check of [`StaggeredPanel`] that
     /// fails: [`InputError::Length`], [`InputError::Empty`],
     /// [`InputError::Unsorted`] or [`InputError::Duplicate`] for the key,
+    /// [`InputError::TooLarge`] for more rows than `u32` numbers,
     /// [`InputError::Length`] for another column of the wrong length,
     /// [`InputError::NotFinite`] for an outcome or covariate that is not
     /// finite, [`InputError::Domain`] for a cohort coded 0 among positive
@@ -330,6 +331,7 @@ impl<'a> StaggeredPanelBuilder<'a> {
             Some(Panel::new(unit, self.period)?)
         } else {
             check::non_empty("period", self.period.len())?;
+            check::fits_u32("rows of repeated cross-sections", self.period.len())?;
             None
         };
         let n = self.period.len();

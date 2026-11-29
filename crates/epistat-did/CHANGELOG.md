@@ -30,6 +30,7 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 - Each error variant's documentation starts with its code, such as `did.no_estimable_cells`, and a test checks that every code is named.
 - `epistat_did::prelude`, a compiled example of ATT(g,t), its aggregation and its event study, and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
+- `DidCcTest::df`, the degrees of freedom of the Hausman statistic.
 
 ### Deprecated
 
@@ -48,3 +49,4 @@ Deprecated items are removed in the next release that breaks the API.
 - Unclustered standard errors from an influence function are `Influence::variance` under `ClusterRule::NoSmallSample`, as R's `did` and `DRDID` form them. They move in the last bits, and an influence function of one unit has no standard error, where it had 0.
 - Clustered standard errors and covariances are `Influence::variance_with` under `ClusterRule::NoSmallSample`, the rule of R's `did`, named at each call. `did_standard_error` returns `Option<f64>` and `did_covariance` a `Covariance`, `None` with fewer than two clusters; read `.get(i, j)` where the row-major `Vec<f64>` was indexed. Clustered standard errors move in the last bits; `did_cluster_sums` moves too, its mean now summed in eight lanes.
 - The sandwich covariances of the Poisson and logit ETWFE and the HC0 standard errors of the doubly robust panel's outcome regression are formed by `epistat_inference::sandwich`; the ETWFE covariance is exactly symmetric and moves in the last bits.
+- Every data view refuses more rows than `u32` numbers with `InputError::TooLarge`, repeated cross-sections without unit codes included, where a count above `u32::MAX` could panic inside an estimator. A local-linear outcome model of `did_cc` that cannot be fitted is `Error::NuisanceFit`, where it was `Error::Singular`.

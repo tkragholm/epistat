@@ -182,8 +182,11 @@ pub struct DidCcTest {
     pub se: f64,
     /// `(difference / se)^2`.
     pub statistic: f64,
+    /// The degrees of freedom of the statistic's chi-square distribution,
+    /// 1.
+    pub df: usize,
     /// The p-value of the statistic against a chi-square distribution with
-    /// one degree of freedom; a small value rejects stationarity.
+    /// `df` degrees of freedom; a small value rejects stationarity.
     pub p_value: f64,
 }
 
@@ -197,8 +200,9 @@ pub struct DidCcTest {
 /// arm without rows in a period; [`Error::CrossFitCell`] for a cell with
 /// fewer rows than folds; [`Error::PropensityFit`] for a propensity logit
 /// that cannot be fitted on the covariates without
-/// [`DidCcOptions::propensity_fallback`]; and [`Error::Singular`] for an
-/// outcome regression that cannot be solved.
+/// [`DidCcOptions::propensity_fallback`]; [`Error::Singular`] for an
+/// outcome regression that cannot be solved; and [`Error::NuisanceFit`] for
+/// a local-linear outcome model that cannot be fitted.
 pub fn estimate(data: &TwoPeriodData<'_>, options: &DidCcOptions) -> Result<DidCc, Error> {
     let (rows, config) = prepare(data, options)?;
     let fit = match options.assumption {
@@ -225,6 +229,7 @@ pub fn test(data: &TwoPeriodData<'_>, options: &DidCcOptions) -> Result<DidCcTes
         difference: fit.difference,
         se: fit.difference_se,
         statistic: fit.statistic,
+        df: 1,
         p_value: fit.p_value,
     })
 }
@@ -323,7 +328,10 @@ impl From<DidCcError> for Error {
                     what: "the compositional-change options",
                 }
             }
-            DidCcError::InvalidConfig(_) => Self::Singular,
+            DidCcError::OutcomeFit(reason) => Self::NuisanceFit {
+                model: "local-linear outcome",
+                reason,
+            },
             DidCcError::InsufficientCellForCrossFit { folds, cell } => {
                 let (treated, post) = cell.flags();
                 Self::CrossFitCell {
@@ -477,11 +485,6 @@ fn validate_did_cc_config(config: DidCcConfig) -> Result<(), DidCcError> {
     }
     if config.cross_fit_folds == 0 {
         return Err(DidCcError::InvalidCrossFitFolds);
-    }
-    if config.bootstrap_confidence_intervals && config.drdid.bootstrap_reps == 0 {
-        return Err(DidCcError::InvalidConfig(
-            "bootstrap confidence intervals need drdid.bootstrap_reps > 0".to_string(),
-        ));
     }
     Ok(())
 }
@@ -937,7 +940,7 @@ fn fit_cell_outcome(
             query_design,
             &mut scratch.local_linear,
         )
-        .map_err(|err| DidCcError::InvalidConfig(err.to_string()))
+        .map_err(DidCcError::OutcomeFit)
 }
 
 /// The generalised propensity score of the four cells, from the multinomial
@@ -952,7 +955,7 @@ fn fit_generalized_propensity(
     fold: Option<usize>,
 ) -> Result<Fitted<[f64; 4]>, DidCcError> {
     let drdid = config.drdid;
-    let estimator = MultinomialSoftmaxPS::new(propensity_cfg(drdid)?, drdid.ridge);
+    let estimator = MultinomialSoftmaxPS::new(propensity_cfg(drdid), drdid.ridge);
     if let Ok(params) = estimator.fit_multinomial(train_design, class_labels, sampling_weights, 4) {
         return Ok((
             crate::estimators::propensity::common::softmax_scores_fixed4(
@@ -1008,7 +1011,7 @@ fn fit_pooled_treated_propensity(
     let drdid = config.drdid;
     let clip = |score: f64| score.clamp(drdid.propensity_clip, 1.0 - drdid.propensity_clip);
     let target = MatRef::from_column_major_slice(treated, treated.len(), 1);
-    let estimator = LogisticPS::new(propensity_cfg(drdid)?);
+    let estimator = LogisticPS::new(propensity_cfg(drdid));
     if let Ok(params) = estimator.fit(train_design, target) {
         return Ok((
             crate::estimators::propensity::common::logistic_scores(
@@ -1095,13 +1098,12 @@ fn empirical_pooled_treated_propensity(
     vec![treated_share; query_rows]
 }
 
-fn propensity_cfg(config: crate::types::DrDidConfig) -> Result<PropensityConfig, DidCcError> {
-    Ok(PropensityConfig {
-        max_iter: u64::try_from(config.max_iter)
-            .map_err(|_| DidCcError::InvalidConfig("max_iter exceeds u64".to_string()))?,
+fn propensity_cfg(config: crate::types::DrDidConfig) -> PropensityConfig {
+    PropensityConfig {
+        max_iter: u64::try_from(config.max_iter).unwrap_or(u64::MAX),
         tol: config.tol,
         min_weight: config.propensity_clip,
-    })
+    }
 }
 
 fn build_robust_estimate(

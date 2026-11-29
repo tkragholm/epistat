@@ -169,14 +169,7 @@ impl<'a> TripleDidDataBuilder<'a> {
         if n == 0 {
             return Err(InputError::Empty { what: "change" }.into());
         }
-        if u32::try_from(n).is_err() {
-            return Err(InputError::TooLarge {
-                what: "units of a triple difference",
-                limit: u64::from(u32::MAX),
-                found: u64::try_from(n).unwrap_or(u64::MAX),
-            }
-            .into());
-        }
+        check::fits_u32("units of a triple difference", n)?;
         check::finite("change", data.change)?;
         check::same_length("group", n, data.group.len())?;
         check::same_length("partition", n, data.partition.len())?;
