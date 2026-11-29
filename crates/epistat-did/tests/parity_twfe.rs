@@ -326,9 +326,12 @@ fn covariance_bound(case: &Case, x: Option<&Mat<f64>>) -> (Vec<f64>, f64, f64) {
             }
         }
     });
-    let fit = Feols { absorb: TIGHT }
-        .fit(design.as_ref(), &case.outcome, &fe)
-        .unwrap();
+    let fit = Feols {
+        absorb: TIGHT,
+        ..Feols::default()
+    }
+    .fit(design.as_ref(), &case.outcome, &fe)
+    .unwrap();
     // The wrapper is the plain fit.
     for (j, c) in fit.coefficients.iter().enumerate() {
         let mine = result

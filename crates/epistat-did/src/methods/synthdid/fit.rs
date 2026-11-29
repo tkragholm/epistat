@@ -259,6 +259,7 @@ fn solve_weights(
         FrankWolfeOptions {
             tolerance,
             max_iterations: first_limit,
+            ..FrankWolfeOptions::default()
         },
     )?;
     if !opts.sparsify {
@@ -269,6 +270,7 @@ fn solve_weights(
         FrankWolfeOptions {
             tolerance,
             max_iterations: opts.max_iter,
+            ..FrankWolfeOptions::default()
         },
     )?;
     Ok((second.x, second.values, second.converged))

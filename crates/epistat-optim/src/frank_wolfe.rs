@@ -76,7 +76,7 @@
 //!    doi:10.1257/aer.20190159. R package `synthdid` 0.0.9, functions
 //!    `fw.step` and `sc.weight.fw`.
 
-use epistat_core::check;
+use epistat_core::{Extensible, check};
 
 use crate::Termination;
 use crate::error::{Error, domain};
@@ -88,6 +88,8 @@ pub struct FrankWolfeOptions {
     pub tolerance: f64,
     /// The largest number of steps.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl Default for FrankWolfeOptions {
@@ -99,6 +101,7 @@ impl Default for FrankWolfeOptions {
         Self {
             tolerance: 1e-6,
             max_iterations: 1000,
+            _extensible: Extensible::NEW,
         }
     }
 }
@@ -400,6 +403,7 @@ mod tests {
                 FrankWolfeOptions {
                     tolerance: 0.0,
                     max_iterations: 50,
+                    ..FrankWolfeOptions::default()
                 },
             )
             .unwrap();

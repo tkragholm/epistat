@@ -164,7 +164,12 @@ fn workers(method: &str, n: usize) {
     let ways: [&[u32]; 1] = [&worker];
     let (times, (coefficients, covariance, iterations)) = common::timed(common::reps(), || {
         let fe = FixedEffects::new(&factors, None, Singletons::Remove).expect("factors");
-        let fit = Feols { absorb }.fit(x.as_ref(), y, &fe).expect("feols");
+        let fit = Feols {
+            absorb,
+            ..Feols::default()
+        }
+        .fit(x.as_ref(), y, &fe)
+        .expect("feols");
         let cov = fit
             .vcov(&fe, Vcov::Cluster(&ways), Ssc::new())
             .expect("vcov");

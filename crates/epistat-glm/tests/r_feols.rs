@@ -273,9 +273,12 @@ fn coefficients_covariances_and_fixed_effects_match_fixest() {
     for case in &reference.cases {
         let fe = fixed_effects(case);
         let x = design(case);
-        let fit = Feols { absorb: TIGHT }
-            .fit(x.as_ref(), &case.y, &fe)
-            .unwrap();
+        let fit = Feols {
+            absorb: TIGHT,
+            ..Feols::default()
+        }
+        .fit(x.as_ref(), &case.y, &fe)
+        .unwrap();
         // Both sides' distance from the exact projection, relative to each
         // column's root mean square.
         let mine = demeaning_error(case, &fe, &TIGHT);
@@ -527,9 +530,12 @@ fn fixed_effects_predict_the_fitted_sums_and_refuse_unidentified_rows() {
         .find(|c| c.name == "disconnected")
         .unwrap();
     let fe = fixed_effects(case);
-    let fit = Feols { absorb: TIGHT }
-        .fit(design(case).as_ref(), &case.y, &fe)
-        .unwrap();
+    let fit = Feols {
+        absorb: TIGHT,
+        ..Feols::default()
+    }
+    .fit(design(case).as_ref(), &case.y, &fe)
+    .unwrap();
     let fx = fit.fixed_effects(&fe).unwrap();
     let factors: Vec<&[u32]> = case.factors.iter().map(Vec::as_slice).collect();
     let predicted = fx.predict(&factors).unwrap();
@@ -630,7 +636,10 @@ fn a_fit_of_an_owned_design_has_the_bits_of_a_fit_of_a_borrowed_one() {
             _ => x[(i, j - 1)],
         });
         for x in [x, aliased] {
-            let feols = Feols { absorb: TIGHT };
+            let feols = Feols {
+                absorb: TIGHT,
+                ..Feols::default()
+            };
             let a = feols.fit(x.as_ref(), &case.y, &fe).unwrap();
             let b = feols.fit_owned(x.clone(), &case.y, &fe).unwrap();
             assert_eq!(

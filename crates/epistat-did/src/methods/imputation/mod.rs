@@ -437,6 +437,7 @@ pub fn estimate(
     let fe = first_stage_fixed_effects(panel, &prepared)?;
     let feols = Feols {
         absorb: options.absorb,
+        ..Feols::default()
     };
     let x = prepared.covariates.as_ref();
     let fit = feols.fit(x, panel.outcome(), &fe)?;

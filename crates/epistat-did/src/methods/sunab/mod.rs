@@ -513,6 +513,7 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &SunabOptions) -> Result<SunabFi
     )?;
     let fit = Feols {
         absorb: options.absorb,
+        ..Feols::default()
     }
     .fit_owned(x, panel.outcome(), &fe)?;
     let clusters = panel.clusters().unwrap_or(panel.panel_unit()?);
