@@ -47,6 +47,10 @@
 //! confidence bound of the second differences of the pre-treatment
 //! coefficients, a value of `M` the pre-trends support.
 //!
+//! Every entry point refuses a covariance that is not positive semi-definite,
+//! with a pivot of its Cholesky factor below `-1e-10` times its largest
+//! variance, as [`Error::NotPositiveDefinite`].
+//!
 //! The conic programs are solved by Clarabel, the linear programs by
 //! epistat-optim's dense simplex. A program that ends `AlmostSolved`, or
 //! needed a retry with tighter settings, is counted in
@@ -65,6 +69,7 @@
 //!    models. Econometrica 2018;86(2):655-83. doi:10.3982/ECTA14434
 
 use epistat_core::{Bootstrap, Estimate, EventStudy, InputError, Interval, Level, Seed};
+use epistat_linalg::cholesky::{self, Pivot};
 use rayon::prelude::*;
 
 use crate::error::Error;
@@ -601,6 +606,20 @@ fn engine_input(study: &EventStudy) -> Result<HonestEventStudyInput, Error> {
             })?);
         }
         rows.push(row);
+    }
+    // Every interval is built from this covariance and its Cholesky factor,
+    // and one that is not positive semi-definite has no meaning as a
+    // covariance, so it is refused here rather than factored with a ridge.
+    let flat: Vec<f64> = rows.iter().flatten().copied().collect();
+    let largest = (0..k).map(|i| rows[i][i].abs()).fold(0.0_f64, f64::max);
+    let pivot = Pivot::Semidefinite {
+        negative_floor: 1e-10 * largest,
+        pivot_floor: 1e-12 * largest,
+    };
+    if cholesky::cholesky_lower(&flat, k, pivot).is_none() {
+        return Err(Error::NotPositiveDefinite {
+            what: "event-study covariance",
+        });
     }
     let label = |period: i64| {
         i32::try_from(period).map_err(|_| InputError::Domain {

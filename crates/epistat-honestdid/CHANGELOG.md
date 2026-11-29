@@ -21,6 +21,7 @@ First release of `epistat-honestdid`. It holds the HonestDiD sensitivity analysi
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `InferenceError`, so a caller needs no second dependency to use them.
 - `honest::summarize_many`: one summary per target for several targets of one event study. Under the relative-magnitude restriction the targets share the least-favourable draws and the constraint systems; each summary has the bits of `summarize` for its target alone.
 - `JointPathRegion::critical_value` is an `f64` under every calibration: the simulated max-`|t|` value under `Calibration::Gaussian` and the normal quantile of the pointwise level under `Calibration::Bonferroni`. A caller that read `critical_value.unwrap_or_else(..)` reads the field.
+- Every entry point refuses a covariance that is not positive semi-definite with `Error::NotPositiveDefinite`, where the smoothness intervals factored it with a ridge.
 - The smoothness FLCI takes the weights of smallest variance in closed form, so that its centre moves by rounding when its input does; at `M = 0` a cone program had resolved them only to the square root of its tolerance, and a change of `1e-14` in the covariance moved the centre by up to `3e-2` of the half-length. The conditional sets under the smoothness restriction report the outermost accepted grid points, as `HonestDiD` does, also where the accepted points form several runs.
 
 ### Results
