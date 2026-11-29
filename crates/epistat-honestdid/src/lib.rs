@@ -10,10 +10,10 @@
 //! [`honest`] refuses an event study whose relative periods, with the
 //! reference among them, are not consecutive
 //! ([`EventStudy::is_consecutive`](epistat_core::EventStudy::is_consecutive)).
+//! The [`prelude`] holds the names a first program needs.
 //!
 //! ```
-//! use epistat_core::{Bootstrap, Seed, Covariance, EventStudy, Level};
-//! use epistat_honestdid::honest::{self, Grid, HonestOptions, Restriction, RmBound, Target};
+//! use epistat_honestdid::prelude::*;
 //!
 //! // Three pre-treatment and two post-treatment coefficients, reference -1.
 //! let variances = [0.04, 0.04, 0.04, 0.05, 0.06];
@@ -49,6 +49,18 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `HonestDiD::constructOriginalCS(betahat, sigma, numPrePeriods, numPostPeriods, l_vec)` | [`honest::original`]`(&study, &target, level)` on an [`EventStudy`] |
+//! | `createSensitivityResults(..., Mvec = M)` | [`honest::summarize`] with [`Restriction::Smoothness`](honest::Restriction::Smoothness)` { m: `[`Grid::Values`](honest::Grid::Values)`(M) }` |
+//! | `createSensitivityResults_relativeMagnitudes(..., Mbarvec = Mbar)` | [`honest::summarize`] with [`Restriction::RelativeMagnitude`](honest::Restriction::RelativeMagnitude) and `least_favorable: Some(Bootstrap::new(1_000, Seed(0)))` for R's draws |
+//! | `l_vec`, the target of the post-treatment coefficients | [`Target::Weights`](honest::Target::Weights), [`Target::Period`](honest::Target::Period) or [`Target::Average`](honest::Target::Average) |
+//! | `biasDirection`, `monotonicityDirection`, `method` | [`HonestOptions`](honest::HonestOptions)`::bias`, `monotonicity` and `method` |
+//! | `pretrends::pretrends(betahat, sigma, tVec, referencePeriod, deltatrue)` | [`pretrends::power`] with [`Violation::Delta`](pretrends::Violation::Delta) |
+//! | `pretrends::slope_for_power(sigma, targetPower, tVec, referencePeriod)` | [`pretrends::power`] with [`Violation::Power`](pretrends::Violation::Power) |
+//!
 //! # References
 //!
 //! 1. Rambachan A, Roth J. A more credible approach to parallel trends. Rev
@@ -69,3 +81,33 @@ mod tests;
 mod util;
 
 pub use error::{Error, SolverStatus};
+
+/// The names a first program needs: the two entry modules, their options,
+/// restrictions and targets, and the `epistat_core` types their signatures
+/// use.
+///
+/// ```
+/// use epistat_honestdid::prelude::*;
+///
+/// let study = EventStudy::new(
+///     vec![0.01, -0.02, 0.3],
+///     Covariance::from_values(3, &[0.01, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.02])?,
+///     vec![-3, -2, 0],
+///     -1,
+/// )?;
+/// let original = honest::original(&study, &Target::Period(0), Level::P95)?;
+/// assert!(original.lower() < Some(0.3) && original.upper() > Some(0.3));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub mod prelude {
+    pub use crate::honest::{
+        self, BiasDirection, Breakdown, Grid, HonestOptions, Method, Monotonicity, OneSided,
+        Restriction, RmBound, SensitivityRow, SensitivitySummary, Target,
+    };
+    pub use crate::pretrends::{self, Critical, PretrendAnalysis, PretrendOptions, Violation};
+    pub use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, Interval, Level, Seed};
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
