@@ -75,6 +75,41 @@
 //! - The sensitivity analysis of Rambachan and Roth \[7\] is in the crate
 //!   `epistat-honestdid`, on the same event study.
 //!
+//! The [`prelude`] holds the names a first program needs. ATT(g,t) on a
+//! panel, its event-time aggregation and the event study that
+//! `epistat-honestdid` takes:
+//!
+//! ```
+//! use epistat_did::prelude::*;
+//!
+//! // Twenty units over four periods: ten first treated in period 3, whose
+//! // outcome rises by 2 from then on, and ten never treated.
+//! let (mut unit, mut period, mut cohort, mut y) = (vec![], vec![], vec![], vec![]);
+//! for u in 0..20_u32 {
+//!     for t in 1..=4_i64 {
+//!         unit.push(u);
+//!         period.push(t);
+//!         cohort.push((u < 10).then_some(3));
+//!         let effect = if u < 10 && t >= 3 { 2.0 } else { 0.0 };
+//!         y.push(f64::from(u % 4) + 0.5 * t as f64 + effect);
+//!     }
+//! }
+//! let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
+//! let options = AttGtOptions {
+//!     base_period: BasePeriod::Universal,
+//!     ..AttGtOptions::default()
+//! };
+//! let fit = att_gt::estimate(&panel, &options)?;
+//! let dynamic = fit.aggregate(&AggteOptions {
+//!     aggregation: AggteType::Dynamic,
+//!     ..AggteOptions::default()
+//! })?;
+//! assert!((dynamic.overall.unwrap().estimate.estimate - 2.0).abs() < 1e-12);
+//! let study = fit.event_study(&EventStudyOptions::default())?;
+//! assert_eq!(study.reference(), -1);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # Which estimator
 //!
 //! | estimator | data | treatment | comparison by default | anticipation | covariates | event study for HonestDiD | R function |
@@ -103,6 +138,28 @@
 //! Here the default is analytic and pointwise, because a bootstrap needs a
 //! seed; [`att_gt::Inference::UniformBand`] in the aggregation options gives
 //! R's printed table, whose intervals are simultaneous and have no p-value.
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `did::att_gt(yname, tname, idname, gname, data)` | [`att_gt::estimate`]`(&panel, &`[`AttGtOptions`](att_gt::AttGtOptions)`::default())` on [`StaggeredPanel::builder`]`(&unit, &period, &first_treated, &y)` |
+//! | `att_gt(..., control_group = "notyettreated", base_period = "universal", anticipation = 1)` | [`AttGtOptions`](att_gt::AttGtOptions) `comparison_group`, `base_period` and `anticipation` |
+//! | `att_gt(..., panel = FALSE)` | [`StaggeredPanel::cross_sections`] |
+//! | `aggte(fit, type = "dynamic")` | [`AttGt::aggregate`](att_gt::AttGt::aggregate) with [`AggteType::Dynamic`](att_gt::AggteType::Dynamic) |
+//! | `aggte(..., bstrap = TRUE, cband = TRUE)` | [`Inference::UniformBand`](att_gt::Inference::UniformBand)`(Bootstrap::new(999, Seed(s)))` |
+//! | `HonestDiD::honest_did(es)` | [`AttGt::event_study`](att_gt::AttGt::event_study), then `epistat_honestdid::honest::summarize` |
+//! | `DRDID::drdid_panel`, `drdid_rc`, `drdid_imp_panel` | [`two_period::estimate`] on a [`TwoPeriodData`] |
+//! | `fixest::feols(y ~ i(rel, ref = -1) \| id + t)` | [`twfe::fit`] |
+//! | `bacondecomp::bacon(y ~ d, data, id_var, time_var)` | [`bacon::decompose`] |
+//! | `fixest::feols(y ~ sunab(cohort, t) \| id + t)`, `aggregate` | [`sunab::fit`] |
+//! | `etwfe::etwfe(...)`, `emfx` | [`etwfe::fit`] |
+//! | `didimputation::did_imputation` | [`imputation::estimate`] |
+//! | `did2s::did2s` | [`two_stage::estimate`] |
+//! | `synthdid::synthdid_estimate`, `vcov` | [`synthdid::estimate`] with [`SynthDidOptions`] |
+//! | `DIDmultiplegtDYN::did_multiplegt_dyn` | [`dcdh::estimate`] on a [`SwitchingPanel`] |
+//! | `triplediff::ddd` | [`triple_did::estimate`] |
+//! | `contdid::cont_did` | [`continuous::estimate`] |
 //!
 //! # Inference
 //!
@@ -226,3 +283,39 @@ pub use methods::two_period;
 pub use methods::two_period::{TwoPeriodData, TwoPeriodDataBuilder};
 pub use methods::two_stage;
 pub use methods::two_stage::{TwoStage, TwoStageOptions, TwoStageSpec, TwoStageTerm};
+
+/// The names a first program needs: the data views and their builders, the
+/// entry modules with their options, and the `epistat_core` types their
+/// signatures use.
+///
+/// ```
+/// use epistat_did::prelude::*;
+///
+/// let unit = [0, 0, 1, 1];
+/// let period = [1, 2, 1, 2];
+/// let cohort = [Some(2), Some(2), None, None];
+/// let y = [1.0, 3.0, 1.0, 1.5];
+/// let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
+/// assert_eq!(panel.n_units(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub mod prelude {
+    pub use crate::att_gt::{
+        self, AggteOptions, AggteType, AttGtOptions, BasePeriod, ComparisonGroup, Estimator,
+        EventStudyOptions, Inference,
+    };
+    pub use crate::{
+        DcdhOptions, EtwfeOptions, ImputationOptions, MissingData, MissingOptions, StaggeredPanel,
+        StaggeredPanelBuilder, SunabOptions, SwitchingPanel, SynthDidOptions, TwfeOptions,
+        TwfeSpec, TwoPeriodData, TwoPeriodDataBuilder, TwoStageOptions, bacon, cohort, continuous,
+        dcdh, did_cc, etwfe, imputation, missing, sunab, synthdid, triple_did, twfe, two_period,
+        two_stage,
+    };
+    pub use epistat_core::{
+        Bootstrap, CaseWeights, Covariance, Estimate, EventStudy, Interval, Level, Seed, Tidy,
+    };
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
