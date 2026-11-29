@@ -27,13 +27,19 @@ arrow = ["dep:arrow-array"]
 default = ["parallel"]
 # On by default. Turns on faer's threads in the crates this one builds on.
 # Without it faer runs on one thread and the crate builds for WebAssembly.
-parallel = ["epistat-linalg/parallel", "epistat-inference/parallel", "epistat-glm/parallel"]
+parallel = [
+    "epistat-causal/parallel",
+    "epistat-linalg/parallel",
+    "epistat-inference/parallel",
+    "epistat-glm/parallel",
+]
 bench-internals = []
 # Small fixtures for tests and benchmarks: `date`, `record` and `test_outcome`.
 test-utils = []
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0", features = ["serde"] }
+epistat-causal = { path = "../epistat-causal", version = "0.1.0", default-features = false }
 epistat-epi = { path = "../epistat-epi", version = "0.1.0" }
 arrow-array = { version = "60", optional = true, default-features = false }
 epistat-glm = { path = "../epistat-glm", version = "0.3.0", default-features = false }

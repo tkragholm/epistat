@@ -39,12 +39,12 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
-use epistat_matching::Error;
 use epistat_matching::{
     BalanceRecord, CovariateEncodingConfig, CovariateValue, PropensityDistancePreparation,
     PropensityEstimator, PropensityScoreConfig, PropensityScoreOutputScale,
     prepare_propensity_distance_config,
 };
+use epistat_matching::{CausalError, Error};
 use epistat_matching::{CbpsConfig, CbpsMethod};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference, unit_id as id};
@@ -254,12 +254,26 @@ fn cbps_matches_the_minimum_and_cbps() {
                 "{label}"
             );
 
-            // The distance of our fit from the minimum or the root found in R.
-            let ours_distance = distance_from_gradient(
-                fit,
-                diag.gradient_norm + fit.grad_star,
-                diag.balance_residual_norm,
-            );
+            // The distance of our fit from the minimum or the root found in R:
+            // twice the Newton step left at our fit, for the terms of second
+            // order, what R's own gradient leaves, 64 roundings of the largest
+            // linear predictor, and for the over-identified fit the weighting
+            // matrix: it is built from a logistic fit that stops at a deviance
+            // change of 1e-8, here in other coordinates than R's, and the
+            // minima of the two matrices are 1.2e-8 apart on these data, for
+            // which 1e-7 is allowed. In the orthogonalised coordinates the
+            // distance is that of the linear predictors.
+            let rounding = 64.0
+                * f64::EPSILON
+                * fit
+                    .star_linear
+                    .iter()
+                    .fold(1.0_f64, |most, x| most.max(x.abs()));
+            let weighting = if fit.method == "over" { 1e-7 } else { 0.0 };
+            let ours_distance = 2.0 * diag.newton_step
+                + distance_from_gradient(fit, fit.grad_star, 0.0)
+                + rounding
+                + weighting;
             let theta = in_row_order(estimate, &estimate.linear_predictor, n);
             let to_star = max_abs_diff(&theta, &fit.star_linear);
             assert!(
@@ -413,7 +427,7 @@ fn cbps_matches_the_minimum_and_cbps() {
                 assert_eq!(fit.method, "over", "{label}");
                 assert!(cbps_gap > 0.1 * fit.star_j, "{label}: gap {cbps_gap}");
                 assert!(
-                    fit.grad_cbps > 1e6 * fit.grad_star.max(diag.gradient_norm),
+                    fit.grad_cbps > 1e6 * fit.grad_star,
                     "{label}: CBPS gradient {}",
                     fit.grad_cbps
                 );
@@ -496,13 +510,18 @@ fn equal_sampling_weights_change_nothing_and_bad_settings_are_errors() {
         assert!((got - want).abs() <= 3e-7, "{key}: {got} against {want}");
     }
 
-    // A fit stopped by the iteration limit is reported, not repaired.
+    // A fit stopped by the iteration limit is an error, not a repair.
     let stopped = fit(cbps(CbpsConfig {
-        max_iter: 2,
+        max_iter: 1,
         ..CbpsConfig::default()
-    }))
-    .expect("fits");
-    assert!(!stopped.estimate.converged);
+    }));
+    assert!(
+        matches!(
+            stopped,
+            Err(Error::Causal(CausalError::NotConverged { .. }))
+        ),
+        "{stopped:?}"
+    );
 
     // No intercept, and a collinear column, are errors.
     let no_intercept = PropensityScoreConfig {
@@ -530,6 +549,6 @@ fn equal_sampling_weights_change_nothing_and_bad_settings_are_errors() {
             &cbps(CbpsConfig::default()),
             None
         ),
-        Err(Error::NotFullRank)
+        Err(Error::Causal(CausalError::Aliased { .. }))
     ));
 }

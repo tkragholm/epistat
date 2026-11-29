@@ -653,6 +653,43 @@ fn transition_run_with_balance() {
     });
 }
 
+/// The fixture's education level "other" occurs among the controls only, so
+/// the propensity model is quasi-separated. CBPS refuses such scores, which
+/// `epistat-causal`'s thread tests check on data it can fit; the models
+/// below flag them and go on.
+#[test]
+fn cbps_refuses_quasi_separated_scores() {
+    let (anchors, candidates) = balance_inputs(600, 2_400, 4);
+    for cbps in [
+        CbpsConfig::default(),
+        CbpsConfig {
+            estimand: Estimand::Ate,
+            method: CbpsMethod::Exact,
+            ..CbpsConfig::default()
+        },
+    ] {
+        let config = PropensityScoreConfig {
+            estimator: PropensityEstimator::Cbps(cbps),
+            encoding: CovariateEncodingConfig {
+                include_intercept: true,
+                missing_value_policy: MissingValuePolicy::Impute,
+                ..CovariateEncodingConfig::default()
+            },
+            ..PropensityScoreConfig::default()
+        };
+        let fitted = prepare_propensity_distance_config(&anchors, &candidates, &config, None);
+        assert!(
+            matches!(
+                fitted,
+                Err(epistat_matching::Error::Causal(
+                    epistat_matching::CausalError::Separation { .. }
+                ))
+            ),
+            "{fitted:?}"
+        );
+    }
+}
+
 #[test]
 fn propensity_estimation_and_matching() {
     let (anchors, candidates) = balance_inputs(600, 2_400, 4);
@@ -689,22 +726,6 @@ fn propensity_estimation_and_matching() {
             PropensityLink::Cloglog,
         ),
         (
-            "cbps_over_att",
-            PropensityEstimator::Cbps(CbpsConfig::default()),
-            PropensityScoreOutputScale::Probability,
-            logit,
-        ),
-        (
-            "cbps_exact_ate",
-            PropensityEstimator::Cbps(CbpsConfig {
-                estimand: Estimand::Ate,
-                method: CbpsMethod::Exact,
-                ..CbpsConfig::default()
-            }),
-            PropensityScoreOutputScale::LinearPredictor,
-            logit,
-        ),
-        (
             "elastic",
             elastic,
             PropensityScoreOutputScale::Probability,
@@ -736,7 +757,7 @@ fn propensity_estimation_and_matching() {
                 let mut d = Digest::default();
                 let prepared =
                     prepare_propensity_distance_config(&anchors, &candidates, &config, None)
-                        .unwrap();
+                        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
                 d.estimate(&prepared.estimate);
                 let matched = estimate_propensity_and_match(
                     &anchors,

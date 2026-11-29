@@ -741,6 +741,7 @@ dependencies = [
  "arrow-array",
  "chrono",
  "criterion",
+ "epistat-causal",
  "epistat-core",
  "epistat-epi",
  "epistat-glm",

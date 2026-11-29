@@ -927,6 +927,9 @@ pub enum Error {
     /// An optimiser failed.
     #[error(transparent)]
     Optim(#[from] epistat_optim::Error),
+    /// The covariate balancing propensity score could not be fitted.
+    #[error(transparent)]
+    Causal(#[from] epistat_causal::Error),
     /// A variance, a pooled estimate or a cluster sum could not be formed.
     #[error(transparent)]
     Inference(#[from] epistat_inference::Error),
@@ -1004,6 +1007,7 @@ impl Classify for Error {
             Self::Input(error) => error.kind(),
             Self::Glm(error) => error.kind(),
             Self::Optim(error) => error.kind(),
+            Self::Causal(error) => error.kind(),
             Self::Inference(error) => error.kind(),
             Self::Stats(error) => error.kind(),
             Self::Epi(error) => error.kind(),
@@ -1047,6 +1051,7 @@ impl Classify for Error {
             Self::Input(error) => error.code(),
             Self::Glm(error) => error.code(),
             Self::Optim(error) => error.code(),
+            Self::Causal(error) => error.code(),
             Self::Inference(error) => error.code(),
             Self::Stats(error) => error.code(),
             Self::Epi(error) => error.code(),
@@ -1590,6 +1595,7 @@ mod tests {
                 | Error::Replicate { .. }
                 | Error::Glm(_)
                 | Error::Optim(_)
+                | Error::Causal(_)
                 | Error::Inference(_)
                 | Error::Stats(_)
                 | Error::Epi(_) => {}
