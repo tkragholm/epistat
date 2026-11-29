@@ -82,9 +82,9 @@
 //! drugs may overlap and the design then has both indicators set, the
 //! multiplicative model of `standardsccs` with several drugs.
 //!
-//! A [`Calendar`] places each person's time on the calendar: time `t` is the
-//! day `origin_i + t` from 1970-01-01, so with time as age in days `origin_i`
-//! is the date of birth. Calendar cuts are dates, and each falls at the time
+//! A [`Calendar`] places each person's time on the calendar: time `t` is `t`
+//! days after the day `origin_i`, so with time as age in days `origin_i` is
+//! the date of birth. Calendar cuts are dates, and each falls at the time
 //! `cut - origin_i` of the person. A season starts on the same day of the
 //! calendar every year, and the days before the first start of the year belong
 //! to the last season, as in `standardsccs` with `seasongrp` and `dob`.
@@ -157,7 +157,7 @@ pub use event_dependent::{
 pub use sample_size::{SampleSizeSpec, sample_size};
 pub use semiparametric::{SemiparametricPieces, semiparametric_pieces};
 
-use epistat_core::{Covariance, InputError, Level, check};
+use epistat_core::{Covariance, Day, InputError, Level, check};
 use epistat_linalg::{Mat, MatRef, congruence};
 
 use crate::check::{check_ascending, check_lengths};
@@ -793,16 +793,16 @@ pub struct SeasonStart {
 /// Cuts on the calendar: calendar periods and seasons.
 ///
 /// The time of the pieces is in days, and `origin` places each person's time
-/// scale on the calendar: time `t` of person `i` is the day `origin[i] + t`,
-/// counted from 1970-01-01. With time as age in days, `origin` is the date of
-/// birth; with time as calendar days, it is 0.
+/// scale on the calendar: time `t` of person `i` is `t` days after the day
+/// `origin[i]`. With time as age in days, `origin` is the date of birth; with
+/// time as days since 1970-01-01, it is that day, `Day::default()`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Calendar<'a> {
-    /// The day, from 1970-01-01, at time 0 of each person.
-    pub origin: &'a [f64],
-    /// Strictly increasing calendar dates, as days from 1970-01-01. Calendar
-    /// period `c` is `[cut_(c-1), cut_c)`, with period 0 before the first cut.
-    pub cuts: &'a [f64],
+    /// The day at time 0 of each person.
+    pub origin: &'a [Day],
+    /// Strictly increasing calendar dates. Calendar period `c` is
+    /// `[cut_(c-1), cut_c)`, with period 0 before the first cut.
+    pub cuts: &'a [Day],
     /// The first days of the seasons, in calendar order from 1 January and at
     /// least two when given. Season `s` runs from `season_starts[s]` to the day
     /// before the next start; the days of the year before the first start
@@ -1152,8 +1152,7 @@ fn valid_season_start(s: SeasonStart) -> bool {
 
 fn check_calendar(cal: &Calendar<'_>, n: usize) -> Result<()> {
     check::same_length("origin", n, cal.origin.len())?;
-    check::finite("origin", cal.origin)?;
-    check_ascending(cal.cuts, "cuts", true)?;
+    check::strictly_sorted_by("cuts", cal.cuts, Ord::cmp)?;
     if cal.season_starts.len() == 1 {
         return Err(Error::value("seasons need at least two season starts"));
     }
@@ -1222,6 +1221,12 @@ fn too_many_people(n: usize) -> Error {
         found: n as u64,
     }
     .into()
+}
+
+/// The Unix day count of a day, as the time scale of the pieces holds it.
+#[expect(clippy::cast_precision_loss, reason = "day counts are far below 2^53")]
+fn day_count(day: Day) -> f64 {
+    day.unix_days() as f64
 }
 
 /// The day count of a time on the calendar, rounded down.
@@ -1296,10 +1301,10 @@ fn cut_person(spec: &PieceSpec<'_>, i: usize, out: &mut Pieces) -> Result<()> {
         }
     }
     let mut seasons = Vec::new();
-    let origin = spec.calendar.map_or(0.0, |cal| cal.origin[i]);
+    let origin = spec.calendar.map_or(0.0, |cal| day_count(cal.origin[i]));
     if let Some(cal) = &spec.calendar {
         for &c in cal.cuts {
-            push(c - origin);
+            push(day_count(c) - origin);
         }
         if !cal.season_starts.is_empty() {
             seasons = season_boundaries(cal, origin, start, end);
@@ -1316,9 +1321,9 @@ fn cut_person(spec: &PieceSpec<'_>, i: usize, out: &mut Pieces) -> Result<()> {
     for pair in cuts.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let band = spec.age_cuts.partition_point(|&c| c <= a) as u32;
-        let period =
-            spec.calendar
-                .map_or(0, |cal| cal.cuts.partition_point(|&c| c - origin <= a)) as u32;
+        let period = spec.calendar.map_or(0, |cal| {
+            cal.cuts.partition_point(|&c| day_count(c) - origin <= a)
+        }) as u32;
         let season = seasons
             .iter()
             .rev()
@@ -1503,11 +1508,13 @@ mod tests {
     fn seasons_and_calendar_periods_cut_on_the_calendar() {
         // Time is age in days from a birth on 2000-01-01, day 10_957. Seasons
         // start on 1 March and 1 September; a calendar cut on 2001-01-01.
-        let birth = epistat_core::day::from_civil(2000, 1, 1) as f64;
-        let march = epistat_core::day::from_civil(2000, 3, 1) as f64 - birth;
-        let september = epistat_core::day::from_civil(2000, 9, 1) as f64 - birth;
-        let new_year = epistat_core::day::from_civil(2001, 1, 1) as f64;
-        let march_next = epistat_core::day::from_civil(2001, 3, 1) as f64 - birth;
+        let day = |y, m, d| Day::from_civil(y, m, d).unwrap();
+        let birth = day(2000, 1, 1);
+        let after = |d: Day| (d - birth) as f64;
+        let march = after(day(2000, 3, 1));
+        let september = after(day(2000, 9, 1));
+        let new_year = day(2001, 1, 1);
+        let march_next = after(day(2001, 3, 1));
         let spec = PieceSpec {
             start: &[10.0],
             end: &[500.0],
@@ -1524,7 +1531,7 @@ mod tests {
             ..PieceSpec::default()
         };
         let p = build(&spec).unwrap();
-        let year = new_year - birth;
+        let year = after(new_year);
         assert_eq!(p.start, vec![10.0, march, september, year, march_next]);
         assert_eq!(p.end, vec![march, september, year, march_next, 500.0]);
         // January and February belong to the last season, the autumn one.

@@ -11,13 +11,32 @@
     reason = "small test counts and days"
 )]
 
+use epistat_survival::Day;
 use epistat_survival::crossover::{
     Candidates, CaseEvents, ControlRule, EventStrata, Observation, Referent, StratumUnit,
     build_windows, build_windows_in_strata, case_time_control_windows, sample_controls,
 };
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
-const T: i64 = 18_336;
+const T: Day = Day::from_unix_days_i32(18_336);
+
+/// The day `offset` days after T.
+fn t(offset: i64) -> Day {
+    T.checked_add_days(offset).unwrap()
+}
+
+/// The strata of one event.
+fn strata<'a>(first: &'a [Day], last: &'a [Day]) -> EventStrata<'a> {
+    EventStrata { first, last }
+}
+
+/// The windows of one event on day T in the strata `s`.
+fn st(
+    s: EventStrata<'_>,
+    spacing: i64,
+) -> epistat_survival::Result<epistat_survival::crossover::Windows> {
+    build_windows_in_strata(&[T], &[1], 1, 0, s, spacing, None)
+}
 
 /// Ten candidates, person codes 100 to 109. Candidate k is observed from
 /// `T - 100` to `T + 100` except 3 (from `T + 1`) and 4 (to `T - 1`); 5 has
@@ -25,23 +44,23 @@ const T: i64 = 18_336;
 /// keys alternate 0 and 1 except that 9 has key 2.
 struct Pool {
     person: Vec<u32>,
-    start: Vec<i64>,
-    end: Vec<i64>,
-    first: Vec<Option<i64>>,
+    start: Vec<Day>,
+    end: Vec<Day>,
+    first: Vec<Option<Day>>,
     key: Vec<u64>,
 }
 
 fn pool() -> Pool {
     let person: Vec<u32> = (100..110).collect();
-    let mut start = vec![T - 100; 10];
-    let mut end = vec![T + 100; 10];
-    start[3] = T + 1;
-    end[4] = T - 1;
+    let mut start = vec![t(-100); 10];
+    let mut end = vec![t(100); 10];
+    start[3] = t(1);
+    end[4] = t(-1);
     let mut first = vec![None; 10];
     first[5] = Some(T);
-    first[6] = Some(T + 5);
-    first[7] = Some(T + 40);
-    first[8] = Some(T - 30);
+    first[6] = Some(t(5));
+    first[7] = Some(t(40));
+    first[8] = Some(t(-30));
     let mut key: Vec<u64> = (0..10).map(|k| k % 2).collect();
     key[9] = 2;
     Pool {
@@ -124,7 +143,7 @@ fn the_rules_choose_the_people_they_name() {
 #[test]
 fn controls_are_distinct_within_a_case_and_carry_its_day() {
     let p = pool();
-    let days = [T, T, T - 50];
+    let days = [T, T, t(-50)];
     let cases = CaseEvents {
         day: &days,
         person: &[1, 2, 3],
@@ -201,10 +220,10 @@ fn the_draw_is_uniform_by_rejection_and_by_listing() {
     // the eligible ones are listed.
     let m = 2_000;
     let person: Vec<u32> = (0..m).collect();
-    let start: Vec<i64> = (0..m)
-        .map(|k| if k % 500 == 7 { T - 1 } else { T + 1 })
+    let start: Vec<Day> = (0..m)
+        .map(|k| if k % 500 == 7 { t(-1) } else { t(1) })
         .collect();
-    let end = vec![T + 10; m as usize];
+    let end = vec![t(10); m as usize];
     let first = vec![None; m as usize];
     let wide = Candidates {
         person: &person,
@@ -224,14 +243,14 @@ fn the_draw_is_uniform_by_rejection_and_by_listing() {
 fn sampling_does_not_depend_on_the_number_of_threads() {
     let m = 3_000_usize;
     let person: Vec<u32> = (0..m as u32).collect();
-    let start: Vec<i64> = (0..m).map(|k| T - 400 + (k % 97) as i64).collect();
-    let end: Vec<i64> = (0..m).map(|k| T + 300 - (k % 89) as i64).collect();
-    let first: Vec<Option<i64>> = (0..m)
-        .map(|k| (k % 3 == 0).then_some(T - 200 + (k % 401) as i64))
+    let start: Vec<Day> = (0..m).map(|k| t(-400 + (k % 97) as i64)).collect();
+    let end: Vec<Day> = (0..m).map(|k| t(300 - (k % 89) as i64)).collect();
+    let first: Vec<Option<Day>> = (0..m)
+        .map(|k| (k % 3 == 0).then_some(t(-200 + (k % 401) as i64)))
         .collect();
     let key: Vec<u64> = (0..m).map(|k| (k % 5) as u64).collect();
     let n = 2_500_usize;
-    let day: Vec<i64> = (0..n).map(|k| T - 100 + (k % 211) as i64).collect();
+    let day: Vec<Day> = (0..n).map(|k| t(-100 + (k % 211) as i64)).collect();
     let case_person: Vec<u32> = (0..n as u32).collect();
     let case_key: Vec<u64> = (0..n).map(|k| (k % 5) as u64).collect();
     assert_same_on_pools(&POOLS, || {
@@ -297,7 +316,7 @@ fn unusable_sampling_input_is_refused() {
 #[test]
 fn case_and_control_windows_are_built_alike_and_grouped() {
     let p = pool();
-    let days = [T, T - 10];
+    let days = [T, t(-10)];
     let persons = [1, 2];
     let c = sample_controls(
         &CaseEvents {
@@ -312,8 +331,8 @@ fn case_and_control_windows_are_built_alike_and_grouped() {
     )
     .unwrap();
     let referent = Referent::Unidirectional { n: 2, step: 30 };
-    let obs_start = [T - 100, T - 50];
-    let obs_end = [T + 10, T + 10];
+    let obs_start = [t(-100), t(-50)];
+    let obs_end = [t(10), t(10)];
     let ctc = case_time_control_windows(
         &days,
         &persons,
@@ -346,7 +365,7 @@ fn case_and_control_windows_are_built_alike_and_grouped() {
             }),
         )
         .unwrap();
-        let starts: Vec<i64> = rows.iter().map(|&i| w.start[i]).collect();
+        let starts: Vec<Day> = rows.iter().map(|&i| w.start[i]).collect();
         assert_eq!(starts, alone.start);
         assert!(
             rows.iter()
@@ -362,7 +381,10 @@ fn case_and_control_windows_are_built_alike_and_grouped() {
 #[test]
 fn stratified_referents_refuse_what_cannot_be_built() {
     let one = |r: Referent, h: i64| build_windows(&[T], &[1], h, 0, r, None);
-    let fixed = |length| StratumUnit::Fixed { origin: 0, length };
+    let fixed = |length| StratumUnit::Fixed {
+        origin: Day::default(),
+        length,
+    };
     assert!(
         one(
             Referent::Stratified {
@@ -417,10 +439,14 @@ fn stratified_referents_refuse_what_cannot_be_built() {
     // 35, .., 280.
     assert_eq!(w.len(), 1 + 2 + 8);
     // Strata per event: an event outside its stratum and short columns.
-    let strata = |first: &'static [i64], last: &'static [i64]| EventStrata { first, last };
-    let st = |s, sp| build_windows_in_strata(&[T], &[1], 1, 0, s, sp, None);
-    assert!(st(strata(&[T - 14], &[T + 14]), 7).is_ok());
-    assert!(st(strata(&[T + 1], &[T + 14]), 7).is_err());
-    assert!(st(strata(&[T - 14, 0], &[T + 14, 0]), 7).is_err());
-    assert!(st(strata(&[T - 14], &[T + 14]), 0).is_err());
+    assert!(st(strata(&[t(-14)], &[t(14)]), 7).is_ok());
+    assert!(st(strata(&[t(1)], &[t(14)]), 7).is_err());
+    assert!(
+        st(
+            strata(&[t(-14), Day::default()], &[t(14), Day::default()]),
+            7
+        )
+        .is_err()
+    );
+    assert!(st(strata(&[t(-14)], &[t(14)]), 0).is_err());
 }

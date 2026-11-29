@@ -33,6 +33,7 @@
 )]
 
 use epistat_linalg::Mat;
+use epistat_survival::Day;
 use epistat_survival::clogit::{ClogitOptions, MatchedSets};
 use epistat_survival::crossover::{
     EventStrata, Observation, Referent, StratumUnit, Windows, build_windows,
@@ -59,7 +60,7 @@ struct Versions {
 #[derive(Deserialize)]
 struct Sparcs {
     spacing: i64,
-    event_day: Vec<i64>,
+    event_day: Vec<Day>,
     shifts: Vec<Vec<i64>>,
 }
 
@@ -72,7 +73,7 @@ struct Fit {
 
 #[derive(Deserialize)]
 struct Casecross {
-    first: i64,
+    first: Day,
     x: Vec<f64>,
     y: Vec<u32>,
     fixed_dow: Fit,
@@ -87,22 +88,22 @@ struct Loop {
     h: i64,
     lag: i64,
     spacing: i64,
-    origin: Option<i64>,
+    origin: Option<Day>,
     length: Option<i64>,
     custom: bool,
-    event_day: Vec<i64>,
-    obs_start: Vec<i64>,
-    obs_end: Vec<i64>,
-    first: Vec<i64>,
-    last: Vec<i64>,
+    event_day: Vec<Day>,
+    obs_start: Vec<Day>,
+    obs_end: Vec<Day>,
+    first: Vec<Day>,
+    last: Vec<Day>,
     windows: Want,
 }
 
 #[derive(Deserialize)]
 struct Want {
     set: Vec<u32>,
-    start: Vec<i64>,
-    end: Vec<i64>,
+    start: Vec<Day>,
+    end: Vec<Day>,
     is_case: Vec<bool>,
     sets_without_referent: Vec<u32>,
     sets_case_outside_observation: Vec<u32>,
@@ -135,7 +136,7 @@ fn month_referents_match_rsparcs() {
         for (i, want) in s.shifts.iter().enumerate() {
             let got: Vec<i64> = (0..w.len())
                 .filter(|&k| w.set[k] == i as u32 && !w.is_case[k])
-                .map(|k| w.start[k] + 1 - s.event_day[i])
+                .map(|k| w.start[k] - s.event_day[i] + 1)
                 .collect();
             assert_eq!(&got, want, "spacing {}, event {i}", s.spacing);
         }
@@ -145,10 +146,11 @@ fn month_referents_match_rsparcs() {
 /// The clogit fit of the daily exposure on the windows of the events of the
 /// series, one event per count.
 fn fit_series(c: &Casecross, referent: Referent) -> (f64, f64, usize) {
+    let after = |k: i64| c.first.checked_add_days(k).unwrap();
     let mut day = Vec::new();
     for (k, &y) in c.y.iter().enumerate() {
         for _ in 0..y {
-            day.push(c.first + k as i64);
+            day.push(after(k as i64));
         }
     }
     let n = day.len();
@@ -157,8 +159,8 @@ fn fit_series(c: &Casecross, referent: Referent) -> (f64, f64, usize) {
     // takes the exposure of the event day itself, so each window stands for the
     // day after it, and the series [first, last] is observation [first - 1,
     // last - 1] of the windows.
-    let start = vec![c.first - 1; n];
-    let end = vec![c.first + c.x.len() as i64 - 2; n];
+    let start = vec![after(-1); n];
+    let end = vec![after(c.x.len() as i64 - 2); n];
     let w: Windows = build_windows(
         &day,
         &person,
@@ -171,7 +173,7 @@ fn fit_series(c: &Casecross, referent: Referent) -> (f64, f64, usize) {
         }),
     )
     .unwrap();
-    let x = Mat::from_fn(w.len(), 1, |i, _| c.x[(w.start[i] + 1 - c.first) as usize]);
+    let x = Mat::from_fn(w.len(), 1, |i, _| c.x[(w.start[i] - c.first + 1) as usize]);
     let f = epistat_survival::clogit::fit(
         &MatchedSets::new(&w.is_case, &w.set),
         x.as_ref(),

@@ -31,7 +31,6 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_glm::attributable::IntervalScale;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
 use epistat_survival::cox::{CoxOptions, Ties, fit};
 use epistat_survival::crossover::{
     ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
@@ -40,6 +39,7 @@ use epistat_survival::crossover::{
 use epistat_survival::sccs::{ExposureSeries, PieceSpec, SccsOptions, WindowSpec, fit as sccs_fit};
 use epistat_survival::standardise::attributable::af_from_standardised;
 use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
+use epistat_survival::{Day, SurvData};
 
 const SEED: u64 = 20_261_207;
 
@@ -205,6 +205,9 @@ fn main() {
                 .collect();
             let ex_start = pick_i64("start", &interval_rows);
             let ex_end = pick_i64("end", &interval_rows);
+            let days = |values: &[i64]| Day::from_unix_column(values).expect("days");
+            let (event, start, end) = (days(&event), days(&start), days(&end));
+            let (ex_start, ex_end) = (days(&ex_start), days(&ex_end));
             let referent = Referent::TimeStratified {
                 unit: StratumUnit::Month,
             };

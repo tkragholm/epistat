@@ -15,6 +15,7 @@
 //! `r_sccs`, `1e-4`, is kept, since the step is far smaller in practice. That
 //! of `glm` is bounded at `1e-6` as in `r_sccs`.
 
+use epistat_survival::Day;
 use epistat_survival::sccs::{
     Calendar, Column, ExposureSeries, PieceSpec, Pieces, SccsOptions, SeasonStart, WindowSpec, fit,
 };
@@ -116,6 +117,21 @@ fn build(case: &Case) -> Pieces {
             day: s.day,
         })
         .collect();
+    // R's Dates, whole day counts from 1970-01-01.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "whole day counts, checked above the cast"
+    )]
+    let days = |values: &[f64]| -> Vec<Day> {
+        values
+            .iter()
+            .map(|&v| {
+                assert_eq!(v.fract(), 0.0, "a date is a whole day");
+                Day::from_unix_days(v as i64).unwrap()
+            })
+            .collect()
+    };
+    let (origin, cuts) = (days(&case.origin), days(&case.calendar_cuts));
     epistat_survival::sccs::build(&PieceSpec {
         start: &case.start,
         end: &case.end,
@@ -124,8 +140,8 @@ fn build(case: &Case) -> Pieces {
         exposures: &series,
         age_cuts: &case.age_cuts,
         calendar: Some(Calendar {
-            origin: &case.origin,
-            cuts: &case.calendar_cuts,
+            origin: &origin,
+            cuts: &cuts,
             season_starts: &seasons,
         }),
     })

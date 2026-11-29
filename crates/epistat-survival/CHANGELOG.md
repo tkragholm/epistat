@@ -37,6 +37,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - `aalen_johansen::BootstrapOptions::new` takes the draw alone; the number of replicates comes from the `Bootstrap` passed to `bootstrap`.
 - `lowlevel::advance` and `lowlevel::integrate` refuse slices of different lengths, an initial distribution of the wrong length and a horizon before the origin, where the 0.3.0 functions advanced the shorter slice, panicked or returned zeros.
 - `sccs::Pieces` and `sccs::SemiparametricPieces` keep their columns private, read through methods of the same names (`pieces.start()`, `pieces.window()`, `semi.event_times()`), so pieces given to `data` and `design` are those `sccs::build` and `semiparametric_pieces` made. Add `()` to each field read.
+- The dates of `crossover` and of `sccs::Calendar` are `epistat_core::Day` (re-exported as `epistat_survival::Day`), not day counts: the event days, observation periods, strata, exposure intervals, window starts and ends, the case events, candidates and controls of `sample_controls`, `StratumUnit::Fixed::origin`, and `Calendar::origin` and `Calendar::cuts`. Lengths, lags, steps and gaps stay whole days as `i64`. Convert a Unix day column with `Day::from_unix_column(&days)?` (or `from_sas_column`, `from_unix_column_i32` for Arrow's `Date32`) and back with `Day::to_unix_column`. A window that would reach beyond the days a `Day` holds is refused with `Error::OutOfRange`.
 
 ### Added
 

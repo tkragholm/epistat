@@ -300,6 +300,7 @@ fn two_exposure_series_have_their_own_windows_and_columns() {
 
 #[test]
 fn calendar_input_that_is_not_usable_is_refused() {
+    use epistat_survival::Day;
     use epistat_survival::sccs::{Calendar, SeasonStart};
     let with = |calendar: Calendar<'_>| {
         epistat_survival::sccs::build(&PieceSpec {
@@ -312,7 +313,7 @@ fn calendar_input_that_is_not_usable_is_refused() {
     };
     let march = SeasonStart { month: 3, day: 1 };
     let ok = with(Calendar {
-        origin: &[0.0],
+        origin: &[Day::default()],
         cuts: &[],
         season_starts: &[march, SeasonStart { month: 9, day: 1 }],
     });
@@ -326,7 +327,7 @@ fn calendar_input_that_is_not_usable_is_refused() {
     ] {
         assert!(
             with(Calendar {
-                origin: &[0.0],
+                origin: &[Day::default()],
                 cuts: &[],
                 season_starts: starts,
             })
@@ -340,17 +341,11 @@ fn calendar_input_that_is_not_usable_is_refused() {
         })
         .is_err()
     );
+    let day = |d: i64| Day::from_unix_days(d).unwrap();
     assert!(
         with(Calendar {
-            origin: &[f64::NAN],
-            ..Calendar::default()
-        })
-        .is_err()
-    );
-    assert!(
-        with(Calendar {
-            origin: &[0.0],
-            cuts: &[200.0, 100.0],
+            origin: &[Day::default()],
+            cuts: &[day(200), day(100)],
             season_starts: &[],
         })
         .is_err()
