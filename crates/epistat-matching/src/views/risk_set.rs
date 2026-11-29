@@ -312,6 +312,39 @@ impl RiskSetCohort {
         self.columns.check_exact_key(name, missing)
     }
 
+    /// The id of the code `code`, `None` for a code no one has.
+    ///
+    /// A person's code is the position of their id among the distinct ids
+    /// in text order, the code an engine outcome carries
+    /// ([`Matched::to_outcome`](crate::Matched::to_outcome) with the
+    /// cohort's ids, or `MatchJob::run` on records coded the same way), so
+    /// its pairs and weight tables are read back by id through this.
+    ///
+    /// ```
+    /// use epistat_matching::{DateCol, RiskSetCohort};
+    ///
+    /// let ids = ["p9", "p10", "a"];
+    /// let birth = [0_i64, 1, 2];
+    /// let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..])).build()?;
+    /// // Text order: "a", "p10", "p9".
+    /// assert_eq!(cohort.label(0), Some("a"));
+    /// assert_eq!(cohort.label(2), Some("p9"));
+    /// assert_eq!(cohort.label(3), None);
+    /// assert_eq!(cohort.code_of("p10"), Some(1));
+    /// # Ok::<(), epistat_matching::Error>(())
+    /// ```
+    #[must_use]
+    pub fn label(&self, code: u32) -> Option<&str> {
+        self.columns.cohort.label(code)
+    }
+
+    /// The code of the id `label`, as [`label`](Self::label) reads it back;
+    /// `None` when no one has it.
+    #[must_use]
+    pub fn code_of(&self, label: &str) -> Option<u32> {
+        self.columns.cohort.code_of(label)
+    }
+
     /// The engine's cohort, with the index date as the event date.
     pub(crate) const fn cohort(&self) -> &Cohort {
         &self.columns.cohort
