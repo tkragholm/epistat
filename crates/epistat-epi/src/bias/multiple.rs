@@ -28,27 +28,21 @@
 //!    J R Stat Soc Ser A. 2005;168(2):267-306.
 
 use crate::Error;
-use epistat_rng::{Stream, replicate_seed};
+use epistat_rng::Stream;
 
 use super::{
-    AdjustedResult, BiasError, Confounder, ConfoundingMeasure, Counts2x2, Dist, Draws, Kind, Pair,
-    ProbOptions, adjust_confounding, check_options, draw_selection, exposure_cells, finish_single,
-    outcome_cells, positive_cells, selection_cells, shift_measure, standard_errors,
+    AdjustedResult, BiasError, ByExposure, Confounder, ConfoundingMeasure, Counts2x2, Dist, Draws,
+    Kind, Misclassification, Pair, ProbOptions, adjust_confounding, check_options, draw_selection,
+    exposure_cells, finish_single, outcome_cells, positive_cells, selection_cells, shift_measure,
+    standard_errors,
 };
 
 /// One correction of a table within a draw.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BiasStep {
-    /// Misclassification of the exposure or the outcome, with the parameter
-    /// pairs of [`super::probabilistic_misclass`].
-    Misclassification {
-        /// Which variable.
-        kind: Kind,
-        /// The sensitivities.
-        se: Pair,
-        /// The specificities.
-        sp: Pair,
-    },
+    /// Misclassification of the exposure or the outcome, with the parameters
+    /// of [`super::probabilistic_misclass`].
+    Misclassification(Misclassification),
     /// Selection, with the distribution of the probability of each cell.
     Selection(super::Cells<Dist>),
 }
@@ -56,8 +50,8 @@ pub enum BiasStep {
 /// An unmeasured binary confounder adjusted for last.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ConfoundingStep {
-    /// The prevalences among the exposed (stratum 0) and the unexposed.
-    pub prevalence: Pair,
+    /// The prevalences among the exposed and the unexposed.
+    pub prevalence: Pair<ByExposure<Dist>>,
     /// The association with the outcome among the unexposed, on the scale of
     /// the measure.
     pub association: Dist,
@@ -66,10 +60,7 @@ pub struct ConfoundingStep {
 impl BiasStep {
     fn validate(&self) -> Result<(), Error> {
         match self {
-            Self::Misclassification { se, sp, .. } => {
-                se.validate()?;
-                sp.validate()
-            }
+            Self::Misclassification(m) => m.validate(),
             Self::Selection(s) => super::selection_order(s)
                 .iter()
                 .try_for_each(Dist::validate),
@@ -77,16 +68,18 @@ impl BiasStep {
     }
 
     fn names(&self, step: usize, out: &mut Vec<String>) {
-        let own: &[&str] = match self {
-            Self::Misclassification { .. } => &[
-                "sensitivity 0",
-                "sensitivity 1",
-                "specificity 0",
-                "specificity 1",
-            ],
-            Self::Selection(_) => &super::SELECTION_NAMES,
-        };
-        out.extend(own.iter().map(|n| format!("step {step}: {n}")));
+        match self {
+            Self::Misclassification(m) => {
+                out.extend(m.names().iter().map(|n| format!("step {step}: {n}")));
+            }
+            Self::Selection(_) => {
+                out.extend(
+                    super::SELECTION_NAMES
+                        .iter()
+                        .map(|n| format!("step {step}: {n}")),
+                );
+            }
+        }
     }
 
     /// Draws the step's parameters into `parameters`, four of them, and
@@ -98,10 +91,10 @@ impl BiasStep {
         parameters: &mut [f64],
     ) -> Option<Counts2x2> {
         let cells = match self {
-            Self::Misclassification { kind, se, sp } => {
-                let se = se.draw(stream)?;
+            Self::Misclassification(m) => {
+                let kind = m.kind();
+                let (se, sp) = m.draw(stream)?;
                 parameters[..2].copy_from_slice(&se);
-                let sp = sp.draw(stream)?;
                 parameters[2..4].copy_from_slice(&sp);
                 if se.iter().chain(&sp).any(|x| !(0.0..=1.0).contains(x))
                     || se.iter().zip(&sp).any(|(e, p)| e - (1.0 - p) <= 0.0)
@@ -169,7 +162,7 @@ pub fn probabilistic_multiple(
     let mut draws = Draws::new(names, opts.bootstrap.replicates, opts.random_error);
     let mut parameters = vec![f64::NAN; width];
     for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::seeded(replicate_seed(opts.bootstrap.seed.value(), r as u64));
+        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
         parameters.fill(f64::NAN);
         let value = (|| {
             let mut cells = *t;

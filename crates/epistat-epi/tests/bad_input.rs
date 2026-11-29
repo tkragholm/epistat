@@ -386,7 +386,11 @@ fn evalue_and_bias_refuse_bad_numbers() {
 fn the_sensitivity_values_and_set_bounds_refuse_bad_columns() {
     assert_rejects_bad_input_with_codes("wilcoxon_sensitivity_value", single, |bad| {
         one(bad).then(|| {
-            wilcoxon_sensitivity_value(&bad.column(&DIFFERENCES), 0.05, WilcoxonDistribution::Exact)
+            wilcoxon_sensitivity_value(
+                &bad.column(&DIFFERENCES),
+                Level::P95,
+                WilcoxonDistribution::Exact,
+            )
         })
     });
     let sets = |bad: BadInput| {
@@ -401,7 +405,7 @@ fn the_sensitivity_values_and_set_bounds_refuse_bad_columns() {
         spoilt(bad).then(|| set_bounds(&sets(bad), 2.0))
     });
     assert_rejects_bad_input_with_codes("scores_sensitivity_value", single, |bad| {
-        spoilt(bad).then(|| scores_sensitivity_value(&sets(bad), 0.05))
+        spoilt(bad).then(|| scores_sensitivity_value(&sets(bad), Level::P95))
     });
     assert_rejects_bad_input_with_codes("matched_sets_bounds", single, |bad| {
         spoilt(bad).then(|| matched_sets_bounds(&sets(bad), 2.0, &MScore::default()))

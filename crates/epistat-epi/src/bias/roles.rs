@@ -28,7 +28,7 @@
 //! # Ok::<(), epistat_epi::Error>(())
 //! ```
 
-use super::BiasError;
+use super::{BiasError, Dist};
 use crate::Error;
 
 /// The sensitivity and specificity of a classification in one stratum, each
@@ -251,6 +251,51 @@ impl<T: Copy> Cells<T> {
         }
     }
 }
+
+/// The two strata of a [`Pair`](super::Pair) of bias parameters:
+/// [`ByOutcome`] (cases, then non-cases), [`ByExposure`] (the exposed, then
+/// the unexposed) and [`ByRateCell`] (events, then person-time), each
+/// holding a [`Dist`] per stratum. The trait is sealed: the analyses read
+/// the strata in this order, so no other type can stand in for them.
+pub trait Strata: Copy + sealed::Sealed {}
+
+pub(crate) mod sealed {
+    use super::Dist;
+
+    /// The distributions of the two strata in draw order, and the names of
+    /// the strata as the parameters of a draw call them.
+    pub trait Sealed {
+        /// The names of the first and the second stratum.
+        const NAMES: [&'static str; 2];
+        /// The distributions of the first and the second stratum.
+        fn dists(&self) -> [Dist; 2];
+    }
+
+    impl Sealed for super::ByOutcome<Dist> {
+        const NAMES: [&'static str; 2] = ["cases", "non-cases"];
+        fn dists(&self) -> [Dist; 2] {
+            [self.cases, self.noncases]
+        }
+    }
+
+    impl Sealed for super::ByExposure<Dist> {
+        const NAMES: [&'static str; 2] = ["exposed", "unexposed"];
+        fn dists(&self) -> [Dist; 2] {
+            [self.exposed, self.unexposed]
+        }
+    }
+
+    impl Sealed for super::ByRateCell<Dist> {
+        const NAMES: [&'static str; 2] = ["events", "person-time"];
+        fn dists(&self) -> [Dist; 2] {
+            [self.events, self.person_time]
+        }
+    }
+}
+
+impl Strata for ByOutcome<Dist> {}
+impl Strata for ByExposure<Dist> {}
+impl Strata for ByRateCell<Dist> {}
 
 /// The two sensitivities and specificities as the arrays the corrections
 /// compute with, stratum 0 first.

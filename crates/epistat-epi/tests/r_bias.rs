@@ -10,10 +10,10 @@
 use epistat_core::{Bootstrap, Estimate, Level, Seed};
 use epistat_epi::Counts2x2;
 use epistat_epi::bias::{
-    ByOutcome, Cells, Confounder, ConfoundingMeasure, Dist, ExposureMisclass, Kind,
-    OutcomeMisclass, Pair, Predictive, ProbOptions, ProbResult, SeSp, adjust_confounding,
-    correct_exposure, correct_exposure_predictive, correct_outcome, correct_selection,
-    probabilistic_confounding, probabilistic_misclass, probabilistic_selection,
+    ByExposure, ByOutcome, Cells, Confounder, ConfoundingMeasure, Dist, ExposureMisclass,
+    Misclassification, OutcomeMisclass, Pair, Predictive, ProbOptions, ProbResult, SeSp,
+    adjust_confounding, correct_exposure, correct_exposure_predictive, correct_outcome,
+    correct_selection, probabilistic_confounding, probabilistic_misclass, probabilistic_selection,
 };
 use epistat_testkit::{Fingerprint, assert_same_on_threads, load_json};
 use serde::Deserialize;
@@ -262,9 +262,9 @@ fn runs(k: usize, reps: usize, f: impl Fn(&ProbOptions) -> ProbResult) -> Runs {
         results: (0..k)
             .map(|i| {
                 f(&ProbOptions {
-                    bootstrap: Bootstrap::new(reps, Seed(4_000 + i as u64)),
                     random_error: true,
                     level: Level::alpha(0.05).unwrap(),
+                    ..ProbOptions::new(Bootstrap::new(reps, Seed(4_000 + i as u64)))
                 })
             })
             .collect(),
@@ -280,7 +280,7 @@ fn probabilistic_misclassification_agrees_with_episensr() {
 
     let ProbPair(se, sp) = nondifferential();
     let fits = runs(k, reps, |o| {
-        probabilistic_misclass(&t, Kind::Exposure, &se, &sp, o).unwrap()
+        probabilistic_misclass(&t, &Misclassification::Exposure { se, sp }, o).unwrap()
     });
     worst = worst.max(check_misclass(
         "exposure nondiff",
@@ -289,27 +289,27 @@ fn probabilistic_misclassification_agrees_with_episensr() {
     ));
 
     let se = Pair::Correlated {
-        dists: [
-            Dist::Uniform { lo: 0.7, hi: 0.9 },
-            Dist::Uniform { lo: 0.65, hi: 0.85 },
-        ],
+        dists: ByOutcome {
+            cases: Dist::Uniform { lo: 0.7, hi: 0.9 },
+            noncases: Dist::Uniform { lo: 0.65, hi: 0.85 },
+        },
         rho: 0.8,
     };
     let sp = Pair::Correlated {
-        dists: [
-            Dist::Beta {
+        dists: ByOutcome {
+            cases: Dist::Beta {
                 alpha: 200.0,
                 beta: 12.0,
             },
-            Dist::Beta {
+            noncases: Dist::Beta {
                 alpha: 180.0,
                 beta: 10.0,
             },
-        ],
+        },
         rho: 0.8,
     };
     let fits = runs(k, reps, |o| {
-        probabilistic_misclass(&t, Kind::Exposure, &se, &sp, o).unwrap()
+        probabilistic_misclass(&t, &Misclassification::Exposure { se, sp }, o).unwrap()
     });
     worst = worst.max(check_misclass(
         "exposure diff",
@@ -325,13 +325,13 @@ fn probabilistic_misclassification_agrees_with_episensr() {
     });
     let sp = Pair::Same(Dist::Uniform { lo: 0.95, hi: 1.0 });
     let fits = runs(k, reps, |o| {
-        probabilistic_misclass(&t, Kind::Outcome, &se, &sp, o).unwrap()
+        probabilistic_misclass(&t, &Misclassification::Outcome { se, sp }, o).unwrap()
     });
     worst = worst.max(check_misclass("outcome", &r.probabilistic.outcome, &fits));
     println!("largest |z| {worst:.2} against {Z_MAX}");
 }
 
-struct ProbPair(Pair, Pair);
+struct ProbPair(Pair<ByOutcome<Dist>>, Pair<ByOutcome<Dist>>);
 
 fn nondifferential() -> ProbPair {
     ProbPair(
@@ -414,16 +414,16 @@ fn probabilistic_selection_agrees_with_episensr_on_the_systematic_error() {
 fn probabilistic_confounding_agrees_with_a_direct_simulation() {
     let r = reference();
     let t = table(r.table);
-    let prevalence = Pair::Independent([
-        Dist::Beta {
+    let prevalence = Pair::Independent(ByExposure {
+        exposed: Dist::Beta {
             alpha: 20.0,
             beta: 30.0,
         },
-        Dist::Beta {
+        unexposed: Dist::Beta {
             alpha: 10.0,
             beta: 40.0,
         },
-    ]);
+    });
     let association = Dist::LogNormal {
         mu: 2.0_f64.ln(),
         sigma: 0.25,
@@ -436,9 +436,9 @@ fn probabilistic_confounding_agrees_with_a_direct_simulation() {
                 &prevalence,
                 &association,
                 &ProbOptions {
-                    bootstrap: Bootstrap::new(r.reps, Seed(9_000 + i as u64)),
                     random_error: false,
                     level: Level::alpha(0.05).unwrap(),
+                    ..ProbOptions::new(Bootstrap::new(r.reps, Seed(9_000 + i as u64)))
                 },
             )
             .unwrap()
@@ -460,13 +460,11 @@ fn the_draws_do_not_depend_on_the_thread_pool() {
     assert_same_on_threads(|| {
         let p = probabilistic_misclass(
             &t,
-            Kind::Exposure,
-            &se,
-            &sp,
+            &Misclassification::Exposure { se, sp },
             &ProbOptions {
-                bootstrap: Bootstrap::new(3_000, Seed(1)),
                 random_error: true,
                 level: Level::alpha(0.05).unwrap(),
+                ..ProbOptions::new(Bootstrap::new(3_000, Seed(1)))
             },
         )
         .unwrap();
