@@ -296,7 +296,7 @@ pub struct PartFit {
     /// The coefficients, one per column of the design.
     pub coefficients: Vec<f64>,
     /// The covariance of the coefficients, `None` when the options asked for
-    /// none ([`Variance::None`]).
+    /// none ([`Variance::None`]) and when it is undefined ([`Variance`]).
     pub covariance: Option<Covariance>,
     /// The standard errors, the roots of the covariance's diagonal; `None`
     /// where the variance is undefined or negative, and for every coefficient
@@ -662,11 +662,13 @@ pub(crate) fn fit_two_part_weighted(
             // dispersion scaled by the Pearson dispersion; the sandwich does not
             // involve the dispersion.
             let gamma = if robust {
-                Some(to_covariance(&gamma, 1.0))
+                gamma.map(|gamma| to_covariance(&gamma, 1.0))
             } else {
-                dispersion_gamma.map(|phi| to_covariance(&gamma, phi))
+                gamma
+                    .zip(dispersion_gamma)
+                    .map(|(gamma, phi)| to_covariance(&gamma, phi))
             };
-            (Some(to_covariance(&logit, 1.0)), gamma)
+            (logit.map(|logit| to_covariance(&logit, 1.0)), gamma)
         }
         None => (None, None),
     };
@@ -1592,6 +1594,56 @@ mod tests {
         }
         assert!(warm.logit.meta.iterations <= cold.logit.meta.iterations);
         assert!(warm.gamma.meta.iterations <= cold.gamma.meta.iterations);
+
+        // Unweighted data take the same start as unit weights.
+        let unweighted = CostData::builder(x.as_ref(), &y).build().expect("data");
+        let unweighted = fit(&unweighted, &options, Some(&warm_start)).expect("warm fit");
+        assert_eq!(unweighted.logit.coefficients, warm.logit.coefficients);
+        assert_eq!(unweighted.gamma.coefficients, warm.gamma.coefficients);
+        assert_eq!(unweighted.logit.meta.iterations, warm.logit.meta.iterations);
+        assert_eq!(unweighted.gamma.meta.iterations, warm.gamma.meta.iterations);
+    }
+
+    #[rstest]
+    #[case::model_based(Variance::ModelBased)]
+    #[case::sandwich(Variance::Sandwich)]
+    fn a_converged_gamma_part_with_a_singular_information_keeps_its_coefficients(
+        #[case] variance: Variance,
+    ) {
+        // The third column is +1 or -1 on half the zero outcomes each and 0 on
+        // every positive one: the logit is identified, while the gamma part's
+        // information matrix has a zero row. Its IRLS converges through the
+        // ridged factorisation.
+        let n = 90;
+        let x = Mat::from_fn(n, 3, |i, j| match j {
+            0 => 1.0,
+            1 => usize_to_f64(i) / 30.0,
+            _ if i % 3 != 0 => 0.0,
+            _ if (i / 3) % 2 == 0 => 1.0,
+            _ => -1.0,
+        });
+        let y: Vec<f64> = (0..n)
+            .map(|i| {
+                if i % 3 == 0 {
+                    0.0
+                } else {
+                    0.1f64.mul_add(usize_to_f64(i), 1.0) * [0.8, 1.25][i % 2]
+                }
+            })
+            .collect();
+        let options = TwoPartOptions {
+            variance,
+            ..TwoPartOptions::default()
+        };
+        let model = fitted(&x, &y, options);
+        assert_eq!(model.report.variance, model.gamma.variance);
+        assert!(model.gamma.meta.converged);
+        assert!(model.gamma.covariance.is_none());
+        assert_eq!(model.gamma.se, vec![None; 3]);
+        assert_eq!(model.gamma.coefficients[2], 0.0);
+        assert!(model.gamma.tidy().is_err());
+        assert!(model.logit.covariance.is_some());
+        assert!(model.logit.se.iter().all(Option::is_some));
     }
 
     #[test]

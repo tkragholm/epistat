@@ -119,7 +119,7 @@ pub struct LogNormalModel {
     /// Duan's smearing factor, the weighted mean of the exponentiated residuals.
     pub smearing_factor: f64,
     /// The covariance of the coefficients, `None` when the options asked for
-    /// none ([`Variance::None`]).
+    /// none ([`Variance::None`]) and when it is undefined ([`Variance`]).
     pub covariance: Option<Covariance>,
     /// The standard errors, the roots of the covariance's diagonal; `None`
     /// where the variance is undefined or negative, and for every coefficient
@@ -451,14 +451,16 @@ fn fit_lognormal_with_lambda(
                 |i| scores[(i, 0)],
                 cluster_ids_pos.as_deref(),
             )?;
-            let cov = sandwich(xtx.as_ref(), meat.as_ref()).ok_or(Error::Singular)?;
-            (Some(to_covariance(&cov, 1.0)), cluster_count)
+            let cov = sandwich(xtx.as_ref(), meat.as_ref());
+            (cov.map(|cov| to_covariance(&cov, 1.0)), cluster_count)
         }
         Some(_) => {
             let identity = Mat::<f64>::identity(p, p);
-            let inverse = solve_linear_system(&xtx, &identity).map_err(|_| Error::Singular)?;
+            let inverse = solve_linear_system(&xtx, &identity).ok();
             (
-                residual_variance.map(|s2| to_covariance(&inverse, s2)),
+                inverse
+                    .zip(residual_variance)
+                    .map(|(inverse, s2)| to_covariance(&inverse, s2)),
                 None,
             )
         }

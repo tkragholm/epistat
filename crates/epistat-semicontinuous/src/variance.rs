@@ -18,6 +18,15 @@ use crate::data::CostData;
 /// model-based covariance wrong, so [`Variance::Auto`] chooses the sandwich
 /// for them; a caller who wants the model-based one on clustered data says so
 /// with [`Variance::ModelBased`].
+///
+/// A converged fit stands when its covariance is undefined. When the
+/// information matrix at the estimate has no inverse, or a model-based
+/// covariance has no residual degrees of freedom for its dispersion, the fit
+/// returns its coefficients with `covariance` `None` and every standard error
+/// `None`, and its coefficient table is refused with
+/// [`Error::NoCovariance`](crate::Error::NoCovariance). The information
+/// matrix is not stabilised for this, except in the Tweedie sandwich, which
+/// retries it with a diagonal jitter growing from `1e-10`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Variance {

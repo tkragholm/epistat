@@ -7,11 +7,14 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 ### Added
 
 - The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
-- `two_part::fit`, `two_part::bootstrap`, `percentile_intervals`, `summary` and `wald_intervals`: the two-part model, a logit for any positive outcome and a gamma regression with log link for the positive ones, with prior weights, ridge and elastic-net penalties, warm starts, and model-based, robust or cluster-robust standard errors. Compact designs in `prepared`, a supported API, refit one design under many weight vectors for a fractional-random-weight bootstrap.
+- `two_part::fit`, `two_part::bootstrap`, `percentile_intervals` and `summary`: the two-part model, a logit for any positive outcome and a gamma regression with log link for the positive ones, with case weights, ridge and elastic-net penalties and warm starts. The result holds each part as a `PartFit` with its coefficients, covariance, standard errors and dispersion, and a coefficient table through `Tidy`; `wald_intervals` of 0.x is gone, as the table gives the Wald intervals. Bootstrap draws are a `Matrix` with one row per replicate. Compact designs in `prepared`, a supported API, refit one design under many weight vectors for a fractional-random-weight bootstrap.
+- `Variance` chooses the standard errors of every fit: `Auto` (the default: the sandwich when the data carry clusters or sampling weights, model-based otherwise), `ModelBased`, `Sandwich` or `None`. It replaces 0.x's `robust_se` and `compute_covariance`. Model-based tables use a t reference on the residual degrees of freedom, as `summary.glm` does.
+- `Separation` chooses what a two-part fit does when the logit separates: `Refuse` (the default, `Error::Separation`) or `InterceptOnly`, the fallback 0.x took silently.
+- `CostData` takes `CaseWeights`, so prior, frequency and sampling weights are told apart. A zero weight takes its row out of the fit.
 - `tweedie::fit`: the Tweedie GLM with log link by quasi-likelihood, in agreement with R's `glm` and `statmod::tweedie`.
-- `lognormal::fit`: log-normal regression with Duan's smearing retransformation.
+- `lognormal::fit`: log-normal regression with Duan's smearing retransformation, by weighted least squares with weighted smearing when the data carry weights. Its prediction is the mean of the positive outcome, `mean_positive`.
 - `mtp::fit`: the marginalised two-part model for panels, fitted by MCMC with correlated subject effects.
-- `compare::compare`, `cross_validate` and `select`: in-sample metrics, AIC and BIC, K-fold cross-validation and the Park test, over a `Candidate`. A Tweedie power that is not finite is refused with `Error::Input`.
+- `compare::compare`, `cross_validate` and `select`: in-sample metrics, AIC and BIC, K-fold cross-validation and the Park test, over a `Candidate`. Each information criterion names its `Likelihood`. Folds keep a cluster whole by default (`FoldRule::Clusters`); `FoldRule::Rows` gives row folds. A Tweedie power that is not finite is refused with `Error::Input`.
 - `ModelFitMetrics::r2` is `Option<f64>`, `None` where the outcome does not vary. The cross-validated `r2` is the mean over the folds where it is defined, as caret's `na.rm = TRUE`, and `None` when no fold has one; the other metrics average over every fold. `CrossValidation::constant_folds` and `ModelComparison::constant_folds` count the folds whose held-out outcome is constant. The ranking guard judges a score without `r2` by its RMSE being finite.
 - `CostData` and `LongitudinalData`, checked views of the columns built with `CostData::builder(x, y)`. Bad input is `Error::Input(InputError)`.
 - Each fit returns the model with its report. A relaxed ridge ladder for fits that fail is opt-in and reported, and an intercept-only logit is reported as `AllPositive`, `AllZero` or `Separable`. Undefined quantities (AIC, BIC, outcome shares, the Park test, MTP summaries) are `Option`.
@@ -20,7 +23,19 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 - Each error variant's documentation starts with its code, such as `semicontinuous.singular`, and a test checks that every code is named.
 - `epistat_semicontinuous::prelude`, a compiled example of the two-part model and a "From R" table in the crate documentation, and a README example that is compiled as a doctest. `Model` is sealed: the three fitted models of the crate implement it.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
+- A converged fit whose covariance is undefined stands: when the information matrix at the estimate has no inverse, the two-part, Tweedie and log-normal fits return their coefficients with `covariance` `None` and every standard error `None`, as the `Variance` documentation states. The model-based covariance is not stabilised for this.
+- A section of the crate documentation, "Settings of the earlier releases", with a compiled example that sets the variance, separation and fold choices of `semicontinuous_models` 0.x explicitly.
 
 ### Results
 
-No released result changes, apart from the R-squared of an outcome that does not vary. `semicontinuous_models` reported it as 0 and averaged that 0 into the cross-validated R-squared, which pulled the mean toward 0 and could carry a fit that failed on the other folds past the ranking guard. A cross-validation with a constant held-out fold now has a different `r2` and can rank differently; one without such a fold gives the same bits.
+These results differ from `semicontinuous_models` 0.x.
+
+The R-squared of an outcome that does not vary. `semicontinuous_models` reported it as 0 and averaged that 0 into the cross-validated R-squared, which pulled the mean toward 0 and could carry a fit that failed on the other folds past the ranking guard. A cross-validation with a constant held-out fold now has a different `r2` and can rank differently; one without such a fold gives the same bits.
+
+The model-based covariance of the two-part model's gamma part is the inverse information times the Pearson dispersion, as R's `summary.glm` reports it. 0.x reported it at unit dispersion, so its standard errors grow by the square root of the dispersion.
+
+The model comparison. The log-normal models the mean of the positive outcome, not the mean of every outcome, so it no longer enters the rankings of the models of the mean (`in_sample`, `cv_summary`, `cv_ranking`). It is scored on the positive rows and reported apart in `ModelComparison::lognormal`, and its criteria come from its own likelihood over those rows. Folds keep clusters whole when the data have them. A comparison that included the log-normal, or ran on clustered data, ranks differently from 0.x.
+
+The weighted log-normal fit. 0.x refused weights there; the fit now uses them, with weighted smearing.
+
+The warm start of `two_part::fit` is used on unweighted data. 0.x ignored it there and started cold, so a warm-started fit of unweighted data can differ from 0.x in the last bits and can take fewer iterations.
