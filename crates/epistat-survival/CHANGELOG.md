@@ -102,6 +102,7 @@ All of these are removed in the next release that breaks the API.
 
 ### Fixed
 
+- `relsurv::ExpectedHazard::hazard` at time 0 gives the hazard of the first piece; it was `None`, so a hazard at the origin needed a small positive time. `from_table` says why it refuses follow-up off the table where `RateTable::expected` counts it in `offtable`.
 - `fine_gray` ignored the stratum of the data. It is now refused, or read as the censoring stratum under `CensoringStrata::ByStratum`.
 
 ### Results

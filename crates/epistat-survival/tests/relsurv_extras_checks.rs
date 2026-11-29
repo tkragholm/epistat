@@ -156,6 +156,9 @@ fn refusals() {
     assert_eq!(h.hazard(0, 12.0), None);
     assert!((h.cumulative(0, 8.0).unwrap() - 0.8).abs() < 1e-15);
     assert_eq!(h.hazard(0, 8.0), Some(0.1));
+    // At the origin the hazard is that of the first piece.
+    assert_eq!(h.hazard(0, 0.0), Some(0.1));
+    assert_eq!(h.hazard(0, -1.0), None);
     assert!(expected_survival(&d, &h, &[12.0], ExpectedMethod::EdererI).is_err());
     let open = ExpectedHazard::from_table(&short.extend_ends(), &d, &[&[0.0, 0.0]], &[]).unwrap();
     assert!((open.cumulative(0, 12.0).unwrap() - 1.2).abs() < 1e-15);
