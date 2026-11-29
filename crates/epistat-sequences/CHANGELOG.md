@@ -44,8 +44,8 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 ### Deprecated
 
 - `Panel` (use `SequenceSet`).
-- `SequenceError` (use `Error`). Deprecated items are removed in the next release that breaks the API.
-- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
+- `SequenceError` (use `Error`). Deprecated items are removed in 0.4.0.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.4.0.
 
 ### Fixed
 

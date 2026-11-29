@@ -59,7 +59,7 @@ Models take their data as one checked value instead of five loose arguments, err
 
 ### Deprecated
 
-Deprecated items are removed in the next release that breaks the API.
+Deprecated items are removed in 0.4.0.
 
 - `GlmError`, `ElasticNetError` and `MultinomError`, use `Error`.
 - `Glm::fit_slices`, use `GlmData::builder` and `Glm::fit`.
@@ -69,11 +69,11 @@ Deprecated items are removed in the next release that breaks the API.
 - `robust_covariance`, use `Fit::sandwich`, which takes the model from the fit and checks that the data are those it was fitted to.
 - `SandwichType::Hc0` and `SandwichType::Cr1`, use `SandwichType::Unadjusted` and `SandwichType::ClusterCount`.
 - `ElasticNet::new(family, lambda, alpha)`, whose two numbers swap without an error, use a struct literal that names `lambda` and `alpha` with `..ElasticNet::default()`, or `ElasticNet::lasso` or `ElasticNet::ridge`. The controls are the same.
-- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
+- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.4.0.
 
 ### Results
 
-No released result changes. The test for aliased columns in `Glm::fit` is now settled from the Cholesky factor of the first information matrix where a derived bound allows it, and falls back to the earlier Gram-Schmidt test near the tolerance. It makes the same decisions, and the coefficients do not change.
+Sums in the attributable fractions, the Park tests, ordinal regression, the tidy tables, the rank screen, the absorbed-effects solver and the `Feols` influence function run over eight fixed lanes, so those results move in the last bits: attributable fractions by up to 12 units in the last place, and absorbed-effects fits by about 2e-10 relative. A sparse two-way `Absorb` on the test design takes 160 conjugate-gradient iterations where it took 151. The elastic net's results change through the new defaults listed under Breaking changes, and a Tweedie fit with power 2 now accepts a zero response. The test for aliased columns in `Glm::fit` is now settled from the Cholesky factor of the first information matrix where a derived bound allows it, and falls back to the earlier Gram-Schmidt test near the tolerance. It makes the same decisions, and the coefficients do not change.
 
 ## [0.2.0] - 2026-11-22
 

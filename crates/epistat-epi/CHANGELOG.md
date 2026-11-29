@@ -2,7 +2,7 @@
 
 ## [0.1.0] - unreleased
 
-First release. The crate holds the epidemiological measures and sensitivity analyses. Some of them were in `epistat-stats` 0.2.5 under the same module names and are now deprecated there.
+First release. The crate holds the epidemiological measures and sensitivity analyses. Some of them were in `epistat-stats` 0.2.5 under the same module names. They are removed there in 0.3.0.
 
 ### Added
 

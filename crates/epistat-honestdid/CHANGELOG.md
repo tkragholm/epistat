@@ -26,4 +26,4 @@ First release of `epistat-honestdid`. It holds the HonestDiD sensitivity analysi
 
 ### Results
 
-No released result changes. Against main before this release's last changes, the smoothness rows move: the FLCI by a closed form at the smallest standard deviation (at `M = 0` by up to `2.5e-5` absolute on the study-path fixture, elsewhere by about `1e-12` relative) and the conditional sets with several runs of accepted points to their outer ends.
+No released result changes in the epistat crates. Compared with `did_methods` 0.2.0, the smoothness rows move: the FLCI, because it takes its weights in closed form at the smallest standard deviation (at `M = 0` by about `2.5e-5` absolute in the test case, elsewhere by about `1e-12` relative), and the conditional sets with several runs of accepted points, which now reach their outer ends. The other rows move in the last bits, because no computation uses fused multiply-add and the sums run over fixed lanes.
