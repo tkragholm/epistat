@@ -3,15 +3,32 @@
 //! the error codes are unique.
 
 use epistat_core::Classify;
+use epistat_register::comorbidity::{
+    ComorbidityMap, IndexTable, Weights, charlson_quan2011, flags_at_index,
+};
+use epistat_register::events::{ConfirmBy, EventRows, Lookback, PersonWindows, Rule, evaluate};
 use epistat_register::exposure::{
     Assumption, Dispensings, DoseRule, Periods, Stock, Supply, exposure_periods,
 };
-use epistat_register::lexis::{Cuts, split_at};
+use epistat_register::intervals::{
+    SpanSet, clip, complement_within, intersect, subtract, validate_intervals,
+};
+use epistat_register::lexis::{Cuts, labels, split_at, split_at_into};
+use epistat_register::pedigree::{
+    CousinKinds, ParentRule, Pedigree, SiblingKinds, consensus_parents, delivery_order,
+    multiple_birth_groups,
+};
 use epistat_register::pre2dup::{GlobalParameters, GroupParameters, Purchases, drug_use_periods};
+use epistat_register::relations::connected_components;
+use epistat_register::residence::{
+    Direction, Events, SameDay, first_departure_on_or_after, residence_spells, resident_on,
+};
 use epistat_register::spans::merge_sorted_spans;
 use epistat_register::wtd::{Family, WaitingTime, fit_wtd, waiting_times};
-use epistat_register::{CodeItemProblem, CrosswalkProblem, Error, PedigreeProblem};
-use epistat_testkit::{BadInput, assert_codes_unique, assert_rejects_bad_input_with_codes};
+use epistat_register::{AgeRule, CodeItemProblem, CrosswalkProblem, Error, PedigreeProblem};
+use epistat_testkit::{
+    BadInput, assert_codes_unique, assert_input_error_code, assert_rejects_bad_input_with_codes,
+};
 
 #[test]
 fn the_waiting_time_fit_rejects_bad_times() {
@@ -226,5 +243,704 @@ fn waiting_times_refuse_bad_offsets_and_days() {
         // window are found by scanning.
         matches!(bad, BadInput::Mismatched)
             .then(|| waiting_times(&offsets, &day, 0, 365, WaitingTime::Forward))
+    });
+}
+
+/// A column of any type spoiled as `bad`: emptied, one row short or reversed.
+/// NaN and infinities have no counterpart outside floating-point columns.
+fn rows<T: Clone>(bad: BadInput, good: &[T]) -> Option<Vec<T>> {
+    let mut column = good.to_vec();
+    match bad {
+        BadInput::Empty => column.clear(),
+        BadInput::Mismatched => {
+            column.pop();
+        }
+        BadInput::Unsorted => column.reverse(),
+        BadInput::Nan | BadInput::Infinite => return None,
+    }
+    Some(column)
+}
+
+/// The code of a column that is one of several: emptied, it differs in
+/// length from the others.
+fn among_several(bad: BadInput) -> &'static str {
+    match bad {
+        BadInput::Empty => "input.length",
+        other => other.code(),
+    }
+}
+
+/// Whether `bad` changes the length of a column.
+fn length_only(bad: BadInput) -> bool {
+    matches!(bad, BadInput::Empty | BadInput::Mismatched)
+}
+
+#[test]
+fn the_residence_entry_points_refuse_bad_columns() {
+    let offsets = [0_usize, 2, 4];
+    let day = [3_i64, 9, 5, 20];
+    let direction = [Direction::Out, Direction::In, Direction::Out, Direction::In];
+    let person = [0_u32, 1, 1];
+    let query = [4_i64, 7, 30];
+    let window_start = [0_i64, 10];
+    let window_end = [100_i64, 100];
+    let spells = residence_spells(
+        &Events {
+            person_offsets: &offsets,
+            day: &day,
+            direction: &direction,
+        },
+        SameDay::Cancel,
+    )
+    .expect("valid events");
+
+    // The days of a person must not decrease, and the offsets must lay out
+    // the events; a reversed offset column starts at a nonzero offset, which
+    // has its own code.
+    assert_rejects_bad_input_with_codes("residence_spells days", among_several, |bad| {
+        let day = rows(bad, &day)?;
+        Some(residence_spells(
+            &Events {
+                person_offsets: &offsets,
+                day: &day,
+                direction: &direction,
+            },
+            SameDay::Cancel,
+        ))
+    });
+    assert_rejects_bad_input_with_codes("residence_spells direction", among_several, |bad| {
+        let direction = rows(bad, &direction).filter(|_| length_only(bad))?;
+        Some(residence_spells(
+            &Events {
+                person_offsets: &offsets,
+                day: &day,
+                direction: &direction,
+            },
+            SameDay::Cancel,
+        ))
+    });
+    assert_rejects_bad_input_with_codes("residence_spells offsets", BadInput::code, |bad| {
+        let offsets = rows(bad, &offsets).filter(|_| bad != BadInput::Unsorted)?;
+        Some(residence_spells(
+            &Events {
+                person_offsets: &offsets,
+                day: &day,
+                direction: &direction,
+            },
+            SameDay::Cancel,
+        ))
+    });
+    // The query columns are paired by row and need no order.
+    assert_rejects_bad_input_with_codes("resident_on person", among_several, |bad| {
+        let person = rows(bad, &person).filter(|_| length_only(bad))?;
+        Some(resident_on(&spells, &person, &query))
+    });
+    assert_rejects_bad_input_with_codes("resident_on day", among_several, |bad| {
+        let query = rows(bad, &query).filter(|_| length_only(bad))?;
+        Some(resident_on(&spells, &person, &query))
+    });
+    assert_rejects_bad_input_with_codes("first_departure day", among_several, |bad| {
+        let query = rows(bad, &query).filter(|_| length_only(bad))?;
+        Some(first_departure_on_or_after(
+            &Events {
+                person_offsets: &offsets,
+                day: &day,
+                direction: &direction,
+            },
+            SameDay::Cancel,
+            &person,
+            &query,
+        ))
+    });
+    // One window per person.
+    assert_rejects_bad_input_with_codes("span_set window start", among_several, |bad| {
+        let window_start = rows(bad, &window_start).filter(|_| length_only(bad))?;
+        Some(spells.span_set(&window_start, &window_end))
+    });
+    assert_rejects_bad_input_with_codes("span_set window end", among_several, |bad| {
+        let window_end = rows(bad, &window_end).filter(|_| length_only(bad))?;
+        Some(spells.span_set(&window_start, &window_end))
+    });
+    assert_input_error_code("span_set window", "register.end_before_start", || {
+        spells.span_set(&[50, 10], &[40, 100])
+    });
+    assert_input_error_code("resident_on person", "register.out_of_range", || {
+        resident_on(&spells, &[2], &[0])
+    });
+}
+
+#[test]
+fn the_interval_entry_points_refuse_bad_columns() {
+    let key_offsets = [0_usize, 2, 4];
+    let start = [0_i64, 10, 0, 20];
+    let end = [5_i64, 15, 8, 25];
+    let set = |start: &[i64], end: &[i64], offsets: &[usize]| {
+        SpanSet::new(start.to_vec(), end.to_vec(), offsets.to_vec())
+    };
+    let good = set(&start, &end, &key_offsets).expect("a valid set");
+    let one_key = set(&start[..2], &end[..2], &key_offsets[..2]).expect("a valid set");
+    let no_key = set(&[], &[], &[0]).expect("a valid set");
+    let window_start = [0_i64, 0];
+    let window_end = [30_i64, 30];
+
+    // An interval column of the wrong length, and intervals that overlap.
+    assert_rejects_bad_input_with_codes("SpanSet::new start", among_several, |bad| {
+        let start = rows(bad, &start).filter(|_| length_only(bad))?;
+        Some(set(&start, &end, &key_offsets))
+    });
+    assert_rejects_bad_input_with_codes("SpanSet::new end", among_several, |bad| {
+        let end = rows(bad, &end).filter(|_| length_only(bad))?;
+        Some(set(&start, &end, &key_offsets))
+    });
+    assert_rejects_bad_input_with_codes("SpanSet::new offsets", BadInput::code, |bad| {
+        let offsets = rows(bad, &key_offsets).filter(|_| bad != BadInput::Unsorted)?;
+        Some(set(&start, &end, &offsets))
+    });
+    assert_input_error_code("SpanSet::new overlap", "input.unsorted", || {
+        set(&[0, 3], &[5, 8], &[0, 2])
+    });
+    assert_input_error_code("SpanSet::new inverted", "register.end_before_start", || {
+        set(&[9], &[4], &[0, 1])
+    });
+    assert_rejects_bad_input_with_codes("from_closed last_day", among_several, |bad| {
+        let last = rows(bad, &[4_i64, 14, 7, 24]).filter(|_| length_only(bad))?;
+        Some(SpanSet::from_closed(
+            start.to_vec(),
+            &last,
+            key_offsets.to_vec(),
+        ))
+    });
+    assert_input_error_code("from_closed", "register.day_overflow", || {
+        SpanSet::from_closed(vec![0], &[i64::MAX], vec![0, 1])
+    });
+    let open_start = [Some(0_i64), None, Some(0), Some(20)];
+    let open_end = [Some(4_i64), Some(14), None, Some(24)];
+    assert_rejects_bad_input_with_codes("from_closed_within start", among_several, |bad| {
+        let open_start = rows(bad, &open_start).filter(|_| length_only(bad))?;
+        Some(SpanSet::from_closed_within(
+            &open_start,
+            &open_end,
+            &key_offsets,
+            &window_start,
+            &window_end,
+        ))
+    });
+    assert_rejects_bad_input_with_codes("from_closed_within window", among_several, |bad| {
+        let window_end = rows(bad, &window_end).filter(|_| length_only(bad))?;
+        Some(SpanSet::from_closed_within(
+            &open_start,
+            &open_end,
+            &key_offsets,
+            &window_start,
+            &window_end,
+        ))
+    });
+    assert_input_error_code(
+        "from_closed_within window",
+        "register.end_before_start",
+        || SpanSet::from_closed_within(&open_start, &open_end, &key_offsets, &[30, 0], &[0, 30]),
+    );
+    // The other set must have the keys of the first.
+    assert_rejects_bad_input_with_codes("intersect", among_several, |bad| {
+        let other = match bad {
+            BadInput::Empty => &no_key,
+            BadInput::Mismatched => &one_key,
+            _ => return None,
+        };
+        Some(intersect(&good, other))
+    });
+    assert_rejects_bad_input_with_codes("subtract", among_several, |bad| {
+        let other = match bad {
+            BadInput::Empty => &no_key,
+            BadInput::Mismatched => &one_key,
+            _ => return None,
+        };
+        Some(subtract(&good, other))
+    });
+    assert_rejects_bad_input_with_codes("clip lo", among_several, |bad| {
+        let lo = rows(bad, &window_start).filter(|_| length_only(bad))?;
+        Some(clip(&good, &lo, &window_end))
+    });
+    assert_rejects_bad_input_with_codes("clip hi", among_several, |bad| {
+        let hi = rows(bad, &window_end).filter(|_| length_only(bad))?;
+        Some(clip(&good, &window_start, &hi))
+    });
+    assert_rejects_bad_input_with_codes("complement_within", among_several, |bad| {
+        let hi = rows(bad, &window_end).filter(|_| length_only(bad))?;
+        Some(complement_within(&good, &window_start, &hi))
+    });
+    assert_input_error_code("clip window", "register.end_before_start", || {
+        clip(&good, &[30, 0], &[0, 30])
+    });
+    // The origins and windows of the time-scale views have one entry per key.
+    assert_rejects_bad_input_with_codes("switches", among_several, |bad| {
+        let origin = rows(bad, &[0_i64, 0]).filter(|_| length_only(bad))?;
+        Some(good.switches(&origin))
+    });
+    assert_rejects_bad_input_with_codes("follow_up_rows origin", among_several, |bad| {
+        let origin = rows(bad, &[0_i64, 0]).filter(|_| length_only(bad))?;
+        Some(good.follow_up_rows(&window_start, &window_end, &origin))
+    });
+    assert_rejects_bad_input_with_codes("follow_up_rows window", among_several, |bad| {
+        let hi = rows(bad, &window_end).filter(|_| length_only(bad))?;
+        Some(good.follow_up_rows(&window_start, &hi, &[0, 0]))
+    });
+    // Raw columns with missing values are counted, not refused, but they
+    // must be of one length.
+    let raw_start = [Some(0_i64), None, Some(4)];
+    let raw_end = [Some(5_i64), Some(9), None];
+    assert_rejects_bad_input_with_codes("validate_intervals", among_several, |bad| {
+        let raw_end = rows(bad, &raw_end).filter(|_| length_only(bad))?;
+        Some(validate_intervals(&raw_start, &raw_end))
+    });
+}
+
+#[test]
+fn merged_spans_refuse_bad_columns() {
+    let new_key = [true, false, false, true];
+    let start = [0_i64, 10, 20, 5];
+    let end = [8_i64, 15, 30, 9];
+    let merged = merge_sorted_spans(&new_key, &start, &end, 0).expect("valid spans");
+    assert_rejects_bad_input_with_codes("merge_sorted_spans start", among_several, |bad| {
+        let start = rows(bad, &start).filter(|_| length_only(bad))?;
+        Some(merge_sorted_spans(&new_key, &start, &end, 0))
+    });
+    assert_rejects_bad_input_with_codes("merge_sorted_spans new_key", among_several, |bad| {
+        let new_key = rows(bad, &new_key).filter(|_| length_only(bad))?;
+        Some(merge_sorted_spans(&new_key, &start, &end, 0))
+    });
+    // A reversed end column puts a row's end before its start.
+    assert_rejects_bad_input_with_codes(
+        "merge_sorted_spans end order",
+        |_| "register.end_before_start",
+        |bad| {
+            let end = rows(bad, &end).filter(|_| bad == BadInput::Unsorted)?;
+            Some(merge_sorted_spans(&new_key, &start, &end, 0))
+        },
+    );
+    assert_input_error_code(
+        "merge_sorted_spans",
+        "register.first_row_begins_no_key",
+        || merge_sorted_spans(&[false, true], &[0, 5], &[1, 6], 0),
+    );
+    assert_rejects_bad_input_with_codes("bounds start", among_several, |bad| {
+        let start = rows(bad, &start).filter(|_| length_only(bad))?;
+        Some(merged.bounds(&start, &end))
+    });
+    assert_rejects_bad_input_with_codes("bounds end", among_several, |bad| {
+        let end = rows(bad, &end).filter(|_| length_only(bad))?;
+        Some(merged.bounds(&start, &end))
+    });
+    assert_input_error_code("bounds", "register.out_of_range", || {
+        merged.bounds(&start[..1], &end[..1])
+    });
+}
+
+#[test]
+fn the_lexis_cuts_refuse_bad_columns() {
+    let start = [0_i64, 10, 20, 5];
+    let end = [8_i64, 15, 30, 9];
+    let birth = [-9000_i64, -8000, -7000, -6000];
+    let entry = [0_i64, 1, 2, 3];
+    let per_row_offsets = [0_usize, 1, 2, 3, 4];
+    let per_row_at = [4_i64, 12, 25, 7];
+    let rule = AgeRule::CivilYears(epistat_register::LeapBirthday::March1);
+
+    // Each cut source must have one entry per row.
+    assert_rejects_bad_input_with_codes("split_at start", among_several, |bad| {
+        let start = rows(bad, &start).filter(|_| length_only(bad))?;
+        Some(split_at(&start, &end, &[Cuts::CalendarYears]))
+    });
+    assert_rejects_bad_input_with_codes("split_at birth", among_several, |bad| {
+        let birth = rows(bad, &birth).filter(|_| length_only(bad))?;
+        Some(split_at(
+            &start,
+            &end,
+            &[Cuts::AgeYears {
+                birth: &birth,
+                ages: &[1, 2],
+                rule,
+            }],
+        ))
+    });
+    assert_rejects_bad_input_with_codes("split_at entry", among_several, |bad| {
+        let entry = rows(bad, &entry).filter(|_| length_only(bad))?;
+        Some(split_at(
+            &start,
+            &end,
+            &[Cuts::TimeSinceEntry {
+                entry: &entry,
+                offsets: &[3],
+            }],
+        ))
+    });
+    // The offsets of per-row cuts run from 0 to the number of cuts, one more
+    // than there are rows. An emptied column has the wrong length.
+    assert_rejects_bad_input_with_codes("split_at per-row offsets", among_several, |bad| {
+        let offsets = rows(bad, &per_row_offsets).filter(|_| length_only(bad))?;
+        Some(split_at(
+            &start,
+            &end,
+            &[Cuts::PerRow {
+                offsets: &offsets,
+                at: &per_row_at,
+            }],
+        ))
+    });
+    assert_rejects_bad_input_with_codes("split_at per-row cuts", among_several, |bad| {
+        let at = rows(bad, &per_row_at).filter(|_| length_only(bad))?;
+        Some(split_at_into(
+            &start,
+            &end,
+            &[Cuts::PerRow {
+                offsets: &per_row_offsets,
+                at: &at,
+            }],
+            |_, _, _| {},
+        ))
+    });
+    assert_rejects_bad_input_with_codes(
+        "split_at end order",
+        |_| "register.end_before_start",
+        |bad| {
+            let end = rows(bad, &end).filter(|_| bad == BadInput::Unsorted)?;
+            Some(split_at(&start, &end, &[Cuts::CalendarYears]))
+        },
+    );
+    // The columns of a split to label must have one entry per piece.
+    let cuts = [Cuts::CalendarPeriods(&[6, 12])];
+    let split = split_at(&start, &end, &cuts).expect("a valid split");
+    assert_rejects_bad_input_with_codes("labels source_row", among_several, |bad| {
+        let mut split = split.clone();
+        split.source_row = rows(bad, &split.source_row).filter(|_| length_only(bad))?;
+        Some(labels(&split, &cuts))
+    });
+    assert_rejects_bad_input_with_codes("labels end", among_several, |bad| {
+        let mut split = split.clone();
+        split.end = rows(bad, &split.end).filter(|_| length_only(bad))?;
+        Some(labels(&split, &cuts))
+    });
+}
+
+#[test]
+fn connected_components_refuse_bad_key_columns() {
+    let first = [Some(0_u32), Some(0), None, Some(3)];
+    let second = [None, Some(1), Some(2), Some(3)];
+    assert_input_error_code("connected_components", "input.empty", || {
+        connected_components(&[])
+    });
+    assert_rejects_bad_input_with_codes("connected_components", among_several, |bad| {
+        let second = rows(bad, &second).filter(|_| length_only(bad))?;
+        Some(connected_components(&[&first, &second]))
+    });
+    assert_input_error_code("connected_components", "register.out_of_range", || {
+        connected_components(&[&[Some(0), Some(4)]])
+    });
+}
+
+#[test]
+fn the_pedigree_entry_points_refuse_bad_columns() {
+    let person = [1_u64, 2, 3, 4];
+    let mother = [None, None, Some(1), Some(1)];
+    let father = [None, None, Some(2), Some(2)];
+    let day = [Some(100_i64), Some(100), Some(500), Some(900)];
+
+    assert_rejects_bad_input_with_codes("Pedigree::new person", among_several, |bad| {
+        let person = rows(bad, &person).filter(|_| length_only(bad))?;
+        Some(Pedigree::new(&person, &mother, &father))
+    });
+    assert_rejects_bad_input_with_codes("Pedigree::new mother", among_several, |bad| {
+        let mother = rows(bad, &mother).filter(|_| length_only(bad))?;
+        Some(Pedigree::new(&person, &mother, &father))
+    });
+    assert_rejects_bad_input_with_codes("Pedigree::new father", among_several, |bad| {
+        let father = rows(bad, &father).filter(|_| length_only(bad))?;
+        Some(Pedigree::new(&person, &mother, &father))
+    });
+    assert_input_error_code("Pedigree::new", "register.duplicate_name", || {
+        Pedigree::new(&[1, 1], &[None, None], &[None, None])
+    });
+    assert_input_error_code("Pedigree::new", "register.pedigree", || {
+        Pedigree::new(&[1, 2], &[Some(7), None], &[Some(7), None])
+    });
+    assert_input_error_code("Pedigree::new", "register.pedigree", || {
+        Pedigree::new(&[1, 2], &[Some(2), Some(1)], &[None, None])
+    });
+
+    assert_rejects_bad_input_with_codes("consensus_parents mother", among_several, |bad| {
+        let mother = rows(bad, &mother).filter(|_| length_only(bad))?;
+        Some(consensus_parents(
+            &person,
+            &mother,
+            &father,
+            ParentRule::SmallestId,
+        ))
+    });
+    assert_rejects_bad_input_with_codes("consensus_parents person", among_several, |bad| {
+        let person = rows(bad, &person).filter(|_| length_only(bad))?;
+        Some(consensus_parents(
+            &person,
+            &mother,
+            &father,
+            ParentRule::MostFrequent,
+        ))
+    });
+    assert_rejects_bad_input_with_codes("multiple_birth_groups mother", among_several, |bad| {
+        let mother = rows(bad, &mother).filter(|_| length_only(bad))?;
+        Some(multiple_birth_groups(&mother, &day, 0))
+    });
+    assert_rejects_bad_input_with_codes("multiple_birth_groups day", among_several, |bad| {
+        let day = rows(bad, &day).filter(|_| length_only(bad))?;
+        Some(multiple_birth_groups(&mother, &day, 0))
+    });
+    assert_rejects_bad_input_with_codes("delivery_order mother", among_several, |bad| {
+        let mother = rows(bad, &mother).filter(|_| length_only(bad))?;
+        Some(delivery_order(&mother, &day, 0))
+    });
+    assert_rejects_bad_input_with_codes("delivery_order day", among_several, |bad| {
+        let day = rows(bad, &day).filter(|_| length_only(bad))?;
+        Some(delivery_order(&mother, &day, 0))
+    });
+
+    let pedigree = Pedigree::new(&person, &mother, &father).expect("a valid pedigree");
+    assert_input_error_code("cousin_pairs degree 0", "input.domain", || {
+        pedigree.cousin_pairs(0, CousinKinds::ALL, 10)
+    });
+    assert_input_error_code("cousin_pairs degree 11", "input.domain", || {
+        pedigree.cousin_pairs(11, CousinKinds::ALL, 10)
+    });
+    assert_input_error_code("sibling_pairs", "register.group_too_large", || {
+        pedigree.sibling_pairs(SiblingKinds::ALL, 1)
+    });
+    assert_input_error_code("relatedness", "register.out_of_range", || {
+        pedigree.relatedness(&[(0, 4)], 0)
+    });
+}
+
+#[test]
+fn the_event_rules_refuse_bad_columns() {
+    let offsets = [0_usize, 2, 4];
+    let day = [10_i64, 40, 12, 90];
+    let mask = [1_u64, 1, 1, 1];
+    let contact = [0_u32, 1, 0, 1];
+    let entry = [20_i64, 20];
+    let exit = [100_i64, 100];
+    let history = [0_i64, 0];
+    let rules = [Rule::single(Lookback::Days(30))];
+    let run = |offsets: &[usize],
+               day: &[i64],
+               mask: &[u64],
+               contact: Option<&[u32]>,
+               windows: [&[i64]; 3],
+               rules: &[Rule]| {
+        evaluate(
+            &EventRows {
+                person_offsets: offsets,
+                day,
+                mask,
+                contact,
+            },
+            &PersonWindows {
+                entry: windows[0],
+                exit: windows[1],
+                history_start: windows[2],
+            },
+            rules,
+        )
+    };
+    let windows = [&entry[..], &exit[..], &history[..]];
+
+    assert_rejects_bad_input_with_codes("evaluate offsets", BadInput::code, |bad| {
+        let offsets = rows(bad, &offsets).filter(|_| bad != BadInput::Unsorted)?;
+        Some(run(&offsets, &day, &mask, None, windows, &rules))
+    });
+    // The offsets cover the day column, so a shorter or emptied column
+    // leaves them with the wrong total.
+    assert_rejects_bad_input_with_codes("evaluate day", among_several, |bad| {
+        let day = rows(bad, &day)?;
+        Some(run(&offsets, &day, &mask, None, windows, &rules))
+    });
+    assert_rejects_bad_input_with_codes("evaluate mask", among_several, |bad| {
+        let mask = rows(bad, &mask).filter(|_| length_only(bad))?;
+        Some(run(&offsets, &day, &mask, None, windows, &rules))
+    });
+    assert_rejects_bad_input_with_codes("evaluate contact", among_several, |bad| {
+        let contact = rows(bad, &contact).filter(|_| length_only(bad))?;
+        Some(run(&offsets, &day, &mask, Some(&contact), windows, &rules))
+    });
+    for (which, label) in ["entry", "exit", "history_start"].into_iter().enumerate() {
+        assert_rejects_bad_input_with_codes(label, among_several, |bad| {
+            let spoilt = rows(bad, windows[which]).filter(|_| length_only(bad))?;
+            let mut windows = windows;
+            windows[which] = &spoilt;
+            Some(run(&offsets, &day, &mask, None, windows, &rules))
+        });
+    }
+    assert_input_error_code("evaluate rules", "input.empty", || {
+        run(&offsets, &day, &mask, None, windows, &[])
+    });
+    assert_input_error_code("evaluate rules", "input.too_large", || {
+        run(&offsets, &day, &mask, None, windows, &[rules[0]; 65])
+    });
+    let mut rule = rules[0];
+    rule.require = 3;
+    assert_input_error_code("evaluate require", "input.domain", || {
+        run(&offsets, &day, &mask, None, windows, &[rule])
+    });
+    let mut rule = rules[0];
+    rule.require = 2;
+    rule.confirm_within = Some(-1);
+    assert_input_error_code("evaluate confirm_within", "input.domain", || {
+        run(&offsets, &day, &mask, None, windows, &[rule])
+    });
+    rule.confirm_within = None;
+    rule.confirm_by = ConfirmBy::Contacts;
+    assert_input_error_code("evaluate contacts", "register.required", || {
+        run(&offsets, &day, &mask, None, windows, &[rule])
+    });
+    assert_input_error_code("evaluate lookback", "input.domain", || {
+        run(
+            &offsets,
+            &day,
+            &mask,
+            None,
+            windows,
+            &[Rule::single(Lookback::Days(-1))],
+        )
+    });
+    assert_input_error_code("evaluate window", "register.end_before_start", || {
+        run(
+            &offsets,
+            &day,
+            &mask,
+            None,
+            [&exit, &entry, &history],
+            &rules,
+        )
+    });
+}
+
+#[test]
+fn the_comorbidity_entry_points_refuse_bad_columns() {
+    let map = ComorbidityMap::charlson_quan_icd10();
+    let offsets = [0_usize, 2, 4];
+    let day = [10_i64, 40, 12, 90];
+    let mask = [1_u64, 2, 1, 4];
+    let person = [0_u32, 1];
+    let index_day = [50_i64, 60];
+    let history = [0_i64, 0];
+    let weights = charlson_quan2011();
+    let lookback = Lookback::Days(365);
+    let flags = |offsets: &[usize], day: &[i64], mask: &[u64], index: IndexTable<'_>| {
+        flags_at_index(
+            &EventRows {
+                person_offsets: offsets,
+                day,
+                mask,
+                contact: None,
+            },
+            &index,
+            lookback,
+            false,
+        )
+    };
+
+    assert_rejects_bad_input_with_codes("score weights", among_several, |bad| {
+        (bad != BadInput::Unsorted)
+            .then(|| map.score(1, &Weights::new("w", bad.column(&weights.value))))
+    });
+    assert_input_error_code("score flags", "register.out_of_range", || {
+        map.score(1 << 40, &weights)
+    });
+
+    assert_rejects_bad_input_with_codes("flags_at_index offsets", BadInput::code, |bad| {
+        let offsets = rows(bad, &offsets).filter(|_| bad != BadInput::Unsorted)?;
+        Some(flags(
+            &offsets,
+            &day,
+            &mask,
+            IndexTable {
+                person: &person,
+                day: &index_day,
+                history_start: &history,
+            },
+        ))
+    });
+    assert_rejects_bad_input_with_codes("flags_at_index day", among_several, |bad| {
+        let day = rows(bad, &day)?;
+        Some(flags(
+            &offsets,
+            &day,
+            &mask,
+            IndexTable {
+                person: &person,
+                day: &index_day,
+                history_start: &history,
+            },
+        ))
+    });
+    assert_rejects_bad_input_with_codes("flags_at_index mask", among_several, |bad| {
+        let mask = rows(bad, &mask).filter(|_| length_only(bad))?;
+        Some(flags(
+            &offsets,
+            &day,
+            &mask,
+            IndexTable {
+                person: &person,
+                day: &index_day,
+                history_start: &history,
+            },
+        ))
+    });
+    assert_rejects_bad_input_with_codes("flags_at_index index day", among_several, |bad| {
+        let index_day = rows(bad, &index_day).filter(|_| length_only(bad))?;
+        Some(flags(
+            &offsets,
+            &day,
+            &mask,
+            IndexTable {
+                person: &person,
+                day: &index_day,
+                history_start: &history,
+            },
+        ))
+    });
+    assert_rejects_bad_input_with_codes("flags_at_index history", among_several, |bad| {
+        let history = rows(bad, &history).filter(|_| length_only(bad))?;
+        Some(flags(
+            &offsets,
+            &day,
+            &mask,
+            IndexTable {
+                person: &person,
+                day: &index_day,
+                history_start: &history,
+            },
+        ))
+    });
+    assert_rejects_bad_input_with_codes("flags_at_index person", among_several, |bad| {
+        let person = rows(bad, &person).filter(|_| length_only(bad))?;
+        Some(flags(
+            &offsets,
+            &day,
+            &mask,
+            IndexTable {
+                person: &person,
+                day: &index_day,
+                history_start: &history,
+            },
+        ))
+    });
+    assert_input_error_code("flags_at_index person", "register.out_of_range", || {
+        flags(
+            &offsets,
+            &day,
+            &mask,
+            IndexTable {
+                person: &[0, 2],
+                day: &index_day,
+                history_start: &history,
+            },
+        )
     });
 }

@@ -6,7 +6,8 @@
 //! set emptied of its units has fewer than the two units a set needs, which
 //! is the crate's own rule and code.
 
-use epistat_core::{Estimate, Interval, Level, Scale};
+use epistat_core::{Bootstrap, Classify, Estimate, Interval, Level, Scale, Seed};
+use epistat_epi::bias::{Dist, Misclassification, Pair, ProbOptions, record_level_misclass};
 use epistat_epi::decomposition::{Split, kitagawa_poisson};
 use epistat_epi::rates::{
     Strata, crude_rate, direct_standardised, rate_difference, rate_ratio, rate_ratio_exact,
@@ -19,7 +20,7 @@ use epistat_epi::rosenbaum::{
 };
 use epistat_epi::sir::{sir, sir_homogeneity, sir_trend};
 use epistat_epi::{Counts2x2, PersonTime, PersonTime2, bias, evalue, mantel_haenszel, signed_rank};
-use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
+use epistat_testkit::{BadInput, assert_input_error_code, assert_rejects_bad_input_with_codes};
 
 const EVENTS: [f64; 4] = [3.0, 5.0, 2.0, 7.0];
 const TIME: [f64; 4] = [100.0, 140.0, 90.0, 210.0];
@@ -452,4 +453,77 @@ fn the_record_tables_refuse_columns_of_another_length() {
             })
         },
     );
+}
+
+#[test]
+fn record_level_misclass_refuses_bad_records_and_parameters() {
+    let exposed = [true, false, true, true, false, false];
+    let case = [true, true, false, true, false, false];
+    let misclassification = |se: f64| Misclassification::Exposure {
+        se: Pair::Same(Dist::Constant(se)),
+        sp: Pair::Same(Dist::Constant(0.95)),
+    };
+    let options = |draws: usize| ProbOptions::new(Bootstrap::new(draws, Seed(1)));
+    let fit = |_: &[bool]| Some((0.0, 1.0));
+
+    // The records are paired by row, so a column of another length is an
+    // error of the method's own table rule. Records with no rows have no
+    // table to correct.
+    let lengths = |bad: BadInput| match bad {
+        BadInput::Empty | BadInput::Mismatched => Some("epi.invalid"),
+        _ => None,
+    };
+    for bad in BadInput::ALL {
+        let Some(code) = lengths(bad) else { continue };
+        let short: &[bool] = if bad == BadInput::Empty {
+            &[]
+        } else {
+            &case[..case.len() - 1]
+        };
+        assert_input_error_code(&format!("case on {bad:?}"), code, || {
+            record_level_misclass(&exposed, short, &misclassification(0.9), &options(10), fit)
+        });
+        assert_input_error_code(&format!("exposed on {bad:?}"), code, || {
+            record_level_misclass(short, &case, &misclassification(0.9), &options(10), fit)
+        });
+    }
+    assert_input_error_code("both columns empty", "epi.invalid", || {
+        record_level_misclass(&[], &[], &misclassification(0.9), &options(10), fit)
+    });
+    assert_input_error_code("zero draws", "epi.invalid", || {
+        record_level_misclass(&exposed, &case, &misclassification(0.9), &options(0), fit)
+    });
+    for (label, dist) in [
+        ("NaN constant", Dist::Constant(f64::NAN)),
+        ("infinite constant", Dist::Constant(f64::INFINITY)),
+        ("empty uniform", Dist::Uniform { lo: 0.9, hi: 0.9 }),
+        ("reversed uniform", Dist::Uniform { lo: 0.95, hi: 0.8 }),
+        (
+            "NaN limit",
+            Dist::Uniform {
+                lo: f64::NAN,
+                hi: 1.0,
+            },
+        ),
+        (
+            "beta shape zero",
+            Dist::Beta {
+                alpha: 0.0,
+                beta: 2.0,
+            },
+        ),
+    ] {
+        let invalid = Misclassification::Exposure {
+            se: Pair::Same(dist),
+            sp: Pair::Same(Dist::Constant(0.95)),
+        };
+        assert_input_error_code(label, "epi.invalid", || {
+            record_level_misclass(&exposed, &case, &invalid, &options(10), fit)
+        });
+    }
+    // A sensitivity of 1.5 is a valid constant that no draw can use, so every
+    // draw is discarded, which is a numerical failure and not bad input.
+    let error = record_level_misclass(&exposed, &case, &misclassification(1.5), &options(10), fit)
+        .expect_err("every draw is discarded");
+    assert_eq!(error.code(), "epi.no_valid_draws");
 }
