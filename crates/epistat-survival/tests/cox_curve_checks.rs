@@ -182,8 +182,8 @@ fn constant_path_equals_the_curve() {
         for paths in [&one, &split] {
             let q = survfit_paths(&fitted, paths, &o).unwrap();
             let got = &q.curves[0];
-            assert_eq!(got.time, c.strata[curve.stratum].time);
-            assert_eq!(got.n_censor, c.strata[curve.stratum].n_censor);
+            assert_eq!(got.time, c.times_of(0).unwrap().time);
+            assert_eq!(got.n_censor, c.times_of(0).unwrap().n_censor);
             for k in 0..got.time.len() {
                 let close = |a: f64, b: f64| (a - b).abs() <= 1e-13 * b.abs().max(1e-3);
                 assert!(close(got.cumulative_hazard[k], curve.cumulative_hazard[k]));

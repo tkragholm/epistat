@@ -711,7 +711,7 @@ fn predictions_match_r() {
         let curves = survfit(&fitted, &new, &sf_opts).unwrap();
         for (i, rc) in r.survfit.iter().enumerate() {
             let c = &curves.curves[i];
-            let times = &curves.strata[c.stratum];
+            let times = curves.times_of(i).unwrap();
             assert_eq!(times.time, rc.time, "{name}: curve {i} times");
             note(
                 "curve n_risk",
@@ -804,7 +804,7 @@ fn predictions_match_r() {
         .unwrap();
         for (i, rc) in r.survfit_alt.curves.iter().enumerate() {
             let c = &alt.curves[i];
-            assert_eq!(alt.strata[c.stratum].time, rc.time);
+            assert_eq!(alt.times_of(i).unwrap().time, rc.time);
             note(
                 "alt cumhaz",
                 worst_deviation(
@@ -875,7 +875,10 @@ fn predictions_match_r() {
             let len = r.survfit_means.strata[k];
             let sl = offset..offset + len;
             offset += len;
-            assert_eq!(cm.strata[c.stratum].time, r.survfit_means.time[sl.clone()]);
+            assert_eq!(
+                cm.times_of(k).unwrap().time,
+                r.survfit_means.time[sl.clone()]
+            );
             note(
                 "means curve cumhaz",
                 worst_deviation(

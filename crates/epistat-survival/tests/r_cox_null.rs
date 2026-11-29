@@ -387,7 +387,7 @@ fn null_cox_matches_r() {
             let len = r.survfit.strata[k];
             let sl = at..at + len;
             at += len;
-            let times = &curves.strata[c.stratum];
+            let times = curves.times_of(k).unwrap();
             assert_eq!(times.time, r.survfit.time[sl.clone()], "{name}: times");
             let rs = &r.survfit;
             note(

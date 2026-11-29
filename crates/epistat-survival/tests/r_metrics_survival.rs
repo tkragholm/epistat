@@ -248,7 +248,7 @@ fn probabilities(
     let curves = survfit(&fitted, &NewData::new(x.as_ref()), &sopts).unwrap();
     Mat::from_fn(x.nrows(), times.len(), |i, j| {
         let curve = &curves.curves[i];
-        let at = &curves.strata[curve.stratum].time;
+        let at = &curves.times_of(i).unwrap().time;
         let k = at.partition_point(|&u| u <= times[j]);
         1.0 - if k == 0 { 1.0 } else { curve.survival[k - 1] }
     })

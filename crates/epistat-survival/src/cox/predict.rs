@@ -639,8 +639,9 @@ pub struct CurveTimes {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Curve {
-    /// The index in [`SurvCurves::strata`] of the stratum of the row.
-    pub stratum: usize,
+    /// The caller's code of the stratum of the row, `None` without strata.
+    /// [`SurvCurves::times_of`] gives the times of the curve.
+    pub stratum: Option<u32>,
     /// The cumulative hazard `theta H(t)` at the times of the stratum.
     pub cumulative_hazard: Vec<f64>,
     /// `exp(-cumulative_hazard)`, or the Kalbfleisch-Prentice estimate
@@ -652,6 +653,8 @@ pub struct Curve {
     pub lower: Option<Vec<Option<f64>>>,
     /// The upper confidence limit.
     pub upper: Option<Vec<Option<f64>>>,
+    /// The position of the stratum in [`SurvCurves::strata`].
+    slot: usize,
 }
 
 /// The curves of [`survfit`], one per row of the new data.
@@ -662,6 +665,15 @@ pub struct SurvCurves {
     pub strata: Vec<CurveTimes>,
     /// One curve per row of new data, in order.
     pub curves: Vec<Curve>,
+}
+
+impl SurvCurves {
+    /// The times of the curve of row `row` of the new data, those of its
+    /// stratum; `None` for a row beyond the new data.
+    #[must_use]
+    pub fn times_of(&self, row: usize) -> Option<&CurveTimes> {
+        self.curves.get(row).map(|curve| &self.strata[curve.slot])
+    }
 }
 
 mod paths;
@@ -1830,7 +1842,8 @@ pub fn survfit(
         });
         let (lower, upper) = bands(opts.conf_type, &survival, std_err.as_deref(), z_value);
         curves.push(Curve {
-            stratum: s,
+            stratum: base.code,
+            slot: s,
             cumulative_hazard,
             survival,
             se: std_err,

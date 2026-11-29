@@ -98,7 +98,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
             };
             let mut v = Vec::new();
             for s in net_survival(&data, &expected, &opts).unwrap() {
-                v.push(s.stratum as f64);
+                v.push(f64::from(s.stratum));
                 v.extend(&s.times);
                 v.extend(&s.cumulative_excess_hazard);
                 v.extend(&s.variance);

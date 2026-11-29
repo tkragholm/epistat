@@ -98,7 +98,10 @@ fn the_conditional_curve_is_the_expected_part_of_ederer_two() {
     for curve in &e2 {
         let conditional =
             expected_survival(&data, &expected, &curve.times, ExpectedMethod::Conditional).unwrap();
-        let mine = &conditional[curve.stratum];
+        let mine = conditional
+            .iter()
+            .find(|e| e.stratum == curve.stratum)
+            .unwrap();
         let mut observed = 0.0;
         for k in 0..curve.times.len() {
             observed += curve.events[k] / curve.n_at_risk[k];
