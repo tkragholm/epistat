@@ -52,6 +52,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::{Assignment, DeterministicSelection, MatchOrder};
 use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio};
@@ -230,7 +231,7 @@ fn run_ours(
         "vec" | "mahvars" => DistanceConfig::propensity_score_map(scores(scenario), caliper),
         _ => mahalanobis(scenario),
     };
-    let mut job = MatchJob::new_standard(&anchors, &candidates, seed)
+    let mut job = MatchJob::new_standard(&anchors, &candidates, Seed(seed))
         .with_nearest()
         .with_ratio(MatchRatio::new(spec.ratio).expect("ratio"))
         .with_replacement(spec.replace)
@@ -377,7 +378,7 @@ fn ties_are_broken_by_row_order_where_matchit_is_not() {
             .enumerate()
             .map(|(row, value)| ((row + 1).to_string(), *value))
             .collect();
-        let outcome = MatchJob::new_standard(&anchors, &candidates, 0)
+        let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_nearest()
             .with_replacement(true)
             .with_distance_config(DistanceConfig::propensity_score_map(scores, None))
@@ -558,7 +559,7 @@ fn rounds_for_the_existing_strategies_follow_matchit() {
                     .collect()
             })
             .unwrap_or_default();
-        let outcome = MatchJob::new_standard(&anchors, &candidates, 0)
+        let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_strategy(DeterministicSelection)
             .with_round_assignment()
             .with_ratio(MatchRatio::new(run.ratio).expect("ratio"))
@@ -596,7 +597,7 @@ fn sequential_assignment_is_still_available_in_the_nearest_mode() {
         anti: false,
     };
     let (_, anchors, candidates) = split(scenario, 1);
-    let sequential = MatchJob::new_standard(&anchors, &candidates, 0)
+    let sequential = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_nearest()
         .with_ratio(MatchRatio::new(3).expect("ratio"))
         .with_assignment(Assignment::Sequential)

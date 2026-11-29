@@ -76,6 +76,7 @@ use super::config::{ElasticNetCvConfig, LambdaRule};
 use super::encoding::CovariateMatrix;
 use super::logistic::{LogisticFit, NetProblem, NetSettings, penalty_factors};
 use crate::Error;
+use epistat_core::Seed;
 use epistat_rng::Stream;
 use rayon::prelude::*;
 
@@ -146,12 +147,12 @@ impl CrossValidation {
 /// # Errors
 ///
 /// Returns [`Error::InvalidCrossValidation`] when `nfolds` is 0.
-pub fn cross_validation_folds(n: usize, nfolds: usize, seed: u64) -> Result<Vec<usize>, Error> {
+pub fn cross_validation_folds(n: usize, nfolds: usize, seed: Seed) -> Result<Vec<usize>, Error> {
     if nfolds == 0 {
         return Err(Error::InvalidCrossValidation);
     }
     let mut folds: Vec<usize> = (0..n).map(|row| row % nfolds).collect();
-    Stream::seeded(seed).shuffle(&mut folds);
+    Stream::seeded(seed.value()).shuffle(&mut folds);
     Ok(folds)
 }
 
@@ -495,13 +496,13 @@ mod tests {
 
     #[test]
     fn folds_are_balanced_and_depend_on_the_seed() {
-        let folds = cross_validation_folds(23, 5, 3).unwrap();
+        let folds = cross_validation_folds(23, 5, Seed(3)).unwrap();
         let mut sizes = [0usize; 5];
         for fold in &folds {
             sizes[*fold] += 1;
         }
         assert!(sizes.iter().all(|size| (4..=5).contains(size)));
-        assert_eq!(folds, cross_validation_folds(23, 5, 3).unwrap());
-        assert_ne!(folds, cross_validation_folds(23, 5, 4).unwrap());
+        assert_eq!(folds, cross_validation_folds(23, 5, Seed(3)).unwrap());
+        assert_ne!(folds, cross_validation_folds(23, 5, Seed(4)).unwrap());
     }
 }

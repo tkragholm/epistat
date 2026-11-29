@@ -6,6 +6,7 @@
 //! or reported, on the door and on the engine.
 
 use chrono::{Duration, NaiveDate};
+use epistat_core::Seed;
 use epistat_matching::risk_set::{self, Options, Pass, Ratio};
 use epistat_matching::{
     BaseRecord, Constraint, DateCol, Error, MatchJob, MatchRatio, Residence, RiskSetCohort,
@@ -115,7 +116,7 @@ fn the_engine_evaluates_every_adult_case_and_refuses_a_missing_sex_key() {
     let n_cases = p.index.iter().filter(|day| day.is_some()).count();
     let ratio = MatchRatio::new(4).expect("a ratio");
 
-    let out = MatchJob::new_transition(&records(&p, "sex"), 2026)
+    let out = MatchJob::new_transition(&records(&p, "sex"), Seed(2026))
         .with_ratio(ratio)
         .with_gender_match()
         .run()
@@ -123,7 +124,7 @@ fn the_engine_evaluates_every_adult_case_and_refuses_a_missing_sex_key() {
     assert_eq!(out.diagnostics.total_cases_evaluated, n_cases);
     assert_eq!(out.matched_cases + out.unmatched_cases, n_cases);
 
-    let refused = MatchJob::new_transition(&records(&p, "gender"), 2026)
+    let refused = MatchJob::new_transition(&records(&p, "gender"), Seed(2026))
         .with_ratio(ratio)
         .with_gender_match()
         .run();

@@ -15,6 +15,7 @@ use common::{
     Level, Person, Rec, cohort, door_cohort, door_pairs, records, two_pass, two_pass_options,
 };
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
 use epistat_matching::{
     AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchedPair,
@@ -252,7 +253,7 @@ fn transition(
     nearest: bool,
 ) -> MatchOutcome {
     let cohort_records = records(people, level, with_family, false);
-    let job = MatchJob::new_transition(&cohort_records, 99)
+    let job = MatchJob::new_transition(&cohort_records, Seed(99))
         .with_ratio(MatchRatio::new(3).unwrap())
         .with_birth_window(BirthDateWindowDays::new(60).unwrap())
         .with_age_limit(AgeLimitYears::new(6).unwrap())
@@ -317,7 +318,7 @@ fn required_key_missing_on_some_records() {
             r.record.strata.remove("sex");
         }
     }
-    let out = MatchJob::new_transition(&recs, 5)
+    let out = MatchJob::new_transition(&recs, Seed(5))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(45).unwrap())
         .with_age_limit(AgeLimitYears::new(6).unwrap())
@@ -355,7 +356,7 @@ fn standard_inputs(seed: u64) -> (Vec<BaseRecord>, Vec<BaseRecord>) {
 #[test]
 fn standard_without_replacement_with_fallback() {
     let (anchors, candidates) = standard_inputs(18);
-    let out = MatchJob::new_standard(&anchors, &candidates, 4)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(4))
         .with_ratio(MatchRatio::new(5).unwrap())
         .with_ratio_fallback(vec![
             MatchRatio::new(3).unwrap(),
@@ -371,7 +372,7 @@ fn standard_without_replacement_with_fallback() {
 #[test]
 fn standard_with_replacement() {
     let (anchors, candidates) = standard_inputs(19);
-    let out = MatchJob::new_standard(&anchors, &candidates, 8)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(8))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(30).unwrap())
         .with_exact_matches(["sex", "municipality"])
@@ -384,7 +385,7 @@ fn standard_with_replacement() {
 #[test]
 fn standard_unique_by_key() {
     let (anchors, candidates) = standard_inputs(20);
-    let out = MatchJob::new_standard(&anchors, &candidates, 6)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(6))
         .with_ratio(MatchRatio::new(3).unwrap())
         .with_birth_window(BirthDateWindowDays::new(40).unwrap())
         .with_exact_matches(["sex"])
@@ -397,7 +398,7 @@ fn standard_unique_by_key() {
 #[test]
 fn standard_no_strata_deterministic() {
     let (anchors, candidates) = standard_inputs(21);
-    let out = MatchJob::new_standard(&anchors, &candidates, 6)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(6))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(10).unwrap())
         .with_strategy(DeterministicSelection)

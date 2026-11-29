@@ -33,7 +33,9 @@ impl Matched {
     ///
     /// ```
     /// use chrono::NaiveDate;
-    /// use epistat_matching::{BaseRecord, MatchJob, MatchRatio, Matched, Role, RoleTransitionRecord};
+    /// use epistat_matching::{
+    ///     BaseRecord, MatchJob, MatchRatio, Matched, Role, RoleTransitionRecord, Seed,
+    /// };
     ///
     /// let day = |d| NaiveDate::from_ymd_opt(2010, 1, d).unwrap();
     /// let ids = ["a", "p1", "p2"];
@@ -45,7 +47,7 @@ impl Matched {
     ///         RoleTransitionRecord::from_record(BaseRecord::new(*id, day(1 + i as u32)), index)
     ///     })
     ///     .collect();
-    /// let outcome = MatchJob::new_transition(&records, 1)
+    /// let outcome = MatchJob::new_transition(&records, Seed(1))
     ///     .with_ratio(MatchRatio::new(2).unwrap())
     ///     .run()?;
     /// let matched = Matched::from_outcome(&outcome, &ids)?;

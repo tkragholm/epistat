@@ -112,6 +112,15 @@ pub trait RoleIndexedRecord: MatchingRecord {
 }
 
 /// Record type that can determine residency at a given index date.
+///
+/// No matcher reads it: [`MatchJob::with_resident_check`](crate::MatchJob::with_resident_check)
+/// reads [`MatchingRecord::emigration_date`], and periods of residence go to
+/// [`MatchJob::with_resident_spells`](crate::MatchJob::with_resident_spells).
+#[deprecated(
+    since = "0.3.0",
+    note = "with_resident_check reads emigration_date; give other residence as periods \
+            with with_resident_spells; removed in 0.4.0"
+)]
 pub trait ResidentAtIndexRecord: RoleIndexedRecord {
     /// Whether the person lives in the study area on `index_date`.
     fn is_resident_at(&self, index_date: NaiveDate) -> bool;
@@ -255,6 +264,7 @@ impl<R: MatchingRecord> RoleIndexedRecord for RoleTransitionRecord<R> {
     }
 }
 
+#[expect(deprecated, reason = "the deprecated trait's implementation")]
 impl<R: MatchingRecord> ResidentAtIndexRecord for RoleTransitionRecord<R> {
     /// Resident at `index_date` unless an emigration date on or before it is known.
     ///
@@ -284,6 +294,7 @@ impl<R: RoleIndexedRecord + ?Sized> RoleIndexedRecord for &R {
     }
 }
 
+#[expect(deprecated, reason = "the deprecated trait's implementation")]
 impl<R: ResidentAtIndexRecord + ?Sized> ResidentAtIndexRecord for &R {
     fn is_resident_at(&self, index_date: NaiveDate) -> bool {
         (**self).is_resident_at(index_date)
@@ -394,6 +405,7 @@ mod tests {
     use crate::constraints::caliper_on_field;
     use crate::test_utils::date;
     use crate::{MatchJob, MatchRatio};
+    use epistat_core::Seed;
     use std::collections::BTreeSet;
 
     struct Wrapper<R> {
@@ -407,13 +419,6 @@ mod tests {
     impl<R: MatchingRecord> RoleIndexedRecord for Wrapper<RoleTransitionRecord<R>> {
         fn event_date(&self) -> Option<NaiveDate> {
             self.inner.transition_date
-        }
-    }
-
-    impl<R: MatchingRecord> ResidentAtIndexRecord for Wrapper<RoleTransitionRecord<R>> {
-        fn is_resident_at(&self, index_date: NaiveDate) -> bool {
-            self.emigration_date()
-                .is_none_or(|emigration| emigration > index_date)
         }
     }
 
@@ -522,13 +527,13 @@ mod tests {
             .collect();
 
         let ratio = MatchRatio::new(1).expect("non-zero ratio");
-        let direct = MatchJob::new_transition(&inner, 42)
+        let direct = MatchJob::new_transition(&inner, Seed(42))
             .with_ratio(ratio)
             .with_constraints(vec![caliper_on_field("mother_birth_year", 1.0)])
             .with_resident_check()
             .run()
             .expect("a valid job");
-        let through_macro = MatchJob::new_transition(&wrapped, 42)
+        let through_macro = MatchJob::new_transition(&wrapped, Seed(42))
             .with_ratio(ratio)
             .with_constraints(vec![caliper_on_field("mother_birth_year", 1.0)])
             .with_resident_check()

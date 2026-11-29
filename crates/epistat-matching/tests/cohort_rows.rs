@@ -17,6 +17,7 @@
 
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
+use epistat_core::Seed;
 use epistat_matching::output::{MatchDataOptions, Units, match_data};
 use epistat_matching::spec::{
     BinningSpec, CemSpec, CemVariableSpec, CovarianceSpec, CovariatesSpec, DistanceSpec,
@@ -555,7 +556,7 @@ fn match_job_nearest_is_the_same_on_rows() {
         let g = groups(&units, &cohort);
         let ratio = MatchRatio::new(2).expect("non-zero ratio");
         let window = BirthDateWindowDays::new(2).expect("non-negative window");
-        let on_owned = MatchJob::new_standard(&g.anchors, &g.candidates, seed)
+        let on_owned = MatchJob::new_standard(&g.anchors, &g.candidates, Seed(seed))
             .with_ratio(ratio)
             .with_birth_window(window)
             .with_exact_matches(["s"])
@@ -563,7 +564,7 @@ fn match_job_nearest_is_the_same_on_rows() {
             .with_gender_match()
             .run()
             .expect("a valid job");
-        let on_rows = MatchJob::new_standard(&g.anchor_rows, &g.candidate_rows, seed)
+        let on_rows = MatchJob::new_standard(&g.anchor_rows, &g.candidate_rows, Seed(seed))
             .with_ratio(ratio)
             .with_birth_window(window)
             .with_exact_matches(["s"])
@@ -672,7 +673,7 @@ fn match_job_transition_is_the_same_on_rows() {
         let fallback = vec![MatchRatio::new(1).expect("non-zero ratio")];
         let window = BirthDateWindowDays::new(3).expect("non-negative window");
         let age = AgeLimitYears::new(6).expect("positive age");
-        let on_owned = MatchJob::new_transition(&owned, seed)
+        let on_owned = MatchJob::new_transition(&owned, Seed(seed))
             .with_ratio(ratio)
             .with_ratio_fallback(fallback.clone())
             .with_birth_window(window)
@@ -685,7 +686,7 @@ fn match_job_transition_is_the_same_on_rows() {
             )])
             .run()
             .expect("a valid job");
-        let on_rows = MatchJob::new_transition(&rows, seed)
+        let on_rows = MatchJob::new_transition(&rows, Seed(seed))
             .with_ratio(ratio)
             .with_ratio_fallback(fallback)
             .with_birth_window(window)

@@ -23,6 +23,7 @@ mod common;
 
 use common::{Level, Person, cohort, records};
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::output::{MatchDataOptions, Units, get_matches, match_data};
 use epistat_matching::spec::{
@@ -158,7 +159,7 @@ fn spec_reproduces_golden_standard_without_replacement_with_fallback() {
         ..MatchSpec::default()
     };
     let by_spec = run_pairs(&spec, &anchors, &candidates);
-    let by_hand = MatchJob::new_standard(&anchors, &candidates, 4)
+    let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(4))
         .with_ratio(MatchRatio::new(5).unwrap())
         .with_ratio_fallback(vec![
             MatchRatio::new(3).unwrap(),
@@ -241,7 +242,7 @@ fn spec_reproduces_golden_risk_set_nearest_birth_date() {
     let SpecOutput::Pairs { outcome, .. } = output else {
         panic!("expected pairs");
     };
-    let by_hand = MatchJob::new_transition(&cohort_records, 99)
+    let by_hand = MatchJob::new_transition(&cohort_records, Seed(99))
         .with_ratio(MatchRatio::new(3).unwrap())
         .with_birth_window(BirthDateWindowDays::new(60).unwrap())
         .with_age_limit(AgeLimitYears::new(6).unwrap())
@@ -299,7 +300,7 @@ fn spec_with_sex_antiexact_and_caliper_matches_the_typed_job() {
         ..MatchSpec::default()
     };
     let by_spec = run_pairs(&spec, &anchors, &candidates);
-    let by_hand = MatchJob::new_standard(&anchors, &candidates, 3)
+    let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(3))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(25).unwrap())
         .with_exact_matches(["municipality"])
@@ -325,7 +326,7 @@ fn spec_with_rounds_and_each_selection_matches_the_typed_job() {
         ..MatchSpec::default()
     };
     let job = || {
-        MatchJob::new_standard(&anchors, &candidates, 11)
+        MatchJob::new_standard(&anchors, &candidates, Seed(11))
             .with_ratio(MatchRatio::new(3).unwrap())
             .with_birth_window(BirthDateWindowDays::new(40).unwrap())
             .with_exact_matches(["sex"])
@@ -462,7 +463,7 @@ fn spec_nearest_on_a_propensity_score_matches_the_typed_job() {
     };
     let prepared =
         prepare_propensity_distance_config(&anchors, &candidates, &config, None).unwrap();
-    let by_hand = MatchJob::new_standard(&anchors, &candidates, 5)
+    let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(5))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(wide_window()).unwrap())
         .with_distance_config(prepared.distance_config)
@@ -509,7 +510,7 @@ fn spec_nearest_on_mahalanobis_with_replacement_matches_the_typed_job() {
         },
     )
     .unwrap();
-    let by_hand = MatchJob::new_standard(&anchors, &candidates, 9)
+    let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(9))
         .with_birth_window(BirthDateWindowDays::new(wide_window()).unwrap())
         .with_replacement(true)
         .with_distance_config(prepared.distance_config)
@@ -583,7 +584,7 @@ fn spec_nearest_with_mahvars_and_euclidean_match_the_typed_jobs() {
         },
     )
     .unwrap();
-    let by_hand = MatchJob::new_standard(&anchors, &candidates, 0)
+    let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_birth_window(BirthDateWindowDays::new(wide_window()).unwrap())
         .with_distance_config(score.distance_config)
         .with_nearest()
@@ -618,7 +619,7 @@ fn spec_nearest_with_mahvars_and_euclidean_match_the_typed_jobs() {
         },
     )
     .unwrap();
-    let by_hand = MatchJob::new_standard(&anchors, &candidates, 0)
+    let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_birth_window(BirthDateWindowDays::new(wide_window()).unwrap())
         .with_distance_config(prepared.distance_config)
         .with_nearest()
@@ -1082,7 +1083,7 @@ fn the_typed_jobs_invalid_outcome_is_an_error_from_the_spec() {
         },
     )
     .unwrap();
-    let outcome = MatchJob::new_standard(&anchors, &candidates, 0)
+    let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_distance_config(prepared.distance_config)
         .with_nearest()
         .with_m_order(MatchOrder::Largest)
@@ -1177,7 +1178,7 @@ fn spec_risk_set_with_resident_check_and_caliper_matches_the_typed_job() {
     .expect("valid spec") else {
         panic!("expected pairs");
     };
-    let by_hand = MatchJob::new_transition(&cohort_records, 7)
+    let by_hand = MatchJob::new_transition(&cohort_records, Seed(7))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_ratio_fallback(vec![MatchRatio::new(1).unwrap()])
         .with_birth_window(BirthDateWindowDays::new(45).unwrap())
@@ -1295,7 +1296,7 @@ fn spec_cem_matches_the_functions_it_wraps() {
         &strata,
         Some(&prepared.distance_config),
         MatchOrder::Closest,
-        0,
+        Seed(0),
         Estimand::Att,
     )
     .unwrap();
@@ -1357,7 +1358,7 @@ fn spec_nearest_on_a_distance_matrix_matches_the_typed_job() {
             .collect(),
     )
     .unwrap();
-    let by_hand = MatchJob::new_standard(&anchors, &candidates, 0)
+    let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_nearest()
         .with_m_order(MatchOrder::Closest)
         .with_ratio(MatchRatio::new(2).unwrap())
@@ -1624,7 +1625,7 @@ fn spec_nearest_with_a_variable_ratio_matches_the_typed_job() {
         None,
     )
     .unwrap();
-    let by_hand = MatchJob::new_standard(&anchors, &candidates, 5)
+    let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(5))
         .with_birth_window(BirthDateWindowDays::new(wide_window()).unwrap())
         .with_distance_config(prepared.distance_config)
         .with_nearest()
@@ -1670,7 +1671,7 @@ fn spec_discard_matches_the_typed_job_with_common_support() {
                 None,
             )
             .unwrap();
-            let job = MatchJob::new_standard(&anchors, &candidates, 5)
+            let job = MatchJob::new_standard(&anchors, &candidates, Seed(5))
                 .with_birth_window(BirthDateWindowDays::new(wide_window()).unwrap())
                 .with_common_support(Some(typed_policy))
                 .with_distance_config(prepared.distance_config);
@@ -1840,13 +1841,13 @@ fn spec_elastic_net_with_a_penalty_ratio_matches_the_typed_job() {
                 nlambda: 20,
                 lambda_min_ratio: ratio,
                 rule: LambdaRule::Min,
-                ..ElasticNetCvConfig::new(5)
+                ..ElasticNetCvConfig::new(Seed(5))
             }),
             ..PropensityScoreConfig::default()
         };
         let prepared =
             prepare_propensity_distance_config(&anchors, &candidates, &config, None).unwrap();
-        let by_hand = MatchJob::new_standard(&anchors, &candidates, 5)
+        let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(5))
             .with_birth_window(BirthDateWindowDays::new(wide_window()).unwrap())
             .with_distance_config(prepared.distance_config)
             .with_nearest()
@@ -1909,7 +1910,7 @@ fn spec_cbps_matches_the_typed_job() {
         };
         let prepared =
             prepare_propensity_distance_config(&anchors, &candidates, &config, None).unwrap();
-        let by_hand = MatchJob::new_standard(&anchors, &candidates, 5)
+        let by_hand = MatchJob::new_standard(&anchors, &candidates, Seed(5))
             .with_estimand(estimand)
             .with_birth_window(BirthDateWindowDays::new(wide_window()).unwrap())
             .with_distance_config(prepared.distance_config)
@@ -1973,7 +1974,7 @@ fn spec_std_caliper_can_be_set_for_each_caliper() {
             None,
         )
         .unwrap();
-        MatchJob::new_standard(&anchors, &candidates, 5)
+        MatchJob::new_standard(&anchors, &candidates, Seed(5))
             .with_ratio(MatchRatio::new(2).unwrap())
             .with_birth_window(BirthDateWindowDays::new(wide_window()).unwrap())
             .with_distance_config(prepared.distance_config)
@@ -2318,7 +2319,7 @@ fn spec_discard_in_risk_set_mode_matches_the_typed_job_with_common_support() {
     else {
         panic!("expected pairs");
     };
-    let by_hand = MatchJob::new_transition(&records, 3)
+    let by_hand = MatchJob::new_transition(&records, Seed(3))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(60).unwrap())
         .with_age_limit(AgeLimitYears::new(6).unwrap())
@@ -2471,7 +2472,7 @@ fn spec_genetic_equals_the_direct_search() {
                 max_generations: 3,
                 wait_generations: 2,
                 hard_generation_limit: true,
-                ..GeneticSearch::new(5)
+                ..GeneticSearch::new(Seed(5))
             },
         )
         .unwrap();

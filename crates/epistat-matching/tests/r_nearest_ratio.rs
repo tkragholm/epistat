@@ -34,6 +34,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::{BaseRecord, MatchJob, MatchOutcome};
 use epistat_matching::{DistanceCaliper, DistanceConfig, MatchWeightMethod};
 use epistat_matching::{MatchOrder, VariableRatio};
@@ -184,7 +185,7 @@ fn run_ours(scenario: &Scenario, spec: &Spec) -> (Vec<usize>, MatchOutcome) {
     let caliper = spec
         .cal
         .map(|width| DistanceCaliper::new(width).expect("positive"));
-    let mut job = MatchJob::new_standard(&anchors, &candidates, 0)
+    let mut job = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_nearest()
         .with_variable_ratio(
             VariableRatio::new(spec.ratio, spec.min, spec.max).expect("valid variable ratio"),

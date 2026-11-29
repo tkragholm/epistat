@@ -1,5 +1,6 @@
 use super::nearest::NearestSelection;
 use super::records::MatchingRecord;
+use epistat_core::Seed;
 use epistat_rng::{Stream, replicate_seed};
 
 /// How cases share the controls when each takes more than one.
@@ -104,23 +105,23 @@ impl<R: MatchingRecord, S: SelectionStrategy<R> + Clone> SelectionStrategy<R> fo
 /// Random control selection using a reproducible RNG seed.
 #[derive(Clone)]
 pub struct RandomSelection {
-    seed: u64,
+    seed: Seed,
     rng: Stream,
 }
 
 impl RandomSelection {
     /// A random selection that draws from the seeded stream of `seed`.
     #[must_use]
-    pub fn seeded(seed: u64) -> Self {
+    pub fn seeded(seed: Seed) -> Self {
         Self {
             seed,
-            rng: Stream::seeded(seed),
+            rng: Stream::seeded(seed.value()),
         }
     }
 
     /// The seed the stream started from.
     #[must_use]
-    pub const fn seed(&self) -> u64 {
+    pub const fn seed(&self) -> Seed {
         self.seed
     }
 
@@ -141,7 +142,7 @@ impl<R: MatchingRecord> SelectionStrategy<R> for RandomSelection {
     }
 
     fn for_unit(&self, index: usize) -> Self {
-        Self::seeded(replicate_seed(self.seed, index as u64))
+        Self::seeded(Seed(replicate_seed(self.seed.value(), index as u64)))
     }
 
     fn as_random(&mut self) -> Option<&mut RandomSelection> {
@@ -253,8 +254,8 @@ mod tests {
         let case = record("case", date(2010, 1, 1));
         let controls = vec![record("a", date(2010, 1, 1)); 4];
         let candidates = [0usize, 1, 2, 3];
-        let mut left = RandomSelection::seeded(42);
-        let mut right = RandomSelection::seeded(42);
+        let mut left = RandomSelection::seeded(Seed(42));
+        let mut right = RandomSelection::seeded(Seed(42));
 
         let left_positions = (0..5)
             .map(|_| {

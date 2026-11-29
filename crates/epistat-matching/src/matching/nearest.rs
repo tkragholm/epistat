@@ -105,6 +105,7 @@ use crate::types::{
     ConstraintReason, ControlIdx, Estimand, ExclusionReason, InvalidCriteriaReason,
     MatchDiagnostics, MatchOutcome, MatchedPair, MatchingCriteria, UniqueValueId,
 };
+use epistat_core::Seed;
 use epistat_rng::Stream;
 use ordered_float::OrderedFloat;
 use rapidhash::RapidHashMap;
@@ -149,7 +150,7 @@ pub enum MatchOrder {
 /// the case slice for the birth date and the Mahalanobis distance.
 #[derive(Debug, Clone)]
 pub struct NearestSelection {
-    seed: u64,
+    seed: Seed,
     order: Option<MatchOrder>,
     assignment: Assignment,
     std_caliper: bool,
@@ -282,7 +283,7 @@ impl NearestSelection {
     /// Nearest neighbour matching with rounds, a random order drawn from `seed`
     /// if one is asked for, and every caliper in the units of its distance.
     #[must_use]
-    pub const fn new(seed: u64) -> Self {
+    pub const fn new(seed: Seed) -> Self {
         Self {
             seed,
             order: None,
@@ -1888,7 +1889,7 @@ pub(crate) fn match_nearest<R: MatchingRecord, G: ConstraintGroup<R> + ?Sized>(
             .flat_map(|group| group.1.iter().copied())
             .collect();
         ids.sort_unstable();
-        Stream::seeded(nearest.seed).shuffle(&mut ids);
+        Stream::seeded(nearest.seed.value()).shuffle(&mut ids);
         let mut rank = vec![0_usize; request.anchors.len()];
         for (position, idx) in ids.into_iter().enumerate() {
             rank[idx] = position;
@@ -2213,7 +2214,7 @@ mod tests {
             crate::types::DistanceCaliper::new(1.0),
         )
         .expect("valid");
-        let outcome = crate::MatchJob::new_standard(&anchors, &candidates, 0)
+        let outcome = crate::MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_nearest()
             .with_std_caliper(true)
             .with_distance_config(config)
@@ -2240,7 +2241,7 @@ mod tests {
         for anchor in &mut anchors_with_x {
             anchor.numerics.insert("x".into(), 0.0);
         }
-        let outcome = crate::MatchJob::new_standard(&anchors_with_x, &candidates, 0)
+        let outcome = crate::MatchJob::new_standard(&anchors_with_x, &candidates, Seed(0))
             .with_nearest()
             .with_constraints(vec![crate::constraints::caliper_on_field::<BaseRecord>(
                 "x", 1.0,
@@ -2265,7 +2266,7 @@ mod tests {
         let anchors = vec![BaseRecord::new("a", crate::date(2010, 1, 1))];
         let candidates = vec![BaseRecord::new("c", crate::date(2010, 1, 1))];
         for variable in [false, true] {
-            let mut job = crate::MatchJob::new_standard(&anchors, &candidates, 0)
+            let mut job = crate::MatchJob::new_standard(&anchors, &candidates, Seed(0))
                 .with_nearest()
                 .with_ratio_fallback(vec![MatchRatio::new(1).expect("ratio")]);
             if variable {

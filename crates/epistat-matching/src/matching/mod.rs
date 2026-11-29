@@ -70,8 +70,10 @@ pub use reconstructed::{
     ReconstructedEpisode, ReconstructedMatchedPair, ReconstructedMatchingOptions,
     ReconstructedMatchingOutput, ReconstructedMatchingTier, reconstruct_case_control_pairs,
 };
+#[expect(deprecated, reason = "re-exported for one release")]
+pub use records::ResidentAtIndexRecord;
 pub(crate) use records::{CachedSlot, ColumnReader, NameScan, SlotCache};
-pub use records::{CovariateRecord, MatchingRecord, ResidentAtIndexRecord, RoleIndexedRecord};
+pub use records::{CovariateRecord, MatchingRecord, RoleIndexedRecord};
 pub use selection::{
     Assignment, DeterministicSelection, NearestBirthDateSelection, RandomSelection, Rounds,
     SelectionStrategy,

@@ -41,7 +41,8 @@ mod r_reference;
 use epistat_core::{Bootstrap, Seed};
 use epistat_matching::UnitRole;
 use epistat_matching::effects::{
-    BootstrapSpec, BootstrapStatistic, EffectSpec, MatchedSample, OutcomeModel, UnitData, bootstrap,
+    BootstrapOptions, BootstrapStatistic, EffectSpec, MatchedSample, OutcomeModel, UnitData,
+    bootstrap,
 };
 use epistat_matching::output::{LongMatches, MatchData};
 use epistat_rng::{Stream, replicate_seed, resample_counts};
@@ -277,7 +278,7 @@ fn bootstrap_agrees_with_boot() {
         let out = bootstrap(
             &sample,
             &spec,
-            &BootstrapSpec::new(Bootstrap::new(REPLICATES, Seed(SEED))),
+            &BootstrapOptions::new(Bootstrap::new(REPLICATES, Seed(SEED))),
         )
         .unwrap();
         let rel = if binary { 1e-6 } else { 1e-9 };

@@ -26,6 +26,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::{
     BalanceRecord, CovariateValue, DistanceCaliper, DistanceConfig, InvalidCriteriaReason,
@@ -213,7 +214,7 @@ fn prepared_distances_give_matchits_pairs() {
             .map(|width| caliper_on_field::<BalanceRecord>("age", width))
             .into_iter()
             .collect();
-        let outcome = MatchJob::new_standard(&anchors, &candidates, 0)
+        let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_nearest()
             .with_m_order(order_of(&spec.order))
             .with_ratio(MatchRatio::new(spec.ratio).expect("ratio"))
@@ -282,7 +283,7 @@ fn a_caliper_in_standard_deviations_of_a_covariate_distance_is_refused() {
     ] {
         let width = DistanceCaliper::new(2.0).expect("positive");
         let config = prepared(distance, &anchors, &candidates, Some(width));
-        let refused = MatchJob::new_standard(&anchors, &candidates, 0)
+        let refused = MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_nearest()
             .with_std_caliper(true)
             .with_distance_config(config)

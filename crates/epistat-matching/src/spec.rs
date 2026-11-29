@@ -46,7 +46,8 @@ pub use wiring::{CardinalityMatch, CardinalitySpec, FitFuncSpec, GeneticSpec, Lo
 use crate::Error;
 use crate::TrialMatching;
 use crate::constraints::{
-    AntiExact, Chained, ExactMatchConstraint, MustBeAlive, MustBeResident, caliper_on_field,
+    AntiExact, Chained, ExactMatchConstraint, MustBeAlive, MustBeResidentInSpells, ResidenceSpell,
+    caliper_on_field,
 };
 use crate::matching::{
     Assignment, CbpsConfig, CbpsMethod, CemBinning, CemRule, CemVariable, CovariateEncodingConfig,
@@ -74,6 +75,7 @@ use crate::types::{
     MatchRatio, MatchingCriteria, RoleTransitionRecord,
 };
 use chrono::NaiveDate;
+use epistat_core::Seed;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
@@ -1102,8 +1104,8 @@ impl MatchSpec {
     /// # Errors
     ///
     /// [`Error::Option`] naming `seed` when the spec has none.
-    pub(crate) fn root_seed(&self) -> Result<u64, Error> {
-        self.seed.ok_or_else(|| {
+    pub(crate) fn root_seed(&self) -> Result<Seed, Error> {
+        self.seed.map(Seed).ok_or_else(|| {
             Error::option(
                 "seed",
                 "the spec has no seed; give the seed of its random choices",
@@ -1671,7 +1673,7 @@ impl MatchSpec {
 pub(crate) fn propensity_config(
     spec: &DistanceSpec,
     estimand: Estimand,
-    seed: u64,
+    seed: Seed,
     caliper: Option<DistanceCaliper>,
     reestimate: bool,
 ) -> Result<PropensityScoreConfig, Error> {
@@ -1779,7 +1781,7 @@ pub(crate) fn build_distance<R: CovariateRecord>(
     anchors: &[R],
     candidates: &[R],
     estimand: Estimand,
-    seed: u64,
+    seed: Seed,
     mahvars: bool,
 ) -> Result<BuiltDistance, Error> {
     let caliper = typed_caliper(
@@ -2761,7 +2763,7 @@ fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<NaiveDate> {
 
 type Rec<R> = RoleTransitionRecord<R>;
 type DeathSelector<R> = fn(&Rec<R>) -> Option<NaiveDate>;
-type ResidentSelector<R> = fn(&Rec<R>, NaiveDate) -> bool;
+type SpellSelector<R> = fn(&Rec<R>) -> Option<&'static [ResidenceSpell]>;
 
 fn run_exposure_density<R: MatchingRecord + CovariateRecord>(
     spec: &MatchSpec,
@@ -2779,7 +2781,7 @@ fn run_trials<R: MatchingRecord + CovariateRecord>(
 ) -> Result<SpecOutput, Error> {
     let outcome = match_trials(panel, &spec.trials, &TrialMatching::default(), |pool| {
         let in_trial = MatchSpec {
-            seed: Some(trial_seed(spec.root_seed()?, pool.period())),
+            seed: Some(trial_seed(spec.root_seed()?, pool.period()).value()),
             mode: MatchMode::RiskSet,
             ..spec.clone()
         };
@@ -2841,13 +2843,9 @@ fn run_risk_set<R: MatchingRecord + CovariateRecord>(
     } else {
         Vec::new()
     };
-    let resident: Vec<MustBeResident<ResidentSelector<R>>> = if spec.require_resident {
-        fn is_resident<R: MatchingRecord>(record: &Rec<R>, index_date: NaiveDate) -> bool {
-            crate::ResidentAtIndexRecord::is_resident_at(record, index_date)
-        }
-        vec![MustBeResident::at_index_date(
-            is_resident::<R> as ResidentSelector<R>,
-        )]
+    let resident: Vec<MustBeResidentInSpells<'static, SpellSelector<R>>> = if spec.require_resident
+    {
+        vec![MustBeResidentInSpells::until_emigration()]
     } else {
         Vec::new()
     };

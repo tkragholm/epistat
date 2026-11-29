@@ -1,6 +1,7 @@
 //! The genetic search for weights.
 
 use crate::Error;
+use epistat_core::Seed;
 use epistat_rng::{Stream, replicate_seed};
 use rayon::prelude::*;
 
@@ -38,13 +39,13 @@ pub struct GeneticSearch {
     /// Seed of the random draws. The operators draw from the stream seeded
     /// with `seed`, and the loss of individual `i` of generation `g` from
     /// `replicate_seed(replicate_seed(seed, g), i)`.
-    pub seed: u64,
+    pub seed: Seed,
 }
 
 impl GeneticSearch {
     /// `GenMatch`'s defaults, with the draws seeded by `seed`.
     #[must_use]
-    pub const fn new(seed: u64) -> Self {
+    pub const fn new(seed: Seed) -> Self {
         Self {
             population: 100,
             max_generations: 100,
@@ -282,9 +283,12 @@ impl GeneticProblem {
             }
             vec![1.0; p]
         };
-        let mut stream = Stream::seeded(search.seed);
+        let mut stream = Stream::seeded(search.seed.value());
         let seed_of = |generation: usize, index: usize| {
-            replicate_seed(replicate_seed(search.seed, generation as u64), index as u64)
+            replicate_seed(
+                replicate_seed(search.seed.value(), generation as u64),
+                index as u64,
+            )
         };
         let evaluate = |weights: Vec<f64>, generation: usize, index: usize| Individual {
             loss: self.loss_unchecked(&weights, fit, seed_of(generation, index)),

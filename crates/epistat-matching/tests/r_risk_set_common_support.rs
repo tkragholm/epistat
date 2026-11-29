@@ -16,6 +16,7 @@
 mod r_reference;
 
 use chrono::{Days, NaiveDate};
+use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::{
     AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
@@ -91,7 +92,7 @@ fn run<P: RiskSetPolicy<Rec> + Send + Sync>(
     policy: P,
 ) -> (BTreeSet<String>, MatchOutcome) {
     let config = DistanceConfig::propensity_score_map(scores.iter().cloned().collect(), None);
-    let outcome = MatchJob::new_transition(cohort, 0)
+    let outcome = MatchJob::new_transition(cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).expect("ratio"))
         .with_birth_window(BirthDateWindowDays::new(30_000).expect("window"))
         .with_age_limit(AgeLimitYears::new(100).expect("age limit"))
@@ -115,7 +116,7 @@ fn run_checked(
     resident: bool,
 ) -> (BTreeSet<String>, MatchOutcome) {
     let config = DistanceConfig::propensity_score_map(scores.iter().cloned().collect(), None);
-    let job = MatchJob::new_transition(cohort, 0)
+    let job = MatchJob::new_transition(cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).expect("ratio"))
         .with_birth_window(BirthDateWindowDays::new(30_000).expect("window"))
         .with_age_limit(AgeLimitYears::new(100).expect("age limit"))
@@ -217,7 +218,7 @@ fn trimmed_cases_agree_with_ranges_over_the_ccwc_risk_sets() {
     // which takes the scan over every record instead of the sweep.
     let (scanned, _) = run(&cohort, &scores, Some(CommonSupport::Treated), SameRule);
     assert_eq!(scanned, kept(&reference.outside_plain));
-    let scanned_alive = MatchJob::new_transition(&cohort, 0)
+    let scanned_alive = MatchJob::new_transition(&cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).expect("ratio"))
         .with_birth_window(BirthDateWindowDays::new(30_000).expect("window"))
         .with_age_limit(AgeLimitYears::new(100).expect("age limit"))

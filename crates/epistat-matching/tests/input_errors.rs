@@ -10,6 +10,7 @@
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_core::{Classify, ErrorKind, InputError};
 use epistat_matching::abadie_imbens::{AbadieImbensData, AbadieImbensSpec, abadie_imbens};
 use epistat_matching::constraints::caliper_on_field;
@@ -44,7 +45,7 @@ fn cohort() -> Vec<RoleTransitionRecord> {
 fn job(
     records: &[RoleTransitionRecord],
 ) -> Result<epistat_matching::MatchOutcome, epistat_matching::Error> {
-    MatchJob::new_transition(records, 1)
+    MatchJob::new_transition(records, Seed(1))
         .with_ratio(MatchRatio::new(1).expect("ratio"))
         .with_birth_window(BirthDateWindowDays::new(30).expect("window"))
         .with_age_limit(AgeLimitYears::new(6).expect("age limit"))
@@ -84,7 +85,7 @@ fn a_caliper_window_must_be_finite_and_not_negative() {
     let records = cohort();
     for window in [f64::NAN, f64::INFINITY, -1.0] {
         let run = || {
-            MatchJob::new_transition(&records, 1)
+            MatchJob::new_transition(&records, Seed(1))
                 .with_ratio(MatchRatio::new(1).expect("ratio"))
                 .with_constraint(caliper_on_field("x", window))
                 .run()
@@ -99,7 +100,7 @@ fn a_caliper_window_must_be_finite_and_not_negative() {
         ));
     }
     // A window of 0 is a valid caliper.
-    MatchJob::new_transition(&records, 1)
+    MatchJob::new_transition(&records, Seed(1))
         .with_ratio(MatchRatio::new(1).expect("ratio"))
         .with_constraint(caliper_on_field("x", 0.0))
         .run()
@@ -109,7 +110,7 @@ fn a_caliper_window_must_be_finite_and_not_negative() {
 #[test]
 fn an_estimand_no_matcher_targets_is_an_error() {
     let records = cohort();
-    let refused = MatchJob::new_transition(&records, 1)
+    let refused = MatchJob::new_transition(&records, Seed(1))
         .with_estimand(Estimand::Ato)
         .run()
         .unwrap_err();

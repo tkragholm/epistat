@@ -53,6 +53,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::MatchWeightMethod;
 use epistat_matching::constraints::caliper_on_field;
@@ -172,7 +173,7 @@ fn run_ours(run: &Run, anchors: &[BaseRecord], candidates: &[BaseRecord]) -> Mat
                 .collect()
         })
         .unwrap_or_default();
-    MatchJob::new_standard(anchors, candidates, 0)
+    MatchJob::new_standard(anchors, candidates, Seed(0))
         .with_strategy(DeterministicSelection)
         .with_ratio(MatchRatio::new(run.ratio).expect("non-zero ratio"))
         .with_birth_window(BirthDateWindowDays::new(36_500).expect("non-negative window"))

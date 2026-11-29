@@ -21,6 +21,7 @@ mod trial_panel;
 use chrono::NaiveDate;
 use common::{Level, cohort, door_cohort, records, two_pass, two_pass_options};
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::risk_set::{self, PassSeeds};
 use epistat_matching::spec::MatchMode;
 use epistat_matching::{
@@ -236,7 +237,7 @@ fn standard_matching_and_weights() {
         let mut d = Digest::default();
         for replacement in [false, true] {
             let job = || {
-                MatchJob::new_standard(&anchors, &candidates, 11)
+                MatchJob::new_standard(&anchors, &candidates, Seed(11))
                     .with_ratio(MatchRatio::new(3).unwrap())
                     .with_ratio_fallback(vec![MatchRatio::new(1).unwrap()])
                     .with_birth_window(BirthDateWindowDays::new(45).unwrap())
@@ -271,14 +272,14 @@ fn standard_matching_with_unique_key_and_without_strata() {
     }
     assert_same_on_pools(&POOLS, || {
         let mut d = Digest::default();
-        let out = MatchJob::new_standard(&anchors, &candidates, 5)
+        let out = MatchJob::new_standard(&anchors, &candidates, Seed(5))
             .with_ratio(MatchRatio::new(2).unwrap())
             .with_birth_window(BirthDateWindowDays::new(10).unwrap())
             .run()
             .expect("a valid job");
         assert!(!out.pairs.is_empty(), "no output, test is vacuous");
         d.outcome(&out);
-        let out = MatchJob::new_standard(&anchors, &candidates, 5)
+        let out = MatchJob::new_standard(&anchors, &candidates, Seed(5))
             .with_ratio(MatchRatio::new(2).unwrap())
             .with_birth_window(BirthDateWindowDays::new(10).unwrap())
             .with_exact_matches(["sex", "region"])
@@ -308,7 +309,7 @@ fn transition_matching() {
         }
         assert!(recs.iter().any(|rec| rec.entry_date.is_some()));
         let job = || {
-            MatchJob::new_transition(&recs, 99)
+            MatchJob::new_transition(&recs, Seed(99))
                 .with_ratio(MatchRatio::new(3).unwrap())
                 .with_birth_window(BirthDateWindowDays::new(60).unwrap())
                 .with_age_limit(AgeLimitYears::new(6).unwrap())
@@ -518,7 +519,7 @@ fn run_with_balance_and_balance_reports() {
             ]),
         );
     }
-    let first = MatchJob::new_standard(&anchors, &candidates, 3)
+    let first = MatchJob::new_standard(&anchors, &candidates, Seed(3))
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(45).unwrap())
         .with_exact_matches(["sex", "region"])
@@ -528,7 +529,7 @@ fn run_with_balance_and_balance_reports() {
     assert_same_on_pools(&POOLS, || {
         let mut d = Digest::default();
         let job = || {
-            MatchJob::new_standard(&anchors, &candidates, 3)
+            MatchJob::new_standard(&anchors, &candidates, Seed(3))
                 .with_ratio(MatchRatio::new(2).unwrap())
                 .with_birth_window(BirthDateWindowDays::new(45).unwrap())
                 .with_exact_matches(["sex", "region"])
@@ -626,7 +627,7 @@ fn transition_run_with_balance() {
     };
     assert_same_on_pools(&POOLS, || {
         let recs = records(&people, Level::Municipality, false, false);
-        let (out, report) = MatchJob::new_transition(&recs, 9)
+        let (out, report) = MatchJob::new_transition(&recs, Seed(9))
             .with_ratio(MatchRatio::new(2).unwrap())
             .with_birth_window(BirthDateWindowDays::new(60).unwrap())
             .with_age_limit(AgeLimitYears::new(6).unwrap())
@@ -659,7 +660,7 @@ fn propensity_estimation_and_matching() {
     let cross_validated = PropensityEstimator::ElasticNetCv(ElasticNetCvConfig {
         nfolds: 3,
         nlambda: 12,
-        ..ElasticNetCvConfig::new(11)
+        ..ElasticNetCvConfig::new(Seed(11))
     });
     let logit = PropensityLink::Logit;
     for (name, estimator, scale, link) in [
@@ -751,7 +752,7 @@ fn propensity_estimation_and_matching() {
                 d.outcome(&matched.outcome);
                 d.weights(&matched.outcome);
                 d.estimate(&matched.propensity);
-                let outcome = MatchJob::new_standard(&anchors, &candidates, 8)
+                let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(8))
                     .with_ratio(MatchRatio::new(2).unwrap())
                     .with_birth_window(BirthDateWindowDays::new(45).unwrap())
                     .with_exact_matches(["sex", "region"])
@@ -794,7 +795,7 @@ fn reestimated_propensity_and_nearest_matching() {
                 &anchors,
                 &candidates,
                 &criteria,
-                NearestSelection::new(3),
+                NearestSelection::new(Seed(3)),
                 &[],
                 &(),
                 &config,
@@ -861,7 +862,7 @@ fn nearest_matching_on_prepared_distances() {
             euclidean.distance_config,
         ] {
             for order in [MatchOrder::Data, MatchOrder::Closest, MatchOrder::Farthest] {
-                let out = MatchJob::new_standard(&anchors, &candidates, 1)
+                let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
                     .with_nearest()
                     .with_m_order(order)
                     .with_ratio(MatchRatio::new(2).unwrap())
@@ -919,7 +920,7 @@ fn mahalanobis_preparation_and_matching() {
                 d.int(prepared.dimension);
                 d.int(prepared.covariance_rank);
                 d.debug(&prepared.column_names);
-                let outcome = MatchJob::new_standard(&anchors, &candidates, 8)
+                let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(8))
                     .with_ratio(MatchRatio::new(2).unwrap())
                     .with_birth_window(BirthDateWindowDays::new(45).unwrap())
                     .with_exact_matches(["sex", "region"])
@@ -969,7 +970,7 @@ fn euclidean_preparation_and_matching() {
             }
             d.int(prepared.dimension);
             d.debug(&prepared.column_names);
-            let outcome = MatchJob::new_standard(&anchors, &candidates, 8)
+            let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(8))
                 .with_ratio(MatchRatio::new(2).unwrap())
                 .with_birth_window(BirthDateWindowDays::new(45).unwrap())
                 .with_exact_matches(["sex", "region"])
@@ -1138,7 +1139,7 @@ fn nearest_matching_in_every_order() {
                 (true, 2, Assignment::Rounds),
             ] {
                 let caliper = DistanceCaliper::new(0.3);
-                let job = MatchJob::new_standard(&anchors, &candidates, 5)
+                let job = MatchJob::new_standard(&anchors, &candidates, Seed(5))
                     .with_nearest()
                     .with_m_order(order)
                     .with_assignment(assignment)
@@ -1156,7 +1157,7 @@ fn nearest_matching_in_every_order() {
                 d.outcome(&out);
                 d.weights(&out);
             }
-            let out = MatchJob::new_standard(&anchors, &candidates, 5)
+            let out = MatchJob::new_standard(&anchors, &candidates, Seed(5))
                 .with_nearest()
                 .with_m_order(order)
                 .with_ratio(MatchRatio::new(2).unwrap())
@@ -1171,7 +1172,7 @@ fn nearest_matching_in_every_order() {
             assert!(!out.pairs.is_empty(), "no output, test is vacuous");
             d.outcome(&out);
             for replace in [false, true] {
-                let out = MatchJob::new_standard(&anchors, &candidates, 5)
+                let out = MatchJob::new_standard(&anchors, &candidates, Seed(5))
                     .with_nearest()
                     .with_m_order(order)
                     .with_variable_ratio(VariableRatio::new(2.5, 1, 5).unwrap())
@@ -1190,7 +1191,7 @@ fn nearest_matching_in_every_order() {
             }
         }
         for order in [MatchOrder::Data, MatchOrder::Closest, MatchOrder::Farthest] {
-            let out = MatchJob::new_standard(&anchors, &candidates[..300], 5)
+            let out = MatchJob::new_standard(&anchors, &candidates[..300], Seed(5))
                 .with_nearest()
                 .with_m_order(order)
                 .with_ratio(MatchRatio::new(2).unwrap())
@@ -1201,7 +1202,7 @@ fn nearest_matching_in_every_order() {
             assert!(!out.pairs.is_empty(), "no output, test is vacuous");
             d.outcome(&out);
         }
-        let out = MatchJob::new_standard(&anchors, &candidates, 5)
+        let out = MatchJob::new_standard(&anchors, &candidates, Seed(5))
             .with_strategy(DeterministicSelection)
             .with_round_assignment()
             .with_ratio(MatchRatio::new(3).unwrap())
@@ -1275,7 +1276,7 @@ fn coarsened_exact_matching() {
                     &strata,
                     distance,
                     order,
-                    9,
+                    Seed(9),
                     Estimand::Att,
                 )
                 .unwrap();
@@ -1315,7 +1316,7 @@ fn nearest_matching_on_a_distance_matrix() {
         let mut d = Digest::default();
         for order in [MatchOrder::Data, MatchOrder::Closest, MatchOrder::Farthest] {
             for ratio in [1, 3] {
-                let out = MatchJob::new_standard(&anchors, &candidates, 5)
+                let out = MatchJob::new_standard(&anchors, &candidates, Seed(5))
                     .with_nearest()
                     .with_m_order(order)
                     .with_ratio(MatchRatio::new(ratio).unwrap())

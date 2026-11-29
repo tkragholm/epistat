@@ -19,6 +19,7 @@ use crate::output::{
     match_data_from_weights,
 };
 use crate::types::{Estimand, MatchDiagnostics, MatchOutcome, MatchedPair, MatchingCriteria};
+use epistat_core::Seed;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
@@ -127,7 +128,7 @@ pub struct GeneticSpec {
 impl Default for GeneticSpec {
     fn default() -> Self {
         // The seed is the spec's; only the sizes of the search are read here.
-        let search = GeneticSearch::new(0);
+        let search = GeneticSearch::new(Seed(0));
         let fit = GeneticFit::default();
         Self {
             covariates: CovariatesSpec::default(),

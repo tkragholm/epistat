@@ -10,5 +10,5 @@ fn main() {
         None,
     )];
 
-    let _ = MatchJob::new_transition(&records, 0).with_age_limit(6).run();
+    let _ = MatchJob::new_transition(&records, epistat_matching::Seed(0)).with_age_limit(6).run();
 }

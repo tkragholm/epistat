@@ -6,6 +6,7 @@
 //! The units are enough to pass the sizes at which the candidate pool is sorted
 //! on the rayon pool and the anchors are searched together.
 
+use epistat_core::Seed;
 use epistat_matching::{BaseRecord, ScoreTable};
 use epistat_matching::{DistanceConfig, MatchOrder};
 use epistat_matching::{MatchJob, MatchRatio, MatchedPair, MatchingRecord};
@@ -72,7 +73,7 @@ fn units(seed: u64) -> Units {
 }
 
 fn run(units: &Units, config: DistanceConfig, replacement: bool, ratio: usize) -> Vec<MatchedPair> {
-    MatchJob::new_standard(&units.anchors, &units.candidates, 7)
+    MatchJob::new_standard(&units.anchors, &units.candidates, Seed(7))
         .with_nearest()
         .with_m_order(MatchOrder::Data)
         .with_ratio(MatchRatio::new(ratio).unwrap())

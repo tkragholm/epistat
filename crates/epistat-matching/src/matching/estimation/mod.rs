@@ -750,6 +750,7 @@ mod tests {
     use crate::matching::DeterministicSelection;
     use crate::types::{BalanceRecord, CovariateValue, MatchDiagnostics, MatchedPair};
     use chrono::NaiveDate;
+    use epistat_core::Seed;
 
     fn record(id: &str, birth_date: NaiveDate, age: f64, region: &str) -> BalanceRecord {
         let mut row = BalanceRecord::new(id, birth_date);
@@ -1018,7 +1019,7 @@ mod tests {
             .expect("euclidean preparation should succeed");
             // The region column is constant, so the distance is the age gap.
             assert_eq!(prepared.column_names, ["age"]);
-            let outcome = crate::MatchJob::new_standard(&anchors, &candidates, 1)
+            let outcome = crate::MatchJob::new_standard(&anchors, &candidates, Seed(1))
                 .with_ratio(MatchRatio::new(3).expect("ratio"))
                 .with_distance_config(prepared.distance_config)
                 .run()

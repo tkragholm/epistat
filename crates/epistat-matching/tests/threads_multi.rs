@@ -11,6 +11,7 @@
 )]
 
 use chrono::NaiveDate;
+use epistat_core::Seed;
 use epistat_matching::effects::{EffectSpec, OutcomeModel, UnitData};
 use epistat_matching::imputation::{
     CompleteDataDf, ImputationApproach, ImputedSet, estimate_pooled, match_imputed,
@@ -148,7 +149,7 @@ fn imputation_matching_does_not_depend_on_the_number_of_threads() {
                 &sets,
                 approach,
                 &criteria,
-                &NearestSelection::new(0),
+                &NearestSelection::new(Seed(0)),
                 &[],
                 &(),
                 &PropensityScoreConfig::default(),
@@ -197,7 +198,7 @@ fn within_imputation_matches_each_set_as_a_single_set() {
         &sets,
         ImputationApproach::Within,
         &criteria,
-        &NearestSelection::new(0),
+        &NearestSelection::new(Seed(0)),
         &[],
         &(),
         &config,
@@ -208,7 +209,7 @@ fn within_imputation_matches_each_set_as_a_single_set() {
             set.cases,
             set.controls,
             &criteria,
-            NearestSelection::new(0),
+            NearestSelection::new(Seed(0)),
             &[],
             &(),
             &config,

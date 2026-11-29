@@ -10,6 +10,7 @@
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use chrono::{Days, NaiveDate};
+use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::TrialMatching;
 use epistat_matching::{
@@ -95,7 +96,7 @@ fn trimmed_count(c: &[P], alive: bool, scan: bool, policy: CommonSupport) -> (us
         .iter()
         .filter_map(|p| p.score.map(|s| (p.id.clone(), s)))
         .collect();
-    let job = MatchJob::new_transition(&cohort, 0)
+    let job = MatchJob::new_transition(&cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).unwrap())
         .with_birth_window(BirthDateWindowDays::new(30_000).unwrap())
         .with_age_limit(AgeLimitYears::new(100).unwrap())
@@ -209,7 +210,7 @@ fn event_before_birth_is_an_error_naming_the_id() {
         RoleTransitionRecord::from_record(BaseRecord::new("bad", birth()), Some(early)),
         RoleTransitionRecord::from_record(BaseRecord::new("ctl", birth()), None),
     ];
-    let o = MatchJob::new_transition(&cohort, 0)
+    let o = MatchJob::new_transition(&cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).unwrap())
         .with_birth_window(BirthDateWindowDays::new(30_000).unwrap())
         .with_age_limit(AgeLimitYears::new(18).unwrap())
@@ -232,7 +233,7 @@ fn duplicate_ids_are_an_error_naming_the_id() {
         RoleTransitionRecord::from_record(BaseRecord::new("b", birth()), None),
         RoleTransitionRecord::from_record(BaseRecord::new("b", birth()), None),
     ];
-    let o = MatchJob::new_transition(&cohort, 0)
+    let o = MatchJob::new_transition(&cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).unwrap())
         .with_birth_window(BirthDateWindowDays::new(30_000).unwrap())
         .with_age_limit(AgeLimitYears::new(100).unwrap())
@@ -251,7 +252,7 @@ fn tied_cases_are_not_each_others_controls_and_without_replacement_is_distinct()
     for _ in 0..100 {
         let c = random_cohort(&mut rng, 40);
         let cohort = records(&c);
-        let o = MatchJob::new_transition(&cohort, 3)
+        let o = MatchJob::new_transition(&cohort, Seed(3))
             .with_ratio(MatchRatio::new(2).unwrap())
             .with_birth_window(BirthDateWindowDays::new(30_000).unwrap())
             .with_age_limit(AgeLimitYears::new(100).unwrap())
@@ -290,7 +291,7 @@ fn wide_scan_is_the_same_on_one_and_many_threads() {
         .collect();
     let cohort = records(&c);
     let run = || {
-        MatchJob::new_transition(&cohort, 99)
+        MatchJob::new_transition(&cohort, Seed(99))
             .with_ratio(MatchRatio::new(3).unwrap())
             .with_birth_window(BirthDateWindowDays::new(30_000).unwrap())
             .with_age_limit(AgeLimitYears::new(100).unwrap())
@@ -322,7 +323,7 @@ fn exposure_density_invariants() {
         let cohort = records(&c);
         let replacement = rep % 2 == 0;
         let b = BirthDateWindowDays::new(30_000).unwrap();
-        let o = MatchJob::new_transition(&cohort, 1)
+        let o = MatchJob::new_transition(&cohort, Seed(1))
             .with_ratio(MatchRatio::new(2).unwrap())
             .with_birth_window(b)
             .with_age_limit(AgeLimitYears::new(100).unwrap())
@@ -377,7 +378,7 @@ fn run_trials(
 ) -> TrialOutcome {
     let rows = PanelRows::of(panel);
     match_trials(&rows.panel(), options, &TrialMatching::default(), |pool| {
-        pool.job(trial_seed(1, pool.period()))
+        pool.job(trial_seed(Seed(1), pool.period()))
             .with_ratio(MatchRatio::new(1).unwrap())
             .with_birth_window(BirthDateWindowDays::new(30_000).unwrap())
             .with_age_limit(AgeLimitYears::new(100).unwrap())

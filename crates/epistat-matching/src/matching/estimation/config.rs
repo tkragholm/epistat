@@ -1,7 +1,7 @@
 //! Configuration for covariate encoding, propensity estimation and Mahalanobis preparation.
 
 use crate::types::{DistanceCaliper, Estimand};
-use epistat_core::Extensible;
+use epistat_core::{Extensible, Seed};
 use rapidhash::RapidHashMap;
 
 /// Missing-value handling for in-crate covariate preprocessing.
@@ -172,7 +172,7 @@ pub enum LambdaRule {
 #[derive(Debug, Clone, Copy)]
 pub struct ElasticNetCvConfig {
     /// Seed of the random number stream that assigns the folds.
-    pub seed: u64,
+    pub seed: Seed,
     /// Elastic-net mixing parameter (0 = ridge, 1 = lasso).
     pub alpha: f64,
     /// Number of folds, at least 3.
@@ -202,7 +202,7 @@ impl ElasticNetCvConfig {
     /// takes it, standardised columns, 100 steps of
     /// at most a tolerance of 1e-20 and probabilities clipped at 1e-8.
     #[must_use]
-    pub const fn new(seed: u64) -> Self {
+    pub const fn new(seed: Seed) -> Self {
         Self {
             seed,
             alpha: 0.5,

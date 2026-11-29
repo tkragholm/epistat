@@ -2,6 +2,7 @@
 //! data, the distance, the matcher of the spec, and its output as a
 //! [`Matched`] by rows of the data.
 
+use epistat_core::Seed;
 use std::collections::{BTreeMap, HashMap};
 
 use super::{
@@ -679,7 +680,7 @@ fn fit_propensity(
     let config = propensity_config(
         &spec,
         options.estimand,
-        options.seed.unwrap_or(0),
+        Seed(options.seed.unwrap_or(0)),
         None,
         false,
     )?;
@@ -1250,7 +1251,7 @@ impl Classifier<'_> {
             &self.groups.records(first),
             &self.groups.records(second),
             self.estimand,
-            0,
+            Seed(0),
             false,
         )
         .ok()

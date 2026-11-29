@@ -28,6 +28,7 @@
 mod r_reference;
 
 use chrono::{Days, NaiveDate};
+use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::{
     AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
@@ -218,7 +219,7 @@ fn run_calendar(
     replacement: bool,
     seed: Option<u64>,
 ) -> MatchOutcome {
-    let job = MatchJob::new_transition(recs, seed.unwrap_or(0))
+    let job = MatchJob::new_transition(recs, Seed(seed.unwrap_or(0)))
         .with_ratio(ratio(k))
         .with_birth_window(window())
         .with_age_limit(age_limit(reference))
@@ -247,7 +248,7 @@ fn run_calendar_policy(
     let policy = EntryPolicy {
         entry: entry_map(&reference.people),
     };
-    let job = MatchJob::new_transition(recs, seed.unwrap_or(0))
+    let job = MatchJob::new_transition(recs, Seed(seed.unwrap_or(0)))
         .with_ratio(ratio(k))
         .with_birth_window(window())
         .with_age_limit(age_limit(reference))
@@ -270,7 +271,7 @@ fn run_age(reference: &Reference, recs: &[Rec], k: usize) -> MatchOutcome {
         entry: entry_map(&reference.people),
         risk_end: risk_end_map(&reference.people),
     };
-    MatchJob::new_transition(recs, 0)
+    MatchJob::new_transition(recs, Seed(0))
         .with_ratio(ratio(k))
         .with_birth_window(window())
         .with_age_limit(age_limit(reference))

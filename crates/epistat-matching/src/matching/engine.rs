@@ -1736,6 +1736,7 @@ mod pool_scan_tests {
     use crate::matching::{DateDistance, RandomSelection};
     use crate::types::{BaseRecord, RoleTransitionRecord};
     use chrono::{Days, NaiveDate};
+    use epistat_core::Seed;
     use std::collections::BTreeMap;
 
     type Member = RoleTransitionRecord<BaseRecord>;
@@ -1881,8 +1882,12 @@ mod pool_scan_tests {
         }
         .validate()
         .expect("valid criteria");
-        let engine = MatchEngine::new(&members, criteria.as_ref(), RandomSelection::seeded(seed));
-        let mut selector = RandomSelection::seeded(seed);
+        let engine = MatchEngine::new(
+            &members,
+            criteria.as_ref(),
+            RandomSelection::seeded(Seed(seed)),
+        );
+        let mut selector = RandomSelection::seeded(Seed(seed));
         let mut used = UsedControlsVec::with_capacity(n);
         let unique = FxHashSet::default();
         let interner = RapidHashMap::default();
@@ -2001,7 +2006,11 @@ mod pool_scan_tests {
         }
         .validate()
         .expect("valid criteria");
-        let engine = MatchEngine::new(&members, criteria.as_ref(), RandomSelection::seeded(1));
+        let engine = MatchEngine::new(
+            &members,
+            criteria.as_ref(),
+            RandomSelection::seeded(Seed(1)),
+        );
         let case = members
             .iter()
             .find(|m| m.transition_date.is_some())
@@ -2056,7 +2065,7 @@ mod pool_scan_tests {
                 .collect();
         let config = DistanceConfig::euclidean_map(vectors, 1, DistanceCaliper::new(1.0))
             .expect("one column");
-        let outcome = crate::MatchJob::new_standard(&anchors, &candidates, 0)
+        let outcome = crate::MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_distance_config(config)
             .run()
             .expect("a valid job");

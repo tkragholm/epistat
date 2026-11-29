@@ -71,6 +71,7 @@
 
 use crate::Error;
 use epistat_core::Extensible;
+use epistat_core::Seed;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::NaiveDate;
@@ -278,7 +279,7 @@ pub fn match_within_clusters(
                     / values.len() as f64;
                 DistanceCaliper::new(c * variance.sqrt())
             });
-            MatchJob::new_standard(&anchors, &candidates, 0)
+            MatchJob::new_standard(&anchors, &candidates, Seed(0))
                 .with_nearest()
                 .with_ratio(MatchRatio::new(1).expect("a ratio of 1"))
                 .with_replacement(true)

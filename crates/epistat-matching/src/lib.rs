@@ -516,7 +516,7 @@ pub use spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
 // caller needs no second dependency, and no second version of one. Wrapped
 // errors keep their crate's name.
 pub use epistat_core::{
-    Bootstrap, CaseWeights, Classify, ErrorKind, Estimand, InputError, Interval, Level, Panel,
+    Bootstrap, CaseWeights, Classify, ErrorKind, Estimand, InputError, Interval, Level, Panel, Seed,
 };
 pub use epistat_epi::Error as EpiError;
 pub use epistat_glm::{Error as GlmError, Multinom};

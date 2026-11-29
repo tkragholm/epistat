@@ -3,7 +3,7 @@ use crate::constraints::{Chained, Constraint, ConstraintGroup, DateWindow};
 use crate::matching::engine::{StandardMatchRequest, match_standard};
 use crate::matching::{
     Assignment, DistanceConfig, MatchOrder, MatchingRecord, NearestSelection, RandomSelection,
-    ResidentAtIndexRecord, RoleIndexedRecord, Rounds, SelectionStrategy,
+    RoleIndexedRecord, Rounds, SelectionStrategy,
 };
 use crate::role_transition::{
     DefaultRiskSetPolicy, IdOrder, RecordedOutcome, RiskSetPolicy, TransitionMatchRequest,
@@ -14,6 +14,7 @@ use crate::types::{
     AgeLimitYears, BirthDateWindowDays, Estimand, MatchOutcome, MatchRatio, MatchingCriteria,
     RoleTransitionOptions, matched_estimand,
 };
+use epistat_core::Seed;
 use std::marker::PhantomData;
 
 /// Marker and data for standard matching.
@@ -65,11 +66,19 @@ impl<R: RoleIndexedRecord> BirthWindowMode for TransitionMode<'_, R> {
 }
 
 type AliveSelector<R> = fn(&R) -> Option<chrono::NaiveDate>;
-type ResidentSelector<R> = fn(&R, chrono::NaiveDate) -> bool;
+type SpellSelector<R> = fn(&R) -> Option<&'static [crate::constraints::ResidenceSpell]>;
 type WithAliveConstraint<Mode, R, S, G, P> =
     MatchJob<Mode, R, S, (G, crate::constraints::MustBeAlive<AliveSelector<R>>), P>;
-type WithResidentConstraint<Mode, R, S, G, P> =
-    MatchJob<Mode, R, S, (G, crate::constraints::MustBeResident<ResidentSelector<R>>), P>;
+type WithResidentConstraint<Mode, R, S, G, P> = MatchJob<
+    Mode,
+    R,
+    S,
+    (
+        G,
+        crate::constraints::MustBeResidentInSpells<'static, SpellSelector<R>>,
+    ),
+    P,
+>;
 
 /// Unified entrypoint for matching jobs.
 ///
@@ -80,7 +89,7 @@ type WithResidentConstraint<Mode, R, S, G, P> =
 /// ### Example (Standard)
 /// ```rust
 /// use chrono::NaiveDate;
-/// use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio};
+/// use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, Seed};
 ///
 /// let person = |id: &str, sex: &str, day: u32| {
 ///     let mut record = BaseRecord::new(id, NaiveDate::from_ymd_opt(2010, 1, day).unwrap());
@@ -94,7 +103,7 @@ type WithResidentConstraint<Mode, R, S, G, P> =
 ///     person("control3", "F", 28),
 /// ];
 ///
-/// let job = MatchJob::new_standard(&cases, &controls, 42)
+/// let job = MatchJob::new_standard(&cases, &controls, Seed(42))
 ///     .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
 ///     .with_birth_window(BirthDateWindowDays::new(30).expect("non-negative birth window"))
 ///     .with_exact_match("sex");
@@ -108,7 +117,7 @@ type WithResidentConstraint<Mode, R, S, G, P> =
 /// ```rust,ignore
 /// use epistat_matching::{AgeLimitYears, MatchJob, MatchRatio};
 ///
-/// let job = MatchJob::new_transition(&records, 42)
+/// let job = MatchJob::new_transition(&records, Seed(42))
 ///     .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
 ///     .with_age_limit(AgeLimitYears::new(6).expect("positive age limit"))
 ///     .with_alive_check();
@@ -132,7 +141,7 @@ impl<'a, R: RoleIndexedRecord>
 {
     /// Create a new matching job for role-transition risk-set matching.
     #[must_use]
-    pub fn new_transition(cohort: &'a [R], seed: u64) -> Self {
+    pub fn new_transition(cohort: &'a [R], seed: Seed) -> Self {
         Self {
             mode: TransitionMode {
                 cohort,
@@ -156,7 +165,7 @@ impl<'a, R: MatchingRecord>
 {
     /// Create a new matching job for standard case-to-control matching.
     #[must_use]
-    pub fn new_standard(anchors: &'a [R], candidates: &'a [R], seed: u64) -> Self {
+    pub fn new_standard(anchors: &'a [R], candidates: &'a [R], seed: Seed) -> Self {
         Self {
             mode: StandardMode {
                 anchors,
@@ -508,6 +517,11 @@ where
     ///
     /// Use this when death dates are provided by an external map.
     #[must_use]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use with_constraint(MustBeAlive::at_index_date(selector)), or give the \
+                records their death dates and use with_alive_check; removed in 0.4.0"
+    )]
     pub fn with_alive_check_by<F>(
         self,
         selector: F,
@@ -519,30 +533,22 @@ where
         self.with_constraint(MustBeAlive::at_index_date(selector))
     }
 
-    /// Add a constraint ensuring controls are resident at each case's index date.
-    ///
-    /// This uses [`ResidentAtIndexRecord::is_resident_at`] as the residency source.
+    /// Add a constraint ensuring controls are resident at each case's index
+    /// date, read from their [`MatchingRecord::emigration_date`]: a control
+    /// is resident before the date and not on or after it, and resident on
+    /// every date without one. This is
+    /// [`MustBeResidentInSpells::until_emigration`](crate::constraints::MustBeResidentInSpells::until_emigration);
+    /// periods of residence from a register go to
+    /// [`Self::with_resident_spells`].
     #[must_use]
-    pub fn with_resident_check(self) -> WithResidentConstraint<Mode, R, S, G, P>
-    where
-        R: ResidentAtIndexRecord,
-    {
-        use crate::constraints::MustBeResident;
-        fn resident_selector<R: ResidentAtIndexRecord>(
-            record: &R,
-            index_date: chrono::NaiveDate,
-        ) -> bool {
-            record.is_resident_at(index_date)
-        }
-        self.with_constraint(MustBeResident::at_index_date(resident_selector::<R>))
+    pub fn with_resident_check(self) -> WithResidentConstraint<Mode, R, S, G, P> {
+        self.with_constraint(crate::constraints::MustBeResidentInSpells::until_emigration())
     }
 
     /// Add a residency-at-index constraint with residence given as periods;
     /// see [`MustBeResidentInSpells`](crate::constraints::MustBeResidentInSpells).
     ///
-    /// Use this when residence comes from a register of migrations. It refuses
-    /// what [`Self::with_resident_check_by`] with the same periods refuses, and
-    /// lets risk-set matching take the sweep.
+    /// Use this when residence comes from a register of migrations.
     #[must_use]
     pub fn with_resident_spells<'s, F>(
         self,
@@ -560,6 +566,15 @@ where
     ///
     /// Use this when residency is derived from study-specific fields.
     #[must_use]
+    #[deprecated(
+        since = "0.3.0",
+        note = "give residence as periods with with_resident_spells, or as emigration dates \
+                with with_resident_check; removed in 0.4.0"
+    )]
+    #[expect(
+        deprecated,
+        reason = "the deprecated constraint of the deprecated method"
+    )]
     pub fn with_resident_check_by<F>(
         self,
         check: F,
@@ -819,7 +834,7 @@ mod tests {
             RoleTransitionRecord::from_record(BaseRecord::new("c1", date(2010, 1, 2)), None),
         ];
 
-        let result = MatchJob::new_transition(&records, 42)
+        let result = MatchJob::new_transition(&records, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .run()
             .expect("a valid job");
@@ -842,7 +857,7 @@ mod tests {
             RoleTransitionRecord::from_record(BaseRecord::new("c1", date(1980, 1, 2)), None),
         ];
         let job = || {
-            MatchJob::new_transition(&records, 42)
+            MatchJob::new_transition(&records, Seed(42))
                 .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
         };
         let open = job().run().expect("a valid job");
@@ -869,7 +884,7 @@ mod tests {
         let cases = vec![person("a1", "sex")];
         let controls = vec![person("c1", "gender")];
         assert_eq!(
-            MatchJob::new_standard(&cases, &controls, 1)
+            MatchJob::new_standard(&cases, &controls, Seed(1))
                 .with_ratio(ratio)
                 .with_gender_match()
                 .run()
@@ -884,7 +899,7 @@ mod tests {
             RoleTransitionRecord::from_record(person("c1", "sex"), None),
         ];
         assert_eq!(
-            MatchJob::new_transition(&records, 1)
+            MatchJob::new_transition(&records, Seed(1))
                 .with_ratio(ratio)
                 .with_gender_match()
                 .run()
@@ -895,7 +910,7 @@ mod tests {
             }
         );
         let both = vec![person("c1", "sex")];
-        let outcome = MatchJob::new_standard(&cases, &both, 1)
+        let outcome = MatchJob::new_standard(&cases, &both, Seed(1))
             .with_ratio(ratio)
             .with_gender_match()
             .run()
@@ -913,7 +928,7 @@ mod tests {
         let candidates = vec![BaseRecord::new("c1", date(2010, 1, 2))];
 
         for replacement in [false, true] {
-            let result = MatchJob::new_standard(&anchors, &candidates, 42)
+            let result = MatchJob::new_standard(&anchors, &candidates, Seed(42))
                 .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
                 .with_replacement(replacement)
                 .run()
@@ -936,7 +951,7 @@ mod tests {
         let anchors = vec![BaseRecord::new("a1", date(2010, 1, 1))];
         let candidates = vec![BaseRecord::new("c1", date(2010, 1, 2))];
 
-        let result = MatchJob::new_standard(&anchors, &candidates, 42)
+        let result = MatchJob::new_standard(&anchors, &candidates, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .run()
             .expect("a valid job");
@@ -959,7 +974,7 @@ mod tests {
         let anchors = vec![a1];
         let candidates = vec![c1_m, c2_f];
 
-        let result = MatchJob::new_standard(&anchors, &candidates, 42)
+        let result = MatchJob::new_standard(&anchors, &candidates, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_gender_match()
             .run()
@@ -992,7 +1007,7 @@ mod tests {
         let anchors = vec![a1];
         let candidates = vec![c1_match, c2_wrong_region];
 
-        let result = MatchJob::new_standard(&anchors, &candidates, 42)
+        let result = MatchJob::new_standard(&anchors, &candidates, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_exact_matches(["sex", "region"])
             .run()
@@ -1021,7 +1036,7 @@ mod tests {
 
         let records = vec![a1, c1_dead, c2_alive];
 
-        let result = MatchJob::new_transition(&records, 42)
+        let result = MatchJob::new_transition(&records, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_alive_check()
             .run()
@@ -1032,69 +1047,10 @@ mod tests {
     }
 
     #[test]
-    fn match_job_with_resident_check_helper() {
+    fn match_job_with_resident_spells_helper() {
+        use crate::constraints::ResidenceSpell;
         use crate::types::RoleTransitionRecord;
-        use chrono::NaiveDate;
-
-        #[derive(Clone)]
-        struct ResidencyRecord {
-            inner: RoleTransitionRecord<BaseRecord>,
-            resident_until: Option<NaiveDate>,
-        }
-
-        impl crate::matching::MatchingRecord for ResidencyRecord {
-            crate::delegate_matching_record!(inner);
-        }
-
-        impl crate::matching::RoleIndexedRecord for ResidencyRecord {
-            fn event_date(&self) -> Option<NaiveDate> {
-                self.inner.transition_date
-            }
-        }
-
-        impl crate::matching::ResidentAtIndexRecord for ResidencyRecord {
-            fn is_resident_at(&self, index_date: NaiveDate) -> bool {
-                self.resident_until.is_none_or(|until| until > index_date)
-            }
-        }
-
-        let a1 = ResidencyRecord {
-            inner: RoleTransitionRecord::from_record(
-                BaseRecord::new("a1", date(2010, 1, 1)),
-                Some(date(2012, 1, 1)),
-            ),
-            resident_until: None,
-        };
-        let c1_non_resident = ResidencyRecord {
-            inner: RoleTransitionRecord::from_record(
-                BaseRecord::new("c1_non_resident", date(2010, 1, 1)),
-                None,
-            ),
-            resident_until: Some(date(2011, 1, 1)),
-        };
-        let c2_resident = ResidencyRecord {
-            inner: RoleTransitionRecord::from_record(
-                BaseRecord::new("c2_resident", date(2010, 1, 1)),
-                None,
-            ),
-            resident_until: None,
-        };
-
-        let records = vec![a1, c1_non_resident, c2_resident];
-
-        let result = MatchJob::new_transition(&records, 42)
-            .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
-            .with_resident_check()
-            .run()
-            .expect("a valid job");
-
-        assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs[0].control_id, "c2_resident");
-    }
-
-    #[test]
-    fn match_job_with_resident_check_by_helper() {
-        use crate::types::RoleTransitionRecord;
+        const NOT_RESIDENT: &[ResidenceSpell] = &[];
 
         let a1 = RoleTransitionRecord::from_record(
             BaseRecord::new("a1", date(2010, 1, 1)),
@@ -1111,10 +1067,10 @@ mod tests {
 
         let records = vec![a1, c1_non_resident, c2_resident];
 
-        let result = MatchJob::new_transition(&records, 42)
+        let result = MatchJob::new_transition(&records, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
-            .with_resident_check_by(|record: &RoleTransitionRecord<BaseRecord>, _index_date| {
-                record.record.id == "c2_resident"
+            .with_resident_spells(|record: &RoleTransitionRecord<BaseRecord>| {
+                (record.record.id != "c2_resident").then_some(NOT_RESIDENT)
             })
             .run()
             .expect("a valid job");
@@ -1145,7 +1101,7 @@ mod tests {
 
         let records = vec![a1, c1_emigrated, c2_resident];
 
-        let result = MatchJob::new_transition(&records, 42)
+        let result = MatchJob::new_transition(&records, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_resident_check()
             .run()
@@ -1172,7 +1128,7 @@ mod tests {
 
         let records = vec![a1, c_boundary];
 
-        let result = MatchJob::new_transition(&records, 42)
+        let result = MatchJob::new_transition(&records, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_resident_check()
             .run()
@@ -1210,7 +1166,7 @@ mod tests {
             child("near", None, 1981.0, 1978.0),
         ];
 
-        let result = MatchJob::new_transition(&records, 42)
+        let result = MatchJob::new_transition(&records, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_constraints(vec![caliper_on_field("mother_birth_year", 1.0)])
             .run()
@@ -1243,7 +1199,7 @@ mod tests {
             child("case", Some(date(2012, 1, 1)), 1980.0, 1978.0),
             child("mother_only", None, 1980.0, 1990.0),
         ];
-        let result = MatchJob::new_transition(&refused, 42)
+        let result = MatchJob::new_transition(&refused, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_constraints(rules())
             .run()
@@ -1258,7 +1214,7 @@ mod tests {
             child("mother_only", None, 1980.0, 1990.0),
             child("both", None, 1980.0, 1978.0),
         ];
-        let result = MatchJob::new_transition(&admitted, 42)
+        let result = MatchJob::new_transition(&admitted, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_constraints(rules())
             .run()
@@ -1290,7 +1246,7 @@ mod tests {
             })
             .collect();
 
-        let result = MatchJob::new_transition(&records, 42)
+        let result = MatchJob::new_transition(&records, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_constraints(empty)
             .run()
@@ -1319,7 +1275,7 @@ mod tests {
             child("passes_both", None, 1980.0, 1978.0),
         ];
 
-        let result = MatchJob::new_transition(&records, 42)
+        let result = MatchJob::new_transition(&records, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_constraint(caliper_on_field::<RoleTransitionRecord<BaseRecord>>(
                 "father_birth_year",
@@ -1369,7 +1325,7 @@ mod tests {
             )) as Rule,
         ];
 
-        let result = MatchJob::new_transition(&[case, wrong_sex, far, right], 42)
+        let result = MatchJob::new_transition(&[case, wrong_sex, far, right], Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
             .with_constraints(rules)
             .run()

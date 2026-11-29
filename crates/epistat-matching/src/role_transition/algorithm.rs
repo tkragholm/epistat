@@ -1411,6 +1411,7 @@ mod tests {
     use crate::matching::{DeterministicSelection, DistanceConfig, RandomSelection};
     use crate::types::{AgeLimitYears, BaseRecord, Estimand, MatchRatio, RoleTransitionRecord};
     use chrono::{Months, NaiveDate};
+    use epistat_core::Seed;
 
     #[test]
     fn cases_sort_by_event_date_and_rank_as_the_triples_do() {
@@ -1609,7 +1610,7 @@ mod tests {
             &cohort,
             &criteria,
             &options,
-            RandomSelection::seeded(9),
+            RandomSelection::seeded(Seed(9)),
             &(),
             None,
             &DefaultRiskSetPolicy,
@@ -1839,7 +1840,7 @@ mod tests {
             &cohort,
             &criteria,
             &options,
-            RandomSelection::seeded(12),
+            RandomSelection::seeded(Seed(12)),
             &(),
             None,
             &DefaultRiskSetPolicy,
