@@ -76,6 +76,7 @@ use super::{
     AttGtSample, Attempt, BasePeriod, CellFit, ComparisonGroup, Config, EfficientBaseline,
     EfficientWeights, Output, SkipReason,
 };
+use epistat_stats::sum::{compensated, lanes};
 
 #[derive(Debug, Clone)]
 struct UnitSeries {
@@ -334,15 +335,16 @@ fn estimate_group_time_efficient_dr(
     let covariance = influence_covariance_matrix(&baseline_samples);
     let weight_solution = efficient_weights(&covariance)?;
     let weights = &weight_solution.normalized_weights;
-    let att = baseline_samples
-        .samples
-        .iter()
-        .zip(weights.iter())
-        .map(|(sample, weight)| sample.att * weight)
-        .sum::<f64>();
+    let att = compensated(
+        baseline_samples
+            .samples
+            .iter()
+            .zip(weights.iter())
+            .map(|(sample, weight)| sample.att * weight),
+    );
     let mut influence = vec![0.0; full_n];
     combine_influences_into(&baseline_samples, weights, &mut influence);
-    let variance = influence.iter().map(|value| value * value).sum::<f64>() / usize_to_f64(full_n);
+    let variance = lanes::sum_squares(&influence) / usize_to_f64(full_n);
     let se = (variance / usize_to_f64(full_n)).sqrt();
     let (ci_low, ci_high) = normal_interval(att, se, config.drdid.confidence_level);
     let reference_counts = &baseline_samples.samples[0];
@@ -543,12 +545,13 @@ fn estimate_group_time(
     let covariance = influence_covariance_matrix(&baseline_samples);
     let weight_solution = efficient_weights(&covariance)?;
     let weights = &weight_solution.normalized_weights;
-    let att = baseline_samples
-        .samples
-        .iter()
-        .zip(weights.iter())
-        .map(|(sample, weight)| sample.att * weight)
-        .sum::<f64>();
+    let att = compensated(
+        baseline_samples
+            .samples
+            .iter()
+            .zip(weights.iter())
+            .map(|(sample, weight)| sample.att * weight),
+    );
     let mut influence = vec![0.0; unit_count];
     combine_influences_into(&baseline_samples, weights, &mut influence);
     let se = standard_error_uncentred(&influence);
@@ -576,7 +579,7 @@ fn estimate_group_time(
 /// influence function `psi` has mean zero by construction.
 fn standard_error_uncentred(influence: &[f64]) -> f64 {
     let n = usize_to_f64(influence.len());
-    let variance = influence.iter().map(|value| value * value).sum::<f64>() / n;
+    let variance = lanes::sum_squares(influence) / n;
     (variance / n).sqrt()
 }
 
@@ -700,7 +703,7 @@ fn influence_covariance_matrix(samples: &BaselineSamples) -> Vec<f64> {
 
 fn efficient_weights(covariance: &[f64]) -> Result<EfficientWeightSolution, Error> {
     let dimension = checked_square_dimension(covariance.len()).ok_or(Error::Singular)?;
-    let covariance_scale = covariance.iter().map(|value| value.abs()).sum::<f64>();
+    let covariance_scale = lanes::sum_map(covariance, f64::abs);
     if covariance_scale <= f64::EPSILON {
         let equal_weight = 1.0 / usize_to_f64(dimension);
         return Ok(EfficientWeightSolution {
@@ -713,7 +716,7 @@ fn efficient_weights(covariance: &[f64]) -> Result<EfficientWeightSolution, Erro
     let (mut weights, ridge_penalty) =
         solve_with_ridge_fallback(covariance, &ones).ok_or(Error::Singular)?;
     let raw_precision_solution = weights.clone();
-    let normalizer = weights.iter().sum::<f64>();
+    let normalizer = lanes::sum(&weights);
     if !normalizer.is_finite() || normalizer.abs() < f64::EPSILON {
         return Err(Error::Singular);
     }
@@ -733,10 +736,9 @@ fn efficient_weights(covariance: &[f64]) -> Result<EfficientWeightSolution, Erro
 /// is the ridge that was used.
 fn solve_with_ridge_fallback(covariance: &[f64], rhs: &[f64]) -> Option<(Vec<f64>, Option<f64>)> {
     let dimension = rhs.len();
-    let mean_diagonal = (0..dimension)
-        .map(|index| covariance[index * dimension + index].abs())
-        .sum::<f64>()
-        / usize_to_f64(dimension).max(1.0);
+    let mean_diagonal =
+        compensated((0..dimension).map(|index| covariance[index * dimension + index].abs()))
+            / usize_to_f64(dimension).max(1.0);
     let ridge = Ridge {
         start: 1e-8 * mean_diagonal,
         growth: 100.0,

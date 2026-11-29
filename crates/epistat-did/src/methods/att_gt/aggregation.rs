@@ -20,6 +20,7 @@ use crate::util::usize_to_f64;
 
 use super::AggteWeights;
 use super::aggte::{Cell, Point, combine_fixed};
+use epistat_stats::sum::{compensated, lanes};
 
 /// The weight of a cell before normalisation within its key.
 pub(super) fn raw_weight(cell: &Cell, weights: AggteWeights) -> f64 {
@@ -52,10 +53,7 @@ pub(super) fn by_event_time(
 
     let mut points = Vec::with_capacity(grouped.len());
     for (key, bucket) in grouped {
-        let raw_total = bucket
-            .iter()
-            .map(|&c| raw_weight(&cells[c], weights))
-            .sum::<f64>();
+        let raw_total = compensated(bucket.iter().map(|&c| raw_weight(&cells[c], weights)));
         let mut estimate = 0.0;
         let mut total_influence = vec![0.0; n];
         let mut total_weight = 0.0;
@@ -102,7 +100,7 @@ pub(super) fn by_key(
                 .iter()
                 .map(|&c| raw_weight(&cells[c], weights))
                 .collect::<Vec<_>>();
-            let raw_total = raw.iter().sum::<f64>();
+            let raw_total = lanes::sum(&raw);
             let normalised = raw.iter().map(|w| w / raw_total).collect::<Vec<_>>();
             let (att, combined) = combine_fixed(&bucket, &normalised, cells, influence, n_units);
             let se = standard_error(&combined, clusters);
@@ -112,7 +110,7 @@ pub(super) fn by_key(
                 se,
                 confidence_level,
                 bucket.len(),
-                bucket.iter().map(|&c| cells[c].total_weight).sum(),
+                compensated(bucket.iter().map(|&c| cells[c].total_weight)),
             )
         })
         .collect()

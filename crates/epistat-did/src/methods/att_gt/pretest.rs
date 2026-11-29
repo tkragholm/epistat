@@ -108,7 +108,7 @@ fn reciprocal_condition(matrix: &Mat<f64>) -> Option<f64> {
     .x;
     let norm = |m: &Mat<f64>| {
         (0..k)
-            .map(|j| (0..k).map(|i| m[(i, j)].abs()).sum::<f64>())
+            .map(|j| epistat_stats::sum::compensated((0..k).map(|i| m[(i, j)].abs())))
             .fold(0.0, f64::max)
     };
     let condition = norm(matrix) * norm(&inverse);
