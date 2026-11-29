@@ -1,7 +1,11 @@
 //! Standard matching: random streams, unique keys, birth window under a
 //! distance, typed exclusion reasons, control counts and fallback ratios.
 
-use chrono::NaiveDate;
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::MatchOrder;
 use epistat_matching::{Assignment, DistanceConfig, ExclusionReason, InvalidCriteriaReason};
@@ -9,20 +13,20 @@ use epistat_matching::{BaseRecord, BirthDateWindowDays, Error, MatchJob, MatchRa
 use rapidhash::RapidHashMap;
 use std::collections::HashSet;
 
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, day).expect("date")
+fn d(y: i64, m: i64, day: i64) -> Day {
+    Day::from_civil(y, m, day).expect("date")
 }
 
-fn rec(id: &str, date: NaiveDate) -> BaseRecord {
-    BaseRecord::new(id, date)
+fn rec(id: &str, date: Day) -> BaseRecord {
+    BaseRecord::new(codes::code(id), date)
 }
 
 fn ratio(n: usize) -> MatchRatio {
     MatchRatio::new(n).expect("non-zero")
 }
 
-fn scores(pairs: &[(&str, f64)]) -> RapidHashMap<String, f64> {
-    pairs.iter().map(|(k, v)| ((*k).to_string(), *v)).collect()
+fn scores(pairs: &[(&str, f64)]) -> RapidHashMap<u32, f64> {
+    pairs.iter().map(|(k, v)| (code(k), *v)).collect()
 }
 
 /// With replacement and a random strategy every anchor should draw its own control.
@@ -39,7 +43,7 @@ fn replacement_random_selection_draws_a_stream_per_anchor() {
         .with_replacement(true)
         .run()
         .expect("a valid job");
-    let distinct: HashSet<_> = out.pairs.iter().map(|p| p.control_id.clone()).collect();
+    let distinct: HashSet<_> = out.pairs.iter().map(|p| p.control_id).collect();
     assert!(
         distinct.len() > 5,
         "30 anchors, 30 identical candidates, distinct controls used: {}",
@@ -54,11 +58,11 @@ fn random_selection_differs_between_strata() {
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for s in 0..20 {
-        let mut a = rec(&format!("a{s:02}"), d(2010, 1, 1));
+        let mut a = BaseRecord::new(codes::numbered(b'a', s), d(2010, 1, 1));
         a.strata.insert("s".into(), format!("s{s}"));
         anchors.push(a);
         for j in 0..10 {
-            let mut c = rec(&format!("c{s:02}_{j}"), d(2010, 1, 1));
+            let mut c = BaseRecord::new(codes::numbered(b'c', s * 100 + j), d(2010, 1, 1));
             c.strata.insert("s".into(), format!("s{s}"));
             candidates.push(c);
         }
@@ -71,7 +75,7 @@ fn random_selection_differs_between_strata() {
     let positions: HashSet<_> = out
         .pairs
         .iter()
-        .map(|p| p.control_id.rsplit('_').next().unwrap().to_string())
+        .map(|p| (p.control_id & 0x00ff_ffff) % 100)
         .collect();
     assert!(
         positions.len() > 2,

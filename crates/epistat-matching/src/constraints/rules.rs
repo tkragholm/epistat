@@ -1,7 +1,7 @@
 use crate::matching::DistanceMetric;
 use crate::matching::MatchingRecord;
 use crate::types::{ControlIdx, MatchingCriteria, UniqueValueId};
-use chrono::NaiveDate;
+use epistat_core::Day;
 use rapidhash::RapidHashMap;
 use rustc_hash::FxHashSet;
 use std::marker::PhantomData;
@@ -103,7 +103,7 @@ pub trait Constraint<R: MatchingRecord>: Send + Sync {
 /// control's own.
 pub(crate) trait RefusesFromDate<R>: Sync {
     /// The first index date on which the control is refused, if any.
-    fn refused_from(&self, control: &R) -> Option<NaiveDate>;
+    fn refused_from(&self, control: &R) -> Option<Day>;
 }
 
 /// A constraint that allows a control on the index dates inside its periods
@@ -896,7 +896,7 @@ mod tests {
         let mut case = record("case", date(2010, 1, 1));
         case.strata
             .insert("municipality".to_string(), "0101".to_string());
-        let mut control = record("control", date(2010, 1, 2));
+        let mut control = record("ct", date(2010, 1, 2));
         control
             .strata
             .insert("municipality".to_string(), "0202".to_string());
@@ -936,7 +936,7 @@ mod tests {
         }
         .validate()
         .unwrap();
-        let mut control = record("control", date(2010, 1, 1));
+        let mut control = record("ct", date(2010, 1, 1));
         control
             .strata
             .insert("family".to_string(), "F1".to_string());
@@ -979,8 +979,8 @@ mod tests {
         .validate()
         .unwrap();
         let case = record("case", date(2010, 1, 1));
-        let control_close = record("control_close", date(2010, 1, 5));
-        let control_far = record("control_far", date(2010, 1, 10));
+        let control_close = record("ctc", date(2010, 1, 5));
+        let control_far = record("ctfa", date(2010, 1, 10));
         let metric = DateDistance;
         let caliper = CaliperConstraint::new(
             &metric,

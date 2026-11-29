@@ -3,7 +3,11 @@
 //! quick matching and the genetic search. Each test states the behaviour the
 //! documentation requires: an undefined value is `None` and invalid input an error.
 
-use chrono::NaiveDate;
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::Error;
@@ -20,8 +24,8 @@ use epistat_matching::{
 };
 use std::collections::HashMap;
 
-fn birth() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2010, 1, 1).unwrap()
+fn birth() -> Day {
+    Day::from_civil(2010, 1, 1).unwrap()
 }
 
 fn balance_records(n: usize, f: impl Fn(usize) -> f64) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
@@ -29,7 +33,7 @@ fn balance_records(n: usize, f: impl Fn(usize) -> f64) -> (Vec<BalanceRecord>, V
     let mut c = Vec::new();
     for i in 0..n {
         let x = f(i);
-        let r = BalanceRecord::builder(format!("u{i}"), birth())
+        let r = BalanceRecord::builder(code(&format!("u{i}")), birth())
             .numeric("x", x)
             .numeric("z", ((i * 7919) % 13) as f64)
             .build();
@@ -42,15 +46,15 @@ fn balance_records(n: usize, f: impl Fn(usize) -> f64) -> (Vec<BalanceRecord>, V
 #[test]
 fn subclasses_zero_is_an_error_not_one() {
     let anchors: Vec<BaseRecord> = (0..6)
-        .map(|i| BaseRecord::new(format!("a{i}"), birth()))
+        .map(|i| BaseRecord::new(code(&format!("a{i}")), birth()))
         .collect();
     let cands: Vec<BaseRecord> = (0..6)
-        .map(|i| BaseRecord::new(format!("c{i}"), birth()))
+        .map(|i| BaseRecord::new(code(&format!("c{i}")), birth()))
         .collect();
     let mut scores = HashMap::new();
     for i in 0..6 {
-        scores.insert(format!("a{i}"), 0.1 * f64::from(i));
-        scores.insert(format!("c{i}"), 0.1 * f64::from(i) + 0.05);
+        scores.insert(code(&format!("a{i}")), 0.1 * f64::from(i));
+        scores.insert(code(&format!("c{i}")), 0.1 * f64::from(i) + 0.05);
     }
     let cfg = SubclassificationConfig {
         subclasses: 0,
@@ -104,7 +108,7 @@ fn a_small_scale_covariate_is_not_dropped_silently() {
 #[test]
 fn an_exactly_constant_covariate_is_dropped_and_reported() {
     let mk = |i: usize| {
-        BalanceRecord::builder(format!("u{i}"), birth())
+        BalanceRecord::builder(code(&format!("u{i}")), birth())
             .numeric("x", (i % 5) as f64)
             .numeric("flat", 3.0)
             .build()
@@ -194,13 +198,13 @@ fn default_start_outside_the_weight_range_is_an_error() {
 #[test]
 fn a_stratum_without_a_subclass_under_the_caliper_drops_only_its_units() {
     let mk = |id: &str, g: &str| {
-        let mut r = BaseRecord::new(id, birth());
+        let mut r = BaseRecord::new(codes::code(id), birth());
         r.strata.insert("g".into(), g.into());
         r
     };
     let anchors = vec![mk("a0", "A"), mk("a1", "A"), mk("b0", "B")];
     let cands = vec![mk("c0", "A"), mk("c1", "A"), mk("d0", "B")];
-    let coords: HashMap<String, Vec<f64>> = [
+    let coords: HashMap<u32, Vec<f64>> = [
         ("a0", 0.0),
         ("a1", 1.0),
         ("c0", 0.1),
@@ -209,7 +213,7 @@ fn a_stratum_without_a_subclass_under_the_caliper_drops_only_its_units() {
         ("d0", 100.0),
     ]
     .into_iter()
-    .map(|(k, v)| (k.to_string(), vec![v]))
+    .map(|(k, v)| (code(k), vec![v]))
     .collect();
     let opts = QuickMatchOptions {
         caliper: Some(1.0),
@@ -218,7 +222,7 @@ fn a_stratum_without_a_subclass_under_the_caliper_drops_only_its_units() {
     let out = quick_match_subclasses(
         &anchors,
         &cands,
-        |r| coords.get(r.id()).map(Vec::as_slice),
+        |r| coords.get(&r.id()).map(Vec::as_slice),
         1,
         &["g"],
         &opts,
@@ -244,8 +248,8 @@ fn mahalanobis_distance_does_not_depend_on_the_unit() {
         )
         .unwrap();
         let ia = prep.column_names.iter().position(|n| n == "x").unwrap();
-        let va = prep.vectors.get("u0").expect("vector");
-        let vb = prep.vectors.get("u1").expect("vector");
+        let va = prep.vectors.get(code("u0")).expect("vector");
+        let vb = prep.vectors.get(code("u1")).expect("vector");
         let d = prep.dimension;
         let diff: Vec<f64> = (0..d).map(|k| va[k] - vb[k]).collect();
         let mut q = 0.0;

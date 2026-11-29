@@ -21,10 +21,12 @@
 //! focal unit has pairs, the common support drops what its rule says, and the
 //! match is reproducible and improves balance.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::MatchedPair;
 use epistat_matching::multigroup::{
     GpsConfig, VectorMatchSpec, balance_by_group, generalised_propensity_score,
@@ -69,18 +71,13 @@ fn matching_within_clusters_agrees_with_matching_match() {
     let r = reference();
     let mut dropped_by_caliper = 0;
     for (k, run) in r.runs.iter().enumerate() {
-        let ids: Vec<String> = run.ids.iter().map(ToString::to_string).collect();
+        let ids: Vec<u32> = run.ids.iter().map(|&id| codes::number(id)).collect();
         let pairs =
             match_within_clusters(&ids, &run.score, &run.is_focal, &run.cluster, run.caliper)
                 .unwrap();
         let mut ours: Vec<(usize, usize)> = pairs
             .iter()
-            .map(|p| {
-                (
-                    p.case_id.as_str().parse().unwrap(),
-                    p.control_id.as_str().parse().unwrap(),
-                )
-            })
+            .map(|p| (codes::unnumber(p.case_id), codes::unnumber(p.control_id)))
             .collect();
         let mut theirs: Vec<(usize, usize)> = run
             .pairs_focal
@@ -127,7 +124,7 @@ impl Lcg {
 /// `n` units in `k` groups with two covariates that the group depends on.
 fn simulate(n: usize, k: usize, seed: u64) -> (Vec<BalanceRecord>, Vec<usize>) {
     let mut rng = Lcg(seed);
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).unwrap();
+    let birth = Day::from_civil(2010, 1, 1).unwrap();
     let mut records = Vec::new();
     let mut groups = Vec::new();
     for i in 0..n {
@@ -147,7 +144,7 @@ fn simulate(n: usize, k: usize, seed: u64) -> (Vec<BalanceRecord>, Vec<usize>) {
             }
             draw -= w;
         }
-        let mut record = BalanceRecord::new(format!("u{i}"), birth);
+        let mut record = BalanceRecord::new(codes::numbered(b'u', i), birth);
         record
             .covariates
             .insert("a".to_string(), CovariateValue::Numeric(a));
@@ -167,31 +164,31 @@ fn the_final_cohort_has_a_match_in_every_comparison() {
     let out = vector_match(&records, &groups, 3, &spec).unwrap();
     assert_eq!(out.comparisons.len(), 2);
     assert!(out.matched_focal.len() > 10);
-    let group_of: HashMap<&str, usize> = records
+    let group_of: HashMap<u32, usize> = records
         .iter()
         .zip(&groups)
-        .map(|(r, g)| (r.core.id.as_str(), *g))
+        .map(|(r, g)| (r.core.id, *g))
         .collect();
-    let position: HashMap<&str, usize> = out
+    let position: HashMap<u32, usize> = out
         .kept
         .iter()
         .enumerate()
-        .map(|(i, id)| (id.as_str(), i))
+        .map(|(i, id)| (*id, i))
         .collect();
-    let cohort: HashSet<&str> = out.matched_focal.iter().map(String::as_str).collect();
+    let cohort: HashSet<u32> = out.matched_focal.iter().copied().collect();
     for comparison in &out.comparisons {
-        let anchors: HashSet<&str> = comparison
+        let anchors: HashSet<u32> = comparison
             .outcome
             .pairs
             .iter()
-            .map(|pair: &MatchedPair| pair.case_id.as_str())
+            .map(|pair: &MatchedPair| pair.case_id)
             .collect();
         assert_eq!(anchors, cohort, "group {}", comparison.group);
         // Standard deviation of the focal logit score within each cluster of
         // the units of the two groups.
         let mut scores: HashMap<usize, Vec<f64>> = HashMap::new();
         for (row, id) in out.kept.iter().enumerate() {
-            let g = group_of[id.as_str()];
+            let g = group_of[id];
             if g == 0 || g == comparison.group {
                 scores
                     .entry(comparison.cluster[row])
@@ -200,12 +197,9 @@ fn the_final_cohort_has_a_match_in_every_comparison() {
             }
         }
         for pair in &comparison.outcome.pairs {
-            assert_eq!(group_of[pair.case_id.as_str()], 0);
-            assert_eq!(group_of[pair.control_id.as_str()], comparison.group);
-            let (a, c) = (
-                position[pair.case_id.as_str()],
-                position[pair.control_id.as_str()],
-            );
+            assert_eq!(group_of[&pair.case_id], 0);
+            assert_eq!(group_of[&pair.control_id], comparison.group);
+            let (a, c) = (position[&pair.case_id], position[&pair.control_id]);
             assert_eq!(comparison.cluster[a], comparison.cluster[c], "same cluster");
             let values = &scores[&comparison.cluster[a]];
             let mean = values.iter().sum::<f64>() / values.len() as f64;
@@ -218,10 +212,7 @@ fn the_final_cohort_has_a_match_in_every_comparison() {
     // With replacement, one unit serves several pairs somewhere.
     let reused = out.comparisons.iter().any(|c| {
         let mut seen = HashSet::new();
-        c.outcome
-            .pairs
-            .iter()
-            .any(|p| !seen.insert(p.control_id.as_str()))
+        c.outcome.pairs.iter().any(|p| !seen.insert(p.control_id))
     });
     assert!(reused);
 }
@@ -253,11 +244,11 @@ fn common_support_drops_units_outside_the_ranges_of_every_group() {
         for (i, r) in records.iter().enumerate() {
             let p = gps.probability(i, l);
             if !(p > low && p < high) {
-                expected.insert(r.core.id.clone());
+                expected.insert(r.core.id);
             }
         }
     }
-    let got: HashSet<String> = out.discarded.iter().cloned().collect();
+    let got: HashSet<u32> = out.discarded.iter().copied().collect();
     assert_eq!(got, expected);
 
     let mut off = VectorMatchSpec::new(0, 2);
@@ -285,12 +276,7 @@ fn two_groups_need_no_clusters_and_the_match_is_reproducible() {
             .outcome
             .pairs
             .iter()
-            .map(|p| {
-                (
-                    p.case_id.as_str().to_string(),
-                    p.control_id.as_str().to_string(),
-                )
-            })
+            .map(|p| (p.case_id.to_string(), p.control_id.to_string()))
             .collect()
     };
     assert_eq!(pairs(&first), pairs(&again));

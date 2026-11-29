@@ -74,7 +74,7 @@ use epistat_core::Extensible;
 use epistat_core::Seed;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_glm::Multinom;
 use epistat_linalg::Mat;
 use epistat_stats::cluster::{KMeansAlgorithm, kmeans};
@@ -123,7 +123,7 @@ pub struct GeneralisedPropensityScore {
     /// The number of groups.
     pub groups: usize,
     /// The ids of the units, in the order of the probabilities.
-    pub ids: Vec<String>,
+    pub ids: Vec<u32>,
     /// The probability of each group for each unit, row by row, `ids.len() *
     /// groups` values.
     pub probabilities: Vec<f64>,
@@ -192,8 +192,8 @@ pub fn generalised_propensity_score<R: CovariateRecord>(
     })
 }
 
-fn dummy_date() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).expect("a valid date")
+fn dummy_date() -> Day {
+    Day::from_civil(2000, 1, 1).expect("a valid date")
 }
 
 /// Matches each focal unit to the nearest other unit in its cluster by score,
@@ -223,7 +223,7 @@ fn dummy_date() -> NaiveDate {
 ///
 /// Never: the ratio of 1 it asks the matcher for is valid.
 pub fn match_within_clusters(
-    ids: &[String],
+    ids: &[u32],
     score: &[f64],
     is_focal: &[bool],
     cluster: &[usize],
@@ -255,20 +255,18 @@ pub fn match_within_clusters(
             let anchors: Vec<BalanceRecord> = members
                 .iter()
                 .filter(|&&i| is_focal[i])
-                .map(|&i| BalanceRecord::new(ids[i].clone(), dummy_date()))
+                .map(|&i| BalanceRecord::new(ids[i], dummy_date()))
                 .collect();
             let candidates: Vec<BalanceRecord> = members
                 .iter()
                 .filter(|&&i| !is_focal[i])
-                .map(|&i| BalanceRecord::new(ids[i].clone(), dummy_date()))
+                .map(|&i| BalanceRecord::new(ids[i], dummy_date()))
                 .collect();
             if anchors.is_empty() || candidates.is_empty() {
                 return Ok(Vec::new());
             }
-            let scores: RapidHashMap<String, f64> = members
-                .iter()
-                .map(|&i| (ids[i].clone(), score[i]))
-                .collect();
+            let scores: RapidHashMap<u32, f64> =
+                members.iter().map(|&i| (ids[i], score[i])).collect();
             // The width is a multiple of the population standard deviation of
             // the scores in the cluster, as Matching::Match() takes it. A
             // cluster whose scores are all equal has no caliper to apply.
@@ -350,13 +348,13 @@ pub struct VectorMatchOutcome {
     /// The score the matching used: the refit one when refitting.
     pub gps: GeneralisedPropensityScore,
     /// The units outside the common support.
-    pub discarded: Vec<String>,
+    pub discarded: Vec<u32>,
     /// The units inside it, in the order of the input.
-    pub kept: Vec<String>,
+    pub kept: Vec<u32>,
     /// The match to each group other than the focal one, in order of group.
     pub comparisons: Vec<GroupMatch>,
     /// The focal units matched in every comparison.
-    pub matched_focal: Vec<String>,
+    pub matched_focal: Vec<u32>,
 }
 
 /// The first centre is the point with the smallest first coordinate, and each
@@ -465,18 +463,18 @@ pub fn vector_match<R: CovariateRecord>(
                 probabilities
                     .extend_from_slice(&gps.probabilities[i * n_groups..(i + 1) * n_groups]);
             }
-            gps.ids = keep.iter().map(|&i| gps.ids[i].clone()).collect();
+            gps.ids = keep.iter().map(|&i| gps.ids[i]).collect();
             gps.probabilities = probabilities;
         }
     }
-    let kept_ids: Vec<String> = keep.iter().map(|&i| records[i].id().to_owned()).collect();
+    let kept_ids: Vec<u32> = keep.iter().map(|&i| records[i].id()).collect();
     let mut kept = vec![false; records.len()];
     for &i in &keep {
         kept[i] = true;
     }
-    let discarded: Vec<String> = (0..records.len())
+    let discarded: Vec<u32> = (0..records.len())
         .filter(|&i| !kept[i])
-        .map(|i| records[i].id().to_owned())
+        .map(|i| records[i].id())
         .collect();
     let kept_groups: Vec<usize> = keep.iter().map(|&i| groups[i]).collect();
     let n = keep.len();
@@ -510,10 +508,7 @@ pub fn vector_match<R: CovariateRecord>(
             scores.push(logit(i, spec.focal)?);
         }
         let pairs = match_within_clusters(
-            &in_pair
-                .iter()
-                .map(|&i| kept_ids[i].clone())
-                .collect::<Vec<_>>(),
+            &in_pair.iter().map(|&i| kept_ids[i]).collect::<Vec<_>>(),
             &scores,
             &in_pair
                 .iter()
@@ -533,13 +528,13 @@ pub fn vector_match<R: CovariateRecord>(
     let mut comparisons = compared.into_iter().collect::<Result<Vec<_>, _>>()?;
 
     // The focal units matched against every other group.
-    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut counts: HashMap<u32, usize> = HashMap::new();
     for comparison in &comparisons {
-        let matched: HashSet<&str> = comparison
+        let matched: HashSet<u32> = comparison
             .outcome
             .pairs
             .iter()
-            .map(|pair: &MatchedPair| pair.case_id.as_str())
+            .map(|pair: &MatchedPair| pair.case_id)
             .collect();
         #[expect(
             clippy::iter_over_hash_type,
@@ -549,20 +544,20 @@ pub fn vector_match<R: CovariateRecord>(
             *counts.entry(id).or_default() += 1;
         }
     }
-    let matched_focal: Vec<String> = (0..n)
+    let matched_focal: Vec<u32> = (0..n)
         .filter(|&i| kept_groups[i] == spec.focal)
-        .map(|i| kept_ids[i].clone())
-        .filter(|id| counts.get(id.as_str()) == Some(&comparisons.len()))
+        .map(|i| kept_ids[i])
+        .filter(|id| counts.get(id) == Some(&comparisons.len()))
         .collect();
-    let final_set: HashSet<&str> = matched_focal.iter().map(String::as_str).collect();
+    let final_set: HashSet<u32> = matched_focal.iter().copied().collect();
     let focal_total = kept_groups.iter().filter(|&&g| g == spec.focal).count();
     for comparison in &mut comparisons {
         let pairs: Vec<MatchedPair> = comparison
             .outcome
             .pairs
             .iter()
-            .filter(|p| final_set.contains(p.case_id.as_str()))
-            .cloned()
+            .filter(|p| final_set.contains(&p.case_id))
+            .copied()
             .collect();
         comparison.outcome = outcome_of(pairs, focal_total);
     }
@@ -577,9 +572,9 @@ pub fn vector_match<R: CovariateRecord>(
 
 /// An outcome of with-replacement pairs of `focal_total` cases, 1:1.
 fn outcome_of(pairs: Vec<MatchedPair>, focal_total: usize) -> MatchOutcome {
-    let matched: HashSet<&str> = pairs
+    let matched: HashSet<u32> = pairs
         .iter()
-        .map(|pair: &MatchedPair| pair.case_id.as_str())
+        .map(|pair: &MatchedPair| pair.case_id)
         .collect();
     let matched_cases = matched.len();
     let diagnostics = MatchDiagnostics {
@@ -614,11 +609,11 @@ pub fn balance_by_group<R: CovariateRecord>(
     outcome: &VectorMatchOutcome,
     options: &BalanceReportOptions,
 ) -> Result<Vec<(usize, BalanceReport)>, Error> {
-    let kept: HashSet<&str> = outcome.kept.iter().map(String::as_str).collect();
+    let kept: HashSet<u32> = outcome.kept.iter().copied().collect();
     let focal_records: Vec<&R> = records
         .iter()
         .zip(groups)
-        .filter(|(r, g)| **g == focal && kept.contains(r.id()))
+        .filter(|(r, g)| **g == focal && kept.contains(&r.id()))
         .map(|(r, _)| r)
         .collect();
     outcome
@@ -628,7 +623,7 @@ pub fn balance_by_group<R: CovariateRecord>(
             let others: Vec<&R> = records
                 .iter()
                 .zip(groups)
-                .filter(|(r, g)| **g == comparison.group && kept.contains(r.id()))
+                .filter(|(r, g)| **g == comparison.group && kept.contains(&r.id()))
                 .map(|(r, _)| r)
                 .collect();
             let weights = BalanceWeights::from_outcome(&comparison.outcome)?;

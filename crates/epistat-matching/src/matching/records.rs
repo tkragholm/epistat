@@ -1,5 +1,5 @@
 use crate::types::{BalanceRecord, BaseRecord, CovariateRef, CovariateValue, RoleTransitionRecord};
-use chrono::NaiveDate;
+use epistat_core::Day;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -10,7 +10,7 @@ fn empty_strata() -> &'static HashMap<String, String> {
     &EMPTY
 }
 
-/// A unit that can be matched: an identifier, a birth date and the values the
+/// A unit that can be matched: a code, a birth date and the values the
 /// constraints and distances read.
 ///
 /// Three methods are required: [`id`](Self::id),
@@ -20,10 +20,21 @@ fn empty_strata() -> &'static HashMap<String, String> {
 /// every method with [`delegate_matching_record!`](crate::delegate_matching_record),
 /// so a default of the trait never hides a value of the inner record.
 pub trait MatchingRecord: Send + Sync {
-    /// Unique identifier for the record.
-    fn id(&self) -> &str;
+    /// The record's code: the position of its label in the text order of the
+    /// labels of the records matched together, so that `"10"` comes before
+    /// `"9"`.
+    ///
+    /// Codes are what the matchers compare: ties between equally good
+    /// controls break in the order of their codes, every sum over units runs
+    /// in that order, and the pairs, weights and reasons of an outcome name
+    /// units by code. Records matched together carry distinct codes.
+    /// `epistat_core::Codes::from_labels` of `String` labels gives codes in
+    /// text order, and [`Cohort`](crate::Cohort) codes its ids that way and
+    /// maps a code back to its label; any other coding that keeps the text
+    /// order of the labels gives the same matches.
+    fn id(&self) -> u32;
     /// The individual's birth date (used for caliper matching).
-    fn birth_date(&self) -> NaiveDate;
+    fn birth_date(&self) -> Day;
     /// Every stratum of the record by key, for a caller that wants them all.
     ///
     /// The matchers read one value at a time through [`stratum`](Self::stratum)
@@ -82,13 +93,13 @@ pub trait MatchingRecord: Send + Sync {
     /// Optional key for ensuring uniqueness (e.g., family ID).
     fn unique_key(&self) -> Option<&str>;
     /// Optional death date, read by [`MustBeAlive`](crate::constraints::MustBeAlive).
-    fn death_date(&self) -> Option<NaiveDate> {
+    fn death_date(&self) -> Option<Day> {
         None
     }
     /// Optional emigration date. If provided, used to derive residency at index
     /// (see [`ResidentAtIndexRecord`]): a record is non-resident from this date
     /// onward.
-    fn emigration_date(&self) -> Option<NaiveDate> {
+    fn emigration_date(&self) -> Option<Day> {
         None
     }
     /// Optional date from which the record is in the population at risk.
@@ -100,7 +111,7 @@ pub trait MatchingRecord: Send + Sync {
     /// the opposite: a record that dies, emigrates or has its event on the
     /// index day is already out. With no entry date the record has been at risk
     /// from the start. Standard matching does not read this field.
-    fn entry_date(&self) -> Option<NaiveDate> {
+    fn entry_date(&self) -> Option<Day> {
         None
     }
 }
@@ -108,7 +119,7 @@ pub trait MatchingRecord: Send + Sync {
 /// A record with the date of the event that makes a person a case.
 pub trait RoleIndexedRecord: MatchingRecord {
     /// The date of the event, if the person has one.
-    fn event_date(&self) -> Option<NaiveDate>;
+    fn event_date(&self) -> Option<Day>;
 }
 
 /// Record type that can determine residency at a given index date.
@@ -123,7 +134,7 @@ pub trait RoleIndexedRecord: MatchingRecord {
 )]
 pub trait ResidentAtIndexRecord: RoleIndexedRecord {
     /// Whether the person lives in the study area on `index_date`.
-    fn is_resident_at(&self, index_date: NaiveDate) -> bool;
+    fn is_resident_at(&self, index_date: Day) -> bool;
 }
 
 /// A record that carries covariates, for propensity models and balance reports.
@@ -173,15 +184,15 @@ pub trait CovariateRecord: MatchingRecord {
 }
 
 impl MatchingRecord for BaseRecord {
-    fn id(&self) -> &str {
-        &self.id
+    fn id(&self) -> u32 {
+        self.id
     }
 
     fn stratum(&self, key: &str) -> Option<&str> {
         self.strata.get(key).map(String::as_str)
     }
 
-    fn birth_date(&self) -> NaiveDate {
+    fn birth_date(&self) -> Day {
         self.birth_date
     }
 
@@ -197,29 +208,29 @@ impl MatchingRecord for BaseRecord {
         self.unique_key.as_deref()
     }
 
-    fn death_date(&self) -> Option<NaiveDate> {
+    fn death_date(&self) -> Option<Day> {
         self.death_date
     }
 
-    fn emigration_date(&self) -> Option<NaiveDate> {
+    fn emigration_date(&self) -> Option<Day> {
         self.emigration_date
     }
 
-    fn entry_date(&self) -> Option<NaiveDate> {
+    fn entry_date(&self) -> Option<Day> {
         self.entry_date
     }
 }
 
 impl MatchingRecord for BalanceRecord {
-    fn id(&self) -> &str {
-        self.core.id.as_str()
+    fn id(&self) -> u32 {
+        self.core.id
     }
 
     fn stratum(&self, key: &str) -> Option<&str> {
         self.core.stratum(key)
     }
 
-    fn birth_date(&self) -> NaiveDate {
+    fn birth_date(&self) -> Day {
         self.core.birth_date
     }
 
@@ -235,15 +246,15 @@ impl MatchingRecord for BalanceRecord {
         self.core.unique_key.as_deref()
     }
 
-    fn death_date(&self) -> Option<NaiveDate> {
+    fn death_date(&self) -> Option<Day> {
         self.core.death_date
     }
 
-    fn emigration_date(&self) -> Option<NaiveDate> {
+    fn emigration_date(&self) -> Option<Day> {
         self.core.emigration_date
     }
 
-    fn entry_date(&self) -> Option<NaiveDate> {
+    fn entry_date(&self) -> Option<Day> {
         self.core.entry_date
     }
 }
@@ -259,7 +270,7 @@ impl<R: MatchingRecord> MatchingRecord for RoleTransitionRecord<R> {
 }
 
 impl<R: MatchingRecord> RoleIndexedRecord for RoleTransitionRecord<R> {
-    fn event_date(&self) -> Option<NaiveDate> {
+    fn event_date(&self) -> Option<Day> {
         self.transition_date
     }
 }
@@ -271,7 +282,7 @@ impl<R: MatchingRecord> ResidentAtIndexRecord for RoleTransitionRecord<R> {
     /// Mirrors [`MatchJob::with_alive_check`](crate::matching::MatchJob::with_alive_check)
     /// semantics: a control with no emigration date is treated as resident, and
     /// one that emigrated strictly after the case index date is still resident.
-    fn is_resident_at(&self, index_date: NaiveDate) -> bool {
+    fn is_resident_at(&self, index_date: Day) -> bool {
         self.emigration_date()
             .is_none_or(|emigration| emigration > index_date)
     }
@@ -289,14 +300,14 @@ impl<R: MatchingRecord + ?Sized> MatchingRecord for &R {
 }
 
 impl<R: RoleIndexedRecord + ?Sized> RoleIndexedRecord for &R {
-    fn event_date(&self) -> Option<NaiveDate> {
+    fn event_date(&self) -> Option<Day> {
         (**self).event_date()
     }
 }
 
 #[expect(deprecated, reason = "the deprecated trait's implementation")]
 impl<R: ResidentAtIndexRecord + ?Sized> ResidentAtIndexRecord for &R {
-    fn is_resident_at(&self, index_date: NaiveDate) -> bool {
+    fn is_resident_at(&self, index_date: Day) -> bool {
         (**self).is_resident_at(index_date)
     }
 }
@@ -403,6 +414,7 @@ impl NameScan {
 mod tests {
     use super::*;
     use crate::constraints::caliper_on_field;
+    use crate::test_utils::code;
     use crate::test_utils::date;
     use crate::{MatchJob, MatchRatio};
     use epistat_core::Seed;
@@ -417,7 +429,7 @@ mod tests {
     }
 
     impl<R: MatchingRecord> RoleIndexedRecord for Wrapper<RoleTransitionRecord<R>> {
-        fn event_date(&self) -> Option<NaiveDate> {
+        fn event_date(&self) -> Option<Day> {
             self.inner.transition_date
         }
     }
@@ -473,7 +485,7 @@ mod tests {
 
     #[test]
     fn wrapper_returns_what_its_inner_record_returns() {
-        let inner = BaseRecord::new("r1", date(2010, 3, 4))
+        let inner = BaseRecord::new(code("r1"), date(2010, 3, 4))
             .with_numeric("mother_birth_year", 1980.0)
             .with_death_date(date(2030, 1, 1))
             .with_emigration_date(date(2025, 6, 1))
@@ -496,9 +508,9 @@ mod tests {
         assert_eq!(wrapped.numeric("absent"), None);
     }
 
-    fn base(id: &str, mother: f64, emigrated: Option<NaiveDate>) -> BaseRecord {
+    fn base(id: &str, mother: f64, emigrated: Option<Day>) -> BaseRecord {
         let record =
-            BaseRecord::new(id, date(2010, 1, 1)).with_numeric("mother_birth_year", mother);
+            BaseRecord::new(code(id), date(2010, 1, 1)).with_numeric("mother_birth_year", mother);
         match emigrated {
             Some(day) => record.with_emigration_date(day),
             None => record,
@@ -541,15 +553,12 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(direct.pairs.len(), 1);
-        assert_eq!(direct.pairs[0].control_id, "near");
+        assert_eq!(direct.pairs[0].control_id, code("near"));
         assert_eq!(through_macro.pairs.len(), direct.pairs.len());
+        assert_eq!(through_macro.pairs[0].case_id, direct.pairs[0].case_id);
         assert_eq!(
-            through_macro.pairs[0].case_id.as_str(),
-            direct.pairs[0].case_id.as_str()
-        );
-        assert_eq!(
-            through_macro.pairs[0].control_id.as_str(),
-            direct.pairs[0].control_id.as_str()
+            through_macro.pairs[0].control_id,
+            direct.pairs[0].control_id
         );
         assert_eq!(through_macro.matched_cases, direct.matched_cases);
         assert_eq!(through_macro.unmatched_cases, direct.unmatched_cases);

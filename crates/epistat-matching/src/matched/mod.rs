@@ -14,6 +14,7 @@ pub(crate) use tables::{field as csv_field, write_lines};
 use std::fmt;
 use std::sync::OnceLock;
 
+use epistat_core::Seed;
 use serde::{Deserialize, Serialize};
 
 use crate::matching::{GeneticOutcome, PropensityScoreEstimate, StratumReport, to_f64};
@@ -180,7 +181,7 @@ pub struct PassSummary {
     pub ran: bool,
     /// The seed its draws came from; `None` for a result built from an
     /// engine outcome, which does not carry its seed.
-    pub seed: Option<u64>,
+    pub seed: Option<Seed>,
     /// The cases it tried.
     pub cases: usize,
     /// The cases it matched.
@@ -419,7 +420,7 @@ impl Membership {
 ///
 /// ```
 /// use epistat_matching::risk_set::{self, Options, Ratio};
-/// use epistat_matching::{DateCol, RiskSetCohort, Role};
+/// use epistat_matching::{DateCol, RiskSetCohort, Role, Seed};
 ///
 /// let ids = ["a", "p1", "p2", "p3"];
 /// let birth = [0_i64, 1, 2, 3];
@@ -429,7 +430,7 @@ impl Membership {
 ///     .build()?;
 /// let options = Options {
 ///     resident: false,
-///     ..Options::new(7, Ratio::up_to(2)?)
+///     ..Options::new(Seed(7), Ratio::up_to(2)?)
 /// };
 /// let matched = risk_set::match_cases(&cohort, &options)?;
 /// assert_eq!(matched.n_sets(), 1);
@@ -1119,8 +1120,10 @@ impl DataKey {
     /// each row is treated.
     pub(crate) fn of_treatment(data: &crate::TreatmentData) -> Self {
         let mut hash = Fnv::new();
-        for (record, &treated) in data.cohort().rows().zip(data.treated()) {
-            hash.write(crate::MatchingRecord::id(&record).as_bytes());
+        let cohort = data.cohort();
+        for (record, &treated) in cohort.rows().zip(data.treated()) {
+            let id = cohort.label(crate::MatchingRecord::id(&record));
+            hash.write(id.unwrap_or_default().as_bytes());
             hash.write(&[0xff, u8::from(treated)]);
         }
         Self {
@@ -1135,12 +1138,13 @@ impl DataKey {
         let mut hash = Fnv::new();
         let rows = cohort.cohort();
         for (record, &can_be_case) in rows.rows().zip(cohort.can_be_case()) {
-            hash.write(crate::MatchingRecord::id(&record).as_bytes());
+            let id = rows.label(crate::MatchingRecord::id(&record));
+            hash.write(id.unwrap_or_default().as_bytes());
             hash.write(&[0xff, u8::from(can_be_case)]);
             match rows.event_of(record.index()) {
                 Some(day) => {
                     hash.write(&[1]);
-                    hash.write(&chrono::Datelike::num_days_from_ce(&day).to_le_bytes());
+                    hash.write(&crate::days_from_ce_i32(day).to_le_bytes());
                 }
                 None => hash.write(&[0]),
             }

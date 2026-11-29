@@ -7,7 +7,11 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::effects::{
     EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
@@ -18,7 +22,7 @@ use epistat_matching::{BaseRecord, MatchJob};
 struct Cohort {
     anchors: Vec<BaseRecord>,
     candidates: Vec<BaseRecord>,
-    ids: Vec<String>,
+    ids: Vec<u32>,
     treated: Vec<bool>,
     x: Vec<f64>,
 }
@@ -26,13 +30,13 @@ struct Cohort {
 /// 40 anchors and 120 candidates with one covariate, all born on the same day
 /// so the birth window admits every pair.
 fn cohort() -> Cohort {
-    let birth = NaiveDate::from_ymd_opt(1990, 6, 1).expect("valid date");
+    let birth = Day::from_civil(1990, 6, 1).expect("valid date");
     let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
     let (mut ids, mut treated, mut x) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..160_u32 {
-        let id = format!("u{i:03}");
+        let id = code(&format!("u{i:03}"));
         let is_case = i < 40;
-        let record = BaseRecord::new(id.clone(), birth);
+        let record = BaseRecord::new(id, birth);
         if is_case {
             anchors.push(record);
         } else {
@@ -114,11 +118,11 @@ fn without_covariates_the_effect_is_the_difference_in_matched_means() {
 
     // The same difference from the pairs: 1:1 without replacement gives every
     // matched unit weight 1.
-    let row = |id: &str| cohort.ids.iter().position(|u| u == id).expect("known id");
+    let row = |id: u32| cohort.ids.iter().position(|&u| u == id).expect("known id");
     let (mut treated_sum, mut control_sum) = (0.0, 0.0);
     for pair in &outcome.pairs {
-        treated_sum += y[row(&pair.case_id)];
-        control_sum += y[row(&pair.control_id)];
+        treated_sum += y[row(pair.case_id)];
+        control_sum += y[row(pair.control_id)];
     }
     let n = 40.0;
     let by_hand = treated_sum / n - control_sum / n;

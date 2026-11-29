@@ -10,7 +10,7 @@
 //! growth between two sizes divided by the difference in units is the memory
 //! per unit.
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::Cohort;
 
 fn resident_kib() -> u64 {
@@ -28,11 +28,15 @@ fn main() {
     let units: usize = std::env::args()
         .nth(1)
         .map_or(1_000_000, |text| text.parse().expect("a number of units"));
-    let origin = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+    let origin = Day::from_civil(2000, 1, 1).unwrap();
     let cohort = {
         let ids: Vec<String> = (0..units).map(|i| format!("p{i:08}")).collect();
-        let births: Vec<NaiveDate> = (0..units)
-            .map(|i| origin + chrono::Days::new((i % 3650) as u64))
+        let births: Vec<Day> = (0..units)
+            .map(|i| {
+                origin
+                    .checked_add_days(i64::try_from(i % 3650).expect("a day count"))
+                    .expect("a day in range")
+            })
             .collect();
         let mut builder = Cohort::builder(ids, births);
         for k in 0..5_usize {

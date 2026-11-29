@@ -359,7 +359,7 @@ fn coarsen<R: MatchingRecord>(
     for variable in variables {
         let name = variable.name.as_str();
         let missing = |position: usize| Error::MissingValue {
-            id: unit_at(anchors, candidates, position).id().to_string(),
+            id: unit_at(anchors, candidates, position).id(),
             variable: variable.name.clone(),
         };
         match &variable.kind {
@@ -656,13 +656,14 @@ pub fn cem_k2k_pairs<R: MatchingRecord>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::code;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
 
     fn unit(id: &str, x: f64, group: &str) -> BaseRecord {
         let mut record = BaseRecord::new(
-            id,
-            NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid test date"),
+            code(id),
+            Day::from_civil(2010, 1, 1).expect("valid test date"),
         )
         .with_numeric("x", x);
         record.strata.insert("g".into(), group.into());
@@ -695,7 +696,7 @@ mod tests {
             let mut cells: Vec<Vec<Cell>> = vec![Vec::with_capacity(variables.len()); units.len()];
             for variable in variables {
                 let missing = |unit: &R| Error::MissingValue {
-                    id: unit.id().to_string(),
+                    id: unit.id(),
                     variable: variable.name.clone(),
                 };
                 match &variable.kind {
@@ -755,7 +756,7 @@ mod tests {
                 candidate_numbers,
                 stratum_of.len(),
             )?;
-            let subclass = |unit: &R| outcome.assignments.get(unit.id()).copied();
+            let subclass = |unit: &R| outcome.assignments.get(&unit.id()).copied();
             let strata = CemStrata {
                 cases: anchors.iter().map(subclass).collect(),
                 controls: candidates.iter().map(subclass).collect(),
@@ -866,7 +867,7 @@ mod tests {
             )
             .unwrap_err(),
             Error::MissingValue {
-                id: "a1".into(),
+                id: code("a1"),
                 variable: "w".into()
             }
         );

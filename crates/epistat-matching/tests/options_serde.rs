@@ -3,7 +3,7 @@
 //! have is refused at every level, and the hidden `_extensible` field is
 //! neither written nor read.
 
-use epistat_core::Estimand;
+use epistat_core::{Estimand, Seed};
 use epistat_matching::risk_set::{self, AgeLimit, ControlReuse, Pass, PassSeeds, Ratio};
 use epistat_matching::treatment::{
     self, Assignment, Bins, Cardinality, Cem, Covariance, Covariates, Discard, DiscardGroup,
@@ -170,7 +170,7 @@ fn every_treatment_option_round_trips() {
     for method in every_method() {
         round_trip(&treatment::Options {
             method,
-            seed: Some(42),
+            seed: Some(Seed(42)),
             ..treatment::Options::default()
         });
     }
@@ -225,17 +225,39 @@ fn every_risk_set_option_round_trips() {
         common_support: Some(CommonSupport::Both),
         score: Some("ps".into()),
         pass_seeds: PassSeeds::Legacy,
-        ..risk_set::Options::new(20_261_128, Ratio::tiers([4, 3, 2]).expect("tiers"))
+        ..risk_set::Options::new(Seed(20_261_128), Ratio::tiers([4, 3, 2]).expect("tiers"))
     };
     round_trip(&options);
     round_trip(&risk_set::Options::new(
-        1,
+        Seed(1),
         Ratio::up_to(4).expect("a ratio"),
     ));
     round_trip(&risk_set::Options::new(
-        1,
+        Seed(1),
         Ratio::exactly(2).expect("a ratio"),
     ));
+}
+
+/// A seed is written as the bare integer, so options written while the seeds
+/// were integers read as they did.
+#[test]
+fn a_seed_is_read_and_written_as_the_bare_integer() {
+    let risk_set: risk_set::Options =
+        serde_json::from_str(r#"{"seed": 20261128, "ratio": {"up_to": 4}}"#).expect("reads");
+    assert_eq!(
+        risk_set,
+        risk_set::Options::new(Seed(20_261_128), Ratio::up_to(4).expect("a ratio"))
+    );
+    let text = serde_json::to_value(&risk_set).expect("writes");
+    assert_eq!(text["seed"], serde_json::json!(20_261_128));
+
+    let treatment: treatment::Options =
+        serde_json::from_str(r#"{"method": {"kind": "random_eligible"}, "seed": 42}"#)
+            .expect("reads");
+    assert_eq!(treatment.seed, Some(Seed(42)));
+    let text = serde_json::to_value(&treatment).expect("writes");
+    assert_eq!(text["seed"], serde_json::json!(42));
+    refuses::<risk_set::Options>(r#"{"seed": "42", "ratio": {"up_to": 4}}"#);
 }
 
 #[test]

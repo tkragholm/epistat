@@ -63,7 +63,7 @@ fn main() -> Result<(), Error> {
         ],
         constraints: vec![Constraint::birth_window(30)],
         age_limit: Some(AgeLimit::civil_years(6)),
-        ..risk_set::Options::new(20_261_128, Ratio::up_to(4)?)
+        ..risk_set::Options::new(Seed(20_261_128), Ratio::up_to(4)?)
     };
     let matched = risk_set::match_cases(&cohort, &options)?;
     println!("{matched}");

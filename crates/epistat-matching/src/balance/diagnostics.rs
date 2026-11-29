@@ -27,7 +27,7 @@ pub fn balance_diagnostics<R: MatchingRecord>(
 
     let mut strata_counts = HashMap::new();
     for pair in &outcome.pairs {
-        if let Some(case) = case_map.get(pair.case_id.as_str()) {
+        if let Some(case) = case_map.get(&pair.case_id) {
             for key in strata_keys {
                 if let Some(value) = case.stratum(key) {
                     let entry = strata_counts
@@ -37,7 +37,7 @@ pub fn balance_diagnostics<R: MatchingRecord>(
                 }
             }
         }
-        if let Some(control) = control_map.get(pair.control_id.as_str()) {
+        if let Some(control) = control_map.get(&pair.control_id) {
             for key in strata_keys {
                 if let Some(value) = control.stratum(key) {
                     let entry = strata_counts
@@ -71,11 +71,12 @@ pub fn balance_diagnostics<R: MatchingRecord>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::code;
     use crate::types::{BalanceRecord, MatchedPair};
     use crate::{date, test_outcome};
 
     fn participant(id: &str, municipality: &str) -> BalanceRecord {
-        let mut row = BalanceRecord::new(id, date(2010, 1, 1));
+        let mut row = BalanceRecord::new(code(id), date(2010, 1, 1));
         row.core
             .strata
             .insert("municipality".to_string(), municipality.to_string());
@@ -84,15 +85,12 @@ mod tests {
 
     #[test]
     fn diagnostics_counts_strata_for_matched_pairs() {
-        let cases = vec![participant("case_a", "0101"), participant("case_b", "0202")];
-        let controls = vec![
-            participant("control_a", "0101"),
-            participant("control_b", "0202"),
-        ];
+        let cases = vec![participant("ca", "0101"), participant("cb", "0202")];
+        let controls = vec![participant("ka", "0101"), participant("kb", "0202")];
         let pairs = vec![
-            MatchedPair::new("case_a", "control_a"),
-            MatchedPair::new("case_b", "control_b"),
-            MatchedPair::new("missing", "control_a"),
+            MatchedPair::new(code("ca"), code("ka")),
+            MatchedPair::new(code("cb"), code("kb")),
+            MatchedPair::new(code("miss"), code("ka")),
         ];
         let result = balance_diagnostics(
             &cases,

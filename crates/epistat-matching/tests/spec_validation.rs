@@ -7,7 +7,11 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::Error;
 use epistat_matching::FineBalance;
@@ -19,13 +23,13 @@ use epistat_matching::{BalanceRecord, SpecOutput};
 use epistat_matching::{MatchSpec, RoleTransitionRecord, SpecInput, run_spec};
 use std::collections::BTreeMap;
 
-fn day(day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, day).expect("valid date")
+fn day(day: i64) -> Day {
+    Day::from_civil(2000, 1, day).expect("valid date")
 }
 
 fn units() -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let record = |id: &str, birth: u32, x: f64| {
-        let mut record = BalanceRecord::builder(id, day(birth))
+    let record = |id: &str, birth: i64, x: f64| {
+        let mut record = BalanceRecord::builder(codes::code(id), day(birth))
             .numeric("x", x)
             .build();
         record.core.strata.insert("sex".into(), "1".into());
@@ -37,7 +41,7 @@ fn units() -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
         record("a3", 3, 3.0),
     ];
     let candidates = (0..9_u32)
-        .map(|i| record(&format!("c{i}"), 1 + i, f64::from(i) * 0.4))
+        .map(|i| record(&format!("c{i}"), 1 + i64::from(i), f64::from(i) * 0.4))
         .collect();
     (anchors, candidates)
 }
@@ -61,16 +65,16 @@ fn names(error: &Error, option: &str) {
     );
 }
 
-fn scores(score: impl Fn(&str) -> Option<f64>) -> BTreeMap<String, f64> {
+fn scores(score: impl Fn(&str) -> Option<f64>) -> BTreeMap<u32, f64> {
     let (anchors, candidates) = units();
     anchors
         .iter()
         .chain(&candidates)
-        .filter_map(|record| score(&record.core.id).map(|s| (record.core.id.clone(), s)))
+        .filter_map(|record| score(&codes::label(record.core.id)).map(|s| (record.core.id, s)))
         .collect()
 }
 
-fn nearest_on(scores: BTreeMap<String, f64>) -> MatchSpec {
+fn nearest_on(scores: BTreeMap<u32, f64>) -> MatchSpec {
     MatchSpec {
         method: MatchMethod::Nearest,
         distance: DistanceSpec::Scores {
@@ -235,24 +239,36 @@ fn a_score_that_is_not_finite_is_an_error_naming_the_unit() {
         ("c3", f64::NEG_INFINITY),
     ] {
         let spec = nearest_on(scores(|unit| Some(if unit == id { value } else { 0.5 })));
-        names(&run(&spec).expect_err("non-finite score"), id);
+        names(
+            &run(&spec).expect_err("non-finite score"),
+            &code(id).to_string(),
+        );
         let subclass = MatchSpec {
             method: MatchMethod::Subclass,
             ..spec
         };
-        names(&run(&subclass).expect_err("non-finite score"), id);
+        names(
+            &run(&subclass).expect_err("non-finite score"),
+            &code(id).to_string(),
+        );
     }
 }
 
 #[test]
 fn a_unit_without_a_score_is_an_error_naming_the_unit() {
     let spec = nearest_on(scores(|id| (id != "c1").then_some(0.5)));
-    names(&run(&spec).expect_err("missing score"), "c1");
+    names(
+        &run(&spec).expect_err("missing score"),
+        &code("c1").to_string(),
+    );
     let subclass = MatchSpec {
         method: MatchMethod::Subclass,
         ..spec
     };
-    names(&run(&subclass).expect_err("missing score"), "c1");
+    names(
+        &run(&subclass).expect_err("missing score"),
+        &code("c1").to_string(),
+    );
 }
 
 /// `match_sex` on a key that no case or no control carries is refused, in

@@ -1,5 +1,5 @@
 use super::records::MatchingRecord;
-use chrono::{Datelike, NaiveDate};
+use epistat_core::Day;
 use rustc_hash::FxHashMap;
 
 /// Symbol of an absent strata value. Present values are numbered from 1.
@@ -73,7 +73,7 @@ impl<'a> CandidateIndex<'a> {
             let mut global: Vec<(i32, usize)> = controls
                 .iter()
                 .enumerate()
-                .map(|(idx, control)| (control.birth_date().num_days_from_ce(), idx))
+                .map(|(idx, control)| (crate::days_from_ce_i32(control.birth_date()), idx))
                 .collect();
             crate::sorting::sort_days_usize(&mut global);
             index.strata.push(global);
@@ -92,7 +92,7 @@ impl<'a> CandidateIndex<'a> {
                     }
                 };
             }
-            let entry = (control.birth_date().num_days_from_ce(), idx);
+            let entry = (crate::days_from_ce_i32(control.birth_date()), idx);
             if let Some(&stratum) = index.by_strata.get(key.as_slice()) {
                 index.strata[stratum].push(entry);
             } else {
@@ -110,7 +110,7 @@ impl<'a> CandidateIndex<'a> {
     #[must_use]
     pub(crate) fn candidate_indices(
         &self,
-        birth_date: NaiveDate,
+        birth_date: Day,
         window_days: i64,
         case_strata_values: Option<&[Option<&str>]>,
     ) -> Vec<usize> {
@@ -147,10 +147,10 @@ impl<'a> CandidateIndex<'a> {
     pub(crate) fn window(
         &self,
         stratum: usize,
-        birth_date: NaiveDate,
+        birth_date: Day,
         window_days: i64,
     ) -> Option<std::ops::Range<usize>> {
-        let center = birth_date.num_days_from_ce();
+        let center = crate::days_from_ce_i32(birth_date);
         let window = i32::try_from(window_days).ok()?;
         let lower = center.saturating_sub(window);
         let upper = center.saturating_add(window);
@@ -212,10 +212,11 @@ fn upper_bound(entries: &[(i32, usize)], target: i32) -> usize {
 mod tests {
     use super::*;
     use crate::date;
+    use crate::test_utils::code;
     use crate::types::BaseRecord;
 
-    fn control(id: &str, birth_date: NaiveDate, municipality: Option<&str>) -> BaseRecord {
-        let mut row = BaseRecord::new(id, birth_date);
+    fn control(id: &str, birth_date: Day, municipality: Option<&str>) -> BaseRecord {
+        let mut row = BaseRecord::new(code(id), birth_date);
         if let Some(value) = municipality {
             row.strata
                 .insert("municipality".to_string(), value.to_string());
@@ -287,10 +288,10 @@ mod tests {
     #[test]
     fn a_value_equal_to_another_in_text_only_matches_that_stratum() {
         let required = vec!["a".to_string(), "b".to_string()];
-        let mut first = BaseRecord::new("x", date(2010, 1, 1));
+        let mut first = BaseRecord::new(code("x"), date(2010, 1, 1));
         first.strata.insert("a".to_string(), "1".to_string());
         first.strata.insert("b".to_string(), "2".to_string());
-        let mut second = BaseRecord::new("y", date(2010, 1, 1));
+        let mut second = BaseRecord::new(code("y"), date(2010, 1, 1));
         second.strata.insert("a".to_string(), "2".to_string());
         second.strata.insert("b".to_string(), "1".to_string());
         let controls = vec![first, second];
@@ -312,8 +313,8 @@ mod tests {
     #[test]
     fn more_required_keys_than_the_inline_key_holds() {
         let required: Vec<String> = (0..INLINE_KEYS + 3).map(|i| format!("k{i}")).collect();
-        let mut near = BaseRecord::new("near", date(2010, 1, 1));
-        let mut far = BaseRecord::new("far", date(2010, 1, 1));
+        let mut near = BaseRecord::new(code("near"), date(2010, 1, 1));
+        let mut far = BaseRecord::new(code("far"), date(2010, 1, 1));
         for (i, key) in required.iter().enumerate() {
             near.strata.insert(key.clone(), format!("v{i}"));
             far.strata.insert(

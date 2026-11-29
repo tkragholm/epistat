@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 #[non_exhaustive]
 pub struct SubclassedUnits {
     /// The id of each unit.
-    pub ids: Vec<String>,
+    pub ids: Vec<u32>,
     /// Number of cases. The units before this position are cases.
     pub case_count: usize,
     /// Subclass of each unit, `None` for a unit that is dropped.
@@ -76,8 +76,8 @@ impl SubclassedUnits {
     ///
     /// When `position` is not below [`len`](Self::len).
     #[must_use]
-    pub fn id(&self, position: usize) -> &str {
-        &self.ids[position]
+    pub fn id(&self, position: usize) -> u32 {
+        self.ids[position]
     }
 
     /// Whether the unit at `position` is a case.
@@ -93,22 +93,22 @@ impl SubclassedUnits {
     }
 
     /// The kept units with their subclass, in position order.
-    pub fn assignments(&self) -> impl Iterator<Item = (&str, usize)> + '_ {
+    pub fn assignments(&self) -> impl Iterator<Item = (u32, usize)> + '_ {
         self.ids
             .iter()
             .zip(&self.subclass)
-            .filter_map(|(id, subclass)| subclass.map(|subclass| (id.as_str(), subclass)))
+            .filter_map(|(id, subclass)| subclass.map(|subclass| (*id, subclass)))
     }
 
     /// Ids of the units that fit no subclass, cases first, each group in the
     /// order given.
     #[must_use]
-    pub fn dropped_ids(&self) -> Vec<&str> {
+    pub fn dropped_ids(&self) -> Vec<u32> {
         self.ids
             .iter()
             .zip(&self.subclass)
             .filter(|(_, subclass)| subclass.is_none())
-            .map(|(id, _)| id.as_str())
+            .map(|(&id, _)| id)
             .collect()
     }
 
@@ -161,12 +161,12 @@ pub(crate) const fn has_subclass_weights(estimand: Estimand) -> bool {
     matches!(estimand, Estimand::Att | Estimand::Atc | Estimand::Ate)
 }
 
-/// Ids of the cases and then the controls.
-pub(super) fn unit_ids<R: MatchingRecord>(anchors: &[R], candidates: &[R]) -> Vec<String> {
+/// Codes of the cases and then the controls.
+pub(super) fn unit_ids<R: MatchingRecord>(anchors: &[R], candidates: &[R]) -> Vec<u32> {
     anchors
         .par_iter()
         .chain(candidates.par_iter())
-        .map(|row| row.id().to_string())
+        .map(MatchingRecord::id)
         .collect()
 }
 
@@ -218,7 +218,7 @@ pub fn exact_match_subclasses<R: MatchingRecord, V: AsRef<str>>(
     let (numbers, count) =
         stratum_numbers(anchors, candidates, variables).map_err(|(position, variable)| {
             Error::MissingValue {
-                id: unit_at(anchors, candidates, position).id().to_string(),
+                id: unit_at(anchors, candidates, position).id(),
                 variable: variables[variable].as_ref().to_string(),
             }
         })?;
@@ -327,18 +327,18 @@ pub(super) mod reference {
 
     use super::*;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
     use std::collections::HashMap;
 
     /// The outcome as maps by id.
     #[derive(Debug, Default)]
     pub struct Maps {
-        pub assignments: HashMap<String, usize>,
-        pub dropped_ids: Vec<String>,
+        pub assignments: HashMap<u32, usize>,
+        pub dropped_ids: Vec<u32>,
         pub subclasses: Vec<SubclassSummary>,
-        pub att_weights: HashMap<String, f64>,
-        pub atc_weights: HashMap<String, f64>,
-        pub ate_weights: HashMap<String, f64>,
+        pub att_weights: HashMap<u32, f64>,
+        pub atc_weights: HashMap<u32, f64>,
+        pub ate_weights: HashMap<u32, f64>,
     }
 
     pub fn exact<R: MatchingRecord, V: AsRef<str>>(
@@ -356,7 +356,7 @@ pub(super) mod reference {
                     row.stratum(variable.as_ref())
                         .map(str::to_owned)
                         .ok_or_else(|| Error::MissingValue {
-                            id: row.id().to_string(),
+                            id: row.id(),
                             variable: variable.as_ref().to_string(),
                         })
                 })
@@ -422,22 +422,19 @@ pub(super) mod reference {
         ] {
             for (row, stratum) in rows.iter().zip(strata) {
                 let Some(subclass) = subclass_of[*stratum] else {
-                    outcome.dropped_ids.push(row.id().to_string());
+                    outcome.dropped_ids.push(row.id());
                     continue;
                 };
                 let share = outcome.subclasses[subclass]
                     .subclass_propensity
                     .expect("a kept subclass has units");
-                let id = row.id().to_string();
+                let id = row.id();
                 for (weights, estimand) in [
                     (&mut outcome.att_weights, Estimand::Att),
                     (&mut outcome.atc_weights, Estimand::Atc),
                     (&mut outcome.ate_weights, Estimand::Ate),
                 ] {
-                    weights.insert(
-                        id.clone(),
-                        subclass_weight_for_estimand(estimand, share, is_case),
-                    );
+                    weights.insert(id, subclass_weight_for_estimand(estimand, share, is_case));
                 }
                 outcome.assignments.insert(id, subclass);
             }
@@ -448,21 +445,14 @@ pub(super) mod reference {
     /// The columnar outcome holds exactly what the maps hold, bit for bit.
     pub fn assert_same(new: &SubclassedUnits, old: &Maps, context: &str) {
         assert_eq!(new.subclasses, old.subclasses, "{context}: summaries");
-        assert_eq!(
-            new.dropped_ids()
-                .into_iter()
-                .map(str::to_owned)
-                .collect::<Vec<_>>(),
-            old.dropped_ids,
-            "{context}: dropped ids"
-        );
+        assert_eq!(new.dropped_ids(), old.dropped_ids, "{context}: dropped ids");
         assert_eq!(
             new.assignments().count(),
             old.assignments.len(),
             "{context}"
         );
         for (id, subclass) in new.assignments() {
-            assert_eq!(old.assignments.get(id), Some(&subclass), "{context}: {id}");
+            assert_eq!(old.assignments.get(&id), Some(&subclass), "{context}: {id}");
         }
         for (estimand, map) in [
             (Estimand::Att, &old.att_weights),
@@ -518,6 +508,7 @@ pub(super) mod reference {
     /// Cases and controls with `sex`, `area` and `region` strata and a
     /// numeric `x` taken from few values, so that many units tie exactly.
     /// With `holes`, about 1 in 60 values is missing.
+    /// The cases are coded from 0 and the controls from `1 << 24`.
     pub fn records(
         seed: u64,
         anchors: usize,
@@ -526,12 +517,12 @@ pub(super) mod reference {
         holes: bool,
     ) -> (Vec<BaseRecord>, Vec<BaseRecord>) {
         let mut rng = Lcg(seed);
-        let mut make = |prefix: &str, count: usize, skew: u64| {
+        let mut make = |first: u32, count: usize, skew: u64| {
             (0..count)
                 .map(|i| {
                     let mut record = BaseRecord::new(
-                        format!("{prefix}{i}"),
-                        NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid test date"),
+                        first + u32::try_from(i).expect("a small count"),
+                        Day::from_civil(2010, 1, 1).expect("valid test date"),
                     );
                     let missing = |rng: &mut Lcg| holes && rng.below(60) == 0;
                     if !missing(&mut rng) {
@@ -559,8 +550,8 @@ pub(super) mod reference {
                 })
                 .collect::<Vec<_>>()
         };
-        let a = make("a", anchors, 0);
-        let c = make("c", candidates, 1);
+        let a = make(0, anchors, 0);
+        let c = make(1 << 24, candidates, 1);
         (a, c)
     }
 }
@@ -568,28 +559,27 @@ pub(super) mod reference {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::code;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
     use std::collections::HashMap;
 
     fn record(id: &str, sex: &str, area: &str) -> BaseRecord {
         let mut record = BaseRecord::new(
-            id,
-            NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid test date"),
+            code(id),
+            Day::from_civil(2010, 1, 1).expect("valid test date"),
         );
         record.strata.insert("sex".into(), sex.into());
         record.strata.insert("area".into(), area.into());
         record
     }
 
-    fn map(out: &SubclassedUnits) -> HashMap<String, usize> {
-        out.assignments()
-            .map(|(id, subclass)| (id.to_owned(), subclass))
-            .collect()
+    fn map(out: &SubclassedUnits) -> HashMap<u32, usize> {
+        out.assignments().collect()
     }
 
     fn weight(out: &SubclassedUnits, estimand: Estimand, id: &str) -> f64 {
-        let position = out.ids.iter().position(|x| x == id).expect("unit");
+        let position = out.ids.iter().position(|&x| x == code(id)).expect("unit");
         out.weight(estimand, position).expect("kept unit")
     }
 
@@ -637,7 +627,7 @@ mod tests {
         assert_eq!(
             error,
             Error::MissingValue {
-                id: "a10".into(),
+                id: 10,
                 variable: "sex".into()
             }
         );
@@ -670,10 +660,10 @@ mod tests {
         ];
         let out = exact_match_subclasses(&anchors, &candidates, &["sex", "area"]).unwrap();
         assert_eq!(out.dropped_ids().len(), 0);
-        assert_eq!(map(&out)["a1"], 0);
-        assert_eq!(map(&out)["a2"], 1);
-        assert_eq!(map(&out)["a4"], 2);
-        assert_eq!(map(&out)["c5"], 2);
+        assert_eq!(map(&out)[&code("a1")], 0);
+        assert_eq!(map(&out)[&code("a2")], 1);
+        assert_eq!(map(&out)[&code("a4")], 2);
+        assert_eq!(map(&out)[&code("c5")], 2);
         assert!((weight(&out, Estimand::Att, "a1") - 1.0).abs() < 1e-12);
         assert!((weight(&out, Estimand::Att, "c1") - 2.0).abs() < 1e-12);
         assert!((weight(&out, Estimand::Att, "c3") - 1.0 / 3.0).abs() < 1e-12);
@@ -688,7 +678,7 @@ mod tests {
         let anchors = vec![record("a1", "f", "n"), record("a2", "m", "s")];
         let candidates = vec![record("c1", "f", "n"), record("c2", "f", "s")];
         let out = exact_match_subclasses(&anchors, &candidates, &["sex", "area"]).unwrap();
-        assert_eq!(out.dropped_ids(), vec!["a2", "c2"]);
+        assert_eq!(out.dropped_ids(), vec![code("a2"), code("c2")]);
         assert_eq!(out.retained_units(), 2);
         assert_eq!(out.weight(Estimand::Att, 1), None);
     }
@@ -708,7 +698,7 @@ mod tests {
         assert_eq!(
             exact_match_subclasses(&anchors, &candidates, &["age"]).unwrap_err(),
             Error::MissingValue {
-                id: "a1".into(),
+                id: code("a1"),
                 variable: "age".into()
             }
         );

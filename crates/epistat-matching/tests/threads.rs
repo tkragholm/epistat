@@ -14,12 +14,14 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 mod common;
 
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
-use chrono::NaiveDate;
 use common::{Level, cohort, door_cohort, records, two_pass, two_pass_options};
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::risk_set::{self, PassSeeds};
@@ -98,22 +100,22 @@ impl Digest {
 
     /// The weights of one group, in the order of the ids, as the set gives
     /// them.
-    fn weight_group<'a>(&mut self, values: impl Iterator<Item = (&'a str, f64)>) {
+    fn weight_group(&mut self, values: impl Iterator<Item = (u32, f64)>) {
         let entries: Vec<_> = values.collect();
         self.int(entries.len());
         for (key, value) in entries {
-            self.text(key);
+            self.int(key as usize);
             self.float(value);
         }
     }
 
     /// Folds the values of a column by id, sorted by id.
-    fn columns(&mut self, ids: &[String], values: &[f64]) {
+    fn columns(&mut self, ids: &[u32], values: &[f64]) {
         let mut entries: Vec<_> = ids.iter().zip(values).collect();
         entries.sort_by(|a, b| a.0.cmp(b.0));
         self.int(entries.len());
         for (key, value) in entries {
-            self.text(key);
+            self.int(*key as usize);
             self.float(*value);
         }
     }
@@ -162,8 +164,11 @@ impl Digest {
     }
 }
 
-fn date(offset: i64) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2005, 1, 1).unwrap() + chrono::TimeDelta::days(offset)
+fn date(offset: i64) -> Day {
+    Day::from_civil(2005, 1, 1)
+        .unwrap()
+        .checked_add_days(offset)
+        .expect("a day in range")
 }
 
 /// Anchors and candidates with strata, a numeric and a categorical covariate
@@ -186,7 +191,7 @@ fn balance_inputs(
         };
         let missing_income = rng.below(40) == 0;
         let mut record = BalanceRecord::builder(
-            format!("{prefix}{i:06}"),
+            codes::numbered(prefix.as_bytes()[0], i),
             date(i64::try_from(rng.below(900)).unwrap()),
         )
         .numeric("age", age)
@@ -302,9 +307,7 @@ fn transition_matching() {
         for (idx, rec) in recs.iter_mut().enumerate() {
             if idx % 3 == 0 {
                 let months = 12 + u32::try_from(idx % 49).expect("small");
-                rec.entry_date = rec
-                    .birth_date
-                    .checked_add_months(chrono::Months::new(months));
+                rec.entry_date = rec.birth_date.checked_add_months(i64::from(months));
             }
         }
         assert!(recs.iter().any(|rec| rec.entry_date.is_some()));
@@ -410,7 +413,7 @@ fn exposure_density_sampling() {
 fn sequential_trials() {
     let people = cohort(4_000, 90, 12, 31);
     let rows = records(&people, Level::Municipality, true, false);
-    let start = NaiveDate::from_ymd_opt(2006, 1, 1).expect("valid date");
+    let start = Day::from_civil(2006, 1, 1).expect("valid date");
     // Eight periods of 180 days. A person starts treatment at a period set by
     // the position in the cohort, stops again after two or three periods for
     // some, and is eligible while never treated.
@@ -422,7 +425,9 @@ fn sequential_trials() {
             let length = 2 + i % 2;
             let mut periods = Vec::new();
             for p in 0..8_usize {
-                let date = start + chrono::Days::new(180 * p as u64);
+                let date = start
+                    .checked_add_days(i64::try_from(180 * p as u64).expect("a day count"))
+                    .expect("a day in range");
                 let gone = row.record.birth_date > date
                     || row.record.death_date.is_some_and(|d| d <= date)
                     || row.record.emigration_date.is_some_and(|d| d <= date)
@@ -497,7 +502,7 @@ fn run_with_balance_and_balance_reports() {
     let mut supplemental = SupplementalBalanceCovariates::default();
     for (i, r) in cases.iter().enumerate() {
         supplemental.cases.insert(
-            r.core.id.clone(),
+            r.core.id,
             HashMap::from([(
                 "score".to_string(),
                 CovariateValue::Numeric(i as f64 % 17.0),
@@ -506,7 +511,7 @@ fn run_with_balance_and_balance_reports() {
     }
     for (i, r) in controls.iter().enumerate() {
         supplemental.controls.insert(
-            r.core.id.clone(),
+            r.core.id,
             HashMap::from([
                 (
                     "score".to_string(),
@@ -607,7 +612,7 @@ fn transition_run_with_balance() {
     let balance: Vec<BalanceRecord> = people
         .iter()
         .map(|p| {
-            BalanceRecord::builder(p.id.clone(), p.birth)
+            BalanceRecord::builder(p.code, p.birth)
                 .numeric("parent_year", p.parent_year)
                 .categorical("municipality", Some(p.municipality.clone()))
                 .build()
@@ -930,7 +935,7 @@ fn mahalanobis_preparation_and_matching() {
                 let mut vectors: Vec<_> = vector_map.iter().collect();
                 vectors.sort_by(|a, b| a.0.cmp(b.0));
                 for (id, vector) in vectors {
-                    d.text(id);
+                    d.int(*id as usize);
                     for v in vector {
                         d.float(*v);
                     }
@@ -981,7 +986,7 @@ fn euclidean_preparation_and_matching() {
             let mut vectors: Vec<_> = vector_map.iter().collect();
             vectors.sort_by(|a, b| a.0.cmp(b.0));
             for (id, vector) in vectors {
-                d.text(id);
+                d.int(*id as usize);
                 for v in vector {
                     d.float(*v);
                 }
@@ -1022,12 +1027,12 @@ fn subclassification() {
         None,
     )
     .unwrap();
-    let scores: HashMap<String, f64> = prepared
+    let scores: HashMap<u32, f64> = prepared
         .estimate
         .ids
         .iter()
         .zip(&prepared.estimate.probabilities)
-        .map(|(k, v)| (k.clone(), *v))
+        .map(|(k, v)| (*k, *v))
         .collect();
     assert_same_on_pools(&POOLS, || {
         let mut d = Digest::default();
@@ -1069,7 +1074,7 @@ fn reconstructed_pairs() {
             person_id: p.id.clone(),
             index_date: p
                 .first_date
-                .unwrap_or(p.birth + chrono::TimeDelta::days(900)),
+                .unwrap_or(p.birth.checked_add_days(900).expect("a day in range")),
             exposed: p.exposed,
             sex: if i % 50 == 0 {
                 None
@@ -1120,14 +1125,14 @@ fn nearest_matching_in_every_order() {
     use rapidhash::RapidHashMap;
     let (mut anchors, mut candidates) = base_pair(300, 1_200, 21);
     let mut rng = common::Lcg::new(77);
-    let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
-    let mut vectors: RapidHashMap<String, Vec<f64>> = RapidHashMap::default();
+    let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
+    let mut vectors: RapidHashMap<u32, Vec<f64>> = RapidHashMap::default();
     for record in anchors.iter_mut().chain(candidates.iter_mut()) {
         // Scores on a grid, so that many candidates share a distance.
         let score = rng.below(400) as f64 / 400.0;
-        scores.insert(record.id.clone(), score);
+        scores.insert(record.id, score);
         vectors.insert(
-            record.id.clone(),
+            record.id,
             vec![
                 score + rng.below(100) as f64 / 500.0,
                 rng.below(1000) as f64 / 100.0,
@@ -1328,8 +1333,8 @@ fn nearest_matching_on_a_distance_matrix() {
         }
     }
     let matrix = PairDistanceMatrix::new(
-        anchors.iter().map(|r| r.core.id.clone()).collect(),
-        candidates.iter().map(|r| r.core.id.clone()).collect(),
+        anchors.iter().map(|r| r.core.id).collect(),
+        candidates.iter().map(|r| r.core.id).collect(),
         values,
     )
     .unwrap();
@@ -1375,16 +1380,16 @@ fn generalised_full_matching() {
     let anchor_line: Vec<bool> = line.iter().map(|x| next() < 0.2 + 0.3 * x).collect();
     let anchor_plane: Vec<bool> = (0..12_000).map(|_| next() < 0.3).collect();
 
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+    let birth = Day::from_civil(2000, 1, 1).unwrap();
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
-    let mut coordinates: HashMap<String, Vec<f64>> = HashMap::new();
+    let mut coordinates: HashMap<u32, Vec<f64>> = HashMap::new();
     for row in 0..3_000_usize {
-        let mut record = BaseRecord::new(format!("r{row}"), birth);
+        let mut record = BaseRecord::new(codes::numbered(b'r', row), birth);
         record
             .strata
             .insert("sex".into(), ["f", "m"][row % 2].into());
-        coordinates.insert(record.id().to_string(), vec![next(), next()]);
+        coordinates.insert(record.id(), vec![next(), next()]);
         if next() < 0.35 {
             anchors.push(record);
         } else {
@@ -1424,7 +1429,7 @@ fn generalised_full_matching() {
             let out = quick_match_subclasses(
                 &anchors,
                 &candidates,
-                |record: &BaseRecord| coordinates.get(record.id()).map(Vec::as_slice),
+                |record: &BaseRecord| coordinates.get(&record.id()).map(Vec::as_slice),
                 2,
                 &["sex"],
                 &QuickMatchOptions {
@@ -1461,14 +1466,14 @@ fn optimal_and_full_matching() {
     let birth = date(0);
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
-    let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
+    let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
     for (rows, prefix, count, shift) in [
         (&mut anchors, "a", 400, 0.2),
         (&mut candidates, "c", 1_200, 0.0),
     ] {
         for index in 0..count {
-            let id = format!("{prefix}{index}");
-            let mut record = BaseRecord::new(id.clone(), birth);
+            let id = codes::numbered(prefix.as_bytes()[0], index);
+            let mut record = BaseRecord::new(id, birth);
             record
                 .strata
                 .insert("g".to_string(), (draw() * 8.0).floor().to_string());
@@ -1526,14 +1531,14 @@ fn fine_balance_matching() {
     let birth = date(0);
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
-    let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
+    let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
     for (rows, prefix, count, shift) in [
         (&mut anchors, "a", 300, 0.2),
         (&mut candidates, "c", 1_000, 0.0),
     ] {
         for index in 0..count {
-            let id = format!("{prefix}{index}");
-            let mut record = BaseRecord::new(id.clone(), birth);
+            let id = codes::numbered(prefix.as_bytes()[0], index);
+            let mut record = BaseRecord::new(id, birth);
             let coarse = (draw() * 3.0).floor();
             let fine = coarse * 2.0 + (draw() * 2.0).floor();
             record

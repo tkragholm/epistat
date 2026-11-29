@@ -66,7 +66,7 @@ mod run;
 
 use std::collections::BTreeMap;
 
-use epistat_core::Extensible;
+use epistat_core::{Extensible, Seed};
 use serde::{Deserialize, Serialize};
 
 pub use crate::matching::{BalanceMode, FineBalance};
@@ -201,7 +201,7 @@ pub struct Options {
     pub discard: Option<Discard>,
     /// The seed of the draws: required when something draws at random
     /// ([`Method::draws`]) and refused otherwise.
-    pub seed: Option<u64>,
+    pub seed: Option<Seed>,
     #[doc(hidden)]
     #[serde(skip)]
     pub _extensible: Extensible,
@@ -1137,12 +1137,12 @@ impl Options {
     /// configuration when it reads it.
     ///
     /// ```
-    /// use epistat_core::Estimand;
+    /// use epistat_core::{Estimand, Seed};
     /// use epistat_matching::treatment::{Method, Nearest, Options, Order};
     ///
     /// assert!(Options::default().check().is_ok());
     /// // Nearest neighbour matching in the data order draws nothing.
-    /// let seeded = Options { seed: Some(7), ..Options::default() };
+    /// let seeded = Options { seed: Some(Seed(7)), ..Options::default() };
     /// assert!(seeded.check().is_err());
     /// // A random order needs the seed.
     /// let random = Options {
@@ -1150,7 +1150,7 @@ impl Options {
     ///     ..Options::default()
     /// };
     /// assert!(random.check().is_err());
-    /// assert!(Options { seed: Some(7), ..random }.check().is_ok());
+    /// assert!(Options { seed: Some(Seed(7)), ..random }.check().is_ok());
     /// // Pairs have no weights for the ATE.
     /// assert!(Options { estimand: Estimand::Ate, ..Options::default() }.check().is_err());
     /// ```
@@ -1268,8 +1268,8 @@ impl Options {
     /// matrix is filled in from the data by the run.
     pub(crate) fn spec_distance(
         &self,
-        scores: BTreeMap<String, f64>,
-        sampling: Option<&BTreeMap<String, f64>>,
+        scores: BTreeMap<u32, f64>,
+        sampling: Option<&BTreeMap<u32, f64>>,
     ) -> DistanceSpec {
         match &self.distance {
             Distance::Propensity(propensity) if self.reestimate() => {
@@ -1301,7 +1301,7 @@ impl Options {
     pub(crate) fn propensity_spec(
         &self,
         propensity: Propensity,
-        sampling: Option<&BTreeMap<String, f64>>,
+        sampling: Option<&BTreeMap<u32, f64>>,
     ) -> DistanceSpec {
         DistanceSpec::Propensity {
             covariates: self.covariates_spec(),
@@ -1754,7 +1754,7 @@ impl Options {
         let mut spec = MatchSpec {
             estimand: self.estimand,
             // The seed of a method that draws nothing is never read.
-            seed: Some(self.seed.unwrap_or(0)),
+            seed: Some(self.seed.map_or(0, Seed::value)),
             ..MatchSpec::default()
         };
         for constraint in &self.constraints {

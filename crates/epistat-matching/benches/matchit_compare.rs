@@ -34,7 +34,7 @@
 
 #[path = "../tests/common/trial_panel.rs"]
 mod trial_panel;
-use chrono::{Days, NaiveDate};
+use epistat_core::Day;
 use epistat_core::{Bootstrap, Seed};
 use epistat_matching::CbpsConfig;
 use epistat_matching::abadie_imbens::{AbadieImbensData, AbadieImbensSpec, abadie_imbens};
@@ -237,12 +237,12 @@ fn read_cohort(path: &std::path::Path) -> Vec<Row> {
     rows
 }
 
-fn origin() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date")
+fn origin() -> Day {
+    Day::from_civil(2000, 1, 1).expect("valid date")
 }
 
 fn record(row: &Row) -> BalanceRecord {
-    let mut r = BalanceRecord::new(row.id.to_string(), origin());
+    let mut r = BalanceRecord::new(row_code(row.id), origin());
     for (name, value) in COVARIATES.iter().zip(row.x) {
         r.covariates
             .insert((*name).to_string(), CovariateValue::Numeric(value));
@@ -293,7 +293,13 @@ fn columns(rows: &[Row], x: Option<&[[f64; 5]]>, dates: bool) -> Cohort {
         builder = builder.stratum(key, rows.iter().map(|row| Some(stratum_value(row, key))));
     }
     if dates {
-        let day = |d: Option<u32>| d.map(|d| origin() + Days::new(u64::from(d)));
+        let day = |d: Option<u32>| {
+            d.map(|d| {
+                origin()
+                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
+                    .expect("a day in range")
+            })
+        };
         builder = builder
             .death_date(rows.iter().map(|row| day(row.t_death)).collect())
             .event_date(rows.iter().map(|row| day(row.t_case)).collect());
@@ -609,11 +615,36 @@ fn write_lines(path: &std::path::Path, header: &str, lines: &[(u64, u64)]) {
     }
 }
 
-fn id_number(id: &str) -> u64 {
-    id.parse().expect("numeric id")
+/// The code of the id `n.to_string()`: the digits plus one in base 11, padded
+/// with zeros to nine places, so that codes order as the decimal texts do.
+fn row_code(n: u64) -> u32 {
+    let digits = n.to_string();
+    let mut code = 0_u32;
+    for place in 0..9 {
+        let digit = digits
+            .as_bytes()
+            .get(place)
+            .map_or(0, |&b| u32::from(b - b'0') + 1);
+        code = code * 11 + digit;
+    }
+    code
 }
 
-fn subclass_lines<'a>(rows: impl Iterator<Item = (&'a str, usize)>) -> Vec<(u64, u64)> {
+/// The number whose id [`row_code`] coded.
+fn id_number(code: u32) -> u64 {
+    let mut places = [0_u32; 9];
+    let mut rest = code;
+    for place in (0..9).rev() {
+        places[place] = rest % 11;
+        rest /= 11;
+    }
+    places
+        .iter()
+        .take_while(|&&digit| digit > 0)
+        .fold(0, |n, &digit| n * 10 + u64::from(digit - 1))
+}
+
+fn subclass_lines(rows: impl Iterator<Item = (u32, usize)>) -> Vec<(u64, u64)> {
     let mut v: Vec<(u64, u64)> = rows.map(|(k, v)| (id_number(k), v as u64)).collect();
     v.sort_unstable();
     v
@@ -625,12 +656,7 @@ fn output_lines(out: &SpecOutput) -> (usize, Vec<(u64, u64)>, &'static str) {
             let mut lines: Vec<(u64, u64)> = outcome
                 .pairs
                 .iter()
-                .map(|p| {
-                    (
-                        id_number(p.case_id.as_str()),
-                        id_number(p.control_id.as_str()),
-                    )
-                })
+                .map(|p| (id_number(p.case_id), id_number(p.control_id)))
                 .collect();
             lines.sort_unstable();
             (outcome.matched_cases, lines, "anchor,control")
@@ -723,8 +749,16 @@ fn cohort_of(rows: &[Row]) -> Vec<RoleTransitionRecord<BalanceRecord>> {
     rows.iter()
         .map(|row| {
             let mut r = record(row);
-            r.core.death_date = row.t_death.map(|d| origin() + Days::new(u64::from(d)));
-            let when = row.t_case.map(|d| origin() + Days::new(u64::from(d)));
+            r.core.death_date = row.t_death.map(|d| {
+                origin()
+                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
+                    .expect("a day in range")
+            });
+            let when = row.t_case.map(|d| {
+                origin()
+                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
+                    .expect("a day in range")
+            });
             RoleTransitionRecord::from_record(r, when)
         })
         .collect()
@@ -793,7 +827,11 @@ fn trial_panel<R>(
             let periods = (0..TRIAL_PERIODS)
                 .map(|k| PanelPeriod {
                     period: i64::try_from(k).expect("small"),
-                    date: origin() + Days::new(TRIAL_SPACING * (k as u64 + 1)),
+                    date: origin()
+                        .checked_add_days(
+                            i64::try_from(TRIAL_SPACING * (k as u64 + 1)).expect("a day count"),
+                        )
+                        .expect("a day in range"),
                     eligible: !row.treat || k <= start,
                     treatment: Some(row.treat && k >= start),
                     event: event_period == Some(k),
@@ -808,7 +846,11 @@ fn run_trials(rows: Vec<Row>, reps: usize) -> Timed {
     if owned_records() {
         let panel = trial_panel(&rows, |_, row| {
             let mut r = record(row);
-            r.core.death_date = row.t_death.map(|d| origin() + Days::new(u64::from(d)));
+            r.core.death_date = row.t_death.map(|d| {
+                origin()
+                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
+                    .expect("a day in range")
+            });
             r
         });
         drop(rows);
@@ -852,7 +894,7 @@ fn units_of<R: MatchingRecord>(input: &Inputs<R>) -> Units {
         .anchors
         .iter()
         .chain(&input.candidates)
-        .map(|r| r.id().to_owned())
+        .map(epistat_matching::MatchingRecord::id)
         .collect();
     let anchor = (0..input.anchors.len() + input.candidates.len())
         .map(|i| i < input.anchors.len())
@@ -862,7 +904,7 @@ fn units_of<R: MatchingRecord>(input: &Inputs<R>) -> Units {
 
 fn unit_data_of<R: MatchingRecord>(input: &Inputs<R>, y: &[f64]) -> UnitData {
     let all = || input.anchors.iter().chain(&input.candidates);
-    let ids: Vec<String> = all().map(|r| r.id().to_owned()).collect();
+    let ids: Vec<u32> = all().map(epistat_matching::MatchingRecord::id).collect();
     let treated: Vec<bool> = (0..ids.len()).map(|i| i < input.anchors.len()).collect();
     let outcome: Vec<f64> = all()
         .map(|r| y[usize::try_from(id_number(r.id())).expect("id") - 1])

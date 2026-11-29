@@ -35,10 +35,10 @@ pub struct BalanceWeights {
     pub matching: UnitWeightSet,
     /// Sampling weight of each unit by identifier. A unit without one has
     /// weight one. `None` when there are no sampling weights.
-    pub sampling: Option<HashMap<String, f64>>,
+    pub sampling: Option<HashMap<u32, f64>>,
     /// Identifiers of units discarded before matching, which the sample size
     /// table counts apart from the unmatched ones.
-    pub discarded: HashSet<String>,
+    pub discarded: HashSet<u32>,
     /// Matched pairs, for the pair distances. Empty when the method does not
     /// pair units.
     pub pairs: Vec<MatchedPair>,
@@ -61,12 +61,7 @@ impl BalanceWeights {
     /// matching equal those before.
     #[must_use]
     pub fn unmatched<R: MatchingRecord>(cases: &[R], controls: &[R], estimand: Estimand) -> Self {
-        let ones = |records: &[R]| {
-            records
-                .iter()
-                .map(|record| (record.id().to_owned(), 1.0))
-                .collect()
-        };
+        let ones = |records: &[R]| records.iter().map(|record| (record.id(), 1.0)).collect();
         Self::new(
             estimand,
             UnitWeightSet {
@@ -108,7 +103,7 @@ impl BalanceWeights {
     pub fn from_unit_weights<R: MatchingRecord>(
         cases: &[R],
         controls: &[R],
-        weights: &HashMap<String, f64>,
+        weights: &HashMap<u32, f64>,
         estimand: Estimand,
     ) -> Self {
         let pick = |records: &[R]| {
@@ -116,8 +111,8 @@ impl BalanceWeights {
                 .iter()
                 .filter_map(|record| {
                     weights
-                        .get(record.id())
-                        .map(|weight| (record.id().to_owned(), *weight))
+                        .get(&record.id())
+                        .map(|weight| (record.id(), *weight))
                 })
                 .collect()
         };
@@ -132,14 +127,14 @@ impl BalanceWeights {
 
     /// Add sampling weights.
     #[must_use]
-    pub fn with_sampling_weights(mut self, sampling: HashMap<String, f64>) -> Self {
+    pub fn with_sampling_weights(mut self, sampling: HashMap<u32, f64>) -> Self {
         self.sampling = Some(sampling);
         self
     }
 
     /// Record the units discarded before matching.
     #[must_use]
-    pub fn with_discarded(mut self, discarded: impl IntoIterator<Item = String>) -> Self {
+    pub fn with_discarded(mut self, discarded: impl IntoIterator<Item = u32>) -> Self {
         self.discarded = discarded.into_iter().collect();
         self
     }
@@ -159,21 +154,21 @@ impl BalanceWeights {
     /// of the unit whose identifier sorts first when there are several.
     pub fn validate(&self) -> Result<(), Error> {
         crate::types::matched_estimand(self.estimand, "the balance statistics")?;
-        let mut checks: Vec<(&String, f64)> = Vec::new();
+        let mut checks: Vec<(&u32, f64)> = Vec::new();
         for group in [&self.matching.case, &self.matching.control] {
             checks.extend(group.iter().map(|(id, weight)| (id, *weight)));
         }
         if let Some(sampling) = &self.sampling {
             checks.extend(sampling.iter().map(|(id, weight)| (id, *weight)));
         }
-        let mut bad: Vec<(&String, f64)> = checks
+        let mut bad: Vec<(&u32, f64)> = checks
             .into_iter()
             .filter(|(_, weight)| !weight.is_finite() || *weight < 0.0)
             .collect();
         bad.sort_by(|left, right| left.0.cmp(right.0));
         match bad.first() {
             Some((id, weight)) => Err(Error::InvalidWeight {
-                id: (*id).clone(),
+                id: **id,
                 weight: *weight,
             }),
             None => Ok(()),

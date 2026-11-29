@@ -24,10 +24,13 @@
 //! `ccwc_keeps_people_who_leave_on_the_failure_day` checks that the
 //! unshifted data does give a different set.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
-use chrono::{Days, NaiveDate};
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::{
@@ -92,16 +95,23 @@ fn reference() -> Reference {
 
 type Rec = RoleTransitionRecord<BaseRecord>;
 
-fn day(days: i64) -> NaiveDate {
-    NaiveDate::from_ymd_opt(1970, 1, 1)
+fn day(days: i64) -> Day {
+    Day::from_civil(1970, 1, 1)
         .expect("valid date")
-        .checked_add_days(Days::new(u64::try_from(days).expect("after 1970")))
+        .checked_add_days(
+            i64::try_from(u64::try_from(days).expect("after 1970")).expect("a day count"),
+        )
         .expect("in range")
 }
 
 /// Row numbers are the 1-based rows of the R data frame; the id is `p` and
 /// the row number.
-fn id(row: usize) -> String {
+fn id(row: usize) -> u32 {
+    code(&label(row))
+}
+
+/// The id of the person at `row`, as the results are compared by.
+fn label(row: usize) -> String {
     format!("p{row:03}")
 }
 
@@ -136,12 +146,12 @@ fn records_with_entry(people: &People) -> Vec<Rec> {
 /// or before the case's index date. Leaving through death, emigration or an
 /// event is handled by the engine's own rules.
 struct EntryPolicy {
-    entry: HashMap<String, NaiveDate>,
+    entry: HashMap<u32, Day>,
 }
 
 impl RiskSetPolicy<Rec> for EntryPolicy {
-    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: NaiveDate) -> bool {
-        self.entry[control.id()] <= case_event_date
+    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: Day) -> bool {
+        self.entry[&control.id()] <= case_event_date
             && DefaultRiskSetPolicy.is_control_at_risk(case, control, case_event_date)
     }
 }
@@ -151,25 +161,28 @@ impl RiskSetPolicy<Rec> for EntryPolicy {
 /// alive and resident checks are calendar checks, so this policy carries every
 /// condition.
 struct AgePolicy {
-    entry: HashMap<String, NaiveDate>,
-    risk_end: HashMap<String, NaiveDate>,
+    entry: HashMap<u32, Day>,
+    risk_end: HashMap<u32, Day>,
 }
 
 impl RiskSetPolicy<Rec> for AgePolicy {
-    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: NaiveDate) -> bool {
+    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: Day) -> bool {
         let age = case_event_date - case.birth_date();
-        let at = control.birth_date() + age;
-        self.entry[control.id()] <= at && at < self.risk_end[control.id()]
+        let at = control
+            .birth_date()
+            .checked_add_days(age)
+            .expect("a day in range");
+        self.entry[&control.id()] <= at && at < self.risk_end[&control.id()]
     }
 }
 
-fn entry_map(people: &People) -> HashMap<String, NaiveDate> {
+fn entry_map(people: &People) -> HashMap<u32, Day> {
     (0..people.sex.len())
         .map(|i| (id(i + 1), day(people.entry[i])))
         .collect()
 }
 
-fn risk_end_map(people: &People) -> HashMap<String, NaiveDate> {
+fn risk_end_map(people: &People) -> HashMap<u32, Day> {
     (0..people.sex.len())
         .map(|i| {
             let end = [
@@ -204,9 +217,9 @@ fn age_limit(reference: &Reference) -> AgeLimitYears {
 fn by_case(outcome: &MatchOutcome) -> BTreeMap<String, Vec<String>> {
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for pair in &outcome.pairs {
-        map.entry(pair.case_id.clone())
+        map.entry(codes::label(pair.case_id))
             .or_default()
-            .push(pair.control_id.clone());
+            .push(codes::label(pair.control_id));
     }
     map
 }
@@ -289,7 +302,7 @@ fn expected_sets(scale: &Scale) -> BTreeMap<String, BTreeSet<String>> {
         .iter()
         .zip(&scale.risk_set)
         .filter(|(_, set)| !set.is_empty())
-        .map(|(case, set)| (id(*case), set.iter().map(|m| id(*m)).collect()))
+        .map(|(case, set)| (label(*case), set.iter().map(|m| label(*m)).collect()))
         .collect()
 }
 
@@ -418,8 +431,8 @@ fn ccwc_keeps_people_who_leave_on_the_failure_day() {
         for person in extra {
             differing += 1;
             let in_ours = got
-                .get(&id(*case))
-                .is_some_and(|set| set.contains(&id(*person)));
+                .get(&label(*case))
+                .is_some_and(|set| set.contains(&label(*person)));
             assert!(!in_ours, "{person} left on the day of case {case}");
             let leaves = reference.people.death[person - 1]
                 .into_iter()
@@ -495,7 +508,7 @@ fn shortfall_counts_follow_ccwc_for_cases_alone_at_their_time() {
     // the controls ccwc returns for the set.
     let mut per_set: BTreeMap<(String, String, i64), (usize, usize)> = BTreeMap::new();
     for (q, case) in scale.cases.iter().enumerate() {
-        let ours = got.get(&id(*case)).map_or(0, Vec::len);
+        let ours = got.get(&label(*case)).map_or(0, Vec::len);
         assert_eq!(ours, sizes[q].min(k), "controls of case {case}");
         let key = (
             p.sex[case - 1].clone(),
@@ -519,10 +532,10 @@ fn shortfall_counts_follow_ccwc_for_cases_alone_at_their_time() {
     assert_eq!(ccwc_incomplete, below + 1);
 }
 
-fn uses(outcome: &MatchOutcome) -> HashMap<&str, usize> {
-    let mut count: HashMap<&str, usize> = HashMap::new();
+fn uses(outcome: &MatchOutcome) -> HashMap<u32, usize> {
+    let mut count: HashMap<u32, usize> = HashMap::new();
     for pair in &outcome.pairs {
-        *count.entry(pair.control_id.as_str()).or_default() += 1;
+        *count.entry(pair.control_id).or_default() += 1;
     }
     count
 }
@@ -538,7 +551,7 @@ fn replacement_and_future_cases() {
     assert!(reference.calendar.k4_controls_in_several_sets > 0);
     assert!(reference.calendar.k4_future_cases_as_controls > 0);
 
-    let case_ids: BTreeSet<String> = reference.calendar.cases.iter().map(|c| id(*c)).collect();
+    let case_ids: BTreeSet<u32> = reference.calendar.cases.iter().map(|c| id(*c)).collect();
     let with = run_calendar(&reference, &recs, k, true, Some(7));
     assert!(uses(&with).values().any(|n| *n > 1));
     assert!(
@@ -593,8 +606,8 @@ fn tied_cases() {
     let mut checked = 0;
     for (q, o) in &pairs {
         if let (Some(a), Some(b)) = (
-            without.get(&id(scale.cases[*q])),
-            without.get(&id(scale.cases[*o])),
+            without.get(&label(scale.cases[*q])),
+            without.get(&label(scale.cases[*o])),
         ) {
             assert_ne!(a, b);
             checked += 1;
@@ -605,8 +618,8 @@ fn tied_cases() {
     // With replacement and the whole risk set requested, both get all of it.
     let full = by_case(&run_calendar(&reference, &recs, 10_000, true, Some(3)));
     for (q, o) in &pairs {
-        let fa: BTreeSet<_> = full[&id(scale.cases[*q])].iter().collect();
-        let fb: BTreeSet<_> = full[&id(scale.cases[*o])].iter().collect();
+        let fa: BTreeSet<_> = full[&label(scale.cases[*q])].iter().collect();
+        let fb: BTreeSet<_> = full[&label(scale.cases[*o])].iter().collect();
         assert_eq!(fa, fb);
     }
 }
@@ -697,7 +710,7 @@ fn draws_are_uniform_over_the_risk_set_in_both() {
         let outcome = run_calendar(&reference, &recs, 1, true, Some(seed));
         let got = by_case(&outcome);
         for (q, draw) in reference.draws.iter().enumerate() {
-            let chosen = &got[&id(draw.case)];
+            let chosen = &got[&label(draw.case)];
             assert_eq!(chosen.len(), 1);
             *ours[q].entry(chosen[0].clone()).or_default() += 1;
         }
@@ -713,14 +726,14 @@ fn draws_are_uniform_over_the_risk_set_in_both() {
             )]
             for key in seen.keys() {
                 assert!(
-                    draw.members.iter().any(|m| id(*m) == *key),
+                    draw.members.iter().any(|m| label(*m) == *key),
                     "drawn outside the risk set"
                 );
             }
             let counts: Vec<usize> = draw
                 .members
                 .iter()
-                .map(|m| seen.get(&id(*m)).copied().unwrap_or(0))
+                .map(|m| seen.get(&label(*m)).copied().unwrap_or(0))
                 .collect();
             (draw.case, counts)
         })

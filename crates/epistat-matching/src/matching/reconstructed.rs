@@ -1,5 +1,5 @@
 use crate::Error;
-use chrono::NaiveDate;
+use epistat_core::Day;
 use std::collections::{HashMap, HashSet};
 
 /// An episode of one person on one index date.
@@ -10,7 +10,7 @@ pub struct ReconstructedEpisode {
     /// The person.
     pub person_id: String,
     /// The index date of the episode.
-    pub index_date: NaiveDate,
+    pub index_date: Day,
     /// Whether the person is exposed on the index date.
     pub exposed: bool,
     /// The sex code, if known.
@@ -22,7 +22,7 @@ pub struct ReconstructedEpisode {
     /// The family, if known. A case and a control of one family are not matched.
     pub family_id: Option<String>,
     /// The birth date, if known.
-    pub birth_date: Option<NaiveDate>,
+    pub birth_date: Option<Day>,
 }
 
 /// The geographical level at which a pair was matched.
@@ -44,7 +44,7 @@ pub struct ReconstructedMatchedPair {
     /// The control.
     pub control_id: String,
     /// The index date shared by the two.
-    pub index_date: NaiveDate,
+    pub index_date: Day,
     /// The level at which the pair was matched.
     pub tier: ReconstructedMatchingTier,
     /// The difference in birth dates in days, when both are known.
@@ -90,7 +90,7 @@ struct CaseState<'a> {
     assigned: usize,
 }
 
-type CaseGroupIndex = HashMap<(NaiveDate, i32), HashMap<String, Vec<usize>>>;
+type CaseGroupIndex = HashMap<(Day, i32), HashMap<String, Vec<usize>>>;
 
 /// Match each unexposed episode to an exposed one on the same index date and
 /// sex, by municipality and then by region.
@@ -149,7 +149,7 @@ pub fn reconstruct_case_control_pairs(
 
 fn dedup_case_states(rows: &[ReconstructedEpisode]) -> Vec<CaseState<'_>> {
     let mut case_states = Vec::<CaseState<'_>>::new();
-    let mut seen_case_episodes = HashSet::<(&str, NaiveDate)>::new();
+    let mut seen_case_episodes = HashSet::<(&str, Day)>::new();
     for row in rows.iter().filter(|row| row.exposed) {
         let key = (row.person_id.as_str(), row.index_date);
         if seen_case_episodes.insert(key) {
@@ -333,8 +333,7 @@ fn birth_date_distance_days(
     Some(
         case_row
             .birth_date?
-            .signed_duration_since(control_row.birth_date?)
-            .num_days()
+            .days_since(control_row.birth_date?)
             .abs(),
     )
 }
@@ -350,10 +349,10 @@ mod tests {
         reconstruct_case_control_pairs,
     };
     use crate::Error;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
 
-    fn d(year: i32, month: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(year, month, day).expect("hardcoded valid date")
+    fn d(year: i64, month: i64, day: i64) -> Day {
+        Day::from_civil(year, month, day).expect("hardcoded valid date")
     }
 
     #[test]
@@ -376,7 +375,7 @@ mod tests {
     /// unknown birth date does not meet any caliper.
     #[test]
     fn a_caliper_of_zero_is_not_no_caliper() {
-        let row = |id: &str, exposed, birth: Option<NaiveDate>| ReconstructedEpisode {
+        let row = |id: &str, exposed, birth: Option<Day>| ReconstructedEpisode {
             person_id: id.to_string(),
             index_date: d(2021, 1, 1),
             exposed,

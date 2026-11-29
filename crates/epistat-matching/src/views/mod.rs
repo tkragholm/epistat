@@ -3,8 +3,9 @@
 //!
 //! A view takes the caller's columns ([`Col`]) by name, each once, and checks
 //! them when it is built. Ids and categories are any [`Label`]; the ids are
-//! coded once with `epistat_core::Codes`, so the rows are ordered by id as a
-//! sort of the labels orders them. Dates name their epoch
+//! coded once, in the text order of the labels, so the rows are ordered by
+//! id as a sort of the ids' text orders them: `"10"` before `"9"`, for
+//! integer ids as for strings. Dates name their epoch
 //! ([`DateCol::unix_days`], [`DateCol::sas_days`], [`DateCol::dates`]). Inside, a view holds the engine's
 //! columnar [`Cohort`] and the order of its ids, which the matchers read.
 //!
@@ -28,7 +29,6 @@ pub use treatment::{TreatmentData, TreatmentDataBuilder};
 use std::collections::HashSet;
 use std::fmt;
 
-use chrono::NaiveDate;
 use epistat_core::{Codes, Day};
 use serde::{Deserialize, Serialize};
 
@@ -131,7 +131,9 @@ impl Columns {
     fn id(&self, row: usize) -> String {
         self.cohort
             .row(row)
-            .map_or_else(String::new, |record| record.id().to_string())
+            .and_then(|record| self.cohort.label(record.id()))
+            .unwrap_or_default()
+            .to_string()
     }
 }
 
@@ -148,7 +150,7 @@ struct Pending {
 }
 
 impl Pending {
-    /// The ids, coded once in the sorted order of the labels.
+    /// The ids, coded once in the text order of the labels.
     fn new<L: Label>(ids: &[L]) -> Self {
         let mut pending = Self {
             ids: Vec::new(),
@@ -273,7 +275,7 @@ impl Pending {
     /// The columns into the engine's cohort, with the given birth dates.
     fn build(
         self,
-        birth: Vec<NaiveDate>,
+        birth: Vec<Day>,
         finish: impl FnOnce(CohortBuilder) -> CohortBuilder,
     ) -> Result<Columns, Error> {
         if let Some(error) = self.error {
@@ -308,7 +310,8 @@ impl Pending {
     }
 }
 
-/// The text of each id and its rank in the sorted order of the labels.
+/// The text of each id and its code, its position in the text order of the
+/// labels.
 ///
 /// # Errors
 ///
@@ -336,8 +339,9 @@ fn code_ids<L: Label>(ids: &[L]) -> Result<(Vec<String>, Vec<u32>), Error> {
         }
     }
     distinct_text("ids", codes.labels())?;
-    let text = ids.iter().map(ToString::to_string).collect();
-    Ok((text, codes.into_parts().0))
+    let text: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    let by_text = Codes::from_labels(&text)?;
+    Ok((text, by_text.into_parts().0))
 }
 
 /// Refuses two distinct labels that print alike, which the engine, reading
@@ -382,23 +386,23 @@ fn read_days(name: &str, values: &DateCol<'_>, n: usize) -> Result<Vec<Option<Da
         .collect()
 }
 
-/// The chrono date of a day, which the engine holds.
-fn naive(column: &str, row: usize, day: Day) -> Result<NaiveDate, Error> {
-    i32::try_from(day.unix_days())
-        .ok()
-        .and_then(|days| days.checked_add(crate::UNIX_EPOCH_DAYS_FROM_CE))
-        .and_then(NaiveDate::from_num_days_from_ce_opt)
-        .ok_or_else(|| Error::DateOutOfRange {
+/// The day, refused when it is outside the days the engine holds, those of
+/// an `i32` count since 1970-01-01.
+fn engine_day(column: &str, row: usize, day: Day) -> Result<Day, Error> {
+    match day.unix_days_i32() {
+        Some(_) => Ok(day),
+        None => Err(Error::DateOutOfRange {
             column: column.to_string(),
             row,
-        })
+        }),
+    }
 }
 
-/// The chrono dates of a column of days.
-fn naive_column(column: &str, days: &[Option<Day>]) -> Result<Vec<Option<NaiveDate>>, Error> {
+/// A column of days, each checked with [`engine_day`].
+fn engine_days(column: &str, days: &[Option<Day>]) -> Result<Vec<Option<Day>>, Error> {
     days.iter()
         .enumerate()
-        .map(|(row, day)| day.map(|day| naive(column, row, day)).transpose())
+        .map(|(row, day)| day.map(|day| engine_day(column, row, day)).transpose())
         .collect()
 }
 

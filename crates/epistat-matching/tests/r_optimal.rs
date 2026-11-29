@@ -34,12 +34,14 @@
 //! reciprocals of small integers rescaled by a mean, so they agree with R's to
 //! a few ulps and are compared to a relative 1e-12.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::Error;
-use epistat_matching::{BaseRecord, MatchOutcome, MatchingRecord};
+use epistat_matching::{BaseRecord, MatchOutcome};
 use epistat_matching::{
     DistanceCaliper, DistanceConfig, FullMatchConfig, MatchWeightMethod, MatchingCriteria,
     OptimalRequest, PairDistanceMatrix,
@@ -145,19 +147,19 @@ struct Setup {
 /// The units of a run with the focal group as anchors, ids the row numbers of
 /// the data set from 1, and the distance of the scenario.
 fn setup(name: &str, scenario: &Scenario, focal: u8, caliper: Option<f64>) -> Setup {
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
     let width = caliper.map(|width| DistanceCaliper::new(width).expect("non-negative caliper"));
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
-    let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
-    let mut vectors: RapidHashMap<String, Vec<f64>> = RapidHashMap::default();
+    let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
+    let mut vectors: RapidHashMap<u32, Vec<f64>> = RapidHashMap::default();
     for (row, treat) in scenario.treat.iter().enumerate() {
-        let id = (row + 1).to_string();
-        let mut record = BaseRecord::new(id.clone(), birth);
+        let id = codes::number(row + 1);
+        let mut record = BaseRecord::new(id, birth);
         record
             .strata
             .insert("g".to_string(), scenario.g[row].clone());
-        scores.insert(id.clone(), scenario.x[row]);
+        scores.insert(id, scenario.x[row]);
         vectors.insert(id, vec![scenario.x[row], scenario.x2[row]]);
         if *treat == focal {
             anchors.push(record);
@@ -191,15 +193,15 @@ fn run_ours(setup: &Setup, ratio: usize, exact: bool) -> Result<MatchOutcome, Er
     match_optimal(&setup.anchors, &setup.candidates, &request)
 }
 
-fn row(id: &str) -> usize {
-    id.parse().expect("row number")
+fn row(id: u32) -> usize {
+    codes::unnumber(id)
 }
 
 fn pairs_of(outcome: &MatchOutcome) -> BTreeSet<(usize, usize)> {
     outcome
         .pairs
         .iter()
-        .map(|pair| (row(&pair.case_id), row(&pair.control_id)))
+        .map(|pair| (row(pair.case_id), row(pair.control_id)))
         .collect()
 }
 
@@ -264,10 +266,10 @@ fn check_weights(label: &str, outcome: &MatchOutcome, scenario: &Scenario, expec
         .match_weights(MatchWeightMethod::CaseUnitControlFractional)
         .normalized();
     for (index, want) in expected.iter().enumerate() {
-        let id = (index + 1).to_string();
+        let id = codes::number(index + 1);
         let got = weights
-            .case_weight(&id)
-            .or_else(|| weights.control_weight(&id))
+            .case_weight(id)
+            .or_else(|| weights.control_weight(id))
             .unwrap_or(0.0);
         assert!(
             (got - want).abs() <= 1e-12 * want.abs().max(1.0),
@@ -438,25 +440,25 @@ fn a_distance_matrix_gives_the_pairs_and_subclasses_of_its_distance() {
             continue;
         }
         let on_vectors = setup(name, scenario, 1, None);
-        let case_ids: Vec<String> = on_vectors
+        let case_ids: Vec<u32> = on_vectors
             .anchors
             .iter()
-            .map(|r| r.id().to_string())
+            .map(epistat_matching::MatchingRecord::id)
             .collect();
-        let control_ids: Vec<String> = on_vectors
+        let control_ids: Vec<u32> = on_vectors
             .candidates
             .iter()
-            .map(|r| r.id().to_string())
+            .map(epistat_matching::MatchingRecord::id)
             .collect();
-        let point = |id: &str| {
+        let point = |id: u32| {
             let row = row(id) - 1;
             (scenario.x[row], scenario.x2[row])
         };
         let mut values = Vec::with_capacity(case_ids.len() * control_ids.len());
         for anchor in &case_ids {
-            let (ax, ay) = point(anchor);
+            let (ax, ay) = point(*anchor);
             for candidate in &control_ids {
-                let (cx, cy) = point(candidate);
+                let (cx, cy) = point(*candidate);
                 let (dx, dy) = (ax - cx, ay - cy);
                 let mut sum = 0.0_f64;
                 sum += dx * dx;

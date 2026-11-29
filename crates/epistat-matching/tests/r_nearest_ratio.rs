@@ -29,10 +29,12 @@
 //!   and no caliper, and this test asserts it too, and that the crate keeps to
 //!   the minimum and to the same total.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::{BaseRecord, MatchJob, MatchOutcome};
@@ -115,8 +117,8 @@ fn reference() -> Reference {
     load_reference("matchit_variable_ratio.json")
 }
 
-fn birth() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date")
+fn birth() -> Day {
+    Day::from_civil(2000, 1, 1).expect("valid date")
 }
 
 fn split(scenario: &Scenario, focal: u8) -> (Vec<usize>, Vec<BaseRecord>, Vec<BaseRecord>) {
@@ -125,7 +127,7 @@ fn split(scenario: &Scenario, focal: u8) -> (Vec<usize>, Vec<BaseRecord>, Vec<Ba
     let mut candidates = Vec::new();
     for (row, treat) in scenario.treat.iter().enumerate() {
         let mut record =
-            BaseRecord::new((row + 1).to_string(), birth()).with_numeric("age", scenario.age[row]);
+            BaseRecord::new(codes::number(row + 1), birth()).with_numeric("age", scenario.age[row]);
         record
             .strata
             .insert("s".to_string(), scenario.s[row].clone());
@@ -139,12 +141,12 @@ fn split(scenario: &Scenario, focal: u8) -> (Vec<usize>, Vec<BaseRecord>, Vec<Ba
     (focal_rows, anchors, candidates)
 }
 
-fn scores(scenario: &Scenario) -> RapidHashMap<String, f64> {
+fn scores(scenario: &Scenario) -> RapidHashMap<u32, f64> {
     scenario
         .dist
         .iter()
         .enumerate()
-        .map(|(row, value)| ((row + 1).to_string(), *value))
+        .map(|(row, value)| (codes::number(row + 1), *value))
         .collect()
 }
 
@@ -152,10 +154,10 @@ fn scores(scenario: &Scenario) -> RapidHashMap<String, f64> {
 fn mahalanobis(scenario: &Scenario) -> DistanceConfig {
     let columns = scenario.maha.as_ref().expect("covariates");
     let dimension = columns.len();
-    let vectors: RapidHashMap<String, Vec<f64>> = (0..scenario.treat.len())
+    let vectors: RapidHashMap<u32, Vec<f64>> = (0..scenario.treat.len())
         .map(|row| {
             (
-                (row + 1).to_string(),
+                codes::number(row + 1),
                 columns.iter().map(|column| column[row]).collect(),
             )
         })
@@ -215,9 +217,9 @@ fn rows_of(outcome: &MatchOutcome, focal_rows: &[usize]) -> Vec<Vec<usize>> {
     let mut by_anchor: HashMap<usize, Vec<usize>> = HashMap::new();
     for pair in &outcome.pairs {
         by_anchor
-            .entry(pair.case_id.as_str().parse().expect("row number"))
+            .entry(codes::unnumber(pair.case_id))
             .or_default()
-            .push(pair.control_id.as_str().parse().expect("row number"));
+            .push(codes::unnumber(pair.control_id));
     }
     focal_rows
         .iter()
@@ -290,11 +292,11 @@ fn pairs_follow_the_loop_always_and_matchit_where_it_is_well_defined() {
             .match_weights(MatchWeightMethod::CaseUnitControlFractional)
             .normalized();
         for (unit, want) in weights.iter().enumerate() {
-            let id = (unit + 1).to_string();
+            let id = codes::number(unit + 1);
             let got = if treat[unit] == focal {
-                unit_weights.case_weight(&id)
+                unit_weights.case_weight(id)
             } else {
-                unit_weights.control_weight(&id)
+                unit_weights.control_weight(id)
             }
             .unwrap_or(0.0);
             assert!(

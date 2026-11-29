@@ -3,7 +3,7 @@
 
 #![allow(dead_code, reason = "each test file uses part of the helpers")]
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Panel;
 use epistat_matching::{MatchingRecord, TrialOptions, TrialPanel, expand_trial_columns};
 
@@ -11,7 +11,7 @@ use epistat_matching::{MatchingRecord, TrialOptions, TrialPanel, expand_trial_co
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PanelPeriod {
     pub period: i64,
-    pub date: NaiveDate,
+    pub date: Day,
     pub eligible: bool,
     pub treatment: Option<bool>,
     pub event: bool,
@@ -31,7 +31,7 @@ pub struct PanelRows<R> {
     pub records: Vec<R>,
     pub unit: Vec<u32>,
     pub period: Vec<i64>,
-    pub date: Vec<NaiveDate>,
+    pub date: Vec<Day>,
     pub eligible: Vec<bool>,
     pub treatment: Vec<Option<bool>>,
     pub event: Vec<bool>,
@@ -99,7 +99,7 @@ impl<R: MatchingRecord> PanelRows<R> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpandedRow {
     pub trial_period: i64,
-    pub id: String,
+    pub id: u32,
     pub follow_up_time: i64,
     pub assigned: bool,
     pub treatment: Option<bool>,
@@ -116,7 +116,7 @@ pub fn expand_trials<R: MatchingRecord + Clone>(
     Ok((0..columns.len())
         .map(|i| ExpandedRow {
             trial_period: columns.trial_period[i],
-            id: people[columns.unit[i] as usize].record.id().to_string(),
+            id: people[columns.unit[i] as usize].record.id(),
             follow_up_time: columns.follow_up_time[i],
             assigned: columns.assigned[i],
             treatment: columns.treatment[i],

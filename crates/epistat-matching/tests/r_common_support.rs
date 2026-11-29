@@ -18,10 +18,13 @@
 //! The scores here are handed to `DistanceConfig::propensity_score_map` the
 //! same way, so the test covers the numeric-vector row for trimming too.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use codes::code;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::{BaseRecord, Error, MatchJob, MatchOutcome, MatchRatio};
@@ -66,7 +69,7 @@ struct Run {
 }
 
 fn job(case: &Case, policy: Option<CommonSupport>) -> Result<MatchOutcome, Error> {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut scores = RapidHashMap::default();
@@ -91,16 +94,12 @@ fn job(case: &Case, policy: Option<CommonSupport>) -> Result<MatchOutcome, Error
 
 fn run(case: &Case, policy: Option<CommonSupport>) -> Run {
     let outcome = job(case, policy).expect("a valid job");
-    let index_of = |text: &str| text[1..].parse::<usize>().expect("unit id");
-    let kept_anchors = outcome
-        .pairs
-        .iter()
-        .map(|p| index_of(p.case_id.as_str()))
-        .collect();
+    let index_of = |id: u32| codes::label(id)[1..].parse::<usize>().expect("unit id");
+    let kept_anchors = outcome.pairs.iter().map(|p| index_of(p.case_id)).collect();
     let kept_candidates = outcome
         .pairs
         .iter()
-        .map(|p| index_of(p.control_id.as_str()))
+        .map(|p| index_of(p.control_id))
         .collect();
     Run {
         outcome,
@@ -181,7 +180,7 @@ fn trimmed_units_match_matchit() {
                 "trimmed control count, {label}"
             );
             // The ids are the units MatchIt discarded, in the order of the data.
-            let discarded_ids = |group: f64| -> Vec<String> {
+            let discarded_ids = |group: f64| -> Vec<u32> {
                 (0..case.treat.len())
                     .filter(|idx| (case.treat[*idx] - group).abs() < 0.5 && discarded[*idx])
                     .map(id)
@@ -299,9 +298,9 @@ fn no_overlap_is_reported() {
 /// A policy without propensity scores is refused, not ignored.
 #[test]
 fn policy_without_scores_is_refused() {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
-    let anchors = vec![BaseRecord::new("a", birth)];
-    let candidates = vec![BaseRecord::new("c", birth)];
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let anchors = vec![BaseRecord::new(code("a"), birth)];
+    let candidates = vec![BaseRecord::new(code("c"), birth)];
     let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_common_support(Some(CommonSupport::Both))
         .with_strategy(DeterministicSelection)

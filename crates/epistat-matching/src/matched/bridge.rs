@@ -14,37 +14,70 @@ use crate::Error;
 use crate::matching::{PairWeightRow, PairWeightTable, UnitRole, UnitWeightRow, UnitWeightTable};
 use crate::types::{MatchOutcome, MatchedPair};
 
-/// The label of `row` as text, or the error when `labels` is too short.
-fn text<L: Display>(labels: &[L], row: u32) -> Result<String, Error> {
-    labels
-        .get(row as usize)
-        .map(ToString::to_string)
-        .ok_or(Error::TooFewLabels {
-            row,
-            labels: labels.len(),
-        })
+/// The codes of `labels`, each the position of its text among the texts in
+/// text order, as the code of each row and the row of each code.
+///
+/// # Errors
+///
+/// [`Error::DuplicateIdRows`] for a text on two rows, naming the first row
+/// whose text an earlier row has, and [`Error::TooManyUnits`] for more rows
+/// than `u32` codes number.
+fn text_codes<L: Display>(labels: &[L]) -> Result<(Vec<u32>, Vec<u32>), Error> {
+    let rows = u32::try_from(labels.len()).map_err(|_| Error::TooManyUnits)?;
+    let texts: Vec<String> = labels.iter().map(ToString::to_string).collect();
+    let mut row_of: Vec<u32> = (0..rows).collect();
+    row_of.sort_by(|&a, &b| texts[a as usize].cmp(&texts[b as usize]).then(a.cmp(&b)));
+    let repeat = row_of
+        .windows(2)
+        .filter(|pair| texts[pair[0] as usize] == texts[pair[1] as usize])
+        .min_by_key(|pair| pair[1]);
+    if let Some(pair) = repeat {
+        // Rows of one text are in increasing order, so the first of the run
+        // is the text's first row.
+        let first =
+            row_of[row_of.partition_point(|&row| texts[row as usize] < texts[pair[1] as usize])];
+        return Err(Error::DuplicateIdRows {
+            id: texts[pair[1] as usize].clone(),
+            first: first as usize,
+            row: pair[1] as usize,
+        });
+    }
+    let mut code_of = vec![0_u32; labels.len()];
+    for (code, &row) in (0..rows).zip(&row_of) {
+        code_of[row as usize] = code;
+    }
+    Ok((code_of, row_of))
+}
+
+/// The code of `row` among `codes`, or the error when the labels are too
+/// few.
+fn code(codes: &[u32], row: u32) -> Result<u32, Error> {
+    codes.get(row as usize).copied().ok_or(Error::TooFewLabels {
+        row,
+        labels: codes.len(),
+    })
 }
 
 impl Matched {
     /// The result of one engine run, such as `MatchJob::new_transition(..).run()`,
     /// with `labels` the ids of the records in the order of the caller's
-    /// columns, as text the outcome's ids equal. The focal units are the
-    /// cases of the pairs. See [`Self::from_outcomes`].
+    /// columns: a record's code is the position of its label's text among
+    /// the labels' texts in text order. The focal units are the cases of the
+    /// pairs. See [`Self::from_outcomes`].
     ///
     /// ```
-    /// use chrono::NaiveDate;
+    /// use epistat_matching::Day;
     /// use epistat_matching::{
     ///     BaseRecord, MatchJob, MatchRatio, Matched, Role, RoleTransitionRecord, Seed,
     /// };
     ///
-    /// let day = |d| NaiveDate::from_ymd_opt(2010, 1, d).unwrap();
+    /// let day = |d| Day::from_civil(2010, 1, d).unwrap();
+    /// // The ids in text order, so the record of `ids[i]` has the code `i`.
     /// let ids = ["a", "p1", "p2"];
-    /// let records: Vec<_> = ids
-    ///     .iter()
-    ///     .enumerate()
-    ///     .map(|(i, id)| {
-    ///         let index = (i == 0).then(|| NaiveDate::from_ymd_opt(2012, 6, 1).unwrap());
-    ///         RoleTransitionRecord::from_record(BaseRecord::new(*id, day(1 + i as u32)), index)
+    /// let records: Vec<_> = (0..3_u32)
+    ///     .map(|i| {
+    ///         let index = (i == 0).then(|| Day::from_civil(2012, 6, 1).unwrap());
+    ///         RoleTransitionRecord::from_record(BaseRecord::new(i, day(1 + i64::from(i))), index)
     ///     })
     ///     .collect();
     /// let outcome = MatchJob::new_transition(&records, Seed(1))
@@ -191,17 +224,7 @@ impl Matched {
         labels: &[L],
     ) -> Result<Self, Error> {
         let n_rows = labels.len();
-        let mut row_of: HashMap<String, u32> = HashMap::with_capacity(n_rows);
-        for (row, label) in labels.iter().enumerate() {
-            let number = u32::try_from(row).map_err(|_| Error::TooManyUnits)?;
-            if let Some(first) = row_of.insert(label.to_string(), number) {
-                return Err(Error::DuplicateIdRows {
-                    id: label.to_string(),
-                    first: first as usize,
-                    row,
-                });
-            }
-        }
+        let (_, row_of) = text_codes(labels)?;
         let rows = u32::try_from(n_rows).map_err(|_| Error::TooManyUnits)?;
         let mut by_label: Vec<u32> = (0..rows).collect();
         by_label.sort_by(|&left, &right| labels[left as usize].cmp(&labels[right as usize]));
@@ -220,17 +243,14 @@ impl Matched {
             let pass = u16::try_from(k).map_err(|_| Error::TooManyUnits)?;
             let mut set_of_case: HashMap<u32, usize> = HashMap::new();
             for pair in &outcome.pairs {
-                let case =
-                    *row_of
-                        .get(pair.case_id.as_str())
-                        .ok_or_else(|| Error::UnknownCase {
-                            id: pair.case_id.clone(),
-                        })?;
+                let case = *row_of
+                    .get(pair.case_id as usize)
+                    .ok_or(Error::UnknownCase { id: pair.case_id })?;
                 let control =
                     *row_of
-                        .get(pair.control_id.as_str())
-                        .ok_or_else(|| Error::UnknownControl {
-                            id: pair.control_id.clone(),
+                        .get(pair.control_id as usize)
+                        .ok_or(Error::UnknownControl {
+                            id: pair.control_id,
                         })?;
                 let set = *set_of_case.entry(case).or_insert_with(|| {
                     sets.push((case, pass, Vec::new()));
@@ -242,8 +262,8 @@ impl Matched {
             }
             for id in &outcome.diagnostics.common_support_trimmed_ids.cases {
                 let row = *row_of
-                    .get(id.as_str())
-                    .ok_or_else(|| Error::UnknownCase { id: id.clone() })?;
+                    .get(*id as usize)
+                    .ok_or(Error::UnknownCase { id: *id })?;
                 discarded[row as usize] = Some(pass);
             }
             summaries.push(PassSummary {
@@ -311,12 +331,13 @@ impl Matched {
     }
 
     /// The engine's outcome of pass `pass`, from 0, as `MatchJob::run`
-    /// returns it: its pairs in the order drawn, with the ids from `labels`,
+    /// returns it: its pairs in the order drawn, with the codes of `labels`,
     /// its counts and its diagnostics. `None` for a pass that did not run.
     ///
     /// # Errors
     ///
-    /// [`Error::TooFewLabels`] when `labels` has no label for a row.
+    /// [`Error::TooFewLabels`] when `labels` has no label for a row, and
+    /// [`Error::DuplicateIdRows`] for a label given twice.
     pub fn to_outcome<L: Display>(
         &self,
         pass: usize,
@@ -325,20 +346,22 @@ impl Matched {
         let Some(Some(outcome)) = self.engine.get(pass) else {
             return Ok(None);
         };
+        let (codes, _) = text_codes(labels)?;
         let mut outcome = outcome.clone();
         for set in self.sets().filter(|set| usize::from(set.pass) == pass) {
-            let focal = text(labels, set.focal)?;
+            let focal = code(&codes, set.focal)?;
             for &control in set.controls {
                 outcome
                     .pairs
-                    .push(MatchedPair::new(focal.clone(), text(labels, control)?));
+                    .push(MatchedPair::new(focal, code(&codes, control)?));
             }
         }
         Ok(Some(outcome))
     }
 
     /// The unit weights as the engine's table: one row per unit and role
-    /// with the id from `labels`, sorted by id and then role, the raw
+    /// with the code of its label among `labels`, sorted by code and then
+    /// role, the raw
     /// weight as both the match and the analysis weight. These are the rows
     /// and bits `match_weights_from_pairs(pairs,
     /// MatchWeightMethod::CaseUnitControlFractional).to_table()` gives for
@@ -346,14 +369,16 @@ impl Matched {
     ///
     /// # Errors
     ///
-    /// [`Error::TooFewLabels`] when `labels` has no label for a row.
+    /// [`Error::TooFewLabels`] when `labels` has no label for a row, and
+    /// [`Error::DuplicateIdRows`] for a label given twice.
     pub fn to_unit_weight_table<L: Display>(&self, labels: &[L]) -> Result<UnitWeightTable, Error> {
+        let (codes, _) = text_codes(labels)?;
         let mut rows = self
             .unit_rows()
             .into_iter()
             .map(|unit| {
                 Ok(UnitWeightRow {
-                    unit_id: text(labels, unit.row)?,
+                    unit_id: code(&codes, unit.row)?,
                     role: if unit.role == self.focal_role {
                         UnitRole::Case
                     } else {
@@ -365,32 +390,30 @@ impl Matched {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        rows.sort_unstable_by(|left, right| {
-            left.unit_id
-                .cmp(&right.unit_id)
-                .then(left.role.cmp(&right.role))
-        });
+        rows.sort_unstable_by_key(|row| (row.unit_id, row.role));
         Ok(UnitWeightTable { rows })
     }
 
     /// The pair weights as the engine's table: one row per pair in the
-    /// order drawn, with the ids from `labels` and weight 1/m, as
+    /// order drawn, with the codes of `labels` and weight 1/m, as
     /// `pair_weights_from_pairs(pairs,
     /// MatchWeightMethod::CaseUnitControlFractional).to_table()`.
     ///
     /// # Errors
     ///
-    /// [`Error::TooFewLabels`] when `labels` has no label for a row.
+    /// [`Error::TooFewLabels`] when `labels` has no label for a row, and
+    /// [`Error::DuplicateIdRows`] for a label given twice.
     pub fn to_pair_weight_table<L: Display>(&self, labels: &[L]) -> Result<PairWeightTable, Error> {
+        let (codes, _) = text_codes(labels)?;
         let weights = self.pair_weights();
         let mut rows = Vec::with_capacity(weights.len());
         let mut slot = 0;
         for set in self.sets() {
-            let case_id = text(labels, set.focal)?;
+            let case_id = code(&codes, set.focal)?;
             for &control in set.controls {
                 rows.push(PairWeightRow {
-                    case_id: case_id.clone(),
-                    control_id: text(labels, control)?,
+                    case_id,
+                    control_id: code(&codes, control)?,
                     pair_weight: weights[slot],
                 });
                 slot += 1;

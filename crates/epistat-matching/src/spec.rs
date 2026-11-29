@@ -74,7 +74,7 @@ use crate::types::{
     AgeLimitYears, BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, MatchOutcome,
     MatchRatio, MatchingCriteria, RoleTransitionRecord,
 };
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use rapidhash::RapidHashMap;
@@ -374,9 +374,9 @@ pub enum DistanceSpec {
         /// The scale of the score.
         #[serde(default)]
         scale: ScaleSpec,
-        /// Sampling weights by unit id, entered as prior weights in the fit.
-        #[serde(default)]
-        sampling_weights: Option<BTreeMap<String, f64>>,
+        /// Sampling weights by unit code, entered as prior weights in the fit.
+        #[serde(default, with = "code_keys")]
+        sampling_weights: Option<BTreeMap<u32, f64>>,
         /// Widest difference of the score.
         #[serde(default)]
         caliper: Option<f64>,
@@ -412,8 +412,8 @@ pub enum DistanceSpec {
     /// A score for every unit, given by the caller, as `distance` given as a
     /// numeric vector in `matchit()`.
     Scores {
-        /// The score of each unit by id.
-        scores: BTreeMap<String, f64>,
+        /// The score of each unit by code.
+        scores: BTreeMap<u32, f64>,
         /// Widest difference of the score.
         #[serde(default)]
         caliper: Option<f64>,
@@ -422,10 +422,10 @@ pub enum DistanceSpec {
     /// a matrix in `matchit()`. Rows are cases and columns controls. An
     /// entry of `None` forbids the pair, as an infinite entry does in R.
     Matrix {
-        /// Ids of the rows.
-        case_ids: Vec<String>,
-        /// Ids of the columns.
-        control_ids: Vec<String>,
+        /// Codes of the rows.
+        case_ids: Vec<u32>,
+        /// Codes of the columns.
+        control_ids: Vec<u32>,
         /// The distances, one row per case.
         values: Vec<Vec<Option<f64>>>,
         /// Widest distance.
@@ -1762,7 +1762,7 @@ pub(crate) fn propensity_config(
         sampling_weights: sampling_weights.as_ref().map(|weights| {
             weights
                 .iter()
-                .map(|(id, weight)| (id.clone(), *weight))
+                .map(|(&id, &weight)| (id, weight))
                 .collect::<RapidHashMap<_, _>>()
         }),
         reestimate,
@@ -1799,10 +1799,7 @@ pub(crate) fn build_distance<R: CovariateRecord>(
         },
         DistanceSpec::Scores { scores, .. } => BuiltDistance {
             config: Some(DistanceConfig::propensity_score_map(
-                scores
-                    .iter()
-                    .map(|(id, score)| (id.clone(), *score))
-                    .collect(),
+                scores.iter().map(|(id, score)| (*id, *score)).collect(),
                 caliper,
             )),
             propensity: None,
@@ -2230,14 +2227,14 @@ fn require_sex_key<R: MatchingRecord>(key: &str, input: &SpecInput<'_, R>) -> Re
 /// A score of the caller's own is needed for every unit that is read. A unit
 /// without one is an error naming it, as MatchIt refuses missing scores,
 /// rather than a unit that silently drops out of the matching.
-fn check_scores_cover<'a>(
+fn check_scores_cover(
     distance: &DistanceSpec,
-    ids: impl IntoIterator<Item = &'a str>,
+    ids: impl IntoIterator<Item = u32>,
 ) -> Result<(), Error> {
     let DistanceSpec::Scores { scores, .. } = distance else {
         return Ok(());
     };
-    match ids.into_iter().find(|id| !scores.contains_key(*id)) {
+    match ids.into_iter().find(|id| !scores.contains_key(id)) {
         Some(id) => Err(Error::option(
             "distance",
             format!("the unit {id} has no score; give every unit a score"),
@@ -2571,14 +2568,10 @@ fn run_trimmed<R: MatchingRecord + CovariateRecord>(
     };
     if !spec.reestimate {
         // The units that remain are matched on the scores of the first fit.
-        let table: BTreeMap<String, f64> = anchor_rows
+        let table: BTreeMap<u32, f64> = anchor_rows
             .iter()
             .chain(&candidate_rows)
-            .filter_map(|row| {
-                scores
-                    .get(row.id())
-                    .map(|score| (row.id().to_string(), *score))
-            })
+            .filter_map(|row| scores.get(row.id()).map(|score| (row.id(), *score)))
             .collect();
         inner.distance = DistanceSpec::Scores {
             scores: table,
@@ -2757,12 +2750,12 @@ fn run_cem<R: MatchingRecord + CovariateRecord>(
     })
 }
 
-fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<NaiveDate> {
+fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<Day> {
     record.death_date()
 }
 
 type Rec<R> = RoleTransitionRecord<R>;
-type DeathSelector<R> = fn(&Rec<R>) -> Option<NaiveDate>;
+type DeathSelector<R> = fn(&Rec<R>) -> Option<Day>;
 type SpellSelector<R> = fn(&Rec<R>) -> Option<&'static [ResidenceSpell]>;
 
 fn run_exposure_density<R: MatchingRecord + CovariateRecord>(
@@ -2807,10 +2800,7 @@ fn run_risk_set<R: MatchingRecord + CovariateRecord>(
             typed_caliper("distance", *caliper)?.map(|caliper| DistanceConfig::date(Some(caliper)))
         }
         DistanceSpec::Scores { scores, caliper } => Some(DistanceConfig::propensity_score_map(
-            scores
-                .iter()
-                .map(|(id, score)| (id.clone(), *score))
-                .collect(),
+            scores.iter().map(|(id, score)| (*id, *score)).collect(),
             typed_caliper("distance", *caliper)?,
         )),
         DistanceSpec::Propensity { .. }
@@ -2901,4 +2891,40 @@ fn risk_set_method_error() -> Error {
 /// Equal sex on `key`, counted under the reason of `MatchJob::with_gender_match`.
 fn sex_match(key: &str) -> ExactMatchConstraint {
     ExactMatchConstraint::on_key(key).with_reason("gender_mismatch")
+}
+
+/// Reads a map keyed by unit code from JSON, whose keys are text. A tagged
+/// enum hands its fields on as buffered content, whose text keys do not read
+/// as numbers, so the keys are read as text and parsed.
+mod code_keys {
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde's `with` passes the field by reference"
+    )]
+    pub(super) fn serialize<S: Serializer>(
+        map: &Option<BTreeMap<u32, f64>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        map.serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<BTreeMap<u32, f64>>, D::Error> {
+        let text: Option<BTreeMap<String, f64>> = Option::deserialize(deserializer)?;
+        text.map(|map| {
+            map.into_iter()
+                .map(|(key, value)| {
+                    key.parse::<u32>().map(|code| (code, value)).map_err(|_| {
+                        D::Error::custom(format!("the key {key:?} is not a unit code"))
+                    })
+                })
+                .collect()
+        })
+        .transpose()
+    }
 }

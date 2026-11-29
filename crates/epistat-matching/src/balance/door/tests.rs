@@ -1,7 +1,7 @@
 use super::*;
 use crate::risk_set::{self, ControlReuse, Ratio};
 use crate::treatment::{self, Distance, Mahalanobis, Method, Options};
-use crate::{DateCol, MatchedPair};
+use crate::{DateCol, MatchedPair, Seed};
 
 fn close(got: Option<f64>, want: f64) -> bool {
     got.is_some_and(|got| (got - want).abs() < 1e-12)
@@ -67,7 +67,8 @@ fn balance_refuses_other_data() {
     );
 
     let outcome = crate::MatchOutcome::from_pairs(
-        vec![MatchedPair::new("a", "c"), MatchedPair::new("b", "e")],
+        // The codes of the ids a to f are their positions.
+        vec![MatchedPair::new(0, 2), MatchedPair::new(1, 4)],
         Estimand::Att,
     );
     let bridged = Matched::from_outcome(&outcome, &IDS).expect("a result");
@@ -230,7 +231,7 @@ fn a_person_in_both_roles_counts_in_both_groups() {
     let options = risk_set::Options {
         resident: false,
         controls: ControlReuse::Replace,
-        ..risk_set::Options::new(7, Ratio::up_to(3).expect("a ratio"))
+        ..risk_set::Options::new(Seed(7), Ratio::up_to(3).expect("a ratio"))
     };
     let matched = risk_set::match_cases(&cohort, &options).expect("a match");
     assert_eq!(matched.n_sets(), 2);

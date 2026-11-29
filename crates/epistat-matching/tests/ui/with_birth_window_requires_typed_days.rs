@@ -1,10 +1,10 @@
-use chrono::NaiveDate;
+use epistat_matching::Day;
 use epistat_matching::MatchJob;
 
 fn main() {
     let anchors = vec![epistat_matching::BaseRecord::new(
-        "a",
-        NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date"),
+        0,
+        Day::from_civil(2010, 1, 1).expect("valid date"),
     )];
     let candidates = anchors.clone();
 

@@ -105,7 +105,7 @@
 //!         Pass::new("region", ["sex", "region"]),
 //!     ],
 //!     constraints: vec![Constraint::birth_window(30)],
-//!     ..risk_set::Options::new(20_261_128, Ratio::up_to(4)?)
+//!     ..risk_set::Options::new(Seed(20_261_128), Ratio::up_to(4)?)
 //! };
 //! let matched = risk_set::match_cases(&cohort, &options)?;
 //! println!("{matched}");
@@ -262,8 +262,7 @@ macro_rules! impl_with_distance_config {
 /// crate's tests check that the macro forwards every method of the trait.
 ///
 /// ```
-/// use chrono::NaiveDate;
-/// use epistat_matching::{BaseRecord, MatchingRecord, delegate_matching_record};
+/// use epistat_matching::{BaseRecord, Day, MatchingRecord, delegate_matching_record};
 ///
 /// struct Person {
 ///     base: BaseRecord,
@@ -274,8 +273,8 @@ macro_rules! impl_with_distance_config {
 ///     delegate_matching_record!(base);
 /// }
 ///
-/// let birth = NaiveDate::from_ymd_opt(2010, 1, 1).unwrap();
-/// let mut base = BaseRecord::new("p1", birth);
+/// let birth = Day::from_civil(2010, 1, 1).unwrap();
+/// let mut base = BaseRecord::new(0, birth);
 /// base.strata.insert("sex".into(), "F".into());
 /// let person = Person { base, exposed: true };
 /// assert_eq!(person.stratum("sex"), Some("F"));
@@ -297,10 +296,10 @@ macro_rules! delegate_matching_record {
 #[macro_export]
 macro_rules! delegate_matching_methods {
     ($this:ident, $target:expr) => {
-        fn id(&$this) -> &str {
+        fn id(&$this) -> u32 {
             $target.id()
         }
-        fn birth_date(&$this) -> chrono::NaiveDate {
+        fn birth_date(&$this) -> $crate::Day {
             $target.birth_date()
         }
         fn strata(&$this) -> &std::collections::HashMap<String, String> {
@@ -324,13 +323,13 @@ macro_rules! delegate_matching_methods {
         fn unique_key(&$this) -> Option<&str> {
             $target.unique_key()
         }
-        fn death_date(&$this) -> Option<chrono::NaiveDate> {
+        fn death_date(&$this) -> Option<$crate::Day> {
             $target.death_date()
         }
-        fn emigration_date(&$this) -> Option<chrono::NaiveDate> {
+        fn emigration_date(&$this) -> Option<$crate::Day> {
             $target.emigration_date()
         }
-        fn entry_date(&$this) -> Option<chrono::NaiveDate> {
+        fn entry_date(&$this) -> Option<$crate::Day> {
             $target.entry_date()
         }
     };
@@ -373,6 +372,41 @@ macro_rules! delegate_covariate_record {
 /// `Date32` and of `epistat_register`'s days.
 pub(crate) const UNIX_EPOCH_DAYS_FROM_CE: i32 = 719_163;
 
+/// The days of `day` since 1 January of the year 1, as chrono's
+/// `num_days_from_ce` counts them, the day number the matchers sort and
+/// compare.
+///
+/// A day more than about 5.9 million years from the epoch is held at the
+/// nearest end of an `i32`, so such days compare as equal. Every chrono date
+/// and every day of a [`Cohort`] is within the range and keeps its count.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the count is clamped to the range of an i32 first"
+)]
+pub(crate) const fn days_from_ce_i32(day: Day) -> i32 {
+    let days = day
+        .unix_days()
+        .saturating_add(UNIX_EPOCH_DAYS_FROM_CE as i64);
+    if days < i32::MIN as i64 {
+        i32::MIN
+    } else if days > i32::MAX as i64 {
+        i32::MAX
+    } else {
+        days as i32
+    }
+}
+
+/// The days of `day` since 1 January of the year 1, as chrono's
+/// `num_days_from_ce` counts them, the scale of a birth date as a number in
+/// distances and scales.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a Day is within 2^40 days of the epoch, exact in an f64"
+)]
+pub(crate) const fn days_from_ce(day: Day) -> f64 {
+    (day.unix_days() + UNIX_EPOCH_DAYS_FROM_CE as i64) as f64
+}
+
 pub mod abadie_imbens;
 #[cfg(feature = "arrow")]
 pub mod arrow;
@@ -403,7 +437,7 @@ mod views;
 #[cfg(any(test, feature = "test-utils"))]
 pub mod test_utils;
 #[cfg(any(test, feature = "test-utils"))]
-pub use test_utils::{date, record, test_outcome};
+pub use test_utils::{code, date, label, numbered, record, test_outcome};
 
 pub use cohort::{Cohort, CohortBuilder, CohortRow};
 pub use constraints::CaliperMissing;
@@ -517,7 +551,8 @@ pub use spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
 // errors keep their crate's name.
 pub use epistat_causal::Error as CausalError;
 pub use epistat_core::{
-    Bootstrap, CaseWeights, Classify, ErrorKind, Estimand, InputError, Interval, Level, Panel, Seed,
+    Bootstrap, CaseWeights, Classify, Codes, ErrorKind, Estimand, InputError, Interval, Level,
+    Panel, Seed,
 };
 pub use epistat_epi::Error as EpiError;
 pub use epistat_glm::{Error as GlmError, Multinom};
@@ -547,7 +582,7 @@ pub fn benchmark_eqq_distance_stats(
 }
 
 /// The names a first match needs: the two doors, their input views, the
-/// columns, the constraints, the result, balance and the estimand.
+/// columns, the constraints, the seed, the result, balance and the estimand.
 ///
 /// ```
 /// use epistat_matching::prelude::*;
@@ -565,8 +600,8 @@ pub fn benchmark_eqq_distance_stats(
 pub mod prelude {
     pub use crate::{
         Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Col, Constraint,
-        DateCol, Day, Matched, Residence, RiskSetCohort, Role, SpellEnd, Thresholds, TreatmentData,
-        Unmatched, risk_set, treatment,
+        DateCol, Day, Matched, Residence, RiskSetCohort, Role, Seed, SpellEnd, Thresholds,
+        TreatmentData, Unmatched, risk_set, treatment,
     };
     pub use epistat_core::Estimand;
 }

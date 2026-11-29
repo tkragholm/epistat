@@ -293,12 +293,12 @@ impl Default for BalanceReportOptions {
 /// variables not stored in the matching records.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SupplementalBalanceCovariates {
-    /// Supplemental covariates for case/case records keyed by record id.
+    /// Supplemental covariates for case/case records keyed by record code.
     #[serde(default)]
-    pub cases: HashMap<String, HashMap<String, CovariateValue>>,
-    /// Supplemental covariates for control/control records keyed by record id.
+    pub cases: HashMap<u32, HashMap<String, CovariateValue>>,
+    /// Supplemental covariates for control/control records keyed by record code.
     #[serde(default)]
-    pub controls: HashMap<String, HashMap<String, CovariateValue>>,
+    pub controls: HashMap<u32, HashMap<String, CovariateValue>>,
 }
 
 /// Threshold configuration for post-match balance checks.

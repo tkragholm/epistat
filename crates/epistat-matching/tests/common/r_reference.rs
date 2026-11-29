@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::{BalanceRecord, CovariateValue};
 use epistat_testkit::load_json;
 use serde::de::DeserializeOwned;
@@ -27,9 +27,18 @@ pub fn assert_r_version(version: &str) {
     assert!(version.starts_with("R version 4.6"), "{version}");
 }
 
-/// The id `u{idx}` of the unit at row `idx`.
-pub fn unit_id(idx: usize) -> String {
-    format!("u{idx}")
+/// The code of the id `u{idx}` of the unit at row `idx`, for `idx` below
+/// 1000: the id's bytes as a big-endian integer, padded with zeros, so that
+/// codes order as the ids' text does.
+pub fn unit_id(idx: usize) -> u32 {
+    let text = format!("u{idx}");
+    assert!(
+        text.len() <= 4,
+        "row {idx} has an id longer than four bytes"
+    );
+    let mut word = [0_u8; 4];
+    word[..text.len()].copy_from_slice(text.as_bytes());
+    u32::from_be_bytes(word)
 }
 
 /// The units flagged first and the others, each in the order given.
@@ -49,11 +58,10 @@ pub fn split_by_group<T>(units: impl IntoIterator<Item = (bool, T)>) -> (Vec<T>,
 /// A unit with the given covariates, for a test whose distance, propensity
 /// score or effect estimate does not read the birth date.
 pub fn covariate_unit(
-    id: String,
+    id: u32,
     covariates: impl IntoIterator<Item = (String, CovariateValue)>,
 ) -> BalanceRecord {
-    let mut record =
-        BalanceRecord::new(id, NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date"));
+    let mut record = BalanceRecord::new(id, Day::from_civil(2010, 1, 1).expect("valid date"));
     record.covariates.extend(covariates);
     record
 }

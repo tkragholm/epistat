@@ -107,9 +107,9 @@ impl<R: MatchingRecord, D: DistanceMetric<R>> Clone for DistanceChannel<'_, R, D
 /// clones.
 #[derive(Debug, Clone)]
 pub struct ScoreTable {
-    ids: Arc<[String]>,
+    ids: Arc<[u32]>,
     values: Arc<[f64]>,
-    index: Arc<OnceLock<RapidHashMap<String, usize>>>,
+    index: Arc<OnceLock<RapidHashMap<u32, usize>>>,
 }
 
 impl ScoreTable {
@@ -119,7 +119,7 @@ impl ScoreTable {
     ///
     /// Panics when the two have different lengths.
     #[must_use]
-    pub fn new(ids: Arc<[String]>, values: Arc<[f64]>) -> Self {
+    pub fn new(ids: Arc<[u32]>, values: Arc<[f64]>) -> Self {
         assert_eq!(ids.len(), values.len(), "one score for each id");
         Self {
             ids,
@@ -130,9 +130,9 @@ impl ScoreTable {
 
     /// As [`Self::new`], sharing the lookup of ids that `index` holds.
     pub(crate) fn with_shared_index(
-        ids: Arc<[String]>,
+        ids: Arc<[u32]>,
         values: Arc<[f64]>,
-        index: Arc<OnceLock<RapidHashMap<String, usize>>>,
+        index: Arc<OnceLock<RapidHashMap<u32, usize>>>,
     ) -> Self {
         Self { ids, values, index }
     }
@@ -140,26 +140,26 @@ impl ScoreTable {
     /// The scores of a map keyed by unit id, in the order of the ids, so the
     /// table does not depend on the map's hasher.
     #[must_use]
-    pub fn from_map(scores: &RapidHashMap<String, f64>) -> Self {
-        let mut ids: Vec<&String> = scores.keys().collect();
+    pub fn from_map(scores: &RapidHashMap<u32, f64>) -> Self {
+        let mut ids: Vec<u32> = scores.keys().copied().collect();
         ids.sort_unstable();
-        let values: Vec<f64> = ids.iter().map(|id| scores[*id]).collect();
-        Self::new(ids.into_iter().cloned().collect(), values.into())
+        let values: Vec<f64> = ids.iter().map(|id| scores[id]).collect();
+        Self::new(ids.into(), values.into())
     }
 
     /// The scores as a map keyed by unit id.
     #[must_use]
-    pub fn to_map(&self) -> RapidHashMap<String, f64> {
+    pub fn to_map(&self) -> RapidHashMap<u32, f64> {
         self.ids
             .iter()
-            .cloned()
+            .copied()
             .zip(self.values.iter().copied())
             .collect()
     }
 
     /// The unit ids, in order.
     #[must_use]
-    pub fn ids(&self) -> &[String] {
+    pub fn ids(&self) -> &[u32] {
         &self.ids
     }
 
@@ -181,12 +181,12 @@ impl ScoreTable {
         self.ids.is_empty()
     }
 
-    fn index(&self) -> &RapidHashMap<String, usize> {
+    fn index(&self) -> &RapidHashMap<u32, usize> {
         self.index.get_or_init(|| {
             self.ids
                 .iter()
                 .enumerate()
-                .map(|(position, id)| (id.clone(), position))
+                .map(|(position, &id)| (id, position))
                 .collect()
         })
     }
@@ -194,14 +194,14 @@ impl ScoreTable {
     /// The position of the unit `id`, `None` when it has no score. The
     /// first call builds a lookup of every id.
     #[must_use]
-    pub fn position(&self, id: &str) -> Option<usize> {
-        self.index().get(id).copied()
+    pub fn position(&self, id: u32) -> Option<usize> {
+        self.index().get(&id).copied()
     }
 
     /// The score of the unit `id`, `None` when it has none. The first call
     /// builds a lookup of every id.
     #[must_use]
-    pub fn get(&self, id: &str) -> Option<&f64> {
+    pub fn get(&self, id: u32) -> Option<&f64> {
         self.position(id).map(|position| &self.values[position])
     }
 
@@ -221,7 +221,7 @@ impl ScoreTable {
                 .iter()
                 .chain(second)
                 .zip(self.ids.iter())
-                .all(|(record, id)| record.id() == id.as_str());
+                .all(|(record, &id)| record.id() == id);
         if aligned {
             return (
                 std::borrow::Cow::Borrowed(&self.values[..split]),
@@ -248,10 +248,10 @@ impl ScoreTable {
 /// by position builds none.
 #[derive(Debug, Clone)]
 pub struct VectorTable {
-    ids: Arc<[String]>,
+    ids: Arc<[u32]>,
     dimension: usize,
     values: Arc<[f64]>,
-    index: Arc<OnceLock<RapidHashMap<String, usize>>>,
+    index: Arc<OnceLock<RapidHashMap<u32, usize>>>,
 }
 
 impl VectorTable {
@@ -262,7 +262,7 @@ impl VectorTable {
     /// [`Error::ZeroDimension`] when `dimension` is zero, and
     /// [`Error::VectorLength`] when `values` does not hold
     /// `dimension` values for each id.
-    pub fn new(ids: Arc<[String]>, dimension: usize, values: Arc<[f64]>) -> Result<Self, Error> {
+    pub fn new(ids: Arc<[u32]>, dimension: usize, values: Arc<[f64]>) -> Result<Self, Error> {
         if dimension == 0 {
             return Err(Error::ZeroDimension);
         }
@@ -280,19 +280,19 @@ impl VectorTable {
     /// The vectors of a map keyed by unit id, in the order of the ids. A vector
     /// that is not `dimension` long is left out, as it would have no distance.
     #[must_use]
-    pub fn from_map(vectors: &RapidHashMap<String, Vec<f64>>, dimension: usize) -> Self {
-        let mut ids: Vec<&String> = vectors
+    pub fn from_map(vectors: &RapidHashMap<u32, Vec<f64>>, dimension: usize) -> Self {
+        let mut ids: Vec<u32> = vectors
             .iter()
             .filter(|(_, vector)| vector.len() == dimension)
-            .map(|(id, _)| id)
+            .map(|(&id, _)| id)
             .collect();
         ids.sort_unstable();
         let mut values = Vec::with_capacity(ids.len() * dimension);
         for id in &ids {
-            values.extend_from_slice(&vectors[*id]);
+            values.extend_from_slice(&vectors[id]);
         }
         Self {
-            ids: ids.into_iter().cloned().collect(),
+            ids: ids.into(),
             dimension,
             values: values.into(),
             index: Arc::new(OnceLock::new()),
@@ -301,15 +301,15 @@ impl VectorTable {
 
     /// The vectors as a map keyed by unit id.
     #[must_use]
-    pub fn to_map(&self) -> RapidHashMap<String, Vec<f64>> {
+    pub fn to_map(&self) -> RapidHashMap<u32, Vec<f64>> {
         (0..self.len())
-            .map(|position| (self.ids[position].clone(), self.row(position).to_vec()))
+            .map(|position| (self.ids[position], self.row(position).to_vec()))
             .collect()
     }
 
     /// The unit ids, in order.
     #[must_use]
-    pub fn ids(&self) -> &[String] {
+    pub fn ids(&self) -> &[u32] {
         &self.ids
     }
 
@@ -351,28 +351,28 @@ impl VectorTable {
     /// call builds a lookup of every id. Of an id that occurs twice, the
     /// later position is found.
     #[must_use]
-    pub fn position(&self, id: &str) -> Option<usize> {
+    pub fn position(&self, id: u32) -> Option<usize> {
         self.index
             .get_or_init(|| {
                 self.ids
                     .iter()
                     .enumerate()
-                    .map(|(position, id)| (id.clone(), position))
+                    .map(|(position, &id)| (id, position))
                     .collect()
             })
-            .get(id)
+            .get(&id)
             .copied()
     }
 
     /// The vector of the unit `id`, `None` when it has none.
     #[must_use]
-    pub fn get(&self, id: &str) -> Option<&[f64]> {
+    pub fn get(&self, id: u32) -> Option<&[f64]> {
         self.position(id).map(|position| self.row(position))
     }
 }
 
-impl From<RapidHashMap<String, f64>> for ScoreTable {
-    fn from(scores: RapidHashMap<String, f64>) -> Self {
+impl From<RapidHashMap<u32, f64>> for ScoreTable {
+    fn from(scores: RapidHashMap<u32, f64>) -> Self {
         Self::from_map(&scores)
     }
 }
@@ -441,7 +441,7 @@ impl DistanceConfig {
     /// A propensity score distance on scores keyed by unit id.
     #[must_use]
     pub fn propensity_score_map(
-        scores: RapidHashMap<String, f64>,
+        scores: RapidHashMap<u32, f64>,
         caliper: Option<DistanceCaliper>,
     ) -> Self {
         Self::propensity_score_table(ScoreTable::from(scores), caliper)
@@ -469,7 +469,7 @@ impl DistanceConfig {
     /// is invalid or the matrix is not positive semi-definite.
     #[expect(clippy::needless_pass_by_value, reason = "the signature is public")]
     pub fn mahalanobis_map(
-        vectors: RapidHashMap<String, Vec<f64>>,
+        vectors: RapidHashMap<u32, Vec<f64>>,
         inverse_covariance: Vec<f64>,
         dimension: usize,
         caliper: Option<DistanceCaliper>,
@@ -521,7 +521,7 @@ impl DistanceConfig {
     /// Returns [`Error::ZeroDimension`] when `dimension` is zero.
     #[expect(clippy::needless_pass_by_value, reason = "the signature is public")]
     pub fn euclidean_map(
-        vectors: RapidHashMap<String, Vec<f64>>,
+        vectors: RapidHashMap<u32, Vec<f64>>,
         dimension: usize,
         caliper: Option<DistanceCaliper>,
     ) -> Result<Self, Error> {
@@ -691,9 +691,8 @@ pub(crate) enum ScalarLookup<'a> {
 impl ScalarLookup<'_> {
     /// The record's number, or `None` when it has none or it is not finite.
     pub(crate) fn value<R: MatchingRecord>(self, record: &R) -> Option<f64> {
-        use chrono::Datelike;
         match self {
-            Self::BirthDate => Some(f64::from(record.birth_date().num_days_from_ce())),
+            Self::BirthDate => Some(crate::days_from_ce(record.birth_date())),
             Self::Scores(scores) => scores
                 .get(record.id())
                 .copied()
@@ -710,13 +709,12 @@ impl<'a> ScalarLookup<'a> {
         first: &[R],
         second: &[R],
     ) -> (std::borrow::Cow<'a, [f64]>, std::borrow::Cow<'a, [f64]>) {
-        use chrono::Datelike;
         match self {
             Self::BirthDate => {
                 let days = |units: &[R]| {
                     units
                         .iter()
-                        .map(|record| f64::from(record.birth_date().num_days_from_ce()))
+                        .map(|record| crate::days_from_ce(record.birth_date()))
                         .collect::<Vec<f64>>()
                 };
                 (
@@ -790,11 +788,11 @@ impl<R: MatchingRecord> DistanceMetric<R> for ConfiguredMetric<'_> {
 /// control is not in the table has no distance and is never matched.
 #[derive(Debug, Clone)]
 pub struct PairDistanceMatrix {
-    case_ids: Vec<String>,
-    control_ids: Vec<String>,
+    case_ids: Vec<u32>,
+    control_ids: Vec<u32>,
     values: Vec<f64>,
-    case_position: RapidHashMap<String, usize>,
-    control_position: RapidHashMap<String, usize>,
+    case_position: RapidHashMap<u32, usize>,
+    control_position: RapidHashMap<u32, usize>,
 }
 
 impl PairDistanceMatrix {
@@ -804,11 +802,7 @@ impl PairDistanceMatrix {
     ///
     /// [`Error`] when a group is empty, the values do not
     /// fill the table, an id repeats, a value is not a number, or a value is negative.
-    pub fn new(
-        case_ids: Vec<String>,
-        control_ids: Vec<String>,
-        values: Vec<f64>,
-    ) -> Result<Self, Error> {
+    pub fn new(case_ids: Vec<u32>, control_ids: Vec<u32>, values: Vec<f64>) -> Result<Self, Error> {
         if case_ids.is_empty() || control_ids.is_empty() {
             return Err(Error::empty("distance matrix ids"));
         }
@@ -832,11 +826,11 @@ impl PairDistanceMatrix {
                 control: at % control_ids.len(),
             });
         }
-        let positions = |ids: &[String]| -> Result<RapidHashMap<String, usize>, _> {
+        let positions = |ids: &[u32]| -> Result<RapidHashMap<u32, usize>, _> {
             let mut map = RapidHashMap::default();
-            for (position, id) in ids.iter().enumerate() {
-                if map.insert(id.clone(), position).is_some() {
-                    return Err(Error::DuplicateId { id: id.clone() });
+            for (position, &id) in ids.iter().enumerate() {
+                if map.insert(id, position).is_some() {
+                    return Err(Error::DuplicateId { id });
                 }
             }
             Ok(map)
@@ -852,26 +846,26 @@ impl PairDistanceMatrix {
 
     /// Ids of the rows.
     #[must_use]
-    pub fn case_ids(&self) -> &[String] {
+    pub fn case_ids(&self) -> &[u32] {
         &self.case_ids
     }
 
     /// Ids of the columns.
     #[must_use]
-    pub fn control_ids(&self) -> &[String] {
+    pub fn control_ids(&self) -> &[u32] {
         &self.control_ids
     }
 
     /// Row of a case.
     #[must_use]
-    pub fn case_position(&self, id: &str) -> Option<usize> {
-        self.case_position.get(id).copied()
+    pub fn case_position(&self, id: u32) -> Option<usize> {
+        self.case_position.get(&id).copied()
     }
 
     /// Column of a control.
     #[must_use]
-    pub fn control_position(&self, id: &str) -> Option<usize> {
-        self.control_position.get(id).copied()
+    pub fn control_position(&self, id: u32) -> Option<usize> {
+        self.control_position.get(&id).copied()
     }
 
     /// The value at a row and column, or `None` outside the table or where the
@@ -1209,7 +1203,7 @@ impl<'a> IdMapMahalanobisDistance<'a> {
 impl IdMapMahalanobisDistance<'_> {
     /// The row of the record's transformed vector, when the matrix is positive
     /// definite and the record has a vector of the right length.
-    pub(crate) fn row(&self, id: &str) -> Option<usize> {
+    pub(crate) fn row(&self, id: u32) -> Option<usize> {
         self.dimension()?;
         self.vectors.position(id)
     }
@@ -1222,7 +1216,7 @@ impl IdMapMahalanobisDistance<'_> {
 
     /// The record's whitened vector, in which the Euclidean distance is this
     /// distance, when [`Self::row`] has a row for it.
-    pub(crate) fn vector(&self, id: &str) -> Option<&[f64]> {
+    pub(crate) fn vector(&self, id: u32) -> Option<&[f64]> {
         let n = self.dimension()?;
         let row = self.row(id)?;
         Some(&self.whitened[row * n..(row + 1) * n])
@@ -1282,7 +1276,7 @@ impl IdMapEuclideanDistance<'_> {
     }
 
     /// The record's vector, when it has one.
-    pub(crate) fn vector(&self, id: &str) -> Option<&[f64]> {
+    pub(crate) fn vector(&self, id: u32) -> Option<&[f64]> {
         self.vectors.get(id)
     }
 }
@@ -1356,7 +1350,7 @@ impl<R: MatchingRecord> DistanceMetric<R> for DateDistance {
     }
 
     fn distance(&self, anchor: &R, candidate: &R) -> Option<f64> {
-        let diff_days = (candidate.birth_date() - anchor.birth_date()).num_days();
+        let diff_days = candidate.birth_date() - anchor.birth_date();
         let abs_days = diff_days.unsigned_abs();
         let capped = u32::try_from(abs_days).unwrap_or(u32::MAX);
         Some(f64::from(capped))
@@ -1449,8 +1443,9 @@ where
 mod tests {
     use super::*;
     use crate::date;
+    use crate::test_utils::code;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
 
     #[derive(Clone)]
     struct DemoRecord {
@@ -1459,9 +1454,9 @@ mod tests {
     }
 
     impl DemoRecord {
-        fn new(id: &str, birth_date: NaiveDate, numeric: Vec<f64>) -> Self {
+        fn new(id: &str, birth_date: Day, numeric: Vec<f64>) -> Self {
             Self {
-                base: BaseRecord::new(id, birth_date),
+                base: BaseRecord::new(code(id), birth_date),
                 numeric,
             }
         }
@@ -1473,8 +1468,8 @@ mod tests {
 
     #[test]
     fn date_distance_returns_absolute_day_difference() {
-        let anchor = BaseRecord::new("a", date(2010, 1, 1));
-        let candidate = BaseRecord::new("c", date(2010, 1, 6));
+        let anchor = BaseRecord::new(code("a"), date(2010, 1, 1));
+        let candidate = BaseRecord::new(code("c"), date(2010, 1, 6));
         let metric = DateDistance;
         let distance = metric
             .distance(&anchor, &candidate)
@@ -1484,12 +1479,10 @@ mod tests {
 
     #[test]
     fn propensity_score_distance_handles_missing_values() {
-        let anchor = BaseRecord::new("a", date(2010, 1, 1));
-        let candidate = BaseRecord::new("c", date(2010, 1, 2));
-        let scores: RapidHashMap<String, f64> =
-            std::iter::once(("a".to_string(), 0.25_f64)).collect();
-        let metric =
-            PropensityScoreDistance::new(|row: &BaseRecord| scores.get(row.id.as_str()).copied());
+        let anchor = BaseRecord::new(code("a"), date(2010, 1, 1));
+        let candidate = BaseRecord::new(code("c"), date(2010, 1, 2));
+        let scores: RapidHashMap<u32, f64> = std::iter::once((code("a"), 0.25_f64)).collect();
+        let metric = PropensityScoreDistance::new(|row: &BaseRecord| scores.get(&row.id).copied());
         assert!(metric.distance(&anchor, &candidate).is_none());
     }
 
@@ -1517,7 +1510,7 @@ mod tests {
         assert_eq!(date.caliper(), Some(10.0));
 
         let ps = DistanceConfig::propensity_score_map(
-            std::iter::once(("a".to_string(), 0.2_f64)).collect(),
+            std::iter::once((code("a"), 0.2_f64)).collect(),
             Some(DistanceCaliper::new(0.05).expect("valid positive ps caliper")),
         );
         assert_eq!(ps.reason(), "propensity_score_caliper");
@@ -1557,16 +1550,14 @@ mod tests {
 
     #[test]
     fn id_map_mahalanobis_distance_handles_invalid_matrix_length() {
-        let vectors: RapidHashMap<String, Vec<f64>> = [
-            ("a".to_string(), vec![1.0, 2.0]),
-            ("b".to_string(), vec![3.0, 4.0]),
-        ]
-        .into_iter()
-        .collect();
+        let vectors: RapidHashMap<u32, Vec<f64>> =
+            [(code("a"), vec![1.0, 2.0]), (code("b"), vec![3.0, 4.0])]
+                .into_iter()
+                .collect();
         let table = VectorTable::from_map(&vectors, 2);
         let metric = IdMapMahalanobisDistance::new(&table, &[1.0, 0.0, 0.0]);
-        let anchor = BaseRecord::new("a", date(2010, 1, 1));
-        let candidate = BaseRecord::new("b", date(2010, 1, 2));
+        let anchor = BaseRecord::new(code("a"), date(2010, 1, 1));
+        let candidate = BaseRecord::new(code("b"), date(2010, 1, 2));
 
         assert!(metric.distance(&anchor, &candidate).is_none());
     }
@@ -1636,10 +1627,10 @@ mod tests {
         for dimension in [1_usize, 2, 3, 7, 12, 31, 33] {
             let inverse = random_positive_definite(&mut rng, dimension);
             let matrix = Mat::from_fn(dimension, dimension, |r, c| inverse[r * dimension + c]);
-            let vectors: RapidHashMap<String, Vec<f64>> = (0..30)
+            let vectors: RapidHashMap<u32, Vec<f64>> = (0..30)
                 .map(|i| {
                     (
-                        format!("r{i:02}"),
+                        code(&format!("r{i:02}")),
                         (0..dimension).map(|_| 4.0 * rng.unit() - 2.0).collect(),
                     )
                 })
@@ -1654,8 +1645,8 @@ mod tests {
                 for (b, right) in &vectors {
                     let got = metric
                         .distance(
-                            &BaseRecord::new(a, date(2010, 1, 1)),
-                            &BaseRecord::new(b, date(2010, 1, 1)),
+                            &BaseRecord::new(*a, date(2010, 1, 1)),
+                            &BaseRecord::new(*b, date(2010, 1, 1)),
                         )
                         .expect("distance");
                     let want = mahalanobis_distance_faer_reference(left, right, &matrix)
@@ -1685,14 +1676,14 @@ mod tests {
             let rows: Vec<Vec<f64>> = (0..200)
                 .map(|_| (0..dimension).map(|_| (rng.unit() * 3.0).floor()).collect())
                 .collect();
-            let vectors: RapidHashMap<String, Vec<f64>> = rows
+            let vectors: RapidHashMap<u32, Vec<f64>> = rows
                 .iter()
                 .enumerate()
-                .map(|(i, row)| (format!("r{i:03}"), row.clone()))
+                .map(|(i, row)| (code(&format!("r{i:03}")), row.clone()))
                 .collect();
             let table = VectorTable::from_map(&vectors, dimension);
             let metric = IdMapMahalanobisDistance::new(&table, &inverse);
-            let record = |i: usize| BaseRecord::new(format!("r{i:03}"), date(2010, 1, 1));
+            let record = |i: usize| BaseRecord::new(code(&format!("r{i:03}")), date(2010, 1, 1));
             for anchor in 0..100 {
                 let new: Vec<f64> = (100..200)
                     .map(|c| {
@@ -1750,18 +1741,18 @@ mod tests {
     #[test]
     fn indefinite_matrix_uses_the_plain_form() {
         let inverse = vec![1.0, 2.0, 2.0, 1.0];
-        let vectors: RapidHashMap<String, Vec<f64>> = [
-            ("a".to_string(), vec![0.0, 0.0]),
-            ("b".to_string(), vec![1.0, 1.0]),
-            ("c".to_string(), vec![1.0, -1.0]),
+        let vectors: RapidHashMap<u32, Vec<f64>> = [
+            (code("a"), vec![0.0, 0.0]),
+            (code("b"), vec![1.0, 1.0]),
+            (code("c"), vec![1.0, -1.0]),
         ]
         .into_iter()
         .collect();
         let table = VectorTable::from_map(&vectors, 2);
         let metric = IdMapMahalanobisDistance::new(&table, &inverse);
-        let a = BaseRecord::new("a", date(2010, 1, 1));
-        let b = BaseRecord::new("b", date(2010, 1, 1));
-        let c = BaseRecord::new("c", date(2010, 1, 1));
+        let a = BaseRecord::new(code("a"), date(2010, 1, 1));
+        let b = BaseRecord::new(code("b"), date(2010, 1, 1));
+        let c = BaseRecord::new(code("c"), date(2010, 1, 1));
         let ab = metric.distance(&a, &b).expect("positive form");
         assert!((ab - 6.0_f64.sqrt()).abs() < 1e-12);
         let scalar = mahalanobis_distance_scalar_reference(&[0.0, 0.0], &[1.0, 1.0], &inverse, 2)
@@ -1803,21 +1794,21 @@ mod tests {
 
     #[test]
     fn a_vector_table_holds_the_vectors_of_its_map_and_drops_the_wrong_length() {
-        let map: RapidHashMap<String, Vec<f64>> = [
-            ("b".to_string(), vec![3.0, 4.0]),
-            ("a".to_string(), vec![1.0, 2.0]),
-            ("short".to_string(), vec![9.0]),
+        let map: RapidHashMap<u32, Vec<f64>> = [
+            (code("b"), vec![3.0, 4.0]),
+            (code("a"), vec![1.0, 2.0]),
+            (code("shor"), vec![9.0]),
         ]
         .into_iter()
         .collect();
         let table = VectorTable::from_map(&map, 2);
-        assert_eq!(table.ids(), ["a", "b"]);
+        assert_eq!(table.ids(), [code("a"), code("b")]);
         assert_eq!(table.values(), [1.0, 2.0, 3.0, 4.0]);
-        assert_eq!(table.get("b"), Some([3.0, 4.0].as_slice()));
-        assert_eq!(table.get("short"), None);
-        assert_eq!(table.position("a"), Some(0));
+        assert_eq!(table.get(code("b")), Some([3.0, 4.0].as_slice()));
+        assert_eq!(table.get(code("shor")), None);
+        assert_eq!(table.position(code("a")), Some(0));
         let mut expected = map;
-        expected.remove("short");
+        expected.remove(&code("shor"));
         assert_eq!(table.to_map(), expected);
         assert_eq!(
             VectorTable::new(table.ids().into(), 3, table.values().into()).unwrap_err(),
@@ -1828,9 +1819,9 @@ mod tests {
             Error::ZeroDimension
         );
         let euclidean = IdMapEuclideanDistance::new(&table);
-        let a = BaseRecord::new("a", date(2010, 1, 1));
-        let b = BaseRecord::new("b", date(2010, 1, 1));
-        let gone = BaseRecord::new("short", date(2010, 1, 1));
+        let a = BaseRecord::new(code("a"), date(2010, 1, 1));
+        let b = BaseRecord::new(code("b"), date(2010, 1, 1));
+        let gone = BaseRecord::new(code("shor"), date(2010, 1, 1));
         assert_eq!(euclidean.distance(&a, &b), Some(8.0_f64.sqrt()));
         assert_eq!(euclidean.distance(&a, &gone), None);
     }

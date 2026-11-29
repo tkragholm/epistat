@@ -3,12 +3,11 @@
 
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
 use epistat_core::Day;
 
 use super::{
-    Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending, length, naive,
-    naive_column,
+    Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending, engine_day,
+    engine_days, length,
 };
 use crate::Error;
 use crate::cohort::Cohort;
@@ -138,7 +137,7 @@ impl Residence {
                         day.map(|day| {
                             Ok(vec![ResidenceSpell {
                                 from: None,
-                                to: Some(naive("emigration date", row, day)?),
+                                to: Some(engine_day("emigration date", row, day)?),
                             }])
                         })
                         .transpose()
@@ -161,7 +160,7 @@ impl Residence {
                                 row: spell,
                             })?;
                     let date = |column: &str, day: Option<Day>| {
-                        day.map(|day| naive(column, spell, day)).transpose()
+                        day.map(|day| engine_day(column, spell, day)).transpose()
                     };
                     periods[row]
                         .get_or_insert_with(Vec::new)
@@ -217,7 +216,7 @@ impl Residence {
 pub struct RiskSetCohort {
     columns: Columns,
     can_be_case: Vec<bool>,
-    comparator_until: Option<Vec<Option<NaiveDate>>>,
+    comparator_until: Option<Vec<Option<Day>>>,
     residence: Option<Vec<Option<Vec<ResidenceSpell>>>>,
     has_death_dates: bool,
 }
@@ -329,7 +328,7 @@ impl RiskSetCohort {
     }
 
     /// The first day each person is no longer a comparator, when given.
-    pub(crate) fn comparator_until(&self) -> Option<&[Option<NaiveDate>]> {
+    pub(crate) fn comparator_until(&self) -> Option<&[Option<Day>]> {
         self.comparator_until.as_deref()
     }
 
@@ -480,7 +479,7 @@ impl<'a> RiskSetCohortBuilder<'a> {
                     column: "birth date".to_string(),
                     row,
                 })?;
-                naive("birth date", row, day)
+                engine_day("birth date", row, day)
             })
             .collect::<Result<Vec<_>, _>>()?;
         if let Some(index) = &self.index {
@@ -496,7 +495,7 @@ impl<'a> RiskSetCohortBuilder<'a> {
             }
         }
         let dates = |name: &str, days: Option<&Vec<Option<Day>>>| {
-            days.map(|days| naive_column(name, days)).transpose()
+            days.map(|days| engine_days(name, days)).transpose()
         };
         let index = dates("index date", self.index.as_ref())?;
         let entry = dates("entry date", self.entry.as_ref())?;

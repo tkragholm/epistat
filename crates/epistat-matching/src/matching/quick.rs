@@ -812,7 +812,7 @@ where
     } else {
         stratum_numbers(anchors, candidates, exact).map_err(|(position, variable)| {
             Error::MissingValue {
-                id: unit(position).id().to_string(),
+                id: unit(position).id(),
                 variable: exact[variable].as_ref().to_string(),
             }
         })?
@@ -849,9 +849,7 @@ where
                 let row = unit(*position);
                 let point = coordinates(row)
                     .filter(|point| point.len() == dimension)
-                    .ok_or_else(|| Error::MissingCoordinates {
-                        id: row.id().to_string(),
-                    })?;
+                    .ok_or_else(|| Error::MissingCoordinates { id: row.id() })?;
                 points.extend_from_slice(point);
             }
             let flags: Vec<bool> = positions.iter().map(|p| is_case(*p)).collect();
@@ -1037,7 +1035,7 @@ mod tests {
                         .map(|variable| {
                             row.stratum(variable.as_ref())
                                 .ok_or_else(|| Error::MissingValue {
-                                    id: row.id().to_string(),
+                                    id: row.id(),
                                     variable: variable.as_ref().to_string(),
                                 })
                         })
@@ -1069,9 +1067,7 @@ mod tests {
                     let row = units[*position].0;
                     let point = coordinates(row)
                         .filter(|point| point.len() == dimension)
-                        .ok_or_else(|| Error::MissingCoordinates {
-                            id: row.id().to_string(),
-                        })?;
+                        .ok_or_else(|| Error::MissingCoordinates { id: row.id() })?;
                     points.extend_from_slice(point);
                 }
                 let flags: Vec<bool> = positions.iter().map(|p| units[*p].1).collect();
@@ -1130,7 +1126,7 @@ mod tests {
                 ..Maps::default()
             };
             for ((row, is_case), subclass) in units.iter().zip(&subclass_of) {
-                let id = row.id().to_string();
+                let id = row.id();
                 let Some(subclass) = subclass else {
                     outcome.dropped_ids.push(id);
                     continue;
@@ -1144,10 +1140,7 @@ mod tests {
                     (&mut outcome.atc_weights, Estimand::Atc),
                     (&mut outcome.ate_weights, Estimand::Ate),
                 ] {
-                    weights.insert(
-                        id.clone(),
-                        subclass_weight_for_estimand(estimand, share, *is_case),
-                    );
+                    weights.insert(id, subclass_weight_for_estimand(estimand, share, *is_case));
                 }
                 outcome.assignments.insert(id, *subclass);
             }
@@ -1161,7 +1154,7 @@ mod tests {
         dim: usize,
         seed: u64,
         holes: bool,
-    ) -> HashMap<String, Vec<f64>> {
+    ) -> HashMap<u32, Vec<f64>> {
         let mut rng = Lcg(seed);
         anchors
             .iter()
@@ -1174,7 +1167,7 @@ mod tests {
                 if holes && rng.next() < 0.01 {
                     return None;
                 }
-                Some((row.id().to_string(), vector))
+                Some((row.id(), vector))
             })
             .collect()
     }
@@ -1210,7 +1203,7 @@ mod tests {
             ] {
                 let context = format!("seed {seed} {exact:?} {options:?}");
                 let lookup =
-                    |row: &crate::types::BaseRecord| vectors.get(row.id()).map(Vec::as_slice);
+                    |row: &crate::types::BaseRecord| vectors.get(&row.id()).map(Vec::as_slice);
                 let new = quick_match_subclasses(&a, &c, lookup, dim, &exact, &options);
                 let old = reference::quick_by_maps(&a, &c, lookup, dim, &exact, &options);
                 match (new, old) {
@@ -1232,9 +1225,9 @@ mod tests {
     ) -> (
         Vec<crate::types::BaseRecord>,
         Vec<crate::types::BaseRecord>,
-        HashMap<String, Vec<f64>>,
+        HashMap<u32, Vec<f64>>,
     ) {
-        let date = chrono::NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid test date");
+        let date = epistat_core::Day::from_civil(2010, 1, 1).expect("valid test date");
         let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
         let mut points = HashMap::new();
         for (group, case_count, control_count) in groups {
@@ -1243,8 +1236,8 @@ mod tests {
                 ("c", *control_count, &mut candidates),
             ] {
                 for i in 0..count {
-                    let id = format!("{prefix}{group}{i}");
-                    let mut record = crate::types::BaseRecord::new(id.clone(), date);
+                    let id = crate::test_utils::code(&format!("{prefix}{group}{i}"));
+                    let mut record = crate::types::BaseRecord::new(id, date);
                     record.strata.insert("g".into(), (*group).to_string());
                     points.insert(id, vec![i as f64]);
                     list.push(record);
@@ -1257,7 +1250,7 @@ mod tests {
     #[test]
     fn a_stratum_with_too_few_units_is_dropped() {
         let (anchors, candidates, points) = grouped(&[("x", 5, 5), ("y", 1, 0), ("z", 0, 1)]);
-        let lookup = |row: &crate::types::BaseRecord| points.get(row.id()).map(Vec::as_slice);
+        let lookup = |row: &crate::types::BaseRecord| points.get(&row.id()).map(Vec::as_slice);
         let options = QuickMatchOptions {
             min_cases: 2,
             ..QuickMatchOptions::default()
@@ -1267,7 +1260,7 @@ mod tests {
         assert!(out.subclass.iter().any(Option::is_some));
 
         let (anchors, candidates, points) = grouped(&[("x", 1, 1), ("y", 1, 1)]);
-        let lookup = |row: &crate::types::BaseRecord| points.get(row.id()).map(Vec::as_slice);
+        let lookup = |row: &crate::types::BaseRecord| points.get(&row.id()).map(Vec::as_slice);
         assert!(matches!(
             quick_match_subclasses(&anchors, &candidates, lookup, 1, &["g"], &options),
             Err(Error::TooFewUnits { stratum: Some(_) })
@@ -1283,7 +1276,7 @@ mod tests {
             let out = quick_match_subclasses(
                 &a,
                 &c,
-                |row: &crate::types::BaseRecord| vectors.get(row.id()).map(Vec::as_slice),
+                |row: &crate::types::BaseRecord| vectors.get(&row.id()).map(Vec::as_slice),
                 2,
                 &["sex", "area"],
                 &QuickMatchOptions::default(),

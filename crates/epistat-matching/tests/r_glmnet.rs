@@ -10,8 +10,11 @@
 //! run every reference design, including the correlated ones and the one with a
 //! covariate near 40, at the default configuration.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
+use codes::code;
 
 use epistat_matching::{
     BalanceRecord, CovariateValue, ElasticNetLogisticConfig, PropensityEstimator,
@@ -57,7 +60,10 @@ fn records(design: &Design) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
                     .iter()
                     .enumerate()
                     .map(|(col, value)| (format!("x{}", col + 1), CovariateValue::Numeric(*value)));
-                (*label > 0.5, covariate_unit(format!("r{idx}"), covariates))
+                (
+                    *label > 0.5,
+                    covariate_unit(code(&format!("r{idx}")), covariates),
+                )
             }),
     )
 }

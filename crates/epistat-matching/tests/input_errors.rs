@@ -8,7 +8,11 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_core::{Classify, ErrorKind, InputError};
@@ -26,12 +30,12 @@ use epistat_testkit::{
     BadInput, assert_codes_unique, assert_input_error, assert_rejects_bad_input,
 };
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("a valid date")
+fn date(y: i64, m: i64, d: i64) -> Day {
+    Day::from_civil(y, m, d).expect("a valid date")
 }
 
-fn member(id: &str, birth: NaiveDate, event: Option<NaiveDate>) -> RoleTransitionRecord {
-    RoleTransitionRecord::from_record(BaseRecord::new(id, birth), event)
+fn member(id: &str, birth: Day, event: Option<Day>) -> RoleTransitionRecord {
+    RoleTransitionRecord::from_record(BaseRecord::new(codes::code(id), birth), event)
 }
 
 fn cohort() -> Vec<RoleTransitionRecord> {
@@ -65,18 +69,18 @@ fn a_duplicate_id_is_an_error() {
     assert_input_error("duplicate id", || job(&records));
     assert_eq!(
         job(&records).unwrap_err(),
-        Error::DuplicateId { id: "a".into() }
+        Error::DuplicateId { id: code("a") }
     );
 }
 
 #[test]
 fn an_event_before_birth_is_an_error() {
     let mut records = cohort();
-    records.push(member("early", date(2011, 1, 1), Some(date(2010, 6, 1))));
+    records.push(member("ear", date(2011, 1, 1), Some(date(2010, 6, 1))));
     assert_input_error("event before birth", || job(&records));
     assert_eq!(
         job(&records).unwrap_err(),
-        Error::EventBeforeBirth { id: "early".into() }
+        Error::EventBeforeBirth { id: code("ear") }
     );
 }
 
@@ -161,7 +165,7 @@ fn the_abadie_imbens_data_refuse_bad_columns() {
 
 #[test]
 fn the_distance_matrix_refuses_bad_values() {
-    let ids = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let ids = |names: &[&str]| names.iter().map(|name| code(name)).collect::<Vec<_>>();
     let values = [1.0, 2.0, 3.0, 4.0];
     // An infinite distance forbids a pair and is valid.
     assert_rejects_bad_input("PairDistanceMatrix::new", |bad| {
@@ -173,7 +177,7 @@ fn the_distance_matrix_refuses_bad_values() {
 
 #[test]
 fn the_unit_data_refuse_bad_columns() {
-    let ids: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
+    let ids: Vec<u32> = ["a", "b", "c", "d"].map(code).to_vec();
     let treated = vec![true, false, true, false];
     let outcome = [1.0, 2.0, 3.0, 4.0];
     assert_rejects_bad_input("UnitData::new outcome", |bad| {
@@ -204,7 +208,7 @@ fn the_quick_clusters_refuse_bad_points() {
 
 #[test]
 fn the_match_data_refuse_bad_weights() {
-    let ids: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
+    let ids: Vec<u32> = ["a", "b", "c", "d"].map(code).to_vec();
     let units = Units::new(ids, vec![true, false, true, false]).expect("valid units");
     let pair = [Some(0), Some(0), Some(1), Some(1)];
     let weights = [1.0, 1.0, 1.0, 1.0];
@@ -267,8 +271,8 @@ fn the_views_refuse_bad_numeric_columns() {
 #[test]
 fn every_variant_kind_and_code_is_stable() {
     let errors = [
-        Error::DuplicateId { id: "a".into() },
-        Error::EventBeforeBirth { id: "a".into() },
+        Error::DuplicateId { id: code("a") },
+        Error::EventBeforeBirth { id: code("a") },
         Error::NegativeBirthDateWindow,
         Error::ZeroMatchRatio,
         Error::Option {

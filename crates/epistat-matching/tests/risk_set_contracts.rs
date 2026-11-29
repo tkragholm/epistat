@@ -7,9 +7,12 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
-use chrono::{Days, NaiveDate};
+use codes::code;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::TrialMatching;
@@ -26,15 +29,15 @@ use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
 
 type Rec = RoleTransitionRecord<BaseRecord>;
 
-fn day(days: u64) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2010, 1, 1)
+fn day(days: u64) -> Day {
+    Day::from_civil(2010, 1, 1)
         .unwrap()
-        .checked_add_days(Days::new(days))
+        .checked_add_days(i64::try_from(days).expect("a day count"))
         .unwrap()
 }
 
-fn birth() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()
+fn birth() -> Day {
+    Day::from_civil(2000, 1, 1).unwrap()
 }
 
 struct Lcg(u64);
@@ -72,7 +75,10 @@ fn random_cohort(rng: &mut Lcg, n: usize) -> Vec<P> {
 fn records(c: &[P]) -> Vec<Rec> {
     c.iter()
         .map(|p| {
-            let mut b = BaseRecord::new(&p.id, birth());
+            let mut b = BaseRecord::new(
+                codes::numbered(b'p', p.id[1..].parse::<usize>().expect("a number")),
+                birth(),
+            );
             if let Some(d) = p.death {
                 b = b.with_death_date(day(d));
             }
@@ -85,7 +91,7 @@ fn records(c: &[P]) -> Vec<Rec> {
 
 struct SameRule;
 impl RiskSetPolicy<Rec> for SameRule {
-    fn is_control_at_risk(&self, case: &Rec, control: &Rec, date: NaiveDate) -> bool {
+    fn is_control_at_risk(&self, case: &Rec, control: &Rec, date: Day) -> bool {
         DefaultRiskSetPolicy.is_control_at_risk(case, control, date)
     }
 }
@@ -94,7 +100,14 @@ fn trimmed_count(c: &[P], alive: bool, scan: bool, policy: CommonSupport) -> (us
     let cohort = records(c);
     let scores = c
         .iter()
-        .filter_map(|p| p.score.map(|s| (p.id.clone(), s)))
+        .filter_map(|p| {
+            p.score.map(|s| {
+                (
+                    codes::numbered(b'p', p.id[1..].parse::<usize>().expect("a number")),
+                    s,
+                )
+            })
+        })
         .collect();
     let job = MatchJob::new_transition(&cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).unwrap())
@@ -205,10 +218,10 @@ fn common_support_sweep_agrees_with_brute_force() {
 /// default policy, and the error names the id.
 #[test]
 fn event_before_birth_is_an_error_naming_the_id() {
-    let early = NaiveDate::from_ymd_opt(1990, 1, 1).unwrap();
+    let early = Day::from_civil(1990, 1, 1).unwrap();
     let cohort = vec![
-        RoleTransitionRecord::from_record(BaseRecord::new("bad", birth()), Some(early)),
-        RoleTransitionRecord::from_record(BaseRecord::new("ctl", birth()), None),
+        RoleTransitionRecord::from_record(BaseRecord::new(code("bad"), birth()), Some(early)),
+        RoleTransitionRecord::from_record(BaseRecord::new(code("ctl"), birth()), None),
     ];
     let o = MatchJob::new_transition(&cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).unwrap())
@@ -216,12 +229,7 @@ fn event_before_birth_is_an_error_naming_the_id() {
         .with_age_limit(AgeLimitYears::new(18).unwrap())
         .with_strategy(DeterministicSelection)
         .run();
-    assert_eq!(
-        o.unwrap_err(),
-        Error::EventBeforeBirth {
-            id: "bad".to_string()
-        }
-    );
+    assert_eq!(o.unwrap_err(), Error::EventBeforeBirth { id: code("bad") });
 }
 
 /// Two units with one id make a pair ambiguous, so the default policy refuses
@@ -229,21 +237,16 @@ fn event_before_birth_is_an_error_naming_the_id() {
 #[test]
 fn duplicate_ids_are_an_error_naming_the_id() {
     let cohort = vec![
-        RoleTransitionRecord::from_record(BaseRecord::new("a", birth()), Some(day(100))),
-        RoleTransitionRecord::from_record(BaseRecord::new("b", birth()), None),
-        RoleTransitionRecord::from_record(BaseRecord::new("b", birth()), None),
+        RoleTransitionRecord::from_record(BaseRecord::new(code("a"), birth()), Some(day(100))),
+        RoleTransitionRecord::from_record(BaseRecord::new(code("b"), birth()), None),
+        RoleTransitionRecord::from_record(BaseRecord::new(code("b"), birth()), None),
     ];
     let o = MatchJob::new_transition(&cohort, Seed(0))
         .with_ratio(MatchRatio::new(1).unwrap())
         .with_birth_window(BirthDateWindowDays::new(30_000).unwrap())
         .with_age_limit(AgeLimitYears::new(100).unwrap())
         .run();
-    assert_eq!(
-        o.unwrap_err(),
-        Error::DuplicateId {
-            id: "b".to_string()
-        }
-    );
+    assert_eq!(o.unwrap_err(), Error::DuplicateId { id: code("b") });
 }
 
 #[test]
@@ -260,18 +263,23 @@ fn tied_cases_are_not_each_others_controls_and_without_replacement_is_distinct()
             .with_strategy(DeterministicSelection)
             .run()
             .expect("a valid job");
-        let by: BTreeMap<&str, &P> = c.iter().map(|p| (p.id.as_str(), p)).collect();
+        let by: BTreeMap<u32, &P> = c
+            .iter()
+            .map(|p| {
+                (
+                    codes::numbered(b'p', p.id[1..].parse::<usize>().expect("a number")),
+                    p,
+                )
+            })
+            .collect();
         let mut seen = BTreeSet::new();
         for pair in &o.pairs {
-            let a = by[pair.case_id.as_str()];
-            let k = by[pair.control_id.as_str()];
+            let a = by[&pair.case_id];
+            let k = by[&pair.control_id];
             let d = a.event.unwrap();
             assert!(k.entry.is_none_or(|e| e <= d));
             assert!(k.event.is_none_or(|e| e > d));
-            assert!(
-                seen.insert(pair.control_id.as_str().to_string()),
-                "control reused"
-            );
+            assert!(seen.insert(pair.control_id.to_string()), "control reused");
         }
     }
 }
@@ -300,7 +308,7 @@ fn wide_scan_is_the_same_on_one_and_many_threads() {
             .expect("a valid job")
             .pairs
             .iter()
-            .map(|p| format!("{}>{}", p.case_id.as_str(), p.control_id.as_str()))
+            .map(|p| format!("{}>{}", p.case_id, p.control_id))
             .collect::<Vec<_>>()
     };
     let pool = |t| {
@@ -357,7 +365,7 @@ fn exposure_density_invariants() {
 
 fn tp(id: &str, rows: &[(i64, Option<bool>)]) -> PanelPerson<BaseRecord> {
     PanelPerson {
-        record: BaseRecord::new(id, birth()),
+        record: BaseRecord::new(codes::code(id), birth()),
         periods: rows
             .iter()
             .map(|&(period, treatment)| PanelPeriod {
@@ -431,14 +439,12 @@ fn trial_reuse_options() {
     for t in &once.trials {
         for p in &t.outcome.pairs {
             let at = *first_trial
-                .entry(p.control_id.as_str().to_string())
+                .entry(p.control_id.to_string())
                 .or_insert(t.period);
             assert_eq!(
-                at,
-                t.period,
+                at, t.period,
                 "{} served in trials {at} and {}",
-                p.control_id.as_str(),
-                t.period
+                p.control_id, t.period
             );
         }
     }

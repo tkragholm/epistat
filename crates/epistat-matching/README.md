@@ -117,7 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Pass::new("region", ["sex", "region"]),
         ],
         constraints: vec![Constraint::birth_window(30)],
-        ..risk_set::Options::new(20_261_128, Ratio::up_to(4)?)
+        ..risk_set::Options::new(Seed(20_261_128), Ratio::up_to(4)?)
     };
     let matched = risk_set::match_cases(&cohort, &options)?;
     println!("{matched}");

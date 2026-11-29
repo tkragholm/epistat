@@ -9,6 +9,9 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
+
 use epistat_core::{Bootstrap, Seed};
 use epistat_matching::UnitRole;
 use epistat_matching::effects::{
@@ -49,7 +52,9 @@ fn sample() -> MatchedSample {
     let case = m.cases.iter().find(|c| c.name == "replace_ratio2").unwrap();
     let l = &m.lalonde;
     let units = UnitData::new(
-        (1..=l.treat.len()).map(|i| format!("u{i}")).collect(),
+        (1..=l.treat.len())
+            .map(|i| codes::numbered(b'u', i))
+            .collect(),
         l.treat.iter().map(|t| *t > 0.5).collect(),
         l.re78
             .iter()
@@ -61,7 +66,11 @@ fn sample() -> MatchedSample {
     .unwrap()
     .with_covariate("educ", l.educ.clone())
     .unwrap();
-    let id: Vec<String> = case.rows.iter().map(|r| format!("u{r}")).collect();
+    let id: Vec<u32> = case
+        .rows
+        .iter()
+        .map(|&r| codes::numbered(b'u', r))
+        .collect();
     let long = LongMatches {
         role: vec![UnitRole::Case; id.len()],
         id,

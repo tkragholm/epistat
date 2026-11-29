@@ -30,7 +30,7 @@ const MISSING_LEVEL: &str = "__missing__";
 #[non_exhaustive]
 pub struct CovariateMatrix {
     /// Row ids aligned with matrix rows.
-    pub row_ids: Vec<String>,
+    pub row_ids: Vec<u32>,
     /// Column names aligned with matrix columns.
     pub column_names: Vec<String>,
     /// Row-major values with length `n_rows * n_cols`.
@@ -118,10 +118,7 @@ pub(super) fn build_covariate_matrix_marked<R: CovariateRecord>(
     let n_rows = records.len();
     let n_cols = column_names.len();
     let mut values = vec![0.0_f64; n_rows.saturating_mul(n_cols)];
-    let row_ids = records
-        .iter()
-        .map(|record| record.id().to_string())
-        .collect_vec();
+    let row_ids = records.iter().map(|record| record.id()).collect_vec();
 
     let mut readers = schemas
         .iter()
@@ -221,7 +218,7 @@ fn build_schema_for_key<R: CovariateRecord>(
             Some(CovariateRef::Numeric(value)) => {
                 if !value.is_finite() {
                     return Err(Error::NonFiniteCovariate {
-                        id: record.id().to_string(),
+                        id: record.id(),
                         covariate: key.to_string(),
                     });
                 }
@@ -310,7 +307,7 @@ fn encode_numeric_value<R: CovariateRecord>(
         Some(CovariateRef::Numeric(value)) => {
             if !value.is_finite() {
                 return Err(Error::NonFiniteCovariate {
-                    id: record.id().to_string(),
+                    id: record.id(),
                     covariate: key.to_string(),
                 });
             }
@@ -426,15 +423,19 @@ mod tests {
         let mut age = Vec::new();
         let mut region = Vec::new();
         let mut income = Vec::new();
+        // Each cohort codes its own ids, so an owned record carries the code
+        // its row has in its cohort.
+        let first_half = n / 2;
         for i in 0..n {
-            let id = format!("u{i}");
+            let code = u32::try_from(if i < first_half { i } else { i - first_half })
+                .expect("a small count");
             let a = (next() % 60) as f64;
             let r = match next() % 4 {
                 0 => None,
                 k => Some(["n", "s", "e"][k % 3]),
             };
             let inc = (next() % 5 != 0).then(|| (next() % 1000) as f64 / 7.0);
-            let mut row = BalanceRecord::new(&id, date(2010, 1, 1));
+            let mut row = BalanceRecord::new(code, date(2010, 1, 1));
             row.covariates
                 .insert("age".to_string(), CovariateValue::Numeric(a));
             row.covariates.insert(
@@ -448,12 +449,11 @@ mod tests {
                 inc.map_or(CovariateValue::Missing, CovariateValue::Numeric),
             );
             owned.push(row);
-            ids.push(id);
+            ids.push(format!("u{i:03}"));
             age.push(Some(a));
             region.push(r);
             income.push(inc);
         }
-        let first_half = n / 2;
         let birth = vec![date(2010, 1, 1); n];
         let build = |range: std::ops::Range<usize>, reversed: bool| {
             let builder =

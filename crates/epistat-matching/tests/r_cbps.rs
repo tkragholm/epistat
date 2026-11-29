@@ -37,7 +37,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::{
     BalanceRecord, CovariateEncodingConfig, CovariateValue, PropensityDistancePreparation,
@@ -107,7 +107,7 @@ fn fit_ours(
     fit: &RFit,
     scale: PropensityScoreOutputScale,
 ) -> PropensityDistancePreparation {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (idx, label) in data.treat.iter().enumerate() {
@@ -153,7 +153,7 @@ fn in_row_order(
     n: usize,
 ) -> Vec<f64> {
     (0..n)
-        .map(|idx| column[estimate.position(&id(idx)).expect("a unit")])
+        .map(|idx| column[estimate.position(id(idx)).expect("a unit")])
         .collect()
 }
 
@@ -459,7 +459,7 @@ fn the_linear_scale_distance_is_the_linear_predictor() {
 /// Anchors and candidates of the first data set with the covariates of
 /// `names`.
 fn records_of(data: &Data, names: &[&str]) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (idx, label) in data.treat.iter().enumerate() {
@@ -506,7 +506,7 @@ fn equal_sampling_weights_change_nothing_and_bad_settings_are_errors() {
         .iter()
         .zip(&plain.estimate.linear_predictor)
     {
-        let got = weighted.estimate.linear_predictor_of(key).expect("a unit");
+        let got = weighted.estimate.linear_predictor_of(*key).expect("a unit");
         assert!((got - want).abs() <= 3e-7, "{key}: {got} against {want}");
     }
 

@@ -5,7 +5,7 @@
 mod common;
 
 use common::{cohort, door_cohort, two_pass_options};
-use epistat_core::Classify;
+use epistat_core::{Classify, Seed};
 use epistat_matching::risk_set::{self, ControlReuse, Options, PassSeeds, Ratio};
 use epistat_matching::{
     DateCol, Error, MatchKind, MatchOutcome, MatchWeightMethod, Matched, RiskSetCohort, Role,
@@ -39,7 +39,7 @@ fn small() -> (Vec<&'static str>, RiskSetCohort) {
 fn options() -> Options {
     Options {
         resident: false,
-        ..Options::new(3, Ratio::up_to(2).expect("valid ratio"))
+        ..Options::new(Seed(3), Ratio::up_to(2).expect("valid ratio"))
     }
 }
 
@@ -416,17 +416,18 @@ fn an_engine_outcome_bridges_to_matched_and_back() {
 
 #[test]
 fn a_bridge_refuses_ids_it_cannot_place() {
-    let pairs = vec![epistat_matching::MatchedPair::new("a", "zz")];
+    // The labels a and b have the codes 0 and 1, so 7 names no unit.
+    let pairs = vec![epistat_matching::MatchedPair::new(0, 7)];
     let outcome = MatchOutcome::from_pairs(pairs, epistat_core::Estimand::Att);
     assert_eq!(
         Matched::from_outcome(&outcome, &["a", "b"]).expect_err("zz"),
-        Error::UnknownControl {
-            id: "zz".to_string()
-        }
+        Error::UnknownControl { id: 7 }
     );
+    let unknown_case = vec![epistat_matching::MatchedPair::new(5, 0)];
+    let outcome = MatchOutcome::from_pairs(unknown_case, epistat_core::Estimand::Att);
     assert!(matches!(
         Matched::from_outcome(&outcome, &["b", "zz"]),
-        Err(Error::UnknownCase { .. })
+        Err(Error::UnknownCase { id: 5 })
     ));
     assert!(matches!(
         Matched::from_outcome(&outcome, &["a", "zz", "a"]),

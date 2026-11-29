@@ -54,13 +54,14 @@ impl Groups<'_> {
         }
     }
 
-    /// The rows of the data by their ids.
-    fn rows_by_id(&self) -> HashMap<&str, u32> {
-        self.rows
-            .iter()
-            .enumerate()
-            .map(|(row, record)| (record.id(), u32::try_from(row).expect("rows fit u32")))
-            .collect()
+    /// The row of each code: a view codes its ids densely, so entry `c` is
+    /// the row whose id has code `c`.
+    fn rows_by_id(&self) -> Vec<u32> {
+        let mut row_of = vec![0_u32; self.rows.len()];
+        for (row, record) in self.rows.iter().enumerate() {
+            row_of[record.id() as usize] = u32::try_from(row).expect("rows fit u32");
+        }
+        row_of
     }
 }
 
@@ -103,12 +104,12 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         .filter(|&row| !treated[row])
         .map(|row| u32::try_from(row).expect("rows fit u32"))
         .collect();
-    let sampling: Option<BTreeMap<String, f64>> = data.sampling_weights().map(|weights| {
+    let sampling: Option<BTreeMap<u32, f64>> = data.sampling_weights().map(|weights| {
         groups
             .rows
             .iter()
             .zip(weights)
-            .map(|(record, &weight)| (record.id().to_string(), weight))
+            .map(|(record, &weight)| (record.id(), weight))
             .collect()
     });
 
@@ -119,12 +120,12 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         (&treated_rows, &control_rows),
         sampling.as_ref(),
     )?;
-    let score_map: BTreeMap<String, f64> = distance.as_ref().map_or_else(BTreeMap::new, |d| {
+    let score_map: BTreeMap<u32, f64> = distance.as_ref().map_or_else(BTreeMap::new, |d| {
         groups
             .rows
             .iter()
             .zip(d)
-            .map(|(record, &score)| (record.id().to_string(), score))
+            .map(|(record, &score)| (record.id(), score))
             .collect()
     });
     let mut spec = options.to_spec(options.spec_distance(score_map, sampling.as_ref()));
@@ -270,7 +271,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         let row_of = groups.rows_by_id();
         let mut column = distance.clone().unwrap_or_else(|| vec![0.0; n]);
         for (position, id) in refit.ids.iter().enumerate() {
-            if let Some(&row) = row_of.get(id.as_str()) {
+            if let Some(&row) = row_of.get(*id as usize) {
                 column[row as usize] = refit.distance_scores[position];
             }
         }
@@ -282,7 +283,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
     let row_of = groups.rows_by_id();
     let mut discarded = vec![false; n];
     for id in trimmed.cases.iter().chain(&trimmed.controls) {
-        if let Some(&row) = row_of.get(id.as_str()) {
+        if let Some(&row) = row_of.get(*id as usize) {
             discarded[row as usize] = true;
         }
     }
@@ -641,7 +642,7 @@ fn scores(
     options: &Options,
     groups: &Groups<'_>,
     (treated, controls): (&[u32], &[u32]),
-    sampling: Option<&BTreeMap<String, f64>>,
+    sampling: Option<&BTreeMap<u32, f64>>,
 ) -> Result<(Option<Vec<f64>>, Option<PropensityScoreEstimate>), Error> {
     match &options.distance {
         Distance::Propensity(propensity) => {
@@ -674,13 +675,13 @@ fn fit_propensity(
     groups: &Groups<'_>,
     treated: &[u32],
     controls: &[u32],
-    sampling: Option<&BTreeMap<String, f64>>,
+    sampling: Option<&BTreeMap<u32, f64>>,
 ) -> Result<(Vec<f64>, PropensityScoreEstimate), Error> {
     let spec = options.propensity_spec(propensity, sampling);
     let config = propensity_config(
         &spec,
         options.estimand,
-        Seed(options.seed.unwrap_or(0)),
+        options.seed.unwrap_or(Seed(0)),
         None,
         false,
     )?;
@@ -710,7 +711,7 @@ fn score_column(groups: &Groups<'_>, column: &str) -> Result<Vec<f64>, Error> {
                     format!(
                         "the score column {column} has no value at row {row} (id `{}`); give \
                          every unit a score",
-                        record.id()
+                        record.cohort().label(record.id()).unwrap_or_default()
                     ),
                 )
             })
@@ -722,7 +723,7 @@ fn score_column(groups: &Groups<'_>, column: &str) -> Result<Vec<f64>, Error> {
 /// matcher's first group and a column per unit of its second.
 fn matrix_spec(groups: &Groups<'_>, matrix: &PairDistances) -> DistanceSpec {
     let (first, second) = groups.matcher_rows();
-    let id = |row: &u32| groups.rows[*row as usize].id().to_string();
+    let id = |row: &u32| groups.rows[*row as usize].id();
     let lookup = MatrixLookup::new(matrix, groups.treated);
     DistanceSpec::Matrix {
         case_ids: first.iter().map(id).collect(),
@@ -775,14 +776,14 @@ fn k2k_distance(
     options: &Options,
     k2k: &K2k,
     groups: &Groups<'_>,
-    sampling: Option<&BTreeMap<String, f64>>,
+    sampling: Option<&BTreeMap<u32, f64>>,
 ) -> Result<Option<DistanceSpec>, Error> {
-    let by_id = |values: Vec<f64>| -> BTreeMap<String, f64> {
+    let by_id = |values: Vec<f64>| -> BTreeMap<u32, f64> {
         groups
             .rows
             .iter()
             .zip(values)
-            .map(|(record, value)| (record.id().to_string(), value))
+            .map(|(record, value)| (record.id(), value))
             .collect()
     };
     Ok(match &k2k.distance {
@@ -845,10 +846,10 @@ fn trimmed_units(output: &SpecOutput) -> TrimmedUnits {
     if let Some(estimate) = estimate {
         trimmed
             .cases
-            .extend(estimate.discarded_cases.iter().cloned());
+            .extend(estimate.discarded_cases.iter().copied());
         trimmed
             .controls
-            .extend(estimate.discarded_controls.iter().cloned());
+            .extend(estimate.discarded_controls.iter().copied());
     }
     trimmed
 }
@@ -914,17 +915,17 @@ fn from_pairs(
     fallback: Option<&Unmatched>,
 ) -> Result<Built, Error> {
     let row_of = groups.rows_by_id();
-    let row = |id: &str| -> Result<u32, Error> {
+    let row = |id: u32| -> Result<u32, Error> {
         row_of
-            .get(id)
+            .get(id as usize)
             .copied()
-            .ok_or_else(|| Error::UnknownCase { id: id.to_string() })
+            .ok_or(Error::UnknownCase { id })
     };
     let mut sets: Vec<(u32, u16, Vec<u32>)> = Vec::new();
     let mut set_of: HashMap<u32, usize> = HashMap::new();
     for pair in &outcome.pairs {
-        let focal = row(&pair.case_id)?;
-        let control = row(&pair.control_id)?;
+        let focal = row(pair.case_id)?;
+        let control = row(pair.control_id)?;
         let set = *set_of.entry(focal).or_insert_with(|| {
             sets.push((focal, 0, Vec::new()));
             sets.len() - 1
@@ -1013,8 +1014,8 @@ fn from_subclassed(
     let mut weight = vec![0.0; n];
     for (position, id) in units.ids.iter().enumerate() {
         let row = *row_of
-            .get(id.as_str())
-            .ok_or_else(|| Error::UnknownCase { id: id.clone() })?;
+            .get(*id as usize)
+            .ok_or(Error::UnknownCase { id: *id })?;
         if let Some(number) = units.subclass[position] {
             subclass[row as usize] = Some(u32::try_from(number).map_err(|_| Error::TooManyUnits)?);
             weight[row as usize] = units.weight(estimand, position).unwrap_or(0.0);
@@ -1056,8 +1057,8 @@ fn from_subclassification(
     let mut weight = vec![0.0; n];
     for (position, id) in outcome.ids.iter().enumerate() {
         let row = *row_of
-            .get(id.as_str())
-            .ok_or_else(|| Error::UnknownCase { id: id.clone() })?;
+            .get(*id as usize)
+            .ok_or(Error::UnknownCase { id: *id })?;
         if let Some(number) = outcome.subclass[position] {
             subclass[row as usize] = Some(u32::try_from(number).map_err(|_| Error::TooManyUnits)?);
             weight[row as usize] = outcome.weight(position).unwrap_or(0.0);
@@ -1092,8 +1093,8 @@ fn from_cardinality(
     let mut weight = vec![0.0; n];
     for (position, id) in selection.ids.iter().enumerate() {
         let row = *row_of
-            .get(id.as_str())
-            .ok_or_else(|| Error::UnknownCase { id: id.clone() })? as usize;
+            .get(*id as usize)
+            .ok_or(Error::UnknownCase { id: *id })? as usize;
         if !outcome.selected[position] {
             continue;
         }

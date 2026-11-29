@@ -180,10 +180,10 @@ impl EffectSpec {
     }
 }
 
-/// The treatment, the outcome and the covariates of every unit, keyed by id.
+/// The treatment, the outcome and the covariates of every unit, keyed by code.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnitData {
-    index: HashMap<String, usize>,
+    index: HashMap<u32, usize>,
     treated: Vec<bool>,
     outcome: Vec<f64>,
     covariate_names: Vec<String>,
@@ -198,7 +198,7 @@ impl UnitData {
     /// [`Error::Input`] when the lists differ in length,
     /// [`Error::DuplicateId`] for a repeated id and
     /// [`Error::Value`] for an outcome that is not finite.
-    pub fn new(ids: Vec<String>, treated: Vec<bool>, outcome: Vec<f64>) -> Result<Self, Error> {
+    pub fn new(ids: Vec<u32>, treated: Vec<bool>, outcome: Vec<f64>) -> Result<Self, Error> {
         check_length("treated", ids.len(), treated.len())?;
         check_length("outcome", ids.len(), outcome.len())?;
         if let Some(row) = outcome.iter().position(|v| !v.is_finite()) {
@@ -250,7 +250,7 @@ impl UnitData {
     /// # Errors
     ///
     /// [`Error::UnknownUnit`] when there is no such unit.
-    pub fn treatment_and_outcome(&self, id: &str) -> Result<(bool, f64), Error> {
+    pub fn treatment_and_outcome(&self, id: u32) -> Result<(bool, f64), Error> {
         let row = self.row_of(id)?;
         Ok((self.treated[row], self.outcome[row]))
     }
@@ -273,11 +273,11 @@ impl UnitData {
     }
 
     /// The row of a unit.
-    pub(crate) fn row_of(&self, id: &str) -> Result<usize, Error> {
+    pub(crate) fn row_of(&self, id: u32) -> Result<usize, Error> {
         self.index
-            .get(id)
+            .get(&id)
             .copied()
-            .ok_or_else(|| Error::UnknownUnit { id: id.to_string() })
+            .ok_or(Error::UnknownUnit { id })
     }
 }
 
@@ -377,7 +377,9 @@ impl MatchedSample {
     /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
     /// let matched = treatment::match_groups(&data, &options)?;
     ///
-    /// let units = UnitData::new(ids.clone(), treated.to_vec(), y.to_vec())?;
+    /// // The ids u0 to u7 in text order have the codes 0 to 7.
+    /// let codes: Vec<u32> = (0..8).collect();
+    /// let units = UnitData::new(codes, treated.to_vec(), y.to_vec())?;
     /// let sample = MatchedSample::from_matched(&matched, &units)?;
     /// assert_eq!(sample.len(), 6);
     /// let effect = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear))?;
@@ -464,7 +466,7 @@ impl MatchedSample {
         let keep: Vec<usize> = (0..data.len()).filter(|&i| data.weight[i] > 0.0).collect();
         let rows = keep
             .iter()
-            .map(|&i| units.row_of(&data.id[i]))
+            .map(|&i| units.row_of(data.id[i]))
             .collect::<Result<Vec<_>, _>>()?;
         let pair = keep.iter().map(|&i| data.subclass[i]).collect();
         let weight = keep.iter().map(|&i| data.weight[i]).collect();
@@ -486,7 +488,7 @@ impl MatchedSample {
         let keep: Vec<usize> = (0..data.len()).filter(|&i| data.weight[i] > 0.0).collect();
         let rows = keep
             .iter()
-            .map(|&i| units.row_of(&data.id[i]))
+            .map(|&i| units.row_of(data.id[i]))
             .collect::<Result<Vec<_>, _>>()?;
         let pair = keep.iter().map(|&i| data.pair_id[i]).collect();
         let weight = keep.iter().map(|&i| data.weight[i]).collect();
@@ -1095,6 +1097,7 @@ pub fn bootstrap(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::code;
     use epistat_core::Seed;
 
     /// Eight pairs of one treated and one control row, outcomes chosen so that
@@ -1202,21 +1205,21 @@ mod tests {
     #[test]
     fn unit_data_rejects_repeated_ids_and_unknown_units_are_named() {
         let dup = UnitData::new(
-            vec!["a".into(), "a".into()],
+            vec![code("a"), code("a")],
             vec![true, false],
             vec![1.0, 2.0],
         );
-        assert_eq!(dup.unwrap_err(), Error::DuplicateId { id: "a".into() });
-        let units = UnitData::new(vec!["a".into()], vec![true], vec![1.0]).unwrap();
+        assert_eq!(dup.unwrap_err(), Error::DuplicateId { id: code("a") });
+        let units = UnitData::new(vec![code("a")], vec![true], vec![1.0]).unwrap();
         let data = MatchData {
-            id: vec!["b".into()],
+            id: vec![code("b")],
             role: vec![crate::UnitRole::Case],
             weight: vec![1.0],
             subclass: vec![Some(1)],
         };
         assert_eq!(
             MatchedSample::from_match_data(&data, &units).unwrap_err(),
-            Error::UnknownUnit { id: "b".into() }
+            Error::UnknownUnit { id: code("b") }
         );
     }
 

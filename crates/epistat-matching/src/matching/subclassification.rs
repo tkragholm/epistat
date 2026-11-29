@@ -142,7 +142,7 @@ pub struct SubclassificationOutcome {
     /// `min_n` above 0 the assignments can depart from these intervals.
     pub quantile_cuts: Vec<f64>,
     /// The id of each unit.
-    pub ids: Vec<String>,
+    pub ids: Vec<u32>,
     /// Number of cases. The units before this position are cases.
     pub case_count: usize,
     /// Subclass of each unit, `None` for a unit that is dropped because its
@@ -194,8 +194,8 @@ impl SubclassificationOutcome {
     ///
     /// When `position` is not below [`len`](Self::len).
     #[must_use]
-    pub fn id(&self, position: usize) -> &str {
-        &self.ids[position]
+    pub fn id(&self, position: usize) -> u32 {
+        self.ids[position]
     }
 
     /// Whether the unit at `position` is a case.
@@ -211,21 +211,21 @@ impl SubclassificationOutcome {
     }
 
     /// The retained units with their subclass, in position order.
-    pub fn assignments(&self) -> impl Iterator<Item = (&str, usize)> + '_ {
+    pub fn assignments(&self) -> impl Iterator<Item = (u32, usize)> + '_ {
         self.ids
             .iter()
             .zip(&self.subclass)
-            .filter_map(|(id, subclass)| subclass.map(|subclass| (id.as_str(), subclass)))
+            .filter_map(|(id, subclass)| subclass.map(|subclass| (*id, subclass)))
     }
 
     /// Ids of the units that were dropped, in position order.
     #[must_use]
-    pub fn dropped_ids(&self) -> Vec<&str> {
+    pub fn dropped_ids(&self) -> Vec<u32> {
         self.ids
             .iter()
             .zip(&self.subclass)
             .filter(|(_, subclass)| subclass.is_none())
-            .map(|(id, _)| id.as_str())
+            .map(|(&id, _)| id)
             .collect()
     }
 
@@ -291,7 +291,7 @@ struct ScoredUnit {
 pub fn subclassify_by_propensity_score_map<R: MatchingRecord, H: BuildHasher + Sync>(
     anchors: &[R],
     candidates: &[R],
-    propensity_scores: &HashMap<String, f64, H>,
+    propensity_scores: &HashMap<u32, f64, H>,
     estimand: Estimand,
     config: &SubclassificationConfig,
 ) -> Result<SubclassificationOutcome, Error> {
@@ -322,7 +322,7 @@ pub fn subclassify_by_propensity_score_map<R: MatchingRecord, H: BuildHasher + S
 pub fn subclassify_with_set_aside_scores<R: MatchingRecord, H: BuildHasher + Sync>(
     anchors: &[R],
     candidates: &[R],
-    propensity_scores: &HashMap<String, f64, H>,
+    propensity_scores: &HashMap<u32, f64, H>,
     estimand: Estimand,
     config: &SubclassificationConfig,
     set_aside_anchors: &[f64],
@@ -345,7 +345,7 @@ pub fn subclassify_with_set_aside_scores<R: MatchingRecord, H: BuildHasher + Syn
         .chain(candidates.par_iter())
         .map(|row| {
             propensity_scores
-                .get(row.id())
+                .get(&row.id())
                 .copied()
                 .filter(|score| score.is_finite())
         })
@@ -697,29 +697,28 @@ use super::to_f64;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::code;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
     use epistat_testkit::{Tolerance, assert_close_to};
 
     fn record(id: &str) -> BaseRecord {
-        BaseRecord::new(
-            id,
-            NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid test date"),
-        )
+        coded(code(id))
+    }
+
+    fn coded(id: u32) -> BaseRecord {
+        BaseRecord::new(id, Day::from_civil(2010, 1, 1).expect("valid test date"))
     }
 
     const CLOSE: Tolerance = Tolerance::exact().abs(1e-12);
 
-    fn weights(outcome: &SubclassificationOutcome) -> HashMap<String, f64> {
+    fn weights(outcome: &SubclassificationOutcome) -> HashMap<u32, f64> {
         let (ids, values) = outcome.weights_sorted();
-        ids.into_iter().map(str::to_owned).zip(values).collect()
+        ids.into_iter().zip(values).collect()
     }
 
-    fn assigned(outcome: &SubclassificationOutcome) -> HashMap<String, usize> {
-        outcome
-            .assignments()
-            .map(|(id, subclass)| (id.to_owned(), subclass))
-            .collect()
+    fn assigned(outcome: &SubclassificationOutcome) -> HashMap<u32, usize> {
+        outcome.assignments().collect()
     }
 
     /// The method as it was written, with a string id on every unit, maps by
@@ -732,23 +731,23 @@ mod tests {
         pub struct Maps {
             pub realized: usize,
             pub quantile_cuts: Vec<f64>,
-            pub assignments: HashMap<String, usize>,
-            pub weights: HashMap<String, f64>,
-            pub dropped_ids: Vec<String>,
+            pub assignments: HashMap<u32, usize>,
+            pub weights: HashMap<u32, f64>,
+            pub dropped_ids: Vec<u32>,
             pub subclasses: Vec<SubclassSummary>,
         }
 
         pub fn subclassify<R: MatchingRecord>(
             anchors: &[R],
             candidates: &[R],
-            scores: &HashMap<String, f64>,
+            scores: &HashMap<u32, f64>,
             estimand: Estimand,
             config: &SubclassificationConfig,
         ) -> Maps {
             let reference_group = resolve_reference_group(config.reference_group, estimand);
             let finite = |rows: &[R]| -> Vec<f64> {
                 rows.iter()
-                    .filter_map(|row| scores.get(row.id()).copied())
+                    .filter_map(|row| scores.get(&row.id()).copied())
                     .filter(|score| score.is_finite())
                     .collect()
             };
@@ -762,7 +761,7 @@ mod tests {
                 }
             };
             reference_scores.sort_unstable_by(f64::total_cmp);
-            let everyone = |dropped: Vec<String>| Maps {
+            let everyone = |dropped: Vec<u32>| Maps {
                 realized: 0,
                 quantile_cuts: Vec::new(),
                 assignments: HashMap::new(),
@@ -770,11 +769,11 @@ mod tests {
                 dropped_ids: dropped,
                 subclasses: Vec::new(),
             };
-            let all_ids = || -> Vec<String> {
+            let all_ids = || -> Vec<u32> {
                 anchors
                     .iter()
                     .chain(candidates)
-                    .map(|row| row.id().to_string())
+                    .map(MatchingRecord::id)
                     .collect()
             };
             if reference_scores.is_empty() {
@@ -788,7 +787,7 @@ mod tests {
             for (rows, is_case) in [(anchors, true), (candidates, false)] {
                 for row in rows {
                     match scores
-                        .get(row.id())
+                        .get(&row.id())
                         .copied()
                         .filter(|score| score.is_finite())
                     {
@@ -799,9 +798,9 @@ mod tests {
                                 score,
                                 subclass: interior.partition_point(|cut| *cut <= score),
                             });
-                            ids.push(row.id().to_string());
+                            ids.push(row.id());
                         }
-                        None => dropped_ids.push(row.id().to_string()),
+                        None => dropped_ids.push(row.id()),
                     }
                 }
             }
@@ -834,12 +833,12 @@ mod tests {
             let mut assignments = HashMap::new();
             let mut weights = HashMap::new();
             for unit in units {
-                let id = ids[unit.position].clone();
+                let id = ids[unit.position];
                 let propensity = subclasses[unit.subclass].subclass_propensity;
                 match propensity.filter(|_| valid[unit.subclass]) {
                     Some(propensity) => {
                         weights.insert(
-                            id.clone(),
+                            id,
                             subclass_weight_for_estimand(estimand, propensity, unit.is_case),
                         );
                         assignments.insert(id, unit.subclass);
@@ -870,13 +869,13 @@ mod tests {
             (6, 5, 4, 0, false),
         ] {
             let mut rng = Lcg(seed);
-            let make = |prefix: &str, count: usize| -> Vec<BaseRecord> {
+            let make = |first: u32, count: usize| -> Vec<BaseRecord> {
                 (0..count)
-                    .map(|i| record(&format!("{prefix}{i}")))
+                    .map(|i| coded(first + u32::try_from(i).expect("a small count")))
                     .collect()
             };
-            let a = make("a", anchors);
-            let c = make("c", candidates);
+            let a = make(0, anchors);
+            let c = make(1 << 20, candidates);
             let mut scores = HashMap::new();
             for row in a.iter().chain(&c) {
                 let draw = if tied {
@@ -890,7 +889,7 @@ mod tests {
                     _ => draw,
                 };
                 if rng.below(97) != 0 {
-                    scores.insert(row.id().to_string(), value);
+                    scores.insert(row.id(), value);
                 }
             }
             for estimand in [Estimand::Att, Estimand::Atc, Estimand::Ate] {
@@ -944,11 +943,10 @@ mod tests {
                             }
                             // The dropped units come in position order, where the
                             // per-unit version listed those without a score first.
-                            let mut new_dropped: Vec<String> =
-                                new.dropped_ids().into_iter().map(str::to_owned).collect();
+                            let mut new_dropped: Vec<u32> = new.dropped_ids();
                             let mut old_dropped = old.dropped_ids;
-                            new_dropped.sort();
-                            old_dropped.sort();
+                            new_dropped.sort_unstable();
+                            old_dropped.sort_unstable();
                             assert_eq!(new_dropped, old_dropped, "{context}");
                             assert_eq!(new.len(), anchors + candidates);
                         }
@@ -962,12 +960,12 @@ mod tests {
     fn the_outcome_is_the_same_on_any_number_of_threads() {
         use crate::matching::exact::reference::Lcg;
         let mut rng = Lcg(3);
-        let a: Vec<BaseRecord> = (0..40_000).map(|i| record(&format!("a{i}"))).collect();
-        let c: Vec<BaseRecord> = (0..60_000).map(|i| record(&format!("c{i}"))).collect();
-        let scores: HashMap<String, f64> = a
+        let a: Vec<BaseRecord> = (0..40_000).map(coded).collect();
+        let c: Vec<BaseRecord> = (100_000..160_000).map(coded).collect();
+        let scores: HashMap<u32, f64> = a
             .iter()
             .chain(&c)
-            .map(|row| (row.id().to_string(), rng.below(100_000) as f64 / 100_000.0))
+            .map(|row| (row.id(), rng.below(100_000) as f64 / 100_000.0))
             .collect();
         epistat_testkit::assert_same_on_pools(&[1, 2, 4, 12], || {
             let out = subclassify_by_propensity_score_map(
@@ -994,10 +992,10 @@ mod tests {
         let anchors = vec![record("a1"), record("a2")];
         let candidates = vec![record("c1"), record("c2")];
         let scores = HashMap::from([
-            (String::from("a1"), 0.10),
-            (String::from("a2"), 0.30),
-            (String::from("c1"), 0.20),
-            (String::from("c2"), 0.40),
+            (code("a1"), 0.10),
+            (code("a2"), 0.30),
+            (code("c1"), 0.20),
+            (code("c2"), 0.40),
         ]);
         let config = SubclassificationConfig {
             subclasses: 2,
@@ -1033,10 +1031,10 @@ mod tests {
         let anchors = vec![record("a1"), record("a2")];
         let candidates = vec![record("c1"), record("c2")];
         let scores = HashMap::from([
-            (String::from("a1"), 0.10),
-            (String::from("a2"), 0.30),
-            (String::from("c1"), 0.20),
-            (String::from("c2"), 0.40),
+            (code("a1"), 0.10),
+            (code("a2"), 0.30),
+            (code("c1"), 0.20),
+            (code("c2"), 0.40),
         ]);
         let config = SubclassificationConfig {
             subclasses: 2,
@@ -1063,13 +1061,15 @@ mod tests {
         );
         assert_close_to(
             "weight",
-            *weights(&outcome).get("a1").expect("anchor weight"),
+            *weights(&outcome).get(&code("a1")).expect("anchor weight"),
             1.0,
             CLOSE,
         );
         assert_close_to(
             "weight",
-            *weights(&outcome).get("c1").expect("candidate weight"),
+            *weights(&outcome)
+                .get(&code("c1"))
+                .expect("candidate weight"),
             1.0,
             CLOSE,
         );
@@ -1080,10 +1080,10 @@ mod tests {
         let anchors = vec![record("a1"), record("a2")];
         let candidates = vec![record("c1"), record("c2")];
         let scores = HashMap::from([
-            (String::from("a1"), 0.10),
-            (String::from("a2"), 0.20),
-            (String::from("c1"), 0.80),
-            (String::from("c2"), 0.90),
+            (code("a1"), 0.10),
+            (code("a2"), 0.20),
+            (code("c1"), 0.80),
+            (code("c2"), 0.90),
         ]);
         let config = SubclassificationConfig {
             subclasses: 2,
@@ -1111,12 +1111,12 @@ mod tests {
         let anchors = vec![record("a1"), record("a2"), record("a3")];
         let candidates = vec![record("c1"), record("c2"), record("c3")];
         let scores = HashMap::from([
-            (String::from("a1"), 0.10),
-            (String::from("a2"), 0.11),
-            (String::from("a3"), 0.90),
-            (String::from("c1"), 0.12),
-            (String::from("c2"), 0.92),
-            (String::from("c3"), 0.13),
+            (code("a1"), 0.10),
+            (code("a2"), 0.11),
+            (code("a3"), 0.90),
+            (code("c1"), 0.12),
+            (code("c2"), 0.92),
+            (code("c3"), 0.13),
         ]);
         let config = SubclassificationConfig {
             subclasses: 2,
@@ -1136,37 +1136,37 @@ mod tests {
 
         assert_close_to(
             "weight",
-            *weights(&outcome).get("a1").expect("a1 weight"),
+            *weights(&outcome).get(&code("a1")).expect("a1 weight"),
             1.5,
             CLOSE,
         );
         assert_close_to(
             "weight",
-            *weights(&outcome).get("a2").expect("a2 weight"),
+            *weights(&outcome).get(&code("a2")).expect("a2 weight"),
             1.5,
             CLOSE,
         );
         assert_close_to(
             "weight",
-            *weights(&outcome).get("c1").expect("c1 weight"),
+            *weights(&outcome).get(&code("c1")).expect("c1 weight"),
             3.0,
             CLOSE,
         );
         assert_close_to(
             "weight",
-            *weights(&outcome).get("a3").expect("a3 weight"),
+            *weights(&outcome).get(&code("a3")).expect("a3 weight"),
             3.0,
             CLOSE,
         );
         assert_close_to(
             "weight",
-            *weights(&outcome).get("c2").expect("c2 weight"),
+            *weights(&outcome).get(&code("c2")).expect("c2 weight"),
             1.5,
             CLOSE,
         );
         assert_close_to(
             "weight",
-            *weights(&outcome).get("c3").expect("c3 weight"),
+            *weights(&outcome).get(&code("c3")).expect("c3 weight"),
             1.5,
             CLOSE,
         );
@@ -1177,12 +1177,12 @@ mod tests {
         let anchors = vec![record("a1"), record("a2"), record("a3")];
         let candidates = vec![record("c1"), record("c2"), record("c3")];
         let scores = HashMap::from([
-            (String::from("a1"), 0.1),
-            (String::from("c1"), 0.2),
-            (String::from("a2"), 0.3),
-            (String::from("c2"), 0.3),
-            (String::from("c3"), 0.4),
-            (String::from("a3"), 0.5),
+            (code("a1"), 0.1),
+            (code("c1"), 0.2),
+            (code("a2"), 0.3),
+            (code("c2"), 0.3),
+            (code("c3"), 0.4),
+            (code("a3"), 0.5),
         ]);
         let config = SubclassificationConfig {
             subclasses: 2,
@@ -1201,10 +1201,10 @@ mod tests {
         // The pooled median is 0.3, and both units scored 0.3 are in the upper
         // subclass.
         assert_close_to("weight", outcome.quantile_cuts[1], 0.3, CLOSE);
-        assert_eq!(assigned(&outcome)["a1"], 0);
-        assert_eq!(assigned(&outcome)["c1"], 0);
-        assert_eq!(assigned(&outcome)["a2"], 1);
-        assert_eq!(assigned(&outcome)["c2"], 1);
+        assert_eq!(assigned(&outcome)[&code("a1")], 0);
+        assert_eq!(assigned(&outcome)[&code("c1")], 0);
+        assert_eq!(assigned(&outcome)[&code("a2")], 1);
+        assert_eq!(assigned(&outcome)[&code("c2")], 1);
     }
 
     #[test]
@@ -1212,13 +1212,13 @@ mod tests {
         let anchors = vec![record("a1"), record("a2"), record("a3")];
         let candidates = vec![record("c1"), record("c2"), record("c3"), record("c4")];
         let scores = HashMap::from([
-            (String::from("a1"), 0.1),
-            (String::from("a2"), 0.5),
-            (String::from("a3"), 0.9),
-            (String::from("c1"), 0.12),
-            (String::from("c2"), 0.15),
-            (String::from("c3"), 0.8),
-            (String::from("c4"), 0.85),
+            (code("a1"), 0.1),
+            (code("a2"), 0.5),
+            (code("a3"), 0.9),
+            (code("c1"), 0.12),
+            (code("c2"), 0.15),
+            (code("c3"), 0.8),
+            (code("c4"), 0.85),
         ]);
         let config = SubclassificationConfig {
             subclasses: 3,
@@ -1237,10 +1237,10 @@ mod tests {
         // The middle subclass holds a2 and no candidate. Candidates sit below
         // (two) and above (two) it, so it looks left and takes c2, the lower
         // candidate closest to it.
-        assert_eq!(assigned(&outcome)["a2"], 1);
-        assert_eq!(assigned(&outcome)["c2"], 1);
-        assert_eq!(assigned(&outcome)["c1"], 0);
-        assert_eq!(assigned(&outcome)["c3"], 2);
+        assert_eq!(assigned(&outcome)[&code("a2")], 1);
+        assert_eq!(assigned(&outcome)[&code("c2")], 1);
+        assert_eq!(assigned(&outcome)[&code("c1")], 0);
+        assert_eq!(assigned(&outcome)[&code("c3")], 2);
         assert_eq!(outcome.realized_subclasses, 3);
         assert!(
             outcome.dropped_ids().is_empty(),
@@ -1253,11 +1253,7 @@ mod tests {
     fn too_few_units_for_min_n_drops_everything() {
         let anchors = vec![record("a1"), record("a2")];
         let candidates = vec![record("c1")];
-        let scores = HashMap::from([
-            (String::from("a1"), 0.1),
-            (String::from("a2"), 0.5),
-            (String::from("c1"), 0.3),
-        ]);
+        let scores = HashMap::from([(code("a1"), 0.1), (code("a2"), 0.5), (code("c1"), 0.3)]);
         let config = SubclassificationConfig {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),

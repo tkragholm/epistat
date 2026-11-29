@@ -10,7 +10,11 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+#[path = "common/codes.rs"]
+mod codes;
+use codes::code;
+
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::effects::{EffectSpec, OutcomeModel, UnitData};
 use epistat_matching::imputation::{
@@ -26,7 +30,7 @@ use epistat_testkit::{POOLS, assert_same_on_pools, load_json};
 use std::collections::BTreeMap;
 
 fn units(n: usize) -> (Vec<BalanceRecord>, Vec<usize>) {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).unwrap();
+    let birth = Day::from_civil(2010, 1, 1).unwrap();
     let mut state = 12345_u64;
     let mut next = move || {
         state = state
@@ -48,7 +52,7 @@ fn units(n: usize) -> (Vec<BalanceRecord>, Vec<usize>) {
         } else {
             2
         };
-        let mut record = BalanceRecord::new(format!("u{i}"), birth);
+        let mut record = BalanceRecord::new(code(&format!("u{i}")), birth);
         record
             .covariates
             .insert("a".to_string(), CovariateValue::Numeric(a));
@@ -69,8 +73,8 @@ fn vector_matching_does_not_depend_on_the_number_of_threads() {
         let mut values = out.gps.probabilities.clone();
         for comparison in &out.comparisons {
             for pair in &comparison.outcome.pairs {
-                values.push(pair.case_id.as_str()[1..].parse().unwrap());
-                values.push(pair.control_id.as_str()[1..].parse().unwrap());
+                values.push(f64::from(pair.case_id));
+                values.push(f64::from(pair.control_id));
             }
         }
         values
@@ -94,13 +98,13 @@ fn matchthem_sets() -> (AnchorsAndCandidates, Vec<UnitData>) {
         ));
         file.data
     };
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).unwrap();
+    let birth = Day::from_civil(2010, 1, 1).unwrap();
     let prepared: Vec<(Vec<BalanceRecord>, Vec<BalanceRecord>)> = data
         .iter()
         .map(|d| {
             let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
             for (row, treat) in d["treat"].iter().enumerate() {
-                let mut record = BalanceRecord::new((row + 1).to_string(), birth);
+                let mut record = BalanceRecord::new(codes::number(row + 1), birth);
                 for name in ["age", "educ", "married", "nodegree", "re74", "re75"] {
                     record
                         .covariates
@@ -119,7 +123,7 @@ fn matchthem_sets() -> (AnchorsAndCandidates, Vec<UnitData>) {
         .iter()
         .map(|d| {
             UnitData::new(
-                (1..=d["treat"].len()).map(|i| i.to_string()).collect(),
+                (1..=d["treat"].len()).map(codes::number).collect(),
                 d["treat"].iter().map(|t| *t > 0.5).collect(),
                 d["re78"].clone(),
             )
@@ -168,8 +172,8 @@ fn imputation_matching_does_not_depend_on_the_number_of_threads() {
             let mut values = vec![p.estimate, p.within, p.between, p.total, p.df.unwrap()];
             for set in &matches.sets {
                 for pair in &set.outcome.pairs {
-                    values.push(pair.case_id.as_str().parse().unwrap());
-                    values.push(pair.control_id.as_str().parse().unwrap());
+                    values.push(f64::from(pair.case_id));
+                    values.push(f64::from(pair.control_id));
                 }
             }
             values

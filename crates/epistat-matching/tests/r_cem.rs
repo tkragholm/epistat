@@ -45,10 +45,12 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::BaseRecord;
@@ -178,7 +180,7 @@ fn records(
     for (row, group) in treat.iter().enumerate() {
         let mut record = BalanceRecord::new(
             id(row + 1),
-            NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date"),
+            Day::from_civil(2000, 1, 1).expect("valid date"),
         );
         for (name, column) in columns {
             match column {
@@ -285,16 +287,13 @@ fn strata_and_weights_match_matchit() {
         let r_subclass = run.subclass.as_ref().expect("subclass");
         let r_weights = run.weights.as_ref().expect("weights");
         let by_anchors = renumbered(&treat, r_subclass, group);
-        let weights: HashMap<String, f64> = {
+        let weights: HashMap<u32, f64> = {
             let (ids, values) = got
                 .weights_sorted(estimand_of(&run.estimand))
                 .expect("weights for the estimand");
-            ids.into_iter().map(str::to_owned).zip(values).collect()
+            ids.into_iter().zip(values).collect()
         };
-        let assigned: HashMap<String, usize> = got
-            .assignments()
-            .map(|(id, subclass)| (id.to_owned(), subclass))
-            .collect();
+        let assigned: HashMap<u32, usize> = got.assignments().collect();
         let ours: Vec<Option<f64>> = (0..treat.len())
             .map(|row| weights.get(&id(row + 1)).copied())
             .collect();
@@ -337,14 +336,14 @@ fn strata_do_not_depend_on_which_group_is_the_anchors() {
     assert_eq!(one.count, other.count);
     // Both kept sets are the same units.
     let kept = |strata: &epistat_matching::CemStrata, a: &[BalanceRecord], c: &[BalanceRecord]| {
-        let mut ids: Vec<String> = a
+        let mut ids: Vec<u32> = a
             .iter()
             .zip(&strata.cases)
             .chain(c.iter().zip(&strata.controls))
             .filter(|(_, stratum)| stratum.is_some())
-            .map(|(record, _)| record.core.id.clone())
+            .map(|(record, _)| record.core.id)
             .collect();
-        ids.sort();
+        ids.sort_unstable();
         ids
     };
     assert_eq!(
@@ -420,15 +419,10 @@ fn k2k_pairs_match_matchit() {
             estimand_of(&run.estimand),
         )
         .expect("pairs");
-        let partner: BTreeMap<String, String> = outcome
+        let partner: BTreeMap<u32, u32> = outcome
             .pairs
             .iter()
-            .map(|pair| {
-                (
-                    pair.case_id.as_str().to_string(),
-                    pair.control_id.as_str().to_string(),
-                )
-            })
+            .map(|pair| (pair.case_id, pair.control_id))
             .collect();
         let rows = run.match_rows.as_ref().expect("match rows");
         let focal = run.focal_rows.as_ref().expect("focal rows");
@@ -437,7 +431,7 @@ fn k2k_pairs_match_matchit() {
         for (row, expected) in focal.iter().zip(rows) {
             let ours = partner.get(&id(*row));
             assert_eq!(
-                ours.cloned(),
+                ours.copied(),
                 expected.map(id),
                 "{}: control of row {row}",
                 run.name
@@ -480,14 +474,14 @@ fn k2k_without_a_distance_pairs_within_strata() {
     assert_ne!(first.pairs, draw(Seed(4)).pairs);
     let mut used = std::collections::HashSet::new();
     for pair in &first.pairs {
-        assert!(used.insert(pair.control_id.as_str().to_string()));
+        assert!(used.insert(pair.control_id.to_string()));
         let a = anchors
             .iter()
-            .position(|r| r.core.id == pair.case_id.as_str())
+            .position(|r| r.core.id == pair.case_id)
             .expect("anchor");
         let c = candidates
             .iter()
-            .position(|r| r.core.id == pair.control_id.as_str())
+            .position(|r| r.core.id == pair.control_id)
             .expect("candidate");
         assert_eq!(strata.cases[a], strata.controls[c]);
     }
@@ -571,8 +565,11 @@ fn a_value_on_a_cut_point_follows_the_floating_point_cut() {
     let tenth = std::hint::black_box(0.1_f64);
     assert!(3.0 * tenth > 0.3);
     let unit = |id: &str, x: f64| {
-        BaseRecord::new(id, NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date"))
-            .with_numeric("x", x)
+        BaseRecord::new(
+            codes::code(id),
+            Day::from_civil(2000, 1, 1).expect("valid date"),
+        )
+        .with_numeric("x", x)
     };
     let anchors = [
         unit("a0", 0.0),

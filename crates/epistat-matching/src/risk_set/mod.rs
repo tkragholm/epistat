@@ -40,7 +40,7 @@ mod run;
 
 use std::num::NonZeroU32;
 
-use epistat_core::Extensible;
+use epistat_core::{Extensible, Seed};
 use serde::{Deserialize, Serialize};
 
 use crate::named_constraints::Rule;
@@ -60,7 +60,7 @@ use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 ///
 /// ```
 /// use epistat_matching::risk_set::{self, AgeLimit, Pass, Ratio};
-/// use epistat_matching::{CaliperMissing, DateCol, Constraint, Residence, RiskSetCohort, SpellEnd};
+/// use epistat_matching::{CaliperMissing, DateCol, Constraint, Residence, RiskSetCohort, Seed, SpellEnd};
 ///
 /// // Two cases (c1, c2) and twelve others, born within a few days of each
 /// // other; days since 1970-01-01.
@@ -110,7 +110,7 @@ use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 ///         Constraint::within("father_birth_year", 1.0).on_missing(CaliperMissing::Refuse),
 ///     ],
 ///     age_limit: Some(AgeLimit::civil_years(6)),
-///     ..risk_set::Options::new(20_261_128, Ratio::tiers([4, 3, 2])?)
+///     ..risk_set::Options::new(Seed(20_261_128), Ratio::tiers([4, 3, 2])?)
 /// };
 ///
 /// let matched = risk_set::match_cases(&cohort, &options)?;
@@ -183,7 +183,7 @@ impl Plan {
 pub struct Options {
     /// The seed of the draws. Risk-set matching draws its controls at
     /// random, so there is always a seed.
-    pub seed: u64,
+    pub seed: Seed,
     /// Controls per case.
     pub ratio: Ratio,
     /// The passes of the cascade, in order. Default: one pass without exact
@@ -237,7 +237,7 @@ const fn yes() -> bool {
 impl Options {
     /// The options with every default. The seed and the ratio have none.
     #[must_use]
-    pub fn new(seed: u64, ratio: Ratio) -> Self {
+    pub fn new(seed: Seed, ratio: Ratio) -> Self {
         Self {
             seed,
             ratio,
@@ -546,10 +546,10 @@ pub enum PassSeeds {
 impl PassSeeds {
     /// The seed of pass `k`.
     #[must_use]
-    pub const fn seed(self, seed: u64, k: u64) -> u64 {
+    pub const fn seed(self, seed: Seed, k: u64) -> Seed {
         match self {
-            Self::Replicate => epistat_rng::replicate_seed(seed, k),
-            Self::Legacy => seed.wrapping_add(k),
+            Self::Replicate => Seed(epistat_rng::replicate_seed(seed.0, k)),
+            Self::Legacy => Seed(seed.0.wrapping_add(k)),
         }
     }
 }

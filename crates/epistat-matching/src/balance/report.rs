@@ -178,7 +178,7 @@ fn compute_summary<R: CovariateRecord>(
         }
         records
             .iter()
-            .map(|record| weights.discarded.contains(record.id()))
+            .map(|record| weights.discarded.contains(&record.id()))
             .collect()
     };
     summarise(&sample, options, &discarded(cases), &discarded(controls))
@@ -547,7 +547,7 @@ struct FeatureReaders<'k> {
     right: Option<ColumnReader<'k>>,
 }
 
-type SupplementalCovariateMap = HashMap<String, HashMap<String, CovariateValue>>;
+type SupplementalCovariateMap = HashMap<u32, HashMap<String, CovariateValue>>;
 
 #[derive(Clone, Copy)]
 struct BalanceCovariateContext<'a> {
@@ -658,7 +658,7 @@ fn split_covariate_keys_by_kind<R: CovariateRecord>(
             let supplemental_for_record = if supplemental.is_empty() {
                 None
             } else {
-                supplemental.get(record.id())
+                supplemental.get(&record.id())
             };
             for (key, value) in supplemental_for_record
                 .into_iter()
@@ -701,21 +701,21 @@ struct UnitWeights {
 
 fn unit_weights<R: CovariateRecord>(
     records: &[R],
-    matching: &std::collections::BTreeMap<String, f64>,
-    sampling: Option<&HashMap<String, f64>>,
+    matching: &std::collections::BTreeMap<u32, f64>,
+    sampling: Option<&HashMap<u32, f64>>,
 ) -> Vec<UnitWeights> {
     records
         .iter()
         .map(|record| {
             let id = record.id();
-            let matching = matching.get(id).copied().unwrap_or(0.0);
+            let matching = matching.get(&id).copied().unwrap_or(0.0);
             match sampling {
                 None => UnitWeights {
                     pre: 1.0,
                     post: matching,
                 },
                 Some(sampling) => {
-                    let sampling = sampling.get(id).copied().unwrap_or(1.0);
+                    let sampling = sampling.get(&id).copied().unwrap_or(1.0);
                     UnitWeights {
                         pre: sampling,
                         post: matching * sampling,
@@ -762,7 +762,7 @@ impl<R: CovariateRecord> BalanceSample<'_, R> {
             records
                 .iter()
                 .zip(values)
-                .filter_map(|(record, value)| Some((record.id().to_owned(), (*value)?)))
+                .filter_map(|(record, value)| Some((record.id(), (*value)?)))
                 .collect::<HashMap<_, _>>()
         };
         let case_values = by_id(self.cases, &values[..split]);
@@ -771,8 +771,8 @@ impl<R: CovariateRecord> BalanceSample<'_, R> {
             .iter()
             .filter_map(|pair| {
                 Some((
-                    *case_values.get(pair.case_id.as_str())?,
-                    *control_values.get(pair.control_id.as_str())?,
+                    *case_values.get(&pair.case_id)?,
+                    *control_values.get(&pair.control_id)?,
                 ))
             })
             .collect()
@@ -781,13 +781,13 @@ impl<R: CovariateRecord> BalanceSample<'_, R> {
 
 /// The position among `records` of each identifier in `wanted`, `None` for one
 /// no record carries, or `None` in all when two records carry one of them.
-fn index_by_id<'a, R: CovariateRecord>(
+fn index_by_id<R: CovariateRecord>(
     records: &[R],
-    wanted: impl Iterator<Item = &'a str>,
-) -> Option<RapidHashMap<&'a str, Option<usize>>> {
-    let mut index: RapidHashMap<&str, Option<usize>> = wanted.map(|id| (id, None)).collect();
+    wanted: impl Iterator<Item = u32>,
+) -> Option<RapidHashMap<u32, Option<usize>>> {
+    let mut index: RapidHashMap<u32, Option<usize>> = wanted.map(|id| (id, None)).collect();
     for (position, record) in records.iter().enumerate() {
-        if let Some(slot) = index.get_mut(record.id())
+        if let Some(slot) = index.get_mut(&record.id())
             && slot.replace(position).is_some()
         {
             return None;
@@ -810,15 +810,15 @@ fn pair_positions<R: CovariateRecord>(
     if pairs.is_empty() {
         return Some(Vec::new());
     }
-    let case_index = index_by_id(cases, pairs.iter().map(|pair| pair.case_id.as_str()))?;
-    let control_index = index_by_id(controls, pairs.iter().map(|pair| pair.control_id.as_str()))?;
+    let case_index = index_by_id(cases, pairs.iter().map(|pair| pair.case_id))?;
+    let control_index = index_by_id(controls, pairs.iter().map(|pair| pair.control_id))?;
     Some(
         pairs
             .iter()
             .filter_map(|pair| {
                 Some((
-                    (*case_index.get(pair.case_id.as_str())?)?,
-                    cases.len() + (*control_index.get(pair.control_id.as_str())?)?,
+                    (*case_index.get(&pair.case_id)?)?,
+                    cases.len() + (*control_index.get(&pair.control_id)?)?,
                 ))
             })
             .collect(),
@@ -1604,7 +1604,7 @@ fn covariate_value<'a, R: CovariateRecord>(
             return None;
         }
         supplemental
-            .get(record.id())
+            .get(&record.id())
             .and_then(|values| values.get(reader.key()))
             .map(CovariateRef::from)
     })
@@ -1614,6 +1614,7 @@ fn covariate_value<'a, R: CovariateRecord>(
 mod tests {
     use super::*;
     use crate::matching::MatchingRecord;
+    use crate::test_utils::code;
     use crate::types::{
         BalanceRecord, BalanceReportOptions, MatchedPair, NumericBalanceTransform,
         SupplementalBalanceCovariates,
@@ -1623,12 +1624,12 @@ mod tests {
     use std::collections::HashMap;
 
     fn participant(id: &str) -> BalanceRecord {
-        BalanceRecord::new(id, date(2010, 1, 1))
+        BalanceRecord::new(code(id), date(2010, 1, 1))
     }
 
     #[test]
     fn report_includes_numeric_and_categorical_covariates() {
-        let mut case_a = participant("case_a");
+        let mut case_a = participant("ca");
         case_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(10.0));
@@ -1637,7 +1638,7 @@ mod tests {
             CovariateValue::Categorical("north".to_string()),
         );
 
-        let mut case_b = participant("case_b");
+        let mut case_b = participant("cb");
         case_b
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(14.0));
@@ -1646,7 +1647,7 @@ mod tests {
             CovariateValue::Categorical("south".to_string()),
         );
 
-        let mut control_a = participant("control_a");
+        let mut control_a = participant("ka");
         control_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(8.0));
@@ -1655,7 +1656,7 @@ mod tests {
             CovariateValue::Categorical("north".to_string()),
         );
 
-        let mut control_b = participant("control_b");
+        let mut control_b = participant("kb");
         control_b
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(16.0));
@@ -1667,7 +1668,7 @@ mod tests {
         let report = balance_report(
             &[case_a, case_b],
             &[control_a, control_b],
-            &test_outcome(vec![MatchedPair::new("case_a", "control_b")], 1, 0),
+            &test_outcome(vec![MatchedPair::new(code("ca"), code("kb"))], 1, 0),
             &crate::BalanceReportOptions::default(),
         )
         .expect("a matched estimand");
@@ -1680,20 +1681,20 @@ mod tests {
 
     #[test]
     fn report_uses_only_matched_pairs_for_post_values() {
-        let mut case_a = participant("case_a");
+        let mut case_a = participant("ca");
         case_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(10.0));
-        let mut case_b = participant("case_b");
+        let mut case_b = participant("cb");
         case_b
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(30.0));
 
-        let mut control_a = participant("control_a");
+        let mut control_a = participant("ka");
         control_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(20.0));
-        let mut control_b = participant("control_b");
+        let mut control_b = participant("kb");
         control_b
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(40.0));
@@ -1701,7 +1702,7 @@ mod tests {
         let report = balance_report(
             &[case_a, case_b],
             &[control_a, control_b],
-            &test_outcome(vec![MatchedPair::new("case_a", "control_b")], 1, 0),
+            &test_outcome(vec![MatchedPair::new(code("ca"), code("kb"))], 1, 0),
             &crate::BalanceReportOptions::default(),
         )
         .expect("a matched estimand");
@@ -1713,20 +1714,20 @@ mod tests {
 
     #[test]
     fn report_with_options_includes_squared_numeric_terms() {
-        let mut case_a = participant("case_a");
+        let mut case_a = participant("ca");
         case_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(2.0));
-        let mut case_b = participant("case_b");
+        let mut case_b = participant("cb");
         case_b
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(4.0));
 
-        let mut control_a = participant("control_a");
+        let mut control_a = participant("ka");
         control_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(1.0));
-        let mut control_b = participant("control_b");
+        let mut control_b = participant("kb");
         control_b
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(3.0));
@@ -1734,7 +1735,7 @@ mod tests {
         let report = balance_report(
             &[case_a, case_b],
             &[control_a, control_b],
-            &test_outcome(vec![MatchedPair::new("case_a", "control_b")], 1, 0),
+            &test_outcome(vec![MatchedPair::new(code("ca"), code("kb"))], 1, 0),
             &BalanceReportOptions {
                 numeric_transforms: NumericBalanceTransform::Squares,
                 ..BalanceReportOptions::default()
@@ -1752,14 +1753,14 @@ mod tests {
 
     #[test]
     fn report_with_options_includes_pairwise_numeric_interactions() {
-        let mut case_a = participant("case_a");
+        let mut case_a = participant("ca");
         case_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(2.0));
         case_a
             .covariates
             .insert("income".to_string(), CovariateValue::Numeric(10.0));
-        let mut case_b = participant("case_b");
+        let mut case_b = participant("cb");
         case_b
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(3.0));
@@ -1767,14 +1768,14 @@ mod tests {
             .covariates
             .insert("income".to_string(), CovariateValue::Numeric(12.0));
 
-        let mut control_a = participant("control_a");
+        let mut control_a = participant("ka");
         control_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(1.0));
         control_a
             .covariates
             .insert("income".to_string(), CovariateValue::Numeric(8.0));
-        let mut control_b = participant("control_b");
+        let mut control_b = participant("kb");
         control_b
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(2.0));
@@ -1785,7 +1786,7 @@ mod tests {
         let report = balance_report(
             &[case_a, case_b],
             &[control_a, control_b],
-            &test_outcome(vec![MatchedPair::new("case_a", "control_b")], 1, 0),
+            &test_outcome(vec![MatchedPair::new(code("ca"), code("kb"))], 1, 0),
             &BalanceReportOptions {
                 numeric_transforms: NumericBalanceTransform::SquaresAndPairwiseInteractions,
                 ..BalanceReportOptions::default()
@@ -1807,14 +1808,14 @@ mod tests {
 
     #[test]
     fn helper_functions_handle_missing_and_non_finite_values() {
-        let mut case_a = participant("case_a");
+        let mut case_a = participant("ca");
         case_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(f64::NAN));
         case_a
             .covariates
             .insert("region".to_string(), CovariateValue::Missing);
-        let mut control_a = participant("control_a");
+        let mut control_a = participant("ka");
         control_a
             .covariates
             .insert("age".to_string(), CovariateValue::Numeric(12.0));
@@ -1855,11 +1856,11 @@ mod tests {
 
     #[test]
     fn report_can_include_supplemental_covariates() {
-        let case_a = participant("case_a");
-        let control_a = participant("control_a");
+        let case_a = participant("ca");
+        let control_a = participant("ka");
         let mut supplemental_cases = HashMap::new();
         supplemental_cases.insert(
-            "case_a".to_string(),
+            code("ca"),
             HashMap::from([
                 ("age".to_string(), CovariateValue::Numeric(10.0)),
                 (
@@ -1870,7 +1871,7 @@ mod tests {
         );
         let mut supplemental_controls = HashMap::new();
         supplemental_controls.insert(
-            "control_a".to_string(),
+            code("ka"),
             HashMap::from([
                 ("age".to_string(), CovariateValue::Numeric(8.0)),
                 (
@@ -1883,7 +1884,7 @@ mod tests {
         let report = balance_report(
             &[case_a],
             &[control_a],
-            &test_outcome(vec![MatchedPair::new("case_a", "control_a")], 1, 0),
+            &test_outcome(vec![MatchedPair::new(code("ca"), code("ka"))], 1, 0),
             &BalanceReportOptions {
                 numeric_transforms: NumericBalanceTransform::None,
                 supplemental_covariates: SupplementalBalanceCovariates {
@@ -1903,20 +1904,20 @@ mod tests {
 
     #[test]
     fn numeric_balance_includes_variance_ratio_and_ecdf_distances() {
-        let mut case_a = participant("case_a");
+        let mut case_a = participant("ca");
         case_a
             .covariates
             .insert("x".to_string(), CovariateValue::Numeric(1.0));
-        let mut case_b = participant("case_b");
+        let mut case_b = participant("cb");
         case_b
             .covariates
             .insert("x".to_string(), CovariateValue::Numeric(1.0));
 
-        let mut control_a = participant("control_a");
+        let mut control_a = participant("ka");
         control_a
             .covariates
             .insert("x".to_string(), CovariateValue::Numeric(1.0));
-        let mut control_b = participant("control_b");
+        let mut control_b = participant("kb");
         control_b
             .covariates
             .insert("x".to_string(), CovariateValue::Numeric(2.0));
@@ -1924,7 +1925,7 @@ mod tests {
         let report = balance_report(
             &[case_a, case_b],
             &[control_a, control_b],
-            &test_outcome(vec![MatchedPair::new("case_a", "control_b")], 1, 0),
+            &test_outcome(vec![MatchedPair::new(code("ca"), code("kb"))], 1, 0),
             &crate::BalanceReportOptions::default(),
         )
         .expect("a matched estimand");
@@ -1938,11 +1939,11 @@ mod tests {
 
     #[test]
     fn constant_covariate_has_undefined_smd_and_variance_ratio() {
-        let mut case_a = participant("case_a");
+        let mut case_a = participant("ca");
         case_a
             .covariates
             .insert("x".to_string(), CovariateValue::Numeric(3.0));
-        let mut control_a = participant("control_a");
+        let mut control_a = participant("ka");
         control_a
             .covariates
             .insert("x".to_string(), CovariateValue::Numeric(3.0));
@@ -1950,7 +1951,7 @@ mod tests {
         let report = balance_report(
             &[case_a],
             &[control_a],
-            &test_outcome(vec![MatchedPair::new("case_a", "control_a")], 1, 0),
+            &test_outcome(vec![MatchedPair::new(code("ca"), code("ka"))], 1, 0),
             &crate::BalanceReportOptions::default(),
         )
         .expect("a matched estimand");
@@ -1969,11 +1970,11 @@ mod tests {
 
     #[test]
     fn empty_matched_group_has_undefined_post_statistics() {
-        let mut case_a = participant("case_a");
+        let mut case_a = participant("ca");
         case_a
             .covariates
             .insert("x".to_string(), CovariateValue::Numeric(1.0));
-        let mut control_a = participant("control_a");
+        let mut control_a = participant("ka");
         control_a
             .covariates
             .insert("x".to_string(), CovariateValue::Numeric(2.0));
@@ -2110,9 +2111,9 @@ mod tests {
         let (cases, controls) = small_groups();
         let outcome = test_outcome(
             vec![
-                MatchedPair::new("t1", "c1"),
-                MatchedPair::new("t2", "c2"),
-                MatchedPair::new("t2", "c3"),
+                MatchedPair::new(code("t1"), code("c1")),
+                MatchedPair::new(code("t2"), code("c2")),
+                MatchedPair::new(code("t2"), code("c3")),
             ],
             2,
             0,
@@ -2155,7 +2156,7 @@ mod tests {
     fn invalid_weights_are_an_error() {
         let (cases, controls) = small_groups();
         let mut weights = BalanceWeights::unmatched(&cases, &controls, Estimand::Att);
-        weights.matching.case.insert("t1".to_string(), -1.0);
+        weights.matching.case.insert(code("t1"), -1.0);
         let result = balance_summary(
             &cases,
             &controls,
@@ -2165,11 +2166,11 @@ mod tests {
         assert_eq!(
             result.unwrap_err(),
             Error::InvalidWeight {
-                id: "t1".to_string(),
+                id: code("t1"),
                 weight: -1.0
             }
         );
-        let sampling = HashMap::from([("c1".to_string(), f64::NAN)]);
+        let sampling = HashMap::from([(code("c1"), f64::NAN)]);
         let weights = BalanceWeights::unmatched(&cases, &controls, Estimand::Att)
             .with_sampling_weights(sampling);
         assert!(weights.validate().is_err());
@@ -2178,9 +2179,9 @@ mod tests {
     #[test]
     fn sample_sizes_separate_unmatched_from_discarded() {
         let (cases, controls) = small_groups();
-        let given = HashMap::from([("t1".to_string(), 1.0), ("c1".to_string(), 1.0)]);
+        let given = HashMap::from([(code("t1"), 1.0), (code("c1"), 1.0)]);
         let weights = BalanceWeights::from_unit_weights(&cases, &controls, &given, Estimand::Att)
-            .with_discarded(["c3".to_string()]);
+            .with_discarded([code("c3")]);
         let summary = balance_summary(
             &cases,
             &controls,
@@ -2200,10 +2201,8 @@ mod tests {
     #[test]
     fn sampling_weights_enter_before_and_after_matching() {
         let (cases, controls) = small_groups();
-        let weights =
-            BalanceWeights::unmatched(&cases, &controls, Estimand::Att).with_sampling_weights(
-                HashMap::from([("c1".to_string(), 3.0), ("c2".to_string(), 1.0)]),
-            );
+        let weights = BalanceWeights::unmatched(&cases, &controls, Estimand::Att)
+            .with_sampling_weights(HashMap::from([(code("c1"), 3.0), (code("c2"), 1.0)]));
         let summary = balance_summary(
             &cases,
             &controls,
@@ -2261,9 +2260,9 @@ mod tests {
         let (cases, controls) = small_groups();
         let outcome = test_outcome(
             vec![
-                MatchedPair::new("t1", "c1"),
-                MatchedPair::new("t2", "c2"),
-                MatchedPair::new("t2", "c3"),
+                MatchedPair::new(code("t1"), code("c1")),
+                MatchedPair::new(code("t2"), code("c2")),
+                MatchedPair::new(code("t2"), code("c3")),
             ],
             2,
             0,
@@ -2297,10 +2296,10 @@ mod tests {
         // Cases weigh 1 in north and 1 in south; controls weigh 2 in north (c1
         // doubled) and 1 in south (c2 only): the table is [1, 1] and [2, 1].
         let given = HashMap::from([
-            ("t1".to_string(), 1.0),
-            ("t2".to_string(), 1.0),
-            ("c1".to_string(), 2.0),
-            ("c2".to_string(), 1.0),
+            (code("t1"), 1.0),
+            (code("t2"), 1.0),
+            (code("c1"), 2.0),
+            (code("c2"), 1.0),
         ]);
         let weights = BalanceWeights::from_unit_weights(&cases, &controls, &given, Estimand::Att);
         let report = balance_summary(
@@ -2321,7 +2320,7 @@ mod tests {
     #[test]
     fn interactions_include_the_dummies_of_a_factor_in_column_order() {
         let (cases, controls) = small_groups();
-        let outcome = test_outcome(vec![MatchedPair::new("t1", "c1")], 1, 0);
+        let outcome = test_outcome(vec![MatchedPair::new(code("t1"), code("c1"))], 1, 0);
         let options = BalanceReportOptions {
             numeric_transforms: NumericBalanceTransform::SquaresAndPairwiseInteractions,
             ..BalanceReportOptions::default()
@@ -2368,11 +2367,11 @@ mod tests {
         assert!(report.numeric.iter().any(|row| row.name == "x^2"));
     }
 
-    fn feature_units_with_ids<'a, R: CovariateRecord>(
-        sample: &BalanceSample<'a, R>,
+    fn feature_units_with_ids<R: CovariateRecord>(
+        sample: &BalanceSample<'_, R>,
         context: BalanceCovariateContext<'_>,
         feature: &NumericFeature,
-    ) -> Vec<(Unit<f64>, &'a str)> {
+    ) -> Vec<(Unit<f64>, u32)> {
         let mut units = Vec::new();
         let mut readers = feature.readers();
         for (records, weights, is_case, supplemental) in [
@@ -2514,7 +2513,7 @@ mod tests {
     fn pair_distance_by_id<R: CovariateRecord>(
         sample: &BalanceSample<'_, R>,
         name: &str,
-        units: &[(Unit<f64>, &str)],
+        units: &[(Unit<f64>, u32)],
         scale: Option<f64>,
     ) -> PairDistance {
         let by_group = |is_case: bool| {
@@ -2526,15 +2525,18 @@ mod tests {
         };
         let (case_values, control_values) = (by_group(true), by_group(false));
         let gaps = sample.pairs.iter().filter_map(|pair| {
-            let case = case_values.get(pair.case_id.as_str())?;
-            let control = control_values.get(pair.control_id.as_str())?;
+            let case = case_values.get(&pair.case_id)?;
+            let control = control_values.get(&pair.control_id)?;
             Some((case - control).abs())
         });
         mean_gap(name, gaps, scale)
     }
 
-    fn tied_record(id: &str, values: &[(&str, f64)]) -> BalanceRecord {
-        let mut record = participant(id);
+    /// The first code of the controls the tied tests make; cases are below.
+    const CONTROLS: u32 = 1 << 20;
+
+    fn tied_record(id: u32, values: &[(&str, f64)]) -> BalanceRecord {
+        let mut record = BalanceRecord::new(id, date(2010, 1, 1));
         for (key, value) in values {
             record
                 .covariates
@@ -2581,16 +2583,17 @@ mod tests {
             (6, 3, false, false),
         ] {
             let mut rng = Lcg(seed);
-            let make = |prefix: &str, rng: &mut Lcg| {
+            let make = |first: u32, rng: &mut Lcg| {
                 (0..units)
                     .map(|idx| {
+                        let idx = u32::try_from(idx).expect("a small count");
                         let id = if duplicate_ids && idx % 5 == 4 {
-                            format!("{prefix}{}", idx - 1)
+                            first + idx - 1
                         } else {
-                            format!("{prefix}{idx}")
+                            first + idx
                         };
                         tied_record(
-                            &id,
+                            id,
                             &[
                                 ("a", rng.tied_value()),
                                 ("b", f64::from(u8::try_from(rng.below(2)).unwrap())),
@@ -2600,16 +2603,17 @@ mod tests {
                     })
                     .collect::<Vec<_>>()
             };
-            let cases = make("case", &mut rng);
-            let controls = make("control", &mut rng);
+            let cases = make(0, &mut rng);
+            let controls = make(CONTROLS, &mut rng);
+            let draw = |rng: &mut Lcg| u32::try_from(rng.below(units)).expect("a small count");
             let pairs = (0..units)
                 .map(|idx| {
                     MatchedPair::new(
-                        format!("case{}", rng.below(units)),
+                        draw(&mut rng),
                         if idx % 7 == 6 {
-                            "absent".to_string()
+                            u32::MAX
                         } else {
-                            format!("control{}", rng.below(units))
+                            CONTROLS + draw(&mut rng)
                         },
                     )
                 })
@@ -2617,12 +2621,12 @@ mod tests {
             let mut weights = BalanceWeights::unmatched(&cases, &controls, Estimand::Att);
             for record in cases.iter().chain(&controls) {
                 let weight = [0.0, 0.1, 0.3, 0.7, 1.1][rng.below(5)];
-                let target = if MatchingRecord::id(record).starts_with("case") {
+                let target = if MatchingRecord::id(record) < CONTROLS {
                     &mut weights.matching.case
                 } else {
                     &mut weights.matching.control
                 };
-                target.insert(MatchingRecord::id(record).to_string(), weight);
+                target.insert(MatchingRecord::id(record), weight);
             }
             if sampled {
                 weights.sampling = Some(
@@ -2631,7 +2635,7 @@ mod tests {
                         .chain(&controls)
                         .map(|record| {
                             (
-                                MatchingRecord::id(record).to_string(),
+                                MatchingRecord::id(record),
                                 0.37 + 0.1 * f64::from(u32::try_from(rng.next() % 4).unwrap()),
                             )
                         })
@@ -2699,24 +2703,24 @@ mod tests {
     #[test]
     fn report_is_the_same_on_every_pool_size() {
         let mut rng = Lcg(11);
-        let make = |prefix: &str, rng: &mut Lcg| {
+        let make = |first: u32, rng: &mut Lcg| {
             (0..40_000)
                 .map(|idx| {
                     tied_record(
-                        &format!("{prefix}{idx}"),
+                        first + idx,
                         &[("a", rng.tied_value()), ("c", rng.tied_value())],
                     )
                 })
                 .collect::<Vec<_>>()
         };
-        let cases = make("case", &mut rng);
-        let controls = make("control", &mut rng);
+        let cases = make(0, &mut rng);
+        let controls = make(CONTROLS, &mut rng);
         let mut weights = BalanceWeights::unmatched(&cases, &controls, Estimand::Att);
         for (idx, weight) in weights.matching.control.values_mut().enumerate() {
             *weight = 0.1 * f64::from(u8::try_from(idx % 7).unwrap());
         }
         weights.pairs = (0..20_000)
-            .map(|idx| MatchedPair::new(format!("case{idx}"), format!("control{}", idx * 2)))
+            .map(|idx| MatchedPair::new(idx, CONTROLS + idx * 2))
             .collect();
         let options = BalanceReportOptions {
             numeric_transforms: NumericBalanceTransform::SquaresAndPairwiseInteractions,

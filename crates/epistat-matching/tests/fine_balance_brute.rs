@@ -7,7 +7,10 @@
 //! distance. The crate's match must have the same deviations, and a total
 //! distance equal to the best to the arithmetic of its integer costs.
 
-use chrono::NaiveDate;
+#[path = "common/codes.rs"]
+mod codes;
+
+use epistat_core::Day;
 use epistat_matching::BaseRecord;
 use epistat_matching::{DistanceConfig, MatchingCriteria, OptimalRequest};
 use epistat_matching::{FineBalance, match_fine_balance};
@@ -70,7 +73,7 @@ fn assign(
 #[test]
 fn matches_exhaustive_search() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("date");
+    let birth = Day::from_civil(2000, 1, 1).expect("date");
     for case in 0..60 {
         let k = 1 + case % 2;
         let (na, nc) = (4, 5 + 2 * k);
@@ -81,10 +84,10 @@ fn matches_exhaustive_search() {
             .collect();
         let x: Vec<f64> = (0..na + nc).map(|_| rng.next()).collect();
         let mut records = Vec::new();
-        let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
+        let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
         for (i, (a, b)) in units.iter().enumerate() {
-            let id = i.to_string();
-            let mut record = BaseRecord::new(id.clone(), birth);
+            let id = codes::number(i);
+            let mut record = BaseRecord::new(id, birth);
             record.strata.insert("a".into(), a.to_string());
             record.strata.insert("b".into(), format!("{a}{b}"));
             scores.insert(id, x[i]);
@@ -146,8 +149,8 @@ fn matches_exhaustive_search() {
             .pairs
             .iter()
             .map(|p| {
-                let a: usize = p.case_id.parse().expect("id");
-                let c: usize = p.control_id.parse().expect("id");
+                let a: usize = codes::unnumber(p.case_id);
+                let c: usize = codes::unnumber(p.control_id);
                 (x[a] - x[c]).abs()
             })
             .sum();

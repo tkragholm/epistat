@@ -271,7 +271,7 @@ impl UnitTable {
     ///
     /// ```
     /// use epistat_matching::risk_set::{self, Options, Ratio};
-    /// use epistat_matching::{DateCol, RiskSetCohort};
+    /// use epistat_matching::{DateCol, RiskSetCohort, Seed};
     ///
     /// let ids = ["a", "p1", "p2"];
     /// let birth = [0_i64, 1, 2];
@@ -279,7 +279,7 @@ impl UnitTable {
     /// let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
     ///     .index_date(DateCol::unix_days(&index[..]))
     ///     .build()?;
-    /// let options = Options { resident: false, ..Options::new(1, Ratio::up_to(2)?) };
+    /// let options = Options { resident: false, ..Options::new(Seed(1), Ratio::up_to(2)?) };
     /// let matched = risk_set::match_cases(&cohort, &options)?;
     /// let mut csv = Vec::new();
     /// matched.unit_table().write_csv(&mut csv, &ids)?;

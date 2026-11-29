@@ -8,9 +8,8 @@
 //! it is at risk, so the engine keeps the risk sets by its sweep.
 
 use epistat_core::Seed;
-use std::collections::HashMap;
 
-use chrono::{Datelike, NaiveDate};
+use epistat_core::Day;
 use rapidhash::RapidHashMap;
 
 use super::{ControlReuse, Options, PassSeeds};
@@ -42,11 +41,11 @@ struct PassPolicy<'p> {
     matched: &'p [bool],
     /// Rows drawn as controls in an earlier pass, under `ControlReuse::Once`.
     drawn: &'p [bool],
-    comparator_until: Option<&'p [Option<NaiveDate>]>,
+    comparator_until: Option<&'p [Option<Day>]>,
 }
 
 impl PassPolicy<'_> {
-    fn until(&self, row: usize) -> Option<NaiveDate> {
+    fn until(&self, row: usize) -> Option<Day> {
         self.comparator_until.and_then(|until| until[row])
     }
 }
@@ -59,12 +58,7 @@ impl<'c> RiskSetPolicy<Rec<'c>> for PassPolicy<'_> {
             && DefaultRiskSetPolicy.is_case_eligible(row, age_limit_years)
     }
 
-    fn is_control_at_risk(
-        &self,
-        case: &Rec<'c>,
-        control: &Rec<'c>,
-        case_event_date: NaiveDate,
-    ) -> bool {
+    fn is_control_at_risk(&self, case: &Rec<'c>, control: &Rec<'c>, case_event_date: Day) -> bool {
         let index = control.record.index();
         !self.drawn[index]
             && self
@@ -83,13 +77,8 @@ impl<'c> RiskSetPolicy<Rec<'c>> for PassPolicy<'_> {
     }
 }
 
-fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<NaiveDate> {
+fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<Day> {
     record.death_date()
-}
-
-/// The days of a date since 1970-01-01.
-fn unix_days(date: NaiveDate) -> i64 {
-    i64::from(date.num_days_from_ce() - crate::UNIX_EPOCH_DAYS_FROM_CE)
 }
 
 /// The options read against the cohort: the columns they name checked, and
@@ -215,7 +204,7 @@ fn run_pass<'c>(
     records: &[Rec<'c>],
     prepared: &Prepared<'_>,
     pass: usize,
-    seed: u64,
+    seed: Seed,
     cascade: &Cascade,
 ) -> Result<RecordedOutcome, Error> {
     let options = prepared.options;
@@ -250,7 +239,7 @@ fn run_pass<'c>(
         drawn: &cascade.drawn,
         comparator_until: cohort.comparator_until(),
     };
-    let mut job = MatchJob::new_transition(records, Seed(seed))
+    let mut job = MatchJob::new_transition(records, seed)
         .with_id_order(Some(cohort.id_order()))
         .with_ratio(ratio(primary))
         .with_ratio_fallback(fallbacks.into_iter().map(ratio).collect())
@@ -266,9 +255,9 @@ fn run_pass<'c>(
         job = job.with_age_limit(AgeLimitYears::new(limit.years()).expect("checked: not 0"));
     }
     if let Some(score) = &options.score {
-        let scores: RapidHashMap<String, f64> = records
+        let scores: RapidHashMap<u32, f64> = records
             .iter()
-            .filter_map(|record| Some((record.id().to_string(), record.numeric(score)?)))
+            .filter_map(|record| Some((record.id(), record.numeric(score)?)))
             .collect();
         job = job.with_distance_config(DistanceConfig::propensity_score_map(scores, None));
     }
@@ -295,11 +284,9 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
                 .is_some_and(|limit| !is_case_before_age_limit(record, Some(limit.years())))
         })
         .collect();
-    let row_of: HashMap<&str, u32> = records
-        .iter()
-        .enumerate()
-        .map(|(row, record)| (record.id(), u32::try_from(row).expect("rows fit u32")))
-        .collect();
+    // A row's code is its position in the order of the ids, so the row of a
+    // code is read off that order.
+    let row_of = cohort.id_order().by_id();
 
     let mut cascade = Cascade {
         matched: vec![false; n],
@@ -346,11 +333,11 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
             reason_of[row] = Some(reason);
         }
         for id in &outcome.diagnostics.common_support_trimmed_ids.cases {
-            discarded[row_of[id.as_str()] as usize] = true;
+            discarded[row_of[*id as usize] as usize] = true;
         }
         for pair in &outcome.pairs {
-            let case = row_of[pair.case_id.as_str()];
-            let control = row_of[pair.control_id.as_str()];
+            let case = row_of[pair.case_id as usize];
+            let control = row_of[pair.control_id as usize];
             match sets.last_mut() {
                 Some((focal, set_pass, controls)) if *focal == case && *set_pass == index => {
                     controls.push(control);
@@ -415,14 +402,14 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         .map(|&(case, _, _)| {
             records[case as usize]
                 .transition_date
-                .map(unix_days)
+                .map(Day::unix_days)
                 .expect("a case has an index date")
         })
         .collect();
     let case_day = records
         .iter()
         .zip(&cases)
-        .map(|(record, &case)| record.transition_date.filter(|_| case).map(unix_days))
+        .map(|(record, &case)| record.transition_date.filter(|_| case).map(Day::unix_days))
         .collect();
     let order = cohort.id_order();
     let rank = (0..n).map(|row| order.rank(row)).collect();

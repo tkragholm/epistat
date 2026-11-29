@@ -38,6 +38,8 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
@@ -121,6 +123,8 @@ impl Matched {
 struct Units {
     records: HashMap<String, BalanceRecord>,
     scores: BTreeMap<String, f64>,
+    /// The codes of the ids, in their text order.
+    labels: codes::Labels,
 }
 
 fn units(reference: &Reference) -> Units {
@@ -133,6 +137,7 @@ fn units(reference: &Reference) -> Units {
         .iter()
         .map(|name| (name.clone(), column(name)))
         .collect();
+    let labels = codes::Labels::new(data.id.iter().cloned());
     let records = data
         .id
         .iter()
@@ -141,7 +146,7 @@ fn units(reference: &Reference) -> Units {
             let covariates = columns
                 .iter()
                 .map(|(name, values)| (name.clone(), CovariateValue::Numeric(values[row])));
-            (id.clone(), covariate_unit(id.clone(), covariates))
+            (id.clone(), covariate_unit(labels.code(id), covariates))
         })
         .collect();
     let scores = data
@@ -150,7 +155,11 @@ fn units(reference: &Reference) -> Units {
         .cloned()
         .zip(data.ps.iter().copied())
         .collect();
-    Units { records, scores }
+    Units {
+        records,
+        scores,
+        labels,
+    }
 }
 
 /// The spec of a run: the score as the distance of the nearest runs, and the
@@ -163,7 +172,7 @@ fn spec(run: &Run, units: &Units, matrix: &Matrix) -> MatchSpec {
                 scores: run
                     .ids
                     .iter()
-                    .map(|id| (id.clone(), units.scores[id]))
+                    .map(|id| (units.labels.code(id), units.scores[id]))
                     .collect(),
                 caliper: None,
             },
@@ -171,8 +180,16 @@ fn spec(run: &Run, units: &Units, matrix: &Matrix) -> MatchSpec {
         "optimal" => (
             MatchMethod::Optimal,
             DistanceSpec::Matrix {
-                case_ids: matrix.controls.clone(),
-                control_ids: matrix.treated.clone(),
+                case_ids: matrix
+                    .controls
+                    .iter()
+                    .map(|id| units.labels.code(id))
+                    .collect(),
+                control_ids: matrix
+                    .treated
+                    .iter()
+                    .map(|id| units.labels.code(id))
+                    .collect(),
                 values: (0..matrix.controls.len())
                     .map(|c| matrix.values.iter().map(|row| Some(row[c])).collect())
                     .collect(),
@@ -237,9 +254,9 @@ fn atc_pairs_weights_and_balance_agree_with_matchit_and_cobalt() {
         // The matched sets.
         let mut ours: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for pair in &outcome.pairs {
-            ours.entry(pair.case_id.as_str())
+            ours.entry(units.labels.label(pair.case_id))
                 .or_default()
-                .push(pair.control_id.clone());
+                .push(units.labels.label(pair.control_id).to_string());
         }
         assert_eq!(ours.len(), run.sets.len(), "{label}: matched controls");
         for set in &run.sets {
@@ -261,9 +278,9 @@ fn atc_pairs_weights_and_balance_agree_with_matchit_and_cobalt() {
         for (row, (id, treat)) in run.ids.iter().zip(&run.treat).enumerate() {
             let weight_of = |set: &epistat_matching::UnitWeightSet| {
                 if *treat == 0 {
-                    set.case_weight(id)
+                    set.case_weight(units.labels.code(id))
                 } else {
-                    set.control_weight(id)
+                    set.control_weight(units.labels.code(id))
                 }
                 .unwrap_or(0.0)
             };

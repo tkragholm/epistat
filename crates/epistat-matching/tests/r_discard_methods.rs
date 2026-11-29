@@ -38,10 +38,12 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::spec::{
     CovariatesSpec, DiscardSpec, DistanceSpec, GeneticSpec, LinkSpec, MatchMethod, ScaleSpec,
@@ -117,17 +119,18 @@ fn reference() -> Reference {
     load_reference("matchit_discard_methods.json")
 }
 
-fn id(row: usize) -> String {
-    row.to_string()
+/// The code of the unit at `row`, whose id is the row number as text.
+fn id(row: usize) -> u32 {
+    codes::number(row)
 }
 
-fn row_of(id: &str) -> usize {
-    id.parse().expect("row number")
+fn row_of(id: u32) -> usize {
+    codes::unnumber(id)
 }
 
 /// The units of the data, treated first as anchors, with rows numbered from 1.
 fn units(data: &Data) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, label) in data.treat.iter().enumerate() {
@@ -207,8 +210,8 @@ fn spec_of(run: &Run) -> MatchSpec {
     spec
 }
 
-fn sorted_rows(ids: &[String]) -> Vec<usize> {
-    let mut rows: Vec<usize> = ids.iter().map(|id| row_of(id)).collect();
+fn sorted_rows(ids: &[u32]) -> Vec<usize> {
+    let mut rows: Vec<usize> = ids.iter().map(|&id| row_of(id)).collect();
     rows.sort_unstable();
     rows
 }
@@ -233,7 +236,7 @@ fn r_partition(subclass: &[Option<usize>]) -> BTreeSet<BTreeSet<usize>> {
 
 /// Rescale the weights of each group to sum to the number of its kept units,
 /// as MatchIt does, and return them by row with 0 for a unit without one.
-fn rescaled(data: &Data, weights: &HashMap<String, f64>) -> Vec<f64> {
+fn rescaled(data: &Data, weights: &HashMap<u32, f64>) -> Vec<f64> {
     let group = |idx: usize| usize::from(data.treat[idx] != 1);
     let mut sum = [0.0_f64; 2];
     let mut count = [0.0_f64; 2];
@@ -267,14 +270,14 @@ fn check_trimmed(label: &str, run: &Run, data: &Data, trimmed: &TrimmedUnits) {
     assert_eq!(ours, run.discarded, "{label}: discarded units");
     for anchor in &trimmed.cases {
         assert_eq!(
-            data.treat[row_of(anchor) - 1],
+            data.treat[row_of(*anchor) - 1],
             1,
             "{label}: anchor {anchor}"
         );
     }
     for candidate in &trimmed.controls {
         assert_eq!(
-            data.treat[row_of(candidate) - 1],
+            data.treat[row_of(*candidate) - 1],
             0,
             "{label}: candidate {candidate}"
         );
@@ -284,7 +287,7 @@ fn check_trimmed(label: &str, run: &Run, data: &Data, trimmed: &TrimmedUnits) {
 fn check_distance(label: &str, run: &Run, estimate: &PropensityScoreEstimate, kept: &[usize]) {
     for row in kept {
         let got = estimate
-            .distance_score(&id(*row))
+            .distance_score(id(*row))
             .unwrap_or_else(|| panic!("{label}: no score for {row}"));
         let want = run.distance[row - 1];
         assert!(
@@ -441,7 +444,7 @@ fn check_subclass(label: &str, run: &Run, data: &Data, outcome: &Subclassificati
         );
     }
     let (ids, values) = outcome.weights_sorted();
-    let weights: HashMap<String, f64> = ids.into_iter().map(str::to_owned).zip(values).collect();
+    let weights: HashMap<u32, f64> = ids.into_iter().zip(values).collect();
     check_weights(label, run, &rescaled(data, &weights));
 }
 
@@ -478,11 +481,11 @@ fn check_full(label: &str, run: &Run, data: &Data, outcome: &SubclassedUnits, ke
     check_totals(label, our_total, r_total, pairs.max(r_pairs), d_max);
     if run.unique == Some(true) {
         assert_eq!(our_partition, their_partition, "{label}: partition");
-        let att: HashMap<String, f64> = (0..outcome.len())
+        let att: HashMap<u32, f64> = (0..outcome.len())
             .filter_map(|at| {
                 outcome
                     .weight(Estimand::Att, at)
-                    .map(|weight| (outcome.id(at).to_string(), weight))
+                    .map(|weight| (outcome.id(at), weight))
             })
             .collect();
         let weights = rescaled(data, &att);
@@ -506,12 +509,7 @@ fn check_optimal(label: &str, run: &Run, data: &Data, outcome: &MatchOutcome, ke
     let our_pairs: Vec<(usize, usize)> = outcome
         .pairs
         .iter()
-        .map(|pair| {
-            (
-                row_of(pair.case_id.as_str()),
-                row_of(pair.control_id.as_str()),
-            )
-        })
+        .map(|pair| (row_of(pair.case_id), row_of(pair.control_id)))
         .collect();
     let mut per_anchor: HashMap<usize, usize> = HashMap::new();
     for (anchor, _) in &our_pairs {
@@ -542,9 +540,9 @@ fn check_genetic(label: &str, run: &Run, outcome: &MatchOutcome) {
     let reference = run.pairs.as_ref().expect("pairs");
     let mut ours: HashMap<usize, BTreeSet<usize>> = HashMap::new();
     for pair in &outcome.pairs {
-        ours.entry(row_of(pair.case_id.as_str()))
+        ours.entry(row_of(pair.case_id))
             .or_default()
-            .insert(row_of(pair.control_id.as_str()));
+            .insert(row_of(pair.control_id));
     }
     for (treated, controls) in reference.treated.iter().zip(&reference.controls) {
         let expected: BTreeSet<usize> = controls.to_vec().into_iter().collect();
@@ -626,8 +624,7 @@ fn trimmed_units_and_results_equal_matchit_for_each_method() {
                 let (ids, values) = outcome
                     .weights_sorted(Estimand::Att)
                     .expect("weights for att");
-                let weights: HashMap<String, f64> =
-                    ids.into_iter().map(str::to_owned).zip(values).collect();
+                let weights: HashMap<u32, f64> = ids.into_iter().zip(values).collect();
                 check_weights(&label, run, &rescaled(&reference.data, &weights));
             }
             SpecOutput::Pairs {
@@ -670,12 +667,7 @@ fn trimmed_units_and_results_equal_matchit_for_each_method() {
             SpecOutput::Pairs { outcome, .. } | SpecOutput::Genetic { outcome, .. } => outcome
                 .pairs
                 .iter()
-                .flat_map(|pair| {
-                    [
-                        row_of(pair.case_id.as_str()),
-                        row_of(pair.control_id.as_str()),
-                    ]
-                })
+                .flat_map(|pair| [row_of(pair.case_id), row_of(pair.control_id)])
                 .collect(),
             _ => Vec::new(),
         };

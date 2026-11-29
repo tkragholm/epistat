@@ -19,10 +19,13 @@
 //! matched, an order by score is refused, and a matrix with a missing value, a
 //! repeated id or the wrong number of values is refused.
 
+#[path = "common/codes.rs"]
+mod codes;
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use crate::codes::code;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::Error;
@@ -81,8 +84,8 @@ fn reference() -> Reference {
 
 fn record(row: usize) -> BaseRecord {
     BaseRecord::new(
-        row.to_string(),
-        NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date"),
+        codes::number(row),
+        Day::from_civil(2000, 1, 1).expect("valid date"),
     )
 }
 
@@ -102,7 +105,11 @@ fn values(reference: &Reference, name: &str) -> Vec<Vec<f64>> {
 /// for ATC.
 fn matrix_for(reference: &Reference, run: &Run) -> PairDistanceMatrix {
     let table = values(reference, &run.matrix);
-    let ids = |rows: &[usize]| rows.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let ids = |rows: &[usize]| {
+        rows.iter()
+            .map(|&row| codes::number(row))
+            .collect::<Vec<_>>()
+    };
     if run.estimand == "ATT" {
         PairDistanceMatrix::new(
             ids(&reference.rows_treated),
@@ -134,9 +141,9 @@ fn rows_of(outcome: &MatchOutcome, focal_rows: &[usize]) -> Vec<Vec<usize>> {
     let mut by_anchor: HashMap<usize, Vec<usize>> = HashMap::new();
     for pair in &outcome.pairs {
         by_anchor
-            .entry(pair.case_id.as_str().parse().expect("row number"))
+            .entry(codes::unnumber(pair.case_id))
             .or_default()
-            .push(pair.control_id.as_str().parse().expect("row number"));
+            .push(codes::unnumber(pair.control_id));
     }
     focal_rows
         .iter()
@@ -250,8 +257,8 @@ fn matrix_is_a_caliper_for_the_other_strategies() {
     assert!(!outcome.pairs.is_empty(), "no output, test is vacuous");
     for pair in &outcome.pairs {
         let distance = matrix
-            .case_position(pair.case_id.as_str())
-            .zip(matrix.control_position(pair.control_id.as_str()))
+            .case_position(pair.case_id)
+            .zip(matrix.control_position(pair.control_id))
             .and_then(|(i, j)| matrix.at(i, j))
             .expect("a finite entry");
         assert!(distance <= width, "{distance} against {width}");
@@ -262,18 +269,18 @@ fn matrix_is_a_caliper_for_the_other_strategies() {
 #[test]
 fn units_outside_the_matrix_are_not_matched() {
     let matrix = PairDistanceMatrix::new(
-        vec!["a".into(), "b".into()],
-        vec!["x".into(), "y".into()],
+        vec![code("a"), code("b")],
+        vec![code("x"), code("y")],
         vec![1.0, 2.0, 3.0, 4.0],
     )
     .expect("valid");
     let anchors = [
-        BaseRecord::new("a", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
-        BaseRecord::new("z", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+        BaseRecord::new(code("a"), Day::from_civil(2000, 1, 1).unwrap()),
+        BaseRecord::new(code("z"), Day::from_civil(2000, 1, 1).unwrap()),
     ];
     let candidates = [
-        BaseRecord::new("x", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
-        BaseRecord::new("w", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+        BaseRecord::new(code("x"), Day::from_civil(2000, 1, 1).unwrap()),
+        BaseRecord::new(code("w"), Day::from_civil(2000, 1, 1).unwrap()),
     ];
     let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_nearest()
@@ -281,8 +288,8 @@ fn units_outside_the_matrix_are_not_matched() {
         .run()
         .expect("a valid job");
     assert_eq!(outcome.pairs.len(), 1);
-    assert_eq!(outcome.pairs[0].case_id.as_str(), "a");
-    assert_eq!(outcome.pairs[0].control_id.as_str(), "x");
+    assert_eq!(outcome.pairs[0].case_id, code("a"));
+    assert_eq!(outcome.pairs[0].control_id, code("x"));
     let (rows, columns) = matrix.positions_of(&anchors, &candidates);
     assert_eq!(rows, vec![Some(0), None]);
     assert_eq!(columns, vec![Some(0), None]);
@@ -293,8 +300,8 @@ fn units_outside_the_matrix_are_not_matched() {
 #[test]
 fn distance_by_position_reads_the_table() {
     let matrix = PairDistanceMatrix::new(
-        vec!["a".into(), "b".into()],
-        vec!["x".into(), "y".into(), "z".into()],
+        vec![code("a"), code("b")],
+        vec![code("x"), code("y"), code("z")],
         vec![1.0, f64::INFINITY, 3.0, 4.0, 5.0, 6.0],
     )
     .expect("valid");
@@ -327,7 +334,7 @@ fn an_order_by_score_is_refused() {
 
 #[test]
 fn invalid_matrices_are_refused() {
-    let ids = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let ids = |names: &[&str]| names.iter().map(|name| code(name)).collect::<Vec<_>>();
     assert_eq!(
         PairDistanceMatrix::new(vec![], ids(&["x"]), vec![]).unwrap_err(),
         Error::Input(epistat_core::InputError::Empty {
@@ -344,7 +351,7 @@ fn invalid_matrices_are_refused() {
     );
     assert_eq!(
         PairDistanceMatrix::new(ids(&["a", "a"]), ids(&["x"]), vec![1.0, 2.0]).unwrap_err(),
-        Error::DuplicateId { id: "a".into() }
+        Error::DuplicateId { id: code("a") }
     );
     assert_eq!(
         PairDistanceMatrix::new(

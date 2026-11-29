@@ -36,8 +36,8 @@ use arrow_array::{
     Array, ArrayRef, Date32Array, DictionaryArray, Float64Array, Int32Array, Int64Array,
     LargeStringArray, RecordBatch, StringArray, UInt32Array, UInt64Array,
 };
-use chrono::NaiveDate;
 use common::{Level, Person, Rec, cohort, records};
+use epistat_core::Day;
 use epistat_matching::arrow::{ArrowRecords, column};
 use epistat_matching::{
     AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
@@ -45,15 +45,15 @@ use epistat_matching::{
 };
 use epistat_matching::{Cohort, CovariateRef, CovariateValue, NearestBirthDateSelection};
 
-fn epoch() -> NaiveDate {
-    NaiveDate::from_ymd_opt(1970, 1, 1).unwrap()
+fn epoch() -> Day {
+    Day::from_civil(1970, 1, 1).unwrap()
 }
 
-fn d32(date: NaiveDate) -> i32 {
-    i32::try_from((date - epoch()).num_days()).unwrap()
+fn d32(date: Day) -> i32 {
+    i32::try_from(date - epoch()).unwrap()
 }
 
-fn dates(values: impl Iterator<Item = Option<NaiveDate>>) -> ArrayRef {
+fn dates(values: impl Iterator<Item = Option<Day>>) -> ArrayRef {
     Arc::new(Date32Array::from(
         values.map(|d| d.map(d32)).collect::<Vec<_>>(),
     ))
@@ -153,8 +153,8 @@ fn risk_set_records_equal_the_direct_records() {
 
 #[test]
 fn base_records_carry_every_field() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
-    let before_epoch = NaiveDate::from_ymd_opt(1960, 2, 29).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
+    let before_epoch = Day::from_civil(1960, 2, 29).unwrap();
     let id = strings([Some("a"), Some("b")].into_iter());
     let born = dates([Some(birth), Some(before_epoch)].into_iter());
     let key = strings([Some("k"), None].into_iter());
@@ -170,12 +170,13 @@ fn base_records_carry_every_field() {
         .numeric("x", &x)
         .base_records()
         .unwrap();
+    // The ids a and b in text order have the codes 0 and 1.
     let want = [
-        BaseRecord::new("a", birth)
+        BaseRecord::new(0, birth)
             .with_emigration_date(before_epoch)
             .with_entry_date(birth)
             .with_numeric("x", 1.5),
-        BaseRecord::new("b", before_epoch)
+        BaseRecord::new(1, before_epoch)
             .with_death_date(birth)
             .with_entry_date(birth),
     ];
@@ -188,7 +189,7 @@ fn base_records_carry_every_field() {
 
 #[test]
 fn balance_records_equal_the_builder() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
     let id = strings([Some("a"), Some("b"), Some("c")].into_iter());
     let born = dates(std::iter::repeat_n(Some(birth), 3));
     let age = Float64Array::from(vec![Some(3.5), None, Some(f64::NAN)]);
@@ -203,8 +204,10 @@ fn balance_records_equal_the_builder() {
     let region_values = [Some("N"), None, Some("S")];
     let ages = [Some(3.5), None, Some(f64::NAN)];
     let infs = [Some(f64::INFINITY), Some(2.0), Some(-0.0)];
-    for (i, name) in ["a", "b", "c"].into_iter().enumerate() {
-        let want = BalanceRecord::builder(name, birth)
+    for i in 0..3 {
+        // The ids a, b and c in text order have the codes 0, 1 and 2.
+        let code = u32::try_from(i).expect("a small index");
+        let want = BalanceRecord::builder(code, birth)
             .numeric("age", ages[i])
             .numeric("inf", infs[i])
             .categorical("region", region_values[i].map(str::to_string))
@@ -264,8 +267,8 @@ fn rows_equal_records(cohort: &Cohort, records: &[BalanceRecord], names: &[&str]
 
 #[test]
 fn a_cohort_holds_the_balance_records() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
-    let before_epoch = NaiveDate::from_ymd_opt(1960, 2, 29).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
+    let before_epoch = Day::from_civil(1960, 2, 29).unwrap();
     let id = Int64Array::from(vec![7, 8, 9]);
     let born = dates([Some(birth), Some(before_epoch), Some(birth)].into_iter());
     let key = strings([Some("k"), None, Some("k")].into_iter());
@@ -357,7 +360,7 @@ fn a_match_on_cohort_rows_is_bit_identical() {
 
 #[test]
 fn id_and_string_types() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
     let born = dates(std::iter::repeat_n(Some(birth), 3));
     let ids: Vec<ArrayRef> = vec![
         Arc::new(StringArray::from(vec!["7", "8", "9"])),
@@ -370,8 +373,9 @@ fn id_and_string_types() {
     ];
     for id in &ids {
         let got = ArrowRecords::new(&**id, &*born).base_records().unwrap();
-        let names: Vec<&str> = got.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(names, ["7", "8", "9"], "{}", id.data_type());
+        // The ids in text order are 7, 8 and 9, so their codes are 0, 1 and 2.
+        let codes: Vec<u32> = got.iter().map(|r| r.id).collect();
+        assert_eq!(codes, [0, 1, 2], "{}", id.data_type());
     }
     // Strata as every text type, including a dictionary with a null key and a
     // null value.
@@ -392,14 +396,14 @@ fn id_and_string_types() {
 
 #[test]
 fn sliced_arrays_read_the_rows_they_show() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
     let id = StringArray::from(vec!["a", "b", "c", "d"]);
     let born = dates(std::iter::repeat_n(Some(birth), 4));
     let got = ArrowRecords::new(&id.slice(1, 2), &*born.slice(1, 2))
         .base_records()
         .unwrap();
-    let names: Vec<&str> = got.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(names, ["b", "c"]);
+    let codes: Vec<u32> = got.iter().map(|r| r.id).collect();
+    assert_eq!(codes, [0, 1], "the slice holds b and c");
 }
 
 fn failure(result: Result<impl Sized, Error>) -> Error {
@@ -411,7 +415,7 @@ fn failure(result: Result<impl Sized, Error>) -> Error {
 
 #[test]
 fn nulls_and_types_are_errors_that_name_the_column() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
     let id = StringArray::from(vec![Some("a"), Some("b")]);
     let born = dates(std::iter::repeat_n(Some(birth), 2));
 
@@ -495,15 +499,10 @@ fn nulls_and_types_are_errors_that_name_the_column() {
     );
     assert!(matches!(&error, Error::WrongType { column, .. } if column == "event_date"));
 
+    // Every Date32 value is a day, however far from 1970.
     let far = Date32Array::from(vec![i32::MAX, 0]);
-    let error = failure(ArrowRecords::new(&id, &far).base_records());
-    assert_eq!(
-        error,
-        Error::DateOutOfRange {
-            column: "birth_date".into(),
-            row: 0
-        }
-    );
+    let got = ArrowRecords::new(&id, &far).base_records().unwrap();
+    assert_eq!(got[0].birth_date, Day::from_unix_days_i32(i32::MAX));
 }
 
 #[test]
@@ -541,26 +540,31 @@ fn run(records: &[Rec]) -> MatchOutcome {
         .expect("a valid job")
 }
 
-fn weights_hash(outcome: &MatchOutcome) -> u64 {
+fn weights_hash(outcome: &MatchOutcome, labels: &[String]) -> u64 {
     let method = MatchWeightMethod::CaseUnitControlFractional;
     let unit = match_weights_from_pairs(&outcome.pairs, method).to_table();
     let pair = pair_weights_from_pairs(&outcome.pairs, method).to_table();
     fnv(&common::golden_weights_debug(
         &format!("{unit:?}"),
         &format!("{pair:?}"),
+        labels,
     ))
 }
 
 #[test]
 fn a_match_on_arrow_records_is_bit_identical() {
     let people = cohort(4_000, 100, 10, 14);
+    let labels = common::labels(&people);
     let direct = run(&records(&people, Level::Municipality, false, false));
     let arrow = run(&arrow_risk_set(&columns(&people), false));
     assert_ne!(direct.matched_cases, 0);
     assert_eq!(format!("{direct:?}"), format!("{arrow:?}"));
     // The golden hashes of the `nearest` case in tests/golden.rs.
     assert_eq!(
-        (fnv(&common::golden_debug(&arrow)), weights_hash(&arrow)),
+        (
+            fnv(&common::golden_debug(&arrow, &labels)),
+            weights_hash(&arrow, &labels)
+        ),
         (0x2c4ad6fd67c312f7, 0x585c1833c1e022cf)
     );
 }
