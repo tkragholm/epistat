@@ -1,5 +1,24 @@
 # epistat-semicontinuous
 
+```rust
+use epistat_semicontinuous::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let n = 40;
+    let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { i as f64 / 10.0 });
+    let y: Vec<f64> = (0..n)
+        .map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * i as f64 })
+        .collect();
+    let data = CostData::builder(x.as_ref(), &y).build()?;
+
+    let model = two_part::fit(&data, &TwoPartOptions::default(), None)?;
+    let prediction = model.predict(x.as_ref())?;
+    println!("mean cost {}", prediction.mean.iter().sum::<f64>() / n as f64);
+    println!("{:?}", model.gamma.tidy()?);
+    Ok(())
+}
+```
+
 Models for semicontinuous outcomes, non-negative with a mass at zero, such as
 costs: the two-part model (a logit for any positive outcome and a gamma
 regression with log link for the positive ones), the Tweedie GLM with log link
@@ -23,24 +42,6 @@ The Tweedie fit agrees with R's `glm` with `statmod::tweedie`, the elastic
 net with glmnet, and the robust standard errors with HC0 sandwiches from R's
 `glm`. The R scripts that write the references are in `tests/r`. Results do
 not depend on the number of threads, and golden hashes pin the fits.
-
-```rust
-use epistat_linalg::Mat;
-use epistat_semicontinuous::{CostData, Model, two_part};
-
-let n = 40;
-let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { i as f64 / 10.0 });
-let y: Vec<f64> = (0..n)
-    .map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * i as f64 })
-    .collect();
-let data = CostData::builder(x.as_ref(), &y).build()?;
-
-let model = two_part::fit(&data, &two_part::TwoPartOptions::default(), None)?;
-let prediction = model.predict(x.as_ref())?;
-assert_eq!(prediction.expected_outcome.nrows(), n);
-assert!(model.report.iterations_logit > 0);
-# Ok::<(), epistat_semicontinuous::Error>(())
-```
 
 The `bench-internals` feature exposes the products the benchmarks time.
 

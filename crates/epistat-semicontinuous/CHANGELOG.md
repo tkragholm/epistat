@@ -17,6 +17,7 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 - `Error` with `Classify` and stable `semicontinuous.*` codes. Intervals are `epistat_core::Interval` and levels are `Level`. `MtpOptions`, `CompareOptions` and `CrossValidationOptions` are built with `new(seed)`, with no default seed.
 - Results do not depend on the number of threads. The fits use fused multiply-add, so they can differ between platforms in the last bits.
 - Each error variant's documentation starts with its code, such as `semicontinuous.singular`, and a test checks that every code is named.
+- `epistat_semicontinuous::prelude`, a compiled example of the two-part model and a "From R" table in the crate documentation, and a README example that is compiled as a doctest. `Model` is sealed: the three fitted models of the crate implement it.
 
 ### Results
 

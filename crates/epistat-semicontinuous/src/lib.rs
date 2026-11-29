@@ -20,6 +20,38 @@
 //! for bootstraps that refit one design many times. Every function returns
 //! the one [`Error`].
 //!
+//! The [`prelude`] holds the names a first program needs. A two-part model of
+//! a cost with zeros, its coefficient tables and its mean prediction:
+//!
+//! ```
+//! use epistat_semicontinuous::prelude::*;
+//!
+//! let n = 40;
+//! let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { i as f64 / 10.0 });
+//! let y: Vec<f64> = (0..n)
+//!     .map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * i as f64 })
+//!     .collect();
+//! let data = CostData::builder(x.as_ref(), &y).build()?;
+//! let model = two_part::fit(&data, &TwoPartOptions::default(), None)?;
+//! let odds_ratios = model.logit.tidy()?.exp().expect("log odds ratios");
+//! assert!(odds_ratios.get("x1").is_some());
+//! let mean = model.predict_mean(x.as_ref(), None)?;
+//! assert!(mean > 0.0);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! ## From R
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `glm(y > 0 ~ x, family = binomial)` and `glm(y ~ x, family = Gamma(link = "log"), subset = y > 0)` | [`two_part::fit`]`(&data, &`[`TwoPartOptions`](two_part::TwoPartOptions)`::default(), None)`, the parts in `logit` and `gamma` |
+//! | `glm(y ~ x, family = statmod::tweedie(var.power = p, link.power = 0))` | [`tweedie::fit`]`(&data, p, &`[`TweedieOptions`](tweedie::TweedieOptions)`::default(), None, None)` |
+//! | `lm(log(y) ~ x, subset = y > 0)` with Duan's smearing | [`lognormal::fit`]`(&data, &`[`LogNormalOptions`](lognormal::LogNormalOptions)`::default())` |
+//! | `glm(..., weights = w)`, `sandwich::vcovCL(fit, cluster = g, type = "HC0")` | [`CostDataBuilder::weights`] with [`CaseWeights`](epistat_core::CaseWeights), [`CostDataBuilder::clusters`] and [`Variance`] |
+//! | `glmnet::glmnet(x, y, alpha, lambda)` in each part | [`Regularization`](two_part::Regularization) in the options |
+//! | `AIC(fit)`, `BIC(fit)`, cross-validation with `caret` | [`compare::compare`], [`compare::cross_validate`], [`compare::select`] |
+//! | `brms::brm(bf(y ~ x, hu ~ x), family = hurdle_lognormal())` with subject effects | [`mtp::fit`] on a [`LongitudinalData`] |
+//!
 //! # Results
 //!
 //! Coefficients are `Vec<f64>`, covariances
@@ -69,3 +101,37 @@ pub use data::{CostData, CostDataBuilder, LongitudinalData, LongitudinalDataBuil
 pub use error::Error;
 pub use fit::{AttemptDiagnostics, AttemptOutcome, FitMetadata, FitStrategy, Model, SolverKind};
 pub use variance::Variance;
+
+/// The names a first program needs: the data views and their builders, the
+/// entry modules with their options and models, and the `epistat_core` and
+/// faer types their signatures use.
+///
+/// ```
+/// use epistat_semicontinuous::prelude::*;
+///
+/// let x = Mat::from_fn(12, 2, |i, j| if j == 0 { 1.0 } else { (i % 4) as f64 });
+/// let y = [0.0, 2.0, 3.5, 4.0, 0.0, 1.5, 3.0, 5.0, 0.0, 2.5, 0.0, 4.5];
+/// let data = CostData::builder(x.as_ref(), &y).build()?;
+/// let model = lognormal::fit(&data, &LogNormalOptions::default())?;
+/// assert_eq!(model.coefficients.len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub mod prelude {
+    pub use crate::compare::{self, CompareOptions, CrossValidationOptions, FoldRule};
+    pub use crate::lognormal::{self, LogNormalModel, LogNormalOptions};
+    pub use crate::mtp::{self, MtpModel, MtpOptions};
+    pub use crate::tweedie::{self, TweedieModel, TweedieOptions};
+    pub use crate::two_part::{
+        self, PartFit, Regularization, Separation, TwoPartModel, TwoPartOptions,
+    };
+    pub use crate::{
+        CostData, CostDataBuilder, FitStrategy, LongitudinalData, LongitudinalDataBuilder, Model,
+        Variance,
+    };
+    pub use epistat_core::{CaseWeights, Coefficients, Covariance, Level, Seed, Tidy};
+    pub use epistat_linalg::{Mat, MatRef};
+}
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
