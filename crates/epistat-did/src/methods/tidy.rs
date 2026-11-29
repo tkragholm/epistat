@@ -26,9 +26,9 @@
 //!   only its own variance.
 //! - [`SynthDid`]: `att` and the post periods `rel(e)`, from `e = 0`, each
 //!   with the variance of [`SynthDidOptions::variance`](crate::SynthDidOptions::variance)
-//!   and no covariance between them. The replicate variances of synthdid
-//!   are not sandwiches; the table names them `Robust` because the
-//!   coefficient table has no other kind for them.
+//!   and no covariance between them. Its kind is
+//!   [`VarianceKind::Replicate`], the variance over the jackknife,
+//!   placebo or bootstrap replicates.
 //! - [`BaconDecomposition`]: each 2x2 estimate, named
 //!   `treated(g):untreated(h)` or `treated(g):never`, and `within`, without
 //!   standard errors.
@@ -236,7 +236,12 @@ impl Tidy for TwoStage {
 /// The variance kind of the tables built here, or [`Error::Unsupported`] for
 /// another.
 fn robust_only(variance: VarianceKind) -> Result<(), Error> {
-    if variance == VarianceKind::Robust {
+    only(variance, VarianceKind::Robust)
+}
+
+/// `variance` when it is the fit's one kind `kind`, or [`Error::Unsupported`].
+fn only(variance: VarianceKind, kind: VarianceKind) -> Result<(), Error> {
+    if variance == kind {
         Ok(())
     } else {
         Err(Error::Unsupported {
@@ -255,7 +260,6 @@ fn normal_table(
     level: Level,
     variance: VarianceKind,
 ) -> Result<Coefficients, Error> {
-    robust_only(variance)?;
     Ok(epistat_stats::coefficients(
         names,
         estimates,
@@ -434,6 +438,7 @@ impl Tidy for SynthDid {
     type Error = Error;
 
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        only(variance, VarianceKind::Replicate)?;
         let all = std::iter::once(&self.estimate).chain(&self.effect_curve);
         let names = std::iter::once("att".to_owned())
             .chain(
@@ -448,7 +453,7 @@ impl Tidy for SynthDid {
     }
 
     fn default_variance(&self) -> VarianceKind {
-        VarianceKind::Robust
+        VarianceKind::Replicate
     }
 
     fn glance(&self) -> Glance {
@@ -461,6 +466,7 @@ impl Tidy for BaconDecomposition {
     type Error = Error;
 
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        robust_only(variance)?;
         let mut names: Vec<String> = self
             .comparisons
             .iter()
@@ -683,6 +689,12 @@ mod tests {
         let synth = crate::synthdid::estimate(&panel, &crate::SynthDidOptions::default()).unwrap();
         let table = synth.tidy().unwrap();
         assert_eq!(table.terms().len(), 1 + synth.effect_curve.len());
+        assert_eq!(table.variance(), VarianceKind::Replicate);
+        assert!(
+            synth
+                .coefficients(Level::default(), VarianceKind::Robust)
+                .is_err()
+        );
         assert_eq!(
             table
                 .get("att")
