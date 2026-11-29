@@ -214,9 +214,10 @@ pub fn advance(
 #[derive(Debug, Default, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Curves {
-    /// The causes, ascending. [`estimate`] lists every code from 1 to
-    /// `n_codes`, observed or not.
-    pub causes: Vec<i32>,
+    /// The causes, ascending, as the status codes them and as the `cause` of
+    /// the options and [`bootstrap`] names them. [`estimate`] lists every
+    /// code from 1 to `n_codes`, observed or not.
+    pub causes: Vec<u32>,
     /// The group of each row, the caller's stratum codes.
     pub group: Vec<u32>,
     /// The distinct exit time of each row.
@@ -266,7 +267,7 @@ fn curves_checked(
     weight: &[f64],
     group: &[u32],
     entry: Option<&[f64]>,
-    causes: Vec<i32>,
+    causes: Vec<u32>,
 ) -> Curves {
     let k = causes.len();
 
@@ -306,7 +307,9 @@ fn curves_checked(
                 block.leaving += weight[i];
                 block.people += 1.0;
                 if event[i] != CENSORED {
-                    let c = causes.binary_search(&event[i]).expect("collected above");
+                    let c = causes
+                        .binary_search(&event[i].unsigned_abs())
+                        .expect("collected above");
                     block.d[c] += weight[i];
                 }
             }
@@ -486,7 +489,7 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &AalenJohansenOptions) -> Res
         &weight,
         &group,
         entry.as_deref(),
-        (1..=n_codes).collect(),
+        (1..=n_codes.unsigned_abs()).collect(),
     );
     if let Some(levels) = data.stratum_levels() {
         let codes = levels.to_vec();
@@ -556,7 +559,7 @@ pub struct GroupInfluence {
 #[non_exhaustive]
 pub struct AalenJohansenVariance {
     /// The causes, as in [`Curves::causes`].
-    pub causes: Vec<i32>,
+    pub causes: Vec<u32>,
     /// The group of each row, as in [`Curves::group`].
     pub group: Vec<u32>,
     /// The distinct exit time of each row, as in [`Curves::time`].
@@ -660,7 +663,7 @@ pub(crate) fn variance_dfbeta(
     let surv = data.followup();
     let n_codes = i32::try_from(surv.n_codes())
         .map_err(|_| Error::out_of_range("n_codes must fit an i32 status"))?;
-    let causes: Vec<i32> = (1..=n_codes).collect();
+    let causes: Vec<u32> = (1..=n_codes.unsigned_abs()).collect();
     let k = causes.len();
     let states = k + 1;
     let used = data.used_index();

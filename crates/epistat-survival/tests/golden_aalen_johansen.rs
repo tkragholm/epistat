@@ -76,10 +76,7 @@ fn push_curves(
 ) {
     out.push((
         format!("{name} causes"),
-        c.causes
-            .iter()
-            .map(|&k| u64::from(k.unsigned_abs()))
-            .collect(),
+        c.causes.iter().map(|&k| u64::from(k)).collect(),
     ));
     out.push((
         format!("{name} group"),
