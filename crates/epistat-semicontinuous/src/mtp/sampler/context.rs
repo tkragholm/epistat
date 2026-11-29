@@ -488,17 +488,19 @@ impl SamplerContext<'_> {
     }
 
     pub(super) fn log_family_prior(&self, family_effects: &[[f64; 2]]) -> f64 {
-        family_effects
+        let terms: Vec<f64> = family_effects
             .iter()
             .copied()
             .map(|effect| self.family_effect_log_prior(effect))
-            .sum()
+            .collect();
+        epistat_stats::sum::lanes::sum(&terms)
     }
 
     pub(super) fn log_subject_random_effect_prior(state: &ChainState) -> f64 {
-        (0..state.subject_effects.len())
+        let terms: Vec<f64> = (0..state.subject_effects.len())
             .map(|subject_idx| Self::subject_random_effect_log_prior(state, subject_idx))
-            .sum()
+            .collect();
+        epistat_stats::sum::lanes::sum(&terms)
     }
 
     pub(super) fn subject_random_effect_log_prior(state: &ChainState, subject_idx: usize) -> f64 {
