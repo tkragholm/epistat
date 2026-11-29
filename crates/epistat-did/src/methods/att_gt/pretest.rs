@@ -36,7 +36,8 @@ use epistat_linalg::{Attempt, Mat, Method, solve};
 
 use super::AttGt;
 use crate::error::Error;
-use crate::inference::did_clusters::{covariance, standard_error};
+use crate::inference::did_clusters::standard_error;
+use crate::inference::did_variance;
 use epistat_inference::Clusters;
 
 /// The result of [`AttGt::pretest`].
@@ -70,17 +71,13 @@ pub(super) fn pretest(fit: &AttGt) -> Result<PretrendWald, Error> {
     if used.is_empty() {
         return Err(Error::NoPreTreatmentCells);
     }
-    let columns = used
-        .iter()
-        .map(|&i| influence.column(i))
-        .collect::<Vec<_>>();
     let atts = used
         .iter()
         .map(|&i| estimated[i].1.estimate)
         .collect::<Vec<_>>();
     let k = atts.len();
-    let cov = covariance(&columns, &clusters);
-    let matrix = Mat::from_fn(k, k, |i, j| cov[i * k + j]);
+    let cov = did_variance(&influence.select(&used)?, Some(&clusters)).ok_or(Error::Singular)?;
+    let matrix = Mat::from_fn(k, k, |i, j| cov.get(i, j).unwrap_or(f64::NAN));
     if reciprocal_condition(&matrix).is_none_or(|rcond| rcond <= f64::EPSILON) {
         return Err(Error::Singular);
     }

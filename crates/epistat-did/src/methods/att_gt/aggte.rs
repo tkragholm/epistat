@@ -91,7 +91,8 @@ use epistat_inference::simultaneous::multiplier_bands;
 use epistat_inference::{ClusterRule, Clusters, Influence};
 
 use crate::error::Error;
-use crate::inference::did_clusters::{covariance, standard_error};
+use crate::inference::did_clusters::standard_error;
+use crate::inference::did_variance;
 use crate::inference::{estimate_from_parts, finite, normal_interval, z_score_for_confidence};
 use crate::util::usize_to_f64;
 
@@ -425,7 +426,9 @@ impl Aggte {
             estimate += weight * self.points[index].estimate.estimate;
         }
         let combined = self.influence.combine(&columns)?;
-        let se = standard_error(combined.column(0), &self.numbered_clusters()?);
+        let se = did_variance(&combined, Some(&self.numbered_clusters()?))
+            .and_then(|covariance| covariance.get(0, 0))
+            .map_or(f64::NAN, f64::sqrt);
         let ci = normal_interval(estimate, se, self.level.confidence_value());
         Ok(cell_estimate(estimate, se, ci, self.level))
     }
@@ -449,9 +452,11 @@ impl Aggte {
             return Err(VARYING_BASE);
         }
         let k = self.points.len();
-        let columns: Vec<&[f64]> = (0..k).map(|j| self.influence.column(j)).collect();
-        let values = covariance(&columns, &self.numbered_clusters()?);
-        let covariance = Covariance::new(k, values.into_iter().map(Some).collect())?;
+        let points = self.influence.select(&(0..k).collect::<Vec<_>>())?;
+        let covariance = match did_variance(&points, Some(&self.numbered_clusters()?)) {
+            Some(covariance) => covariance,
+            None => Covariance::new(k, vec![None; k * k])?,
+        };
         Ok(EventStudy::new(
             self.points
                 .iter()

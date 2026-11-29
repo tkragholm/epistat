@@ -621,12 +621,12 @@ const GOLDEN: &[(&str, u64)] = &[
     ("att_gt/matched_never_treated", 0xff26_13f7_9d16_690b),
     ("att_gt/never_treated", 0x42ad_5383_db7c_fed4),
     ("att_gt/anticipation_2", 0x42b6_bd62_95c9_fc51),
-    ("aggte/by_treated_count", 0x88bd_5852_c061_9075),
-    ("aggte/balance_e_5", 0x88e4_76aa_efc3_af97),
-    ("fixed_weights/by_total_weight", 0x7c48_bc06_7808_24ee),
-    ("fixed_weights/equal", 0xba17_51d8_7103_73df),
-    ("cluster_sums", 0x36a1_d89b_24be_89cf),
-    ("pairwise/drdid_panel_intercept", 0x56c1_edae_c2de_be4e),
+    ("aggte/by_treated_count", 0xa131_d437_a3ea_b22f),
+    ("aggte/balance_e_5", 0xa6fd_e7d7_6471_cbe5),
+    ("fixed_weights/by_total_weight", 0x76bc_ab9c_aecc_c6af),
+    ("fixed_weights/equal", 0x7bac_823b_0643_13e1),
+    ("cluster_sums", 0x125f_cef8_c4d4_49e8),
+    ("pairwise/drdid_panel_intercept", 0x889d_4def_0362_6566),
     ("pairwise/nuisance", 0x0b11_35d4_4fa0_23df),
 ];
 
