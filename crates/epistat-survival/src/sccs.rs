@@ -854,36 +854,38 @@ pub enum Column {
     CalendarPeriod(usize),
 }
 
-/// The pieces of the observation periods of a set of people.
+/// The pieces of the observation periods of a set of people, built by
+/// [`build`]. The columns have one entry per piece and are read through the
+/// methods of the same names.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Pieces {
     /// The position of each piece's person in the input.
-    pub person: Vec<u32>,
+    person: Vec<u32>,
     /// The start of each piece.
-    pub start: Vec<f64>,
+    start: Vec<f64>,
     /// The end of each piece, exclusive.
-    pub end: Vec<f64>,
+    end: Vec<f64>,
     /// The events in each piece.
-    pub events: Vec<f64>,
+    events: Vec<f64>,
     /// The age band of each piece, from 0.
-    pub age_band: Vec<u32>,
+    age_band: Vec<u32>,
     /// The risk window of each piece in each exposure series, `window[s][k]`
     /// for series `s` and piece `k`, `None` outside every window of the
     /// series.
-    pub window: Vec<Vec<Option<u32>>>,
+    window: Vec<Vec<Option<u32>>>,
     /// The season of each piece, 0 without seasons.
-    pub season: Vec<u32>,
+    season: Vec<u32>,
     /// The calendar period of each piece, 0 without calendar cuts.
-    pub calendar_period: Vec<u32>,
+    calendar_period: Vec<u32>,
     /// The number of age bands, one more than the cut points.
-    pub n_age_bands: usize,
+    n_age_bands: usize,
     /// The number of risk windows of each exposure series.
-    pub n_windows: Vec<usize>,
+    n_windows: Vec<usize>,
     /// The number of seasons, 1 without seasons.
-    pub n_seasons: usize,
+    n_seasons: usize,
     /// The number of calendar periods, one more than the calendar cuts.
-    pub n_calendar_periods: usize,
+    n_calendar_periods: usize,
 }
 
 /// The cases and events in one risk window, from [`Pieces::window_summary`].
@@ -906,6 +908,80 @@ pub struct WindowSummary {
 }
 
 impl Pieces {
+    /// The position of each piece's person in the input.
+    #[must_use]
+    pub fn person(&self) -> &[u32] {
+        &self.person
+    }
+
+    /// The start of each piece.
+    #[must_use]
+    pub fn start(&self) -> &[f64] {
+        &self.start
+    }
+
+    /// The end of each piece, exclusive.
+    #[must_use]
+    pub fn end(&self) -> &[f64] {
+        &self.end
+    }
+
+    /// The events in each piece.
+    #[must_use]
+    pub fn events(&self) -> &[f64] {
+        &self.events
+    }
+
+    /// The age band of each piece, from 0.
+    #[must_use]
+    pub fn age_band(&self) -> &[u32] {
+        &self.age_band
+    }
+
+    /// The risk window of each piece in each exposure series, `window[s][k]`
+    /// for series `s` and piece `k`, `None` outside every window of the
+    /// series.
+    #[must_use]
+    pub fn window(&self) -> &[Vec<Option<u32>>] {
+        &self.window
+    }
+
+    /// The season of each piece, 0 without seasons.
+    #[must_use]
+    pub fn season(&self) -> &[u32] {
+        &self.season
+    }
+
+    /// The calendar period of each piece, 0 without calendar cuts.
+    #[must_use]
+    pub fn calendar_period(&self) -> &[u32] {
+        &self.calendar_period
+    }
+
+    /// The number of age bands, one more than the cut points.
+    #[must_use]
+    pub fn n_age_bands(&self) -> usize {
+        self.n_age_bands
+    }
+
+    /// The number of risk windows of each exposure series.
+    #[must_use]
+    pub fn n_windows(&self) -> &[usize] {
+        &self.n_windows
+    }
+
+    /// The number of seasons, 1 without seasons.
+    #[must_use]
+    pub fn n_seasons(&self) -> usize {
+        self.n_seasons
+    }
+
+    /// The number of calendar periods, one more than the calendar cuts.
+    #[must_use]
+    pub fn n_calendar_periods(&self) -> usize {
+        self.n_calendar_periods
+    }
+
     /// The value of `per_person`, one value per person of the input, at the
     /// person of each piece, for a covariate of the person.
     ///

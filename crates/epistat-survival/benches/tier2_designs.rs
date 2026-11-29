@@ -174,7 +174,7 @@ fn main() {
                 let length = pieces.length();
                 let x = pieces.design();
                 let f = sccs_fit(&pieces.data(&length), x.as_ref(), &opts).expect("sccs");
-                (pieces.person.len(), f)
+                (pieces.person().len(), f)
             });
             lines.push("pieces", result.0 as f64);
             for (j, c) in result.1.coefficients.iter().enumerate() {

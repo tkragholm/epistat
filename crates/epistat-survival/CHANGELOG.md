@@ -36,6 +36,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - `weighting::pooled::fit` takes a `PooledEvent` (`Censoring` or `Treatment`) and `&PooledOptions` in place of the censoring indicator alone.
 - `aalen_johansen::BootstrapOptions::new` takes the draw alone; the number of replicates comes from the `Bootstrap` passed to `bootstrap`.
 - `lowlevel::advance` and `lowlevel::integrate` refuse slices of different lengths, an initial distribution of the wrong length and a horizon before the origin, where the 0.3.0 functions advanced the shorter slice, panicked or returned zeros.
+- `sccs::Pieces` and `sccs::SemiparametricPieces` keep their columns private, read through methods of the same names (`pieces.start()`, `pieces.window()`, `semi.event_times()`), so pieces given to `data` and `design` are those `sccs::build` and `semiparametric_pieces` made. Add `()` to each field read.
 
 ### Added
 

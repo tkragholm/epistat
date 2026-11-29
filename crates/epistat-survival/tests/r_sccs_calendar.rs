@@ -161,12 +161,12 @@ fn several_series_seasons_and_calendar_periods_match_r() {
         let pieces = build(case);
         if let Some(want) = &case.pieces {
             // The cut points are integers, so the pieces compare exactly.
-            assert_eq!(pieces.person, want.person, "{}", case.label);
-            assert_eq!(pieces.start, want.start, "{}", case.label);
-            assert_eq!(pieces.end, want.end, "{}", case.label);
-            assert_eq!(pieces.events, want.events, "{}", case.label);
-            assert_eq!(pieces.season, want.season, "{}", case.label);
-            assert_eq!(pieces.calendar_period, want.period, "{}", case.label);
+            assert_eq!(pieces.person(), want.person, "{}", case.label);
+            assert_eq!(pieces.start(), want.start, "{}", case.label);
+            assert_eq!(pieces.end(), want.end, "{}", case.label);
+            assert_eq!(pieces.events(), want.events, "{}", case.label);
+            assert_eq!(pieces.season(), want.season, "{}", case.label);
+            assert_eq!(pieces.calendar_period(), want.period, "{}", case.label);
         }
         let length = pieces.length();
         let x = pieces.design();

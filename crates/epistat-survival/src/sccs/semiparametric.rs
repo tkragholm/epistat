@@ -47,30 +47,81 @@ use super::{PieceSpec, SccsData, check_spec};
 use crate::error::{Error, Result};
 
 /// The pieces of the semiparametric case series: one of unit length per case
-/// and distinct event time in its observation.
+/// and distinct event time in its observation, built by
+/// [`semiparametric_pieces`]. The columns are read through the methods of the
+/// same names.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct SemiparametricPieces {
     /// The position of each piece's person in the input.
-    pub person: Vec<u32>,
+    person: Vec<u32>,
     /// The event time of each piece.
-    pub time: Vec<f64>,
+    time: Vec<f64>,
     /// The length of each piece, 1.
-    pub length: Vec<f64>,
+    length: Vec<f64>,
     /// The person's events at the time of each piece.
-    pub events: Vec<f64>,
+    events: Vec<f64>,
     /// The index of each piece's time in `event_times`.
-    pub age_level: Vec<u32>,
+    age_level: Vec<u32>,
     /// The risk window of each piece in each exposure series, `window[s][k]`.
-    pub window: Vec<Vec<Option<u32>>>,
+    window: Vec<Vec<Option<u32>>>,
     /// The number of risk windows of each exposure series.
-    pub n_windows: Vec<usize>,
+    n_windows: Vec<usize>,
     /// The distinct event times in increasing order. The first is the
     /// reference of the age effect.
-    pub event_times: Vec<f64>,
+    event_times: Vec<f64>,
 }
 
 impl SemiparametricPieces {
+    /// The position of each piece's person in the input.
+    #[must_use]
+    pub fn person(&self) -> &[u32] {
+        &self.person
+    }
+
+    /// The event time of each piece.
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
+    /// The length of each piece, 1.
+    #[must_use]
+    pub fn length(&self) -> &[f64] {
+        &self.length
+    }
+
+    /// The person's events at the time of each piece.
+    #[must_use]
+    pub fn events(&self) -> &[f64] {
+        &self.events
+    }
+
+    /// The index of each piece's time in `event_times`.
+    #[must_use]
+    pub fn age_level(&self) -> &[u32] {
+        &self.age_level
+    }
+
+    /// The risk window of each piece in each exposure series, `window[s][k]`.
+    #[must_use]
+    pub fn window(&self) -> &[Vec<Option<u32>>] {
+        &self.window
+    }
+
+    /// The number of risk windows of each exposure series.
+    #[must_use]
+    pub fn n_windows(&self) -> &[usize] {
+        &self.n_windows
+    }
+
+    /// The distinct event times in increasing order. The first is the
+    /// reference of the age effect.
+    #[must_use]
+    pub fn event_times(&self) -> &[f64] {
+        &self.event_times
+    }
+
     /// The pieces as the input of [`super::fit`].
     #[must_use]
     pub fn data(&self) -> SccsData<'_> {
