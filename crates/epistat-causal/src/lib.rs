@@ -61,7 +61,7 @@
 //! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`tmle::tmle_glm`]; [`tmle::tmle`] on given predictions |
 //! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`tmle::survival::tmle_survival_glm`]; [`tmle::survival::tmle_survival`] on given hazards |
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |
-//! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`] with [`Identification`](balance::Identification) |
+//! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`](fn@balance::cbps) with [`Identification`](balance::Identification) |
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
 //! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |
 //!
