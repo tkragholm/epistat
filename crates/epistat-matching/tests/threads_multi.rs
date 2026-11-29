@@ -10,7 +10,7 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::effects::{EffectSpec, OutcomeModel, UnitData};
 use epistat_matching::imputation::{
@@ -26,7 +26,7 @@ use epistat_testkit::{POOLS, assert_same_on_pools, load_json};
 use std::collections::BTreeMap;
 
 fn units(n: usize) -> (Vec<BalanceRecord>, Vec<usize>) {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).unwrap();
+    let birth = Day::from_civil(2010, 1, 1).unwrap();
     let mut state = 12345_u64;
     let mut next = move || {
         state = state
@@ -94,7 +94,7 @@ fn matchthem_sets() -> (AnchorsAndCandidates, Vec<UnitData>) {
         ));
         file.data
     };
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).unwrap();
+    let birth = Day::from_civil(2010, 1, 1).unwrap();
     let prepared: Vec<(Vec<BalanceRecord>, Vec<BalanceRecord>)> = data
         .iter()
         .map(|d| {

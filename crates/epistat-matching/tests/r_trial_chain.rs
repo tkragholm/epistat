@@ -27,7 +27,7 @@
 
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
-use chrono::{Days, NaiveDate};
+use epistat_core::Day;
 use epistat_core::Panel;
 use epistat_linalg::Mat;
 use epistat_matching::{BaseRecord, TrialColumns, TrialOptions, expand_trial_columns};
@@ -88,9 +88,13 @@ fn load() -> Reference {
     ))
 }
 
-fn day(period: i64) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2020, 1, 1)
-        .and_then(|d| d.checked_add_days(Days::new(30 * u64::try_from(period).ok()?)))
+fn day(period: i64) -> Day {
+    Day::from_civil(2020, 1, 1)
+        .and_then(|d| {
+            d.checked_add_days(
+                i64::try_from(30 * u64::try_from(period).ok()?).expect("a day count"),
+            )
+        })
         .expect("a date")
 }
 

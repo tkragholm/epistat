@@ -26,7 +26,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::BaseRecord;
 use epistat_matching::{
@@ -76,7 +76,7 @@ fn estimand_of(name: &str) -> Estimand {
 }
 
 fn ours(data: &Dataset, run: &RRun) -> SubclassificationOutcome {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut scores = HashMap::new();

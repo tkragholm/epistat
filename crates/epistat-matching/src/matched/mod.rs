@@ -1141,7 +1141,7 @@ impl DataKey {
             match rows.event_of(record.index()) {
                 Some(day) => {
                     hash.write(&[1]);
-                    hash.write(&chrono::Datelike::num_days_from_ce(&day).to_le_bytes());
+                    hash.write(&crate::days_from_ce_i32(day).to_le_bytes());
                 }
                 None => hash.write(&[0]),
             }

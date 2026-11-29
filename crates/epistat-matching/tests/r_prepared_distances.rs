@@ -24,7 +24,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::constraints::caliper_on_field;
@@ -110,7 +110,7 @@ fn order_of(name: &str) -> MatchOrder {
 }
 
 fn split(data: &Data, focal: u8) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in data.treat.iter().enumerate() {

@@ -2085,8 +2085,10 @@ mod tests {
             // so the pool is longer than one scan chunk.
             let units: Vec<BalanceRecord> = (0..9_000)
                 .map(|i| {
-                    let birth = crate::date(2000, 1, 1)
-                        + chrono::Days::new(next() % if seed == 2 { 40 } else { 1 });
+                    let birth = crate::test_utils::days_after(
+                        crate::date(2000, 1, 1),
+                        next() % if seed == 2 { 40 } else { 1 },
+                    );
                     let mut r = BalanceRecord::new(format!("{i}"), birth);
                     for name in names {
                         let value = (next() % 4) as f64 + if seed == 3 { 0.5 } else { 0.0 };

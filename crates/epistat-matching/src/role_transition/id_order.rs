@@ -211,10 +211,10 @@ impl IdOrder {
 mod tests {
     use super::*;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
 
     fn records(ids: &[&str]) -> Vec<BaseRecord> {
-        let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+        let birth = Day::from_civil(2000, 1, 1).expect("valid date");
         ids.iter().map(|id| BaseRecord::new(*id, birth)).collect()
     }
 

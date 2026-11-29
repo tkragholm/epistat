@@ -28,7 +28,6 @@ pub use treatment::{TreatmentData, TreatmentDataBuilder};
 use std::collections::HashSet;
 use std::fmt;
 
-use chrono::NaiveDate;
 use epistat_core::{Codes, Day};
 use serde::{Deserialize, Serialize};
 
@@ -273,7 +272,7 @@ impl Pending {
     /// The columns into the engine's cohort, with the given birth dates.
     fn build(
         self,
-        birth: Vec<NaiveDate>,
+        birth: Vec<Day>,
         finish: impl FnOnce(CohortBuilder) -> CohortBuilder,
     ) -> Result<Columns, Error> {
         if let Some(error) = self.error {
@@ -382,23 +381,23 @@ fn read_days(name: &str, values: &DateCol<'_>, n: usize) -> Result<Vec<Option<Da
         .collect()
 }
 
-/// The chrono date of a day, which the engine holds.
-fn naive(column: &str, row: usize, day: Day) -> Result<NaiveDate, Error> {
-    i32::try_from(day.unix_days())
-        .ok()
-        .and_then(|days| days.checked_add(crate::UNIX_EPOCH_DAYS_FROM_CE))
-        .and_then(NaiveDate::from_num_days_from_ce_opt)
-        .ok_or_else(|| Error::DateOutOfRange {
+/// The day, refused when it is outside the days the engine holds, those of
+/// an `i32` count since 1970-01-01.
+fn engine_day(column: &str, row: usize, day: Day) -> Result<Day, Error> {
+    match day.unix_days_i32() {
+        Some(_) => Ok(day),
+        None => Err(Error::DateOutOfRange {
             column: column.to_string(),
             row,
-        })
+        }),
+    }
 }
 
-/// The chrono dates of a column of days.
-fn naive_column(column: &str, days: &[Option<Day>]) -> Result<Vec<Option<NaiveDate>>, Error> {
+/// A column of days, each checked with [`engine_day`].
+fn engine_days(column: &str, days: &[Option<Day>]) -> Result<Vec<Option<Day>>, Error> {
     days.iter()
         .enumerate()
-        .map(|(row, day)| day.map(|day| naive(column, row, day)).transpose())
+        .map(|(row, day)| day.map(|day| engine_day(column, row, day)).transpose())
         .collect()
 }
 

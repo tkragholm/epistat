@@ -32,7 +32,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::BaseRecord;
 use epistat_matching::match_full;
@@ -167,7 +167,7 @@ fn subclasses_totals_and_weights_match_matchit() {
         reference.versions["optmatch"],
         reference.versions["solver"]
     );
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
     let (mut totals, mut partitions, mut errors) = (0, 0, 0);
     for run in &reference.runs {
         let scenario = &reference.scenarios[&run.scenario];
@@ -327,7 +327,7 @@ fn row_of(id: &str) -> usize {
 
 #[test]
 fn match_data_numbers_subclasses_from_one_and_leaves_out_unmatched_units() {
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
     let rows: Vec<(&str, f64)> = vec![
         ("a1", 0.0),
         ("a2", 5.0),
@@ -385,7 +385,7 @@ fn optmatch_negative_omit_fraction_is_not_the_transposed_problem() {
     assert!(defect.total_negative > defect.total_transposed + 1e-3);
     assert!(defect.largest_group_negative < defect.largest_group_transposed);
 
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut vectors: RapidHashMap<String, Vec<f64>> = RapidHashMap::default();

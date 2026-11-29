@@ -14,7 +14,7 @@ use crate::types::{
     AgeLimitYears, BirthDateWindowDays, Estimand, MatchOutcome, MatchRatio, MatchingCriteria,
     RoleTransitionOptions, matched_estimand,
 };
-use epistat_core::Seed;
+use epistat_core::{Day, Seed};
 use std::marker::PhantomData;
 
 /// Marker and data for standard matching.
@@ -65,7 +65,7 @@ impl<R: RoleIndexedRecord> BirthWindowMode for TransitionMode<'_, R> {
     }
 }
 
-type AliveSelector<R> = fn(&R) -> Option<chrono::NaiveDate>;
+type AliveSelector<R> = fn(&R) -> Option<Day>;
 type SpellSelector<R> = fn(&R) -> Option<&'static [crate::constraints::ResidenceSpell]>;
 type WithAliveConstraint<Mode, R, S, G, P> =
     MatchJob<Mode, R, S, (G, crate::constraints::MustBeAlive<AliveSelector<R>>), P>;
@@ -88,11 +88,11 @@ type WithResidentConstraint<Mode, R, S, G, P> = MatchJob<
 ///
 /// ### Example (Standard)
 /// ```rust
-/// use chrono::NaiveDate;
+/// use Day;
 /// use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, Seed};
 ///
 /// let person = |id: &str, sex: &str, day: u32| {
-///     let mut record = BaseRecord::new(id, NaiveDate::from_ymd_opt(2010, 1, day).unwrap());
+///     let mut record = BaseRecord::new(id, Day::from_civil(2010, 1, day).unwrap());
 ///     record.strata.insert("sex".to_string(), sex.to_string());
 ///     record
 /// };
@@ -507,7 +507,7 @@ where
     #[must_use]
     pub fn with_alive_check(self) -> WithAliveConstraint<Mode, R, S, G, P> {
         use crate::constraints::MustBeAlive;
-        fn death_selector<R: RoleIndexedRecord>(record: &R) -> Option<chrono::NaiveDate> {
+        fn death_selector<R: RoleIndexedRecord>(record: &R) -> Option<Day> {
             record.death_date()
         }
         self.with_constraint(MustBeAlive::at_index_date(death_selector::<R>))
@@ -527,7 +527,7 @@ where
         selector: F,
     ) -> MatchJob<Mode, R, S, (G, crate::constraints::MustBeAlive<F>), P>
     where
-        F: Fn(&R) -> Option<chrono::NaiveDate> + Send + Sync,
+        F: Fn(&R) -> Option<Day> + Send + Sync,
     {
         use crate::constraints::MustBeAlive;
         self.with_constraint(MustBeAlive::at_index_date(selector))
@@ -580,7 +580,7 @@ where
         check: F,
     ) -> MatchJob<Mode, R, S, (G, crate::constraints::MustBeResident<F>), P>
     where
-        F: Fn(&R, chrono::NaiveDate) -> bool + Send + Sync,
+        F: Fn(&R, Day) -> bool + Send + Sync,
     {
         use crate::constraints::MustBeResident;
         self.with_constraint(MustBeResident::at_index_date(check))
@@ -803,7 +803,7 @@ pub(crate) fn require_keys<'r, 'k, R: MatchingRecord + 'r>(
 fn birth_window<R: MatchingRecord>(
     applies: bool,
     criteria: &MatchingCriteria,
-) -> Option<DateWindow<R, impl Fn(&R) -> Option<chrono::NaiveDate> + Send + Sync + use<R>>> {
+) -> Option<DateWindow<R, impl Fn(&R) -> Option<Day> + Send + Sync + use<R>>> {
     applies.then(|| {
         DateWindow::on(
             |record: &R| Some(record.birth_date()),
@@ -1142,7 +1142,7 @@ mod tests {
     /// birth date, carrying its parents' birth years as named numerics.
     fn child(
         id: &str,
-        transition: Option<chrono::NaiveDate>,
+        transition: Option<Day>,
         mother: f64,
         father: f64,
     ) -> crate::types::RoleTransitionRecord<BaseRecord> {

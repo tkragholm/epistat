@@ -327,7 +327,7 @@ pub(super) mod reference {
 
     use super::*;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
     use std::collections::HashMap;
 
     /// The outcome as maps by id.
@@ -531,7 +531,7 @@ pub(super) mod reference {
                 .map(|i| {
                     let mut record = BaseRecord::new(
                         format!("{prefix}{i}"),
-                        NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid test date"),
+                        Day::from_civil(2010, 1, 1).expect("valid test date"),
                     );
                     let missing = |rng: &mut Lcg| holes && rng.below(60) == 0;
                     if !missing(&mut rng) {
@@ -569,14 +569,11 @@ pub(super) mod reference {
 mod tests {
     use super::*;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
     use std::collections::HashMap;
 
     fn record(id: &str, sex: &str, area: &str) -> BaseRecord {
-        let mut record = BaseRecord::new(
-            id,
-            NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid test date"),
-        );
+        let mut record = BaseRecord::new(id, Day::from_civil(2010, 1, 1).expect("valid test date"));
         record.strata.insert("sex".into(), sex.into());
         record.strata.insert("area".into(), area.into());
         record

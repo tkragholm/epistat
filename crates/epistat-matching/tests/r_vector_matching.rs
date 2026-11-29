@@ -24,7 +24,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::MatchedPair;
 use epistat_matching::multigroup::{
     GpsConfig, VectorMatchSpec, balance_by_group, generalised_propensity_score,
@@ -127,7 +127,7 @@ impl Lcg {
 /// `n` units in `k` groups with two covariates that the group depends on.
 fn simulate(n: usize, k: usize, seed: u64) -> (Vec<BalanceRecord>, Vec<usize>) {
     let mut rng = Lcg(seed);
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).unwrap();
+    let birth = Day::from_civil(2010, 1, 1).unwrap();
     let mut records = Vec::new();
     let mut groups = Vec::new();
     for i in 0..n {

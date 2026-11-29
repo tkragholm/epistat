@@ -96,8 +96,8 @@ use arrow_array::{
     Array, Date32Array, Float64Array, Int32Array, Int64Array, LargeStringArray, RecordBatch,
     StringArray, UInt32Array, UInt64Array,
 };
-use chrono::NaiveDate;
 use epistat_core::Col;
+use epistat_core::Day;
 
 use crate::cohort::{Cohort, CohortBuilder};
 use crate::types::{BalanceRecord, BaseRecord, CovariateValue, RoleTransitionRecord};
@@ -247,22 +247,12 @@ impl<'a> Dates<'a> {
         Ok(Self { name, array: typed })
     }
 
-    fn get(&self, row: usize) -> Result<Option<NaiveDate>> {
-        if self.array.is_null(row) {
-            return Ok(None);
-        }
-        let days = self.array.value(row);
-        let date = days
-            .checked_add(crate::UNIX_EPOCH_DAYS_FROM_CE)
-            .and_then(NaiveDate::from_num_days_from_ce_opt);
-        date.map(Some).ok_or_else(|| Error::DateOutOfRange {
-            column: self.name.to_string(),
-            row,
-        })
+    fn get(&self, row: usize) -> Option<Day> {
+        (!self.array.is_null(row)).then(|| Day::from_unix_days_i32(self.array.value(row)))
     }
 
-    fn required(&self, row: usize) -> Result<NaiveDate> {
-        self.get(row)?.ok_or_else(|| Error::NullValue {
+    fn required(&self, row: usize) -> Result<Day> {
+        self.get(row).ok_or_else(|| Error::NullValue {
             column: self.name.to_string(),
             row,
         })
@@ -476,10 +466,7 @@ impl<'a> ArrowRecords<'a> {
             .map(|array| Dates::new("event_date", array, self.id.len()))
             .transpose()?;
         self.build(|core, row| {
-            let transition = match &event {
-                Some(dates) => dates.get(row)?,
-                None => None,
-            };
+            let transition = event.as_ref().and_then(|dates| dates.get(row));
             Ok(RoleTransitionRecord::from_record(core, transition))
         })
     }
@@ -514,9 +501,7 @@ impl<'a> ArrowRecords<'a> {
             array
                 .map(|array| {
                     let dates = Dates::new(name, array, len)?;
-                    (0..len)
-                        .map(|row| dates.get(row))
-                        .collect::<Result<Vec<_>>>()
+                    Ok((0..len).map(|row| dates.get(row)).collect::<Vec<_>>())
                 })
                 .transpose()
         };
@@ -634,7 +619,7 @@ impl<'a> ArrowRecords<'a> {
                 (&mut record.entry_date, &entry),
             ] {
                 if let Some(dates) = dates {
-                    *target = dates.get(row)?;
+                    *target = dates.get(row);
                 }
             }
             out.push(finish(record, row)?);

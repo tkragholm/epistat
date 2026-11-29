@@ -1,20 +1,31 @@
 //! Constructors for records, dates and outcomes that tests and examples use.
 
 use crate::types::{BaseRecord, MatchDiagnostics, MatchOutcome, MatchedPair};
-use chrono::NaiveDate;
+use epistat_core::Day;
 
-/// Helper for creating a `NaiveDate` in tests.
+/// Helper for creating a `Day` in tests.
 ///
 /// # Panics
 /// Panics if the provided date components are invalid.
 #[must_use]
-pub const fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("valid fixed test date")
+pub const fn date(y: i64, m: i64, d: i64) -> Day {
+    Day::from_civil(y, m, d).expect("valid fixed test date")
+}
+
+/// The day `days` after `day`, before it for a negative count.
+///
+/// # Panics
+/// Panics for a count that does not fit an `i64` or a day outside the range of
+/// [`Day`].
+#[must_use]
+pub fn days_after(day: Day, days: impl TryInto<i64>) -> Day {
+    let days = days.try_into().ok().expect("a day count that fits an i64");
+    day.checked_add_days(days).expect("a day in range")
 }
 
 /// Helper for creating a `BaseRecord` in tests.
 #[must_use]
-pub fn record(id: &str, birth_date: NaiveDate) -> BaseRecord {
+pub fn record(id: &str, birth_date: Day) -> BaseRecord {
     BaseRecord::new(id, birth_date)
 }
 

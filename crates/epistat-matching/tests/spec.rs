@@ -23,7 +23,7 @@ mod common;
 
 use common::{Level, Person, cohort, records};
 use epistat_core::Estimand;
-use epistat_core::Seed;
+use epistat_core::{Day, Seed};
 use epistat_matching::Error;
 use epistat_matching::output::{MatchDataOptions, Units, get_matches, match_data};
 use epistat_matching::spec::{
@@ -107,7 +107,11 @@ fn standard_inputs(seed: u64) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
     }
     for a in anchors.iter().take(20) {
         let mut twin = a.clone();
-        twin.core.birth_date += chrono::TimeDelta::days(1);
+        twin.core.birth_date = twin
+            .core
+            .birth_date
+            .checked_add_days(1)
+            .expect("a day in range");
         candidates.push(twin);
     }
     (anchors, candidates)
@@ -394,7 +398,7 @@ fn covariate_inputs() -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
     let mut candidates: Vec<_> = candidates.into_iter().take(240).collect();
     for row in anchors.iter_mut().chain(candidates.iter_mut()) {
         row.core.strata.clear();
-        row.core.birth_date = chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+        row.core.birth_date = Day::from_civil(2000, 1, 1).unwrap();
     }
     with_covariates(&mut anchors, 0, true);
     with_covariates(&mut candidates, 1000, false);
@@ -2899,10 +2903,7 @@ fn spec_cardinality_profile_and_errors() {
         .enumerate()
     {
         let mut row = BalanceRecord {
-            core: BaseRecord::new(
-                format!("u{i}"),
-                chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap(),
-            ),
+            core: BaseRecord::new(format!("u{i}"), Day::from_civil(2000, 1, 1).unwrap()),
             covariates: std::collections::HashMap::new(),
         };
         row.covariates

@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-use chrono::{Months, NaiveDate, TimeDelta};
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::risk_set::{AgeLimit, Options, Pass, PassSeeds, Ratio};
@@ -61,23 +61,23 @@ pub type IdMap<'a, V> = HashMap<&'a str, V, BuildHasherDefault<IdHasher>>;
 
 pub struct Person {
     pub id: String,
-    pub birth: NaiveDate,
+    pub birth: Day,
     pub sex: &'static str,
     pub municipality: String,
     pub region: String,
     pub family: String,
-    pub first_date: Option<NaiveDate>,
-    pub death: Option<NaiveDate>,
-    pub emigration: Option<NaiveDate>,
+    pub first_date: Option<Day>,
+    pub death: Option<Day>,
+    pub emigration: Option<Day>,
     pub exposed: bool,
-    pub eligible_until: Option<NaiveDate>,
+    pub eligible_until: Option<Day>,
     pub parent_year: Option<f64>,
 }
 
 /// A cohort of `n` people of whom about `cases_per_mille` per thousand are exposed.
 pub fn cohort(n: usize, cases_per_mille: u64, municipalities: u64, seed: u64) -> Vec<Person> {
     let mut rng = Lcg::new(seed);
-    let base = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let base = Day::from_civil(2000, 1, 1).expect("valid date");
     (0..n)
         .map(|i| {
             // Ids that do not sort in cohort order.
@@ -85,7 +85,9 @@ pub fn cohort(n: usize, cases_per_mille: u64, municipalities: u64, seed: u64) ->
                 "{:010}",
                 (i as u64).wrapping_mul(2_654_435_761) % 9_999_999_967
             );
-            let birth = base + days(rng.below(5_800));
+            let birth = base
+                .checked_add_days(days(rng.below(5_800)))
+                .expect("a day in range");
             let municipality = rng.below(municipalities);
             let exposed_draw = rng.below(1000);
             let exposed = exposed_draw < cases_per_mille;
@@ -94,17 +96,29 @@ pub fn cohort(n: usize, cases_per_mille: u64, municipalities: u64, seed: u64) ->
             let first_date = if exposed || other_date {
                 Some(
                     birth
-                        .checked_add_months(Months::new(age_years * 12))
+                        .checked_add_months(i64::from(age_years * 12))
                         .unwrap()
-                        + days(rng.below(300)),
+                        .checked_add_days(days(rng.below(300)))
+                        .expect("a day in range"),
                 )
             } else {
                 None
             };
-            let death = (rng.below(1000) < 20).then(|| birth + days(400 + rng.below(4_000)));
-            let emigration = (rng.below(1000) < 30).then(|| birth + days(400 + rng.below(4_000)));
-            let eligible_until =
-                (rng.below(1000) < 30).then(|| birth + days(400 + rng.below(4_000)));
+            let death = (rng.below(1000) < 20).then(|| {
+                birth
+                    .checked_add_days(days(400 + rng.below(4_000)))
+                    .expect("a day in range")
+            });
+            let emigration = (rng.below(1000) < 30).then(|| {
+                birth
+                    .checked_add_days(days(400 + rng.below(4_000)))
+                    .expect("a day in range")
+            });
+            let eligible_until = (rng.below(1000) < 30).then(|| {
+                birth
+                    .checked_add_days(days(400 + rng.below(4_000)))
+                    .expect("a day in range")
+            });
             let parent_year = (rng.below(1000) >= 20).then(|| 1960.0 + rng.below(40) as f64);
             Person {
                 id,
@@ -166,7 +180,7 @@ pub fn records(people: &[Person], level: Level, with_family: bool, with_caliper:
 
 pub struct PassPolicy<'a> {
     pub unexposed_ids: &'a IdSet<'a>,
-    pub eligible_until: &'a IdMap<'a, NaiveDate>,
+    pub eligible_until: &'a IdMap<'a, Day>,
     pub matched_case_ids: &'a IdSet<'a>,
     pub used_control_ids: &'a IdSet<'a>,
 }
@@ -178,7 +192,7 @@ impl RiskSetPolicy<Rec> for PassPolicy<'_> {
             && DefaultRiskSetPolicy.is_case_eligible(row, age_limit_years)
     }
 
-    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: NaiveDate) -> bool {
+    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: Day) -> bool {
         !self.used_control_ids.contains(control.id())
             && self
                 .eligible_until
@@ -190,7 +204,7 @@ impl RiskSetPolicy<Rec> for PassPolicy<'_> {
 
 pub struct Sets<'a> {
     pub unexposed: IdSet<'a>,
-    pub eligible_until: IdMap<'a, NaiveDate>,
+    pub eligible_until: IdMap<'a, Day>,
 }
 
 pub fn sets(people: &[Person]) -> Sets<'_> {
@@ -267,8 +281,8 @@ pub fn two_pass(people: &[Person], seed: u64, with_caliper: bool) -> (MatchOutco
 }
 
 /// A whole number of days from a small draw.
-fn days(n: u64) -> TimeDelta {
-    TimeDelta::days(i64::try_from(n).expect("draws are far below i64::MAX"))
+fn days(n: u64) -> i64 {
+    i64::try_from(n).expect("draws are far below i64::MAX")
 }
 
 /// The debug rendering of an outcome with `avg_controls_per_case` written as
@@ -350,11 +364,11 @@ pub fn golden_weights_debug(unit: &str, pair: &str) -> String {
 /// keys removes sex or municipality have a null there.
 pub fn door_cohort(people: &[Person], register: bool, strip_keys: bool) -> RiskSetCohort {
     let ids: Vec<&str> = people.iter().map(|p| p.id.as_str()).collect();
-    let birth: Vec<NaiveDate> = people.iter().map(|p| p.birth).collect();
-    let index: Vec<Option<NaiveDate>> = people.iter().map(|p| p.first_date).collect();
-    let death: Vec<Option<NaiveDate>> = people.iter().map(|p| p.death).collect();
-    let emigration: Vec<Option<NaiveDate>> = people.iter().map(|p| p.emigration).collect();
-    let until: Vec<Option<NaiveDate>> = people.iter().map(|p| p.eligible_until).collect();
+    let birth: Vec<Day> = people.iter().map(|p| p.birth).collect();
+    let index: Vec<Option<Day>> = people.iter().map(|p| p.first_date).collect();
+    let death: Vec<Option<Day>> = people.iter().map(|p| p.death).collect();
+    let emigration: Vec<Option<Day>> = people.iter().map(|p| p.emigration).collect();
+    let until: Vec<Option<Day>> = people.iter().map(|p| p.eligible_until).collect();
     let exposed: Vec<bool> = people.iter().map(|p| p.exposed).collect();
     let sex: Vec<Option<&str>> = people
         .iter()
@@ -368,14 +382,14 @@ pub fn door_cohort(people: &[Person], register: bool, strip_keys: bool) -> RiskS
         .collect();
     let region: Vec<&str> = people.iter().map(|p| p.region.as_str()).collect();
     let parent_year: Vec<Option<f64>> = people.iter().map(|p| p.parent_year).collect();
-    let mut builder = RiskSetCohort::builder(&ids, DateCol::dates(&birth))
-        .index_date(DateCol::dates(&index))
-        .death_date(DateCol::dates(&death));
+    let mut builder = RiskSetCohort::builder(&ids, DateCol::days(&birth))
+        .index_date(DateCol::days(&index))
+        .death_date(DateCol::days(&death));
     if register {
         builder = builder
             .can_be_case(&exposed)
-            .comparator_until(DateCol::dates(&until))
-            .residence(Residence::until_emigration(DateCol::dates(&emigration)));
+            .comparator_until(DateCol::days(&until))
+            .residence(Residence::until_emigration(DateCol::days(&emigration)));
     }
     builder
         .categorical("sex", &sex)

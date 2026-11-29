@@ -5,7 +5,7 @@
 //! `"gender"` the gender match refused every control. Both are now refused
 //! or reported, on the door and on the engine.
 
-use chrono::{Duration, NaiveDate};
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::risk_set::{self, Options, Pass, Ratio};
 use epistat_matching::{
@@ -21,21 +21,21 @@ struct People {
     sex: Vec<&'static str>,
 }
 
-fn epoch() -> NaiveDate {
-    NaiveDate::from_ymd_opt(1970, 1, 1).expect("a date")
+fn epoch() -> Day {
+    Day::from_civil(1970, 1, 1).expect("a date")
 }
 
-fn days(n: usize) -> Duration {
-    Duration::days(i64::try_from(n).expect("a day count"))
+fn days(n: usize) -> i64 {
+    i64::try_from(n).expect("a day count")
 }
 
 /// 5,000 people born 1950 to 1990, about 6% of whom become cases between
 /// 2000 and 2020, as in the newcomer's program.
 fn people() -> People {
     let mut rng = Stream::seeded(5);
-    let unix = |date: NaiveDate| (date - epoch()).num_days();
-    let origin = NaiveDate::from_ymd_opt(1950, 1, 1).expect("a date");
-    let start = NaiveDate::from_ymd_opt(2000, 1, 1).expect("a date");
+    let unix = |date: Day| date - epoch();
+    let origin = Day::from_civil(1950, 1, 1).expect("a date");
+    let start = Day::from_civil(2000, 1, 1).expect("a date");
     let mut p = People {
         ids: Vec::new(),
         birth: Vec::new(),
@@ -43,9 +43,15 @@ fn people() -> People {
         sex: Vec::new(),
     };
     for i in 0..5000 {
-        let birth = origin + days(rng.below(40 * 365));
+        let birth = origin
+            .checked_add_days(days(rng.below(40 * 365)))
+            .expect("a day in range");
         let sex = if rng.uniform() < 0.5 { "F" } else { "M" };
-        let index = (rng.uniform() < 0.06).then(|| start + days(rng.below(20 * 365)));
+        let index = (rng.uniform() < 0.06).then(|| {
+            start
+                .checked_add_days(days(rng.below(20 * 365)))
+                .expect("a day in range")
+        });
         p.ids.push(format!("p{i:05}"));
         p.birth.push(unix(birth));
         p.index.push(index.map(unix));
@@ -96,7 +102,7 @@ fn the_door_refuses_a_key_the_cohort_does_not_have() {
 }
 
 fn records(p: &People, key: &str) -> Vec<RoleTransitionRecord<BaseRecord>> {
-    let day = |unix: i64| epoch() + Duration::days(unix);
+    let day = |unix: i64| epoch().checked_add_days(unix).expect("a day in range");
     (0..p.ids.len())
         .map(|i| {
             let mut base = BaseRecord::new(p.ids[i].clone(), day(p.birth[i]));

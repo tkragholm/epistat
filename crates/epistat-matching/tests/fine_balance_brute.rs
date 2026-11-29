@@ -7,7 +7,7 @@
 //! distance. The crate's match must have the same deviations, and a total
 //! distance equal to the best to the arithmetic of its integer costs.
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::BaseRecord;
 use epistat_matching::{DistanceConfig, MatchingCriteria, OptimalRequest};
 use epistat_matching::{FineBalance, match_fine_balance};
@@ -70,7 +70,7 @@ fn assign(
 #[test]
 fn matches_exhaustive_search() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("date");
+    let birth = Day::from_civil(2000, 1, 1).expect("date");
     for case in 0..60 {
         let k = 1 + case % 2;
         let (na, nc) = (4, 5 + 2 * k);

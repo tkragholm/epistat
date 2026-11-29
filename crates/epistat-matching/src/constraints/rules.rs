@@ -1,7 +1,7 @@
 use crate::matching::DistanceMetric;
 use crate::matching::MatchingRecord;
 use crate::types::{ControlIdx, MatchingCriteria, UniqueValueId};
-use chrono::NaiveDate;
+use epistat_core::Day;
 use rapidhash::RapidHashMap;
 use rustc_hash::FxHashSet;
 use std::marker::PhantomData;
@@ -103,7 +103,7 @@ pub trait Constraint<R: MatchingRecord>: Send + Sync {
 /// control's own.
 pub(crate) trait RefusesFromDate<R>: Sync {
     /// The first index date on which the control is refused, if any.
-    fn refused_from(&self, control: &R) -> Option<NaiveDate>;
+    fn refused_from(&self, control: &R) -> Option<Day>;
 }
 
 /// A constraint that allows a control on the index dates inside its periods

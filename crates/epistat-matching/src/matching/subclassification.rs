@@ -698,14 +698,11 @@ use super::to_f64;
 mod tests {
     use super::*;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
     use epistat_testkit::{Tolerance, assert_close_to};
 
     fn record(id: &str) -> BaseRecord {
-        BaseRecord::new(
-            id,
-            NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid test date"),
-        )
+        BaseRecord::new(id, Day::from_civil(2010, 1, 1).expect("valid test date"))
     }
 
     const CLOSE: Tolerance = Tolerance::exact().abs(1e-12);

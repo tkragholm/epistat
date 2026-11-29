@@ -3,7 +3,7 @@
 //! quick matching and the genetic search. Each test states the behaviour the
 //! documentation requires: an undefined value is `None` and invalid input an error.
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::Error;
@@ -20,8 +20,8 @@ use epistat_matching::{
 };
 use std::collections::HashMap;
 
-fn birth() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2010, 1, 1).unwrap()
+fn birth() -> Day {
+    Day::from_civil(2010, 1, 1).unwrap()
 }
 
 fn balance_records(n: usize, f: impl Fn(usize) -> f64) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {

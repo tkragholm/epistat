@@ -32,18 +32,18 @@ impl Matched {
     /// cases of the pairs. See [`Self::from_outcomes`].
     ///
     /// ```
-    /// use chrono::NaiveDate;
+    /// use epistat_matching::Day;
     /// use epistat_matching::{
     ///     BaseRecord, MatchJob, MatchRatio, Matched, Role, RoleTransitionRecord, Seed,
     /// };
     ///
-    /// let day = |d| NaiveDate::from_ymd_opt(2010, 1, d).unwrap();
+    /// let day = |d| Day::from_civil(2010, 1, d).unwrap();
     /// let ids = ["a", "p1", "p2"];
     /// let records: Vec<_> = ids
     ///     .iter()
     ///     .enumerate()
     ///     .map(|(i, id)| {
-    ///         let index = (i == 0).then(|| NaiveDate::from_ymd_opt(2012, 6, 1).unwrap());
+    ///         let index = (i == 0).then(|| Day::from_civil(2012, 6, 1).unwrap());
     ///         RoleTransitionRecord::from_record(BaseRecord::new(*id, day(1 + i as u32)), index)
     ///     })
     ///     .collect();

@@ -18,8 +18,8 @@ mod common;
 
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
-use chrono::NaiveDate;
 use common::{Level, cohort, door_cohort, records, two_pass, two_pass_options};
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::risk_set::{self, PassSeeds};
@@ -162,8 +162,11 @@ impl Digest {
     }
 }
 
-fn date(offset: i64) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2005, 1, 1).unwrap() + chrono::TimeDelta::days(offset)
+fn date(offset: i64) -> Day {
+    Day::from_civil(2005, 1, 1)
+        .unwrap()
+        .checked_add_days(offset)
+        .expect("a day in range")
 }
 
 /// Anchors and candidates with strata, a numeric and a categorical covariate
@@ -302,9 +305,7 @@ fn transition_matching() {
         for (idx, rec) in recs.iter_mut().enumerate() {
             if idx % 3 == 0 {
                 let months = 12 + u32::try_from(idx % 49).expect("small");
-                rec.entry_date = rec
-                    .birth_date
-                    .checked_add_months(chrono::Months::new(months));
+                rec.entry_date = rec.birth_date.checked_add_months(i64::from(months));
             }
         }
         assert!(recs.iter().any(|rec| rec.entry_date.is_some()));
@@ -410,7 +411,7 @@ fn exposure_density_sampling() {
 fn sequential_trials() {
     let people = cohort(4_000, 90, 12, 31);
     let rows = records(&people, Level::Municipality, true, false);
-    let start = NaiveDate::from_ymd_opt(2006, 1, 1).expect("valid date");
+    let start = Day::from_civil(2006, 1, 1).expect("valid date");
     // Eight periods of 180 days. A person starts treatment at a period set by
     // the position in the cohort, stops again after two or three periods for
     // some, and is eligible while never treated.
@@ -422,7 +423,9 @@ fn sequential_trials() {
             let length = 2 + i % 2;
             let mut periods = Vec::new();
             for p in 0..8_usize {
-                let date = start + chrono::Days::new(180 * p as u64);
+                let date = start
+                    .checked_add_days(i64::try_from(180 * p as u64).expect("a day count"))
+                    .expect("a day in range");
                 let gone = row.record.birth_date > date
                     || row.record.death_date.is_some_and(|d| d <= date)
                     || row.record.emigration_date.is_some_and(|d| d <= date)
@@ -1069,7 +1072,7 @@ fn reconstructed_pairs() {
             person_id: p.id.clone(),
             index_date: p
                 .first_date
-                .unwrap_or(p.birth + chrono::TimeDelta::days(900)),
+                .unwrap_or(p.birth.checked_add_days(900).expect("a day in range")),
             exposed: p.exposed,
             sex: if i % 50 == 0 {
                 None
@@ -1375,7 +1378,7 @@ fn generalised_full_matching() {
     let anchor_line: Vec<bool> = line.iter().map(|x| next() < 0.2 + 0.3 * x).collect();
     let anchor_plane: Vec<bool> = (0..12_000).map(|_| next() < 0.3).collect();
 
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+    let birth = Day::from_civil(2000, 1, 1).unwrap();
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut coordinates: HashMap<String, Vec<f64>> = HashMap::new();

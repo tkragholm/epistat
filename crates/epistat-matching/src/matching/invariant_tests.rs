@@ -9,13 +9,13 @@ use crate::{
     MatchingCriteria, MatchingRecord, RandomSelection, RoleTransitionOptions, RoleTransitionRecord,
     date,
 };
-use chrono::{Months, NaiveDate};
+use epistat_core::Day;
 use epistat_core::Seed;
 use std::collections::{HashMap, HashSet};
 
 fn base_record(id: &str, day_offset: i64) -> BaseRecord {
     let base = date(2010, 1, 1);
-    BaseRecord::new(id, base + chrono::TimeDelta::days(day_offset))
+    BaseRecord::new(id, crate::test_utils::days_after(base, day_offset))
 }
 
 #[test]
@@ -82,10 +82,10 @@ fn property_role_transition_respects_age_threshold() {
 
                 let birth = row.birth_date;
                 let transition_date = match (idx + usize::try_from(seed % 3).expect("small")) % 4 {
-                    0 => Some(birth + chrono::TimeDelta::days(365 * 4)),
-                    1 => Some(birth + chrono::TimeDelta::days(365 * 7)),
+                    0 => Some(crate::test_utils::days_after(birth, 365 * 4)),
+                    1 => Some(crate::test_utils::days_after(birth, 365 * 7)),
                     2 => None,
-                    _ => Some(birth + chrono::TimeDelta::days(365 * 2)),
+                    _ => Some(crate::test_utils::days_after(birth, 365 * 2)),
                 };
 
                 RoleTransitionRecord::from_record(row, transition_date)
@@ -99,7 +99,7 @@ fn property_role_transition_respects_age_threshold() {
                 let age_limit = row
                     .record
                     .birth_date
-                    .checked_add_months(Months::new(6 * 12))
+                    .checked_add_months(6 * 12)
                     .expect("valid age-limit date");
                 if event < age_limit {
                     Some(row.record.id.as_str())
@@ -134,7 +134,7 @@ fn property_anchor_candidate_api_supports_multiple_record_shapes() {
     #[derive(Clone)]
     struct CompactRecord {
         id: String,
-        when: NaiveDate,
+        when: Day,
         strata: HashMap<String, String>,
     }
 
@@ -143,7 +143,7 @@ fn property_anchor_candidate_api_supports_multiple_record_shapes() {
             &self.id
         }
 
-        fn birth_date(&self) -> NaiveDate {
+        fn birth_date(&self) -> Day {
             self.when
         }
 

@@ -9,7 +9,7 @@
 
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
-use chrono::{Days, NaiveDate};
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::TrialMatching;
@@ -26,15 +26,15 @@ use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
 
 type Rec = RoleTransitionRecord<BaseRecord>;
 
-fn day(days: u64) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2010, 1, 1)
+fn day(days: u64) -> Day {
+    Day::from_civil(2010, 1, 1)
         .unwrap()
-        .checked_add_days(Days::new(days))
+        .checked_add_days(i64::try_from(days).expect("a day count"))
         .unwrap()
 }
 
-fn birth() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()
+fn birth() -> Day {
+    Day::from_civil(2000, 1, 1).unwrap()
 }
 
 struct Lcg(u64);
@@ -85,7 +85,7 @@ fn records(c: &[P]) -> Vec<Rec> {
 
 struct SameRule;
 impl RiskSetPolicy<Rec> for SameRule {
-    fn is_control_at_risk(&self, case: &Rec, control: &Rec, date: NaiveDate) -> bool {
+    fn is_control_at_risk(&self, case: &Rec, control: &Rec, date: Day) -> bool {
         DefaultRiskSetPolicy.is_control_at_risk(case, control, date)
     }
 }
@@ -205,7 +205,7 @@ fn common_support_sweep_agrees_with_brute_force() {
 /// default policy, and the error names the id.
 #[test]
 fn event_before_birth_is_an_error_naming_the_id() {
-    let early = NaiveDate::from_ymd_opt(1990, 1, 1).unwrap();
+    let early = Day::from_civil(1990, 1, 1).unwrap();
     let cohort = vec![
         RoleTransitionRecord::from_record(BaseRecord::new("bad", birth()), Some(early)),
         RoleTransitionRecord::from_record(BaseRecord::new("ctl", birth()), None),

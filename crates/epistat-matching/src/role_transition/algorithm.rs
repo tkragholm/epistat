@@ -54,7 +54,7 @@ use crate::types::{
     InvalidCriteriaReason, MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair,
     MatchingCriteria, RoleTransitionOptions, UniqueValueId,
 };
-use chrono::{Datelike, NaiveDate};
+use epistat_core::Day;
 use epistat_register::{AgeRule, LeapBirthday, age_in_years};
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
@@ -81,7 +81,7 @@ pub trait RiskSetPolicy<R: RoleIndexedRecord>: Sync {
     /// case event date (a record without an entry date has always been at risk)
     /// and that have no event date or an event date strictly after the case
     /// event date.
-    fn is_control_at_risk(&self, _case: &R, control: &R, case_event_date: NaiveDate) -> bool {
+    fn is_control_at_risk(&self, _case: &R, control: &R, case_event_date: Day) -> bool {
         default_control_is_at_risk(control, case_event_date)
     }
 
@@ -128,9 +128,9 @@ pub enum AtRiskSpan {
     /// day.
     Between {
         /// The first day at risk.
-        from: Option<NaiveDate>,
+        from: Option<Day>,
         /// The first day no longer at risk.
-        until: Option<NaiveDate>,
+        until: Option<Day>,
     },
 }
 
@@ -148,7 +148,7 @@ impl AtRiskSpan {
     /// The span cut to end on `until` at the latest, which is not a day of
     /// it. A missing `until` leaves the span as it is.
     #[must_use]
-    pub fn ending_by(self, until: Option<NaiveDate>) -> Self {
+    pub fn ending_by(self, until: Option<Day>) -> Self {
         match (self, until) {
             (Self::Between { from, until: end }, Some(cut)) => Self::Between {
                 from,
@@ -160,7 +160,7 @@ impl AtRiskSpan {
 
     /// Whether `date` is a day of the span.
     #[must_use]
-    pub fn contains(self, date: NaiveDate) -> bool {
+    pub fn contains(self, date: Day) -> bool {
         match self {
             Self::Never => false,
             Self::Between { from, until } => {
@@ -1178,9 +1178,7 @@ fn recounted_reason<
     let in_window = |idx: usize, record: &R| {
         idx != case_idx
             && build_strata_values(record, required) == case_values
-            && window.is_none_or(|days| {
-                (record.birth_date() - case.birth_date()).num_days().abs() <= days
-            })
+            && window.is_none_or(|days| (record.birth_date() - case.birth_date()).abs() <= days)
     };
     let mut stages = Stages {
         in_stratum: 0,
@@ -1328,13 +1326,15 @@ fn eligible_case_indices<R: RoleIndexedRecord, P: RiskSetPolicy<R> + ?Sized>(
 /// The indices of `(event date, rank, index)` triples, ordered by event date
 /// (none first) and then by rank, which no two triples share. The indices are
 /// those of an [`IdOrder`] and so fit `u32`.
-fn cases_by_event_and_rank(triples: Vec<(Option<NaiveDate>, u32, usize)>) -> Vec<usize> {
+fn cases_by_event_and_rank(triples: Vec<(Option<Day>, u32, usize)>) -> Vec<usize> {
     let mut keyed: Vec<(u64, u32)> = triples
         .into_iter()
         .map(|(event, rank, idx)| {
             // Zero is no event, and a date is above it, in the order of dates.
             let day = event.map_or(0_u64, |date| {
-                u64::from((date.num_days_from_ce().cast_unsigned() ^ 0x8000_0000).saturating_add(1))
+                u64::from(
+                    (crate::days_from_ce_i32(date).cast_unsigned() ^ 0x8000_0000).saturating_add(1),
+                )
             });
             (
                 (day << 32) | u64::from(rank),
@@ -1348,9 +1348,7 @@ fn cases_by_event_and_rank(triples: Vec<(Option<NaiveDate>, u32, usize)>) -> Vec
 
 /// [`cases_by_event_and_rank`] by comparing the triples.
 #[cfg(test)]
-fn cases_by_event_and_rank_compared(
-    mut triples: Vec<(Option<NaiveDate>, u32, usize)>,
-) -> Vec<usize> {
+fn cases_by_event_and_rank_compared(mut triples: Vec<(Option<Day>, u32, usize)>) -> Vec<usize> {
     triples.sort_unstable_by_key(|&(event, rank, _)| (event, rank));
     triples.into_iter().map(|(_, _, idx)| idx).collect()
 }
@@ -1382,20 +1380,16 @@ pub(crate) fn is_case_before_age_limit<R: RoleIndexedRecord>(
     let Some(age_limit_years) = age_limit_years else {
         return true;
     };
-    let day = |date: NaiveDate| i64::from(date.num_days_from_ce() - crate::UNIX_EPOCH_DAYS_FROM_CE);
     // An event before birth is below any age limit.
     age_in_years(
-        day(row.birth_date()),
-        day(event_date),
+        row.birth_date().unix_days(),
+        event_date.unix_days(),
         AgeRule::CivilYears(LeapBirthday::February28),
     )
     .is_none_or(|age| age < u32::from(age_limit_years))
 }
 
-fn default_control_is_at_risk<R: RoleIndexedRecord>(
-    control: &R,
-    case_event_date: NaiveDate,
-) -> bool {
+fn default_control_is_at_risk<R: RoleIndexedRecord>(control: &R, case_event_date: Day) -> bool {
     control
         .entry_date()
         .is_none_or(|entry| entry <= case_event_date)
@@ -1410,7 +1404,7 @@ mod tests {
     use crate::date;
     use crate::matching::{DeterministicSelection, DistanceConfig, RandomSelection};
     use crate::types::{AgeLimitYears, BaseRecord, Estimand, MatchRatio, RoleTransitionRecord};
-    use chrono::{Months, NaiveDate};
+    use epistat_core::Day;
     use epistat_core::Seed;
 
     #[test]
@@ -1422,18 +1416,19 @@ mod tests {
                 .wrapping_add(1_442_695_040_888_963_407);
             usize::try_from((state >> 33) % u64::try_from(bound).unwrap()).unwrap()
         };
-        let first = NaiveDate::from_ymd_opt(1990, 1, 1).unwrap();
+        let first = Day::from_civil(1990, 1, 1).unwrap();
         for n in [0_usize, 1, 5, 4095, 4096, 4097, 30_000] {
             let mut ranks: Vec<u32> = (0..u32::try_from(n).unwrap()).collect();
             for i in (1..n).rev() {
                 ranks.swap(i, next(i + 1));
             }
-            let triples: Vec<(Option<NaiveDate>, u32, usize)> = ranks
+            let triples: Vec<(Option<Day>, u32, usize)> = ranks
                 .into_iter()
                 .enumerate()
                 .map(|(idx, rank)| {
-                    let event = (next(4) > 0)
-                        .then(|| first + chrono::Duration::days(i64::try_from(next(20)).unwrap()));
+                    let event = (next(4) > 0).then(|| {
+                        crate::test_utils::days_after(first, i64::try_from(next(20)).unwrap())
+                    });
                     (event, rank, idx)
                 })
                 .collect();
@@ -1448,18 +1443,16 @@ mod tests {
     #[test]
     fn age_limit_agrees_with_adding_whole_years_to_the_birth_date() {
         for birth in [
-            NaiveDate::from_ymd_opt(2000, 2, 29).unwrap(),
-            NaiveDate::from_ymd_opt(2001, 2, 28).unwrap(),
-            NaiveDate::from_ymd_opt(2003, 12, 31).unwrap(),
-            NaiveDate::from_ymd_opt(2004, 3, 1).unwrap(),
+            Day::from_civil(2000, 2, 29).unwrap(),
+            Day::from_civil(2001, 2, 28).unwrap(),
+            Day::from_civil(2003, 12, 31).unwrap(),
+            Day::from_civil(2004, 3, 1).unwrap(),
         ] {
             for limit in [1_u8, 4, 6, 18] {
-                let limit_date = birth
-                    .checked_add_months(Months::new(u32::from(limit) * 12))
-                    .unwrap();
-                let first = birth - chrono::Duration::days(400);
+                let limit_date = birth.checked_add_months(i64::from(limit) * 12).unwrap();
+                let first = crate::test_utils::days_after(birth, -400);
                 for offset in 0..9000 {
-                    let event = first + chrono::Duration::days(offset);
+                    let event = crate::test_utils::days_after(first, offset);
                     let row =
                         RoleTransitionRecord::from_record(BaseRecord::new("a", birth), Some(event));
                     assert_eq!(
@@ -1513,7 +1506,7 @@ mod tests {
     #[derive(Clone)]
     struct ResidencyRecord {
         base: BaseRecord,
-        resident_until: Option<NaiveDate>,
+        resident_until: Option<Day>,
     }
 
     impl crate::MatchingRecord for ResidencyRecord {
@@ -1521,7 +1514,7 @@ mod tests {
     }
 
     impl ResidencyRecord {
-        fn new(id: &str, birth_date: NaiveDate, resident_until: Option<NaiveDate>) -> Self {
+        fn new(id: &str, birth_date: Day, resident_until: Option<Day>) -> Self {
             Self {
                 base: BaseRecord::new(id, birth_date),
                 resident_until,
@@ -1548,7 +1541,7 @@ mod tests {
             &self,
             case: &RoleTransitionRecord<ResidencyRecord>,
             control: &RoleTransitionRecord<ResidencyRecord>,
-            case_event_date: NaiveDate,
+            case_event_date: Day,
         ) -> bool {
             default_control_is_at_risk(control, case_event_date)
                 && control
@@ -1935,11 +1928,17 @@ mod tests {
         };
         (0..n)
             .map(|_| {
-                let birth = date(2000, 1, 1) + chrono::Days::new(next(400));
+                let birth = crate::test_utils::days_after(date(2000, 1, 1), next(400));
                 let id = format!("{}", next(n as u64 * 4));
                 let event = match next(10) {
-                    0 => Some(birth - chrono::Days::new(1 + next(30))),
-                    1..=4 => Some(date(2001, 1, 1) + chrono::Days::new(next(5) * 30)),
+                    0 => Some(crate::test_utils::days_after(
+                        birth,
+                        -i64::try_from(1 + next(30)).expect("a small count"),
+                    )),
+                    1..=4 => Some(crate::test_utils::days_after(
+                        date(2001, 1, 1),
+                        next(5) * 30,
+                    )),
                     _ => None,
                 };
                 RoleTransitionRecord::from_record(BaseRecord::new(id, birth), event)

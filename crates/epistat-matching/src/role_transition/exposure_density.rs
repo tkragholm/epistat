@@ -26,7 +26,7 @@
 use crate::Error;
 use crate::matching::RoleIndexedRecord;
 use crate::types::MatchOutcome;
-use chrono::NaiveDate;
+use epistat_core::Day;
 use rapidhash::RapidHashMap;
 
 /// An exposed person and the date they became exposed.
@@ -36,7 +36,7 @@ pub struct ExposedPerson {
     pub id: String,
     /// The day the person became exposed. The controls of the set are
     /// unexposed on this day.
-    pub index_date: NaiveDate,
+    pub index_date: Day,
     /// How many controls the set has.
     pub n_controls: usize,
 }
@@ -50,20 +50,19 @@ pub struct ExposureDensityControl {
     /// The control.
     pub control_id: String,
     /// The index date of the set, which is the control's start of follow-up.
-    pub index_date: NaiveDate,
+    pub index_date: Day,
     /// The day the control becomes exposed, if ever. After the index date
     /// under the default risk-set policy, which admits a control only if its
     /// exposure is later than the index date. A policy of the caller's may
     /// admit others. An analysis censors the control from this day.
-    pub exposure_date: Option<NaiveDate>,
+    pub exposure_date: Option<Day>,
 }
 
 impl ExposureDensityControl {
     /// Days from the index date to the control's own exposure, if any.
     #[must_use]
     pub fn days_to_exposure(&self) -> Option<i64> {
-        self.exposure_date
-            .map(|date| (date - self.index_date).num_days())
+        self.exposure_date.map(|date| date - self.index_date)
     }
 }
 

@@ -34,7 +34,7 @@
 
 #[path = "../tests/common/trial_panel.rs"]
 mod trial_panel;
-use chrono::{Days, NaiveDate};
+use epistat_core::Day;
 use epistat_core::{Bootstrap, Seed};
 use epistat_matching::CbpsConfig;
 use epistat_matching::abadie_imbens::{AbadieImbensData, AbadieImbensSpec, abadie_imbens};
@@ -237,8 +237,8 @@ fn read_cohort(path: &std::path::Path) -> Vec<Row> {
     rows
 }
 
-fn origin() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date")
+fn origin() -> Day {
+    Day::from_civil(2000, 1, 1).expect("valid date")
 }
 
 fn record(row: &Row) -> BalanceRecord {
@@ -293,7 +293,13 @@ fn columns(rows: &[Row], x: Option<&[[f64; 5]]>, dates: bool) -> Cohort {
         builder = builder.stratum(key, rows.iter().map(|row| Some(stratum_value(row, key))));
     }
     if dates {
-        let day = |d: Option<u32>| d.map(|d| origin() + Days::new(u64::from(d)));
+        let day = |d: Option<u32>| {
+            d.map(|d| {
+                origin()
+                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
+                    .expect("a day in range")
+            })
+        };
         builder = builder
             .death_date(rows.iter().map(|row| day(row.t_death)).collect())
             .event_date(rows.iter().map(|row| day(row.t_case)).collect());
@@ -723,8 +729,16 @@ fn cohort_of(rows: &[Row]) -> Vec<RoleTransitionRecord<BalanceRecord>> {
     rows.iter()
         .map(|row| {
             let mut r = record(row);
-            r.core.death_date = row.t_death.map(|d| origin() + Days::new(u64::from(d)));
-            let when = row.t_case.map(|d| origin() + Days::new(u64::from(d)));
+            r.core.death_date = row.t_death.map(|d| {
+                origin()
+                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
+                    .expect("a day in range")
+            });
+            let when = row.t_case.map(|d| {
+                origin()
+                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
+                    .expect("a day in range")
+            });
             RoleTransitionRecord::from_record(r, when)
         })
         .collect()
@@ -793,7 +807,11 @@ fn trial_panel<R>(
             let periods = (0..TRIAL_PERIODS)
                 .map(|k| PanelPeriod {
                     period: i64::try_from(k).expect("small"),
-                    date: origin() + Days::new(TRIAL_SPACING * (k as u64 + 1)),
+                    date: origin()
+                        .checked_add_days(
+                            i64::try_from(TRIAL_SPACING * (k as u64 + 1)).expect("a day count"),
+                        )
+                        .expect("a day in range"),
                     eligible: !row.treat || k <= start,
                     treatment: Some(row.treat && k >= start),
                     event: event_period == Some(k),
@@ -808,7 +826,11 @@ fn run_trials(rows: Vec<Row>, reps: usize) -> Timed {
     if owned_records() {
         let panel = trial_panel(&rows, |_, row| {
             let mut r = record(row);
-            r.core.death_date = row.t_death.map(|d| origin() + Days::new(u64::from(d)));
+            r.core.death_date = row.t_death.map(|d| {
+                origin()
+                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
+                    .expect("a day in range")
+            });
             r
         });
         drop(rows);

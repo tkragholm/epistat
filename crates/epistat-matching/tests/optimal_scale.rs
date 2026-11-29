@@ -4,7 +4,7 @@
 //! 2,000 anchors and 8,000 candidates with scores on a line and a caliper of
 //! 0.02, which leaves a few hundred candidates per anchor.
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::BaseRecord;
 use epistat_matching::{DistanceCaliper, DistanceConfig, MatchingCriteria};
 use epistat_matching::{FullMatchConfig, OptimalRequest, match_full, match_optimal};
@@ -21,7 +21,7 @@ fn one_stratum_of_2000_anchors_and_8000_candidates() {
             .wrapping_add(1_442_695_040_888_963_407);
         (state >> 11) as f64 / (1_u64 << 53) as f64
     };
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();

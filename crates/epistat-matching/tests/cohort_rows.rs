@@ -31,7 +31,7 @@ use epistat_matching::{
 use std::collections::BTreeMap;
 use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
 
-use chrono::{Days, NaiveDate};
+use epistat_core::Day;
 use epistat_matching::effects::{
     Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
@@ -192,25 +192,27 @@ impl Percent for Rng {
 /// The values of one unit, from which both kinds of record are made.
 struct Unit {
     id: String,
-    birth: NaiveDate,
+    birth: Day,
     treated: bool,
     strata: Vec<(&'static str, Option<String>)>,
     x: [Option<f64>; 3],
     level: Option<String>,
     family: Option<String>,
-    death: Option<NaiveDate>,
-    emigration: Option<NaiveDate>,
-    entry: Option<NaiveDate>,
-    event: Option<NaiveDate>,
+    death: Option<Day>,
+    emigration: Option<Day>,
+    entry: Option<Day>,
+    event: Option<Day>,
     outcome: f64,
 }
 
-fn origin() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date")
+fn origin() -> Day {
+    Day::from_civil(2000, 1, 1).expect("valid date")
 }
 
-fn day(offset: u64) -> NaiveDate {
-    origin() + Days::new(offset)
+fn day(offset: u64) -> Day {
+    origin()
+        .checked_add_days(i64::try_from(offset).expect("a day count"))
+        .expect("a day in range")
 }
 
 /// `n` units, about a quarter treated. Covariates take a few values so pairs
@@ -715,9 +717,9 @@ fn panel<R>(units: &[Unit], record: impl Fn(usize) -> R) -> Vec<PanelPerson<R>> 
         .enumerate()
         .map(|(i, unit)| {
             let start = i % 4;
-            let event_period = unit.event.map(|d| {
-                usize::try_from((d - origin()).num_days() / 500).expect("after the origin")
-            });
+            let event_period = unit
+                .event
+                .map(|d| usize::try_from((d - origin()) / 500).expect("after the origin"));
             PanelPerson {
                 record: record(i),
                 periods: (0..4)

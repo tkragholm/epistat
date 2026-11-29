@@ -47,7 +47,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::{
     BalanceRecord, BalanceReport, BalanceReportOptions, BalanceSummary, BalanceWeights,
@@ -128,8 +128,8 @@ fn load() -> Reference {
     reference
 }
 
-fn day() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()
+fn day() -> Day {
+    Day::from_civil(2000, 1, 1).unwrap()
 }
 
 #[track_caller]

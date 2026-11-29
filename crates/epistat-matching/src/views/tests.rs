@@ -4,8 +4,8 @@ use crate::constraints::ResidenceSpell;
 use crate::matching::CovariateRecord;
 use crate::types::{BaseRecord, CovariateRef};
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("a valid date")
+fn date(y: i64, m: i64, d: i64) -> Day {
+    Day::from_civil(y, m, d).expect("a valid date")
 }
 
 fn unix(y: i64, m: i64, d: i64) -> i64 {
@@ -59,22 +59,13 @@ fn the_rows_of_a_view_equal_base_records_of_the_same_values() {
         .can_be_case(&[true, true, false])
         .build()
         .expect("a valid cohort");
-    let naive = |days: Option<i64>| {
-        days.map(|days| {
-            let (y, m, d) = Day::from_unix_days(days).expect("a day").to_civil();
-            date(
-                i32::try_from(y).expect("a year"),
-                u32::try_from(m).expect("a month"),
-                u32::try_from(d).expect("a day"),
-            )
-        })
-    };
+    let day = |days: Option<i64>| days.map(|days| Day::from_unix_days(days).expect("a day"));
     for (row, record) in cohort.cohort().risk_set_rows().iter().enumerate() {
         assert_eq!(record.id(), ids[row]);
-        assert_eq!(Some(record.birth_date()), naive(Some(birth[row])));
-        assert_eq!(record.event_date(), naive(index[row]));
-        assert_eq!(record.death_date(), naive(death[row]));
-        assert_eq!(record.entry_date(), naive(entry[row]));
+        assert_eq!(Some(record.birth_date()), day(Some(birth[row])));
+        assert_eq!(record.event_date(), day(index[row]));
+        assert_eq!(record.death_date(), day(death[row]));
+        assert_eq!(record.entry_date(), day(entry[row]));
     }
     // c's index date ends its time at risk, and does not make it a case.
     assert_eq!(cohort.n_cases(), 1);

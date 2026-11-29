@@ -18,7 +18,7 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::spec::{
     AssignmentSpec, CovariatesSpec, DiscardSpec, DistanceSpec, EstimatorSpec, LinkSpec,
     MatchMethod, MissingSpec, NearestSpec, OrderSpec, ScaleSpec, StdCaliperEach, StdCaliperSpec,
@@ -57,7 +57,7 @@ fn pairs_from_spec(
     case: &Case,
     reestimate: bool,
 ) -> BTreeSet<(usize, usize)> {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut scores = BTreeMap::new();

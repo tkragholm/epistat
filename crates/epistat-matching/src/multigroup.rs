@@ -74,7 +74,7 @@ use epistat_core::Extensible;
 use epistat_core::Seed;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_glm::Multinom;
 use epistat_linalg::Mat;
 use epistat_stats::cluster::{KMeansAlgorithm, kmeans};
@@ -192,8 +192,8 @@ pub fn generalised_propensity_score<R: CovariateRecord>(
     })
 }
 
-fn dummy_date() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).expect("a valid date")
+fn dummy_date() -> Day {
+    Day::from_civil(2000, 1, 1).expect("a valid date")
 }
 
 /// Matches each focal unit to the nearest other unit in its cluster by score,

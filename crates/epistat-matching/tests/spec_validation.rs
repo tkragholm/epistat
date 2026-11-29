@@ -7,7 +7,7 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::Error;
 use epistat_matching::FineBalance;
@@ -19,12 +19,12 @@ use epistat_matching::{BalanceRecord, SpecOutput};
 use epistat_matching::{MatchSpec, RoleTransitionRecord, SpecInput, run_spec};
 use std::collections::BTreeMap;
 
-fn day(day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, day).expect("valid date")
+fn day(day: i64) -> Day {
+    Day::from_civil(2000, 1, day).expect("valid date")
 }
 
 fn units() -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let record = |id: &str, birth: u32, x: f64| {
+    let record = |id: &str, birth: i64, x: f64| {
         let mut record = BalanceRecord::builder(id, day(birth))
             .numeric("x", x)
             .build();
@@ -37,7 +37,7 @@ fn units() -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
         record("a3", 3, 3.0),
     ];
     let candidates = (0..9_u32)
-        .map(|i| record(&format!("c{i}"), 1 + i, f64::from(i) * 0.4))
+        .map(|i| record(&format!("c{i}"), 1 + i64::from(i), f64::from(i) * 0.4))
         .collect();
     (anchors, candidates)
 }

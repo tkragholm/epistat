@@ -6,7 +6,7 @@
 //! The units are enough to pass the sizes at which the candidate pool is sorted
 //! on the rayon pool and the anchors are searched together.
 
-use epistat_core::Seed;
+use epistat_core::{Day, Seed};
 use epistat_matching::{BaseRecord, ScoreTable};
 use epistat_matching::{DistanceConfig, MatchOrder};
 use epistat_matching::{MatchJob, MatchRatio, MatchedPair, MatchingRecord};
@@ -40,7 +40,7 @@ struct Units {
 
 fn units(seed: u64) -> Units {
     let mut rng = Lcg(seed);
-    let birth = chrono::NaiveDate::from_ymd_opt(2010, 1, 1).unwrap();
+    let birth = Day::from_civil(2010, 1, 1).unwrap();
     let mut ids = Vec::new();
     let mut scores = Vec::new();
     let mut anchors = Vec::new();

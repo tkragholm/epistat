@@ -7,7 +7,7 @@
 //! probabilities. The cohort is simulated from a fixed seed, with a column of
 //! large mean and small spread and one that is nearly collinear with another.
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::{
     BalanceRecord, CovariateValue, ElasticNetCvConfig, PropensityEstimator, PropensityScoreConfig,
@@ -29,7 +29,7 @@ impl Lcg {
 }
 
 fn cohort(seed: u64, n: usize) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let mut rng = Lcg(seed);
     let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
     for idx in 0..n {

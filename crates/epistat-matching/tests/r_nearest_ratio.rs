@@ -32,7 +32,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::{BaseRecord, MatchJob, MatchOutcome};
@@ -115,8 +115,8 @@ fn reference() -> Reference {
     load_reference("matchit_variable_ratio.json")
 }
 
-fn birth() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date")
+fn birth() -> Day {
+    Day::from_civil(2000, 1, 1).expect("valid date")
 }
 
 fn split(scenario: &Scenario, focal: u8) -> (Vec<usize>, Vec<BaseRecord>, Vec<BaseRecord>) {

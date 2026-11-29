@@ -1,7 +1,7 @@
 //! Standard matching: random streams, unique keys, birth window under a
 //! distance, typed exclusion reasons, control counts and fallback ratios.
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::MatchOrder;
 use epistat_matching::{Assignment, DistanceConfig, ExclusionReason, InvalidCriteriaReason};
@@ -9,11 +9,11 @@ use epistat_matching::{BaseRecord, BirthDateWindowDays, Error, MatchJob, MatchRa
 use rapidhash::RapidHashMap;
 use std::collections::HashSet;
 
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, day).expect("date")
+fn d(y: i64, m: i64, day: i64) -> Day {
+    Day::from_civil(y, m, day).expect("date")
 }
 
-fn rec(id: &str, date: NaiveDate) -> BaseRecord {
+fn rec(id: &str, date: Day) -> BaseRecord {
     BaseRecord::new(id, date)
 }
 

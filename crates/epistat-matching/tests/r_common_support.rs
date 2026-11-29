@@ -21,7 +21,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::{BaseRecord, Error, MatchJob, MatchOutcome, MatchRatio};
@@ -66,7 +66,7 @@ struct Run {
 }
 
 fn job(case: &Case, policy: Option<CommonSupport>) -> Result<MatchOutcome, Error> {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut scores = RapidHashMap::default();
@@ -299,7 +299,7 @@ fn no_overlap_is_reported() {
 /// A policy without propensity scores is refused, not ignored.
 #[test]
 fn policy_without_scores_is_refused() {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let anchors = vec![BaseRecord::new("a", birth)];
     let candidates = vec![BaseRecord::new("c", birth)];
     let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::OnceLock;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use rustc_hash::FxHashMap;
 
 use crate::matching::{CovariateRecord, MatchingRecord};
@@ -16,6 +16,48 @@ const NONE: u32 = u32::MAX;
 
 /// Up to this many names are searched in order; more are looked up by hash.
 const LINEAR_NAMES: usize = 8;
+
+/// The stored day of a row without a date.
+const NO_DAY: i32 = i32::MIN;
+
+/// A date column as days since 1970-01-01, four bytes a row, [`NO_DAY`] for a
+/// row without a date.
+#[derive(Debug, Clone, Default)]
+struct Days(Vec<i32>);
+
+impl Days {
+    /// The days of `dates`, or the first row whose day the column cannot
+    /// hold: one outside an `i32` count, or the count [`NO_DAY`] itself, a
+    /// day about 5.9 million years before the epoch.
+    fn new(column: &str, dates: impl IntoIterator<Item = Option<Day>>) -> Result<Self, Error> {
+        dates
+            .into_iter()
+            .enumerate()
+            .map(|(row, day)| match day {
+                None => Ok(NO_DAY),
+                Some(day) => day
+                    .unix_days_i32()
+                    .filter(|&days| days != NO_DAY)
+                    .ok_or_else(|| Error::DateOutOfRange {
+                        column: column.to_string(),
+                        row,
+                    }),
+            })
+            .collect::<Result<Vec<i32>, Error>>()
+            .map(Self)
+    }
+
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn get(&self, row: usize) -> Option<Day> {
+        match self.0[row] {
+            NO_DAY => None,
+            days => Some(Day::from_unix_days_i32(days)),
+        }
+    }
+}
 
 /// Names of the columns of one kind, with the position of each.
 #[derive(Debug, Clone, Default)]
@@ -169,7 +211,7 @@ enum Covariate {
 /// covariates. A [`Cohort`] keeps one column per field instead:
 ///
 /// - the ids end to end in one string, with the end of each;
-/// - dates as [`NaiveDate`] values, four bytes each;
+/// - dates as days since 1970-01-01, four bytes each;
 /// - strata, the unique key and categorical covariates as a dictionary per
 ///   column, the distinct values once and a four-byte code per row;
 /// - numeric fields and numeric covariates as `f64` columns, with a bit per row
@@ -208,10 +250,9 @@ enum Covariate {
 ///   every row carries every covariate of the cohort.
 ///
 /// ```
-/// use chrono::NaiveDate;
-/// use epistat_matching::{Cohort, CovariateRecord, CovariateRef, MatchingRecord};
+/// use epistat_matching::{Cohort, CovariateRecord, CovariateRef, Day, MatchingRecord};
 ///
-/// let day = |d| NaiveDate::from_ymd_opt(2010, 1, d).unwrap();
+/// let day = |d| Day::from_civil(2010, 1, d).unwrap();
 /// let cohort = Cohort::builder(["a", "b"], vec![day(1), day(2)])
 ///     .stratum("sex", [Some("F"), None])
 ///     .numeric_field_and_covariate("x", [Some(1.5), Some(f64::NAN)])
@@ -227,11 +268,11 @@ pub struct Cohort {
     len: usize,
     id_text: String,
     id_ends: Vec<usize>,
-    birth: Vec<NaiveDate>,
-    death: Option<Vec<Option<NaiveDate>>>,
-    emigration: Option<Vec<Option<NaiveDate>>>,
-    entry: Option<Vec<Option<NaiveDate>>>,
-    event: Option<Vec<Option<NaiveDate>>>,
+    birth: Days,
+    death: Option<Days>,
+    emigration: Option<Days>,
+    entry: Option<Days>,
+    event: Option<Days>,
     unique_key: Option<Dictionary>,
     strata_names: Names,
     strata: Vec<Dictionary>,
@@ -260,7 +301,7 @@ impl Cohort {
     ///
     /// The ids are copied into the cohort, so they can be borrowed from
     /// anywhere.
-    pub fn builder<I, S>(ids: I, birth_dates: Vec<NaiveDate>) -> CohortBuilder
+    pub fn builder<I, S>(ids: I, birth_dates: Vec<Day>) -> CohortBuilder
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
@@ -274,12 +315,16 @@ impl Cohort {
         }
         id_text.shrink_to_fit();
         id_ends.shrink_to_fit();
+        let (birth, error) = match Days::new("birth_date", birth_dates.into_iter().map(Some)) {
+            Ok(birth) => (birth, None),
+            Err(error) => (Days::default(), Some(error)),
+        };
         CohortBuilder {
             cohort: Self {
                 len: id_ends.len(),
                 id_text,
                 id_ends,
-                birth: birth_dates,
+                birth,
                 death: None,
                 emigration: None,
                 entry: None,
@@ -295,7 +340,7 @@ impl Cohort {
                 strata_maps: OnceLock::new(),
                 covariate_maps: OnceLock::new(),
             },
-            error: None,
+            error,
         }
     }
 
@@ -336,7 +381,7 @@ impl Cohort {
     pub fn risk_set_rows(&self) -> Vec<RoleTransitionRecord<CohortRow<'_>>> {
         self.rows()
             .map(|row| {
-                let event = self.event.as_ref().and_then(|dates| dates[row.row]);
+                let event = Self::date(self.event.as_ref(), row.row);
                 RoleTransitionRecord::from_record(row, event)
             })
             .collect()
@@ -371,8 +416,8 @@ impl Cohort {
 
     /// The event date of row `row`, `None` without one or without the
     /// column.
-    pub(crate) fn event_of(&self, row: usize) -> Option<NaiveDate> {
-        self.event.as_ref().and_then(|dates| dates[row])
+    pub(crate) fn event_of(&self, row: usize) -> Option<Day> {
+        Self::date(self.event.as_ref(), row)
     }
 
     fn id(&self, row: usize) -> &str {
@@ -404,8 +449,8 @@ impl Cohort {
         }
     }
 
-    fn date(column: Option<&Vec<Option<NaiveDate>>>, row: usize) -> Option<NaiveDate> {
-        column.and_then(|dates| dates[row])
+    fn date(column: Option<&Days>, row: usize) -> Option<Day> {
+        column.and_then(|dates| dates.get(row))
     }
 
     fn strata_maps(&self) -> &[HashMap<String, String>] {
@@ -588,31 +633,39 @@ impl CohortBuilder {
     }
 
     /// The death dates.
-    pub fn death_date(mut self, dates: Vec<Option<NaiveDate>>) -> Self {
+    pub fn death_date(mut self, dates: Vec<Option<Day>>) -> Self {
         self.check("death_date", dates.len());
-        self.cohort.death = Some(dates);
+        self.set_dates("death_date", dates, |cohort, days| {
+            cohort.death = Some(days);
+        });
         self
     }
 
     /// The emigration dates.
-    pub fn emigration_date(mut self, dates: Vec<Option<NaiveDate>>) -> Self {
+    pub fn emigration_date(mut self, dates: Vec<Option<Day>>) -> Self {
         self.check("emigration_date", dates.len());
-        self.cohort.emigration = Some(dates);
+        self.set_dates("emigration_date", dates, |cohort, days| {
+            cohort.emigration = Some(days);
+        });
         self
     }
 
     /// The dates from which a row is in the population at risk.
-    pub fn entry_date(mut self, dates: Vec<Option<NaiveDate>>) -> Self {
+    pub fn entry_date(mut self, dates: Vec<Option<Day>>) -> Self {
         self.check("entry_date", dates.len());
-        self.cohort.entry = Some(dates);
+        self.set_dates("entry_date", dates, |cohort, days| {
+            cohort.entry = Some(days);
+        });
         self
     }
 
     /// The event dates of risk-set matching, read by
     /// [`Cohort::risk_set_rows`].
-    pub fn event_date(mut self, dates: Vec<Option<NaiveDate>>) -> Self {
+    pub fn event_date(mut self, dates: Vec<Option<Day>>) -> Self {
         self.check("event_date", dates.len());
-        self.cohort.event = Some(dates);
+        self.set_dates("event_date", dates, |cohort, days| {
+            cohort.event = Some(days);
+        });
         self
     }
 
@@ -627,6 +680,13 @@ impl CohortBuilder {
         match self.error {
             Some(error) => Err(error),
             None => Ok(self.cohort),
+        }
+    }
+
+    fn set_dates(&mut self, name: &str, dates: Vec<Option<Day>>, set: fn(&mut Cohort, Days)) {
+        match Days::new(name, dates) {
+            Ok(days) => set(&mut self.cohort, days),
+            Err(error) => self.fail(Err(error)),
         }
     }
 
@@ -673,8 +733,9 @@ impl MatchingRecord for CohortRow<'_> {
         self.cohort.id(self.row)
     }
 
-    fn birth_date(&self) -> NaiveDate {
-        self.cohort.birth[self.row]
+    fn birth_date(&self) -> Day {
+        // Every row has a birth date, so none holds NO_DAY.
+        Day::from_unix_days_i32(self.cohort.birth.0[self.row])
     }
 
     fn strata(&self) -> &HashMap<String, String> {
@@ -705,15 +766,15 @@ impl MatchingRecord for CohortRow<'_> {
         self.cohort.unique_key.as_ref()?.get(self.row)
     }
 
-    fn death_date(&self) -> Option<NaiveDate> {
+    fn death_date(&self) -> Option<Day> {
         Cohort::date(self.cohort.death.as_ref(), self.row)
     }
 
-    fn emigration_date(&self) -> Option<NaiveDate> {
+    fn emigration_date(&self) -> Option<Day> {
         Cohort::date(self.cohort.emigration.as_ref(), self.row)
     }
 
-    fn entry_date(&self) -> Option<NaiveDate> {
+    fn entry_date(&self) -> Option<Day> {
         Cohort::date(self.cohort.entry.as_ref(), self.row)
     }
 }

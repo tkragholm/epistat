@@ -1,6 +1,6 @@
 //! Record types the matchers and balance diagnostics read.
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
@@ -59,7 +59,7 @@ pub struct BaseRecord {
     /// Stable record identifier.
     pub id: String,
     /// Reference date used for date-caliper matching.
-    pub birth_date: NaiveDate,
+    pub birth_date: Day,
     /// Exact-match strata fields.
     pub strata: HashMap<String, String>,
     /// Named numeric fields, for caliper constraints beyond the birth date.
@@ -72,20 +72,20 @@ pub struct BaseRecord {
     /// Optional generic uniqueness key.
     pub unique_key: Option<String>,
     /// Optional death date.
-    pub death_date: Option<NaiveDate>,
+    pub death_date: Option<Day>,
     /// Optional emigration date (used to derive residency at index).
     #[serde(default)]
-    pub emigration_date: Option<NaiveDate>,
+    pub emigration_date: Option<Day>,
     /// Optional entry date into the population at risk, read by risk-set
     /// matching (see [`MatchingRecord::entry_date`](crate::MatchingRecord::entry_date)).
     #[serde(default)]
-    pub entry_date: Option<NaiveDate>,
+    pub entry_date: Option<Day>,
 }
 
 impl BaseRecord {
     /// Construct a record with empty optional fields.
     #[must_use]
-    pub fn new(id: impl Into<String>, birth_date: NaiveDate) -> Self {
+    pub fn new(id: impl Into<String>, birth_date: Day) -> Self {
         Self {
             id: id.into(),
             birth_date,
@@ -107,21 +107,21 @@ impl BaseRecord {
 
     /// Set an optional death date for the record.
     #[must_use]
-    pub const fn with_death_date(mut self, date: NaiveDate) -> Self {
+    pub const fn with_death_date(mut self, date: Day) -> Self {
         self.death_date = Some(date);
         self
     }
 
     /// Set the date from which the record is in the population at risk.
     #[must_use]
-    pub const fn with_entry_date(mut self, date: NaiveDate) -> Self {
+    pub const fn with_entry_date(mut self, date: Day) -> Self {
         self.entry_date = Some(date);
         self
     }
 
     /// Set an optional emigration date for the record.
     #[must_use]
-    pub const fn with_emigration_date(mut self, date: NaiveDate) -> Self {
+    pub const fn with_emigration_date(mut self, date: Day) -> Self {
         self.emigration_date = Some(date);
         self
     }
@@ -140,7 +140,7 @@ pub struct BalanceRecord {
 impl BalanceRecord {
     /// Construct a balance record with empty covariates.
     #[must_use]
-    pub fn new(id: impl Into<String>, birth_date: NaiveDate) -> Self {
+    pub fn new(id: impl Into<String>, birth_date: Day) -> Self {
         Self {
             core: BaseRecord::new(id, birth_date),
             covariates: HashMap::new(),
@@ -148,7 +148,7 @@ impl BalanceRecord {
     }
 
     /// Construct a builder for declarative record creation.
-    pub fn builder(id: impl Into<String>, birth_date: NaiveDate) -> BalanceRecordBuilder {
+    pub fn builder(id: impl Into<String>, birth_date: Day) -> BalanceRecordBuilder {
         BalanceRecordBuilder::new(id, birth_date)
     }
 }
@@ -156,12 +156,12 @@ impl BalanceRecord {
 /// Builder for [`BalanceRecord`] with declarative covariate policies.
 pub struct BalanceRecordBuilder {
     id: String,
-    birth_date: NaiveDate,
+    birth_date: Day,
     covariates: HashMap<String, CovariateValue>,
 }
 
 impl BalanceRecordBuilder {
-    fn new(id: impl Into<String>, birth_date: NaiveDate) -> Self {
+    fn new(id: impl Into<String>, birth_date: Day) -> Self {
         Self {
             id: id.into(),
             birth_date,
@@ -230,13 +230,13 @@ pub struct RoleTransitionRecord<R = BaseRecord> {
     #[serde(flatten)]
     pub record: R,
     /// Date when the record transitions from comparison risk set to case group.
-    pub transition_date: Option<NaiveDate>,
+    pub transition_date: Option<Day>,
 }
 
 impl<R> RoleTransitionRecord<R> {
     /// Construct a transition record from an arbitrary record type.
     #[must_use]
-    pub const fn from_record(record: R, transition_date: Option<NaiveDate>) -> Self {
+    pub const fn from_record(record: R, transition_date: Option<Day>) -> Self {
         Self {
             record,
             transition_date,

@@ -3,8 +3,7 @@
 
 use std::borrow::Cow;
 
-use chrono::NaiveDate;
-use epistat_core::{CaseWeights, WeightKind};
+use epistat_core::{CaseWeights, Day, WeightKind};
 
 use super::{Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending, length};
 use crate::Error;
@@ -239,8 +238,7 @@ impl<'a> TreatmentDataBuilder<'a> {
                 ));
             }
         }
-        // NaiveDate's default is 1970-01-01.
-        let birth = vec![NaiveDate::default(); n];
+        let birth = vec![Day::default(); n];
         let columns = self.pending.build(birth, |builder| builder)?;
         Ok(TreatmentData {
             columns,

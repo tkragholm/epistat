@@ -4,8 +4,8 @@
 
 mod common;
 
-use chrono::NaiveDate;
 use common::{cohort, door_cohort, two_pass_options};
+use epistat_core::Day;
 use epistat_core::{Classify, Seed};
 use epistat_matching::risk_set::{self, AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio};
 use epistat_matching::{
@@ -19,16 +19,16 @@ fn small(sex: &[Option<&str>]) -> RiskSetCohort {
     let ids = [
         "c1", "c2", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10",
     ];
-    let birth: Vec<NaiveDate> = (0..10)
-        .map(|i| NaiveDate::from_ymd_opt(2010, 1, 1 + i).expect("valid date"))
+    let birth: Vec<Day> = (0..10)
+        .map(|i| Day::from_civil(2010, 1, 1 + i).expect("valid date"))
         .collect();
-    let index: Vec<Option<NaiveDate>> = (0..10)
-        .map(|i| (i < 2).then(|| NaiveDate::from_ymd_opt(2012, 6, 1).expect("valid date")))
+    let index: Vec<Option<Day>> = (0..10)
+        .map(|i| (i < 2).then(|| Day::from_civil(2012, 6, 1).expect("valid date")))
         .collect();
     let municipality = ["101"; 10];
     let parent: Vec<Option<f64>> = (0..10).map(|i| (i < 7).then_some(1980.0)).collect();
-    RiskSetCohort::builder(&ids, DateCol::dates(&birth))
-        .index_date(DateCol::dates(&index))
+    RiskSetCohort::builder(&ids, DateCol::days(&birth))
+        .index_date(DateCol::days(&index))
         .categorical("sex", sex)
         .categorical("municipality", &municipality[..])
         .numeric("parent_year", &parent)

@@ -22,7 +22,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::Error;
@@ -82,7 +82,7 @@ fn reference() -> Reference {
 fn record(row: usize) -> BaseRecord {
     BaseRecord::new(
         row.to_string(),
-        NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date"),
+        Day::from_civil(2000, 1, 1).expect("valid date"),
     )
 }
 
@@ -268,12 +268,12 @@ fn units_outside_the_matrix_are_not_matched() {
     )
     .expect("valid");
     let anchors = [
-        BaseRecord::new("a", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
-        BaseRecord::new("z", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+        BaseRecord::new("a", Day::from_civil(2000, 1, 1).unwrap()),
+        BaseRecord::new("z", Day::from_civil(2000, 1, 1).unwrap()),
     ];
     let candidates = [
-        BaseRecord::new("x", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
-        BaseRecord::new("w", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+        BaseRecord::new("x", Day::from_civil(2000, 1, 1).unwrap()),
+        BaseRecord::new("w", Day::from_civil(2000, 1, 1).unwrap()),
     ];
     let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_nearest()

@@ -11,8 +11,8 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
-use chrono::{Days, NaiveDate};
 use common::{Lcg, Person, Rec};
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::RiskSetPolicy;
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
@@ -25,11 +25,11 @@ use std::hash::{Hash, Hasher};
 use std::time::Instant;
 
 struct Own<'a> {
-    until: &'a HashMap<String, NaiveDate>,
+    until: &'a HashMap<String, Day>,
 }
 
 impl RiskSetPolicy<Rec> for Own<'_> {
-    fn is_control_at_risk(&self, case: &Rec, control: &Rec, date: NaiveDate) -> bool {
+    fn is_control_at_risk(&self, case: &Rec, control: &Rec, date: Day) -> bool {
         self.until
             .get(control.id())
             .is_none_or(|until| *until > date)
@@ -55,7 +55,7 @@ fn main() {
     let municipalities = env("MUNICIPALITIES", 98) as u64;
     let people = common::cohort(n, 50, municipalities, 2026);
     let cohort = common::records(&people, common::Level::Municipality, false, true);
-    let until: HashMap<String, NaiveDate> = people
+    let until: HashMap<String, Day> = people
         .iter()
         .filter_map(|p| p.eligible_until.map(|d| (p.id.clone(), d)))
         .collect();
@@ -66,8 +66,13 @@ fn main() {
             if rng.below(10) >= 3 {
                 return None;
             }
-            let out = p.birth + Days::new(400 + rng.below(3000));
-            let back = out + Days::new(30 + rng.below(600));
+            let out = p
+                .birth
+                .checked_add_days(i64::try_from(400 + rng.below(3000)).expect("a day count"))
+                .expect("a day in range");
+            let back = out
+                .checked_add_days(i64::try_from(30 + rng.below(600)).expect("a day count"))
+                .expect("a day in range");
             Some((
                 p.id.clone(),
                 vec![

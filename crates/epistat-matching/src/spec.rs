@@ -74,7 +74,7 @@ use crate::types::{
     AgeLimitYears, BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, MatchOutcome,
     MatchRatio, MatchingCriteria, RoleTransitionRecord,
 };
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use rapidhash::RapidHashMap;
@@ -2757,12 +2757,12 @@ fn run_cem<R: MatchingRecord + CovariateRecord>(
     })
 }
 
-fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<NaiveDate> {
+fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<Day> {
     record.death_date()
 }
 
 type Rec<R> = RoleTransitionRecord<R>;
-type DeathSelector<R> = fn(&Rec<R>) -> Option<NaiveDate>;
+type DeathSelector<R> = fn(&Rec<R>) -> Option<Day>;
 type SpellSelector<R> = fn(&Rec<R>) -> Option<&'static [ResidenceSpell]>;
 
 fn run_exposure_density<R: MatchingRecord + CovariateRecord>(

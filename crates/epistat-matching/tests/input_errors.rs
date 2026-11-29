@@ -8,7 +8,7 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_core::{Classify, ErrorKind, InputError};
@@ -26,11 +26,11 @@ use epistat_testkit::{
     BadInput, assert_codes_unique, assert_input_error, assert_rejects_bad_input,
 };
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("a valid date")
+fn date(y: i64, m: i64, d: i64) -> Day {
+    Day::from_civil(y, m, d).expect("a valid date")
 }
 
-fn member(id: &str, birth: NaiveDate, event: Option<NaiveDate>) -> RoleTransitionRecord {
+fn member(id: &str, birth: Day, event: Option<Day>) -> RoleTransitionRecord {
     RoleTransitionRecord::from_record(BaseRecord::new(id, birth), event)
 }
 

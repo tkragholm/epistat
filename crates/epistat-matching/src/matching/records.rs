@@ -1,5 +1,5 @@
 use crate::types::{BalanceRecord, BaseRecord, CovariateRef, CovariateValue, RoleTransitionRecord};
-use chrono::NaiveDate;
+use epistat_core::Day;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -23,7 +23,7 @@ pub trait MatchingRecord: Send + Sync {
     /// Unique identifier for the record.
     fn id(&self) -> &str;
     /// The individual's birth date (used for caliper matching).
-    fn birth_date(&self) -> NaiveDate;
+    fn birth_date(&self) -> Day;
     /// Every stratum of the record by key, for a caller that wants them all.
     ///
     /// The matchers read one value at a time through [`stratum`](Self::stratum)
@@ -82,13 +82,13 @@ pub trait MatchingRecord: Send + Sync {
     /// Optional key for ensuring uniqueness (e.g., family ID).
     fn unique_key(&self) -> Option<&str>;
     /// Optional death date, read by [`MustBeAlive`](crate::constraints::MustBeAlive).
-    fn death_date(&self) -> Option<NaiveDate> {
+    fn death_date(&self) -> Option<Day> {
         None
     }
     /// Optional emigration date. If provided, used to derive residency at index
     /// (see [`ResidentAtIndexRecord`]): a record is non-resident from this date
     /// onward.
-    fn emigration_date(&self) -> Option<NaiveDate> {
+    fn emigration_date(&self) -> Option<Day> {
         None
     }
     /// Optional date from which the record is in the population at risk.
@@ -100,7 +100,7 @@ pub trait MatchingRecord: Send + Sync {
     /// the opposite: a record that dies, emigrates or has its event on the
     /// index day is already out. With no entry date the record has been at risk
     /// from the start. Standard matching does not read this field.
-    fn entry_date(&self) -> Option<NaiveDate> {
+    fn entry_date(&self) -> Option<Day> {
         None
     }
 }
@@ -108,7 +108,7 @@ pub trait MatchingRecord: Send + Sync {
 /// A record with the date of the event that makes a person a case.
 pub trait RoleIndexedRecord: MatchingRecord {
     /// The date of the event, if the person has one.
-    fn event_date(&self) -> Option<NaiveDate>;
+    fn event_date(&self) -> Option<Day>;
 }
 
 /// Record type that can determine residency at a given index date.
@@ -123,7 +123,7 @@ pub trait RoleIndexedRecord: MatchingRecord {
 )]
 pub trait ResidentAtIndexRecord: RoleIndexedRecord {
     /// Whether the person lives in the study area on `index_date`.
-    fn is_resident_at(&self, index_date: NaiveDate) -> bool;
+    fn is_resident_at(&self, index_date: Day) -> bool;
 }
 
 /// A record that carries covariates, for propensity models and balance reports.
@@ -181,7 +181,7 @@ impl MatchingRecord for BaseRecord {
         self.strata.get(key).map(String::as_str)
     }
 
-    fn birth_date(&self) -> NaiveDate {
+    fn birth_date(&self) -> Day {
         self.birth_date
     }
 
@@ -197,15 +197,15 @@ impl MatchingRecord for BaseRecord {
         self.unique_key.as_deref()
     }
 
-    fn death_date(&self) -> Option<NaiveDate> {
+    fn death_date(&self) -> Option<Day> {
         self.death_date
     }
 
-    fn emigration_date(&self) -> Option<NaiveDate> {
+    fn emigration_date(&self) -> Option<Day> {
         self.emigration_date
     }
 
-    fn entry_date(&self) -> Option<NaiveDate> {
+    fn entry_date(&self) -> Option<Day> {
         self.entry_date
     }
 }
@@ -219,7 +219,7 @@ impl MatchingRecord for BalanceRecord {
         self.core.stratum(key)
     }
 
-    fn birth_date(&self) -> NaiveDate {
+    fn birth_date(&self) -> Day {
         self.core.birth_date
     }
 
@@ -235,15 +235,15 @@ impl MatchingRecord for BalanceRecord {
         self.core.unique_key.as_deref()
     }
 
-    fn death_date(&self) -> Option<NaiveDate> {
+    fn death_date(&self) -> Option<Day> {
         self.core.death_date
     }
 
-    fn emigration_date(&self) -> Option<NaiveDate> {
+    fn emigration_date(&self) -> Option<Day> {
         self.core.emigration_date
     }
 
-    fn entry_date(&self) -> Option<NaiveDate> {
+    fn entry_date(&self) -> Option<Day> {
         self.core.entry_date
     }
 }
@@ -259,7 +259,7 @@ impl<R: MatchingRecord> MatchingRecord for RoleTransitionRecord<R> {
 }
 
 impl<R: MatchingRecord> RoleIndexedRecord for RoleTransitionRecord<R> {
-    fn event_date(&self) -> Option<NaiveDate> {
+    fn event_date(&self) -> Option<Day> {
         self.transition_date
     }
 }
@@ -271,7 +271,7 @@ impl<R: MatchingRecord> ResidentAtIndexRecord for RoleTransitionRecord<R> {
     /// Mirrors [`MatchJob::with_alive_check`](crate::matching::MatchJob::with_alive_check)
     /// semantics: a control with no emigration date is treated as resident, and
     /// one that emigrated strictly after the case index date is still resident.
-    fn is_resident_at(&self, index_date: NaiveDate) -> bool {
+    fn is_resident_at(&self, index_date: Day) -> bool {
         self.emigration_date()
             .is_none_or(|emigration| emigration > index_date)
     }
@@ -289,14 +289,14 @@ impl<R: MatchingRecord + ?Sized> MatchingRecord for &R {
 }
 
 impl<R: RoleIndexedRecord + ?Sized> RoleIndexedRecord for &R {
-    fn event_date(&self) -> Option<NaiveDate> {
+    fn event_date(&self) -> Option<Day> {
         (**self).event_date()
     }
 }
 
 #[expect(deprecated, reason = "the deprecated trait's implementation")]
 impl<R: ResidentAtIndexRecord + ?Sized> ResidentAtIndexRecord for &R {
-    fn is_resident_at(&self, index_date: NaiveDate) -> bool {
+    fn is_resident_at(&self, index_date: Day) -> bool {
         (**self).is_resident_at(index_date)
     }
 }
@@ -417,7 +417,7 @@ mod tests {
     }
 
     impl<R: MatchingRecord> RoleIndexedRecord for Wrapper<RoleTransitionRecord<R>> {
-        fn event_date(&self) -> Option<NaiveDate> {
+        fn event_date(&self) -> Option<Day> {
             self.inner.transition_date
         }
     }
@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(wrapped.numeric("absent"), None);
     }
 
-    fn base(id: &str, mother: f64, emigrated: Option<NaiveDate>) -> BaseRecord {
+    fn base(id: &str, mother: f64, emigrated: Option<Day>) -> BaseRecord {
         let record =
             BaseRecord::new(id, date(2010, 1, 1)).with_numeric("mother_birth_year", mother);
         match emigrated {

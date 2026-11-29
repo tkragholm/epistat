@@ -21,8 +21,8 @@
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
-use chrono::NaiveDate;
 use common::{Lines, Rng};
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::{
     BalanceReportOptions, BalanceWeights, Cohort, CohortRow, MatchedPair, UnitWeightSet,
@@ -36,7 +36,7 @@ const REGIONS: [&str; 5] = ["north", "central", "south", "zealand", "capital"];
 fn cohort(n: usize) -> Cohort {
     let mut rng = Rng(SEED);
     let ids: Vec<String> = (0..n).map(|i| format!("u{i:08}")).collect();
-    let birth = vec![NaiveDate::from_ymd_opt(2000, 1, 1).expect("a date"); n];
+    let birth = vec![Day::from_civil(2000, 1, 1).expect("a date"); n];
     let mut age = Vec::with_capacity(n);
     let mut income = Vec::with_capacity(n);
     let mut score = Vec::with_capacity(n);

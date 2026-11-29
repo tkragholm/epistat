@@ -96,7 +96,7 @@ use super::order_statistics::{CountTree, Fenwick, Tally, WaveletMatrix};
 use super::{AtRiskSpan, IdOrder};
 use crate::constraints::{ResidenceSpell, StatusRule, StatusRuleKind, caliper_allows};
 use crate::matching::{CandidateIndex, RoleIndexedRecord};
-use chrono::{Datelike, NaiveDate};
+use epistat_core::Day;
 use rustc_hash::FxHashMap;
 use std::ops::Range;
 
@@ -337,11 +337,11 @@ const NEVER: i32 = i32::MAX;
 /// A date before every real one.
 const ALWAYS: i32 = i32::MIN;
 
-fn day(date: NaiveDate) -> i32 {
-    date.num_days_from_ce()
+fn day(date: Day) -> i32 {
+    crate::days_from_ce_i32(date)
 }
 
-fn day_or(date: Option<NaiveDate>, missing: i32) -> i32 {
+fn day_or(date: Option<Day>, missing: i32) -> i32 {
     date.map_or(missing, day)
 }
 
@@ -713,7 +713,7 @@ impl RiskSetSweep {
     }
 
     /// Move to `date`, which is not before the previous one.
-    pub(super) fn advance(&mut self, date: NaiveDate) {
+    pub(super) fn advance(&mut self, date: Day) {
         let today = day(date);
         debug_assert!(today >= self.today, "case dates are in order");
         self.today = today;
@@ -1037,7 +1037,6 @@ mod tests {
         AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchOutcome, MatchRatio,
         RoleTransitionRecord,
     };
-    use chrono::Days;
     use epistat_core::Seed;
     use std::collections::{HashMap, HashSet};
 
@@ -1049,7 +1048,7 @@ mod tests {
 
     impl<F> crate::constraints::Constraint<Member> for ResidentBy<F>
     where
-        F: Fn(&Member, NaiveDate) -> bool + Send + Sync,
+        F: Fn(&Member, Day) -> bool + Send + Sync,
     {
         fn reason(&self) -> &'static str {
             "control_non_resident_at_index_date"
@@ -1092,8 +1091,8 @@ mod tests {
         }
     }
 
-    fn origin() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date")
+    fn origin() -> Day {
+        Day::from_civil(2000, 1, 1).expect("valid date")
     }
 
     /// A cohort with many ties: birth dates on few days, case dates on few
@@ -1103,7 +1102,7 @@ mod tests {
         let mut rng = Lcg(seed);
         (0..n)
             .map(|i| {
-                let birth = origin() + Days::new(rng.next(birth_days));
+                let birth = crate::test_utils::days_after(origin(), rng.next(birth_days));
                 let id = format!("{:x}-{i}", rng.next(1 << 20));
                 let mut base = BaseRecord::new(id, birth);
                 if !rng.chance(5) {
@@ -1114,7 +1113,8 @@ mod tests {
                     base.strata
                         .insert("region".into(), format!("r{}", rng.next(4)));
                 }
-                let around = |rng: &mut Lcg| birth + Days::new(rng.next(60) * 30);
+                let around =
+                    |rng: &mut Lcg| crate::test_utils::days_after(birth, rng.next(60) * 30);
                 if rng.chance(20) {
                     base.entry_date = Some(around(&mut rng));
                 }
@@ -1141,7 +1141,7 @@ mod tests {
         rounds: bool,
     }
 
-    fn emigration(record: &Member) -> Option<NaiveDate> {
+    fn emigration(record: &Member) -> Option<Day> {
         record.record.emigration_date
     }
 
@@ -1177,7 +1177,7 @@ mod tests {
             _ => job
                 .with_alive_check()
                 .with_constraint(crate::constraints::MustBeAlive::at_index_date(
-                    emigration as fn(&Member) -> Option<NaiveDate>,
+                    emigration as fn(&Member) -> Option<Day>,
                 ))
                 .run()
                 .expect("a valid job"),
@@ -1252,13 +1252,13 @@ mod tests {
     /// is at risk under the default rule, until a date of its own when it has
     /// one, and never when it is banned. With `declare` it gives its spans.
     struct Spanned<'a> {
-        until: &'a HashMap<String, NaiveDate>,
+        until: &'a HashMap<String, Day>,
         banned: &'a HashSet<String>,
         declare: bool,
     }
 
     impl RiskSetPolicy<Member> for Spanned<'_> {
-        fn is_control_at_risk(&self, case: &Member, control: &Member, date: NaiveDate) -> bool {
+        fn is_control_at_risk(&self, case: &Member, control: &Member, date: Day) -> bool {
             !self.banned.contains(control.id())
                 && self
                     .until
@@ -1284,7 +1284,7 @@ mod tests {
     /// with gaps for some, none for others and an empty list for a few, and a
     /// numeric field that some records lack.
     struct Shape {
-        until: HashMap<String, NaiveDate>,
+        until: HashMap<String, Day>,
         banned: HashSet<String>,
         spells: HashMap<String, Vec<ResidenceSpell>>,
     }
@@ -1299,7 +1299,7 @@ mod tests {
         for person in people.iter_mut() {
             let birth = person.record.birth_date;
             let id = person.record.id.clone();
-            let around = |rng: &mut Lcg| birth + Days::new(rng.next(60) * 30);
+            let around = |rng: &mut Lcg| crate::test_utils::days_after(birth, rng.next(60) * 30);
             if rng.chance(15) {
                 shape.until.insert(id.clone(), around(&mut rng));
             }
@@ -1312,7 +1312,7 @@ mod tests {
                 }
                 1..=3 => {
                     let out = around(&mut rng);
-                    let back = out + Days::new(rng.next(20) * 30);
+                    let back = crate::test_utils::days_after(out, rng.next(20) * 30);
                     let mut periods = vec![
                         ResidenceSpell {
                             from: None,
@@ -1371,7 +1371,7 @@ mod tests {
             .with_replacement(replace)
             .with_exact_matches(["sex"]);
         let spells = |record: &Member| shape.spells.get(record.id()).map(Vec::as_slice);
-        let resident = |record: &Member, date: NaiveDate| {
+        let resident = |record: &Member, date: Day| {
             spells(record).is_none_or(|periods| periods.iter().any(|p| p.contains(date)))
         };
         let policy = Spanned {
@@ -1516,12 +1516,7 @@ mod tests {
     fn a_span_holding_the_case_date_scans() {
         struct Entered;
         impl RiskSetPolicy<Member> for Entered {
-            fn is_control_at_risk(
-                &self,
-                _case: &Member,
-                control: &Member,
-                date: NaiveDate,
-            ) -> bool {
+            fn is_control_at_risk(&self, _case: &Member, control: &Member, date: Day) -> bool {
                 control.entry_date().is_none_or(|entry| entry <= date)
             }
             fn control_at_risk_span(&self, control: &Member) -> Option<AtRiskSpan> {

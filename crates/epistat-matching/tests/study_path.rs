@@ -27,7 +27,7 @@ use epistat_matching::{
 };
 use std::collections::{HashMap, HashSet};
 
-use chrono::{Datelike, Days, NaiveDate};
+use epistat_core::Day;
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
 use epistat_matching::delegate_matching_record;
 use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
@@ -43,15 +43,15 @@ use std::num::NonZeroU32;
 
 struct CohortRow {
     person_id: String,
-    birth_date: NaiveDate,
+    birth_date: Day,
     sex: String,
     municipality: String,
     region: String,
-    first_scd_date: Option<NaiveDate>,
-    death_date: Option<NaiveDate>,
-    emigration_date: Option<NaiveDate>,
+    first_scd_date: Option<Day>,
+    death_date: Option<Day>,
+    emigration_date: Option<Day>,
     exposed: bool,
-    comparator_eligible_until: Option<NaiveDate>,
+    comparator_eligible_until: Option<Day>,
     numerics: Vec<(String, f64)>,
 }
 
@@ -84,7 +84,7 @@ struct MatchOutput {
 struct Person {
     base: BaseRecord,
     unexposed: bool,
-    eligible_until: Option<NaiveDate>,
+    eligible_until: Option<Day>,
 }
 
 type Member = RoleTransitionRecord<Person>;
@@ -105,12 +105,7 @@ impl RiskSetPolicy<Member> for PassPolicy<'_> {
             && DefaultRiskSetPolicy.is_case_eligible(row, age_limit_years)
     }
 
-    fn is_control_at_risk(
-        &self,
-        case: &Member,
-        control: &Member,
-        case_event_date: NaiveDate,
-    ) -> bool {
+    fn is_control_at_risk(&self, case: &Member, control: &Member, case_event_date: Day) -> bool {
         !self.used_control_ids.contains(control.id())
             && control
                 .eligible_until
@@ -303,8 +298,8 @@ fn run_door(
     pass_seeds: PassSeeds,
 ) -> MatchOutput {
     let ids: Vec<&str> = rows.iter().map(|r| r.person_id.as_str()).collect();
-    let birth: Vec<NaiveDate> = rows.iter().map(|r| r.birth_date).collect();
-    let dates = |f: fn(&CohortRow) -> Option<NaiveDate>| rows.iter().map(f).collect::<Vec<_>>();
+    let birth: Vec<Day> = rows.iter().map(|r| r.birth_date).collect();
+    let dates = |f: fn(&CohortRow) -> Option<Day>| rows.iter().map(f).collect::<Vec<_>>();
     let index = dates(|r| r.first_scd_date);
     let death = dates(|r| r.death_date);
     let emigration = dates(|r| r.emigration_date);
@@ -314,11 +309,11 @@ fn run_door(
     let sex = text(|r| &r.sex);
     let municipality = text(|r| &r.municipality);
     let region = text(|r| &r.region);
-    let mut builder = RiskSetCohort::builder(&ids, DateCol::dates(&birth))
-        .index_date(DateCol::dates(&index))
+    let mut builder = RiskSetCohort::builder(&ids, DateCol::days(&birth))
+        .index_date(DateCol::days(&index))
         .can_be_case(&exposed)
-        .comparator_until(DateCol::dates(&until))
-        .death_date(DateCol::dates(&death))
+        .comparator_until(DateCol::days(&until))
+        .death_date(DateCol::days(&death))
         .categorical("sex", &sex)
         .categorical("municipality", &municipality)
         .categorical("region", &region);
@@ -341,7 +336,7 @@ fn run_door(
     for (name, values) in &numerics {
         builder = builder.numeric(name, values);
     }
-    let unix = |date: NaiveDate| i64::from(date.num_days_from_ce() - 719_163);
+    let unix = Day::unix_days;
     let mut spell_person = Vec::new();
     let mut spell_from = Vec::new();
     let mut spell_to = Vec::new();
@@ -363,7 +358,7 @@ fn run_door(
             DateCol::unix_days(&spell_to),
             SpellEnd::Exclusive,
         ),
-        None => Residence::until_emigration(DateCol::dates(&emigration)),
+        None => Residence::until_emigration(DateCol::days(&emigration)),
     });
     let cohort = builder.build().expect("a valid cohort");
 
@@ -425,9 +420,11 @@ fn run_door(
 /// spells with a gap for some.
 fn cohort(n: usize, seed: u64) -> (Vec<CohortRow>, HashMap<String, Vec<ResidenceSpell>>) {
     let mut stream = SplitMix64::new(seed);
-    let base = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid");
-    let after =
-        |date: NaiveDate, days: u64| date.checked_add_days(Days::new(days)).expect("in range");
+    let base = Day::from_civil(2000, 1, 1).expect("valid");
+    let after = |date: Day, days: u64| {
+        date.checked_add_days(i64::try_from(days).expect("a day count"))
+            .expect("in range")
+    };
     let mut spells = HashMap::new();
     let rows = (0..n)
         .map(|i| {

@@ -5,7 +5,7 @@
 //! `epistat_testkit::BadInput` that apply to it; a column that keeps NaN as a
 //! value, as a numeric field does, is spoiled only in its length.
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::{Panel, Seed};
 use epistat_matching::constraints::{DateWindow, caliper_on_field};
 use epistat_matching::{
@@ -14,8 +14,8 @@ use epistat_matching::{
 };
 use epistat_testkit::{BadInput, assert_input_error_code, assert_rejects_bad_input_with_codes};
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("a valid date")
+fn date(y: i64, m: i64, d: i64) -> Day {
+    Day::from_civil(y, m, d).expect("a valid date")
 }
 
 const ROWS: usize = 5;
@@ -104,7 +104,7 @@ fn a_cohort_refuses_a_name_used_twice() {
 fn transition_cohort() -> Vec<RoleTransitionRecord> {
     (0..5_u32)
         .map(|i| {
-            let record = BaseRecord::new(format!("p{i}"), date(2010, 1, 1 + i))
+            let record = BaseRecord::new(format!("p{i}"), date(2010, 1, 1 + i64::from(i)))
                 .with_numeric("x", f64::from(i));
             RoleTransitionRecord::from_record(record, (i == 0).then(|| date(2012, 1, 1)))
         })

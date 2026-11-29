@@ -7,7 +7,7 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::UnitRole;
@@ -20,7 +20,7 @@ use epistat_matching::{BaseRecord, MatchJob};
 
 #[test]
 fn pairs_from_the_engine_give_the_bounds_of_their_differences() {
-    let birth = NaiveDate::from_ymd_opt(1990, 6, 1).expect("valid date");
+    let birth = Day::from_civil(1990, 6, 1).expect("valid date");
     let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
     let (mut ids, mut treated, mut outcome) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..120_u32 {

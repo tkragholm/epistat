@@ -51,7 +51,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
@@ -139,7 +139,7 @@ fn reference() -> Reference {
 }
 
 fn records(scenario: &Scenario, focal_value: u8) -> (Vec<usize>, Vec<BaseRecord>, Vec<BaseRecord>) {
-    let birth_date = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let birth_date = Day::from_civil(2000, 1, 1).expect("valid date");
     let mut focal_idx = Vec::new();
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();

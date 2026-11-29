@@ -50,7 +50,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::constraints::caliper_on_field;
@@ -143,8 +143,8 @@ fn reference() -> Reference {
     load_reference("matchit_nearest.json")
 }
 
-fn birth() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date")
+fn birth() -> Day {
+    Day::from_civil(2000, 1, 1).expect("valid date")
 }
 
 /// Anchors and candidates in row order, with the rows of the anchors.

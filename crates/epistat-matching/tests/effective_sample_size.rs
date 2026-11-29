@@ -6,6 +6,7 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::{Classify, ErrorKind};
 use epistat_matching::{
@@ -14,8 +15,8 @@ use epistat_matching::{
 use epistat_stats::weighted::effective_sample_size;
 use std::collections::HashMap;
 
-fn day() -> chrono::NaiveDate {
-    chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()
+fn day() -> Day {
+    Day::from_civil(2000, 1, 1).unwrap()
 }
 
 fn rec(id: &str, x: f64) -> BalanceRecord {

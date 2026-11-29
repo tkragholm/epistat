@@ -1234,7 +1234,7 @@ mod tests {
         Vec<crate::types::BaseRecord>,
         HashMap<String, Vec<f64>>,
     ) {
-        let date = chrono::NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid test date");
+        let date = epistat_core::Day::from_civil(2010, 1, 1).expect("valid test date");
         let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
         let mut points = HashMap::new();
         for (group, case_count, control_count) in groups {

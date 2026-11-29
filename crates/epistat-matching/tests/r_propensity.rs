@@ -23,7 +23,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::Error;
 use epistat_matching::{
     BalanceRecord, CommonSupport, CovariateValue, LogisticRegressionConfig,
@@ -116,7 +116,7 @@ struct Options<'a> {
 }
 
 fn fit_ours(fit: &RFit, options: &Options<'_>) -> PropensityDistancePreparation {
-    let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (idx, label) in fit.treat.iter().enumerate() {
@@ -343,7 +343,7 @@ fn invalid_sampling_weights_are_errors() {
     for bad in [f64::NAN, -1.0, f64::INFINITY] {
         let mut weights = fit.weights.clone();
         weights[7] = bad;
-        let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+        let birth = Day::from_civil(2010, 1, 1).expect("valid date");
         let record = |idx: usize| {
             let mut record = BalanceRecord::new(id(idx), birth);
             for (name, column) in fit.covariate_names.iter().zip(&fit.covariates) {

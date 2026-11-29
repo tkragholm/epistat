@@ -1,4 +1,3 @@
-use chrono::Duration;
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use epistat_matching::{
     BaseRecord, DateDistance, DistanceMetric, IdMapMahalanobisDistance,
@@ -13,7 +12,9 @@ fn synthetic_records(count: usize) -> Vec<BaseRecord> {
         .map(|idx| {
             let id = format!("r{idx}");
             let day_offset = i64::try_from(idx % 12_000).expect("modulo keeps offset in i64 range");
-            let date = base_date + Duration::days(day_offset);
+            let date = base_date
+                .checked_add_days(day_offset)
+                .expect("a day in range");
             BaseRecord::new(id, date)
         })
         .collect()

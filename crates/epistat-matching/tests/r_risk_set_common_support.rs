@@ -15,7 +15,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::{Days, NaiveDate};
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::{
@@ -48,15 +48,17 @@ fn reference() -> Reference {
     load_reference("ccwc_support_ranges.json")
 }
 
-fn day(days: i64) -> NaiveDate {
-    NaiveDate::from_ymd_opt(1970, 1, 1)
+fn day(days: i64) -> Day {
+    Day::from_civil(1970, 1, 1)
         .expect("valid date")
-        .checked_add_days(Days::new(u64::try_from(days).expect("after 1970")))
+        .checked_add_days(
+            i64::try_from(u64::try_from(days).expect("after 1970")).expect("a day count"),
+        )
         .expect("in range")
 }
 
-fn birth() -> NaiveDate {
-    NaiveDate::from_ymd_opt(1960, 1, 1).expect("valid date")
+fn birth() -> Day {
+    Day::from_civil(1960, 1, 1).expect("valid date")
 }
 
 fn person(id: &str, entry: Option<i64>, event: Option<i64>) -> Rec {
@@ -245,7 +247,7 @@ fn trimmed_cases_agree_with_ranges_over_the_ccwc_risk_sets() {
 struct SameRule;
 
 impl RiskSetPolicy<Rec> for SameRule {
-    fn is_control_at_risk(&self, case: &Rec, control: &Rec, date: NaiveDate) -> bool {
+    fn is_control_at_risk(&self, case: &Rec, control: &Rec, date: Day) -> bool {
         DefaultRiskSetPolicy.is_control_at_risk(case, control, date)
     }
 }

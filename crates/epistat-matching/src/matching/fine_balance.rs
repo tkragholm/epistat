@@ -2198,7 +2198,7 @@ mod tests {
     use super::*;
     use crate::{BaseRecord, Error, MatchingRecord};
     use crate::{DistanceCaliper, DistanceConfig, MatchingCriteria};
-    use chrono::NaiveDate;
+    use epistat_core::Day;
     use rapidhash::RapidHashMap;
 
     thread_local! {
@@ -2236,7 +2236,7 @@ mod tests {
     /// fine category. The scores are multiples of `1 / grid`, so that many
     /// distances are exactly equal.
     fn case(rng: &mut Lcg, anchors: usize, candidates: usize, strata: usize, grid: usize) -> Case {
-        let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("date");
+        let birth = Day::from_civil(2000, 1, 1).expect("date");
         let mut scores: RapidHashMap<String, f64> = RapidHashMap::default();
         let mut make = |id: String, rng: &mut Lcg, tilt: usize| {
             let coarse = rng.below(2 + tilt);
@@ -2314,7 +2314,7 @@ mod tests {
 
     #[test]
     fn level_data_by_ranks_equals_the_keys_of_strings() {
-        let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("date");
+        let birth = Day::from_civil(2000, 1, 1).expect("date");
         let mut rng = Lcg(7);
         for round in 0..40 {
             let units = 1 + rng.below(60);

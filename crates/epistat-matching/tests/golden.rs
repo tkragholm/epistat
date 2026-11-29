@@ -10,10 +10,10 @@
 
 mod common;
 
-use chrono::NaiveDate;
 use common::{
     Level, Person, Rec, cohort, door_cohort, door_pairs, records, two_pass, two_pass_options,
 };
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
@@ -347,7 +347,7 @@ fn standard_inputs(seed: u64) -> (Vec<BaseRecord>, Vec<BaseRecord>) {
     // Candidate ids that also appear as anchor ids exercise the self-match rule.
     for a in anchors.iter().take(20) {
         let mut twin = a.clone();
-        twin.birth_date += chrono::TimeDelta::days(1);
+        twin.birth_date = twin.birth_date.checked_add_days(1).expect("a day in range");
         candidates.push(twin);
     }
     (anchors, candidates)
@@ -415,7 +415,7 @@ fn hash_is_sensitive_to_order() {
     let before = outcome_hash(&p1);
     p1.pairs.swap(0, 1);
     assert_ne!(before, outcome_hash(&p1));
-    let _: HashMap<u8, NaiveDate> = HashMap::new();
+    let _: HashMap<u8, Day> = HashMap::new();
 }
 
 const E_TP_PASS1: (u64, u64) = (0x15e2a97a8d69ee7e, 0xdd3cae180802aa97);

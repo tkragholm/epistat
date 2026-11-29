@@ -691,9 +691,8 @@ pub(crate) enum ScalarLookup<'a> {
 impl ScalarLookup<'_> {
     /// The record's number, or `None` when it has none or it is not finite.
     pub(crate) fn value<R: MatchingRecord>(self, record: &R) -> Option<f64> {
-        use chrono::Datelike;
         match self {
-            Self::BirthDate => Some(f64::from(record.birth_date().num_days_from_ce())),
+            Self::BirthDate => Some(crate::days_from_ce(record.birth_date())),
             Self::Scores(scores) => scores
                 .get(record.id())
                 .copied()
@@ -710,13 +709,12 @@ impl<'a> ScalarLookup<'a> {
         first: &[R],
         second: &[R],
     ) -> (std::borrow::Cow<'a, [f64]>, std::borrow::Cow<'a, [f64]>) {
-        use chrono::Datelike;
         match self {
             Self::BirthDate => {
                 let days = |units: &[R]| {
                     units
                         .iter()
-                        .map(|record| f64::from(record.birth_date().num_days_from_ce()))
+                        .map(|record| crate::days_from_ce(record.birth_date()))
                         .collect::<Vec<f64>>()
                 };
                 (
@@ -1356,7 +1354,7 @@ impl<R: MatchingRecord> DistanceMetric<R> for DateDistance {
     }
 
     fn distance(&self, anchor: &R, candidate: &R) -> Option<f64> {
-        let diff_days = (candidate.birth_date() - anchor.birth_date()).num_days();
+        let diff_days = candidate.birth_date() - anchor.birth_date();
         let abs_days = diff_days.unsigned_abs();
         let capped = u32::try_from(abs_days).unwrap_or(u32::MAX);
         Some(f64::from(capped))
@@ -1450,7 +1448,7 @@ mod tests {
     use super::*;
     use crate::date;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
 
     #[derive(Clone)]
     struct DemoRecord {
@@ -1459,7 +1457,7 @@ mod tests {
     }
 
     impl DemoRecord {
-        fn new(id: &str, birth_date: NaiveDate, numeric: Vec<f64>) -> Self {
+        fn new(id: &str, birth_date: Day, numeric: Vec<f64>) -> Self {
             Self {
                 base: BaseRecord::new(id, birth_date),
                 numeric,

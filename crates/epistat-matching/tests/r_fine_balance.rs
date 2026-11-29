@@ -30,7 +30,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_matching::Error;
 use epistat_matching::{
     BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome, match_fine_balance,
@@ -90,7 +90,7 @@ struct Run {
 }
 
 fn record(id: String, units: &Units, i: usize) -> BaseRecord {
-    let mut record = BaseRecord::new(id, NaiveDate::from_ymd_opt(2000, 1, 1).expect("date"));
+    let mut record = BaseRecord::new(id, Day::from_civil(2000, 1, 1).expect("date"));
     for (key, values) in [("a", &units.a), ("b", &units.b), ("s", &units.s)] {
         record.strata.insert(key.to_string(), values[i].clone());
     }

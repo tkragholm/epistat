@@ -27,7 +27,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::{Days, NaiveDate};
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::{
@@ -92,10 +92,12 @@ fn reference() -> Reference {
 
 type Rec = RoleTransitionRecord<BaseRecord>;
 
-fn day(days: i64) -> NaiveDate {
-    NaiveDate::from_ymd_opt(1970, 1, 1)
+fn day(days: i64) -> Day {
+    Day::from_civil(1970, 1, 1)
         .expect("valid date")
-        .checked_add_days(Days::new(u64::try_from(days).expect("after 1970")))
+        .checked_add_days(
+            i64::try_from(u64::try_from(days).expect("after 1970")).expect("a day count"),
+        )
         .expect("in range")
 }
 
@@ -136,11 +138,11 @@ fn records_with_entry(people: &People) -> Vec<Rec> {
 /// or before the case's index date. Leaving through death, emigration or an
 /// event is handled by the engine's own rules.
 struct EntryPolicy {
-    entry: HashMap<String, NaiveDate>,
+    entry: HashMap<String, Day>,
 }
 
 impl RiskSetPolicy<Rec> for EntryPolicy {
-    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: NaiveDate) -> bool {
+    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: Day) -> bool {
         self.entry[control.id()] <= case_event_date
             && DefaultRiskSetPolicy.is_control_at_risk(case, control, case_event_date)
     }
@@ -151,25 +153,28 @@ impl RiskSetPolicy<Rec> for EntryPolicy {
 /// alive and resident checks are calendar checks, so this policy carries every
 /// condition.
 struct AgePolicy {
-    entry: HashMap<String, NaiveDate>,
-    risk_end: HashMap<String, NaiveDate>,
+    entry: HashMap<String, Day>,
+    risk_end: HashMap<String, Day>,
 }
 
 impl RiskSetPolicy<Rec> for AgePolicy {
-    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: NaiveDate) -> bool {
+    fn is_control_at_risk(&self, case: &Rec, control: &Rec, case_event_date: Day) -> bool {
         let age = case_event_date - case.birth_date();
-        let at = control.birth_date() + age;
+        let at = control
+            .birth_date()
+            .checked_add_days(age)
+            .expect("a day in range");
         self.entry[control.id()] <= at && at < self.risk_end[control.id()]
     }
 }
 
-fn entry_map(people: &People) -> HashMap<String, NaiveDate> {
+fn entry_map(people: &People) -> HashMap<String, Day> {
     (0..people.sex.len())
         .map(|i| (id(i + 1), day(people.entry[i])))
         .collect()
 }
 
-fn risk_end_map(people: &People) -> HashMap<String, NaiveDate> {
+fn risk_end_map(people: &People) -> HashMap<String, Day> {
     (0..people.sex.len())
         .map(|i| {
             let end = [

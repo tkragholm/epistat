@@ -21,7 +21,7 @@ pub(crate) use rules::{
 };
 
 use crate::matching::{CachedSlot, MatchingRecord, RoleIndexedRecord, SlotCache};
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_stats::sum::lanes;
 use std::marker::PhantomData;
 
@@ -355,7 +355,7 @@ pub struct DateWindow<R, F> {
 
 impl<R, F> DateWindow<R, F>
 where
-    F: Fn(&R) -> Option<NaiveDate> + Send + Sync,
+    F: Fn(&R) -> Option<Day> + Send + Sync,
 {
     /// Create a date window constraint on a specific field.
     pub const fn on(selector: F, window_days: i64) -> Self {
@@ -372,7 +372,7 @@ where
 
 impl<R: MatchingRecord, F> Constraint<R> for DateWindow<R, F>
 where
-    F: Fn(&R) -> Option<NaiveDate> + Send + Sync,
+    F: Fn(&R) -> Option<Day> + Send + Sync,
 {
     fn reason(&self) -> &'static str {
         self.reason
@@ -400,14 +400,14 @@ where
         let case_date = (self.selector)(case);
         let control_date = (self.selector)(control);
         match (case_date, control_date) {
-            (Some(c), Some(ctrl)) => (c - ctrl).num_days().abs() <= self.window_days,
+            (Some(c), Some(ctrl)) => (c - ctrl).abs() <= self.window_days,
             _ => false,
         }
     }
 }
 
 /// Constraint that ensures the control is alive at the case's index date.
-pub enum MustBeAlive<F = fn(&dyn MatchingRecord) -> Option<NaiveDate>> {
+pub enum MustBeAlive<F = fn(&dyn MatchingRecord) -> Option<Day>> {
     /// Use a custom closure to select the death date.
     Selector(F),
     /// Use the record's own [`MatchingRecord::death_date`] method.
@@ -421,7 +421,7 @@ impl<F> MustBeAlive<F> {
     }
 }
 
-impl<R: MatchingRecord> MustBeAlive<fn(&R) -> Option<NaiveDate>> {
+impl<R: MatchingRecord> MustBeAlive<fn(&R) -> Option<Day>> {
     /// Create a constraint that uses the record's own [`MatchingRecord::death_date`] method.
     #[must_use]
     pub const fn new() -> Self {
@@ -429,7 +429,7 @@ impl<R: MatchingRecord> MustBeAlive<fn(&R) -> Option<NaiveDate>> {
     }
 }
 
-impl<R: MatchingRecord> Default for MustBeAlive<fn(&R) -> Option<NaiveDate>> {
+impl<R: MatchingRecord> Default for MustBeAlive<fn(&R) -> Option<Day>> {
     fn default() -> Self {
         Self::new()
     }
@@ -437,7 +437,7 @@ impl<R: MatchingRecord> Default for MustBeAlive<fn(&R) -> Option<NaiveDate>> {
 
 impl<R: RoleIndexedRecord, F> Constraint<R> for MustBeAlive<F>
 where
-    F: Fn(&R) -> Option<NaiveDate> + Send + Sync,
+    F: Fn(&R) -> Option<Day> + Send + Sync,
 {
     fn reason(&self) -> &'static str {
         "control_not_alive_at_index_date"
@@ -466,9 +466,9 @@ where
 /// A control is refused from its death date on.
 impl<R: RoleIndexedRecord, F> RefusesFromDate<R> for MustBeAlive<F>
 where
-    F: Fn(&R) -> Option<NaiveDate> + Send + Sync,
+    F: Fn(&R) -> Option<Day> + Send + Sync,
 {
-    fn refused_from(&self, control: &R) -> Option<NaiveDate> {
+    fn refused_from(&self, control: &R) -> Option<Day> {
         match self {
             Self::Selector(selector) => selector(control),
             Self::RecordMethod => control.death_date(),
@@ -499,7 +499,7 @@ impl<F> MustBeResident<F> {
 #[expect(deprecated, reason = "the deprecated constraint's own methods")]
 impl<R: RoleIndexedRecord, F> Constraint<R> for MustBeResident<F>
 where
-    F: Fn(&R, NaiveDate) -> bool + Send + Sync,
+    F: Fn(&R, Day) -> bool + Send + Sync,
 {
     fn reason(&self) -> &'static str {
         "control_non_resident_at_index_date"
@@ -523,16 +523,16 @@ where
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResidenceSpell {
     /// The first day of residence, or `None` when it began before every date.
-    pub from: Option<NaiveDate>,
+    pub from: Option<Day>,
     /// The day the residence ends, which is not a day of it, or `None` when it
     /// has not ended.
-    pub to: Option<NaiveDate>,
+    pub to: Option<Day>,
 }
 
 impl ResidenceSpell {
     /// Whether `date` is a day of the period.
     #[must_use]
-    pub fn contains(&self, date: NaiveDate) -> bool {
+    pub fn contains(&self, date: Day) -> bool {
         self.from.is_none_or(|from| from <= date) && self.to.is_none_or(|to| date < to)
     }
 
@@ -559,9 +559,7 @@ impl ResidenceSpell {
         epistat_core::check::csr_offsets("person offsets", &spells.person_offsets, rows)?;
         let date = |column: &str, row: usize, day: i64, shift: i64| {
             day.checked_add(shift)
-                .and_then(|day| i32::try_from(day).ok())
-                .and_then(|day| day.checked_add(crate::UNIX_EPOCH_DAYS_FROM_CE))
-                .and_then(NaiveDate::from_num_days_from_ce_opt)
+                .and_then(Day::from_unix_days)
                 .ok_or_else(|| crate::Error::DateOutOfRange {
                     column: column.to_string(),
                     row,
@@ -704,7 +702,7 @@ impl<'s, R: RoleIndexedRecord, F> RefusesFromDate<R> for MustBeResidentInSpells<
 where
     F: Fn(&R) -> Option<&'s [ResidenceSpell]> + Send + Sync,
 {
-    fn refused_from(&self, control: &R) -> Option<NaiveDate> {
+    fn refused_from(&self, control: &R) -> Option<Day> {
         match &self.source {
             SpellSource::Periods(_) => None,
             SpellSource::Emigration => control.emigration_date(),
@@ -729,12 +727,7 @@ mod tests {
         spells.from = vec![None, Some(10), Some(-1)];
         spells.to = vec![Some(4), None, Some(-1)];
         let periods = ResidenceSpell::from_register(&spells).unwrap();
-        let day = |d: i64| {
-            NaiveDate::from_ymd_opt(1970, 1, 1)
-                .unwrap()
-                .checked_add_signed(chrono::TimeDelta::days(d))
-                .unwrap()
-        };
+        let day = |d: i64| Day::from_unix_days(d).unwrap();
         assert_eq!(
             periods,
             vec![
@@ -917,7 +910,7 @@ mod tests {
         use crate::types::RoleTransitionRecord;
         use std::collections::HashMap;
 
-        let death_dates: HashMap<String, NaiveDate> = [
+        let death_dates: HashMap<String, Day> = [
             ("ctrl_alive".to_string(), date(2025, 1, 1)),
             ("ctrl_dead".to_string(), date(2015, 1, 1)),
         ]
@@ -1007,7 +1000,7 @@ mod tests {
             record("case", date(2010, 1, 1)),
             Some(date(2020, 1, 1)),
         );
-        let control = |emigration: Option<NaiveDate>| {
+        let control = |emigration: Option<Day>| {
             let mut base = record("control", date(2010, 1, 1));
             base.emigration_date = emigration;
             RoleTransitionRecord::from_record(base, None)
@@ -1042,10 +1035,10 @@ mod tests {
 mod named_caliper_tests {
     use super::*;
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("valid date")
+    fn day(y: i64, m: i64, d: i64) -> Day {
+        Day::from_civil(y, m, d).expect("valid date")
     }
 
     fn record(id: &str, value: Option<f64>) -> BaseRecord {

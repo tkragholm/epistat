@@ -36,8 +36,8 @@ use arrow_array::{
     Array, ArrayRef, Date32Array, DictionaryArray, Float64Array, Int32Array, Int64Array,
     LargeStringArray, RecordBatch, StringArray, UInt32Array, UInt64Array,
 };
-use chrono::NaiveDate;
 use common::{Level, Person, Rec, cohort, records};
+use epistat_core::Day;
 use epistat_matching::arrow::{ArrowRecords, column};
 use epistat_matching::{
     AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
@@ -45,15 +45,15 @@ use epistat_matching::{
 };
 use epistat_matching::{Cohort, CovariateRef, CovariateValue, NearestBirthDateSelection};
 
-fn epoch() -> NaiveDate {
-    NaiveDate::from_ymd_opt(1970, 1, 1).unwrap()
+fn epoch() -> Day {
+    Day::from_civil(1970, 1, 1).unwrap()
 }
 
-fn d32(date: NaiveDate) -> i32 {
-    i32::try_from((date - epoch()).num_days()).unwrap()
+fn d32(date: Day) -> i32 {
+    i32::try_from(date - epoch()).unwrap()
 }
 
-fn dates(values: impl Iterator<Item = Option<NaiveDate>>) -> ArrayRef {
+fn dates(values: impl Iterator<Item = Option<Day>>) -> ArrayRef {
     Arc::new(Date32Array::from(
         values.map(|d| d.map(d32)).collect::<Vec<_>>(),
     ))
@@ -153,8 +153,8 @@ fn risk_set_records_equal_the_direct_records() {
 
 #[test]
 fn base_records_carry_every_field() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
-    let before_epoch = NaiveDate::from_ymd_opt(1960, 2, 29).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
+    let before_epoch = Day::from_civil(1960, 2, 29).unwrap();
     let id = strings([Some("a"), Some("b")].into_iter());
     let born = dates([Some(birth), Some(before_epoch)].into_iter());
     let key = strings([Some("k"), None].into_iter());
@@ -188,7 +188,7 @@ fn base_records_carry_every_field() {
 
 #[test]
 fn balance_records_equal_the_builder() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
     let id = strings([Some("a"), Some("b"), Some("c")].into_iter());
     let born = dates(std::iter::repeat_n(Some(birth), 3));
     let age = Float64Array::from(vec![Some(3.5), None, Some(f64::NAN)]);
@@ -264,8 +264,8 @@ fn rows_equal_records(cohort: &Cohort, records: &[BalanceRecord], names: &[&str]
 
 #[test]
 fn a_cohort_holds_the_balance_records() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
-    let before_epoch = NaiveDate::from_ymd_opt(1960, 2, 29).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
+    let before_epoch = Day::from_civil(1960, 2, 29).unwrap();
     let id = Int64Array::from(vec![7, 8, 9]);
     let born = dates([Some(birth), Some(before_epoch), Some(birth)].into_iter());
     let key = strings([Some("k"), None, Some("k")].into_iter());
@@ -357,7 +357,7 @@ fn a_match_on_cohort_rows_is_bit_identical() {
 
 #[test]
 fn id_and_string_types() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
     let born = dates(std::iter::repeat_n(Some(birth), 3));
     let ids: Vec<ArrayRef> = vec![
         Arc::new(StringArray::from(vec!["7", "8", "9"])),
@@ -392,7 +392,7 @@ fn id_and_string_types() {
 
 #[test]
 fn sliced_arrays_read_the_rows_they_show() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
     let id = StringArray::from(vec!["a", "b", "c", "d"]);
     let born = dates(std::iter::repeat_n(Some(birth), 4));
     let got = ArrowRecords::new(&id.slice(1, 2), &*born.slice(1, 2))
@@ -411,7 +411,7 @@ fn failure(result: Result<impl Sized, Error>) -> Error {
 
 #[test]
 fn nulls_and_types_are_errors_that_name_the_column() {
-    let birth = NaiveDate::from_ymd_opt(2001, 5, 6).unwrap();
+    let birth = Day::from_civil(2001, 5, 6).unwrap();
     let id = StringArray::from(vec![Some("a"), Some("b")]);
     let born = dates(std::iter::repeat_n(Some(birth), 2));
 
@@ -495,15 +495,10 @@ fn nulls_and_types_are_errors_that_name_the_column() {
     );
     assert!(matches!(&error, Error::WrongType { column, .. } if column == "event_date"));
 
+    // Every Date32 value is a day, however far from 1970.
     let far = Date32Array::from(vec![i32::MAX, 0]);
-    let error = failure(ArrowRecords::new(&id, &far).base_records());
-    assert_eq!(
-        error,
-        Error::DateOutOfRange {
-            column: "birth_date".into(),
-            row: 0
-        }
-    );
+    let got = ArrowRecords::new(&id, &far).base_records().unwrap();
+    assert_eq!(got[0].birth_date, Day::from_unix_days_i32(i32::MAX));
 }
 
 #[test]

@@ -10,7 +10,7 @@
 use epistat_core::Seed;
 use std::collections::HashMap;
 
-use chrono::{Datelike, NaiveDate};
+use epistat_core::Day;
 use rapidhash::RapidHashMap;
 
 use super::{ControlReuse, Options, PassSeeds};
@@ -42,11 +42,11 @@ struct PassPolicy<'p> {
     matched: &'p [bool],
     /// Rows drawn as controls in an earlier pass, under `ControlReuse::Once`.
     drawn: &'p [bool],
-    comparator_until: Option<&'p [Option<NaiveDate>]>,
+    comparator_until: Option<&'p [Option<Day>]>,
 }
 
 impl PassPolicy<'_> {
-    fn until(&self, row: usize) -> Option<NaiveDate> {
+    fn until(&self, row: usize) -> Option<Day> {
         self.comparator_until.and_then(|until| until[row])
     }
 }
@@ -59,12 +59,7 @@ impl<'c> RiskSetPolicy<Rec<'c>> for PassPolicy<'_> {
             && DefaultRiskSetPolicy.is_case_eligible(row, age_limit_years)
     }
 
-    fn is_control_at_risk(
-        &self,
-        case: &Rec<'c>,
-        control: &Rec<'c>,
-        case_event_date: NaiveDate,
-    ) -> bool {
+    fn is_control_at_risk(&self, case: &Rec<'c>, control: &Rec<'c>, case_event_date: Day) -> bool {
         let index = control.record.index();
         !self.drawn[index]
             && self
@@ -83,13 +78,8 @@ impl<'c> RiskSetPolicy<Rec<'c>> for PassPolicy<'_> {
     }
 }
 
-fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<NaiveDate> {
+fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<Day> {
     record.death_date()
-}
-
-/// The days of a date since 1970-01-01.
-fn unix_days(date: NaiveDate) -> i64 {
-    i64::from(date.num_days_from_ce() - crate::UNIX_EPOCH_DAYS_FROM_CE)
 }
 
 /// The options read against the cohort: the columns they name checked, and
@@ -415,14 +405,14 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         .map(|&(case, _, _)| {
             records[case as usize]
                 .transition_date
-                .map(unix_days)
+                .map(Day::unix_days)
                 .expect("a case has an index date")
         })
         .collect();
     let case_day = records
         .iter()
         .zip(&cases)
-        .map(|(record, &case)| record.transition_date.filter(|_| case).map(unix_days))
+        .map(|(record, &case)| record.transition_date.filter(|_| case).map(Day::unix_days))
         .collect();
     let order = cohort.id_order();
     let rank = (0..n).map(|row| order.rank(row)).collect();

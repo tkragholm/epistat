@@ -18,7 +18,7 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::{
     BalanceRecord, BalanceReportOptions, BalanceSummary, BalanceWeights, Cohort, CohortRow,
@@ -40,8 +40,8 @@ fn hash(summary: &BalanceSummary) -> u64 {
         .finish()
 }
 
-fn date() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2001, 2, 3).expect("a date")
+fn date() -> Day {
+    Day::from_civil(2001, 2, 3).expect("a date")
 }
 
 /// Every seventh unit a case, the next unit its paired control with weight

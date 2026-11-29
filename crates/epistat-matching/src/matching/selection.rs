@@ -165,12 +165,10 @@ impl<R: MatchingRecord> SelectionStrategy<R> for NearestBirthDateSelection {
             .iter()
             .enumerate()
             .min_by(|(left_pos, left_idx), (right_pos, right_idx)| {
-                let left_distance = (controls[**left_idx].birth_date() - case.birth_date())
-                    .num_days()
-                    .unsigned_abs();
-                let right_distance = (controls[**right_idx].birth_date() - case.birth_date())
-                    .num_days()
-                    .unsigned_abs();
+                let left_distance =
+                    (controls[**left_idx].birth_date() - case.birth_date()).unsigned_abs();
+                let right_distance =
+                    (controls[**right_idx].birth_date() - case.birth_date()).unsigned_abs();
 
                 left_distance
                     .cmp(&right_distance)

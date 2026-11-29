@@ -1565,11 +1565,10 @@ pub fn refused_outcome(case_count: usize, reason: impl Into<ExclusionReason>) ->
 mod strata_group_order_tests {
     use super::{TrimmedIndexConfig, group_anchors_by_strata};
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
 
     fn anchor(id: &str, site: &str) -> BaseRecord {
-        let mut record =
-            BaseRecord::new(id, NaiveDate::from_ymd_opt(2005, 1, 1).expect("valid date"));
+        let mut record = BaseRecord::new(id, Day::from_civil(2005, 1, 1).expect("valid date"));
         record.strata.insert("site".to_string(), site.to_string());
         record
     }
@@ -1607,11 +1606,11 @@ mod strata_group_order_tests {
 mod id_order_tests {
     use super::{digit_key, digit_key_by_digits, id_keys, id_prefix, intern_unique, sort_by_id};
     use crate::types::BaseRecord;
-    use chrono::NaiveDate;
+    use epistat_core::Day;
     use rapidhash::RapidHashMap;
 
     fn records(ids: &[&str]) -> Vec<BaseRecord> {
-        let date = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
+        let date = Day::from_civil(2010, 1, 1).expect("valid date");
         ids.iter().map(|id| BaseRecord::new(*id, date)).collect()
     }
 
@@ -1735,7 +1734,7 @@ mod pool_scan_tests {
     use super::*;
     use crate::matching::{DateDistance, RandomSelection};
     use crate::types::{BaseRecord, RoleTransitionRecord};
-    use chrono::{Days, NaiveDate};
+    use epistat_core::Day;
     use epistat_core::Seed;
     use std::collections::BTreeMap;
 
@@ -1753,8 +1752,8 @@ mod pool_scan_tests {
         }
     }
 
-    fn origin() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date")
+    fn origin() -> Day {
+        Day::from_civil(2000, 1, 1).expect("valid date")
     }
 
     /// A cohort with few distinct dates, so that many events and entries tie.
@@ -1769,23 +1768,29 @@ mod pool_scan_tests {
                 } else {
                     format!("person_{:07}", rng.next(10_000_000) * 100_000 + i as u64)
                 };
-                let mut record = BaseRecord::new(&id, origin() + Days::new(rng.next(5)));
+                let mut record =
+                    BaseRecord::new(&id, crate::test_utils::days_after(origin(), rng.next(5)));
                 record
                     .strata
                     .insert("s".to_string(), format!("s{}", rng.next(strata)));
                 if rng.next(4) == 0 {
-                    record.entry_date = Some(origin() + Days::new(rng.next(20) * 5));
+                    record.entry_date =
+                        Some(crate::test_utils::days_after(origin(), rng.next(20) * 5));
                 }
                 if rng.next(5) == 0 {
-                    record.death_date = Some(origin() + Days::new(50 + rng.next(30) * 5));
+                    record.death_date = Some(crate::test_utils::days_after(
+                        origin(),
+                        50 + rng.next(30) * 5,
+                    ));
                 }
-                let event = (rng.next(8) == 0).then(|| origin() + Days::new(20 + rng.next(30) * 5));
+                let event = (rng.next(8) == 0)
+                    .then(|| crate::test_utils::days_after(origin(), 20 + rng.next(30) * 5));
                 RoleTransitionRecord::from_record(record, event)
             })
             .collect()
     }
 
-    fn at_risk(control: &Member, event: NaiveDate) -> bool {
+    fn at_risk(control: &Member, event: Day) -> bool {
         control.record.entry_date.is_none_or(|entry| entry <= event)
             && control.transition_date.is_none_or(|date| date > event)
             && control.record.death_date.is_none_or(|death| death > event)

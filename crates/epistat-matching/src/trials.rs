@@ -85,7 +85,7 @@ use crate::matching::{CovariateRecord, MatchJob, MatchingRecord, RandomSelection
 use crate::role_transition::IdOrder;
 use crate::types::{CovariateRef, CovariateValue};
 use crate::types::{MatchOutcome, RoleTransitionRecord};
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::{Extensible, Seed};
 use epistat_core::{InputError, Panel, check};
 use rapidhash::RapidHashMap;
@@ -104,7 +104,7 @@ pub(crate) struct TrialPeriod {
     /// same date for the same period, the dates increase with the period, and
     /// a trial that starts at the period has this date as the index date of its
     /// sets. The expansion does not read it.
-    pub(crate) date: NaiveDate,
+    pub(crate) date: Day,
     /// Whether the person is eligible for a trial that starts at the period.
     pub(crate) eligible: bool,
     /// Whether the person is treated in the period, or `None` when it is not
@@ -163,7 +163,7 @@ pub struct TrialPanelBuilder<'a, R> {
     eligible: &'a [bool],
     treatment: &'a [Option<bool>],
     event: &'a [bool],
-    dates: Option<&'a [NaiveDate]>,
+    dates: Option<&'a [Day]>,
 }
 
 impl<'a, R: MatchingRecord> TrialPanel<'a, R> {
@@ -227,7 +227,7 @@ impl<'a, R: MatchingRecord> TrialPanel<'a, R> {
 impl<'a, R: MatchingRecord> TrialPanelBuilder<'a, R> {
     /// The date of the first day of each row's period, which [`match_trials`]
     /// needs.
-    pub const fn dates(mut self, dates: &'a [NaiveDate]) -> Self {
+    pub const fn dates(mut self, dates: &'a [Day]) -> Self {
         self.dates = Some(dates);
         self
     }
@@ -264,7 +264,7 @@ impl<'a, R: MatchingRecord> TrialPanelBuilder<'a, R> {
             })?;
             person.periods.push(TrialPeriod {
                 period,
-                date: self.dates.map_or(NaiveDate::MIN, |dates| dates[row]),
+                date: self.dates.map_or(Day::MIN, |dates| dates[row]),
                 eligible: self.eligible[row],
                 treatment: self.treatment[row],
                 event: self.event[row],
@@ -341,13 +341,13 @@ pub struct TrialMember {
     /// trial.
     pub follow_up_start_period: i64,
     /// The first day of that period, in the person's own dates.
-    pub follow_up_start: NaiveDate,
+    pub follow_up_start: Day,
     /// The period at which the person first differs from the treatment of the
     /// period before, after the start. `None` when the person never deviates.
     /// The analysis censors the person at this period.
     pub deviation_period: Option<i64>,
     /// The first day of the period of the deviation.
-    pub deviation_date: Option<NaiveDate>,
+    pub deviation_date: Option<Day>,
     /// The last period of the follow-up. With censoring at the deviation it is
     /// the period before the deviation.
     pub last_period: i64,
@@ -363,7 +363,7 @@ pub struct TrialResult {
     /// [`PeriodDates::PerPerson`] each set has its initiator's date (the
     /// initiator's [`TrialMember::follow_up_start`]), and this is the earliest
     /// of them.
-    pub index_date: NaiveDate,
+    pub index_date: Day,
     /// How many people were in the pool of the trial.
     pub n_eligible: usize,
     /// How many of them initiate treatment.
@@ -398,7 +398,7 @@ struct Enrolment {
 struct Plan {
     /// Trials by start period, each with the date and the enrolments in the
     /// order of the panel.
-    trials: BTreeMap<i64, (NaiveDate, Vec<Enrolment>)>,
+    trials: BTreeMap<i64, (Day, Vec<Enrolment>)>,
     /// The last trial in which each person is assigned treatment.
     last_initiation: Vec<Option<i64>>,
 }
@@ -413,7 +413,7 @@ fn validate<R: MatchingRecord>(
     dates: Option<PeriodDates>,
 ) -> Result<(), Error> {
     let mut seen: HashSet<&str> = HashSet::new();
-    let mut by_period: BTreeMap<i64, NaiveDate> = BTreeMap::new();
+    let mut by_period: BTreeMap<i64, Day> = BTreeMap::new();
     for person in panel {
         if !seen.insert(person.record.id()) {
             return Err(Error::DuplicateId {
@@ -448,7 +448,7 @@ fn validate<R: MatchingRecord>(
             }
         }
     }
-    let mut previous: Option<NaiveDate> = None;
+    let mut previous: Option<Day> = None;
     for (period, date) in &by_period {
         if previous.is_some_and(|before| *date <= before) {
             return Err(Error::DatesNotIncreasing { period: *period });
@@ -468,7 +468,7 @@ fn deviates(rows: &[TrialPeriod], at: usize) -> bool {
 }
 
 fn plan<R: MatchingRecord>(panel: &[TrialPerson<R>], options: &TrialOptions) -> Plan {
-    let mut trials: BTreeMap<i64, (NaiveDate, Vec<Enrolment>)> = BTreeMap::new();
+    let mut trials: BTreeMap<i64, (Day, Vec<Enrolment>)> = BTreeMap::new();
     let mut last_initiation = vec![None; panel.len()];
     for (person, row) in panel.iter().enumerate() {
         let rows = &row.periods;
@@ -817,7 +817,7 @@ pub struct TrialMatching<'a> {
 /// Under [`PeriodDates::PerPerson`] the initiators of a trial have dates of
 /// their own, and an initiator whose date is after another's would be at risk
 /// as that one's control by the risk-set rule. The view of an initiator then
-/// gives an entry date after every date ([`NaiveDate::MAX`]), so that it is
+/// gives an entry date after every date ([`Day::MAX`]), so that it is
 /// never a control in its own trial, as with shared dates, where every
 /// initiator's date is the date of the trial.
 #[derive(Debug)]
@@ -848,7 +848,7 @@ impl<R: MatchingRecord> MatchingRecord for TrialView<'_, R> {
     fn id(&self) -> &str {
         self.record.id()
     }
-    fn birth_date(&self) -> NaiveDate {
+    fn birth_date(&self) -> Day {
         self.record.birth_date()
     }
     fn strata(&self) -> &HashMap<String, String> {
@@ -875,15 +875,15 @@ impl<R: MatchingRecord> MatchingRecord for TrialView<'_, R> {
     fn unique_key(&self) -> Option<&str> {
         self.record.unique_key()
     }
-    fn death_date(&self) -> Option<NaiveDate> {
+    fn death_date(&self) -> Option<Day> {
         self.record.death_date()
     }
-    fn emigration_date(&self) -> Option<NaiveDate> {
+    fn emigration_date(&self) -> Option<Day> {
         self.record.emigration_date()
     }
-    fn entry_date(&self) -> Option<NaiveDate> {
+    fn entry_date(&self) -> Option<Day> {
         if self.closed {
-            Some(NaiveDate::MAX)
+            Some(Day::MAX)
         } else {
             self.record.entry_date()
         }
@@ -996,7 +996,7 @@ where
     let panel_order = IdOrder::of_ids(panel.len(), |person| panel[person].record.id());
     let trials = match options.control_reuse {
         ControlReuse::AcrossTrials => {
-            let starts: Vec<(&i64, &(NaiveDate, Vec<Enrolment>))> = plan.trials.iter().collect();
+            let starts: Vec<(&i64, &(Day, Vec<Enrolment>))> = plan.trials.iter().collect();
             let context = TrialContext::new(panel, &plan, options, matching, panel_order.as_ref());
             let results: Vec<Option<Result<TrialResult, Error>>> = starts
                 .into_par_iter()
@@ -1111,7 +1111,7 @@ impl<'a, R: MatchingRecord> TrialContext<'a, R> {
     fn run<F>(
         &self,
         period: i64,
-        date: NaiveDate,
+        date: Day,
         enrolments: &[Enrolment],
         used_as_control: Option<&[bool]>,
         run: &F,
@@ -1233,12 +1233,11 @@ impl<'a, R: MatchingRecord> TrialContext<'a, R> {
 mod tests {
     use super::*;
     use crate::types::BaseRecord;
-    use chrono::Days;
 
-    fn day(n: u64) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2020, 1, 1)
+    fn day(n: u64) -> Day {
+        Day::from_civil(2020, 1, 1)
             .expect("valid")
-            .checked_add_days(Days::new(n * 30))
+            .checked_add_days(i64::try_from(n * 30).expect("a small count"))
             .expect("in range")
     }
 
@@ -1274,7 +1273,7 @@ mod tests {
 
     fn person(id: &str, rows: &[(i64, bool, Option<bool>, bool)]) -> TrialPerson<BaseRecord> {
         TrialPerson {
-            record: BaseRecord::new(id, NaiveDate::from_ymd_opt(1980, 1, 1).expect("valid")),
+            record: BaseRecord::new(id, Day::from_civil(1980, 1, 1).expect("valid")),
             periods: rows
                 .iter()
                 .map(|&(period, eligible, treatment, event)| TrialPeriod {
@@ -1449,8 +1448,10 @@ mod tests {
         };
         (0..n)
             .map(|i| {
-                let birth =
-                    NaiveDate::from_ymd_opt(2012, 1, 1).expect("valid") + Days::new(next(1500));
+                let birth = crate::test_utils::days_after(
+                    Day::from_civil(2012, 1, 1).expect("valid"),
+                    next(1500),
+                );
                 let mut record = BaseRecord::new(format!("{:x}-{i}", next(1 << 20)), birth);
                 record
                     .strata

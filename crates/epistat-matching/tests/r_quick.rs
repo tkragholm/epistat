@@ -33,7 +33,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::Error;
 use epistat_matching::spec::{DistanceSpec, MatchMethod};
@@ -360,7 +360,7 @@ fn largest_distance_is_within_four_times_the_optimum() {
 }
 
 fn units(data: &Dataset, point_of: &[Vec<f64>]) -> (Vec<BaseRecord>, Vec<BaseRecord>) {
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in data.treat.iter().enumerate() {
@@ -507,7 +507,7 @@ fn mahalanobis_spec_equals_matchit() {
         .iter()
         .find(|d| d.name == "mahal_120")
         .expect("data set");
-    let birth = NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date");
+    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in data.treat.iter().enumerate() {

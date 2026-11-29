@@ -749,10 +749,10 @@ mod tests {
     use crate::date;
     use crate::matching::DeterministicSelection;
     use crate::types::{BalanceRecord, CovariateValue, MatchDiagnostics, MatchedPair};
-    use chrono::NaiveDate;
+    use epistat_core::Day;
     use epistat_core::Seed;
 
-    fn record(id: &str, birth_date: NaiveDate, age: f64, region: &str) -> BalanceRecord {
+    fn record(id: &str, birth_date: Day, age: f64, region: &str) -> BalanceRecord {
         let mut row = BalanceRecord::new(id, birth_date);
         row.covariates
             .insert("age".to_string(), CovariateValue::Numeric(age));
@@ -1165,7 +1165,7 @@ mod tests {
         assert_eq!(prepared.estimate.distance_scores.len(), 2);
     }
 
-    fn record_with_duplicate_age(id: &str, day: u32, age: f64) -> BalanceRecord {
+    fn record_with_duplicate_age(id: &str, day: i64, age: f64) -> BalanceRecord {
         let mut row = BalanceRecord::new(id, date(2010, 1, day));
         row.covariates
             .insert("age".to_string(), CovariateValue::Numeric(age));
@@ -1181,7 +1181,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(idx, age)| {
-                record_with_duplicate_age(&format!("a{idx}"), 1 + u32::try_from(idx).unwrap(), *age)
+                record_with_duplicate_age(&format!("a{idx}"), 1 + i64::try_from(idx).unwrap(), *age)
             })
             .collect();
         let candidates = ages_candidate
@@ -1190,7 +1190,7 @@ mod tests {
             .map(|(idx, age)| {
                 record_with_duplicate_age(
                     &format!("c{idx}"),
-                    10 + u32::try_from(idx).unwrap(),
+                    10 + i64::try_from(idx).unwrap(),
                     *age,
                 )
             })

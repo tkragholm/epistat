@@ -48,7 +48,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::BaseRecord;
@@ -178,7 +178,7 @@ fn records(
     for (row, group) in treat.iter().enumerate() {
         let mut record = BalanceRecord::new(
             id(row + 1),
-            NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date"),
+            Day::from_civil(2000, 1, 1).expect("valid date"),
         );
         for (name, column) in columns {
             match column {
@@ -571,8 +571,7 @@ fn a_value_on_a_cut_point_follows_the_floating_point_cut() {
     let tenth = std::hint::black_box(0.1_f64);
     assert!(3.0 * tenth > 0.3);
     let unit = |id: &str, x: f64| {
-        BaseRecord::new(id, NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date"))
-            .with_numeric("x", x)
+        BaseRecord::new(id, Day::from_civil(2000, 1, 1).expect("valid date")).with_numeric("x", x)
     };
     let anchors = [
         unit("a0", 0.0),

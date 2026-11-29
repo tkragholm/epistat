@@ -7,7 +7,7 @@
     reason = "the tests check the deprecated items until they are removed"
 )]
 
-use chrono::NaiveDate;
+use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::effects::{
     EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
@@ -26,7 +26,7 @@ struct Cohort {
 /// 40 anchors and 120 candidates with one covariate, all born on the same day
 /// so the birth window admits every pair.
 fn cohort() -> Cohort {
-    let birth = NaiveDate::from_ymd_opt(1990, 6, 1).expect("valid date");
+    let birth = Day::from_civil(1990, 6, 1).expect("valid date");
     let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
     let (mut ids, mut treated, mut x) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..160_u32 {
