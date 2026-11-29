@@ -35,7 +35,6 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 Deprecated items are removed in the next release that breaks the API.
 
 - `AttGtOptions::design`, use `StaggeredPanel::cross_sections`; `AggteOptions::bootstrap` and `AggteOptions::band`, use `AggteOptions::inference`. They give the same bits; setting both forms is refused.
-
 - `att_missing_pre`, `att_missing_pre_from_predictions` and `missing_cross_fit_folds`, use `missing::estimate`, `missing::from_predictions` and `missing::cross_fit_folds`. They take the earlier `MissingPreData` and `MissingModels`, also deprecated, and give the same bits.
 - Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.2.0.
 

@@ -51,7 +51,6 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 
 - `lexis::rates::fit_rates` finds the columns that are 0 on every piece with events and of one sign on the others, such as the indicator of a group without events. Their coefficients and every contrast with weight on them are `None`, with the reason in `Unestimable`, and the other coefficients are fitted on the pieces where those columns are 0, the limit `glm` approaches. Data without any event are an error. Fits without such a column are unchanged.
 - `relsurv::excess_hazard` fixes an interval at the boundary of an excess hazard of 0 when the fit converges with the derivative of the log likelihood in that excess hazard at 0 not positive, and reports it in `at_bound`. Fits that collapsed towards 0 without reaching the old share-of-events rule were reported inside the boundary, with a coefficient near -26 to -34. Fits that do not reach the boundary are unchanged.
-
 - Fine-Gray is fitted by a sweep over the event times, not on the expanded rows, so memory no longer grows with the weighted-row expansion. `fine_gray::fit`, `rows` and `risk_rows` use the stratum of the data as the censoring stratum (`crr`'s `cengroup`). `n_rows` and `n_used` count the rows of the data, as `cox::fit` does.
 - Large Cox strata (2^14 rows or more) are swept in parallel blocks of event times, and rows are prepared in parallel. Results are the same on 1, 3 and 8 threads.
 - The covariance of a pooled weighted Cox fit with truncated weights includes the derivative of the truncation limits.
