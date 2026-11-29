@@ -8,6 +8,7 @@ use crate::inference::{standard_error_from_influence, validate_confidence_level}
 use crate::methods::drdid::moments::normalize_weights_to_n as normalize_weights_to_n_shared;
 use crate::types::{DrDidConfig, DrDidError, DrDidEstimate, DrDidObservation};
 use crate::util::usize_to_f64;
+use epistat_stats::sum::lanes;
 
 /// Estimate the improved / locally efficient panel `DR-DiD` ATT from outcome deltas.
 ///
@@ -643,8 +644,8 @@ fn estimate_panel_att_and_influence(
         hessian_weights.push(propensity_score * (1.0 - propensity_score) * normalized_weight);
     }
 
-    let mean_treated_weight = treated_weights.iter().sum::<f64>() / observation_count_f64;
-    let mean_control_weight = control_ipw_weights.iter().sum::<f64>() / observation_count_f64;
+    let mean_treated_weight = lanes::sum(&treated_weights) / observation_count_f64;
+    let mean_control_weight = lanes::sum(&control_ipw_weights) / observation_count_f64;
     if mean_treated_weight <= 0.0 {
         return Err(DrDidError::NoTreated);
     }
@@ -652,10 +653,10 @@ fn estimate_panel_att_and_influence(
         return Err(DrDidError::NoControl);
     }
 
-    let treated_eta = (treated_dr_contributions.iter().sum::<f64>() / observation_count_f64)
-        / mean_treated_weight;
-    let control_eta = (control_dr_contributions.iter().sum::<f64>() / observation_count_f64)
-        / mean_control_weight;
+    let treated_eta =
+        (lanes::sum(&treated_dr_contributions) / observation_count_f64) / mean_treated_weight;
+    let control_eta =
+        (lanes::sum(&control_dr_contributions) / observation_count_f64) / mean_control_weight;
     let att = treated_eta - control_eta;
 
     let wols_influence =
@@ -850,10 +851,7 @@ fn normalize_weights_to_n(weights: &[f64]) -> Result<Vec<f64>, DrDidError> {
 }
 
 fn dot(left: &[f64], right: &[f64]) -> f64 {
-    left.iter()
-        .zip(right.iter())
-        .map(|(a, b)| a * b)
-        .sum::<f64>()
+    lanes::dot(left, right)
 }
 
 #[derive(Clone, Copy)]
