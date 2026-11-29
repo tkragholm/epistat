@@ -25,6 +25,7 @@ pub mod least_favorable_intervals;
 use crate::sensitivity::EngineError;
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::SupportedConeT;
+use epistat_stats::sum::lanes;
 
 use self::least_favorable_intervals::SmoothnessFlciConfig;
 #[cfg(test)]
@@ -439,13 +440,10 @@ impl SmoothnessLpWorkspace {
         q: &[f64],
         counter: &crate::sensitivity::SolverCounter,
     ) -> Result<Option<f64>, EngineError> {
-        Ok(self.program.solve_with_q(q, counter)?.map(|solution| {
-            self.objective
-                .iter()
-                .zip(solution)
-                .map(|(left, right)| left * right)
-                .sum::<f64>()
-        }))
+        Ok(self
+            .program
+            .solve_with_q(q, counter)?
+            .map(|solution| lanes::dot(&self.objective, &solution)))
     }
 }
 

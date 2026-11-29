@@ -50,7 +50,7 @@ use clarabel::algebra::CscMatrix;
 use clarabel::solver::SupportedConeT;
 use epistat_linalg::cholesky::{self, Pivot};
 use epistat_linalg::small;
-use epistat_stats::sum::{Compensated, lanes};
+use epistat_stats::sum::{Compensated, compensated, lanes};
 use rayon::prelude::*;
 
 use crate::util::InferenceConfig;
@@ -147,11 +147,12 @@ struct SmoothnessSocpSolution {
 }
 
 fn weighted_post_sum(post_weights: &[f64]) -> f64 {
-    post_weights
-        .iter()
-        .enumerate()
-        .map(|(idx, weight)| usize_to_f64(idx + 1) * weight)
-        .sum()
+    compensated(
+        post_weights
+            .iter()
+            .enumerate()
+            .map(|(idx, weight)| usize_to_f64(idx + 1) * weight),
+    )
 }
 
 fn w_to_l_pre(w: &[f64]) -> Vec<f64> {
@@ -282,18 +283,12 @@ fn split_constant_variance(
 
 fn variance_for_w(input: &HonestEventStudyInput, post_weights: &[f64], w: &[f64]) -> f64 {
     let estimator = full_estimator_vec(input.num_pre_periods(), post_weights, w);
-    estimator
+    let rows: Vec<f64> = estimator
         .iter()
-        .enumerate()
-        .map(|(i, left)| {
-            estimator
-                .iter()
-                .enumerate()
-                .map(|(j, right)| left * right * input.covariance[i][j])
-                .sum::<f64>()
-        })
-        .sum::<f64>()
-        .max(0.0)
+        .zip(&input.covariance)
+        .map(|(left, row)| left * lanes::dot(&estimator, row))
+        .collect();
+    lanes::sum(&rows).max(0.0)
 }
 
 fn solve_socp(
@@ -526,7 +521,7 @@ fn find_worst_case_bias_given_h(
     };
     let w = solution.solution[num_pre..].to_vec();
     Ok(Some(SmoothnessBiasAtH {
-        value_at_m_one: constant + solution.solution[..num_pre].iter().sum::<f64>(),
+        value_at_m_one: constant + lanes::sum(&solution.solution[..num_pre]),
         optimal_l_pre: w_to_l_pre(&w),
     }))
 }
