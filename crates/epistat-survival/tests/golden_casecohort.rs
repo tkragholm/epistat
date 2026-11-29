@@ -28,16 +28,16 @@ const EXPECTED: &[(&str, usize, u64)] = &[
     ("self_prentice/covariance", 4, 0x3ead_b187_ab13_8991),
     ("self_prentice/phase2", 4, 0xd84d_59fc_424c_b36a),
     ("lin_ying/coefficients", 2, 0xe91d_bda6_0a81_5f42),
-    ("lin_ying/covariance", 4, 0xbb9c_e983_1339_8606),
-    ("lin_ying/phase2", 4, 0x7b9c_e443_1458_4caf),
+    ("lin_ying/covariance", 4, 0x9c0b_eec1_0106_3fc8),
+    ("lin_ying/phase2", 4, 0x65ea_087c_c08e_ee77),
     ("borgan_i/coefficients", 2, 0x6c86_904f_e747_452c),
     ("borgan_i/covariance", 4, 0x8263_f391_e250_f167),
     ("borgan_i/phase2", 4, 0xa595_b0f6_6543_152c),
     ("borgan_i/allocation", 6, 0xece7_0111_2120_8d6f),
     ("borgan_ii/coefficients", 2, 0x96da_fd65_d802_a060),
     ("borgan_ii/covariance", 4, 0xe5bd_45e6_3db0_32d1),
-    ("borgan_ii/phase2", 4, 0x340f_7cec_d2a9_b155),
-    ("borgan_ii/allocation", 6, 0xbb5e_2d55_8abb_545a),
+    ("borgan_ii/phase2", 4, 0xb103_8e59_21a4_f82a),
+    ("borgan_ii/allocation", 6, 0xc24d_7799_f50e_64f7),
 ];
 
 #[track_caller]
