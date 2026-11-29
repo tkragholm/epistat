@@ -130,11 +130,11 @@ fn prepare<'o>(
                 exact_constraints.push(column.clone());
             }
             Rule::Within { column, width } => {
-                check_caliper(cohort, column, ColumnKind::Numeric, constraint, cases)?;
+                expect_kind(cohort, column, ColumnKind::Numeric)?;
                 calipers.push((column.as_str(), *width, constraint.caliper_missing()));
             }
             Rule::WithinDays { column, days } => {
-                check_caliper(cohort, column, ColumnKind::Date, constraint, cases)?;
+                expect_kind(cohort, column, ColumnKind::Date)?;
                 calipers.push((
                     column.as_str(),
                     f64::from(*days),
@@ -188,44 +188,18 @@ fn expect_kind(cohort: &RiskSetCohort, column: &str, expected: ColumnKind) -> Re
     }
 }
 
-/// Refuses a caliper on a column of another kind, and under
-/// [`CaliperMissing::Refuse`](crate::CaliperMissing::Refuse) one that no case,
-/// or no one, has a value in: it would refuse every pair.
-fn check_caliper(
-    cohort: &RiskSetCohort,
-    column: &str,
-    kind: ColumnKind,
-    constraint: &crate::Constraint,
-    cases: &[bool],
-) -> Result<(), Error> {
-    expect_kind(cohort, column, kind)?;
-    if constraint.caliper_missing() != crate::CaliperMissing::Refuse {
-        return Ok(());
-    }
-    let has = |row: usize| {
-        cohort
+/// Whether no case has a value in the caliper column `column`: every value
+/// null, or only controls with one. Under `CaliperMissing::Refuse` such a
+/// caliper refuses every pair, and the match leaves every case unmatched,
+/// as it leaves a case whose own value is null.
+fn no_case_has(cohort: &RiskSetCohort, column: &str, cases: &[bool]) -> bool {
+    !cases.iter().enumerate().any(|(row, &case)| {
+        case && cohort
             .cohort()
             .row(row)
             .and_then(|record| record.numeric(column))
             .is_some()
-    };
-    let group = if !(0..cases.len()).any(|row| cases[row] && has(row)) {
-        Some("case")
-    } else if !(0..cases.len()).any(has) {
-        Some("control")
-    } else {
-        None
-    };
-    match group {
-        Some(group) => Err(Error::option(
-            "constraints",
-            format!(
-                "no {group} has a value of {column}, so the caliper refuses every pair; \
-                 give the values or set on_missing(CaliperMissing::MatchMissing)"
-            ),
-        )),
-        None => Ok(()),
-    }
+    })
 }
 
 /// The state carried from one pass to the next.
@@ -507,14 +481,33 @@ fn header(
     let mut rules = Vec::new();
     let mut window = "no birth window".to_string();
     let mut constraints = Vec::new();
+    let mut unmet = Vec::new();
     for constraint in &options.constraints {
-        match constraint.rule() {
-            Rule::BirthWindow { days } => window = format!("birth window {days} days"),
-            Rule::Exact { column } => constraints.push(format!("{column} exact")),
-            Rule::Within { column, width } => constraints.push(format!("{column} within {width}")),
+        let caliper = match constraint.rule() {
+            Rule::BirthWindow { days } => {
+                window = format!("birth window {days} days");
+                None
+            }
+            Rule::Exact { column } => {
+                constraints.push(format!("{column} exact"));
+                None
+            }
+            Rule::Within { column, width } => {
+                constraints.push(format!("{column} within {width}"));
+                Some(column)
+            }
             Rule::WithinDays { column, days } => {
                 constraints.push(format!("{column} within {days} days"));
+                Some(column)
             }
+        };
+        if let Some(column) = caliper
+            && constraint.caliper_missing() == crate::CaliperMissing::Refuse
+            && no_case_has(cohort, column, cases)
+        {
+            unmet.push(format!(
+                "  no case has a value of {column}, so its caliper refuses every pair"
+            ));
         }
     }
     rules.push(window);
@@ -535,6 +528,7 @@ fn header(
     if !constraints.is_empty() {
         lines.push(format!("  constraints  {}", constraints.join(", ")));
     }
+    lines.extend(unmet);
     let not_cases = records
         .iter()
         .zip(cases)

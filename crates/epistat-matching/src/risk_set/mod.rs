@@ -128,11 +128,14 @@ use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 /// cohort, a cohort without a case ([`Error::Input`]), a column the options
 /// name that the cohort does not have ([`Error::UnknownColumn`]) or that is
 /// of another kind ([`Error::WrongColumnKind`]), a null exact key that is
-/// not a level of its own ([`Error::NullKey`]), a caliper column that no
-/// case or no control has a value in under [`CaliperMissing::Refuse`]
-/// (`Error::Option` for `constraints`) and `resident` without residence data
-/// (`Error::Option` for `resident`). A case without controls is not an
-/// error.
+/// not a level of its own ([`Error::NullKey`]) and `resident` without
+/// residence data (`Error::Option` for `resident`). A case without controls
+/// is not an error. Nor is a caliper column that no case has a value in,
+/// every value null or only controls': under [`CaliperMissing::Refuse`] it
+/// refuses every pair, so every case is listed in
+/// [`Matched::unmatched`](crate::Matched::unmatched) with its reason, as a
+/// case whose own value is null is, and `Display` names the column. A
+/// column the cohort does not have is still [`Error::UnknownColumn`].
 ///
 /// [`CaliperMissing::Refuse`]: crate::CaliperMissing::Refuse
 pub fn match_cases(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, Error> {
@@ -400,12 +403,31 @@ impl Ratio {
 
     /// The first of `tiers` a case can fill, as Study I's 4, then 3, then 2.
     ///
+    /// The tiers are an array written in the code or a list read at run
+    /// time, such as a configuration's ratio and its fallbacks.
+    ///
+    /// ```
+    /// use epistat_matching::risk_set::Ratio;
+    ///
+    /// let study_i = Ratio::tiers([4, 3, 2])?;
+    /// let configured: Vec<u32> = vec![4, 3, 2];
+    /// assert_eq!(Ratio::tiers(&configured)?, study_i);
+    /// assert_eq!(study_i.to_string(), "ratio 4 then 3 then 2");
+    ///
+    /// assert!(Ratio::tiers([2, 3]).is_err());
+    /// assert!(Ratio::tiers(&configured[..0]).is_err());
+    /// # Ok::<(), epistat_matching::Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`Error::Option`] for `ratio` when a tier is 0, or the tiers are empty
-    /// or not strictly descending. They are not sorted for the caller.
-    pub fn tiers<const N: usize>(tiers: [u32; N]) -> Result<Self, Error> {
+    /// or not strictly descending. They are not sorted for the caller, so a
+    /// list given out of order or with a tier twice is refused, not read as
+    /// another design.
+    pub fn tiers(tiers: impl AsRef<[u32]>) -> Result<Self, Error> {
         let tiers = tiers
+            .as_ref()
             .iter()
             .map(|&n| nonzero(n))
             .collect::<Result<Vec<_>, _>>()?;

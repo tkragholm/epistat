@@ -5,14 +5,20 @@
 //!
 //! The two timing tests are `#[ignore]`: run them in a release build with
 //! `cargo test --release --features arrow --test arrow -- --ignored --nocapture`.
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 #![cfg(feature = "arrow")]
-#![expect(
-    clippy::unreadable_literal,
-    reason = "the hashes are pasted as the test prints them"
+#![cfg_attr(
+    feature = "arrow",
+    expect(
+        deprecated,
+        reason = "the tests check the deprecated items until they are removed"
+    )
+)]
+#![cfg_attr(
+    feature = "arrow",
+    expect(
+        clippy::unreadable_literal,
+        reason = "the hashes are pasted as the test prints them"
+    )
 )]
 
 mod common;

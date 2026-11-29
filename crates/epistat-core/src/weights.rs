@@ -10,9 +10,15 @@
 //! | [`Sampling`](WeightKind::Sampling) | the inverse probability that a row was sampled, as in a survey | only the sandwich variance is valid, so model-based standard errors are refused |
 //!
 //! [`CaseWeights`] holds the column and its kind. Every weight is finite and
-//! not negative, and at least one is above zero. A weight of 0 is allowed
-//! and means the row leaves the fit, so a bootstrap by resample counts passes
-//! its counts as frequency weights in every crate.
+//! not negative, and a column with rows has at least one above zero. A
+//! weight of 0 is allowed and means the row leaves the fit, so a bootstrap by
+//! resample counts passes its counts as frequency weights in every crate.
+//!
+//! An empty column is allowed. `CaseWeights` checks its values; the
+//! estimator that takes it checks the number of rows against its data and
+//! refuses data without rows itself, as it does for every other column. A
+//! caller with an empty frame builds its weights as for any other frame and
+//! gets the estimator's own refusal.
 //!
 //! ```
 //! use epistat_core::{CaseWeights, InputError, WeightKind};
@@ -28,6 +34,7 @@
 //! assert!(CaseWeights::frequency(&[0.5]).is_err());
 //! assert_eq!(CaseWeights::new(&[0.0, 0.0]), Err(InputError::AllZero { what: "weights" }));
 //! assert!(CaseWeights::new(&[1.0, -1.0]).is_err());
+//! assert!(CaseWeights::new(&[])?.is_empty());
 //! # Ok::<(), InputError>(())
 //! ```
 
@@ -52,12 +59,15 @@ pub enum WeightKind {
 }
 
 /// A column of case weights of one kind: finite, not negative, and not all
-/// zero.
+/// zero when it has rows.
 ///
 /// It borrows the caller's column, so building it copies nothing, and
 /// derefs to `[f64]`. A view or estimator takes `CaseWeights` in place of
 /// `&[f64]`, so the column is checked once, where it enters, and carries its
 /// kind with it.
+///
+/// The column may be empty: the estimator that takes it refuses data
+/// without rows, not the weights.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CaseWeights<'a> {
     values: &'a [f64],
@@ -71,8 +81,8 @@ impl<'a> CaseWeights<'a> {
     ///
     /// At the first weight refused, [`InputError::NotFinite`] for NaN or an
     /// infinity and [`InputError::Domain`] for a negative weight, each with
-    /// its row; [`InputError::Empty`] for no rows and
-    /// [`InputError::AllZero`] when every weight is zero.
+    /// its row, and [`InputError::AllZero`] when there are rows and every
+    /// weight is zero. An empty column is not refused.
     pub fn new(values: &'a [f64]) -> Result<Self, InputError> {
         Self::of_kind(values, WeightKind::Prior)
     }
@@ -103,7 +113,6 @@ impl<'a> CaseWeights<'a> {
     /// As the constructor of that kind.
     pub fn of_kind(values: &'a [f64], kind: WeightKind) -> Result<Self, InputError> {
         const WHAT: &str = "weights";
-        check::non_empty(WHAT, values.len())?;
         check::weights(WHAT, values)?;
         if kind == WeightKind::Frequency
             && let Some(row) = values.iter().position(|w| w.fract() != 0.0)
@@ -115,7 +124,7 @@ impl<'a> CaseWeights<'a> {
                 row: Some(row),
             });
         }
-        if values.iter().all(|&w| w == 0.0) {
+        if !values.is_empty() && values.iter().all(|&w| w == 0.0) {
             return Err(InputError::AllZero { what: WHAT });
         }
         Ok(Self { values, kind })
@@ -133,14 +142,13 @@ impl<'a> CaseWeights<'a> {
         self.values
     }
 
-    /// The number of rows, at least 1.
+    /// The number of rows.
     #[must_use]
     pub const fn len(&self) -> usize {
         self.values.len()
     }
 
-    /// Whether there are no rows, which the constructors refuse, so always
-    /// false.
+    /// Whether there are no rows.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.values.is_empty()
@@ -223,6 +231,23 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_column_is_checked_as_any_other() {
+        for kind in [
+            WeightKind::Prior,
+            WeightKind::Frequency,
+            WeightKind::Sampling,
+        ] {
+            let weights = CaseWeights::of_kind(&[], kind).unwrap();
+            assert!(weights.is_empty());
+            assert_eq!(weights.kind(), kind);
+            assert_eq!(weights.n_positive(), 0);
+            assert_eq!(weights.total(), 0.0);
+            assert_eq!(weights.check_rows(0), Ok(()));
+            assert_eq!(weights.check_rows(1).unwrap_err().code(), "input.length");
+        }
+    }
+
+    #[test]
     fn bad_weights_are_refused_at_their_row() {
         assert_eq!(
             CaseWeights::new(&[1.0, -0.5]),
@@ -238,8 +263,8 @@ mod tests {
             "input.not_finite"
         );
         assert_eq!(
-            CaseWeights::new(&[]),
-            Err(InputError::Empty { what: "weights" })
+            CaseWeights::sampling(&[0.0, 0.0]).unwrap_err().code(),
+            "input.all_zero"
         );
         assert_eq!(
             CaseWeights::sampling(&[0.0]).unwrap_err().code(),
