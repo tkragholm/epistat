@@ -36,7 +36,7 @@ pub(super) fn elastic_net_wls(
     let p = x.ncols();
     let w: Vec<f64> = (0..n).map(|i| weights[(i, 0)]).collect();
     let target: Vec<f64> = (0..n).map(|i| z[(i, 0)]).collect();
-    let total_weight: f64 = w.iter().sum();
+    let total_weight = epistat_stats::sum::lanes::sum(&w);
     if !(total_weight.is_finite() && total_weight > 0.0) {
         return Err(Error::Singular);
     }
