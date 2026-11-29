@@ -37,7 +37,7 @@
 //! crate's is not `optmatch`'s unit by unit, so R summarises the crate's
 //! subclasses and weights for that run (`matchit_balance_full.json`, which
 //! the ignored test below writes); the test checks that the crate still
-//! makes them.
+//! makes them on the platform that wrote them, and the weights everywhere.
 
 #[path = "common/r_reference.rs"]
 mod r_reference;
@@ -207,7 +207,16 @@ fn weights(matched: &Matched) -> Vec<f64> {
     weights
 }
 
-fn check_stats(label: &str, balance: &Balance, table: &Table, after: bool, raw: &Table) {
+/// `pairs` checks the pair distances, which depend on the subclasses and not
+/// only on the weights.
+fn check_stats(
+    label: &str,
+    balance: &Balance,
+    table: &Table,
+    after: bool,
+    raw: &Table,
+    pairs: bool,
+) {
     let terms: Vec<&str> = balance.rows().iter().map(|row| row.term.as_str()).collect();
     assert_eq!(terms, table.term, "{label}: the terms");
     let pick = |row: &epistat_matching::BalanceRow| -> Stats {
@@ -240,7 +249,7 @@ fn check_stats(label: &str, balance: &Balance, table: &Table, after: bool, raw: 
             );
         }
     }
-    if after {
+    if after && pairs {
         let standardised = table.numbers("Std. Pair Dist.");
         let unstandardised = raw.numbers("Pair Dist.");
         for (k, row) in balance.rows().iter().enumerate() {
@@ -496,7 +505,8 @@ fn words(line: &str) -> Vec<String> {
 /// and matched data, the improvement (except after subclassification,
 /// whose variance ratio R improves without the logarithm) and the sample
 /// sizes.
-fn check_printed(label: &str, balance: &Balance, printed: &[String], subclass: bool) {
+/// `pairs` checks the printed pair distances.
+fn check_printed(label: &str, balance: &Balance, printed: &[String], subclass: bool, pairs: bool) {
     let ours = balance.to_string();
     let mut ours: Vec<Vec<String>> = ours.lines().map(words).collect();
     let mut want: Vec<Vec<String>> = printed.iter().map(|line| words(line)).collect();
@@ -535,7 +545,7 @@ fn check_printed(label: &str, balance: &Balance, printed: &[String], subclass: b
             match line.first().map(String::as_str) {
                 Some("Summary") => matched = line.get(4).is_some_and(|w| w == "Matched"),
                 Some("Percent" | "Sample") => matched = false,
-                Some(term) if matched && tiny.contains(&term) => {
+                Some(term) if matched && (!pairs || tiny.contains(&term)) => {
                     line.pop();
                 }
                 _ => {}
@@ -575,7 +585,10 @@ fn matched_balance_equals_summary_matchit_and_bal_tab_on_lalonde() {
         let label = run.name.as_str();
         let data = view(&reference.data, label.starts_with("sampling"));
         let matched = treatment::match_groups(&data, &options(label)).expect("a match");
-        if label == "full_ate" {
+        // Full matching on one score has tied optima, and the fitted scores'
+        // last bits decide between them, so its subclasses hold on one platform.
+        let same_subclasses = label != "full_ate" || epistat_testkit::RECORDED_PLATFORM;
+        if label == "full_ate" && same_subclasses {
             let door: DoorFull = r_reference::reference("matchit_balance_full.json");
             assert_eq!(
                 door_full(&matched),
@@ -596,11 +609,24 @@ fn matched_balance_equals_summary_matchit_and_bal_tab_on_lalonde() {
             matched.distance().is_some(),
             "{label}"
         );
-        check_stats(label, &balance, &run.all, false, &run.all_raw);
-        check_stats(label, &balance, &run.matched, true, &run.matched_raw);
+        check_stats(label, &balance, &run.all, false, &run.all_raw, true);
+        check_stats(
+            label,
+            &balance,
+            &run.matched,
+            true,
+            &run.matched_raw,
+            same_subclasses,
+        );
         check_improvement(label, &balance, &run.improvement, label == "subclass_att");
         check_sample_sizes(label, &balance, &run.nn);
-        check_printed(label, &balance, &run.printed, label == "subclass_att");
+        check_printed(
+            label,
+            &balance,
+            &run.printed,
+            label == "subclass_att",
+            same_subclasses,
+        );
         let balance = matched.balance(&data, &cobalt).expect("balance");
         check_cobalt(label, &balance, run);
     }
