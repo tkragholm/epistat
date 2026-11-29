@@ -1,8 +1,8 @@
 //! The panel of staggered adoption, the data view of the estimators that
 //! follow units over periods.
 
-use epistat_core::{CaseWeights, Col, InputError, Panel, check};
-use epistat_linalg::MatRef;
+use epistat_core::{CaseWeights, Codes, Col, InputError, Panel, Permutation, check};
+use epistat_linalg::{Mat, MatRef};
 
 use crate::error::Error;
 use crate::methods::att_gt::Design;
@@ -418,6 +418,185 @@ fn constant_by_unit<T: PartialEq>(
     Ok(())
 }
 
+/// A staggered panel that owns its columns, with units given by labels of
+/// any ordered type.
+///
+/// [`StaggeredPanelData::new`] codes the labels with
+/// [`epistat_core::Codes::from_labels`], so unit `k` is the `k`-th label in
+/// sorted order, and puts the rows in the order of unit and period, so the
+/// rows may come in any order. The optional columns are given in the
+/// caller's row order too and put in the same order. [`view`](Self::view)
+/// gives the [`StaggeredPanel`] the estimators take, checked as its builder
+/// checks it, and [`label`](Self::label) turns the unit codes of a result,
+/// such as [`AttGtSample::units`](crate::att_gt::AttGtSample::units), back
+/// into labels.
+///
+/// ```
+/// use epistat_did::StaggeredPanelData;
+/// use epistat_did::att_gt::{self, AttGtOptions};
+///
+/// // Rows in any order, units by their names.
+/// let county = ["b", "a", "b", "a", "c", "c"];
+/// let year = [2005, 2004, 2004, 2005, 2005, 2004];
+/// let first_treated = [Some(2005), None, Some(2005), None, None, None];
+/// let y = [2.0, 1.5, 1.0, 1.6, 0.9, 0.8];
+/// let data = StaggeredPanelData::new(&county, &year, &first_treated, &y)?;
+/// let panel = data.view()?;
+/// assert_eq!(panel.unit(), Some(&[0, 0, 1, 1, 2, 2][..]));
+/// let options = AttGtOptions {
+///     refuse_small_never_treated: false,
+///     ..AttGtOptions::default()
+/// };
+/// let fit = att_gt::estimate(&panel, &options)?;
+/// let units: Vec<&str> = fit.sample().units.iter().map(|&u| *data.label(u).unwrap()).collect();
+/// assert_eq!(units, ["a", "b", "c"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone, Debug)]
+pub struct StaggeredPanelData<L> {
+    labels: Vec<L>,
+    order: Permutation,
+    unit: Vec<u32>,
+    period: Vec<i64>,
+    first_treated: Vec<Option<i64>>,
+    outcome: Vec<f64>,
+    weights: Option<Vec<f64>>,
+    covariates: Option<Mat<f64>>,
+    clusters: Option<Vec<u32>>,
+    comparison_cohort: Option<Vec<Option<i64>>>,
+}
+
+impl<L: Ord + Clone> StaggeredPanelData<L> {
+    /// The panel of the unit labels `unit`, the periods, the first treated
+    /// period of each row's unit (null for never treated) and the outcome,
+    /// one entry per row in any order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`]: [`InputError::Length`] for columns of different
+    /// lengths and [`InputError::TooLarge`] for more rows or labels than
+    /// `u32` numbers. The other checks are those of [`view`](Self::view).
+    pub fn new<'c>(
+        unit: &[L],
+        period: &[i64],
+        first_treated: impl Into<Col<'c, i64>>,
+        outcome: &[f64],
+    ) -> Result<Self, Error> {
+        let n = unit.len();
+        check::fits_u32("rows of a staggered panel", n)?;
+        let first_treated = rows(first_treated);
+        check::same_length("period", n, period.len())?;
+        check::same_length("first_treated", n, first_treated.len())?;
+        check::same_length("outcome", n, outcome.len())?;
+        let (codes, labels) = Codes::from_labels(unit)?.into_parts();
+        let order = Panel::sort_order(&codes, period)?;
+        Ok(Self {
+            labels,
+            unit: order.apply(&codes)?,
+            period: order.apply(period)?,
+            first_treated: order.apply(&first_treated)?,
+            outcome: order.apply(outcome)?,
+            order,
+            weights: None,
+            covariates: None,
+            clusters: None,
+            comparison_cohort: None,
+        })
+    }
+
+    /// Case weights, one per row in the caller's order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for weights that [`CaseWeights::new`] refuses or of
+    /// another length than the rows.
+    pub fn weights(mut self, weights: &[f64]) -> Result<Self, Error> {
+        CaseWeights::new(weights)?;
+        self.weights = Some(self.order.apply(weights)?);
+        Ok(self)
+    }
+
+    /// Covariates, one row per row in the caller's order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for another number of rows than the panel's.
+    pub fn covariates(mut self, covariates: MatRef<'_, f64>) -> Result<Self, Error> {
+        check::same_length("covariates", self.unit.len(), covariates.nrows())?;
+        let order = self.order.as_slice();
+        self.covariates = Some(Mat::from_fn(order.len(), covariates.ncols(), |i, j| {
+            covariates[(order[i] as usize, j)]
+        }));
+        Ok(self)
+    }
+
+    /// Cluster codes, one per row in the caller's order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for another length than the rows.
+    pub fn clusters(mut self, clusters: &[u32]) -> Result<Self, Error> {
+        self.clusters = Some(self.order.apply(clusters)?);
+        Ok(self)
+    }
+
+    /// The cohort each never-treated unit was matched to, one entry per row
+    /// in the caller's order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for another length than the rows.
+    pub fn comparison_cohort<'c>(
+        mut self,
+        comparison_cohort: impl Into<Col<'c, i64>>,
+    ) -> Result<Self, Error> {
+        self.comparison_cohort = Some(self.order.apply(&rows(comparison_cohort))?);
+        Ok(self)
+    }
+
+    /// The view the estimators take.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`StaggeredPanelBuilder::build`].
+    pub fn view(&self) -> Result<StaggeredPanel<'_>, Error> {
+        let mut builder =
+            StaggeredPanel::builder(&self.unit, &self.period, &self.first_treated, &self.outcome);
+        if let Some(weights) = &self.weights {
+            builder = builder.weights(CaseWeights::new(weights)?);
+        }
+        if let Some(covariates) = &self.covariates {
+            builder = builder.covariates(covariates.as_ref());
+        }
+        if let Some(clusters) = &self.clusters {
+            builder = builder.clusters(clusters);
+        }
+        if let Some(cohort) = &self.comparison_cohort {
+            builder = builder.comparison_cohort(cohort.as_slice());
+        }
+        builder.build()
+    }
+
+    /// The label of the unit with code `code`, `None` for a code no unit has.
+    #[must_use]
+    pub fn label(&self, code: u32) -> Option<&L> {
+        self.labels.get(code as usize)
+    }
+
+    /// The labels of the units in code order.
+    #[must_use]
+    pub fn labels(&self) -> &[L] {
+        &self.labels
+    }
+
+    /// The caller's row of each row of the panel: row `k` of [`view`](Self::view)
+    /// is row `rows()[k]` of the columns given.
+    #[must_use]
+    pub fn rows(&self) -> &[u32] {
+        self.order.as_slice()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -607,5 +786,35 @@ mod tests {
                 unit: 2
             }
         );
+    }
+
+    #[test]
+    fn owned_data_sort_the_rows_and_give_the_labels_back() {
+        let unit = ["z", "y", "z", "y"];
+        let period = [2, 2, 1, 1];
+        let first = [Some(2), None, Some(2), None];
+        let y = [4.0, 3.0, 2.0, 1.0];
+        let x = epistat_linalg::Mat::from_fn(4, 1, |i, _| 10.0 * y[i]);
+        let data = StaggeredPanelData::new(&unit, &period, &first, &y)
+            .unwrap()
+            .weights(&[1.0, 2.0, 3.0, 4.0])
+            .unwrap()
+            .covariates(x.as_ref())
+            .unwrap()
+            .clusters(&[7, 8, 7, 8])
+            .unwrap();
+        assert_eq!(data.labels(), ["y", "z"]);
+        assert_eq!(data.rows(), [3, 1, 2, 0]);
+        let panel = data.view().unwrap();
+        assert_eq!(panel.unit(), Some(&[0, 0, 1, 1][..]));
+        assert_eq!(panel.period(), [1, 2, 1, 2]);
+        assert_eq!(panel.outcome(), [1.0, 3.0, 2.0, 4.0]);
+        assert_eq!(panel.weights(), Some(&[4.0, 2.0, 3.0, 1.0][..]));
+        assert_eq!(panel.covariates().unwrap()[(0, 0)], 10.0);
+        assert_eq!(panel.clusters(), Some(&[8, 8, 7, 7][..]));
+        assert_eq!(data.label(1), Some(&"z"));
+        assert_eq!(data.label(2), None);
+        assert!(StaggeredPanelData::new(&unit, &period[..3], &first, &y).is_err());
+        assert!(data.clone().weights(&[1.0, -1.0, 1.0, 1.0]).is_err());
     }
 }

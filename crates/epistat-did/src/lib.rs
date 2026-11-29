@@ -282,7 +282,7 @@ pub use methods::missing::{
     MissingModels, MissingPreData, att_missing_pre, att_missing_pre_from_predictions,
     missing_cross_fit_folds,
 };
-pub use methods::staggered::{StaggeredPanel, StaggeredPanelBuilder};
+pub use methods::staggered::{StaggeredPanel, StaggeredPanelBuilder, StaggeredPanelData};
 pub use methods::sunab;
 pub use methods::sunab::{
     SunabAggregate, SunabBins, SunabCell, SunabControl, SunabFit, SunabOptions, SunabReference,
