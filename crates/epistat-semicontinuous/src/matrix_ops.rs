@@ -1,4 +1,5 @@
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::lanes;
 
 #[must_use]
 pub fn select_rows(matrix: &Mat<f64>, indices: &[usize]) -> Mat<f64> {
@@ -64,14 +65,11 @@ pub(crate) fn weighted_column_means(
     x: MatRef<'_, f64>,
     weights: Option<MatRef<'_, f64>>,
 ) -> Option<Vec<f64>> {
-    // Each column is one sequential chain of products and sums over the rows. A group
-    // of columns shares a pass over the weights, so the independent chains overlap.
-    const GROUP: usize = 8;
     let (n, p) = (x.nrows(), x.ncols());
     if n == 0 || p == 0 || !column_is_constant(x, 0) {
         return None;
     }
-    let weight_sum: f64 = weights.map_or(n as f64, |w| (0..n).map(|i| w[(i, 0)]).sum());
+    let weight_sum: f64 = weights.map_or(n as f64, |w| lanes::sum(crate::utils::col_slice(w, 0)));
     if !weight_sum.is_finite() || weight_sum <= 0.0 {
         return None;
     }
@@ -84,20 +82,9 @@ pub(crate) fn weighted_column_means(
         unit_weights = vec![1.0_f64; n];
         &unit_weights
     };
-    for group in varying.chunks(GROUP) {
-        let columns: Vec<&[f64]> = group
-            .iter()
-            .map(|&j| crate::utils::col_slice(x, j))
-            .collect();
-        let mut acc = [0.0_f64; GROUP];
-        for (i, &w) in weight_column.iter().enumerate() {
-            for (slot, column) in acc.iter_mut().zip(&columns) {
-                *slot += w * column[i];
-            }
-        }
-        for (&j, &sum) in group.iter().zip(&acc) {
-            means[j] = sum / weight_sum;
-        }
+    // Each column's weighted sum is a dot product by the lanes of epistat-stats.
+    for &j in &varying {
+        means[j] = lanes::dot(weight_column, crate::utils::col_slice(x, j)) / weight_sum;
     }
     Some(means)
 }
@@ -124,9 +111,7 @@ pub(crate) fn center_columns_into(out: &mut Mat<f64>, x: MatRef<'_, f64>, means:
 #[must_use]
 pub(crate) fn uncenter_beta(beta_centered: &Mat<f64>, means: &[f64]) -> Mat<f64> {
     let mut beta = beta_centered.clone();
-    let shift: f64 = (1..beta.nrows())
-        .map(|j| beta_centered[(j, 0)] * means[j])
-        .sum();
+    let shift = lanes::dot(&beta_centered.col_as_slice(0)[1..], &means[1..]);
     beta[(0, 0)] -= shift;
     beta
 }
@@ -137,7 +122,7 @@ pub(crate) fn uncenter_beta(beta_centered: &Mat<f64>, means: &[f64]) -> Mat<f64>
 #[must_use]
 pub(crate) fn center_beta(beta_raw: &Mat<f64>, means: &[f64]) -> Mat<f64> {
     let mut beta = beta_raw.clone();
-    let shift: f64 = (1..beta.nrows()).map(|j| beta_raw[(j, 0)] * means[j]).sum();
+    let shift = lanes::dot(&beta_raw.col_as_slice(0)[1..], &means[1..]);
     beta[(0, 0)] += shift;
     beta
 }
