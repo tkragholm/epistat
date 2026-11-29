@@ -30,8 +30,10 @@
 //! (`C-F`) or least-favourable (`C-LF`) first stage, as
 //! `createSensitivityResults` and `createSensitivityResults_relativeMagnitudes`
 //! do. [`SensitivitySummary::breakdown`] is the largest value at which the
-//! interval still excludes zero. [`original`] is the interval under exact
-//! parallel trends, `createOriginalCSHonestDiD`.
+//! interval still excludes zero. [`summarize_many`] gives one summary per
+//! target for several targets at once, sharing the least-favourable draws
+//! under the relative-magnitude restriction. [`original`] is the interval
+//! under exact parallel trends, `createOriginalCSHonestDiD`.
 //!
 //! [`joint_path`] gives confidence regions for several targets at once,
 //! one robust interval per post-treatment period or per direction, at a
@@ -63,16 +65,17 @@
 //!    models. Econometrica 2018;86(2):655-83. doi:10.3982/ECTA14434
 
 use epistat_core::{Bootstrap, Estimate, EventStudy, InputError, Interval, Level, Seed};
+use rayon::prelude::*;
 
 use crate::error::Error;
 pub use crate::sensitivity::SolverCounts;
 use crate::sensitivity::{
     self as engine, HonestAssessment, HonestBiasDirection, HonestEventStudyInput,
-    HonestJointPathConfig, HonestJointPathMethod, HonestMonotonicityDirection,
-    HonestOptimizationSurfaceAdaptiveConfig, HonestOptimizationSurfaceAdaptiveRunConfig,
-    HonestOptimizationSurfaceConfig, HonestRelativeMagnitudeBound, HonestSensitivity,
-    LeastFavorableSimulation, RelativeMagnitudeConfidenceSetConfig, RelativeMagnitudeHybrid,
-    SensitivitySummaryMethod, SmoothnessFlciConfig,
+    HonestJointPathConfig, HonestJointPathMethod, HonestMonotonicityDirection, HonestOptimizationSurfaceAdaptiveConfig,
+    HonestOptimizationSurfaceAdaptiveRunConfig, HonestOptimizationSurfaceConfig,
+    HonestRelativeMagnitudeBound, HonestSensitivity, LeastFavorableSimulation,
+    RelativeMagnitudeConfidenceSetConfig, RelativeMagnitudeHybrid, SensitivitySummaryMethod,
+    SmoothnessFlciConfig,
 };
 use crate::util::{InferenceConfig, usize_to_f64};
 
@@ -737,6 +740,8 @@ pub fn original(study: &EventStudy, target: &Target, level: Level) -> Result<Est
 /// value of the restriction's parameter, the identified set or a robust
 /// confidence interval.
 ///
+/// This is [`summarize_many`] with one target.
+///
 /// # Errors
 ///
 /// [`Error::Input`] for a target that does not fit the event study, a
@@ -755,8 +760,38 @@ pub fn summarize(
     restriction: &Restriction,
     options: &HonestOptions,
 ) -> Result<SensitivitySummary, Error> {
+    let mut summaries = summarize_many(study, std::slice::from_ref(target), restriction, options)?;
+    Ok(summaries.remove(0))
+}
+
+/// [`summarize`] for several targets of one event study, one summary per
+/// target in the order given.
+///
+/// Each summary has the bits of [`summarize`] for its target alone. Under the
+/// relative-magnitude restriction the targets share the least-favourable
+/// draws at each value of `Mbar` and the constraint systems, which are built
+/// once, so the call costs less than one [`summarize`] per target. The
+/// targets run in parallel. The [`solver`](SensitivitySummary::solver) counts
+/// of every summary cover the whole call.
+///
+/// # Errors
+///
+/// As [`summarize`], for any of the targets, and [`Error::Input`] for no
+/// target.
+pub fn summarize_many(
+    study: &EventStudy,
+    targets: &[Target],
+    restriction: &Restriction,
+    options: &HonestOptions,
+) -> Result<Vec<SensitivitySummary>, Error> {
     let input = engine_input(study)?;
-    let weights = target.weights(study)?;
+    if targets.is_empty() {
+        return Err(InputError::Empty { what: "targets" }.into());
+    }
+    let weights = targets
+        .iter()
+        .map(|target| target.weights(study))
+        .collect::<Result<Vec<_>, Error>>()?;
     check_values(restriction)?;
     if options.bias.is_some() && options.monotonicity.is_some() {
         return Err(Error::Unsupported {
@@ -778,7 +813,8 @@ pub fn summarize(
         return identified_sets(&input, &weights, restriction, options, delta);
     }
     let method = options.method.and_then(Method::engine);
-    let summary = match restriction {
+    let counter = engine::SolverCounter::new();
+    let summaries = match restriction {
         Restriction::Smoothness { .. } => {
             if method == Some(SensitivitySummaryMethod::Flci)
                 && (bias.is_some() || monotonicity.is_some())
@@ -793,16 +829,23 @@ pub fn summarize(
                 }
                 .into());
             }
-            engine::summarize_smoothness_sensitivity_with_simulation(
-                &input,
-                inference,
-                &weights,
-                method,
-                values,
-                bias,
-                monotonicity,
-                simulation,
-            )
+            simulation.validate().map_err(Error::from)?;
+            weights
+                .par_iter()
+                .map(|weights| {
+                    engine::summarize_smoothness_sensitivity_counted(
+                        &input,
+                        inference,
+                        weights,
+                        method,
+                        values,
+                        bias,
+                        monotonicity,
+                        simulation,
+                        &counter,
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()
         }
         Restriction::RelativeMagnitude { bound, .. } => {
             if matches!(
@@ -813,37 +856,43 @@ pub fn summarize(
                     what: "the FLCI and C-F under the relative-magnitude restriction",
                 });
             }
-            engine::summarize_relative_magnitude_sensitivity_many_with_simulation(
+            simulation.validate().map_err(Error::from)?;
+            let functionals: Vec<&[f64]> = weights.iter().map(Vec::as_slice).collect();
+            engine::summarize_relative_magnitude_sensitivity_many_counted(
                 &input,
                 inference,
-                &[&weights],
+                &functionals,
                 method,
                 values,
                 Some(engine_bound(*bound)),
                 bias,
                 monotonicity,
                 simulation,
+                &counter,
             )
-            .map(|mut summaries| summaries.remove(0))
         }
     }
     .map_err(Error::from)?;
-    Ok(SensitivitySummary {
-        rows: summary
-            .rows
-            .into_iter()
-            .map(|row| SensitivityRow {
-                value: row.sensitivity_value,
-                interval: Some(interval(row.lb, row.ub, options.level)),
-                identified: row
-                    .identified
-                    .map(|set| IdentifiedSet::from_pair(set.lb, set.ub)),
-                method: Method::from_engine(row.method),
-                delta,
-            })
-            .collect(),
-        solver: summary.solver,
-    })
+    let solver = counter.counts();
+    Ok(summaries
+        .into_iter()
+        .map(|summary| SensitivitySummary {
+            rows: summary
+                .rows
+                .into_iter()
+                .map(|row| SensitivityRow {
+                    value: row.sensitivity_value,
+                    interval: Some(interval(row.lb, row.ub, options.level)),
+                    identified: row
+                        .identified
+                        .map(|set| IdentifiedSet::from_pair(set.lb, set.ub)),
+                    method: Method::from_engine(row.method),
+                    delta,
+                })
+                .collect(),
+            solver,
+        })
+        .collect())
 }
 
 const fn engine_bound(bound: RmBound) -> HonestRelativeMagnitudeBound {
@@ -853,14 +902,14 @@ const fn engine_bound(bound: RmBound) -> HonestRelativeMagnitudeBound {
     }
 }
 
-/// The rows of [`Method::IdentifiedSet`].
+/// The rows of [`Method::IdentifiedSet`], one summary per target.
 fn identified_sets(
     input: &HonestEventStudyInput,
-    weights: &[f64],
+    weights: &[Vec<f64>],
     restriction: &Restriction,
     options: &HonestOptions,
     delta: Delta,
-) -> Result<SensitivitySummary, Error> {
+) -> Result<Vec<SensitivitySummary>, Error> {
     let values = match restriction.values() {
         Some(values) => values.to_vec(),
         None => match restriction {
@@ -875,45 +924,50 @@ fn identified_sets(
     let counter = engine::SolverCounter::new();
     let bias = engine_bias(options.bias);
     let monotonicity = engine_monotonicity(options.monotonicity);
-    let rows = values
-        .into_iter()
-        .map(|value| {
-            let set = match restriction {
-                Restriction::Smoothness { .. } => engine::smoothness_identified_set(
-                    input,
-                    weights,
-                    value,
-                    bias,
-                    monotonicity,
-                    &counter,
-                ),
-                Restriction::RelativeMagnitude { bound, .. } => {
-                    engine::relative_magnitude_identified_set(
-                        input,
-                        weights,
+    let rows = weights
+        .iter()
+        .map(|weights| {
+            values
+                .iter()
+                .map(|&value| {
+                    let set = match restriction {
+                        Restriction::Smoothness { .. } => engine::smoothness_identified_set(
+                            input,
+                            weights,
+                            value,
+                            bias,
+                            monotonicity,
+                            &counter,
+                        ),
+                        Restriction::RelativeMagnitude { bound, .. } => {
+                            engine::relative_magnitude_identified_set(
+                                input,
+                                weights,
+                                value,
+                                engine_bound(*bound),
+                                bias,
+                                monotonicity,
+                                &counter,
+                            )
+                        }
+                    }
+                    .map_err(Error::from)?;
+                    Ok(SensitivityRow {
                         value,
-                        engine_bound(*bound),
-                        bias,
-                        monotonicity,
-                        &counter,
-                    )
-                }
-            }
-            .map_err(Error::from)?;
-            let identified = IdentifiedSet::from_pair(set.lb, set.ub);
-            Ok(SensitivityRow {
-                value,
-                interval: None,
-                identified: Some(identified),
-                method: Method::IdentifiedSet,
-                delta,
-            })
+                        interval: None,
+                        identified: Some(IdentifiedSet::from_pair(set.lb, set.ub)),
+                        method: Method::IdentifiedSet,
+                        delta,
+                    })
+                })
+                .collect::<Result<Vec<_>, Error>>()
         })
-        .collect::<Result<_, Error>>()?;
-    Ok(SensitivitySummary {
-        rows,
-        solver: counter.counts(),
-    })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let solver = counter.counts();
+    Ok(rows
+        .into_iter()
+        .map(|rows| SensitivitySummary { rows, solver })
+        .collect())
 }
 
 /// A one-sided confidence level: an upper bound at `OneSided(level)` uses the

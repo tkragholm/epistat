@@ -763,3 +763,37 @@ fn a_critical_value_replaces_the_level() {
     .unwrap_err();
     assert_eq!(error.code(), "input.domain");
 }
+
+/// One call for several targets gives each target the rows of its own call,
+/// to the bit, under both restrictions.
+#[test]
+fn summarize_many_gives_each_target_its_own_rows() {
+    let study = small_study();
+    let targets = [
+        Target::Period(0),
+        Target::Period(1),
+        Target::Average { first: 0, last: 1 },
+        Target::Weights(vec![1.0, -1.0]),
+    ];
+    let options = HonestOptions {
+        least_favorable: Some(Bootstrap::new(500, Seed(0))),
+        ..HonestOptions::default()
+    };
+    for restriction in [
+        Restriction::RelativeMagnitude {
+            mbar: Grid::Values(vec![0.0, 0.5, 1.0]),
+            bound: RmBound::ParallelTrends,
+        },
+        Restriction::Smoothness {
+            m: Grid::Values(vec![0.0, 0.05]),
+        },
+    ] {
+        let many = honest::summarize_many(&study, &targets, &restriction, &options)
+            .expect("summaries");
+        assert_eq!(many.len(), targets.len());
+        for (target, summary) in targets.iter().zip(&many) {
+            let alone = honest::summarize(&study, target, &restriction, &options).expect("one");
+            assert_eq!(summary.rows, alone.rows, "{target:?} under {restriction:?}");
+        }
+    }
+}

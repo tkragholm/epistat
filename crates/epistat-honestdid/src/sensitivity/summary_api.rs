@@ -334,6 +334,7 @@ pub fn summarize_smoothness_sensitivity(
 /// # Errors
 /// Returns an error under the conditions of [`summarize_smoothness_sensitivity`], or if `simulation` is
 /// invalid.
+#[cfg(test)]
 pub(crate) fn summarize_smoothness_sensitivity_with_simulation(
     input: &HonestEventStudyInput,
     inference: InferenceConfig,
@@ -358,7 +359,7 @@ pub(crate) fn summarize_smoothness_sensitivity_with_simulation(
     )
 }
 
-pub(in crate::sensitivity) fn summarize_smoothness_sensitivity_counted(
+pub(crate) fn summarize_smoothness_sensitivity_counted(
     input: &HonestEventStudyInput,
     inference: InferenceConfig,
     post_weights: &[f64],
@@ -598,6 +599,7 @@ pub fn summarize_relative_magnitude_sensitivity_many(
 /// # Errors
 /// Returns an error under the conditions of [`summarize_relative_magnitude_sensitivity_many`], or if `simulation` is
 /// invalid.
+#[cfg(test)]
 pub(crate) fn summarize_relative_magnitude_sensitivity_many_with_simulation(
     input: &HonestEventStudyInput,
     inference: InferenceConfig,
@@ -624,7 +626,7 @@ pub(crate) fn summarize_relative_magnitude_sensitivity_many_with_simulation(
     )
 }
 
-pub(in crate::sensitivity) fn summarize_relative_magnitude_sensitivity_many_counted(
+pub(crate) fn summarize_relative_magnitude_sensitivity_many_counted(
     input: &HonestEventStudyInput,
     inference: InferenceConfig,
     functionals: &[&[f64]],

@@ -121,12 +121,13 @@ pub use solver_tally::SolverCounts;
 pub(crate) use summary_api::{
     SensitivitySummary, summarize_relative_magnitude_sensitivity,
     summarize_relative_magnitude_sensitivity_many,
+    summarize_relative_magnitude_sensitivity_many_with_simulation,
     summarize_relative_magnitude_sensitivity_with_simulation, summarize_smoothness_sensitivity,
+    summarize_smoothness_sensitivity_with_simulation,
 };
 pub(crate) use summary_api::{
     SensitivitySummaryMethod, estimate_smoothness_upper_bound_from_pretrends,
-    summarize_relative_magnitude_sensitivity_many_with_simulation,
-    summarize_smoothness_sensitivity_with_simulation,
+    summarize_relative_magnitude_sensitivity_many_counted, summarize_smoothness_sensitivity_counted,
 };
 pub(crate) use summary_api::{
     default_relative_magnitude_mbar_values, default_smoothness_m_values,
