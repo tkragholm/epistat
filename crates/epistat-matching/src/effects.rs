@@ -962,7 +962,8 @@ pub struct BootstrapSummary {
     pub estimate: f64,
     /// The standard deviation of the replicates.
     pub se: f64,
-    /// The estimate plus and minus the normal quantile times `se`.
+    /// The estimate plus and minus the normal quantile times `se`, without
+    /// limits when `se` is NaN.
     pub normal: Interval,
     /// The type 7 quantiles of the replicates at the lower and the upper
     /// probability of the level.
@@ -1047,7 +1048,10 @@ pub fn bootstrap(
         let n = values.len() as f64;
         let mean = values.iter().sum::<f64>() / n;
         let se = (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n - 1.0)).sqrt();
-        let normal = interval::normal(estimate, se, settings.level);
+        // A NaN se, from fewer than two replicates, gives an interval without
+        // limits.
+        let normal = interval::try_normal(estimate, se, settings.level)
+            .unwrap_or_else(|_| Interval::new(None, None, settings.level));
         let mut sorted = values.clone();
         let percentile = interval::percentile(&mut sorted, settings.level, Percentile::Type7)?;
         Ok(BootstrapStatistic {

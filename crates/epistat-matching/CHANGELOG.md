@@ -76,6 +76,7 @@ This release adds a new front door, `treatment::match_groups` as `matchit()` and
 - `ScoreTable::from_map` orders its scores by id, so a table built from a hash map no longer depends on the map's hasher, whose seed changes from run to run. No matcher read the order of such a table, so no result changes.
 - Quick matching drops a stratum with too few units instead of failing the run.
 - The balance statistics, the type 7 quantile of CEM and subclassification, and the Brent minimiser of CBPS are the shared ones from `epistat-stats` and `epistat-optim`. Results are unchanged.
+- The normal interval of a bootstrap summary comes from `epistat_inference::interval::try_normal`, and a summary whose standard error is NaN, from fewer than two replicates, has an interval without limits, as before. The propensity elastic net is built as a struct literal. Results are unchanged.
 
 ### Deprecated
 
