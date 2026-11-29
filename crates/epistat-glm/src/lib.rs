@@ -69,6 +69,11 @@
 //! [`MultinomError`] are its deprecated names from 0.2. Results are owned and
 //! `#[non_exhaustive]`, and [`expit`] is that of `epistat_stats::logistic`.
 //!
+//! The default feature `parallel` turns on faer's threads through
+//! `epistat-linalg`. Without it faer runs on one thread, the results have the
+//! same bits and the crate builds for WebAssembly, where rayon, which the
+//! crate's own loops use, runs on the calling thread.
+//!
 //! ## From R
 //!
 //! | R | epistat |

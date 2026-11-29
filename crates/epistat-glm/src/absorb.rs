@@ -820,9 +820,11 @@ impl FixedEffects {
         let mut out = epistat_linalg::Mat::<f64>::zeros(n, columns.len());
         // The columns are demeaned in parallel, each by its own deterministic
         // iteration, so the order in which they finish does not matter.
-        let results: Vec<Result<ColumnResult, Error>> = out
-            .par_col_iter_mut()
-            .zip(columns.par_iter())
+        #[cfg(feature = "parallel")]
+        let targets = out.par_col_iter_mut().zip(columns.par_iter());
+        #[cfg(not(feature = "parallel"))]
+        let targets = out.col_iter_mut().zip(columns.iter());
+        let results: Vec<Result<ColumnResult, Error>> = targets
             .enumerate()
             .map(|(j, (target, c))| {
                 let target = target
@@ -886,9 +888,13 @@ impl FixedEffects {
         let n = self.kept.len();
         let compact = n < self.n_input;
         let mut y_tilde: Vec<f64> = self.kept.par_iter().map(|&i| y[i]).collect();
+        #[cfg(feature = "parallel")]
+        let x_columns = x.par_col_iter_mut();
+        #[cfg(not(feature = "parallel"))]
+        let x_columns = x.col_iter_mut();
         let (results, last) = rayon::join(
             || {
-                x.par_col_iter_mut()
+                x_columns
                     .enumerate()
                     .map(|(j, column)| {
                         let column = column

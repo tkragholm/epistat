@@ -18,13 +18,19 @@ repository.workspace = true
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+[features]
+default = ["parallel"]
+# On by default. Turns on faer's threads in the crates this one builds on.
+# Without it faer runs on one thread and the crate builds for WebAssembly.
+parallel = ["epistat-linalg/parallel", "epistat-inference/parallel"]
+
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
 # The conic programs of the fixed-length intervals and the identified sets,
 # until epistat has its own cone solver.
 clarabel = "0.11.1"
-epistat-inference = { path = "../epistat-inference", version = "0.4.0" }
-epistat-linalg = { path = "../epistat-linalg", version = "0.4.0" }
+epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
+epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
 epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
@@ -33,9 +39,9 @@ thiserror = "2.0.18"
 
 [dev-dependencies]
 # The study-path test builds its event study with epistat-did, as Study I does.
-epistat-did = { path = "../epistat-did" }
-epistat-inference = { path = "../epistat-inference" }
-epistat-linalg = { path = "../epistat-linalg" }
+epistat-did = { path = "../epistat-did", default-features = false }
+epistat-inference = { path = "../epistat-inference", default-features = false }
+epistat-linalg = { path = "../epistat-linalg", default-features = false }
 # The unit tests draw their data through rand on an epistat-rng stream.
 epistat-rng = { path = "../epistat-rng", features = ["rand"] }
 epistat-testkit = { path = "../epistat-testkit" }

@@ -30,6 +30,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 
 ### Added
 
+- The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
 - `frailty`: shared gamma frailty Cox models as `coxph(frailty(cluster, distribution = "gamma"))`, with the variance of theta from the profile score under Breslow ties, a confidence interval for theta, and `Theta::{Fixed, Profile}`.
 - `flexpar`: flexible parametric survival models of Royston and Parmar on the log cumulative hazard, odds or normal scale, with an expected hazard and predictions.
 - `relsurv` and `ratetable`: expected survival (Ederer I, Hakulinen), crude mortality, net survival, excess hazard models, and rate tables with expected counts.

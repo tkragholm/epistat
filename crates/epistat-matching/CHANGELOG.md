@@ -59,6 +59,7 @@ This release adds a new front door, `treatment::match_groups` as `matchit()` and
 
 ### Added
 
+- The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
 - `MatchSpec.discard` and `reestimate` apply to subclass, full, optimal, quick and genetic matching as they do to nearest matching. Exact, CEM and cardinality matching still refuse `discard`.
 - Diagnostics and the subclass, full and quick outcomes list the ids of the units that common-support trimming leaves out (`TrimmedUnits`).
 - `match_trials_with` takes `TrialMatching` with `PeriodDates::PerPerson` for each person's own period dates and `PeriodStrata` for strata that change between trials.

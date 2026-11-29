@@ -20,17 +20,23 @@ repository.workspace = true
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+[features]
+default = ["parallel"]
+# On by default. Turns on faer's threads in the crates this one builds on.
+# Without it faer runs on one thread and the crate builds for WebAssembly.
+parallel = ["epistat-linalg/parallel", "epistat-inference/parallel", "epistat-glm/parallel"]
+
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
-epistat-glm = { path = "../epistat-glm", version = "0.3.0" }
-epistat-inference = { path = "../epistat-inference", version = "0.4.0" }
-epistat-linalg = { path = "../epistat-linalg", version = "0.4.0" }
+epistat-glm = { path = "../epistat-glm", version = "0.3.0", default-features = false }
+epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
+epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
 epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 rayon = "1.10"
 thiserror = "2"
 
 [dev-dependencies]
-epistat-survival = { path = "../epistat-survival", version = "0.4.0" }
+epistat-survival = { path = "../epistat-survival", version = "0.4.0", default-features = false }
 epistat-testkit = { path = "../epistat-testkit" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
