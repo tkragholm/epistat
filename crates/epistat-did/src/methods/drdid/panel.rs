@@ -977,9 +977,10 @@ pub(super) fn predict_logistic_scores(x: &[f64], p: usize, beta: &[f64], clip: f
         .collect()
 }
 
+/// The logistic function of `value` clamped to [-35, 35], so a score is never
+/// closer to 0 or 1 than `expit(35)` is.
 fn sigmoid(value: f64) -> f64 {
-    let clipped = value.clamp(-35.0, 35.0);
-    1.0 / (1.0 + (-clipped).exp())
+    epistat_stats::logistic::expit(value.clamp(-35.0, 35.0))
 }
 
 #[cfg(test)]
@@ -1454,7 +1455,7 @@ mod tests {
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for _ in 0..n {
             let x: Vec<f64> = (1..k).map(|_| next() * 4.0 - 2.0).collect();
-            let case = next() < 1.0 / (1.0 + (-(0.5 * x[0] - 0.3)).exp());
+            let case = next() < epistat_stats::logistic::expit(0.5 * x[0] - 0.3);
             treated.push(case);
             delta.push(next() - 0.5 + if case { 0.3 } else { 0.0 });
             weight.push(0.3 + 2.0 * next());

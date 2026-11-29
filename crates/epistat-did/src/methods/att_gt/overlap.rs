@@ -39,7 +39,7 @@ pub(super) fn max_propensity(design: &[f64], feature_count: usize, treated: &[f6
                 .zip(&fit.coefficients)
                 .map(|(a, b)| a * b)
                 .sum::<f64>();
-            1.0 / (1.0 + (-eta).exp())
+            epistat_stats::logistic::expit(eta)
         })
         .reduce(f64::max)
 }

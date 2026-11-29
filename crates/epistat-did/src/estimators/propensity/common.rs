@@ -1,10 +1,5 @@
 use epistat_linalg::MatRef;
-
-#[must_use]
-pub fn safe_sigmoid(v: f64) -> f64 {
-    let z = v.clamp(-700.0, 700.0);
-    1.0 / (1.0 + (-z).exp())
-}
+use epistat_stats::logistic::expit;
 
 #[must_use]
 pub fn logistic_scores(covariates: MatRef<'_, f64>, beta: MatRef<'_, f64>) -> Vec<f64> {
@@ -17,7 +12,7 @@ pub fn logistic_scores(covariates: MatRef<'_, f64>, beta: MatRef<'_, f64>) -> Ve
         for j in 0..k {
             linear_pred += covariates.get(i, j) * beta.get(j, 0);
         }
-        let ps = safe_sigmoid(linear_pred).clamp(1e-6, 0.995);
+        let ps = expit(linear_pred).clamp(1e-6, 0.995);
         scores.push(ps);
     }
 

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::{MatRef, weighted_gram, xtv};
 use epistat_rng::Stream;
+use epistat_stats::logistic::expit;
 use rayon::prelude::*;
 
 use epistat_core::InputError;
@@ -217,15 +218,6 @@ fn least_squares(
     let rhs = xtv(x, &weighted);
     let b: Vec<f64> = (0..design.cols).map(|j| rhs[(j, 0)]).collect();
     solve(&gram, &b, model)
-}
-
-pub(super) fn expit(eta: f64) -> f64 {
-    if eta >= 0.0 {
-        1.0 / (1.0 + (-eta).exp())
-    } else {
-        let e = eta.exp();
-        e / (1.0 + e)
-    }
 }
 
 /// The linear predictor `eta` and `exp(-|eta|)` of the units of `fit_rows`

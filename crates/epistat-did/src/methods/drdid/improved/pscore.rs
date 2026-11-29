@@ -52,7 +52,7 @@ pub(super) fn calibrated_propensity_scores(
     };
     let scores = linear_index(design, p, &coefficients)
         .into_iter()
-        .map(|v| 1.0 / (1.0 + (-v).exp()))
+        .map(epistat_stats::logistic::expit)
         .collect::<Vec<_>>();
     if scores.iter().any(|s| s.is_nan()) {
         return Err(DrDidError::SingularSystem);

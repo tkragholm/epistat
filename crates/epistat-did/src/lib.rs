@@ -165,9 +165,9 @@
 //!
 //! Each estimator returns the influence function `psi_i` of every unit, and
 //! the standard error is `sqrt(mean((psi_i - mean(psi))^2) / n)`. The intervals
-//! are `att +- z se`, or percentile intervals of a Rademacher multiplier
-//! bootstrap when the options ask for a `Bootstrap`; those of the
-//! improved two-period estimators are `att +- 1.96 se`. With clusters, the
+//! are `att +- z se`, `z` the normal quantile of the options' level, or
+//! percentile intervals of a Rademacher multiplier bootstrap when the options
+//! ask for a `Bootstrap`. With clusters, the
 //! units are replaced by the sums of the centred `psi_i` within each cluster,
 //! divided by `n`, without the factor `G / (G - 1)`, as in `did`;
 //! [`did_standard_error`] and [`did_covariance`] are that variance. The
