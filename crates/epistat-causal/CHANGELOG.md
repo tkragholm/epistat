@@ -6,6 +6,7 @@ First release of `epistat-causal`: augmented inverse probability weighting, targ
 
 ### Added
 
+- The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
 - `aipw`: augmented inverse probability weighting for binary and continuous outcomes, for the ATE, ATT and ATC as a difference and a ratio of treatment-specific means. `AipwOptions` takes the estimand, the level and a propensity truncation as `ProbabilityBounds`, the bounds type of `epistat-stats`, re-exported here. The core takes predictions of the outcome and propensity models, and a wrapper fits logistic or generalised linear models and gives the variance that accounts for their estimation.
 - `tmle`: targeted maximum likelihood estimation for binary and bounded continuous outcomes as the `tmle` package does it, with logistic fluctuation for the ATE and the one-step estimator for the ATT and ATC. `tmle::survival` estimates the risk by a time with right censoring in discrete time, with iterated logistic fluctuation of the hazards of each arm.
 - `balance`: entropy balancing, which matches the means (and with `balance_columns` the higher moments and products) of the target group exactly, and CBPS, just or over identified with a fixed or continuously updated weighting matrix. Both give outcome means, their difference or a weighted regression, with the variance of the stacked estimating equations, valid with clusters.

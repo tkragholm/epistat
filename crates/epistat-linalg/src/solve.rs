@@ -130,6 +130,23 @@ mod tests {
     use super::*;
     use faer::mat;
 
+    /// The faer call on a rayon pool of one thread, or as it is without
+    /// threads.
+    fn install<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+        #[cfg(feature = "parallel")]
+        {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap()
+                .install(f)
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            f()
+        }
+    }
+
     fn bits(x: &Mat<f64>) -> Vec<u64> {
         (0..x.ncols())
             .flat_map(|j| (0..x.nrows()).map(move |i| (i, j)))
@@ -148,16 +165,12 @@ mod tests {
     #[test]
     fn each_wrapper_is_the_faer_call_on_one_thread() {
         let (a, b) = system();
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(1)
-            .build()
-            .unwrap();
-        let lu = pool.install(|| a.partial_piv_lu().solve(&b));
+        let lu = install(|| a.partial_piv_lu().solve(&b));
         assert_eq!(
             bits(&lu_partial(a.as_ref(), b.as_ref()).unwrap()),
             bits(&lu)
         );
-        let chol = pool.install(|| a.llt(Side::Lower).unwrap().solve(&b));
+        let chol = install(|| a.llt(Side::Lower).unwrap().solve(&b));
         assert_eq!(
             bits(&llt(a.as_ref(), b.as_ref()).unwrap().unwrap()),
             bits(&chol)
@@ -166,7 +179,7 @@ mod tests {
             ((i + 1) * (j + 2)) as f64 % 5.0 + 0.1 * i as f64
         });
         let rhs = Mat::from_fn(12, 1, |i, _| i as f64);
-        let qr = pool.install(|| tall.col_piv_qr().solve_lstsq(&rhs));
+        let qr = install(|| tall.col_piv_qr().solve_lstsq(&rhs));
         assert_eq!(
             bits(&least_squares(tall.as_ref(), rhs.as_ref()).unwrap()),
             bits(&qr)

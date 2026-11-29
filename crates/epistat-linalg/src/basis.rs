@@ -96,6 +96,7 @@ use std::cmp::Ordering;
 use epistat_core::check;
 
 use crate::{Error, Mat};
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
 /// The supertrait that keeps [`Basis`] to the types of the epistat crates.
@@ -407,7 +408,7 @@ impl Basis for BSpline {
 }
 
 /// The design matrix of `basis` at `x`: row `i` holds the functions at
-/// `x[i]`. Rows are computed independently, in blocks over the rayon pool,
+/// `x[i]`. Rows are computed independently, in blocks (over the rayon pool with the `parallel` feature),
 /// so the result does not depend on the number of threads.
 #[must_use]
 pub fn basis_matrix<B: Basis + Sync + ?Sized>(basis: &B, x: &[f64]) -> Mat<f64> {
@@ -415,14 +416,21 @@ pub fn basis_matrix<B: Basis + Sync + ?Sized>(basis: &B, x: &[f64]) -> Mat<f64> 
     let k = basis.len();
     let mut buffer = vec![0.0; x.len() * k];
     if k > 0 {
+        let fill = |(out, values): (&mut [f64], &[f64])| {
+            for (row, &v) in out.chunks_exact_mut(k).zip(values) {
+                basis.values_into(v, row);
+            }
+        };
+        #[cfg(feature = "parallel")]
         buffer
             .par_chunks_mut(BLOCK * k)
             .zip(x.par_chunks(BLOCK))
-            .for_each(|(out, values)| {
-                for (row, &v) in out.chunks_exact_mut(k).zip(values) {
-                    basis.values_into(v, row);
-                }
-            });
+            .for_each(fill);
+        #[cfg(not(feature = "parallel"))]
+        buffer
+            .chunks_mut(BLOCK * k)
+            .zip(x.chunks(BLOCK))
+            .for_each(fill);
     }
     Mat::from_fn(x.len(), k, |i, j| buffer[i * k + j])
 }

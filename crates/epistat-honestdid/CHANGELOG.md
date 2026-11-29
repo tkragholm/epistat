@@ -6,6 +6,7 @@ First release of `epistat-honestdid`. It holds the HonestDiD sensitivity analysi
 
 ### Added
 
+- The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
 - `honest::original`, `honest::summarize` and `honest::joint_path`: the sensitivity analysis of Rambachan and Roth, with smoothness and relative-magnitude restrictions and their sign and monotonicity variants, the identified set, fixed-length and conditional confidence sets and their hybrids for any linear combination of the post-treatment coefficients, the breakdown value, and joint confidence regions for the post-treatment path.
 - `honest::smoothness_bound_from_pretrends`.
 - `pretrends::power`: the power of the pre-trends test and the bias after passing it (Roth, 2022), with the probability that no pre-period coefficient is significant, the conditional means, the Bayes factor, the likelihood ratio and the slope of a linear violation detected with a given power. Every probability comes with the standard error of its evaluation.
