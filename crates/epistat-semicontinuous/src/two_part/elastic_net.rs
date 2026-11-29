@@ -2,7 +2,7 @@
 //! [`epistat_glm::ElasticNet`] with the Gaussian family.
 
 use epistat_core::CaseWeights;
-use epistat_glm::{ElasticNet, Family, GlmData, ResponseScaling};
+use epistat_glm::{ElasticNet, Family, GlmData, PenaltyFactors, ResponseScaling};
 use epistat_linalg::{Mat, MatRef};
 
 use super::Regularization;
@@ -16,8 +16,9 @@ const TOLERANCE: f64 = 1e-14;
 /// `exclude_intercept` is set.
 ///
 /// The penalty is on the sum scale of the weights. The fit is `ElasticNet`'s, whose
-/// penalty is per unit of weight, so it is run with `lambda / sum(w)` and
-/// [`ResponseScaling::None`], which leaves the response unscaled. glmnet's own Gaussian
+/// penalty is per unit of weight, so it is run with `lambda / sum(w)`,
+/// [`ResponseScaling::None`], which leaves the response unscaled, and
+/// [`PenaltyFactors::AsGiven`], which leaves the factors as written. glmnet's own Gaussian
 /// objective divides the ridge term by the weighted standard deviation of `z`.
 /// A fit that reaches the pass limit without meeting the tolerance is returned as it
 /// stands.
@@ -61,6 +62,7 @@ pub(super) fn elastic_net_wls(
         tolerance: TOLERANCE,
         scaling: ResponseScaling::None,
         penalty_factor: Some(penalty_factor),
+        penalty_scaling: PenaltyFactors::AsGiven,
         ..ElasticNet::default()
     };
     let weights = CaseWeights::new(&w).map_err(|_| Error::Singular)?;
