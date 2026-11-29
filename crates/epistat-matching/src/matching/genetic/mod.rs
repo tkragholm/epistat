@@ -790,6 +790,7 @@ impl GeneticProblem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_stats::sum::lanes;
 
     fn data(n: usize) -> (Vec<bool>, Vec<Vec<f64>>) {
         let mut stream = Stream::seeded(5);
@@ -826,9 +827,8 @@ mod tests {
         let z: Vec<Vec<f64>> = columns
             .iter()
             .map(|c| {
-                let mean = c.iter().sum::<f64>() / n as f64;
-                let sd =
-                    (c.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n as f64 - 1.0)).sqrt();
+                let mean = lanes::sum(c) / n as f64;
+                let sd = (lanes::centred_squares(c, mean) / (n as f64 - 1.0)).sqrt();
                 c.iter().map(|v| (v - mean) / sd).collect()
             })
             .collect();
