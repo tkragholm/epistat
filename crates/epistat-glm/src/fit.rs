@@ -90,8 +90,8 @@
 //!
 //! The coefficient rule only extends the iteration. When it has not held by
 //! `max_iterations` but the deviance rule holds in the last iteration, the
-//! fit is converged after `max_iterations` iterations, where the deviance
-//! rule alone would have stopped earlier and further from the maximum. When
+//! fit is converged after `max_iterations` iterations, at least as near the
+//! maximum as the deviance rule alone would have left it. When
 //! the deviance rule does not hold in the last iteration either, the fit has
 //! `converged = false`, as without the coefficient rule ([`converges`]).
 //!
