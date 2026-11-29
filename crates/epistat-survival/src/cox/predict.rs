@@ -315,7 +315,8 @@ pub enum CoxHazardType {
 }
 
 /// `CoxHazardType`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `CoxHazardType`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `CoxHazardType`; removed in 0.5.0")]
 pub type HazardType = CoxHazardType;
 
 /// Which covariance matrix of the coefficients the standard errors use.
@@ -333,7 +334,8 @@ pub enum CoxVariance {
 }
 
 /// `CoxVariance`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `CoxVariance`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `CoxVariance`; removed in 0.5.0")]
 pub type Variance = CoxVariance;
 
 /// What a prediction is measured from, as `reference` of `predict.coxph`.
@@ -364,7 +366,8 @@ pub enum CoxPredictType {
 }
 
 /// `CoxPredictType`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `CoxPredictType`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `CoxPredictType`; removed in 0.5.0")]
 pub type PredictType = CoxPredictType;
 
 /// New rows to predict for. The columns follow the design of the fit.
@@ -445,7 +448,11 @@ impl Default for CoxPredictOptions {
 }
 
 /// `CoxPredictOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `CoxPredictOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `CoxPredictOptions`; removed in 0.5.0"
+)]
 pub type PredictOptions = CoxPredictOptions;
 
 pub use crate::survfit::ConfType;
@@ -512,7 +519,11 @@ impl Default for CoxSurvfitOptions {
 }
 
 /// `CoxSurvfitOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `CoxSurvfitOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `CoxSurvfitOptions`; removed in 0.5.0"
+)]
 pub type SurvfitOptions = CoxSurvfitOptions;
 
 /// The baseline of one stratum at its event times, in ascending order.
@@ -588,7 +599,8 @@ pub struct CoxPrediction {
 }
 
 /// `CoxPrediction`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `CoxPrediction`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `CoxPrediction`; removed in 0.5.0")]
 pub type Prediction = CoxPrediction;
 
 /// The result of [`predict_terms`].

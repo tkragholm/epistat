@@ -209,7 +209,8 @@ pub struct RmstContrast {
 }
 
 /// `RmstContrast`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `RmstContrast`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `RmstContrast`; removed in 0.5.0")]
 pub type Contrast = RmstContrast;
 
 /// The restricted means of two groups and their contrasts.

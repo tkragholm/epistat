@@ -215,6 +215,7 @@ pub struct AggteOptions {
     /// uniform band, `bstrap` and `cband`.
     pub inference: Inference,
     /// The multiplier bootstrap for the standard errors.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.1.0",
         note = "use `inference: Inference::Bootstrap(..)` or `Inference::UniformBand(..)`; \
@@ -222,6 +223,7 @@ pub struct AggteOptions {
     )]
     pub bootstrap: Option<Bootstrap>,
     /// Pointwise intervals or a uniform band.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.1.0",
         note = "use `inference: Inference::UniformBand(..)`; this field is removed in the \

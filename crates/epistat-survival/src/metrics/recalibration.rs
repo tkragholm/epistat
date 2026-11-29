@@ -494,14 +494,16 @@ impl Recalibration {
     }
 
     /// The standard error of the intercept, under its name in 0.3.
-    #[deprecated(since = "0.4.0", note = "use `se_intercept`")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.4.0", note = "use `se_intercept`; removed in 0.5.0")]
     #[must_use]
     pub fn std_err_intercept(&self) -> f64 {
         self.se_intercept().unwrap_or(f64::NAN)
     }
 
     /// The standard error of the slope, under its name in 0.3.
-    #[deprecated(since = "0.4.0", note = "use `se_slope`")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.4.0", note = "use `se_slope`; removed in 0.5.0")]
     #[must_use]
     pub fn std_err_slope(&self) -> f64 {
         self.se_slope().unwrap_or(f64::NAN)

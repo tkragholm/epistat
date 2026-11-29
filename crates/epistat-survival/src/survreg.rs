@@ -233,6 +233,7 @@ pub use predict::{
     Dfbeta, DfbetaOptions, SurvregPredictOptions, SurvregPredictType, SurvregPrediction,
     SurvregResidualKind, TermsReference,
 };
+#[doc(hidden)]
 #[expect(deprecated, reason = "the 0.3 names stay for one release")]
 pub use predict::{PredictOptions, PredictType, Prediction, ResidualKind};
 

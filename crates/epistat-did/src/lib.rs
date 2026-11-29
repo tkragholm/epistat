@@ -202,6 +202,7 @@ pub use methods::missing::{
     CrossFitFolds, MissingAssumption, MissingAtt, MissingData, MissingDataBuilder, MissingFolds,
     MissingNuisance, MissingOptions, MissingPredictions, NestedOutcome, NuisanceModels,
 };
+#[doc(hidden)]
 #[expect(deprecated, reason = "the 0.1 names stay one release")]
 pub use methods::missing::{
     MissingModels, MissingPreData, att_missing_pre, att_missing_pre_from_predictions,

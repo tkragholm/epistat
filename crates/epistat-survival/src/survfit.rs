@@ -244,7 +244,8 @@ pub enum SurvfitVariance {
 }
 
 /// `SurvfitVariance`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `SurvfitVariance`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `SurvfitVariance`; removed in 0.5.0")]
 pub type Variance = SurvfitVariance;
 
 /// What [`estimate`] does besides the data.

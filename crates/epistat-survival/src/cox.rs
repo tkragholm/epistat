@@ -36,8 +36,10 @@ pub use predict::{
     TermsPrediction, basehaz, predict, predict_terms, reference_means, reference_offset, survfit,
     survfit_paths,
 };
+#[doc(hidden)]
 #[expect(deprecated, reason = "the 0.3 names stay for one release")]
 pub use predict::{HazardType, PredictOptions, PredictType, Prediction, SurvfitOptions, Variance};
+#[doc(hidden)]
 #[expect(deprecated, reason = "the 0.3 name stays for one release")]
 pub use residuals::ResidualKind;
 pub use residuals::{Collapse, CoxResidualKind, CoxResiduals, ResidualOptions, residuals};

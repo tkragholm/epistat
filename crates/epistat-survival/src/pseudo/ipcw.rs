@@ -115,7 +115,11 @@ impl PseudoIpcwOptions {
 }
 
 /// `PseudoIpcwOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `PseudoIpcwOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `PseudoIpcwOptions`; removed in 0.5.0"
+)]
 pub type IpcwOptions = PseudoIpcwOptions;
 
 /// The pseudo-observations of every row of `data` at `times`, by inverse

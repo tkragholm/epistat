@@ -192,9 +192,10 @@ pub(crate) fn advance_step(
 }
 
 /// One step of the estimator over one distinct time, under its name in 0.3.
+#[doc(hidden)]
 #[deprecated(
     since = "0.4.0",
-    note = "use `lowlevel::advance`, which checks its slices"
+    note = "use `lowlevel::advance`, which checks its slices; removed in 0.5.0"
 )]
 #[inline]
 pub fn advance(
@@ -515,7 +516,11 @@ pub struct AalenJohansenVarianceOptions {
 }
 
 /// `AalenJohansenVarianceOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `AalenJohansenVarianceOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `AalenJohansenVarianceOptions`; removed in 0.5.0"
+)]
 pub type VarianceOptions = AalenJohansenVarianceOptions;
 
 /// The influence part of [`AalenJohansenVariance`] that is not one row per time: one entry
@@ -594,7 +599,11 @@ pub struct AalenJohansenVariance {
 }
 
 /// `AalenJohansenVariance`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `AalenJohansenVariance`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `AalenJohansenVariance`; removed in 0.5.0"
+)]
 pub type Variance = AalenJohansenVariance;
 
 /// The standard errors of the incidence, the event-free probability, the

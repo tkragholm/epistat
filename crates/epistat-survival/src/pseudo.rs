@@ -179,15 +179,18 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
+#[doc(hidden)]
 #[expect(deprecated, reason = "the 0.3 name stays for one release")]
 pub use ipcw::IpcwOptions;
 pub use ipcw::{IpcwMethod, PseudoIpcwOptions, pseudo_ipcw};
+#[doc(hidden)]
 #[expect(deprecated, reason = "the 0.3 names stay for one release")]
 pub use regression::{Covariance, GeeFit, GeeOptions};
 pub use regression::{PseudoData, PseudoDataBuilder, PseudoRegression, PseudoRegressionOptions};
 
 /// The link of a regression on pseudo-values, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `epistat_glm::Link`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use `epistat_glm::Link`; removed in 0.5.0")]
 pub type Link = epistat_glm::Link;
 pub use states::{StateEstimate, StateOptions, StatePseudo, StateTarget, pseudo_states};
 
@@ -246,7 +249,8 @@ pub enum PseudoMethod {
 }
 
 /// `PseudoMethod`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `PseudoMethod`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `PseudoMethod`; removed in 0.5.0")]
 pub type Method = PseudoMethod;
 
 /// What [`pseudo`] does besides the data and the times.

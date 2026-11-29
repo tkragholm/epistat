@@ -241,6 +241,7 @@ pub struct AttGtOptions {
     /// Panel or repeated cross-section, `panel`. Repeated cross-sections
     /// built as a panel with invented unit codes are estimated as such when
     /// this says so; the view records its design instead.
+    #[doc(hidden)]
     #[deprecated(
         since = "0.1.0",
         note = "build repeated cross-sections with StaggeredPanel::cross_sections, which \

@@ -565,9 +565,10 @@ pub(crate) fn integrate_unchecked(
 
 /// The restricted mean time in each state up to `horizon`, under its name in
 /// 0.3, which does not check its slices.
+#[doc(hidden)]
 #[deprecated(
     since = "0.4.0",
-    note = "use `lowlevel::integrate`, which checks its slices"
+    note = "use `lowlevel::integrate`, which checks its slices; removed in 0.5.0"
 )]
 #[must_use]
 pub fn integrate(
@@ -726,7 +727,11 @@ pub struct MultistateOptions {
 }
 
 /// `MultistateOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `MultistateOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `MultistateOptions`; removed in 0.5.0"
+)]
 pub type Options = MultistateOptions;
 
 /// The tolerance of the leaving-rate check: the one given, checked, or the
@@ -763,7 +768,11 @@ pub struct OccupationEstimate {
 }
 
 /// `OccupationEstimate`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `OccupationEstimate`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `OccupationEstimate`; removed in 0.5.0"
+)]
 pub type Estimate = OccupationEstimate;
 
 /// The replicates of a clustered bootstrap, with the rows behind them.
@@ -786,7 +795,8 @@ pub struct Replicates {
 }
 
 /// The replicates of [`bootstrap`], under their name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `Replicates`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `Replicates`; removed in 0.5.0")]
 pub type Bootstrap = Replicates;
 
 /// What the data give the shared code, once checked: the ranks of the states,
@@ -1138,7 +1148,11 @@ impl OccupationVarianceOptions {
 }
 
 /// `OccupationVarianceOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `OccupationVarianceOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `OccupationVarianceOptions`; removed in 0.5.0"
+)]
 pub type VarianceOptions = OccupationVarianceOptions;
 
 /// The standard errors of the occupation probabilities and the cumulative
@@ -1204,7 +1218,11 @@ pub struct OccupationVariance {
 }
 
 /// `OccupationVariance`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `OccupationVariance`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `OccupationVariance`; removed in 0.5.0"
+)]
 pub type Variance = OccupationVariance;
 
 /// For each of `at`, the index of the last of `times` not after it, or `None`

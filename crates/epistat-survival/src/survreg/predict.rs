@@ -44,7 +44,11 @@ pub enum SurvregPredictType {
 }
 
 /// `SurvregPredictType`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `SurvregPredictType`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `SurvregPredictType`; removed in 0.5.0"
+)]
 pub type PredictType = SurvregPredictType;
 
 /// The point `type = "terms"` measures the columns from.
@@ -89,7 +93,11 @@ pub struct SurvregPredictOptions {
 }
 
 /// `SurvregPredictOptions`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `SurvregPredictOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `SurvregPredictOptions`; removed in 0.5.0"
+)]
 pub type PredictOptions = SurvregPredictOptions;
 
 /// Predictions, row-major: `width` values for each row of the design, that is
@@ -106,7 +114,11 @@ pub struct SurvregPrediction {
 }
 
 /// `SurvregPrediction`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `SurvregPrediction`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `SurvregPrediction`; removed in 0.5.0"
+)]
 pub type Prediction = SurvregPrediction;
 
 /// The kinds of residual of [`SurvregFit::residuals`], named as in
@@ -136,7 +148,11 @@ pub enum SurvregResidualKind {
 }
 
 /// `SurvregResidualKind`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `SurvregResidualKind`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `SurvregResidualKind`; removed in 0.5.0"
+)]
 pub type ResidualKind = SurvregResidualKind;
 
 /// The options of [`SurvregFit::dfbeta`].

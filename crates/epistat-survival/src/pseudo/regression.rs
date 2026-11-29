@@ -110,7 +110,11 @@ fn admits(link: Link, mu: f64) -> Option<bool> {
 }
 
 /// The covariance of a regression on pseudo-values, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `epistat_glm::robust::SandwichType`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use `epistat_glm::robust::SandwichType`; removed in 0.5.0"
+)]
 pub type Covariance = SandwichType;
 
 /// What [`fit`] does besides the data.
@@ -266,11 +270,16 @@ pub struct PseudoRegression {
 }
 
 /// The options of [`fit`], under their name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `PseudoRegressionOptions`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `PseudoRegressionOptions`; removed in 0.5.0"
+)]
 pub type GeeOptions = PseudoRegressionOptions;
 
 /// The result of [`fit`], under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `PseudoRegression`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `PseudoRegression`; removed in 0.5.0")]
 pub type GeeFit = PseudoRegression;
 
 impl PseudoRegression {
@@ -286,7 +295,8 @@ impl PseudoRegression {
     }
 
     /// The standard errors, under their name in 0.3.
-    #[deprecated(since = "0.4.0", note = "use `se`")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.4.0", note = "use `se`; removed in 0.5.0")]
     #[must_use]
     pub fn standard_errors(&self) -> Vec<f64> {
         self.se()

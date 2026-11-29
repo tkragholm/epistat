@@ -165,7 +165,8 @@ impl<'a> ExposureLevel<'a> {
 }
 
 /// `ExposureLevel`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `ExposureLevel`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `ExposureLevel`; removed in 0.5.0")]
 pub type Level<'a> = ExposureLevel<'a>;
 
 /// The options of [`standardise_cox`] and [`standardise_cause_specific`].
@@ -246,7 +247,11 @@ pub struct StandardiseContrast {
 }
 
 /// `StandardiseContrast`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `StandardiseContrast`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `StandardiseContrast`; removed in 0.5.0"
+)]
 pub type Contrast = StandardiseContrast;
 
 /// The standard error, limits and p-value of a contrast at every time.

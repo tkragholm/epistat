@@ -135,7 +135,11 @@ pub struct RoystonAdjustment {
 }
 
 /// `RoystonAdjustment`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `RoystonAdjustment`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "renamed `RoystonAdjustment`; removed in 0.5.0"
+)]
 pub type Adjustment = RoystonAdjustment;
 
 /// What [`estimate`] takes besides the data and the predictor.

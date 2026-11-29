@@ -344,7 +344,8 @@ impl FineGrayRows {
 }
 
 /// `FineGrayRows`, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "renamed `FineGrayRows`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "renamed `FineGrayRows`; removed in 0.5.0")]
 pub type Rows = FineGrayRows;
 
 /// A competing event: its time, its weight and the weight over `G` just
@@ -612,7 +613,11 @@ impl<'a> Expansion<'a> {
 
 /// Codes for the distinct values of a float column, in order of first
 /// appearance, by bit pattern, under its name in 0.3.
-#[deprecated(since = "0.4.0", note = "use `lowlevel::float_codes`")]
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use `lowlevel::float_codes`; removed in 0.5.0"
+)]
 #[must_use]
 pub fn float_codes(values: &[f64]) -> Vec<u32> {
     codes_of(values)

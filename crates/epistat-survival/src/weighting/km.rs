@@ -127,14 +127,16 @@ impl WeightedKm {
 
     /// The standard error of the curve of `group` at `times[time]`.
     #[must_use]
-    #[deprecated(since = "0.4.0", note = "use `se`")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.4.0", note = "use `se`; removed in 0.5.0")]
     pub fn standard_error(&self, group: u32, time: usize) -> Option<f64> {
         self.se(group, time)
     }
 
     /// The standard error with the weights taken as known.
     #[must_use]
-    #[deprecated(since = "0.4.0", note = "use `se_known`")]
+    #[doc(hidden)]
+    #[deprecated(since = "0.4.0", note = "use `se_known`; removed in 0.5.0")]
     pub fn standard_error_known(&self, group: u32, time: usize) -> Option<f64> {
         self.se_known(group, time)
     }
@@ -458,7 +460,8 @@ fn estimate_iptw(
 /// # Errors
 ///
 /// As [`estimate`].
-#[deprecated(since = "0.4.0", note = "use `estimate`")]
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use `estimate`; removed in 0.5.0")]
 pub fn estimate_estimated(
     data: &SurvData<'_>,
     times: &[f64],
@@ -496,9 +499,10 @@ fn estimate_general(
 /// # Errors
 ///
 /// As [`estimate`].
+#[doc(hidden)]
 #[deprecated(
     since = "0.4.0",
-    note = "use `estimate` with `OutcomeWeights::known()`"
+    note = "use `estimate` with `OutcomeWeights::known()`; removed in 0.5.0"
 )]
 pub fn estimate_known(data: &SurvData<'_>, times: &[f64], opts: &KmOptions) -> Result<WeightedKm> {
     estimate_known_core(data, times, opts)
