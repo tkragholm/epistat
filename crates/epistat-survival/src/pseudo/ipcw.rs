@@ -283,13 +283,16 @@ pub fn pseudo_ipcw(
         }
         match opts.method {
             IpcwMethod::Binder => {
-                estimate[slot] = weighted.iter().sum::<f64>() / n_f;
+                estimate[slot] = epistat_stats::sum::compensated(weighted.iter().copied()) / n_f;
                 for i in 0..n {
                     values[i * k + slot] = weighted[i];
                 }
             }
             IpcwMethod::Hajek => {
-                let (sum_x, sum_i) = (weighted.iter().sum::<f64>(), observed.iter().sum::<f64>());
+                let (sum_x, sum_i) = (
+                    epistat_stats::sum::compensated(weighted.iter().copied()),
+                    epistat_stats::sum::compensated(observed.iter().copied()),
+                );
                 let theta = sum_x / sum_i;
                 estimate[slot] = theta;
                 for i in 0..n {
