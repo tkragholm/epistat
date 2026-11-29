@@ -312,39 +312,61 @@ pub(super) fn loss_of_rows(
             }
             Some(GeneticLoss::new(all, true))
         }
-        measure => {
-            let mut means = Vec::with_capacity(columns.len());
-            let mut medians = Vec::with_capacity(columns.len());
-            let mut maxes = Vec::with_capacity(columns.len());
-            for (treated, control) in columns {
-                let (mean, median, max) = qq_summaries(treated, control);
-                means.push(mean);
-                medians.push(median);
-                maxes.push(max);
-            }
-            let descending = |mut v: Vec<f64>| {
-                v.sort_by(|a, b| b.total_cmp(a));
-                v
-            };
-            let mean_of = |v: &[f64]| {
-                let mut sum = 0.0;
-                for x in v {
-                    sum += x;
-                }
-                sum / v.len() as f64
-            };
-            let values = match measure {
-                BalanceMeasure::QqMeanMean => vec![mean_of(&means)],
-                BalanceMeasure::QqMeanMax => descending(means),
-                BalanceMeasure::QqMaxMean => vec![mean_of(&maxes)],
-                BalanceMeasure::QqMaxMax => descending(maxes),
-                BalanceMeasure::QqMedianMedian => vec![median_of(&mut medians)],
-                BalanceMeasure::QqMedianMax => descending(medians),
-                BalanceMeasure::PValues => unreachable!("handled above"),
-            };
-            Some(GeneticLoss::new(values, false))
-        }
+        BalanceMeasure::QqMeanMean => Some(qq_loss(columns, Summary::Mean, Over::Mean)),
+        BalanceMeasure::QqMeanMax => Some(qq_loss(columns, Summary::Mean, Over::Each)),
+        BalanceMeasure::QqMaxMean => Some(qq_loss(columns, Summary::Max, Over::Mean)),
+        BalanceMeasure::QqMaxMax => Some(qq_loss(columns, Summary::Max, Over::Each)),
+        BalanceMeasure::QqMedianMedian => Some(qq_loss(columns, Summary::Median, Over::Median)),
+        BalanceMeasure::QqMedianMax => Some(qq_loss(columns, Summary::Median, Over::Each)),
     }
+}
+
+/// Which summary of a covariate's quantile differences a QQ measure reads.
+#[derive(Clone, Copy)]
+enum Summary {
+    Mean,
+    Median,
+    Max,
+}
+
+/// How a QQ measure reduces the summaries of the covariates: their mean,
+/// their median, or all of them, largest first.
+#[derive(Clone, Copy)]
+enum Over {
+    Mean,
+    Median,
+    Each,
+}
+
+/// The loss of a QQ measure: one summary per covariate, reduced over the
+/// covariates.
+fn qq_loss(columns: &[(Vec<f64>, Vec<f64>)], summary: Summary, over: Over) -> GeneticLoss {
+    let mut values: Vec<f64> = columns
+        .iter()
+        .map(|(treated, control)| {
+            let (mean, median, max) = qq_summaries(treated, control);
+            match summary {
+                Summary::Mean => mean,
+                Summary::Median => median,
+                Summary::Max => max,
+            }
+        })
+        .collect();
+    let values = match over {
+        Over::Mean => {
+            let mut sum = 0.0;
+            for x in &values {
+                sum += x;
+            }
+            vec![sum / values.len() as f64]
+        }
+        Over::Median => vec![median_of(&mut values)],
+        Over::Each => {
+            values.sort_by(|a, b| b.total_cmp(a));
+            values
+        }
+    };
+    GeneticLoss::new(values, false)
 }
 
 /// The loss when no unit could be matched, or too few for a t-test: worse

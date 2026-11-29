@@ -2268,6 +2268,16 @@ fn run_standard<R: MatchingRecord + CovariateRecord>(
     run_untrimmed(spec, anchors, candidates)
 }
 
+/// The methods of a standard match that draw controls case by case through a
+/// selection strategy.
+#[derive(Clone, Copy)]
+enum Selection {
+    Random,
+    LowestIndex,
+    NearestBirthDate,
+    Nearest,
+}
+
 /// The methods of a standard match that do not trim before they run, or that
 /// trim inside the nearest-family engine.
 fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
@@ -2275,7 +2285,7 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
     anchors: &[R],
     candidates: &[R],
 ) -> Result<SpecOutput, Error> {
-    match spec.method {
+    let selection = match spec.method {
         MatchMethod::Exact => {
             let outcome = exact_match_subclasses(anchors, candidates, &spec.exact)?;
             return Ok(SpecOutput::Exact(Box::new(outcome)));
@@ -2402,11 +2412,11 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                 propensity: built.propensity.map(Box::new),
             });
         }
-        MatchMethod::Random
-        | MatchMethod::LowestIndex
-        | MatchMethod::NearestBirthDate
-        | MatchMethod::Nearest => {}
-    }
+        MatchMethod::Random => Selection::Random,
+        MatchMethod::LowestIndex => Selection::LowestIndex,
+        MatchMethod::NearestBirthDate => Selection::NearestBirthDate,
+        MatchMethod::Nearest => Selection::Nearest,
+    };
 
     // With reestimate the typed call fits the model itself, on all units and
     // again on the ones that remain.
@@ -2459,15 +2469,13 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
         calipers: calipers.clone(),
         rounds,
     };
-    let (outcome, refitted) = match spec.method {
-        MatchMethod::Random => {
+    let (outcome, refitted) = match selection {
+        Selection::Random => {
             run_standard_with(plan(rounds), RandomSelection::seeded(spec.root_seed()?))?
         }
-        MatchMethod::LowestIndex => run_standard_with(plan(rounds), DeterministicSelection)?,
-        MatchMethod::NearestBirthDate => {
-            run_standard_with(plan(rounds), NearestBirthDateSelection)?
-        }
-        MatchMethod::Nearest => {
+        Selection::LowestIndex => run_standard_with(plan(rounds), DeterministicSelection)?,
+        Selection::NearestBirthDate => run_standard_with(plan(rounds), NearestBirthDateSelection)?,
+        Selection::Nearest => {
             let mut strategy = NearestSelection::new(spec.root_seed()?)
                 .with_std_caliper(spec.std_caliper.distance());
             if let Some(order) = spec.nearest.m_order {
@@ -2497,16 +2505,6 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                 }
             }
             run_standard_with(plan(false), strategy)?
-        }
-        MatchMethod::Exact
-        | MatchMethod::Subclass
-        | MatchMethod::Cem
-        | MatchMethod::Quick
-        | MatchMethod::Optimal
-        | MatchMethod::Full
-        | MatchMethod::Genetic
-        | MatchMethod::Cardinality => {
-            unreachable!("handled above")
         }
     };
     Ok(SpecOutput::Pairs {
