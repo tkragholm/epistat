@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::small::cholesky_solve;
 use epistat_linalg::{MatRef, weighted_gram, xtv};
 use epistat_rng::Stream;
 use epistat_stats::logistic::expit;
@@ -180,22 +181,8 @@ fn solve(
             return Err(singular);
         }
     }
-    let mut z = vec![0.0; p];
-    for r in 0..p {
-        let mut s = b[r];
-        for c in 0..r {
-            s -= lower[r * p + c] * z[c];
-        }
-        z[r] = s / lower[r * p + r];
-    }
-    let mut beta = vec![0.0; p];
-    for r in (0..p).rev() {
-        let mut s = z[r];
-        for c in r + 1..p {
-            s -= lower[c * p + r] * beta[c];
-        }
-        beta[r] = s / lower[r * p + r];
-    }
+    let mut beta = b.to_vec();
+    cholesky_solve(&lower, p, &mut beta).map_err(|_| singular)?;
     Ok(beta)
 }
 
