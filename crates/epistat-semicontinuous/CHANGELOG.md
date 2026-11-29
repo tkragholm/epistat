@@ -32,6 +32,7 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 - An elastic-net two-part fit and an intercept-only logit part have no covariance, as glmnet reports none. The binomial elastic net is glm's `ElasticNet`; the gamma part's runs glm's iteration with Gaussian elastic-net steps.
 - `Error::Glm` holds a refusal of epistat-glm, such as a response outside its family's support, and `GlmError` is re-exported.
 - The Tweedie solves and sandwich retry a failed factorisation with linalg's ridged LU, from `1e-10` growing tenfold eight times. The log-skew-normal likelihood of `mtp` takes `epistat_stats::dist::normal::log_cdf`, which is not floored at `ln(1e-12)`.
+- `CounterfactualDesign::new(x, y, exposure_column, tolerance)` builds the exposed and unexposed designs from a design and an outcome; `build_counterfactual_input`, which read them through closures over the caller's rows, is gone. Build the design with `epistat_linalg::design::from_columns` or `Mat::from_fn` and pass it.
 
 ### Results
 

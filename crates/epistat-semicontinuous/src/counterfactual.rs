@@ -74,165 +74,150 @@ pub fn two_part_applicability(positive_share: f64) -> bool {
     positive_share < TWO_PART_NOT_APPLICABLE_POSITIVE_SHARE
 }
 
-/// Build a design and outcome from the caller's rows, with the exposure set
-/// to 1 and to 0 in two copies of the design.
-///
-/// `design_value` must return the observed design matrix element for `column`.
-/// The `exposure_column` values are toggled to 1/0 in the returned counterfactual
-/// matrices after constant-column dropping.
-///
-/// Only the exposure column changes between the two designs, so a design
-/// with a term that involves the exposure, such as an interaction, gives
-/// designs that do not set that term; build the two designs by hand for such
-/// a model.
-///
-/// # Errors
-///
-/// [`Error::Input`] for no rows, an exposure column outside the design, an
-/// outcome that is not finite or negative, or a design value that is not
-/// finite; [`Error::Invalid`] when the exposure does not vary or was dropped
-/// as constant.
-pub fn build_counterfactual_input<'a, R: 'a, FRow, FOutcome, FDesign>(
-    n_rows: usize,
-    mut row_at: FRow,
-    outcome: FOutcome,
-    design_columns: usize,
-    exposure_column: usize,
-    design_value: FDesign,
-    constant_column_tolerance: f64,
-) -> Result<CounterfactualDesign, Error>
-where
-    FRow: FnMut(usize) -> &'a R,
-    FOutcome: Fn(&R) -> f64,
-    FDesign: Fn(&R, usize) -> f64,
-{
-    epistat_core::check::non_empty("rows", n_rows)?;
-    if exposure_column >= design_columns {
-        return Err(crate::error::domain(
-            "exposure column",
-            exposure_column as f64,
-            "a column of the design",
-        ));
-    }
-
-    let mut y_values = Vec::with_capacity(n_rows);
-    let mut n_positive = 0_usize;
-    for row_idx in 0..n_rows {
-        let row = row_at(row_idx);
-        let y = outcome(row);
-        if !y.is_finite() {
-            return Err(InputError::NotFinite {
-                what: "outcome",
-                row: row_idx,
-                column: None,
+impl CounterfactualDesign {
+    /// The design `x` and outcome `y`, with the exposure in column
+    /// `exposure_column` set to 1 and to 0 in two copies of the design. The
+    /// columns other than the intercept that are constant within
+    /// `constant_column_tolerance` are dropped first.
+    ///
+    /// Only the exposure column changes between the two designs, so a design
+    /// with a term that involves the exposure, such as an interaction, gives
+    /// designs that do not set that term; build the two designs by hand for
+    /// such a model.
+    ///
+    /// ```
+    /// use epistat_linalg::Mat;
+    /// use epistat_semicontinuous::counterfactual::CounterfactualDesign;
+    ///
+    /// let x = Mat::from_fn(4, 3, |i, j| match j {
+    ///     0 => 1.0,
+    ///     1 => (i % 2) as f64,
+    ///     _ => i as f64,
+    /// });
+    /// let y = [0.0, 3.0, 1.5, 4.0];
+    /// let design = CounterfactualDesign::new(x.as_ref(), &y, 1, 1e-12)?;
+    /// assert_eq!(design.x_treated.get(0, 1), Some(1.0));
+    /// assert_eq!(design.n_positive, 3);
+    /// # Ok::<(), epistat_semicontinuous::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for no rows, an outcome of the wrong length, an
+    /// exposure column outside the design, an outcome that is not finite or
+    /// negative, or a design value that is not finite; [`Error::Invalid`] when
+    /// the exposure does not vary or was dropped as constant.
+    pub fn new(
+        x: MatRef<'_, f64>,
+        y: &[f64],
+        exposure_column: usize,
+        constant_column_tolerance: f64,
+    ) -> Result<Self, Error> {
+        let (n_rows, design_columns) = (x.nrows(), x.ncols());
+        epistat_core::check::non_empty("rows", n_rows)?;
+        epistat_core::check::same_length("y", n_rows, y.len())?;
+        if exposure_column >= design_columns {
+            return Err(crate::error::domain(
+                "exposure column",
+                exposure_column as f64,
+                "a column of the design",
+            ));
+        }
+        for (row_idx, &value) in y.iter().enumerate() {
+            if !value.is_finite() {
+                return Err(InputError::NotFinite {
+                    what: "outcome",
+                    row: row_idx,
+                    column: None,
+                }
+                .into());
             }
-            .into());
-        }
-        if y < 0.0 {
-            return Err(InputError::Domain {
-                what: "outcome",
-                value: y,
-                domain: "[0, inf)",
-                row: Some(row_idx),
+            if value < 0.0 {
+                return Err(InputError::Domain {
+                    what: "outcome",
+                    value,
+                    domain: "[0, inf)",
+                    row: Some(row_idx),
+                }
+                .into());
             }
-            .into());
         }
-        if y > 0.0 {
-            n_positive += 1;
-        }
-        y_values.push(y);
-    }
-
-    let x_full = Mat::from_fn(n_rows, design_columns, |row_idx, col_idx| {
-        let row = row_at(row_idx);
-        design_value(row, col_idx)
-    });
-    for j in 0..design_columns {
-        if let Some(row) = (0..n_rows).find(|&i| !x_full[(i, j)].is_finite()) {
-            return Err(InputError::NotFinite {
-                what: "design",
-                row,
-                column: Some(j),
+        let n_positive = y.iter().filter(|&&value| value > 0.0).count();
+        let y_values = y.to_vec();
+        for j in 0..design_columns {
+            if let Some(row) = (0..n_rows).find(|&i| !x[(i, j)].is_finite()) {
+                return Err(InputError::NotFinite {
+                    what: "design",
+                    row,
+                    column: Some(j),
+                }
+                .into());
             }
-            .into());
         }
+
+        if !column_has_variation(x, exposure_column, constant_column_tolerance) {
+            return Err(Error::Invalid {
+                what: "the exposure does not vary",
+            });
+        }
+
+        let (x, kept_columns) =
+            drop_constant_columns(x, constant_column_tolerance, &[0, exposure_column]);
+        let Some(exposure_col_reindexed) = kept_columns
+            .iter()
+            .position(|column| *column == exposure_column)
+        else {
+            return Err(Error::Invalid {
+                what: "the exposure column was dropped as constant",
+            });
+        };
+
+        let mut x_treated = x.clone();
+        let mut x_control = x.clone();
+        for row_idx in 0..n_rows {
+            x_treated[(row_idx, exposure_col_reindexed)] = 1.0;
+            x_control[(row_idx, exposure_col_reindexed)] = 0.0;
+        }
+
+        Ok(Self {
+            x: to_matrix(&x),
+            y: y_values,
+            x_treated: to_matrix(&x_treated),
+            x_control: to_matrix(&x_control),
+            exposure_column: exposure_col_reindexed,
+            kept_columns,
+            n_rows,
+            n_positive,
+        })
     }
-
-    if !column_has_variation(x_full.as_ref(), exposure_column, constant_column_tolerance) {
-        return Err(Error::Invalid {
-            what: "the exposure does not vary",
-        });
-    }
-
-    let (x, kept_columns) = drop_constant_columns(
-        x_full.as_ref(),
-        constant_column_tolerance,
-        &[0, exposure_column],
-    );
-    let Some(exposure_col_reindexed) = kept_columns
-        .iter()
-        .position(|column| *column == exposure_column)
-    else {
-        return Err(Error::Invalid {
-            what: "the exposure column was dropped as constant",
-        });
-    };
-
-    let mut x_treated = x.clone();
-    let mut x_control = x.clone();
-    for row_idx in 0..n_rows {
-        x_treated[(row_idx, exposure_col_reindexed)] = 1.0;
-        x_control[(row_idx, exposure_col_reindexed)] = 0.0;
-    }
-
-    Ok(CounterfactualDesign {
-        x: to_matrix(&x),
-        y: y_values,
-        x_treated: to_matrix(&x_treated),
-        x_control: to_matrix(&x_control),
-        exposure_column: exposure_col_reindexed,
-        kept_columns,
-        n_rows,
-        n_positive,
-    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{build_counterfactual_input, two_part_applicability};
+    use super::{CounterfactualDesign, two_part_applicability};
     use crate::Error;
     use epistat_core::InputError;
+    use epistat_linalg::Mat;
 
-    #[derive(Debug, Clone, Copy)]
-    struct Row {
-        outcome: f64,
-        exposed: bool,
-        followup: i32,
-        male: bool,
-    }
-
-    fn design_value(row: &Row, column: usize) -> f64 {
-        match column {
-            0 => 1.0,
-            1 if row.exposed => 1.0,
-            2 => f64::from(row.followup),
-            3 if row.male => 1.0,
-            _ => 0.0,
-        }
+    /// An intercept, the exposure, a follow-up count and sex, for rows of
+    /// `(outcome, exposed, followup, male)`.
+    fn design(rows: &[(f64, bool, i32, bool)]) -> (Mat<f64>, Vec<f64>) {
+        let x = Mat::from_fn(rows.len(), 4, |i, j| {
+            let (_, exposed, followup, male) = rows[i];
+            match j {
+                0 => 1.0,
+                1 => f64::from(u8::from(exposed)),
+                2 => f64::from(followup),
+                _ => f64::from(u8::from(male)),
+            }
+        });
+        (x, rows.iter().map(|row| row.0).collect())
     }
 
     #[test]
-    fn build_counterfactual_input_rejects_empty_rows() {
-        let rows: [Row; 0] = [];
-        let result = build_counterfactual_input(
-            rows.len(),
-            |idx| &rows[idx],
-            |row| row.outcome,
-            4,
-            1,
-            design_value,
-            1e-12,
-        );
+    fn no_rows_are_refused() {
+        let (x, y) = design(&[]);
+        let result = CounterfactualDesign::new(x.as_ref(), &y, 1, 1e-12);
         assert!(matches!(
             result,
             Err(Error::Input(InputError::Empty { .. }))
@@ -240,22 +225,9 @@ mod tests {
     }
 
     #[test]
-    fn build_counterfactual_input_rejects_non_finite_outcomes() {
-        let rows = [Row {
-            outcome: f64::NAN,
-            exposed: true,
-            followup: 0,
-            male: false,
-        }];
-        let result = build_counterfactual_input(
-            rows.len(),
-            |idx| &rows[idx],
-            |row| row.outcome,
-            4,
-            1,
-            design_value,
-            1e-12,
-        );
+    fn an_outcome_that_is_not_finite_is_refused() {
+        let (x, y) = design(&[(f64::NAN, true, 0, false)]);
+        let result = CounterfactualDesign::new(x.as_ref(), &y, 1, 1e-12);
         assert!(matches!(
             result,
             Err(Error::Input(InputError::NotFinite { row: 0, .. }))
@@ -263,31 +235,9 @@ mod tests {
     }
 
     #[test]
-    fn build_counterfactual_input_constructs_counterfactual_matrices() {
-        let rows = [
-            Row {
-                outcome: 0.0,
-                exposed: false,
-                followup: 0,
-                male: false,
-            },
-            Row {
-                outcome: 10.0,
-                exposed: true,
-                followup: 1,
-                male: true,
-            },
-        ];
-        let prepared = build_counterfactual_input(
-            rows.len(),
-            |idx| &rows[idx],
-            |row| row.outcome,
-            4,
-            1,
-            design_value,
-            1e-12,
-        )
-        .expect("valid prepared input");
+    fn the_designs_set_the_exposure() {
+        let (x, y) = design(&[(0.0, false, 0, false), (10.0, true, 1, true)]);
+        let prepared = CounterfactualDesign::new(x.as_ref(), &y, 1, 1e-12).expect("design");
         assert_eq!(prepared.n_rows, 2);
         assert_eq!(prepared.n_positive, 1);
         assert_eq!(prepared.x_treated.get(0, 1), Some(1.0));
@@ -299,26 +249,15 @@ mod tests {
     }
 
     #[test]
-    fn build_counterfactual_input_refuses_a_negative_outcome() {
-        let rows = [Row {
-            outcome: -1.0,
-            exposed: true,
-            followup: 0,
-            male: false,
-        }];
-        let result = build_counterfactual_input(
-            rows.len(),
-            |idx| &rows[idx],
-            |row| row.outcome,
-            4,
-            1,
-            design_value,
-            1e-12,
-        );
+    fn a_negative_outcome_or_a_short_outcome_is_refused() {
+        let (x, y) = design(&[(-1.0, true, 0, false)]);
+        let result = CounterfactualDesign::new(x.as_ref(), &y, 1, 1e-12);
         assert!(matches!(
             result,
             Err(Error::Input(InputError::Domain { row: Some(0), .. }))
         ));
+        let result = CounterfactualDesign::new(x.as_ref(), &[], 1, 1e-12);
+        assert!(matches!(result, Err(Error::Input(_))));
     }
 
     #[test]
