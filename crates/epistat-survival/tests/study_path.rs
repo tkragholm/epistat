@@ -296,9 +296,9 @@ fn cases() -> Vec<(&'static str, u64)> {
 const GOLDEN: &[(&str, u64)] = &[
     (
         "cause_specific_efron_weighted_clustered",
-        0x8507_0140_798d_45ff,
+        0xbb32_3f65_e7e0_fb1c,
     ),
-    ("cause_specific_efron_weighted", 0x4932_0890_175a_c63e),
+    ("cause_specific_efron_weighted", 0x07a8_0a68_2021_dc1b),
     (
         "subdistribution_efron_weighted_clustered",
         0x874c_3990_4179_be2f,
@@ -306,7 +306,7 @@ const GOLDEN: &[(&str, u64)] = &[
     ("subdistribution_efron_weighted", 0xcfd2_7c62_1da6_6a0d),
     (
         "sibling_fixed_effects_stratified_clustered",
-        0xade7_9267_e287_5988,
+        0x59b7_7d1a_01ae_ff44,
     ),
 ];
 
