@@ -58,7 +58,8 @@
 //! [`Covariance`](epistat_core::Covariance) and tables of draws
 //! [`Matrix`], so no result depends on the version of
 //! faer. Every fit implements [`Tidy`](epistat_core::Tidy) for its coefficient
-//! table: the two parts of a two-part model each
+//! table, by the column names of [`CostDataBuilder::names`], `x0`, `x1`, ...
+//! without them: the two parts of a two-part model each
 //! ([`two_part::PartFit`]), the logit part on the log odds ratio scale and
 //! the gamma part on the log mean ratio scale, the Tweedie and log-normal
 //! models on the log mean ratio scale. [`Variance`] chooses the covariance of
@@ -75,8 +76,10 @@
 //! | `n`, `n_used` | the rows fitted to, and those with a positive weight |
 //! | `mean`, `mean_positive`, `prob_positive` | predictions of `E[y]`, `E[y \| y > 0]` and `Pr(y > 0)` |
 //!
-//! The fits use their own IRLS with fused multiply-add, so results are the same
-//! on any number of threads but can differ between platforms in the last bits.
+//! No computation uses fused multiply-add, and results are the same on any
+//! number of threads. Between platforms the last bits can differ, through the
+//! system's mathematical library and the vector instructions faer selects at
+//! run time.
 //!
 //! # Settings of the earlier releases
 //!
@@ -142,6 +145,7 @@ pub mod counterfactual;
 pub mod data;
 mod error;
 mod fit;
+mod glm_part;
 pub mod lognormal;
 pub mod mtp;
 pub mod prepared;
@@ -166,6 +170,7 @@ pub use variance::Variance;
 pub use epistat_core::{
     Bootstrap, Classify, ErrorKind, Glance, InputError, Interval, Matrix, VarianceKind,
 };
+pub use epistat_glm::Error as GlmError;
 pub use epistat_linalg::Error as LinalgError;
 pub use epistat_stats::Error as StatsError;
 

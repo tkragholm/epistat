@@ -414,7 +414,6 @@ fn two_part_variants(out: &mut Golden, input: &Fixture) -> TwoPartWarmStart {
         regularization: Regularization::ElasticNet {
             lambda: 0.02,
             alpha: 0.5,
-            exclude_intercept: true,
         },
         variance: Variance::ModelBased,
         ..TwoPartOptions::default()
@@ -519,7 +518,6 @@ fn selection(out: &mut Golden, input: &Fixture) {
             regularization: Regularization::ElasticNet {
                 lambda: 0.01,
                 alpha: 0.8,
-                exclude_intercept: true,
             },
             ..TwoPartOptions::default()
         }),
@@ -668,21 +666,21 @@ fn collect() -> Golden {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("bootstrap/draws", 0x1665_116b_57fa_c17c),
-    ("bootstrap/summary", 0xda0e_70c4_2c70_b7ca),
-    ("two_part/clustered/robust", 0x6a61_5d52_a469_116e),
-    ("two_part/elastic_net", 0x49f8_ae27_c9ff_809d),
-    ("two_part/prevalidated/warm", 0x45cb_4451_1f4c_3630),
-    ("compact/gamma", 0xfbca_6c2d_3c43_fbf8),
-    ("compact/two_part", 0xbc06_d03e_59d9_f18a),
-    ("comparison/default", 0x7569_e6b8_0190_0fb6),
-    ("comparison/elastic_net", 0xd611_0d5d_497b_dd4e),
-    ("selection", 0xafe9_b6f6_142d_59cc),
-    ("lognormal/weighted", 0x22f8_bede_7fbf_6966),
-    ("mtp/draws", 0xf090_2e04_a16e_a2fd),
-    ("mtp/convergence", 0x062b_db42_0fa8_775c),
-    ("mtp/posterior_predictive", 0x2a81_8f18_ff31_a831),
-    ("mtp/autocorrelation", 0xe7e8_46cf_e5a1_e143),
+    ("bootstrap/draws", 0xbc20_28b1_f6c5_90cf),
+    ("bootstrap/summary", 0xb087_f09a_2632_495e),
+    ("two_part/clustered/robust", 0x64e9_37fd_0659_808d),
+    ("two_part/elastic_net", 0xd7b5_97eb_a836_b80f),
+    ("two_part/prevalidated/warm", 0x4095_6f64_d5c8_5862),
+    ("compact/gamma", 0xce01_e63c_eaa6_4f53),
+    ("compact/two_part", 0x3db7_36e7_68c1_efe5),
+    ("comparison/default", 0x37fe_efe3_b62b_9434),
+    ("comparison/elastic_net", 0x2e1a_f523_3a82_55b3),
+    ("selection", 0x6417_d753_5de5_6518),
+    ("lognormal/weighted", 0x0ff3_a53d_6429_de6d),
+    ("mtp/draws", 0xaef9_a14a_3642_9263),
+    ("mtp/convergence", 0x8881_7d80_aa62_b96e),
+    ("mtp/posterior_predictive", 0x5e41_9296_6d1e_bcfa),
+    ("mtp/autocorrelation", 0xad43_a61a_ca5f_573e),
 ];
 
 #[test]

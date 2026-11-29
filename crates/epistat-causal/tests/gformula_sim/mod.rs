@@ -165,11 +165,13 @@ pub fn interventions() -> Vec<Intervention> {
         Intervention {
             rules: vec![Rule {
                 variable: A,
-                action: Action::Dynamic(Box::new(
-                    |h: &History<'_>, natural: f64| {
-                        if h.current(Z) > 0.8 { 1.0 } else { natural }
-                    },
-                )),
+                action: Action::Dynamic(Box::new(|h: &History<'_>, natural: f64| {
+                    if h.current(Z).is_some_and(|z| z > 0.8) {
+                        1.0
+                    } else {
+                        natural
+                    }
+                })),
                 periods: Some(vec![1, 2, 3]),
             }],
         },

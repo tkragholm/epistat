@@ -10,13 +10,16 @@ use crate::Error;
 /// of freedom of the t reference R's `summary` uses.
 pub(crate) struct TableParts<'a> {
     pub coefficients: &'a [f64],
+    /// The names of the coefficients, positional when `None`.
+    pub names: Option<&'a [String]>,
     pub covariance: Option<&'a Covariance>,
     pub computed: Option<VarianceKind>,
     pub effect: EffectScale,
     pub t_df: Option<f64>,
 }
 
-/// The coefficient table of `parts` at `level`, with positional names.
+/// The coefficient table of `parts` at `level`, by the data's column names,
+/// positional when it had none.
 ///
 /// # Errors
 ///
@@ -33,7 +36,10 @@ pub(crate) fn table(
     };
     let estimates: Vec<Option<f64>> = parts.coefficients.iter().copied().map(Some).collect();
     Ok(epistat_stats::coefficients(
-        Coefficients::positional_names(estimates.len()),
+        parts.names.map_or_else(
+            || Coefficients::positional_names(estimates.len()),
+            <[String]>::to_vec,
+        ),
         &estimates,
         covariance,
         level,

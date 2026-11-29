@@ -230,8 +230,7 @@ pub fn posterior_predictive_summary(
             *probability_sum += p_positive;
             zero_sum += 1.0 - p_positive;
             mean_sum += expected;
-            brier_sum =
-                (p_positive - observed_positive).mul_add(p_positive - observed_positive, brier_sum);
+            brier_sum += (p_positive - observed_positive) * (p_positive - observed_positive);
         }
 
         predicted_zero_rate_draws.push(zero_sum / usize_to_f64(nrows));

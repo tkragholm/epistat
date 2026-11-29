@@ -134,7 +134,7 @@ impl SamplerContext<'_> {
     pub(super) fn log_likelihood(&self, state: &ChainState) -> f64 {
         let omega = state.omega_sq.sqrt();
         let kappa = self.effective_kappa(state);
-        let delta = kappa / kappa.mul_add(kappa, 1.0).sqrt();
+        let delta = kappa / (kappa * kappa + 1.0).sqrt();
         let log_phi_omega_delta =
             if self.positive_part_distribution == PositivePartDistribution::LogSkewNormal {
                 likelihood::log_standard_normal_cdf(omega * delta)
@@ -208,17 +208,15 @@ impl SamplerContext<'_> {
         let omega_sq = omega * omega;
         match self.positive_part_distribution {
             PositivePartDistribution::LogSkewNormal => {
-                let xi = 0.5f64.mul_add(
-                    -omega_sq,
-                    marginal_log_mean
+                let xi = 0.5f64 * (-omega_sq)
+                    + (marginal_log_mean
                         - std::f64::consts::LN_2
                         - probability.ln()
-                        - log_phi_omega_delta,
-                );
+                        - log_phi_omega_delta);
                 likelihood::positive_branch_log_likelihood(outcome, xi, omega, kappa, probability)
             }
             PositivePartDistribution::LogNormal => {
-                let xi = (-0.5 * omega_sq).mul_add(1.0, marginal_log_mean - probability.ln());
+                let xi = -0.5 * omega_sq + (marginal_log_mean - probability.ln());
                 likelihood::positive_branch_log_likelihood_lognormal(
                     outcome,
                     xi,
@@ -307,7 +305,7 @@ impl SamplerContext<'_> {
     ) -> bool {
         let omega = state.omega_sq.sqrt();
         let kappa = self.effective_kappa(state);
-        let delta = kappa / kappa.mul_add(kappa, 1.0).sqrt();
+        let delta = kappa / (kappa * kappa + 1.0).sqrt();
         let log_phi_omega_delta =
             if self.positive_part_distribution == PositivePartDistribution::LogSkewNormal {
                 likelihood::log_standard_normal_cdf(omega * delta)
@@ -343,7 +341,7 @@ impl SamplerContext<'_> {
     ) -> Option<Vec<f64>> {
         let omega = state.omega_sq.sqrt();
         let kappa = self.effective_kappa(state);
-        let delta = kappa / kappa.mul_add(kappa, 1.0).sqrt();
+        let delta = kappa / (kappa * kappa + 1.0).sqrt();
         let log_phi_omega_delta =
             if self.positive_part_distribution == PositivePartDistribution::LogSkewNormal {
                 likelihood::log_standard_normal_cdf(omega * delta)
@@ -408,7 +406,7 @@ impl SamplerContext<'_> {
         }
 
         let omega = omega_sq.sqrt();
-        let delta = kappa / kappa.mul_add(kappa, 1.0).sqrt();
+        let delta = kappa / (kappa * kappa + 1.0).sqrt();
         let log_phi_omega_delta =
             if self.positive_part_distribution == PositivePartDistribution::LogSkewNormal {
                 likelihood::log_standard_normal_cdf(omega * delta)
@@ -490,17 +488,19 @@ impl SamplerContext<'_> {
     }
 
     pub(super) fn log_family_prior(&self, family_effects: &[[f64; 2]]) -> f64 {
-        family_effects
+        let terms: Vec<f64> = family_effects
             .iter()
             .copied()
             .map(|effect| self.family_effect_log_prior(effect))
-            .sum()
+            .collect();
+        epistat_stats::sum::lanes::sum(&terms)
     }
 
     pub(super) fn log_subject_random_effect_prior(state: &ChainState) -> f64 {
-        (0..state.subject_effects.len())
+        let terms: Vec<f64> = (0..state.subject_effects.len())
             .map(|subject_idx| Self::subject_random_effect_log_prior(state, subject_idx))
-            .sum()
+            .collect();
+        epistat_stats::sum::lanes::sum(&terms)
     }
 
     pub(super) fn subject_random_effect_log_prior(state: &ChainState, subject_idx: usize) -> f64 {

@@ -29,10 +29,14 @@ MCMC with correlated subject effects.
 Each method has one entry point, `two_part::fit`, `tweedie::fit`,
 `lognormal::fit`, `mtp::fit` and `compare::{compare, cross_validate,
 select}`, on a checked view of the data, `CostData` or `LongitudinalData`,
-and every function returns the crate's one `Error`. The regression fits are
-IRLS with `glm.fit`'s convergence rule and step halving, with prior weights,
-ridge and elastic-net penalties, warm starts and, when asked for, a fallback
-ladder of ridges for fits that fail, reported in the fit. Standard errors are
+and every function returns the crate's one `Error`. The two-part and
+log-normal regressions are fitted by `epistat-glm`, with `glm.fit`'s
+iteration and convergence rule, and the Tweedie GLM by the crate's own IRLS,
+which stops on the change of the coefficients or of the deviance; all take
+prior weights,
+ridge penalties, warm starts and, when asked for, a fallback ladder of ridges
+for fits that fail, reported in the fit, and the two-part model also an
+elastic net. Standard errors are
 model-based, robust or cluster-robust. Compact designs refit one design
 under many weight vectors, as a fractional-random-weight bootstrap does,
 without forming the dense products again. Model comparison gives in-sample
@@ -45,6 +49,7 @@ not depend on the number of threads, and golden hashes pin the fits.
 
 The `bench-internals` feature exposes the products the benchmarks time.
 
-Unlike the other epistat crates, the fits use fused multiply-add, so results
-are the same on any number of threads but can differ between platforms in
-the last bits.
+No computation uses fused multiply-add, so each product is rounded before it
+is added, as in R. Results do not depend on the number of threads. Between
+platforms the last bits can still differ, through the system's mathematical
+library (libm) and the vector instructions faer selects at run time.

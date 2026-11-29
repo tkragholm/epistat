@@ -322,10 +322,7 @@ fn a_ridge_two_part_fit_agrees_with_the_dense_fit() {
     let (x, y) = design(8_000, 0.3, 5);
     let warm = two_part_warm(&x, &y, &two_part_options());
     let options = TwoPartOptions {
-        regularization: Regularization::Ridge {
-            lambda: 1e-2,
-            exclude_intercept: true,
-        },
+        regularization: Regularization::Ridge { lambda: 1e-2 },
         ..two_part_options()
     };
     let prepared = PreparedTwoPartDesign::new(x.as_ref(), &y).expect("design");
@@ -639,7 +636,6 @@ fn a_two_part_fit_refuses_what_it_cannot_answer_reliably() {
                 regularization: Regularization::ElasticNet {
                     lambda: 1e-3,
                     alpha: 0.5,
-                    exclude_intercept: true
                 },
                 ..two_part_options()
             },
@@ -648,24 +644,7 @@ fn a_two_part_fit_refuses_what_it_cannot_answer_reliably() {
             &mut scratch
         ),
         Error::Unsupported {
-            what: "an elastic net or a ridge on the intercept in a compact design"
-        }
-    );
-    assert_eq!(
-        code(
-            TwoPartOptions {
-                regularization: Regularization::Ridge {
-                    lambda: 1e-3,
-                    exclude_intercept: false
-                },
-                ..two_part_options()
-            },
-            &good,
-            &warm,
-            &mut scratch
-        ),
-        Error::Unsupported {
-            what: "an elastic net or a ridge on the intercept in a compact design"
+            what: "an elastic net in a compact design"
         }
     );
     // A weight that is not finite is refused when the weights are built.

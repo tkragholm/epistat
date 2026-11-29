@@ -19,12 +19,21 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 - `CostData` and `LongitudinalData`, checked views of the columns built with `CostData::builder(x, y)`. Bad input is `Error::Input(InputError)`.
 - Each fit returns the model with its report. A relaxed ridge ladder for fits that fail is opt-in and reported, and an intercept-only logit is reported as `AllPositive`, `AllZero` or `Separable`. Undefined quantities (AIC, BIC, outcome shares, the Park test, MTP summaries) are `Option`.
 - `Error` with `Classify` and stable `semicontinuous.*` codes. Intervals are `epistat_core::Interval` and levels are `Level`. `MtpOptions`, `CompareOptions` and `CrossValidationOptions` are built with `new(seed)`, with no default seed.
-- Results do not depend on the number of threads. The fits use fused multiply-add, so they can differ between platforms in the last bits.
+- Results do not depend on the number of threads. No computation uses fused multiply-add, as in the other epistat crates; between platforms the last bits can differ through libm and the vector instructions faer selects.
 - Each error variant's documentation starts with its code, such as `semicontinuous.singular`, and a test checks that every code is named.
 - `epistat_semicontinuous::prelude`, a compiled example of the two-part model and a "From R" table in the crate documentation, and a README example that is compiled as a doctest. `Model` is sealed: the three fitted models of the crate implement it.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
 - A converged fit whose covariance is undefined stands: when the information matrix at the estimate has no inverse, the two-part, Tweedie and log-normal fits return their coefficients with `covariance` `None` and every standard error `None`, as the `Variance` documentation states. The model-based covariance is not stabilised for this.
 - A section of the crate documentation, "Settings of the earlier releases", with a compiled example that sets the variance, separation and fold choices of `semicontinuous_models` 0.x explicitly.
+
+- The logit and gamma parts of the two-part model and the log-normal regression are fitted by `epistat_glm::Glm`: R's `glm.fit` iteration, step halving and convergence rule, on a design whose non-intercept columns are centred. Their model-based covariances are glm's, at the working weights of the last iteration as `summary.glm`, and their sandwiches glm's `Fit::sandwich` without a small-sample factor. The gamma part starts from the intercept-only model when it has no warm start. An aliased column has the coefficient 0, as in R's predictions, and the fit then has no covariance.
+- `TwoPartOptions::tolerance` is glm's `epsilon` on the relative change of the deviance, default `1e-8`; `deviance_tolerance`, `max_step_halvings` and `min_weight` are gone, and `min_prevalence` bounds the intercept-only prevalence. `LogNormalOptions` loses `max_iterations`, `tolerance` and `l2_penalty_exclude_intercept`. Set the remaining fields with `..Default::default()`.
+- No penalty touches the intercept: `Regularization::Ridge`, `ElasticNet` and `BayesianRidge` lose `exclude_intercept`, and a penalty on a design whose first column is not constant is refused with `Error::Unsupported`.
+- An elastic-net two-part fit and an intercept-only logit part have no covariance, as glmnet reports none. The binomial elastic net is glm's `ElasticNet`; the gamma part's runs glm's iteration with Gaussian elastic-net steps.
+- `Error::Glm` holds a refusal of epistat-glm, such as a response outside its family's support, and `GlmError` is re-exported.
+- The Tweedie solves and sandwich retry a failed factorisation with linalg's ridged LU, from `1e-10` growing tenfold eight times. The log-skew-normal likelihood of `mtp` takes `epistat_stats::dist::normal::log_cdf`, which is not floored at `ln(1e-12)`.
+- `CounterfactualDesign::new(x, y, exposure_column, tolerance)` builds the exposed and unexposed designs from a design and an outcome; `build_counterfactual_input`, which read them through closures over the caller's rows, is gone. Build the design with `epistat_linalg::design::from_columns` or `Mat::from_fn` and pass it.
+- `CostDataBuilder::names` names the columns of the design, and the coefficient tables of the two-part, Tweedie and log-normal fits use the names, `x0`, `x1`, ... without them. Names that are not one per column are refused with `InputError::Length`.
 
 ### Results
 
@@ -39,3 +48,7 @@ The model comparison. The log-normal models the mean of the positive outcome, no
 The weighted log-normal fit. 0.x refused weights there; the fit now uses them, with weighted smearing.
 
 The warm start of `two_part::fit` is used on unweighted data. 0.x ignored it there and started cold, so a warm-started fit of unweighted data can differ from 0.x in the last bits and can take fewer iterations.
+
+Fused multiply-add. 0.x rounded each product and sum once with `mul_add`; every product is now rounded before it is added, as in R, so every result differs from 0.x in its last bits.
+
+The two-part and log-normal fits. They converge by glm's rule on the deviance where 0.x stopped on the change of the coefficients, so their estimates differ from 0.x at about the convergence tolerance (up to 1e-5 relative), and their iteration counts differ. The logit's model-based covariance is that of `summary.glm`, at the working weights of the last iteration.

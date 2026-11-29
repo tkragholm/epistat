@@ -359,10 +359,10 @@ pub struct Rule {
     pub variable: usize,
     /// How it is set.
     pub action: Action,
-    /// The periods at which the rule applies, every period when `None`; at the
-    /// others the variable keeps its natural value. Periods after the last one
-    /// simulated have no effect.
-    pub periods: Option<Vec<usize>>,
+    /// The periods at which the rule applies, from 0, every period when
+    /// `None`; at the others the variable keeps its natural value. Periods
+    /// after the last one simulated have no effect.
+    pub periods: Option<Vec<u32>>,
 }
 
 /// A strategy: rules for one or more variables.
@@ -568,6 +568,10 @@ pub struct Strategy {
 }
 
 /// A fitted model.
+///
+/// It has no [`Tidy`](epistat_core::Tidy) table: the g-formula keeps no
+/// covariance of the coefficients, whose uncertainty enters through the
+/// bootstrap of [`GFormula`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct FittedModel {
@@ -649,6 +653,10 @@ impl SimulatedCourse {
 }
 
 /// The result of [`gformula`].
+///
+/// It has no [`Tidy`](epistat_core::Tidy) table: its estimates are simulated,
+/// with Monte Carlo and bootstrap errors in [`SimulatedEstimate`] rather than
+/// a covariance.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct GFormula {

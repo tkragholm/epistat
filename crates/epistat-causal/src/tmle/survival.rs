@@ -55,8 +55,10 @@
 //! (G - 1)` for `G` clusters, with them, as in [`crate::aipw`]. The difference
 //! and the ratio of the risks have the influences `IF_1 - IF_0` and `(IF_1 -
 //! ratio IF_0) / F_0(t)`. The `se_a` of the stopping rule is the same standard
-//! error of the arm's risk at the current hazards, so fewer than two clusters,
-//! where it is undefined, are an error.
+//! error of the arm's risk at the current hazards. With fewer than two
+//! clusters, where the clustered standard errors are undefined and reported
+//! as `None`, as in the other estimators of the crate, the stopping rule
+//! takes each person as a cluster, as survtmle does.
 //!
 //! [`SurvivalTmle::initial`] is the plug-in risk of each arm from the given
 //! hazards, before targeting.
@@ -111,8 +113,9 @@ use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Mat, MatRef};
 
-use super::{PlugIn, PropensityBound, fluctuation_coefficient, logit, plogis};
+use super::{PlugIn, PropensityBound, fluctuation_coefficient, logit};
 use epistat_core::{InputError, check};
+use epistat_stats::logistic::expit;
 
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
@@ -295,22 +298,25 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
         let influence: Vec<f64> = (0..n)
             .map(|i| c.w[i] * (first[i] + s[i * t + t - 1] - psi) / c.total)
             .collect();
-        let se = Influence::from_values(
-            influence.clone(),
-            Keys::Rows(c.rows.clone()),
-            1,
-            InfluenceScale::Dfbeta,
-            c.rule,
-        )
-        .and_then(|f| f.variance(c.clusters.as_ref()))
-        .map_err(Error::from)?
-        .get(0, 0)
-        .ok_or(Error::invalid(
-            "cluster",
-            "the stopping rule needs two clusters",
-        ))?
-        .max(0.0)
-        .sqrt();
+        let variance = |rule, clusters: Option<&Clusters>| {
+            Influence::from_values(
+                influence.clone(),
+                Keys::Rows(c.rows.clone()),
+                1,
+                InfluenceScale::Dfbeta,
+                rule,
+            )
+            .and_then(|f| f.variance(clusters))
+            .map(|v| v.get(0, 0))
+            .map_err(Error::from)
+        };
+        // With fewer than two clusters the clustered variance is undefined and
+        // the stopping rule takes each person as a cluster, as survtmle does.
+        let variance = match variance(c.rule, c.clusters.as_ref())? {
+            Some(v) => v,
+            None => variance(ClusterRule::NoSmallSample, None)?.unwrap_or(0.0),
+        };
+        let se = variance.max(0.0).sqrt();
         let score = compensated((0..n).map(|i| c.w[i] * first[i])) / c.total;
         if score.abs() <= se / rule {
             return Ok(Arm {
@@ -349,7 +355,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
             what,
         )?;
         for (l, &hk) in lam.iter_mut().zip(&h) {
-            *l = plogis(logit(*l) + e * hk);
+            *l = expit(logit(*l) + e * hk);
         }
         epsilon.push(e);
     }
@@ -398,9 +404,8 @@ fn check_matrix(
 /// [`Error::Input`] for inputs of different lengths, no persons, a horizon of 0,
 /// a follow-up of 0 intervals, predictions outside their ranges (see the module
 /// documentation), a negative or non-finite weight and options outside their
-/// ranges; [`Error::Invalid`] for an arm without persons of positive weight,
-/// predictions with fewer columns than the horizon and fewer than two
-/// clusters; [`Error::NotConverged`] for a fluctuation that does not converge
+/// ranges; [`Error::Invalid`] for an arm without persons of positive weight
+/// and predictions with fewer columns than the horizon; [`Error::NotConverged`] for a fluctuation that does not converge
 /// or targeting that does not meet its rule.
 pub fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -> Result<SurvivalTmle> {
     let n = input.treatment.len();
@@ -554,6 +559,10 @@ pub struct SurvivalGlmInput<'a> {
 
 /// The result of [`tmle_survival_glm`]: the estimator and the fitted models
 /// with their predictions.
+///
+/// It has no [`Tidy`](epistat_core::Tidy) table: the hazard and propensity
+/// models are nuisance fits whose covariances the estimator does not keep,
+/// and the risks and their contrast are in [`SurvivalTmleGlm::tmle`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct SurvivalTmleGlm {
@@ -634,7 +643,7 @@ fn predictions(
         for k in 0..columns {
             (design.fill)(i, k + 1, treated, &mut values);
             let eta: f64 = values.iter().zip(b).map(|(x, c)| x * c).sum();
-            m[(i, k)] = plogis(eta);
+            m[(i, k)] = expit(eta);
         }
     }
     m
@@ -730,7 +739,7 @@ pub fn tmle_survival_glm(
             let eta: f64 = (0..z.ncols())
                 .map(|j| z[(i, j)] * propensity_coefficients[j])
                 .sum();
-            plogis(eta)
+            expit(eta)
         })
         .collect();
     let columns = t.max(1);

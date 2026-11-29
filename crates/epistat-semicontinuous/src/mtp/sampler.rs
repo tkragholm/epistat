@@ -256,7 +256,7 @@ impl RowLikelihoodCache {
                 &mean_offset,
             )
             .ok_or(Error::NotFinite)?;
-        let total = row_log_likelihood.iter().sum::<f64>();
+        let total = epistat_stats::sum::lanes::sum(&row_log_likelihood);
 
         if !total.is_finite() {
             return Err(Error::NotFinite);
@@ -1037,10 +1037,10 @@ mod tests {
         let x = Mat::from_fn(n, p, |row, col| {
             let row_f = usize_to_f64(row);
             let col_f = usize_to_f64(col);
-            (0.3f64.mul_add(row_f, 0.7 * col_f)).sin()
+            (0.3f64 * row_f + (0.7 * col_f)).sin()
         });
         let weights = Mat::from_fn(n, 1, |row, _| {
-            0.9f64.mul_add((0.2f64 * usize_to_f64(row)).cos().abs(), 0.1)
+            0.9f64 * (0.2f64 * usize_to_f64(row)).cos().abs() + 0.1
         });
 
         let optimized = weighted_xtx(&x, &weights).expect("weights are valid");
@@ -1065,10 +1065,10 @@ mod tests {
         let x = Mat::from_fn(n, p, |row, col| {
             let row_f = usize_to_f64(row);
             let col_f = usize_to_f64(col);
-            (0.1f64.mul_add(row_f, -(0.4 * col_f))).cos()
+            (0.1f64 * row_f + (-(0.4 * col_f))).cos()
         });
         let weights = Mat::from_fn(n, 1, |row, _| {
-            0.8f64.mul_add((0.15f64 * usize_to_f64(row)).sin().abs(), 0.2)
+            0.8f64 * (0.15f64 * usize_to_f64(row)).sin().abs() + 0.2
         });
         let response = Mat::from_fn(n, 1, |row, _| (0.25f64 * usize_to_f64(row)).sin());
 

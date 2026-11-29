@@ -12,8 +12,8 @@ use crate::Error;
 const TOLERANCE: f64 = 1e-14;
 
 /// Minimises `0.5 * sum w_i (z_i - x_i b)^2 + lambda * (alpha * |b|_1 + (1 - alpha) / 2 *
-/// |b|_2^2)` over the columns of `x` as given, with the first column unpenalised when
-/// `exclude_intercept` is set.
+/// |b|_2^2)` over the columns of `x` as given, with the first column, the intercept,
+/// unpenalised.
 ///
 /// The penalty is on the sum scale of the weights. The fit is `ElasticNet`'s, whose
 /// penalty is per unit of weight, so it is run with `lambda / sum(w)`,
@@ -28,12 +28,7 @@ pub(super) fn elastic_net_wls(
     z: MatRef<'_, f64>,
     regularization: Regularization,
 ) -> Result<Mat<f64>, Error> {
-    let Regularization::ElasticNet {
-        lambda,
-        alpha,
-        exclude_intercept,
-    } = regularization
-    else {
+    let Regularization::ElasticNet { lambda, alpha } = regularization else {
         return Err(Error::Singular);
     };
 
@@ -41,19 +36,11 @@ pub(super) fn elastic_net_wls(
     let p = x.ncols();
     let w: Vec<f64> = (0..n).map(|i| weights[(i, 0)]).collect();
     let target: Vec<f64> = (0..n).map(|i| z[(i, 0)]).collect();
-    let total_weight: f64 = w.iter().sum();
+    let total_weight = epistat_stats::sum::lanes::sum(&w);
     if !(total_weight.is_finite() && total_weight > 0.0) {
         return Err(Error::Singular);
     }
-    let penalty_factor: Vec<f64> = (0..p)
-        .map(|j| {
-            if exclude_intercept && j == 0 {
-                0.0
-            } else {
-                1.0
-            }
-        })
-        .collect();
+    let penalty_factor = super::irls::penalty_factors(p);
 
     let model = ElasticNet {
         family: Family::Gaussian,
@@ -114,7 +101,9 @@ mod tests {
 
         let mut worst = 0.0_f64;
         let mut worst_kkt = 0.0_f64;
-        for case in &fixture.cases {
+        // The intercept is never penalised, so the fixture's cases with a
+        // penalised intercept do not apply.
+        for case in fixture.cases.iter().filter(|case| case.exclude_intercept) {
             let beta = elastic_net_wls(
                 x.as_ref(),
                 weights.as_ref(),
@@ -122,17 +111,10 @@ mod tests {
                 Regularization::ElasticNet {
                     lambda: case.lambda,
                     alpha: case.alpha,
-                    exclude_intercept: case.exclude_intercept,
                 },
             )
             .expect("elastic net fit");
             let reference = &case.beta;
-            if reference.is_empty() {
-                // glmnet cannot fit a penalised constant column. The penalised-intercept
-                // fit is checked against the optimality conditions instead.
-                worst_kkt = worst_kkt.max(kkt_violation(&x, &z, &weights, &beta, case));
-                continue;
-            }
             let deviation = (0..p)
                 .map(|j| (beta[(j, 0)] - reference[j]).abs())
                 .fold(0.0, f64::max);
@@ -164,7 +146,7 @@ mod tests {
                 gradient -= weights[(i, 0)] * x[(i, j)] * (z[(i, 0)] - fitted);
             }
             let b = beta[(j, 0)];
-            let violation = if case.exclude_intercept && j == 0 {
+            let violation = if j == 0 {
                 gradient.abs()
             } else {
                 let g = gradient + case.lambda * (1.0 - case.alpha) * b;

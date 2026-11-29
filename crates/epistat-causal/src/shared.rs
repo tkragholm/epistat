@@ -85,6 +85,41 @@ pub(crate) fn is_binary(outcome: &[f64]) -> bool {
     outcome.iter().all(|&y| y == 0.0 || y == 1.0)
 }
 
+/// The predictions `values` of a binary outcome's mean with each outside
+/// `[0, 1]` moved to the nearer bound, and how many were moved.
+pub(crate) fn clamp_probabilities(values: &[f64]) -> (Vec<f64>, usize) {
+    let moved = values
+        .iter()
+        .filter(|&&p| !(0.0..=1.0).contains(&p))
+        .count();
+    (values.iter().map(|&p| p.clamp(0.0, 1.0)).collect(), moved)
+}
+
+/// The predictions of a binary outcome's mean as given when they are
+/// probabilities, or clamped to `[0, 1]` when `clamp` asks for it, with the
+/// number moved; refused at the first outside `[0, 1]` otherwise, as
+/// [`check_probabilities`] refuses it. A continuous outcome's predictions are
+/// passed as given.
+pub(crate) fn binary_predictions<'a>(
+    outcome: &[f64],
+    predictions: [(&'static str, &'a [f64]); 2],
+    clamp: bool,
+) -> Result<([std::borrow::Cow<'a, [f64]>; 2], usize)> {
+    use std::borrow::Cow;
+    if !is_binary(outcome) {
+        return Ok((predictions.map(|(_, v)| Cow::Borrowed(v)), 0));
+    }
+    if !clamp {
+        for (name, values) in predictions {
+            check_probabilities(name, values)?;
+        }
+        return Ok((predictions.map(|(_, v)| Cow::Borrowed(v)), 0));
+    }
+    let [(_, a), (_, b)] = predictions;
+    let ((a, moved_a), (b, moved_b)) = (clamp_probabilities(a), clamp_probabilities(b));
+    Ok(([Cow::Owned(a), Cow::Owned(b)], moved_a + moved_b))
+}
+
 /// Every prediction of a binary outcome's mean in `[0, 1]`, or
 /// [`epistat_core::InputError::Domain`] at the first that is not: a
 /// prediction outside is not a probability, such as a log odds or a percent,

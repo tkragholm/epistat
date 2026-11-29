@@ -85,7 +85,7 @@ impl Fitted {
 pub(super) fn applies(restriction: Option<&Restriction>, j: usize, h: &History<'_>) -> bool {
     match restriction {
         None => true,
-        Some(Restriction::Absorbing) => h.lag(j, 1) == 0.0,
+        Some(Restriction::Absorbing) => h.lag(j, 1) == Some(0.0),
         Some(Restriction::When { applies, .. }) => applies(h),
     }
 }

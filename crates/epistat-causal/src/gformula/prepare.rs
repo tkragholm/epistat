@@ -151,6 +151,8 @@ pub(super) fn prepare<'a>(
             "1 to the number of periods in the data",
         ));
     }
+    // Periods are u32 in the terms, the rules and the history.
+    epistat_core::check::fits_u32("periods", periods)?;
 
     // Baseline variables, constant within a person.
     let mut baseline = Vec::with_capacity(persons * n_baseline);
@@ -388,7 +390,7 @@ pub(super) fn prepare<'a>(
                 None => vec![true; periods],
                 Some(list) => {
                     let mut at = vec![false; periods];
-                    for &k in list.iter().filter(|&&k| k < periods) {
+                    for k in list.iter().map(|&k| k as usize).filter(|&k| k < periods) {
                         at[k] = true;
                     }
                     at

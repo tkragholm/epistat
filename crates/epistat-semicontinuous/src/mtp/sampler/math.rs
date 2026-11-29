@@ -246,7 +246,7 @@ pub(super) fn residual_variance_with_subject_offsets(
     subject_effects: &[Vec<f64>],
     structure: RandomEffectsStructure,
 ) -> f64 {
-    let sum_squared = positive_indices
+    let squares: Vec<f64> = positive_indices
         .iter()
         .map(|row| {
             let row_idx = *row;
@@ -259,7 +259,8 @@ pub(super) fn residual_variance_with_subject_offsets(
             let residual = input.outcome[(row_idx, 0)].ln() - mean_value;
             residual * residual
         })
-        .sum::<f64>();
+        .collect();
+    let sum_squared = epistat_stats::sum::lanes::sum(&squares);
 
     (sum_squared / usize_to_f64(positive_indices.len())).max(1.0e-8)
 }
@@ -302,7 +303,7 @@ pub(super) fn dot_basis_effect(basis: &[f64; 4], effect: &[f64], dim: usize) -> 
 
 pub(super) fn add_scaled_basis(gradient: &mut [f64], basis: &[f64; 4], scale: f64, dim: usize) {
     for idx in 0..dim {
-        gradient[idx] = basis[idx].mul_add(scale, gradient[idx]);
+        gradient[idx] += basis[idx] * scale;
     }
 }
 
@@ -314,7 +315,7 @@ pub(super) fn add_scaled_outer_product(
 ) {
     for row in 0..dim {
         for col in 0..dim {
-            hessian[(row, col)] = (scale * basis[row]).mul_add(basis[col], hessian[(row, col)]);
+            hessian[(row, col)] += (scale * basis[row]) * basis[col];
         }
     }
 }
@@ -357,11 +358,8 @@ pub(super) fn covariance_from_subject_effects(subject_effects: &[Vec<f64>]) -> M
 
     let means = (0..dim)
         .map(|idx| {
-            subject_effects
-                .iter()
-                .map(|effect| effect[idx])
-                .sum::<f64>()
-                / n
+            let column: Vec<f64> = subject_effects.iter().map(|effect| effect[idx]).collect();
+            epistat_stats::sum::lanes::sum(&column) / n
         })
         .collect::<Vec<_>>();
 
@@ -371,7 +369,7 @@ pub(super) fn covariance_from_subject_effects(subject_effects: &[Vec<f64>]) -> M
             let centered_row = effect[row] - means[row];
             for col in 0..dim {
                 let centered_col = effect[col] - means[col];
-                covariance[(row, col)] = centered_row.mul_add(centered_col, covariance[(row, col)]);
+                covariance[(row, col)] += centered_row * centered_col;
             }
         }
     }
@@ -412,7 +410,7 @@ pub(super) fn posterior_scale_matrix(
     for effect in subject_effects {
         for row in 0..dim {
             for col in 0..dim {
-                scale[(row, col)] = effect[row].mul_add(effect[col], scale[(row, col)]);
+                scale[(row, col)] += effect[row] * effect[col];
             }
         }
     }

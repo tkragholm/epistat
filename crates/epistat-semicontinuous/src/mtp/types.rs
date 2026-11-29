@@ -310,6 +310,9 @@ impl MtpSamplerConfig {
 
 /// The fitted MTP model: its dimensions, the report of each chain, and the
 /// posterior summary over all chains.
+///
+/// It has no [`Tidy`](epistat_core::Tidy) table: its summaries are of the
+/// posterior draws, not estimates with a covariance.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct MtpModel {

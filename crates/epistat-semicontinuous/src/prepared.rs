@@ -86,18 +86,22 @@
 
 use epistat_core::CaseWeights;
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::lanes;
 
 use crate::Error;
 use crate::matrix_ops::column_is_constant;
 use crate::tweedie::{
-    BACKTRACKING_STEPS, LINEAR_PREDICTOR_CLIP, TweedieOptions, exp_clamped, gamma_deviance,
-    relative_change,
+    BACKTRACKING_STEPS, LINEAR_PREDICTOR_CLIP, TweedieOptions, exp_clamped,
+    gamma_deviance as tweedie_gamma_deviance, relative_change,
 };
-use crate::two_part::irls::{GAMMA_LOG_LINK_ETA_CLAMP, LOGIT_ETA_CLAMP, ridge_from_regularization};
+use crate::two_part::irls::{
+    GAMMA_LOG_LINK_ETA_CLAMP, gamma_deviance, prevalence_coefficients, ridge, separation,
+};
 use crate::two_part::{
     InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartWarmStart,
 };
 use crate::utils::add_ridge_to_diagonal;
+use epistat_glm::Link;
 use epistat_linalg::{Attempt, Factor, Method};
 
 /// The most columns a compact design holds: a row's list stores column numbers in a byte.
@@ -173,7 +177,7 @@ impl CompactRows {
         let mut shifts = vec![0.0_f64; p];
         let mut dense = vec![0.0_f64; n * d];
         for (k, &j) in dense_cols.iter().enumerate() {
-            let shift = columns[j].iter().sum::<f64>() / n as f64;
+            let shift = lanes::sum(columns[j]) / n as f64;
             shifts[j] = shift;
             for (i, &value) in columns[j].iter().enumerate() {
                 dense[i * d + k] = value - shift;
@@ -259,12 +263,12 @@ impl CompactRows {
 
     /// The intercept on the shifted design of coefficients on the raw design.
     fn shifted_from_raw(&self, raw: &[f64]) -> f64 {
-        raw[0] + (1..self.p).map(|j| raw[j] * self.shifts[j]).sum::<f64>()
+        raw[0] + lanes::dot(&raw[1..self.p], &self.shifts[1..])
     }
 
     /// The raw-design intercept of an intercept on the shifted design.
     fn raw_from_shifted(&self, shifted: f64, slopes: &[f64]) -> f64 {
-        shifted - (1..self.p).map(|j| slopes[j] * self.shifts[j]).sum::<f64>()
+        shifted - lanes::dot(&slopes[1..self.p], &self.shifts[1..])
     }
 
     /// `out = X'w` on the shifted design, with the sum of `w` in position 0.
@@ -597,10 +601,9 @@ impl PreparedGammaDesign {
         // On the centred scale, as the dense fit iterates: `beta[0]` is the intercept of
         // the centred design and `eta = beta[0] + sum_j beta[j] (x'_j - m_j)` for the
         // shifted columns `x'_j` and their weighted means `m_j`.
-        beta[0] = rows.shifted_from_raw(beta) + (1..p).map(|j| beta[j] * means[j]).sum::<f64>();
-        let shifted_intercept = |centred: f64, slopes: &[f64]| {
-            centred - (1..p).map(|j| slopes[j] * means[j]).sum::<f64>()
-        };
+        beta[0] = rows.shifted_from_raw(beta) + lanes::dot(&beta[1..p], &means[1..p]);
+        let shifted_intercept =
+            |centred: f64, slopes: &[f64]| centred - lanes::dot(&slopes[1..p], &means[1..p]);
 
         let wz = column_buffer(weighted_response, n);
         let mut eta_now = column_buffer(eta, n);
@@ -621,7 +624,7 @@ impl PreparedGammaDesign {
         for (m, &e) in mu_now.iter_mut().zip(eta_now.iter()) {
             *m = exp_clamped(e);
         }
-        let mut current_deviance = gamma_deviance(&self.y, mu_now, weights);
+        let mut current_deviance = tweedie_gamma_deviance(&self.y, mu_now, weights);
 
         for iteration in 0..options.max_iterations {
             for (((slot, &w), (&e, &m)), &yi) in wz
@@ -657,7 +660,7 @@ impl PreparedGammaDesign {
                     for ((slot, &c), &b) in
                         proposal.iter_mut().zip(candidate.iter()).zip(beta.iter())
                     {
-                        *slot = (c - b).mul_add(step, b);
+                        *slot = (c - b) * step + b;
                     }
                 }
                 rows.linear_predictor(
@@ -669,7 +672,7 @@ impl PreparedGammaDesign {
                 for (m, &e) in mu_next.iter_mut().zip(eta_next.iter()) {
                     *m = exp_clamped(e);
                 }
-                let trial = gamma_deviance(&self.y, mu_next, weights);
+                let trial = tweedie_gamma_deviance(&self.y, mu_next, weights);
                 if trial.is_finite() && trial <= current_deviance {
                     accepted = Some(trial);
                     break;
@@ -691,7 +694,7 @@ impl PreparedGammaDesign {
                 for (m, &e) in mu_next.iter_mut().zip(eta_next.iter()) {
                     *m = exp_clamped(e);
                 }
-                gamma_deviance(&self.y, mu_next, weights)
+                tweedie_gamma_deviance(&self.y, mu_next, weights)
             });
 
             let beta_change = proposal
@@ -784,15 +787,15 @@ impl PreparedTwoPartDesign {
 
     /// The logit and gamma fits under `weights`, from the raw-scale coefficients `warm`.
     ///
-    /// They take the steps of [`two_part::fit`](crate::two_part::fit), reading `max_iterations`,
-    /// `tolerance`, `deviance_tolerance`, `max_step_halvings`, `min_weight` and
-    /// `regularization` from `options`. It makes one attempt and computes no covariance.
+    /// They take the steps of [`two_part::fit`](crate::two_part::fit), which are those
+    /// of [`epistat_glm::Glm::fit`], reading `max_iterations`, `tolerance`,
+    /// `min_prevalence`, `separation` and `regularization` from `options`. It makes one
+    /// attempt and computes no covariance.
     ///
     /// # Errors
     ///
-    /// An [`Error`] when these weights give no reliable compact fit, including
-    /// an elastic net or a ridge on the intercept, which are not available here. The
-    /// caller runs the dense fit for them.
+    /// An [`Error`] when these weights give no reliable compact fit, including an elastic
+    /// net, which is not available here. The caller runs the dense fit for them.
     pub fn fit(
         &self,
         weights: CaseWeights<'_>,
@@ -801,21 +804,12 @@ impl PreparedTwoPartDesign {
         scratch: &mut PreparedScratch,
     ) -> Result<PreparedTwoPartFit, Error> {
         let options = *options;
-        let ridge = match options.regularization {
-            Regularization::ElasticNet { .. } => {
-                return Err(Error::Unsupported {
-                    what: "an elastic net or a ridge on the intercept in a compact design",
-                });
-            }
-            other => ridge_from_regularization(other),
-        };
-        // A ridge on the intercept would not carry over to the shifted design.
-        if matches!(ridge, Some((lambda, false)) if lambda > 0.0) {
+        if let Regularization::ElasticNet { .. } = options.regularization {
             return Err(Error::Unsupported {
-                what: "an elastic net or a ridge on the intercept in a compact design",
+                what: "an elastic net in a compact design",
             });
         }
-        let ridge = ridge.map_or(0.0, |(lambda, _)| lambda);
+        let ridge = ridge(options.regularization);
 
         let weights = check_weights(weights, self.all.n)?;
         let (beta_logit, iterations_logit, logit_intercept_only) =
@@ -830,8 +824,8 @@ impl PreparedTwoPartDesign {
         let (beta_gamma, iterations_gamma) =
             self.fit_gamma_part(weights, &warm.gamma, ridge, options, scratch)?;
         Ok(PreparedTwoPartFit {
-            logit: beta_logit.col_as_slice(0).to_vec(),
-            gamma: beta_gamma.col_as_slice(0).to_vec(),
+            logit: beta_logit,
+            gamma: beta_gamma,
             iterations_logit,
             iterations_gamma,
             logit_intercept_only,
@@ -845,43 +839,15 @@ impl PreparedTwoPartDesign {
         ridge: f64,
         options: TwoPartOptions,
         scratch: &mut PreparedScratch,
-    ) -> Result<(Mat<f64>, usize, Option<InterceptOnly>), Error> {
+    ) -> Result<(Vec<f64>, usize, Option<InterceptOnly>), Error> {
         let design = &self.all;
         let (n, p) = (design.n, design.p);
         let y = &self.is_positive;
 
-        // The minority class decides whether a slope is identified at all, as in the
-        // dense fit: without enough of it the model is the intercept-only prevalence.
-        // A row with weight 0 leaves the fit and is not counted in a class.
-        let (count_positive, count_used) = y
-            .iter()
-            .zip(weights)
-            .filter(|&(_, &w)| w > 0.0)
-            .fold((0_usize, 0_usize), |(positive, used), (&yi, _)| {
-                (positive + usize::from(yi > 0.0), used + 1)
-            });
-        let minority = count_positive.min(count_used - count_positive);
-        if minority <= p {
-            let reason = if count_positive == 0 {
-                InterceptOnly::AllZero
-            } else if count_positive == count_used {
-                InterceptOnly::AllPositive
-            } else {
-                InterceptOnly::Separable {
-                    minority,
-                    columns: p,
-                }
-            };
-            let mut weighted_sum = 0.0;
-            let mut weighted_positive = 0.0_f64;
-            for (&yi, &wi) in y.iter().zip(weights) {
-                weighted_sum += wi;
-                weighted_positive = yi.mul_add(wi, weighted_positive);
-            }
-            let mut beta = Mat::<f64>::zeros(p, 1);
-            let share = (weighted_positive / weighted_sum)
-                .clamp(options.min_weight, 1.0 - options.min_weight);
-            beta[(0, 0)] = (share / (1.0 - share)).ln();
+        // Without enough of the smaller class the model is the intercept-only
+        // prevalence, as in the dense fit.
+        if let Some(reason) = separation(y, weights, p) {
+            let beta = prevalence_coefficients(y, weights, p, options.min_prevalence);
             return Ok((beta, 0, Some(reason)));
         }
 
@@ -892,44 +858,49 @@ impl PreparedTwoPartDesign {
             cross,
             beta,
             candidate,
+            best: previous,
             eta,
             mu,
-            search_eta,
-            search_mu,
+            search_eta: derivative,
             weighted_response,
             irls_weights,
             ..
         } = scratch;
         warm_values(warm, p, beta)?;
         // On the shifted design. An IRLS step does not depend on an affine change of the
-        // columns, so the iterates are those of the raw design, and the stopping rule
-        // below reads the raw intercept.
+        // columns, so the iterates are those of the raw design.
         beta[0] = design.shifted_from_raw(beta);
 
-        let mut eta_now = column_buffer(eta, n);
-        let mut prob_now = column_buffer(mu, n);
-        let mut eta_next = column_buffer(search_eta, n);
-        let mut prob_next = column_buffer(search_mu, n);
+        let eta = column_buffer(eta, n);
+        let prob = column_buffer(mu, n);
+        let derivative = column_buffer(derivative, n);
         let wz = column_buffer(weighted_response, n);
         let irls = column_buffer(irls_weights, n);
         let cross = column_buffer(cross, p);
         let candidate = column_buffer(candidate, p);
+        let previous = column_buffer(previous, p);
 
-        let mut predict = |coefficients: &[f64], eta: &mut [f64], prob: &mut [f64]| {
-            design.linear_predictor(coefficients[0], coefficients, dense_slopes, eta);
-            for (e, q) in eta.iter_mut().zip(prob.iter_mut()) {
-                *e = e.clamp(-LOGIT_ETA_CLAMP, LOGIT_ETA_CLAMP);
-                *q = 1.0 / (1.0 + (-*e).exp());
-            }
-        };
-        predict(beta, eta_now, prob_now);
-        let mut deviance = logit_deviance(y, prob_now, weights);
+        let mut predict =
+            |coefficients: &[f64], eta: &mut [f64], prob: &mut [f64], d: &mut [f64]| {
+                design.linear_predictor(coefficients[0], coefficients, dense_slopes, eta);
+                for ((e, q), slope) in eta.iter().zip(prob.iter_mut()).zip(d.iter_mut()) {
+                    (*q, *slope) = Link::Logit.inverse_and_derivative(*e);
+                }
+            };
+        predict(beta, eta, prob, derivative);
+        let mut old_deviance = binomial_deviance(y, prob, weights);
+        previous.copy_from_slice(beta);
 
-        for iteration in 0..options.max_iterations {
+        for iteration in 1..=options.max_iterations {
             for i in 0..n {
-                let variance = (prob_now[i] * (1.0 - prob_now[i])).max(options.min_weight);
-                irls[i] = variance * weights[i];
-                wz[i] = irls[i] * (eta_now[i] + (y[i] - prob_now[i]) / variance);
+                let (slope, prior) = (derivative[i], weights[i]);
+                if prior > 0.0 && slope != 0.0 {
+                    irls[i] = prior * slope * slope / (prob[i] * (1.0 - prob[i]));
+                    wz[i] = irls[i] * (eta[i] + (y[i] - prob[i]) / slope);
+                } else {
+                    irls[i] = 0.0;
+                    wz[i] = 0.0;
+                }
             }
             design.weighted_gram(irls, products);
             let mut information = uncentred_information(products, p);
@@ -937,60 +908,36 @@ impl PreparedTwoPartDesign {
             let factor = factor_checked(&information)?;
             design.weighted_sums(wz, dense_acc, cross);
             let solved = solve_checked(&factor, &column_vector(cross))?;
-            let full_step = solved.col_as_slice(0);
+            candidate.copy_from_slice(solved.col_as_slice(0));
 
-            let mut halvings = 0_usize;
-            let next_deviance = loop {
-                let scale = 0.5_f64.powi(i32::try_from(halvings).unwrap_or(i32::MAX));
-                for (j, slot) in candidate.iter_mut().enumerate() {
-                    *slot = beta[j] + (full_step[j] - beta[j]) * scale;
-                }
-                predict(candidate, eta_next, prob_next);
-                let trial = logit_deviance(y, prob_next, weights);
-                if trial.is_finite() && trial <= deviance {
-                    break trial;
-                }
+            predict(candidate, eta, prob, derivative);
+            let mut deviance = binomial_deviance(y, prob, weights);
+            let mut halvings = 0;
+            while !deviance.is_finite() {
                 halvings += 1;
-                if halvings > options.max_step_halvings {
-                    // No downhill step exists here: a stationary point, as in the dense fit.
-                    return self.logit_result(beta, iteration + 1);
+                if halvings > options.max_iterations {
+                    return Err(Error::NotFinite);
                 }
-            };
-
-            let converged_deviance = (next_deviance - deviance).abs() / (next_deviance.abs() + 0.1)
-                < options.deviance_tolerance;
-            let raw_intercept_change = (candidate[0] - beta[0])
-                - (1..p)
-                    .map(|j| (candidate[j] - beta[j]) * design.shifts[j])
-                    .sum::<f64>();
-            let change = (1..p)
-                .map(|j| (candidate[j] - beta[j]).abs())
-                .fold(raw_intercept_change.abs(), f64::max);
-
-            beta.copy_from_slice(candidate);
-            std::mem::swap(&mut eta_now, &mut eta_next);
-            std::mem::swap(&mut prob_now, &mut prob_next);
-            deviance = next_deviance;
-
-            if converged_deviance || change < options.tolerance {
-                return self.logit_result(beta, iteration + 1);
+                for (b, &old) in candidate.iter_mut().zip(previous.iter()) {
+                    *b = f64::midpoint(*b, old);
+                }
+                predict(candidate, eta, prob, derivative);
+                deviance = binomial_deviance(y, prob, weights);
             }
+            beta.copy_from_slice(candidate);
+            if (deviance - old_deviance).abs() / (0.1 + deviance.abs()) < options.tolerance {
+                if beta.iter().any(|value| !value.is_finite()) {
+                    return Err(Error::NotFinite);
+                }
+                beta[0] = design.raw_from_shifted(beta[0], beta);
+                return Ok((beta.clone(), iteration, None));
+            }
+            old_deviance = deviance;
+            previous.copy_from_slice(beta);
         }
         Err(Error::NotConverged {
             iterations: options.max_iterations,
         })
-    }
-
-    fn logit_result(
-        &self,
-        shifted: &mut [f64],
-        iterations: usize,
-    ) -> Result<(Mat<f64>, usize, Option<InterceptOnly>), Error> {
-        if shifted.iter().any(|value| !value.is_finite()) {
-            return Err(Error::NotFinite);
-        }
-        shifted[0] = self.all.raw_from_shifted(shifted[0], shifted);
-        Ok((column_vector(shifted), iterations, None))
     }
 
     fn fit_gamma_part(
@@ -1000,7 +947,7 @@ impl PreparedTwoPartDesign {
         ridge: f64,
         options: TwoPartOptions,
         scratch: &mut PreparedScratch,
-    ) -> Result<(Mat<f64>, usize), Error> {
+    ) -> Result<(Vec<f64>, usize), Error> {
         let design = &self.positive;
         let (n, p) = (design.n, design.p);
         let y = &self.y_positive;
@@ -1012,7 +959,9 @@ impl PreparedTwoPartDesign {
             cross,
             beta,
             candidate,
+            best: previous,
             eta,
+            mu,
             weighted_response,
             positive_weights,
             ..
@@ -1021,32 +970,44 @@ impl PreparedTwoPartDesign {
 
         positive_weights.clear();
         positive_weights.extend(self.positive_rows.iter().map(|&i| weights[i]));
+        // The working weights of the gamma family with log link are the prior weights,
+        // so the information is the same in every iteration.
         design.weighted_gram(positive_weights, products);
         let mut information = centred_information(products, p, means)?;
         add_ridge_to_diagonal(&mut information, ridge, true);
         let factor = factor_checked(&information)?;
 
-        beta[0] = design.shifted_from_raw(beta) + (1..p).map(|j| beta[j] * means[j]).sum::<f64>();
-        let shifted_intercept = |centred: f64, slopes: &[f64]| {
-            centred - (1..p).map(|j| slopes[j] * means[j]).sum::<f64>()
-        };
+        beta[0] = design.shifted_from_raw(beta) + lanes::dot(&beta[1..p], &means[1..p]);
+        let shifted_intercept =
+            |centred: f64, slopes: &[f64]| centred - lanes::dot(&slopes[1..p], &means[1..p]);
 
         let eta = column_buffer(eta, n);
+        let mu = column_buffer(mu, n);
         let wz = column_buffer(weighted_response, n);
         let cross = column_buffer(cross, p);
         let candidate = column_buffer(candidate, p);
+        let previous = column_buffer(previous, p);
 
-        for iteration in 0..options.max_iterations {
-            design.linear_predictor(shifted_intercept(beta[0], beta), beta, dense_slopes, eta);
-            for (((slot, &e), &yi), &w) in wz
+        let mut predict = |coefficients: &[f64], eta: &mut [f64], mu: &mut [f64]| {
+            let shifted = shifted_intercept(coefficients[0], coefficients);
+            design.linear_predictor(shifted, coefficients, dense_slopes, eta);
+            for (m, &e) in mu.iter_mut().zip(eta.iter()) {
+                *m = Link::Log.inverse(e);
+            }
+        };
+        predict(beta, eta, mu);
+        let mut old_deviance = gamma_deviance(y, mu, positive_weights);
+        previous.copy_from_slice(beta);
+
+        for iteration in 1..=options.max_iterations {
+            for ((((slot, &e), &m), &yi), &w) in wz
                 .iter_mut()
                 .zip(eta.iter())
+                .zip(mu.iter())
                 .zip(y)
                 .zip(positive_weights.iter())
             {
-                let clamped = e.clamp(-GAMMA_LOG_LINK_ETA_CLAMP, GAMMA_LOG_LINK_ETA_CLAMP);
-                let mean = clamped.exp();
-                *slot = w * (clamped + (yi - mean) / mean);
+                *slot = w * (e + (yi - m) / m);
             }
             design.weighted_sums(wz, dense_acc, cross);
             let total = cross[0];
@@ -1060,21 +1021,32 @@ impl PreparedTwoPartDesign {
             let solved = solve_checked(&factor, &rhs)?;
             candidate.copy_from_slice(solved.col_as_slice(0));
 
-            let change = candidate
-                .iter()
-                .zip(beta.iter())
-                .fold(0.0_f64, |acc, (a, b)| acc.max((a - b).abs()));
+            predict(candidate, eta, mu);
+            let mut deviance = gamma_deviance(y, mu, positive_weights);
+            let mut halvings = 0;
+            while !deviance.is_finite() || mu.iter().any(|m| !m.is_finite()) {
+                halvings += 1;
+                if halvings > options.max_iterations {
+                    return Err(Error::NotFinite);
+                }
+                for (b, &old) in candidate.iter_mut().zip(previous.iter()) {
+                    *b = f64::midpoint(*b, old);
+                }
+                predict(candidate, eta, mu);
+                deviance = gamma_deviance(y, mu, positive_weights);
+            }
             beta.copy_from_slice(candidate);
-            if change < options.tolerance {
-                let shifted = shifted_intercept(beta[0], beta);
-                design.linear_predictor(shifted, beta, dense_slopes, eta);
+            if (deviance - old_deviance).abs() / (0.1 + deviance.abs()) < options.tolerance {
                 let max_eta = eta.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
                 if max_eta >= GAMMA_LOG_LINK_ETA_CLAMP {
                     return Err(Error::Saturated);
                 }
+                let shifted = shifted_intercept(beta[0], beta);
                 beta[0] = design.raw_from_shifted(shifted, beta);
-                return Ok((column_vector(beta), iteration + 1));
+                return Ok((beta.clone(), iteration));
             }
+            old_deviance = deviance;
+            previous.copy_from_slice(beta);
         }
         Err(Error::NotConverged {
             iterations: options.max_iterations,
@@ -1082,17 +1054,19 @@ impl PreparedTwoPartDesign {
     }
 }
 
-/// Weighted binomial deviance on slices, as the dense logit computes it.
-fn logit_deviance(y: &[f64], prob: &[f64], weights: &[f64]) -> f64 {
-    const EPS: f64 = 1e-12;
-    let mut deviance = 0.0;
-    for ((&yi, &pi), &wi) in y.iter().zip(prob).zip(weights) {
-        let clamped = pi.clamp(EPS, 1.0 - EPS);
-        let outcome = f64::from(yi > 0.0);
-        let term = outcome.mul_add(clamped.ln(), (1.0 - outcome) * (1.0 - clamped).ln());
-        deviance = wi.mul_add(-2.0 * term, deviance);
-    }
-    deviance
+/// The binomial deviance of a 0/1 indicator, `-2 sum w_i ln` of the fitted
+/// probability of the observed class, as glm computes it.
+fn binomial_deviance(y: &[f64], prob: &[f64], weights: &[f64]) -> f64 {
+    let terms: Vec<f64> = y
+        .iter()
+        .zip(prob)
+        .zip(weights)
+        .map(|((&yi, &pi), &wi)| {
+            let observed = if yi > 0.0 { pi } else { 1.0 - pi };
+            -2.0 * wi * observed.ln()
+        })
+        .collect();
+    epistat_stats::sum::lanes::sum(&terms)
 }
 
 /// A design for averaging fitted means over its rows, with coefficients from any fit.

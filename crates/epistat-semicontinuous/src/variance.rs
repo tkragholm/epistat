@@ -26,7 +26,7 @@ use crate::data::CostData;
 /// `None`, and its coefficient table is refused with
 /// [`Error::NoCovariance`](crate::Error::NoCovariance). The information
 /// matrix is not stabilised for this, except in the Tweedie sandwich, which
-/// retries it with a diagonal jitter growing from `1e-10`.
+/// retries a failed factorisation with a ridge growing from `1e-10`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Variance {
@@ -104,7 +104,7 @@ pub(crate) fn residual_df(
         .filter(|&i| weights[(i, 0)] > 0.0)
         .count();
     let rows = if frequency {
-        (0..weights.nrows()).map(|i| weights[(i, 0)]).sum::<f64>()
+        epistat_stats::sum::lanes::sum(crate::utils::col_slice(weights, 0))
     } else {
         crate::utils::usize_to_f64(used)
     };

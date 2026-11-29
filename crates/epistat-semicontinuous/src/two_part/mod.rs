@@ -16,42 +16,43 @@
 //!
 //! # Algorithm
 //!
-//! Each part is IRLS with prior weights `w_i`. The logit has working weights
-//! `w_i p_i (1 - p_i)`, with `p_i (1 - p_i)` floored at `min_weight`, and
-//! working response `eta_i + (y_i - p_i) / (p_i (1 - p_i))`. A logit step that
-//! makes the deviance worse or non-finite is halved, up to `max_step_halvings`
-//! times, and the logit stops when the relative change of the deviance,
-//! `|D_new - D| / (|D_new| + 0.1)`, falls below `deviance_tolerance`, as R's
-//! `glm.fit` does \[3\], or when no coefficient moves by more than `tolerance`.
-//! A logit whose smaller class has no more rows than the design has columns is
-//! separable, and so is a constant indicator; the fit refuses both unless
-//! [`Separation::InterceptOnly`] asks for the intercept-only prevalence model.
-//!
-//! The gamma part has working weights `w_i`, so that without an elastic net
-//! `X' W X` is factorised once, and working response `eta_i + (y_i - mu_i) / mu_i`. It is fitted on a
-//! design whose non-intercept columns are centred, stops when no coefficient
-//! moves by more than `tolerance`, and maps its coefficients back to the design
-//! as given. The linear predictors are clamped, at 40 for the logit and at
-//! 30 for the gamma part, and a gamma fit that ends at
-//! the clamp is reported as not converged. A ridge, an elastic-net or a normal
-//! prior penalty can be added ([`Regularization`]), and
-//! [`FitStrategy::Relaxed`] retries a fit
-//! that fails with a growing ridge.
+//! Each part is [`epistat_glm::Glm::fit`] with prior weights `w_i`: R's
+//! `glm.fit` iteration, step halving and convergence rule, the relative change
+//! of the deviance `|D - D_old| / (|D| + 0.1)` below `tolerance` \[3\]. The
+//! logit is fitted on every row, the gamma part with log link on the positive
+//! ones. Both are fitted on a design whose non-intercept columns are centred
+//! on their weighted means, and the coefficients are mapped back to the design
+//! as given. A logit whose smaller class has no more rows than the design has
+//! columns is separable, and so is a constant indicator; the fit refuses both
+//! unless [`Separation::InterceptOnly`] asks for the intercept-only prevalence
+//! model. Without a warm start the gamma part starts from the intercept-only
+//! model, `ln` of the weighted mean of the positive outcomes, rather than at
+//! `mu = y`, from which a heavy-tailed outcome can send the linear predictor
+//! beyond the range of `exp`. A gamma fit whose linear predictor reaches 30 in
+//! absolute value is refused as saturated, and predictions clamp it there. A ridge or a normal
+//! prior penalty on every coefficient but the intercept is glm's ridge; an
+//! elastic net is glm's binomial elastic net for the logit and glm's
+//! iteration with Gaussian elastic-net steps for the gamma part
+//! ([`Regularization`]). [`FitStrategy::Relaxed`] retries a fit that fails
+//! with a growing ridge.
 //!
 //! The intercept-only fallback and every retry are reported in the fit's
 //! [`TwoPartReport`].
 //!
 //! # Standard errors
 //!
-//! The model-based covariance of each part is the inverse of its information
-//! `X' W X` at the final coefficients, scaled for the gamma part by the
-//! Pearson dispersion `sum w_i ((y_i - mu_i) / mu_i)^2 / (n - p)`, as R's
-//! `summary.glm` does. The sandwich is `B M B`, `B` the inverse information at
-//! unit dispersion and `M` the sum of the outer products of the score
-//! contributions `x_i w_i (y_i - p_i)` and `x_i w_i (y_i - mu_i) / mu_i`,
-//! summed within clusters first when cluster labels are given (HC0 without
-//! and CR0 with clusters) \[4\]. [`Variance`] chooses between them; by default
-//! clustered data get the sandwich.
+//! The model-based covariance of each part is glm's: the inverse of the
+//! information `X' W X + R` at the last working weights, ridge `R` included,
+//! scaled for the gamma part by the Pearson dispersion
+//! `sum w_i ((y_i - mu_i) / mu_i)^2 / (n - p)`, as R's `summary.glm` does.
+//! The sandwich is glm's [`Fit::sandwich`](epistat_glm::Fit::sandwich) without
+//! a small-sample factor: `B M B`, `B` the inverse information at unit
+//! dispersion and `M` the sum of the outer products of the score contributions
+//! `x_i w_i (y_i - p_i)` and `x_i w_i (y_i - mu_i) / mu_i`, summed within
+//! clusters first when cluster labels are given (HC0 without and CR0 with
+//! clusters) \[4\]. [`Variance`] chooses between them; by default clustered
+//! data get the sandwich. An elastic-net fit has no covariance, as glmnet
+//! reports none: the sandwich of a lasso is not a variance of its estimate.
 //!
 //! # References
 //!
@@ -66,67 +67,64 @@
 //!    Softw. 2006;16(9):1-16.
 
 mod bootstrap;
-mod covariance;
 mod elastic_net;
 pub(crate) mod irls;
 
 pub use bootstrap::{BootstrapDraws, BootstrapSummary, bootstrap, percentile_intervals, summary};
 
-use covariance::{covariance_gamma, covariance_logit};
-use irls::{GAMMA_LOG_LINK_ETA_CLAMP, fit_gamma_log_link_weighted, fit_logit_weighted};
+use irls::{GAMMA_LOG_LINK_ETA_CLAMP, PartEstimate, fit_gamma, fit_logit};
 
 use crate::data::CostData;
+use crate::data::column;
 use crate::fit::{
     AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
 };
-use crate::matrix_ops::{select_rows_ref, select_values_ref};
+use crate::glm_part;
+use crate::matrix_ops::select_rows_ref;
 use crate::tidy::{TableParts, table};
 #[cfg(feature = "bench-internals")]
 use crate::utils::weighted_xtz;
-use crate::utils::{column_mat, column_values, linear_predictor};
-use crate::variance::{
-    Inference, Variance, pearson_dispersion, residual_df, standard_errors, to_covariance,
-};
+use crate::utils::{column_mat, linear_predictor};
+use crate::variance::{Inference, Variance, pearson_dispersion, residual_df, standard_errors};
 use crate::{Error, check_columns};
 use epistat_core::{
-    Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind, check,
+    CaseWeights, Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind, check,
 };
-use epistat_linalg::{Mat, MatRef};
+#[cfg(any(test, feature = "bench-internals"))]
+use epistat_linalg::Mat;
+use epistat_linalg::MatRef;
 use epistat_stats::dist::gamma::ln_gamma;
 use std::collections::BTreeSet;
 
 /// The penalty of the two parts.
 ///
-/// [`fit`] refuses a penalty that is negative or not finite, an elastic-net
-/// mixing share outside `[0, 1]` and a prior scale that is not positive.
+/// Every penalty leaves the first column, the intercept, unpenalised, as
+/// glm's ridge and glmnet do; a penalty on a design whose first column is not
+/// constant is refused with [`Error::Unsupported`]. [`fit`] refuses a penalty
+/// that is negative or not finite, an elastic-net mixing share outside
+/// `[0, 1]` and a prior scale that is not positive.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Regularization {
     /// No penalty.
     None,
-    /// L2 (ridge) penalty.
+    /// L2 (ridge) penalty, glm's `ridge`.
     Ridge {
         /// The penalty on the sum scale of the weights.
         lambda: f64,
-        /// Whether the first column is left unpenalised.
-        exclude_intercept: bool,
     },
-    /// Elastic net penalty (L1 + L2).
+    /// Elastic net penalty (L1 + L2). The fit has no covariance.
     ElasticNet {
         /// The overall penalty on the sum scale of the weights.
         lambda: f64,
         /// The share of the penalty on the L1 norm, in `[0, 1]`: glmnet's
         /// `alpha`, a parameter of the penalty, not a confidence level.
         alpha: f64,
-        /// Whether the first column is left unpenalised.
-        exclude_intercept: bool,
     },
     /// Bayesian ridge (Normal prior), equivalent to an L2 penalty.
     BayesianRidge {
         /// The standard deviation of the normal prior, giving an L2 penalty of `1 / prior_scale^2`.
         prior_scale: f64,
-        /// Whether the first column is left unpenalised.
-        exclude_intercept: bool,
     },
 }
 
@@ -171,38 +169,27 @@ pub enum Separation {
     Refuse,
     /// Replace the logit by the intercept-only prevalence model: the
     /// intercept `logit(p)` of the weighted share `p` of positive outcomes,
-    /// clamped to `[min_weight, 1 - min_weight]`, and zero slopes. The fit
-    /// reports the replacement in
-    /// [`TwoPartReport::logit_intercept_only`].
+    /// clamped to `[min_prevalence, 1 - min_prevalence]`, and zero slopes. The fit
+    /// reports the replacement in [`TwoPartReport::logit_intercept_only`], and
+    /// the replaced logit has no covariance.
     InterceptOnly,
 }
 
 /// The options of [`fit`].
 ///
-/// The defaults are those of R's `glm.control` where it has the control
-/// (`epsilon` is `deviance_tolerance`, `maxit` is `max_iterations` at 50
-/// rather than R's 25, since a near-separated logit takes more steps).
+/// The defaults are those of R's `glm.control` (`epsilon` is `tolerance`),
+/// except `maxit`, `max_iterations`, at 50 rather than R's 25, since a
+/// near-separated logit takes more steps.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TwoPartOptions {
     /// The most IRLS iterations of each part.
     pub max_iterations: usize,
-    /// Convergence tolerance on the largest change of a coefficient, the
-    /// secondary rule.
-    ///
-    /// It is absolute and so scale-dependent: a logit whose coefficients sit
-    /// at 1e3, as separation produces, would need ten significant digits of
-    /// agreement between iterates, so on those fits the loop would exhaust
-    /// `max_iterations`. `deviance_tolerance` is the primary rule.
+    /// The relative change of the deviance below which a part has converged,
+    /// `|D - D_old| / (|D| + 0.1)`, R's `epsilon` and its default.
     pub tolerance: f64,
-    /// The relative change of the deviance below which the logit has
-    /// converged, `|D - D_prev| / (|D| + 0.1)`, R's `epsilon` and its default.
-    pub deviance_tolerance: f64,
-    /// How many times a logit step may be halved when it does not lower the
-    /// deviance, as `glm.fit` does.
-    pub max_step_halvings: usize,
-    /// Lower bound on the variance function `p (1 - p)` in the logit's working
-    /// weights.
-    pub min_weight: f64,
+    /// The intercept-only prevalence of [`Separation::InterceptOnly`] is kept
+    /// in `[min_prevalence, 1 - min_prevalence]`.
+    pub min_prevalence: f64,
     /// The penalty.
     pub regularization: Regularization,
     /// The covariance of each part; by default the sandwich for clustered
@@ -222,10 +209,8 @@ impl Default for TwoPartOptions {
         Self {
             _extensible: epistat_core::Extensible::NEW,
             max_iterations: 50,
-            tolerance: 1e-6,
-            deviance_tolerance: 1e-8,
-            max_step_halvings: 25,
-            min_weight: 1e-6,
+            tolerance: 1e-8,
+            min_prevalence: 1e-6,
             regularization: Regularization::None,
             variance: Variance::Auto,
             separation: Separation::Refuse,
@@ -240,10 +225,7 @@ impl TwoPartOptions {
     #[must_use]
     pub fn stable_defaults() -> Self {
         Self {
-            regularization: Regularization::Ridge {
-                lambda: 1e-4,
-                exclude_intercept: true,
-            },
+            regularization: Regularization::Ridge { lambda: 1e-4 },
             strategy: FitStrategy::Relaxed {
                 fallback_lambda: 1e-3,
                 max_retries: 3,
@@ -320,6 +302,8 @@ pub struct PartFit {
     pub meta: FitMetadata,
     part: Part,
     variance: Option<VarianceKind>,
+    /// The names of the data's columns, when it had them.
+    names: Option<Vec<String>>,
 }
 
 impl Tidy for PartFit {
@@ -340,6 +324,7 @@ impl Tidy for PartFit {
         table(
             &TableParts {
                 coefficients: &self.coefficients,
+                names: self.names.as_deref(),
                 covariance: self.covariance.as_ref(),
                 computed: self.variance,
                 effect,
@@ -532,31 +517,31 @@ pub fn fit(
     let options = *options;
     options.regularization.check()?;
     let inference = options.variance.resolve(data)?;
-    let x = data.x();
-    let y = data.y_column();
-    let ones = Mat::from_fn(y.nrows(), 1, |_, _| 1.0);
-    let weights = data.weights_column().unwrap_or(ones.as_ref());
+    let ones;
+    let weights = if let Some(weights) = data.weights() {
+        weights
+    } else {
+        ones = vec![1.0; data.n_rows()];
+        CaseWeights::new(&ones)?
+    };
     let retried = run_with_retries(
         options,
         options.strategy,
         |base, fallback_lambda, scale| TwoPartOptions {
             regularization: Regularization::Ridge {
                 lambda: fallback_lambda * scale,
-                exclude_intercept: true,
             },
             ..base
         },
         |current| match current.regularization {
-            Regularization::Ridge { lambda, .. } | Regularization::ElasticNet { lambda, .. } => {
-                lambda
-            }
-            Regularization::BayesianRidge { prior_scale, .. } => 1.0 / (prior_scale * prior_scale),
+            Regularization::Ridge { lambda } | Regularization::ElasticNet { lambda, .. } => lambda,
+            Regularization::BayesianRidge { prior_scale } => 1.0 / (prior_scale * prior_scale),
             Regularization::None => 0.0,
         },
         |current_options| {
             fit_two_part_weighted(
-                x,
-                y,
+                data.x(),
+                data.y(),
                 weights,
                 data.clusters(),
                 current_options,
@@ -569,29 +554,42 @@ pub fn fit(
     let mut model = retried.fit;
     model.report.attempts = retried.attempts;
     model.report.meta.fallback_attempts = retried.attempt_idx;
+    let names = column_names(data);
+    model.logit.names.clone_from(&names);
+    model.gamma.names = names;
     Ok(model)
+}
+
+/// The data's column names as owned strings.
+pub(crate) fn column_names(data: &CostData<'_>) -> Option<Vec<String>> {
+    data.names()
+        .map(|names| names.iter().map(|&name| name.to_owned()).collect())
 }
 
 /// The weighted fit of checked columns, with the covariance `inference`
 /// asks for, clustered when `clusters` is given and the sandwich is asked for.
 pub(crate) fn fit_two_part_weighted(
     x: MatRef<'_, f64>,
-    y: MatRef<'_, f64>,
-    weights: MatRef<'_, f64>,
+    y: &[f64],
+    weights: CaseWeights<'_>,
     clusters: Option<&[u32]>,
     options: TwoPartOptions,
     inference: Inference,
     warm: Option<&TwoPartWarmStart>,
 ) -> Result<TwoPartModel, Error> {
-    let is_positive = Mat::from_fn(y.nrows(), 1, |i, _| if y[(i, 0)] > 0.0 { 1.0 } else { 0.0 });
-    let warm_logit = warm.map(|w| column_mat(&w.logit));
-    let (beta_logit, iterations_logit, logit_intercept_only) = fit_logit_weighted(
+    let p = x.ncols();
+    let is_positive: Vec<f64> = y.iter().map(|&v| f64::from(v > 0.0)).collect();
+    let logit = fit_logit(
         x,
-        is_positive.as_ref(),
+        &is_positive,
         weights,
         options,
-        warm_logit.as_ref(),
+        warm.map(|w| w.logit.as_slice()),
     )?;
+    let logit_intercept_only = match &logit {
+        PartEstimate::InterceptOnly { reason, .. } => Some(*reason),
+        _ => None,
+    };
     match logit_intercept_only {
         Some(InterceptOnly::AllZero) => return Err(Error::NoPositiveOutcome),
         Some(reason) if options.separation == Separation::Refuse => {
@@ -601,77 +599,72 @@ pub(crate) fn fit_two_part_weighted(
     }
 
     // A positive row with weight 0 leaves the gamma part.
-    let positive_indices: Vec<usize> = (0..y.nrows())
-        .filter(|&idx| y[(idx, 0)] > 0.0 && weights[(idx, 0)] > 0.0)
+    let w = weights.as_slice();
+    let positive_indices: Vec<usize> = (0..y.len())
+        .filter(|&idx| y[idx] > 0.0 && w[idx] > 0.0)
         .collect();
     if positive_indices.is_empty() {
         return Err(Error::NoPositiveOutcome);
     }
-
     let x_pos = select_rows_ref(x, &positive_indices);
-    let y_pos = select_values_ref(y, &positive_indices);
-    let w_pos = select_values_ref(weights, &positive_indices);
-
-    let warm_gamma = warm.map(|w| column_mat(&w.gamma));
-    let (beta_gamma, iterations_gamma) = fit_gamma_log_link_weighted(
+    let y_pos: Vec<f64> = positive_indices.iter().map(|&i| y[i]).collect();
+    let w_pos_values: Vec<f64> = positive_indices.iter().map(|&i| w[i]).collect();
+    let w_pos = CaseWeights::of_kind(&w_pos_values, weights.kind())?;
+    let gamma = fit_gamma(
         x_pos.as_ref(),
-        y_pos.as_ref(),
-        w_pos.as_ref(),
+        &y_pos,
+        w_pos,
         options,
-        warm_gamma.as_ref(),
+        warm.map(|w| w.gamma.as_slice()),
     )?;
 
-    let p = x.ncols();
-    let (n_used_logit, df_logit) = residual_df(weights, inference.frequency, p);
-    let (n_used_gamma, df_gamma) = residual_df(w_pos.as_ref(), inference.frequency, p);
-    let eta_gamma = linear_predictor(x_pos.as_ref(), &beta_gamma);
-    let dispersion_gamma = pearson_dispersion(
-        w_pos.as_ref(),
-        |i| {
-            let mu = eta_gamma[(i, 0)].exp();
-            (y_pos[(i, 0)] - mu) / mu
-        },
-        df_gamma,
-    );
+    let (n_used_logit, df_logit) = residual_df(column(w), inference.frequency, p);
+    let (n_used_gamma, df_gamma) = residual_df(column(&w_pos_values), inference.frequency, p);
+    let dispersion_gamma = if let PartEstimate::Glm(fitted) = &gamma {
+        fitted.dispersion
+    } else {
+        let eta = linear_predictor(x_pos.as_ref(), &column_mat(gamma.coefficients()));
+        pearson_dispersion(
+            column(&w_pos_values),
+            |i| {
+                let mu = eta[(i, 0)].exp();
+                (y_pos[i] - mu) / mu
+            },
+            df_gamma,
+        )
+    };
 
     let robust = inference.robust();
     let clusters = clusters.filter(|_| robust);
     let clusters_pos: Option<Vec<u32>> =
         clusters.map(|labels| positive_indices.iter().map(|&i| labels[i]).collect());
-    let (cov_logit, cov_gamma) = match inference.variance {
-        Some(_) => {
-            let logit = covariance_logit(
-                x,
-                is_positive.as_ref(),
-                weights,
-                &beta_logit,
-                clusters,
-                options,
-                robust,
-            )?;
-            let gamma = covariance_gamma(
-                x_pos.as_ref(),
-                y_pos.as_ref(),
-                w_pos.as_ref(),
-                &beta_gamma,
-                clusters_pos.as_deref(),
-                options,
-                robust,
-            )?;
-            // The model-based gamma covariance is the inverse information at unit
-            // dispersion scaled by the Pearson dispersion; the sandwich does not
-            // involve the dispersion.
-            let gamma = if robust {
-                gamma.map(|gamma| to_covariance(&gamma, 1.0))
-            } else {
-                gamma
-                    .zip(dispersion_gamma)
-                    .map(|(gamma, phi)| to_covariance(&gamma, phi))
-            };
-            (logit.map(|logit| to_covariance(&logit, 1.0)), gamma)
+    let covariance_of = |estimate: &PartEstimate,
+                         rows: glm_part::Rows<'_>,
+                         clusters: Option<&[u32]>|
+     -> Result<(Option<Covariance>, Option<usize>), Error> {
+        match (estimate, inference.variance) {
+            (PartEstimate::Glm(fitted), Some(kind)) => fitted.covariance(rows, kind, clusters),
+            _ => Ok((None, None)),
         }
-        None => (None, None),
     };
+    let (cov_logit, clusters_logit) = covariance_of(
+        &logit,
+        glm_part::Rows {
+            x,
+            y: &is_positive,
+            weights,
+        },
+        clusters,
+    )?;
+    let (cov_gamma, _) = covariance_of(
+        &gamma,
+        glm_part::Rows {
+            x: x_pos.as_ref(),
+            y: &y_pos,
+            weights: w_pos,
+        },
+        clusters_pos.as_deref(),
+    )?;
 
     let meta = |iterations| FitMetadata {
         iterations,
@@ -679,34 +672,30 @@ pub(crate) fn fit_two_part_weighted(
         solver: SolverKind::Irls,
         ..FitMetadata::default()
     };
-    let part = |part, beta: &Mat<f64>, covariance: Option<Covariance>, rows| {
-        let (n, n_used, df, dispersion, iterations) = match part {
-            Part::Logit => (rows, n_used_logit, df_logit, Some(1.0), iterations_logit),
-            Part::Gamma => (
-                rows,
-                n_used_gamma,
-                df_gamma,
-                dispersion_gamma,
-                iterations_gamma,
-            ),
+    let part = |part, estimate: &PartEstimate, covariance: Option<Covariance>, rows| {
+        let (n_used, df, dispersion) = match part {
+            Part::Logit => (n_used_logit, df_logit, Some(1.0)),
+            Part::Gamma => (n_used_gamma, df_gamma, dispersion_gamma),
         };
         PartFit {
-            coefficients: column_values(beta),
+            coefficients: estimate.coefficients().to_vec(),
             se: standard_errors(covariance.as_ref(), p),
             covariance,
             dispersion,
             df_residual: df,
-            n,
+            n: rows,
             n_used,
-            meta: meta(iterations),
+            meta: meta(estimate.iterations()),
             part,
             variance: inference.variance,
+            names: None,
         }
     };
-    let cluster_count =
-        clusters.map(|labels| labels.iter().copied().collect::<BTreeSet<_>>().len());
+    let cluster_count = clusters.map(|labels| {
+        clusters_logit.unwrap_or_else(|| labels.iter().copied().collect::<BTreeSet<_>>().len())
+    });
     let report = TwoPartReport {
-        meta: meta(iterations_logit + iterations_gamma),
+        meta: meta(logit.iterations() + gamma.iterations()),
         logit_intercept_only,
         variance: inference.variance,
         cluster_count,
@@ -714,8 +703,8 @@ pub(crate) fn fit_two_part_weighted(
     };
 
     Ok(TwoPartModel {
-        logit: part(Part::Logit, &beta_logit, cov_logit, y.nrows()),
-        gamma: part(Part::Gamma, &beta_gamma, cov_gamma, positive_indices.len()),
+        logit: part(Part::Logit, &logit, cov_logit, y.len()),
+        gamma: part(Part::Gamma, &gamma, cov_gamma, positive_indices.len()),
         report,
     })
 }
@@ -751,9 +740,8 @@ pub(crate) fn log_likelihood(y: &[f64], prob: &[f64], mean_pos: &[f64]) -> f64 {
         if yi > 0.0 {
             let mu = mean_pos[i].max(1e-12);
             let scale = mu * phi;
-            loglik += (shape - 1.0).mul_add(yi.ln(), -(yi / scale))
-                - ln_gamma(shape)
-                - shape * scale.ln();
+            loglik +=
+                (shape - 1.0) * yi.ln() + (-(yi / scale)) - ln_gamma(shape) - shape * scale.ln();
         }
     }
     loglik
@@ -822,9 +810,9 @@ mod tests {
         let mut y = vec![0.0; n];
         let mut rng = epistat_rng::Stream::seeded(42);
         for i in 0..n {
-            let p = 1.0 / (1.0 + (-0.5f64.mul_add(x[(i, 1)], -1.0)).exp());
+            let p = 1.0 / (1.0 + (-(0.5f64 * x[(i, 1)] + (-1.0))).exp());
             if rng.uniform() < p {
-                let mean = 0.3f64.mul_add(x[(i, 1)], 1.0).exp();
+                let mean = (0.3f64 * x[(i, 1)] + 1.0).exp();
                 y[i] = mean * (0.5 + rng.uniform());
             }
         }
@@ -852,8 +840,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::ridge(Regularization::Ridge { lambda: 0.1, exclude_intercept: true }, Variance::Sandwich)]
-    #[case::elastic_net(Regularization::ElasticNet { lambda: 0.1, alpha: 0.5, exclude_intercept: true }, Variance::Auto)]
+    #[case::ridge(Regularization::Ridge { lambda: 0.1 }, Variance::Sandwich)]
+    #[case::elastic_net(Regularization::ElasticNet { lambda: 0.1, alpha: 0.5 }, Variance::Auto)]
     fn test_two_part_regularization_options(
         #[case] reg: Regularization,
         #[case] variance: Variance,
@@ -869,7 +857,7 @@ mod tests {
                 if i % 3 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0)
+                    0.1f64 * usize_to_f64(i) + 1.0
                 }
             })
             .collect();
@@ -888,11 +876,11 @@ mod tests {
     }
 
     #[rstest]
-    #[case::alpha_above_one(Regularization::ElasticNet { lambda: 0.1, alpha: 1.5, exclude_intercept: true })]
-    #[case::alpha_below_zero(Regularization::ElasticNet { lambda: 0.1, alpha: -0.1, exclude_intercept: true })]
-    #[case::elastic_net_negative_lambda(Regularization::ElasticNet { lambda: -0.1, alpha: 0.5, exclude_intercept: true })]
-    #[case::ridge_negative_lambda(Regularization::Ridge { lambda: -1.0, exclude_intercept: true })]
-    #[case::ridge_infinite_lambda(Regularization::Ridge { lambda: f64::INFINITY, exclude_intercept: true })]
+    #[case::alpha_above_one(Regularization::ElasticNet { lambda: 0.1, alpha: 1.5 })]
+    #[case::alpha_below_zero(Regularization::ElasticNet { lambda: 0.1, alpha: -0.1 })]
+    #[case::elastic_net_negative_lambda(Regularization::ElasticNet { lambda: -0.1, alpha: 0.5 })]
+    #[case::ridge_negative_lambda(Regularization::Ridge { lambda: -1.0 })]
+    #[case::ridge_infinite_lambda(Regularization::Ridge { lambda: f64::INFINITY })]
     fn a_penalty_outside_its_domain_is_refused(#[case] reg: Regularization) {
         let (x, y) = linear_sample(30, 10.0);
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
@@ -982,9 +970,9 @@ mod tests {
 
     #[test]
     fn gamma_fit_survives_heavy_tailed_outcome() {
-        // A mass of small positive values with a few extreme outliers, on which an
-        // unclamped log-link predictor drives mu = exp(eta) to +inf. The fit must give
-        // finite coefficients.
+        // A mass of small positive values with a few extreme outliers, on which the
+        // iteration from glm's start at mu = y drives mu = exp(eta) to +inf. From
+        // the intercept-only start the fit gives finite coefficients.
         let n = 80;
         let x = Mat::from_fn(n, 2, |i, j| {
             if j == 0 {
@@ -993,26 +981,28 @@ mod tests {
                 usize_to_f64(i) / usize_to_f64(n)
             }
         });
-        let y = Mat::from_fn(n, 1, |i, _| {
-            if i % 16 == 0 {
-                5.0e7
-            } else {
-                40.0 + usize_to_f64(i)
-            }
-        });
-        let w = Mat::from_fn(n, 1, |_, _| 1.0);
+        let y: Vec<f64> = (0..n)
+            .map(|i| {
+                if i % 16 == 0 {
+                    5.0e7
+                } else {
+                    40.0 + usize_to_f64(i)
+                }
+            })
+            .collect();
+        let w = vec![1.0; n];
 
-        let (beta, iterations) = fit_gamma_log_link_weighted(
+        let estimate = irls::fit_gamma(
             x.as_ref(),
-            y.as_ref(),
-            w.as_ref(),
+            &y,
+            CaseWeights::new(&w).expect("weights"),
             TwoPartOptions::stable_defaults(),
             None,
         )
-        .expect("heavy-tailed gamma fit should converge");
-        assert!(iterations >= 1);
+        .unwrap_or_else(|e| panic!("heavy-tailed gamma fit should converge: {e:?}"));
+        assert!(estimate.iterations() >= 1);
         assert!(
-            crate::utils::matrix_is_finite(&beta),
+            estimate.coefficients().iter().all(|b| b.is_finite()),
             "estimated coefficients must be finite"
         );
     }
@@ -1041,6 +1031,28 @@ mod tests {
             "clamp must keep exp(eta) finite at extreme covariates"
         );
         assert!(prediction.mean[0].is_finite());
+    }
+
+    #[test]
+    fn the_tables_carry_the_names_of_the_columns() {
+        let (x, y) = linear_sample(60, 20.0);
+        let names = ["(Intercept)", "age"];
+        let data = CostData::builder(x.as_ref(), &y)
+            .names(&names)
+            .build()
+            .expect("data");
+        let model = fit(&data, &TwoPartOptions::default(), None).expect("fit");
+        for part in [&model.logit, &model.gamma] {
+            let table = part.tidy().expect("table");
+            assert!(table.get("age").is_some());
+            assert!(table.get("x1").is_none());
+        }
+        let unnamed = fitted(&x, &y, TwoPartOptions::default());
+        assert!(unnamed.logit.tidy().expect("table").get("x1").is_some());
+        assert!(matches!(
+            CostData::builder(x.as_ref(), &y).names(&names[..1]).build(),
+            Err(Error::Input(_))
+        ));
     }
 
     #[test]
@@ -1125,13 +1137,13 @@ mod tests {
     /// The inverse of a symmetric positive-definite 2 x 2 matrix in closed
     /// form, with its condition number in the 2-norm.
     fn inverse_2x2(a: [[f64; 2]; 2]) -> ([[f64; 2]; 2], f64) {
-        let det = a[0][0].mul_add(a[1][1], -(a[0][1] * a[1][0]));
+        let det = a[0][0] * a[1][1] + (-(a[0][1] * a[1][0]));
         let inverse = [
             [a[1][1] / det, -a[0][1] / det],
             [-a[1][0] / det, a[0][0] / det],
         ];
         let half_trace = f64::midpoint(a[0][0], a[1][1]);
-        let root = half_trace.mul_add(half_trace, -det).sqrt();
+        let root = (half_trace * half_trace + (-det)).sqrt();
         let condition = (half_trace + root) / (half_trace - root);
         (inverse, condition)
     }
@@ -1160,7 +1172,7 @@ mod tests {
         let pearson: f64 = positive
             .iter()
             .map(|&i| {
-                let mu = beta[0].mul_add(x[(i, 0)], beta[1] * x[(i, 1)]).exp();
+                let mu = (beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)])).exp();
                 ((y[i] - mu) / mu).powi(2)
             })
             .sum::<f64>()
@@ -1294,8 +1306,7 @@ mod tests {
                 let weight = if positive_only {
                     1.0
                 } else {
-                    let prob =
-                        1.0 / (1.0 + (-beta[0].mul_add(x[(i, 0)], beta[1] * x[(i, 1)])).exp());
+                    let prob = 1.0 / (1.0 + (-(beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)]))).exp());
                     prob * (1.0 - prob)
                 };
                 for (a, row) in information.iter_mut().enumerate() {
@@ -1349,13 +1360,13 @@ mod tests {
         let d = 2.0 * kappa * gamma_m * 2.0_f64.sqrt() * largest;
         let (mut squares, mut moved) = (0.0, 0.0);
         for &i in kept.iter().filter(|&&i| y[i] > 0.0) {
-            let ratio = y[i] / beta[0].mul_add(x[(i, 0)], beta[1] * x[(i, 1)]).exp();
+            let ratio = y[i] / (beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)])).exp();
             let r = ratio - 1.0;
             squares += r * r;
             moved += 2.0 * r.abs() * ratio * 3.95 * d;
         }
         let df = removed.gamma.df_residual.expect("df");
-        let tolerance = gamma_m.mul_add(squares, moved) / df;
+        let tolerance = (gamma_m * squares + moved) / df;
         let (phi_a, phi_b) = (
             weighted.gamma.dispersion.expect("dispersion"),
             removed.gamma.dispersion.expect("dispersion"),
@@ -1379,7 +1390,7 @@ mod tests {
                 if i % 4 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0)
+                    0.1f64 * usize_to_f64(i) + 1.0
                 }
             })
             .collect();
@@ -1482,7 +1493,7 @@ mod tests {
             let betas = Matrix::from_fn(reps, 4, |draw, coef| {
                 let d = usize_to_f64(draw);
                 let c = usize_to_f64(coef);
-                0.001f64.mul_add(-d, 0.05f64.mul_add(c, (0.17f64.mul_add(d, 0.31 * c)).sin()))
+                0.001f64 * (-d) + (0.05f64 * c + (0.17f64 * d + (0.31 * c)).sin())
             })
             .expect("draws");
             for alpha in [0.01, 0.05, 0.10, 0.20] {
@@ -1530,7 +1541,7 @@ mod tests {
                 if i % 4 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0)
+                    0.1f64 * usize_to_f64(i) + 1.0
                 }
             })
             .collect();
@@ -1612,8 +1623,7 @@ mod tests {
     ) {
         // The third column is +1 or -1 on half the zero outcomes each and 0 on
         // every positive one: the logit is identified, while the gamma part's
-        // information matrix has a zero row. Its IRLS converges through the
-        // ridged factorisation.
+        // column is aliased, R's NA, and enters with the coefficient 0.
         let n = 90;
         let x = Mat::from_fn(n, 3, |i, j| match j {
             0 => 1.0,
@@ -1627,7 +1637,7 @@ mod tests {
                 if i % 3 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0) * [0.8, 1.25][i % 2]
+                    (0.1f64 * usize_to_f64(i) + 1.0) * [0.8, 1.25][i % 2]
                 }
             })
             .collect();

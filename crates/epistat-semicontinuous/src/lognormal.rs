@@ -3,7 +3,9 @@
 //! # The model
 //!
 //! On the positive outcomes, `ln y = x' b + e` with errors of mean zero, fitted
-//! by weighted least squares with an optional ridge. The mean of a positive
+//! by weighted least squares with an optional ridge: [`epistat_glm::Glm`] with
+//! the Gaussian family and identity link on `ln y`, on a design whose
+//! non-intercept columns are centred, mapped back to the design as given. The mean of a positive
 //! outcome on the original scale is not `exp(x' b)` but `exp(x' b) E[exp(e)]`,
 //! and the smearing estimate of the second factor is the weighted mean of the
 //! exponentiated residuals \[1\],
@@ -23,10 +25,10 @@
 //!
 //! # Standard errors
 //!
-//! The model-based covariance is `s^2 (X' W X)^-1` with the residual variance
-//! `s^2 = sum w_i e_i^2 / (n - k)` on the positive rows, as R's `summary.lm`;
-//! the sandwich is HC0 on the positive rows, summed within clusters first
-//! when cluster labels are given \[2\]. [`Variance`] chooses, the sandwich by
+//! The model-based covariance is glm's, `s^2 (X' W X + R)^-1` with the
+//! residual variance `s^2 = sum w_i e_i^2 / (n - k)` on the positive rows, as
+//! R's `summary.lm`; the sandwich is glm's HC0 on the positive rows, summed
+//! within clusters first when cluster labels are given \[2\]. [`Variance`] chooses, the sandwich by
 //! default for clustered data. Both tables refer the Wald statistics to
 //! Student's t on `n - k` degrees of freedom, as `lmtest::coeftest` does for
 //! a linear model.
@@ -38,34 +40,32 @@
 //! 2. Zeileis A. Object-oriented computation of sandwich estimators. J Stat
 //!    Softw. 2006;16(9):1-16.
 
-use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
-use epistat_linalg::{Mat, MatRef};
+use epistat_core::{
+    CaseWeights, Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind,
+    WeightKind,
+};
+use epistat_glm::{Family, Link};
+use epistat_linalg::MatRef;
+use epistat_stats::sum::lanes;
 
-use crate::covariance::{sandwich, score_meat};
-use crate::data::CostData;
+use crate::data::{CostData, column};
 use crate::fit::{
     AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
 };
-use crate::matrix_ops::{map_mat, select_rows_ref, select_values_ref};
+use crate::glm_part::{self, Control, GLM_MAX_ITERATIONS, GLM_TOLERANCE, Rows};
+use crate::matrix_ops::select_rows_ref;
 use crate::tidy::{TableParts, table};
-use crate::utils::{
-    add_ridge_to_diagonal, column_mat, column_values, linear_predictor, max_abs_diff, mean_column,
-    solve_linear_system,
-};
-use crate::variance::{Inference, Variance, residual_df, standard_errors, to_covariance};
+use crate::utils::{column_mat, linear_predictor};
+use crate::variance::{Inference, Variance, residual_df, standard_errors};
 use crate::{Error, check_columns};
 
 /// The options of [`fit`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LogNormalOptions {
-    /// The most solves; least squares needs one.
-    pub max_iterations: usize,
-    /// Convergence tolerance on the largest change of a coefficient.
-    pub tolerance: f64,
-    /// L2 (ridge) penalty.
+    /// L2 (ridge) penalty on every coefficient but the first, the intercept,
+    /// glm's `ridge`; a penalty on a design whose first column is not
+    /// constant is refused.
     pub l2_penalty: f64,
-    /// Whether the first column (the intercept) is left unpenalised.
-    pub l2_penalty_exclude_intercept: bool,
     /// The covariance; by default the sandwich for clustered data or
     /// sampling weights and the model-based covariance otherwise.
     pub variance: Variance,
@@ -79,10 +79,7 @@ impl Default for LogNormalOptions {
     fn default() -> Self {
         Self {
             _extensible: epistat_core::Extensible::NEW,
-            max_iterations: 1,
-            tolerance: 1e-12,
             l2_penalty: 0.0,
-            l2_penalty_exclude_intercept: true,
             variance: Variance::Auto,
             strategy: FitStrategy::Strict,
         }
@@ -138,6 +135,8 @@ pub struct LogNormalModel {
     pub n_used: usize,
     /// Fit diagnostics.
     pub report: LogNormalReport,
+    /// The names of the data's columns, when it had them.
+    names: Option<Vec<String>>,
 }
 
 /// The diagnostics of a log-normal fit.
@@ -172,6 +171,7 @@ impl Tidy for LogNormalModel {
         table(
             &TableParts {
                 coefficients: &self.coefficients,
+                names: self.names.as_deref(),
                 covariance: self.covariance.as_ref(),
                 computed: self.report.variance,
                 effect: EffectScale::LogMeanRatio,
@@ -273,10 +273,10 @@ pub(crate) fn log_likelihood(
         if yi > 0.0 && wi > 0.0 {
             let resid = yi.ln() - eta[(i, 0)];
             if weights.is_some() {
-                sumsq = (wi * resid).mul_add(resid, sumsq);
+                sumsq += (wi * resid) * resid;
                 n_pos += wi;
             } else {
-                sumsq = resid.mul_add(resid, sumsq);
+                sumsq += resid * resid;
                 n_pos += 1.0;
             }
         }
@@ -291,10 +291,9 @@ pub(crate) fn log_likelihood(
         let wi = weight_at(weights, i);
         if yi > 0.0 && wi > 0.0 {
             let resid = yi.ln() - eta[(i, 0)];
-            let term = (-0.5f64).mul_add(
-                std::f64::consts::TAU.ln() + sigma2.ln() + resid * resid / sigma2,
-                -yi.ln(),
-            );
+            let term = (-0.5f64)
+                * (std::f64::consts::TAU.ln() + sigma2.ln() + resid * resid / sigma2)
+                + (-yi.ln());
             if weights.is_some() {
                 loglik += wi * term;
             } else {
@@ -316,21 +315,23 @@ pub(crate) fn log_likelihood(
 /// solved and the strategy does not recover it.
 pub fn fit(data: &CostData<'_>, options: &LogNormalOptions) -> Result<LogNormalModel, Error> {
     let inference = options.variance.resolve(data)?;
-    fit_lognormal(
+    let mut model = fit_lognormal(
         data.x(),
         data.y_column(),
-        data.weights_column(),
+        data.weights(),
         data.clusters(),
         *options,
         inference,
-    )
+    )?;
+    model.names = crate::two_part::column_names(data);
+    Ok(model)
 }
 
 /// The fit of checked columns, under the strategy of `options`.
 pub(crate) fn fit_lognormal(
     x: MatRef<'_, f64>,
     y: MatRef<'_, f64>,
-    weights: Option<MatRef<'_, f64>>,
+    weights: Option<CaseWeights<'_>>,
     clusters: Option<&[u32]>,
     options: LogNormalOptions,
     inference: Inference,
@@ -339,7 +340,7 @@ pub(crate) fn fit_lognormal(
         options,
         options.strategy,
         |base, fallback_lambda, scale| LogNormalOptions {
-            l2_penalty: fallback_lambda.mul_add(scale, base.l2_penalty).max(1e-8),
+            l2_penalty: (fallback_lambda * scale + base.l2_penalty).max(1e-8),
             ..base
         },
         |current| current.l2_penalty,
@@ -356,24 +357,25 @@ pub(crate) fn fit_lognormal(
 fn fit_lognormal_with_lambda(
     x: MatRef<'_, f64>,
     y: MatRef<'_, f64>,
-    weights: Option<MatRef<'_, f64>>,
+    weights: Option<CaseWeights<'_>>,
     clusters: Option<&[u32]>,
     options: LogNormalOptions,
     inference: Inference,
 ) -> Result<LogNormalModel, Error> {
     // A positive row with weight 0 leaves the fit.
+    let weight_at = |i: usize| weights.map_or(1.0, |w| w.as_slice()[i]);
     let positive_indices: Vec<usize> = (0..y.nrows())
-        .filter(|&idx| y[(idx, 0)] > 0.0 && weight_at(weights, idx) > 0.0)
+        .filter(|&idx| y[(idx, 0)] > 0.0 && weight_at(idx) > 0.0)
         .collect();
-
     if positive_indices.is_empty() {
         return Err(Error::NoPositiveOutcome);
     }
 
     let x_pos = select_rows_ref(x, &positive_indices);
-    let y_pos = select_values_ref(y, &positive_indices);
-    let w_pos = weights.map(|w| select_values_ref(w, &positive_indices));
-    let y_log = Mat::from_fn(y_pos.nrows(), 1, |i, _| y_pos[(i, 0)].ln());
+    let y_log: Vec<f64> = positive_indices.iter().map(|&i| y[(i, 0)].ln()).collect();
+    let w_pos: Vec<f64> = positive_indices.iter().map(|&i| weight_at(i)).collect();
+    let kind = weights.map_or(WeightKind::Prior, |w| w.kind());
+    let w_pos = CaseWeights::of_kind(&w_pos, kind)?;
     let cluster_ids_pos = clusters.map(|labels| {
         positive_indices
             .iter()
@@ -381,94 +383,41 @@ fn fit_lognormal_with_lambda(
             .collect::<Vec<_>>()
     });
 
-    let mut beta = Mat::<f64>::zeros(x_pos.ncols(), 1);
-    let lambda = options.l2_penalty.max(0.0);
-    let mut iterations = 0;
-
-    // `xtx` and `xty` do not depend on `beta`, so they are loop-invariant;
-    // compute them once and reuse for every solve and for the covariance.
-    let (mut xtx, xty) = match &w_pos {
-        None => (
-            epistat_linalg::row_scaled_gram(x_pos.as_ref(), |_| 1.0),
-            epistat_linalg::xtv(x_pos.as_ref(), y_log.col_as_slice(0)),
-        ),
-        Some(w) => {
-            let weighted: Vec<f64> = (0..w.nrows()).map(|i| w[(i, 0)] * y_log[(i, 0)]).collect();
-            (
-                epistat_linalg::row_scaled_gram(x_pos.as_ref(), |i| w[(i, 0)].sqrt()),
-                epistat_linalg::xtv(x_pos.as_ref(), &weighted),
-            )
-        }
+    let rows = Rows {
+        x: x_pos.as_ref(),
+        y: &y_log,
+        weights: w_pos,
     };
-    add_ridge_to_diagonal(&mut xtx, lambda, options.l2_penalty_exclude_intercept);
+    let control = Control {
+        family: Family::Gaussian,
+        link: Link::Identity,
+        ridge: options.l2_penalty.max(0.0),
+        max_iterations: GLM_MAX_ITERATIONS,
+        tolerance: GLM_TOLERANCE,
+        eta_bound: f64::INFINITY,
+    };
+    let fitted = glm_part::fit(rows, control, None)?;
+    let beta = &fitted.coefficients;
 
-    for iteration in 0..options.max_iterations {
-        iterations = iteration + 1;
-        let beta_next = solve_linear_system(&xtx, &xty).map_err(|_| Error::Singular)?;
-
-        if max_abs_diff(&beta_next, &beta) < options.tolerance {
-            beta = beta_next;
-            break;
-        }
-        beta = beta_next;
-    }
-
-    let eta = linear_predictor(x_pos.as_ref(), &beta);
-    let residuals = Mat::from_fn(y_log.nrows(), 1, |i, _| y_log[(i, 0)] - eta[(i, 0)]);
-    let smearing = match &w_pos {
-        None => mean_column(&map_mat(&residuals, f64::exp)),
-        Some(w) => {
-            let (mut sum, mut total) = (0.0, 0.0);
-            for i in 0..w.nrows() {
-                sum += w[(i, 0)] * residuals[(i, 0)].exp();
-                total += w[(i, 0)];
-            }
-            sum / total
+    let eta = linear_predictor(x_pos.as_ref(), &column_mat(beta));
+    let residuals: Vec<f64> = (0..y_log.len()).map(|i| y_log[i] - eta[(i, 0)]).collect();
+    let smearing = match weights {
+        None => lanes::sum_map(&residuals, f64::exp) / residuals.len() as f64,
+        Some(_) => {
+            lanes::sum_map2(w_pos.as_slice(), &residuals, |w, e| w * e.exp())
+                / lanes::sum(w_pos.as_slice())
         }
     };
 
     let p = x_pos.ncols();
-    let ones = Mat::from_fn(x_pos.nrows(), 1, |_, _| 1.0);
-    let prior = w_pos.as_ref().map_or(ones.as_ref(), Mat::as_ref);
-    let (n_used, df_residual) = residual_df(prior, inference.frequency, p);
-    let residual_variance = df_residual.and_then(|df| {
-        let mut sum = 0.0;
-        for i in 0..prior.nrows() {
-            sum += prior[(i, 0)] * residuals[(i, 0)] * residuals[(i, 0)];
-        }
-        let variance = sum / df;
-        variance.is_finite().then_some(variance)
-    });
-
+    let (n_used, df_residual) = residual_df(column(w_pos.as_slice()), inference.frequency, p);
     let (covariance, cluster_count) = match inference.variance {
-        Some(VarianceKind::Robust) => {
-            // The score of row i is `x_i w_i e_i`.
-            let scores = Mat::from_fn(prior.nrows(), 1, |i, _| {
-                weight_at(w_pos.as_ref().map(Mat::as_ref), i) * residuals[(i, 0)]
-            });
-            let (meat, cluster_count) = score_meat(
-                x_pos.as_ref(),
-                |i| scores[(i, 0)],
-                cluster_ids_pos.as_deref(),
-            )?;
-            let cov = sandwich(xtx.as_ref(), meat.as_ref());
-            (cov.map(|cov| to_covariance(&cov, 1.0)), cluster_count)
-        }
-        Some(_) => {
-            let identity = Mat::<f64>::identity(p, p);
-            let inverse = solve_linear_system(&xtx, &identity).ok();
-            (
-                inverse
-                    .zip(residual_variance)
-                    .map(|(inverse, s2)| to_covariance(&inverse, s2)),
-                None,
-            )
-        }
+        Some(kind) => fitted.covariance(rows, kind, cluster_ids_pos.as_deref())?,
         None => (None, None),
     };
 
     let meta = FitMetadata {
-        iterations,
+        iterations: fitted.iterations,
         converged: true,
         solver: SolverKind::Irls,
         ..FitMetadata::default()
@@ -480,15 +429,16 @@ fn fit_lognormal_with_lambda(
         attempts: Vec::new(),
     };
     Ok(LogNormalModel {
-        coefficients: column_values(&beta),
+        coefficients: beta.clone(),
         smearing_factor: smearing,
         se: standard_errors(covariance.as_ref(), p),
         covariance,
-        residual_variance,
+        residual_variance: fitted.dispersion,
         df_residual,
         n: (0..y.nrows()).filter(|&i| y[(i, 0)] > 0.0).count(),
         n_used,
         report,
+        names: None,
     })
 }
 
@@ -497,6 +447,7 @@ mod tests {
     use super::*;
     use crate::utils::usize_to_f64;
     use epistat_core::CaseWeights;
+    use epistat_linalg::Mat;
 
     #[test]
     fn fit_runs() {
@@ -510,7 +461,7 @@ mod tests {
             if i % 7 == 0 {
                 0.0
             } else {
-                0.3f64.mul_add(usize_to_f64(i), 2.0)
+                0.3f64 * usize_to_f64(i) + 2.0
             }
         });
         let y: Vec<f64> = (0..n).map(|i| y[(i, 0)]).collect();
@@ -533,7 +484,7 @@ mod tests {
             if i % 3 == 0 {
                 0.0
             } else {
-                0.2f64.mul_add(usize_to_f64(i), 1.5)
+                0.2f64 * usize_to_f64(i) + 1.5
             }
         });
         let clusters: Vec<u32> = (0..n)
@@ -591,7 +542,7 @@ mod tests {
                 if i % 7 == 0 {
                     0.0
                 } else {
-                    0.1f64.mul_add(usize_to_f64(i), 1.0).exp() * [0.6, 1.0, 1.5][i % 3]
+                    (0.1f64 * usize_to_f64(i) + 1.0).exp() * [0.6, 1.0, 1.5][i % 3]
                 }
             })
             .collect();
@@ -635,8 +586,8 @@ mod tests {
             }
         }
         let half_trace = f64::midpoint(information[0][0], information[1][1]);
-        let det = information[0][0].mul_add(information[1][1], -information[0][1].powi(2));
-        let root = half_trace.mul_add(half_trace, -det).sqrt();
+        let det = information[0][0] * information[1][1] + (-information[0][1].powi(2));
+        let root = (half_trace * half_trace + (-det)).sqrt();
         let kappa = (half_trace + root) / (half_trace - root);
         let m = usize_to_f64(rows.len());
         let gamma_m = m * f64::EPSILON / (1.0 - m * f64::EPSILON);

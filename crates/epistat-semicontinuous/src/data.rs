@@ -21,7 +21,9 @@
 //! - a value of a design, the outcome or the time that is NaN or infinite
 //!   ([`InputError::NotFinite`], with the row; for a design the row of the
 //!   first such entry, columns read in order),
-//! - a negative outcome ([`InputError::Domain`]).
+//! - a negative outcome ([`InputError::Domain`]),
+//! - column names of [`CostDataBuilder::names`] that are not one per column
+//!   of the design ([`InputError::Length`]).
 //!
 //! The weights of [`CostData`] are a [`CaseWeights`] column, which refuses a
 //! weight that is negative or not finite when it is built; the view refuses
@@ -137,6 +139,7 @@ pub struct CostData<'a> {
     y: &'a [f64],
     weights: Option<CaseWeights<'a>>,
     clusters: Option<&'a [u32]>,
+    names: Option<&'a [&'a str]>,
 }
 
 /// The builder of [`CostData`].
@@ -155,8 +158,15 @@ impl<'a> CostData<'a> {
                 y,
                 weights: None,
                 clusters: None,
+                names: None,
             },
         }
+    }
+
+    /// The names of the columns of the design, if given.
+    #[must_use]
+    pub const fn names(&self) -> Option<&'a [&'a str]> {
+        self.names
     }
 
     /// The design.
@@ -217,6 +227,7 @@ impl<'a> CostData<'a> {
             y: self.y,
             weights: Some(weights),
             clusters: self.clusters,
+            names: self.names,
         })
     }
 
@@ -250,6 +261,7 @@ impl<'a> CostData<'a> {
             y,
             weights,
             clusters,
+            names: None,
         }
     }
 
@@ -278,6 +290,13 @@ impl<'a> CostDataBuilder<'a> {
         self
     }
 
+    /// A name for each column of the design, which the coefficient tables of
+    /// the fits use; `x0`, `x1`, ... when not given.
+    pub const fn names(mut self, names: &'a [&'a str]) -> Self {
+        self.data.names = Some(names);
+        self
+    }
+
     /// The checked view.
     ///
     /// # Errors
@@ -296,6 +315,9 @@ impl<'a> CostDataBuilder<'a> {
         }
         if let Some(clusters) = data.clusters {
             check::same_length("clusters", n, clusters.len())?;
+        }
+        if let Some(names) = data.names {
+            check::same_length("names", data.x.ncols(), names.len())?;
         }
         Ok(data)
     }

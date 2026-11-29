@@ -138,21 +138,6 @@ pub(crate) fn fill_constant_irls_weights(
     }
 }
 
-#[must_use]
-pub fn mean_column(vector: &Mat<f64>) -> f64 {
-    mean_column_ref(vector.as_ref())
-}
-
-/// [`mean_column`] on a borrowed column.
-#[must_use]
-pub fn mean_column_ref(vector: MatRef<'_, f64>) -> f64 {
-    let mut sum = 0.0;
-    for i in 0..vector.nrows() {
-        sum += vector[(i, 0)];
-    }
-    sum / f64::from(u32::try_from(vector.nrows()).unwrap_or(u32::MAX))
-}
-
 /// The contiguous slice behind column `j` of a column-major view.
 ///
 /// # Panics
@@ -220,7 +205,7 @@ pub fn quadratic_form_vec(vector: &[f64], matrix: &Mat<f64>) -> f64 {
     let mut quadratic = 0.0;
     for row in 0..vector.len() {
         for col in 0..vector.len() {
-            quadratic = (vector[row] * matrix[(row, col)]).mul_add(vector[col], quadratic);
+            quadratic += (vector[row] * matrix[(row, col)]) * vector[col];
         }
     }
     quadratic

@@ -1,5 +1,6 @@
 //! The refusals and coefficient tables of the estimators: predictions of a
-//! binary outcome that are not probabilities, designs without an intercept,
+//! binary outcome that are not probabilities, unless they are clamped on
+//! request, designs without an intercept,
 //! asymmetric propensity bounds where only symmetric ones apply, and the
 //! tables of the two means.
 
@@ -52,6 +53,41 @@ fn predictions_of_a_binary_outcome_outside_zero_one_are_refused() {
             "{result:?}"
         );
     }
+    // On request they are moved to the nearer bound and counted.
+    let outside = log_odds
+        .iter()
+        .filter(|&&v| !(0.0..=1.0).contains(&v))
+        .count();
+    assert!(outside > 0);
+    let clamped = aipw(
+        &input,
+        &AipwOptions {
+            clamp_predictions: true,
+            ..AipwOptions::default()
+        },
+    )
+    .expect("clamped aipw");
+    assert_eq!(clamped.n_clamped, outside);
+    let moved: Vec<f64> = log_odds.iter().map(|&v| v.clamp(0.0, 1.0)).collect();
+    let clamped_input = AipwInput {
+        mu1: &moved,
+        ..input
+    };
+    let reference = aipw(&clamped_input, &AipwOptions::default()).expect("aipw");
+    assert_eq!(
+        clamped.contrast.mean1.estimate,
+        reference.contrast.mean1.estimate
+    );
+    assert_eq!(reference.n_clamped, 0);
+    let targeted = tmle(
+        &input,
+        &TmleOptions {
+            clamp_predictions: true,
+            ..TmleOptions::default()
+        },
+    )
+    .expect("clamped tmle");
+    assert_eq!(targeted.n_clamped, outside);
     // A continuous outcome takes predictions on its own scale.
     let continuous: Vec<f64> = (0..N).map(|i| 2.0 + x(i)).collect();
     let input = AipwInput {

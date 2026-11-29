@@ -51,7 +51,7 @@
 
 use epistat_linalg::{Mat, MatRef};
 
-use crate::covariance::{sandwich, score_meat};
+use crate::covariance::score_meat;
 use crate::data::CostData;
 use crate::fit::{
     AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
@@ -63,8 +63,7 @@ use crate::matrix_ops::{
 use crate::tidy::{TableParts, table};
 use crate::utils::{
     add_ridge_to_diagonal, cached_factor, col_slice, fill_constant_irls_weights, linear_predictor,
-    matvec_into, max_abs_diff, solve_linear_system_ref, weighted_xtx_ref,
-    weighted_xtz_ref_with_buffer,
+    matvec_into, max_abs_diff, weighted_xtx_ref, weighted_xtz_ref_with_buffer,
 };
 use crate::utils::{column_mat, column_values, solve_linear_system};
 use crate::variance::{
@@ -72,6 +71,7 @@ use crate::variance::{
 };
 use crate::{Error, check_columns};
 use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_linalg::{Attempt, Method, Ridge};
 
 pub(crate) const LINEAR_PREDICTOR_CLIP: f64 = 30.0;
 pub(crate) const BACKTRACKING_STEPS: usize = 12;
@@ -212,6 +212,8 @@ pub struct TweedieModel {
     pub n_used: usize,
     /// Fit diagnostics.
     pub report: TweedieReport,
+    /// The names of the data's columns, when it had them.
+    names: Option<Vec<String>>,
 }
 
 /// The diagnostics of a Tweedie fit.
@@ -244,6 +246,7 @@ impl Tidy for TweedieModel {
         table(
             &TableParts {
                 coefficients: &self.coefficients,
+                names: self.names.as_deref(),
                 covariance: self.covariance.as_ref(),
                 computed: self.report.variance,
                 effect: EffectScale::LogMeanRatio,
@@ -388,7 +391,7 @@ fn fit_tweedie_weighted(
         options,
         options.strategy,
         |base, fallback_lambda, scale| TweedieOptions {
-            l2_penalty: fallback_lambda.mul_add(scale, base.l2_penalty).max(1e-8),
+            l2_penalty: (fallback_lambda * scale + base.l2_penalty).max(1e-8),
             ..base
         },
         |current| current.l2_penalty,
@@ -637,7 +640,7 @@ fn initial_beta(
     let mut weight_sum = 0.0;
     for i in 0..y.nrows() {
         let weight = sample_weight_at(sample_weights, i);
-        mean_y = weight.mul_add(y[(i, 0)], mean_y);
+        mean_y += weight * y[(i, 0)];
         weight_sum += weight;
     }
     mean_y /= weight_sum.max(1.0);
@@ -756,6 +759,7 @@ fn finalize_fit(
         n: x.nrows(),
         n_used,
         report,
+        names: None,
     })
 }
 
@@ -788,7 +792,7 @@ pub fn fit(
         None => own.insert(TweedieScratch::default()),
     };
     let warm = warm.map(column_mat);
-    fit_tweedie_weighted(
+    let mut model = fit_tweedie_weighted(
         data.x(),
         data.y_column(),
         data.weights_column(),
@@ -798,7 +802,9 @@ pub fn fit(
         inference,
         warm.as_ref(),
         scratch,
-    )
+    )?;
+    model.names = crate::two_part::column_names(data);
+    Ok(model)
 }
 
 /// The unweighted Tweedie deviance of `y` at the means `mu`, NaN for a power
@@ -824,9 +830,9 @@ fn weighted_deviance(
             let mui = mu[(i, 0)].max(1e-12);
             let weight = sample_weight_at(sample_weights, i);
             if yi == 0.0 {
-                result = (weight * 2.0).mul_add(mui, result);
+                result += (weight * 2.0) * mui;
             } else {
-                result = (weight * 2.0).mul_add(yi * (yi / mui).ln() - (yi - mui), result);
+                result += (weight * 2.0) * (yi * (yi / mui).ln() - (yi - mui));
             }
         }
         return result;
@@ -842,7 +848,7 @@ fn weighted_deviance(
             if yi <= 0.0 {
                 return f64::INFINITY;
             }
-            result = (weight * 2.0).mul_add(((yi - mui) / mui) - (yi / mui).ln(), result);
+            result += (weight * 2.0) * (((yi - mui) / mui) - (yi / mui).ln());
         }
         return result;
     }
@@ -858,8 +864,7 @@ fn weighted_deviance(
             let term1 = yi.powf(2.0 - power) / ((1.0 - power) * (2.0 - power));
             let term2 = yi * mui.powf(1.0 - power) / (1.0 - power);
             let term3 = mui.powf(2.0 - power) / (2.0 - power);
-            deviance = (sample_weight_at(sample_weights, i) * 2.0)
-                .mul_add(term1 - term2 + term3, deviance);
+            deviance += (sample_weight_at(sample_weights, i) * 2.0) * (term1 - term2 + term3);
         }
     }
     deviance
@@ -990,7 +995,7 @@ fn blend_betas_into(
 ) {
     for row in 0..output.nrows() {
         let current = beta_current[(row, 0)];
-        output[(row, 0)] = (beta_candidate[(row, 0)] - current).mul_add(step, current);
+        output[(row, 0)] = (beta_candidate[(row, 0)] - current) * step + current;
     }
 }
 
@@ -1006,7 +1011,7 @@ pub(crate) fn gamma_deviance(y: &[f64], mu: &[f64], weights: &[f64]) -> f64 {
     let mut result = 0.0;
     for ((&yi, &mu_i), &weight) in y.iter().zip(mu).zip(weights) {
         let mui = mu_i.max(1e-12);
-        result = (weight * 2.0).mul_add(((yi - mui) / mui) - (yi / mui).ln(), result);
+        result += (weight * 2.0) * (((yi - mui) / mui) - (yi / mui).ln());
     }
     result
 }
@@ -1017,48 +1022,35 @@ pub(crate) fn exp_clamped(value: f64) -> f64 {
         .exp()
 }
 
-/// Solve `lhs * x = rhs`, retrying with growing diagonal jitter from 1e-10 when the
-/// unregularised solve fails.
-fn solve_with_stabilization(lhs: MatRef<'_, f64>, rhs: MatRef<'_, f64>) -> Result<Mat<f64>, Error> {
-    if let Ok(solution) = solve_linear_system_ref(lhs, rhs) {
-        return Ok(solution);
-    }
+/// The symmetric fallback sequence, then partial-pivot LU with a ridge of
+/// `1e-10` growing tenfold up to eight times: the factorisation of a Tweedie
+/// solve and of its sandwich.
+const STABILISED: [Attempt; 5] = [
+    Attempt::SYMMETRIC[0],
+    Attempt::SYMMETRIC[1],
+    Attempt::SYMMETRIC[2],
+    Attempt::SYMMETRIC[3],
+    Attempt::ridged(
+        Method::PartialPivLu,
+        Ridge {
+            start: 1e-10,
+            growth: 10.0,
+            tries: 8,
+        },
+    ),
+];
 
-    let mut stabilized = Mat::from_fn(lhs.nrows(), lhs.ncols(), |row, col| lhs[(row, col)]);
-    let dim = lhs.nrows().min(lhs.ncols());
-    let mut jitter = 1e-10;
-    for _ in 0..8 {
-        for idx in 0..dim {
-            stabilized[(idx, idx)] = lhs[(idx, idx)] + jitter;
-        }
-        if let Ok(solution) = solve_linear_system_ref(stabilized.as_ref(), rhs) {
-            return Ok(solution);
-        }
-        jitter *= 10.0;
-    }
-    Err(Error::Singular)
+/// Solve `lhs * x = rhs` by [`STABILISED`].
+fn solve_with_stabilization(lhs: MatRef<'_, f64>, rhs: MatRef<'_, f64>) -> Result<Mat<f64>, Error> {
+    epistat_linalg::solve(lhs, rhs, &STABILISED)
+        .map(|solution| solution.x)
+        .map_err(|_| Error::Singular)
 }
 
-/// [`sandwich`] with the same growing diagonal jitter from 1e-10 as
-/// [`solve_with_stabilization`], added to the information matrix when the plain one
-/// fails; `None` when no jitter gives a finite sandwich.
+/// The sandwich `A^-1 M A^-1` of the information `A` and meat `M` by
+/// [`STABILISED`], `None` when no factorisation gives a finite one.
 fn stabilized_sandwich(information: &Mat<f64>, meat: &Mat<f64>) -> Option<Mat<f64>> {
-    if let Some(cov) = sandwich(information.as_ref(), meat.as_ref()) {
-        return Some(cov);
-    }
-    let mut stabilized = information.clone();
-    let dim = information.nrows().min(information.ncols());
-    let mut jitter = 1e-10;
-    for _ in 0..8 {
-        for idx in 0..dim {
-            stabilized[(idx, idx)] = information[(idx, idx)] + jitter;
-        }
-        if let Some(cov) = sandwich(stabilized.as_ref(), meat.as_ref()) {
-            return Some(cov);
-        }
-        jitter *= 10.0;
-    }
-    None
+    epistat_inference::sandwich::sandwich(information.as_ref(), meat.as_ref(), &STABILISED).ok()
 }
 
 #[cfg(test)]
@@ -1098,7 +1090,7 @@ mod tests {
             if i % 5 == 0 {
                 0.0
             } else {
-                0.2f64.mul_add(usize_to_f64(i), 2.0)
+                0.2f64 * usize_to_f64(i) + 2.0
             }
         });
         let model =
@@ -1143,7 +1135,7 @@ mod tests {
         let y = Mat::from_fn(n, 1, |i, _| {
             let cov = 1000.0 + usize_to_f64(i % 50);
             let exposed = f64::from(u32::try_from(i % 2).unwrap());
-            let lin = 1.3f64.mul_add(exposed, 0.02f64.mul_add(cov - 1025.0, 9.0));
+            let lin = 1.3f64 * exposed + (0.02f64 * (cov - 1025.0) + 9.0);
             let perturb = [0.7, 1.0, 1.4][i % 3];
             lin.exp() * perturb
         });
@@ -1193,7 +1185,7 @@ mod tests {
         });
         let y = Mat::from_fn(n, 1, |i, _| {
             let cov = 1000.0 + usize_to_f64(i % 40);
-            0.01f64.mul_add(cov - 1020.0, 8.5).exp() * [0.8, 1.0, 1.2][i % 3]
+            (0.01f64 * (cov - 1020.0) + 8.5).exp() * [0.8, 1.0, 1.2][i % 3]
         });
 
         let model =
@@ -1241,7 +1233,7 @@ mod tests {
             if i % 5 == 0 {
                 0.0
             } else {
-                0.2f64.mul_add(usize_to_f64(i), 2.0)
+                0.2f64 * usize_to_f64(i) + 2.0
             }
         });
         let clusters: Vec<u32> = (0..n)
@@ -1273,8 +1265,8 @@ mod tests {
         // the residuals (and hence the robust SE) are non-degenerate.
         let make_y = |scale: f64| {
             Mat::from_fn(n, 1, |i, _| {
-                let lin = 0.4f64.mul_add(usize_to_f64(i % 6), 1.0);
-                let perturb = 0.4f64.mul_add(usize_to_f64(i % 3) - 1.0, 1.0); // 0.6, 1.0, 1.4
+                let lin = 0.4f64 * usize_to_f64(i % 6) + 1.0;
+                let perturb = 0.4f64 * (usize_to_f64(i % 3) - 1.0) + 1.0; // 0.6, 1.0, 1.4
                 lin.exp() * perturb * scale
             })
         };
@@ -1450,7 +1442,7 @@ mod tests {
                 if i % 5 == 0 {
                     0.0
                 } else {
-                    0.2f64.mul_add(usize_to_f64(i), 2.0) * [0.7, 1.0, 1.3][i % 3]
+                    (0.2f64 * usize_to_f64(i) + 2.0) * [0.7, 1.0, 1.3][i % 3]
                 }
             })
             .collect();

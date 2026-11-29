@@ -141,11 +141,9 @@ impl BlockProposal {
                 for col in 0..dim {
                     covariance[(row, col)] *= weight;
                 }
-                covariance[(row, row)] = (1.0 - weight)
-                    .mul_add(
-                        SHRINKAGE_TARGET * self.initial_diagonal[row],
-                        covariance[(row, row)],
-                    )
+                covariance[(row, row)] = ((1.0 - weight)
+                    * (SHRINKAGE_TARGET * self.initial_diagonal[row])
+                    + covariance[(row, row)])
                     .max(self.min_variance);
             }
             cholesky_lower(&covariance).is_some_and(|factor| {
@@ -206,8 +204,7 @@ impl CovarianceWindow {
         for (row, (value, mean)) in theta.iter().zip(&self.mean).enumerate() {
             let after_row = value - mean;
             for (col, before) in self.before.iter().enumerate() {
-                self.deviations[(row, col)] =
-                    before.mul_add(after_row, self.deviations[(row, col)]);
+                self.deviations[(row, col)] += before * after_row;
             }
         }
     }

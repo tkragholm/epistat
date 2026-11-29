@@ -208,7 +208,7 @@ fn restrictions_fit_only_where_they_apply() {
     // Z modelled only where its previous value is below 1, 0 elsewhere.
     let mut c = covariates();
     c[Z].restriction = Some(Restriction::When {
-        applies: Box::new(|h: &History<'_>| h.lag(Z, 1) < 1.0),
+        applies: Box::new(|h: &History<'_>| h.lag(Z, 1).is_some_and(|z| z < 1.0)),
         otherwise: Otherwise::Value(0.0),
     });
     let baseline = sim.baseline();

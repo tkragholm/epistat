@@ -1,0 +1,284 @@
+//! The generalised linear models of the crate, fitted by [`epistat_glm`].
+//!
+//! The logit and gamma parts of the two-part model and the log-normal
+//! regression are [`Glm::fit`]: R's `glm.fit` iteration, its convergence
+//! rule and its covariances. This module adds what the crate documents on top:
+//!
+//! - the non-intercept columns of the design are centred on their weighted
+//!   means before the fit, when column 0 is a constant intercept, and the
+//!   coefficients and covariances are mapped back to the design as given;
+//! - a fit that does not converge, or whose linear predictor reaches the
+//!   bound of a log link, is refused with the crate's retryable errors, which
+//!   [`FitStrategy::Relaxed`](crate::FitStrategy) retries;
+//! - an aliased column, for which R reports `NA`, has the coefficient 0, as it
+//!   enters R's predictions, and the fit then has no covariance;
+//! - an undefined covariance, such as one without residual degrees of
+//!   freedom, is `None`.
+//!
+//! Centring is a reparametrisation: with `m` the weighted column means and
+//! `x~ = x - m` for every column but the intercept, `x~' b~ = x' b` when
+//! `b_0 = b~_0 - sum_j m_j b~_j` and the slopes agree. A ridge on every
+//! coefficient but the intercept is the same penalty on both scales. The
+//! covariance on the design as given is `T V~ T'` with `T` the identity
+//! except for its first row, `(1, -m_1, ..., -m_k)`.
+
+use epistat_core::{CaseWeights, Covariance, VarianceKind};
+use epistat_glm::{Family, Fit, Glm, GlmData, Link, SandwichType};
+use epistat_inference::Clusters;
+use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::lanes;
+
+use crate::Error;
+use crate::matrix_ops::{center_columns, weighted_column_means};
+
+/// glm's `maxit` for a model that converges in two iterations, such as least
+/// squares.
+pub(crate) const GLM_MAX_ITERATIONS: usize = 25;
+
+/// glm's `epsilon`, R's default.
+pub(crate) const GLM_TOLERANCE: f64 = 1e-8;
+
+/// The model and controls of one fit.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Control {
+    pub family: Family,
+    pub link: Link,
+    /// The ridge on every coefficient but the intercept.
+    pub ridge: f64,
+    pub max_iterations: usize,
+    /// glm's `epsilon`, on the relative change of the deviance.
+    pub tolerance: f64,
+    /// A converged fit whose largest `|eta|` reaches this is refused with
+    /// [`Error::Saturated`]; infinite for no bound.
+    pub eta_bound: f64,
+}
+
+/// A converged fit, with what its covariance needs.
+pub(crate) struct Fitted {
+    /// The coefficients on the design as given.
+    pub coefficients: Vec<f64>,
+    pub iterations: usize,
+    /// The Pearson dispersion, 1 for the binomial family.
+    pub dispersion: Option<f64>,
+    fit: Fit,
+    /// The centred design and the means it was centred on, when centred.
+    centred: Option<(Mat<f64>, Vec<f64>)>,
+}
+
+/// The rows of a fit: the design, the response and the weights.
+#[derive(Clone, Copy)]
+pub(crate) struct Rows<'a> {
+    pub x: MatRef<'a, f64>,
+    pub y: &'a [f64],
+    pub weights: CaseWeights<'a>,
+}
+
+fn data<'a>(
+    x: MatRef<'a, f64>,
+    rows: Rows<'a>,
+    start: Option<&'a [f64]>,
+) -> Result<GlmData<'a>, Error> {
+    let builder = GlmData::builder(x, rows.y).case_weights(rows.weights);
+    let builder = match start {
+        Some(start) => builder.start(start),
+        None => builder,
+    };
+    builder.build().map_err(glm_error)
+}
+
+/// The crate's error for a failure of [`Glm::fit`]: the failures of the
+/// iteration are retryable, the others are passed on.
+pub(crate) fn glm_error(error: epistat_glm::Error) -> Error {
+    use epistat_glm::Error as E;
+    match error {
+        // A step that leaves the family's domain, or working weights that are
+        // not finite, so that the weighted products cannot be formed.
+        E::NoValidStart | E::StepHalving | E::Design(_) => Error::NotFinite,
+        E::NotConverged { iterations, .. } => Error::NotConverged { iterations },
+        E::Singular | E::Solve(_) => Error::Singular,
+        E::NotIntercept { .. } => Error::Unsupported {
+            what: "a penalty on a design whose first column is not a constant intercept",
+        },
+        other => Error::Glm(other),
+    }
+}
+
+/// Fit `control`'s model to `rows`, from the coefficients `start` on the
+/// design as given when they have one value per column.
+pub(crate) fn fit(
+    rows: Rows<'_>,
+    control: Control,
+    start: Option<&[f64]>,
+) -> Result<Fitted, Error> {
+    let (x, p) = (rows.x, rows.x.ncols());
+    let weight_column = crate::data::column(rows.weights.as_slice());
+    let centred = weighted_column_means(x, Some(weight_column))
+        .map(|means| (center_columns(x, &means), means));
+    let design = centred.as_ref().map_or(x, |(cx, _)| cx.as_ref());
+    let start = start.filter(|s| s.len() == p).map(|s| match &centred {
+        Some((_, means)) => centre(s, means),
+        None => s.to_vec(),
+    });
+    let model = Glm {
+        tolerance: control.tolerance,
+        max_iterations: control.max_iterations,
+        ridge: control.ridge,
+        ..Glm::new(control.family, control.link)
+    };
+    let fit = model
+        .fit(&data(design, rows, start.as_deref())?)
+        .map_err(glm_error)?;
+    if !fit.converged {
+        return Err(Error::NotConverged {
+            iterations: fit.iterations,
+        });
+    }
+    // An aliased column, R's `NA`, enters the predictions as 0, as in R's
+    // `predict.glm`; its fit has no covariance.
+    let coefficients: Vec<f64> = fit.coefficients.iter().map(|b| b.unwrap_or(0.0)).collect();
+    if coefficients.iter().any(|b| !b.is_finite()) {
+        return Err(Error::NotFinite);
+    }
+    let max_eta = fit
+        .linear_predictor
+        .iter()
+        .fold(0.0_f64, |acc, eta| acc.max(eta.abs()));
+    if max_eta >= control.eta_bound {
+        return Err(Error::Saturated);
+    }
+    let coefficients = match &centred {
+        Some((_, means)) => uncentre(&coefficients, means),
+        None => coefficients,
+    };
+    Ok(Fitted {
+        coefficients,
+        iterations: fit.iterations,
+        dispersion: fit.dispersion,
+        fit,
+        centred,
+    })
+}
+
+impl Fitted {
+    /// The covariance of the coefficients on the design as given: the
+    /// model-based one (the dispersion times the inverse information, ridge
+    /// included) or the sandwich, HC0 or CR0 over `clusters`, with the
+    /// number of clusters. `None` where it is undefined.
+    pub(crate) fn covariance(
+        &self,
+        rows: Rows<'_>,
+        kind: VarianceKind,
+        clusters: Option<&[u32]>,
+    ) -> Result<(Option<Covariance>, Option<usize>), Error> {
+        let design = self.centred.as_ref().map_or(rows.x, |(cx, _)| cx.as_ref());
+        let (covariance, cluster_count) = if kind == VarianceKind::Robust {
+            if let Some(labels) = clusters {
+                epistat_core::check::fits_u32("clusters", labels.len())?;
+            }
+            let clusters = clusters.map(|labels| {
+                Clusters::from_labels_first_seen(labels).expect("at most u32::MAX clusters")
+            });
+            let sandwich = match self.fit.sandwich(
+                &data(design, rows, None)?,
+                clusters.as_ref(),
+                SandwichType::Unadjusted,
+            ) {
+                Ok(sandwich) => Some(sandwich),
+                Err(epistat_glm::Error::Undefined(_)) => None,
+                Err(error) => return Err(Error::Glm(error)),
+            };
+            (sandwich, clusters.map(|c| c.count()))
+        } else {
+            (Some(self.fit.covariance.clone()), None)
+        };
+        let covariance = covariance.and_then(|v| self.on_design(&v));
+        Ok((covariance, cluster_count))
+    }
+
+    /// `v` on the design as given, `None` when an entry is undefined.
+    fn on_design(&self, v: &Covariance) -> Option<Covariance> {
+        let p = self.coefficients.len();
+        let mut values = Vec::with_capacity(p * p);
+        for i in 0..p {
+            for j in 0..p {
+                values.push(v.get(i, j)?);
+            }
+        }
+        if let Some((_, means)) = &self.centred {
+            values = transform(&values, means);
+        }
+        let values = values
+            .into_iter()
+            .map(|value| value.is_finite().then_some(value))
+            .collect();
+        Covariance::new(p, values).ok()
+    }
+}
+
+/// `b~` from `b`: the intercept takes `sum_j m_j b_j`.
+fn centre(beta: &[f64], means: &[f64]) -> Vec<f64> {
+    let mut out = beta.to_vec();
+    out[0] += lanes::dot(&beta[1..], &means[1..]);
+    out
+}
+
+/// `b` from `b~`: the intercept gives up `sum_j m_j b~_j`.
+fn uncentre(beta: &[f64], means: &[f64]) -> Vec<f64> {
+    let mut out = beta.to_vec();
+    out[0] -= lanes::dot(&beta[1..], &means[1..]);
+    out
+}
+
+/// `T V T'` for the row-major `p x p` matrix `v`, with `T` the identity but
+/// for its first row `(1, -m_1, ..., -m_k)`.
+fn transform(v: &[f64], means: &[f64]) -> Vec<f64> {
+    let p = means.len();
+    // `T V` changes only the first row: row 0 less `m_k` times row `k`.
+    let mut tv = v.to_vec();
+    for j in 0..p {
+        let column: Vec<f64> = (1..p).map(|k| v[k * p + j]).collect();
+        tv[j] -= lanes::dot(&means[1..], &column);
+    }
+    // `(T V) T'` changes only the first column in the same way.
+    let mut out = tv.clone();
+    for i in 0..p {
+        out[i * p] -= lanes::dot(&means[1..], &tv[i * p + 1..(i + 1) * p]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_transform_is_the_covariance_of_the_uncentred_coefficients() {
+        // With b = T b~, Var(b) = T Var(b~) T'; check against the explicit product.
+        let means = [0.0, 2.0, -0.5];
+        let v = [4.0, 0.3, -0.2, 0.3, 1.5, 0.1, -0.2, 0.1, 0.8];
+        let t = [1.0, -2.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let mut expected = [0.0; 9];
+        for i in 0..3 {
+            for j in 0..3 {
+                for a in 0..3 {
+                    for b in 0..3 {
+                        expected[i * 3 + j] += t[i * 3 + a] * v[a * 3 + b] * t[j * 3 + b];
+                    }
+                }
+            }
+        }
+        for (got, want) in transform(&v, &means).iter().zip(expected) {
+            assert!((got - want).abs() < 1e-12, "{got} against {want}");
+        }
+    }
+
+    #[test]
+    fn centring_and_uncentring_are_inverse() {
+        let means = [0.0, 3.0, -1.0];
+        let beta = [0.5, 0.2, -0.7];
+        let back = uncentre(&centre(&beta, &means), &means);
+        for (a, b) in back.iter().zip(beta) {
+            assert!((a - b).abs() < 1e-15);
+        }
+    }
+}

@@ -276,7 +276,7 @@ fn main_interventions() -> Vec<Intervention> {
             rules: vec![Rule {
                 variable: A,
                 action: Action::Dynamic(Box::new(|h: &History<'_>, _natural: f64| {
-                    f64::from(u8::from(h.current(L2) > 0.5))
+                    f64::from(u8::from(h.current(L2).is_some_and(|v| v > 0.5)))
                 })),
                 periods: None,
             }],
@@ -770,7 +770,9 @@ fn two_periods_match_the_exact_g_formula() {
         Intervention {
             rules: vec![Rule {
                 variable: 1,
-                action: Action::Dynamic(Box::new(|h: &History<'_>, _| h.current(0))),
+                action: Action::Dynamic(Box::new(|h: &History<'_>, _| {
+                    h.current(0).expect("variable 0 is simulated first")
+                })),
                 periods: None,
             }],
         },
