@@ -559,12 +559,13 @@ pub fn benchmark_eqq_distance_stats(
 /// ```
 ///
 /// The engine underneath ([`MatchJob`], the record traits
-/// and the methods' functions) is imported from the crate root.
+/// and the methods' functions) and [`Error`] are imported from the crate
+/// root, as every epistat crate's error is.
 pub mod prelude {
     pub use crate::{
         Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Col, Constraint,
-        DateCol, Day, Error, Matched, Residence, RiskSetCohort, Role, SpellEnd, Thresholds,
-        TreatmentData, Unmatched, risk_set, treatment,
+        DateCol, Day, Matched, Residence, RiskSetCohort, Role, SpellEnd, Thresholds, TreatmentData,
+        Unmatched, risk_set, treatment,
     };
     pub use epistat_core::Estimand;
 }
