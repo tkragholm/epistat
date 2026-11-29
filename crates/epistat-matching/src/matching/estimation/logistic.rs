@@ -12,6 +12,7 @@ use super::encoding::CovariateMatrix;
 use crate::Error;
 use epistat_glm::{ElasticNet, Family, Glm, Link};
 use epistat_linalg::MatRef;
+use epistat_stats::sum::compensated;
 
 #[derive(Debug, Clone)]
 pub(super) struct LogisticFit {
@@ -168,19 +169,12 @@ impl NetProblem {
                 if penalty[col] <= 0.0 {
                     continue;
                 }
-                let mean = rows
-                    .iter()
-                    .map(|&row| weight(row) * matrix.row(row)[col])
-                    .sum::<f64>()
-                    / total;
-                let variance = rows
-                    .iter()
-                    .map(|&row| {
-                        let d = matrix.row(row)[col] - mean;
-                        weight(row) * d * d
-                    })
-                    .sum::<f64>()
-                    / total;
+                let mean =
+                    compensated(rows.iter().map(|&row| weight(row) * matrix.row(row)[col])) / total;
+                let variance = compensated(rows.iter().map(|&row| {
+                    let d = matrix.row(row)[col] - mean;
+                    weight(row) * d * d
+                })) / total;
                 let sd = variance.sqrt();
                 if sd.is_finite() && sd > 0.0 {
                     scale[col] = sd;
