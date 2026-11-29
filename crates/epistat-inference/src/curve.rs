@@ -109,7 +109,8 @@ pub struct ContrastCurve {
 /// [`InputError::Length`] when the coefficients or the covariance do not
 /// match the basis, [`InputError::NotFinite`] for a grid point, the reference,
 /// a coefficient or a covariance entry that is not finite,
-/// [`InputError::Domain`] for a negative variance, [`Error::NotSymmetric`]
+/// [`InputError::Domain`] for a negative variance, or with a sup-t band a
+/// variance of 0, [`Error::NotSymmetric`]
 /// for a covariance that is not symmetric, and [`Error::NotFinite`] for a
 /// curve value or variance that is not finite or a curve variance that is
 /// negative.

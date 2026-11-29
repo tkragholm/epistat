@@ -91,7 +91,7 @@
 //! 2. Callaway B, Sant'Anna PHC. Difference-in-differences with multiple time
 //!    periods. J Econom. 2021;225(2):200-30.
 
-use epistat_core::{Bootstrap, Level};
+use epistat_core::{Bootstrap, InputError, Level};
 use epistat_linalg::MatRef;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_rng::{Stream, replicate_seed};
@@ -118,13 +118,12 @@ const NEGATIVE_FLOOR: f64 = 1e-10;
 ///
 /// # Errors
 ///
-/// [`InputError::Empty`](epistat_core::InputError::Empty) for a covariance
-/// with no rows or no replicates,
-/// [`InputError::NotFinite`](epistat_core::InputError::NotFinite) for an
-/// undefined entry of a `Covariance`,
-/// [`InputError::Length`](epistat_core::InputError::Length) when it is not
-/// square, and [`Error::NotFinite`] for a variance that is not positive and
-/// finite, or a correlation matrix that is not positive semidefinite.
+/// [`InputError::Empty`] for a covariance with no rows or no replicates,
+/// [`InputError::NotFinite`] for an entry that is NaN or infinite,
+/// [`InputError::Length`] when it is not square, [`InputError::Domain`]
+/// (`input.domain`) for a variance that is not above 0, and
+/// [`Error::NotFinite`] for a correlation matrix that is not positive
+/// semidefinite.
 pub fn sup_t_from_covariance(
     covariance: impl CovarianceInput,
     level: Level,
@@ -161,12 +160,38 @@ pub fn sup_t_from_covariance(
 }
 
 /// The correlation matrix of the symmetrised covariance, row-major.
+///
+/// An entry that is NaN or infinite is [`InputError::NotFinite`] at its row
+/// and column, and a variance that is not above 0 is [`InputError::Domain`]
+/// at its row: neither can be standardised.
 pub(crate) fn correlation(covariance: MatRef<'_, f64>) -> Result<Vec<f64>, Error> {
     let dim = covariance.nrows();
+    for j in 0..dim {
+        for i in 0..dim {
+            if !covariance[(i, j)].is_finite() {
+                return Err(InputError::NotFinite {
+                    what: "covariance",
+                    row: i,
+                    column: Some(j),
+                }
+                .into());
+            }
+        }
+    }
     let symmetric = |i: usize, j: usize| covariance[(i, j)].midpoint(covariance[(j, i)]);
-    let sd: Vec<f64> = (0..dim).map(|i| symmetric(i, i).sqrt()).collect();
-    if sd.iter().any(|s| !s.is_finite() || *s <= 0.0) {
-        return Err(Error::NotFinite);
+    let mut sd = Vec::with_capacity(dim);
+    for i in 0..dim {
+        let variance = symmetric(i, i);
+        if variance <= 0.0 {
+            return Err(InputError::Domain {
+                what: "covariance diagonal",
+                value: variance,
+                domain: "(0, inf)",
+                row: Some(i),
+            }
+            .into());
+        }
+        sd.push(variance.sqrt());
     }
     let mut corr = vec![0.0; dim * dim];
     for i in 0..dim {
@@ -361,7 +386,6 @@ fn from_draws(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use epistat_core::InputError;
     use epistat_core::Seed;
     use epistat_linalg::Mat;
     use epistat_testkit::{assert_same_on_threads, load_json};
@@ -787,8 +811,28 @@ mod tests {
                 alpha(0.05),
                 Bootstrap::new(10, Seed(1))
             ),
-            Err(Error::NotFinite)
+            Err(Error::Input(InputError::Domain {
+                what: "covariance diagonal",
+                value: 0.0,
+                domain: "(0, inf)",
+                row: Some(0),
+            }))
         );
+        let negative = Mat::from_fn(2, 2, |i, j| if i == j { 1.0 - 2.0 * i as f64 } else { 0.0 });
+        assert!(matches!(
+            sup_t_from_covariance(negative.as_ref(), alpha(0.05), Bootstrap::new(10, Seed(1))),
+            Err(Error::Input(InputError::Domain { row: Some(1), .. }))
+        ));
+        let mut undefined = Mat::<f64>::identity(2, 2);
+        undefined[(0, 1)] = f64::NAN;
+        assert!(matches!(
+            sup_t_from_covariance(undefined.as_ref(), alpha(0.05), Bootstrap::new(10, Seed(1))),
+            Err(Error::Input(InputError::NotFinite {
+                row: 0,
+                column: Some(1),
+                ..
+            }))
+        ));
         let above_one = Mat::from_fn(2, 2, |i, j| if i == j { 1.0 } else { 2.0 });
         assert!(
             sup_t_from_covariance(above_one.as_ref(), alpha(0.05), Bootstrap::new(10, Seed(1)))

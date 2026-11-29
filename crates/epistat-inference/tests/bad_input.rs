@@ -209,10 +209,9 @@ fn curves_bands_and_clusters_refuse_bad_input() {
         matches!(bad, BadInput::Empty | BadInput::Nan | BadInput::Unsorted)
             .then(|| interval::percentile_sorted(&bad.column(&sorted), alpha(), Percentile::Type7))
     });
-    // A variance that is not positive and finite is a numerical error, so only
-    // an empty covariance is tried.
+    // The variances on the diagonal of the covariance.
     assert_rejects_bad_input_with_codes("sup_t_from_covariance", single, |bad| {
-        (bad == BadInput::Empty).then(|| {
+        matches!(bad, BadInput::Empty | BadInput::Nan | BadInput::Infinite).then(|| {
             let column = bad.column(&VARIANCES);
             let covariance = Mat::from_fn(column.len(), column.len(), |i, j| {
                 if i == j { column[i] } else { 0.0 }
