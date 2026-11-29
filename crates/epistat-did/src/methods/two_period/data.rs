@@ -223,14 +223,7 @@ impl<'a> TwoPeriodDataBuilder<'a> {
         if n == 0 {
             return Err(InputError::Empty { what: "treated" }.into());
         }
-        if u32::try_from(n).is_err() {
-            return Err(InputError::TooLarge {
-                what: "rows of a two-period sample",
-                limit: u64::from(u32::MAX),
-                found: u64::try_from(n).unwrap_or(u64::MAX),
-            }
-            .into());
-        }
+        check::fits_u32("rows of a two-period sample", n)?;
         match self.design {
             Design::Panel { change } => {
                 check::same_length("change", n, change.len())?;

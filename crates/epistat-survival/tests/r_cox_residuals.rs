@@ -263,7 +263,7 @@ fn build<'a>(ds: &'a Dataset, status: &'a [i32], r: &RFit, cluster: bool) -> Sur
         builder = builder.stratum(&ds.stratum);
     }
     if r.use_weights {
-        builder = builder.weight(&ds.weight);
+        builder = builder.case_weights(epistat_survival::CaseWeights::new(&ds.weight).unwrap());
     }
     if cluster && r.use_cluster {
         builder = builder.cluster(&ds.id);
@@ -347,7 +347,8 @@ impl Setup<'_> {
             builder = builder.stratum(&self.ds.stratum);
         }
         if self.r.use_weights {
-            builder = builder.weight(&self.ds.weight);
+            builder =
+                builder.case_weights(epistat_survival::CaseWeights::new(&self.ds.weight).unwrap());
         }
         let grouped = builder.cluster(&self.ds.grp).build().unwrap();
         self.residuals_on(&grouped, kind, weighted, Collapse::Cluster)

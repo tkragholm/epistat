@@ -86,6 +86,7 @@ use epistat_linalg::{Mat, MatRef};
 
 use crate::error::Error;
 use crate::methods::staggered::StaggeredPanel;
+use epistat_stats::sum::{compensated, lanes};
 
 /// The rows of the decomposition, with the treatment of each row.
 #[derive(Clone, Copy, Debug)]
@@ -193,22 +194,18 @@ fn residuals(fe: &FixedEffects, columns: &[&[f64]]) -> Result<Vec<Vec<f64>>, Abs
 }
 
 fn mean(v: &[f64]) -> f64 {
-    v.iter().sum::<f64>() / v.len() as f64
+    lanes::sum(v) / v.len() as f64
 }
 
 /// The population variance, as `var(x) (N - 1) / N`.
 fn variance(v: &[f64]) -> f64 {
     let m = mean(v);
-    v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / v.len() as f64
+    lanes::centred_squares(v, m) / v.len() as f64
 }
 
 fn covariance(a: &[f64], b: &[f64]) -> f64 {
     let (ma, mb) = (mean(a), mean(b));
-    a.iter()
-        .zip(b)
-        .map(|(x, y)| (x - ma) * (y - mb))
-        .sum::<f64>()
-        / a.len() as f64
+    lanes::sum_map2(a, b, |x, y| (x - ma) * (y - mb)) / a.len() as f64
 }
 
 /// The means of `v` within the groups of `key`, spread back to the rows.
@@ -396,7 +393,7 @@ fn decompose_rows(panel: &Rows<'_>) -> Result<BaconDecomposition, Error> {
 
 /// Scales the weights to sum to one.
 fn scale(comparisons: &mut [BaconComparison]) {
-    let total: f64 = comparisons.iter().map(|c| c.weight).sum();
+    let total = compensated(comparisons.iter().map(|c| c.weight));
     for c in comparisons {
         c.weight /= total;
     }

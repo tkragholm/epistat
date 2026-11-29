@@ -47,8 +47,8 @@ pub enum ExpectedMethod<'a> {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ExpectedCurve {
-    /// The level of the stratum, 0 when the data has no strata.
-    pub stratum: usize,
+    /// The caller's code of the stratum, 0 when the data has no strata.
+    pub stratum: u32,
     /// The times asked for.
     pub times: Vec<f64>,
     /// The expected survival at each time, `None` when no row is in the set
@@ -59,6 +59,17 @@ pub struct ExpectedCurve {
     /// the rows with at least that much potential follow-up for Hakulinen,
     /// the rows at risk for the conditional curve.
     pub n: Vec<usize>,
+}
+
+/// The caller's code of dense stratum `dense` of `data`, 0 without strata.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "dense strata are counted in u32"
+)]
+pub(crate) fn stratum_code(data: &SurvData<'_>, dense: usize) -> u32 {
+    data.stratum_levels()
+        .and_then(|levels| levels.code(dense))
+        .unwrap_or(dense as u32)
 }
 
 /// The rows of `data` that are used, by stratum, with the checks shared by
@@ -209,7 +220,7 @@ pub fn expected_survival(
                 }
             };
             Ok(ExpectedCurve {
-                stratum,
+                stratum: stratum_code(data, stratum),
                 times: times.to_vec(),
                 survival,
                 n,

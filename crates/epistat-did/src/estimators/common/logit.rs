@@ -1,15 +1,12 @@
 //! Maximum-likelihood logistic regression, through `epistat_glm`.
 
-#![expect(
-    deprecated,
-    reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
-)]
-
 use std::collections::HashMap;
 
-use epistat_glm::{Family, Glm, GlmError, Link};
+use epistat_core::CaseWeights;
+use epistat_glm::{Error as GlmError, Family, Glm, GlmData, Link};
 use epistat_linalg::{Attempt, solve};
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::{compensated, lanes};
 
 /// The coefficients of a logistic fit and how the iterations ended.
 #[derive(Debug, Clone)]
@@ -28,7 +25,7 @@ pub struct LogitFit {
 /// `tolerance` and `maxit` to `max_iterations`.
 ///
 /// # Errors
-/// Returns the [`GlmError`] of the fit.
+/// Returns the [`GlmError`] of the weights, of the data or of the fit.
 pub fn fit_logit(
     design: MatRef<'_, f64>,
     treated: &[f64],
@@ -41,7 +38,12 @@ pub fn fit_logit(
         max_iterations,
         ..Glm::new(Family::Binomial, Link::Logit)
     };
-    let fit = model.fit_slices(design, treated, weights, None, None)?;
+    let builder = GlmData::builder(design, treated);
+    let builder = match weights {
+        Some(weights) => builder.case_weights(CaseWeights::new(weights)?),
+        None => builder,
+    };
+    let fit = model.fit(&builder.build()?)?;
     Ok(LogitFit {
         coefficients: fit
             .coefficients
@@ -98,7 +100,7 @@ pub fn fit_logit_collapsed(
     };
     let mut beta: Vec<f64> = (0..p).map(|j| first.x[(j, 0)]).collect();
 
-    let total: f64 = counts.iter().sum();
+    let total: f64 = lanes::sum(&counts);
     let mut previous = total * 2.0 * (4.0_f64 / 3.0).ln();
     let model = Glm {
         max_iterations: 1,
@@ -106,8 +108,11 @@ pub fn fit_logit_collapsed(
     };
     for iteration in 1..=max_iterations {
         if iteration > 1 {
-            let step =
-                model.fit_slices(grouped.as_ref(), &shares, Some(&counts), None, Some(&beta))?;
+            let data = GlmData::builder(grouped.as_ref(), &shares)
+                .case_weights(CaseWeights::new(&counts)?)
+                .start(&beta)
+                .build()?;
+            let step = model.fit(&data)?;
             beta = step
                 .coefficients
                 .iter()
@@ -140,9 +145,7 @@ pub fn fit_logit_collapsed(
 fn ungrouped_deviance(grouped: MatRef<'_, f64>, beta: &[f64], n: &[f64], s: &[f64]) -> f64 {
     let mut total = 0.0;
     for g in 0..grouped.nrows() {
-        let eta: f64 = (0..grouped.ncols())
-            .map(|j| grouped[(g, j)] * beta[j])
-            .sum();
+        let eta = compensated((0..grouped.ncols()).map(|j| grouped[(g, j)] * beta[j]));
         let mu = if eta < -30.0 {
             f64::EPSILON
         } else if eta > 30.0 {

@@ -22,6 +22,7 @@ use crate::estimators::common::linalg::solve_dense_system;
 use crate::estimators::common::logit::fit_logit;
 use crate::types::DrDidError;
 use crate::util::usize_to_f64;
+use epistat_stats::sum::lanes;
 
 const NEWTON_MAX_ITER: usize = 1_000;
 const HALVINGS: usize = 40;
@@ -52,7 +53,7 @@ pub(super) fn calibrated_propensity_scores(
     };
     let scores = linear_index(design, p, &coefficients)
         .into_iter()
-        .map(|v| 1.0 / (1.0 + (-v).exp()))
+        .map(epistat_stats::logistic::expit)
         .collect::<Vec<_>>();
     if scores.iter().any(|s| s.is_nan()) {
         return Err(DrDidError::SingularSystem);
@@ -85,7 +86,7 @@ pub(super) fn weighted_least_squares(
 pub(super) fn linear_index(design: &[f64], p: usize, beta: &[f64]) -> Vec<f64> {
     design
         .chunks_exact(p)
-        .map(|row| row.iter().zip(beta).map(|(x, b)| x * b).sum())
+        .map(|row| lanes::dot(row, beta))
         .collect()
 }
 
@@ -168,7 +169,7 @@ impl Loss for Calibration<'_> {
         let n = usize_to_f64(self.treated.len());
         let mut total = 0.0;
         for (i, row) in self.design.chunks_exact(self.p).enumerate() {
-            let index: f64 = row.iter().zip(gamma).map(|(x, g)| x * g).sum();
+            let index: f64 = lanes::dot(row, gamma);
             let term = if self.treated[i] > 0.5 {
                 index
             } else {
@@ -185,7 +186,7 @@ impl Loss for Calibration<'_> {
         let mut gradient = vec![0.0; p];
         let mut hessian = vec![0.0; p * p];
         for (i, row) in self.design.chunks_exact(p).enumerate() {
-            let index: f64 = row.iter().zip(gamma).map(|(x, g)| x * g).sum();
+            let index: f64 = lanes::dot(row, gamma);
             let e = index.exp();
             let w = self.weights[i];
             let (g_scalar, h_scalar) = if self.treated[i] > 0.5 {
@@ -263,7 +264,7 @@ impl Loss for Tilting<'_> {
     fn value(&self, gamma: &[f64]) -> f64 {
         let mut total = 0.0;
         for (i, row) in self.design.chunks_exact(self.p).enumerate() {
-            let v: f64 = row.iter().zip(gamma).map(|(x, g)| x * g).sum();
+            let v: f64 = lanes::dot(row, gamma);
             let phi = if v < self.v_star {
                 -v - v.exp()
             } else {
@@ -279,7 +280,7 @@ impl Loss for Tilting<'_> {
         let mut gradient = vec![0.0; p];
         let mut hessian = vec![0.0; p * p];
         for (i, row) in self.design.chunks_exact(p).enumerate() {
-            let v: f64 = row.iter().zip(gamma).map(|(x, g)| x * g).sum();
+            let v: f64 = lanes::dot(row, gamma);
             let (phi1, phi2) = if v < self.v_star {
                 (-1.0 - v.exp(), -v.exp())
             } else {

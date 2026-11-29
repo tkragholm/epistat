@@ -244,7 +244,7 @@ fn every_case_matches_survival_concordance() {
             builder = builder.start(&d.start);
         }
         if case.weights {
-            builder = builder.weight(&d.weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
         }
         if let Some(s) = stratum_col {
             builder = builder.stratum(s);

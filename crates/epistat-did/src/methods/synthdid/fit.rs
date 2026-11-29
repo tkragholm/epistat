@@ -6,6 +6,7 @@ use epistat_optim::frank_wolfe::{FrankWolfeOptions, SimplexLeastSquares};
 use crate::error::Error;
 
 use super::SynthTrace;
+use epistat_stats::sum::{compensated, lanes};
 
 /// The panel in the layout the fits read: outcomes by unit (`units × periods`,
 /// unit-major) and the covariates as `count` such blocks.
@@ -79,7 +80,7 @@ pub(crate) fn r_mean(values: impl Iterator<Item = f64> + Clone) -> f64 {
         n += 1;
     }
     let mean = sum / n as f64;
-    let correction: f64 = values.map(|v| v - mean).sum();
+    let correction = compensated(values.map(|v| v - mean));
     mean + correction / n as f64
 }
 
@@ -98,7 +99,7 @@ pub(crate) fn noise_level(data: &Data<'_>, controls: &[usize], pre: usize) -> Op
         return None;
     }
     let mean = r_mean(diffs());
-    let squares: f64 = diffs().map(|d| (d - mean) * (d - mean)).sum();
+    let squares = compensated(diffs().map(|d| (d - mean) * (d - mean)));
     Some((squares / (n - 1) as f64).sqrt())
 }
 
@@ -119,12 +120,12 @@ fn collapse<'r>(
         let values = row(unit);
         let target = &mut out[j * width..(j + 1) * width];
         target[..pre].copy_from_slice(&values[..pre]);
-        target[pre] = values[pre..].iter().sum::<f64>() / post;
+        target[pre] = lanes::sum(&values[pre..]) / post;
     }
     let last = &mut out[controls.len() * width..];
     let n1 = treated.len() as f64;
     for (t, cell) in last[..pre].iter_mut().enumerate() {
-        *cell = treated.iter().map(|&unit| row(unit)[t]).sum::<f64>() / n1;
+        *cell = compensated(treated.iter().map(|&unit| row(unit)[t])) / n1;
     }
     // `mean(Y[treated, post])` reads the block by column, period by period.
     last[pre] = r_mean(
@@ -211,7 +212,7 @@ fn sparsify(mut v: Vec<f64>) -> Vec<f64> {
             *value = 0.0;
         }
     }
-    let total: f64 = v.iter().sum();
+    let total: f64 = lanes::sum(&v);
     for value in &mut v {
         *value /= total;
     }
@@ -220,7 +221,7 @@ fn sparsify(mut v: Vec<f64>) -> Vec<f64> {
 
 /// `sum_normalize`: `x / sum(x)`, or uniform weights when the sum is zero.
 pub(crate) fn sum_normalize(mut x: Vec<f64>) -> Vec<f64> {
-    let total: f64 = x.iter().sum();
+    let total: f64 = lanes::sum(&x);
     if total == 0.0 {
         let uniform = 1.0 / x.len() as f64;
         x.fill(uniform);
@@ -419,7 +420,7 @@ pub(crate) fn estimate_and_curve(
         let weight = if t < pre { -lambda[t] } else { post_share };
         estimate += value * weight;
     }
-    let baseline: f64 = tau[..pre].iter().zip(lambda).map(|(&v, &l)| v * l).sum();
+    let baseline = compensated(tau[..pre].iter().zip(lambda).map(|(&v, &l)| v * l));
     let curve = tau[pre..].iter().map(|&v| v - baseline).collect();
     (estimate, curve)
 }
@@ -481,7 +482,7 @@ fn fit_covariates(
             } else {
                 residual(&product(&a, pre, omega), &b)
             };
-            let sq = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>();
+            let sq = |v: &[f64]| lanes::sum_squares(v);
             let val = opts.zeta_omega * opts.zeta_omega * sq(omega)
                 + opts.zeta_lambda * opts.zeta_lambda * sq(lambda)
                 + sq(&err_omega) / pre as f64

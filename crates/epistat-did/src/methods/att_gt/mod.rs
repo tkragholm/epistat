@@ -77,7 +77,7 @@
 
 use std::fmt;
 
-use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, InputError, Level};
+use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, InputError, Level, check};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
@@ -173,6 +173,20 @@ pub enum UnbalancedPanel {
 }
 
 /// The estimator of each cell, `did`'s `est_method`.
+///
+/// What each estimator fits on each design, the [`Design`] the
+/// [`StaggeredPanel`] records:
+///
+/// | estimator | panel | repeated cross-sections |
+/// |---|---|---|
+/// | [`DoublyRobust`](Self::DoublyRobust) | `DRDID::drdid_panel` | the locally efficient `DRDID::drdid_rc` |
+/// | [`TraditionalDoublyRobust`](Self::TraditionalDoublyRobust) | refused | `DRDID::drdid_rc1` |
+/// | [`InverseProbabilityWeighting`](Self::InverseProbabilityWeighting) | `DRDID::std_ipw_did_panel` | `DRDID::std_ipw_did_rc` |
+/// | [`OutcomeRegression`](Self::OutcomeRegression) | `DRDID::reg_did_panel` | `DRDID::reg_did_rc` |
+/// | [`Efficient`](Self::Efficient) | GLS over the baselines; no covariates, anticipation or comparators other than the never treated ([`AttGtOptions::efficient`]) | GLS over the traditional doubly robust baseline pairs |
+///
+/// An unbalanced panel under [`UnbalancedPanel::RepeatedCrossSection`] is
+/// fitted with the repeated cross-section column.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Estimator {
@@ -315,6 +329,30 @@ impl Default for AttGtOptions {
             level: Level::default(),
             bootstrap: None,
             keep_influence: true,
+        }
+    }
+}
+
+impl AttGtOptions {
+    /// The options of the efficient ATT(g,t) of Chen, Sant'Anna and Xie:
+    /// [`Estimator::Efficient`] against the never treated without
+    /// anticipation, which is what it takes on a panel, and the defaults
+    /// otherwise. The panel must have no covariates; repeated
+    /// cross-sections may.
+    ///
+    /// ```
+    /// use epistat_did::att_gt::{AttGtOptions, Estimator};
+    ///
+    /// let options = AttGtOptions::efficient();
+    /// assert_eq!(options.estimator, Estimator::Efficient);
+    /// ```
+    #[must_use]
+    pub fn efficient() -> Self {
+        Self {
+            estimator: Estimator::Efficient,
+            comparison_group: ComparisonGroup::NeverTreated,
+            anticipation: 0,
+            ..Self::default()
         }
     }
 }
@@ -840,14 +878,7 @@ fn validate(
             }
         }
         Design::RepeatedCrossSection => {
-            if u32::try_from(panel.len()).is_err() {
-                return Err(InputError::TooLarge {
-                    what: "rows of a repeated cross-section",
-                    limit: u64::from(u32::MAX),
-                    found: u64::try_from(panel.len()).unwrap_or(u64::MAX),
-                }
-                .into());
-            }
+            check::fits_u32("rows of a repeated cross-section", panel.len())?;
         }
     }
     Ok(())

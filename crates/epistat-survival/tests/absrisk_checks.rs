@@ -228,7 +228,7 @@ fn the_standard_error_with_weights_and_entry_times() {
     };
     let weighted = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let model = CauseSpecificCox::fit(&weighted, &designs, &CscOptions::default()).unwrap();
@@ -400,7 +400,7 @@ fn case_weights_are_row_repeats() {
     };
     let weighted = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let repeated = SurvData::builder(&stop, &status)

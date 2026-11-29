@@ -53,7 +53,7 @@ fn cox_fit_and_residuals() {
     let data = SurvData::builder(&stop, &status)
         .n_codes(2)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .cluster(&cluster)
         .build()

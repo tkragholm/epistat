@@ -160,7 +160,7 @@ fn estimated_variances_refuse_invalid_input() {
     let weighted = SurvData::builder(&t.stop, &t.status)
         .start(&t.start)
         .id(&t.id)
-        .weight(&w)
+        .case_weights(epistat_survival::CaseWeights::new(&w).unwrap())
         .build()
         .unwrap();
     let est = OutcomeWeights {

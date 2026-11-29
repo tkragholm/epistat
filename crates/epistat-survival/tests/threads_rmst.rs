@@ -72,7 +72,9 @@ fn rmst2_does_not_depend_on_the_number_of_threads() {
         arm[row] = arm[row - 1];
     }
     for with_start in [false, true] {
-        let mut builder = SurvData::builder(&stop, &status).weight(&weight).id(&id);
+        let mut builder = SurvData::builder(&stop, &status)
+            .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+            .id(&id);
         if with_start {
             builder = builder.start(&start);
         }

@@ -314,7 +314,7 @@ fn ipcw_refuses_what_eventglm_does_not_take() {
     assert!(pseudo_ipcw(&delayed, z.as_ref(), &[3.0], &ok).is_err());
     let weight = [1.0; 8];
     let weighted = SurvData::builder(&time, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     assert!(pseudo_ipcw(&weighted, z.as_ref(), &[3.0], &ok).is_err());

@@ -84,7 +84,7 @@ fn pseudo_does_not_depend_on_the_number_of_threads() {
     for with_start in [false, true] {
         let mut builder = SurvData::builder(&s.stop, &s.status)
             .n_codes(2)
-            .weight(&s.weight)
+            .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
             .stratum(&s.stratum)
             .id(&s.id);
         if with_start {
@@ -125,7 +125,7 @@ fn regression_does_not_depend_on_the_number_of_threads() {
     // The pseudo-values of the whole sample, regressed on a covariate.
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .id(&s.id)
         .build()
         .unwrap();
@@ -163,7 +163,7 @@ fn bounded_influence_does_not_depend_on_the_number_of_threads() {
     let times = [0.5, 1.5, 3.0, 6.0, 12.0];
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .stratum(&s.stratum)
         .id(&s.id)
         .build()

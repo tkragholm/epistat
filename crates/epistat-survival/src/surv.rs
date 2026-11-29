@@ -794,9 +794,20 @@ impl<'a> SurvDataBuilder<'a> {
         self
     }
 
-    /// Case weights, R's `weights`. Leave them out for weight 1 on every
-    /// row.
-    pub fn weight(mut self, weight: &'a [f64]) -> Self {
+    /// Case weights, R's `weights`, checked only when the data are built.
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.4.0",
+        note = "use case_weights(CaseWeights::new(weight)?), which checks the weights where they are made; removed in 0.5.0"
+    )]
+    pub fn weight(self, weight: &'a [f64]) -> Self {
+        self.prior_weight(weight)
+    }
+
+    /// Prior case weights the crate made itself, checked when the data are
+    /// built. They may be zero in every row, as in a resample that leaves a
+    /// group out.
+    pub(crate) fn prior_weight(mut self, weight: &'a [f64]) -> Self {
         self.columns.weight = Some(weight);
         self.columns.weight_kind = WeightKind::Prior;
         self

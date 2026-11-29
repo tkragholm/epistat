@@ -29,7 +29,7 @@ use relsurv_sim::{cohort, table};
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("lookups", 150_000, 0xa22a_ad99_9d04_788a),
+    ("lookups", 150_000, 0x24f2_cf07_1e6d_d71a),
     ("pohar perme exact", 29_242, 0x9a0d_d0da_8bc0_33d7),
     ("pohar perme quarterly", 474, 0x1d17_933c_73ac_d470),
     ("ederer2 exact", 29_242, 0xc260_bf74_8882_b2bf),
@@ -47,7 +47,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     let data = SurvData::builder(&c.time, &c.status)
         .start(&c.start)
         .stratum(&c.group)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let expected = ExpectedHazard::from_table(&t, &data, &[&c.age0, &c.date0], &[&c.sex]).unwrap();
@@ -98,7 +98,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
             };
             let mut v = Vec::new();
             for s in net_survival(&data, &expected, &opts).unwrap() {
-                v.push(s.stratum as f64);
+                v.push(f64::from(s.stratum));
                 v.extend(&s.times);
                 v.extend(&s.cumulative_excess_hazard);
                 v.extend(&s.variance);
@@ -118,7 +118,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
 
     let plain = SurvData::builder(&c.time, &c.status)
         .start(&c.start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let cuts = [0.0, 180.0, 365.0, 1095.0, 2000.0];

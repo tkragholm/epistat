@@ -278,7 +278,7 @@ impl Stack {
     fn data(&self) -> Result<SurvData<'_>> {
         let mut builder = SurvData::builder(&self.stop, &self.status).start(&self.start);
         if let Some(weight) = &self.weight {
-            builder = builder.weight(weight);
+            builder = builder.prior_weight(weight);
         }
         if let Some(offset) = &self.offset {
             builder = builder.offset(offset);
@@ -861,7 +861,7 @@ fn lin_ying(
     let noncase_rows: Vec<usize> = (0..rows).filter(|&i| !sample.event[i]).collect();
     let mut db0: Vec<Vec<f64>> = noncase_rows.iter().map(|&i| db[i].clone()).collect();
     let mean: Vec<f64> = (0..q)
-        .map(|a| db0.iter().map(|r| r[a]).sum::<f64>() / db0.len() as f64)
+        .map(|a| epistat_stats::sum::compensated(db0.iter().map(|r| r[a])) / db0.len() as f64)
         .collect();
     for row in &mut db0 {
         for a in 0..q {
@@ -1019,7 +1019,7 @@ fn borgan(
             .collect();
         let m = idx.len() as f64;
         let mean: Vec<f64> = (0..q)
-            .map(|a| idx.iter().map(|&k| score_rows[k][a]).sum::<f64>() / m)
+            .map(|a| epistat_stats::sum::compensated(idx.iter().map(|&k| score_rows[k][a])) / m)
             .collect();
         let centred: Vec<Vec<f64>> = idx
             .iter()

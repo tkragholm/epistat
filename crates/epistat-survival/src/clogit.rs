@@ -186,7 +186,7 @@ pub fn fit(
     let status: Vec<i32> = case.iter().map(|&c| i32::from(c)).collect();
     let mut builder = SurvData::builder(&time, &status).stratum(set);
     if let Some(weight) = sets.weight {
-        builder = builder.weight(weight);
+        builder = builder.prior_weight(weight);
     }
     if let Some(cluster) = sets.cluster {
         builder = builder.cluster(cluster);

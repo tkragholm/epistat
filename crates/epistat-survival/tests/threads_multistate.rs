@@ -88,7 +88,7 @@ fn data(p: &Process) -> SurvData<'_> {
         .id(&p.person)
         .istate(&p.istate)
         .cluster(&p.cluster)
-        .weight(&p.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
         .build()
         .unwrap()
 }

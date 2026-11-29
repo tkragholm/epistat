@@ -152,7 +152,7 @@ fn surv<'a>(data: &'a Dataset, weight: &'a [f64], cluster: Option<&'a [u32]>) ->
     let n_codes = u32::try_from(data.event.iter().copied().max().unwrap()).unwrap();
     let mut builder = SurvData::builder(&data.time, &data.event)
         .n_codes(n_codes)
-        .weight(weight);
+        .case_weights(epistat_survival::CaseWeights::new(weight).unwrap());
     if let Some(cluster) = cluster {
         builder = builder.cluster(cluster);
     }
@@ -1075,7 +1075,7 @@ impl StrataDataset {
     fn surv(&self, clustered: bool) -> SurvData<'_> {
         let mut builder = SurvData::builder(&self.time, &self.event)
             .n_codes(2)
-            .weight(&self.weight)
+            .case_weights(epistat_survival::CaseWeights::new(&self.weight).unwrap())
             .stratum(&self.stratum);
         if clustered {
             builder = builder.cluster(&self.id);

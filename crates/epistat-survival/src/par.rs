@@ -74,7 +74,7 @@ mod tests {
                 values.len(),
                 7,
                 wave,
-                |r| Ok(values[r].iter().sum::<f64>()),
+                |r| Ok(epistat_stats::sum::compensated(values[r].iter().copied())),
                 |t, p| *t += p,
             )
             .unwrap()

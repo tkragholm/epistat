@@ -33,7 +33,7 @@
 //! The fixed weights, [`AggteWeights::Equal`], [`AggteWeights::TreatedCount`]
 //! and [`AggteWeights::TotalWeight`], normalise the cells' weights within a
 //! key and take them as known. The event-study summary then aggregates every
-//! cell of an event time, combined in one rounding per multiply-add; the
+//! cell of an event time, adding each weighted cell in index order; the
 //! cohort, calendar and simple summaries aggregate the post-treatment cells.
 //! Only the simple summary has an overall effect.
 //!
@@ -91,12 +91,14 @@ use epistat_inference::simultaneous::multiplier_bands;
 use epistat_inference::{ClusterRule, Clusters, Influence};
 
 use crate::error::Error;
-use crate::inference::did_clusters::{covariance, standard_error};
+use crate::inference::did_clusters::standard_error;
+use crate::inference::did_variance;
 use crate::inference::{estimate_from_parts, finite, normal_interval, z_score_for_confidence};
 use crate::util::usize_to_f64;
 
 use super::bands::by_unit;
 use super::{AttGt, BasePeriod, aggregation, cell_estimate};
+use epistat_stats::sum::{compensated, lanes};
 
 /// Which summary to produce, `aggte(type = ...)`.
 #[non_exhaustive]
@@ -425,7 +427,9 @@ impl Aggte {
             estimate += weight * self.points[index].estimate.estimate;
         }
         let combined = self.influence.combine(&columns)?;
-        let se = standard_error(combined.column(0), &self.numbered_clusters()?);
+        let se = did_variance(&combined, Some(&self.numbered_clusters()?))
+            .and_then(|covariance| covariance.get(0, 0))
+            .map_or(f64::NAN, f64::sqrt);
         let ci = normal_interval(estimate, se, self.level.confidence_value());
         Ok(cell_estimate(estimate, se, ci, self.level))
     }
@@ -449,9 +453,11 @@ impl Aggte {
             return Err(VARYING_BASE);
         }
         let k = self.points.len();
-        let columns: Vec<&[f64]> = (0..k).map(|j| self.influence.column(j)).collect();
-        let values = covariance(&columns, &self.numbered_clusters()?);
-        let covariance = Covariance::new(k, values.into_iter().map(Some).collect())?;
+        let points = self.influence.select(&(0..k).collect::<Vec<_>>())?;
+        let covariance = match did_variance(&points, Some(&self.numbered_clusters()?)) {
+            Some(covariance) => covariance,
+            None => Covariance::new(k, vec![None; k * k])?,
+        };
         Ok(EventStudy::new(
             self.points
                 .iter()
@@ -461,6 +467,12 @@ impl Aggte {
             self.points.iter().map(|point| point.key).collect(),
             -1 - self.anticipation,
         )?)
+    }
+
+    /// The cluster code of each unit of the influence function, when the
+    /// fit was clustered.
+    pub(crate) fn cluster_codes(&self) -> Option<&[u32]> {
+        self.clusters.as_deref()
     }
 
     fn numbered_clusters(&self) -> Result<Clusters, Error> {
@@ -556,30 +568,28 @@ struct Units<'a> {
 /// has to be the same `n` in both.
 fn cohort_share(units: &Units<'_>, group: i64) -> f64 {
     let n = usize_to_f64(units.groups.len());
-    let total: f64 = units
-        .groups
-        .iter()
-        .zip(units.weights)
-        .filter(|(unit_group, _)| **unit_group == Some(group))
-        .map(|(_, weight)| *weight)
-        .sum();
+    let total = lanes::sum_map2(units.groups, units.weights, |unit_group, weight| {
+        if unit_group == Some(group) {
+            weight
+        } else {
+            0.0
+        }
+    });
     total / n
 }
 
 /// The influence function of the estimated weights, ported from `did:::wif`,
 /// `n_units x n_cells`.
 fn weight_influence(units: &Units<'_>, groups: &[i64], shares: &[f64]) -> Vec<Vec<f64>> {
-    let share_total: f64 = shares.iter().sum();
+    let share_total: f64 = lanes::sum(shares);
     let n_units = units.groups.len();
 
     // `if2` needs the row sum of the centred indicators, so it is built once.
     let row_sums = (0..n_units)
         .map(|unit| {
-            groups
-                .iter()
-                .zip(shares)
-                .map(|(group, share)| indicator(units, unit, *group) - share)
-                .sum::<f64>()
+            lanes::sum_map2(groups, shares, |group, share| {
+                indicator(units, unit, group) - share
+            })
         })
         .collect::<Vec<f64>>();
 
@@ -619,28 +629,16 @@ fn combine_by_share(
         .iter()
         .map(|&g| cohort_share(units, g))
         .collect::<Vec<_>>();
-    let share_total: f64 = shares.iter().sum();
+    let share_total: f64 = lanes::sum(&shares);
     let weights = shares.iter().map(|s| s / share_total).collect::<Vec<_>>();
 
-    let att = selected
-        .iter()
-        .zip(&weights)
-        .map(|(&c, w)| w * cells[c].att)
-        .sum::<f64>();
+    let att = lanes::sum_map2(selected, &weights, |c, w| w * cells[c].att);
 
     let wif = weight_influence(units, &groups, &shares);
     let combined = (0..units.groups.len())
         .map(|unit| {
-            let weighted = selected
-                .iter()
-                .zip(&weights)
-                .map(|(&c, w)| w * influence[c][unit])
-                .sum::<f64>();
-            let correction = wif[unit]
-                .iter()
-                .zip(selected)
-                .map(|(w, &c)| w * cells[c].att)
-                .sum::<f64>();
+            let weighted = lanes::sum_map2(selected, &weights, |c, w| w * influence[c][unit]);
+            let correction = lanes::sum_map2(&wif[unit], selected, |w, c| w * cells[c].att);
             weighted + correction
         })
         .collect();
@@ -670,19 +668,9 @@ pub(super) fn combine_fixed(
     influence: &[&[f64]],
     n_units: usize,
 ) -> (f64, Vec<f64>) {
-    let att = selected
-        .iter()
-        .zip(weights)
-        .map(|(&c, w)| w * cells[c].att)
-        .sum();
+    let att = lanes::sum_map2(selected, weights, |c, w| w * cells[c].att);
     let combined = (0..n_units)
-        .map(|unit| {
-            selected
-                .iter()
-                .zip(weights)
-                .map(|(&c, w)| w * influence[c][unit])
-                .sum()
-        })
+        .map(|unit| lanes::sum_map2(selected, weights, |c, w| w * influence[c][unit]))
         .collect();
     (att, combined)
 }
@@ -690,9 +678,9 @@ pub(super) fn combine_fixed(
 /// Average already-aggregated points with equal weights.
 fn average_points(points: &[&Point], n_units: usize) -> (f64, Vec<f64>) {
     let weight = 1.0 / usize_to_f64(points.len());
-    let att = points.iter().map(|p| weight * p.att).sum();
+    let att = compensated(points.iter().map(|p| weight * p.att));
     let influence = (0..n_units)
-        .map(|unit| points.iter().map(|p| weight * p.influence[unit]).sum())
+        .map(|unit| compensated(points.iter().map(|p| weight * p.influence[unit])))
         .collect();
     (att, influence)
 }
@@ -714,7 +702,7 @@ fn finish(
         se,
         confidence_level,
         selected.len(),
-        selected.iter().map(|&c| cells[c].total_weight).sum(),
+        compensated(selected.iter().map(|&c| cells[c].total_weight)),
     )
 }
 
@@ -880,29 +868,22 @@ fn by_share(
                 .iter()
                 .map(|point| cohort_share(units, point.key))
                 .collect::<Vec<_>>();
-            let share_total: f64 = shares.iter().sum();
+            let share_total: f64 = lanes::sum(&shares);
             let weights = shares.iter().map(|s| s / share_total).collect::<Vec<_>>();
             let groups = points.iter().map(|point| point.key).collect::<Vec<_>>();
             let atts = points.iter().map(|point| point.att).collect::<Vec<_>>();
             let wif = weight_influence(units, &groups, &shares);
 
-            let overall_att = points
-                .iter()
-                .zip(&weights)
-                .map(|(point, w)| w * point.att)
-                .sum::<f64>();
+            let overall_att = lanes::dot(&weights, &atts);
             let overall_influence = (0..n_units)
                 .map(|unit| {
-                    let weighted = points
-                        .iter()
-                        .zip(&weights)
-                        .map(|(point, w)| w * point.influence[unit])
-                        .sum::<f64>();
-                    let correction = wif[unit]
-                        .iter()
-                        .zip(&atts)
-                        .map(|(w, att)| w * att)
-                        .sum::<f64>();
+                    let weighted = compensated(
+                        points
+                            .iter()
+                            .zip(&weights)
+                            .map(|(point, w)| w * point.influence[unit]),
+                    );
+                    let correction = lanes::dot(&wif[unit], &atts);
                     weighted + correction
                 })
                 .collect();

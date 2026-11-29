@@ -51,7 +51,7 @@ fn estimate_and_influence() {
                 continue;
             }
             let mut builder = SurvData::builder(&stop, &status)
-                .weight(&weight)
+                .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
                 .stratum(&stratum)
                 .cluster(&cluster);
             if delayed {

@@ -130,7 +130,7 @@ fn null_cox_matches_r() {
             builder = builder.stratum(&r.stratum);
         }
         if r.weights {
-            builder = builder.weight(&r.weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
         }
         if r.cluster {
             builder = builder.cluster(&r.id);
@@ -387,7 +387,7 @@ fn null_cox_matches_r() {
             let len = r.survfit.strata[k];
             let sl = at..at + len;
             at += len;
-            let times = &curves.strata[c.stratum];
+            let times = curves.times_of(k).unwrap();
             assert_eq!(times.time, r.survfit.time[sl.clone()], "{name}: times");
             let rs = &r.survfit;
             note(

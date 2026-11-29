@@ -138,7 +138,7 @@ fn what_coxph_refuses_is_an_error() {
         ..CoxOptions::default()
     };
     let weighted = SurvData::builder(&stop, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     assert!(fit(&weighted, x.as_ref(), &exact).is_err());
@@ -152,7 +152,7 @@ fn what_coxph_refuses_is_an_error() {
     // A weight of 0 drops the row; weights of 1 are fine.
     let zero = [1.0, 1.0, 1.0, 0.0];
     let dropped = SurvData::builder(&stop, &status)
-        .weight(&zero)
+        .case_weights(epistat_survival::CaseWeights::new(&zero).unwrap())
         .build()
         .unwrap();
     let model = fit(&dropped, x.as_ref(), &exact).unwrap();

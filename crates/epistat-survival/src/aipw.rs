@@ -1717,11 +1717,6 @@ fn km_tables(
 
 #[cfg(test)]
 mod tests {
-    /// The logistic function the simulated treatment is drawn with.
-    fn expit(eta: f64) -> f64 {
-        1.0 / (1.0 + (-eta).exp())
-    }
-
     use super::*;
     use epistat_linalg::Mat;
     use epistat_rng::Stream;
@@ -1744,7 +1739,7 @@ mod tests {
         for _ in 0..n {
             let x1 = rng.normal();
             let x2 = f64::from(u8::from(rng.uniform() < 0.4));
-            let a = rng.uniform() < expit(0.5 * x1 - 0.4 * x2);
+            let a = rng.uniform() < epistat_stats::logistic::expit(0.5 * x1 - 0.4 * x2);
             let af = f64::from(u8::from(a));
             let te = -rng.uniform().ln() / (0.12 * (0.5 * x1 - 0.4 * x2 - 0.6 * af).exp());
             let tc = (-rng.uniform().ln() / (0.06 * (0.3 * x1 + 0.3 * af).exp())).min(12.0);
@@ -1905,12 +1900,11 @@ mod tests {
                     let phi = f64::EPSILON * 4.0 * (1.0 + (f + aug[i * 3 + t].abs()) / m.pi[i]);
                     *slot = tol * absolute_terms(&m, i, p) / m.pi[i] + phi;
                 }
-                let d_est = bound.iter().sum::<f64>() / nf;
-                let d_se = bound
-                    .iter()
-                    .map(|v| (v + d_est) * (v + d_est))
-                    .sum::<f64>()
-                    .sqrt()
+                let d_est = epistat_stats::sum::compensated(bound.iter().copied()) / nf;
+                let d_se = epistat_stats::sum::compensated(
+                    bound.iter().map(|v| (v + d_est) * (v + d_est)),
+                )
+                .sqrt()
                     / nf;
                 for l in 0..2 {
                     let idx = l * 3 + t;

@@ -99,7 +99,7 @@ fn multistate_pseudo_does_not_depend_on_the_number_of_threads() {
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(3)
         .start(&s.start)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .stratum(&s.stratum)
         .id(&s.id)
         .istate(&s.istate)

@@ -71,7 +71,7 @@ pub mod nuisance;
 
 pub use data::{Design, TwoPeriodData, TwoPeriodDataBuilder};
 
-use epistat_core::{Bootstrap, Estimate, InputError, Level};
+use epistat_core::{Bootstrap, Estimate, InputError, Level, check};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
@@ -284,10 +284,11 @@ pub fn estimate(data: &TwoPeriodData<'_>, options: &TwoPeriodOptions) -> Result<
         }
     }
     let config = options.nuisance.config(options.level, options.bootstrap);
-    let fit = if data.is_panel() {
-        panel(data, options.estimator, config)?
-    } else {
-        repeated(data, options.estimator, config)?
+    let fit = match data.design() {
+        Design::Panel { change } => panel(data, change, options.estimator, config)?,
+        Design::RepeatedCrossSection { post, outcome } => {
+            repeated(data, (post, outcome), options.estimator, config)?
+        }
     };
     finish(data, options.estimator, fit, options.level)
 }
@@ -323,12 +324,10 @@ pub fn two_by_two(data: &TwoPeriodData<'_>, level: Level) -> Result<Estimate, Er
 
 fn panel(
     data: &TwoPeriodData<'_>,
+    change: &[f64],
     estimator: Estimator,
     config: DrDidConfig,
 ) -> Result<DrDidEstimate, Error> {
-    let Design::Panel { change } = data.design() else {
-        unreachable!("a panel")
-    };
     let weights = data.weight_column();
     let (design, feature_count) = data.design_flat();
     let input = drdid::panel::PanelFlatInput {
@@ -366,12 +365,10 @@ fn panel(
 
 fn repeated(
     data: &TwoPeriodData<'_>,
+    (post, outcome): (&[bool], &[f64]),
     estimator: Estimator,
     config: DrDidConfig,
 ) -> Result<DrDidEstimate, Error> {
-    let Design::RepeatedCrossSection { post, outcome } = data.design() else {
-        unreachable!("a repeated cross-section")
-    };
     let rows = repeated_rows(data, post, outcome);
     let fit = match estimator {
         Estimator::Improved => {
@@ -416,9 +413,7 @@ pub(crate) fn row_influence(values: Vec<f64>) -> Result<Influence, Error> {
     if values.iter().any(|value| !value.is_finite()) {
         return Err(Error::NotFinite);
     }
-    let units = (0..values.len())
-        .map(|i| u32::try_from(i).expect("the data have at most u32::MAX rows"))
-        .collect();
+    let units = (0..check::fits_u32("rows of a two-period sample", values.len())?).collect();
     Ok(Influence::from_values(
         values,
         Keys::Units(units),

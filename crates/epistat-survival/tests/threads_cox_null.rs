@@ -44,7 +44,7 @@ fn model_without_covariates() {
     let new_offset = [0.1, 0.0, -0.1];
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .cluster(&cluster)
         .offset(&offset)

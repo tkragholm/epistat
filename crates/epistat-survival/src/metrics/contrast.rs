@@ -207,7 +207,7 @@ fn contrast(
         out.lower.push(se.map(|s| delta - z * s));
         out.upper.push(se.map(|s| delta + z * s));
         out.p_value
-            .push(se.map(|s| 2.0 * epistat_stats::dist::normal::cdf(-(delta / s).abs())));
+            .push(se.map(|s| epistat_stats::dist::normal::two_sided_p(delta / s)));
     }
     Ok(out)
 }

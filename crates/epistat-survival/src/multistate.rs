@@ -767,6 +767,16 @@ pub struct OccupationEstimate {
     pub n_used: usize,
 }
 
+impl OccupationEstimate {
+    /// The probability of each state after the time at position `time`, a
+    /// row of [`OccupationEstimate::probabilities`]; `None` beyond the times.
+    #[must_use]
+    pub fn at(&self, time: usize) -> Option<&[f64]> {
+        let s = self.n_states;
+        self.probabilities.get(time * s..(time + 1) * s)
+    }
+}
+
 /// `OccupationEstimate`, under its name in 0.3.
 #[doc(hidden)]
 #[deprecated(
@@ -1217,6 +1227,17 @@ pub struct OccupationVariance {
     pub n_used: usize,
 }
 
+impl OccupationVariance {
+    /// The standard error of the probability of each state after the time at
+    /// position `time`, a row of [`OccupationVariance::se`]; `None` beyond the
+    /// times.
+    #[must_use]
+    pub fn se_at(&self, time: usize) -> Option<&[f64]> {
+        let s = self.n_states;
+        self.se.get(time * s..(time + 1) * s)
+    }
+}
+
 /// `OccupationVariance`, under its name in 0.3.
 #[doc(hidden)]
 #[deprecated(
@@ -1309,10 +1330,16 @@ pub(crate) fn variance_dfbeta(
     };
 
     // Clusters: the cluster column, else the ids.
-    let (codes, levels) = match (prepared.data.cluster(), prepared.data.id()) {
-        (Some(codes), _) => (codes, prepared.data.cluster_levels()),
-        (None, Some(codes)) => (codes, prepared.data.id_levels()),
-        (None, None) => unreachable!("Prepared::new needs an id column"),
+    let (codes, levels) = match prepared.data.cluster() {
+        Some(codes) => (codes, prepared.data.cluster_levels()),
+        None => (
+            prepared.data.id().ok_or_else(|| {
+                Error::missing(
+                    "multi-state estimates need an id column to know which rows belong together",
+                )
+            })?,
+            prepared.data.id_levels(),
+        ),
     };
     let rows_used: Cow<'_, [u32]> = prepared.index.as_deref().map_or_else(
         || Cow::Owned((0..prepared.data.n_rows() as u32).collect()),

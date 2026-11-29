@@ -1,19 +1,25 @@
 //! `crossover`: what it refuses, the rules written out on small cases, and
 //! exposure intervals that overlap, touch or belong to other people.
 
+use epistat_survival::Day;
 use epistat_survival::crossover::{
     ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
     case_time_control_design, exposure_in_windows,
 };
 
 // 2020-03-15 is day 18336, a Sunday.
-const T: i64 = 18_336;
+const T: Day = Day::from_unix_days_i32(18_336);
+
+/// The day `offset` days after T.
+fn t(offset: i64) -> Day {
+    T.checked_add_days(offset).unwrap()
+}
 
 fn one(
     referent: Referent,
     h: i64,
     lag: i64,
-    obs: Option<(i64, i64)>,
+    obs: Option<(Day, Day)>,
 ) -> epistat_survival::crossover::Windows {
     let (s, e) = obs.map_or((vec![], vec![]), |(a, b)| (vec![a], vec![b]));
     let o = obs.map(|_| Observation { start: &s, end: &e });
@@ -23,8 +29,8 @@ fn one(
 #[test]
 fn unidirectional_windows_are_the_hazard_window_moved_back() {
     let w = one(Referent::Unidirectional { n: 2, step: 7 }, 3, 1, None);
-    assert_eq!(w.start, vec![T - 4, T - 18, T - 11]);
-    assert_eq!(w.end, vec![T - 2, T - 16, T - 9]);
+    assert_eq!(w.start, vec![t(-4), t(-18), t(-11)]);
+    assert_eq!(w.end, vec![t(-2), t(-16), t(-9)]);
     assert_eq!(w.is_case, vec![true, false, false]);
     assert_eq!(w.set, vec![0, 0, 0]);
     assert_eq!(w.person, vec![7, 7, 7]);
@@ -49,7 +55,7 @@ fn time_stratified_referents_are_the_other_same_weekdays_of_the_month() {
         0,
         None,
     );
-    let days: Vec<i64> = w.start.iter().map(|s| s + 1 - T).collect();
+    let days: Vec<i64> = w.start.iter().map(|&s| s - T + 1).collect();
     assert_eq!(days, vec![0, -14, -7, 7, 14]);
 }
 
@@ -63,7 +69,7 @@ fn observation_drops_referents_then_sets() {
         },
         1,
         0,
-        Some((T - 10, T + 30)),
+        Some((t(-10), t(30))),
     );
     assert_eq!(w.n_referents_outside_observation, 1);
     assert_eq!(w.len(), 4);
@@ -74,7 +80,7 @@ fn observation_drops_referents_then_sets() {
         },
         1,
         0,
-        Some((T - 1, T + 3)),
+        Some((t(-1), t(3))),
     );
     assert!(w.is_empty());
     assert_eq!(w.sets_without_referent, vec![0]);
@@ -85,7 +91,7 @@ fn observation_drops_referents_then_sets() {
         },
         3,
         0,
-        Some((T - 1, T + 30)),
+        Some((t(-1), t(30))),
     );
     assert_eq!(w.sets_case_outside_observation, vec![0]);
     assert_eq!(w.sets_without_referent, Vec::<u32>::new());
@@ -96,7 +102,7 @@ fn unusable_input_is_refused() {
     let ts = Referent::TimeStratified {
         unit: StratumUnit::Year,
     };
-    let bad = |h, lag, r, ev: &[i64], pe: &[u32]| build_windows(ev, pe, h, lag, r, None).is_err();
+    let bad = |h, lag, r, ev: &[Day], pe: &[u32]| build_windows(ev, pe, h, lag, r, None).is_err();
     assert!(bad(0, 0, ts, &[T], &[1]));
     assert!(bad(1, -1, ts, &[T], &[1]));
     assert!(bad(8, 0, ts, &[T], &[1]));
@@ -116,7 +122,7 @@ fn unusable_input_is_refused() {
         &[1]
     ));
     let o = Observation {
-        start: &[T + 1],
+        start: &[t(1)],
         end: &[T],
     };
     assert!(build_windows(&[T], &[1], 1, 0, ts, Some(o)).is_err());
@@ -125,17 +131,20 @@ fn unusable_input_is_refused() {
         end: &[],
     };
     assert!(build_windows(&[T], &[1], 1, 0, ts, Some(o)).is_err());
+    // A window before the first day a Day holds.
+    let early = Referent::Unidirectional { n: 1, step: 1 };
+    assert!(build_windows(&[Day::MIN], &[1], 1, 0, early, None).is_err());
     let w = one(ts, 1, 0, None);
     let bad_exposure = ExposureIntervals {
         person: &[7],
-        start: &[5],
-        end: &[4],
+        start: &[t(5)],
+        end: &[t(4)],
     };
     assert!(exposure_in_windows(&w, &bad_exposure, Measure::Days).is_err());
     let short = ExposureIntervals {
         person: &[7],
         start: &[],
-        end: &[4],
+        end: &[t(4)],
     };
     assert!(exposure_in_windows(&w, &short, Measure::Days).is_err());
     assert!(case_time_control_design(&[1.0], &[true, false]).is_err());
@@ -147,8 +156,8 @@ fn exposure_counts_a_day_once_and_only_for_the_person() {
     // Hazard window [T-5, T-1], referent [T-15, T-11].
     let exposure = ExposureIntervals {
         person: &[7, 7, 7, 8, 7],
-        start: &[T - 8, T - 4, T - 3, T - 20, T - 30],
-        end: &[T - 5, T - 2, T - 1, T, T - 14],
+        start: &[t(-8), t(-4), t(-3), t(-20), t(-30)],
+        end: &[t(-5), t(-2), t(-1), T, t(-14)],
     };
     let days = exposure_in_windows(&w, &exposure, Measure::Days).unwrap();
     // Hazard: T-5, T-4..T-1 are covered (T-8..T-5 gives T-5; T-4..T-2 and T-3..T-1 merge), so 5.
@@ -159,8 +168,8 @@ fn exposure_counts_a_day_once_and_only_for_the_person() {
     // Intervals that only touch are merged: no day is lost or counted twice.
     let touching = ExposureIntervals {
         person: &[7, 7],
-        start: &[T - 5, T - 3],
-        end: &[T - 4, T - 1],
+        start: &[t(-5), t(-3)],
+        end: &[t(-4), t(-1)],
     };
     assert_eq!(
         exposure_in_windows(&w, &touching, Measure::Days).unwrap(),

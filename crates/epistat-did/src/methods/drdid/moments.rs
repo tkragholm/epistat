@@ -1,5 +1,6 @@
 use crate::types::DidCell;
 use crate::util::usize_to_f64;
+use epistat_stats::sum::lanes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeightNormalizationError {
@@ -7,7 +8,7 @@ pub enum WeightNormalizationError {
 }
 
 pub fn normalize_weights_to_n(weights: &[f64]) -> Result<Vec<f64>, WeightNormalizationError> {
-    let total = weights.iter().sum::<f64>();
+    let total = lanes::sum(weights);
     if !total.is_finite() || total <= 0.0 {
         return Err(WeightNormalizationError::NonPositiveOrNonFiniteTotal);
     }
@@ -164,10 +165,10 @@ fn cell_weight_means(
     observation_count_f64: f64,
 ) -> Result<CellWeightMeans, RepeatedMomentError> {
     let means = CellWeightMeans {
-        treated_post: cell_moments.treated_post_weights.iter().sum::<f64>() / observation_count_f64,
-        treated_pre: cell_moments.treated_pre_weights.iter().sum::<f64>() / observation_count_f64,
-        control_post: cell_moments.control_post_weights.iter().sum::<f64>() / observation_count_f64,
-        control_pre: cell_moments.control_pre_weights.iter().sum::<f64>() / observation_count_f64,
+        treated_post: lanes::sum(&cell_moments.treated_post_weights) / observation_count_f64,
+        treated_pre: lanes::sum(&cell_moments.treated_pre_weights) / observation_count_f64,
+        control_post: lanes::sum(&cell_moments.control_post_weights) / observation_count_f64,
+        control_pre: lanes::sum(&cell_moments.control_pre_weights) / observation_count_f64,
     };
 
     if means.treated_post <= 0.0 {
@@ -200,17 +201,15 @@ fn cell_signal_means(
     observation_count_f64: f64,
 ) -> CellSignalMeans {
     CellSignalMeans {
-        treated_post: (cell_moments.treated_post_contributions.iter().sum::<f64>()
+        treated_post: (lanes::sum(&cell_moments.treated_post_contributions)
             / observation_count_f64)
             / weight_means.treated_post,
-        treated_pre: (cell_moments.treated_pre_contributions.iter().sum::<f64>()
-            / observation_count_f64)
+        treated_pre: (lanes::sum(&cell_moments.treated_pre_contributions) / observation_count_f64)
             / weight_means.treated_pre,
-        control_post: (cell_moments.control_post_contributions.iter().sum::<f64>()
+        control_post: (lanes::sum(&cell_moments.control_post_contributions)
             / observation_count_f64)
             / weight_means.control_post,
-        control_pre: (cell_moments.control_pre_contributions.iter().sum::<f64>()
-            / observation_count_f64)
+        control_pre: (lanes::sum(&cell_moments.control_pre_contributions) / observation_count_f64)
             / weight_means.control_pre,
     }
 }
@@ -224,22 +223,18 @@ fn influence_function(
 
     (0..observation_count)
         .map(|row_index| {
-            let treated_post_term = signal_means.treated_post.mul_add(
-                -cell_moments.treated_post_weights[row_index],
-                cell_moments.treated_post_contributions[row_index],
-            ) / weight_means.treated_post;
-            let treated_pre_term = signal_means.treated_pre.mul_add(
-                -cell_moments.treated_pre_weights[row_index],
-                cell_moments.treated_pre_contributions[row_index],
-            ) / weight_means.treated_pre;
-            let control_post_term = signal_means.control_post.mul_add(
-                -cell_moments.control_post_weights[row_index],
-                cell_moments.control_post_contributions[row_index],
-            ) / weight_means.control_post;
-            let control_pre_term = signal_means.control_pre.mul_add(
-                -cell_moments.control_pre_weights[row_index],
-                cell_moments.control_pre_contributions[row_index],
-            ) / weight_means.control_pre;
+            let treated_post_term = (cell_moments.treated_post_contributions[row_index]
+                - signal_means.treated_post * cell_moments.treated_post_weights[row_index])
+                / weight_means.treated_post;
+            let treated_pre_term = (cell_moments.treated_pre_contributions[row_index]
+                - signal_means.treated_pre * cell_moments.treated_pre_weights[row_index])
+                / weight_means.treated_pre;
+            let control_post_term = (cell_moments.control_post_contributions[row_index]
+                - signal_means.control_post * cell_moments.control_post_weights[row_index])
+                / weight_means.control_post;
+            let control_pre_term = (cell_moments.control_pre_contributions[row_index]
+                - signal_means.control_pre * cell_moments.control_pre_weights[row_index])
+                / weight_means.control_pre;
             treated_post_term - treated_pre_term - control_post_term + control_pre_term
         })
         .collect::<Vec<_>>()

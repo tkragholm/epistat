@@ -41,7 +41,10 @@ fn no_rows_is_a_valid_input() {
     assert!(data.followup().is_empty());
     // An empty weight column beside the empty times is the same empty data,
     // with the weights recorded.
-    let weighted = SurvData::builder(&[], &[]).weight(&[]).build().unwrap();
+    let weighted = SurvData::builder(&[], &[])
+        .prior_weight(&[])
+        .build()
+        .unwrap();
     assert_eq!((weighted.n_rows(), weighted.n_used()), (0, 0));
     assert_eq!(weighted.weight(), Some(&[][..]));
     let owned = SurvBuf::builder(Vec::new(), Vec::new())
@@ -58,8 +61,12 @@ fn columns_of_different_lengths_are_refused() {
         message(SurvData::builder(&stop, &status[..2]).build()).contains("status has length 2")
     );
     assert!(
-        message(SurvData::builder(&stop, &status).weight(&[1.0]).build())
-            .contains("weight has length 1")
+        message(
+            SurvData::builder(&stop, &status)
+                .prior_weight(&[1.0])
+                .build()
+        )
+        .contains("weight has length 1")
     );
     assert!(
         message(
@@ -70,7 +77,7 @@ fn columns_of_different_lengths_are_refused() {
         .contains("stratum has length 4")
     );
     SurvData::builder(&stop, &status)
-        .weight(&[1.0; 3])
+        .prior_weight(&[1.0; 3])
         .build()
         .unwrap();
 }
@@ -109,7 +116,7 @@ fn non_finite_times_and_weights_are_refused_with_count_and_first_row() {
     assert!(
         message(
             SurvData::builder(&[1.0; 3], &status)
-                .weight(&weight)
+                .prior_weight(&weight)
                 .build()
         )
         .ends_with("first at row 2")
@@ -126,13 +133,13 @@ fn a_negative_weight_is_refused_and_zero_is_not() {
     assert_eq!(
         message(
             SurvData::builder(&stop, &status)
-                .weight(&[1.0, -0.5, -2.0])
+                .prior_weight(&[1.0, -0.5, -2.0])
                 .build()
         ),
         "weight: 2 values are negative, first at row 1"
     );
     SurvData::builder(&stop, &status)
-        .weight(&[1.0, 0.0, -0.0])
+        .prior_weight(&[1.0, 0.0, -0.0])
         .build()
         .unwrap();
 }
@@ -141,7 +148,7 @@ fn a_negative_weight_is_refused_and_zero_is_not() {
 fn weight_zero_rows_count_in_n_rows_and_not_in_n_used() {
     let (stop, status) = simple();
     let data = SurvData::builder(&stop, &status)
-        .weight(&[2.0, 0.0, 0.5])
+        .prior_weight(&[2.0, 0.0, 0.5])
         .build()
         .unwrap();
     assert_eq!((data.n_rows(), data.n_used()), (3, 2));
@@ -332,7 +339,7 @@ fn timefix_replaces_only_the_times_and_only_when_a_tie_is_found() {
     let stratum = [3_u32, 1, 3, 1];
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .prior_weight(&weight)
         .stratum(&stratum)
         .build()
         .unwrap();
@@ -540,7 +547,7 @@ fn used_rows_are_the_rows_of_positive_weight_in_both_directions() {
     let status = [0; 5];
     let weight = [1.0, 0.0, 2.0, -0.0, 0.5];
     let data = SurvData::builder(&stop, &status)
-        .weight(&weight)
+        .prior_weight(&weight)
         .build()
         .unwrap();
     let used = data.used_rows();
@@ -567,7 +574,7 @@ fn without_unused_rows_there_is_no_index() {
     assert_eq!(data.used_rows().collect::<Vec<_>>(), [0, 1, 2]);
     assert_eq!(data.used_index(), None);
     let data = SurvData::builder(&stop, &status)
-        .weight(&[1.0, 2.0, 3.0])
+        .prior_weight(&[1.0, 2.0, 3.0])
         .build()
         .unwrap();
     assert_eq!(data.used_index(), None);
@@ -578,7 +585,7 @@ fn without_unused_rows_there_is_no_index() {
 fn used_rows_handle_all_zero_weights_and_no_rows() {
     let (stop, status) = simple();
     let data = SurvData::builder(&stop, &status)
-        .weight(&[0.0; 3])
+        .prior_weight(&[0.0; 3])
         .build()
         .unwrap();
     assert_eq!(data.used_rows().len(), 0);
@@ -595,7 +602,7 @@ fn a_cause_reads_one_code_as_the_event_without_copying_status() {
     let status = [0, 1, 2, 3, 2];
     let data = SurvData::builder(&stop, &status)
         .n_codes(3)
-        .weight(&[1.0, 1.0, 0.0, 1.0, 2.0])
+        .prior_weight(&[1.0, 1.0, 0.0, 1.0, 2.0])
         .build()
         .unwrap();
     let cause = data.cause(2).unwrap();

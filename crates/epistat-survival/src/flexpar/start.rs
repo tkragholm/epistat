@@ -210,7 +210,7 @@ pub(super) fn starting_values(
             .filter(|&i| event[i] != 0 && weight.is_none_or(|c| c[i] > 0.0))
             .all(|i| {
                 design.baseline.derivatives_into(stop[i].ln(), &mut w);
-                w.iter().zip(&gamma[1..]).map(|(a, b)| a * b).sum::<f64>() > 0.0
+                epistat_stats::sum::compensated(w.iter().zip(&gamma[1..]).map(|(a, b)| a * b)) > 0.0
             })
     };
     if usable.len() > df

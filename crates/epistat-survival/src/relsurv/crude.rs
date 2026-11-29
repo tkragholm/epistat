@@ -8,7 +8,7 @@
 )]
 
 use super::ExpectedHazard;
-use super::cohort::{SWEEP_LIMIT, rows_by_stratum};
+use super::cohort::{SWEEP_LIMIT, rows_by_stratum, stratum_code};
 use super::expected::Pieces;
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
@@ -19,8 +19,8 @@ use epistat_stats::dist::normal;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CrudeMortality {
-    /// The level of the stratum, 0 when the data has no strata.
-    pub stratum: usize,
+    /// The caller's code of the stratum, 0 when the data has no strata.
+    pub stratum: u32,
     /// The distinct exit times.
     pub times: Vec<f64>,
     /// The probability of having died of the disease by each time, the
@@ -100,12 +100,22 @@ pub fn crude_mortality(
     groups
         .into_iter()
         .enumerate()
-        .map(|(stratum, rows)| one(stratum, &rows, start, stop, status, expected, z))
+        .map(|(stratum, rows)| {
+            one(
+                stratum_code(data, stratum),
+                &rows,
+                start,
+                stop,
+                status,
+                expected,
+                z,
+            )
+        })
         .collect()
 }
 
 fn one(
-    stratum: usize,
+    stratum: u32,
     rows: &[usize],
     start: Option<&[f64]>,
     stop: &[f64],

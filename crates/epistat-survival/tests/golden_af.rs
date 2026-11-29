@@ -20,16 +20,16 @@ use epistat_testkit::{Fingerprint, absent_all};
 
 /// `(name, length, digest)` of each recorded field.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("identity/af", 4, 0xffb1_abe1_b241_f6e5),
-    ("identity/se", 4, 0xfd05_f330_6279_2adf),
-    ("identity/lower", 4, 0xc64b_80a3_52e5_a4a3),
-    ("identity/upper", 4, 0x96a6_eb09_2184_ef1f),
-    ("identity/ratio", 4, 0xd2df_1c21_a4a2_cbba),
-    ("log/af", 4, 0xffb1_abe1_b241_f6e5),
-    ("log/se", 4, 0xfd05_f330_6279_2adf),
-    ("log/lower", 4, 0xcb22_5086_7e06_d4d3),
-    ("log/upper", 4, 0x73ed_e32c_96a3_56be),
-    ("log/ratio", 4, 0xd2df_1c21_a4a2_cbba),
+    ("identity/af", 4, 0x6830_54a2_c06b_c571),
+    ("identity/se", 4, 0x931a_d6bb_02b9_6a65),
+    ("identity/lower", 4, 0xf9d9_9ae7_a691_d10e),
+    ("identity/upper", 4, 0x5073_095c_b023_643d),
+    ("identity/ratio", 4, 0x4b84_1c79_221e_506a),
+    ("log/af", 4, 0x6830_54a2_c06b_c571),
+    ("log/se", 4, 0x931a_d6bb_02b9_6a65),
+    ("log/lower", 4, 0x6276_9d75_3715_ecbf),
+    ("log/upper", 4, 0x051d_8e58_b2a7_255c),
+    ("log/ratio", 4, 0x4b84_1c79_221e_506a),
 ];
 
 #[track_caller]

@@ -248,7 +248,7 @@ fn integer_weights_are_repeated_rows_and_zero_weights_are_absent_rows() {
     let weights: Vec<f64> = (0..120).map(|i| [0.0, 1.0, 2.0, 3.0][i % 4]).collect();
     let opts = FlexParOptions::new(FlexparScale::Odds, 2);
     let weighted = SurvData::builder(&s.time, &s.status)
-        .weight(&weights)
+        .case_weights(epistat_survival::CaseWeights::new(&weights).unwrap())
         .build()
         .unwrap();
     let a = fit(&weighted, s.x.as_ref(), None, &opts).unwrap();

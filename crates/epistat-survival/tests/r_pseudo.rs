@@ -169,7 +169,8 @@ fn greenwood(d: &Dataset, group: u32) -> (usize, f64, f64) {
         .iter()
         .map(|&i| d.weight.get(i).copied().unwrap_or(1.0))
         .collect();
-    let mut builder = SurvData::builder(&stop, &status).weight(&weight);
+    let mut builder = SurvData::builder(&stop, &status)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap());
     if !d.start.is_empty() {
         builder = builder.start(&start);
     }
@@ -252,7 +253,7 @@ fn pseudo_agrees_with_r() {
             builder = builder.stratum(&d.group);
         }
         if !d.weight.is_empty() {
-            builder = builder.weight(&d.weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
         }
         if !d.id.is_empty() {
             builder = builder.id(&d.id);

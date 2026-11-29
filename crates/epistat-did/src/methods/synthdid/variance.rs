@@ -8,6 +8,7 @@ use super::fit::{self, Data, Opts, Start, sum_normalize};
 use crate::error::Error;
 
 use super::{Draws, Method, SynthUndefined, Variance};
+use epistat_stats::sum::{compensated, lanes};
 
 /// A fitted cohort as the variance methods replay it.
 #[derive(Debug, Clone)]
@@ -41,18 +42,19 @@ pub(crate) struct CohortValue {
 /// The curve is as long as the longest cohort's; event times no cohort
 /// reaches are NaN.
 pub(crate) fn aggregate(values: &[CohortValue], length: usize) -> (f64, Vec<f64>) {
-    let cells: f64 = values.iter().map(|v| (v.treated * v.post) as f64).sum();
+    let cells = compensated(values.iter().map(|v| (v.treated * v.post) as f64));
     let mut estimate = 0.0;
     for v in values {
         estimate += ((v.treated * v.post) as f64 / cells) * v.estimate;
     }
     let curve = (0..length)
         .map(|e| {
-            let size: f64 = values
-                .iter()
-                .filter(|v| v.post > e)
-                .map(|v| v.treated as f64)
-                .sum();
+            let size = compensated(
+                values
+                    .iter()
+                    .filter(|v| v.post > e)
+                    .map(|v| v.treated as f64),
+            );
             if size == 0.0 {
                 return f64::NAN;
             }
@@ -196,7 +198,7 @@ fn replicate_se(values: impl Iterator<Item = f64> + Clone) -> Option<f64> {
         return None;
     }
     let mean = fit::r_mean(finite.clone());
-    let squares: f64 = finite.map(|v| (v - mean) * (v - mean)).sum();
+    let squares = compensated(finite.map(|v| (v - mean) * (v - mean)));
     let var = squares / (b - 1) as f64;
     Some(((b - 1) as f64 / b as f64).sqrt() * var.sqrt())
 }
@@ -208,7 +210,7 @@ fn jackknife_se(values: &[f64]) -> Option<f64> {
         return None;
     }
     let mean = fit::r_mean(values.iter().copied());
-    let squares: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum();
+    let squares = compensated(values.iter().map(|v| (v - mean) * (v - mean)));
     let var = squares / (n - 1) as f64;
     Some((((n - 1) as f64 / n as f64) * (n - 1) as f64 * var).sqrt())
 }
@@ -373,11 +375,7 @@ fn contrasts(plan: &Plan<'_>, cohort: &PlanCohort) -> Contrasts {
     let mut curve = vec![Vec::new(); plan.data.units];
     for unit in 0..plan.data.units {
         let row = plan.data.outcome_row(unit);
-        let baseline: f64 = row[..pre]
-            .iter()
-            .zip(&cohort.lambda)
-            .map(|(&y, &l)| y * l)
-            .sum();
+        let baseline = compensated(row[..pre].iter().zip(&cohort.lambda).map(|(&y, &l)| y * l));
         let mut value = 0.0;
         for (t, &y) in row.iter().enumerate() {
             value += y * if t < pre { -cohort.lambda[t] } else { share };
@@ -538,25 +536,26 @@ fn closed_form(
         .filter_map(|&u| positions[u].map(|p| (u, p)))
         .collect();
     let n1 = (cohort.treated.len() - removed_treated.len()) as f64;
-    let total_weight: f64 = cohort.omega.iter().sum();
-    let removed_weight: f64 = removed_controls.iter().map(|&(_, p)| cohort.omega[p]).sum();
+    let total_weight: f64 = lanes::sum(&cohort.omega);
+    let removed_weight = compensated(removed_controls.iter().map(|&(_, p)| cohort.omega[p]));
     let kept_weight = total_weight - removed_weight;
     let treated_sum = |values: &dyn Fn(usize) -> f64| -> f64 {
-        let all: f64 = cohort.treated.iter().map(|&u| values(u)).sum();
-        let gone: f64 = removed_treated.iter().map(|&u| values(u)).sum();
+        let all = compensated(cohort.treated.iter().map(|&u| values(u)));
+        let gone = compensated(removed_treated.iter().map(|&u| values(u)));
         (all - gone) / n1
     };
     let control_sum = |values: &dyn Fn(usize) -> f64| -> f64 {
-        let all: f64 = plan
-            .controls
-            .iter()
-            .zip(&cohort.omega)
-            .map(|(&u, &w)| w * values(u))
-            .sum();
-        let gone: f64 = removed_controls
-            .iter()
-            .map(|&(u, p)| cohort.omega[p] * values(u))
-            .sum();
+        let all = compensated(
+            plan.controls
+                .iter()
+                .zip(&cohort.omega)
+                .map(|(&u, &w)| w * values(u)),
+        );
+        let gone = compensated(
+            removed_controls
+                .iter()
+                .map(|&(u, p)| cohort.omega[p] * values(u)),
+        );
         (all - gone) / kept_weight
     };
     let estimate = treated_sum(&|u| part.h[u]) - control_sum(&|u| part.h[u]);

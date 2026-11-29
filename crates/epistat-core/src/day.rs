@@ -396,6 +396,15 @@ fn column(
         .collect()
 }
 
+impl Default for Day {
+    /// 1970-01-01, the Unix epoch, the day of a Unix day count of 0. A column
+    /// with nulls holds it in its null rows, as
+    /// [`Col::from_options`](crate::Col::from_options) builds it.
+    fn default() -> Self {
+        Self(0)
+    }
+}
+
 impl core::ops::Sub for Day {
     type Output = i64;
 
@@ -446,6 +455,14 @@ impl From<Day> for i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_day_is_the_unix_epoch() {
+        assert_eq!(Day::default(), Day::from_civil(1970, 1, 1).unwrap());
+        let col = crate::Col::from_options(&[Some(Day::from_unix_days(5).unwrap()), None]);
+        assert_eq!(col.get(1), None);
+        assert_eq!(col.values()[1], Day::default());
+    }
 
     #[test]
     fn a_day_is_made_only_from_a_date_that_exists() {

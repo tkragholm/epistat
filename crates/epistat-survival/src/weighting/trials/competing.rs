@@ -159,19 +159,19 @@ pub fn fit_msm_competing(input: &MsmInput<'_>, competing: &[bool]) -> Result<Msm
         }
         let w = input.weight[r];
         let c = of[r] as usize;
-        let q = expit(&x, &competing_fit.coefficients);
+        let q = probability(&x, &competing_fit.coefficients);
         let d = f64::from(u8::from(competing[r]));
         add_score(&mut v[c * p..(c + 1) * p], &x, w * (d - q));
         add_information(&mut b, &x, w * q * (1.0 - q));
         if !competing[r] {
-            let pr = expit(&x, &event.coefficients);
+            let pr = probability(&x, &event.coefficients);
             let y = f64::from(u8::from(input.outcome[r]));
             add_score(&mut u[c * p..(c + 1) * p], &x, w * (y - pr));
             add_information(&mut a, &x, w * pr * (1.0 - pr));
         }
     }
     let meat = Mat::from_fn(p, p, |i, j| {
-        (0..g).map(|k| u[k * p + i] * v[k * p + j]).sum::<f64>()
+        epistat_stats::sum::compensated((0..g).map(|k| u[k * p + i] * v[k * p + j]))
     });
     let invert = |m: &Mat<f64>| {
         inverse(m.as_ref(), &Attempt::SYMMETRIC)
@@ -202,13 +202,14 @@ pub fn fit_msm_competing(input: &MsmInput<'_>, competing: &[bool]) -> Result<Msm
 /// `a b` by sums in the order of the inner index, without fused operations.
 fn product(a: &Mat<f64>, b: &Mat<f64>) -> Mat<f64> {
     Mat::from_fn(a.nrows(), b.ncols(), |i, j| {
-        (0..a.ncols()).map(|k| a[(i, k)] * b[(k, j)]).sum::<f64>()
+        epistat_stats::sum::compensated((0..a.ncols()).map(|k| a[(i, k)] * b[(k, j)]))
     })
 }
 
-fn expit(x: &[f64], coefficients: &[f64]) -> f64 {
+/// The probability of the pooled logistic model at the covariates `x`.
+fn probability(x: &[f64], coefficients: &[f64]) -> f64 {
     let eta: f64 = x.iter().zip(coefficients).map(|(a, b)| a * b).sum();
-    epistat_glm::Link::Logit.inverse(eta)
+    epistat_stats::logistic::expit(eta)
 }
 
 fn add_score(score: &mut [f64], x: &[f64], scale: f64) {
@@ -298,8 +299,8 @@ pub fn cumulative_incidence_competing(
                     "design: a value of row {r} at time {t} is not finite"
                 )));
             }
-            let hp = expit(&x, &fit.event.coefficients);
-            let hq = expit(&x, &fit.competing.coefficients);
+            let hp = probability(&x, &fit.event.coefficients);
+            let hq = probability(&x, &fit.competing.coefficients);
             dp.fill(0.0);
             dq.fill(0.0);
             for j in 0..p {

@@ -698,7 +698,7 @@ mod tests {
         let status = [1, 1];
         let weight = [1.0, 0.0];
         let data = SurvData::builder(&stop, &status)
-            .weight(&weight)
+            .prior_weight(&weight)
             .build()
             .unwrap();
         let table = estimate(&data, &[], &opts()).unwrap();

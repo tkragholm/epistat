@@ -308,14 +308,14 @@ fn within_hc2(
     let inv = inverse(am.as_ref(), &[Attempt::plain(Method::Cholesky)]).ok()?;
     let ai = |i: usize, j: usize| inv.x[(i, j)];
     let beta: Vec<f64> = (0..k)
-        .map(|p| (0..k).map(|q| ai(p, q) * b[q]).sum())
+        .map(|p| epistat_stats::sum::compensated((0..k).map(|q| ai(p, q) * b[q])))
         .collect();
     let mut meat = vec![0.0; k * k];
     for (r, &(_, _, w)) in rows.iter().enumerate() {
         if size[cell[r]] == 1 {
             continue;
         }
-        let e = yt[r] - (0..k).map(|j| xt[r][j] * beta[j]).sum::<f64>();
+        let e = yt[r] - epistat_stats::sum::compensated((0..k).map(|j| xt[r][j] * beta[j]));
         let mut quad = 0.0;
         for p in 0..k {
             for q in 0..k {

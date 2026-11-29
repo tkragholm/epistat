@@ -214,9 +214,10 @@ pub fn advance(
 #[derive(Debug, Default, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Curves {
-    /// The causes, ascending. [`estimate`] lists every code from 1 to
-    /// `n_codes`, observed or not.
-    pub causes: Vec<i32>,
+    /// The causes, ascending, as the status codes them and as the `cause` of
+    /// the options and [`bootstrap`] names them. [`estimate`] lists every
+    /// code from 1 to `n_codes`, observed or not.
+    pub causes: Vec<u32>,
     /// The group of each row, the caller's stratum codes.
     pub group: Vec<u32>,
     /// The distinct exit time of each row.
@@ -266,7 +267,7 @@ fn curves_checked(
     weight: &[f64],
     group: &[u32],
     entry: Option<&[f64]>,
-    causes: Vec<i32>,
+    causes: Vec<u32>,
 ) -> Curves {
     let k = causes.len();
 
@@ -306,7 +307,9 @@ fn curves_checked(
                 block.leaving += weight[i];
                 block.people += 1.0;
                 if event[i] != CENSORED {
-                    let c = causes.binary_search(&event[i]).expect("collected above");
+                    let c = causes
+                        .binary_search(&event[i].unsigned_abs())
+                        .expect("collected above");
                     block.d[c] += weight[i];
                 }
             }
@@ -486,7 +489,7 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &AalenJohansenOptions) -> Res
         &weight,
         &group,
         entry.as_deref(),
-        (1..=n_codes).collect(),
+        (1..=n_codes.unsigned_abs()).collect(),
     );
     if let Some(levels) = data.stratum_levels() {
         let codes = levels.to_vec();
@@ -556,7 +559,7 @@ pub struct GroupInfluence {
 #[non_exhaustive]
 pub struct AalenJohansenVariance {
     /// The causes, as in [`Curves::causes`].
-    pub causes: Vec<i32>,
+    pub causes: Vec<u32>,
     /// The group of each row, as in [`Curves::group`].
     pub group: Vec<u32>,
     /// The distinct exit time of each row, as in [`Curves::time`].
@@ -660,7 +663,7 @@ pub(crate) fn variance_dfbeta(
     let surv = data.followup();
     let n_codes = i32::try_from(surv.n_codes())
         .map_err(|_| Error::out_of_range("n_codes must fit an i32 status"))?;
-    let causes: Vec<i32> = (1..=n_codes).collect();
+    let causes: Vec<u32> = (1..=n_codes.unsigned_abs()).collect();
     let k = causes.len();
     let states = k + 1;
     let used = data.used_index();
@@ -1413,7 +1416,7 @@ mod curve_tests {
             .unsigned_abs();
         let mut builder = SurvData::builder(time, event)
             .n_codes(n_codes)
-            .weight(weight)
+            .prior_weight(weight)
             .stratum(group);
         if let Some(entry) = entry {
             builder = builder.start(entry);
@@ -1843,7 +1846,7 @@ mod estimate_tests {
         let data = SurvData::builder(&TIME, &EVENT)
             .start(&START)
             .n_codes(2)
-            .weight(&WEIGHT)
+            .prior_weight(&WEIGHT)
             .stratum(&GROUP)
             .build()
             .unwrap();
@@ -1883,7 +1886,7 @@ mod estimate_tests {
         let weight = [1.0, 0.0, 2.0, 1.5, 0.0, 1.0, 1.0, 3.0];
         let data = SurvData::builder(&TIME, &EVENT)
             .n_codes(2)
-            .weight(&weight)
+            .prior_weight(&weight)
             .stratum(&GROUP)
             .build()
             .unwrap();
@@ -1895,7 +1898,7 @@ mod estimate_tests {
         let (kept_time, kept_weight) = (pick(&TIME), pick(&weight));
         let kept = SurvData::builder(&kept_time, &kept_event)
             .n_codes(2)
-            .weight(&kept_weight)
+            .prior_weight(&kept_weight)
             .stratum(&kept_group)
             .build()
             .unwrap();
@@ -1928,7 +1931,7 @@ mod estimate_tests {
     #[test]
     fn nothing_used_gives_no_rows() {
         let data = SurvData::builder(&TIME, &EVENT)
-            .weight(&[0.0; 8])
+            .prior_weight(&[0.0; 8])
             .n_codes(2)
             .build()
             .unwrap();
@@ -1979,7 +1982,7 @@ mod estimate_tests {
         let ages = [0.5, 6.0, 3.0, 30.0];
         let data = SurvData::builder(&time, &event)
             .n_codes(2)
-            .weight(&weight)
+            .prior_weight(&weight)
             .cluster(&family)
             .build()
             .unwrap();
@@ -2010,7 +2013,7 @@ mod estimate_tests {
         let exposed = [true, true, true, false, false, false];
         let data = SurvData::builder(&time, &event)
             .n_codes(2)
-            .weight(&weight)
+            .prior_weight(&weight)
             .cluster(&family)
             .build()
             .unwrap();
@@ -2032,7 +2035,7 @@ mod estimate_tests {
         .unwrap();
         let first_five = SurvData::builder(&time[..5], &event[..5])
             .n_codes(2)
-            .weight(&weight[..5])
+            .prior_weight(&weight[..5])
             .cluster(&family[..5])
             .build()
             .unwrap();
@@ -2181,7 +2184,7 @@ mod variance_tests {
         let weight: Vec<f64> = (0..n).map(|i| 0.5 + ((i * 13) % 5) as f64 * 0.25).collect();
         let data = SurvData::builder(&stop, &outcome)
             .n_codes(3)
-            .weight(&weight)
+            .prior_weight(&weight)
             .build()
             .unwrap();
         let times: Vec<f64> = (1..=24).map(f64::from).collect();

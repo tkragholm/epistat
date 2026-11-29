@@ -149,25 +149,25 @@ fn build_did_cc_rows(num_units_per_cell: usize) -> TwoPeriodColumns {
         observations.push((
             false,
             false,
-            unit_index_f64.mul_add(0.001, control_x),
+            unit_index_f64 * 0.001 + control_x,
             vec![control_x, control_x * control_x],
         ));
         observations.push((
             false,
             true,
-            unit_index_f64.mul_add(0.001, control_x + 0.9),
+            unit_index_f64 * 0.001 + (control_x + 0.9),
             vec![control_x, control_x * control_x],
         ));
         observations.push((
             true,
             false,
-            unit_index_f64.mul_add(0.001, treated_pre_x + 0.2),
+            unit_index_f64 * 0.001 + (treated_pre_x + 0.2),
             vec![treated_pre_x, treated_pre_x * treated_pre_x],
         ));
         observations.push((
             true,
             true,
-            unit_index_f64.mul_add(0.001, treated_post_x + 2.1 + treated_post_x * 0.6),
+            unit_index_f64 * 0.001 + (treated_post_x + 2.1 + treated_post_x * 0.6),
             vec![treated_post_x, treated_post_x * treated_post_x],
         ));
     }
@@ -181,10 +181,9 @@ fn build_improved_repeated_rows(num_units_per_period: usize) -> TwoPeriodColumns
             let unit_f = usize_to_f64(unit_index + 1);
             let x1 = (0.013 * unit_f).sin();
             let x2 = (0.021 * unit_f).cos();
-            let score = 0.4f64.mul_add(x1, -(0.25 * x2)) + if post_period { 0.12 } else { -0.08 };
+            let score = 0.4f64 * x1 - 0.25 * x2 + if post_period { 0.12 } else { -0.08 };
             let treated = score > 0.0;
-            let base =
-                0.7f64.mul_add(-x2, 1.2f64.mul_add(x1, 1.8)) + if post_period { 0.9 } else { 0.0 };
+            let base = (1.2f64 * x1 + 1.8) - 0.7 * x2 + if post_period { 0.9 } else { 0.0 };
             let treatment_effect = if treated && post_period { 1.5 } else { 0.0 };
             let noise = (0.033 * unit_f).sin() * 0.1;
             rows.push((

@@ -76,7 +76,7 @@ fn rows_bits(rows: &FineGrayRows) -> Vec<f64> {
 fn data(s: &Sample, clustered: bool) -> SurvData<'_> {
     let builder = SurvData::builder(&s.time, &s.status)
         .n_codes(3)
-        .weight(&s.weight);
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
     if clustered {
         builder.cluster(&s.cluster).build().unwrap()
     } else {

@@ -8,7 +8,7 @@
 )]
 
 use super::ExpectedHazard;
-use super::cohort::{self, ExpectedMethod, Weighting, sweep};
+use super::cohort::{self, ExpectedMethod, Weighting, stratum_code, sweep};
 use super::expected::Pieces;
 use crate::error::{Error, Result};
 use crate::par;
@@ -111,8 +111,8 @@ impl Default for NetOptions {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct NetSurvival {
-    /// The level of the stratum, 0 when the data has no strata.
-    pub stratum: usize,
+    /// The caller's code of the stratum, 0 when the data has no strata.
+    pub stratum: u32,
     /// The reported times.
     pub times: Vec<f64>,
     /// The estimate of the cumulative excess hazard at each time.
@@ -279,7 +279,7 @@ pub fn net_survival(
                     interval(&rows, start, stop, status, expected, method, w)
                 }
             };
-            Ok(finish(stratum, raw, z, opts.transform))
+            Ok(finish(stratum_code(data, stratum), raw, z, opts.transform))
         })
         .collect()
 }
@@ -662,7 +662,7 @@ fn interval(
     raw
 }
 
-fn finish(stratum: usize, raw: Raw, z: f64, transform: NetTransform) -> NetSurvival {
+fn finish(stratum: u32, raw: Raw, z: f64, transform: NetTransform) -> NetSurvival {
     let survival: Vec<f64> = raw.lambda.iter().map(|l| (-l).exp()).collect();
     let mut lower = Vec::with_capacity(survival.len());
     let mut upper = Vec::with_capacity(survival.len());

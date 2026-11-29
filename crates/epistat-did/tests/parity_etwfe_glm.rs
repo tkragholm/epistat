@@ -698,6 +698,6 @@ fn etwfe_glm_has_its_recorded_bits() {
         .finish();
     epistat_testkit::hash_out("etwfe_glm_has_its_recorded_bits", hash);
     if epistat_testkit::RECORDED_PLATFORM {
-        assert_eq!(hash, 17_652_008_239_643_160_384, "recorded hash");
+        assert_eq!(hash, 10_001_273_359_400_926_043, "recorded hash");
     }
 }

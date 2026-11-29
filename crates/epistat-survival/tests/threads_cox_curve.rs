@@ -56,7 +56,7 @@ fn product_limit_start_time_and_paths() {
     let path_x = Mat::from_fn(6, 2, |i, j| 0.25 * (i as f64) - 0.1 * (j as f64));
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .build()
         .unwrap();

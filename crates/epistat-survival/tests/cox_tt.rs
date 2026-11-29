@@ -52,7 +52,7 @@ fn an_identity_transform_is_the_plain_fit() {
     } = data();
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .build()
         .unwrap();
@@ -93,7 +93,7 @@ fn the_named_transforms_agree_with_their_closures() {
         ..
     } = data();
     let data = SurvData::builder(&stop, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .build()
         .unwrap();
