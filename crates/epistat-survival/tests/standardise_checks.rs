@@ -34,8 +34,7 @@ use epistat_survival::SurvData;
 use epistat_survival::absrisk::{CauseSpecificCox, CscOptions, NewRows, RiskOptions};
 use epistat_survival::cox::{self, CoxModelFit, CoxOptions, Ties};
 use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions, standardise_cause_specific,
-    standardise_cox,
+    Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions,
 };
 
 struct Sim {
@@ -175,7 +174,7 @@ fn influence_cox_tied_strata() {
             .unwrap();
         let options = precise(None);
         let fit = cox::fit(&data, s.design.as_ref(), &options).unwrap();
-        let out = standardise_cox(
+        let out = epistat_survival::standardise::cox(
             &data,
             s.design.as_ref(),
             &fit,
@@ -193,7 +192,7 @@ fn influence_cox_tied_strata() {
         .unwrap();
     let options = precise(None);
     let fit = cox::fit(&data, s.design.as_ref(), &options).unwrap();
-    let unit = standardise_cox(
+    let unit = epistat_survival::standardise::cox(
         &data,
         s.design.as_ref(),
         &fit,
@@ -244,7 +243,7 @@ fn csc_run(
             ],
         },
     ];
-    standardise_cause_specific(
+    epistat_survival::standardise::cause_specific(
         &data,
         &designs,
         &fits,
@@ -544,7 +543,7 @@ fn one_profile_is_one_prediction() {
                     },
                 )
                 .unwrap();
-            let got = standardise_cause_specific(
+            let got = epistat_survival::standardise::cause_specific(
                 &data,
                 &designs,
                 model.fits(),

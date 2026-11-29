@@ -17,7 +17,7 @@ use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
 use epistat_survival::pseudo::{
-    Pseudo, PseudoMethod, PseudoOptions, PseudoRegressionOptions, Target, pseudo,
+    Pseudo, PseudoMethod, PseudoOptions, PseudoRegressionOptions, Target,
 };
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -107,7 +107,7 @@ fn pseudo_does_not_depend_on_the_number_of_threads() {
                 let mut opts = PseudoOptions::new(target);
                 opts.method = method;
                 assert_same_on_pools(&POOLS, || {
-                    let p = pseudo(&data, &times, &opts).unwrap();
+                    let p = epistat_survival::pseudo::estimate(&data, &times, &opts).unwrap();
                     let mut out = Vec::new();
                     flatten(&p, &mut out);
                     assert!(out.len() > 5000);
@@ -136,7 +136,7 @@ fn regression_does_not_depend_on_the_number_of_threads() {
     ] {
         let opts = PseudoOptions::new(target);
         assert_same_on_pools(&POOLS, || {
-            let p = pseudo(&data, &times, &opts).unwrap();
+            let p = epistat_survival::pseudo::estimate(&data, &times, &opts).unwrap();
             let n = p.n_subjects();
             let covariate = Mat::from_fn(n, 2, |i, j| {
                 if j == 0 {
@@ -176,7 +176,7 @@ fn bounded_influence_does_not_depend_on_the_number_of_threads() {
         // Some 1500 subjects and 3 states, a few exit times in a pass.
         opts.max_influence_values = Some(20_000);
         assert_same_on_pools(&POOLS, || {
-            let p = pseudo(&data, &times, &opts).unwrap();
+            let p = epistat_survival::pseudo::estimate(&data, &times, &opts).unwrap();
             let mut out = Vec::new();
             flatten(&p, &mut out);
             out

@@ -11,9 +11,7 @@ use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
 use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{
-    NccDesign, absolute_risk, baseline, fit_weighted, inclusion_probabilities,
-};
+use epistat_survival::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
@@ -81,7 +79,7 @@ fn nested_case_control_pipeline() {
             .build()
             .unwrap();
         let opts = CoxOptions::default();
-        let model = fit_weighted(&data, x.as_ref(), &w, &opts).unwrap();
+        let model = epistat_survival::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
         let base = baseline(&model, &data, x.as_ref(), &w, &opts).unwrap();
         let risk = absolute_risk(
             &base,

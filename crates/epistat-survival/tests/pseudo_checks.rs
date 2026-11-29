@@ -19,9 +19,7 @@ use epistat_glm::Link;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
-use epistat_survival::pseudo::{
-    PseudoMethod, PseudoOptions, PseudoRegressionOptions, Target, pseudo,
-};
+use epistat_survival::pseudo::{PseudoMethod, PseudoOptions, PseudoRegressionOptions, Target};
 
 const EPS: f64 = f64::EPSILON;
 
@@ -92,7 +90,8 @@ fn the_infinitesimal_pseudo_values_average_to_the_estimate() {
         }
         let data = builder.build().unwrap();
         for target in TARGETS {
-            let p = pseudo(&data, &times, &PseudoOptions::new(target)).unwrap();
+            let p = epistat_survival::pseudo::estimate(&data, &times, &PseudoOptions::new(target))
+                .unwrap();
             let k = times.len();
             let mut start = 0;
             for g in &p.groups {
@@ -148,7 +147,7 @@ fn without_censoring_both_jackknives_give_the_indicator() {
     ] {
         let mut opts = PseudoOptions::new(Target::Survival);
         opts.method = method;
-        let p = pseudo(&data, &times, &opts).unwrap();
+        let p = epistat_survival::pseudo::estimate(&data, &times, &opts).unwrap();
         for (i, &t_i) in stop.iter().enumerate() {
             for (j, &t) in times.iter().enumerate() {
                 let want = f64::from(t_i > t);
@@ -171,29 +170,39 @@ fn refusals() {
         .build()
         .unwrap();
     let ok = PseudoOptions::new(Target::Survival);
-    assert!(pseudo(&data, &[1.0, 2.0], &ok).is_ok());
-    assert!(pseudo(&data, &[], &ok).is_err());
-    assert!(pseudo(&data, &[2.0, 1.0], &ok).is_err());
-    assert!(pseudo(&data, &[1.0, 1.0], &ok).is_err());
-    assert!(pseudo(&data, &[f64::NAN], &ok).is_err());
-    assert!(pseudo(&data, &[f64::INFINITY], &ok).is_err());
+    assert!(epistat_survival::pseudo::estimate(&data, &[1.0, 2.0], &ok).is_ok());
+    assert!(epistat_survival::pseudo::estimate(&data, &[], &ok).is_err());
+    assert!(epistat_survival::pseudo::estimate(&data, &[2.0, 1.0], &ok).is_err());
+    assert!(epistat_survival::pseudo::estimate(&data, &[1.0, 1.0], &ok).is_err());
+    assert!(epistat_survival::pseudo::estimate(&data, &[f64::NAN], &ok).is_err());
+    assert!(epistat_survival::pseudo::estimate(&data, &[f64::INFINITY], &ok).is_err());
     for cause in [0, 3] {
         for target in [
             Target::CumulativeIncidence { cause },
             Target::RestrictedTimeLost { cause },
         ] {
-            assert!(pseudo(&data, &[2.0], &PseudoOptions::new(target)).is_err());
+            assert!(
+                epistat_survival::pseudo::estimate(&data, &[2.0], &PseudoOptions::new(target))
+                    .is_err()
+            );
         }
     }
     // A restricted mean before the origin of the curves.
-    assert!(pseudo(&data, &[-1.0], &PseudoOptions::new(Target::RestrictedMean)).is_err());
-    assert!(pseudo(&data, &[-1.0], &ok).is_ok());
+    assert!(
+        epistat_survival::pseudo::estimate(
+            &data,
+            &[-1.0],
+            &PseudoOptions::new(Target::RestrictedMean)
+        )
+        .is_err()
+    );
+    assert!(epistat_survival::pseudo::estimate(&data, &[-1.0], &ok).is_ok());
     // One subject cannot be left out.
     let one = SurvData::builder(&stop[..1], &status[..1]).build().unwrap();
     let mut jack = PseudoOptions::new(Target::Survival);
     jack.method = PseudoMethod::Jackknife;
-    assert!(pseudo(&one, &[1.0], &jack).is_err());
-    assert!(pseudo(&one, &[1.0], &ok).is_ok());
+    assert!(epistat_survival::pseudo::estimate(&one, &[1.0], &jack).is_err());
+    assert!(epistat_survival::pseudo::estimate(&one, &[1.0], &ok).is_ok());
     // A subject with rows in two strata.
     let id = [0, 0, 1, 1, 2, 2];
     let stratum = [1, 2, 1, 1, 2, 2];
@@ -203,7 +212,7 @@ fn refusals() {
         .stratum(&stratum)
         .build()
         .unwrap();
-    assert!(pseudo(&crossing, &[2.0], &ok).is_err());
+    assert!(epistat_survival::pseudo::estimate(&crossing, &[2.0], &ok).is_err());
     // No row of positive weight.
     let weight = [0.0; 6];
     let none = SurvData::builder(&stop, &status)
@@ -211,13 +220,13 @@ fn refusals() {
         .weight(&weight)
         .build()
         .unwrap();
-    assert!(pseudo(&none, &[2.0], &ok).is_err());
+    assert!(epistat_survival::pseudo::estimate(&none, &[2.0], &ok).is_err());
     // The bound on the influence held at once: the influence at one time is
     // 6 subjects times 3 states values, and fewer is refused.
     let lost = |limit| {
         let mut o = PseudoOptions::new(Target::RestrictedTimeLost { cause: 1 });
         o.max_influence_values = limit;
-        pseudo(&data, &[1.5, 2.5, 4.0], &o)
+        epistat_survival::pseudo::estimate(&data, &[1.5, 2.5, 4.0], &o)
     };
     let whole = lost(None).unwrap();
     assert!(lost(Some(17)).is_err());
@@ -236,9 +245,9 @@ fn refusals() {
         );
     }
     let mut o = PseudoOptions::new(Target::CumulativeIncidence { cause: 2 });
-    let unbounded = pseudo(&data, &[1.0, 2.0, 3.0, 4.0], &o).unwrap();
+    let unbounded = epistat_survival::pseudo::estimate(&data, &[1.0, 2.0, 3.0, 4.0], &o).unwrap();
     o.max_influence_values = Some(18);
-    let bounded = pseudo(&data, &[1.0, 2.0, 3.0, 4.0], &o).unwrap();
+    let bounded = epistat_survival::pseudo::estimate(&data, &[1.0, 2.0, 3.0, 4.0], &o).unwrap();
     assert_eq!(
         unbounded
             .values
@@ -258,7 +267,7 @@ fn times_beyond_the_last_exit_time_are_flagged_and_hold_the_last_value() {
     let stop = [1.0, 2.0, 3.0, 4.0];
     let status = [1, 1, 0, 1];
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let p = pseudo(
+    let p = epistat_survival::pseudo::estimate(
         &data,
         &[3.0, 4.0, 5.0, 9.0],
         &PseudoOptions::new(Target::Survival),
@@ -269,7 +278,7 @@ fn times_beyond_the_last_exit_time_are_flagged_and_hold_the_last_value() {
     assert_eq!(g.estimate[2].to_bits(), g.estimate[1].to_bits());
     assert_eq!(g.estimate[3].to_bits(), g.estimate[1].to_bits());
     // The area keeps growing at the last value, which is 0 after the last event.
-    let area = pseudo(
+    let area = epistat_survival::pseudo::estimate(
         &data,
         &[4.0, 9.0],
         &PseudoOptions::new(Target::RestrictedMean),
@@ -291,7 +300,7 @@ fn a_binary_covariate_regression_is_the_difference_of_the_means() {
         .id(&s.id)
         .build()
         .unwrap();
-    let p = pseudo(
+    let p = epistat_survival::pseudo::estimate(
         &data,
         &[3.0],
         &PseudoOptions::new(Target::CumulativeIncidence { cause: 1 }),
@@ -338,7 +347,7 @@ fn the_design_has_an_effect_for_each_time_after_the_first() {
         .n_codes(2)
         .build()
         .unwrap();
-    let p = pseudo(
+    let p = epistat_survival::pseudo::estimate(
         &data,
         &[1.0, 2.0, 3.0],
         &PseudoOptions::new(Target::Survival),

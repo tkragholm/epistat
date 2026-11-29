@@ -3,7 +3,7 @@
 //! person-time and weighted events within a bound derived from rounding.
 
 use epistat_survival::SurvData;
-use epistat_survival::pyears::{Dimension, PyearsOptions, pyears};
+use epistat_survival::pyears::{Dimension, PyearsOptions};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -81,7 +81,7 @@ fn pyears_matches_survival() {
             timefix: TimeFix::Exact,
             ..Default::default()
         };
-        let got = pyears(&data, &dims, &opts).unwrap();
+        let got = epistat_survival::pyears::estimate(&data, &dims, &opts).unwrap();
         let name = &case.name;
         assert_eq!(got.person_time.len(), case.pyears.len(), "{name}: cells");
 

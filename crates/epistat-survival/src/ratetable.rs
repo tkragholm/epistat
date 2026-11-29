@@ -56,7 +56,7 @@
 //! to the end. The person-time of a cell is summed over the pieces in row
 //! order, weighted, and the expected count of the cell is that person-time
 //! times its rate divided by the scale, one product per cell, so that
-//! [`RateTable::expected_cells`] of a [`crate::pyears::pyears`] table on the
+//! [`RateTable::expected_cells`] of a [`crate::pyears::estimate`] table on the
 //! table's own dimensions has the same bits. The total is the compensated sum
 //! over the cells in cell order. The expected count of a row is summed over its
 //! pieces in order and is not weighted. The walk is a single serial pass in
@@ -425,7 +425,7 @@ impl RateTable {
     /// The expected count of each cell given its person-time, which is
     /// `person_time * rate / scale`. The person-time is in the order of the
     /// cells and in the units of the follow-up, as a
-    /// [`crate::pyears::pyears`] table on this table's dimensions gives it with
+    /// [`crate::pyears::estimate`] table on this table's dimensions gives it with
     /// a scale of 1.
     ///
     /// # Errors
@@ -563,7 +563,7 @@ impl RateTable {
     }
 
     /// The expected count of the follow-up in `data`, by the walk of
-    /// [`crate::pyears::pyears`]. `origins` has one slice for each time
+    /// [`crate::pyears::estimate`]. `origins` has one slice for each time
     /// dimension of the table, in order, with the value of the dimension at
     /// time 0 of the follow-up scale for every row, such as age at the origin,
     /// and `factors` one slice of levels for each factor, in order. Rows of
@@ -574,7 +574,7 @@ impl RateTable {
     /// An input error when the number of slices does not match the table's
     /// dimensions, a slice has the wrong length, a level is outside its
     /// factor, a value used is not finite, or the follow-up is invalid as in
-    /// [`crate::pyears::pyears`].
+    /// [`crate::pyears::estimate`].
     pub fn expected(
         &self,
         data: &SurvData<'_>,

@@ -14,7 +14,7 @@ use epistat_survival::Level;
 use epistat_survival::SurvData;
 use epistat_survival::lexis::cells::{CellKey, aggregate};
 use epistat_survival::lexis::rates::{RateOptions, fit_rates};
-use epistat_survival::lexis::{LexisOptions, TimeScale, split_cells, split_lexis};
+use epistat_survival::lexis::{LexisOptions, TimeScale, split_cells};
 
 fn data<'a>(stop: &'a [f64], status: &'a [i32]) -> SurvData<'a> {
     SurvData::builder(stop, status).build().unwrap()
@@ -28,7 +28,7 @@ fn breaks_met_together_up_to_rounding_make_one_cut() {
     let status = [1];
     let a = [0.0];
     let b = [0.1];
-    let out = split_lexis(
+    let out = epistat_survival::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -58,7 +58,7 @@ fn the_scales_and_the_intervals_of_a_scale_are_counted() {
     let stop = [3.0];
     let status = [1];
     let (a, b) = ([0.0], [0.0]);
-    let out = split_lexis(
+    let out = epistat_survival::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -85,7 +85,7 @@ fn breaks_at_the_start_and_end_of_a_row_cut_nothing() {
     let stop = [2.0, 2.0];
     let status = [1, 0];
     let a = [0.0, 1.0];
-    let out = split_lexis(
+    let out = epistat_survival::lexis::expand(
         &data(&stop, &status),
         &[TimeScale {
             entry: &a,
@@ -110,7 +110,7 @@ fn a_row_of_duration_zero_is_one_piece() {
     let stop = [0.0, 3.0];
     let status = [1, 0];
     let a = [5.0, 5.0];
-    let out = split_lexis(
+    let out = epistat_survival::lexis::expand(
         &data(&stop, &status),
         &[TimeScale {
             entry: &a,
@@ -134,7 +134,7 @@ fn a_start_column_gives_the_duration() {
         .build()
         .unwrap();
     let a = [10.0];
-    let out = split_lexis(
+    let out = epistat_survival::lexis::expand(
         &d,
         &[TimeScale {
             entry: &a,
@@ -153,7 +153,7 @@ fn a_scale_without_breaks_only_advances() {
     let status = [1];
     let a = [0.0];
     let b = [100.0];
-    let out = split_lexis(
+    let out = epistat_survival::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -177,7 +177,7 @@ fn crop_keeps_the_follow_up_inside_the_breaks() {
     let stop = [10.0, 3.0];
     let status = [1, 1];
     let a = [0.0, 0.0];
-    let out = split_lexis(
+    let out = epistat_survival::lexis::expand(
         &data(&stop, &status),
         &[TimeScale {
             entry: &a,
@@ -206,7 +206,8 @@ fn bad_input_is_an_error() {
     let short = [0.0];
     let bad = [0.0, f64::NAN];
     let o = LexisOptions::default();
-    let scale = |entry, breaks| split_lexis(&d, &[TimeScale { entry, breaks }], &o);
+    let scale =
+        |entry, breaks| epistat_survival::lexis::expand(&d, &[TimeScale { entry, breaks }], &o);
     assert!(scale(&good, &[1.0]).is_ok());
     assert!(scale(&short, &[1.0]).is_err());
     assert!(scale(&bad, &[1.0]).is_err());
@@ -216,7 +217,7 @@ fn bad_input_is_an_error() {
         ..Default::default()
     };
     assert!(
-        split_lexis(
+        epistat_survival::lexis::expand(
             &d,
             &[TimeScale {
                 entry: &good,
@@ -247,7 +248,7 @@ fn invariants_on_random_data() {
     }
     let ba: Vec<f64> = (0..=20).map(|k| f64::from(2 * k)).collect();
     let bb: Vec<f64> = (0..=14).map(|k| 30.0 + 3.0 * f64::from(k)).collect();
-    let out = split_lexis(
+    let out = epistat_survival::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -328,7 +329,7 @@ fn fit_on_cells_equals_fit_on_pieces() {
     }
     let breaks_a = [50.0, 60.0, 70.0];
     let breaks_b = [1995.0, 2000.0];
-    let out = split_lexis(
+    let out = epistat_survival::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -501,7 +502,7 @@ fn split_cells_equals_split_then_aggregate() {
             &options,
         )
         .unwrap();
-        let out = split_lexis(&d, &scales, &options).unwrap();
+        let out = epistat_survival::lexis::expand(&d, &scales, &options).unwrap();
         let piece_group: Vec<u32> = out.row.iter().map(|&r| group[r as usize]).collect();
         let summed = aggregate(
             &[
@@ -659,7 +660,8 @@ fn scale_of_ten_million_rows() {
     let (cells, took);
     let start = std::time::Instant::now();
     if which == "pieces" {
-        let out = split_lexis(&data, &scales, &LexisOptions::default()).unwrap();
+        let out =
+            epistat_survival::lexis::expand(&data, &scales, &LexisOptions::default()).unwrap();
         println!(
             "split: {} pieces from {n} rows in {:?}",
             out.len(),

@@ -47,7 +47,7 @@ use epistat_survival::aalen_johansen::{
 use epistat_survival::cox::{self, CoxOptions, Ties};
 use epistat_survival::fine_gray::{self, FineGrayOptions};
 use epistat_survival::multistate;
-use epistat_survival::split::{SplitOptions, split};
+use epistat_survival::split::SplitOptions;
 use epistat_survival::survfit::{self, SurvfitOptions};
 use std::fmt::Write as _;
 use std::fs;
@@ -215,7 +215,8 @@ impl Frame {
             .n_codes(2)
             .build()
             .expect("data");
-        let s = split(&data, &[CUT], &SplitOptions::default()).expect("split");
+        let s = epistat_survival::split::expand(&data, &[CUT], &SplitOptions::default())
+            .expect("split");
         Self {
             start: s.start,
             stop: s.stop,
@@ -555,7 +556,8 @@ fn main() {
                 .build()
                 .expect("data");
             let (times, s) = timed(reps, || {
-                split(&data, &[CUT], &SplitOptions::default()).expect("split")
+                epistat_survival::split::expand(&data, &[CUT], &SplitOptions::default())
+                    .expect("split")
             });
             Timed {
                 times,

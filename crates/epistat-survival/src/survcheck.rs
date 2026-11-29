@@ -2,7 +2,7 @@
 //! overlaps, gaps, jumps and teleports, the transitions seen, and the state
 //! each row starts in. The checks of R's `survival::survcheck`.
 //!
-//! [`survcheck`] reads a [`SurvData`] with an id column and reports. It does
+//! [`check`](fn@check) reads a [`SurvData`] with an id column and reports. It does
 //! not refuse anything, and [`SurvCheck::enforce`] turns a report into an
 //! error under a [`Policy`], so each estimator can decide what it tolerates.
 //!
@@ -133,7 +133,7 @@ pub struct Transition {
     pub count: usize,
 }
 
-/// What [`survcheck`] found.
+/// What [`check`](fn@check) found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SurvCheck {
@@ -245,7 +245,7 @@ impl Policy {
 ///
 /// Only when a [`SurvData`] invariant is broken: a row or id count above
 /// `u32::MAX`, or a time that is not finite.
-pub fn survcheck(data: &SurvData<'_>) -> Result<SurvCheck> {
+pub fn check(data: &SurvData<'_>) -> Result<SurvCheck> {
     let ids = data.id().ok_or_else(|| {
         Error::missing("survcheck needs an id column to know which rows belong together".to_owned())
     })?;
@@ -356,6 +356,13 @@ pub fn survcheck(data: &SurvData<'_>) -> Result<SurvCheck> {
     })
 }
 
+/// The 0.3 name of [`check`](fn@check).
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use survcheck::check; removed in 0.5.0")]
+pub fn survcheck(data: &SurvData<'_>) -> Result<SurvCheck> {
+    check(data)
+}
+
 /// How a row relates to the row before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Label {
@@ -458,7 +465,3 @@ impl Table {
 
 #[cfg(test)]
 mod tests;
-
-/// The structural checks under the name of the method, as the crate's entry points are
-/// named; [`survcheck`] is the same function.
-pub use self::survcheck as check;

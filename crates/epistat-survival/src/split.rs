@@ -1,7 +1,7 @@
 //! Splitting follow-up at cut points: the row logic of R's
 //! `survival::survSplit`.
 //!
-//! [`split`] cuts every follow-up interval at the given times and returns the
+//! [`expand`] cuts every follow-up interval at the given times and returns the
 //! pieces as columns, with the row of the input each piece came from, so a
 //! caller carries any other column along with one indexed copy. The caller
 //! owns the rows of its own data frame, and nothing here knows about it.
@@ -68,7 +68,7 @@ use crate::error::{Error, Result};
 use crate::surv::{Surv, SurvData};
 use crate::timefix::{TimeFix, fix_times};
 
-/// Settings of [`split`].
+/// Settings of [`expand`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SplitOptions {
     /// The start of every row when the data has no start column, finite and
@@ -160,7 +160,7 @@ impl Split {
 /// An input error when a cut point is not finite, when the tie rule fails
 /// (see [`crate::timefix::fix_times`]), when `zero` is not finite, or when the
 /// data has no start column and a stop is not above `zero`.
-pub fn split(data: &SurvData<'_>, cuts: &[f64], options: &SplitOptions) -> Result<Split> {
+pub fn expand(data: &SurvData<'_>, cuts: &[f64], options: &SplitOptions) -> Result<Split> {
     let data = data.followup();
     refuse_non_finite(cuts, "cuts")?;
     if !options.zero.is_finite() {
@@ -237,6 +237,13 @@ pub fn split(data: &SurvData<'_>, cuts: &[f64], options: &SplitOptions) -> Resul
     Ok(out)
 }
 
+/// The 0.3 name of [`expand`].
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use split::expand; removed in 0.5.0")]
+pub fn split(data: &SurvData<'_>, cuts: &[f64], options: &SplitOptions) -> Result<Split> {
+    expand(data, cuts, options)
+}
+
 /// The refusal of `found` entries of `what`, more than a `u32` numbers.
 fn too_large(what: &'static str, found: usize) -> Error {
     InputError::TooLarge {
@@ -276,7 +283,3 @@ fn pooled_fix(data: &Surv<'_>, cuts: &[f64], policy: TimeFix) -> Result<Option<F
     let start = fixed.start.map(|s| s[m..].to_vec()).unwrap_or_default();
     Ok(Some((cut, start, stop)))
 }
-
-/// The split rows under the name of the method, as the crate's entry points are
-/// named; [`split`] is the same function.
-pub use self::split as expand;

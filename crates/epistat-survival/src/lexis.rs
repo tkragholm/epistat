@@ -5,7 +5,7 @@
 //! A person's follow-up in a register study moves along several time scales
 //! together: time since entry, age and calendar time. Each row has its own
 //! value on every scale at the start of the row, and a scale has its own break
-//! points. [`split_lexis`] cuts every row wherever any scale meets one of its
+//! points. [`expand`] cuts every row wherever any scale meets one of its
 //! breaks, and returns the pieces as columns: the value of every scale at the
 //! start of the piece, the piece's length (person-time), the status, and the
 //! row of the input each piece came from. [`rates`] fits Poisson models for
@@ -63,7 +63,7 @@
 //! the tests this difference is shown in R and asserted.
 //!
 //! A row of duration 0 is one piece of length 0, with its status, as
-//! [`crate::split::split`] returns it. The R functions drop it.
+//! [`crate::split::expand`] returns it. The R functions drop it.
 //!
 //! # Cropping
 //!
@@ -77,7 +77,7 @@
 //!
 //! # Rows and weights
 //!
-//! Every row is split, whatever its weight, as in [`crate::split::split`]. The
+//! Every row is split, whatever its weight, as in [`crate::split::expand`]. The
 //! timefix rule is not applied: neither R function has one. The weights,
 //! strata and clusters of the data are not read. A caller that carries them
 //! uses [`Lexis::row`].
@@ -157,7 +157,7 @@ pub struct TimeScale<'a> {
     pub breaks: &'a [f64],
 }
 
-/// What [`split_lexis`] does besides the data and the scales.
+/// What [`expand`] does besides the data and the scales.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LexisOptions {
     /// Keep only the follow-up inside the first and last break of every scale
@@ -292,7 +292,7 @@ struct Piece {
 /// below 0 without a start column), there are more rows than `u32::MAX`,
 /// the pieces cannot be indexed, or [`LexisOptions::crop`] is set and a scale
 /// has exactly one break.
-pub fn split_lexis(
+pub fn expand(
     data: &SurvData<'_>,
     scales: &[TimeScale<'_>],
     options: &LexisOptions,
@@ -398,6 +398,17 @@ pub fn split_lexis(
     Ok(out)
 }
 
+/// The 0.3 name of [`expand`].
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use lexis::expand; removed in 0.5.0")]
+pub fn split_lexis(
+    data: &SurvData<'_>,
+    scales: &[TimeScale<'_>],
+    options: &LexisOptions,
+) -> Result<Lexis> {
+    expand(data, scales, options)
+}
+
 /// Blocks of rows whose tables are held at once in [`split_cells`].
 const WAVE: usize = 32;
 
@@ -422,7 +433,7 @@ struct Table {
 /// `cause` is as in [`crate::pyears::PyearsOptions::cause`]: `None` is allowed
 /// only when the data has one event code.
 ///
-/// This is what [`split_lexis`] followed by [`cells::aggregate`] gives, without
+/// This is what [`expand`] followed by [`cells::aggregate`] gives, without
 /// the memory of the pieces, which is 52 bytes per piece for three scales. The
 /// sums are not the same bits as theirs: a block of 8192 rows is summed in row
 /// order into its own table, and the tables are added in block order, so the
@@ -434,12 +445,12 @@ struct Table {
 /// The table of a block takes 24 bytes per possible cell, `K`, the product of
 /// the numbers of levels. Thirty-two tables are held at once, so the memory is
 /// about `24 * 33 * K` bytes, whatever the number of rows or pieces. For
-/// `K` above a few hundred thousand, sum the pieces of [`split_lexis`]
+/// `K` above a few hundred thousand, sum the pieces of [`expand`]
 /// instead.
 ///
 /// # Errors
 ///
-/// As [`split_lexis`], and an input error when a key has the wrong length,
+/// As [`expand`], and an input error when a key has the wrong length,
 /// no levels or a code outside its levels, the cause is missing with several
 /// event codes or is not one of them, or the number of possible cells is too
 /// large to index.
@@ -732,7 +743,3 @@ impl Walk<'_> {
         }
     }
 }
-
-/// The follow-up split on several time scales under the name of the method, as the crate's entry points are
-/// named; [`split_lexis`] is the same function.
-pub use self::split_lexis as expand;

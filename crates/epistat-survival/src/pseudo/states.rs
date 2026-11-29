@@ -65,7 +65,7 @@ use crate::error::{Error, Result};
 use crate::multistate::{self, MultistateOptions, OccupationVarianceOptions};
 use crate::order::{dense_index, dense_of_present};
 use crate::surv::{SurvBuf, SurvData};
-use crate::survcheck::{Policy, survcheck};
+use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
 use super::steps::{Steps, read};
@@ -535,7 +535,7 @@ struct Piece {
 /// The cumulative hazards of the transitions that occur, and their influence.
 #[expect(clippy::too_many_lines, reason = "one pass of the algorithm")]
 fn hazards(data: &SurvData<'_>, grid: &[f64], at: &[f64], beyond: Vec<bool>) -> Result<Stratum> {
-    let check = survcheck(data)?;
+    let check = crate::survcheck::check(data)?;
     check.enforce(Policy::for_data(data))?;
     let surv = data.followup();
     let start = surv

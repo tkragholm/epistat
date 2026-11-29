@@ -29,7 +29,7 @@
 
 use epistat_linalg::Mat;
 use epistat_survival::sccs::{
-    ExposureSeries, PieceSpec, Pieces, SccsData, SccsOptions, WindowSpec, build_pieces, fit,
+    ExposureSeries, PieceSpec, Pieces, SccsData, SccsOptions, WindowSpec, fit,
 };
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -126,7 +126,7 @@ fn build(spec: &Spec) -> Pieces {
             to: w.to,
         })
         .collect();
-    build_pieces(&PieceSpec {
+    epistat_survival::sccs::build(&PieceSpec {
         start: &spec.start,
         end: &spec.end,
         event_offsets: &spec.event_offsets,

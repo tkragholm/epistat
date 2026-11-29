@@ -26,7 +26,7 @@ use epistat_epi::rates::{Strata, direct_standardised, rate_ratio};
 use epistat_epi::sir::{SirInterval, sir};
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
-use epistat_survival::pyears::{Dimension, PyearsOptions, pyears};
+use epistat_survival::pyears::{Dimension, PyearsOptions};
 use epistat_survival::ratetable::{RateDim, RateTable};
 use epistat_survival::weighting::pooled::PooledOptions;
 use epistat_survival::weighting::pooled::{PooledEvent, TreatmentHistory};
@@ -170,7 +170,9 @@ fn main() {
                 ];
                 let weights: Vec<f64> = (1..=AGE_BANDS).map(|a| a as f64).collect();
                 let (times, out) = common::timed(common::reps(), || {
-                    let table = pyears(&data, &dims, &PyearsOptions::default()).expect("pyears");
+                    let table =
+                        epistat_survival::pyears::estimate(&data, &dims, &PyearsOptions::default())
+                            .expect("pyears");
                     let mut by_sex = Vec::new();
                     for s in 0..2 {
                         let mut events = vec![0.0; AGE_BANDS];

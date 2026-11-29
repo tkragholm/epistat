@@ -14,7 +14,7 @@ use epistat_survival::aalen_johansen::{self, AalenJohansenOptions, AalenJohansen
 use epistat_survival::absrisk::{CauseSpecificCox, CscOptions, NewRows, RiskOptions};
 use epistat_survival::aipw::{AipwCensoring, AipwSurvOptions, AipwSurvSpec, aipw_cox};
 use epistat_survival::casecohort::{self, CaseCohortMethod, CaseCohortOptions};
-use epistat_survival::clogit::{ClogitOptions, MatchedSets, clogit};
+use epistat_survival::clogit::{ClogitOptions, MatchedSets};
 use epistat_survival::concordance::{self, ConcordanceOptions};
 use epistat_survival::condense::{self, CondenseOptions};
 use epistat_survival::cox::{self, CoxOptions};
@@ -55,7 +55,7 @@ use epistat_survival::rmst::{self, RmstOptions, Tau};
 use epistat_survival::sccs::{self, PieceSpec, SccsData, SccsOptions};
 use epistat_survival::split::{self, SplitOptions};
 use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, StandardiseOptions, standardise_cox,
+    Counterfactual, ExposureLevel, StandardiseOptions,
     yates::{self, InverseLink, YatesLevel, YatesOptions, YatesTest},
 };
 use epistat_survival::surv2::{self, Repeated, StatusKind, Timeline, TimelineOptions};
@@ -424,7 +424,7 @@ fn curves_refuse_bad_columns() {
         let stop = col(bad, &STOP);
         unordered(bad).then(|| {
             let data = SurvData::builder(&stop, &STATUS).build()?;
-            rmst::rmst2(&data, &groups, &RmstOptions::new(Tau::Fixed(4.0))).map(|_| ())
+            rmst::estimate(&data, &groups, &RmstOptions::new(Tau::Fixed(4.0))).map(|_| ())
         })
     });
     let buf = follow_up();
@@ -511,7 +511,7 @@ fn regression_models_refuse_bad_columns() {
         let case = shortened(bad, &case);
         let x = column(&COVARIATE);
         lengths(bad).then(|| {
-            clogit(
+            epistat_survival::clogit::fit(
                 &MatchedSets::new(&case, &set),
                 x.as_ref(),
                 &ClogitOptions::default(),
@@ -523,7 +523,7 @@ fn regression_models_refuse_bad_columns() {
         let set = shortened(bad, &set);
         let x = column(&COVARIATE);
         lengths(bad).then(|| {
-            clogit(
+            epistat_survival::clogit::fit(
                 &MatchedSets::new(&case, &set),
                 x.as_ref(),
                 &ClogitOptions::default(),
@@ -534,7 +534,7 @@ fn regression_models_refuse_bad_columns() {
     rejects("clogit x", |bad| {
         let x = column(&col(bad, &COVARIATE));
         unordered(bad).then(|| {
-            clogit(
+            epistat_survival::clogit::fit(
                 &MatchedSets::new(&case, &set),
                 x.as_ref(),
                 &ClogitOptions::default(),
@@ -588,15 +588,14 @@ fn sampled_cohorts_refuse_bad_columns() {
     let x = column(&COVARIATE);
     let options = CoxOptions::default();
     rejects("ncc::fit_weighted weights", |bad| {
-        unordered(bad).then(|| {
-            ncc::fit_weighted(&data, x.as_ref(), &col(bad, &weights), &options).map(|_| ())
-        })
+        unordered(bad)
+            .then(|| ncc::fit(&data, x.as_ref(), &col(bad, &weights), &options).map(|_| ()))
     });
     rejects("ncc::fit_weighted x", |bad| {
         let x = column(&col(bad, &COVARIATE));
-        unordered(bad).then(|| ncc::fit_weighted(&data, x.as_ref(), &weights, &options).map(|_| ()))
+        unordered(bad).then(|| ncc::fit(&data, x.as_ref(), &weights, &options).map(|_| ()))
     });
-    let fitted = ncc::fit_weighted(&data, x.as_ref(), &weights, &options).unwrap();
+    let fitted = ncc::fit(&data, x.as_ref(), &weights, &options).unwrap();
     rejects("ncc::baseline weights", |bad| {
         unordered(bad).then(|| {
             ncc::baseline(&fitted, &data, x.as_ref(), &col(bad, &weights), &options).map(|_| ())
@@ -664,7 +663,7 @@ fn follow_up_tools_refuse_bad_columns() {
     rejects("split", |bad| {
         let cuts = [2.0, 4.0, 6.0];
         non_finite(bad)
-            .then(|| split::split(&data, &col(bad, &cuts), &SplitOptions::default()).map(|_| ()))
+            .then(|| split::expand(&data, &col(bad, &cuts), &SplitOptions::default()).map(|_| ()))
     });
     let identified = SurvBuf::builder(STOP.to_vec(), STATUS.to_vec())
         .start(STOP.iter().map(|t| t - 0.5).collect())
@@ -675,7 +674,7 @@ fn follow_up_tools_refuse_bad_columns() {
     rejects("condense", |bad| {
         let key = [0_u64; 10];
         lengths(bad).then(|| {
-            condense::condense(
+            condense::apply(
                 &identified_data,
                 &shortened(bad, &key),
                 &CondenseOptions {
@@ -689,7 +688,7 @@ fn follow_up_tools_refuse_bad_columns() {
     rejects("pyears factor", |bad| {
         let codes = shortened(bad, &GROUP);
         lengths(bad).then(|| {
-            pyears::pyears(
+            pyears::estimate(
                 &data,
                 &[Dimension::Factor {
                     codes: &codes,
@@ -703,7 +702,7 @@ fn follow_up_tools_refuse_bad_columns() {
     rejects("pyears origin", |bad| {
         let origin = col(bad, &[0.0; 10]);
         unordered(bad).then(|| {
-            pyears::pyears(
+            pyears::estimate(
                 &data,
                 &[Dimension::Time {
                     origin: &origin,
@@ -717,7 +716,7 @@ fn follow_up_tools_refuse_bad_columns() {
     rejects("pyears cuts", |bad| {
         let cuts = col(bad, &[0.0, 5.0, 10.0]);
         grid(bad).then(|| {
-            pyears::pyears(
+            pyears::estimate(
                 &data,
                 &[Dimension::Time {
                     origin: &[0.0; 10],
@@ -866,7 +865,7 @@ fn pseudo_values_refuse_bad_columns() {
     let data = buf.as_data();
     rejects("pseudo::pseudo times", |bad| {
         grid(bad).then(|| {
-            pseudo::pseudo(
+            pseudo::estimate(
                 &data,
                 &col(bad, &TIMES),
                 &PseudoOptions::new(Target::Survival),
@@ -1067,7 +1066,7 @@ fn lexis_and_rates_refuse_bad_columns() {
     rejects("lexis::split_lexis entry", |bad| {
         let entry = col(bad, &entry);
         unordered(bad).then(|| {
-            lexis::split_lexis(
+            lexis::expand(
                 &data,
                 &[TimeScale {
                     entry: &entry,
@@ -1082,7 +1081,7 @@ fn lexis_and_rates_refuse_bad_columns() {
     rejects("lexis::split_lexis breaks", |bad| {
         let breaks = col(bad, &breaks);
         non_finite(bad).then(|| {
-            lexis::split_lexis(
+            lexis::expand(
                 &data,
                 &[TimeScale {
                     entry: &entry,
@@ -1638,7 +1637,7 @@ fn standardisation_refuses_bad_columns() {
     // Times may come in any order, and none gives no columns.
     rejects("standardise::standardise_cox times", |bad| {
         non_finite(bad).then(|| {
-            standardise_cox(
+            epistat_survival::standardise::cox(
                 &data,
                 x.as_ref(),
                 &fitted,
@@ -1654,7 +1653,7 @@ fn standardisation_refuses_bad_columns() {
         let design = column(&col(bad, &COVARIATE));
         let design_level = ExposureLevel::single(Counterfactual::Design(design.as_ref()));
         unordered(bad).then(|| {
-            standardise_cox(
+            epistat_survival::standardise::cox(
                 &data,
                 x.as_ref(),
                 &fitted,
@@ -1911,7 +1910,7 @@ fn self_controlled_and_multistate_regressions_refuse_bad_columns() {
     rejects("sccs::build_pieces start", |bad| {
         let start = col(bad, &start);
         unordered(bad).then(|| {
-            sccs::build_pieces(&PieceSpec {
+            sccs::build(&PieceSpec {
                 start: &start,
                 end: &end,
                 event_offsets: &offsets,
@@ -1924,7 +1923,7 @@ fn self_controlled_and_multistate_regressions_refuse_bad_columns() {
     rejects("sccs::build_pieces end", |bad| {
         let end = col(bad, &end);
         unordered(bad).then(|| {
-            sccs::build_pieces(&PieceSpec {
+            sccs::build(&PieceSpec {
                 start: &start,
                 end: &end,
                 event_offsets: &offsets,
@@ -1937,7 +1936,7 @@ fn self_controlled_and_multistate_regressions_refuse_bad_columns() {
     rejects("sccs::build_pieces events", |bad| {
         let events = col(bad, &event_days);
         unordered(bad).then(|| {
-            sccs::build_pieces(&PieceSpec {
+            sccs::build(&PieceSpec {
                 start: &start,
                 end: &end,
                 event_offsets: &offsets,
@@ -1951,7 +1950,7 @@ fn self_controlled_and_multistate_regressions_refuse_bad_columns() {
     rejects("sccs::build_pieces age_cuts", |bad| {
         let cuts = col(bad, &[30.0, 60.0, 90.0]);
         non_finite(bad).then(|| {
-            sccs::build_pieces(&PieceSpec {
+            sccs::build(&PieceSpec {
                 start: &start,
                 end: &end,
                 event_offsets: &offsets,

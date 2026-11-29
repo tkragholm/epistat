@@ -1,6 +1,6 @@
 //! Conditional logistic regression for matched sets, as `survival::clogit`.
 //!
-//! [`clogit`] takes the case indicator, the matched set of each row and a design
+//! [`fit`] takes the case indicator, the matched set of each row and a design
 //! matrix, and fits the conditional likelihood of the cases given the sets.
 //! Like `clogit`, it does so as a stratified Cox model: every row has the time
 //! 1, a case is an event and a control is censored, the matched sets are the
@@ -73,7 +73,7 @@ pub enum ClogitMethod {
 
 /// The rows of matched sets: whether each row is a case, its set, and the
 /// optional columns of an offset, case weights and clusters, one value per
-/// row. [`clogit`] checks them.
+/// row. [`fit`] checks them.
 #[derive(Debug, Clone, Copy)]
 pub struct MatchedSets<'a> {
     /// Whether the row is a case.
@@ -132,7 +132,7 @@ impl<'a> MatchedSets<'a> {
     }
 }
 
-/// What [`clogit`] takes besides the data.
+/// What [`fit`] takes besides the data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClogitOptions {
     /// The treatment of sets with more than one case. `Exact`, as in `clogit`.
@@ -175,7 +175,7 @@ impl Default for ClogitOptions {
 /// when `x` has no column or a value that is not finite, for the invalid
 /// weights, offset, starting values and `tolerance` that [`cox::fit`](crate::cox::fit)
 /// refuses, and with the exact method when case weights or clusters are given.
-pub fn clogit(
+pub fn fit(
     sets: &MatchedSets<'_>,
     x: MatRef<'_, f64>,
     opts: &ClogitOptions,
@@ -209,6 +209,13 @@ pub fn clogit(
     cox_fit(&data, x, &cox)
 }
 
-/// Conditional logistic regression under the name of the method, as the crate's entry points are
-/// named; [`clogit`] is the same function.
-pub use self::clogit as fit;
+/// The 0.3 name of [`fit`].
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use clogit::fit; removed in 0.5.0")]
+pub fn clogit(
+    sets: &MatchedSets<'_>,
+    x: MatRef<'_, f64>,
+    opts: &ClogitOptions,
+) -> Result<CoxModelFit> {
+    fit(sets, x, opts)
+}

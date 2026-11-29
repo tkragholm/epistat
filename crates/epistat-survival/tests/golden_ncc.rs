@@ -17,9 +17,7 @@ use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
 use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{
-    NccDesign, absolute_risk, baseline, fit_weighted, inclusion_probabilities,
-};
+use epistat_survival::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities};
 use epistat_testkit::{Fingerprint, absent};
 
 /// `(name, length, digest)` of each recorded field.
@@ -136,7 +134,7 @@ fn nested_case_control_outputs_are_recorded() {
             .build()
             .unwrap();
         let opts = CoxOptions::default();
-        let model = fit_weighted(&data, x.as_ref(), &w, &opts).unwrap();
+        let model = epistat_survival::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
         let flat = |v: &[Option<f64>]| v.iter().copied().map(absent).collect::<Vec<f64>>();
         check(&format!("{name}/coefficients"), &flat(model.coefficients()));
         check(

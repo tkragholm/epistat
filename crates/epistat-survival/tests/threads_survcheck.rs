@@ -13,7 +13,7 @@
 
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
-use epistat_survival::survcheck::{Flagged, survcheck};
+use epistat_survival::survcheck::Flagged;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn push_flag(out: &mut Vec<f64>, flag: &Flagged) {
@@ -48,7 +48,7 @@ fn survcheck_does_not_depend_on_the_number_of_threads() {
         .build()
         .unwrap();
     assert_same_on_pools(&POOLS, || {
-        let check = survcheck(&data).unwrap();
+        let check = epistat_survival::survcheck::check(&data).unwrap();
         let mut out = Vec::new();
         for flag in [&check.overlap, &check.gap, &check.jump, &check.teleport] {
             push_flag(&mut out, flag);

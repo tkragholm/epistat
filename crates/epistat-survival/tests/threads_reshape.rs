@@ -11,8 +11,8 @@
 
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
-use epistat_survival::condense::{CondenseOptions, condense};
-use epistat_survival::split::{SplitOptions, split};
+use epistat_survival::condense::CondenseOptions;
+use epistat_survival::split::SplitOptions;
 use epistat_survival::tmerge::{Observations, Spans, Tmerge, TmergeOptions};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -41,14 +41,14 @@ fn split_and_condense_do_not_depend_on_the_number_of_threads() {
         .unwrap();
     let cuts = [3.0, 9.5, 10.0, 21.0];
     assert_same_on_pools(&POOLS, || {
-        let s = split(&data, &cuts, &SplitOptions::default()).unwrap();
+        let s = epistat_survival::split::expand(&data, &cuts, &SplitOptions::default()).unwrap();
         let mut out: Vec<f64> = Vec::new();
         out.extend(&s.start);
         out.extend(&s.stop);
         out.extend(s.row.iter().map(|&r| f64::from(r)));
         out.extend(s.episode.iter().map(|&r| f64::from(r)));
         for merge in [true, false] {
-            let c = condense(
+            let c = epistat_survival::condense::apply(
                 &data,
                 &key,
                 &CondenseOptions {

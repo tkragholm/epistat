@@ -60,7 +60,7 @@
 //!
 //! The data must have an id column. The times go through the tie rule of
 //! [`TimeFix`], `aeqSurv` by default, then
-//! [`survcheck`] checks the follow-up of each subject under
+//! [`survcheck`](crate::survcheck::check) checks the follow-up of each subject under
 //! [`Policy::Strict`], so overlapping rows, jumps and teleports are errors
 //! and gaps are allowed, as in `coxph`. The state a row starts in is the one
 //! `survcheck` resolves: the given `istate`, or the state the earlier rows of the
@@ -217,7 +217,7 @@ use epistat_linalg::{Mat, MatRef};
 use crate::cox::{CoxModelFit, CoxOptions, Ties};
 use crate::error::{Error, Result};
 use crate::surv::{SurvBuf, SurvData};
-use crate::survcheck::{Policy, survcheck};
+use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
 pub use hazard::{CumulativeHazards, MsFitOptions, MsProfile, MsVarType};
@@ -417,7 +417,7 @@ fn resolve<'a>(data: &SurvData<'a>, timefix: TimeFix) -> Result<(SurvData<'a>, V
              use `cox::fit` for it",
         ));
     }
-    let check = survcheck(&data)?;
+    let check = crate::survcheck::check(&data)?;
     check.enforce(Policy::Strict)?;
     Ok((data, check.istate))
 }

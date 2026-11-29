@@ -128,7 +128,7 @@ fn order_index(i: usize) -> u32 {
     clippy::float_cmp,
     reason = "a row continues the one before only at exactly its stop"
 )]
-pub fn condense(data: &SurvData<'_>, key: &[u64], options: &CondenseOptions) -> Result<Condensed> {
+pub fn apply(data: &SurvData<'_>, key: &[u64], options: &CondenseOptions) -> Result<Condensed> {
     let id = data
         .id()
         .ok_or_else(|| Error::missing("condense needs an id column"))?;
@@ -180,6 +180,9 @@ pub fn condense(data: &SurvData<'_>, key: &[u64], options: &CondenseOptions) -> 
     Ok(out)
 }
 
-/// The condensed rows under the name of the method, as the crate's entry points are
-/// named; [`condense`] is the same function.
-pub use self::condense as apply;
+/// The 0.3 name of [`apply`].
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use condense::apply; removed in 0.5.0")]
+pub fn condense(data: &SurvData<'_>, key: &[u64], options: &CondenseOptions) -> Result<Condensed> {
+    apply(data, key, options)
+}

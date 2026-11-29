@@ -3,8 +3,8 @@
 
 use epistat_core::Col;
 use epistat_survival::SurvData;
-use epistat_survival::condense::{CondenseOptions, condense};
-use epistat_survival::split::{SplitOptions, split};
+use epistat_survival::condense::CondenseOptions;
+use epistat_survival::split::SplitOptions;
 use epistat_survival::tmerge::{Observations, Spans, Tmerge, TmergeOptions};
 
 #[test]
@@ -15,7 +15,7 @@ fn split_without_cuts_returns_the_rows() {
         .n_codes(1)
         .build()
         .unwrap();
-    let got = split(&data, &[], &SplitOptions::default()).unwrap();
+    let got = epistat_survival::split::expand(&data, &[], &SplitOptions::default()).unwrap();
     assert_eq!(got.start, [0.0; 3]);
     assert_eq!(got.stop, stop);
     assert_eq!(got.status, status);
@@ -33,7 +33,9 @@ fn split_refuses_a_cut_that_is_not_finite() {
         .build()
         .unwrap();
     for bad in [f64::NAN, f64::INFINITY] {
-        assert!(split(&data, &[1.0, bad], &SplitOptions::default()).is_err());
+        assert!(
+            epistat_survival::split::expand(&data, &[1.0, bad], &SplitOptions::default()).is_err()
+        );
     }
 }
 
@@ -45,7 +47,8 @@ fn split_keeps_one_of_two_cuts_that_the_tie_rule_made_equal() {
         .n_codes(1)
         .build()
         .unwrap();
-    let got = split(&data, &[5.0, 5.0 + 1e-13], &SplitOptions::default()).unwrap();
+    let got = epistat_survival::split::expand(&data, &[5.0, 5.0 + 1e-13], &SplitOptions::default())
+        .unwrap();
     assert_eq!(got.stop, [5.0, 10.0]);
     assert_eq!(got.cuts, [5.0]);
 }
@@ -59,7 +62,7 @@ fn condense_without_a_merge_returns_every_row() {
         .n_codes(1)
         .build()
         .unwrap();
-    let got = condense(
+    let got = epistat_survival::condense::apply(
         &data,
         &[1, 1],
         &CondenseOptions {
@@ -83,14 +86,14 @@ fn condense_needs_a_start_and_an_id() {
         .n_codes(1)
         .build()
         .unwrap();
-    assert!(condense(&no_start, &[0], &options).is_err());
+    assert!(epistat_survival::condense::apply(&no_start, &[0], &options).is_err());
     let start = [0.0];
     let no_id = SurvData::builder(&stop, &status)
         .start(&start)
         .n_codes(1)
         .build()
         .unwrap();
-    assert!(condense(&no_id, &[0], &options).is_err());
+    assert!(epistat_survival::condense::apply(&no_id, &[0], &options).is_err());
 }
 
 fn one_subject() -> Tmerge {
@@ -184,7 +187,8 @@ fn split_rows_carry_input_columns_and_refit_as_follow_up() {
     let stop = [4.0, 7.0, 2.0];
     let status = [1, 0, 1];
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let got = split(&data, &[3.0, 5.0], &SplitOptions::default()).unwrap();
+    let got =
+        epistat_survival::split::expand(&data, &[3.0, 5.0], &SplitOptions::default()).unwrap();
     let age = [61.0, 47.0, 70.0];
     let gathered = got.gather(&age).unwrap();
     let by_hand: Vec<f64> = got.row.iter().map(|&r| age[r as usize]).collect();

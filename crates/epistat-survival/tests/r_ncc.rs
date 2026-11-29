@@ -7,9 +7,7 @@
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{
-    NccDesign, absolute_risk, baseline, fit_weighted, inclusion_probabilities, weights,
-};
+use epistat_survival::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities, weights};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -125,7 +123,7 @@ fn weights_fit_and_absolute_risk_match_r() {
             .build()
             .unwrap();
         let opts = CoxOptions::default();
-        let model = fit_weighted(&data, x.as_ref(), &w, &opts).unwrap();
+        let model = epistat_survival::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
         assert_eq!(model.iterations(), s.iter, "{}", s.name);
         let bound = 8.0 * s.kappa * eps + 4.0 * (rows.len() as f64).sqrt() * eps;
         let mut coefficient = 0.0f64;

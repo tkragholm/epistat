@@ -46,7 +46,7 @@
 //!
 //! [`fn@test`] reads a [`SurvData`]. A row is a stay of the subject given by its
 //! id. The state of the stay is its `istate`, as resolved by
-//! [`survcheck`], and it occupies the qualifying
+//! [`survcheck`](crate::survcheck::check), and it occupies the qualifying
 //! state at its position in the list `qualifying`. A stay in a state that is
 //! not in the list occupies no qualifying state, so it is never at risk and
 //! never counted as occupied. The stays of `qualifying[0]` are the ones at
@@ -129,7 +129,7 @@ use crate::check::refuse_non_finite;
 use crate::error::{Error, Result};
 use crate::step::Steps;
 use crate::surv::SurvData;
-use crate::survcheck::{Policy, survcheck};
+use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
 /// For each query time, the sum of `values` over the risk set `entry < t <= exit`.
@@ -565,7 +565,7 @@ pub fn test(
     opts: &MarkovOptions,
 ) -> Result<MarkovTest> {
     let data = data.clone().with_timefix(opts.timefix)?;
-    let check = survcheck(&data)?;
+    let check = crate::survcheck::check(&data)?;
     check.enforce(Policy::for_data(&data))?;
     let surv = data.followup();
     let n_codes = surv.n_codes();

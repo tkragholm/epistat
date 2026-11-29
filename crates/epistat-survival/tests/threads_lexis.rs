@@ -13,7 +13,7 @@ use epistat_rng::Stream;
 use epistat_survival::SurvData;
 use epistat_survival::lexis::cells::{CellKey, aggregate};
 use epistat_survival::lexis::rates::{RateOptions, fit_rates};
-use epistat_survival::lexis::{LexisOptions, TimeScale, split_cells, split_lexis};
+use epistat_survival::lexis::{LexisOptions, TimeScale, split_cells};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -35,7 +35,7 @@ fn lexis_does_not_depend_on_the_number_of_threads() {
     let breaks_b: Vec<f64> = (0..=8).map(|k| 1980.0 + 3.0 * f64::from(k)).collect();
     for crop in [false, true] {
         assert_same_on_pools(&POOLS, || {
-            let out = split_lexis(
+            let out = epistat_survival::lexis::expand(
                 &data,
                 &[
                     TimeScale {

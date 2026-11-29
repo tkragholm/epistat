@@ -14,8 +14,7 @@ use epistat_survival::SurvData;
 use epistat_survival::absrisk::{CauseSpecificCox, CscOptions, NewRows, RiskOptions, SurvType};
 use epistat_survival::cox::{self, CoxOptions};
 use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, StandardiseOptions, Standardised, standardise_cause_specific,
-    standardise_cox,
+    Counterfactual, ExposureLevel, StandardiseOptions, Standardised,
 };
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -88,8 +87,16 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
             ..CoxOptions::default()
         };
         let fit = cox::fit(&data, x.as_ref(), &options).unwrap();
-        let out =
-            standardise_cox(&data, x.as_ref(), &fit, &options, &levels, &times, &std_err).unwrap();
+        let out = epistat_survival::standardise::cox(
+            &data,
+            x.as_ref(),
+            &fit,
+            &options,
+            &levels,
+            &times,
+            &std_err,
+        )
+        .unwrap();
         flat(&out)
     });
     let pair = |set: &'static [(usize, f64); 1]| ExposureLevel {
@@ -102,7 +109,7 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
             ..CscOptions::default()
         };
         let model = CauseSpecificCox::fit(&data, &designs, &csc).unwrap();
-        let out = standardise_cause_specific(
+        let out = epistat_survival::standardise::cause_specific(
             &data,
             &designs,
             model.fits(),
@@ -121,7 +128,7 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
             ..CscOptions::default()
         };
         let model = CauseSpecificCox::fit(&data, &designs, &csc).unwrap();
-        let out = standardise_cause_specific(
+        let out = epistat_survival::standardise::cause_specific(
             &data,
             &designs,
             model.fits(),

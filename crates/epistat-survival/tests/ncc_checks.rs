@@ -11,11 +11,9 @@
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
-use epistat_survival::clogit::{ClogitOptions, MatchedSets, clogit};
+use epistat_survival::clogit::{ClogitOptions, MatchedSets};
 use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{
-    NccDesign, absolute_risk, baseline, fit_weighted, inclusion_probabilities, weights,
-};
+use epistat_survival::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities, weights};
 
 fn design<'a>(
     exit: &'a [f64],
@@ -234,7 +232,7 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
             .unwrap();
         let opts = CoxOptions::default();
         let ones = vec![1.0; n];
-        let full = fit_weighted(&full_data, all_x.as_ref(), &ones, &opts).unwrap();
+        let full = epistat_survival::ncc::fit(&full_data, all_x.as_ref(), &ones, &opts).unwrap();
         let full_base = baseline(&full, &full_data, all_x.as_ref(), &ones, &opts).unwrap();
         let full_risk = absolute_risk(&full_base, full.coefficients(), profile.as_ref(), &at)
             .unwrap()[0][0]
@@ -250,7 +248,7 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
         let w: Vec<f64> = rows.iter().map(|&i| w_all[i]).collect();
         let x = Mat::from_fn(rows.len(), 2, |i, j| all_x[(rows[i], j)]);
         let data = SurvData::builder(&stop, &st).start(&start).build().unwrap();
-        let model = fit_weighted(&data, x.as_ref(), &w, &opts).unwrap();
+        let model = epistat_survival::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
         let base = baseline(&model, &data, x.as_ref(), &w, &opts).unwrap();
         let risk = absolute_risk(&base, model.coefficients(), profile.as_ref(), &at).unwrap()[0][0]
             .unwrap();
@@ -272,7 +270,7 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
             }
         }
         let cx = Mat::from_fn(set_rows.len(), 2, |i, j| all_x[(set_rows[i], j)]);
-        let cl = clogit(
+        let cl = epistat_survival::clogit::fit(
             &MatchedSets::new(&set_case, &set_id),
             cx.as_ref(),
             &ClogitOptions::default(),

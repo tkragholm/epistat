@@ -65,7 +65,7 @@
 //!
 //! # The pieces
 //!
-//! [`build_pieces`] cuts the observation period `[start_i, end_i)` of each
+//! [`build`] cuts the observation period `[start_i, end_i)` of each
 //! person at the age cut points, at the boundaries of every risk window of
 //! every exposure date of every exposure series, and at the calendar cuts and
 //! season starts, and counts the events in each piece. Time is continuous and
@@ -1302,7 +1302,7 @@ fn cut_person(spec: &PieceSpec<'_>, i: usize, out: &mut Pieces) -> Result<()> {
 /// person's observation period, the age or calendar cut points are not
 /// strictly increasing, a window is empty, two windows of one series overlap,
 /// or a season start is not a day of every year or out of calendar order.
-pub fn build_pieces(spec: &PieceSpec<'_>) -> Result<Pieces> {
+pub fn build(spec: &PieceSpec<'_>) -> Result<Pieces> {
     let n = check_spec(spec)?;
     let blocks = ordered_reduce(
         n,
@@ -1342,6 +1342,13 @@ pub fn build_pieces(spec: &PieceSpec<'_>) -> Result<Pieces> {
     Ok(blocks.0)
 }
 
+/// The 0.3 name of [`build`].
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use sccs::build; removed in 0.5.0")]
+pub fn build_pieces(spec: &PieceSpec<'_>) -> Result<Pieces> {
+    build(spec)
+}
+
 fn empty(spec: &PieceSpec<'_>) -> Pieces {
     let (n_seasons, n_periods) = spec.calendar.map_or((1, 1), |cal| {
         (cal.season_starts.len().max(1), cal.cuts.len() + 1)
@@ -1361,10 +1368,6 @@ fn empty(spec: &PieceSpec<'_>) -> Pieces {
         n_calendar_periods: n_periods,
     }
 }
-
-/// The pieces of follow-up under the name of the method, as the crate's entry points are
-/// named; [`build_pieces`] is the same function.
-pub use self::build_pieces as build;
 
 #[cfg(test)]
 mod tests {
@@ -1412,7 +1415,7 @@ mod tests {
             age_cuts: &[50.0],
             calendar: None,
         };
-        let pieces = build_pieces(&spec).unwrap();
+        let pieces = build(&spec).unwrap();
         assert_eq!(pieces.start, vec![0.0, 20.0, 30.0, 50.0]);
         assert_eq!(pieces.end, vec![20.0, 30.0, 50.0, 100.0]);
         assert_eq!(pieces.events, vec![1.0, 0.0, 1.0, 0.0]);
@@ -1444,7 +1447,7 @@ mod tests {
             }),
             ..PieceSpec::default()
         };
-        let p = build_pieces(&spec).unwrap();
+        let p = build(&spec).unwrap();
         let year = new_year - birth;
         assert_eq!(p.start, vec![10.0, march, september, year, march_next]);
         assert_eq!(p.end, vec![march, september, year, march_next, 500.0]);

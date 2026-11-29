@@ -49,7 +49,7 @@ use std::collections::HashMap;
 
 use epistat_survival::Level;
 use epistat_survival::SurvData;
-use epistat_survival::rmst::{GroupRmst, RmstContrast, RmstOptions, Tau, rmst2};
+use epistat_survival::rmst::{GroupRmst, RmstContrast, RmstOptions, Tau};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -200,7 +200,7 @@ fn rmst2_agrees_with_survrm2() {
             let tau = fit.tau_given.map_or(Tau::Largest, Tau::Fixed);
             let mut opts = RmstOptions::new(tau);
             opts.level = Level::confidence(1.0 - fit.alpha).unwrap();
-            let got = rmst2(&data, &arm, &opts);
+            let got = epistat_survival::rmst::estimate(&data, &arm, &opts);
             if fit.error {
                 assert!(got.is_err(), "{label}: R refuses the horizon");
                 refused += 1;

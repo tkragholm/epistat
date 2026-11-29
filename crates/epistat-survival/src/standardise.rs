@@ -6,8 +6,8 @@
 //! # The estimate
 //!
 //! An outcome model is fitted to the population: one Cox model
-//! ([`standardise_cox`]) or cause-specific Cox models
-//! ([`standardise_cause_specific`]). For each level `a` of the exposure the
+//! ([`cox`](fn@cox)) or cause-specific Cox models
+//! ([`cause_specific`]). For each level `a` of the exposure the
 //! caller gives the covariates of every person with the exposure set to `a`
 //! ([`ExposureLevel`]). The model gives each person a risk of the event by time `t`,
 //! `F(t | x_i(a))`, and the standardised risk is the mean over the persons,
@@ -64,7 +64,7 @@
 //!
 //! The influence functions of the outcome models are those of
 //! [`absrisk`](crate::absrisk), with case weights, entry times and, for
-//! [`standardise_cox`], an offset, with the score residuals of the Breslow
+//! [`cox`](fn@cox), an offset, with the score residuals of the Breslow
 //! likelihood and the baseline form of the fit, so that the standard errors
 //! differ from riskRegression's with tied event times in the way described
 //! there. The case weight of a person enters the influence function as the
@@ -169,7 +169,7 @@ impl<'a> ExposureLevel<'a> {
 #[deprecated(since = "0.4.0", note = "renamed `ExposureLevel`; removed in 0.5.0")]
 pub type Level<'a> = ExposureLevel<'a>;
 
-/// The options of [`standardise_cox`] and [`standardise_cause_specific`].
+/// The options of [`cox`](fn@cox) and [`cause_specific`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StandardiseOptions {
     /// Whether to give standard errors and limits. It is an error for a
@@ -430,7 +430,7 @@ fn inference(estimate: &[Option<f64>], se: &[Option<f64>], null: f64, z: f64) ->
 /// `None`, a risk score that is not finite, no
 /// row of positive weight, and with `se` for a covariance that is not
 /// defined.
-pub fn standardise_cox<'a>(
+pub fn cox<'a>(
     data: &SurvData<'a>,
     design: MatRef<'a, f64>,
     fit: &'a CoxModelFit,
@@ -450,6 +450,21 @@ pub fn standardise_cox<'a>(
     run(&models, None, levels, times, opts)
 }
 
+/// The 0.3 name of [`cox`](fn@cox).
+#[doc(hidden)]
+#[deprecated(since = "0.4.0", note = "use standardise::cox; removed in 0.5.0")]
+pub fn standardise_cox<'a>(
+    data: &SurvData<'a>,
+    design: MatRef<'a, f64>,
+    fit: &'a CoxModelFit,
+    options: &CoxOptions,
+    levels: &[ExposureLevel<'_>],
+    times: &[f64],
+    opts: &StandardiseOptions,
+) -> Result<Standardised> {
+    cox(data, design, fit, options, levels, times, opts)
+}
+
 /// The standardised absolute risk of `cause` from cause-specific Cox models,
 /// the average over the persons of the risk of
 /// [`CauseSpecificCox::predict`](crate::absrisk::CauseSpecificCox::predict).
@@ -461,14 +476,14 @@ pub fn standardise_cox<'a>(
 ///
 /// # Errors
 ///
-/// An input error as for [`standardise_cox`], for designs and fits that do
+/// An input error as for [`cox`](fn@cox), for designs and fits that do
 /// not match the event codes of the data, and for a cause outside the codes or,
 /// with `SurvType::Survival`, not the cause of the fit.
 #[expect(
     clippy::too_many_arguments,
     reason = "the models, the levels and the options of one estimate"
 )]
-pub fn standardise_cause_specific<'a>(
+pub fn cause_specific<'a>(
     data: &SurvData<'a>,
     designs: &[MatRef<'a, f64>],
     fits: &'a [CoxModelFit],
@@ -562,6 +577,25 @@ pub fn standardise_cause_specific<'a>(
             run(&models, Some((0, &[1])), levels, times, opts)
         }
     }
+}
+
+/// The 0.3 name of [`cause_specific`].
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use standardise::cause_specific; removed in 0.5.0"
+)]
+pub fn standardise_cause_specific<'a>(
+    data: &SurvData<'a>,
+    designs: &[MatRef<'a, f64>],
+    fits: &'a [CoxModelFit],
+    cause: u32,
+    csc: &CscOptions,
+    levels: &[ExposureLevel<'_>],
+    times: &[f64],
+    opts: &StandardiseOptions,
+) -> Result<Standardised> {
+    cause_specific(data, designs, fits, cause, csc, levels, times, opts)
 }
 
 /// Check that each fit is the Cox fit of its model: of its design, on the
@@ -852,11 +886,3 @@ pub(crate) fn ordered_reduce<T: Send>(
 ) -> Result<T> {
     par::try_ordered_reduce(n, BLOCK, WAVE, make, merge)
 }
-
-/// The standardised risks of a Cox model under the name of the method, as the crate's entry points are
-/// named; [`standardise_cox`] is the same function.
-pub use self::standardise_cox as cox;
-
-/// The standardised absolute risk of cause-specific Cox models under the name of the method, as the crate's entry points are
-/// named; [`standardise_cause_specific`] is the same function.
-pub use self::standardise_cause_specific as cause_specific;

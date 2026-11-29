@@ -1,6 +1,6 @@
 //! Windows for the case-crossover and case-time-control designs: the hazard
 //! window before each event, its referent windows, and the exposure in each.
-//! The analysis of the windows is [`clogit`](crate::clogit::clogit).
+//! The analysis of the windows is [`clogit`](crate::clogit::fit).
 //!
 //! # Design
 //!

@@ -7,8 +7,8 @@
 //! `F_0(t)` the risk had the exposure been removed, so `AF(t)` is the
 //! proportion of the events by `t` that the exposure causes under the model
 //! \[1, 2\]. Both are standardised risks of
-//! [`standardise_cox`](super::standardise_cox) or
-//! [`standardise_cause_specific`](super::standardise_cause_specific): the level
+//! [`cox`](super::cox()) or
+//! [`cause_specific`](super::cause_specific()): the level
 //! `observed` has the covariates as they are and the level `unexposed` has the
 //! exposure column, and every column that depends on it, set to the unexposed
 //! value in every row. The caller makes that level, by
@@ -20,7 +20,7 @@
 //! fraction is not the effect of the exposure.
 //!
 //! With competing risks the standardised risk of a cause by
-//! [`standardise_cause_specific`](super::standardise_cause_specific) gives the
+//! [`cause_specific`](super::cause_specific()) gives the
 //! fraction of the events of that cause, and the risk of the Cox model for the
 //! cause as if the other events did not occur gives the fraction in the world
 //! without them; the two answer different questions.

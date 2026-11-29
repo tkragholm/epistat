@@ -43,7 +43,7 @@
 use std::collections::HashMap;
 
 use epistat_survival::SurvData;
-use epistat_survival::pseudo::{PseudoMethod, PseudoOptions, Target, pseudo};
+use epistat_survival::pseudo::{PseudoMethod, PseudoOptions, Target};
 use epistat_survival::survfit::{ConfType, SurvfitOptions, estimate};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -271,7 +271,8 @@ fn pseudo_agrees_with_r() {
             "{} {} {} {}",
             case.name, case.kind, case.target, case.method
         );
-        let got = pseudo(&data, &case.times, &opts).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let got = epistat_survival::pseudo::estimate(&data, &case.times, &opts)
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
         compared += 1;
         let k = case.times.len();
 
@@ -453,7 +454,7 @@ fn jackknife_agrees_with_the_pseudo_package() {
     ] {
         let mut opts = PseudoOptions::new(target);
         opts.method = PseudoMethod::Jackknife;
-        let got = pseudo(data, &pkg.times, &opts).unwrap();
+        let got = epistat_survival::pseudo::estimate(data, &pkg.times, &opts).unwrap();
         assert_eq!(got.values.len(), n * k);
         for (i, (&mine, &theirs)) in got.values.iter().zip(want).enumerate() {
             let scale = if area { pkg.times[i % k] } else { 1.0 };

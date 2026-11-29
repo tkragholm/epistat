@@ -98,7 +98,7 @@ use epistat_linalg::Mat;
 use super::prepare::{check_times, sort_rows};
 use crate::error::{Error, Result};
 use crate::pseudo::regression::{self, PseudoRegressionOptions};
-use crate::pseudo::{PseudoMethod, PseudoOptions, Target, pseudo};
+use crate::pseudo::{PseudoMethod, PseudoOptions, Target};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
@@ -200,7 +200,7 @@ fn pseudo_risk(
         timefix,
         ..PseudoOptions::new(Target::CumulativeIncidence { cause })
     };
-    let made = pseudo(data, &[time], &options)?;
+    let made = crate::pseudo::estimate(data, &[time], &options)?;
     // Without a cluster or id column the subjects are the used rows, ascending.
     if made.subject.windows(2).any(|w| w[1] <= w[0]) {
         return Err(Error::internal("pseudo-value subjects are not rows"));

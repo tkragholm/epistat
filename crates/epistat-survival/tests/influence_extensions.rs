@@ -41,7 +41,6 @@ use epistat_survival::absrisk::{CauseSpecificCox, CscOptions, NewRows, RiskOptio
 use epistat_survival::cox::{self, CoxModelFit, CoxOptions, Ties};
 use epistat_survival::standardise::{
     Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions, Standardised,
-    standardise_cause_specific, standardise_cox,
 };
 
 struct Sim {
@@ -261,7 +260,7 @@ fn cox_run(s: &Sim, w: &[f64], cfg: Cfg, times: &[f64], std_err: bool) -> Standa
     let data = data_of(s, w, cfg, 1);
     let options = precise(None);
     let fit = cox::fit(&data, s.design.as_ref(), &options).unwrap();
-    standardise_cox(
+    epistat_survival::standardise::cox(
         &data,
         s.design.as_ref(),
         &fit,
@@ -320,7 +319,7 @@ fn csc_run(
     let level = |set: &'static [(usize, f64)]| ExposureLevel {
         designs: vec![Counterfactual::Columns(set), Counterfactual::Columns(set)],
     };
-    standardise_cause_specific(
+    epistat_survival::standardise::cause_specific(
         &data,
         &designs,
         &fits,
@@ -630,7 +629,7 @@ fn survival_type_run(
     let level = |set: &'static [(usize, f64)]| ExposureLevel {
         designs: vec![Counterfactual::Columns(set), Counterfactual::Columns(set)],
     };
-    standardise_cause_specific(
+    epistat_survival::standardise::cause_specific(
         &data,
         &designs,
         &fits,
