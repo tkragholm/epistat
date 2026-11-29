@@ -359,10 +359,10 @@ pub struct Rule {
     pub variable: usize,
     /// How it is set.
     pub action: Action,
-    /// The periods at which the rule applies, every period when `None`; at the
-    /// others the variable keeps its natural value. Periods after the last one
-    /// simulated have no effect.
-    pub periods: Option<Vec<usize>>,
+    /// The periods at which the rule applies, from 0, every period when
+    /// `None`; at the others the variable keeps its natural value. Periods
+    /// after the last one simulated have no effect.
+    pub periods: Option<Vec<u32>>,
 }
 
 /// A strategy: rules for one or more variables.

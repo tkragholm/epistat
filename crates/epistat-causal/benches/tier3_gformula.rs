@@ -120,7 +120,7 @@ fn interventions(method: &str) -> Vec<Intervention> {
                 rules: vec![Rule {
                     variable: 2,
                     action: Action::Dynamic(Box::new(|h: &History<'_>, _| {
-                        f64::from(u8::from(h.current(1) > 0.5))
+                        f64::from(u8::from(h.current(1).is_some_and(|v| v > 0.5)))
                     })),
                     periods: None,
                 }],
@@ -128,7 +128,9 @@ fn interventions(method: &str) -> Vec<Intervention> {
             Intervention {
                 rules: vec![Rule {
                     variable: 2,
-                    action: Action::Dynamic(Box::new(|h: &History<'_>, _| h.current(0))),
+                    action: Action::Dynamic(Box::new(|h: &History<'_>, _| {
+                        h.current(0).expect("variable 0 is simulated first")
+                    })),
                     periods: None,
                 }],
             },

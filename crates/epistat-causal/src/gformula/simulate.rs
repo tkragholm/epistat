@@ -350,7 +350,9 @@ fn simulate_person(
             visible: w,
             baseline_lags: prepared.baseline_lags,
         };
-        let (py, pd) = match outcome {
+        // The outcome's probabilities and the value of the period, `None` at a
+        // period before the end of an outcome measured only there.
+        let (py, pd, value) = match outcome {
             Outcome::Survival {
                 terms, competing, ..
             } => {
@@ -362,16 +364,15 @@ fn simulate_person(
                 risk += py * (1.0 - pd) * survival;
                 survival *= (1.0 - py) * (1.0 - pd);
                 out[k] = risk;
-                (py, pd)
+                (Some(py), Some(pd), Some(risk))
             }
             Outcome::BinaryEnd { terms, .. } | Outcome::ContinuousEnd { terms, .. } => {
                 if k + 1 == periods {
                     out[0] = fitted.outcome.mean(terms, &h);
                     risk = out[0];
-                    (out[0], f64::NAN)
+                    (Some(out[0]), None, Some(risk))
                 } else {
-                    risk = f64::NAN;
-                    (f64::NAN, f64::NAN)
+                    (None, None, None)
                 }
             }
         };
@@ -382,10 +383,9 @@ fn simulate_person(
             for (v, column) in c.values.iter_mut().enumerate() {
                 column.push(values[k * w + v]);
             }
-            let defined = |x: f64| (!x.is_nan()).then_some(x);
-            c.outcome_probability.push(defined(py));
-            c.competing_probability.push(defined(pd));
-            c.value.push(defined(risk));
+            c.outcome_probability.push(py);
+            c.competing_probability.push(pd);
+            c.value.push(value);
         }
     }
     Ok(intervened)

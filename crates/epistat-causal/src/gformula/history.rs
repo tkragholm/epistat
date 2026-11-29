@@ -20,20 +20,20 @@ pub enum Term {
     /// The period `k` as a number.
     Period,
     /// 1 at period `j`, 0 at other periods, for time as a categorical variable.
-    PeriodIs(usize),
+    PeriodIs(u32),
     /// A baseline variable.
     Baseline(usize),
     /// A time-varying variable at period `k`.
     Current(usize),
     /// A time-varying variable at period `k - lag`, `lag >= 1` (gfoRmula's
     /// `lag<lag>_<name>`).
-    Lag(usize, usize),
+    Lag(usize, u32),
     /// The mean of a time-varying variable over periods `0..=k` (gfoRmula's
     /// `cumavg_<name>`).
     CumulativeAverage(usize),
     /// The mean over periods `0..=k - lag`, `lag >= 1` (gfoRmula's
     /// `lag_cumavg<lag>_<name>`).
-    LaggedCumulativeAverage(usize, usize),
+    LaggedCumulativeAverage(usize, u32),
     /// The product of two terms, for interactions and powers.
     Product(Box<Term>, Box<Term>),
     /// 1 when the term equals the value and 0 otherwise: the indicator of a
@@ -55,16 +55,20 @@ impl Term {
         Self::Is(Box::new(term), value)
     }
 
+    /// The term's value on `h`. The checks of [`check_terms`] let a model's
+    /// terms read only values that are visible, so a value that is not reads
+    /// as NaN only for a term that was not checked.
     pub(crate) fn eval(&self, h: &History<'_>) -> f64 {
+        let known = |value: Option<f64>| value.unwrap_or(f64::NAN);
         match self {
             Self::Intercept => 1.0,
             Self::Period => h.period as f64,
-            Self::PeriodIs(j) => f64::from(u8::from(h.period == *j)),
+            Self::PeriodIs(j) => f64::from(u8::from(h.period == *j as usize)),
             Self::Baseline(b) => h.baseline(*b),
-            Self::Current(v) => h.current(*v),
-            Self::Lag(v, lag) => h.lag(*v, *lag),
-            Self::CumulativeAverage(v) => h.cumulative_average(*v),
-            Self::LaggedCumulativeAverage(v, lag) => h.lagged_cumulative_average(*v, *lag),
+            Self::Current(v) => known(h.current(*v)),
+            Self::Lag(v, lag) => known(h.lag(*v, *lag)),
+            Self::CumulativeAverage(v) => known(h.cumulative_average(*v)),
+            Self::LaggedCumulativeAverage(v, lag) => known(h.lagged_cumulative_average(*v, *lag)),
             Self::Product(a, b) => a.eval(h) * b.eval(h),
             Self::Is(a, value) => f64::from(u8::from(equals(a.eval(h), *value))),
         }
@@ -156,7 +160,7 @@ pub(crate) fn check_terms(
 /// simulated.
 ///
 /// At the current period only the variables before the one being simulated
-/// are visible; reading another gives NaN. A restriction or a dynamic
+/// are visible; reading another, or a later period, gives `None`. A restriction or a dynamic
 /// intervention of variable `v` therefore sees the current values of variables
 /// `0..v` and every earlier period. The same view is used to fit the models to
 /// the observed data and to simulate, so a condition reads the same values in
@@ -175,10 +179,15 @@ pub struct History<'a> {
 }
 
 impl History<'_> {
-    /// The current period.
+    /// The current period, from 0.
+    ///
+    /// # Panics
+    ///
+    /// Never for a history of the g-formula, whose data are refused with
+    /// more than `u32::MAX` periods.
     #[must_use]
-    pub fn period(&self) -> usize {
-        self.period
+    pub fn period(&self) -> u32 {
+        u32::try_from(self.period).expect("the data's check keeps the periods within u32")
     }
 
     /// Baseline variable `b`.
@@ -191,60 +200,59 @@ impl History<'_> {
         self.baseline[b]
     }
 
-    /// Time-varying variable `v` at period `period`, NaN for a later period
+    /// Time-varying variable `v` at period `period`, `None` for a later period
     /// or for a variable not yet simulated at the current one.
     ///
     /// # Panics
     ///
     /// If `v` is not a time-varying variable.
     #[must_use]
-    pub fn value(&self, v: usize, period: usize) -> f64 {
+    pub fn value(&self, v: usize, period: u32) -> Option<f64> {
+        self.at(v, period as usize)
+    }
+
+    fn at(&self, v: usize, period: usize) -> Option<f64> {
         assert!(v < self.width, "time-varying variable {v} does not exist");
-        if period > self.period || (period == self.period && v >= self.visible) {
-            f64::NAN
-        } else {
-            self.values[period * self.width + v]
-        }
+        let hidden = period > self.period || (period == self.period && v >= self.visible);
+        (!hidden).then(|| self.values[period * self.width + v])
     }
 
     /// Time-varying variable `v` at the current period, as [`History::value`].
     #[must_use]
-    pub fn current(&self, v: usize) -> f64 {
-        self.value(v, self.period)
+    pub fn current(&self, v: usize) -> Option<f64> {
+        self.at(v, self.period)
     }
 
     /// Time-varying variable `v` at period `k - lag`, or before period 0 the
     /// convention of [`Term`].
     #[must_use]
-    pub fn lag(&self, v: usize, lag: usize) -> f64 {
-        match self.period.checked_sub(lag) {
-            Some(k) => self.value(v, k),
-            None if self.baseline_lags => self.value(v, 0),
-            None => 0.0,
+    pub fn lag(&self, v: usize, lag: u32) -> Option<f64> {
+        match self.period.checked_sub(lag as usize) {
+            Some(k) => self.at(v, k),
+            None if self.baseline_lags => self.at(v, 0),
+            None => Some(0.0),
         }
     }
 
     /// The mean of time-varying variable `v` over periods `0..=k`.
     #[must_use]
-    pub fn cumulative_average(&self, v: usize) -> f64 {
+    pub fn cumulative_average(&self, v: usize) -> Option<f64> {
         self.average_through(v, self.period)
     }
 
     /// The mean of time-varying variable `v` over periods `0..=k - lag`, or
     /// before period 0 the convention of [`Term`].
     #[must_use]
-    pub fn lagged_cumulative_average(&self, v: usize, lag: usize) -> f64 {
-        match self.period.checked_sub(lag) {
+    pub fn lagged_cumulative_average(&self, v: usize, lag: u32) -> Option<f64> {
+        match self.period.checked_sub(lag as usize) {
             Some(k) => self.average_through(v, k),
-            None if self.baseline_lags => self.value(v, 0),
-            None => 0.0,
+            None if self.baseline_lags => self.at(v, 0),
+            None => Some(0.0),
         }
     }
 
-    fn average_through(&self, v: usize, k: usize) -> f64 {
-        if self.value(v, k).is_nan() {
-            return f64::NAN;
-        }
-        self.sums[k * self.width + v] / (k + 1) as f64
+    fn average_through(&self, v: usize, k: usize) -> Option<f64> {
+        self.at(v, k)?;
+        Some(self.sums[k * self.width + v] / (k + 1) as f64)
     }
 }
