@@ -4,6 +4,7 @@ use epistat_linalg::{
     Accum, Mat, MatMut, MatRef, Par, Regularisation, cholesky_factor, matmul, solve,
 };
 use epistat_stats::dist::normal;
+use epistat_stats::sum::{compensated, lanes};
 
 use crate::util::usize_to_f64;
 
@@ -248,13 +249,7 @@ pub(super) fn solve_square_linear_system(
     let residual = matrix
         .iter()
         .zip(rhs.iter())
-        .map(|(row, rhs_value)| {
-            row.iter()
-                .zip(out.iter())
-                .map(|(coeff, value)| coeff * value)
-                .sum::<f64>()
-                - rhs_value
-        })
+        .map(|(row, rhs_value)| lanes::dot(row, &out) - rhs_value)
         .map(f64::abs)
         .fold(0.0, f64::max);
     let scale = rhs
@@ -292,12 +287,7 @@ pub(super) fn solve_square_linear_system_transposed(
         solve::lu_partial(dense_transposed.as_ref(), rhs_mat.as_ref()).map_err(shape_error)?;
     let out: Vec<f64> = (0..rows).map(|row| solution[(row, 0)]).collect();
     let residual = (0..rows)
-        .map(|row| {
-            (0..cols)
-                .map(|col| matrix[col][row] * out[col])
-                .sum::<f64>()
-                - rhs[row]
-        })
+        .map(|row| compensated((0..cols).map(|col| matrix[col][row] * out[col])) - rhs[row])
         .map(f64::abs)
         .fold(0.0, f64::max);
     let scale = rhs
@@ -334,12 +324,12 @@ pub(super) fn invert_square_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>,
             let out_ref = &out;
             (0..cols).map(move |col| {
                 let expected = if row == col { 1.0 } else { 0.0 };
-                matrix[row]
-                    .iter()
-                    .zip(out_ref.iter())
-                    .map(|(left, inverse_row)| left * inverse_row[col])
-                    .sum::<f64>()
-                    - expected
+                compensated(
+                    matrix[row]
+                        .iter()
+                        .zip(out_ref.iter())
+                        .map(|(left, inverse_row)| left * inverse_row[col]),
+                ) - expected
             })
         })
         .map(f64::abs)
@@ -372,9 +362,7 @@ pub(super) fn try_invert_square_matrix_row_major_into(
     let mut residual = 0.0_f64;
     for row in 0..n {
         for col in 0..n {
-            let dot = (0..n)
-                .map(|k| matrix[row * n + k] * out[k * n + col])
-                .sum::<f64>();
+            let dot = compensated((0..n).map(|k| matrix[row * n + k] * out[k * n + col]));
             let target = if row == col { 1.0 } else { 0.0 };
             residual = residual.max((dot - target).abs());
         }
@@ -488,7 +476,7 @@ pub(super) fn sandwich_covariance(a: &[Vec<f64>], sigma: &[Vec<f64>]) -> Vec<Vec
 }
 
 pub(super) fn dot(left: &[f64], right: &[f64]) -> f64 {
-    left.iter().zip(right).map(|(l, r)| l * r).sum()
+    lanes::dot(left, right)
 }
 
 pub(super) fn bilinear_form_into(
@@ -516,11 +504,7 @@ pub(super) fn bilinear_form_into(
     tmp.clear();
     tmp.resize(cols, 0.0);
     for col in 0..cols {
-        tmp[col] = left
-            .iter()
-            .enumerate()
-            .map(|(row, l)| l * matrix[row][col])
-            .sum::<f64>();
+        tmp[col] = compensated(left.iter().zip(matrix).map(|(l, row)| l * row[col]));
     }
     dot(tmp, right)
 }

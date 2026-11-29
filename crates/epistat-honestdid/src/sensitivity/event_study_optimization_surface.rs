@@ -1,6 +1,7 @@
 use crate::sensitivity::EngineError;
 use epistat_optim::nelder_mead::NelderMead;
 use epistat_rng::Stream;
+use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 use std::collections::HashSet;
 
@@ -21,23 +22,16 @@ struct OptimizationSurfaceDirections {
 }
 
 fn projected_variance(direction: &[f64], sigma_post: &[Vec<f64>]) -> f64 {
-    sigma_post
+    let rows: Vec<f64> = sigma_post
         .iter()
-        .enumerate()
-        .map(|(row_idx, row)| {
-            direction[row_idx]
-                * row
-                    .iter()
-                    .enumerate()
-                    .map(|(col_idx, value)| value * direction[col_idx])
-                    .sum::<f64>()
-        })
-        .sum::<f64>()
-        .max(0.0)
+        .zip(direction)
+        .map(|(row, weight)| weight * lanes::dot(row, direction))
+        .collect();
+    lanes::sum(&rows).max(0.0)
 }
 
 fn canonicalize_unit_direction(direction: &[f64]) -> Option<Vec<f64>> {
-    let norm2 = direction.iter().map(|value| value * value).sum::<f64>();
+    let norm2 = lanes::sum_squares(direction);
     if !norm2.is_finite() || norm2 <= 1e-14 {
         return None;
     }

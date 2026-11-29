@@ -8,6 +8,7 @@
 use crate::sensitivity::EngineError;
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::SupportedConeT;
+use epistat_stats::sum::lanes;
 
 use super::super::conic;
 use super::super::linear_algebra::{
@@ -132,14 +133,7 @@ pub(in crate::sensitivity) fn row_nonbinding_coeff_row_major_into(
     for (out_idx, out_value) in out.iter_mut().enumerate().take(dim) {
         let row_start = out_idx * dim;
         let inv_row = &inv_m_flat[row_start..row_start + dim];
-        *out_value = sd.mul_add(
-            inv_row[0],
-            x_row
-                .iter()
-                .enumerate()
-                .map(|(idx, value)| value * inv_row[idx + 1])
-                .sum::<f64>(),
-        );
+        *out_value = sd.mul_add(inv_row[0], lanes::dot(x_row, &inv_row[1..=x_row.len()]));
     }
 }
 

@@ -79,8 +79,11 @@
 //!    multi-normal distribution. J R Stat Soc B 1961;23(1):223-9.
 
 use epistat_core::{InputError, Level};
+use epistat_linalg::cholesky::{self, Pivot};
+use epistat_linalg::small;
 use epistat_rng::Stream;
 use epistat_stats::dist::normal;
+use epistat_stats::sum::lanes;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -258,27 +261,26 @@ pub fn analyse_pretest(
     let moments = conditional_mean(delta_pre, &cov_pre, z, config)?;
 
     // Post block: regression on the pre block.
-    let chol = cholesky(&cov_pre).ok_or(Error::NotPositiveDefinite {
-        what: "pre-period block",
-    })?;
+    let flat_pre: Vec<f64> = cov_pre.iter().flatten().copied().collect();
+    let chol = cholesky::cholesky_lower(&flat_pre, p, Pivot::Strict).ok_or(
+        Error::NotPositiveDefinite {
+            what: "pre-period block",
+        },
+    )?;
     let shift: Vec<f64> = moments
         .iter()
         .zip(delta_pre)
         .map(|(m, d)| m.value - d)
         .collect();
     let shift_error: Vec<f64> = moments.iter().map(|m| m.error).collect();
-    let weights = chol_solve(&chol, &shift);
-    let abs_weights_err = chol_solve_abs_error(&cov_pre, &chol, &shift_error);
+    let weights = chol_solve(&chol, p, &shift)?;
+    let abs_weights_err = chol_solve_abs_error(&chol, p, &shift_error)?;
     let mut mean_post = Vec::new();
     let mut bias = Vec::new();
     for r in p..k {
         let cross = &input.covariance[r][..p];
-        let adj: f64 = cross.iter().zip(&weights).map(|(c, w)| c * w).sum();
-        let err: f64 = cross
-            .iter()
-            .zip(&abs_weights_err)
-            .map(|(c, e)| c.abs() * e)
-            .sum();
+        let adj = lanes::dot(cross, &weights);
+        let err = lanes::sum_map2(cross, &abs_weights_err, |c, e| c.abs() * e);
         mean_post.push(Evaluated {
             value: delta[r] + adj,
             error: err,
@@ -291,8 +293,8 @@ pub fn analyse_pretest(
 
     let x = &input.betahat[..p];
     let r_alt: Vec<f64> = x.iter().zip(delta_pre).map(|(a, b)| a - b).collect();
-    let q_alt = quad_form(&chol, &r_alt);
-    let q_null = quad_form(&chol, x);
+    let q_alt = quad_form(&chol, p, &r_alt)?;
+    let q_null = quad_form(&chol, p, x)?;
     let likelihood_ratio = (-0.5 * (q_alt - q_null)).exp();
 
     let bf_value = pass.value / pass0.value;
@@ -478,78 +480,39 @@ pub(super) fn validate_config(config: &PretrendConfig) -> Result<(), Error> {
 
 // ---------------------------------------------------------------- linear algebra
 
-fn cholesky(a: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
-    let n = a.len();
-    let mut l = vec![vec![0.0; n]; n];
-    for i in 0..n {
-        for j in 0..=i {
-            let mut s = a[i][j];
-            for m in 0..j {
-                s -= l[i][m] * l[j][m];
-            }
-            if i == j {
-                if s <= 0.0 || s.is_nan() {
-                    return None;
-                }
-                l[i][i] = s.sqrt();
-            } else {
-                l[i][j] = s / l[j][j];
-            }
-        }
+/// The error of a factor and a vector whose sides differ, which the callers
+/// rule out.
+const fn side_error(_: epistat_linalg::Error) -> Error {
+    Error::Internal {
+        what: "a Cholesky factor and a vector of different sides",
     }
-    Some(l)
 }
 
-fn chol_solve(l: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
-    let n = l.len();
-    let mut y = vec![0.0; n];
-    for i in 0..n {
-        let mut s = b[i];
-        for m in 0..i {
-            s -= l[i][m] * y[m];
-        }
-        y[i] = s / l[i][i];
-    }
-    let mut x = vec![0.0; n];
-    for i in (0..n).rev() {
-        let mut s = y[i];
-        for m in i + 1..n {
-            s -= l[m][i] * x[m];
-        }
-        x[i] = s / l[i][i];
-    }
-    x
+/// `S^{-1} b` for the row-major Cholesky factor `l` of side `n`.
+fn chol_solve(l: &[f64], n: usize, b: &[f64]) -> Result<Vec<f64>, Error> {
+    let mut x = b.to_vec();
+    small::cholesky_solve(l, n, &mut x).map_err(side_error)?;
+    Ok(x)
 }
 
 /// Bound on the error of `S^{-1} e` given componentwise errors `e`, by the
 /// absolute values of the inverse's columns.
-fn chol_solve_abs_error(cov: &[Vec<f64>], l: &[Vec<f64>], err: &[f64]) -> Vec<f64> {
-    let n = cov.len();
+fn chol_solve_abs_error(l: &[f64], n: usize, err: &[f64]) -> Result<Vec<f64>, Error> {
     let mut out = vec![0.0; n];
     for (j, e) in err.iter().enumerate() {
         let mut unit = vec![0.0; n];
         unit[j] = 1.0;
-        let col = chol_solve(l, &unit);
+        let col = chol_solve(l, n, &unit)?;
         for i in 0..n {
             out[i] += col[i].abs() * e;
         }
     }
-    out
+    Ok(out)
 }
 
-fn quad_form(l: &[Vec<f64>], r: &[f64]) -> f64 {
-    let n = l.len();
-    let mut y = vec![0.0; n];
-    let mut q = 0.0;
-    for i in 0..n {
-        let mut s = r[i];
-        for m in 0..i {
-            s -= l[i][m] * y[m];
-        }
-        y[i] = s / l[i][i];
-        q += y[i] * y[i];
-    }
-    q
+/// `r' S^{-1} r` for the row-major Cholesky factor `l` of side `n`.
+fn quad_form(l: &[f64], n: usize, r: &[f64]) -> Result<f64, Error> {
+    small::quadratic_form_inverse(l, n, r).map_err(side_error)
 }
 
 // ---------------------------------------------------------------- rectangle probabilities
@@ -834,8 +797,8 @@ fn genz(
             estimates.push(sum / np as f64);
         }
         let m = estimates.len() as f64;
-        let mean = estimates.iter().sum::<f64>() / m;
-        let var = estimates.iter().map(|e| (e - mean).powi(2)).sum::<f64>() / (m - 1.0);
+        let mean = lanes::sum(&estimates) / m;
+        let var = lanes::centred_squares(&estimates, mean) / (m - 1.0);
         result = Evaluated {
             value: mean,
             error: (var / m).sqrt(),
@@ -899,8 +862,8 @@ fn conditional_mean(
     }
     Ok((0..p)
         .map(|k| {
-            let tally: f64 = (0..p).map(|i| cov[k][i] * g[i]).sum();
-            let tally_err: f64 = (0..p).map(|i| cov[k][i].abs() * g_err[i]).sum();
+            let tally = lanes::dot(&cov[k][..p], &g[..p]);
+            let tally_err = lanes::sum_map2(&cov[k][..p], &g_err[..p], |c, e| c.abs() * e);
             let shift = tally / pass.value;
             let error = tally_err / pass.value + shift.abs() * pass.error / pass.value;
             Evaluated {

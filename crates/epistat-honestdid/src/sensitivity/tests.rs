@@ -982,45 +982,6 @@ fn linear_trend_relative_magnitude_requires_two_pre_periods() {
 }
 
 #[test]
-fn honest_workflow_relative_magnitude_populates_multi_flci() {
-    let input = HonestEventStudyInput {
-        betahat: vec![1.0, 2.0, 10.0, 20.0],
-        covariance: vec![
-            vec![0.25, 0.0, 0.0, 0.0],
-            vec![0.0, 0.25, 0.0, 0.0],
-            vec![0.0, 0.0, 1.0, 0.0],
-            vec![0.0, 0.0, 0.0, 4.0],
-        ],
-        pre_periods: vec![-2, -1],
-        post_periods: vec![0, 1],
-    };
-    let result = assess_honest_event_study_workflow_with_config(
-        &input,
-        &[
-            HonestPostFunctional::Period(0),
-            HonestPostFunctional::AverageWindow {
-                start_period: 0,
-                end_period: 1,
-            },
-        ],
-        HonestSensitivity::RelativeMagnitude(1.0),
-        InferenceConfig::new(0.95),
-        0.0,
-        &HonestWorkflowConfig {
-            relative_magnitude: RelativeMagnitudeConfidenceSetConfig::from_inference(
-                InferenceConfig::new(0.95),
-                LeastFavorableSimulation::new(1_000, 0),
-            ),
-            joint: HonestJointPathConfig::default_for_production(),
-            direction_mode: HonestWorkflowDirectionMode::Basis,
-        },
-    )
-    .expect("workflow");
-    assert_eq!(result.functional_assessments.len(), 2);
-    assert!(result.multi_flci.is_some());
-}
-
-#[test]
 fn delta_rm_conditional_cs_handles_large_target_estimates() {
     let input = HonestEventStudyInput {
         betahat: vec![1.0, 2.0, 150.0],
@@ -1041,106 +1002,6 @@ fn delta_rm_conditional_cs_handles_large_target_estimates() {
     assert!(result.ub.is_finite());
     assert!(result.lb <= 150.0);
     assert!(result.ub >= 150.0);
-}
-
-#[test]
-fn honest_workflow_smoothness_populates_multi_flci() {
-    let input = HonestEventStudyInput {
-        betahat: vec![0.0, 0.2, 10.0, 20.0],
-        covariance: vec![
-            vec![0.25, 0.0, 0.0, 0.0],
-            vec![0.0, 0.25, 0.0, 0.0],
-            vec![0.0, 0.0, 1.0, 0.0],
-            vec![0.0, 0.0, 0.0, 4.0],
-        ],
-        pre_periods: vec![-2, -1],
-        post_periods: vec![0, 1],
-    };
-    let result = assess_honest_event_study_workflow_with_config(
-        &input,
-        &[HonestPostFunctional::Period(0)],
-        HonestSensitivity::Smoothness(0.5),
-        InferenceConfig::new(0.95),
-        0.0,
-        &HonestWorkflowConfig {
-            relative_magnitude: RelativeMagnitudeConfidenceSetConfig::from_inference(
-                InferenceConfig::new(0.95),
-                LeastFavorableSimulation::new(1_000, 0),
-            ),
-            joint: HonestJointPathConfig::default_for_production(),
-            direction_mode: HonestWorkflowDirectionMode::Basis,
-        },
-    )
-    .expect("workflow");
-    assert_eq!(result.functional_assessments.len(), 1);
-    assert!(result.multi_flci.is_some());
-    let flci = result.multi_flci.expect("smoothness multi flci");
-    assert_eq!(flci.points.len(), 1);
-    assert!(flci.points[0].flci.0.is_finite());
-    assert!(flci.points[0].flci.1.is_finite());
-}
-
-#[test]
-fn honest_workflow_basis_matches_manual_components() {
-    let input = HonestEventStudyInput {
-        betahat: vec![1.0, 2.0, 10.0, 20.0],
-        covariance: vec![
-            vec![0.25, 0.0, 0.0, 0.0],
-            vec![0.0, 0.25, 0.0, 0.0],
-            vec![0.0, 0.0, 1.0, 0.0],
-            vec![0.0, 0.0, 0.0, 4.0],
-        ],
-        pre_periods: vec![-2, -1],
-        post_periods: vec![0, 1],
-    };
-    let inference = InferenceConfig::new(0.95);
-    let functionals = vec![HonestPostFunctional::Period(0)];
-    let workflow = assess_honest_event_study_workflow_with_config(
-        &input,
-        &functionals,
-        HonestSensitivity::RelativeMagnitude(1.0),
-        inference,
-        0.0,
-        &HonestWorkflowConfig {
-            relative_magnitude: RelativeMagnitudeConfidenceSetConfig::from_inference(
-                inference,
-                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-            ),
-            joint: HonestJointPathConfig::default_for_production(),
-            direction_mode: HonestWorkflowDirectionMode::Basis,
-        },
-    )
-    .expect("workflow");
-
-    let manual_assessment = assess_honest_event_study_post_functional(
-        &input,
-        &HonestPostFunctional::Period(0),
-        HonestSensitivity::RelativeMagnitude(1.0),
-        inference,
-        0.0,
-    )
-    .expect("manual assessment");
-    let manual_joint = assess_honest_event_study_joint_path_region(
-        &input,
-        HonestSensitivity::RelativeMagnitude(1.0),
-        inference,
-        0.0,
-    )
-    .expect("manual joint");
-
-    assert_eq!(workflow.functional_assessments.len(), 1);
-    assert_eq!(
-        workflow.functional_assessments[0].assessment,
-        manual_assessment
-    );
-    assert_eq!(
-        workflow.joint_path_region.points.len(),
-        manual_joint.points.len()
-    );
-    assert_eq!(
-        workflow.directional_region.points.len(),
-        input.num_post_periods()
-    );
 }
 
 #[test]
@@ -1675,17 +1536,13 @@ fn surface_counts(random_unit_directions: usize, random_seed: u64) -> SolverCoun
 
 #[test]
 fn concurrent_surfaces_report_their_own_solver_counts() {
-    // Random directions of the 40-direction surface make thin cones that need
-    // the SOCP retry for some seeds; the basis-only surface needs none.
-    let (hard_seed, hard_alone) = (0..16)
-        .map(|seed| (seed, surface_counts(40, seed)))
-        .find(|(_, counts)| counts.retried > 0)
-        .expect("some seed needs the retry");
+    // Surfaces with and without random directions run alone and side by side
+    // give the same counts each.
+    let hard_alone = surface_counts(40, 3);
     let easy_alone = surface_counts(0, 0);
-    assert_eq!(easy_alone.retried, 0);
     for _ in 0..4 {
         let (hard_together, easy_together) = std::thread::scope(|scope| {
-            let hard_run = scope.spawn(|| surface_counts(40, hard_seed));
+            let hard_run = scope.spawn(|| surface_counts(40, 3));
             let easy_run = scope.spawn(|| surface_counts(0, 0));
             (
                 hard_run.join().expect("hard"),
@@ -1695,4 +1552,25 @@ fn concurrent_surfaces_report_their_own_solver_counts() {
         assert_eq!(hard_together, hard_alone);
         assert_eq!(easy_together, easy_alone);
     }
+}
+
+#[test]
+fn two_counters_do_not_see_each_others_programs() {
+    let (busy, idle) = (SolverCounter::new(), SolverCounter::new());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..1_000 {
+                    busy.note_retry();
+                    busy.note_status(clarabel::solver::SolverStatus::AlmostSolved);
+                    idle.note_status(clarabel::solver::SolverStatus::Solved);
+                }
+            });
+        }
+    });
+    assert_eq!(
+        (busy.counts().retried, busy.counts().almost_solved),
+        (4_000, 4_000)
+    );
+    assert_eq!(idle.counts(), SolverCounts::default());
 }

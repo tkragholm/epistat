@@ -19,7 +19,11 @@ First release of `epistat-honestdid`. It holds the HonestDiD sensitivity analysi
 - Each error variant's documentation starts with its code, such as `honestdid.solver`, and a test checks that every code is named.
 - `epistat_honestdid::prelude`, a "From R" table in the crate documentation, and a README example, from `att_gt` to the sensitivity analysis, that is compiled as a doctest.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `InferenceError`, so a caller needs no second dependency to use them.
+- `honest::summarize_many`: one summary per target for several targets of one event study. Under the relative-magnitude restriction the targets share the least-favourable draws and the constraint systems; each summary has the bits of `summarize` for its target alone.
+- `JointPathRegion::critical_value` is an `f64` under every calibration: the simulated max-`|t|` value under `Calibration::Gaussian` and the normal quantile of the pointwise level under `Calibration::Bonferroni`. A caller that read `critical_value.unwrap_or_else(..)` reads the field.
+- Every entry point refuses a covariance that is not positive semi-definite with `Error::NotPositiveDefinite`, where the smoothness intervals factored it with a ridge.
+- The smoothness FLCI takes the weights of smallest variance in closed form, so that its centre moves by rounding when its input does; at `M = 0` a cone program had resolved them only to the square root of its tolerance, and a change of `1e-14` in the covariance moved the centre by up to `3e-2` of the half-length. The conditional sets under the smoothness restriction report the outermost accepted grid points, as `HonestDiD` does, also where the accepted points form several runs.
 
 ### Results
 
-No released result changes.
+No released result changes. Against main before this release's last changes, the smoothness rows move: the FLCI by a closed form at the smallest standard deviation (at `M = 0` by up to `2.5e-5` absolute on the study-path fixture, elsewhere by about `1e-12` relative) and the conditional sets with several runs of accepted points to their outer ends.

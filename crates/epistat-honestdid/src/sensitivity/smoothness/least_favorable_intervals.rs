@@ -48,6 +48,9 @@
 use crate::sensitivity::EngineError;
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::SupportedConeT;
+use epistat_linalg::cholesky::{self, Pivot};
+use epistat_linalg::small;
+use epistat_stats::sum::{Compensated, compensated, lanes};
 use rayon::prelude::*;
 
 use crate::util::InferenceConfig;
@@ -144,11 +147,12 @@ struct SmoothnessSocpSolution {
 }
 
 fn weighted_post_sum(post_weights: &[f64]) -> f64 {
-    post_weights
-        .iter()
-        .enumerate()
-        .map(|(idx, weight)| usize_to_f64(idx + 1) * weight)
-        .sum()
+    compensated(
+        post_weights
+            .iter()
+            .enumerate()
+            .map(|(idx, weight)| usize_to_f64(idx + 1) * weight),
+    )
 }
 
 fn w_to_l_pre(w: &[f64]) -> Vec<f64> {
@@ -184,6 +188,18 @@ fn bias_objective_constant(post_weights: &[f64]) -> f64 {
         sum_abs += f64::abs(inner);
     }
     sum_abs - weighted_post_sum(post_weights)
+}
+
+/// `b(w) = c(l) + sum_k |w_1 + ... + w_k|`, the worst-case bias at `M = 1` of
+/// the weights `w`.
+fn bias_at_m_one(post_weights: &[f64], w: &[f64]) -> f64 {
+    let mut partial = 0.0;
+    let mut total = Compensated::default();
+    for value in w {
+        partial += value;
+        total.add(partial.abs());
+    }
+    bias_objective_constant(post_weights) + total.value()
 }
 
 fn lower_triangular_ones(num_pre: usize) -> Vec<Vec<f64>> {
@@ -267,18 +283,12 @@ fn split_constant_variance(
 
 fn variance_for_w(input: &HonestEventStudyInput, post_weights: &[f64], w: &[f64]) -> f64 {
     let estimator = full_estimator_vec(input.num_pre_periods(), post_weights, w);
-    estimator
+    let rows: Vec<f64> = estimator
         .iter()
-        .enumerate()
-        .map(|(i, left)| {
-            estimator
-                .iter()
-                .enumerate()
-                .map(|(j, right)| left * right * input.covariance[i][j])
-                .sum::<f64>()
-        })
-        .sum::<f64>()
-        .max(0.0)
+        .zip(&input.covariance)
+        .map(|(left, row)| left * lanes::dot(&estimator, row))
+        .collect();
+    lanes::sum(&rows).max(0.0)
 }
 
 fn solve_socp(
@@ -363,6 +373,58 @@ fn find_lowest_h(
     Ok(Some((solution.solution[num_pre], w)))
 }
 
+/// The weights of smallest standard deviation under the sum constraint, and
+/// that standard deviation, in closed form.
+///
+/// With `l_pre = D w`, the constraint `sum_k w_k = s` is `c' l_pre = s` with
+/// `c_j = K - j + 1`, and the variance is
+/// `l_pre' S_pp l_pre + 2 l_pre' S_pq l + l' S_qq l`. Its minimum over the
+/// plane is at
+///
+/// ```text
+/// l_pre = -S_pp^-1 S_pq l + mu S_pp^-1 c,   mu = (s + c' S_pp^-1 S_pq l) / (c' S_pp^-1 c)
+/// ```
+///
+/// The minimiser of a strictly convex quadratic on a plane is unique and moves
+/// continuously with the covariance, where the minimiser of the norm by a cone
+/// program is resolved only to the square root of the solver's tolerance.
+/// `None` when the pre-period block is not positive definite.
+fn min_variance_weights(
+    input: &HonestEventStudyInput,
+    post_weights: &[f64],
+) -> Option<(f64, Vec<f64>)> {
+    let num_pre = input.num_pre_periods();
+    if num_pre == 0 {
+        return None;
+    }
+    let pre_block: Vec<f64> = input.covariance[..num_pre]
+        .iter()
+        .flat_map(|row| row[..num_pre].iter().copied())
+        .collect();
+    let lower = cholesky::cholesky_lower(&pre_block, num_pre, Pivot::Strict)?;
+    let mut cross: Vec<f64> = input.covariance[..num_pre]
+        .iter()
+        .map(|row| lanes::dot(&row[num_pre..], post_weights))
+        .collect();
+    let mut position: Vec<f64> = (0..num_pre).map(|j| usize_to_f64(num_pre - j)).collect();
+    let position_rhs = position.clone();
+    small::cholesky_solve(&lower, num_pre, &mut cross).ok()?;
+    small::cholesky_solve(&lower, num_pre, &mut position).ok()?;
+    let denominator = lanes::dot(&position_rhs, &position);
+    if !(denominator.is_finite() && denominator > 0.0) {
+        return None;
+    }
+    let mu = (weighted_post_sum(post_weights) + lanes::dot(&position_rhs, &cross)) / denominator;
+    let mut w = Vec::with_capacity(num_pre);
+    let mut running = 0.0;
+    for (projection, direction) in cross.iter().zip(&position) {
+        running += mu * direction - projection;
+        w.push(running);
+    }
+    let h = variance_for_w(input, post_weights, &w).sqrt();
+    h.is_finite().then_some((h, w))
+}
+
 fn find_h_for_minimum_bias(input: &HonestEventStudyInput, post_weights: &[f64]) -> (f64, Vec<f64>) {
     let num_pre = input.num_pre_periods();
     let mut w = vec![0.0; num_pre];
@@ -396,9 +458,6 @@ fn find_worst_case_bias_given_h(
     let (transform, d, immovable) = split_constant_variance(transform, d);
     let radius_sq = h.mul_add(h, -(immovable * immovable));
     if radius_sq < 0.0 {
-        if std::env::var("SOCP_DEBUG").is_ok() {
-            eprintln!("INFEASIBLE h={h} immovable={immovable}");
-        }
         // Infeasible rather than unsolvable: no weighting achieves a standard
         // deviation below the part of it that does not depend on the weights.
         // The caller's `None` arm already means exactly this.
@@ -462,7 +521,7 @@ fn find_worst_case_bias_given_h(
     };
     let w = solution.solution[num_pre..].to_vec();
     Ok(Some(SmoothnessBiasAtH {
-        value_at_m_one: constant + solution.solution[..num_pre].iter().sum::<f64>(),
+        value_at_m_one: constant + lanes::sum(&solution.solution[..num_pre]),
         optimal_l_pre: w_to_l_pre(&w),
     }))
 }
@@ -485,9 +544,14 @@ fn find_optimal_flci(
     config: SmoothnessFlciConfig,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<Option<(Vec<f64>, f64)>, EngineError> {
-    let Some((h_min, _)) = find_lowest_h(&problem.input, &problem.post_weights, counter)? else {
-        return Ok(None);
+    let lowest = match min_variance_weights(&problem.input, &problem.post_weights) {
+        Some(lowest) => lowest,
+        None => match find_lowest_h(&problem.input, &problem.post_weights, counter)? {
+            Some(lowest) => lowest,
+            None => return Ok(None),
+        },
     };
+    let h_min = lowest.0;
     let (h_zero_bias, fallback_w) = find_h_for_minimum_bias(&problem.input, &problem.post_weights);
     let alpha = 1.0 - problem.inference.confidence_level;
     let lower = h_min.max(0.0);
@@ -505,10 +569,21 @@ fn find_optimal_flci(
         } else {
             step.mul_add(usize_to_f64(idx), lower)
         };
-        let Some(bias) =
-            find_worst_case_bias_given_h(&problem.input, &problem.post_weights, h, counter)?
-        else {
-            continue;
+        // At the smallest standard deviation the weights of smallest variance
+        // are the only feasible ones; a cone program would find them only to
+        // the square root of its tolerance, or not at all.
+        let bias = if idx == 0 && h <= lowest.0 {
+            SmoothnessBiasAtH {
+                value_at_m_one: bias_at_m_one(&problem.post_weights, &lowest.1),
+                optimal_l_pre: w_to_l_pre(&lowest.1),
+            }
+        } else {
+            let Some(bias) =
+                find_worst_case_bias_given_h(&problem.input, &problem.post_weights, h, counter)?
+            else {
+                continue;
+            };
+            bias
         };
         let max_bias = problem.m * bias.value_at_m_one;
         let half_length = half_length_for_bias(alpha, max_bias, h)?;
@@ -932,6 +1007,47 @@ mod tests {
             bias_objective_constant(&[1.0, -1.0, 0.0, 0.0]).to_bits(),
             f64::to_bits(3.0)
         );
+    }
+
+    /// The interval is a continuous function of the covariance: a relative
+    /// change of `1e-14` in every entry moves its centre and half-length by
+    /// rounding only. At `M = 0` the optimal weights are those of smallest
+    /// variance, which a cone program resolves only to the square root of its
+    /// tolerance; they are found in closed form.
+    #[test]
+    fn a_last_bit_change_of_the_covariance_moves_the_interval_by_last_bits() {
+        let input = bc_input();
+        let inference = InferenceConfig::new(0.95);
+        let mut perturbed = input.clone();
+        for (i, row) in perturbed.covariance.iter_mut().enumerate() {
+            for (j, value) in row.iter_mut().enumerate() {
+                let sign = if (i + j) % 2 == 0 { 1.0 } else { -1.0 };
+                *value *= 1.0 + sign * 1e-14;
+            }
+        }
+        let mut worst = 0.0_f64;
+        for post_weights in [&[1.0, 0.0, 0.0, 0.0][..], &[0.25; 4], &[0.4, 0.3, 0.2, 0.1]] {
+            for m in [0.0, 0.025, 0.1] {
+                let flci = |input: &HonestEventStudyInput| {
+                    let problem = build_smoothness_flci_problem(input, post_weights, m, inference)
+                        .expect("problem");
+                    compute_smoothness_flci(&problem).expect("flci")
+                };
+                let (base, moved) = (flci(&input), flci(&perturbed));
+                let centre = |result: &super::SmoothnessFlciResult| {
+                    f64::midpoint(result.flci.0, result.flci.1)
+                };
+                let scale = base.optimal_half_length;
+                let centre_move = (centre(&base) - centre(&moved)).abs() / scale;
+                let half_move =
+                    (base.optimal_half_length - moved.optimal_half_length).abs() / scale;
+                println!(
+                    "{post_weights:?} M = {m}: centre {centre_move:.1e}, half {half_move:.1e}"
+                );
+                worst = worst.max(centre_move).max(half_move);
+            }
+        }
+        assert!(worst <= 1e-10, "moved by {worst:e} of the half-length");
     }
 
     #[test]

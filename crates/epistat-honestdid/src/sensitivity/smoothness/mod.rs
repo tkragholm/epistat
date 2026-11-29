@@ -25,13 +25,14 @@ pub mod least_favorable_intervals;
 use crate::sensitivity::EngineError;
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::SupportedConeT;
+use epistat_stats::sum::lanes;
 
 use self::least_favorable_intervals::SmoothnessFlciConfig;
 #[cfg(test)]
+use super::adaptive_grid::AcceptedGridRange;
+#[cfg(test)]
 use super::adaptive_grid::compute_accepted_grid_range_full_grid;
-use super::adaptive_grid::{
-    AcceptedGridRange, compute_accepted_grid_range_adaptive, nearest_grid_index,
-};
+use super::adaptive_grid::compute_outermost_accepted_range;
 use super::conditional_confidence_sets::{
     ConditionalMomentLpWorkspace, DualMaxLpWorkspace, compute_least_favorable_cv,
     dual_acceptance_region,
@@ -439,13 +440,10 @@ impl SmoothnessLpWorkspace {
         q: &[f64],
         counter: &crate::sensitivity::SolverCounter,
     ) -> Result<Option<f64>, EngineError> {
-        Ok(self.program.solve_with_q(q, counter)?.map(|solution| {
-            self.objective
-                .iter()
-                .zip(solution)
-                .map(|(left, right)| left * right)
-                .sum::<f64>()
-        }))
+        Ok(self
+            .program
+            .solve_with_q(q, counter)?
+            .map(|solution| lanes::dot(&self.objective, solution)))
     }
 }
 
@@ -774,7 +772,6 @@ fn compute_honest_linear_sensitivity_conditional_cs(
     };
     let grid = linear_grid(grid_lower, grid_upper, config.grid_points);
     let alpha = 1.0 - inference.confidence_level;
-    let anchor_idx = nearest_grid_index(&grid, original.estimate);
     let mut evaluator = SmoothnessThetaEvaluator::new(
         &y_arp_base,
         &y_full_base,
@@ -790,8 +787,9 @@ fn compute_honest_linear_sensitivity_conditional_cs(
         lf_cv,
         flci_hybrid.as_ref(),
     )?;
-    let Some(accepted_range) =
-        compute_smoothness_accepted_range_adaptive(&grid, anchor_idx, &mut evaluator, counter)?
+    let Some(accepted_range) = compute_outermost_accepted_range(&grid, |theta| {
+        evaluator.smoothness_accepts(theta, counter)
+    })?
     else {
         return Err(EngineError::NoAcceptedValues);
     };
@@ -888,17 +886,6 @@ pub(in crate::sensitivity) fn compute_honest_linear_sensitivity_conditional_cs_f
     Ok(HonestConditionalConfidenceSet {
         lb: grid[accepted_range.lower_idx],
         ub: grid[accepted_range.upper_idx],
-    })
-}
-
-fn compute_smoothness_accepted_range_adaptive(
-    grid: &[f64],
-    anchor_idx: usize,
-    evaluator: &mut SmoothnessThetaEvaluator<'_>,
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<Option<AcceptedGridRange>, EngineError> {
-    compute_accepted_grid_range_adaptive(grid, anchor_idx, |theta| {
-        evaluator.smoothness_accepts(theta, counter)
     })
 }
 

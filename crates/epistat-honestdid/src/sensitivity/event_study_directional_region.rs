@@ -12,6 +12,7 @@ use crate::sensitivity::EngineError;
 use crate::util::InferenceConfig;
 use crate::util::usize_to_f64;
 use crate::util::validate_confidence_level;
+use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
 fn validate_direction(direction: &[f64], num_post: usize) -> Result<(), EngineError> {
@@ -19,7 +20,7 @@ fn validate_direction(direction: &[f64], num_post: usize) -> Result<(), EngineEr
         return Err(EngineError::length("direction", num_post, direction.len()));
     }
     EngineError::check_finite("direction", direction)?;
-    let l1: f64 = direction.iter().map(|value| value.abs()).sum();
+    let l1 = lanes::sum_map(direction, f64::abs);
     if l1 <= 1e-12 {
         return Err(EngineError::all_zero("direction"));
     }

@@ -20,6 +20,7 @@ pub(in crate::sensitivity) mod geometry;
 pub mod least_favorable_intervals;
 
 use crate::sensitivity::EngineError;
+use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
 use crate::util::InferenceConfig;
@@ -514,11 +515,7 @@ pub fn compute_original_confidence_set(
     validate_post_weights(input, post_weights, false)?;
     let post_offset = input.num_pre_periods();
     let post_betahat = &input.betahat[post_offset..];
-    let estimate = post_weights
-        .iter()
-        .zip(post_betahat)
-        .map(|(weight, beta)| weight * beta)
-        .sum::<f64>();
+    let estimate = lanes::dot(post_weights, post_betahat);
     let mut variance = 0.0;
     for (i, left_weight) in post_weights.iter().enumerate() {
         for (j, right_weight) in post_weights.iter().enumerate() {

@@ -77,8 +77,20 @@ struct Conditional {
     grid_points: usize,
 }
 
+/// The one-signed targets of `honest_did_smoothness_ref.json` and, after them,
+/// the targets of both signs of `honest_did_smoothness_mixed_ref.json`, which
+/// `tests/data/generate_smoothness_mixed_reference.R` writes through
+/// `createSensitivityResults` over a grid of `M`.
 fn reference() -> Reference {
-    load_json("tests/data/honest_did_smoothness_ref.json")
+    let mut reference: Reference = load_json("tests/data/honest_did_smoothness_ref.json");
+    let mixed: Reference = load_json("tests/data/honest_did_smoothness_mixed_ref.json");
+    assert_eq!(reference.alpha.to_bits(), mixed.alpha.to_bits());
+    assert_eq!(
+        reference.folded_normal_draws.to_bits(),
+        mixed.folded_normal_draws.to_bits()
+    );
+    reference.datasets.extend(mixed.datasets);
+    reference
 }
 
 fn input(dataset: &Dataset) -> HonestEventStudyInput {
@@ -236,11 +248,10 @@ fn smoothness_flci_matches_honestdid() {
 /// first stage it moves with it. The bound is therefore one step of each grid
 /// plus the larger difference between the first-stage endpoints.
 ///
-/// `HonestDiD` reports the outermost accepted grid points. Its accepted set
-/// is sometimes several separate runs, mostly at small `M` where the
-/// pre-period coefficients contradict the restriction; epistat-did searches
-/// outward from the estimate by bisection and stops at the edge of a run, so
-/// there the interval is checked to lie within `HonestDiD`'s.
+/// Both report the outermost accepted grid points. The accepted set is
+/// sometimes several separate runs, mostly at small `M` where the pre-period
+/// coefficients contradict the restriction, and the interval spans them all
+/// there too.
 #[test]
 fn smoothness_conditional_flci_matches_honestdid() {
     let reference = reference();
@@ -290,38 +301,28 @@ fn smoothness_conditional_flci_matches_honestdid() {
                 let own_step = (first_stage.flci.1 - first_stage.flci.0)
                     / f64::from(u32::try_from(expected.grid_points - 1).expect("grid"));
                 let tolerance = expected.grid_step + own_step + first_stage_gap + 1e-9;
-                if expected.accepted_runs == 1 {
-                    let gap = (row.lb - expected.lb)
-                        .abs()
-                        .max((row.ub - expected.ub).abs());
-                    assert!(
-                        gap <= tolerance,
-                        "{label}: ({}, {}) against ({}, {}), bound {tolerance:e}",
-                        row.lb,
-                        row.ub,
-                        expected.lb,
-                        expected.ub
-                    );
-                    worst = worst.max(gap / tolerance);
-                } else {
+                if expected.accepted_runs > 1 {
                     separate_runs += 1;
-                    assert!(
-                        expected.lb - tolerance <= row.lb
-                            && row.lb <= row.ub
-                            && row.ub <= expected.ub + tolerance,
-                        "{label}: ({}, {}) outside ({}, {})",
-                        row.lb,
-                        row.ub,
-                        expected.lb,
-                        expected.ub
-                    );
                 }
+                let gap = (row.lb - expected.lb)
+                    .abs()
+                    .max((row.ub - expected.ub).abs());
+                assert!(
+                    gap <= tolerance,
+                    "{label} ({} runs): ({}, {}) against ({}, {}), bound {tolerance:e}",
+                    expected.accepted_runs,
+                    row.lb,
+                    row.ub,
+                    expected.lb,
+                    expected.ub
+                );
+                worst = worst.max(gap / tolerance);
             }
         }
     }
     println!(
-        "smoothness C-F, {cases} cases: within {worst:.2} of the bound where HonestDiD \
-         accepts one run, {separate_runs} with several runs inside HonestDiD's interval"
+        "smoothness C-F, {cases} cases, {separate_runs} of them with several runs: within \
+         {worst:.2} of the bound"
     );
 }
 

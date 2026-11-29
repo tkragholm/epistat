@@ -393,8 +393,17 @@ fn joint_regions_cover_every_period_and_calibrate_below_bonferroni() {
     .expect("calibrated path");
     assert_eq!(bonferroni.points.len(), 2);
     assert_eq!(bonferroni.points[1].period, Some(1));
-    assert_eq!(bonferroni.critical_value, None);
-    assert!(gaussian.critical_value.is_some());
+    // Bonferroni's critical value is the normal quantile of its pointwise
+    // level; the simulated one is smaller.
+    assert_eq!(
+        bonferroni.critical_value.to_bits(),
+        epistat_stats::dist::normal::quantile(f64::midpoint(
+            1.0,
+            bonferroni.pointwise_level.confidence_value()
+        ))
+        .to_bits()
+    );
+    assert!(gaussian.critical_value < bonferroni.critical_value);
     // Two intervals at 1 - 0.05 / 2 each; the simulated level is lower.
     let pointwise = |region: &honest::JointPathRegion| region.pointwise_level.confidence_value();
     assert!((pointwise(&bonferroni) - 0.975).abs() < 1e-12);
@@ -762,4 +771,200 @@ fn a_critical_value_replaces_the_level() {
     )
     .unwrap_err();
     assert_eq!(error.code(), "input.domain");
+}
+
+/// Bad options that only the engine behind the entry points checks reach the
+/// caller as typed errors with their codes: the joint region's directions and
+/// surface, the adaptive surface's settings, draws of zero, a covariance that
+/// is not positive semi-definite, and an empty list of targets.
+#[test]
+fn bad_options_checked_inside_the_engine_are_errors_with_a_code() {
+    let study = small_study();
+    let smoothness = |m: f64| Restriction::Smoothness {
+        m: Grid::Values(vec![m]),
+    };
+    let rm = |mbar: f64| Restriction::RelativeMagnitude {
+        mbar: Grid::Values(vec![mbar]),
+        bound: RmBound::ParallelTrends,
+    };
+    let joint = |directions: Directions| JointPathOptions {
+        directions,
+        least_favorable: Some(Bootstrap::new(200, Seed(0))),
+        ..JointPathOptions::default()
+    };
+    let mut no_batch = honest::Adaptive::default();
+    no_batch.batch = 0;
+    let mut no_iterations = honest::Adaptive::default();
+    no_iterations.max_iterations = 0;
+    let mut negative_tolerance = honest::Adaptive::default();
+    negative_tolerance.tolerance = -1e-3;
+    let mut empty_surface = honest::Surface::new(0, Seed(1));
+    empty_surface.basis = false;
+    empty_surface.pairwise_contrasts = false;
+    let indefinite = EventStudy::new(
+        vec![0.01, -0.02, 0.3, 0.4],
+        Covariance::from_values(
+            4,
+            &[
+                0.01, 0.02, 0.0, 0.0, 0.02, 0.01, 0.0, 0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0,
+                0.02,
+            ],
+        )
+        .expect("covariance"),
+        vec![-3, -2, 0, 1],
+        -1,
+    )
+    .expect("event study");
+    let cases: Vec<(&str, Error, &str)> = vec![
+        (
+            "no directions",
+            honest::joint_path(&study, &rm(0.5), &joint(Directions::Weights(vec![]))).unwrap_err(),
+            "input.empty",
+        ),
+        (
+            "a direction of the wrong length",
+            honest::joint_path(
+                &study,
+                &rm(0.5),
+                &joint(Directions::Weights(vec![vec![1.0]])),
+            )
+            .unwrap_err(),
+            "input.length",
+        ),
+        (
+            "a direction of zeros",
+            honest::joint_path(
+                &study,
+                &smoothness(0.1),
+                &joint(Directions::Weights(vec![vec![0.0, 0.0]])),
+            )
+            .unwrap_err(),
+            "input.domain",
+        ),
+        (
+            "an adaptive batch of zero",
+            honest::joint_path(
+                &study,
+                &rm(0.5),
+                &joint(Directions::AdaptiveSurface(
+                    honest::Surface::new(4, Seed(1)),
+                    no_batch,
+                )),
+            )
+            .unwrap_err(),
+            "input.domain",
+        ),
+        (
+            "no adaptive iterations",
+            honest::joint_path(
+                &study,
+                &rm(0.5),
+                &joint(Directions::AdaptiveSurface(
+                    honest::Surface::new(4, Seed(1)),
+                    no_iterations,
+                )),
+            )
+            .unwrap_err(),
+            "input.domain",
+        ),
+        (
+            "a negative adaptive tolerance",
+            honest::joint_path(
+                &study,
+                &rm(0.5),
+                &joint(Directions::AdaptiveSurface(
+                    honest::Surface::new(4, Seed(1)),
+                    negative_tolerance,
+                )),
+            )
+            .unwrap_err(),
+            "input.domain",
+        ),
+        (
+            "a surface without directions",
+            honest::joint_path(&study, &rm(0.5), &joint(Directions::Surface(empty_surface)))
+                .unwrap_err(),
+            "input.empty",
+        ),
+        (
+            "no calibration draws",
+            honest::joint_path(
+                &study,
+                &rm(0.5),
+                &JointPathOptions {
+                    calibration: Calibration::Gaussian(Bootstrap::new(0, Seed(1))),
+                    ..joint(Directions::Periods)
+                },
+            )
+            .unwrap_err(),
+            "input.domain",
+        ),
+        (
+            "no least-favourable draws",
+            honest::summarize(
+                &study,
+                &Target::Period(0),
+                &rm(0.5),
+                &HonestOptions {
+                    least_favorable: Some(Bootstrap::new(0, Seed(0))),
+                    ..HonestOptions::default()
+                },
+            )
+            .unwrap_err(),
+            "input.domain",
+        ),
+        (
+            "an indefinite covariance",
+            honest::summarize(
+                &indefinite,
+                &Target::Period(0),
+                &smoothness(0.1),
+                &HonestOptions::default(),
+            )
+            .unwrap_err(),
+            "honestdid.not_positive_definite",
+        ),
+        (
+            "no targets",
+            honest::summarize_many(&study, &[], &rm(0.5), &HonestOptions::default()).unwrap_err(),
+            "input.empty",
+        ),
+    ];
+    for (what, error, code) in &cases {
+        assert_eq!(error.code(), *code, "{what}: {error}");
+    }
+}
+
+/// One call for several targets gives each target the rows of its own call,
+/// to the bit, under both restrictions.
+#[test]
+fn summarize_many_gives_each_target_its_own_rows() {
+    let study = small_study();
+    let targets = [
+        Target::Period(0),
+        Target::Period(1),
+        Target::Average { first: 0, last: 1 },
+        Target::Weights(vec![1.0, -1.0]),
+    ];
+    let options = HonestOptions {
+        least_favorable: Some(Bootstrap::new(500, Seed(0))),
+        ..HonestOptions::default()
+    };
+    for restriction in [
+        Restriction::RelativeMagnitude {
+            mbar: Grid::Values(vec![0.0, 0.5, 1.0]),
+            bound: RmBound::ParallelTrends,
+        },
+        Restriction::Smoothness {
+            m: Grid::Values(vec![0.0, 0.05]),
+        },
+    ] {
+        let many =
+            honest::summarize_many(&study, &targets, &restriction, &options).expect("summaries");
+        assert_eq!(many.len(), targets.len());
+        for (target, summary) in targets.iter().zip(&many) {
+            let alone = honest::summarize(&study, target, &restriction, &options).expect("one");
+            assert_eq!(summary.rows, alone.rows, "{target:?} under {restriction:?}");
+        }
+    }
 }

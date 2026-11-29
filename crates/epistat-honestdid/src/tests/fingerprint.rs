@@ -16,12 +16,12 @@ use serde::Deserialize;
 
 use crate::sensitivity::{
     HonestEventStudyInput, HonestJointPathConfig, HonestJointPathMethod,
-    HonestMonotonicityDirection, HonestPostFunctional, HonestRelativeMagnitudeBound,
-    HonestSensitivity, LeastFavorableSimulation, RelativeMagnitudeConfidenceSetConfig,
-    SensitivitySummaryMethod, assess_honest_event_study_directional_region_with_config,
-    assess_honest_event_study_joint_path_region_with_config, assess_honest_event_study_workflow,
-    compute_original_confidence_set, compute_relative_magnitude_confidence_set,
-    compute_relative_magnitude_identified_set, estimate_smoothness_upper_bound_from_pretrends,
+    HonestMonotonicityDirection, HonestRelativeMagnitudeBound, HonestSensitivity,
+    LeastFavorableSimulation, RelativeMagnitudeConfidenceSetConfig, SensitivitySummaryMethod,
+    assess_honest_event_study_directional_region_with_config,
+    assess_honest_event_study_joint_path_region_with_config, compute_original_confidence_set,
+    compute_relative_magnitude_confidence_set, compute_relative_magnitude_identified_set,
+    estimate_smoothness_upper_bound_from_pretrends,
     summarize_relative_magnitude_sensitivity_many_with_simulation,
     summarize_smoothness_sensitivity_with_simulation,
 };
@@ -229,24 +229,6 @@ fn cases(honest: &HonestEventStudyInput) -> Vec<(&'static str, u64)> {
             )),
         ));
     }
-    // The workflow's directional region adds random directions drawn by
-    // Box-Muller, whose sines and cosines differ in the last bit between debug
-    // and release builds on some targets, so it is checked on fixed directions.
-    let workflow = assess_honest_event_study_workflow(
-        honest,
-        &[
-            HonestPostFunctional::Period(0),
-            HonestPostFunctional::AverageWindow {
-                start_period: 0,
-                end_period: 3,
-            },
-        ],
-        HonestSensitivity::Smoothness(0.2),
-        inference,
-        0.0,
-    )
-    .map(|result| (result.functional_assessments, result.joint_path_region));
-    out.push(("honest_workflow", digest(&workflow)));
     let mut directions = (0..4)
         .map(|i| {
             (0..4)
@@ -287,15 +269,14 @@ fn cases(honest: &HonestEventStudyInput) -> Vec<(&'static str, u64)> {
 const GOLDEN: &[(&str, u64)] = &[
     ("honest_original", 0xa7ba_d0f9_4eb4_a945),
     ("honest_rm_identified", 0xfb67_64de_8a7f_f5f5),
-    ("honest_rm_conditional", 0x045a_d121_20ee_75ac),
+    ("honest_rm_conditional", 0xb54a_8f6c_97b7_27ff),
     ("honest_smoothness_m", 0xefb8_e9c8_0987_2f59),
-    ("honest_smoothness_summary", 0x74cf_3a3e_4526_d589),
-    ("honest_smoothness_flci", 0x0a0d_3085_b508_3e3d),
-    ("honest_smoothness_conditional", 0x6807_6f48_f895_fb2b),
-    ("honest_rm_summary_many", 0x9b83_003d_f87a_07e8),
+    ("honest_smoothness_summary", 0xfbba_ac17_74fd_9d5c),
+    ("honest_smoothness_flci", 0xd746_d7bb_b4c5_964c),
+    ("honest_smoothness_conditional", 0x3bd6_4060_8191_7a45),
+    ("honest_rm_summary_many", 0xe806_b758_d689_9352),
     ("honest_joint_bonferroni", 0x3dac_f805_663e_d12e),
     ("honest_joint_gaussian", 0xc186_649e_b5d3_2cfd),
-    ("honest_workflow", 0x5f2a_2dea_d42c_dd95),
     ("honest_directional_gaussian", 0x5ac6_f9d4_2bfd_fd45),
 ];
 
