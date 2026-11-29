@@ -178,7 +178,7 @@ fn collect() -> Vec<Fit> {
             variance: Variance::Sandwich,
             ..TweedieOptions::default()
         };
-        let model = tweedie::fit(&input.data(), power, &options, None, None).expect(name);
+        let model = tweedie::fit(&input.data(), power, &options, None).expect(name);
         out.push(Fit {
             name,
             standard_errors: defined(&model.se).collect(),
@@ -259,8 +259,8 @@ fn serial_fits_match_the_recorded_bit_patterns() {
         ("two_part/robust/clustered", 0x5c7e_d503_bb69_d43d),
         ("two_part/model_se", 0xd18e_6642_bf38_549d),
         ("two_part/warm/no_cov", 0x2f41_5729_b730_0512),
-        ("tweedie2/robust/clustered", 0xa83e_c48b_3762_4448),
-        ("tweedie1.5/robust/clustered", 0x3df6_3a35_0529_688a),
+        ("tweedie2/robust/clustered", 0x8ae9_f430_883b_aa72),
+        ("tweedie1.5/robust/clustered", 0x7b66_8205_4297_fea0),
     ];
     let actual = hash(&collect());
     if std::env::var_os("GOLDEN_PRINT").is_some() {

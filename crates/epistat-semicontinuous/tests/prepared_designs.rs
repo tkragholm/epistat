@@ -1,20 +1,20 @@
 //! The compact fits against the dense fits, and the cases where a compact fit refuses.
 //!
 //! Compact and dense fits take the same steps with the arithmetic in another order, so
-//! they are compared within a tolerance: `AGREEMENT` for the gamma fits, relative to
-//! `1 + |dense value|`, and `LOGIT_AGREEMENT` for the logit part. The dense path with
-//! caller-held buffers is compared bit for bit with the dense path without them.
+//! they are compared within a tolerance: `AGREEMENT` for the gamma fits, absolute or
+//! relative to the dense value, and `LOGIT_AGREEMENT` for the logit part.
 
-use epistat_core::{CaseWeights, Covariance, InputError};
+use epistat_core::{CaseWeights, InputError};
 use epistat_linalg::Mat;
 use epistat_semicontinuous::prepared::{
     PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign,
 };
-use epistat_semicontinuous::tweedie::{TweedieOptions, TweedieScratch};
+use epistat_semicontinuous::tweedie::TweedieOptions;
 use epistat_semicontinuous::two_part::{
     Regularization, Separation, TwoPartOptions, TwoPartWarmStart,
 };
-use epistat_semicontinuous::{CostData, Error, FitStrategy, Variance, tweedie, two_part};
+use epistat_semicontinuous::{CostData, Error, Variance, tweedie, two_part};
+use epistat_testkit::{Tolerance, assert_close_to};
 
 /// Largest accepted move between the compact and the dense fit of one weight column.
 const AGREEMENT: f64 = 1e-8;
@@ -80,11 +80,13 @@ fn replicate_weights(n: usize, seed: u64) -> Vec<f64> {
     (0..n).map(|_| stream.exponential()).collect()
 }
 
+#[track_caller]
 fn close(label: &str, compact: f64, dense: f64) {
-    let relative = (compact - dense).abs() / (1.0 + dense.abs());
-    assert!(
-        relative <= AGREEMENT,
-        "{label}: compact {compact} against dense {dense}, {relative:e} apart"
+    assert_close_to(
+        label,
+        compact,
+        dense,
+        Tolerance::exact().abs(AGREEMENT).rel(AGREEMENT),
     );
 }
 
@@ -139,7 +141,7 @@ fn weighted<'a>(x: &'a Mat<f64>, y: &'a [f64], weights: &'a [f64]) -> CostData<'
 }
 
 fn gamma_warm(x: &Mat<f64>, y: &[f64]) -> Vec<f64> {
-    tweedie::fit(&data(x, y), 2.0, &gamma_options(), None, None)
+    tweedie::fit(&data(x, y), 2.0, &gamma_options(), None)
         .expect("point fit")
         .coefficients
 }
@@ -163,7 +165,6 @@ fn a_gamma_fit_agrees_with_the_dense_fit() {
             2.0,
             &gamma_options(),
             Some(&warm),
-            None,
         )
         .expect("dense");
         let compact = prepared
@@ -189,14 +190,8 @@ fn a_ridge_gamma_fit_agrees_with_the_dense_fit() {
     };
     let prepared = PreparedGammaDesign::new(x.as_ref(), &y).expect("design");
     let weights = replicate_weights(8_000, 7);
-    let dense = tweedie::fit(
-        &weighted(&x, &y, &weights),
-        2.0,
-        &options,
-        Some(&warm),
-        None,
-    )
-    .expect("dense");
+    let dense =
+        tweedie::fit(&weighted(&x, &y, &weights), 2.0, &options, Some(&warm)).expect("dense");
     let compact = prepared
         .fit(
             case_weights(&weights),
@@ -357,14 +352,8 @@ fn predictions_average_as_the_models_do() {
     let (x, y) = design(9_000, 0.25, 6);
     let gamma_y: Vec<f64> = y.iter().map(|v| v.max(1.0)).collect();
     let beta = gamma_warm(&x, &gamma_y);
-    let gamma_model = tweedie::fit(
-        &data(&x, &gamma_y),
-        2.0,
-        &gamma_options(),
-        Some(&beta),
-        None,
-    )
-    .expect("gamma");
+    let gamma_model =
+        tweedie::fit(&data(&x, &gamma_y), 2.0, &gamma_options(), Some(&beta)).expect("gamma");
     let two_part_model = two_part::fit(&data(&x, &y), &two_part_options(), None).expect("two-part");
 
     let prediction = PreparedPredictionDesign::new(x.as_ref()).expect("design");
@@ -402,7 +391,7 @@ fn predictions_average_as_the_models_do() {
 #[test]
 fn a_prediction_design_may_hold_a_constant_column() {
     let (mut x, y) = design(2_000, 0.0, 7);
-    let model = tweedie::fit(&data(&x, &y), 2.0, &gamma_options(), None, None).expect("fit");
+    let model = tweedie::fit(&data(&x, &y), 2.0, &gamma_options(), None).expect("fit");
     for i in 0..2_000 {
         x[(i, 5)] = 1.0;
     }
@@ -490,14 +479,8 @@ fn a_fit_refuses_what_it_cannot_answer_reliably() {
     let compact = prepared
         .fit(case_weights(&zero), &warm, &gamma_options(), &mut scratch)
         .expect("a zero weight");
-    let dense = tweedie::fit(
-        &weighted(&x, &y, &zero),
-        2.0,
-        &gamma_options(),
-        Some(&warm),
-        None,
-    )
-    .expect("dense");
+    let dense =
+        tweedie::fit(&weighted(&x, &y, &zero), 2.0, &gamma_options(), Some(&warm)).expect("dense");
     close_columns("beta", &compact.coefficients, &dense.coefficients);
     assert_eq!(
         error(
@@ -595,7 +578,9 @@ fn a_fit_refuses_what_it_cannot_answer_reliably() {
         Error::IllConditioned
     );
 
-    // An outcome far beyond the log-link bound.
+    // An outcome far beyond the log-link bound: from a zero start the first step's
+    // means overflow, and halving the step does not bring the deviance back to a
+    // finite value within the iterations, as in glm's iteration.
     let hot: Vec<f64> = y.iter().map(|v| v * 1e20).collect();
     let prepared_hot = PreparedGammaDesign::new(x.as_ref(), &hot).expect("design");
     assert_eq!(
@@ -609,7 +594,7 @@ fn a_fit_refuses_what_it_cannot_answer_reliably() {
                 )
                 .map(|_| ())
         ),
-        Error::Saturated
+        Error::NotFinite
     );
 }
 
@@ -747,119 +732,5 @@ fn assert_same_bits(label: &str, a: &[f64], b: &[f64]) {
     assert_eq!(a.len(), b.len(), "{label}");
     for (i, (a, b)) in a.iter().zip(b).enumerate() {
         assert_eq!(a.to_bits(), b.to_bits(), "{label} [{i}]");
-    }
-}
-
-fn assert_same_covariance(label: &str, a: Option<&Covariance>, b: Option<&Covariance>) {
-    match (a, b) {
-        (Some(a), Some(b)) => {
-            let bits = |c: &Covariance| -> Vec<Option<u64>> {
-                c.as_slice().iter().map(|v| v.map(f64::to_bits)).collect()
-            };
-            assert_eq!(bits(a), bits(b), "{label}");
-        }
-        (None, None) => {}
-        _ => panic!("{label}: one fit has a covariance"),
-    }
-}
-
-/// Every power on the path the scratch touches, against the fit that allocates, with one
-/// scratch shared across fits of different shapes.
-#[test]
-fn a_tweedie_fit_with_a_scratch_is_bit_identical_to_one_without() {
-    let (x, y) = design(7_000, 0.2, 13);
-    let (x_small, y_small) = design(1_500, 0.2, 14);
-    let positive: Vec<f64> = y.iter().map(|v| v.max(1.0)).collect();
-    let weights = replicate_weights(7_000, 400);
-    let weights_small = replicate_weights(1_500, 401);
-    let relaxed = FitStrategy::Relaxed {
-        fallback_lambda: 1e-3,
-        max_retries: 3,
-    };
-    let mut scratch = TweedieScratch::default();
-    for power in [1.0_f64, 1.2, 1.5, 1.8, 2.0] {
-        let outcome = if (power - 2.0).abs() < 1e-12 {
-            &positive
-        } else {
-            &y
-        };
-        for (label, options) in [
-            ("default", gamma_options()),
-            (
-                "relaxed",
-                TweedieOptions {
-                    strategy: relaxed,
-                    ..gamma_options()
-                },
-            ),
-            (
-                "ridge/robust",
-                TweedieOptions {
-                    l2_penalty: 1e-3,
-                    variance: Variance::Sandwich,
-                    ..gamma_options()
-                },
-            ),
-        ] {
-            let input = weighted(&x, outcome, &weights);
-            let plain = tweedie::fit(&input, power, &options, None, None).expect("plain");
-            let held =
-                tweedie::fit(&input, power, &options, None, Some(&mut scratch)).expect("held");
-            let name = format!("power {power} {label}");
-            assert_same_bits(&name, &plain.coefficients, &held.coefficients);
-            assert_eq!(
-                plain.report.meta.iterations, held.report.meta.iterations,
-                "{name}"
-            );
-            assert_same_covariance(&name, plain.covariance.as_ref(), held.covariance.as_ref());
-
-            // Another shape reallocates; the next fit is unaffected by it.
-            let outcome_small: Vec<f64> = y_small
-                .iter()
-                .map(|&v| {
-                    if (power - 2.0).abs() < 1e-12 {
-                        v.max(1.0)
-                    } else {
-                        v
-                    }
-                })
-                .collect();
-            let small = weighted(&x_small, &outcome_small, &weights_small);
-            let plain_small = tweedie::fit(&small, power, &options, None, None).expect("plain");
-            let held_small =
-                tweedie::fit(&small, power, &options, None, Some(&mut scratch)).expect("held");
-            assert_same_bits(&name, &plain_small.coefficients, &held_small.coefficients);
-        }
-    }
-}
-
-/// A design with no intercept is fitted uncentred, and leaves the scratch's centred
-/// matrix untouched.
-#[test]
-fn a_scratch_serves_an_uncentred_fit_after_a_centred_one() {
-    let (x, y) = design(3_000, 0.0, 15);
-    let shifted = Mat::from_fn(3_000, x.ncols(), |i, j| {
-        if j == 0 {
-            1.0 + (i % 3) as f64 * 0.5
-        } else {
-            x[(i, j)]
-        }
-    });
-    let mut scratch = TweedieScratch::default();
-    tweedie::fit(
-        &data(&x, &y),
-        2.0,
-        &gamma_options(),
-        None,
-        Some(&mut scratch),
-    )
-    .expect("centred");
-    let uncentred = data(&shifted, &y);
-    let plain = tweedie::fit(&uncentred, 2.0, &gamma_options(), None, None);
-    let held = tweedie::fit(&uncentred, 2.0, &gamma_options(), None, Some(&mut scratch));
-    match (plain, held) {
-        (Ok(a), Ok(b)) => assert_same_bits("uncentred", &a.coefficients, &b.coefficients),
-        (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
-        (a, b) => panic!("one fit failed: {:?} {:?}", a.err(), b.err()),
     }
 }

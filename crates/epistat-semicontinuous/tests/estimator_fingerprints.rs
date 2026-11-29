@@ -22,7 +22,7 @@ use epistat_semicontinuous::mtp::{
 use epistat_semicontinuous::prepared::{
     PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign,
 };
-use epistat_semicontinuous::tweedie::{TweedieOptions, TweedieScratch};
+use epistat_semicontinuous::tweedie::TweedieOptions;
 use epistat_semicontinuous::two_part::{
     Regularization, TwoPartModel, TwoPartOptions, TwoPartWarmStart,
 };
@@ -454,7 +454,7 @@ fn compact(out: &mut Golden, input: &Fixture, warm: &TwoPartWarmStart) {
         ..TweedieOptions::default()
     };
     let positive_data = positive.data();
-    let gamma = tweedie::fit(&positive_data, 2.0, &gamma_options, None, None).expect("gamma");
+    let gamma = tweedie::fit(&positive_data, 2.0, &gamma_options, None).expect("gamma");
     let design = PreparedGammaDesign::new(positive.x.as_ref(), &positive.y).expect("gamma design");
     let positive_weights = &weights[..positive.y.len()];
     let case_weights = CaseWeights::new(positive_weights).expect("weights");
@@ -469,16 +469,9 @@ fn compact(out: &mut Golden, input: &Fixture, warm: &TwoPartWarmStart) {
     let mut h = Hasher::new();
     h.vec(&fit.coefficients);
     h.n(fit.iterations);
-    let mut tweedie_scratch = TweedieScratch::default();
     let weighted = positive_data.with_weights(case_weights).expect("weights");
-    let dense = tweedie::fit(
-        &weighted,
-        2.0,
-        &gamma_options,
-        Some(&gamma.coefficients),
-        Some(&mut tweedie_scratch),
-    )
-    .expect("dense gamma");
+    let dense = tweedie::fit(&weighted, 2.0, &gamma_options, Some(&gamma.coefficients))
+        .expect("dense gamma");
     h.vec(&dense.coefficients);
     let prediction = PreparedPredictionDesign::new(positive.x.as_ref()).expect("prediction design");
     h.f(prediction.mean_gamma(&fit.coefficients, positive_weights));
@@ -671,11 +664,11 @@ const GOLDEN: &[(&str, u64)] = &[
     ("two_part/clustered/robust", 0x64e9_37fd_0659_808d),
     ("two_part/elastic_net", 0x46cc_40b7_6622_f365),
     ("two_part/prevalidated/warm", 0x4095_6f64_d5c8_5862),
-    ("compact/gamma", 0xce01_e63c_eaa6_4f53),
+    ("compact/gamma", 0xdf62_6216_f0b6_aa56),
     ("compact/two_part", 0x3db7_36e7_68c1_efe5),
-    ("comparison/default", 0x37fe_efe3_b62b_9434),
-    ("comparison/elastic_net", 0xea4b_2da1_a7cd_c06b),
-    ("selection", 0x6417_d753_5de5_6518),
+    ("comparison/default", 0xa6bf_9b7d_3c03_3dde),
+    ("comparison/elastic_net", 0x4b02_f2a3_4278_bf25),
+    ("selection", 0xfb34_0da2_3488_a26c),
     ("lognormal/weighted", 0x0ff3_a53d_6429_de6d),
     ("mtp/draws", 0xaef9_a14a_3642_9263),
     ("mtp/convergence", 0x8881_7d80_aa62_b96e),

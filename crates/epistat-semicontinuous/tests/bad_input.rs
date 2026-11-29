@@ -142,13 +142,7 @@ fn a_tweedie_power_outside_one_to_two_is_refused() {
         f64::NEG_INFINITY,
     ] {
         assert_eq!(
-            refusal(tweedie::fit(
-                &data,
-                power,
-                &TweedieOptions::default(),
-                None,
-                None
-            )),
+            refusal(tweedie::fit(&data, power, &TweedieOptions::default(), None)),
             (ErrorKind::Input, "input.domain"),
             "power {power}"
         );

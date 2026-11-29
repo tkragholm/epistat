@@ -8,7 +8,7 @@
 //!   the weighted, clustered data, the contrast of the means predicted with
 //!   the exposure set to 1 and to 0, and fractional-random-weight replicates
 //!   refitted by `tweedie::fit` on `with_weights` views without clusters, from
-//!   the full-sample coefficients with one scratch;
+//!   the full-sample coefficients;
 //! - Tweedie robustness: the same fit at power 1.5;
 //! - log-normal robustness: `lognormal::fit` with robust standard errors on
 //!   the data without their weights, which the log-normal model does not use;
@@ -43,7 +43,7 @@ use epistat_semicontinuous::mtp::{FamilyRandomEffects, MtpOptions};
 use epistat_semicontinuous::prepared::{
     PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign,
 };
-use epistat_semicontinuous::tweedie::{TweedieOptions, TweedieScratch};
+use epistat_semicontinuous::tweedie::TweedieOptions;
 use epistat_semicontinuous::two_part::{TwoPartModel, TwoPartOptions, TwoPartWarmStart};
 use epistat_semicontinuous::{
     CostData, FitStrategy, LongitudinalData, Variance, compare, lognormal, mtp, tweedie, two_part,
@@ -298,7 +298,7 @@ fn tweedie(out: &mut Vec<(&'static str, u64)>, slice: &Slice, gamma: bool) {
             strategy: relaxed(),
             ..TweedieOptions::default()
         };
-        let model = tweedie::fit(&data, power, &options, None, None).expect("fit");
+        let model = tweedie::fit(&data, power, &options, None).expect("fit");
         let report = &model.report;
         let mut h = Hash::new();
         h.vec(&model.coefficients);
@@ -317,21 +317,14 @@ fn tweedie(out: &mut Vec<(&'static str, u64)>, slice: &Slice, gamma: bool) {
                 variance: Variance::None,
                 ..TweedieOptions::default()
             };
-            let mut scratch = TweedieScratch::default();
             let unclustered = data.without_clusters();
             for replicate in 0..REPLICATES {
                 let (_, weights) = replicate_weights(slice, replicate);
                 let input = unclustered
                     .with_weights(CaseWeights::new(&weights).expect("weights"))
                     .expect("weights");
-                let boot = tweedie::fit(
-                    &input,
-                    2.0,
-                    &replicate_options,
-                    Some(&model.coefficients),
-                    Some(&mut scratch),
-                )
-                .expect("replicate");
+                let boot = tweedie::fit(&input, 2.0, &replicate_options, Some(&model.coefficients))
+                    .expect("replicate");
                 h.vec(&boot.coefficients);
                 h.f(predict(&boot, &treated) - predict(&boot, &control));
             }
@@ -436,7 +429,7 @@ fn compact(out: &mut Vec<(&'static str, u64)>, slice: &Slice) {
     let full = CostData::builder(fit_design.as_ref(), &positive)
         .build()
         .expect("data");
-    let gamma = tweedie::fit(&full, 2.0, &gamma_options, None, None).expect("gamma");
+    let gamma = tweedie::fit(&full, 2.0, &gamma_options, None).expect("gamma");
     let gamma_design =
         PreparedGammaDesign::new(fit_design.as_ref(), &positive).expect("gamma design");
     let two_part_design =
@@ -591,13 +584,13 @@ fn cases() -> Vec<(&'static str, u64)> {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("one_part_gamma", 0xddb3_91f1_8960_e0e6),
-    ("tweedie_robustness", 0x1893_ee15_d0b0_2a56),
+    ("one_part_gamma", 0x01f4_e2b8_0d91_bc05),
+    ("tweedie_robustness", 0x9825_dadb_b69e_af42),
     ("log_normal_robustness", 0x8808_a3d6_0199_4b2b),
     ("two_part", 0xb18f_929b_954f_33b7),
     ("two_part/replicates", 0x3549_b84d_95c8_e178),
-    ("compact", 0xf89e_b555_9bfa_7930),
-    ("model_comparison", 0xf647_20a4_a490_9cde),
+    ("compact", 0xb4d4_f287_aade_a0c8),
+    ("model_comparison", 0x022f_d3b9_5543_b35e),
     ("mtp_exploratory", 0x4a6d_7823_9208_233e),
 ];
 

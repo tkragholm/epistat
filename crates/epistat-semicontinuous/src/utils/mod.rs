@@ -3,9 +3,7 @@
 //! Shared helpers for solving linear systems, computing summary statistics,
 //! and working with faer matrices.
 
-use epistat_linalg::{
-    Accum, Attempt, Factor, Mat, MatMut, MatRef, Method, Par, ROW_BLOCK, Ridge, matmul,
-};
+use epistat_linalg::{Accum, Attempt, Mat, MatMut, MatRef, Par, ROW_BLOCK, matmul};
 
 use crate::Error;
 use crate::mtp::input::LongitudinalInput;
@@ -91,51 +89,6 @@ pub(crate) fn solve_linear_system_ref(
 /// Returns `Error::Singular` if the solve produces non-finite values.
 pub fn solve_linear_system(a: &Mat<f64>, b: &Mat<f64>) -> Result<Mat<f64>, Error> {
     solve_linear_system_ref(a.as_ref(), b.as_ref())
-}
-
-/// Cholesky with a jitter of `1e-10`, growing tenfold up to eight times, on failure,
-/// then partial-pivot LU.
-const CACHED_FACTOR_ATTEMPTS: [Attempt; 2] = [
-    Attempt::ridged(
-        Method::Cholesky,
-        Ridge {
-            start: 1e-10,
-            growth: 10.0,
-            tries: 8,
-        },
-    ),
-    Attempt::plain(Method::PartialPivLu),
-];
-
-/// Factor a (ridged) Gram matrix `X'WX` once for reuse across IRLS iterations whose
-/// information matrix does not change, so each pass only back-substitutes the new
-/// right-hand side.
-///
-/// # Errors
-///
-/// Returns `Error::Singular` if `matrix` is not square.
-pub(crate) fn cached_factor(matrix: &Mat<f64>) -> Result<Factor, Error> {
-    Factor::new(matrix.as_ref(), &CACHED_FACTOR_ATTEMPTS).map_err(|_| Error::Singular)
-}
-
-/// IRLS weights for a log-link GLM whose Fisher-scoring weight is β-independent
-/// (gamma / Tweedie power 2): the working weight is exactly the fixed prior
-/// (sample/bootstrap) weight, so it is constant across iterations.
-///
-/// Reproduces the per-iteration computation bit-for-bit. The Tweedie loop forms
-/// `base_weight * (μ^(2-power)).max(min_weight)`; at power 2 the variance factor
-/// is `1.0` (above `min_weight`), so the weight is precisely `base_weight` with no
-/// flooring of the prior weight itself — matched here.
-pub(crate) fn fill_constant_irls_weights(
-    out: &mut Mat<f64>,
-    sample_weights: Option<MatRef<'_, f64>>,
-) {
-    match sample_weights {
-        Some(weights) => out
-            .col_as_slice_mut(0)
-            .copy_from_slice(col_slice(weights, 0)),
-        None => out.col_as_slice_mut(0).fill(1.0),
-    }
 }
 
 /// The contiguous slice behind column `j` of a column-major view.

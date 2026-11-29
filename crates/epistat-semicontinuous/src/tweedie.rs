@@ -14,31 +14,37 @@
 //!
 //! # Algorithm
 //!
-//! IRLS on a design whose non-intercept columns are centred, with working
-//! weights `w_i mu_i^(2 - p)` and working response `eta_i + (y_i - mu_i) / mu_i`.
-//! At `p = 2` the working weights are the prior weights and the factorisation
-//! of `X' W X` is computed once. A step that does not lower the deviance
+//! The fit is [`epistat_glm::Glm::fit`] with `Family::Tweedie { power }` and the
+//! log link: the iteration of R's `glm.fit`, which halves a step only when the
+//! deviance is not finite, and its convergence rule `|D - D_old| / (|D| + 0.1)
+//! < tolerance` on the deviance
 //!
 //! ```text
 //! D = 2 sum_i w_i [ y_i^(2-p) / ((1-p)(2-p)) - y_i mu_i^(1-p) / (1-p) + mu_i^(2-p) / (2-p) ],
 //! ```
 //!
-//! with its limits at `p = 1` and `p = 2`, is halved, up to 12 times. The fit
-//! stops when no coefficient moves by more than `tolerance` or the deviance
-//! changes by less than `tolerance` relative to `max(|D|, 1)`. The
+//! with its limits at `p = 1` and `p = 2`. At `p = 2` a zero outcome, which has
+//! no gamma density, contributes `2 w_i ln(10 mu_i)`, as in the quasi-likelihood
+//! of `statmod::tweedie`. The non-intercept columns are centred on their weighted
+//! means before the fit, and the iteration starts from the intercept-only model,
+//! `ln` of the weighted mean of `y`, or from the warm start. A converged fit whose
+//! largest `|x' b|` reaches 30 is refused with [`Error::Saturated`]. The
 //! quasi-likelihood used for information criteria is `-D / 2` \[2\].
 //!
 //! # Standard errors
 //!
 //! The model-based covariance is `phi (X' diag(w mu^(2-p)) X)^-1` with the
 //! Pearson dispersion `phi = sum w_i (y_i - mu_i)^2 / mu_i^p / (n - k)`, as R's
-//! `summary.glm` reports it. The sandwich has that inverse at `phi = 1` as
-//! its bread and meat from the quasi-score residual
-//! `w_i (y_i - mu_i) mu_i^(1-p)`, summed within clusters first when cluster
-//! labels are given \[3\]; [`Variance`] chooses, the sandwich by default for
-//! clustered data. The fit agrees with R's `glm` with
-//! `statmod::tweedie(var.power = p, link.power = 0)` and with that sandwich
-//! computed in R (`tests/tweedie_reference.rs`).
+//! `summary.glm` reports it, and `None` when that matrix is singular. The
+//! sandwich has that inverse at `phi = 1` as its bread and meat from the
+//! quasi-score residual `w_i (y_i - mu_i) mu_i^(1-p)`, summed within clusters
+//! first when cluster labels are given \[3\]. Its inverse is taken by the
+//! symmetric factorisations and then by LU with a ridge of `1e-10` growing
+//! tenfold up to eight times, and the sandwich is `None` when none gives a
+//! finite one. [`Variance`] chooses, the sandwich by default for clustered
+//! data. The fit agrees with R's `glm` with `statmod::tweedie(var.power = p,
+//! link.power = 0)` and with that sandwich computed in R
+//! (`tests/tweedie_reference.rs`).
 //!
 //! # References
 //!
@@ -49,6 +55,8 @@
 //! 3. Zeileis A. Object-oriented computation of sandwich estimators. J Stat
 //!    Softw. 2006;16(9):1-16.
 
+use epistat_core::CaseWeights;
+use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
 
 use crate::covariance::score_meat;
@@ -56,15 +64,10 @@ use crate::data::CostData;
 use crate::fit::{
     AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
 };
-use crate::matrix_ops::{
-    center_beta, center_columns_into, map_mat, max_abs_linear_predictor, uncenter_beta,
-    weighted_column_means,
-};
+use crate::glm_part::{self, Control, Rows};
+use crate::matrix_ops::map_mat;
 use crate::tidy::{TableParts, table};
-use crate::utils::{
-    add_ridge_to_diagonal, cached_factor, col_slice, fill_constant_irls_weights, linear_predictor,
-    matvec_into, max_abs_diff, weighted_xtx_ref, weighted_xtz_ref_with_buffer,
-};
+use crate::utils::{add_ridge_to_diagonal, col_slice, linear_predictor, weighted_xtx_ref};
 use crate::utils::{column_mat, column_values, solve_linear_system};
 use crate::variance::{
     Inference, Variance, pearson_dispersion, residual_df, standard_errors, to_covariance,
@@ -74,27 +77,21 @@ use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, V
 use epistat_linalg::{Attempt, Method, Ridge};
 
 pub(crate) const LINEAR_PREDICTOR_CLIP: f64 = 30.0;
-pub(crate) const BACKTRACKING_STEPS: usize = 12;
 
 /// The options of [`fit`].
 ///
 /// `max_iterations` and `tolerance` are R's `maxit` and `epsilon` of
-/// `glm.control`, at 50 and 1e-6 rather than R's 25 and 1e-8: the fit also
-/// stops on the change of the coefficients, which reaches 1e-6 when the
-/// deviance has converged far beyond it.
+/// `glm.control`, with `maxit` at 50 rather than 25.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TweedieOptions {
     /// The most IRLS iterations.
     pub max_iterations: usize,
-    /// Convergence tolerance on the largest change of a coefficient and on
-    /// the relative change of the deviance.
+    /// The relative change of the deviance below which the fit has
+    /// converged, `|D - D_old| / (|D| + 0.1)`, R's `epsilon` and its default.
     pub tolerance: f64,
-    /// Lower bound on the working weight `mu^(2 - p)`.
-    pub min_weight: f64,
-    /// L2 (ridge) penalty on the sum scale of the weights.
+    /// L2 (ridge) penalty on the sum scale of the weights, on every
+    /// coefficient but the intercept in column 0.
     pub l2_penalty: f64,
-    /// Whether the first column (the intercept) is left unpenalised.
-    pub l2_penalty_exclude_intercept: bool,
     /// The covariance; by default the sandwich for clustered data or
     /// sampling weights and the model-based covariance otherwise.
     pub variance: Variance,
@@ -109,72 +106,10 @@ impl Default for TweedieOptions {
         Self {
             _extensible: epistat_core::Extensible::NEW,
             max_iterations: 50,
-            tolerance: 1e-6,
-            min_weight: 1e-6,
+            tolerance: 1e-8,
             l2_penalty: 0.0,
-            l2_penalty_exclude_intercept: true,
             variance: Variance::Auto,
             strategy: FitStrategy::Strict,
-        }
-    }
-}
-
-/// Column buffers of a Tweedie fit, reusable from one fit to the next.
-///
-/// A caller that runs many fits on one thread keeps one scratch and passes it to
-/// [`fit`], so the fits share one centred
-/// design and one set of working columns. The buffers carry nothing from one fit to the
-/// next: a result does not depend on what the scratch held before. A fit of another
-/// shape reallocates them.
-#[derive(Debug)]
-pub struct TweedieScratch {
-    centered: Mat<f64>,
-    weights: Mat<f64>,
-    eta: Mat<f64>,
-    mu: Mat<f64>,
-    z: Mat<f64>,
-    search_eta: Mat<f64>,
-    search_mu: Mat<f64>,
-    weight_buffer: Mat<f64>,
-    xtz_buffer: Vec<f64>,
-}
-
-impl Default for TweedieScratch {
-    fn default() -> Self {
-        Self {
-            centered: Mat::zeros(0, 0),
-            weights: Mat::zeros(0, 0),
-            eta: Mat::zeros(0, 0),
-            mu: Mat::zeros(0, 0),
-            z: Mat::zeros(0, 0),
-            search_eta: Mat::zeros(0, 0),
-            search_mu: Mat::zeros(0, 0),
-            weight_buffer: Mat::zeros(0, 0),
-            xtz_buffer: Vec::new(),
-        }
-    }
-}
-
-impl TweedieScratch {
-    fn fit_shape(&mut self, n: usize) {
-        for column in [
-            &mut self.weights,
-            &mut self.eta,
-            &mut self.mu,
-            &mut self.z,
-            &mut self.search_eta,
-            &mut self.search_mu,
-            &mut self.weight_buffer,
-        ] {
-            if column.nrows() != n || column.ncols() != 1 {
-                *column = Mat::zeros(n, 1);
-            }
-        }
-    }
-
-    fn centred_shape(&mut self, n: usize, p: usize) {
-        if self.centered.nrows() != n || self.centered.ncols() != p {
-            self.centered = Mat::zeros(n, p);
         }
     }
 }
@@ -351,24 +286,13 @@ pub(crate) fn fit_tweedie(
     options: TweedieOptions,
     inference: Inference,
 ) -> Result<TweedieModel, Error> {
-    let mut scratch = TweedieScratch::default();
-    fit_tweedie_weighted(
-        x,
-        y,
-        None,
-        None,
-        power,
-        options,
-        inference,
-        None,
-        &mut scratch,
-    )
+    fit_tweedie_weighted(x, y, None, None, power, options, inference, None)
 }
 
 /// The Tweedie fit of checked columns, under the strategy of `options`.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the columns of the data, the power, the options, the warm start and the buffers"
+    reason = "the columns of the data, the power, the options and the warm start"
 )]
 fn fit_tweedie_weighted(
     x: MatRef<'_, f64>,
@@ -378,11 +302,11 @@ fn fit_tweedie_weighted(
     power: f64,
     options: TweedieOptions,
     inference: Inference,
-    // Warm-start coefficients for the IRLS. A bootstrap replicate is a perturbation of
-    // the full sample, so seeding from the full-sample fit converges in far fewer
-    // iterations to the same optimum. `None` cold-starts from the intercept-only model.
-    initial_beta: Option<&Mat<f64>>,
-    scratch: &mut TweedieScratch,
+    // Warm-start coefficients on the design as given. A bootstrap replicate is a
+    // perturbation of the full sample, so seeding from the full-sample fit
+    // converges in fewer iterations to the same optimum. `None` starts from the
+    // intercept-only model.
+    warm: Option<&[f64]>,
 ) -> Result<TweedieModel, Error> {
     if !(1.0..=2.0).contains(&power) {
         return Err(crate::error::domain("power", power, "[1, 2]"));
@@ -396,19 +320,18 @@ fn fit_tweedie_weighted(
         },
         |current| current.l2_penalty,
         |current_options| {
-            fit_tweedie_with_lambda(
-                TweedieFitRequest {
+            fit_tweedie_once(
+                FinalFit {
                     x,
                     y,
                     sample_weights,
                     clusters,
                     power,
-                    options: current_options,
                     inference,
                     lambda: current_options.l2_penalty,
-                    initial_beta_override: initial_beta,
                 },
-                scratch,
+                current_options,
+                warm,
             )
         },
     )?;
@@ -419,237 +342,60 @@ fn fit_tweedie_weighted(
     Ok(model)
 }
 
-#[derive(Clone, Copy)]
-struct TweedieFitRequest<'a> {
-    x: MatRef<'a, f64>,
-    y: MatRef<'a, f64>,
-    sample_weights: Option<MatRef<'a, f64>>,
-    clusters: Option<&'a [u32]>,
-    power: f64,
+/// One attempt: glm's fit at the ridge `request.lambda`, then the covariance.
+fn fit_tweedie_once(
+    request: FinalFit<'_>,
     options: TweedieOptions,
-    inference: Inference,
-    lambda: f64,
-    initial_beta_override: Option<&'a Mat<f64>>,
-}
-
-fn fit_tweedie_with_lambda(
-    request: TweedieFitRequest<'_>,
-    scratch: &mut TweedieScratch,
+    warm: Option<&[f64]>,
 ) -> Result<TweedieModel, Error> {
-    let TweedieFitRequest {
+    let FinalFit {
         x,
         y,
         sample_weights,
-        clusters,
-        power,
-        options,
-        inference,
         lambda,
-        initial_beta_override,
+        ..
     } = request;
-
-    // Center the covariate columns for numerical conditioning (see the module note in
-    // `matrix_ops`). The IRLS below runs entirely on the centered design `cx`, so the
-    // intercept stays near `ln(mean y)` and η stays in the data-supported range instead of
-    // drifting into the `exp_clamped` saturation ceiling. `col_means` is `None` when the
-    // design has no usable intercept in column 0, in which case `cx == x` (no centering).
-    // The converged coefficients are un-centered back to the raw-x scale before
-    // `finalize_fit`, which computes the standard errors and covariance, and everything
-    // downstream, on the original design.
-    let col_means = weighted_column_means(x, sample_weights);
-    scratch.fit_shape(x.nrows());
-    if let Some(means) = &col_means {
-        scratch.centred_shape(x.nrows(), x.ncols());
-        center_columns_into(&mut scratch.centered, x, means);
-    }
-    // Column buffers reused across iterations and fits, so a bootstrap's thousands of
-    // parallel fits do not churn the allocator. `eta`/`mu`/`z` are the linear predictor,
-    // mean and working response; `search_*` are line-search scratch; `weight_buffer`
-    // holds the per-iteration weight on the variable-weight path; `constant_weights` the
-    // weight of the constant-weight path.
-    let TweedieScratch {
-        centered,
-        weights: constant_weights,
-        eta,
-        mu,
-        z,
-        search_eta,
-        search_mu,
-        weight_buffer,
-        xtz_buffer,
-    } = scratch;
-    let cx: MatRef<'_, f64> = match &col_means {
-        Some(_) => centered.as_ref(),
-        None => x,
-    };
-
-    let mut beta = match (initial_beta_override, &col_means) {
-        // Warm-start coefficients arrive on the raw-x scale; map them onto the centered
-        // scale so IRLS resumes from the same fitted model.
-        (Some(init), Some(means)) => center_beta(init, means),
-        (Some(init), None) => init.clone(),
-        (None, _) => initial_beta(cx, y, sample_weights, options.min_weight),
-    };
-
-    // For power == 2 (gamma) the Fisher-scoring weight `μ^(2-power) == 1`, so the
-    // information matrix `X'WX` (W = the fixed sample weights) is invariant across
-    // iterations. Build and factor it once here; each iteration then only recomputes
-    // the working-response RHS and back-substitutes — removing the O(n·p²) Gram build
-    // and O(p³) factorization from every pass but the first. Exact, not an
-    // approximation: the cached factor is the true information matrix at every iterate,
-    // so the β-path is identical to rebuilding it each iteration.
-    let constant_weight = if (2.0 - power).abs() < 1e-12 {
-        fill_constant_irls_weights(constant_weights, sample_weights);
-        let mut xtwx = weighted_xtx_ref(cx, constant_weights.as_ref())?;
-        if lambda > 0.0 {
-            add_ridge_to_diagonal(&mut xtwx, lambda, options.l2_penalty_exclude_intercept);
-        }
-        Some(cached_factor(&xtwx).map_err(|_| Error::Singular)?)
+    let y_values = col_slice(y, 0);
+    let ones;
+    let weight_values = if let Some(weights) = sample_weights {
+        col_slice(weights, 0)
     } else {
-        None
+        ones = vec![1.0; x.nrows()];
+        ones.as_slice()
     };
-
-    let n = cx.nrows();
-
-    // Deviance of `beta` when the line search of the previous iteration already left
-    // that beta's linear predictor and mean in `search_eta`/`search_mu`.
-    let mut carried_deviance: Option<f64> = None;
-
-    for iteration in 0..options.max_iterations {
-        let current_deviance = if let Some(deviance) = carried_deviance.take() {
-            std::mem::swap(eta, search_eta);
-            std::mem::swap(mu, search_mu);
-            deviance
-        } else {
-            matvec_into(eta, cx, &beta);
-            for (m, &e) in mu.col_as_slice_mut(0).iter_mut().zip(eta.col_as_slice(0)) {
-                *m = exp_clamped(e);
-            }
-            weighted_deviance(y, mu, power, sample_weights)
-        };
-
-        // Working response `z = η + (y - μ)/μ`; independent of the IRLS weights.
-        for (((slot, &e), &m), &yi) in z
-            .col_as_slice_mut(0)
-            .iter_mut()
-            .zip(eta.col_as_slice(0))
-            .zip(mu.col_as_slice(0))
-            .zip(col_slice(y, 0))
-        {
-            *slot = e + (yi - m) / m;
+    let weights = CaseWeights::new(weight_values)?;
+    let control = Control {
+        family: Family::Tweedie {
+            power: request.power,
+        },
+        link: Link::Log,
+        ridge: lambda,
+        max_iterations: options.max_iterations,
+        tolerance: options.tolerance,
+        eta_bound: LINEAR_PREDICTOR_CLIP,
+    };
+    let cold;
+    let start = match warm {
+        Some(warm) if warm.len() == x.ncols() => warm,
+        _ => {
+            cold = crate::two_part::irls::intercept_only_start(y_values, weight_values, x.ncols());
+            cold.as_slice()
         }
-
-        let beta_candidate = if let Some(factor) = &constant_weight {
-            // Constant-weight path: reuse the cached factor; only the RHS changes.
-            let xtw_rhs =
-                weighted_xtz_ref_with_buffer(cx, constant_weights.as_ref(), z.as_ref(), xtz_buffer);
-            if let Ok(candidate) = factor.solve(xtw_rhs.as_ref()) {
-                candidate
-            } else {
-                // Pathological RHS: stabilized solve on the (constant) matrix.
-                let mut xtwx = weighted_xtx_ref(cx, constant_weights.as_ref())?;
-                if lambda > 0.0 {
-                    add_ridge_to_diagonal(&mut xtwx, lambda, options.l2_penalty_exclude_intercept);
-                }
-                solve_with_stabilization(xtwx.as_ref(), xtw_rhs.as_ref())?
-            }
-        } else {
-            // Variable-weight path (1 < power < 2): the weight depends on μ, so the
-            // information matrix must be rebuilt and factored each iteration.
-            for i in 0..n {
-                let base_weight = sample_weight_at(sample_weights, i);
-                let w = mu[(i, 0)].powf(2.0 - power).max(options.min_weight);
-                weight_buffer[(i, 0)] = base_weight * w;
-            }
-            let mut xtwx = weighted_xtx_ref(cx, weight_buffer.as_ref())?;
-            if lambda > 0.0 {
-                add_ridge_to_diagonal(&mut xtwx, lambda, options.l2_penalty_exclude_intercept);
-            }
-            let xtw_rhs =
-                weighted_xtz_ref_with_buffer(cx, weight_buffer.as_ref(), z.as_ref(), xtz_buffer);
-            solve_with_stabilization(xtwx.as_ref(), xtw_rhs.as_ref())?
-        };
-
-        let (beta_next, dev_next, scratch_holds_beta_next) = backtracking_update(
-            cx,
-            y,
-            sample_weights,
-            &beta,
-            &beta_candidate,
-            current_deviance,
-            power,
-            search_eta,
-            search_mu,
-        );
-
-        let beta_converged = max_abs_diff(&beta_next, &beta) < options.tolerance;
-        let dev_converged = relative_change(current_deviance, dev_next) < options.tolerance;
-        if beta_converged || dev_converged {
-            // Un-center back to the raw-x scale so SE/cov, predict and the marginal
-            // standardisation all operate on the original design.
-            let beta_raw = match &col_means {
-                Some(means) => uncenter_beta(&beta_next, means),
-                None => beta_next,
-            };
-            // The line search left this beta's linear predictor in `search_eta`, so the
-            // saturation check needs no product with the raw design.
-            let known_max_eta = scratch_holds_beta_next.then(|| {
-                search_eta
-                    .col_as_slice(0)
-                    .iter()
-                    .fold(0.0_f64, |acc, value| acc.max(value.abs()))
-            });
-            return finalize_fit(
-                FinalFit {
-                    x,
-                    y,
-                    sample_weights,
-                    clusters,
-                    power,
-                    options,
-                    inference,
-                    lambda,
-                },
-                &beta_raw,
-                iteration + 1,
-                known_max_eta,
-            );
-        }
-        if scratch_holds_beta_next {
-            carried_deviance = Some(dev_next);
-        }
-        beta = beta_next;
-    }
-
-    Err(Error::NotConverged {
-        iterations: options.max_iterations,
-    })
-}
-
-fn initial_beta(
-    x: MatRef<'_, f64>,
-    y: MatRef<'_, f64>,
-    sample_weights: Option<MatRef<'_, f64>>,
-    min_weight: f64,
-) -> Mat<f64> {
-    let mut beta = Mat::<f64>::zeros(x.ncols(), 1);
-    if x.ncols() == 0 || y.nrows() == 0 {
-        return beta;
-    }
-    let mut mean_y = 0.0;
-    let mut weight_sum = 0.0;
-    for i in 0..y.nrows() {
-        let weight = sample_weight_at(sample_weights, i);
-        mean_y += weight * y[(i, 0)];
-        weight_sum += weight;
-    }
-    mean_y /= weight_sum.max(1.0);
-    beta[(0, 0)] = mean_y.max(min_weight).ln();
-    beta
-}
-
-fn sample_weight_at(sample_weights: Option<MatRef<'_, f64>>, row: usize) -> f64 {
-    sample_weights.map_or(1.0, |weights| weights[(row, 0)])
+    };
+    let fitted = glm_part::fit(
+        Rows {
+            x,
+            y: y_values,
+            weights,
+        },
+        control,
+        Some(start),
+    )?;
+    finalize_fit(
+        request,
+        &column_mat(&fitted.coefficients),
+        fitted.iterations,
+    )
 }
 
 /// The data and choices a converged fit is finished with.
@@ -660,7 +406,6 @@ struct FinalFit<'a> {
     sample_weights: Option<MatRef<'a, f64>>,
     clusters: Option<&'a [u32]>,
     power: f64,
-    options: TweedieOptions,
     inference: Inference,
     lambda: f64,
 }
@@ -669,7 +414,6 @@ fn finalize_fit(
     request: FinalFit<'_>,
     beta_final: &Mat<f64>,
     iterations: usize,
-    known_max_eta: Option<f64>,
 ) -> Result<TweedieModel, Error> {
     let FinalFit {
         x,
@@ -677,21 +421,9 @@ fn finalize_fit(
         sample_weights,
         clusters,
         power,
-        options,
         inference,
         lambda,
     } = request;
-    // Saturation guard: a converged fit whose linear predictor still reaches the
-    // `exp_clamped` ceiling has distorted, non-multiplicative predictions (the marginal
-    // ratio collapses toward 1 and the counterfactual means blow up). Report it as
-    // non-convergence instead of a degenerate "ok" fit — under the Relaxed strategy this
-    // retries with stronger ridge (which shrinks η back into range); if it still saturates
-    // the fit fails loudly rather than exporting a meaningless estimate. Centering keeps η
-    // well inside the range for well-posed data, so this only fires on genuine divergence.
-    let max_eta = known_max_eta.unwrap_or_else(|| max_abs_linear_predictor(x, beta_final));
-    if max_eta >= LINEAR_PREDICTOR_CLIP {
-        return Err(Error::Saturated);
-    }
     let p = x.ncols();
     let ones = Mat::from_fn(x.nrows(), 1, |_, _| 1.0);
     let prior = sample_weights.unwrap_or(ones.as_ref());
@@ -703,13 +435,11 @@ fn finalize_fit(
             let eta = linear_predictor(x, beta_final);
             let mu = map_mat(&eta, exp_clamped);
             let weights = Mat::from_fn(mu.nrows(), 1, |i, _| {
-                let base_weight = sample_weight_at(sample_weights, i);
-                let w = mu[(i, 0)].powf(2.0 - power).max(options.min_weight);
-                base_weight * w
+                prior[(i, 0)] * mu[(i, 0)].powf(2.0 - power)
             });
             let mut xtwx = weighted_xtx_ref(x, weights.as_ref())?;
             if lambda > 0.0 {
-                add_ridge_to_diagonal(&mut xtwx, lambda, options.l2_penalty_exclude_intercept);
+                add_ridge_to_diagonal(&mut xtwx, lambda, true);
             }
             let dispersion = pearson_dispersion(
                 prior,
@@ -718,7 +448,7 @@ fn finalize_fit(
             );
             if kind == VarianceKind::Robust {
                 let (cov, cluster_count) =
-                    robust_covariance(x, y, &mu, sample_weights, power, clusters, &xtwx)?;
+                    robust_covariance(x, y, &mu, prior, power, clusters, &xtwx)?;
                 (
                     cov.map(|cov| to_covariance(&cov, 1.0)),
                     dispersion,
@@ -768,30 +498,22 @@ fn finalize_fit(
 ///
 /// The weights of `data` are case weights, a row with weight 0 leaving the
 /// fit; the covariance is the one `options.variance` chooses, clustered when
-/// `data` has clusters and the sandwich is chosen. `scratch` lends the column
-/// buffers of the fit, so that a thread fitting many replicates of one sample
-/// allocates them once; the result does not depend on it.
+/// `data` has clusters and the sandwich is chosen.
 ///
 /// # Errors
 ///
 /// [`Error::Input`] for a power outside `[1, 2]`; [`Error::Unsupported`] for a
-/// model-based covariance with sampling weights; [`Error::NotConverged`],
-/// [`Error::Saturated`] or [`Error::Singular`] when the fit fails and the
-/// strategy does not recover it.
+/// model-based covariance with sampling weights, and for a ridge on a design
+/// whose first column is not a constant intercept; [`Error::NotConverged`],
+/// [`Error::Saturated`], [`Error::NotFinite`] or [`Error::Singular`] when the
+/// fit fails and the strategy does not recover it.
 pub fn fit(
     data: &CostData<'_>,
     power: f64,
     options: &TweedieOptions,
     warm: Option<&[f64]>,
-    scratch: Option<&mut TweedieScratch>,
 ) -> Result<TweedieModel, Error> {
     let inference = options.variance.resolve(data)?;
-    let mut own = None;
-    let scratch = match scratch {
-        Some(scratch) => scratch,
-        None => own.insert(TweedieScratch::default()),
-    };
-    let warm = warm.map(column_mat);
     let mut model = fit_tweedie_weighted(
         data.x(),
         data.y_column(),
@@ -800,8 +522,7 @@ pub fn fit(
         power,
         *options,
         inference,
-        warm.as_ref(),
-        scratch,
+        warm,
     )?;
     model.names = crate::two_part::column_names(data);
     Ok(model)
@@ -845,10 +566,15 @@ fn weighted_deviance(
         for (i, (&yi, &mu_i)) in col_slice(y, 0).iter().zip(mu.col_as_slice(0)).enumerate() {
             let mui = mu_i.max(1e-12);
             let weight = weight_column.map_or(1.0, |weights| weights[i]);
-            if yi <= 0.0 {
+            if yi < 0.0 {
                 return f64::INFINITY;
             }
-            result += (weight * 2.0) * (((yi - mui) / mui) - (yi / mui).ln());
+            if yi == 0.0 {
+                // The quasi-likelihood deviance of a zero at p = 2.
+                result += (weight * 2.0) * (mui / 0.1).ln();
+            } else {
+                result += (weight * 2.0) * (((yi - mui) / mui) - (yi / mui).ln());
+            }
         }
         return result;
     }
@@ -870,6 +596,10 @@ fn weighted_deviance(
     deviance
 }
 
+fn sample_weight_at(sample_weights: Option<MatRef<'_, f64>>, row: usize) -> f64 {
+    sample_weights.map_or(1.0, |weights| weights[(row, 0)])
+}
+
 /// The quasi-log-likelihood `-D / 2` of the unweighted deviance.
 pub(crate) fn quasi_log_likelihood(y: MatRef<'_, f64>, mu: &Mat<f64>, power: f64) -> f64 {
     let dev = deviance(y, mu, power);
@@ -887,133 +617,15 @@ fn robust_covariance(
     x: MatRef<'_, f64>,
     y: MatRef<'_, f64>,
     mu: &Mat<f64>,
-    sample_weights: Option<MatRef<'_, f64>>,
+    prior: MatRef<'_, f64>,
     power: f64,
     clusters: Option<&[u32]>,
     xtwx: &Mat<f64>,
 ) -> Result<(Option<Mat<f64>>, Option<usize>), Error> {
-    let score_residual = |i: usize| {
-        sample_weight_at(sample_weights, i)
-            * (y[(i, 0)] - mu[(i, 0)])
-            * mu[(i, 0)].powf(1.0 - power)
-    };
+    let score_residual =
+        |i: usize| prior[(i, 0)] * (y[(i, 0)] - mu[(i, 0)]) * mu[(i, 0)].powf(1.0 - power);
     let (meat, cluster_count) = score_meat(x, score_residual, clusters)?;
     Ok((stabilized_sandwich(xtwx, &meat), cluster_count))
-}
-
-/// Returns the accepted step's `(beta, deviance, scratch_holds_beta)`. The last is true
-/// when `scratch_eta` and `scratch_mu` hold that beta's linear predictor and mean, so the
-/// caller can carry them into its next iteration. The deviance is the one already
-/// computed for the returned beta inside the line search, so the caller reuses it
-/// instead of recomputing `x*beta`, `exp`, and the deviance a second time per IRLS
-/// iteration (the value is identical — same beta, same deviance function).
-fn backtracking_update(
-    x: MatRef<'_, f64>,
-    y: MatRef<'_, f64>,
-    sample_weights: Option<MatRef<'_, f64>>,
-    beta_current: &Mat<f64>,
-    beta_candidate: &Mat<f64>,
-    current_deviance: f64,
-    power: f64,
-    scratch_eta: &mut Mat<f64>,
-    scratch_mu: &mut Mat<f64>,
-) -> (Mat<f64>, f64, bool) {
-    let mut step = 1.0_f64;
-    let mut proposal = beta_candidate.clone();
-    let mut best_beta = beta_candidate.clone();
-    let mut best_deviance = f64::INFINITY;
-    for _ in 0..BACKTRACKING_STEPS {
-        if (step - 1.0).abs() < f64::EPSILON {
-            proposal.clone_from(beta_candidate);
-        } else {
-            blend_betas_into(&mut proposal, beta_current, beta_candidate, step);
-        }
-        let dev = trial_deviance(
-            x,
-            y,
-            sample_weights,
-            &proposal,
-            power,
-            scratch_eta,
-            scratch_mu,
-        );
-        if dev.is_finite() && dev <= current_deviance {
-            return (proposal, dev, true);
-        }
-        if dev.is_finite() && dev < best_deviance {
-            best_deviance = dev;
-            best_beta.clone_from(&proposal);
-        }
-        step *= 0.5;
-    }
-    // No trial reduced the deviance. Report best_beta's deviance — recomputed when the
-    // search never recorded a finite one (all steps non-finite), so the returned value
-    // matches what the caller would have computed for best_beta.
-    let dev = if best_deviance.is_finite() {
-        best_deviance
-    } else {
-        trial_deviance(
-            x,
-            y,
-            sample_weights,
-            &best_beta,
-            power,
-            scratch_eta,
-            scratch_mu,
-        )
-    };
-    (best_beta, dev, false)
-}
-
-/// Deviance at `beta`, reusing the caller's `scratch_eta`/`scratch_mu` columns so the
-/// line search allocates nothing per trial step.
-fn trial_deviance(
-    x: MatRef<'_, f64>,
-    y: MatRef<'_, f64>,
-    sample_weights: Option<MatRef<'_, f64>>,
-    beta: &Mat<f64>,
-    power: f64,
-    scratch_eta: &mut Mat<f64>,
-    scratch_mu: &mut Mat<f64>,
-) -> f64 {
-    matvec_into(scratch_eta, x, beta);
-    for (m, &e) in scratch_mu
-        .col_as_slice_mut(0)
-        .iter_mut()
-        .zip(scratch_eta.col_as_slice(0))
-    {
-        *m = exp_clamped(e);
-    }
-    weighted_deviance(y, scratch_mu, power, sample_weights)
-}
-
-fn blend_betas_into(
-    output: &mut Mat<f64>,
-    beta_current: &Mat<f64>,
-    beta_candidate: &Mat<f64>,
-    step: f64,
-) {
-    for row in 0..output.nrows() {
-        let current = beta_current[(row, 0)];
-        output[(row, 0)] = (beta_candidate[(row, 0)] - current) * step + current;
-    }
-}
-
-pub(crate) fn relative_change(previous: f64, next: f64) -> f64 {
-    if !previous.is_finite() || !next.is_finite() {
-        return f64::INFINITY;
-    }
-    (next - previous).abs() / previous.abs().max(1.0)
-}
-
-/// The gamma deviance of [`weighted_deviance`] on slices of positive outcomes.
-pub(crate) fn gamma_deviance(y: &[f64], mu: &[f64], weights: &[f64]) -> f64 {
-    let mut result = 0.0;
-    for ((&yi, &mu_i), &weight) in y.iter().zip(mu).zip(weights) {
-        let mui = mu_i.max(1e-12);
-        result += (weight * 2.0) * (((yi - mui) / mui) - (yi / mui).ln());
-    }
-    result
 }
 
 pub(crate) fn exp_clamped(value: f64) -> f64 {
@@ -1023,8 +635,8 @@ pub(crate) fn exp_clamped(value: f64) -> f64 {
 }
 
 /// The symmetric fallback sequence, then partial-pivot LU with a ridge of
-/// `1e-10` growing tenfold up to eight times: the factorisation of a Tweedie
-/// solve and of its sandwich.
+/// `1e-10` growing tenfold up to eight times: the factorisation of the Tweedie
+/// sandwich.
 const STABILISED: [Attempt; 5] = [
     Attempt::SYMMETRIC[0],
     Attempt::SYMMETRIC[1],
@@ -1039,13 +651,6 @@ const STABILISED: [Attempt; 5] = [
         },
     ),
 ];
-
-/// Solve `lhs * x = rhs` by [`STABILISED`].
-fn solve_with_stabilization(lhs: MatRef<'_, f64>, rhs: MatRef<'_, f64>) -> Result<Mat<f64>, Error> {
-    epistat_linalg::solve(lhs, rhs, &STABILISED)
-        .map(|solution| solution.x)
-        .map_err(|_| Error::Singular)
-}
 
 /// The sandwich `A^-1 M A^-1` of the information `A` and meat `M` by
 /// [`STABILISED`], `None` when no factorisation gives a finite one.
@@ -1075,7 +680,7 @@ mod tests {
             None => builder,
         }
         .build()?;
-        fit(&data, power, &options, None, None)
+        fit(&data, power, &options, None)
     }
 
     #[test]
@@ -1191,7 +796,11 @@ mod tests {
         let model =
             fit_tweedie(x.as_ref(), y.as_ref(), None, 2.0, TweedieOptions::default()).expect("fit");
 
-        let max_abs_eta = max_abs_linear_predictor(x.as_ref(), &column_mat(&model.coefficients));
+        let eta = linear_predictor(x.as_ref(), &column_mat(&model.coefficients));
+        let max_abs_eta = eta
+            .col_as_slice(0)
+            .iter()
+            .fold(0.0_f64, |acc, v| acc.max(v.abs()));
         assert!(
             max_abs_eta < LINEAR_PREDICTOR_CLIP,
             "linear predictor reached the clamp: max|eta| = {max_abs_eta}"
@@ -1316,7 +925,7 @@ mod tests {
         };
 
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-        match fit(&data, 1.5, &options, None, None) {
+        match fit(&data, 1.5, &options, None) {
             Ok(TweedieModel { report, .. }) => {
                 assert!(report.meta.fallback_attempts > 0);
                 assert_ne!(report.attempts.len(), 0);
@@ -1384,7 +993,7 @@ mod tests {
             .expect("data");
 
         let model =
-            fit(&data, 2.0, &TweedieOptions::default(), None, None).expect("weighted power-2 fit");
+            fit(&data, 2.0, &TweedieOptions::default(), None).expect("weighted power-2 fit");
         assert_eq!(model.deviance(&data).map(f64::is_finite), Ok(true));
         assert!((model.coefficients[0] - 5f64.ln()).abs() < 1e-4);
         assert!((model.coefficients[1] - (50f64.ln() - 5f64.ln())).abs() < 1e-4);
@@ -1402,16 +1011,8 @@ mod tests {
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
         let options = TweedieOptions::default();
 
-        let cold = fit(&data, 2.0, &options, None, None).expect("cold fit");
-        let mut scratch = TweedieScratch::default();
-        let warm = fit(
-            &data,
-            2.0,
-            &options,
-            Some(&cold.coefficients),
-            Some(&mut scratch),
-        )
-        .expect("warm fit");
+        let cold = fit(&data, 2.0, &options, None).expect("cold fit");
+        let warm = fit(&data, 2.0, &options, Some(&cold.coefficients)).expect("warm fit");
         let (cold_report, warm_report) = (&cold.report, &warm.report);
 
         // Same optimum to the IRLS convergence tolerance. (IRLS stops on a small STEP,
@@ -1453,7 +1054,7 @@ mod tests {
     fn the_table_carries_the_coefficients_and_standard_errors() {
         let (x, y) = tidy_sample();
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-        let model = fit(&data, 1.5, &TweedieOptions::default(), None, None).expect("fit");
+        let model = fit(&data, 1.5, &TweedieOptions::default(), None).expect("fit");
         assert_eq!(model.report.variance, Some(VarianceKind::ModelBased));
         assert_eq!(model.default_variance(), VarianceKind::ModelBased);
         let level = Level::alpha(0.05).expect("level");
@@ -1485,7 +1086,6 @@ mod tests {
                 ..TweedieOptions::default()
             },
             None,
-            None,
         )
         .expect("fit");
         assert!(without.covariance.is_none());
@@ -1511,7 +1111,7 @@ mod tests {
         let data = CostData::builder(with_zeros.as_ref(), &y)
             .build()
             .expect("data");
-        let model = fit(&data, power, &TweedieOptions::default(), None, None).expect("fit");
+        let model = fit(&data, power, &TweedieOptions::default(), None).expect("fit");
         assert!(model.report.meta.converged);
         assert_eq!(model.report.variance, Some(VarianceKind::ModelBased));
         assert!(model.covariance.is_none());
@@ -1525,7 +1125,7 @@ mod tests {
         );
 
         let reduced = CostData::builder(x.as_ref(), &y).build().expect("data");
-        let reduced = fit(&reduced, power, &TweedieOptions::default(), None, None).expect("fit");
+        let reduced = fit(&reduced, power, &TweedieOptions::default(), None).expect("fit");
         assert_eq!(model.coefficients[2], 0.0);
         for (with, without) in model.coefficients.iter().zip(&reduced.coefficients) {
             assert!((with - without).abs() < 1e-6, "{with} against {without}");
@@ -1545,10 +1145,10 @@ mod tests {
             ..TweedieOptions::default()
         };
         assert!(matches!(
-            fit(&data, 1.5, &model_based, None, None),
+            fit(&data, 1.5, &model_based, None),
             Err(Error::Unsupported { .. })
         ));
-        let auto = fit(&data, 1.5, &TweedieOptions::default(), None, None).expect("auto");
+        let auto = fit(&data, 1.5, &TweedieOptions::default(), None).expect("auto");
         assert_eq!(auto.report.variance, Some(VarianceKind::Robust));
     }
 }
