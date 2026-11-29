@@ -768,7 +768,7 @@ fn combine_influences_into(samples: &BaselineSamples, weights: &[f64], out: &mut
         let row_start = baseline_idx * samples.influence_len;
         let row = &samples.influence_matrix_flat[row_start..row_start + samples.influence_len];
         for (combined_value, influence_value) in out.iter_mut().zip(row.iter()) {
-            *combined_value = weight.mul_add(*influence_value, *combined_value);
+            *combined_value += weight * *influence_value;
         }
     }
 }

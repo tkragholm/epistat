@@ -34,7 +34,7 @@ pub(super) fn estimate(
     let mut n_control = 0;
     for i in 0..n {
         if dose[i] == 0.0 {
-            control_sum = weight(i).mul_add(change[i], control_sum);
+            control_sum += weight(i) * change[i];
             control_weight += weight(i);
             n_control += 1;
         }
@@ -68,9 +68,9 @@ pub(super) fn estimate(
         let outcome_star = change[idx] - m0;
 
         for r in 0..k {
-            xtw_outcome[r] = (w * b_vals[r]).mul_add(outcome_star, xtw_outcome[r]);
+            xtw_outcome[r] += (w * b_vals[r]) * outcome_star;
             for c in 0..k {
-                xtwx[r * k + c] = (w * b_vals[r]).mul_add(b_vals[c], xtwx[r * k + c]);
+                xtwx[r * k + c] += (w * b_vals[r]) * b_vals[c];
             }
         }
         psi_vecs.push(b_vals);
@@ -146,7 +146,7 @@ mod tests {
         for i in 1..=50 {
             let d = f64::from(i);
             dose.push(d);
-            change.push(5.0f64.mul_add(d, 2.0));
+            change.push(5.0f64 * d + 2.0);
         }
         let result = estimate(&dose, &change, &|_| 1.0, &Polynomial { degree: 1 }).unwrap();
         assert!((result.acrt - 5.0).abs() < 1e-10);

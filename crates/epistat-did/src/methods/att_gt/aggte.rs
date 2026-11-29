@@ -33,7 +33,7 @@
 //! The fixed weights, [`AggteWeights::Equal`], [`AggteWeights::TreatedCount`]
 //! and [`AggteWeights::TotalWeight`], normalise the cells' weights within a
 //! key and take them as known. The event-study summary then aggregates every
-//! cell of an event time, combined in one rounding per multiply-add; the
+//! cell of an event time, adding each weighted cell in index order; the
 //! cohort, calendar and simple summaries aggregate the post-treatment cells.
 //! Only the simple summary has an overall effect.
 //!

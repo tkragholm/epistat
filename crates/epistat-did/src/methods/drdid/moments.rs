@@ -224,22 +224,18 @@ fn influence_function(
 
     (0..observation_count)
         .map(|row_index| {
-            let treated_post_term = signal_means.treated_post.mul_add(
-                -cell_moments.treated_post_weights[row_index],
-                cell_moments.treated_post_contributions[row_index],
-            ) / weight_means.treated_post;
-            let treated_pre_term = signal_means.treated_pre.mul_add(
-                -cell_moments.treated_pre_weights[row_index],
-                cell_moments.treated_pre_contributions[row_index],
-            ) / weight_means.treated_pre;
-            let control_post_term = signal_means.control_post.mul_add(
-                -cell_moments.control_post_weights[row_index],
-                cell_moments.control_post_contributions[row_index],
-            ) / weight_means.control_post;
-            let control_pre_term = signal_means.control_pre.mul_add(
-                -cell_moments.control_pre_weights[row_index],
-                cell_moments.control_pre_contributions[row_index],
-            ) / weight_means.control_pre;
+            let treated_post_term = (cell_moments.treated_post_contributions[row_index]
+                - signal_means.treated_post * cell_moments.treated_post_weights[row_index])
+                / weight_means.treated_post;
+            let treated_pre_term = (cell_moments.treated_pre_contributions[row_index]
+                - signal_means.treated_pre * cell_moments.treated_pre_weights[row_index])
+                / weight_means.treated_pre;
+            let control_post_term = (cell_moments.control_post_contributions[row_index]
+                - signal_means.control_post * cell_moments.control_post_weights[row_index])
+                / weight_means.control_post;
+            let control_pre_term = (cell_moments.control_pre_contributions[row_index]
+                - signal_means.control_pre * cell_moments.control_pre_weights[row_index])
+                / weight_means.control_pre;
             treated_post_term - treated_pre_term - control_post_term + control_pre_term
         })
         .collect::<Vec<_>>()

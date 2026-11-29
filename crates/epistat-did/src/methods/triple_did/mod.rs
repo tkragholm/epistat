@@ -289,12 +289,9 @@ pub fn estimate(data: &TripleDidData<'_>, options: &TripleDidOptions) -> Result<
         let res = estimate_drdid_panel(&cell_obs, config)?;
 
         let scale = full_sample_n / comparison_n;
-        att_ddd = sign.mul_add(res.att, att_ddd);
+        att_ddd += sign * res.att;
         for (local_idx, &global_idx) in selected_indices.iter().enumerate() {
-            influence_function[global_idx] = (sign * scale).mul_add(
-                res.influence_function[local_idx],
-                influence_function[global_idx],
-            );
+            influence_function[global_idx] += (sign * scale) * res.influence_function[local_idx];
         }
     }
 

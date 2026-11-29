@@ -1190,8 +1190,8 @@ fn robust_score(
     let control_post_residual = prepared.outcomes[idx] - nuisance.outcome_predictions.m01[idx];
     let control_pre_residual = prepared.outcomes[idx] - nuisance.outcome_predictions.m00[idx];
 
-    let treated_component = w11.mul_add(tau_dr_signal, -(w10 * treated_pre_residual));
-    let control_component = w00.mul_add(control_pre_residual, -(w01 * control_post_residual));
+    let treated_component = w11 * tau_dr_signal - w10 * treated_pre_residual;
+    let control_component = w00 * control_pre_residual - w01 * control_post_residual;
     treated_component + control_component
 }
 
@@ -1211,17 +1211,10 @@ fn stationary_score(
     let control_post_residual = prepared.outcomes[idx] - nuisance.outcome_predictions.m01[idx];
     let control_pre_residual = prepared.outcomes[idx] - nuisance.outcome_predictions.m00[idx];
 
-    let treated_component = weights.treated_weight[idx].mul_add(
-        tau_x,
-        weights.w11[idx].mul_add(
-            treated_post_residual,
-            -(weights.w10[idx] * treated_pre_residual),
-        ),
-    );
-    let control_component = weights.w00[idx].mul_add(
-        control_pre_residual,
-        -(weights.w01[idx] * control_post_residual),
-    );
+    let treated_component = weights.treated_weight[idx] * tau_x
+        + (weights.w11[idx] * treated_post_residual - weights.w10[idx] * treated_pre_residual);
+    let control_component =
+        weights.w00[idx] * control_pre_residual - weights.w01[idx] * control_post_residual;
     treated_component + control_component
 }
 
@@ -1450,7 +1443,7 @@ mod tests {
         for post in [false, true] {
             for replicate in 0_i32..240 {
                 let x = f64::from(replicate % 4) / 3.0;
-                let base = 2.0f64.mul_add(x, if post { 1.0 } else { 0.0 });
+                let base = 2.0f64 * x + if post { 1.0 } else { 0.0 };
                 rows.push(row(false, post, base, x));
                 rows.push(row(true, post, base + if post { 1.5 } else { 0.0 }, x));
             }

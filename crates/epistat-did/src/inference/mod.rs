@@ -197,7 +197,7 @@ mod tests {
         let influence = (0..257usize)
             .map(|index| {
                 let index_f = usize_to_f64(index);
-                0.4f64.mul_add((0.13 * index_f).cos(), (0.07 * index_f).sin())
+                0.4f64 * (0.13 * index_f).cos() + (0.07 * index_f).sin()
             })
             .collect::<Vec<_>>();
         for bootstrap in [
@@ -250,7 +250,7 @@ mod tests {
         let influence = (0..251usize)
             .map(|index| {
                 let index_f = usize_to_f64(index);
-                0.3f64.mul_add((0.07 * index_f).cos(), (0.11 * index_f).sin())
+                0.3f64 * (0.07 * index_f).cos() + (0.11 * index_f).sin()
             })
             .collect::<Vec<_>>();
         let reps = 20_000usize;
@@ -298,7 +298,7 @@ mod tests {
         let mean_diff = (scalar_mean - bitpacked_mean).abs();
         let mean_se = (scalar_var / usize_to_f64(reps) + bitpacked_var / usize_to_f64(reps)).sqrt();
         assert!(
-            mean_diff <= 5.0f64.mul_add(mean_se, 0.05),
+            mean_diff <= 5.0f64 * mean_se + 0.05,
             "mean mismatch: scalar={scalar_mean}, bitpacked={bitpacked_mean}, se={mean_se}"
         );
         assert!(

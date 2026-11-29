@@ -34,7 +34,7 @@ pub(super) fn raw_weight(cell: &Cell, weights: AggteWeights) -> f64 {
 /// time with the weights taken as known.
 ///
 /// The estimate and the influence function are built cell by cell in index
-/// order with one rounding per multiply-add. The standard error is that of
+/// order, each product rounded before it is added. The standard error is that of
 /// the combined influence function: clustered as `did` clusters it when
 /// `clusters` is given, and otherwise `sqrt(mean((psi - mean psi)^2) / n)`.
 pub(super) fn by_event_time(
@@ -61,10 +61,10 @@ pub(super) fn by_event_time(
         let mut total_weight = 0.0;
         for &c in &bucket {
             let normalized_weight = raw_weight(&cells[c], weights) / raw_total;
-            estimate = normalized_weight.mul_add(cells[c].att, estimate);
+            estimate += normalized_weight * cells[c].att;
             total_weight += cells[c].total_weight;
             for (dst, src) in total_influence.iter_mut().zip(influence[c]) {
-                *dst = normalized_weight.mul_add(*src, *dst);
+                *dst += normalized_weight * *src;
             }
         }
         let se = match clusters {

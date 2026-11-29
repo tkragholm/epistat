@@ -686,12 +686,12 @@ fn estimate_panel_att_and_influence(
     let mut influence_function = Vec::with_capacity(observation_count);
     for row_index in 0..observation_count {
         let treated_main =
-            treated_weights[row_index].mul_add(-treated_eta, treated_dr_contributions[row_index]);
+            treated_dr_contributions[row_index] - treated_weights[row_index] * treated_eta;
         let treated_nuisance = dot(&wols_influence[row_index], &treated_moment);
         let treated_component = (treated_main - treated_nuisance) / mean_treated_weight;
 
-        let control_main = control_ipw_weights[row_index]
-            .mul_add(-control_eta, control_dr_contributions[row_index]);
+        let control_main =
+            control_dr_contributions[row_index] - control_ipw_weights[row_index] * control_eta;
         let control_ps_nuisance = dot(&propensity_influence[row_index], &control_ps_moment);
         let control_reg_nuisance = dot(&wols_influence[row_index], &control_reg_moment);
         let control_component =
@@ -801,7 +801,7 @@ fn column_means(prepared: &PanelPreparedData, row_weights: &[f64], row_values: &
         let scalar = row_weights[row_index] * row_values[row_index]
             / observation_count_f64(observation_count);
         for feature_index in 0..feature_count {
-            means[feature_index] = scalar.mul_add(row[feature_index], means[feature_index]);
+            means[feature_index] += scalar * row[feature_index];
         }
     }
     means
@@ -997,7 +997,8 @@ mod tests {
                 let case = unit < cases;
                 treated.push(case);
                 delta.push(
-                    3.0_f64.mul_add(x, 5.0)
+                    3.0_f64 * x
+                        + 5.0
                         + if case { -2.0 } else { 0.0 }
                         + f64::from(unit) * f64::from(unit) * 0.01,
                 );
@@ -1117,7 +1118,7 @@ mod tests {
             let z = uniform() - 0.5;
             let rare = if case && row % 5 == 0 { 1.0 } else { 0.0 };
             treated.push(case);
-            delta.push(2.0f64.mul_add(x, z) + if case { 1.0 } else { 0.0 } + uniform());
+            delta.push(2.0f64 * x + z + if case { 1.0 } else { 0.0 } + uniform());
             weight.push([1.0, 0.5, 0.25][row % 3]);
             design.extend_from_slice(&[1.0, x, z, rare, 2.0 * x]);
         }
@@ -1171,7 +1172,7 @@ mod tests {
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for _ in 0..n {
             let case = uniform() < 0.2;
-            let age = 10.0f64.mul_add(uniform(), -5.0);
+            let age = 10.0f64 * uniform() - 5.0;
             design.push(1.0);
             for _ in 0..12 {
                 design.push(f64::from(u8::from(

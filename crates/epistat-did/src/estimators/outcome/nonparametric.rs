@@ -309,11 +309,9 @@ fn accumulate_local_linear_system(
         }
 
         for row in 0..local_param_count {
-            normal_rhs[row] =
-                (weight * basis[row]).mul_add(train_outcome[train_row], normal_rhs[row]);
+            normal_rhs[row] += (weight * basis[row]) * train_outcome[train_row];
             for col in 0..local_param_count {
-                normal_matrix[row * local_param_count + col] = (weight * basis[row])
-                    .mul_add(basis[col], normal_matrix[row * local_param_count + col]);
+                normal_matrix[row * local_param_count + col] += (weight * basis[row]) * basis[col];
             }
         }
     }
