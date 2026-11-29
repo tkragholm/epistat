@@ -2,7 +2,10 @@
 //!
 //! Shared by the golden tests and the benchmark, through the public API only.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "each test binary uses only part of the shared module"
+)]
 
 use epistat_core::Seed;
 use epistat_core::{Codes, Day};

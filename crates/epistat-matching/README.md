@@ -150,3 +150,8 @@ The `arrow` feature lets columns borrow Arrow arrays and builds the
 engine's records or a `Cohort` from them. The `test-utils` feature adds
 small fixtures for tests and benchmarks. The `bench-internals` feature
 exposes the balance statistics that the benchmarks time.
+
+No computation uses fused multiply-add. Propensity scores go through each
+platform's `exp` and `ln`, so they can differ between platforms in the last
+bits. When several matchings are equally optimal, those bits can decide
+which one is returned.

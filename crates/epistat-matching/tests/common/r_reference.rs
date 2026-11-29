@@ -3,7 +3,10 @@
 //!
 //! Included by `#[path = "common/r_reference.rs"] mod r_reference;`.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "each test binary uses only part of the shared module"
+)]
 
 use epistat_core::Day;
 use epistat_matching::{BalanceRecord, CovariateValue};

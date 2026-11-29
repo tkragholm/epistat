@@ -3,7 +3,10 @@
 //!
 //! Included by `#[path = "common/codes.rs"] mod codes;`.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "each test binary uses only part of the shared module"
+)]
 
 /// The code of an id of at most four bytes: its bytes as a big-endian
 /// integer, padded with zeros. Codes order as the ids do under `str::cmp`.
