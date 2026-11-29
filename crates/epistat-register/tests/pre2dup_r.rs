@@ -99,6 +99,7 @@ fn periods_agree_with_the_method_written_in_r() {
         upper_ddd_per_day: r.group.upper,
         min_period_days: r.group.min_period,
         max_refill_days: r.group.max_refill,
+        ..GroupParameters::UNSET
     };
     let got = drug_use_periods(&p, &[g], &GlobalParameters::TANSKANEN_2015, Some(&stays)).unwrap();
     assert_eq!(got.person(), r.periods.person);

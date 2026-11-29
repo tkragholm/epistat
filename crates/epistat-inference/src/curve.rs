@@ -51,7 +51,7 @@
 //!    theory, implementation, and an application to SVARs. J Appl Econom.
 //!    2019;34(1):1-17.
 
-use epistat_core::{Bootstrap, InputError, Level, check};
+use epistat_core::{Bootstrap, Coverage, Estimate, InputError, Interval, Level, check};
 use epistat_linalg::MatRef;
 use epistat_linalg::basis::Basis;
 use epistat_rng::{Stream, replicate_seed};
@@ -78,20 +78,27 @@ pub enum Band {
     SupT(Bootstrap),
 }
 
-/// A contrast curve and its limits.
+/// One grid point of a [`ContrastCurve`].
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CurvePoint {
+    /// The grid value.
+    pub x: f64,
+    /// The contrast of `x` against the reference, with its standard error
+    /// and the limits `estimate -+ critical se` at the curve's level. Under
+    /// [`Band::SupT`] the interval's coverage is
+    /// [`Coverage::Simultaneous`] with
+    /// the sup-t value. There is no p-value.
+    pub estimate: Estimate,
+}
+
+/// A contrast curve and its limits, one [`CurvePoint`] per grid value in the
+/// order of the grid.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContrastCurve {
-    /// The grid.
-    pub x: Vec<f64>,
-    /// The contrast of each grid point against the reference.
-    pub estimate: Vec<f64>,
-    /// Its standard error.
-    pub se: Vec<f64>,
-    /// The lower limit.
-    pub lower: Vec<f64>,
-    /// The upper limit.
-    pub upper: Vec<f64>,
+    /// The points of the curve.
+    pub points: Vec<CurvePoint>,
     /// The critical value that multiplies the standard errors: the normal
     /// quantile for [`Band::Pointwise`], the sup-t value for [`Band::SupT`].
     pub critical: f64,
@@ -109,7 +116,8 @@ pub struct ContrastCurve {
 /// [`InputError::Length`] when the coefficients or the covariance do not
 /// match the basis, [`InputError::NotFinite`] for a grid point, the reference,
 /// a coefficient or a covariance entry that is not finite,
-/// [`InputError::Domain`] for a negative variance, [`Error::NotSymmetric`]
+/// [`InputError::Domain`] for a negative variance, or with a sup-t band a
+/// variance of 0, [`Error::NotSymmetric`]
 /// for a covariance that is not symmetric, and [`Error::NotFinite`] for a
 /// curve value or variance that is not finite or a curve variance that is
 /// negative.
@@ -215,22 +223,25 @@ pub fn contrast_curve<B: Basis + ?Sized>(
             }
         }
     };
-    let lower = estimate
+    let points = grid
         .iter()
-        .zip(&se)
-        .map(|(e, s)| e - critical * s)
-        .collect();
-    let upper = estimate
-        .iter()
-        .zip(&se)
-        .map(|(e, s)| e + critical * s)
-        .collect();
+        .zip(estimate.iter().zip(&se))
+        .map(|(&x, (&e, &s))| {
+            let interval = Interval::new(Some(e - critical * s), Some(e + critical * s), level);
+            let interval = match band {
+                Band::Pointwise => interval,
+                Band::SupT(_) => interval.with_coverage(Coverage::simultaneous(critical)?),
+            };
+            Ok(CurvePoint {
+                x,
+                estimate: Estimate::point(e)
+                    .with_se(Some(s))
+                    .with_interval(Some(interval)),
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
     Ok(ContrastCurve {
-        x: grid.to_vec(),
-        estimate,
-        se,
-        lower,
-        upper,
+        points,
         critical,
         level,
     })
@@ -317,9 +328,16 @@ mod tests {
             Band::Pointwise,
         )
         .unwrap();
-        assert_eq!(curve.estimate, vec![-4.0, 0.0, 4.0]);
-        assert_eq!(curve.se, vec![1.0, 0.0, 1.0]);
-        assert_eq!((curve.lower[1], curve.upper[1]), (0.0, 0.0));
+        let estimate: Vec<f64> = curve.points.iter().map(|p| p.estimate.estimate).collect();
+        let se: Vec<Option<f64>> = curve.points.iter().map(|p| p.estimate.se).collect();
+        assert_eq!(estimate, vec![-4.0, 0.0, 4.0]);
+        assert_eq!(se, vec![Some(1.0), Some(0.0), Some(1.0)]);
+        let reference = curve.points[1].estimate;
+        assert_eq!(
+            (reference.lower(), reference.upper()),
+            (Some(0.0), Some(0.0))
+        );
+        assert_eq!(curve.points[2].x, 5.0);
         assert!((curve.critical - 1.959_963_984_540_054).abs() < 1e-14);
     }
 }

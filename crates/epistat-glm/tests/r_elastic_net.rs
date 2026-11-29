@@ -78,9 +78,11 @@ fn fits_match_glmnet() {
                     .map(|&f| if r.factors { f } else { 1.0 }),
             )
             .collect();
+        // glmnet's response scaling and rescaling of the penalty factors are
+        // the defaults; the reference factors sum to twice the number of
+        // columns, so the rescaling is exercised.
         let enet = ElasticNet {
             tolerance: 1e-20,
-            scaling: ResponseScaling::Glmnet,
             family,
             lambda: r.lambda,
             alpha: r.alpha,

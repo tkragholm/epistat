@@ -1,8 +1,9 @@
 # Elastic-net fits by glmnet, with standardize = FALSE, per-observation
 # weights, a penalty factor that has a zero, correlated and badly scaled
 # columns, and alpha 0, 0.5 and 1.
-# glmnet rescales penalty.factor to sum to the number of columns, so the
-# factors below already do, and the fit uses them as given.
+# glmnet rescales penalty.factor to sum to the number of columns of x, a
+# factor of 0 included; the factors below sum to twice that, so the fits
+# check the rescaling.
 # For the Gaussian family glmnet divides the ridge term by the weighted
 # standard deviation sy of the response (about its weighted mean, weights
 # summing to 1), which is stored as sy.
@@ -26,8 +27,8 @@ beta <- c(0.8, -0.5, 0.0004, 0.6, 300, 0.05)
 eta <- drop(x %*% beta) - 2.5
 y_gaussian <- eta + rnorm(n, sd = 1.5)
 y_binomial <- rbinom(n, 1, plogis(eta - mean(eta)))
-penalty <- c(1, 0, 2, 1, 0.5, 1.5)
-stopifnot(sum(penalty) == ncol(x))
+penalty <- c(2, 0, 4, 2, 1, 3)
+stopifnot(sum(penalty) == 2 * ncol(x))
 
 fits <- list()
 for (family in c("gaussian", "binomial")) {

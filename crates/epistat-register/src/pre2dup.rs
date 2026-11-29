@@ -102,7 +102,7 @@
 //!    second generation method (PRE2DUP). BMC Med Inform Decis Mak.
 //!    2015;15:21.
 
-use epistat_core::{InputError, check};
+use epistat_core::{Extensible, InputError, check};
 
 use crate::Error;
 use crate::error::{csr, length, row_count};
@@ -131,6 +131,25 @@ pub struct Purchases<'a> {
 }
 
 /// The parameters of a drug group, the paper's ATC class parameters.
+///
+/// No value has a default, since each depends on the drug. A literal names
+/// every field and ends in `..GroupParameters::UNSET`, whose fields are NaN,
+/// so a field left out is refused by [`drug_use_periods`] as
+/// `input.domain`, naming the field and the group.
+///
+/// ```
+/// use epistat_register::pre2dup::GroupParameters;
+///
+/// let statins = GroupParameters {
+///     lower_ddd_per_day: 0.3,
+///     common_ddd_per_day: 1.0,
+///     upper_ddd_per_day: 10.0,
+///     min_period_days: 15.0,
+///     max_refill_days: 120.0,
+///     ..GroupParameters::UNSET
+/// };
+/// assert!(statins.max_refill_days > 0.0);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroupParameters {
     /// The lower limit of the daily dose in DDD: a lower average ends a
@@ -145,9 +164,25 @@ pub struct GroupParameters {
     pub min_period_days: f64,
     /// The longest refill length allowed in continuous use, in days.
     pub max_refill_days: f64,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
-/// The global parameters of the method.
+impl GroupParameters {
+    /// Every parameter NaN, the base of a literal: see the type's
+    /// documentation.
+    pub const UNSET: Self = Self {
+        lower_ddd_per_day: f64::NAN,
+        common_ddd_per_day: f64::NAN,
+        upper_ddd_per_day: f64::NAN,
+        min_period_days: f64::NAN,
+        max_refill_days: f64::NAN,
+        _extensible: Extensible::NEW,
+    };
+}
+
+/// The global parameters of the method. A literal that changes some of them
+/// ends in `..GlobalParameters::TANSKANEN_2015`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlobalParameters {
     /// The longest refill time within which temporal averages are computed.
@@ -163,6 +198,8 @@ pub struct GlobalParameters {
     pub dvar: f64,
     /// The constant for imperfect adherence in a single purchase.
     pub adherence: f64,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
 }
 
 impl GlobalParameters {
@@ -175,6 +212,7 @@ impl GlobalParameters {
         max_single_purchase_days: 150.0,
         dvar: 0.5,
         adherence: 0.2,
+        _extensible: Extensible::NEW,
     };
 }
 
@@ -723,6 +761,7 @@ mod tests {
             upper_ddd_per_day: 10.0,
             min_period_days: 15.0,
             max_refill_days: 120.0,
+            ..GroupParameters::UNSET
         }
     }
 
@@ -776,6 +815,21 @@ mod tests {
             ..group()
         };
         assert!(drug_use_periods(&p, &[bad], &g, None).is_err());
+        let forgotten = GroupParameters {
+            lower_ddd_per_day: 0.3,
+            common_ddd_per_day: 1.0,
+            upper_ddd_per_day: 10.0,
+            min_period_days: 15.0,
+            ..GroupParameters::UNSET
+        };
+        assert!(matches!(
+            drug_use_periods(&p, &[forgotten], &g, None),
+            Err(Error::Input(InputError::Domain {
+                what: "max_refill_days",
+                row: Some(0),
+                ..
+            }))
+        ));
         let zero = Purchases {
             ddd: &[Some(0.0)],
             ..p

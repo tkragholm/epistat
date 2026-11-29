@@ -37,13 +37,13 @@
 //!    Epidemiologic Data. New York: Springer; 2009.
 
 use crate::Error;
-use epistat_rng::{Stream, replicate_seed};
+use epistat_rng::Stream;
 
 use crate::tables::PersonTime2;
 
 use super::{
-    AdjustedResult, BiasError, ByExposure, Draws, Pair, PpvSe, ProbOptions, RateMisclass,
-    check_options, finish_single, names,
+    AdjustedResult, BiasError, ByExposure, ByRateCell, Dist, Draws, Pair, PpvSe, ProbOptions,
+    RateMisclass, check_options, finish_single,
 };
 
 impl PersonTime2 {
@@ -167,10 +167,12 @@ pub fn correct_outcome_rates_ppv(
 }
 
 /// A probabilistic correction of the rate ratio for misclassification of the
-/// exposure, as `episensr::probsens_irr`. `se` and `sp` are the parameter
-/// pairs of [`correct_exposure_rates`], and the result is the corrected rate
-/// ratio. The parameters of each draw are named as in
-/// [`super::probabilistic_misclass`].
+/// exposure, as `episensr::probsens_irr`. `se` and `sp` are the
+/// distributions of the parameters of [`correct_exposure_rates`], for the
+/// classification of the events and of the person-time, and the result is
+/// the corrected rate ratio. The parameters of each draw are named
+/// `sensitivity events`, `sensitivity person-time`, `specificity events` and
+/// `specificity person-time`.
 ///
 /// # Errors
 ///
@@ -178,8 +180,8 @@ pub fn correct_outcome_rates_ppv(
 /// [`crate::Error`] when every draw is discarded.
 pub fn probabilistic_misclass_rates(
     t: &PersonTime2,
-    se: &Pair,
-    sp: &Pair,
+    se: &Pair<ByRateCell<Dist>>,
+    sp: &Pair<ByRateCell<Dist>>,
     opts: &ProbOptions,
 ) -> Result<AdjustedResult, Error> {
     t.check()?;
@@ -191,17 +193,12 @@ pub fn probabilistic_misclass_rates(
     }
     let standard_error = (1.0 / t.exposed_events + 1.0 / t.unexposed_events).sqrt();
     let mut draws = Draws::new(
-        names(&[
-            "sensitivity 0",
-            "sensitivity 1",
-            "specificity 0",
-            "specificity 1",
-        ]),
+        super::parameter_names::<ByRateCell<Dist>>().to_vec(),
         opts.bootstrap.replicates,
         opts.random_error,
     );
     for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::seeded(replicate_seed(opts.bootstrap.seed.value(), r as u64));
+        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
         let mut parameters = [f64::NAN; 4];
         let corrected = (|| {
             let s_e = se.draw(&mut stream)?;
@@ -310,12 +307,17 @@ mod tests {
         let simple = correct_exposure_rates(&TRUE, &m.rates()).unwrap();
         let r = probabilistic_misclass_rates(
             &TRUE,
-            &Pair::Independent([Dist::Constant(0.9), Dist::Constant(0.85)]),
-            &Pair::Independent([Dist::Constant(0.99), Dist::Constant(0.98)]),
+            &Pair::Independent(ByRateCell {
+                events: Dist::Constant(0.9),
+                person_time: Dist::Constant(0.85),
+            }),
+            &Pair::Independent(ByRateCell {
+                events: Dist::Constant(0.99),
+                person_time: Dist::Constant(0.98),
+            }),
             &ProbOptions {
-                bootstrap: Bootstrap::new(20, Seed(1)),
-                random_error: false,
                 level: Level::alpha(0.05).unwrap(),
+                ..ProbOptions::new(Bootstrap::new(20, Seed(1)))
             },
         )
         .unwrap();

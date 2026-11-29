@@ -388,10 +388,12 @@ impl ComorbidityMap {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] when the weights are not one per condition, and
-    /// [`Error::OutOfRange`] when a flag is set beyond the conditions.
+    /// [`Error::Input`] when the weights are not one per condition or one is
+    /// NaN or infinite, and [`Error::OutOfRange`] when a flag is set beyond
+    /// the conditions.
     pub fn score(&self, flags: u64, weights: &Weights) -> Result<f64, Error> {
         length("weights", self.conditions.len(), weights.value.len())?;
+        epistat_core::check::finite("weights", &weights.value)?;
         if self.conditions.len() < 64 && flags >> self.conditions.len() != 0 {
             return Err(Error::OutOfRange {
                 what: "flag bit",

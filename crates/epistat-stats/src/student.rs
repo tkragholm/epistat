@@ -41,14 +41,14 @@ pub fn t_cdf_sf(z: f64, nu: f64) -> (f64, f64) {
     dist::t::cdf_sf_unchecked(z, nu)
 }
 
-/// The quantile function of the t distribution; `None` when the search for a
-/// bracket passes `1e300`.
+/// The quantile function of the t distribution, always `Some`: a quantile
+/// beyond the largest double is infinite.
 #[doc(hidden)]
 #[deprecated(
     since = "0.3.0",
-    note = "use `epistat_stats::dist::t::quantile`, NaN where this is None; removed in 0.4.0"
+    note = "use `epistat_stats::dist::t::quantile`; removed in 0.4.0"
 )]
 #[must_use]
 pub fn t_quantile(p: f64, nu: f64) -> Option<f64> {
-    dist::t::search(p, nu)
+    Some(dist::t::search(p, nu))
 }

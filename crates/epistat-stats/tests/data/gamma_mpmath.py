@@ -28,7 +28,7 @@
 # (DLMF 8.4.14), for dyadic x, with P = 1 - Q at 360 digits. "recurrence" holds random (a, x) in (0, 1]^2
 # and (0, 500]^2, from a fixed seed, with
 # D(a, x) = x^a e^-x / Gamma(a + 1), the step of P(a + 1, x) = P(a, x) - D(a, x)
-# (DLMF 8.8.5).
+# (DLMF 8.8.5), and shapes from 500 to 1e4 with x / a from 0.8 to 1.25.
 #
 # Run: python3 gamma_mpmath.py > gamma_mpmath.json   (mpmath from PyPI)
 import json
@@ -151,6 +151,14 @@ with mp.workdps(DIGITS):
             front = mp.exp(mp.mpf(a) * mp.log(x) - x - mp.loggamma(mp.mpf(a) + 1))
             if front >= mp.mpf(10) ** -300:
                 recurrence.append({"a": a, "x": x, "prefactor": float(front)})
+    # Shapes from 500 to 1e4, log-uniform, with x within a factor 0.8 to 1.25
+    # of a, where the step D(a, x) is not negligible.
+    for _ in range(100):
+        a = 500.0 * 20.0 ** rng.random()
+        x = a * (0.8 + 0.45 * rng.random())
+        front = mp.exp(mp.mpf(a) * mp.log(x) - x - mp.loggamma(mp.mpf(a) + 1))
+        if front >= mp.mpf(10) ** -300:
+            recurrence.append({"a": a, "x": x, "prefactor": float(front)})
 
 json.dump({"versions": {"mpmath": mp.__version__, "digits": DIGITS},
            "cases": cases, "closed": closed, "recurrence": recurrence},

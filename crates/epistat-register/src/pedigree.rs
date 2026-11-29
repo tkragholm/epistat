@@ -517,14 +517,8 @@ impl Pedigree {
         let n = person_id.len();
         length("mother_id", n, mother_id.len())?;
         length("father_id", n, father_id.len())?;
-        if u32::try_from(n.saturating_mul(3)).is_err() {
-            return Err(InputError::TooLarge {
-                what: "person_id",
-                limit: u64::from(u32::MAX) / 3,
-                found: n as u64,
-            }
-            .into());
-        }
+        // Each person and both parents can be a node, numbered as u32.
+        epistat_core::check::fits_u32("person and parent nodes", n.saturating_mul(3))?;
         let (ids, mut mother, mut father) = code_nodes(person_id, mother_id, father_id)?;
         mother.resize(ids.len(), None);
         father.resize(ids.len(), None);

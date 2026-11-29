@@ -347,7 +347,7 @@ pub fn wilcoxon_sensitivity_value(
     let diffs = pair_differences(sets)?;
     Ok(rosenbaum::wilcoxon_sensitivity_value(
         &diffs,
-        alpha,
+        Level::alpha(alpha)?,
         distribution,
     )?)
 }
@@ -393,7 +393,10 @@ pub fn m_statistic_sensitivity_value(
     spec: &MScore,
 ) -> Result<f64, Error> {
     let scores = rosenbaum::m_scores(&raw_sets(sets)?, spec)?;
-    Ok(rosenbaum::scores_sensitivity_value(&scores, alpha)?)
+    Ok(rosenbaum::scores_sensitivity_value(
+        &scores,
+        Level::alpha(alpha)?,
+    )?)
 }
 
 /// The range of point estimates and the confidence interval of an additive
@@ -495,7 +498,7 @@ pub fn binary_sensitivity_value(
     let strata = binary_strata(sets)?;
     Ok(rosenbaum::binary_sensitivity_value(
         &strata,
-        alpha,
+        Level::alpha(alpha)?,
         distribution,
     )?)
 }
@@ -559,7 +562,10 @@ pub fn censored_sensitivity_value(
     direction: EventDirection,
 ) -> Result<f64, Error> {
     let scores = gehan(sets, direction)?;
-    Ok(rosenbaum::scores_sensitivity_value(&scores, alpha)?)
+    Ok(rosenbaum::scores_sensitivity_value(
+        &scores,
+        Level::alpha(alpha)?,
+    )?)
 }
 
 #[cfg(test)]

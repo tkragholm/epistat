@@ -16,8 +16,22 @@
 //!           - (nu + 1) / 2 ln(1 + t^2 / nu).
 //! ```
 //!
+//! Where `t^2` overflows or `x` falls below the smallest normal double, which
+//! happens only at a small `nu` far in the tail, the tail is the leading term
+//! of the series of `I_x` at small `x`,
+//!
+//! ```text
+//! I_x(a, 1/2) = x^a / (a B(a, 1/2)) (1 + O(x)),
+//! ```
+//!
+//! formed on the log scale with `ln x = ln nu - 2 ln |t|`, and the density
+//! takes `ln(1 + t^2 / nu)` as `2 ln |t| - ln nu`. The omitted terms are
+//! below `1e-290` of the result there.
+//!
 //! The quantile is found by Newton's method on the tail inside a bracket that
 //! is doubled until it holds the root and halved whenever a step leaves it.
+//! When even the tail at the largest double is above the target, as for
+//! `qt(1e-300, 0.3)`, the quantile is infinite, as R's is.
 //!
 //! The functions agree with R's `dt`, `pt` and `qt` to about `1e-13`
 //! relative, not bit for bit.
@@ -35,14 +49,13 @@
 use std::f64::consts::PI;
 
 use super::beta::regularised;
-use super::gamma::ln_gamma;
 
 /// `ln f(z)` of the t density with `nu` degrees of freedom, R's
-/// `dt(z, nu, log = TRUE)`.
+/// `dt(z, nu, log = TRUE)`: the log of [`pdf`], from the same terms. NaN as
+/// for [`pdf`].
 #[must_use]
 pub fn ln_pdf(z: f64, nu: f64) -> f64 {
-    let constant = ln_gamma(f64::midpoint(nu, 1.0)) - ln_gamma(0.5 * nu) - 0.5 * (nu * PI).ln();
-    constant - f64::midpoint(nu, 1.0) * (z * z / nu).ln_1p()
+    ln_density(z, nu)
 }
 
 /// The t density at `z` with `nu` degrees of freedom, R's `dt(z, nu)`. NaN
@@ -51,7 +64,8 @@ pub fn ln_pdf(z: f64, nu: f64) -> f64 {
 /// The constant `ln Gamma((nu + 1) / 2) - ln Gamma(nu / 2)` is formed without
 /// the cancellation of two large log-gamma values from `nu = 2000` (see
 /// [`super::beta`]), so the density keeps its precision at the large degrees
-/// of freedom that [`ln_pdf`] loses it at, by about `eps nu ln nu` absolute.
+/// of freedom, where the difference of the two log-gamma values would lose
+/// about `eps nu ln nu` absolute.
 #[must_use]
 pub fn pdf(z: f64, nu: f64) -> f64 {
     ln_density(z, nu).exp()
@@ -66,16 +80,31 @@ pub(crate) fn ln_density(z: f64, nu: f64) -> f64 {
         return super::normal::ln_pdf(z);
     }
     let constant = super::beta::ln_gamma_ratio(0.5 * nu, 0.5) - 0.5 * (nu * PI).ln();
-    constant - f64::midpoint(nu, 1.0) * (z * z / nu).ln_1p()
+    let ratio = z * z / nu;
+    let ln_kernel = if ratio.is_finite() {
+        ratio.ln_1p()
+    } else {
+        2.0 * z.abs().ln() - nu.ln()
+    };
+    constant - f64::midpoint(nu, 1.0) * ln_kernel
 }
 
-/// `P(T > |z|)`, half the two-sided tail.
+/// `P(T > z)` for `z >= 0`, half the two-sided tail.
 fn upper_tail(z: f64, nu: f64) -> f64 {
     if z.is_infinite() {
         return 0.0;
     }
     let q = nu + z * z;
-    0.5 * regularised(0.5 * nu, 0.5, nu / q, z * z / q)
+    let x = nu / q;
+    if q.is_finite() && x >= f64::MIN_POSITIVE {
+        return 0.5 * regularised(0.5 * nu, 0.5, x, z * z / q);
+    }
+    // The leading term of I_x(a, 1/2) at small x, with B(a, 1/2) =
+    // Gamma(a) Gamma(1/2) / Gamma(a + 1/2).
+    let a = 0.5 * nu;
+    let ln_x = nu.ln() - 2.0 * z.ln();
+    let ln_beta = 0.5 * PI.ln() - super::beta::ln_gamma_ratio(a, 0.5);
+    0.5 * (a * ln_x - a.ln() - ln_beta).exp()
 }
 
 /// `P(T <= z)` for `T` t-distributed with `nu` degrees of freedom, R's
@@ -116,8 +145,9 @@ pub(crate) fn cdf_sf_unchecked(z: f64, nu: f64) -> (f64, f64) {
 /// The quantile function of the t distribution, R's `qt(p, nu)`: the root of
 /// the tail probability by Newton's method inside a bracket, which is halved
 /// whenever a step leaves it. It stops when the step is below `4 eps |t|`.
-/// `-inf` at 0 and `inf` at 1; NaN for `p` outside `[0, 1]`, `nu` not
-/// positive, or a search for a bracket that passes `1e300`.
+/// `-inf` at 0 and `inf` at 1, and infinite where the quantile lies beyond
+/// the largest double, as R's `qt(1e-300, 0.3)` is; NaN for `p` outside
+/// `[0, 1]` or `nu` not positive.
 #[must_use]
 pub fn quantile(p: f64, nu: f64) -> f64 {
     if !(0.0..=1.0).contains(&p) || nu.is_nan() || nu <= 0.0 {
@@ -129,7 +159,7 @@ pub fn quantile(p: f64, nu: f64) -> f64 {
     if p == 1.0 {
         return f64::INFINITY;
     }
-    search(p, nu).unwrap_or(f64::NAN)
+    search(p, nu)
 }
 
 /// The upper-tail quantile, the `z` with `P(T > z) = p`, R's
@@ -147,21 +177,26 @@ pub fn two_sided_p(z: f64, nu: f64) -> f64 {
     2.0 * sf(z.abs(), nu)
 }
 
-/// The Newton search of [`quantile`], `None` when the bracket passes `1e300`.
-pub(crate) fn search(p: f64, nu: f64) -> Option<f64> {
+/// The Newton search of [`quantile`], for `p` in `(0, 1)`.
+pub(crate) fn search(p: f64, nu: f64) -> f64 {
     if p.to_bits() == 0.5_f64.to_bits() {
-        return Some(0.0);
+        return 0.0;
     }
     let lower = p < 0.5;
     let target = if lower { p } else { 1.0 - p };
+    let signed = |t: f64| if lower { -t } else { t };
     // P(T > t) = target, t > 0.
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
     while upper_tail(hi, nu) > target {
         lo = hi;
-        hi *= 2.0;
-        if hi > 1e300 {
-            return None;
+        if hi > 0.5 * f64::MAX {
+            if upper_tail(f64::MAX, nu) > target {
+                return signed(f64::INFINITY);
+            }
+            hi = f64::MAX;
+            break;
         }
+        hi *= 2.0;
     }
     let mut t = f64::midpoint(lo, hi);
     for _ in 0..200 {
@@ -171,7 +206,7 @@ pub(crate) fn search(p: f64, nu: f64) -> Option<f64> {
         } else {
             hi = t;
         }
-        let density = ln_pdf(t, nu).exp();
+        let density = ln_density(t, nu).exp();
         let newton = t + (tail - target) / density;
         let next = if newton > lo && newton < hi {
             newton
@@ -184,7 +219,7 @@ pub(crate) fn search(p: f64, nu: f64) -> Option<f64> {
             break;
         }
     }
-    Some(if lower { -t } else { t })
+    signed(t)
 }
 
 #[cfg(test)]

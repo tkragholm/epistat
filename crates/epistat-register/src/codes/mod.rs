@@ -630,14 +630,7 @@ impl<'a> Dictionary<'a> {
             seen.entry(code).or_insert(0);
         }
         let distinct: Vec<&'a str> = seen.keys().copied().collect();
-        if u32::try_from(distinct.len()).is_err() {
-            return Err(InputError::TooLarge {
-                what: "distinct codes",
-                limit: u64::from(u32::MAX),
-                found: distinct.len() as u64,
-            }
-            .into());
-        }
+        epistat_core::check::fits_u32("distinct codes", distinct.len())?;
         for (i, value) in seen.values_mut().enumerate() {
             *value = u32::try_from(i).unwrap_or(u32::MAX);
         }

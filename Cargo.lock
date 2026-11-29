@@ -851,7 +851,6 @@ name = "epistat-stats"
 version = "0.3.0"
 dependencies = [
  "epistat-core",
- "epistat-rng",
  "epistat-testkit",
  "rayon",
  "serde",

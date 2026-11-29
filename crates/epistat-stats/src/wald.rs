@@ -49,7 +49,7 @@ pub fn wald(estimate: f64, se: Option<f64>, level: Level, scale: Scale) -> Estim
         Scale::Log => (lower.exp(), upper.exp()),
         _ => (lower, upper),
     };
-    let p_value = (se > 0.0).then(|| 2.0 * normal::cdf(-(centre / se).abs()));
+    let p_value = (se > 0.0).then(|| normal::two_sided_p(centre / se));
     point
         .with_interval(Some(Interval::new(Some(lower), Some(upper), level)))
         .with_p_value(p_value)

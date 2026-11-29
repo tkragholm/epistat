@@ -122,6 +122,7 @@ use epistat_inference::wald::wald;
 use epistat_linalg::design::independent_columns;
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method, weighted_gram};
 use epistat_stats::dist::normal;
+use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
 use crate::fit::covariance;
@@ -753,7 +754,7 @@ impl Ordinal {
             weight: w,
             offset: o,
         };
-        let total: f64 = totals.iter().sum();
+        let total = lanes::sum(&totals);
         let mut theta = vec![0.0; k1 + p];
         let mut cumulative = 0.0;
         for k in 0..k1 {
@@ -831,7 +832,7 @@ impl Ordinal {
         for (r, &j) in kept.iter().enumerate() {
             coefficients[j] = Some(theta[k1 + r]);
         }
-        let null = totals.iter().map(|&c| c * (c / total).ln()).sum::<f64>();
+        let null = lanes::sum_map(&totals, |c| c * (c / total).ln());
         let mut violations = 0;
         if q > 0 {
             violations = count_violations(&spec, &theta);
