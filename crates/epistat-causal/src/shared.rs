@@ -303,7 +303,8 @@ pub(crate) fn ratio_estimate(ratio: f64, variance: Option<f64>, level: Level) ->
     let Some(s) = se.filter(|s| s.is_finite()) else {
         return point;
     };
-    let interval: Interval = epistat_inference::interval::normal(ratio, s, level);
+    let interval = epistat_inference::interval::try_normal(ratio, s, level)
+        .unwrap_or_else(|_| Interval::new(None, None, level));
     let p_value =
         (s > 0.0).then(|| 2.0 * epistat_stats::dist::normal::cdf(-((ratio - 1.0) / s).abs()));
     point.with_interval(Some(interval)).with_p_value(p_value)

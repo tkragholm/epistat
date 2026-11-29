@@ -804,7 +804,8 @@ fn summarise(
             IntervalMethod::Percentile => {
                 interval::percentile(&mut values, level, Percentile::Type7)?
             }
-            IntervalMethod::Normal => interval::normal(estimate, se, level),
+            IntervalMethod::Normal => interval::try_normal(estimate, se, level)
+                .unwrap_or_else(|_| Interval::new(None, None, level)),
         };
         e.interval = Some(limits);
         Ok(e)
