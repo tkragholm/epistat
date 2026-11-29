@@ -46,6 +46,6 @@ impl RelativeMagnitudeIdentifiedSetWorkspace {
         Ok(self
             .program
             .solve_with_q(q, counter)?
-            .map(|solution| lanes::dot(&self.base_objective, &solution)))
+            .map(|solution| lanes::dot(&self.base_objective, solution)))
     }
 }

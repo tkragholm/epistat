@@ -443,7 +443,7 @@ impl SmoothnessLpWorkspace {
         Ok(self
             .program
             .solve_with_q(q, counter)?
-            .map(|solution| lanes::dot(&self.objective, &solution)))
+            .map(|solution| lanes::dot(&self.objective, solution)))
     }
 }
 

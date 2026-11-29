@@ -339,23 +339,25 @@ mod tests {
     #[test]
     fn the_outermost_scan_spans_every_run_and_skips_the_inside() {
         let grid = (0..64).map(f64::from).collect::<Vec<_>>();
+        let index = |theta: f64| {
+            grid.iter()
+                .position(|value| value.to_bits() == theta.to_bits())
+                .expect("theta on grid")
+        };
         let mut evaluated = Vec::new();
         let accepted = compute_outermost_accepted_range(&grid, |theta| {
-            evaluated.push(theta);
-            Ok(matches!(theta as usize, 10..=14 | 30..=31 | 50..=52))
+            let idx = index(theta);
+            evaluated.push(idx);
+            Ok(matches!(idx, 10..=14 | 30..=31 | 50..=52))
         })
         .expect("scan succeeds")
         .expect("interval exists");
         assert_eq!((accepted.lower_idx, accepted.upper_idx), (10, 52));
         assert_eq!(evaluated.len(), 11 + 12);
-        assert!(
-            evaluated
-                .iter()
-                .all(|theta| *theta <= 10.0 || *theta >= 52.0)
-        );
+        assert!(evaluated.iter().all(|idx| *idx <= 10 || *idx >= 52));
         let none = compute_outermost_accepted_range(&grid, |_| Ok(false)).expect("scan");
         assert!(none.is_none());
-        let single = compute_outermost_accepted_range(&grid, |theta| Ok(theta == 63.0))
+        let single = compute_outermost_accepted_range(&grid, |theta| Ok(index(theta) == 63))
             .expect("scan")
             .expect("one point");
         assert_eq!((single.lower_idx, single.upper_idx), (63, 63));
