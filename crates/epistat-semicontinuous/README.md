@@ -29,14 +29,13 @@ MCMC with correlated subject effects.
 Each method has one entry point, `two_part::fit`, `tweedie::fit`,
 `lognormal::fit`, `mtp::fit` and `compare::{compare, cross_validate,
 select}`, on a checked view of the data, `CostData` or `LongitudinalData`,
-and every function returns the crate's one `Error`. The two-part and
-log-normal regressions are fitted by `epistat-glm`, with `glm.fit`'s
-iteration and convergence rule, and the Tweedie GLM by the crate's own IRLS,
-which stops on the change of the coefficients or of the deviance; all take
-prior weights,
-ridge penalties, warm starts and, when asked for, a fallback ladder of ridges
-for fits that fail, reported in the fit, and the two-part model also an
-elastic net. Standard errors are
+and every function returns the crate's one `Error`. The two-part,
+log-normal and Tweedie regressions are fitted by `epistat-glm` with
+`glm.fit`'s iteration. The gamma and Tweedie fits run on until the
+coefficients have also stopped moving, up to the iteration limit, so they
+end near the maximum. All take prior weights, ridge penalties, warm starts
+and, when asked for, a fallback ladder of ridges for fits that fail,
+reported in the fit, and the two-part model also an elastic net. Standard errors are
 model-based, robust or cluster-robust. Compact designs refit one design
 under many weight vectors, as a fractional-random-weight bootstrap does,
 without forming the dense products again. Model comparison gives in-sample
