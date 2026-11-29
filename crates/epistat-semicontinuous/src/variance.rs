@@ -104,7 +104,7 @@ pub(crate) fn residual_df(
         .filter(|&i| weights[(i, 0)] > 0.0)
         .count();
     let rows = if frequency {
-        (0..weights.nrows()).map(|i| weights[(i, 0)]).sum::<f64>()
+        epistat_stats::sum::lanes::sum(crate::utils::col_slice(weights, 0))
     } else {
         crate::utils::usize_to_f64(used)
     };
