@@ -124,6 +124,8 @@ use epistat_optim::branch_and_bound::{
     MixedBinaryProgram, Options as SolverOptions, Status as SolverStatus, solve,
 };
 use epistat_optim::min_cost_flow::MinCostFlow;
+use epistat_stats::sum::compensated;
+use epistat_stats::sum::lanes;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -699,12 +701,13 @@ pub fn match_cardinality(request: &CardinalityRequest<'_>) -> Result<Cardinality
         // Scale one group to the other's total, as MatchIt does.
         let size = |g: bool| units.iter().filter(|&&i| request.treated[i] == g).count();
         let total = |g: bool| {
-            units
-                .iter()
-                .zip(&w)
-                .filter(|&(&i, _)| request.treated[i] == g)
-                .map(|(_, v)| *v)
-                .sum::<f64>()
+            compensated(
+                units
+                    .iter()
+                    .zip(&w)
+                    .filter(|&(&i, _)| request.treated[i] == g)
+                    .map(|(_, v)| *v),
+            )
         };
         let reference = if kind == Kind::ProfileAtt {
             focal
@@ -872,10 +875,10 @@ pub fn pair_units(
                 .copied()
                 .filter(|&i| treated[i] == group)
                 .collect();
-            let total: f64 = members.iter().map(|&i| weight(i)).sum();
+            let total = compensated(members.iter().map(|&i| weight(i)));
             let means: Vec<f64> = cols
                 .iter()
-                .map(|c| members.iter().map(|&i| weight(i) * c[i]).sum::<f64>() / total)
+                .map(|c| compensated(members.iter().map(|&i| weight(i) * c[i])) / total)
                 .collect();
             for &i in &members {
                 for a in 0..d {
@@ -939,12 +942,7 @@ pub fn pair_units(
         let zt: Vec<Vec<f64>> = tr.iter().map(|&i| transformed(i)).collect();
         let zc: Vec<Vec<f64>> = controls.iter().map(|&i| transformed(i)).collect();
         let dist = |a: usize, b: usize| -> f64 {
-            zt[a]
-                .iter()
-                .zip(&zc[b])
-                .map(|(x, y)| (x - y) * (x - y))
-                .sum::<f64>()
-                .sqrt()
+            lanes::sum_map2(&zt[a], &zc[b], |x, y| (x - y) * (x - y)).sqrt()
         };
         let mut max_distance = 0.0_f64;
         for a in 0..nt {
