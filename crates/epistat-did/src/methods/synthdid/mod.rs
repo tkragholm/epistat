@@ -189,6 +189,7 @@ use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use crate::error::Error;
 use crate::methods::staggered::StaggeredPanel;
 
+use epistat_stats::sum::lanes;
 use fit::{Data, Opts, Start};
 use panel::Grid;
 pub use staggered::{StaggeredSynthDid, SynthCohort, estimate_staggered};
@@ -565,7 +566,7 @@ pub(crate) fn resolve(
         let check = |v: &Vec<f64>, simplex: bool| -> Result<(), Error> {
             epistat_core::check::same_length(what, len, v.len())?;
             epistat_core::check::finite(what, v)?;
-            let total: f64 = v.iter().sum();
+            let total: f64 = lanes::sum(v);
             if let Some(&w) = v.iter().find(|&&x| x < 0.0).filter(|_| simplex) {
                 return Err(domain(what, w, "the simplex"));
             }
