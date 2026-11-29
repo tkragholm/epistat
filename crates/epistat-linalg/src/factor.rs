@@ -793,6 +793,11 @@ pub(crate) fn on_one_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
 
 /// Runs `f` on a rayon pool of one thread, where faer's default parallelism
 /// is one thread.
+///
+/// # Panics
+///
+/// When rayon cannot start the pool's thread, as the crate documentation
+/// says under Threads.
 #[cfg(feature = "parallel")]
 pub(crate) fn on_one_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();

@@ -98,6 +98,13 @@
 //! `epistat-linalg`. The products over the rows of a design run in parallel in
 //! fixed blocks, added in block order.
 //!
+//! The pool is built once, by the first solve that needs it, and kept for the
+//! life of the program. If the operating system refuses to start its thread,
+//! that solve panics with the message "a one-thread pool", and so does every
+//! later one, since the pool is built again on each try. The crate does not
+//! fall back to the caller's rayon pool: there faer would split its work by
+//! that pool's thread count, and results would depend on it.
+//!
 //! The default `parallel` feature turns on faer's rayon support, the pool of
 //! one thread and the parallel loops over blocks. Without it the crate is
 //! serial, results are the same bit for bit, and it builds for WebAssembly.

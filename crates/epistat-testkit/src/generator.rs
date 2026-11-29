@@ -41,6 +41,12 @@ impl SplitMix64 {
     }
 
     /// The next output modulo `bound`, which must be positive.
+    ///
+    /// This is not `epistat_rng::Stream::below`, which maps the output by
+    /// multiply-and-shift, `floor(x * bound / 2^64)`, and returns 0 for a
+    /// bound of 0. From the same state the two give different values, so a
+    /// test problem drawn here is not the draw a kernel makes with a
+    /// `Stream` of the same seed. This method panics on a bound of 0.
     pub fn below(&mut self, bound: u64) -> u64 {
         self.next_u64() % bound
     }
