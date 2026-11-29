@@ -4,7 +4,7 @@
 use std::f64::consts::PI;
 
 use epistat_core::{Classify, ErrorKind, InputError};
-use epistat_rng::{Error, Stream, dirichlet_scale, dirichlet_weights};
+use epistat_rng::{Covariance, Error, Stream, dirichlet_scale, dirichlet_weights};
 use epistat_testkit::assert_within_standard_errors;
 
 const DRAWS: usize = 200_000;
@@ -83,7 +83,7 @@ fn mean_of_matrices(draw: impl Fn(&mut Stream) -> Vec<f64>, entry: usize) -> Vec
 fn a_scale_given_itself_draws_as_its_cholesky_factor() {
     // S = L L' with L = [[2, 0], [1, 3]].
     let factor = [2.0, 0.0, 1.0, 3.0];
-    let scale = [4.0, 2.0, 2.0, 10.0];
+    let scale = Covariance::from_values(2, &[4.0, 2.0, 2.0, 10.0]).unwrap();
     let by_factor = Stream::seeded(11).wishart(6.0, &factor, 2).unwrap();
     let by_scale = Stream::seeded(11).wishart_from_scale(6.0, &scale).unwrap();
     assert_eq!(
@@ -106,37 +106,28 @@ fn a_scale_given_itself_draws_as_its_cholesky_factor() {
 #[test]
 fn a_scale_that_is_not_a_covariance_is_refused() {
     let mut stream = Stream::seeded(3);
-    assert!(stream.wishart_from_scale(4.0, &[]).is_err());
-    assert!(stream.wishart_from_scale(4.0, &[1.0, 0.0, 1.0]).is_err());
+    let scale = |values: &[f64]| Covariance::from_values(2, values).unwrap();
+    assert!(matches!(
+        stream.wishart_from_scale(4.0, &Covariance::from_values(0, &[]).unwrap()),
+        Err(Error::Input(InputError::Empty { what: "scale" }))
+    ));
     // Not symmetric, as a Cholesky factor passed for the scale is not.
-    assert!(
-        stream
-            .wishart_from_scale(4.0, &[2.0, 0.0, 1.0, 3.0])
-            .is_err()
-    );
+    assert!(stream.wishart_from_scale(4.0, &scale(&[2.0, 0.0, 1.0, 3.0])).is_err());
     // Symmetric but indefinite.
-    assert!(
-        stream
-            .wishart_from_scale(4.0, &[1.0, 2.0, 2.0, 1.0])
-            .is_err()
-    );
-    assert!(
-        stream
-            .wishart_from_scale(4.0, &[1.0, f64::NAN, f64::NAN, 1.0])
-            .is_err()
-    );
+    assert!(stream.wishart_from_scale(4.0, &scale(&[1.0, 2.0, 2.0, 1.0])).is_err());
+    let undefined = Covariance::new(2, vec![Some(1.0), None, None, Some(1.0)]).unwrap();
+    assert!(matches!(
+        stream.wishart_from_scale(4.0, &undefined),
+        Err(Error::Input(InputError::NotFinite {
+            what: "scale",
+            row: 0,
+            column: Some(1),
+        }))
+    ));
     // Asymmetric only by rounding is taken.
-    assert!(
-        stream
-            .wishart_from_scale(4.0, &[1.0, 0.3, 0.3 + 1e-17, 1.0])
-            .is_ok()
-    );
+    assert!(stream.wishart_from_scale(4.0, &scale(&[1.0, 0.3, 0.3 + 1e-17, 1.0])).is_ok());
     // And df must exceed the dimension minus 1, as for the factor form.
-    assert!(
-        stream
-            .wishart_from_scale(0.5, &[1.0, 0.0, 0.0, 1.0])
-            .is_err()
-    );
+    assert!(stream.wishart_from_scale(0.5, &scale(&[1.0, 0.0, 0.0, 1.0])).is_err());
 }
 
 #[test]

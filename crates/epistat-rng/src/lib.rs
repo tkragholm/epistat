@@ -155,7 +155,7 @@ pub use error::Error;
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_core::{Classify, Covariance, ErrorKind, InputError, Seed};
 
 /// The error of the draws that take parameters, under its name in 0.1.
 #[doc(hidden)]
@@ -249,6 +249,21 @@ impl Stream {
         Self { state: seed }
     }
 
+    /// The stream of replicate `replicate` under the root seed `seed`:
+    /// `Stream::seeded(replicate_seed(seed.value(), replicate))`, the stream a
+    /// bootstrap replicate draws from.
+    ///
+    /// ```
+    /// use epistat_rng::{Seed, Stream, replicate_seed};
+    ///
+    /// let mut stream = Stream::for_replicate(Seed(20_381), 4);
+    /// assert_eq!(stream.next_u64(), Stream::seeded(replicate_seed(20_381, 4)).next_u64());
+    /// ```
+    #[must_use]
+    pub const fn for_replicate(seed: Seed, replicate: u64) -> Self {
+        Self::seeded(replicate_seed(seed.value(), replicate))
+    }
+
     /// The next 64-bit output.
     pub fn next_u64(&mut self) -> u64 {
         let output = splitmix64(self.state);
@@ -294,7 +309,11 @@ impl Stream {
         }
     }
 
-    /// An `Exp(1)` variate, `-ln(1 - u)`, which is always finite.
+    /// An `Exp(1)` variate, `-ln(1 - u)` for the next [`Stream::uniform`]
+    /// `u`. Since `1 - u` is at least `2^-53`, the variate lies in
+    /// `[0, 53 ln 2]` and is always finite. It calls the platform's `ln`, so
+    /// its last bit can differ between platforms (see the crate
+    /// documentation).
     pub fn exp1(&mut self) -> f64 {
         -(1.0 - self.uniform()).ln()
     }
