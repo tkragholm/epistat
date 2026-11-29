@@ -8,6 +8,7 @@ use epistat_core::{Bootstrap, Estimate};
 use epistat_rng::{replicate_seed, resample_counts};
 
 use super::{Dcdh, DcdhOptions, SwitchingPanel, analytic, normal_estimate, z_of};
+use epistat_stats::sum::lanes;
 
 /// One estimate with its bootstrap standard error.
 #[non_exhaustive]
@@ -104,8 +105,8 @@ pub(super) fn run(
         let values: Vec<f64> = replicates.iter().filter_map(|d| d[column]).collect();
         let n = values.len();
         let se = (n >= 2).then(|| {
-            let mean = values.iter().sum::<f64>() / n as f64;
-            let ss: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum();
+            let mean = lanes::sum(&values) / n as f64;
+            let ss = lanes::centred_squares(&values, mean);
             (ss / (n - 1) as f64).sqrt()
         });
         DcdhBootstrapTerm {

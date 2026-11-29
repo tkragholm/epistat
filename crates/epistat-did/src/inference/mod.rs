@@ -4,7 +4,8 @@
 
 pub mod did_clusters;
 
-use epistat_core::{Estimate, Interval, Level, Scale};
+use epistat_core::{Covariance, Estimate, Interval, Level, Scale};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, KeyedBy, Keys};
 use epistat_stats::quantile::type7_unsorted;
 
 use crate::types::BootstrapConfig;
@@ -78,16 +79,54 @@ pub(crate) fn z_score_for_confidence(confidence_level: f64) -> f64 {
     epistat_stats::dist::normal::quantile(0.5 * confidence_level + 0.5)
 }
 
-/// Standard error of an estimate from its influence function: the standard
-/// deviation of the values, with divisor `n`, divided by `sqrt(n)`. NaN for an
-/// empty influence function.
+/// The influence function of `columns` estimates over `n` units, `values`
+/// column after column, keyed as `clusters` are keyed, or by row when they
+/// have no keys or are not given.
+pub(crate) fn did_influence(
+    values: Vec<f64>,
+    columns: usize,
+    clusters: Option<&Clusters>,
+) -> Option<Influence> {
+    let n = values.len().checked_div(columns)?;
+    let keys = match clusters.and_then(|c| c.keyed_by().zip(c.keys())) {
+        Some((KeyedBy::Units, keys)) => Keys::Units(keys.to_vec()),
+        Some((_, keys)) => Keys::Rows(keys.to_vec()),
+        None => Keys::Rows((0..u32::try_from(n).ok()?).collect()),
+    };
+    Influence::from_values(
+        values,
+        keys,
+        columns,
+        InfluenceScale::PerUnit,
+        ClusterRule::NoSmallSample,
+    )
+    .ok()
+}
+
+/// The covariance of the estimates of `influence` as R's `did` forms it:
+/// [`Influence::variance_with`] under [`ClusterRule::NoSmallSample`], named
+/// here so the factor `G / (G - 1)` cannot enter from the influence
+/// function's own rule. `None` with fewer than two clusters or units, or for
+/// an entry that is not finite.
+pub(crate) fn did_variance(
+    influence: &Influence,
+    clusters: Option<&Clusters>,
+) -> Option<Covariance> {
+    influence
+        .variance_with(clusters, ClusterRule::NoSmallSample)
+        .ok()
+}
+
+/// Standard error of an estimate from its influence function:
+/// `sqrt(sum((psi_i - mean(psi))^2)) / n`, [`did_variance`] with every unit
+/// its own cluster. NaN for fewer than two values or a value that is not
+/// finite.
 #[must_use]
-#[expect(
-    deprecated,
-    reason = "these standard errors keep the bits of the 0.3 influence functions"
-)]
 pub(crate) fn standard_error_from_influence(influence_function: &[f64]) -> f64 {
-    epistat_inference::influence::standard_error(influence_function).unwrap_or(f64::NAN)
+    did_influence(influence_function.to_vec(), 1, None)
+        .and_then(|influence| did_variance(&influence, None))
+        .and_then(|covariance| covariance.get(0, 0))
+        .map_or(f64::NAN, f64::sqrt)
 }
 
 /// Percentile interval of the Rademacher multiplier bootstrap of an estimate
@@ -159,7 +198,7 @@ mod tests {
 
     proptest! {
         #[test]
-        fn standard_error_is_invariant_to_permutation(mut values in prop::collection::vec(-100.0..100.0f64, 1..100)) {
+        fn standard_error_is_invariant_to_permutation(mut values in prop::collection::vec(-100.0..100.0f64, 2..100)) {
             let se1 = standard_error_from_influence(&values);
             values.reverse();
             let se2 = standard_error_from_influence(&values);
@@ -197,7 +236,7 @@ mod tests {
         let influence = (0..257usize)
             .map(|index| {
                 let index_f = usize_to_f64(index);
-                0.4f64.mul_add((0.13 * index_f).cos(), (0.07 * index_f).sin())
+                0.4f64 * (0.13 * index_f).cos() + (0.07 * index_f).sin()
             })
             .collect::<Vec<_>>();
         for bootstrap in [
@@ -243,6 +282,8 @@ mod tests {
         let influence = [2.0, -1.0, 0.0, 1.0];
         let se = standard_error_from_influence(&influence);
         assert!((se - 0.559_016_994_374_947_5).abs() < 1e-12);
+        // One unit carries no information about the variance.
+        assert!(standard_error_from_influence(&[1.0]).is_nan());
     }
 
     #[test]
@@ -250,7 +291,7 @@ mod tests {
         let influence = (0..251usize)
             .map(|index| {
                 let index_f = usize_to_f64(index);
-                0.3f64.mul_add((0.07 * index_f).cos(), (0.11 * index_f).sin())
+                0.3f64 * (0.07 * index_f).cos() + (0.11 * index_f).sin()
             })
             .collect::<Vec<_>>();
         let reps = 20_000usize;
@@ -298,7 +339,7 @@ mod tests {
         let mean_diff = (scalar_mean - bitpacked_mean).abs();
         let mean_se = (scalar_var / usize_to_f64(reps) + bitpacked_var / usize_to_f64(reps)).sqrt();
         assert!(
-            mean_diff <= 5.0f64.mul_add(mean_se, 0.05),
+            mean_diff <= 5.0f64 * mean_se + 0.05,
             "mean mismatch: scalar={scalar_mean}, bitpacked={bitpacked_mean}, se={mean_se}"
         );
         assert!(

@@ -407,9 +407,10 @@ pub(crate) enum DidCcError {
     /// The confidence level is not strictly between 0 and 1.
     #[error("confidence_level must be finite and in (0, 1)")]
     InvalidConfidenceLevel,
-    /// The configuration is invalid, with a description.
-    #[error("invalid DiD_CC config: {0}")]
-    InvalidConfig(String),
+    /// The local-linear outcome model could not be fitted, for the reason
+    /// given.
+    #[error("the local-linear outcome model: {0}")]
+    OutcomeFit(&'static str),
     /// The number of cross-fitting folds is zero.
     #[error("cross_fit_folds must be at least 1")]
     InvalidCrossFitFolds,

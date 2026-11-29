@@ -22,7 +22,7 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 - `AttGt::event_study` takes `EventStudyOptions { balance_e, min_e, max_e, weights }` and refuses a varying base period before aggregating, naming `BasePeriod::Universal`.
 - `cohort::from_r` converts R's never-treated codes 0, `Inf` and `NA` to `None`. A cohort of 0 among positive periods is refused by `StaggeredPanel`.
 - The data views take `CaseWeights` and their nullable columns as `impl Into<Col>`; the views hold those columns and are `Clone` rather than `Copy`.
-- `Tidy` for `TwfeFit`, `SunabFit`, `EtwfeFit`, `Imputation` and `TwoStage`.
+- `Tidy` for `TwfeFit`, `SunabFit`, `EtwfeFit`, `Imputation`, `TwoStage`, `AttGt`, `Aggte`, `Dcdh`, `SynthDid` and `BaconDecomposition`. The tables of the estimands that carry their own intervals are normal and pointwise, on the covariance of their influence functions under `VarianceKind::Robust`; with a bootstrap or a uniform band the fit's own intervals stay the bootstrap's.
 - Every options struct has a hidden extensibility field: literals end in `..Default::default()`.
 - `did_cc::CrossFitting::seed`, `missing::MissingFolds::CrossFit::seed` and `missing::cross_fit_folds` take a `Seed`.
 - A table of the estimators in the crate documentation.
@@ -30,6 +30,9 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 - Each error variant's documentation starts with its code, such as `did.no_estimable_cells`, and a test checks that every code is named.
 - `epistat_did::prelude`, a compiled example of ATT(g,t), its aggregation and its event study, and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
+- `DidCcTest::df`, the degrees of freedom of the Hausman statistic.
+- `StaggeredPanelData`, a staggered panel that owns its columns, takes unit labels of any ordered type and rows in any order, gives the `StaggeredPanel` view with `view()`, and turns the unit codes of a result back into labels with `label(code)`.
+- `AttGtOptions::efficient()`, the options the efficient ATT(g,t) takes on a panel, and a table in `att_gt::Estimator` of what each estimator fits on a panel and on repeated cross-sections.
 
 ### Deprecated
 
@@ -43,3 +46,9 @@ Deprecated items are removed in the next release that breaks the API.
 
 - The improved two-period estimators (`Estimator::Improved`) form their interval with the normal quantile of the level asked for, as the other two-period estimators do, where they reported `att +- 1.96 se` labelled 95 per cent whatever the level, as `DRDID`'s `drdid_imp_panel` and `drdid_imp_rc` do. At 95 per cent each limit moves by `(1.96 - 1.959964) se`, about `3.6e-5 se`; at other levels the interval is the one asked for. Estimates and standard errors do not change.
 - The Wald p-value of the pre-test of `att_gt` and the Hausman p-value of `did_cc` change by at most 9e-16 relative (8 units in the last place), because the chi-square tail in `epistat-stats` is computed by a new method.
+- No computation uses fused multiply-add: each product is rounded before it is added, as R does. Results move in the last bits: in the tests by at most about 1e-15 of the largest value of each output (3e-13 for the continuous treatment's sieve), and by up to 4e-11 relative for values far below it.
+- The logistic function of the propensity scores is `epistat_stats::logistic::expit`, which forms `exp(eta) / (1 + exp(eta))` below zero. Scores of negative linear predictors move in the last bits.
+- Unclustered standard errors from an influence function are `Influence::variance` under `ClusterRule::NoSmallSample`, as R's `did` and `DRDID` form them. They move in the last bits, and an influence function of one unit has no standard error, where it had 0.
+- Clustered standard errors and covariances are `Influence::variance_with` under `ClusterRule::NoSmallSample`, the rule of R's `did`, named at each call. `did_standard_error` returns `Option<f64>` and `did_covariance` a `Covariance`, `None` with fewer than two clusters; read `.get(i, j)` where the row-major `Vec<f64>` was indexed. Clustered standard errors move in the last bits; `did_cluster_sums` moves too, its mean now summed in eight lanes.
+- The sandwich covariances of the Poisson and logit ETWFE and the HC0 standard errors of the doubly robust panel's outcome regression are formed by `epistat_inference::sandwich`; the ETWFE covariance is exactly symmetric and moves in the last bits.
+- Every data view refuses more rows than `u32` numbers with `InputError::TooLarge`, repeated cross-sections without unit codes included, where a count above `u32::MAX` could panic inside an estimator. A local-linear outcome model of `did_cc` that cannot be fitted is `Error::NuisanceFit`, where it was `Error::Singular`.

@@ -11,6 +11,7 @@
 use epistat_linalg::MatRef;
 
 use crate::estimators::common::logit::fit_logit;
+use epistat_stats::sum::lanes;
 
 /// The threshold of the check.
 pub(super) const OVERLAP_THRESHOLD: f64 = 0.999;
@@ -24,7 +25,7 @@ pub(super) fn max_propensity(design: &[f64], feature_count: usize, treated: &[f6
         return None;
     }
     if feature_count == 1 {
-        let share = treated.iter().sum::<f64>() / crate::util::usize_to_f64(n);
+        let share = lanes::sum(treated) / crate::util::usize_to_f64(n);
         if (share - OVERLAP_THRESHOLD).abs() > 1e-6 {
             return Some(share);
         }
@@ -34,12 +35,8 @@ pub(super) fn max_propensity(design: &[f64], feature_count: usize, treated: &[f6
     (0..n)
         .map(|row| {
             let x = &design[row * feature_count..(row + 1) * feature_count];
-            let eta = x
-                .iter()
-                .zip(&fit.coefficients)
-                .map(|(a, b)| a * b)
-                .sum::<f64>();
-            1.0 / (1.0 + (-eta).exp())
+            let eta = lanes::dot(x, &fit.coefficients);
+            epistat_stats::logistic::expit(eta)
         })
         .reduce(f64::max)
 }

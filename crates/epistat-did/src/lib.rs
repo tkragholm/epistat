@@ -161,13 +161,19 @@
 //! | `triplediff::ddd` | [`triple_did::estimate`] |
 //! | `contdid::cont_did` | [`continuous::estimate`] |
 //!
+//! Two refusals have no counterpart in R. [`continuous::estimate`] refuses a
+//! dose outside the boundary of its B-spline basis, where `splines::bs`
+//! extrapolates with a warning. [`did_cc::estimate`] refuses clusters: its
+//! cross-fitting folds are drawn by row within the four cells, so the rows
+//! of one cluster could fall in different folds.
+//!
 //! # Inference
 //!
 //! Each estimator returns the influence function `psi_i` of every unit, and
 //! the standard error is `sqrt(mean((psi_i - mean(psi))^2) / n)`. The intervals
-//! are `att +- z se`, or percentile intervals of a Rademacher multiplier
-//! bootstrap when the options ask for a `Bootstrap`; those of the
-//! improved two-period estimators are `att +- 1.96 se`. With clusters, the
+//! are `att +- z se`, `z` the normal quantile of the options' level, or
+//! percentile intervals of a Rademacher multiplier bootstrap when the options
+//! ask for a `Bootstrap`. With clusters, the
 //! units are replaced by the sums of the centred `psi_i` within each cluster,
 //! divided by `n`, without the factor `G / (G - 1)`, as in `did`;
 //! [`did_standard_error`] and [`did_covariance`] are that variance. The
@@ -175,6 +181,17 @@
 //! replicate, each replicate seeded from the caller's seed and its index.
 //! Sums run in a fixed order, so the results do not depend on the number of
 //! threads.
+//!
+//! Every result with estimates has a coefficient table through
+//! [`epistat_core::Tidy`]. The fixed-effects fits' tables use the fit's own
+//! covariance and reference distribution. Those of [`att_gt::AttGt`],
+//! [`att_gt::Aggte`], [`Dcdh`], [`SynthDid`] and [`BaconDecomposition`] are
+//! normal and pointwise, on the covariance of the influence functions
+//! (clustered as `did` clusters it), on the fit's covariance, on the
+//! variances of [`SynthDidOptions::variance`] without covariances between
+//! terms, and without standard errors for the 2x2 comparisons. With a
+//! bootstrap or a uniform band the fit's own intervals are the bootstrap's
+//! and differ from the table's.
 //!
 //! # References
 //!
@@ -265,7 +282,7 @@ pub use methods::missing::{
     MissingModels, MissingPreData, att_missing_pre, att_missing_pre_from_predictions,
     missing_cross_fit_folds,
 };
-pub use methods::staggered::{StaggeredPanel, StaggeredPanelBuilder};
+pub use methods::staggered::{StaggeredPanel, StaggeredPanelBuilder, StaggeredPanelData};
 pub use methods::sunab;
 pub use methods::sunab::{
     SunabAggregate, SunabBins, SunabCell, SunabControl, SunabFit, SunabOptions, SunabReference,

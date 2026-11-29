@@ -10,6 +10,7 @@ use super::fit;
 use super::panel::Grid;
 use super::variance::{self, CohortValue, Plan, PlanCohort};
 use super::{SynthDidOptions, SynthFit, SynthReplicates, SynthWeights, resolve, with_se};
+use epistat_stats::sum::compensated;
 
 /// One adoption cohort of a staggered estimate.
 #[non_exhaustive]
@@ -113,7 +114,7 @@ pub fn estimate_staggered(
             },
         });
     }
-    let cells: f64 = values.iter().map(|v| (v.treated * v.post) as f64).sum();
+    let cells = compensated(values.iter().map(|v| (v.treated * v.post) as f64));
     for (cohort, v) in cohorts.iter_mut().zip(&values) {
         cohort.weight = (v.treated * v.post) as f64 / cells;
     }

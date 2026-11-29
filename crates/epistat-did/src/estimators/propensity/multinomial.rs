@@ -49,21 +49,19 @@ impl MultinomialProblem {
                 let class_weight =
                     self.class_weight_sums[row_index * self.class_count + class_index];
                 if class_weight > 0.0 {
-                    loss = class_weight.mul_add(-probability.max(1e-12).ln(), loss);
+                    loss -= class_weight * probability.max(1e-12).ln();
                 }
             }
 
             for class_index in 0..self.class_count {
                 let class_weight =
                     self.class_weight_sums[row_index * self.class_count + class_index];
-                let residual = self.row_total_weights[row_index]
-                    .mul_add(row_probabilities[class_index], -class_weight);
+                let residual = self.row_total_weights[row_index] * row_probabilities[class_index]
+                    - class_weight;
                 for feature_index in 0..design.ncols() {
                     gradient[param_index(feature_index, class_index, self.class_count)] = residual
-                        .mul_add(
-                            design[(row_index, feature_index)],
-                            gradient[param_index(feature_index, class_index, self.class_count)],
-                        );
+                        * design[(row_index, feature_index)]
+                        + gradient[param_index(feature_index, class_index, self.class_count)];
                 }
             }
         }
@@ -71,8 +69,8 @@ impl MultinomialProblem {
         for feature_index in 1..design.ncols() {
             for class_index in 0..self.class_count {
                 let index = param_index(feature_index, class_index, self.class_count);
-                loss = (0.5 * self.ridge).mul_add(params[index].powi(2), loss);
-                gradient[index] = self.ridge.mul_add(params[index], gradient[index]);
+                loss += (0.5 * self.ridge) * params[index].powi(2);
+                gradient[index] += self.ridge * params[index];
             }
         }
 

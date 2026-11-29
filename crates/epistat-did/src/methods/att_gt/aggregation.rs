@@ -20,6 +20,7 @@ use crate::util::usize_to_f64;
 
 use super::AggteWeights;
 use super::aggte::{Cell, Point, combine_fixed};
+use epistat_stats::sum::{compensated, lanes};
 
 /// The weight of a cell before normalisation within its key.
 pub(super) fn raw_weight(cell: &Cell, weights: AggteWeights) -> f64 {
@@ -34,7 +35,7 @@ pub(super) fn raw_weight(cell: &Cell, weights: AggteWeights) -> f64 {
 /// time with the weights taken as known.
 ///
 /// The estimate and the influence function are built cell by cell in index
-/// order with one rounding per multiply-add. The standard error is that of
+/// order, each product rounded before it is added. The standard error is that of
 /// the combined influence function: clustered as `did` clusters it when
 /// `clusters` is given, and otherwise `sqrt(mean((psi - mean psi)^2) / n)`.
 pub(super) fn by_event_time(
@@ -52,19 +53,16 @@ pub(super) fn by_event_time(
 
     let mut points = Vec::with_capacity(grouped.len());
     for (key, bucket) in grouped {
-        let raw_total = bucket
-            .iter()
-            .map(|&c| raw_weight(&cells[c], weights))
-            .sum::<f64>();
+        let raw_total = compensated(bucket.iter().map(|&c| raw_weight(&cells[c], weights)));
         let mut estimate = 0.0;
         let mut total_influence = vec![0.0; n];
         let mut total_weight = 0.0;
         for &c in &bucket {
             let normalized_weight = raw_weight(&cells[c], weights) / raw_total;
-            estimate = normalized_weight.mul_add(cells[c].att, estimate);
+            estimate += normalized_weight * cells[c].att;
             total_weight += cells[c].total_weight;
             for (dst, src) in total_influence.iter_mut().zip(influence[c]) {
-                *dst = normalized_weight.mul_add(*src, *dst);
+                *dst += normalized_weight * *src;
             }
         }
         let se = match clusters {
@@ -102,7 +100,7 @@ pub(super) fn by_key(
                 .iter()
                 .map(|&c| raw_weight(&cells[c], weights))
                 .collect::<Vec<_>>();
-            let raw_total = raw.iter().sum::<f64>();
+            let raw_total = lanes::sum(&raw);
             let normalised = raw.iter().map(|w| w / raw_total).collect::<Vec<_>>();
             let (att, combined) = combine_fixed(&bucket, &normalised, cells, influence, n_units);
             let se = standard_error(&combined, clusters);
@@ -112,7 +110,7 @@ pub(super) fn by_key(
                 se,
                 confidence_level,
                 bucket.len(),
-                bucket.iter().map(|&c| cells[c].total_weight).sum(),
+                compensated(bucket.iter().map(|&c| cells[c].total_weight)),
             )
         })
         .collect()

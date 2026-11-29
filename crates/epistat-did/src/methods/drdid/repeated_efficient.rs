@@ -42,6 +42,7 @@ use crate::estimators::outcome::model::OutcomeModel;
 use crate::inference::standard_error_from_influence;
 use crate::types::{DrDidConfig, DrDidError, DrDidEstimate, DrDidRepeatedObservation};
 use crate::util::usize_to_f64;
+use epistat_stats::sum::{compensated, lanes};
 
 /// `DRDID`'s control-group trimming threshold.
 const CONTROL_TRIM_LEVEL: f64 = 0.995;
@@ -145,12 +146,12 @@ fn moment(design: &Mat<f64>, values: &[f64]) -> Vec<f64> {
     let n_f = usize_to_f64(design.nrows());
     (0..k)
         .map(|col| {
-            values
-                .iter()
-                .enumerate()
-                .map(|(row, value)| value * *design.get(row, col))
-                .sum::<f64>()
-                / n_f
+            compensated(
+                values
+                    .iter()
+                    .enumerate()
+                    .map(|(row, value)| value * *design.get(row, col)),
+            ) / n_f
         })
         .collect()
 }
@@ -159,16 +160,12 @@ fn moment(design: &Mat<f64>, values: &[f64]) -> Vec<f64> {
 fn project(representation: &[f64], m: &[f64], n: usize) -> Vec<f64> {
     let k = m.len();
     (0..n)
-        .map(|row| {
-            (0..k)
-                .map(|col| representation[row * k + col] * m[col])
-                .sum()
-        })
+        .map(|row| lanes::dot(&representation[row * k..(row + 1) * k], m))
         .collect()
 }
 
 fn mean(values: &[f64]) -> f64 {
-    values.iter().sum::<f64>() / usize_to_f64(values.len())
+    lanes::sum(values) / usize_to_f64(values.len())
 }
 
 /// Estimate the ATT by the locally efficient repeated-cross-section `DR-DiD`.

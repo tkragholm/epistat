@@ -6,8 +6,10 @@
 use std::collections::HashMap;
 
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::small::cholesky_solve;
 use epistat_linalg::{MatRef, weighted_gram, xtv};
 use epistat_rng::Stream;
+use epistat_stats::logistic::expit;
 use rayon::prelude::*;
 
 use epistat_core::InputError;
@@ -110,6 +112,8 @@ fn design(
     }
     let q = columns.len() + usize::from(y1.is_some());
     let cols = q + 1;
+    // Column `j` runs below `q`, which counts a column past the covariates
+    // only when `y1` is given, so the last arm is never taken.
     let value = |i: usize, j: usize| match (j < columns.len(), y1) {
         (true, _) => covariates[(i, columns[j])],
         (false, Some(y1)) => y1[i],
@@ -179,22 +183,8 @@ fn solve(
             return Err(singular);
         }
     }
-    let mut z = vec![0.0; p];
-    for r in 0..p {
-        let mut s = b[r];
-        for c in 0..r {
-            s -= lower[r * p + c] * z[c];
-        }
-        z[r] = s / lower[r * p + r];
-    }
-    let mut beta = vec![0.0; p];
-    for r in (0..p).rev() {
-        let mut s = z[r];
-        for c in r + 1..p {
-            s -= lower[c * p + r] * beta[c];
-        }
-        beta[r] = s / lower[r * p + r];
-    }
+    let mut beta = b.to_vec();
+    cholesky_solve(&lower, p, &mut beta).map_err(|_| singular)?;
     Ok(beta)
 }
 
@@ -217,15 +207,6 @@ fn least_squares(
     let rhs = xtv(x, &weighted);
     let b: Vec<f64> = (0..design.cols).map(|j| rhs[(j, 0)]).collect();
     solve(&gram, &b, model)
-}
-
-pub(super) fn expit(eta: f64) -> f64 {
-    if eta >= 0.0 {
-        1.0 / (1.0 + (-eta).exp())
-    } else {
-        let e = eta.exp();
-        e / (1.0 + e)
-    }
 }
 
 /// The linear predictor `eta` and `exp(-|eta|)` of the units of `fit_rows`

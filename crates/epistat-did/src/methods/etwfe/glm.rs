@@ -5,7 +5,8 @@
 use epistat_core::Covariance;
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Error as GlmError, Family, Glm, Link};
-use epistat_linalg::ROW_BLOCK;
+use epistat_inference::sandwich;
+use epistat_linalg::{MatRef, ROW_BLOCK};
 use rayon::prelude::*;
 
 use super::{
@@ -186,37 +187,28 @@ const fn glm_error(e: GlmError) -> Error {
     Error::Glm(e)
 }
 
-/// `sum_g S_g S_g'` for the sums `sums`, one row of `q` values per group.
+/// `sum_g S_g S_g'` for the sums `sums`, one row of `q` values per group,
+/// row-major: the meat of epistat-inference over the rows of sums.
 fn outer_sums(sums: &[f64], q: usize) -> Vec<f64> {
     let groups = sums.len().checked_div(q).unwrap_or(0);
-    let mut meat = vec![0.0; q * q];
-    for g in 0..groups {
-        let s = &sums[g * q..(g + 1) * q];
-        for a in 0..q {
-            for c in 0..q {
-                meat[a * q + c] += s[a] * s[c];
-            }
-        }
-    }
-    meat
+    let rows = MatRef::from_row_major_slice(sums, groups, q);
+    let meat = sandwich::meat_from(rows, None, None).expect("no residuals or clusters to check");
+    row_major(meat.as_ref())
 }
 
 /// `B M B` for the inverse information `b` and the meat `meat`, both
-/// row-major `q x q`.
+/// row-major `q x q`, by epistat-inference's sandwich from an inverse.
 fn sandwich(b: &[f64], meat: &[f64], q: usize) -> Vec<f64> {
-    let product = |x: &[f64], y: &[f64]| -> Vec<f64> {
-        (0..q * q)
-            .map(|ac| {
-                let (a, c) = (ac / q, ac % q);
-                let mut total = 0.0;
-                for k in 0..q {
-                    total += x[a * q + k] * y[k * q + c];
-                }
-                total
-            })
-            .collect()
-    };
-    product(&product(b, meat), b)
+    let b = MatRef::from_row_major_slice(b, q, q);
+    let meat = MatRef::from_row_major_slice(meat, q, q);
+    row_major(sandwich::sandwich_with_inverse(b, meat).as_ref())
+}
+
+/// The entries of `m` row by row.
+fn row_major(m: MatRef<'_, f64>) -> Vec<f64> {
+    (0..m.nrows())
+        .flat_map(|i| (0..m.ncols()).map(move |j| m[(i, j)]))
+        .collect()
 }
 
 /// A count of rows summed as a float, which is exact below `2^53`.

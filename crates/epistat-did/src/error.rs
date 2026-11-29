@@ -250,7 +250,8 @@ pub enum Error {
         /// [`crate::MissingOptions::gamma_floor`].
         floor: f64,
     },
-    /// `did.nuisance_fit`: a nuisance model of MissingDiD could not be fitted.
+    /// `did.nuisance_fit`: a nuisance model of MissingDiD, or the local-linear
+    /// outcome model of `did_cc`, could not be fitted.
     #[error("the {model} model: {reason}")]
     NuisanceFit {
         /// The model.

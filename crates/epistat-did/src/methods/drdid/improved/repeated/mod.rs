@@ -126,10 +126,6 @@ mod tests {
         }
     }
 
-    fn logistic(v: f64) -> f64 {
-        1.0 / (1.0 + (-v).exp())
-    }
-
     fn simulate_repeated_cross_section(
         rng: &mut Stream,
         n_per_period: usize,
@@ -139,7 +135,7 @@ mod tests {
         for post_period in [false, true] {
             for _ in 0..n_per_period {
                 let x = rng.normal();
-                let p_treat = logistic(0.5f64.mul_add(x, -0.3)).clamp(0.05, 0.95);
+                let p_treat = epistat_stats::logistic::expit(0.5f64 * x - 0.3).clamp(0.05, 0.95);
                 let treated = rng.uniform() < p_treat;
                 let noise = rng.normal();
                 let time_trend = if post_period { 0.75 } else { 0.0 };
@@ -148,7 +144,7 @@ mod tests {
                 } else {
                     0.0
                 };
-                let outcome = 1.1f64.mul_add(x, 2.0) + time_trend + treatment_effect + noise;
+                let outcome = 1.1f64 * x + 2.0 + time_trend + treatment_effect + noise;
                 rows.push(row(treated, post_period, outcome, x));
             }
         }
