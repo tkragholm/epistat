@@ -1717,11 +1717,6 @@ fn km_tables(
 
 #[cfg(test)]
 mod tests {
-    /// The logistic function the simulated treatment is drawn with.
-    fn expit(eta: f64) -> f64 {
-        1.0 / (1.0 + (-eta).exp())
-    }
-
     use super::*;
     use epistat_linalg::Mat;
     use epistat_rng::Stream;
@@ -1744,7 +1739,7 @@ mod tests {
         for _ in 0..n {
             let x1 = rng.normal();
             let x2 = f64::from(u8::from(rng.uniform() < 0.4));
-            let a = rng.uniform() < expit(0.5 * x1 - 0.4 * x2);
+            let a = rng.uniform() < epistat_stats::logistic::expit(0.5 * x1 - 0.4 * x2);
             let af = f64::from(u8::from(a));
             let te = -rng.uniform().ln() / (0.12 * (0.5 * x1 - 0.4 * x2 - 0.6 * af).exp());
             let tc = (-rng.uniform().ln() / (0.06 * (0.3 * x1 + 0.3 * af).exp())).min(12.0);
