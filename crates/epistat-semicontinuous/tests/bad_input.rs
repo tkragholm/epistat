@@ -5,12 +5,18 @@
 //! refused. The view's first argument fixes the number of rows: an empty
 //! design or outcome there has the code of an empty argument, and any other
 //! empty column the code of a length error. Order does not matter to a cost
-//! model, so `Unsorted` is not tried.
+//! model, so `Unsorted` is not tried. The options that are numbers, the
+//! Tweedie power and the bootstrap's replicates, are refused with their
+//! codes too.
 
-use epistat_core::{CaseWeights, Seed};
+use epistat_core::{Bootstrap, CaseWeights, Classify, ErrorKind, Seed};
 use epistat_linalg::Mat;
-use epistat_semicontinuous::compare::{CrossValidationOptions, cross_validate, select};
-use epistat_semicontinuous::{CostData, Error, LongitudinalData};
+use epistat_semicontinuous::compare::{
+    CompareOptions, CrossValidationOptions, compare, cross_validate, select,
+};
+use epistat_semicontinuous::tweedie::TweedieOptions;
+use epistat_semicontinuous::two_part::TwoPartOptions;
+use epistat_semicontinuous::{CostData, Error, LongitudinalData, tweedie, two_part};
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
 const Y: [f64; 6] = [0.0, 1.5, 2.0, 0.0, 3.5, 1.0];
@@ -114,4 +120,79 @@ fn the_power_selection_refuses_bad_powers() {
             .filter(|_| powered(bad))
             .map(|p| cross_validate(&data, &p, &CrossValidationOptions::new(Seed(1))).map(|_| ()))
     });
+}
+
+/// The kind and code of `result`'s error, which must be one.
+fn refusal<T: std::fmt::Debug>(result: Result<T, Error>) -> (ErrorKind, &'static str) {
+    let error = result.expect_err("refused");
+    (error.kind(), error.code())
+}
+
+#[test]
+fn a_tweedie_power_outside_one_to_two_is_refused() {
+    let x = design();
+    let data = CostData::builder(x.as_ref(), &Y).build().unwrap();
+    for power in [
+        0.5,
+        0.999,
+        2.001,
+        3.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        assert_eq!(
+            refusal(tweedie::fit(
+                &data,
+                power,
+                &TweedieOptions::default(),
+                None,
+                None
+            )),
+            (ErrorKind::Input, "input.domain"),
+            "power {power}"
+        );
+    }
+    // The comparison refuses a power that is not finite before any fit.
+    for power in [f64::NAN, f64::INFINITY] {
+        let options = CompareOptions {
+            tweedie_powers: vec![1.5, power],
+            ..CompareOptions::new(Seed(1))
+        };
+        assert_eq!(
+            refusal(compare(&data, &options)),
+            (ErrorKind::Input, "input.not_finite"),
+            "power {power}"
+        );
+    }
+}
+
+#[test]
+fn the_row_bootstrap_refuses_no_replicates_and_clusters() {
+    let x = design();
+    let data = CostData::builder(x.as_ref(), &Y).build().unwrap();
+    let options = TwoPartOptions::default();
+    assert_eq!(
+        refusal(two_part::bootstrap(
+            &data,
+            &options,
+            Bootstrap::new(0, Seed(3)),
+            None
+        )),
+        (ErrorKind::Input, "input.domain")
+    );
+    let clusters = [0, 0, 1, 1, 2, 2];
+    let clustered = CostData::builder(x.as_ref(), &Y)
+        .clusters(&clusters)
+        .build()
+        .unwrap();
+    assert_eq!(
+        refusal(two_part::bootstrap(
+            &clustered,
+            &options,
+            Bootstrap::new(5, Seed(3)),
+            None
+        )),
+        (ErrorKind::Unsupported, "semicontinuous.unsupported")
+    );
 }

@@ -493,6 +493,7 @@ pub struct Selection {
 /// [`Error::Input`] for a Tweedie power that is not finite; the error of a
 /// full-sample fit or of a fold.
 pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelComparison, Error> {
+    check::finite("tweedie_powers", &options.tweedie_powers)?;
     let x = data.x();
     let y = data.y_column();
     let two_part_default = options
