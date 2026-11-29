@@ -263,11 +263,11 @@ impl MultiplierBands {
 ///
 /// # Errors
 ///
-/// [`InputError::Empty`](epistat_core::InputError::Empty) for no estimates,
+/// [`InputError::Empty`] for no estimates,
 /// no units or no replicates,
-/// [`InputError::Length`](epistat_core::InputError::Length) when the clusters
+/// [`InputError::Length`] when the clusters
 /// are not one per unit,
-/// [`InputError::NotFinite`](epistat_core::InputError::NotFinite) for an
+/// [`InputError::NotFinite`] for an
 /// influence value that is not finite, and [`Error::NotFinite`] when no
 /// estimate gives a finite critical value.
 pub fn multiplier_bands(

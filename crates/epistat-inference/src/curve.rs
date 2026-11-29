@@ -87,7 +87,7 @@ pub struct CurvePoint {
     /// The contrast of `x` against the reference, with its standard error
     /// and the limits `estimate -+ critical se` at the curve's level. Under
     /// [`Band::SupT`] the interval's coverage is
-    /// [`Coverage::Simultaneous`](epistat_core::Coverage::Simultaneous) with
+    /// [`Coverage::Simultaneous`] with
     /// the sup-t value. There is no p-value.
     pub estimate: Estimate,
 }
