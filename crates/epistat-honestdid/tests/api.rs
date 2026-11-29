@@ -959,8 +959,8 @@ fn summarize_many_gives_each_target_its_own_rows() {
             m: Grid::Values(vec![0.0, 0.05]),
         },
     ] {
-        let many = honest::summarize_many(&study, &targets, &restriction, &options)
-            .expect("summaries");
+        let many =
+            honest::summarize_many(&study, &targets, &restriction, &options).expect("summaries");
         assert_eq!(many.len(), targets.len());
         for (target, summary) in targets.iter().zip(&many) {
             let alone = honest::summarize(&study, target, &restriction, &options).expect("one");
