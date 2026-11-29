@@ -16,6 +16,7 @@ use epistat_linalg::{Mat, MatRef};
 use std::collections::HashMap;
 
 use crate::estimators::common::linalg::{SpdCholeskyScratch, solve_spd_system};
+use epistat_stats::sum::{compensated, lanes};
 
 /// Local-linear nonparametric outcome regression with Gaussian kernel weights.
 #[derive(Debug, Clone, Copy)]
@@ -69,16 +70,11 @@ impl LocalLinearOutcome {
 
         let feature_count = train_design.ncols().saturating_sub(1);
         if feature_count == 0 {
-            let denominator = train_weight.iter().sum::<f64>();
+            let denominator = lanes::sum(train_weight);
             if denominator <= 0.0 || !denominator.is_finite() {
                 return Err("training weights must sum to a positive finite value");
             }
-            let mean = train_outcome
-                .iter()
-                .zip(train_weight.iter())
-                .map(|(y, w)| y * w)
-                .sum::<f64>()
-                / denominator;
+            let mean = lanes::dot(train_outcome, train_weight) / denominator;
             return Ok(vec![mean; query_design.nrows()]);
         }
 
@@ -111,17 +107,12 @@ impl LocalLinearOutcome {
         out.reserve(feature_count.saturating_sub(out.capacity()));
 
         for col in 1..train_design.ncols() {
-            let mean = (0..row_count)
-                .map(|row| *train_design.get(row, col))
-                .sum::<f64>()
+            let mean = compensated((0..row_count).map(|row| *train_design.get(row, col)))
                 / crate::util::usize_to_f64(row_count);
-            let variance = (0..row_count)
-                .map(|row| {
-                    let centered = *train_design.get(row, col) - mean;
-                    centered * centered
-                })
-                .sum::<f64>()
-                / crate::util::usize_to_f64(row_count.max(1));
+            let variance = compensated((0..row_count).map(|row| {
+                let centered = *train_design.get(row, col) - mean;
+                centered * centered
+            })) / crate::util::usize_to_f64(row_count.max(1));
             let std_dev = variance.max(0.0).sqrt();
             let bandwidth =
                 (self.bandwidth_scale * std_dev.max(1.0) * sample_scale).max(self.min_bandwidth);

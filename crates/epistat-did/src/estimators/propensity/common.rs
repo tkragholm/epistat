@@ -1,5 +1,6 @@
 use epistat_linalg::MatRef;
 use epistat_stats::logistic::expit;
+use epistat_stats::sum::{compensated, lanes};
 
 #[must_use]
 pub fn logistic_scores(covariates: MatRef<'_, f64>, beta: MatRef<'_, f64>) -> Vec<f64> {
@@ -32,23 +33,20 @@ pub fn softmax_scores(
         .map(|row_index| {
             let mut logits = vec![0.0; class_count];
             for (class_index, logit) in logits.iter_mut().enumerate().take(class_count) {
-                *logit = (0..feature_count)
-                    .map(|feature_index| {
-                        covariates.get(row_index, feature_index)
-                            * beta.get(feature_index, class_index)
-                    })
-                    .sum::<f64>();
+                *logit = compensated((0..feature_count).map(|feature_index| {
+                    covariates.get(row_index, feature_index) * beta.get(feature_index, class_index)
+                }));
             }
             let max_logit = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             let mut probabilities = logits
                 .into_iter()
                 .map(|value| (value - max_logit).exp())
                 .collect::<Vec<_>>();
-            let total = probabilities.iter().sum::<f64>().max(1e-12);
+            let total = lanes::sum(&probabilities).max(1e-12);
             for probability in &mut probabilities {
                 *probability = (*probability / total).clamp(clip, 1.0);
             }
-            let normalized_total = probabilities.iter().sum::<f64>().max(1e-12);
+            let normalized_total = lanes::sum(&probabilities).max(1e-12);
             for probability in &mut probabilities {
                 *probability /= normalized_total;
             }
@@ -71,19 +69,17 @@ pub fn softmax_scores_fixed4(
     for row_index in 0..row_count {
         let mut logits = [0.0; 4];
         for (class_index, logit) in logits.iter_mut().enumerate() {
-            *logit = (0..feature_count)
-                .map(|feature_index| {
-                    covariates.get(row_index, feature_index) * beta.get(feature_index, class_index)
-                })
-                .sum::<f64>();
+            *logit = compensated((0..feature_count).map(|feature_index| {
+                covariates.get(row_index, feature_index) * beta.get(feature_index, class_index)
+            }));
         }
         let max_logit = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let mut probabilities = logits.map(|value| (value - max_logit).exp());
-        let total = probabilities.iter().sum::<f64>().max(1e-12);
+        let total = lanes::sum(&probabilities).max(1e-12);
         for probability in &mut probabilities {
             *probability = (*probability / total).clamp(clip, 1.0);
         }
-        let normalized_total = probabilities.iter().sum::<f64>().max(1e-12);
+        let normalized_total = lanes::sum(&probabilities).max(1e-12);
         for probability in &mut probabilities {
             *probability /= normalized_total;
         }

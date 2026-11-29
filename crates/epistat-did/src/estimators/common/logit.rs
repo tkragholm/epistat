@@ -6,6 +6,7 @@ use epistat_core::CaseWeights;
 use epistat_glm::{Error as GlmError, Family, Glm, GlmData, Link};
 use epistat_linalg::{Attempt, solve};
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::{compensated, lanes};
 
 /// The coefficients of a logistic fit and how the iterations ended.
 #[derive(Debug, Clone)]
@@ -99,7 +100,7 @@ pub fn fit_logit_collapsed(
     };
     let mut beta: Vec<f64> = (0..p).map(|j| first.x[(j, 0)]).collect();
 
-    let total: f64 = counts.iter().sum();
+    let total: f64 = lanes::sum(&counts);
     let mut previous = total * 2.0 * (4.0_f64 / 3.0).ln();
     let model = Glm {
         max_iterations: 1,
@@ -144,9 +145,7 @@ pub fn fit_logit_collapsed(
 fn ungrouped_deviance(grouped: MatRef<'_, f64>, beta: &[f64], n: &[f64], s: &[f64]) -> f64 {
     let mut total = 0.0;
     for g in 0..grouped.nrows() {
-        let eta: f64 = (0..grouped.ncols())
-            .map(|j| grouped[(g, j)] * beta[j])
-            .sum();
+        let eta = compensated((0..grouped.ncols()).map(|j| grouped[(g, j)] * beta[j]));
         let mu = if eta < -30.0 {
             f64::EPSILON
         } else if eta > 30.0 {
