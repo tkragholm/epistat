@@ -29,7 +29,7 @@ fn tweedie_input_uses_sample_weights_for_intercept_only_gamma_fit() {
         tolerance: 1e-10,
         ..TweedieOptions::default()
     };
-    let model = tweedie::fit(&input, 2.0, &options, None, None).expect("weighted gamma fit");
+    let model = tweedie::fit(&input, 2.0, &options, None).expect("weighted gamma fit");
 
     assert_relative_eq!(model.coefficients[0].exp(), weighted_mean, epsilon = 1e-6);
 }

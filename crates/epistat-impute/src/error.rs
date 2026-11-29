@@ -122,9 +122,11 @@ pub enum Error {
         /// The column.
         column: usize,
     },
-    /// `impute.covariance`: the covariance of the coefficients has no Cholesky
-    /// factor.
-    #[error("column {column}: the covariance of the coefficients is not positive definite")]
+    /// `impute.covariance`: the covariance of the coefficients is undefined or
+    /// has no Cholesky factor.
+    #[error(
+        "column {column}: the covariance of the coefficients is undefined or not positive definite"
+    )]
     Covariance {
         /// The column.
         column: usize,

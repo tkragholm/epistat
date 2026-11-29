@@ -1,12 +1,8 @@
 # Reference values for epistat_stats::student: pt(z, nu), qt(p, nu) and
 # pbeta(x, a, b), as f64 bit patterns.
 # Run: PATH=/opt/homebrew/opt/r/bin:$PATH Rscript student.R > student.rs
-bits <- function(x) {
-  vapply(x, function(v) {
-    h <- toupper(paste(rev(as.character(writeBin(v, raw(), endian = "little"))), collapse = ""))
-    paste0("0x", paste(substring(h, c(1, 5, 9, 13), c(4, 8, 12, 16)), collapse = "_"))
-  }, "")
-}
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "common.R"))
 cat(sprintf("// Generated with %s: pt(z, nu), qt(p, nu) and pbeta(x, a, b), as f64 bit patterns.\n\n",
             R.version.string))
 nus <- c(0.5, 1, 2, 3.5, 5, 10, 30, 100, 1000)

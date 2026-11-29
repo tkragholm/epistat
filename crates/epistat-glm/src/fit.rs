@@ -1021,7 +1021,7 @@ impl Screen {
         let k = self.k() as f64;
         let u = bounds.u;
         let phi = bounds.phi(self.k());
-        let l2: f64 = row.l.iter().map(|v| v * v).sum();
+        let l2 = lanes::sum_squares(&row.l);
         // |y*| <= |l| |L^{-1}|_2.
         let y2 = l2 * inverse_norm * inverse_norm;
         let s_low = row.pivot2 - phi * (1.0 + 2.0 * y2) - (k + 2.0) * u * (1.0 + l2);
@@ -1065,7 +1065,7 @@ impl Screen {
             if b == k {
                 1.0 / pivot
             } else {
-                -(b..k).map(|a| row.l[a] * z_old[a * k + b]).sum::<f64>() / pivot
+                -lanes::sum_indexed(k - b, |t| row.l[b + t] * z_old[(b + t) * k + b]) / pivot
             }
         });
         let last = |m: &[f64]| lanes::sum_squares(&m[k * (k + 1)..]);
@@ -1424,6 +1424,13 @@ mod tests {
             above_two.fit5(x.as_ref(), &zero, None, None, None),
             Err(Error::Response { row: 0, .. })
         ));
+        let gamma = Glm::new(Family::Gamma, Link::Log);
+        assert!(matches!(
+            gamma.fit5(x.as_ref(), &zero, None, None, None),
+            Err(Error::Response { row: 0, .. })
+        ));
+        let two = Glm::new(Family::Tweedie { power: 2.0 }, Link::Log);
+        assert!(two.fit5(x.as_ref(), &zero, None, None, None).is_ok());
         let compound = Glm::new(Family::Tweedie { power: 1.5 }, Link::Log);
         assert!(compound.fit5(x.as_ref(), &zero, None, None, None).is_ok());
     }

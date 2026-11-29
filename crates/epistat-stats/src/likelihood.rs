@@ -27,7 +27,7 @@
 //! `ln(0)` is `-inf`. The SABIC is defined for every `n >= 0`. A NaN
 //! log-likelihood has no criteria. The terms are added without a fused
 //! multiply-add, so a result can differ in the last bit from one computed with
-//! `mul_add`, as the latent class and semicontinuous model packages do.
+//! `mul_add`.
 //!
 //! # References
 //!

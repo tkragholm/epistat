@@ -1,5 +1,6 @@
 # Tweedie fits with a log link and zero responses, by R's glm() with
-# statmod::tweedie(var.power = p, link.power = 0).
+# statmod::tweedie(var.power = p, link.power = 0), up to p = 2, where statmod's
+# quasi-likelihood still accepts a zero.
 # Run: Rscript glm_tweedie.R > glm_tweedie.json
 suppressMessages({
   library(statmod)
@@ -18,7 +19,7 @@ for (i in seq_len(n)) {
 weights <- runif(n, 0.5, 2)
 stopifnot(sum(y == 0) >= 10)
 
-fits <- lapply(c(1.2, 1.5, 1.8), function(p) {
+fits <- lapply(c(1.2, 1.5, 1.8, 2), function(p) {
   fit <- glm(y ~ x - 1, family = tweedie(var.power = p, link.power = 0),
              weights = weights)
   list(power = p,

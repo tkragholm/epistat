@@ -3,12 +3,8 @@
 # bit pattern of NaN, which the Rust side reads as None.
 # Run: PATH=/opt/homebrew/opt/r/bin:$PATH Rscript cipoisson.R > cipoisson.rs
 suppressMessages(library(survival))
-bits <- function(x) {
-  vapply(x, function(v) {
-    h <- toupper(paste(rev(as.character(writeBin(v, raw(), endian = "little"))), collapse = ""))
-    paste0("0x", paste(substring(h, c(1, 5, 9, 13), c(4, 8, 12, 16)), collapse = "_"))
-  }, "")
-}
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "common.R"))
 cat(sprintf("// Generated with %s and survival %s: qgamma(p, shape) and\n// cipoisson(k, time, p, method), as f64 bit patterns.\n\n",
             R.version.string, as.character(packageVersion("survival"))))
 

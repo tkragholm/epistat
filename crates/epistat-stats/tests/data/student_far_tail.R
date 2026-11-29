@@ -2,12 +2,8 @@
 # of freedom, where t^2 overflows or nu / (nu + t^2) is below the smallest
 # normal double: qt, pt and dt(log = TRUE), as f64 bit patterns.
 # Run: PATH=/opt/homebrew/opt/r/bin:$PATH Rscript student_far_tail.R > student_far_tail.rs
-bits <- function(x) {
-  vapply(x, function(v) {
-    h <- toupper(paste(rev(as.character(writeBin(v, raw(), endian = "little"))), collapse = ""))
-    paste0("0x", paste(substring(h, c(1, 5, 9, 13), c(4, 8, 12, 16)), collapse = "_"))
-  }, "")
-}
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "common.R"))
 cat(sprintf("// Generated with %s: qt, pt and dt far in the tail, as f64 bit patterns.\n\n",
             R.version.string))
 # (p, nu, qt(p, nu)): quantiles from 1e154 to beyond the largest double.

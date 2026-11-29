@@ -45,7 +45,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 
 - The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
 - `frailty`: shared gamma frailty Cox models as `coxph(frailty(cluster, distribution = "gamma"))`, with the variance of theta from the profile score under Breslow ties, a confidence interval for theta, and `Theta::{Fixed, Profile}`.
-- `flexpar`: flexible parametric survival models of Royston and Parmar on the log cumulative hazard, odds or normal scale, with an expected hazard and predictions.
+- `flexpar`: flexible parametric survival models of Royston and Parmar on the log cumulative hazard, odds or normal scale, with an expected hazard and predictions. `FlexParFit::after_bfgs` says when Newton's method stopped without converging and the estimate came from a BFGS restart, and `null_log_likelihood` is `None` when the model without covariates does not converge.
 - `relsurv` and `ratetable`: expected survival (Ederer I, Hakulinen), crude mortality, net survival, excess hazard models, and rate tables with expected counts.
 - `casecohort`: the five case-cohort methods of `survival::cch`. `ncc`: nested case-control weights, the weighted Cox fit as `multipleNCC`, and absolute risk.
 - `sccs`: the self-controlled case series with several exposures, seasons and calendar dates, event-dependent exposures, a sample size calculation and the semiparametric case series. `crossover`: case-crossover and case-time-control windows, stratified referents and control sampling.

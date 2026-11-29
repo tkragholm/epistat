@@ -166,6 +166,7 @@
 
 use epistat_core::{Extensible, InputError};
 use epistat_linalg::MatRef;
+use epistat_stats::sum::lanes;
 
 use crate::{Error, Family, GlmData};
 
@@ -397,7 +398,7 @@ fn penalty_factors(
         .filter(|&j| Some(j) != intercept)
         .map(|j| given[j])
         .collect();
-    let total = epistat_stats::sum::lanes::sum(&others);
+    let total = lanes::sum(&others);
     if total <= 0.0 {
         return given.to_vec();
     }
@@ -408,6 +409,13 @@ fn penalty_factors(
 /// The probability at `eta`, kept within `[clip, 1 - clip]`.
 fn sigmoid_clipped(eta: f64, clip: f64) -> f64 {
     crate::expit(eta).clamp(clip, 1.0 - clip)
+}
+
+/// The penalty `Σ_j (l1_j |β_j| + l2_j β_j² / 2)`.
+fn penalty(l1: &[f64], l2: &[f64], beta: &[f64]) -> f64 {
+    lanes::sum_indexed(beta.len(), |j| {
+        l1[j] * beta[j].abs() + 0.5 * l2[j] * beta[j] * beta[j]
+    })
 }
 
 /// What stays fixed across the passes: the design by columns, the scaled
@@ -430,7 +438,7 @@ impl Problem<'_> {
     /// `η = Xβ + o` and the probabilities clipped at `clip`.
     fn predict(&self, beta: &[f64], clip: f64, eta: &mut [f64], probability: &mut [f64]) {
         for i in 0..self.n {
-            let linear: f64 = (0..self.p).map(|j| self.x[(i, j)] * beta[j]).sum::<f64>();
+            let linear = lanes::sum_indexed(self.p, |j| self.x[(i, j)] * beta[j]);
             eta[i] = linear + self.offset[i];
             probability[i] = sigmoid_clipped(eta[i], clip);
         }
@@ -438,19 +446,14 @@ impl Problem<'_> {
 
     /// The penalty `Σ_j (l1_j |β_j| + l2_j β_j² / 2)`.
     fn penalty(&self, beta: &[f64]) -> f64 {
-        (0..self.p)
-            .map(|j| self.l1[j] * beta[j].abs() + 0.5 * self.l2[j] * beta[j] * beta[j])
-            .sum()
+        penalty(&self.l1, &self.l2, beta)
     }
 
     /// The prior-weighted mean log-loss plus the penalty.
     fn binomial_objective(&self, eta: &[f64], y: &[f64], beta: &[f64]) -> f64 {
-        let loss: f64 = (0..self.n)
-            .map(|i| {
-                self.prior[i] * (eta[i].max(0.0) + (-eta[i].abs()).exp().ln_1p() - y[i] * eta[i])
-            })
-            .sum::<f64>()
-            * self.n_inv;
+        let loss = lanes::sum_map3(&self.prior, eta, y, |prior, eta, y| {
+            prior * (eta.max(0.0) + (-eta.abs()).exp().ln_1p() - y * eta)
+        }) * self.n_inv;
         loss + self.penalty(beta)
     }
 
@@ -475,13 +478,7 @@ impl Problem<'_> {
                 }
                 let column = &columns[j * self.n..(j + 1) * self.n];
                 let previous = beta[j];
-                let gradient = column
-                    .iter()
-                    .zip(w)
-                    .zip(r.iter())
-                    .map(|((x, w), r)| w * x * r)
-                    .sum::<f64>()
-                    * self.n_inv;
+                let gradient = lanes::sum_map3(column, w, r, |x, w, r| w * x * r) * self.n_inv;
                 let target = variance * previous + gradient;
                 let updated = soft_threshold(target, self.l1[j]) / (variance + self.l2[j]);
                 let change = updated - previous;
@@ -504,11 +501,7 @@ impl Problem<'_> {
     fn variances(&self, columns: &[f64], w: &[f64]) -> Vec<f64> {
         (0..self.p)
             .map(|j| {
-                columns[j * self.n..(j + 1) * self.n]
-                    .iter()
-                    .zip(w)
-                    .map(|(x, w)| w * x * x)
-                    .sum::<f64>()
+                lanes::sum_map2(&columns[j * self.n..(j + 1) * self.n], w, |x, w| w * x * x)
                     * self.n_inv
             })
             .collect()
@@ -542,28 +535,21 @@ impl Problem<'_> {
             return (converged, passes, change);
         };
         let n = self.n;
-        let total: f64 = w.iter().sum();
+        let total = lanes::sum(w);
         let mut centred = self.columns.clone();
         let means: Vec<f64> = (0..self.p)
             .map(|j| {
                 if j == k {
                     return 0.0;
                 }
-                let m = centred[j * n..(j + 1) * n]
-                    .iter()
-                    .zip(w)
-                    .map(|(x, w)| w * x)
-                    .sum::<f64>()
-                    / total;
+                let m = lanes::sum_map2(&centred[j * n..(j + 1) * n], w, |x, w| w * x) / total;
                 for x in &mut centred[j * n..(j + 1) * n] {
                     *x -= m;
                 }
                 m
             })
             .collect();
-        let shift = |beta: &[f64]| -> f64 {
-            (0..self.p).map(|j| means[j] * beta[j]).sum::<f64>() / constant
-        };
+        let shift = |beta: &[f64]| -> f64 { lanes::dot(&means, beta) / constant };
         let variances = self.variances(&centred, w);
         let mut moved = beta.to_vec();
         moved[k] += shift(beta);
@@ -643,21 +629,16 @@ impl Covariance<'_> {
         beta
     }
 
-    /// `Σ_{j != k} a_j b_j`.
+    /// `Σ_{j != k} a_j b_j`, with term `k` taken as 0.
     fn dot_excluding(&self, k: usize, a: &[f64], b: &[f64]) -> f64 {
-        (0..self.p)
-            .filter(|&j| j != k)
-            .map(|j| a[j] * b[j])
-            .sum::<f64>()
+        lanes::sum_indexed(self.p, |j| if j == k { 0.0 } else { a[j] * b[j] })
     }
 
     /// The penalty `Σ_j (l1_j |β_j| + l2_j β_j² / 2)`. The unpenalised constant
     /// column is the only one whose coefficient differs between the shifted
     /// and the given design, so the penalty is the same on both.
     fn penalty(&self, u: &[f64]) -> f64 {
-        (0..self.p)
-            .map(|j| self.l1[j] * u[j].abs() + 0.5 * self.l2[j] * u[j] * u[j])
-            .sum()
+        penalty(&self.l1, &self.l2, u)
     }
 
     /// One pass over the rows at the shifted coefficients `u`. It writes the
@@ -780,7 +761,11 @@ impl Covariance<'_> {
             for (j, (cell, shift)) in xs.iter_mut().zip(&self.shift).enumerate() {
                 *cell = self.x[(i, j)] - shift;
             }
-            let linear: f64 = xs.iter().zip(u).map(|(x, b)| x * b).sum::<f64>();
+            // Added column by column from -0.0, the order of the blocked pass.
+            let mut linear = -0.0_f64;
+            for (x, b) in xs.iter().zip(u) {
+                linear += x * b;
+            }
             let eta = linear + self.offset[i];
             let (weight, residual) =
                 self.row_link(eta, self.prior[i], self.y[i], &mut loss, &mut fitted_out[i]);
@@ -1038,13 +1023,13 @@ impl Covariance<'_> {
     fn run(mut self, model: &ElasticNet, start: Option<&[f64]>) -> ElasticNetFit {
         let (n, p) = (self.n, self.p);
         if self.intercept.is_some() {
-            let total: f64 = self.prior.iter().sum();
+            let total = lanes::sum(self.prior);
             self.shift = (0..p)
                 .map(|j| {
                     if self.intercept.is_some_and(|(k, _)| k == j) {
                         0.0
                     } else {
-                        (0..n).map(|i| self.prior[i] * self.x[(i, j)]).sum::<f64>() / total
+                        lanes::sum_indexed(n, |i| self.prior[i] * self.x[(i, j)]) / total
                     }
                 })
                 .collect();
@@ -1255,7 +1240,7 @@ impl ElasticNet {
         let prior: Vec<f64> = match weights {
             None => vec![1.0; n],
             Some(w) => {
-                let total: f64 = w.iter().sum();
+                let total = lanes::sum(w);
                 if total <= 0.0 || !total.is_finite() {
                     return Err(no_weight());
                 }
@@ -1269,15 +1254,12 @@ impl ElasticNet {
         let mut l2_scale = 1.0;
         if !binomial && self.scaling == ResponseScaling::Glmnet {
             // Weighted standard deviation of y - o, weights summing to 1.
-            let total: f64 = prior.iter().sum();
-            let mean: f64 = (0..n).map(|i| prior[i] * (y[i] - offset[i])).sum::<f64>() / total;
-            let variance: f64 = (0..n)
-                .map(|i| {
-                    let d = y[i] - offset[i] - mean;
-                    prior[i] * d * d
-                })
-                .sum::<f64>()
-                / total;
+            let total = lanes::sum(&prior);
+            let mean = lanes::sum_map3(&prior, y, &offset, |w, y, o| w * (y - o)) / total;
+            let variance = lanes::sum_map3(&prior, y, &offset, |w, y, o| {
+                let d = y - o - mean;
+                w * d * d
+            }) / total;
             let scale = variance.sqrt();
             if !(scale > 0.0 && scale.is_finite()) {
                 return Err(Error::ConstantResponse);
@@ -1356,13 +1338,10 @@ impl ElasticNet {
                 self.max_passes,
             );
             problem.predict(&beta, self.probability_clip, &mut eta, &mut probability);
-            let loss: f64 = (0..n)
-                .map(|i| {
-                    let d = y[i] - eta[i];
-                    problem.prior[i] * d * d
-                })
-                .sum::<f64>()
-                * (0.5 * n_inv);
+            let loss = lanes::sum_map3(&problem.prior, y, &eta, |w, y, eta| {
+                let d = y - eta;
+                w * d * d
+            }) * (0.5 * n_inv);
             return Ok(ElasticNetFit {
                 objective: loss + problem.penalty(&beta),
                 coefficients: beta,

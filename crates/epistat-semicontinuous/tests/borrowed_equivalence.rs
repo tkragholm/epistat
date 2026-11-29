@@ -218,7 +218,6 @@ fn tweedie_reweighted_view_matches_built_view() {
         2.0,
         &TweedieOptions::default(),
         None,
-        None,
     )
     .expect("full-sample fit");
     for power in [1.5, 2.0] {
@@ -236,11 +235,10 @@ fn tweedie_reweighted_view_matches_built_view() {
                     let [built, derived, reweighted] =
                         views(&x, &y, &weights, &full_weights, clusters);
                     for warm in [None, Some(full.coefficients.as_slice())] {
-                        let a = tweedie::fit(&built, power, &options, warm, None).expect("built");
-                        let b =
-                            tweedie::fit(&derived, power, &options, warm, None).expect("derived");
-                        let c = tweedie::fit(&reweighted, power, &options, warm, None)
-                            .expect("reweighted");
+                        let a = tweedie::fit(&built, power, &options, warm).expect("built");
+                        let b = tweedie::fit(&derived, power, &options, warm).expect("derived");
+                        let c =
+                            tweedie::fit(&reweighted, power, &options, warm).expect("reweighted");
                         same_tweedie(&a, &b);
                         same_tweedie(&a, &c);
                     }
@@ -426,7 +424,7 @@ fn predict_mean_matches_the_mean_of_the_full_prediction() {
         .build()
         .expect("data");
     let two_part = two_part::fit(&data, &TwoPartOptions::default(), None).expect("fit");
-    let tweedie = tweedie::fit(&data, 1.5, &TweedieOptions::default(), None, None).expect("fit");
+    let tweedie = tweedie::fit(&data, 1.5, &TweedieOptions::default(), None).expect("fit");
     let lognormal = lognormal::fit(&data, &LogNormalOptions::default()).expect("fit");
 
     // Sizes around and across the block of 4096 rows the linear predictor is formed in.
@@ -462,7 +460,7 @@ fn predict_mean_matches_the_mean_of_the_full_prediction() {
 fn predict_mean_rejects_weights_of_the_wrong_length() {
     let (x, y) = sample(300, 22);
     let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-    let model = tweedie::fit(&data, 2.0, &TweedieOptions::default(), None, None).expect("fit");
+    let model = tweedie::fit(&data, 2.0, &TweedieOptions::default(), None).expect("fit");
     assert!(matches!(
         model.predict_mean(x.as_ref(), Some(&[1.0; 5])),
         Err(Error::Input(InputError::Length {

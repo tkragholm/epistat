@@ -20,7 +20,7 @@
 //! # Agreement with the dense fits
 //!
 //! The fits take the steps of [`tweedie::fit`](crate::tweedie::fit) at power 2 and of
-//! [`two_part::fit`](crate::two_part::fit): the same start, step, line search and stopping
+//! [`two_part::fit`](crate::two_part::fit): the same start, step halving and stopping
 //! rule. The arithmetic is done in another order, so results agree up to rounding and are
 //! not bit-identical to the dense fits. A fit here is deterministic in its inputs and does
 //! not depend on the thread it runs on or on what its scratch held before.
@@ -60,7 +60,7 @@
 //! let y: Vec<f64> = (0..n).map(|i| 100.0 + 40.0 * x[(i, 1)] + (i % 17) as f64).collect();
 //! let data = CostData::builder(x.as_ref(), &y).build()?;
 //! let options = tweedie::TweedieOptions::default();
-//! let point = tweedie::fit(&data, 2.0, &options, None, None)?;
+//! let point = tweedie::fit(&data, 2.0, &options, None)?;
 //!
 //! let design = PreparedGammaDesign::new(x.as_ref(), &y).expect("representable");
 //! let mut scratch = PreparedScratch::default();
@@ -75,7 +75,7 @@
 //!     Err(_) => {
 //!         let replicate = data.with_weights(weights)?;
 //!         let warm = Some(point.coefficients.as_slice());
-//!         tweedie::fit(&replicate, 2.0, &replicate_options, warm, None)?.coefficients
+//!         tweedie::fit(&replicate, 2.0, &replicate_options, warm)?.coefficients
 //!     }
 //! };
 //! assert_eq!(beta.len(), 3);
@@ -90,10 +90,7 @@ use epistat_stats::sum::lanes;
 
 use crate::Error;
 use crate::matrix_ops::column_is_constant;
-use crate::tweedie::{
-    BACKTRACKING_STEPS, LINEAR_PREDICTOR_CLIP, TweedieOptions, exp_clamped,
-    gamma_deviance as tweedie_gamma_deviance, relative_change,
-};
+use crate::tweedie::{LINEAR_PREDICTOR_CLIP, TweedieOptions, exp_clamped};
 use crate::two_part::irls::{
     GAMMA_LOG_LINK_ETA_CLAMP, gamma_deviance, prevalence_coefficients, ridge, separation,
 };
@@ -472,12 +469,10 @@ pub struct PreparedScratch {
     cross: Vec<f64>,
     beta: Vec<f64>,
     candidate: Vec<f64>,
-    proposal: Vec<f64>,
     best: Vec<f64>,
     eta: Vec<f64>,
     mu: Vec<f64>,
     search_eta: Vec<f64>,
-    search_mu: Vec<f64>,
     weighted_response: Vec<f64>,
     irls_weights: Vec<f64>,
     positive_weights: Vec<f64>,
@@ -549,9 +544,9 @@ impl PreparedGammaDesign {
 
     /// The gamma log-link fit under `weights`, from the raw-scale coefficients `warm`.
     ///
-    /// It takes the steps of [`tweedie::fit`](crate::tweedie::fit) at power 2, reading
-    /// `max_iterations`, `tolerance`, `l2_penalty` and `l2_penalty_exclude_intercept` from
-    /// `options`. It makes one attempt and computes no standard errors.
+    /// It takes the steps of [`tweedie::fit`](crate::tweedie::fit) at power 2, which are
+    /// those of [`epistat_glm::Glm::fit`], reading `max_iterations`, `tolerance` and
+    /// `l2_penalty` from `options`. It makes one attempt and computes no standard errors.
     ///
     /// # Errors
     ///
@@ -564,167 +559,23 @@ impl PreparedGammaDesign {
         options: &TweedieOptions,
         scratch: &mut PreparedScratch,
     ) -> Result<PreparedGammaFit, Error> {
-        let options = *options;
-        let rows = &self.rows;
-        let (n, p) = (rows.n, rows.p);
-        let weights = check_weights(weights, n)?;
-        let PreparedScratch {
-            products,
-            means,
-            dense_slopes,
-            dense_acc,
-            cross,
-            beta,
-            candidate,
-            proposal,
-            best,
-            eta,
-            mu,
-            search_eta,
-            search_mu,
-            weighted_response,
-            ..
-        } = scratch;
-        warm_values(warm, p, beta)?;
-
-        rows.weighted_gram(weights, products);
-        let mut information = centred_information(products, p, means)?;
-        if options.l2_penalty > 0.0 {
-            add_ridge_to_diagonal(
-                &mut information,
-                options.l2_penalty,
-                options.l2_penalty_exclude_intercept,
-            );
-        }
-        let factor = factor_checked(&information)?;
-
-        // On the centred scale, as the dense fit iterates: `beta[0]` is the intercept of
-        // the centred design and `eta = beta[0] + sum_j beta[j] (x'_j - m_j)` for the
-        // shifted columns `x'_j` and their weighted means `m_j`.
-        beta[0] = rows.shifted_from_raw(beta) + lanes::dot(&beta[1..p], &means[1..p]);
-        let shifted_intercept =
-            |centred: f64, slopes: &[f64]| centred - lanes::dot(&slopes[1..p], &means[1..p]);
-
-        let wz = column_buffer(weighted_response, n);
-        let mut eta_now = column_buffer(eta, n);
-        let mut mu_now = column_buffer(mu, n);
-        let mut eta_next = column_buffer(search_eta, n);
-        let mut mu_next = column_buffer(search_mu, n);
-        let cross = column_buffer(cross, p);
-        let candidate = column_buffer(candidate, p);
-        let proposal = column_buffer(proposal, p);
-        let best = column_buffer(best, p);
-
-        rows.linear_predictor(
-            shifted_intercept(beta[0], beta),
-            beta,
-            dense_slopes,
-            eta_now,
-        );
-        for (m, &e) in mu_now.iter_mut().zip(eta_now.iter()) {
-            *m = exp_clamped(e);
-        }
-        let mut current_deviance = tweedie_gamma_deviance(&self.y, mu_now, weights);
-
-        for iteration in 0..options.max_iterations {
-            for (((slot, &w), (&e, &m)), &yi) in wz
-                .iter_mut()
-                .zip(weights)
-                .zip(eta_now.iter().zip(mu_now.iter()))
-                .zip(&self.y)
-            {
-                *slot = w * (e + (yi - m) / m);
-            }
-            rows.weighted_sums(wz, dense_acc, cross);
-            let total = cross[0];
-            let rhs = Mat::from_fn(p, 1, |j, _| {
-                if j == 0 {
-                    total
-                } else {
-                    cross[j] - means[j] * total
-                }
-            });
-            let solved = solve_checked(&factor, &rhs)?;
-            candidate.copy_from_slice(solved.col_as_slice(0));
-
-            // The line search of the dense fit: halve the step until the deviance does
-            // not rise, and otherwise take the best finite trial.
-            let mut step = 1.0_f64;
-            let mut best_deviance = f64::INFINITY;
-            best.copy_from_slice(candidate);
-            let mut accepted = None;
-            for _ in 0..BACKTRACKING_STEPS {
-                if (step - 1.0).abs() < f64::EPSILON {
-                    proposal.copy_from_slice(candidate);
-                } else {
-                    for ((slot, &c), &b) in
-                        proposal.iter_mut().zip(candidate.iter()).zip(beta.iter())
-                    {
-                        *slot = (c - b) * step + b;
-                    }
-                }
-                rows.linear_predictor(
-                    shifted_intercept(proposal[0], proposal),
-                    proposal,
-                    dense_slopes,
-                    eta_next,
-                );
-                for (m, &e) in mu_next.iter_mut().zip(eta_next.iter()) {
-                    *m = exp_clamped(e);
-                }
-                let trial = tweedie_gamma_deviance(&self.y, mu_next, weights);
-                if trial.is_finite() && trial <= current_deviance {
-                    accepted = Some(trial);
-                    break;
-                }
-                if trial.is_finite() && trial < best_deviance {
-                    best_deviance = trial;
-                    best.copy_from_slice(proposal);
-                }
-                step *= 0.5;
-            }
-            let next_deviance = accepted.unwrap_or_else(|| {
-                proposal.copy_from_slice(best);
-                rows.linear_predictor(
-                    shifted_intercept(proposal[0], proposal),
-                    proposal,
-                    dense_slopes,
-                    eta_next,
-                );
-                for (m, &e) in mu_next.iter_mut().zip(eta_next.iter()) {
-                    *m = exp_clamped(e);
-                }
-                tweedie_gamma_deviance(&self.y, mu_next, weights)
-            });
-
-            let beta_change = proposal
-                .iter()
-                .zip(beta.iter())
-                .fold(0.0_f64, |acc, (a, b)| acc.max((a - b).abs()));
-            if beta_change < options.tolerance
-                || relative_change(current_deviance, next_deviance) < options.tolerance
-            {
-                let max_eta = eta_next.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
-                if max_eta >= LINEAR_PREDICTOR_CLIP {
-                    return Err(Error::Saturated);
-                }
-                if proposal.iter().any(|value| !value.is_finite()) {
-                    return Err(Error::NotFinite);
-                }
-                proposal[0] =
-                    rows.raw_from_shifted(shifted_intercept(proposal[0], proposal), proposal);
-                return Ok(PreparedGammaFit {
-                    coefficients: proposal.to_vec(),
-                    iterations: iteration + 1,
-                });
-            }
-            std::mem::swap(&mut eta_now, &mut eta_next);
-            std::mem::swap(&mut mu_now, &mut mu_next);
-            current_deviance = next_deviance;
-            beta.copy_from_slice(proposal);
-        }
-        Err(Error::NotConverged {
-            iterations: options.max_iterations,
+        let weights = check_weights(weights, self.rows.n)?;
+        let (coefficients, iterations) = fit_compact_gamma(
+            &self.rows,
+            &self.y,
+            weights,
+            warm,
+            CompactGammaControl {
+                ridge: options.l2_penalty,
+                max_iterations: options.max_iterations,
+                tolerance: options.tolerance,
+                eta_bound: LINEAR_PREDICTOR_CLIP,
+            },
+            scratch,
+        )?;
+        Ok(PreparedGammaFit {
+            coefficients,
+            iterations,
         })
     }
 }
@@ -948,110 +799,154 @@ impl PreparedTwoPartDesign {
         options: TwoPartOptions,
         scratch: &mut PreparedScratch,
     ) -> Result<(Vec<f64>, usize), Error> {
-        let design = &self.positive;
-        let (n, p) = (design.n, design.p);
-        let y = &self.y_positive;
-        let PreparedScratch {
-            products,
-            means,
-            dense_slopes,
-            dense_acc,
-            cross,
-            beta,
-            candidate,
-            best: previous,
-            eta,
-            mu,
-            weighted_response,
-            positive_weights,
-            ..
-        } = scratch;
-        warm_values(warm, p, beta)?;
-
+        let mut positive_weights = std::mem::take(&mut scratch.positive_weights);
         positive_weights.clear();
         positive_weights.extend(self.positive_rows.iter().map(|&i| weights[i]));
-        // The working weights of the gamma family with log link are the prior weights,
-        // so the information is the same in every iteration.
-        design.weighted_gram(positive_weights, products);
-        let mut information = centred_information(products, p, means)?;
-        add_ridge_to_diagonal(&mut information, ridge, true);
-        let factor = factor_checked(&information)?;
-
-        beta[0] = design.shifted_from_raw(beta) + lanes::dot(&beta[1..p], &means[1..p]);
-        let shifted_intercept =
-            |centred: f64, slopes: &[f64]| centred - lanes::dot(&slopes[1..p], &means[1..p]);
-
-        let eta = column_buffer(eta, n);
-        let mu = column_buffer(mu, n);
-        let wz = column_buffer(weighted_response, n);
-        let cross = column_buffer(cross, p);
-        let candidate = column_buffer(candidate, p);
-        let previous = column_buffer(previous, p);
-
-        let mut predict = |coefficients: &[f64], eta: &mut [f64], mu: &mut [f64]| {
-            let shifted = shifted_intercept(coefficients[0], coefficients);
-            design.linear_predictor(shifted, coefficients, dense_slopes, eta);
-            for (m, &e) in mu.iter_mut().zip(eta.iter()) {
-                *m = Link::Log.inverse(e);
-            }
-        };
-        predict(beta, eta, mu);
-        let mut old_deviance = gamma_deviance(y, mu, positive_weights);
-        previous.copy_from_slice(beta);
-
-        for iteration in 1..=options.max_iterations {
-            for ((((slot, &e), &m), &yi), &w) in wz
-                .iter_mut()
-                .zip(eta.iter())
-                .zip(mu.iter())
-                .zip(y)
-                .zip(positive_weights.iter())
-            {
-                *slot = w * (e + (yi - m) / m);
-            }
-            design.weighted_sums(wz, dense_acc, cross);
-            let total = cross[0];
-            let rhs = Mat::from_fn(p, 1, |j, _| {
-                if j == 0 {
-                    total
-                } else {
-                    cross[j] - means[j] * total
-                }
-            });
-            let solved = solve_checked(&factor, &rhs)?;
-            candidate.copy_from_slice(solved.col_as_slice(0));
-
-            predict(candidate, eta, mu);
-            let mut deviance = gamma_deviance(y, mu, positive_weights);
-            let mut halvings = 0;
-            while !deviance.is_finite() || mu.iter().any(|m| !m.is_finite()) {
-                halvings += 1;
-                if halvings > options.max_iterations {
-                    return Err(Error::NotFinite);
-                }
-                for (b, &old) in candidate.iter_mut().zip(previous.iter()) {
-                    *b = f64::midpoint(*b, old);
-                }
-                predict(candidate, eta, mu);
-                deviance = gamma_deviance(y, mu, positive_weights);
-            }
-            beta.copy_from_slice(candidate);
-            if (deviance - old_deviance).abs() / (0.1 + deviance.abs()) < options.tolerance {
-                let max_eta = eta.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
-                if max_eta >= GAMMA_LOG_LINK_ETA_CLAMP {
-                    return Err(Error::Saturated);
-                }
-                let shifted = shifted_intercept(beta[0], beta);
-                beta[0] = design.raw_from_shifted(shifted, beta);
-                return Ok((beta.clone(), iteration));
-            }
-            old_deviance = deviance;
-            previous.copy_from_slice(beta);
-        }
-        Err(Error::NotConverged {
-            iterations: options.max_iterations,
-        })
+        let fit = fit_compact_gamma(
+            &self.positive,
+            &self.y_positive,
+            &positive_weights,
+            warm,
+            CompactGammaControl {
+                ridge,
+                max_iterations: options.max_iterations,
+                tolerance: options.tolerance,
+                eta_bound: GAMMA_LOG_LINK_ETA_CLAMP,
+            },
+            scratch,
+        );
+        scratch.positive_weights = positive_weights;
+        fit
     }
+}
+
+/// The controls of [`fit_compact_gamma`].
+#[derive(Clone, Copy)]
+struct CompactGammaControl {
+    /// The ridge on every coefficient but the intercept.
+    ridge: f64,
+    max_iterations: usize,
+    /// glm's `epsilon`, on the relative change of the deviance.
+    tolerance: f64,
+    /// A converged fit whose largest `|eta|` reaches this is refused with
+    /// [`Error::Saturated`].
+    eta_bound: f64,
+}
+
+/// The gamma log-link fit of the compact `design` and positive outcomes `y` under
+/// `positive_weights`, from the raw-scale coefficients `warm`, in the steps of
+/// [`epistat_glm::Glm::fit`]: the working weights are the prior weights, so the
+/// information is factored once; a step is halved only while the deviance is not
+/// finite; and the fit stops when `|D - D_old| / (|D| + 0.1)` is below the tolerance.
+/// Returns the raw-scale coefficients and the iterations.
+fn fit_compact_gamma(
+    design: &CompactRows,
+    y: &[f64],
+    positive_weights: &[f64],
+    warm: &[f64],
+    control: CompactGammaControl,
+    scratch: &mut PreparedScratch,
+) -> Result<(Vec<f64>, usize), Error> {
+    let (n, p) = (design.n, design.p);
+    let PreparedScratch {
+        products,
+        means,
+        dense_slopes,
+        dense_acc,
+        cross,
+        beta,
+        candidate,
+        best: previous,
+        eta,
+        mu,
+        weighted_response,
+        ..
+    } = scratch;
+    warm_values(warm, p, beta)?;
+
+    // The working weights of the gamma family with log link are the prior weights,
+    // so the information is the same in every iteration.
+    design.weighted_gram(positive_weights, products);
+    let mut information = centred_information(products, p, means)?;
+    if control.ridge > 0.0 {
+        add_ridge_to_diagonal(&mut information, control.ridge, true);
+    }
+    let factor = factor_checked(&information)?;
+
+    beta[0] = design.shifted_from_raw(beta) + lanes::dot(&beta[1..p], &means[1..p]);
+    let shifted_intercept =
+        |centred: f64, slopes: &[f64]| centred - lanes::dot(&slopes[1..p], &means[1..p]);
+
+    let eta = column_buffer(eta, n);
+    let mu = column_buffer(mu, n);
+    let wz = column_buffer(weighted_response, n);
+    let cross = column_buffer(cross, p);
+    let candidate = column_buffer(candidate, p);
+    let previous = column_buffer(previous, p);
+
+    let mut predict = |coefficients: &[f64], eta: &mut [f64], mu: &mut [f64]| {
+        let shifted = shifted_intercept(coefficients[0], coefficients);
+        design.linear_predictor(shifted, coefficients, dense_slopes, eta);
+        for (m, &e) in mu.iter_mut().zip(eta.iter()) {
+            *m = Link::Log.inverse(e);
+        }
+    };
+    predict(beta, eta, mu);
+    let mut old_deviance = gamma_deviance(y, mu, positive_weights);
+    previous.copy_from_slice(beta);
+
+    for iteration in 1..=control.max_iterations {
+        for ((((slot, &e), &m), &yi), &w) in wz
+            .iter_mut()
+            .zip(eta.iter())
+            .zip(mu.iter())
+            .zip(y)
+            .zip(positive_weights)
+        {
+            *slot = w * (e + (yi - m) / m);
+        }
+        design.weighted_sums(wz, dense_acc, cross);
+        let total = cross[0];
+        let rhs = Mat::from_fn(p, 1, |j, _| {
+            if j == 0 {
+                total
+            } else {
+                cross[j] - means[j] * total
+            }
+        });
+        let solved = solve_checked(&factor, &rhs)?;
+        candidate.copy_from_slice(solved.col_as_slice(0));
+
+        predict(candidate, eta, mu);
+        let mut deviance = gamma_deviance(y, mu, positive_weights);
+        let mut halvings = 0;
+        while !deviance.is_finite() || mu.iter().any(|m| !m.is_finite()) {
+            halvings += 1;
+            if halvings > control.max_iterations {
+                return Err(Error::NotFinite);
+            }
+            for (b, &old) in candidate.iter_mut().zip(previous.iter()) {
+                *b = f64::midpoint(*b, old);
+            }
+            predict(candidate, eta, mu);
+            deviance = gamma_deviance(y, mu, positive_weights);
+        }
+        beta.copy_from_slice(candidate);
+        if (deviance - old_deviance).abs() / (0.1 + deviance.abs()) < control.tolerance {
+            let max_eta = eta.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
+            if max_eta >= control.eta_bound {
+                return Err(Error::Saturated);
+            }
+            let shifted = shifted_intercept(beta[0], beta);
+            beta[0] = design.raw_from_shifted(shifted, beta);
+            return Ok((beta.clone(), iteration));
+        }
+        old_deviance = deviance;
+        previous.copy_from_slice(beta);
+    }
+    Err(Error::NotConverged {
+        iterations: control.max_iterations,
+    })
 }
 
 /// The binomial deviance of a 0/1 indicator, `-2 sum w_i ln` of the fitted

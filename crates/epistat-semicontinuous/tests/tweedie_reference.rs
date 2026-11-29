@@ -69,7 +69,7 @@ fn tweedie_matches_statmod_glm() {
             variance: Variance::Sandwich,
             ..TweedieOptions::default()
         };
-        let model = tweedie::fit(&input, case.power, &options, None, None).expect("tweedie fit");
+        let model = tweedie::fit(&input, case.power, &options, None).expect("tweedie fit");
         for j in 0..3 {
             let beta_dev = rel(model.coefficients[j], case.beta[j]);
             let se_dev = rel(

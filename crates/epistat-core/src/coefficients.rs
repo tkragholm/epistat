@@ -78,15 +78,19 @@ pub enum VarianceKind {
     /// The sandwich, clustered where the fit has clusters, as `coxph`'s
     /// `robust` variance or `sandwich::vcovCL`.
     Robust,
+    /// The variance of the estimates over bootstrap, jackknife or placebo
+    /// replicates, as `synthdid`'s `vcov`.
+    Replicate,
 }
 
 impl VarianceKind {
-    /// `"model-based"` or `"robust"`.
+    /// `"model-based"`, `"robust"` or `"replicate"`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ModelBased => "model-based",
             Self::Robust => "robust",
+            Self::Replicate => "replicate",
         }
     }
 }

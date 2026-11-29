@@ -202,7 +202,7 @@ fn tweedie(
     options: TweedieOptions,
     warm: Option<&[f64]>,
 ) -> Vec<f64> {
-    let model = tweedie::fit(&input.data(), power, &options, warm, None).expect(name);
+    let model = tweedie::fit(&input.data(), power, &options, warm).expect(name);
     let report = &model.report;
     let mut h = Hasher::new();
     h.vec(&model.coefficients);
@@ -393,7 +393,6 @@ fn collect() -> Golden {
         2.0,
         &TweedieOptions::default(),
         None,
-        None,
     )
     .expect("tweedie");
     let mut h = Hasher::new();
@@ -415,18 +414,18 @@ const GOLDEN: &[(&str, u64)] = &[
     ("two_part/weighted/warm/no_cov", 0xd3d1_6e64_d266_ed2d),
     ("two_part/weighted/warm/model_se", 0xced5_7336_520e_4397),
     ("two_part/unweighted/warm/model_se", 0x6767_9a83_4758_2b34),
-    ("tweedie2/weighted/robust/clustered", 0x132f_3458_a8b5_cc22),
-    ("tweedie2/unweighted/plain", 0x6797_e7ce_67d9_70de),
-    ("tweedie2/weighted/warm", 0xab16_a380_252b_5863),
-    ("tweedie2/weighted/ridge/warm/robust", 0x7e36_689a_db28_aa2f),
+    ("tweedie2/weighted/robust/clustered", 0xb3fd_5d25_0d19_2a62),
+    ("tweedie2/unweighted/plain", 0x7205_e226_9fed_1b0b),
+    ("tweedie2/weighted/warm", 0x2c1a_b718_1ff3_cff8),
+    ("tweedie2/weighted/ridge/warm/robust", 0x2cb9_5c82_65ea_6ce5),
     (
         "tweedie1.5/weighted/robust/clustered",
-        0x9ac3_4ae5_aa3d_b39b,
+        0x865b_38ca_e207_65b4,
     ),
-    ("tweedie1.5/unweighted/plain", 0x0196_9bf1_5479_71d4),
+    ("tweedie1.5/unweighted/plain", 0x0fe9_f8bd_06c0_5350),
     ("lognormal/weighted/robust/clustered", 0xc54a_f775_97e9_3280),
     ("two_part/input/default", 0x1d13_c753_5443_2a01),
-    ("tweedie2/input/default", 0x19be_5f4e_432f_da6d),
+    ("tweedie2/input/default", 0x64aa_3e93_9ab6_67a4),
 ];
 
 #[test]

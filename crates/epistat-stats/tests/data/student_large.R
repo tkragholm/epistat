@@ -3,12 +3,8 @@
 # pbeta(x, a, b) with one or both shapes large, as f64 bit patterns. For pbeta
 # the smaller of x and y = 1 - x is a multiple of 2^-30, so both are exact.
 # Run: PATH=/opt/homebrew/opt/r/bin:$PATH Rscript student_large.R > student_large.rs
-bits <- function(x) {
-  vapply(x, function(v) {
-    h <- toupper(paste(rev(as.character(writeBin(v, raw(), endian = "little"))), collapse = ""))
-    paste0("0x", paste(substring(h, c(1, 5, 9, 13), c(4, 8, 12, 16)), collapse = "_"))
-  }, "")
-}
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "common.R"))
 dyadic <- function(v) round(v * 2^30) / 2^30
 cat(sprintf("// Generated with %s: pt(z, nu) and pbeta(x, a, b) at large shapes, as f64 bit patterns.\n\n",
             R.version.string))

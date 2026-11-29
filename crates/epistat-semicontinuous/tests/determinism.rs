@@ -123,7 +123,7 @@ fn tweedie_bits(data: &CostData<'_>, power: f64) -> Vec<u64> {
         variance: Variance::Sandwich,
         ..TweedieOptions::default()
     };
-    let model = tweedie::fit(data, power, &options, None, None).expect("tweedie fit");
+    let model = tweedie::fit(data, power, &options, None).expect("tweedie fit");
     bits(&[&model.coefficients], &[&model.se])
 }
 

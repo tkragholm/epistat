@@ -116,7 +116,7 @@ tryCatch({
 }, error = function(e) cat("1. FAILED:", conditionMessage(e), "\n"))
 
 # --- 2. Not-yet-treated comparison group, same everything else ---
-# This is the switch that measures crossover contamination in Study 1.
+# This is the switch that measures crossover contamination in a matched study.
 tryCatch({
   ref <- run_cell("notyettreated", "universal")
   ref$data_subset <- mpdta[, c("year", "countyreal", "lemp", "first.treat", "lpop")]
@@ -184,9 +184,9 @@ tryCatch({
 # --- 6. Clustered multiplier bootstrap ---
 # mpdta has no cluster variable, so one is derived: the leading digits of the
 # county FIPS are the state, which groups the 500 counties into a handful of
-# clusters. That is exactly the shape Study 1 has, where two parents of one child
-# are two units in one family, and it is the shape a unit-level bootstrap gets
-# wrong.
+# clusters. That is the shape of a family-clustered study, where two parents of
+# one child are two units in one family, and it is the shape a unit-level
+# bootstrap gets wrong.
 tryCatch({
   set.seed(20260819)
   d <- mpdta

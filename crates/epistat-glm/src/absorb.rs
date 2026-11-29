@@ -164,6 +164,7 @@ use std::collections::{BinaryHeap, VecDeque};
 
 use epistat_core::{Extensible, InputError};
 use epistat_linalg::ROW_BLOCK;
+use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
 use crate::Error;
@@ -465,18 +466,19 @@ impl FixedEffectValues {
     }
 }
 
-/// `sum_i term(i)` over `0..n` by blocks of [`ROW_BLOCK`], added in block
+/// `sum_i term(i)` over `0..n` by blocks of [`ROW_BLOCK`], each block summed
+/// over stats' eight lanes and the block totals added over the lanes in block
 /// order.
 pub(crate) fn blocked_total(n: usize, term: impl Fn(usize) -> f64 + Sync) -> f64 {
     let partial: Vec<f64> = (0..n.div_ceil(ROW_BLOCK))
         .into_par_iter()
         .map(|block| {
-            (block * ROW_BLOCK..((block + 1) * ROW_BLOCK).min(n))
-                .map(&term)
-                .sum::<f64>()
+            let start = block * ROW_BLOCK;
+            let len = ROW_BLOCK.min(n - start);
+            lanes::sum_indexed(len, |k| term(start + k))
         })
         .collect();
-    partial.iter().sum()
+    lanes::sum(&partial)
 }
 
 /// The rows of each level of `codes`: bounds and, unless the codes do not

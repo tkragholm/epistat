@@ -127,7 +127,7 @@
 //!
 //! let model = two_part::fit(&data, &two_part_options, None)?;
 //! assert_eq!(model.report.variance, Some(VarianceKind::ModelBased));
-//! let tweedie = tweedie::fit(&data, 1.5, &tweedie_options, None, None)?;
+//! let tweedie = tweedie::fit(&data, 1.5, &tweedie_options, None)?;
 //! assert!(tweedie.covariance.is_none());
 //! let comparison = compare::compare(&data, &compare_options)?;
 //! assert!(!comparison.in_sample.is_empty());

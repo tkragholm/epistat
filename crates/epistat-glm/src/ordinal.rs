@@ -1050,13 +1050,11 @@ pub fn brant(data: &OrdinalData<'_>) -> Result<BrantTest, Error> {
                 .collect();
             let middle = weighted_gram(z.as_ref(), &pair).map_err(Error::Design)?;
             let left = Mat::from_fn(p + 1, p + 1, |a, b| {
-                (0..=p)
-                    .map(|c| inverses[j][(a, c)] * middle[(c, b)])
-                    .sum::<f64>()
+                lanes::sum_indexed(p + 1, |c| inverses[j][(a, c)] * middle[(c, b)])
             });
             for a in 1..=p {
                 for b in 1..=p {
-                    let v: f64 = (0..=p).map(|c| left[(a, c)] * inverses[k][(c, b)]).sum();
+                    let v = lanes::sum_indexed(p + 1, |c| left[(a, c)] * inverses[k][(c, b)]);
                     stacked[(j * p + a - 1, k * p + b - 1)] = v;
                     stacked[(k * p + b - 1, j * p + a - 1)] = v;
                 }

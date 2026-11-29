@@ -77,6 +77,60 @@ pub fn sum_map2<A: Copy, B: Copy>(a: &[A], b: &[B], f: impl Fn(A, B) -> f64) -> 
     fold(lanes) + tail
 }
 
+/// The sum of `f(a, b, c)` over the triples of three slices of the same
+/// length, in the order described in the module documentation.
+///
+/// # Panics
+///
+/// Panics when the lengths differ.
+#[inline]
+pub fn sum_map3<A: Copy, B: Copy, C: Copy>(
+    a: &[A],
+    b: &[B],
+    c: &[C],
+    f: impl Fn(A, B, C) -> f64,
+) -> f64 {
+    assert!(
+        a.len() == b.len() && a.len() == c.len(),
+        "slices of different lengths"
+    );
+    let (ca, ra) = a.as_chunks::<LANES>();
+    let (cb, rb) = b.as_chunks::<LANES>();
+    let (cc, rc) = c.as_chunks::<LANES>();
+    let mut lanes = [0.0_f64; LANES];
+    for ((x, y), z) in ca.iter().zip(cb).zip(cc) {
+        for (((lane, &u), &v), &w) in lanes.iter_mut().zip(x).zip(y).zip(z) {
+            *lane += f(u, v, w);
+        }
+    }
+    let mut tail = 0.0;
+    for ((&u, &v), &w) in ra.iter().zip(rb).zip(rc) {
+        tail += f(u, v, w);
+    }
+    fold(lanes) + tail
+}
+
+/// The sum of `f(i)` for `i` in `0..n`, in the order described in the module
+/// documentation, with term `i` in the place of the `i`th value. It is the
+/// lane sum of a term that is not read from one slice in order, such as an
+/// element of a row-major matrix taken down a column, or a term that needs
+/// its index.
+#[inline]
+pub fn sum_indexed(n: usize, f: impl Fn(usize) -> f64) -> f64 {
+    let body = n - n % LANES;
+    let mut lanes = [0.0_f64; LANES];
+    for start in (0..body).step_by(LANES) {
+        for (j, lane) in lanes.iter_mut().enumerate() {
+            *lane += f(start + j);
+        }
+    }
+    let mut tail = 0.0;
+    for i in body..n {
+        tail += f(i);
+    }
+    fold(lanes) + tail
+}
+
 /// The sum of `values`.
 #[must_use]
 #[inline]
@@ -180,6 +234,24 @@ mod tests {
             let dev: Vec<f64> = a.iter().map(|v| (v - 1.5) * (v - 1.5)).collect();
             assert_eq!(centred_squares(&a, 1.5).to_bits(), sum(&dev).to_bits());
         }
+    }
+
+    #[test]
+    fn three_slices_and_indices_use_the_same_order() {
+        for n in [0, 1, 7, 8, 9, 100, 1_001] {
+            let (a, b, c) = (data(n), data(n + 3), data(n + 5));
+            let (b, c) = (&b[3..], &c[5..]);
+            let products: Vec<f64> = (0..n).map(|i| a[i] * b[i] * c[i]).collect();
+            let expected = sum(&products).to_bits();
+            assert_eq!(sum_map3(&a, b, c, |x, y, z| x * y * z).to_bits(), expected);
+            assert_eq!(sum_indexed(n, |i| a[i] * b[i] * c[i]).to_bits(), expected);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "different lengths")]
+    fn three_slices_of_unequal_lengths_panic() {
+        let _ = sum_map3(&[1.0], &[1.0], &[1.0, 2.0], |x, y, z| x * y * z);
     }
 
     #[test]

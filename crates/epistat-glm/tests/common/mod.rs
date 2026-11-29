@@ -1,7 +1,7 @@
 //! The models fitted from separate arguments: the data views built from
 //! optional columns, so that a test can pass `None` where a model has no
 //! weights, offset or start.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test file uses part of this module")]
 
 use epistat_core::CaseWeights;
 use epistat_glm::{

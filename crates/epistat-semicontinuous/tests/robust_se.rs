@@ -184,12 +184,12 @@ fn tweedie_gamma_standard_errors_match_r() {
         tolerance: TIGHT_TOLERANCE,
         ..TweedieOptions::default()
     };
-    let model = tweedie::fit(&data, 2.0, &options, None, None).expect("fit");
+    let model = tweedie::fit(&data, 2.0, &options, None).expect("fit");
     let model_based = TweedieOptions {
         variance: Variance::ModelBased,
         ..options
     };
-    let fitted = tweedie::fit(&data, 2.0, &model_based, None, None).expect("fit");
+    let fitted = tweedie::fit(&data, 2.0, &model_based, None).expect("fit");
 
     let robust_se = standard_errors(&model.se);
     let model_se = tweedie_unit_dispersion_se(&fitted);
@@ -226,12 +226,12 @@ fn tweedie_standard_errors_match_r_at_power_one_and_a_half() {
         tolerance: TIGHT_TOLERANCE,
         ..TweedieOptions::default()
     };
-    let model = tweedie::fit(&data, 1.5, &options, None, None).expect("fit");
+    let model = tweedie::fit(&data, 1.5, &options, None).expect("fit");
     let model_based = TweedieOptions {
         variance: Variance::ModelBased,
         ..options
     };
-    let fitted = tweedie::fit(&data, 1.5, &model_based, None, None).expect("fit");
+    let fitted = tweedie::fit(&data, 1.5, &model_based, None).expect("fit");
     let robust_se = standard_errors(&model.se);
     let model_se = tweedie_unit_dispersion_se(&fitted);
     assert_close(
@@ -252,8 +252,7 @@ fn tweedie_standard_errors_match_r_at_power_one_and_a_half() {
         .clusters(&clusters)
         .build()
         .expect("data");
-    let clustered =
-        tweedie::fit(&clustered_data, 1.5, &options, None, None).expect("clustered fit");
+    let clustered = tweedie::fit(&clustered_data, 1.5, &options, None).expect("clustered fit");
     assert_close(
         &standard_errors(&clustered.se),
         &robust_se,

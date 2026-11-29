@@ -180,7 +180,7 @@ pub(super) fn fit_gamma(
 /// The coefficients of the intercept-only log-link model: `ln` of the
 /// weighted mean of `y` and zero slopes, on the centred design and on the
 /// design as given alike.
-fn intercept_only_start(y: &[f64], weights: &[f64], p: usize) -> Vec<f64> {
+pub(crate) fn intercept_only_start(y: &[f64], weights: &[f64], p: usize) -> Vec<f64> {
     let mut beta = vec![0.0; p];
     let mean = epistat_stats::sum::lanes::dot(y, weights) / epistat_stats::sum::lanes::sum(weights);
     if p > 0 && mean > 0.0 {

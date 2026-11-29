@@ -516,7 +516,7 @@ pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelCom
         .unwrap_or(1.5);
     let tweedie_model = options
         .include_tweedie
-        .then(|| tweedie::fit(data, tweedie_power, &options.tweedie, None, None))
+        .then(|| tweedie::fit(data, tweedie_power, &options.tweedie, None))
         .transpose()?;
     let lognormal_model = options
         .include_lognormal
@@ -676,7 +676,7 @@ pub fn cross_validate(
             }
 
             for (pos, power) in powers.iter().copied().enumerate() {
-                let model = tweedie::fit(&train_data, power, &options.tweedie, None, None)?;
+                let model = tweedie::fit(&train_data, power, &options.tweedie, None)?;
                 let prediction = model.predict(test.x.as_ref())?;
                 tweedie[pos] = compute_model_fit_metrics(test.y(), &prediction.mean, Some(power))?;
             }
@@ -830,7 +830,7 @@ fn tweedie_candidates(data: &CostData<'_>, powers: &[f64]) -> Result<Vec<Tweedie
     let (x, y) = (data.x(), data.y_column());
     let mut candidates = Vec::new();
     for &power in powers {
-        let Ok(model) = tweedie::fit(data, power, &TweedieOptions::default(), None, None) else {
+        let Ok(model) = tweedie::fit(data, power, &TweedieOptions::default(), None) else {
             continue;
         };
         let pred = model.predict(x)?;
@@ -1606,7 +1606,7 @@ mod tests {
         let unweighted = select(&s.data(), &[1.5]).expect("selection");
         assert_eq!(weighted.tweedie_candidates.len(), 1);
         let expected =
-            tweedie::fit(&data, 1.5, &TweedieOptions::default(), None, None).expect("weighted fit");
+            tweedie::fit(&data, 1.5, &TweedieOptions::default(), None).expect("weighted fit");
         assert_eq!(
             weighted.tweedie_candidates[0].model.coefficients,
             expected.coefficients

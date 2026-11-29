@@ -264,6 +264,10 @@ pub struct TimeVaryingFit {
 /// `None` in the rows and columns of aliased covariates.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent diagnostics of the fit, each a yes or no"
+)]
 pub struct FlexParFit {
     /// The intercept and the baseline spline coefficients, `df + 1` values.
     pub gamma: Vec<f64>,
@@ -282,7 +286,7 @@ pub struct FlexParFit {
     /// The log likelihood at the estimate.
     pub log_likelihood: f64,
     /// The log likelihood of the model without covariates and time-varying
-    /// terms, `None` with an offset.
+    /// terms, `None` with an offset or when that model does not converge.
     pub null_log_likelihood: Option<f64>,
     /// The knots of the baseline spline on the `ln t` scale.
     pub knots: Vec<f64>,
@@ -292,6 +296,9 @@ pub struct FlexParFit {
     pub iterations: usize,
     /// Whether the Newton decrement fell below the tolerance.
     pub converged: bool,
+    /// Whether Newton's method stopped without converging and the estimate
+    /// is that of Newton's method again from the minimum BFGS found.
+    pub after_bfgs: bool,
     /// Not converged with a coefficient above 30 in absolute value, which is
     /// what a covariate that separates the outcomes does to a fit.
     pub diverging: bool,
@@ -576,7 +583,9 @@ pub fn fit(
             }
         };
         let s0 = start::starting_values(&null_design, opts.scale, stop, start, event, weight);
-        maximise(&null_model, &s0, opts.tolerance, opts.max_iterations).map(|m| m.totals.ll)
+        maximise(&null_model, &s0, opts.tolerance, opts.max_iterations)
+            .filter(|m| m.converged)
+            .map(|m| m.totals.ll)
     };
 
     let theta = best.theta.clone();
@@ -632,6 +641,7 @@ pub fn fit(
         scale: opts.scale,
         iterations: best.iterations,
         converged: best.converged,
+        after_bfgs: best.after_bfgs,
         diverging,
         monotone_on_data: monotone,
         n_rows: n_used,

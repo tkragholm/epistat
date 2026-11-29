@@ -608,10 +608,9 @@ pub fn drug_use_periods(
             while i < rows.len() && rows[i].0 == group {
                 let (_, day, row) = rows[i];
                 let refill = p.typical_refill_days[row].map(|t| t * p.packages[row]);
-                match series.last_mut() {
-                    Some(last) if last.day == day => {
+                match series.last_mut().zip(single_parts.last_mut()) {
+                    Some((last, part)) if last.day == day => {
                         last.ddd = last.ddd.zip(p.ddd[row]).map(|(a, b)| a + b);
-                        let part = single_parts.last_mut().unwrap_or_else(|| unreachable!());
                         part.0 = part.0.zip(refill).map(|(a, b)| a + b);
                         part.1 = last.ddd;
                     }

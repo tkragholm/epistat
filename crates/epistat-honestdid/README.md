@@ -81,7 +81,12 @@ simplex. An identified set that no violation path fits, as when the
 pre-period coefficients have a second difference larger than a smoothness
 bound `M`, is empty; the confidence sets are computed there as in HonestDiD.
 Every simulation is seeded by the caller, and the results do not depend on
-the number of threads.
+the number of threads. Some computations, in this crate and in Clarabel, use
+fused multiply-add, which rounds a product and a sum once where R rounds the
+product before it is added, so those results can differ from R's in the last
+bits. Between platforms the last bits can also differ, through the system's
+mathematical library (libm) and the vector instructions faer selects at run
+time.
 
 The tests compare the results with `HonestDiD` 0.2.8 and `pretrends` 0.1.0
 (from its authors' repository), from reference values written by the R

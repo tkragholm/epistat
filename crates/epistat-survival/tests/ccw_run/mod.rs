@@ -1,7 +1,7 @@
 //! The data and reference of `data/clone_censor_weight.R`, and the analysis of
 //! Rust run on it.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test file uses part of this module")]
 #![expect(clippy::cast_precision_loss, reason = "periods are small integers")]
 
 use epistat_core::Panel;

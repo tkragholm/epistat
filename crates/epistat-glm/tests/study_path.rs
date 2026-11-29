@@ -3,7 +3,9 @@
 //!
 //! The study's one-part gamma cost model reports the modified Park test of its
 //! fit: the fitted means `exp(x' beta)` of a gamma cost model, the outcome and
-//! the analysis weights or none, into `park::modified_park_test`. A change that
+//! the analysis weights or none, into `park::modified_park_test`. The test
+//! passes means `exp(x' beta)` at fixed coefficients, with outcomes drawn
+//! around them, so that the hashes pin the Park test and not a fit. A change that
 //! moves a hash moves a protected study, so a port of the call to new
 //! signatures must reproduce every hash.
 //!
