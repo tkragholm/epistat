@@ -531,7 +531,7 @@ fn twfe_has_its_recorded_bits() {
         .finish();
     epistat_testkit::hash_out("twfe_has_its_recorded_bits", hash);
     if epistat_testkit::RECORDED_PLATFORM {
-        assert_eq!(hash, 17_363_488_454_294_404_466, "recorded hash");
+        assert_eq!(hash, 1_237_532_856_076_840_075, "recorded hash");
     }
 }
 

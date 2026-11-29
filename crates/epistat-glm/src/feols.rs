@@ -96,6 +96,8 @@ use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, ROW_BLOCK, matvec_into, row_scaled_gram, xtv};
 use rayon::prelude::*;
 
+use epistat_stats::sum::lanes;
+
 use crate::Error;
 use crate::absorb::{Absorb, Demeaned, FixedEffectValues, FixedEffects, blocked_total};
 use crate::error::length;
@@ -715,9 +717,8 @@ impl FeolsFit {
             }
         }
         Ok(Mat::from_fn(count, k, |g, a| {
-            (0..k)
-                .map(|b| self.bread[(a, b)] * scores[g * k + b])
-                .sum::<f64>()
+            let row = &scores[g * k..(g + 1) * k];
+            lanes::sum_indexed(k, |b| self.bread[(a, b)] * row[b])
         }))
     }
 
