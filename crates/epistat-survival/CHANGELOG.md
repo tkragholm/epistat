@@ -43,6 +43,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - `gather` on the outputs that expand their input (`split`, `condense`, `lexis`, `fine_gray::rows`, `surv2`, `tmerge`, `clone_censor`, `crossover`, `sccs`), and `to_surv_buf` on those with start, stop and status.
 - `clogit` and stratified Cox fits report the number of informative sets.
 - `Error::Counted`, `Classify` for `Error` with stable `survival.*` codes, and re-exports of `Bootstrap`, `Covariance` and `Level` at the crate root.
+- Each error variant's documentation starts with its code, such as `survival.not_converged`, and a test checks that every code is named.
 
 ### Changed
 

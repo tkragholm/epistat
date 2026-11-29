@@ -51,56 +51,61 @@ pub enum Error {
         /// The number of offending rows.
         count: usize,
     },
-    /// Arguments that must agree in size or shape do not, in a way a single
-    /// length does not describe: a design with another number of columns than
-    /// the fit, a matrix of predictions that is not rows by times.
+    /// `survival.mismatch`: arguments that must agree in size or shape do not,
+    /// in a way a single length does not describe: a design with another number
+    /// of columns than the fit, a matrix of predictions that is not rows by
+    /// times.
     #[error("{0}")]
     Mismatch(String),
-    /// A code, an index or a cause lies outside the range the data, the fit
-    /// or the options define, or names something that is not there: a cause
-    /// above the number of event codes, a column outside the design, an id
-    /// not among the subjects.
+    /// `survival.out_of_range`: a code, an index or a cause lies outside the
+    /// range the data, the fit or the options define, or names something that
+    /// is not there: a cause above the number of event codes, a column outside
+    /// the design, an id not among the subjects.
     #[error("{0}")]
     OutOfRange(String),
-    /// A column or an argument the call needs is not given, such as the start
-    /// times of a multi-state estimate or the cause when the status has
-    /// several codes.
+    /// `survival.missing`: a column or an argument the call needs is not given,
+    /// such as the start times of a multi-state estimate or the cause when the
+    /// status has several codes.
     #[error("{0}")]
     Missing(String),
-    /// An option lies outside its range, or two options do not go together,
-    /// such as an iteration limit of 0 or a degree of freedom for a
-    /// distribution without one.
+    /// `survival.options`: an option lies outside its range, or two options do
+    /// not go together, such as an iteration limit of 0 or a degree of freedom
+    /// for a distribution without one.
     #[error("{0}")]
     Options(String),
-    /// A value of the data lies outside its domain where the shared checks
-    /// cannot name it, such as a stop time not above its start or a weight
-    /// other than 0 and 1 where only those select rows.
+    /// `survival.value`: a value of the data lies outside its domain where the
+    /// shared checks cannot name it, such as a stop time not above its start or
+    /// a weight other than 0 and 1 where only those select rows.
     #[error("{0}")]
     Value(String),
-    /// Rows, intervals or cut points are not in the order or the layout the
-    /// method needs: the rows of a subject apart, intervals that overlap,
-    /// knots that do not increase.
+    /// `survival.order`: rows, intervals or cut points are not in the order or
+    /// the layout the method needs: the rows of a subject apart, intervals that
+    /// overlap, knots that do not increase.
     #[error("{0}")]
     Order(String),
-    /// The data contradict themselves, such as a subject with two
-    /// observations at one time or a cluster that changes within a subject.
+    /// `survival.inconsistent`: the data contradict themselves, such as a
+    /// subject with two observations at one time or a cluster that changes
+    /// within a subject.
     #[error("{0}")]
     Inconsistent(String),
-    /// The data are well formed and leave the method nothing to estimate: no
-    /// event, no row with a positive weight, a group without subjects.
+    /// `survival.no_information`: the data are well formed and leave the method
+    /// nothing to estimate: no event, no row with a positive weight, a group
+    /// without subjects.
     #[error("{0}")]
     NoInformation(String),
-    /// A fit passed to a later call lacks what the call needs, such as a
-    /// robust covariance or an estimate, or is not a fit of the data given.
+    /// `survival.fit`: a fit passed to a later call lacks what the call needs,
+    /// such as a robust covariance or an estimate, or is not a fit of the data
+    /// given.
     #[error("{0}")]
     Fit(String),
-    /// The data have a form the method does not take, such as delayed entry
-    /// for the Ederer I estimator or several event codes where the method
-    /// needs a binary status.
+    /// `survival.not_applicable`: the data have a form the method does not
+    /// take, such as delayed entry for the Ederer I estimator or several event
+    /// codes where the method needs a binary status.
     #[error("{0}")]
     NotApplicable(String),
-    /// The options or the data ask for something the method does not do,
-    /// such as a robust variance of the exact partial likelihood.
+    /// `survival.unsupported`: the options or the data ask for something the
+    /// method does not do, such as a robust variance of the exact partial
+    /// likelihood.
     #[error("not available: {message}")]
     Unsupported {
         /// The option or the column that asks for it, such as `"ties"`.
@@ -108,25 +113,27 @@ pub enum Error {
         /// What is not available.
         message: String,
     },
-    /// An iteration did not meet its criterion within its limit.
+    /// `survival.not_converged`: an iteration did not meet its criterion within
+    /// its limit.
     #[error("no convergence in {iterations} iterations")]
     NotConverged {
         /// The iterations run.
         iterations: usize,
     },
-    /// Column `column` of a design is a combination of the columns before
-    /// it, where the method needs every coefficient.
+    /// `survival.aliased`: column `column` of a design is a combination of the
+    /// columns before it, where the method needs every coefficient.
     #[error("design column {column} is aliased")]
     Aliased {
         /// The first aliased column.
         column: usize,
     },
-    /// An information or covariance matrix that must be inverted is
-    /// singular.
+    /// `survival.singular`: an information or covariance matrix that must be
+    /// inverted is singular.
     #[error("the information matrix is singular")]
     Singular,
-    /// A quantity the computation needs is not defined on this input, such as
-    /// a risk score that overflows or a risk set whose weights sum to 0.
+    /// `survival.undefined`: a quantity the computation needs is not defined on
+    /// this input, such as a risk score that overflows or a risk set whose
+    /// weights sum to 0.
     #[error("undefined: {message}")]
     Undefined {
         /// The quantity, such as `"risk score"`.
@@ -134,8 +141,9 @@ pub enum Error {
         /// Where and why it is not defined.
         message: String,
     },
-    /// A matrix the computation factorises or inverts, an information or a
-    /// covariance, is not positive definite where the method needs it to be.
+    /// `survival.not_positive_definite`: a matrix the computation factorises or
+    /// inverts, an information or a covariance, is not positive definite where
+    /// the method needs it to be.
     #[error("undefined: {message}")]
     NotPositiveDefinite {
         /// The matrix, such as `"information"`.
@@ -143,8 +151,8 @@ pub enum Error {
         /// Where it is not positive definite.
         message: String,
     },
-    /// The data do not identify a parameter of the model, such as a frailty
-    /// variance when every cluster has one row.
+    /// `survival.not_identified`: the data do not identify a parameter of the
+    /// model, such as a frailty variance when every cluster has one row.
     #[error("undefined: {message}")]
     NotIdentified {
         /// The parameter, such as `"theta"`.
@@ -152,8 +160,9 @@ pub enum Error {
         /// Why the data do not identify it.
         message: String,
     },
-    /// A step of the computation broke an invariant it relies on. This is a
-    /// fault of the crate, not of the input, and is worth reporting.
+    /// `survival.internal`: a step of the computation broke an invariant it
+    /// relies on. This is a fault of the crate, not of the input, and is worth
+    /// reporting.
     #[error("internal: {0}")]
     Internal(String),
     /// A nuisance model that the estimator fits, named by `model`, could not
@@ -375,29 +384,28 @@ mod tests {
 
     #[test]
     fn own_codes_are_unique() {
-        epistat_testkit::assert_codes_unique(
-            "survival",
-            &[
-                Error::mismatch("x"),
-                Error::out_of_range("x"),
-                Error::missing("x"),
-                Error::options("x"),
-                Error::value("x"),
-                Error::order("x"),
-                Error::inconsistent("x"),
-                Error::no_information("x"),
-                Error::fit("x"),
-                Error::not_applicable("x"),
-                Error::internal("x"),
-                Error::unsupported("x", "x"),
-                Error::NotConverged { iterations: 1 },
-                Error::Aliased { column: 0 },
-                Error::Singular,
-                Error::undefined("x", "x"),
-                Error::not_positive_definite("x", "x"),
-                Error::not_identified("x", "x"),
-            ],
-        );
+        let own = [
+            Error::mismatch("x"),
+            Error::out_of_range("x"),
+            Error::missing("x"),
+            Error::options("x"),
+            Error::value("x"),
+            Error::order("x"),
+            Error::inconsistent("x"),
+            Error::no_information("x"),
+            Error::fit("x"),
+            Error::not_applicable("x"),
+            Error::internal("x"),
+            Error::unsupported("x", "x"),
+            Error::NotConverged { iterations: 1 },
+            Error::Aliased { column: 0 },
+            Error::Singular,
+            Error::undefined("x", "x"),
+            Error::not_positive_definite("x", "x"),
+            Error::not_identified("x", "x"),
+        ];
+        epistat_testkit::assert_codes_unique("survival", &own);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
     }
 
     #[test]

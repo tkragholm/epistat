@@ -25,32 +25,33 @@ pub enum Error {
     /// a unit.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// No row carries a treatment indicator, so the regression has no
-    /// treatment term.
+    /// `did.no_treatment`: no row carries a treatment indicator, so the
+    /// regression has no treatment term.
     #[error("no row carries a treatment indicator")]
     NoTreatment,
-    /// Never-treated comparators were asked for and no unit is never
-    /// treated, before or after `did`'s pre-processing.
+    /// `did.no_never_treated`: never-treated comparators were asked for and no
+    /// unit is never treated, before or after `did`'s pre-processing.
     #[error("no unit is never treated in the panel")]
     NoNeverTreated,
-    /// The periods span more than 2^32 values, or a period relative to
-    /// treatment does not fit in 64 bits.
+    /// `did.periods`: the periods span more than 2^32 values, or a period
+    /// relative to treatment does not fit in 64 bits.
     #[error("the periods span more than 2^32 values")]
     Periods,
-    /// The bins of an event study are empty, leave out the reference
-    /// period, or have a width that is not positive.
+    /// `did.bins`: the bins of an event study are empty, leave out the
+    /// reference period, or have a width that is not positive.
     #[error("the bins need lo <= hi, the reference inside them, or a positive width")]
     Bins,
-    /// A requested horizon is negative.
+    /// `did.horizon`: a requested horizon is negative.
     #[error("horizon {0} is negative")]
     Horizon(i64),
-    /// A requested pre-trend period is not negative.
+    /// `did.pretrend`: a requested pre-trend period is not negative.
     #[error("pre-trend period {0} is not negative")]
     Pretrend(i64),
-    /// A requested reference period is not negative.
+    /// `did.reference`: a requested reference period is not negative.
     #[error("reference period {0} is not negative")]
     Reference(i64),
-    /// A column of target weights is not zero on an untreated row.
+    /// `did.target_on_untreated`: a column of target weights is not zero on an
+    /// untreated row.
     #[error("target weight column {column} is not zero on the untreated row {row}")]
     TargetOnUntreated {
         /// The column.
@@ -58,24 +59,26 @@ pub enum Error {
         /// The row.
         row: usize,
     },
-    /// Some unit lacks a period where the method needs a balanced panel.
+    /// `did.unbalanced`: some unit lacks a period where the method needs a
+    /// balanced panel.
     #[error("the panel is not balanced")]
     Unbalanced,
-    /// Fewer than two timing groups.
+    /// `did.groups`: fewer than two timing groups.
     #[error("the decomposition needs at least two timing groups")]
     Groups,
-    /// The estimator does not do what the options or the data ask for, such
-    /// as prior weights in the Goodman-Bacon decomposition.
+    /// `did.unsupported`: the estimator does not do what the options or the
+    /// data ask for, such as prior weights in the Goodman-Bacon decomposition.
     #[error("not available: {what}")]
     Unsupported {
         /// What was asked for.
         what: &'static str,
     },
-    /// No ATT(g,t) cell could be estimated.
+    /// `did.no_estimable_cells`: no ATT(g,t) cell could be estimated.
     #[error("no ATT(g,t) cell could be estimated")]
     NoEstimableCells,
-    /// The never-treated comparison group has fewer rows per period than the
-    /// number of covariates plus 5, which `did::att_gt` refuses.
+    /// `did.small_never_treated`: the never-treated comparison group has fewer
+    /// rows per period than the number of covariates plus 5, which
+    /// `did::att_gt` refuses.
     #[error(
         "the never-treated group is too small to serve as a reliable comparison \
          ({per_period} rows per period, fewer than {required}, the number of covariates \
@@ -87,7 +90,8 @@ pub enum Error {
         /// The number of covariates plus 5.
         required: usize,
     },
-    /// A cell could not be fitted and failed cells are not skipped.
+    /// `did.cell_failed`: a cell could not be fitted and failed cells are not
+    /// skipped.
     #[error("the ATT(g,t) cell (group {group}, time {time}, base {base}) failed: {reason}")]
     CellFailed {
         /// The cell's cohort.
@@ -99,33 +103,37 @@ pub enum Error {
         /// Why the cell failed.
         reason: SkipReason,
     },
-    /// The efficient estimator found a cohort without pre-treatment periods.
+    /// `did.no_pre_periods`: the efficient estimator found a cohort without
+    /// pre-treatment periods.
     #[error("cohort {group} has no pre-treatment period")]
     NoPrePeriods {
         /// The cohort.
         group: i64,
     },
-    /// The efficient estimator found a cohort without post-treatment periods.
+    /// `did.no_post_periods`: the efficient estimator found a cohort without
+    /// post-treatment periods.
     #[error("cohort {group} has no post-treatment period")]
     NoPostPeriods {
         /// The cohort.
         group: i64,
     },
-    /// An aggregation, band, pre-test or event study was asked of an ATT(g,t)
-    /// whose influence function was not kept.
+    /// `did.no_influence`: an aggregation, band, pre-test or event study was
+    /// asked of an ATT(g,t) whose influence function was not kept.
     #[error("the ATT(g,t) influence function was not kept, so it cannot be aggregated")]
     NoInfluence,
-    /// No post-treatment cell, or for a fixed-weight event study no cell,
-    /// survives the restrictions of a summary.
+    /// `did.no_post_treatment_cells`: no post-treatment cell, or for a
+    /// fixed-weight event study no cell, survives the restrictions of a
+    /// summary.
     #[error("no post-treatment cell survives the requested aggregation")]
     NoPostTreatmentCells,
-    /// No pre-treatment cell has a standard error to test.
+    /// `did.no_pre_treatment_cells`: no pre-treatment cell has a standard error
+    /// to test.
     #[error("no pre-treatment cell with a standard error to test")]
     NoPreTreatmentCells,
-    /// A system to solve was singular.
+    /// `did.singular`: a system to solve was singular.
     #[error("a system to solve is singular")]
     Singular,
-    /// A result was not finite.
+    /// `did.not_finite`: a result was not finite.
     #[error("a result is not finite")]
     NotFinite,
     /// A regression, an absorption of fixed effects or a covariance of the
@@ -138,15 +146,17 @@ pub enum Error {
     /// A coefficient table could not be formed.
     #[error(transparent)]
     Stats(#[from] epistat_stats::Error),
-    /// After the sample rules of dCDH no period has both switchers and
-    /// controls (Design Restriction 1 of de Chaisemartin and
+    /// `did.no_effect`: after the sample rules of dCDH no period has both
+    /// switchers and controls (Design Restriction 1 of de Chaisemartin and
     /// D'Haultfoeuille fails), so no effect can be estimated.
     #[error("no treatment effect can be estimated")]
     NoEffect,
-    /// After the sample rules of dCDH a period inside the panel has no rows.
+    /// `did.empty_period`: after the sample rules of dCDH a period inside the
+    /// panel has no rows.
     #[error("a period inside the panel has no rows after the sample rules")]
     EmptyPeriod,
-    /// The controls of dCDH cannot be used for a baseline treatment.
+    /// `did.controls`: the controls of dCDH cannot be used for a baseline
+    /// treatment.
     #[error("controls at baseline treatment {baseline}: {reason}")]
     Controls {
         /// The baseline treatment.
@@ -154,33 +164,33 @@ pub enum Error {
         /// What is wrong.
         reason: &'static str,
     },
-    /// The regressors of a regression are collinear, as the covariates of
-    /// dCDH's heterogeneity regression with its cells.
+    /// `did.collinear`: the regressors of a regression are collinear, as the
+    /// covariates of dCDH's heterogeneity regression with its cells.
     #[error("collinear: {what}")]
     Collinear {
         /// The regression.
         what: &'static str,
     },
-    /// The default noise level of synthdid needs at least two first
-    /// differences of the controls before adoption; give the noise level
-    /// instead.
+    /// `did.noise_level`: the default noise level of synthdid needs at least
+    /// two first differences of the controls before adoption; give the noise
+    /// level instead.
     #[error("the noise level needs two first differences before adoption; give it explicitly")]
     NoiseLevel,
-    /// The placebo standard error of synthdid needs more controls than
-    /// treated units.
+    /// `did.placebo_controls`: the placebo standard error of synthdid needs
+    /// more controls than treated units.
     #[error("the placebo method needs more controls than treated units")]
     PlaceboControls,
-    /// A given draw of synthdid's placebo or bootstrap is not a permutation
-    /// of the controls (placebo), or holds an index outside the panel, no
-    /// control or no treated unit (bootstrap).
+    /// `did.draw`: a given draw of synthdid's placebo or bootstrap is not a
+    /// permutation of the controls (placebo), or holds an index outside the
+    /// panel, no control or no treated unit (bootstrap).
     #[error("draw {replicate} is not a valid draw for this method")]
     Draw {
         /// The replicate, from 0.
         replicate: usize,
     },
-    /// A unit is first treated in the first period of the panel, or in a
-    /// period that is not one of the panel's, so synthdid has no pre-period
-    /// or no column for its adoption.
+    /// `did.adoption`: a unit is first treated in the first period of the
+    /// panel, or in a period that is not one of the panel's, so synthdid has no
+    /// pre-period or no column for its adoption.
     #[error("unit {unit} is not first treated in a period of the panel after the first")]
     Adoption {
         /// The unit, as its code.
@@ -189,35 +199,36 @@ pub enum Error {
     /// A solver refused its problem, as the Frank-Wolfe steps of synthdid.
     #[error(transparent)]
     Optim(#[from] epistat_optim::Error),
-    /// A two-period sample has no treated row, or none the trim leaves with
-    /// weight; or MissingDiD has no treated unit.
+    /// `did.no_treated`: a two-period sample has no treated row, or none the
+    /// trim leaves with weight; or MissingDiD has no treated unit.
     #[error("no treated row of positive weight")]
     NoTreated,
-    /// A two-period sample has no comparison row, or none the trim leaves
-    /// with weight; or MissingDiD has no control.
+    /// `did.no_comparison`: a two-period sample has no comparison row, or none
+    /// the trim leaves with weight; or MissingDiD has no control.
     #[error("no comparison row of positive weight")]
     NoComparison,
-    /// No unit of an arm of MissingDiD has the pre-treatment outcome
-    /// observed, so its missingness and outcome models cannot be fitted.
+    /// `did.no_observed_pre`: no unit of an arm of MissingDiD has the
+    /// pre-treatment outcome observed, so its missingness and outcome models
+    /// cannot be fitted.
     #[error("no {} has the pre-treatment outcome observed", arm(*treated))]
     NoObservedPre {
         /// Whether the arm is the treated one.
         treated: bool,
     },
-    /// A covariate of a MissingDiD model, or the post-treatment outcome
-    /// where it is a covariate, has the same value for every unit, which the
-    /// intercept already is.
+    /// `did.constant_covariate`: a covariate of a MissingDiD model, or the
+    /// post-treatment outcome where it is a covariate, has the same value for
+    /// every unit, which the intercept already is.
     #[error("{} is constant", covariate(*column))]
     ConstantCovariate {
         /// The covariate column, `None` for the post-treatment outcome.
         column: Option<usize>,
     },
-    /// The nested regression of MissingDiD is given under `MarX` or missing
-    /// under `MarXY1`.
+    /// `did.nested_regression`: the nested regression of MissingDiD is given
+    /// under `MarX` or missing under `MarXY1`.
     #[error("the nested regression is required under MarXY1 and not used under MarX")]
     NestedRegression,
-    /// A propensity of MissingDiD is outside `(0, propensity_ceiling)` for a
-    /// control.
+    /// `did.propensity_range`: a propensity of MissingDiD is outside `(0,
+    /// propensity_ceiling)` for a control.
     #[error("the propensity of control {unit} is {value}, outside (0, {ceiling})")]
     PropensityRange {
         /// The unit.
@@ -227,9 +238,9 @@ pub enum Error {
         /// [`crate::MissingOptions::propensity_ceiling`].
         ceiling: f64,
     },
-    /// A probability `gamma` that the pre-treatment outcome is observed is
-    /// outside `(gamma_floor, 1]` for a unit of MissingDiD whose outcome is
-    /// observed.
+    /// `did.missingness_range`: a probability `gamma` that the pre-treatment
+    /// outcome is observed is outside `(gamma_floor, 1]` for a unit of
+    /// MissingDiD whose outcome is observed.
     #[error("gamma of unit {unit} is {value}, outside ({floor}, 1]")]
     MissingnessRange {
         /// The unit.
@@ -239,7 +250,7 @@ pub enum Error {
         /// [`crate::MissingOptions::gamma_floor`].
         floor: f64,
     },
-    /// A nuisance model of MissingDiD could not be fitted.
+    /// `did.nuisance_fit`: a nuisance model of MissingDiD could not be fitted.
     #[error("the {model} model: {reason}")]
     NuisanceFit {
         /// The model.
@@ -247,7 +258,8 @@ pub enum Error {
         /// What went wrong.
         reason: &'static str,
     },
-    /// A repeated cross-section has no row in one arm and period.
+    /// `did.empty_cell`: a repeated cross-section has no row in one arm and
+    /// period.
     #[error("no row with treated = {treated} and post = {post}")]
     EmptyCell {
         /// The arm of the empty cell.
@@ -255,8 +267,8 @@ pub enum Error {
         /// The period of the empty cell.
         post: bool,
     },
-    /// An arm and period of a repeated cross-section has fewer rows than the
-    /// cross-fitting folds.
+    /// `did.cross_fit_cell`: an arm and period of a repeated cross-section has
+    /// fewer rows than the cross-fitting folds.
     #[error("{folds} folds need {folds} rows with treated = {treated} and post = {post}")]
     CrossFitCell {
         /// The number of folds.
@@ -266,12 +278,12 @@ pub enum Error {
         /// The period of the cell.
         post: bool,
     },
-    /// The variance of a difference of two estimates is not positive, so it
-    /// cannot be tested.
+    /// `did.degenerate_variance`: the variance of a difference of two estimates
+    /// is not positive, so it cannot be tested.
     #[error("the variance of the difference is not positive")]
     DegenerateVariance,
-    /// A propensity logit could not be fitted on the covariates, and the
-    /// estimator was not allowed to fall back, as
+    /// `did.propensity_fit`: a propensity logit could not be fitted on the
+    /// covariates, and the estimator was not allowed to fall back, as
     /// [`crate::did_cc::DidCcOptions::propensity_fallback`] allows.
     #[error("the propensity logit could not be fitted on the covariates{}", fold_suffix(*fold))]
     PropensityFit {
@@ -497,6 +509,7 @@ mod tests {
             },
         ];
         epistat_testkit::assert_codes_unique("did", &errors);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
         assert_eq!(Error::Bins.kind(), ErrorKind::Input);
         assert_eq!(
             Error::Unsupported { what: "weights" }.kind(),

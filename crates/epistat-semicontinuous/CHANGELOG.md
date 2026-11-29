@@ -16,6 +16,7 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 - Each fit returns the model with its report. A relaxed ridge ladder for fits that fail is opt-in and reported, and an intercept-only logit is reported as `AllPositive`, `AllZero` or `Separable`. Undefined quantities (AIC, BIC, outcome shares, the Park test, MTP summaries) are `Option`.
 - `Error` with `Classify` and stable `semicontinuous.*` codes. Intervals are `epistat_core::Interval` and levels are `Level`. `MtpOptions`, `CompareOptions` and `CrossValidationOptions` are built with `new(seed)`, with no default seed.
 - Results do not depend on the number of threads. The fits use fused multiply-add, so they can differ between platforms in the last bits.
+- Each error variant's documentation starts with its code, such as `semicontinuous.singular`, and a test checks that every code is named.
 
 ### Results
 

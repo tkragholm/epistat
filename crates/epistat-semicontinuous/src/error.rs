@@ -24,48 +24,56 @@ pub enum Error {
     /// range.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// An option, or a combination of options, is not valid as a whole, such
-    /// as a prior with a variance of zero.
+    /// `semicontinuous.invalid`: an option, or a combination of options, is not
+    /// valid as a whole, such as a prior with a variance of zero.
     #[error("invalid {what}")]
     Invalid {
         /// What is invalid.
         what: &'static str,
     },
-    /// No outcome is positive, so the positive part has nothing to fit.
+    /// `semicontinuous.no_positive_outcome`: no outcome is positive, so the
+    /// positive part has nothing to fit.
     #[error("no outcome is positive")]
     NoPositiveOutcome,
-    /// The family random effects were asked for and the data have no family
-    /// codes.
+    /// `semicontinuous.missing_families`: the family random effects were asked
+    /// for and the data have no family codes.
     #[error("the family random effects need the family of each row")]
     MissingFamilies,
-    /// The options ask for something the model does not do, such as weights
-    /// in the log-normal model or an elastic net on a compact design.
+    /// `semicontinuous.unsupported`: the options ask for something the model
+    /// does not do, such as weights in the log-normal model or an elastic net
+    /// on a compact design.
     #[error("not available: {what}")]
     Unsupported {
         /// What was asked for.
         what: &'static str,
     },
-    /// The iteration did not meet its convergence rule.
+    /// `semicontinuous.not_converged`: the iteration did not meet its
+    /// convergence rule.
     #[error("no convergence in {iterations} iterations")]
     NotConverged {
         /// The iterations run.
         iterations: usize,
     },
-    /// The converged linear predictor reached the bound of the log link, so
-    /// the predictions are no longer multiplicative in the covariates.
+    /// `semicontinuous.saturated`: the converged linear predictor reached the
+    /// bound of the log link, so the predictions are no longer multiplicative
+    /// in the covariates.
     #[error("the linear predictor reached the bound of the log link")]
     Saturated,
-    /// A linear system of the fit could not be solved.
+    /// `semicontinuous.singular`: a linear system of the fit could not be
+    /// solved.
     #[error("a linear system could not be solved")]
     Singular,
-    /// The information matrix of a compact fit is too close to singular for
-    /// the compact products to be trusted; the dense fit can still be run.
+    /// `semicontinuous.ill_conditioned`: the information matrix of a compact
+    /// fit is too close to singular for the compact products to be trusted; the
+    /// dense fit can still be run.
     #[error("the information matrix is too close to singular for a compact fit")]
     IllConditioned,
-    /// A solve or an iterate gave values that are not finite.
+    /// `semicontinuous.not_finite`: a solve or an iterate gave values that are
+    /// not finite.
     #[error("the fit gave values that are not finite")]
     NotFinite,
-    /// More replicates of a bootstrap failed than were allowed.
+    /// `semicontinuous.too_many_failures`: more replicates of a bootstrap
+    /// failed than were allowed.
     #[error("{failures} bootstrap replicates failed, more than the {allowed} allowed")]
     TooManyFailures {
         /// The replicates that failed.
@@ -73,7 +81,8 @@ pub enum Error {
         /// The failures allowed.
         allowed: usize,
     },
-    /// A chain kept fewer draws than a convergence summary needs.
+    /// `semicontinuous.too_few_draws`: a chain kept fewer draws than a
+    /// convergence summary needs.
     #[error("a chain kept {found} draws, fewer than the {minimum} needed")]
     TooFewDraws {
         /// The fewest draws needed.
@@ -81,18 +90,19 @@ pub enum Error {
         /// The fewest draws any chain kept.
         found: usize,
     },
-    /// The logit part of a two-part model has no finite maximum-likelihood
-    /// estimate, for the reason given, and the options do not ask for the
-    /// intercept-only fallback
+    /// `semicontinuous.separation`: the logit part of a two-part model has no
+    /// finite maximum-likelihood estimate, for the reason given, and the
+    /// options do not ask for the intercept-only fallback
     /// ([`Separation::InterceptOnly`](crate::two_part::Separation::InterceptOnly)).
     #[error("the logit part has no finite estimate: {reason:?}")]
     Separation {
         /// Why the logit cannot be fitted.
         reason: crate::two_part::InterceptOnly,
     },
-    /// A coefficient table asked for a covariance the fit did not compute,
-    /// such as the sandwich from a fit with a model-based covariance or any
-    /// covariance from a fit with [`Variance::None`](crate::Variance::None).
+    /// `semicontinuous.no_covariance`: a coefficient table asked for a
+    /// covariance the fit did not compute, such as the sandwich from a fit with
+    /// a model-based covariance or any covariance from a fit with
+    /// [`Variance::None`](crate::Variance::None).
     #[error("the fit has no {asked} covariance")]
     NoCovariance {
         /// The covariance asked for.
@@ -203,6 +213,7 @@ mod tests {
             },
         ];
         epistat_testkit::assert_codes_unique("semicontinuous", &own);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
         for error in &own[..3] {
             assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
         }

@@ -19,21 +19,23 @@ pub enum Error {
     /// coefficients.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// The restriction, its variant and the method do not go together, such
-    /// as the fixed-length interval under a relative-magnitude restriction.
+    /// `honestdid.unsupported`: the restriction, its variant and the method do
+    /// not go together, such as the fixed-length interval under a
+    /// relative-magnitude restriction.
     #[error("not available: {what}")]
     Unsupported {
         /// What was asked for.
         what: &'static str,
     },
-    /// A covariance block that must be positive definite is not.
+    /// `honestdid.not_positive_definite`: a covariance block that must be
+    /// positive definite is not.
     #[error("the covariance of the {what} is not positive definite")]
     NotPositiveDefinite {
         /// The block.
         what: &'static str,
     },
-    /// No slope in the search interval gives the pre-test the requested
-    /// power.
+    /// `honestdid.no_slope`: no slope in the search interval gives the pre-test
+    /// the requested power.
     #[error("no slope in [0, {upper}] has power {target}; the power there is {power_at_upper}")]
     NoSlope {
         /// The requested power.
@@ -43,11 +45,13 @@ pub enum Error {
         /// The power at the upper end.
         power_at_upper: f64,
     },
-    /// The pre-test passes with probability zero under the hypothesised
-    /// violation, so the means after passing it are undefined.
+    /// `honestdid.pass_probability_zero`: the pre-test passes with probability
+    /// zero under the hypothesised violation, so the means after passing it are
+    /// undefined.
     #[error("the pre-test passes with probability zero")]
     PassProbabilityZero,
-    /// A linear or conic program of the analysis did not solve.
+    /// `honestdid.solver`: a linear or conic program of the analysis did not
+    /// solve.
     #[error("the {program} program did not solve: {status}")]
     Solver {
         /// The program.
@@ -55,24 +59,26 @@ pub enum Error {
         /// How the solver ended.
         status: SolverStatus,
     },
-    /// A critical value or quantile of the analysis could not be found.
+    /// `honestdid.critical_value`: a critical value or quantile of the analysis
+    /// could not be found.
     #[error("the {what} could not be computed")]
     CriticalValue {
         /// The critical value.
         what: &'static str,
     },
-    /// A variance, direction or basis that must be non-degenerate is not,
-    /// such as a target whose variance is zero.
+    /// `honestdid.degenerate`: a variance, direction or basis that must be
+    /// non-degenerate is not, such as a target whose variance is zero.
     #[error("degenerate: {what}")]
     Degenerate {
         /// What is degenerate.
         what: &'static str,
     },
-    /// The conditional test accepted no value of its grid, so the confidence
-    /// set is empty at that grid.
+    /// `honestdid.no_accepted_values`: the conditional test accepted no value
+    /// of its grid, so the confidence set is empty at that grid.
     #[error("the conditional test accepted no value of the grid")]
     NoAcceptedValues,
-    /// Internal objects of the analysis disagree; a defect of the crate.
+    /// `honestdid.internal`: internal objects of the analysis disagree; a
+    /// defect of the crate.
     #[error("internal inconsistency: {what}")]
     Internal {
         /// What disagrees.
@@ -173,6 +179,7 @@ mod tests {
             Error::Internal { what: "x" },
         ];
         epistat_testkit::assert_codes_unique("honestdid", &errors);
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
         assert_eq!(errors[0].kind(), ErrorKind::Unsupported);
         assert_eq!(errors[4].kind(), ErrorKind::Numerical);
         let input = Error::from(InputError::Empty { what: "x" });

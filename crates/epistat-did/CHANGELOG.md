@@ -26,6 +26,7 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 - `did_cc::CrossFitting::seed`, `missing::MissingFolds::CrossFit::seed` and `missing::cross_fit_folds` take a `Seed`.
 - A table of the estimators in the crate documentation.
 - `Error` with `Classify` and stable `did.*` codes. Confidence levels are `epistat_core::Level` and bootstraps are `epistat_core::Bootstrap`, with no default seed. Results do not depend on the number of threads.
+- Each error variant's documentation starts with its code, such as `did.no_estimable_cells`, and a test checks that every code is named.
 
 ### Deprecated
 
