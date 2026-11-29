@@ -113,9 +113,14 @@ fn the_models_refuse_bad_columns() {
     assert_rejects_bad_input_with_codes("ElasticNet::fit", code, |bad| {
         (!skip(bad)).then(|| {
             let y = bad.column(&y);
-            GlmData::builder(x.as_ref(), &y)
-                .build()
-                .and_then(|d| ElasticNet::new(Family::Gaussian, 0.1, 0.5).fit(&d))
+            GlmData::builder(x.as_ref(), &y).build().and_then(|d| {
+                ElasticNet {
+                    lambda: 0.1,
+                    alpha: 0.5,
+                    ..ElasticNet::default()
+                }
+                .fit(&d)
+            })
         })
     });
     assert_rejects_bad_input_with_codes("Gee::fit", code, |bad| {

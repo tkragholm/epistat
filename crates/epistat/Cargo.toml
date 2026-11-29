@@ -1,0 +1,88 @@
+[package]
+name = "epistat"
+description = "Statistics for register-based epidemiology in one dependency: survival, regression, epidemiological measures, matching, difference-in-differences and more, with results that do not depend on the number of threads"
+keywords = ["epidemiology", "statistics", "survival", "register-data", "causal-inference"]
+categories = ["science", "mathematics"]
+readme = "README.md"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+# One feature per crate of the workspace, named after it without the prefix.
+# epistat-core is always on.
+[features]
+default = ["survival", "glm", "epi"]
+all = [
+    "causal",
+    "did",
+    "epi",
+    "glm",
+    "honestdid",
+    "impute",
+    "inference",
+    "linalg",
+    "matching",
+    "mixed",
+    "optim",
+    "register",
+    "rng",
+    "semicontinuous",
+    "sequences",
+    "stats",
+    "survival",
+]
+causal = ["dep:epistat-causal"]
+did = ["dep:epistat-did"]
+epi = ["dep:epistat-epi"]
+glm = ["dep:epistat-glm"]
+honestdid = ["dep:epistat-honestdid"]
+impute = ["dep:epistat-impute"]
+inference = ["dep:epistat-inference"]
+linalg = ["dep:epistat-linalg"]
+matching = ["dep:epistat-matching"]
+mixed = ["dep:epistat-mixed"]
+optim = ["dep:epistat-optim"]
+register = ["dep:epistat-register"]
+rng = ["dep:epistat-rng"]
+semicontinuous = ["dep:epistat-semicontinuous"]
+sequences = ["dep:epistat-sequences"]
+stats = ["dep:epistat-stats"]
+survival = ["dep:epistat-survival"]
+# Features of the crates, passed on to those that are on: Apache Arrow input
+# to matching and survival, serde for core's shared types and register's
+# ICD-10 chapters, Statistics Denmark's price index in register, and rand's
+# traits on rng's streams.
+arrow = ["epistat-matching?/arrow", "epistat-survival?/arrow"]
+serde = ["epistat-core/serde", "epistat-register?/serde"]
+denmark = ["epistat-register?/denmark"]
+rand = ["epistat-rng?/rand"]
+
+[dependencies]
+epistat-core = { path = "../epistat-core", version = "0.1.0" }
+epistat-causal = { path = "../epistat-causal", version = "0.1.0", optional = true }
+epistat-did = { path = "../epistat-did", version = "0.1.0", optional = true }
+epistat-epi = { path = "../epistat-epi", version = "0.1.0", optional = true }
+epistat-glm = { path = "../epistat-glm", version = "0.3.0", optional = true }
+epistat-honestdid = { path = "../epistat-honestdid", version = "0.1.0", optional = true }
+epistat-impute = { path = "../epistat-impute", version = "0.1.0", optional = true }
+epistat-inference = { path = "../epistat-inference", version = "0.4.0", optional = true }
+epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", optional = true }
+epistat-matching = { path = "../epistat-matching", version = "0.3.0", optional = true }
+epistat-mixed = { path = "../epistat-mixed", version = "0.1.0", optional = true }
+epistat-optim = { path = "../epistat-optim", version = "0.2.0", optional = true }
+epistat-register = { path = "../epistat-register", version = "0.2.0", optional = true }
+epistat-rng = { path = "../epistat-rng", version = "0.2.0", optional = true }
+epistat-semicontinuous = { path = "../epistat-semicontinuous", version = "0.1.0", optional = true }
+epistat-sequences = { path = "../epistat-sequences", version = "0.3.0", optional = true }
+epistat-stats = { path = "../epistat-stats", version = "0.3.0", optional = true }
+epistat-survival = { path = "../epistat-survival", version = "0.4.0", optional = true }
+
+[lints]
+workspace = true

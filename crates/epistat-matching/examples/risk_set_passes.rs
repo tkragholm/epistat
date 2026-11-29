@@ -12,6 +12,7 @@
 //! left. A control is drawn once in the whole run. The program prints the
 //! match, per pass, and the balance of the matched sets.
 
+use epistat_matching::Error;
 use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{AgeLimit, Pass, Ratio};
 use epistat_matching::treatment::Covariates;

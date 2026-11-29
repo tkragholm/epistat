@@ -467,7 +467,7 @@ mod tests {
         assert_eq!(
             error,
             InputError::Unsorted {
-                what: "panel",
+                what: "panel (sort the rows by unit, then period)",
                 row: 1
             }
         );

@@ -212,10 +212,15 @@ impl NetProblem {
         start: Option<&[f64]>,
     ) -> Result<epistat_glm::ElasticNetFit, Error> {
         let design = MatRef::from_row_major_slice(&self.values, self.n_rows, self.n_cols);
-        let mut model = ElasticNet::new(Family::Binomial, lambda, settings.alpha);
-        model.tolerance = settings.tolerance;
-        model.max_iterations = settings.max_iter;
-        model.probability_clip = settings.probability_clip;
+        let model = ElasticNet {
+            family: Family::Binomial,
+            lambda,
+            alpha: settings.alpha,
+            tolerance: settings.tolerance,
+            max_iterations: settings.max_iter,
+            probability_clip: settings.probability_clip,
+            ..ElasticNet::default()
+        };
         model
             .fit_slices(
                 design,

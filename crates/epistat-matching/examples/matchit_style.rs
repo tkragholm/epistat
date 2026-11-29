@@ -11,6 +11,7 @@
 //! replacement inside a caliper and exactly on sex, and prints each match
 //! and its balance, as `print(m)` and `summary(m)` would.
 
+use epistat_matching::Error;
 use epistat_matching::prelude::*;
 use epistat_matching::treatment::{Method, Nearest};
 use epistat_rng::Stream;

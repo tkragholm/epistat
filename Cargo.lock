@@ -565,6 +565,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "epistat"
+version = "0.1.0"
+dependencies = [
+ "epistat-causal",
+ "epistat-core",
+ "epistat-did",
+ "epistat-epi",
+ "epistat-glm",
+ "epistat-honestdid",
+ "epistat-impute",
+ "epistat-inference",
+ "epistat-linalg",
+ "epistat-matching",
+ "epistat-mixed",
+ "epistat-optim",
+ "epistat-register",
+ "epistat-rng",
+ "epistat-semicontinuous",
+ "epistat-sequences",
+ "epistat-stats",
+ "epistat-survival",
+]
+
+[[package]]
 name = "epistat-causal"
 version = "0.1.0"
 dependencies = [

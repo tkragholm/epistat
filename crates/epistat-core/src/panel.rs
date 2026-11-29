@@ -30,6 +30,9 @@ pub struct Panel<'a> {
     period: &'a [i64],
 }
 
+/// The argument an unsorted key names: it says how to sort the rows.
+const UNSORTED: &str = "panel (sort the rows by unit, then period)";
+
 impl<'a> Panel<'a> {
     /// The key with the columns `unit` and `period`.
     ///
@@ -49,7 +52,10 @@ impl<'a> Panel<'a> {
                     return Err(InputError::Duplicate { what: "panel", row });
                 }
                 core::cmp::Ordering::Greater => {
-                    return Err(InputError::Unsorted { what: "panel", row });
+                    return Err(InputError::Unsorted {
+                        what: UNSORTED,
+                        row,
+                    });
                 }
             }
         }
@@ -143,16 +149,21 @@ mod tests {
         assert_eq!(
             Panel::new(&[0, 0], &[2001, 2000]),
             Err(InputError::Unsorted {
-                what: "panel",
+                what: UNSORTED,
                 row: 1
             })
         );
         assert_eq!(
             Panel::new(&[1, 0], &[2000, 2001]),
             Err(InputError::Unsorted {
-                what: "panel",
+                what: UNSORTED,
                 row: 1
             })
+        );
+        assert_eq!(
+            Panel::new(&[1, 0], &[2000, 2001]).unwrap_err().to_string(),
+            "panel (sort the rows by unit, then period) is not sorted: \
+             row 1 sorts before the row above it"
         );
         assert_eq!(
             Panel::new(&[0, 1, 1], &[5, 5, 5]),
