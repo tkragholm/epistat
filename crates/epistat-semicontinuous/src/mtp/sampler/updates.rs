@@ -90,7 +90,7 @@ pub(super) fn update_fixed_effects_block(
         return false;
     }
 
-    let candidate_log_likelihood = buffers.row_scratch.iter().sum::<f64>();
+    let candidate_log_likelihood = epistat_stats::sum::lanes::sum(&buffers.row_scratch);
     let candidate_alpha_prior = context.log_alpha_prior(&buffers.alpha_proposal);
     let candidate_beta_prior = context.log_beta_prior(&buffers.beta_proposal);
     let candidate_omega_prior = context.log_omega_prior(candidate_omega_sq);
@@ -164,7 +164,7 @@ pub(super) fn update_kappa_block(
         return false;
     }
 
-    let candidate_log_likelihood = row_scratch.iter().sum::<f64>();
+    let candidate_log_likelihood = epistat_stats::sum::lanes::sum(&row_scratch);
     let candidate_omega_prior = context.log_omega_prior(candidate_omega_sq);
     let log_acceptance = (candidate_log_likelihood - posterior.log_likelihood)
         + (candidate_kappa_prior - posterior.log_prior_kappa)
