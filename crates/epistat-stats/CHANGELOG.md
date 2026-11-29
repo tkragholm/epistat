@@ -17,7 +17,7 @@ The distribution functions move into a `dist` module, the epidemiological method
 
 - `dist`, one module per distribution: `normal`, `t`, `chi_square`, `f`, `beta`, `gamma`, `poisson` and `binomial`, with density or mass, cumulative and upper tail probabilities and quantiles, `gamma::digamma` and `gamma::trigamma`, `beta::regularised` and `poisson::cipoisson`, which takes a `Level` and returns an `epistat_core::Interval`. These functions return NaN for a parameter outside the domain, as R does.
 - `compat`, the older approximations kept for callers that need their numbers: `cdf_as26`, `erf_as26`, `quantile_acklam` and `rounded_rank`.
-- `sum::lanes`, sums, sums of squares, centred squares and dot products over eight fixed lanes, so the result does not depend on the machine.
+- `sum::lanes`, sums, sums of squares, centred squares and dot products over eight fixed lanes, so the result does not depend on the machine, with `sum_map`, `sum_map2` and `sum_map3` for a term built from one, two or three slices and `sum_indexed` for a term built from its index.
 - `moments`, `mean`, `variance` and `mean_sd` over those lanes, with `Divisor`.
 - `logistic`, `expit`, `logit`, `log1p_exp` and `log_expit`.
 - `wald`, an estimate with its Wald interval and p-value for a given `Level` and `Scale`.
