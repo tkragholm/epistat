@@ -125,6 +125,7 @@ use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
 use epistat_core::{EffectScale, VarianceKind};
+use epistat_stats::sum::lanes;
 
 /// What the imputed effects are averaged into.
 #[non_exhaustive]
@@ -595,7 +596,7 @@ pub fn estimate(
             }
         }
         let cluster = index.cluster_sums(&by_unit);
-        let se = cluster.iter().map(|s| s * s).sum::<f64>().sqrt();
+        let se = lanes::sum_squares(&cluster).sqrt();
         effects.push(ImputationEffect {
             term: *term,
             estimate: Some(fe_output::estimate(
