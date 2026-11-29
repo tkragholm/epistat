@@ -1,13 +1,15 @@
-//! The risk-set matching of Studies I and II, hashed to the bit.
+//! The risk-set matching of two downstream register studies, pinned to its
+//! bits.
 //!
-//! [`run_matching`] is PHD's `models::matching::run_matching` with its record
-//! type and risk-set policy: two transition jobs, sex and municipality, then
+//! [`run_matching`] is the studies' matching with its record type and
+//! risk-set policy: two transition jobs, sex and municipality, then
 //! sex and region for the cases the first pass left unmatched with the
 //! comparators it used removed, residence spells, comparators censored at
 //! their own eligibility end, the fractional anchor-unit weights and their
-//! effective sample sizes. Study I matches 1:4 with fallbacks 3, 2 and 1 and
-//! calipers of 1,826 days on both parents' birth days with unknown matching
-//! unknown; Study II matches 1:4 with fallbacks 3 and 2 and no caliper, its
+//! effective sample sizes. The first study matches 1:4 with fallbacks 3, 2
+//! and 1 and calipers of 1,826 days on both parents' birth days with unknown
+//! matching unknown; the second matches 1:4 with fallbacks 3 and 2 and no
+//! caliper, its
 //! residence read from emigration dates. Both use a 30-day birth window and an
 //! age limit of 6 years. A change that moves a hash moves the matched sets of
 //! both studies, so a port of these calls to new names must reproduce every
@@ -251,7 +253,7 @@ fn run_matching(
     finish(pairs, passes)
 }
 
-/// The weights and diagnostics of the pairs, as PHD computes them.
+/// The weights and diagnostics of the pairs, as the studies compute them.
 fn finish(pairs: Vec<MatchedPairRow>, passes: [(usize, usize); 2]) -> MatchOutput {
     let matched_pairs: Vec<MatchedPair> = pairs
         .iter()
@@ -555,7 +557,7 @@ fn digest(output: &MatchOutput) -> [u64; 3] {
     [pairs.finish(), units.finish(), diagnostics.finish()]
 }
 
-/// The configurations of Studies I and II.
+/// The configurations of the two studies.
 fn study_configs() -> (MatchConfig, MatchConfig) {
     let study_one = MatchConfig {
         seed: 20_260_819,
@@ -669,8 +671,8 @@ fn study_paths_are_bit_identical_to_the_recorded_hashes() {
 }
 
 /// The risk-set door with legacy pass seeds gives both studies' recorded
-/// matched sets, weights and diagnostics: the submitted papers' matching can
-/// be reproduced through it.
+/// matched sets, weights and diagnostics: matching drawn with the old seed
+/// rule can be reproduced through it.
 #[test]
 fn the_door_with_legacy_pass_seeds_reproduces_the_recorded_hashes() {
     let door = cases_by(|rows, spells, cfg| run_door(rows, spells, cfg, PassSeeds::Legacy));

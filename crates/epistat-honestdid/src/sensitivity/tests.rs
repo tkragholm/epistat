@@ -1328,9 +1328,9 @@ fn relative_magnitude_adaptive_grid_matches_full_grid_interval() {
     assert_same_interval((adaptive.lb, adaptive.ub), (full_grid.lb, full_grid.ub));
 }
 
-/// An event study shaped like Study I's: a short pre-period, a long post-period,
-/// and income-scale coefficients whose horizons are strongly correlated because
-/// they share families.
+/// An event study shaped like a register study's: a short pre-period, a long
+/// post-period, and income-scale coefficients whose horizons are strongly
+/// correlated because they share families.
 fn study_shaped_input() -> HonestEventStudyInput {
     let betahat = vec![
         -83.27, 6.82, 105.78, 79.47, 227.29, 195.36, -212.48, -449.14, -685.27, -853.38,

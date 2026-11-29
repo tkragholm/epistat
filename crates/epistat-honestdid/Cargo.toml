@@ -38,7 +38,7 @@ rayon = "1.11.0"
 thiserror = "2.0.18"
 
 [dev-dependencies]
-# The study-path test builds its event study with epistat-did, as Study I does.
+# The study-path test builds its event study with epistat-did.
 epistat-did = { path = "../epistat-did", default-features = false }
 epistat-inference = { path = "../epistat-inference", default-features = false }
 epistat-linalg = { path = "../epistat-linalg", default-features = false }

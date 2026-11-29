@@ -7,12 +7,12 @@
 //! analysis of its completed data. Each statistic is a mean over `m` data
 //! sets from each implementation, with a Monte Carlo standard error from the
 //! spread over the sets, and the two means must lie within 4 combined standard
-//! errors (decision 59). With about 40 comparisons per run, a correct
-//! implementation fails with probability about 0.3 per cent; the seeds are
-//! fixed in the test and were not chosen by trial. The between-imputation
-//! variance of a pooled coefficient has relative standard error
-//! `sqrt(2 / (m - 1))` for normally distributed estimates, and the
-//! fraction of missing information has the delta-method error from the two.
+//! errors, the workspace's rule for statistical checks. With about 40
+//! comparisons per run, a correct implementation fails with probability about
+//! 0.3 per cent; the seeds are fixed in the test and were not chosen by trial.
+//! The between-imputation variance of a pooled coefficient has relative
+//! standard error `sqrt(2 / (m - 1))` for normally distributed estimates, and
+//! the fraction of missing information has the delta-method error from the two.
 //!
 //! The data are the 25 rows of `mice::nhanes2` and 2,000 simulated register-like
 //! rows with `inc` (skewed, missing at random), `edu` (nominal) and `smk`

@@ -4,8 +4,8 @@
 //! few dozen rows spent nearly all its time on bookkeeping, and every model it
 //! built spawned and joined a thread pool of its own; the simplex in
 //! [`super::dense_simplex`] gives the same answers, to the bit on the R
-//! fixtures and on Study I's surface, at a fiftieth of the time, with no C++
-//! in the build.
+//! fixtures and on a register event study's surface, at a fiftieth of the time,
+//! with no C++ in the build.
 
 use super::super::linear_algebra::diag_sqrt;
 use crate::sensitivity::EngineError;

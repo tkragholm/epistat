@@ -38,8 +38,9 @@ const LEAST_FAVORABLE_CV_MIN_DRAWS_PER_JOB: usize = 32;
 ///
 /// There is no process-wide memo. Every analysis slice carries its own
 /// covariance, so a key would only be reached again inside the slice that made
-/// it, and a memo that nothing evicts grows with every slice: on Study I's
-/// shape it answered about one call in ten and kept 15 MB per slice.
+/// it, and a memo that nothing evicts grows with every slice: on a register
+/// event study's shape it answered about one call in ten and kept 15 MB per
+/// slice.
 ///
 /// The 9.7% is real and is now paid. It is the cheaper side of the trade: the
 /// key was two boxed bit-vectors built and hashed on every call including the

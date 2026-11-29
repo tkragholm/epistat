@@ -1,12 +1,12 @@
-//! The calls Studies I and II make into this crate, hashed to the bit.
+//! The calls two downstream register studies make into this crate, pinned to
+//! their bits.
 //!
-//! Each case makes the calls of PHD's `crates/kernels` (`cpi.rs`, `spans.rs`,
-//! `relations.rs`, `person_time.rs`) and `crates/native` with the arguments
-//! they pass: Danish CPI adjustment factors to a price year, the merge of
-//! sorted spans with a grace period, connected components over relation keys,
-//! and the civil-date arithmetic and calendar-year overlaps of person time. A
-//! change that moves a hash moves a protected study, so a port of these calls
-//! to new paths must reproduce every hash.
+//! Each case makes the studies' calls with the arguments they pass: Danish CPI
+//! adjustment factors to a price year, the merge of sorted spans with a grace
+//! period, connected components over relation keys, and the civil-date
+//! arithmetic and calendar-year overlaps of person time. A change that moves a
+//! hash moves a protected study, so a port of these calls to new paths must
+//! reproduce every hash.
 //!
 //! The hashes were recorded on aarch64 macOS and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
@@ -48,7 +48,7 @@ impl Hash {
 fn cases() -> Vec<(&'static str, u64)> {
     let mut out = Vec::new();
 
-    // native::cpi::{annual_cpi_index, cpi_adjustment_factors}.
+    // The annual CPI index and the adjustment factors to a price year.
     let table =
         CpiTable::try_new(DENMARK_ANNUAL_CPI.iter().copied()).expect("the Danish table is valid");
     let mut h = Hash::new();
@@ -64,7 +64,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("cpi", h.finish()));
 
-    // kernels::spans::merge_sorted_spans: drug and residence spans per person,
+    // Merged sorted spans: drug and residence spans per person,
     // sorted by person, start and end, with grace periods of 0 and 30 days.
     let mut stream = SplitMix64::new(11);
     let (mut new_key, mut start, mut end) = (Vec::new(), Vec::new(), Vec::new());
@@ -94,7 +94,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("merge_sorted_spans", h.finish()));
 
-    // kernels::relations::connected_components: families from a child's
+    // Connected components: families from a child's
     // mother and father, either unknown.
     let mut stream = SplitMix64::new(12);
     let n = 3_000;
@@ -114,7 +114,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("connected_components", h.finish()));
 
-    // kernels::person_time and native::person_time::calendar_year_overlaps.
+    // Person-time civil dates and calendar-year overlaps.
     let mut h = Hash::new();
     for day in (-800_000_i64..800_000).step_by(37) {
         let (y, m, d) = civil_from_days(day);

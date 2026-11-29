@@ -209,8 +209,9 @@ mod tests {
 
     #[test]
     fn march_1_matches_the_documented_examples_of_the_python_function() {
-        // completed_years in dansk_register: 2019-02-28, 2019-03-01 and
-        // 2020-02-29 for a birth on 2000-02-29 give 18, 19 and 20.
+        // completed_years in a downstream Python package: 2019-02-28,
+        // 2019-03-01 and 2020-02-29 for a birth on 2000-02-29 give 18, 19 and
+        // 20.
         let birth = (2000, 2, 29);
         assert_eq!(age(MARCH1, birth, (2019, 2, 28)), Some(18));
         assert_eq!(age(MARCH1, birth, (2019, 3, 1)), Some(19));

@@ -1,8 +1,3 @@
-#![expect(
-    dead_code,
-    reason = "the fixtures carry fields that only some tests read"
-)]
-
 use crate::sensitivity::{
     HonestAssessment, HonestEventStudyInput, HonestJointPathConfig, HonestJointPathMethod,
     HonestOptimizationSurfaceAdaptiveConfig, HonestOptimizationSurfaceAdaptiveRunConfig,

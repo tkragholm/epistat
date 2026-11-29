@@ -219,15 +219,14 @@ pub struct AggteOptions {
     #[deprecated(
         since = "0.1.0",
         note = "use `inference: Inference::Bootstrap(..)` or `Inference::UniformBand(..)`; \
-                this field is removed in the next release"
+                removed in 0.2.0"
     )]
     pub bootstrap: Option<Bootstrap>,
     /// Pointwise intervals or a uniform band.
     #[doc(hidden)]
     #[deprecated(
         since = "0.1.0",
-        note = "use `inference: Inference::UniformBand(..)`; this field is removed in the \
-                next release"
+        note = "use `inference: Inference::UniformBand(..)`; removed in 0.2.0"
     )]
     pub band: Band,
     #[doc(hidden)]

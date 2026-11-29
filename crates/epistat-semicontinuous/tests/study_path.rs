@@ -1,7 +1,7 @@
-//! The cost models of Study II, hashed to the bit.
+//! The cost models a downstream register study runs, pinned to their bits.
 //!
-//! Each case makes the calls of PHD's `models::cost_model` and
-//! `models::bootstrap::driver` with the options they pass:
+//! Each case makes the study's calls, of its cost models and of its
+//! bootstrap, with the options they pass:
 //!
 //! - one-part gamma: `tweedie::fit` at power 2 with robust standard
 //!   errors and the relaxed strategy (fallback ridge 1e-3, three retries), on
@@ -26,8 +26,8 @@
 //!
 //! Replicate `r` reweights each family by the Dirichlet weight that
 //! `epistat_rng::dirichlet_weights` draws from `replicate_seed(seed, r)`. A
-//! change that moves a hash moves Study II, so a port of these calls to new
-//! names must reproduce every hash.
+//! change that moves a hash moves the study's results, so a port of these
+//! calls to new names must reproduce every hash.
 //!
 //! The hashes were recorded on aarch64 macOS and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
@@ -173,9 +173,9 @@ impl Hash {
     }
 }
 
-/// A Study II slice: per person-year, an exposure indicator, sex, two age
-/// bands and the index year, costs with about 35% zeros, families of one to
-/// four rows and match weights of a quarter to one.
+/// A slice of the study's data: per person-year, an exposure indicator, sex,
+/// two age bands and the index year, costs with about 35% zeros, families of
+/// one to four rows and match weights of a quarter to one.
 ///
 /// The design holds an intercept in column 0 before the five covariates, and
 /// the cluster of a row is its family's code.
@@ -280,8 +280,8 @@ fn relaxed() -> FitStrategy {
     }
 }
 
-/// The one-part gamma model on costs whose zeros are floored at 1, Study
-/// II's `positive-floor` policy, with its replicates; or the Tweedie
+/// The one-part gamma model on costs whose zeros are floored at 1, the
+/// study's `positive-floor` policy, with its replicates; or the Tweedie
 /// robustness model on the costs as they are.
 fn tweedie(out: &mut Vec<(&'static str, u64)>, slice: &Slice, gamma: bool) {
     let treated = counterfactual(&slice.x, 1.0);

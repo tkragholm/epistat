@@ -1,16 +1,15 @@
-//! The calls Studies I and II make into this crate, hashed to the bit.
+//! The calls two downstream register studies make into this crate, pinned to
+//! their bits.
 //!
-//! Study II's bootstrap intervals are `kernels::interval::{percentile_ci,
-//! trimmed_percentile_ci, bias_corrected_ci}` in PHD: type 7 percentiles at
-//! `alpha = 0.05`, the trimmed interval at the cost models' default trim of
-//! 0.025, and the bias-corrected interval. Study I's simultaneous window bands
-//! are `kernels::did::curve::simultaneous_bands`: `multiplier_bands` on
-//! cluster-level influence rows, no clusters, `Level::alpha(1 - 0.95)`,
-//! 1,000 replicates and seed 17,431. Study II passes its `alpha` as
-//! `Level::alpha(alpha)`. A change that moves a hash moves a protected
-//! study, except where a decision says otherwise (decision 104 moves Study I's
-//! bands at the next bump in PHD), so a port of these calls to new signatures
-//! must reproduce every hash.
+//! The cost study's bootstrap intervals are type 7 percentiles at
+//! `alpha = 0.05`, the trimmed interval at its cost models' default trim of
+//! 0.025, and the bias-corrected interval; it passes its `alpha` as
+//! `Level::alpha(alpha)`. The event study's simultaneous window bands are
+//! `multiplier_bands` on cluster-level influence rows, no clusters,
+//! `Level::alpha(1 - 0.95)`, 1,000 replicates and seed 17,431. A change that
+//! moves a hash moves a study's results, except for the event study's bands,
+//! recorded as moving when it next updates its dependency, so a port of these
+//! calls to new signatures must reproduce every hash.
 //!
 //! The hashes were recorded on aarch64 macOS and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
@@ -53,11 +52,11 @@ impl Hash {
 
 const ALPHA: f64 = 0.05;
 const TRIM: f64 = 0.025;
-/// `1.0 - confidence_level` as Study I computes it, which is not 0.05.
+/// `1.0 - confidence_level` as the event study computes it, which is not 0.05.
 const BAND_ALPHA: f64 = 1.0 - 0.95;
 
-/// Bootstrap replicates of a marginal cost difference: a skewed bulk, a few
-/// far draws, and the sizes Study II runs (1,000) and refuses below (100).
+/// Bootstrap replicates of a marginal cost difference: a skewed bulk, a few far
+/// draws, and the sizes the cost study runs (1,000) and refuses below (100).
 fn replicates(n: usize, seed: u64) -> Vec<f64> {
     let mut stream = SplitMix64::new(seed);
     (0..n)

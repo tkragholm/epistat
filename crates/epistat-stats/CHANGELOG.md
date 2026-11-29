@@ -2,12 +2,14 @@
 
 ## [0.3.0] - unreleased
 
-The distribution functions move into a `dist` module, the epidemiological methods move to the new crate `epistat-epi`, and the crate has one error type. Every path of 0.2 still compiles and is deprecated.
+The distribution functions move into a `dist` module, the epidemiological methods move to the new crate `epistat-epi`, and the crate has one error type. Every path of 0.2 is still there and deprecated.
 
 ### Breaking changes
 
-- `cluster::KMeansError` is replaced by `epistat_stats::Error`, a non-exhaustive enum with the variants `Input` (wrapping `epistat_core::InputError`) and `EmptyCluster`. `kmeans` returns `Result<KMeans, Error>`. The old variants `Empty`, `Shape`, `NotFinite`, `Centres` and `NoIterations` are now `Error::Input`. Match on `Error` or read `code()` through `epistat_core::Classify`.
-- `likelihood::InformationCriteria` is `#[non_exhaustive]`. Read its fields and do not build it with a struct literal.
+- `cluster::KMeansError` is replaced by `epistat_stats::Error`, a non-exhaustive enum with the variants `Input` (wrapping `epistat_core::InputError`) and `EmptyCluster`. `kmeans` returns `Result<KMeans, Error>`. The old variants `Empty`, `Shape`, `NotFinite`, `Centres` and `NoIterations` are now `Error::Input`. It is not `Eq`. Match on `Error` or read `code()` through `epistat_core::Classify`.
+- `likelihood::InformationCriteria` and `cluster::KMeans` are `#[non_exhaustive]`. Read their fields and do not build them with a struct literal.
+- `cluster::KMeansAlgorithm` and `dist::poisson::Method`, which the deprecated `poisson::Method` names, are `#[non_exhaustive]`, so a `match` on them needs a wildcard arm.
+- The deprecated `standardisation::stratum_counts` and `standardisation_weights` have no `places` argument: drop the last argument. They sum the weights correctly rounded, as `epistat-epi` does, where 0.2.5 rounded each weight to `places` decimals before a fixed-point sum. Integer weights give the same counts.
 - The minimum supported Rust version is 1.89, up from 1.85.
 - The crate depends on `epistat-core` and `epistat-rng`.
 
@@ -64,6 +66,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `dist::beta::regularised`, `cdf` and `quantile`, `dist::t`, `dist::f` and `dist::binomial` tails and quantiles (and the deprecated `student::regularised_beta`, `t_cdf_sf` and `t_quantile`): in the last bits, typically 1e-15 to 5e-15 relative, at most 1.4e-14 on a derived quantile, because the incomplete beta function is evaluated by a new continued fraction and prefactor. For a shape of 1000 or more the change is larger, as described under Fixed.
 - `mcmc::autocorrelation`, `mcmc::effective_sample_size` and `mcmc::split_rhat`: in the last bits, because the sums run over eight fixed lanes. Chains shorter than 8 draws are unchanged.
 - `quantile::weighted_type1`: the total weight is summed over eight lanes, so it can differ in the last bit. The selected observation changes only if the target falls within that rounding of a cumulative weight.
+- The deprecated `standardisation::stratum_counts` and `standardisation_weights`: the counts and weights no longer carry 0.2.5's rounding of each weight to `places` decimals, so weights with more decimals than that give other values. Integer weights give the same bits.
 - Balance statistics that sum weights or gaps (`balance::eqq_distance`, `ecdf_distance`, `eqq_distance_weighted`, `cramers_v_weighted`) and `signed_rank::normal_upper_tail`: in the last bits, for the same reason.
 
 ## [0.2.5] - 2026-11-22

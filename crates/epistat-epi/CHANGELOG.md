@@ -30,6 +30,7 @@ Compared with the same items in `epistat-stats` 0.2.5:
 - The errors `EValueError`, `SensitivityError` and `SignedRankError` are replaced by `Error`.
 - Intervals take an `epistat_core::Level` and results are `epistat_core::Estimate` values, with `None` for an undefined number.
 - Result structs of `rosenbaum`, `decomposition` and `evalue` are `#[non_exhaustive]`.
+- `standardisation::stratum_counts` and `standardisation_weights` have no `places` argument and sum the weights correctly rounded, where 0.2.5 rounded each weight to `places` decimals first. Integer weights give the same counts.
 
 ### Results
 

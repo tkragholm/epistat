@@ -362,7 +362,7 @@ impl RelativeMagnitudeConfidenceSetConfig {
     }
 }
 
-/// Study-facing assessment of whether a target functional remains
+/// An assessment of whether a target functional remains
 /// distinguishable from a null value under a given sensitivity restriction.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HonestAssessment {

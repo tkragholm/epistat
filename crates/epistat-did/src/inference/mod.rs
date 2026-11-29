@@ -84,7 +84,7 @@ pub(crate) fn z_score_for_confidence(confidence_level: f64) -> f64 {
 #[must_use]
 #[expect(
     deprecated,
-    reason = "Study I's standard errors stay on the 0.3 influence functions"
+    reason = "these standard errors keep the bits of the 0.3 influence functions"
 )]
 pub(crate) fn standard_error_from_influence(influence_function: &[f64]) -> f64 {
     epistat_inference::influence::standard_error(influence_function).unwrap_or(f64::NAN)

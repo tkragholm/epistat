@@ -52,10 +52,10 @@ use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 /// Every case is in the result: the case of a matched set, or in
 /// [`Matched::unmatched`] with a reason.
 ///
-/// Study I's design on a small cohort: same sex and municipality, birth
-/// within 30 days, both parents' birth years within 1, alive and resident,
-/// not yet diagnosed, 4 controls with 3 and 2 accepted, then a second pass on
-/// region for the cases the first pass left, without drawing a control
+/// A register study's design on a small cohort: same sex and municipality,
+/// birth within 30 days, both parents' birth years within 1, alive and
+/// resident, not yet diagnosed, 4 controls with 3 and 2 accepted, then a second
+/// pass on region for the cases the first pass left, without drawing a control
 /// twice.
 ///
 /// ```
@@ -401,7 +401,7 @@ impl Ratio {
         Ok(Self::Tiers(vec![nonzero(n)?]))
     }
 
-    /// The first of `tiers` a case can fill, as Study I's 4, then 3, then 2.
+    /// The first of `tiers` a case can fill, for example 4, then 3, then 2.
     ///
     /// The tiers are an array written in the code or a list read at run
     /// time, such as a configuration's ratio and its fallbacks.
@@ -537,9 +537,9 @@ pub enum PassSeeds {
     /// as the workspace derives the seed of a replicate.
     #[default]
     Replicate,
-    /// Pass `k` draws from `seed + k` (wrapping), as Studies I and II drew
-    /// before `replicate_seed`. Use it to reproduce the matched sets of
-    /// their submitted papers.
+    /// Pass `k` draws from `seed + k` (wrapping), the seed rule of releases
+    /// before 0.3, kept so that analyses drawn with it reproduce their
+    /// matched sets.
     Legacy,
 }
 

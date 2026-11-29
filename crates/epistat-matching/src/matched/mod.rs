@@ -411,11 +411,11 @@ impl Membership {
 /// [`unmatched`](Self::unmatched). The result holds no labels; the tables
 /// take the caller's id column when written ([`UnitTable::write_csv`]).
 ///
-/// The weights are those of the effect in the focal units, as `matchit()`
-/// gives them for the ATT: a focal unit weighs 1 and a control the sum over
-/// its sets of 1/m, with m the controls of the set. [`UnitTable`] has them
-/// raw, as Studies I and II use them, and rescaled to a mean of 1 in each
-/// role, as `match_data()`.
+/// The weights are those of the effect in the focal units, as `matchit()` gives
+/// them for the ATT: a focal unit weighs 1 and a control the sum over its sets
+/// of 1/m, with m the controls of the set. [`UnitTable`] has them raw, as a
+/// weighted analysis of the matched sets reads them, and rescaled to a mean of
+/// 1 in each role, as `match_data()`.
 ///
 /// ```
 /// use epistat_matching::risk_set::{self, Options, Ratio};

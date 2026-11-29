@@ -451,9 +451,10 @@ fn aggte_calendar_matches_r() {
     check_path("calendar", &got, &want.calendar);
 }
 
-/// The one that matters most for Study 1: a dynamic path on a fixed cohort
-/// composition. With `balance_e = 1` on mpdta, cohort 2007 is dropped (it is
-/// observed for 0 post periods, not 1) and the path is cut at event time 1.
+/// The one that matters most for a register event study: a dynamic path on a
+/// fixed cohort composition. With `balance_e = 1` on mpdta, cohort 2007 is
+/// dropped (it is observed for 0 post periods, not 1) and the path is cut at
+/// event time 1.
 #[test]
 fn aggte_dynamic_balanced_matches_r() {
     let (out, want) = universal_run();
@@ -609,9 +610,10 @@ struct ClusteredRef {
 
 /// Clustered bands against `did` with `clustervars`.
 ///
-/// This is the shape Study 1 has: two parents of one child are two units sharing
-/// every household shock, so the family is the cluster and the unit is not.
-/// mpdta stands in for it with counties clustered into states.
+/// This is the shape of a register event study of parents: two parents of one
+/// child are two units sharing every household shock, so the family is the
+/// cluster and the unit is not. mpdta stands in for it with counties clustered
+/// into states.
 #[test]
 fn clustered_mboot_bands_agree_with_did() {
     let fixture: ClusteredRef = load_json("tests/data/cs_panel_mboot_clustered_ref.json");

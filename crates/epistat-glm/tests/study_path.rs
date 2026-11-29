@@ -1,11 +1,11 @@
-//! The call Study II makes into this crate, hashed to the bit.
+//! The call a downstream register study makes into this crate, pinned to its
+//! bits.
 //!
-//! Study II's one-part gamma model reports the modified Park test of its fit
-//! through `models::cost_model::park::modified_park_test` in PHD: the fitted
-//! means `exp(x' beta)` of a gamma cost model, the outcome and the analysis
-//! weights or none, into `park::modified_park_test`. A change that moves a
-//! hash moves a protected study, so a port of the call to new signatures must
-//! reproduce every hash.
+//! The study's one-part gamma cost model reports the modified Park test of its
+//! fit: the fitted means `exp(x' beta)` of a gamma cost model, the outcome and
+//! the analysis weights or none, into `park::modified_park_test`. A change that
+//! moves a hash moves a protected study, so a port of the call to new
+//! signatures must reproduce every hash.
 //!
 //! The hashes were recorded on aarch64 macOS and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
@@ -40,7 +40,7 @@ impl Hash {
 
 /// Positive costs with a variance about proportional to the squared mean, the
 /// fitted means of a log-linear model on three covariates, and weights of a
-/// quarter to one, as Study II's match weights are.
+/// quarter to one, as the study's match weights are.
 fn slice(n: usize, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let mut stream = SplitMix64::new(seed);
     let beta = [7.9, 0.35, -0.2, 0.15];

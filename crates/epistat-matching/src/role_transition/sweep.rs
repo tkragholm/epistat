@@ -1218,9 +1218,9 @@ mod tests {
         assert!(checked > 900, "{checked} runs with pairs");
     }
 
-    /// A policy of the caller's in the shape of Study II's: a control is at
-    /// risk under the default rule, until a date of its own when it has one,
-    /// and never when it is banned. With `declare` it gives its spans.
+    /// A policy of the caller's in the shape of a register study's: a control
+    /// is at risk under the default rule, until a date of its own when it has
+    /// one, and never when it is banned. With `declare` it gives its spans.
     struct Spanned<'a> {
         until: &'a HashMap<String, NaiveDate>,
         banned: &'a HashSet<String>,
@@ -1249,7 +1249,7 @@ mod tests {
         }
     }
 
-    /// The inputs of a job of Study II's shape on `cohort`: an end of
+    /// The inputs of a job of a register study's shape on `cohort`: an end of
     /// eligibility for some records, banned records, periods of residence
     /// with gaps for some, none for others and an empty list for a few, and a
     /// numeric field that some records lack.
@@ -1310,10 +1310,10 @@ mod tests {
         shape
     }
 
-    /// The jobs of Study II's shape, by how they are given: `0` the policy
+    /// The jobs of that shape, by how they are given: `0` the policy
     /// with its spans and residence as periods, which take the sweep; `1` the
     /// same policy without spans and residence as a check, which scan as
-    /// Study II's job does.
+    /// the study's own job does.
     fn shaped(
         people: &[Member],
         shape: &Shape,
@@ -1350,7 +1350,7 @@ mod tests {
             declare: given == 0,
         };
         match (given, order) {
-            // Alive, residence, caliper: Study II's order.
+            // Alive, residence, caliper: the study's order.
             (0, 0 | 1) => base
                 .with_alive_check()
                 .with_resident_spells(spells)
@@ -1383,9 +1383,9 @@ mod tests {
         }
     }
 
-    /// A job of Study II's shape, given with spans and periods, takes the
+    /// A job of that shape, given with spans and periods, takes the
     /// sweep and gives every pair and diagnostic of the same job given as
-    /// Study II gives it, which scans; with the caliper before or after the
+    /// the study gives it, which scans; with the caliper before or after the
     /// status constraints, with and without replacement, and windows that are
     /// listed and counted.
     #[test]

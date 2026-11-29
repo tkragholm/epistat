@@ -1,9 +1,9 @@
-//! The calls Studies I and II make into this crate, hashed to the bit.
+//! The calls two downstream register studies make into this crate, pinned to
+//! their bits.
 //!
-//! Each case makes the calls of PHD's `crates/kernels` (`interval.rs`,
-//! `stats.rs`, `numeric.rs`, `equity.rs`) and `crates/native` with the
-//! arguments they pass: the compatibility approximations of the normal
-//! distribution with the kernels' clamping, the accurate normal quantile, the
+//! Each case makes the studies' calls with the arguments they pass: the
+//! compatibility approximations of the normal distribution with the studies'
+//! clamping, the accurate normal quantile, the
 //! chi-square tail, the rounded-rank quantile, weighted moments, direct
 //! standardisation, the Kitagawa decomposition and the two exact sums. A change
 //! that moves a hash moves a protected study, so a port of these calls to new
@@ -13,8 +13,8 @@
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test study_path -- --nocapture`.
-// The 0.2 paths of decomposition and standardisation are what PHD compiles
-// against at the bump; epistat-epi hashes the same calls at their new paths.
+// The 0.2 paths of decomposition and standardisation are what the studies
+// compile against; epistat-epi hashes the same calls at their new paths.
 #![expect(deprecated, reason = "the hashes cover the deprecated 0.2 paths too")]
 
 use epistat_stats::dist::{chi_square, normal};
@@ -44,7 +44,7 @@ impl Hash {
     }
 }
 
-/// Probabilities across the range, the extremes the kernels clamp to and a
+/// Probabilities across the range, the extremes the studies clamp to and a
 /// dense grid inside.
 fn probabilities() -> Vec<f64> {
     let mut p = vec![0.0, f64::MIN_POSITIVE, 1e-300, 1e-12, 1e-6, 0.025, 0.5];
@@ -54,7 +54,7 @@ fn probabilities() -> Vec<f64> {
 }
 
 /// Positive costs with about a third zeros, weights, strata and an exposure,
-/// shaped like a Study II slice.
+/// shaped like a slice of the cost study's data.
 struct Slice {
     cost: Vec<f64>,
     weight: Vec<f64>,
@@ -96,7 +96,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     let mut out = Vec::new();
     let p = probabilities();
 
-    // kernels::interval::{normal_cdf, erf, inverse_normal_cdf}.
+    // The normal distribution function, erf and the inverse normal.
     let mut h = Hash::new();
     for i in -4_000..=4_000 {
         let x = f64::from(i) / 500.0;
@@ -110,7 +110,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("normal_compat", h.finish()));
 
-    // kernels::stats::{normal_quantile, chi_square_sf}.
+    // The normal quantile and the chi-square tail.
     let mut h = Hash::new();
     for &p in &p {
         h.f(normal::quantile(p));
@@ -122,7 +122,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("normal_quantile_chi_square_sf", h.finish()));
 
-    // kernels::interval::quantile_sorted.
+    // The quantile of a sorted sample.
     let data = slice();
     let mut sorted = data.cost.clone();
     sorted.sort_by(f64::total_cmp);
@@ -132,7 +132,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("rounded_rank", h.finish()));
 
-    // kernels::stats::{weighted_mean, weighted_variance}.
+    // The weighted mean and variance.
     let mut h = Hash::new();
     for weights in [None, Some(data.weight.as_slice())] {
         h.o(weighted::mean(&data.cost, weights));
@@ -146,7 +146,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     h.f(f64::from(weighted::WEIGHTED_DECIMAL_PLACES));
     out.push(("weighted_moments", h.finish()));
 
-    // kernels::stats::standardisation_columns, unit and bootstrap weights.
+    // Standardisation columns, with unit and bootstrap weights.
     let mut h = Hash::new();
     let ones = vec![1.0; data.cost.len()];
     for weights in [ones.as_slice(), data.weight.as_slice()] {
@@ -170,7 +170,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("standardisation", h.finish()));
 
-    // kernels::equity: Kitagawa parts of the excess-cost gap.
+    // Kitagawa parts of the excess-cost gap.
     let mut h = Hash::new();
     let mut stream = SplitMix64::new(7);
     for _ in 0..200 {
@@ -189,7 +189,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("kitagawa_parts", h.finish()));
 
-    // kernels::numeric::{compensated_sum, exact_float_sum}.
+    // The compensated and the exact float sums.
     let mut h = Hash::new();
     for chunk in data.cost.chunks(97) {
         h.f(sum::compensated(chunk.iter().copied()));

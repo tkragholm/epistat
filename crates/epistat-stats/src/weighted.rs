@@ -726,7 +726,7 @@ mod tests {
     }
 
     /// The values are what `weighted_mean` and `weighted_variance` of the
-    /// `dansk_register` Python package return (polars 1.41.2) for
+    /// a downstream Python package return (polars 1.41.2) for
     /// `x_i = ((7919 i + 13) mod 10007) / 97` and
     /// `w_i = 0.25 + ((104729 i) mod 1009) / 403`, as the bits of the weighted
     /// mean, the unweighted mean, the weighted variance and the unweighted

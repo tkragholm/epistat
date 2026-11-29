@@ -1,10 +1,10 @@
-# Results are identical across thread counts and runs (decisions 104, 111
-# and 121). Rayon's reductions split the work by the size of the pool and
-# combine the parts in the order the threads finish, so a floating-point
-# reduction through them depends on the thread count. A sum over parallel work
-# goes through fixed blocks added in block order, or a collect followed by a
-# sequential sum. An order-independent reduction, such as an integer count,
-# takes `#[expect(clippy::disallowed_methods, reason = "..")]`.
+# Results are identical across thread counts and runs. Rayon's reductions split
+# the work by the size of the pool and combine the parts in the order the
+# threads finish, so a floating-point reduction through them depends on the
+# thread count. A sum over parallel work goes through fixed blocks added in
+# block order, or a collect followed by a sequential sum. An order-independent
+# reduction, such as an integer count, takes
+# `#[expect(clippy::disallowed_methods, reason = "..")]`.
 #
 # Iteration over a hash map or set follows the hasher's seed, which is random
 # per process, and is warned by `clippy::iter_over_hash_type` in Cargo.toml.
