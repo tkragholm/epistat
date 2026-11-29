@@ -195,9 +195,8 @@ fn quantile7(sorted: &[f64], p: f64) -> f64 {
 
 fn sample_variance(values: &[f64]) -> f64 {
     let n = values.len() as f64;
-    let mean = values.iter().sum::<f64>() / n;
-    let squares: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum();
-    squares / (n - 1.0)
+    let mean = epistat_stats::sum::lanes::sum(values) / n;
+    epistat_stats::sum::lanes::centred_squares(values, mean) / (n - 1.0)
 }
 
 /// The number of bins a rule gives for these values.
