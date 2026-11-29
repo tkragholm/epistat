@@ -182,7 +182,7 @@ use epistat_linalg::{
 use epistat_optim::bfgs::Bfgs;
 
 use super::{BalanceWeights, Nuisance, compensated, resolve_weights, summarise};
-use epistat_core::Estimand;
+use epistat_core::{CaseWeights, Estimand};
 use epistat_stats::logistic::expit;
 
 use epistat_core::check;
@@ -219,7 +219,7 @@ pub struct CbpsInput<'a> {
     /// The design of the propensity score model, with the intercept as a column.
     pub design: MatRef<'a, f64>,
     /// Sample weights, 1 for each person when `None`.
-    pub sample_weight: Option<&'a [f64]>,
+    pub sample_weight: Option<CaseWeights<'a>>,
 }
 
 /// What [`cbps`] does besides the data.
@@ -241,11 +241,14 @@ pub struct CbpsOptions {
     pub tolerance: f64,
     /// The most iterations of each solver. The default is 200.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for CbpsOptions {
     fn default() -> Self {
         Self {
+            _extensible: epistat_core::Extensible::NEW,
             estimand: Estimand::Ate,
             identification: Identification::Over,
             two_step: true,

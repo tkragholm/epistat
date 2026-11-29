@@ -46,6 +46,7 @@
     reason = "the cluster labels written by R are small whole numbers"
 )]
 
+use epistat_causal::CaseWeights;
 use epistat_causal::Estimand;
 use epistat_causal::balance::OutcomeOptions;
 use epistat_causal::balance::{
@@ -236,6 +237,7 @@ fn opts(name: &str) -> EntropyOptions {
         estimand: target(name),
         tolerance: 1e-12,
         max_iterations: 100,
+        ..Default::default()
     }
 }
 
@@ -288,7 +290,7 @@ fn entropy_balancing_matches_weightit_and_the_own_solver() {
             &EntropyInput {
                 treatment: &t,
                 covariates: cols.as_ref(),
-                sample_weight: case.use_s.then_some(&d.s[..]),
+                sample_weight: case.use_s.then(|| CaseWeights::new(&d.s).expect("weights")),
                 base_weight: case.use_q.then_some(&d.q[..]),
             },
             &opts(&case.estimand),
@@ -489,7 +491,7 @@ fn the_stacked_variance_of_entropy_balancing_is_the_infinitesimal_jackknife() {
                 &EntropyInput {
                     treatment: &t,
                     covariates: d.raw().as_ref(),
-                    sample_weight: Some(&d.s),
+                    sample_weight: Some(CaseWeights::new(&d.s).expect("weights")),
                     base_weight: Some(&d.q),
                 },
                 &opts(&ij.estimand),
@@ -542,6 +544,7 @@ fn cbps_opts(case_att: &str, ident: &str, twostep: bool, std: bool) -> CbpsOptio
         standardise: std,
         tolerance: 1e-12,
         max_iterations: 500,
+        ..Default::default()
     }
 }
 
@@ -557,7 +560,7 @@ fn cbps_matches_the_package_and_the_own_solver() {
             &CbpsInput {
                 treatment: &t,
                 design: x.as_ref(),
-                sample_weight: case.use_s.then_some(&d.s[..]),
+                sample_weight: case.use_s.then(|| CaseWeights::new(&d.s).expect("weights")),
             },
             &cbps_opts(&case.att, &case.ident, case.twostep, case.std),
         )
@@ -661,7 +664,7 @@ fn the_stacked_variance_of_cbps_is_the_infinitesimal_jackknife() {
             &CbpsInput {
                 treatment: &t,
                 design: x.as_ref(),
-                sample_weight: Some(&d.s),
+                sample_weight: Some(CaseWeights::new(&d.s).expect("weights")),
             },
             &cbps_opts(
                 &ij.estimand,
@@ -730,7 +733,7 @@ fn the_stacked_variance_of_the_continuously_updated_cbps_is_the_infinitesimal_ja
             &CbpsInput {
                 treatment: &t,
                 design: x.as_ref(),
-                sample_weight: Some(&d.s),
+                sample_weight: Some(CaseWeights::new(&d.s).expect("weights")),
             },
             &cbps_opts(&ij.estimand, "over", false, ij.std.unwrap()),
         )
