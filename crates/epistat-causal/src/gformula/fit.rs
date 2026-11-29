@@ -1,6 +1,7 @@
 //! The covariate, competing-event and outcome models, fitted to the observed
 //! rows with each person's prior weight.
 
+use epistat_core::CaseWeights;
 use epistat_glm::{Family, Glm, Link, Multinom, MultinomData};
 use epistat_linalg::Mat;
 
@@ -320,8 +321,9 @@ fn fit_multinomial(
         return Err(Error::NoRows { model: what });
     }
     let x = Mat::from_fn(n, q, |i, j| design[i * q + j]);
+    let weights = CaseWeights::new(&w).map_err(|e| Error::fit(what, e.into()))?;
     let data = MultinomData::builder(x.as_ref(), &y, levels)
-        .weights(&w)
+        .case_weights(weights)
         .build()
         .map_err(|e| Error::fit(what, e))?;
     let fit = Multinom::default()

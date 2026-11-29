@@ -1,12 +1,12 @@
 //! `Glm::fit_rows` and `RowsFit::robust_covariance` on rows formed block by
-//! block give the bits of `Glm::fit` and `robust_covariance` on the same rows
+//! block give the bits of `Glm::fit` and `Fit::sandwich` on the same rows
 //! held as a matrix: the coefficients, the deviance, the iterations, the
 //! dispersion, the model covariance and every sandwich, for several families,
 //! for designs of one block and of several, with an aliased column, with prior
 //! weights of 0, and with clusters that are and are not contiguous.
 
 use epistat_core::{Covariance, InputError};
-use epistat_glm::robust::{SandwichType, robust_covariance};
+use epistat_glm::robust::SandwichType;
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Error, Family, Glm, Link};
 use epistat_inference::Clusters;
@@ -111,9 +111,8 @@ fn flatten_covariance(v: &Covariance) -> Vec<u64> {
 }
 
 fn same(model: Glm, held: &Held) {
-    let fit = model
-        .fit5(held.x.as_ref(), &held.y, Some(&held.w), None, None)
-        .unwrap();
+    let data = glm_data(held.x.as_ref(), &held.y, Some(&held.w), None, None).unwrap();
+    let fit = model.fit(&data).unwrap();
     let rows = model.fit_rows(held).unwrap();
     assert_eq!(flatten(&rows.coefficients), flatten(&fit.coefficients));
     assert_eq!(rows.deviance.to_bits(), fit.deviance.to_bits());
@@ -149,14 +148,7 @@ fn same(model: Glm, held: &Held) {
         (true, SandwichType::Unadjusted),
         (true, SandwichType::Hc1),
     ] {
-        let expected = robust_covariance(
-            &model,
-            &fit,
-            held.x.as_ref(),
-            &held.y,
-            clustered.then_some(&clusters),
-            kind,
-        );
+        let expected = fit.sandwich(&data, clustered.then_some(&clusters), kind);
         let got = rows.robust_covariance(held, clustered, kind);
         match (got, expected) {
             (Ok(g), Ok(e)) => assert_eq!(

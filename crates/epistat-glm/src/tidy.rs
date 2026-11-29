@@ -107,7 +107,10 @@ impl Fit {
     ///
     /// [`Error::Input`] when `data` or `clusters` do not have the fit's rows
     /// and columns, [`Error::OtherData`] when `data` are not the data of the
-    /// fit, and the errors of [`robust_covariance`](crate::robust_covariance).
+    /// fit, [`Error::Undefined`] when the fit has no positive dispersion,
+    /// [`Error::Unsupported`] for `Hc3` with clusters, and
+    /// [`Error::Inference`] when a cluster sum or the sandwich cannot be
+    /// formed.
     pub fn sandwich(
         &self,
         data: &GlmData<'_>,
@@ -572,7 +575,7 @@ mod tests {
         ];
         for (family, y, [ll, aic, bic]) in cases {
             let data = GlmData::builder(x.as_ref(), &y)
-                .weights(&W)
+                .case_weights(epistat_core::CaseWeights::new(&W).unwrap())
                 .build()
                 .unwrap();
             let fit = Glm::new(family, family.canonical_link())
@@ -614,11 +617,12 @@ mod tests {
     }
 
     #[test]
+    #[expect(deprecated, reason = "the free function stays until its removal")]
     fn the_sandwich_is_that_of_the_free_function() {
         let x = from_columns(&[&X], true).unwrap();
         let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
         let data = GlmData::builder(x.as_ref(), &y)
-            .weights(&W)
+            .case_weights(epistat_core::CaseWeights::new(&W).unwrap())
             .build()
             .unwrap();
         let model = Glm::new(Family::Binomial, Link::Logit);
@@ -685,7 +689,7 @@ mod tests {
             .build()
             .unwrap();
         let prior = GlmData::builder(x.as_ref(), &y)
-            .weights(&W)
+            .case_weights(epistat_core::CaseWeights::new(&W).unwrap())
             .build()
             .unwrap();
         let model = Glm::new(Family::Binomial, Link::Logit);

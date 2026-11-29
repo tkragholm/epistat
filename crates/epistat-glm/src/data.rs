@@ -63,6 +63,14 @@ struct Common<'a> {
 }
 
 impl Common<'_> {
+    /// The weights are prior weights, or [`Error::Unsupported`] naming `what`.
+    fn prior_only(&self, what: &'static str) -> Result<(), Error> {
+        match self.kind {
+            WeightKind::Prior => Ok(()),
+            _ => Err(Error::Unsupported { what }),
+        }
+    }
+
     fn check(self) -> Result<Self, Error> {
         let n = self.x.nrows();
         check::non_empty("x", n)?;
@@ -227,6 +235,11 @@ impl<'a> GlmDataBuilder<'a> {
     /// Prior weights, as R's `weights`: 1 when not given, and a row of weight
     /// 0 does not enter the fit. Frequency and sampling weights are given
     /// with [`case_weights`](Self::case_weights).
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use case_weights(CaseWeights::new(w)?), which checks the weights where they are built; removed in 0.4.0"
+    )]
     pub const fn weights(mut self, weights: &'a [f64]) -> Self {
         self.data.common.weights = Some(weights);
         self.data.common.kind = WeightKind::Prior;
@@ -236,7 +249,8 @@ impl<'a> GlmDataBuilder<'a> {
     /// Weights of a kind, checked where they were built. [`Glm::fit`]
     /// treats them as the table of [`epistat_core::weights`] says:
     ///
-    /// - prior weights as [`weights`](Self::weights) does;
+    /// - prior weights, from [`CaseWeights::new`], as R's `weights`: a row of
+    ///   weight 0 does not enter the fit;
     /// - frequency weights as rows that occur `w` times, so the residual
     ///   degrees of freedom are `sum(w) - rank` and the dispersion, the
     ///   standard errors and the likelihood are those of the expanded rows;
@@ -399,8 +413,22 @@ impl<'a> GeeDataBuilder<'a> {
     }
 
     /// Prior weights, which scale the variance of a row by `1 / w`.
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use case_weights(CaseWeights::new(w)?); removed in 0.4.0"
+    )]
     pub const fn weights(mut self, weights: &'a [f64]) -> Self {
         self.data.common.weights = Some(weights);
+        self
+    }
+
+    /// Prior weights, from [`CaseWeights::new`], which scale the variance of a
+    /// row by `1 / w`. A GEE takes no other kind: `build` refuses frequency
+    /// and sampling weights.
+    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+        self.data.common.weights = Some(weights.as_slice());
+        self.data.common.kind = weights.kind();
         self
     }
 
@@ -422,10 +450,13 @@ impl<'a> GeeDataBuilder<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`](crate::Error::Input) for a check that fails.
+    /// [`Error::Input`](crate::Error::Input) for a check that fails, and
+    /// [`Error::Unsupported`](crate::Error::Unsupported) for weights that are
+    /// not prior weights.
     pub fn build(self) -> Result<GeeData<'a>, Error> {
         let data = self.data;
         let common = data.common.check()?;
+        common.prior_only("frequency or sampling weights for a GEE")?;
         let n = common.x.nrows();
         length("y", n, data.y.len())?;
         finite("y", data.y)?;
@@ -528,8 +559,22 @@ impl<'a> OrdinalDataBuilder<'a> {
     }
 
     /// Case weights.
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use case_weights(CaseWeights::new(w)?); removed in 0.4.0"
+    )]
     pub const fn weights(mut self, weights: &'a [f64]) -> Self {
         self.data.common.weights = Some(weights);
+        self
+    }
+
+    /// Prior weights, from [`CaseWeights::new`]: a row of weight 0 does not
+    /// enter. An ordinal model takes no other kind: `build` refuses frequency
+    /// and sampling weights.
+    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+        self.data.common.weights = Some(weights.as_slice());
+        self.data.common.kind = weights.kind();
         self
     }
 
@@ -558,10 +603,13 @@ impl<'a> OrdinalDataBuilder<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`](crate::Error::Input) for a check that fails.
+    /// [`Error::Input`](crate::Error::Input) for a check that fails, and
+    /// [`Error::Unsupported`](crate::Error::Unsupported) for weights that are
+    /// not prior weights.
     pub fn build(self) -> Result<OrdinalData<'a>, Error> {
         let data = self.data;
         let common = data.common.check()?;
+        common.prior_only("frequency or sampling weights for an ordinal model")?;
         let n = common.x.nrows();
         length("y", n, data.y.len())?;
         if let Some(nominal) = data.nominal {
@@ -659,8 +707,22 @@ impl<'a> MultinomData<'a> {
 
 impl<'a> MultinomDataBuilder<'a> {
     /// Case weights: a row of weight 0 does not enter.
+    #[doc(hidden)]
+    #[deprecated(
+        since = "0.3.0",
+        note = "use case_weights(CaseWeights::new(w)?); removed in 0.4.0"
+    )]
     pub const fn weights(mut self, weights: &'a [f64]) -> Self {
         self.data.common.weights = Some(weights);
+        self
+    }
+
+    /// Prior weights, from [`CaseWeights::new`]: a row of weight 0 does not
+    /// enter. A multinomial logit takes no other kind: `build` refuses
+    /// frequency and sampling weights.
+    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+        self.data.common.weights = Some(weights.as_slice());
+        self.data.common.kind = weights.kind();
         self
     }
 
@@ -677,12 +739,15 @@ impl<'a> MultinomDataBuilder<'a> {
     /// # Errors
     ///
     /// [`Error::Input`](crate::Error::Input) for a check that fails,
+    /// [`Error::Unsupported`](crate::Error::Unsupported) for weights that are
+    /// not prior weights,
     /// [`Error::Invalid`](crate::Error::Invalid) for fewer than two classes
     /// and [`Error::Response`](crate::Error::Response) for a label that is
     /// not below their number.
     pub fn build(self) -> Result<MultinomData<'a>, Error> {
         let data = self.data;
         let common = data.common.check()?;
+        common.prior_only("frequency or sampling weights for a multinomial logit")?;
         let n = common.x.nrows();
         length("y", n, data.y.len())?;
         if data.classes < 2 {

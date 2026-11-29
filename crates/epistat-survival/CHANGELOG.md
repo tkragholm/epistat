@@ -53,7 +53,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - Large Cox strata (2^14 rows or more) are swept in parallel blocks of event times, and rows are prepared in parallel. Results are the same on 1, 3 and 8 threads.
 - The covariance of a pooled weighted Cox fit with truncated weights includes the derivative of the truncation limits.
 - The logistic nuisance models (pooled censoring and treatment weights, AIPW propensity, trial and clone models) use `epistat_glm`'s inverse link, so a fitted probability of exactly 0 or 1 that was refused can now be bounded.
-- The trial outcome models use `SandwichType::Cr1` from `epistat-glm`. Recalibration is fitted through `pseudo::regression::fit`, with `epistat_glm::Link` and `SandwichType` in place of the module's own `Link` and `Covariance`.
+- The trial outcome models use `SandwichType::ClusterCount` from `epistat-glm`. Recalibration is fitted through `pseudo::regression::fit`, with `epistat_glm::Link` and `SandwichType` in place of the module's own `Link` and `Covariance`.
 - `ProbTrans::probability_of` and `se_of` return `None` for an index out of range. Entry points that panicked on caller input (landmark grids, horizons, times and exposures that are not finite, short columns) return an error.
 - Types that shared a name across modules carry the method as a prefix, for example `CoxPrediction`, `SurvregPrediction`, `MarkovOptions`, `MultistateOptions`, `SurvdiffOptions`, `OccupationEstimate`, `FineGrayRows`, `ExposureLevel`, `RoystonAdjustment`, `PseudoRegression` and `PseudoRegressionOptions`. The 0.3.0 names remain as deprecated aliases.
 - The minimum supported Rust version is 1.89.

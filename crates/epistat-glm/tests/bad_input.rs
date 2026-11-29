@@ -3,11 +3,11 @@
 //! check, not a panic. No entry point here takes sorted input, so the unsorted
 //! kind is not tried.
 
+use epistat_core::CaseWeights;
 use epistat_glm::park::{classic_park_test, modified_park_test, modified_park_test_with};
 use epistat_glm::{
     ElasticNet, Family, Feols, FixedEffects, Gee, GeeData, Glm, GlmData, Link, Multinom,
     MultinomData, NegBin, Ordinal, OrdinalData, OrdinalLink, Singletons, between_within, brant,
-    robust_covariance,
 };
 use epistat_glm::{RiskScale, SandwichType, risk_regression};
 use epistat_inference::Clusters;
@@ -55,8 +55,15 @@ fn the_glm_views_refuse_bad_columns() {
     let x = design();
     let (y, w) = (counts(), weights());
     for which in ["x", "y", "weights", "offset"] {
-        // The design fixes the number of rows: an empty design is empty.
-        let code = |bad: BadInput| if which == "x" { bad.code() } else { code(bad) };
+        // The design fixes the number of rows: an empty design is empty, and
+        // so is an empty weight column, which CaseWeights refuses itself.
+        let code = |bad: BadInput| {
+            if matches!(which, "x" | "weights") {
+                bad.code()
+            } else {
+                code(bad)
+            }
+        };
         assert_rejects_bad_input_with_codes(&format!("GlmData {which}"), code, |bad| {
             if bad == BadInput::Unsorted {
                 return None;
@@ -70,10 +77,13 @@ fn the_glm_views_refuse_bad_columns() {
                 "y" => GlmData::builder(x.as_ref(), &column(&y))
                     .build()
                     .map(|_| ()),
-                "weights" => GlmData::builder(x.as_ref(), &y)
-                    .weights(&column(&w))
-                    .build()
-                    .map(|_| ()),
+                "weights" => {
+                    let w = column(&w);
+                    CaseWeights::new(&w)
+                        .map_err(epistat_glm::Error::from)
+                        .and_then(|w| GlmData::builder(x.as_ref(), &y).case_weights(w).build())
+                        .map(|_| ())
+                }
                 _ => GlmData::builder(x.as_ref(), &y)
                     .offset(&column(&w))
                     .build()
@@ -164,14 +174,32 @@ fn the_models_refuse_bad_columns() {
                 .and_then(|d| risk_regression(RiskScale::Ratio, &d, None, SandwichType::Hc1))
         })
     });
+}
+
+#[test]
+#[expect(
+    deprecated,
+    reason = "the free sandwich keeps its checks until its removal"
+)]
+fn the_free_sandwich_refuses_bad_columns() {
+    let x = design();
+    let y = counts();
     let model = Glm::new(Family::Poisson, Link::Log);
     let fit = model
         .fit(&GlmData::builder(x.as_ref(), &y).build().unwrap())
         .unwrap();
+    let skip = |bad: BadInput| bad == BadInput::Unsorted;
     assert_rejects_bad_input_with_codes("robust_covariance", code, |bad| {
         (!skip(bad)).then(|| {
             let y = bad.column(&y);
-            robust_covariance(&model, &fit, x.as_ref(), &y, None, SandwichType::Unadjusted)
+            epistat_glm::robust_covariance(
+                &model,
+                &fit,
+                x.as_ref(),
+                &y,
+                None,
+                SandwichType::Unadjusted,
+            )
         })
     });
 }

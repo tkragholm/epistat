@@ -1,6 +1,7 @@
 //! The data view of the models the estimators fit with `epistat-glm`, from
 //! the columns an estimator holds.
 
+use epistat_core::CaseWeights;
 use epistat_glm::GlmData;
 use epistat_glm::rows::RowsFit;
 use epistat_linalg::MatRef;
@@ -18,7 +19,8 @@ pub(crate) fn data<'a>(
 ) -> Result<GlmData<'a>> {
     let mut builder = GlmData::builder(x, y);
     if let Some(w) = weights {
-        builder = builder.weights(w);
+        let w = CaseWeights::new(w).map_err(epistat_glm::Error::from)?;
+        builder = builder.case_weights(w);
     }
     if let Some(o) = offset {
         builder = builder.offset(o);

@@ -913,7 +913,7 @@ pub(crate) fn fit_msm_rows(rows: &(impl Rows + Clustered), columns: usize) -> Re
         .map_err(Error::model("outcome model"))?;
     let coefficients = crate::logistic::full_rank(&fit, "outcome model")?;
     let cov = fit
-        .robust_covariance(rows, true, SandwichType::Cr1)
+        .robust_covariance(rows, true, SandwichType::ClusterCount)
         .map_err(Error::model("outcome model"))?;
     let g = rows.n_clusters();
     if g < 2 {

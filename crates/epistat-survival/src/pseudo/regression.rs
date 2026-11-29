@@ -119,11 +119,11 @@ pub struct PseudoRegressionOptions {
     /// The link: identity, log, logit or complementary log-log, as
     /// `eventglm`'s `link`. It has no default.
     pub link: Link,
-    /// The sandwich: [`SandwichType::Hc0`], Liang and Zeger's with no
+    /// The sandwich: [`SandwichType::Unadjusted`], Liang and Zeger's with no
     /// small-sample correction, the one of `geese`, or [`SandwichType::Hc3`],
     /// each score divided by one less the leverage of its observation, as
     /// `sandwich::vcovHC(type = "HC3")`, which needs one observation in each
-    /// cluster. The default is `Hc0`.
+    /// cluster. The default is `Unadjusted`.
     pub covariance: SandwichType,
     /// A step of Fisher scoring smaller than this, relative to the larger of 1
     /// and the largest coefficient, ends the iteration.
@@ -144,7 +144,7 @@ impl PseudoRegressionOptions {
     pub const fn new(link: Link) -> Self {
         Self {
             link,
-            covariance: SandwichType::Hc0,
+            covariance: SandwichType::Unadjusted,
             tolerance: 1e-8,
             max_iterations: 25,
             start: None,
@@ -380,7 +380,10 @@ fn fit_parts(
             format!("link: {link:?}; the regression takes identity, log, logit and cloglog"),
         ));
     }
-    if !matches!(opts.covariance, SandwichType::Hc0 | SandwichType::Hc3) {
+    if !matches!(
+        opts.covariance,
+        SandwichType::Unadjusted | SandwichType::Hc3
+    ) {
         return Err(Error::unsupported(
             "covariance",
             format!(

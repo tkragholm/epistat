@@ -29,8 +29,7 @@
 
 use epistat_core::InputError;
 use epistat_glm::{
-    Association, Correlation, Error, Family, Gee, Glm, Link, RobustVariance, SandwichType,
-    robust_covariance,
+    Association, Correlation, Error, Family, Gee, Glm, GlmData, Link, RobustVariance, SandwichType,
 };
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
@@ -282,17 +281,12 @@ fn independence_is_glm_with_the_clustered_sandwich() {
     // The same covariance from this crate's own sandwich on the Glm fit.
     let x = matrix(&case.x);
     let model = Glm::new(Family::Binomial, Link::Logit);
-    let glm = model.fit5(x.as_ref(), &case.y, None, None, None).unwrap();
+    let data = GlmData::builder(x.as_ref(), &case.y).build().unwrap();
+    let glm = model.fit(&data).unwrap();
     let clusters = Clusters::from_labels_first_seen(&case.cluster).unwrap();
-    let own = robust_covariance(
-        &model,
-        &glm,
-        x.as_ref(),
-        &case.y,
-        Some(&clusters),
-        SandwichType::Unadjusted,
-    )
-    .unwrap();
+    let own = glm
+        .sandwich(&data, Some(&clusters), SandwichType::Unadjusted)
+        .unwrap();
     let c = worst(
         &some(got.robust_covariance.as_slice()),
         &some(own.as_slice()),
