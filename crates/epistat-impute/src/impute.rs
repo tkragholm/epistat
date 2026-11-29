@@ -533,7 +533,7 @@ fn impute_column(
         }
         Method::Polyreg { proper } => {
             let Column::Nominal { levels, .. } = &data.columns()[j] else {
-                unreachable!("validated");
+                return Err(Error::WrongType { column: j });
             };
             let cols = predictor_columns(data, completed, &spec.predictors[j]);
             let outcomes: Vec<f64> = (0..*levels).map(|l| l as f64).collect();

@@ -415,8 +415,7 @@ fn conditions(table: &[Row]) -> Vec<Condition> {
             label: row.label.to_owned(),
             codes: EraCodeSet {
                 icd8: CodeSet::default(),
-                icd10: CodeSet::parse(row.icd10)
-                    .unwrap_or_else(|_| unreachable!("the Quan tables parse")),
+                icd10: CodeSet::parse(row.icd10).expect("the Quan tables parse"),
             },
             supersedes: row.supersedes.iter().map(|&s| s.to_owned()).collect(),
         })

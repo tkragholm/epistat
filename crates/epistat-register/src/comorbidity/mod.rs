@@ -264,7 +264,7 @@ impl ComorbidityMap {
     /// al. 2005 (Table 1), with no ICD-8 codes.
     #[must_use]
     pub fn charlson_quan_icd10() -> Self {
-        Self::new(quan::charlson()).unwrap_or_else(|_| unreachable!("the built-in map is valid"))
+        Self::built_in(quan::charlson())
     }
 
     /// The 19 conditions of the Charlson index in the Danish coding: ICD-10
@@ -275,15 +275,21 @@ impl ComorbidityMap {
     /// conditions of their own. Weights: [`charlson_denmark_weights`].
     #[must_use]
     pub fn charlson_denmark() -> Self {
-        Self::new(denmark::conditions())
-            .unwrap_or_else(|_| unreachable!("the built-in map is valid"))
+        Self::built_in(denmark::conditions())
     }
 
     /// The 31 conditions of the Elixhauser measure in the ICD-10 coding of Quan
     /// et al. 2005 (Table 2), with no ICD-8 codes.
     #[must_use]
     pub fn elixhauser_quan_icd10() -> Self {
-        Self::new(quan::elixhauser()).unwrap_or_else(|_| unreachable!("the built-in map is valid"))
+        Self::built_in(quan::elixhauser())
+    }
+
+    /// The map of one of the tables in this crate, whose keys are unique and
+    /// whose `supersedes` keys name other conditions; the tests build
+    /// every one.
+    fn built_in(conditions: Vec<Condition>) -> Self {
+        Self::new(conditions).expect("a built-in table is a valid map")
     }
 
     /// The conditions in the order of their bits.

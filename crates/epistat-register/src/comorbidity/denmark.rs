@@ -189,9 +189,7 @@ static TABLE: [Row; 19] = [
 ];
 
 pub(super) fn conditions() -> Vec<Condition> {
-    let parse = |spec: &str| {
-        CodeSet::parse(spec).unwrap_or_else(|_| unreachable!("the Danish table parses"))
-    };
+    let parse = |spec: &str| CodeSet::parse(spec).expect("the Danish table parses");
     TABLE
         .iter()
         .map(|row| Condition {
