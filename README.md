@@ -1,28 +1,78 @@
 # epistat
 
-Rust crates for statistics in epidemiology and register research.
+Rust crates for statistics in epidemiology and register research: survival
+analysis, regression, epidemiological measures, matching, causal estimators,
+difference-in-differences and the tools of register data. They are written
+for analyses of large population registers, where a study runs on millions
+of people and its numbers must come out the same on every run. Most methods
+follow an R package and are tested against reference values computed with
+it, and each crate's documentation has a table from the R call to the
+epistat call, so an R user can find the function they know.
 
-| Crate | Contents |
-|---|---|
-| [`epistat-causal`](crates/epistat-causal) | Augmented inverse probability weighting for binary and continuous outcomes, with efficient and stacked variances |
-| [`epistat-core`](crates/epistat-core) | The shared types: confidence levels, intervals, estimates, covariances, codes for labels, the person-period key, civil dates, input checks and error kinds |
-| [`epistat-did`](crates/epistat-did) | Difference-in-differences: staggered ATT(g,t) and its aggregations, doubly robust two-period estimators, fixed-effects, imputation, switching and synthetic estimators |
-| [`epistat-honestdid`](crates/epistat-honestdid) | HonestDiD sensitivity analysis of event studies and the power of the pre-trends test |
-| [`epistat-glm`](crates/epistat-glm) | Generalised linear models fitted by IRLS as R's `glm.fit` does |
-| [`epistat-impute`](crates/epistat-impute) | Multiple imputation by chained equations: normal, predictive mean matching, logistic and multinomial methods, passive columns and survival predictors |
-| [`epistat-inference`](crates/epistat-inference) | Influence-function and sandwich variances, cluster-robust and bootstrap intervals |
-| [`epistat-linalg`](crates/epistat-linalg) | Dense solves with fallbacks and row-blocked regression products on faer, independent of the thread count |
-| [`epistat-matching`](crates/epistat-matching) | Nearest-neighbour and risk-set matching under calipers and register constraints, with weights, exclusion reasons and balance statistics |
-| [`epistat-mixed`](crates/epistat-mixed) | Linear and generalised linear mixed models with one grouping factor, by REML, ML, the Laplace approximation and adaptive Gauss-Hermite quadrature, as `lme4` fits them |
-| [`epistat-optim`](crates/epistat-optim) | BFGS with a Moré-Thuente line search, Nelder-Mead and a dense simplex method |
-| [`epistat-register`](crates/epistat-register) | Calendar-year person-time, interval merging, connected components over shared keys and constant-price deflation |
-| [`epistat-rng`](crates/epistat-rng) | `SplitMix64` streams and bootstrap draws that reproduce across threads, platforms and languages |
-| [`epistat-semicontinuous`](crates/epistat-semicontinuous) | Two-part, Tweedie, log-normal and marginalised two-part models for semicontinuous outcomes such as costs |
-| [`epistat-sequences`](crates/epistat-sequences) | Optimal-matching and Hamming distances, k-medoids, silhouettes and typology validation for state sequences |
-| [`epistat-stats`](crates/epistat-stats) | Distribution functions, sample quantiles, sums, weighted moments and k-means, checked against R and Python |
-| [`epistat-epi`](crates/epistat-epi) | Rates, Mantel-Haenszel and standardised estimates, SIRs, E-values, bias analysis, Rosenbaum bounds and balance statistics, checked against R |
-| [`epistat-survival`](crates/epistat-survival) | Cox, Fine-Gray and multi-state regression, Aalen-Johansen and multi-state occupation with cluster bootstraps, Kaplan-Meier, pseudo-observations and prediction metrics |
-| [`epistat-testkit`](crates/epistat-testkit) | Tolerances, bit fingerprints, thread-count checks and R reference files, for tests |
+## Getting started
+
+The `epistat` crate gathers the others behind one feature each. Its default
+features are `survival`, `glm` and `epi`; name the others you need, or `all`:
+
+```toml
+[dependencies]
+epistat = { version = "0.1", features = ["matching", "did"] }
+```
+
+```rust
+use epistat::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // coxph(Surv(time, event) ~ arm)
+    let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
+    let event = [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0];
+    let arm = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0];
+    let x = from_columns(&[&arm], false)?;
+    let data = SurvData::builder(&time, &event).build()?;
+    let fit = cox::fit(&data, x.as_ref(), &CoxOptions::default())?;
+    println!("{}", fit.tidy()?.exp().expect("log hazard ratios"));
+    Ok(())
+}
+```
+
+Each crate can also be used on its own, as `epistat-survival` and so on.
+
+## Crates
+
+| Crate | Feature | Contents | R counterparts |
+|---|---|---|---|
+| [`epistat`](crates/epistat) | | The crates below behind one feature each, and a common prelude | |
+| [`epistat-causal`](crates/epistat-causal) | `causal` | AIPW, TMLE, entropy balancing, CBPS and the parametric g-formula | `riskRegression::ate`, `tmle`, `WeightIt`, `CBPS`, `gfoRmula` |
+| [`epistat-core`](crates/epistat-core) | always on | The shared types: confidence levels, intervals, estimates, covariances, coefficient tables, codes for labels, the person-period key, civil dates, input checks and error kinds | `broom::tidy` and `glance` for the coefficient tables |
+| [`epistat-did`](crates/epistat-did) | `did` | Staggered ATT(g,t) and its aggregations, doubly robust two-period estimators, fixed-effects, imputation, switching and synthetic estimators | `did`, `DRDID`, `fixest::sunab`, `did2s`, `didimputation`, `DIDmultiplegtDYN`, `synthdid`, `etwfe` |
+| [`epistat-epi`](crates/epistat-epi) | `epi` | Rates, Mantel-Haenszel and standardised estimates, SIRs, E-values, bias analysis, Rosenbaum bounds and balance statistics | `epitools`, `epiR`, `popEpi`, `EValue`, `episensr`, `rbounds` |
+| [`epistat-glm`](crates/epistat-glm) | `glm` | Generalised linear models by IRLS, negative binomial, GEE, ordinal and multinomial models, elastic net and fixed-effects least squares | `glm`, `MASS::glm.nb`, `geepack`, `MASS::polr`, `nnet::multinom`, `glmnet`, `fixest::feols` |
+| [`epistat-honestdid`](crates/epistat-honestdid) | `honestdid` | HonestDiD sensitivity analysis of event studies and the power of the pre-trends test | `HonestDiD`, `pretrends` |
+| [`epistat-impute`](crates/epistat-impute) | `impute` | Multiple imputation by chained equations | `mice` |
+| [`epistat-inference`](crates/epistat-inference) | `inference` | Influence-function and sandwich variances, cluster-robust and bootstrap intervals, pooling and p-value adjustment | `sandwich`, `boot`, `mice::pool`, `p.adjust` |
+| [`epistat-linalg`](crates/epistat-linalg) | `linalg` | Dense solves with fallbacks, row-blocked regression products and spline bases on faer | `solve`, `crossprod`, `splines::ns`, `Hmisc::rcspline.eval` |
+| [`epistat-matching`](crates/epistat-matching) | `matching` | Treatment-group and risk-set matching under calipers and register constraints, balance and effects after matching | `MatchIt`, `Epi::ccwc`, `optmatch`, `Matching` |
+| [`epistat-mixed`](crates/epistat-mixed) | `mixed` | Linear and generalised linear mixed models with one grouping factor | `lme4::lmer`, `lme4::glmer` |
+| [`epistat-optim`](crates/epistat-optim) | `optim` | BFGS, Nelder-Mead, Brent, root finding, simplex methods and minimum-cost flow | `optim`, `optimize`, `uniroot` |
+| [`epistat-register`](crates/epistat-register) | `register` | Person-time, Lexis splits, ages, code sets, comorbidity indices, drug exposure periods and constant-price deflation | `Epi::splitLexis`, `heaven`, `comorbidity`, `AdhereR`, `kinship2` |
+| [`epistat-rng`](crates/epistat-rng) | `rng` | `SplitMix64` streams and bootstrap draws that reproduce across threads, platforms and languages | none: R's `set.seed` streams are not reproduced |
+| [`epistat-semicontinuous`](crates/epistat-semicontinuous) | `semicontinuous` | Two-part, Tweedie, log-normal and marginalised two-part models for outcomes such as costs | `glm` two-part fits, `statmod::tweedie` |
+| [`epistat-sequences`](crates/epistat-sequences) | `sequences` | Optimal-matching and Hamming distances, k-medoids, silhouettes and typology validation for state sequences | `TraMineR::seqdist`, `WeightedCluster` |
+| [`epistat-stats`](crates/epistat-stats) | `stats` | Distribution functions, sample quantiles, sums, weighted moments and k-means | `stats` (`pnorm`, `qt`, `quantile`, `kmeans`) |
+| [`epistat-survival`](crates/epistat-survival) | `survival` | Cox, Fine-Gray and multi-state regression, Kaplan-Meier, Aalen-Johansen, pseudo-observations and prediction metrics | `survival`, `cmprsk`, `mstate`, `riskRegression`, `flexsurv` |
+| [`epistat-testkit`](crates/epistat-testkit) | | Tolerances, bit fingerprints, thread-count checks and R reference files, for tests | |
+
+## Determinism
+
+Every estimator gives the same bits on the same input whatever the number of
+threads, and bootstrap replicate `r` depends on the seed and `r` only. Between
+platforms the last bits can differ, because the system's mathematical library
+(libm) and the vector instructions that faer selects at run time differ.
+
+## Minimum Rust version and licence
+
+The minimum supported Rust version is 1.89. Licensed under either of MIT or
+Apache-2.0, at your option.
 
 ## Reference implementations
 
