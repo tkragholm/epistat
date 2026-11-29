@@ -2,6 +2,7 @@
 //! distance, typed exclusion reasons, control counts and fallback ratios.
 
 use chrono::NaiveDate;
+use epistat_core::Seed;
 use epistat_matching::MatchOrder;
 use epistat_matching::{Assignment, DistanceConfig, ExclusionReason, InvalidCriteriaReason};
 use epistat_matching::{BaseRecord, BirthDateWindowDays, Error, MatchJob, MatchRatio};
@@ -33,7 +34,7 @@ fn replacement_random_selection_draws_a_stream_per_anchor() {
     let candidates: Vec<_> = (0..30)
         .map(|i| rec(&format!("c{i:02}"), d(2010, 1, 1)))
         .collect();
-    let out = MatchJob::new_standard(&anchors, &candidates, 7)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(7))
         .with_ratio(ratio(1))
         .with_replacement(true)
         .run()
@@ -62,7 +63,7 @@ fn random_selection_differs_between_strata() {
             candidates.push(c);
         }
     }
-    let out = MatchJob::new_standard(&anchors, &candidates, 7)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(7))
         .with_ratio(ratio(1))
         .with_exact_match("s")
         .run()
@@ -88,7 +89,7 @@ fn unique_key_not_reused_within_one_anchor_default_engine() {
     c1.strata.insert("family".into(), "f".into());
     c2.strata.insert("family".into(), "f".into());
     let candidates = vec![c1, c2];
-    let out = MatchJob::new_standard(&anchors, &candidates, 1)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_ratio(ratio(2))
         .with_unique_by_key(Some("family".into()))
         .run()
@@ -104,7 +105,7 @@ fn unique_key_not_reused_within_one_anchor_nearest() {
     c1.strata.insert("family".into(), "f".into());
     c2.strata.insert("family".into(), "f".into());
     let candidates = vec![c1, c2];
-    let out = MatchJob::new_standard(&anchors, &candidates, 1)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_nearest()
         .with_assignment(Assignment::Sequential)
         .with_ratio(ratio(2))
@@ -127,7 +128,7 @@ fn unique_key_not_reused_across_exact_strata() {
     c2.strata.insert("sex".into(), "F".into());
     c1.strata.insert("family".into(), "f".into());
     c2.strata.insert("family".into(), "f".into());
-    let out = MatchJob::new_standard(&[a1, a2][..], &[c1, c2][..], 1)
+    let out = MatchJob::new_standard(&[a1, a2][..], &[c1, c2][..], Seed(1))
         .with_ratio(ratio(1))
         .with_exact_match("sex")
         .with_unique_by_key(Some("family".into()))
@@ -150,7 +151,7 @@ fn unique_key_not_reused_in_closest_order() {
     let candidates = vec![c1, c2];
     let sc = scores(&[("a0", 0.5), ("a1", 0.6), ("c1", 0.5), ("c2", 0.6)]);
     let cfg = DistanceConfig::propensity_score_map(sc, None);
-    let out = MatchJob::new_standard(&anchors, &candidates, 1)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_nearest()
         .with_m_order(MatchOrder::Closest)
         .with_distance_config(cfg)
@@ -166,7 +167,7 @@ fn birth_window_applies_with_a_distance_config() {
     let anchors = vec![rec("a1", d(2010, 1, 1))];
     let candidates = vec![rec("c1", d(2015, 1, 1))];
     let sc = scores(&[("a1", 0.5), ("c1", 0.5)]);
-    let out = MatchJob::new_standard(&anchors, &candidates, 1)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_birth_window(BirthDateWindowDays::new(1).expect("ok"))
         .with_distance_config(DistanceConfig::propensity_score_map(sc, None))
         .run()
@@ -192,7 +193,7 @@ fn unique_key_not_reused_within_one_case_risk_set() {
         RoleTransitionRecord::from_record(c1, None),
         RoleTransitionRecord::from_record(c2, None),
     ];
-    let out = MatchJob::new_transition(&cohort, 1)
+    let out = MatchJob::new_transition(&cohort, Seed(1))
         .with_ratio(ratio(2))
         .with_unique_by_key(Some("family".into()))
         .run()
@@ -206,7 +207,7 @@ fn exclusion_reasons_map_to_typed_variants() {
     use epistat_matching::ConstraintReason;
     let anchors = vec![rec("a1", d(2010, 1, 1)), rec("a2", d(2010, 1, 1))];
     let candidates = vec![rec("c1", d(2010, 1, 1))];
-    let out = MatchJob::new_standard(&anchors, &candidates, 1)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_ratio(ratio(1))
         .run()
         .expect("a valid job");
@@ -226,7 +227,7 @@ fn exclusion_reasons_map_to_typed_variants() {
 fn used_controls_with_replacement() {
     let anchors = vec![rec("a1", d(2010, 1, 1)), rec("a2", d(2010, 1, 1))];
     let candidates = vec![rec("c1", d(2010, 1, 1))];
-    let out = MatchJob::new_standard(&anchors, &candidates, 1)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_ratio(ratio(1))
         .with_replacement(true)
         .run()
@@ -239,7 +240,7 @@ fn used_controls_with_replacement() {
 fn used_controls_with_replacement_nearest() {
     let anchors = vec![rec("a1", d(2010, 1, 1)), rec("a2", d(2010, 1, 1))];
     let candidates = vec![rec("c1", d(2010, 1, 1))];
-    let out = MatchJob::new_standard(&anchors, &candidates, 1)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_nearest()
         .with_ratio(ratio(1))
         .with_replacement(true)
@@ -255,7 +256,7 @@ fn fallback_ratio_above_primary_is_an_error() {
     let candidates: Vec<_> = (0..10)
         .map(|i| rec(&format!("c{i}"), d(2010, 1, 1)))
         .collect();
-    let out = MatchJob::new_standard(&anchors, &candidates, 1)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_ratio(ratio(2))
         .with_ratio_fallback(vec![ratio(4)])
         .run();
@@ -273,7 +274,7 @@ fn fallback_tier_below_primary_is_counted_apart_from_shortfall() {
     let candidates: Vec<_> = (0..2)
         .map(|i| rec(&format!("c{i}"), d(2010, 1, 1)))
         .collect();
-    let out = MatchJob::new_standard(&anchors, &candidates, 1)
+    let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_ratio(ratio(4))
         .with_ratio_fallback(vec![ratio(2)])
         .run()

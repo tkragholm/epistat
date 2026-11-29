@@ -515,8 +515,9 @@ pub use spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
 // The types of other epistat crates that the public items name, so a
 // caller needs no second dependency, and no second version of one. Wrapped
 // errors keep their crate's name.
+pub use epistat_causal::Error as CausalError;
 pub use epistat_core::{
-    Bootstrap, CaseWeights, Classify, ErrorKind, Estimand, InputError, Interval, Level, Panel,
+    Bootstrap, CaseWeights, Classify, ErrorKind, Estimand, InputError, Interval, Level, Panel, Seed,
 };
 pub use epistat_epi::Error as EpiError;
 pub use epistat_glm::{Error as GlmError, Multinom};

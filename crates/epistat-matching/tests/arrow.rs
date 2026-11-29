@@ -23,6 +23,7 @@
 
 mod common;
 
+use epistat_core::Seed;
 use epistat_matching::CovariateRecord;
 use epistat_matching::Error;
 use epistat_matching::{
@@ -340,7 +341,7 @@ fn a_match_on_cohort_rows_is_bit_identical() {
         .unwrap();
     let rows = built.risk_set_rows();
     let direct = records(&people, Level::Municipality, false, true);
-    let on_rows = MatchJob::new_transition(&rows, 99)
+    let on_rows = MatchJob::new_transition(&rows, Seed(99))
         .with_ratio(MatchRatio::new(3).unwrap())
         .with_birth_window(BirthDateWindowDays::new(60).unwrap())
         .with_age_limit(AgeLimitYears::new(6).unwrap())
@@ -529,7 +530,7 @@ fn fnv(text: &str) -> u64 {
 }
 
 fn run(records: &[Rec]) -> MatchOutcome {
-    MatchJob::new_transition(records, 99)
+    MatchJob::new_transition(records, Seed(99))
         .with_ratio(MatchRatio::new(3).unwrap())
         .with_birth_window(BirthDateWindowDays::new(60).unwrap())
         .with_age_limit(AgeLimitYears::new(6).unwrap())
@@ -568,7 +569,7 @@ fn a_match_on_arrow_records_is_bit_identical() {
 fn a_match_with_a_caliper_on_nullable_numerics_is_bit_identical() {
     let people = cohort(4_000, 100, 10, 15);
     let run_with = |records: &[Rec]| {
-        MatchJob::new_transition(records, 5)
+        MatchJob::new_transition(records, Seed(5))
             .with_ratio(MatchRatio::new(2).unwrap())
             .with_birth_window(BirthDateWindowDays::new(60).unwrap())
             .with_age_limit(AgeLimitYears::new(6).unwrap())

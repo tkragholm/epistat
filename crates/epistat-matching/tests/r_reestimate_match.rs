@@ -23,6 +23,7 @@
 mod r_reference;
 
 use chrono::NaiveDate;
+use epistat_core::Seed;
 use epistat_matching::{
     BalanceRecord, CovariateValue, DistanceCaliper, MatchingCriteria, PropensityScoreConfig,
 };
@@ -132,7 +133,7 @@ fn matching_after_reestimation_keeps_the_units_matchit_keeps() {
             &anchors,
             &candidates,
             &criteria,
-            NearestSelection::new(0).with_std_caliper(run.caliper.is_some()),
+            NearestSelection::new(Seed(0)).with_std_caliper(run.caliper.is_some()),
             &[],
             &(),
             &config,

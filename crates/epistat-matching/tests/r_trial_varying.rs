@@ -15,6 +15,7 @@ mod r_reference;
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use chrono::{Days, NaiveDate};
+use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::match_trials;
 use epistat_matching::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchRatio};
@@ -107,7 +108,7 @@ fn sets(
 ) -> Result<BTreeMap<String, Vec<String>>, Error> {
     let rows = PanelRows::of(panel);
     let outcome = match_trials(&rows.panel(), &TrialOptions::default(), matching, |pool| {
-        pool.job(trial_seed(1, pool.period()))
+        pool.job(trial_seed(Seed(1), pool.period()))
             .with_ratio(MatchRatio::new(10_000).expect("a ratio"))
             .with_replacement(true)
             .with_birth_window(BirthDateWindowDays::new(30_000).expect("non-negative"))

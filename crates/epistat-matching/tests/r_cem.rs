@@ -50,6 +50,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::BaseRecord;
 use epistat_matching::{
     BalanceRecord, CovariateEncodingConfig, CovariateValue, prepare_euclidean_distance_config,
@@ -415,7 +416,7 @@ fn k2k_pairs_match_matchit() {
             &strata,
             Some(&config),
             order,
-            0,
+            Seed(0),
             estimand_of(&run.estimand),
         )
         .expect("pairs");
@@ -474,9 +475,9 @@ fn k2k_without_a_distance_pairs_within_strata() {
         )
         .expect("pairs")
     };
-    let first = draw(3);
-    assert_eq!(first.pairs, draw(3).pairs);
-    assert_ne!(first.pairs, draw(4).pairs);
+    let first = draw(Seed(3));
+    assert_eq!(first.pairs, draw(Seed(3)).pairs);
+    assert_ne!(first.pairs, draw(Seed(4)).pairs);
     let mut used = std::collections::HashSet::new();
     for pair in &first.pairs {
         assert!(used.insert(pair.control_id.as_str().to_string()));

@@ -50,8 +50,8 @@ use epistat_causal::CaseWeights;
 use epistat_causal::Estimand;
 use epistat_causal::balance::OutcomeOptions;
 use epistat_causal::balance::{
-    CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification, WeightVariance,
-    balance_columns, cbps, entropy_balance,
+    CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification, TwoStepStart,
+    WeightVariance, balance_columns, cbps, entropy_balance,
 };
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -541,6 +541,8 @@ fn cbps_opts(case_att: &str, ident: &str, twostep: bool, std: bool) -> CbpsOptio
             Identification::Over
         },
         two_step: twostep,
+        // R's own solver fixes the weighting matrix at the logistic fit.
+        start: TwoStepStart::Logistic,
         standardise: std,
         tolerance: 1e-12,
         max_iterations: 500,
@@ -645,6 +647,54 @@ fn cbps_matches_the_package_and_the_own_solver() {
             );
         }
     }
+}
+
+/// From the package's start the two-step fit has the package's weighting
+/// matrix, so its probabilities differ from the package's only by what the
+/// package's residual allows, without the term for another weighting matrix.
+#[test]
+fn cbps_from_the_package_start_is_the_package() {
+    let r = reference();
+    let d = &r.main;
+    let t = d.treatment();
+    let x = d.design();
+    let n = t.len();
+    let mut checked = 0;
+    for case in r.cbps.iter().filter(|case| case.twostep) {
+        let res = cbps(
+            &CbpsInput {
+                treatment: &t,
+                design: x.as_ref(),
+                sample_weight: case.use_s.then(|| CaseWeights::new(&d.s).expect("weights")),
+            },
+            &CbpsOptions {
+                start: TwoStepStart::Package,
+                ..cbps_opts(&case.att, &case.ident, case.twostep, case.std)
+            },
+        )
+        .unwrap();
+        let scale = res.start_scale.expect("the package's start has a scale");
+        assert!((0.8..=1.1).contains(&scale), "{}: scale {scale}", case.name);
+        let flip = case.att == "ATC";
+        let resid = case.resid * 1.5 + 4.0_f64.sqrt() * 1e-12;
+        for i in 0..n {
+            let pkg = if flip {
+                1.0 - case.fitted_pkg[i]
+            } else {
+                case.fitted_pkg[i]
+            };
+            let bound = 0.25 * case.hx[i] * resid + 64.0 * n as f64 * EPS;
+            let gap = (res.propensity[i] - pkg).abs();
+            assert!(
+                gap <= bound,
+                "{} person {i}: {} against package {pkg} (gap {gap:e}, bound {bound:e})",
+                case.name,
+                res.propensity[i],
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked > 0);
 }
 
 #[test]

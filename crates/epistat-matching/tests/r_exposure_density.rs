@@ -32,6 +32,7 @@
 mod r_reference;
 
 use chrono::{Days, NaiveDate};
+use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::spec::{MatchMethod, MatchMode};
 use epistat_matching::{
@@ -135,7 +136,7 @@ fn run_job(
     replacement: bool,
     seed: u64,
 ) -> MatchOutcome {
-    MatchJob::new_transition(recs, seed)
+    MatchJob::new_transition(recs, Seed(seed))
         .with_ratio(ratio(k))
         .with_birth_window(window())
         .with_age_limit(AgeLimitYears::new(reference.age_limit_years).expect("positive"))

@@ -32,6 +32,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
+use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::effects::{Clustering, EffectEstimates, EffectSpec, OutcomeModel, UnitData};
 use epistat_matching::imputation::{
@@ -156,7 +157,7 @@ fn matches_and_pooled_effects_agree_with_matchthem() {
             &sets,
             approach,
             &criteria,
-            &NearestSelection::new(0),
+            &NearestSelection::new(Seed(0)),
             &[],
             &(),
             &config,
@@ -321,7 +322,7 @@ fn input_errors_are_reported() {
             sets,
             approach,
             &criteria,
-            &NearestSelection::new(0),
+            &NearestSelection::new(Seed(0)),
             &[],
             &(),
             config,

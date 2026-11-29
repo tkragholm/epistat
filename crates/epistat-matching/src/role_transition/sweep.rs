@@ -1038,9 +1038,37 @@ mod tests {
         RoleTransitionRecord,
     };
     use chrono::Days;
+    use epistat_core::Seed;
     use std::collections::{HashMap, HashSet};
 
     type Member = RoleTransitionRecord<BaseRecord>;
+
+    /// A residence rule read from a closure, which the sweep cannot count, so
+    /// a job with it scans every control.
+    struct ResidentBy<F>(F);
+
+    impl<F> crate::constraints::Constraint<Member> for ResidentBy<F>
+    where
+        F: Fn(&Member, NaiveDate) -> bool + Send + Sync,
+    {
+        fn reason(&self) -> &'static str {
+            "control_non_resident_at_index_date"
+        }
+
+        fn allows(
+            &self,
+            case: &Member,
+            control: &Member,
+            _ctx: &crate::constraints::ConstraintContext<'_>,
+        ) -> bool {
+            self.allows_at_risk(case, control)
+        }
+
+        fn allows_at_risk(&self, case: &Member, control: &Member) -> bool {
+            case.event_date()
+                .is_none_or(|index_date| (self.0)(control, index_date))
+        }
+    }
 
     /// The default policy's rules without its token, so that matching scans
     /// every control as it does for a policy of the caller's.
@@ -1124,7 +1152,7 @@ mod tests {
         policy: P,
     ) -> MatchOutcome {
         let keys = ["sex", "region"];
-        let job = MatchJob::new_transition(cohort, seed)
+        let job = MatchJob::new_transition(cohort, Seed(seed))
             .with_ratio(MatchRatio::new(setup.ratio).expect("ratio"))
             .with_ratio_fallback(if setup.fallback {
                 (1..setup.ratio)
@@ -1142,13 +1170,15 @@ mod tests {
         match (setup.alive, setup.rounds) {
             (0, false) => job.run().expect("a valid job"),
             (0, true) => job
-                .with_strategy(Rounds(RandomSelection::seeded(seed)))
+                .with_strategy(Rounds(RandomSelection::seeded(Seed(seed))))
                 .run()
                 .expect("a valid job"),
             (1, _) => job.with_alive_check().run().expect("a valid job"),
             _ => job
                 .with_alive_check()
-                .with_alive_check_by(emigration as fn(&Member) -> Option<NaiveDate>)
+                .with_constraint(crate::constraints::MustBeAlive::at_index_date(
+                    emigration as fn(&Member) -> Option<NaiveDate>,
+                ))
                 .run()
                 .expect("a valid job"),
         }
@@ -1330,7 +1360,7 @@ mod tests {
             CaliperMissing::Refuse
         };
         let calipers = || vec![caliper_on_field::<Member>("parent_year", 2.0).on_missing(missing)];
-        let base = MatchJob::new_transition(people, seed)
+        let base = MatchJob::new_transition(people, Seed(seed))
             .with_ratio(MatchRatio::new(3).expect("ratio"))
             .with_ratio_fallback(vec![
                 MatchRatio::new(2).expect("ratio"),
@@ -1360,7 +1390,7 @@ mod tests {
                 .expect("a valid job"),
             (_, 0 | 1) => base
                 .with_alive_check()
-                .with_resident_check_by(resident)
+                .with_constraint(ResidentBy(resident))
                 .with_constraints(calipers())
                 .with_risk_set_policy(policy)
                 .run()
@@ -1375,7 +1405,7 @@ mod tests {
                 .expect("a valid job"),
             (_, _) => base
                 .with_constraints(calipers())
-                .with_resident_check_by(resident)
+                .with_constraint(ResidentBy(resident))
                 .with_alive_check()
                 .with_risk_set_policy(policy)
                 .run()
@@ -1444,7 +1474,7 @@ mod tests {
             let spells = |record: &Member| shape.spells.get(record.id()).map(Vec::as_slice);
             for window in [10, 36_500] {
                 let job = |policy| {
-                    let job = MatchJob::new_transition(&people, seed)
+                    let job = MatchJob::new_transition(&people, Seed(seed))
                         .with_ratio(MatchRatio::new(2).expect("ratio"))
                         .with_birth_window(BirthDateWindowDays::new(window).expect("window"))
                         .with_age_limit(AgeLimitYears::new(6).expect("age limit"))
@@ -1460,7 +1490,7 @@ mod tests {
                 };
                 assert_eq!(format!("{:?}", job(true)), format!("{:?}", job(false)));
                 let with_caliper = |policy| {
-                    let job = MatchJob::new_transition(&people, seed)
+                    let job = MatchJob::new_transition(&people, Seed(seed))
                         .with_birth_window(BirthDateWindowDays::new(window).expect("window"))
                         .with_age_limit(AgeLimitYears::new(6).expect("age limit"))
                         .with_constraints(vec![caliper_on_field::<Member>("parent_year", 1.0)]);
@@ -1503,7 +1533,7 @@ mod tests {
         }
         let people = cohort(41, 300, 30);
         let before = SWEPT_RUNS.with(std::cell::Cell::get);
-        let outcome = MatchJob::new_transition(&people, 3)
+        let outcome = MatchJob::new_transition(&people, Seed(3))
             .with_risk_set_policy(Entered)
             .run()
             .expect("a valid job");
@@ -1517,15 +1547,15 @@ mod tests {
     fn other_jobs_scan() {
         let people = cohort(7, 300, 30);
         let before = SWEPT_RUNS.with(std::cell::Cell::get);
-        let _ = MatchJob::new_transition(&people, 3)
-            .with_resident_check_by(|_: &Member, _| true)
+        let _ = MatchJob::new_transition(&people, Seed(3))
+            .with_constraint(ResidentBy(|_: &Member, _| true))
             .run()
             .expect("a valid job");
-        let _ = MatchJob::new_transition(&people, 3)
+        let _ = MatchJob::new_transition(&people, Seed(3))
             .with_unique_by_key(Some("region".into()))
             .run()
             .expect("a valid job");
-        let _ = MatchJob::new_transition(&people, 3)
+        let _ = MatchJob::new_transition(&people, Seed(3))
             .with_strategy(DeterministicSelection)
             .run()
             .expect("a valid job");

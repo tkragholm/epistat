@@ -46,7 +46,8 @@ pub use wiring::{CardinalityMatch, CardinalitySpec, FitFuncSpec, GeneticSpec, Lo
 use crate::Error;
 use crate::TrialMatching;
 use crate::constraints::{
-    AntiExact, Chained, ExactMatchConstraint, MustBeAlive, MustBeResident, caliper_on_field,
+    AntiExact, Chained, ExactMatchConstraint, MustBeAlive, MustBeResidentInSpells, ResidenceSpell,
+    caliper_on_field,
 };
 use crate::matching::{
     Assignment, CbpsConfig, CbpsMethod, CemBinning, CemRule, CemVariable, CovariateEncodingConfig,
@@ -74,6 +75,7 @@ use crate::types::{
     MatchRatio, MatchingCriteria, RoleTransitionRecord,
 };
 use chrono::NaiveDate;
+use epistat_core::Seed;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
@@ -1102,8 +1104,8 @@ impl MatchSpec {
     /// # Errors
     ///
     /// [`Error::Option`] naming `seed` when the spec has none.
-    pub(crate) fn root_seed(&self) -> Result<u64, Error> {
-        self.seed.ok_or_else(|| {
+    pub(crate) fn root_seed(&self) -> Result<Seed, Error> {
+        self.seed.map(Seed).ok_or_else(|| {
             Error::option(
                 "seed",
                 "the spec has no seed; give the seed of its random choices",
@@ -1671,7 +1673,7 @@ impl MatchSpec {
 pub(crate) fn propensity_config(
     spec: &DistanceSpec,
     estimand: Estimand,
-    seed: u64,
+    seed: Seed,
     caliper: Option<DistanceCaliper>,
     reestimate: bool,
 ) -> Result<PropensityScoreConfig, Error> {
@@ -1779,7 +1781,7 @@ pub(crate) fn build_distance<R: CovariateRecord>(
     anchors: &[R],
     candidates: &[R],
     estimand: Estimand,
-    seed: u64,
+    seed: Seed,
     mahvars: bool,
 ) -> Result<BuiltDistance, Error> {
     let caliper = typed_caliper(
@@ -2268,6 +2270,16 @@ fn run_standard<R: MatchingRecord + CovariateRecord>(
     run_untrimmed(spec, anchors, candidates)
 }
 
+/// The methods of a standard match that draw controls case by case through a
+/// selection strategy.
+#[derive(Clone, Copy)]
+enum Selection {
+    Random,
+    LowestIndex,
+    NearestBirthDate,
+    Nearest,
+}
+
 /// The methods of a standard match that do not trim before they run, or that
 /// trim inside the nearest-family engine.
 fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
@@ -2275,7 +2287,7 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
     anchors: &[R],
     candidates: &[R],
 ) -> Result<SpecOutput, Error> {
-    match spec.method {
+    let selection = match spec.method {
         MatchMethod::Exact => {
             let outcome = exact_match_subclasses(anchors, candidates, &spec.exact)?;
             return Ok(SpecOutput::Exact(Box::new(outcome)));
@@ -2402,11 +2414,11 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                 propensity: built.propensity.map(Box::new),
             });
         }
-        MatchMethod::Random
-        | MatchMethod::LowestIndex
-        | MatchMethod::NearestBirthDate
-        | MatchMethod::Nearest => {}
-    }
+        MatchMethod::Random => Selection::Random,
+        MatchMethod::LowestIndex => Selection::LowestIndex,
+        MatchMethod::NearestBirthDate => Selection::NearestBirthDate,
+        MatchMethod::Nearest => Selection::Nearest,
+    };
 
     // With reestimate the typed call fits the model itself, on all units and
     // again on the ones that remain.
@@ -2459,15 +2471,13 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
         calipers: calipers.clone(),
         rounds,
     };
-    let (outcome, refitted) = match spec.method {
-        MatchMethod::Random => {
+    let (outcome, refitted) = match selection {
+        Selection::Random => {
             run_standard_with(plan(rounds), RandomSelection::seeded(spec.root_seed()?))?
         }
-        MatchMethod::LowestIndex => run_standard_with(plan(rounds), DeterministicSelection)?,
-        MatchMethod::NearestBirthDate => {
-            run_standard_with(plan(rounds), NearestBirthDateSelection)?
-        }
-        MatchMethod::Nearest => {
+        Selection::LowestIndex => run_standard_with(plan(rounds), DeterministicSelection)?,
+        Selection::NearestBirthDate => run_standard_with(plan(rounds), NearestBirthDateSelection)?,
+        Selection::Nearest => {
             let mut strategy = NearestSelection::new(spec.root_seed()?)
                 .with_std_caliper(spec.std_caliper.distance());
             if let Some(order) = spec.nearest.m_order {
@@ -2497,16 +2507,6 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                 }
             }
             run_standard_with(plan(false), strategy)?
-        }
-        MatchMethod::Exact
-        | MatchMethod::Subclass
-        | MatchMethod::Cem
-        | MatchMethod::Quick
-        | MatchMethod::Optimal
-        | MatchMethod::Full
-        | MatchMethod::Genetic
-        | MatchMethod::Cardinality => {
-            unreachable!("handled above")
         }
     };
     Ok(SpecOutput::Pairs {
@@ -2763,7 +2763,7 @@ fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<NaiveDate> {
 
 type Rec<R> = RoleTransitionRecord<R>;
 type DeathSelector<R> = fn(&Rec<R>) -> Option<NaiveDate>;
-type ResidentSelector<R> = fn(&Rec<R>, NaiveDate) -> bool;
+type SpellSelector<R> = fn(&Rec<R>) -> Option<&'static [ResidenceSpell]>;
 
 fn run_exposure_density<R: MatchingRecord + CovariateRecord>(
     spec: &MatchSpec,
@@ -2781,7 +2781,7 @@ fn run_trials<R: MatchingRecord + CovariateRecord>(
 ) -> Result<SpecOutput, Error> {
     let outcome = match_trials(panel, &spec.trials, &TrialMatching::default(), |pool| {
         let in_trial = MatchSpec {
-            seed: Some(trial_seed(spec.root_seed()?, pool.period())),
+            seed: Some(trial_seed(spec.root_seed()?, pool.period()).value()),
             mode: MatchMode::RiskSet,
             ..spec.clone()
         };
@@ -2843,13 +2843,9 @@ fn run_risk_set<R: MatchingRecord + CovariateRecord>(
     } else {
         Vec::new()
     };
-    let resident: Vec<MustBeResident<ResidentSelector<R>>> = if spec.require_resident {
-        fn is_resident<R: MatchingRecord>(record: &Rec<R>, index_date: NaiveDate) -> bool {
-            crate::ResidentAtIndexRecord::is_resident_at(record, index_date)
-        }
-        vec![MustBeResident::at_index_date(
-            is_resident::<R> as ResidentSelector<R>,
-        )]
+    let resident: Vec<MustBeResidentInSpells<'static, SpellSelector<R>>> = if spec.require_resident
+    {
+        vec![MustBeResidentInSpells::until_emigration()]
     } else {
         Vec::new()
     };

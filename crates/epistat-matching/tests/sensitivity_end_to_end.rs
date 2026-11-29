@@ -8,6 +8,7 @@
 )]
 
 use chrono::NaiveDate;
+use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::UnitRole;
 use epistat_matching::effects::UnitData;
@@ -36,7 +37,7 @@ fn pairs_from_the_engine_give_the_bounds_of_their_differences() {
         // Treated units gain about 1 over the controls, with a spread.
         outcome.push(f64::from((i * 37) % 11) / 5.0 + f64::from(u8::from(is_case)));
     }
-    let matched = MatchJob::new_standard(&anchors, &candidates, 5)
+    let matched = MatchJob::new_standard(&anchors, &candidates, Seed(5))
         .run()
         .expect("a valid job");
     assert_eq!(matched.matched_cases, 40);

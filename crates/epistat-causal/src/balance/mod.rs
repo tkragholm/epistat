@@ -93,7 +93,7 @@ use crate::shared::{
     check_finite, clusters, contrast_and_covariance, finite_design, means_table, row_keys, rule,
 };
 
-pub use cbps::{Cbps, CbpsInput, CbpsOptions, Identification, cbps};
+pub use cbps::{Cbps, CbpsInput, CbpsOptions, Identification, TwoStepStart, cbps};
 pub use entropy::{EntropyInput, EntropyOptions, balance_columns, entropy_balance};
 
 /// What the variance of an outcome estimate takes into account.

@@ -89,7 +89,7 @@ mod ks;
 mod search;
 
 use crate::Error;
-use epistat_core::Extensible;
+use epistat_core::{Extensible, Seed};
 
 use epistat_rng::Stream;
 use rayon::prelude::*;
@@ -737,9 +737,14 @@ impl GeneticProblem {
     ///
     /// When the weights have the wrong length or a weight is negative or not
     /// finite.
-    pub fn loss(&self, weights: &[f64], fit: &GeneticFit, seed: u64) -> Result<GeneticLoss, Error> {
+    pub fn loss(
+        &self,
+        weights: &[f64],
+        fit: &GeneticFit,
+        seed: Seed,
+    ) -> Result<GeneticLoss, Error> {
         self.check_weights(weights)?;
-        Ok(self.loss_unchecked(weights, fit, seed))
+        Ok(self.loss_unchecked(weights, fit, seed.value()))
     }
 
     fn loss_unchecked(&self, weights: &[f64], fit: &GeneticFit, seed: u64) -> GeneticLoss {
@@ -785,6 +790,7 @@ impl GeneticProblem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_stats::sum::lanes;
 
     fn data(n: usize) -> (Vec<bool>, Vec<Vec<f64>>) {
         let mut stream = Stream::seeded(5);
@@ -821,9 +827,8 @@ mod tests {
         let z: Vec<Vec<f64>> = columns
             .iter()
             .map(|c| {
-                let mean = c.iter().sum::<f64>() / n as f64;
-                let sd =
-                    (c.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n as f64 - 1.0)).sqrt();
+                let mean = lanes::sum(c) / n as f64;
+                let sd = (lanes::centred_squares(c, mean) / (n as f64 - 1.0)).sqrt();
                 c.iter().map(|v| (v - mean) / sd).collect()
             })
             .collect();
@@ -1080,12 +1085,12 @@ mod tests {
             population: 20,
             max_generations: 5,
             hard_generation_limit: true,
-            ..GeneticSearch::new(3)
+            ..GeneticSearch::new(Seed(3))
         };
         let first = problem.search(&fit, &search).unwrap();
         let second = problem.search(&fit, &search).unwrap();
         assert_eq!(first, second);
-        let start = problem.loss(&[1.0, 1.0, 1.0], &fit, 0).unwrap();
+        let start = problem.loss(&[1.0, 1.0, 1.0], &fit, Seed(0)).unwrap();
         assert_ne!(first.loss.compare(&start, 0.0), std::cmp::Ordering::Less);
         for pair in first.history.windows(2) {
             assert_ne!(pair[1].compare(&pair[0], 0.0), std::cmp::Ordering::Less);

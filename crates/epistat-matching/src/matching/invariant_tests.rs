@@ -10,6 +10,7 @@ use crate::{
     date,
 };
 use chrono::{Months, NaiveDate};
+use epistat_core::Seed;
 use std::collections::{HashMap, HashSet};
 
 fn base_record(id: &str, day_offset: i64) -> BaseRecord {
@@ -38,7 +39,7 @@ fn property_no_self_match_and_no_reuse_without_replacement() {
             &candidates,
             StandardMatchRequest {
                 criteria: &criteria,
-                strategy: RandomSelection::seeded(seed),
+                strategy: RandomSelection::seeded(Seed(seed)),
                 constraints: &(),
                 ratio_fallback: &[],
                 distance_config: None,
@@ -171,7 +172,7 @@ fn property_anchor_candidate_api_supports_multiple_record_shapes() {
         &candidates_a,
         StandardMatchRequest {
             criteria: &criteria,
-            strategy: RandomSelection::seeded(1),
+            strategy: RandomSelection::seeded(Seed(1)),
             constraints: &(),
             ratio_fallback: &[],
             distance_config: None,
@@ -194,7 +195,7 @@ fn property_anchor_candidate_api_supports_multiple_record_shapes() {
         &candidates_b,
         StandardMatchRequest {
             criteria: &criteria,
-            strategy: RandomSelection::seeded(1),
+            strategy: RandomSelection::seeded(Seed(1)),
             constraints: &(),
             ratio_fallback: &[],
             distance_config: None,

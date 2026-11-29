@@ -76,7 +76,9 @@ use super::config::{ElasticNetCvConfig, LambdaRule};
 use super::encoding::CovariateMatrix;
 use super::logistic::{LogisticFit, NetProblem, NetSettings, penalty_factors};
 use crate::Error;
+use epistat_core::Seed;
 use epistat_rng::Stream;
+use epistat_stats::sum::compensated;
 use rayon::prelude::*;
 
 /// `glmnet.control()`'s `mnlam`: the path has at least this many values.
@@ -146,12 +148,12 @@ impl CrossValidation {
 /// # Errors
 ///
 /// Returns [`Error::InvalidCrossValidation`] when `nfolds` is 0.
-pub fn cross_validation_folds(n: usize, nfolds: usize, seed: u64) -> Result<Vec<usize>, Error> {
+pub fn cross_validation_folds(n: usize, nfolds: usize, seed: Seed) -> Result<Vec<usize>, Error> {
     if nfolds == 0 {
         return Err(Error::InvalidCrossValidation);
     }
     let mut folds: Vec<usize> = (0..n).map(|row| row % nfolds).collect();
-    Stream::seeded(seed).shuffle(&mut folds);
+    Stream::seeded(seed.value()).shuffle(&mut folds);
     Ok(folds)
 }
 
@@ -192,11 +194,11 @@ fn glmnet_path(
 ) -> Result<Path, Error> {
     let (n, p) = (problem.n_rows, problem.n_cols);
     let weight = |row: usize| problem.weights.as_ref().map_or(1.0, |w| w[row]);
-    let total: f64 = (0..n).map(weight).sum();
+    let total = compensated((0..n).map(weight));
     if !(total.is_finite() && total > 0.0) {
         return Err(Error::InvalidCrossValidation);
     }
-    let y_bar = (0..n).map(|row| weight(row) * problem.y[row]).sum::<f64>() / total;
+    let y_bar = compensated((0..n).map(|row| weight(row) * problem.y[row])) / total;
     if !(y_bar > 0.0 && y_bar < 1.0) {
         return Err(Error::InvalidCrossValidation);
     }
@@ -204,10 +206,10 @@ fn glmnet_path(
     // penalised coefficient.
     let mut lambda_max = 0.0_f64;
     for (col, factor) in penalty.iter().enumerate().filter(|(_, f)| **f > 0.0) {
-        let gradient = (0..n)
-            .map(|row| weight(row) * problem.values[row * p + col] * (problem.y[row] - y_bar))
-            .sum::<f64>()
-            / total;
+        let gradient = compensated(
+            (0..n)
+                .map(|row| weight(row) * problem.values[row * p + col] * (problem.y[row] - y_bar)),
+        ) / total;
         lambda_max = lambda_max.max(gradient.abs() / factor);
     }
     lambda_max /= config.alpha.max(1e-3);
@@ -220,14 +222,11 @@ fn glmnet_path(
         .unwrap_or(if n < penalised { 1e-2 } else { 1e-4 });
     let steps = config.nlambda - 1;
 
-    let null_deviance = -2.0
-        * (0..n)
-            .map(|row| {
-                let y = problem.y[row];
-                weight(row) * (y * y_bar.ln() + (1.0 - y) * (1.0 - y_bar).ln())
-            })
-            .sum::<f64>()
-        / total;
+    let null_deviance =
+        -2.0 * compensated((0..n).map(|row| {
+            let y = problem.y[row];
+            weight(row) * (y * y_bar.ln() + (1.0 - y) * (1.0 - y_bar).ln())
+        })) / total;
     let mut path = Path {
         lambda: Vec::with_capacity(config.nlambda),
         fitted_at: Vec::with_capacity(config.nlambda),
@@ -241,16 +240,13 @@ fn glmnet_path(
         let fitted_at = if k == 0 { NULL_PENALTY } else { value };
         let fit = problem.fit(settings, fitted_at, penalty, start.as_deref())?;
         path.unconverged += usize::from(!fit.converged);
-        let deviance = -2.0
-            * (0..n)
-                .map(|row| {
-                    let eta = fit.linear_predictor[row];
-                    // y eta - ln(1 + exp(eta)), without overflow.
-                    let log_one_plus = eta.max(0.0) + (-eta.abs()).exp().ln_1p();
-                    weight(row) * (problem.y[row] * eta - log_one_plus)
-                })
-                .sum::<f64>()
-            / total;
+        let deviance =
+            -2.0 * compensated((0..n).map(|row| {
+                let eta = fit.linear_predictor[row];
+                // y eta - ln(1 + exp(eta)), without overflow.
+                let log_one_plus = eta.max(0.0) + (-eta.abs()).exp().ln_1p();
+                weight(row) * (problem.y[row] * eta - log_one_plus)
+            })) / total;
         let explained = 1.0 - deviance / null_deviance;
         start = Some(fit.coefficients.clone());
         path.scaled.push(fit.coefficients);
@@ -407,18 +403,13 @@ pub(super) fn fit_elastic_net_cv(
     let mut deviance_se = Vec::with_capacity(lambda.len());
     for k in 0..lambda.len() {
         let by_fold: Vec<f64> = fold_deviance.iter().map(|curve| curve[k]).collect();
-        let mean = by_fold
-            .iter()
-            .zip(&fold_weight)
-            .map(|(d, w)| w * d)
-            .sum::<f64>()
-            / fold_total;
-        let spread = by_fold
-            .iter()
-            .zip(&fold_weight)
-            .map(|(d, w)| w * (d - mean) * (d - mean))
-            .sum::<f64>()
-            / fold_total;
+        let mean = compensated(by_fold.iter().zip(&fold_weight).map(|(d, w)| w * d)) / fold_total;
+        let spread = compensated(
+            by_fold
+                .iter()
+                .zip(&fold_weight)
+                .map(|(d, w)| w * (d - mean) * (d - mean)),
+        ) / fold_total;
         deviance.push(mean);
         deviance_se.push((spread / (config.nfolds as f64 - 1.0)).sqrt());
     }
@@ -495,13 +486,13 @@ mod tests {
 
     #[test]
     fn folds_are_balanced_and_depend_on_the_seed() {
-        let folds = cross_validation_folds(23, 5, 3).unwrap();
+        let folds = cross_validation_folds(23, 5, Seed(3)).unwrap();
         let mut sizes = [0usize; 5];
         for fold in &folds {
             sizes[*fold] += 1;
         }
         assert!(sizes.iter().all(|size| (4..=5).contains(size)));
-        assert_eq!(folds, cross_validation_folds(23, 5, 3).unwrap());
-        assert_ne!(folds, cross_validation_folds(23, 5, 4).unwrap());
+        assert_eq!(folds, cross_validation_folds(23, 5, Seed(3)).unwrap());
+        assert_ne!(folds, cross_validation_folds(23, 5, Seed(4)).unwrap());
     }
 }

@@ -117,6 +117,8 @@
 
 use crate::{Error, Matched, Role};
 use epistat_core::Estimand;
+use epistat_stats::sum::compensated;
+use epistat_stats::sum::lanes;
 use std::collections::HashMap;
 
 use epistat_core::{Bootstrap, Interval, Level};
@@ -874,9 +876,9 @@ fn covariance(
 fn standard_error(gradient: &[f64], v: Option<&Mat<f64>>) -> Option<f64> {
     let v = v?;
     let p = gradient.len();
-    let variance: f64 = (0..p)
-        .map(|a| gradient[a] * (0..p).map(|b| v[(a, b)] * gradient[b]).sum::<f64>())
-        .sum();
+    let variance = compensated(
+        (0..p).map(|a| gradient[a] * compensated((0..p).map(|b| v[(a, b)] * gradient[b]))),
+    );
     (variance.is_finite() && variance > 0.0).then(|| variance.sqrt())
 }
 
@@ -935,14 +937,16 @@ pub fn cluster_resamples(n_clusters: usize, bootstrap: Bootstrap) -> Vec<Vec<usi
 
 /// The settings of a bootstrap.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BootstrapSpec {
+pub struct BootstrapOptions {
     /// The number of replicates and the root seed of their draws.
     pub bootstrap: Bootstrap,
     /// The level of the two intervals.
     pub level: Level,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
-impl BootstrapSpec {
+impl BootstrapOptions {
     /// The replicates of `bootstrap`, intervals at `Level::alpha(0.05)`, the
     /// 95 percent level in the form R's `alpha = 0.05` gives it.
     #[must_use]
@@ -950,9 +954,15 @@ impl BootstrapSpec {
         Self {
             bootstrap,
             level: Level::alpha(0.05).unwrap_or_default(),
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
+
+/// The settings of a bootstrap, under the name it had before the crate kept
+/// `*Spec` for the serde descriptions.
+#[deprecated(since = "0.3.0", note = "use BootstrapOptions; removed in 0.4.0")]
+pub type BootstrapSpec = BootstrapOptions;
 
 /// The bootstrap distribution of one statistic.
 #[derive(Debug, Clone, PartialEq)]
@@ -1013,7 +1023,7 @@ fn point_contrasts(sample: &MatchedSample, spec: &EffectSpec) -> Result<Contrast
 pub fn bootstrap(
     sample: &MatchedSample,
     spec: &EffectSpec,
-    settings: &BootstrapSpec,
+    settings: &BootstrapOptions,
 ) -> Result<BootstrapEffects, Error> {
     let labels = sample.pair_labels()?;
     let clusters = Clusters::from_sorted_labels(&labels)?;
@@ -1046,8 +1056,8 @@ pub fn bootstrap(
         .collect::<Result<Vec<_>, _>>()?;
     let summarise = |estimate: f64, values: Vec<f64>| -> Result<BootstrapStatistic, Error> {
         let n = values.len() as f64;
-        let mean = values.iter().sum::<f64>() / n;
-        let se = (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n - 1.0)).sqrt();
+        let mean = lanes::sum(&values) / n;
+        let se = (lanes::centred_squares(&values, mean) / (n - 1.0)).sqrt();
         // A NaN se, from fewer than two replicates, gives an interval without
         // limits.
         let normal = interval::try_normal(estimate, se, settings.level)
@@ -1113,7 +1123,7 @@ mod tests {
             bootstrap(
                 &sample,
                 &spec,
-                &BootstrapSpec::new(Bootstrap::new(1, Seed(7)))
+                &BootstrapOptions::new(Bootstrap::new(1, Seed(7)))
             )
             .unwrap_err(),
             Error::Bootstrap
@@ -1121,7 +1131,7 @@ mod tests {
         let two = bootstrap(
             &sample,
             &spec,
-            &BootstrapSpec::new(Bootstrap::new(2, Seed(7))),
+            &BootstrapOptions::new(Bootstrap::new(2, Seed(7))),
         )
         .unwrap();
         assert!(two.difference.summary.se.is_finite());
@@ -1165,7 +1175,7 @@ mod tests {
         let boot = bootstrap(
             &sample,
             &spec,
-            &BootstrapSpec::new(Bootstrap::new(10, Seed(1))),
+            &BootstrapOptions::new(Bootstrap::new(10, Seed(1))),
         );
         assert_eq!(boot.unwrap_err(), Error::MissingPair { row: 0 });
     }
@@ -1235,7 +1245,7 @@ mod tests {
         let out = bootstrap(
             &sample,
             &spec,
-            &BootstrapSpec::new(Bootstrap::new(50, Seed(11))),
+            &BootstrapOptions::new(Bootstrap::new(50, Seed(11))),
         )
         .unwrap();
         let d = &out.difference;
@@ -1250,7 +1260,7 @@ mod tests {
         let few = bootstrap(
             &sample,
             &spec,
-            &BootstrapSpec::new(Bootstrap::new(0, Seed(11))),
+            &BootstrapOptions::new(Bootstrap::new(0, Seed(11))),
         );
         assert_eq!(few.unwrap_err(), Error::Bootstrap);
     }

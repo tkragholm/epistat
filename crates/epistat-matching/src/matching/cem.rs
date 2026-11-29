@@ -56,6 +56,7 @@ use super::nearest::MatchOrder;
 use super::records::MatchingRecord;
 use crate::Error;
 use crate::types::{Estimand, MatchDiagnostics, MatchOutcome, MatchedPair};
+use epistat_core::Seed;
 use epistat_rng::Stream;
 use ordered_float::OrderedFloat;
 use rayon::prelude::*;
@@ -194,9 +195,8 @@ fn quantile7(sorted: &[f64], p: f64) -> f64 {
 
 fn sample_variance(values: &[f64]) -> f64 {
     let n = values.len() as f64;
-    let mean = values.iter().sum::<f64>() / n;
-    let squares: f64 = values.iter().map(|v| (v - mean) * (v - mean)).sum();
-    squares / (n - 1.0)
+    let mean = epistat_stats::sum::lanes::sum(values) / n;
+    epistat_stats::sum::lanes::centred_squares(values, mean) / (n - 1.0)
 }
 
 /// The number of bins a rule gives for these values.
@@ -526,7 +526,7 @@ pub fn cem_k2k_pairs<R: MatchingRecord>(
     strata: &CemStrata,
     distance: Option<&DistanceConfig>,
     order: MatchOrder,
-    seed: u64,
+    seed: Seed,
     estimand: Estimand,
 ) -> Result<MatchOutcome, Error> {
     if matches!(order, MatchOrder::Largest | MatchOrder::Smallest) {
@@ -552,11 +552,11 @@ pub fn cem_k2k_pairs<R: MatchingRecord>(
     // distance, in the drawn order.
     let mut tie_rank: Vec<usize> = (0..candidates.len()).collect();
     if metric.is_none() {
-        Stream::seeded(seed).shuffle(&mut tie_rank);
+        Stream::seeded(seed.value()).shuffle(&mut tie_rank);
     }
     let anchor_rank: Vec<usize> = if order == MatchOrder::Random {
         let mut ids: Vec<usize> = (0..anchors.len()).collect();
-        Stream::seeded(seed.wrapping_add(1)).shuffle(&mut ids);
+        Stream::seeded(seed.value().wrapping_add(1)).shuffle(&mut ids);
         let mut rank = vec![0; anchors.len()];
         for (position, index) in ids.into_iter().enumerate() {
             rank[index] = position;

@@ -5,6 +5,7 @@
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::{
     BalanceRecord, ElasticNetLogisticConfig, MahalanobisPreparationConfig, PropensityEstimator,
@@ -64,8 +65,8 @@ fn subclasses_zero_is_an_error_not_one() {
 /// A fold count of 0 is an error, not a division by zero.
 #[test]
 fn folds_with_zero_folds_are_an_error() {
-    assert!(cross_validation_folds(10, 0, 1).is_err());
-    assert_eq!(cross_validation_folds(10, 3, 1).unwrap().len(), 10);
+    assert!(cross_validation_folds(10, 0, Seed(1)).is_err());
+    assert_eq!(cross_validation_folds(10, 3, Seed(1)).unwrap().len(), 10);
 }
 
 /// An alpha outside [0, 1] and a negative lambda are errors.
@@ -144,7 +145,7 @@ fn a_population_too_small_for_every_operator_is_an_error() {
             &GeneticFit::default(),
             &GeneticSearch {
                 population,
-                ..GeneticSearch::new(1)
+                ..GeneticSearch::new(Seed(1))
             },
         );
         assert!(r.is_err(), "population {population} accepted");
@@ -154,7 +155,7 @@ fn a_population_too_small_for_every_operator_is_an_error() {
             &GeneticFit::default(),
             &GeneticSearch {
                 population: 9,
-                ..GeneticSearch::new(1)
+                ..GeneticSearch::new(Seed(1))
             },
         )
         .unwrap();
@@ -183,7 +184,7 @@ fn default_start_outside_the_weight_range_is_an_error() {
         &GeneticSearch {
             population: 0,
             min_weight: 2.0,
-            ..GeneticSearch::new(0)
+            ..GeneticSearch::new(Seed(0))
         },
     );
     assert!(out.is_err());

@@ -18,6 +18,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
+use epistat_core::Seed;
 use epistat_matching::{
     BalanceRecord, CovariateValue, ElasticNetCvConfig, LambdaRule, PropensityDistancePreparation,
     PropensityEstimator, PropensityScoreConfig, cross_validation_folds,
@@ -108,7 +109,7 @@ fn fit_case(case: &Case, rule: LambdaRule) -> PropensityDistancePreparation {
             nfolds: case.nfolds,
             standardize: case.standardize,
             rule,
-            ..ElasticNetCvConfig::new(case.seed)
+            ..ElasticNetCvConfig::new(Seed(case.seed))
         }),
         sampling_weights: case.weights.as_ref().map(|w| {
             w.iter()
@@ -137,7 +138,7 @@ fn write_folds() {
                 seed,
                 weighted,
                 standardize,
-                foldid: cross_validation_folds(n, nfolds, seed).unwrap(),
+                foldid: cross_validation_folds(n, nfolds, Seed(seed)).unwrap(),
             },
         )
         .collect();
@@ -155,7 +156,7 @@ fn folds_are_the_ones_the_reference_used() {
         assert_eq!(case.name, name);
         assert_eq!(
             case.foldid,
-            cross_validation_folds(n, nfolds, seed).unwrap(),
+            cross_validation_folds(n, nfolds, Seed(seed)).unwrap(),
             "{name}"
         );
         // The folds are balanced: sizes differ by at most one.
@@ -264,7 +265,7 @@ fn cross_validation_matches_cv_glmnet() {
 /// gives other folds.
 #[test]
 fn folds_follow_the_seed() {
-    let a = cross_validation_folds(200, 10, 7).unwrap();
-    assert_eq!(a, cross_validation_folds(200, 10, 7).unwrap());
-    assert_ne!(a, cross_validation_folds(200, 10, 8).unwrap());
+    let a = cross_validation_folds(200, 10, Seed(7)).unwrap();
+    assert_eq!(a, cross_validation_folds(200, 10, Seed(7)).unwrap());
+    assert_ne!(a, cross_validation_folds(200, 10, Seed(8)).unwrap());
 }

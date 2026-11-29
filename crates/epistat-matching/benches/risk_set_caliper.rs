@@ -13,6 +13,7 @@ mod common;
 
 use chrono::{Days, NaiveDate};
 use common::{Lcg, Person, Rec};
+use epistat_core::Seed;
 use epistat_matching::RiskSetPolicy;
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
 use epistat_matching::{
@@ -87,7 +88,7 @@ fn main() {
     let mut times = Vec::new();
     for run in 0..runs {
         let start = Instant::now();
-        let outcome = MatchJob::new_transition(&cohort, 7)
+        let outcome = MatchJob::new_transition(&cohort, Seed(7))
             .with_ratio(MatchRatio::new(4).expect("ratio"))
             .with_ratio_fallback(vec![
                 MatchRatio::new(3).expect("ratio"),

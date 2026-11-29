@@ -1,7 +1,7 @@
 //! Configuration for covariate encoding, propensity estimation and Mahalanobis preparation.
 
 use crate::types::{DistanceCaliper, Estimand};
-use epistat_core::Extensible;
+use epistat_core::{Extensible, Seed};
 use rapidhash::RapidHashMap;
 
 /// Missing-value handling for in-crate covariate preprocessing.
@@ -172,7 +172,7 @@ pub enum LambdaRule {
 #[derive(Debug, Clone, Copy)]
 pub struct ElasticNetCvConfig {
     /// Seed of the random number stream that assigns the folds.
-    pub seed: u64,
+    pub seed: Seed,
     /// Elastic-net mixing parameter (0 = ridge, 1 = lasso).
     pub alpha: f64,
     /// Number of folds, at least 3.
@@ -202,7 +202,7 @@ impl ElasticNetCvConfig {
     /// takes it, standardised columns, 100 steps of
     /// at most a tolerance of 1e-20 and probabilities clipped at 1e-8.
     #[must_use]
-    pub const fn new(seed: u64) -> Self {
+    pub const fn new(seed: Seed) -> Self {
         Self {
             seed,
             alpha: 0.5,
@@ -234,19 +234,16 @@ pub enum CbpsMethod {
 /// (2014), as MatchIt's `distance = "cbps"` fits it with `CBPS::CBPS()`.
 ///
 /// The fit is the two-step generalised method of moments estimator, which is
-/// the default of CBPS (`twostep = TRUE`). It is described in the module
-/// documentation of the implementation. The design must have an `intercept`
-/// column.
+/// the default of CBPS (`twostep = TRUE`), from the package's start:
+/// `epistat_causal::balance::cbps` with `TwoStepStart::Package`. The design
+/// must have an `intercept` column.
 ///
-/// Each optimisation stops when the gradient norm of the loss is below
-/// `gradient_tolerance`, or when the loss changes by less than four times its
-/// estimated rounding error at the start of the search, `eps = f64::EPSILON`. The default
-/// gradient tolerance is `eps^(2/3)`, about 3.7e-11. The loss is in the
-/// orthogonalised coordinates, in which every column of the design has unit
-/// length, and a point with gradient norm `g` is within `g / lambda` of the
-/// minimum, with `lambda` the smallest eigenvalue of the Hessian of the loss.
-/// The reference fits have `lambda` between 3e-4 and 3e-3, so the default
-/// puts the linear predictor within about 1e-7 of the minimum.
+/// The solvers stop when the largest entry of the gradient of the minimised
+/// objective, or of the balance conditions for the exact estimator, is at most
+/// `gradient_tolerance`, in the coordinates in which the columns of the design
+/// have unit mean square under the weights. The default is `eps^(2/3)`, about
+/// 3.7e-11, `eps = f64::EPSILON`. A solver that reaches `max_iter` steps first
+/// is an error.
 #[derive(Debug, Clone, Copy)]
 pub struct CbpsConfig {
     /// The estimand.

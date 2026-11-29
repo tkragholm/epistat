@@ -8,6 +8,7 @@
 //! large mean and small spread and one that is nearly collinear with another.
 
 use chrono::NaiveDate;
+use epistat_core::Seed;
 use epistat_matching::{
     BalanceRecord, CovariateValue, ElasticNetCvConfig, PropensityEstimator, PropensityScoreConfig,
     prepare_propensity_distance_config,
@@ -61,7 +62,7 @@ fn fit(alpha: f64, standardize: bool) -> Vec<f64> {
             alpha,
             nfolds: 10,
             standardize,
-            ..ElasticNetCvConfig::new(5)
+            ..ElasticNetCvConfig::new(Seed(5))
         }),
         ..PropensityScoreConfig::default()
     };

@@ -59,6 +59,7 @@
 #[path = "common/r_reference.rs"]
 mod r_reference;
 
+use epistat_core::Seed;
 use epistat_matching::{
     BalanceMeasure, GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule,
 };
@@ -385,7 +386,9 @@ fn loss_for_given_weights_equals_genmatch() {
         let problem = problem(sc, run, &order);
         let rows = problem.match_pairs(&run.weights).unwrap().len();
         for loss in &run.losses {
-            let got = problem.loss(&run.weights, &fit_of(&loss.fit), 0).unwrap();
+            let got = problem
+                .loss(&run.weights, &fit_of(&loss.fit), Seed(0))
+                .unwrap();
             let bound = if has_asymptotic_ks(&loss.fit, rows) {
                 r_limit_error_bound() + LOSS_BOUND
             } else {
@@ -513,7 +516,7 @@ fn bootstrap_p_values_agree_in_distribution() {
     let ours: Vec<Vec<f64>> = (0..30)
         .map(|seed| {
             problem
-                .loss(&reference.boot.run, &fit, 7000 + seed)
+                .loss(&reference.boot.run, &fit, Seed(7000 + seed))
                 .unwrap()
                 .values()
                 .to_vec()
@@ -576,13 +579,13 @@ fn search_is_as_good_as_genmatch() {
                 max_generations: reference.budget.generations,
                 wait_generations: reference.budget.generations,
                 hard_generation_limit: true,
-                ..GeneticSearch::new(seed)
+                ..GeneticSearch::new(Seed(seed))
             };
             let outcome = problem.search(&fit, &search).unwrap();
             ours.push(outcome.loss.values().to_vec());
         }
         let start = problem
-            .loss(&vec![1.0; problem.variables()], &fit, 0)
+            .loss(&vec![1.0; problem.variables()], &fit, Seed(0))
             .unwrap();
         assert!(
             (start.values()[0] - sr.ones[0]).abs() <= LOSS_BOUND,
@@ -672,7 +675,7 @@ fn search_does_not_depend_on_threads() {
                     max_generations: 4,
                     wait_generations: 4,
                     hard_generation_limit: true,
-                    ..GeneticSearch::new(99)
+                    ..GeneticSearch::new(Seed(99))
                 },
             )
             .unwrap();

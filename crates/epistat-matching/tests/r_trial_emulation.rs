@@ -41,6 +41,7 @@ mod r_reference;
 #[path = "common/trial_panel.rs"]
 mod trial_panel;
 use chrono::{Days, NaiveDate};
+use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::TrialMatching;
 use epistat_matching::spec::{MatchMethod, MatchMode};
@@ -334,7 +335,7 @@ fn run_trial(
     cohort: &[RoleTransitionRecord<TrialView<'_, &BalanceRecord>>],
     k: usize,
     replacement: bool,
-    seed: u64,
+    seed: Seed,
 ) -> MatchOutcome {
     MatchJob::new_transition(cohort, seed)
         .with_ratio(ratio(k))
@@ -363,7 +364,7 @@ fn run(
             pool.records(),
             k,
             replacement,
-            trial_seed(seed, pool.period()),
+            trial_seed(Seed(seed), pool.period()),
         ))
     })
     .expect("valid panel")

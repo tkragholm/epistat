@@ -22,6 +22,7 @@
 mod r_reference;
 
 use chrono::NaiveDate;
+use epistat_core::Seed;
 use epistat_matching::DeterministicSelection;
 use epistat_matching::{BaseRecord, Error, MatchJob, MatchOutcome, MatchRatio};
 use epistat_matching::{CommonSupport, CommonSupportFailureReason, DistanceConfig};
@@ -79,7 +80,7 @@ fn job(case: &Case, policy: Option<CommonSupport>) -> Result<MatchOutcome, Error
         }
     }
     let config = DistanceConfig::propensity_score_map(scores, None);
-    MatchJob::new_standard(&anchors, &candidates, 0)
+    MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_ratio(MatchRatio::new(candidates.len()).expect("candidates"))
         .with_replacement(true)
         .with_common_support(policy)
@@ -301,7 +302,7 @@ fn policy_without_scores_is_refused() {
     let birth = NaiveDate::from_ymd_opt(2010, 1, 1).expect("valid date");
     let anchors = vec![BaseRecord::new("a", birth)];
     let candidates = vec![BaseRecord::new("c", birth)];
-    let outcome = MatchJob::new_standard(&anchors, &candidates, 0)
+    let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_common_support(Some(CommonSupport::Both))
         .with_strategy(DeterministicSelection)
         .run();

@@ -86,7 +86,7 @@ use crate::role_transition::IdOrder;
 use crate::types::{CovariateRef, CovariateValue};
 use crate::types::{MatchOutcome, RoleTransitionRecord};
 use chrono::NaiveDate;
-use epistat_core::Extensible;
+use epistat_core::{Extensible, Seed};
 use epistat_core::{InputError, Panel, check};
 use rapidhash::RapidHashMap;
 use rayon::prelude::*;
@@ -732,10 +732,12 @@ pub fn matched_trial_columns<R: MatchingRecord>(
     clippy::cast_sign_loss,
     reason = "the bits of the period are mixed, the sign is not used"
 )]
-pub fn trial_seed(seed: u64, period: i64) -> u64 {
+pub fn trial_seed(seed: Seed, period: i64) -> Seed {
     // SplitMix64 of the seed combined with the period, so that the seeds of
     // neighbouring periods are not neighbours.
-    epistat_rng::mix64(seed.wrapping_add((period as u64).wrapping_mul(epistat_rng::GAMMA)))
+    Seed(epistat_rng::mix64(seed.value().wrapping_add(
+        (period as u64).wrapping_mul(epistat_rng::GAMMA),
+    )))
 }
 
 /// Whether the dates of a period are shared by every person.
@@ -929,7 +931,7 @@ impl<'p, R: MatchingRecord> TrialPool<'p, R> {
     #[must_use]
     pub fn job(
         &self,
-        seed: u64,
+        seed: Seed,
     ) -> MatchJob<TransitionMode<'_, TrialRecord<'p, R>>, TrialRecord<'p, R>, RandomSelection> {
         MatchJob::new_transition(&self.records, seed).with_id_order(self.id_order.as_ref())
     }
@@ -1421,7 +1423,7 @@ mod tests {
                 &TrialPanel::of_people(&[a, d]).expect("valid"),
                 &TrialOptions::default(),
                 &TrialMatching::default(),
-                |pool| { pool.job(1).run() }
+                |pool| { pool.job(Seed(1)).run() }
             ),
             Err(Error::InconsistentDate { period: 0 })
         ));
@@ -1429,9 +1431,9 @@ mod tests {
 
     #[test]
     fn trial_seeds_differ_by_period_and_repeat() {
-        assert_eq!(trial_seed(5, 3), trial_seed(5, 3));
-        assert_ne!(trial_seed(5, 3), trial_seed(5, 4));
-        assert_ne!(trial_seed(5, 3), trial_seed(6, 3));
+        assert_eq!(trial_seed(Seed(5), 3), trial_seed(Seed(5), 3));
+        assert_ne!(trial_seed(Seed(5), 3), trial_seed(Seed(5), 4));
+        assert_ne!(trial_seed(Seed(5), 3), trial_seed(Seed(6), 3));
     }
 
     /// A panel of people in strata, with births spread over years, eight
@@ -1479,7 +1481,7 @@ mod tests {
         ordered: bool,
         ratio: usize,
     ) -> MatchOutcome {
-        let seed = trial_seed(3, pool.period());
+        let seed = trial_seed(Seed(3), pool.period());
         let job = if ordered {
             pool.job(seed)
         } else {

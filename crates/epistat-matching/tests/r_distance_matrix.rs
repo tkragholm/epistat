@@ -24,6 +24,7 @@ mod r_reference;
 
 use chrono::NaiveDate;
 use epistat_core::Estimand;
+use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio};
 use epistat_matching::{DistanceCaliper, DistanceConfig, InvalidCriteriaReason};
@@ -183,7 +184,7 @@ fn nearest_pairs_match_matchit() {
             .caliper
             .map(|width| DistanceCaliper::new(width).expect("width"));
         let config = DistanceConfig::matrix(matrix_for(&reference, run), caliper);
-        let mut job = MatchJob::new_standard(&anchors, &candidates, 0)
+        let mut job = MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_nearest()
             .with_ratio(MatchRatio::new(run.ratio).expect("ratio"))
             .with_replacement(run.replace)
@@ -217,7 +218,7 @@ fn a_pair_at_the_caliper_is_kept() {
             matrix_for(&reference, run),
             Some(DistanceCaliper::new(width).expect("width")),
         );
-        MatchJob::new_standard(&anchors, &candidates, 0)
+        MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_nearest()
             .with_distance_config(config)
             .run()
@@ -241,7 +242,7 @@ fn matrix_is_a_caliper_for_the_other_strategies() {
         matrix.clone(),
         Some(DistanceCaliper::new(width).expect("width")),
     );
-    let outcome = MatchJob::new_standard(&anchors, &candidates, 7)
+    let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(7))
         .with_distance_config(config)
         .with_birth_window(BirthDateWindowDays::new(10).expect("window"))
         .run()
@@ -274,7 +275,7 @@ fn units_outside_the_matrix_are_not_matched() {
         BaseRecord::new("x", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
         BaseRecord::new("w", NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
     ];
-    let outcome = MatchJob::new_standard(&anchors, &candidates, 0)
+    let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_nearest()
         .with_distance_config(DistanceConfig::matrix(matrix.clone(), None))
         .run()
@@ -313,7 +314,7 @@ fn an_order_by_score_is_refused() {
     let reference = reference();
     let run = &reference.runs[0];
     let (_, anchors, candidates) = units(&reference, false);
-    let outcome = MatchJob::new_standard(&anchors, &candidates, 0)
+    let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_nearest()
         .with_m_order(MatchOrder::Largest)
         .with_distance_config(DistanceConfig::matrix(matrix_for(&reference, run), None))

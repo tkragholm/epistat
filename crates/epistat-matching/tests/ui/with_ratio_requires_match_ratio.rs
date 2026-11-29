@@ -8,7 +8,7 @@ fn main() {
     )];
     let candidates = anchors.clone();
 
-    let _ = MatchJob::new_standard(&anchors, &candidates, 0)
+    let _ = MatchJob::new_standard(&anchors, &candidates, epistat_matching::Seed(0))
         .with_ratio(1)
         .run();
 }

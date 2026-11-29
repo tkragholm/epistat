@@ -20,6 +20,7 @@
 //! appends them to that file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test study_path -- --nocapture`.
 
+use epistat_core::Seed;
 use epistat_matching::{
     AtRiskSpan, DefaultRiskSetPolicy, MatchWeightMethod, RiskSetPolicy, match_weights_from_pairs,
     pair_weights_from_pairs,
@@ -212,7 +213,7 @@ fn run_matching(
     };
     let resident = |record: &Member| periods.get(record.id()).map(Vec::as_slice);
 
-    let pass1 = MatchJob::new_transition(&cohort, cfg.seed)
+    let pass1 = MatchJob::new_transition(&cohort, Seed(cfg.seed))
         .with_ratio(ratio)
         .with_ratio_fallback(fallback.clone())
         .with_birth_window(birth_window)
@@ -232,7 +233,7 @@ fn run_matching(
     let mut pairs = matched_rows(&pass1, "municipality");
     let mut passes = [(pass1.matched_cases, pass1.unmatched_cases), (0, 0)];
     if pass1.unmatched_cases > 0 && !cohort.is_empty() {
-        let pass2 = MatchJob::new_transition(&cohort, cfg.seed.wrapping_add(1))
+        let pass2 = MatchJob::new_transition(&cohort, Seed(cfg.seed.wrapping_add(1)))
             .with_ratio(ratio)
             .with_ratio_fallback(fallback)
             .with_birth_window(birth_window)

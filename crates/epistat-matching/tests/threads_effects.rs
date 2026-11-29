@@ -12,7 +12,7 @@
 use epistat_core::{Bootstrap, Seed};
 use epistat_matching::UnitRole;
 use epistat_matching::effects::{
-    BootstrapSpec, Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, bootstrap,
+    BootstrapOptions, Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, bootstrap,
     estimate_effects,
 };
 use epistat_matching::output::LongMatches;
@@ -87,7 +87,7 @@ fn effects_do_not_depend_on_the_number_of_threads() {
         let boot = bootstrap(
             &sample,
             &spec,
-            &BootstrapSpec::new(Bootstrap::new(60, Seed(7))),
+            &BootstrapOptions::new(Bootstrap::new(60, Seed(7))),
         )
         .unwrap();
         bits.extend(boot.difference.replicates);

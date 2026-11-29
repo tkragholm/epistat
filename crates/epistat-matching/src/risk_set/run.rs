@@ -7,6 +7,7 @@
 //! `can_be_case` and `comparator_until`, gives each control the span of days
 //! it is at risk, so the engine keeps the risk sets by its sweep.
 
+use epistat_core::Seed;
 use std::collections::HashMap;
 
 use chrono::{Datelike, NaiveDate};
@@ -249,7 +250,7 @@ fn run_pass<'c>(
         drawn: &cascade.drawn,
         comparator_until: cohort.comparator_until(),
     };
-    let mut job = MatchJob::new_transition(records, seed)
+    let mut job = MatchJob::new_transition(records, Seed(seed))
         .with_id_order(Some(cohort.id_order()))
         .with_ratio(ratio(primary))
         .with_ratio_fallback(fallbacks.into_iter().map(ratio).collect())

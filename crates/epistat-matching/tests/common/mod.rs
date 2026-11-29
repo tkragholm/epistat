@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use chrono::{Months, NaiveDate, TimeDelta};
-use epistat_matching::ResidentAtIndexRecord;
+use epistat_core::Seed;
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::risk_set::{AgeLimit, Options, Pass, PassSeeds, Ratio};
 use epistat_matching::{
@@ -223,17 +223,16 @@ pub fn two_pass(people: &[Person], seed: u64, with_caliper: bool) -> (MatchOutco
             Vec::new()
         }
     };
-    let resident = |r: &Rec, d: NaiveDate| r.is_resident_at(d);
 
     let muni_cohort = records(people, Level::Municipality, false, with_caliper);
-    let pass1 = MatchJob::new_transition(&muni_cohort, seed)
+    let pass1 = MatchJob::new_transition(&muni_cohort, Seed(seed))
         .with_ratio(ratio)
         .with_ratio_fallback(fallback.clone())
         .with_birth_window(window)
         .with_age_limit(age)
         .with_exact_matches(["sex", "municipality"])
         .with_alive_check()
-        .with_resident_check_by(resident)
+        .with_resident_check()
         .with_constraints(calipers())
         .with_risk_set_policy(PassPolicy {
             unexposed_ids: &s.unexposed,
@@ -247,14 +246,14 @@ pub fn two_pass(people: &[Person], seed: u64, with_caliper: bool) -> (MatchOutco
     let used: IdSet<'_> = pass1.pairs.iter().map(|p| p.control_id.as_str()).collect();
 
     let region_cohort = records(people, Level::Region, false, with_caliper);
-    let pass2 = MatchJob::new_transition(&region_cohort, seed.wrapping_add(1))
+    let pass2 = MatchJob::new_transition(&region_cohort, Seed(seed.wrapping_add(1)))
         .with_ratio(ratio)
         .with_ratio_fallback(fallback)
         .with_birth_window(window)
         .with_age_limit(age)
         .with_exact_matches(["sex", "region"])
         .with_alive_check()
-        .with_resident_check_by(resident)
+        .with_resident_check()
         .with_constraints(calipers())
         .with_risk_set_policy(PassPolicy {
             unexposed_ids: &s.unexposed,

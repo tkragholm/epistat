@@ -22,6 +22,7 @@ pub(crate) use rules::{
 
 use crate::matching::{CachedSlot, MatchingRecord, RoleIndexedRecord, SlotCache};
 use chrono::NaiveDate;
+use epistat_stats::sum::lanes;
 use std::marker::PhantomData;
 
 /// Equal values of one key of the strata map, refused under `gender_mismatch`.
@@ -170,12 +171,8 @@ pub(crate) fn sample_sd(values: &[f64]) -> Option<f64> {
         return None;
     }
     let n = values.len() as f64;
-    let mean = values.iter().sum::<f64>() / n;
-    let sum_sq: f64 = values
-        .iter()
-        .map(|value| (value - mean) * (value - mean))
-        .sum();
-    Some((sum_sq / (n - 1.0)).sqrt())
+    let mean = lanes::sum(values) / n;
+    Some((lanes::centred_squares(values, mean) / (n - 1.0)).sqrt())
 }
 
 /// What a caliper does when a record does not carry the value.
@@ -480,10 +477,16 @@ where
 }
 
 /// Constraint that ensures the control is resident at the case's index date.
+#[deprecated(
+    since = "0.3.0",
+    note = "use MustBeResidentInSpells: MustBeResidentInSpells::until_emigration() for an \
+            emigration date, at_index_date with periods otherwise; removed in 0.4.0"
+)]
 pub struct MustBeResident<F> {
     check: F,
 }
 
+#[expect(deprecated, reason = "the deprecated constraint's own methods")]
 impl<F> MustBeResident<F> {
     /// Create a constraint that checks if the control is resident at the case's index date.
     ///
@@ -493,6 +496,7 @@ impl<F> MustBeResident<F> {
     }
 }
 
+#[expect(deprecated, reason = "the deprecated constraint's own methods")]
 impl<R: RoleIndexedRecord, F> Constraint<R> for MustBeResident<F>
 where
     F: Fn(&R, NaiveDate) -> bool + Send + Sync,
@@ -597,19 +601,43 @@ impl ResidenceSpell {
 /// resident. A person who emigrates on the index date is not resident on it,
 /// and one who immigrates on it is.
 ///
-/// The verdict is [`MustBeResident`]'s with the check "one of the periods
-/// contains the date". Risk-set matching reads the periods of each control once
-/// and follows the control's residence as the case dates pass its periods.
+/// [`until_emigration`](MustBeResidentInSpells::until_emigration) reads the
+/// residence from each control's [`MatchingRecord::emigration_date`] instead:
+/// one period that ends on that date, or residence on every date without one.
+///
+/// Risk-set matching reads the periods of each control once and follows the
+/// control's residence as the case dates pass its periods.
 pub struct MustBeResidentInSpells<'s, F> {
-    spells: F,
+    source: SpellSource<F>,
     _spells: PhantomData<&'s [ResidenceSpell]>,
+}
+
+/// Where [`MustBeResidentInSpells`] reads the residence of a control.
+enum SpellSource<F> {
+    /// The periods a function gives.
+    Periods(F),
+    /// One period up to the control's emigration date.
+    Emigration,
 }
 
 impl<F> MustBeResidentInSpells<'_, F> {
     /// Create a constraint that reads the periods of each control from `spells`.
     pub const fn at_index_date(spells: F) -> Self {
         Self {
-            spells,
+            source: SpellSource::Periods(spells),
+            _spells: PhantomData,
+        }
+    }
+}
+
+impl<'s, R> MustBeResidentInSpells<'s, fn(&R) -> Option<&'s [ResidenceSpell]>> {
+    /// Create a constraint under which a control is resident up to, and not
+    /// on, its [`MatchingRecord::emigration_date`], and on every date when it
+    /// has none: the period `ResidenceSpell { from: None, to: emigration }`.
+    #[must_use]
+    pub const fn until_emigration() -> Self {
+        Self {
+            source: SpellSource::Emigration,
             _spells: PhantomData,
         }
     }
@@ -631,23 +659,56 @@ where
         let Some(index_date) = case.event_date() else {
             return true;
         };
-        (self.spells)(control).is_none_or(|spells| spells.iter().any(|s| s.contains(index_date)))
+        match &self.source {
+            SpellSource::Periods(spells) => {
+                spells(control).is_none_or(|spells| spells.iter().any(|s| s.contains(index_date)))
+            }
+            SpellSource::Emigration => control
+                .emigration_date()
+                .is_none_or(|emigration| emigration > index_date),
+        }
     }
 
     fn status_rule(&self) -> Option<StatusRule<'_, R>> {
-        Some(StatusRule(StatusRuleKind::OutsideSpells {
-            reason: Constraint::<R>::reason(self),
-            source: self,
+        let reason = Constraint::<R>::reason(self);
+        Some(StatusRule(match self.source {
+            SpellSource::Periods(_) => StatusRuleKind::OutsideSpells {
+                reason,
+                source: self,
+            },
+            SpellSource::Emigration => StatusRuleKind::RefusesFrom {
+                reason,
+                source: self,
+            },
         }))
     }
 }
 
+/// The periods of a control under [`SpellSource::Periods`]. The emigration
+/// form is read through [`RefusesFromDate`], so it has none here.
 impl<'s, R: RoleIndexedRecord, F> ResidenceSpellSource<R> for MustBeResidentInSpells<'s, F>
 where
     F: Fn(&R) -> Option<&'s [ResidenceSpell]> + Send + Sync,
 {
     fn spells_of(&self, control: &R) -> Option<&[ResidenceSpell]> {
-        (self.spells)(control)
+        match &self.source {
+            SpellSource::Periods(spells) => spells(control),
+            SpellSource::Emigration => None,
+        }
+    }
+}
+
+/// Under [`SpellSource::Emigration`] a control is refused from its emigration
+/// date on. The periods form is read through [`ResidenceSpellSource`].
+impl<'s, R: RoleIndexedRecord, F> RefusesFromDate<R> for MustBeResidentInSpells<'s, F>
+where
+    F: Fn(&R) -> Option<&'s [ResidenceSpell]> + Send + Sync,
+{
+    fn refused_from(&self, control: &R) -> Option<NaiveDate> {
+        match &self.source {
+            SpellSource::Periods(_) => None,
+            SpellSource::Emigration => control.emigration_date(),
+        }
     }
 }
 
@@ -937,25 +998,25 @@ mod tests {
     }
 
     #[test]
-    fn must_be_resident_constraint_checks_closure_at_index() {
+    fn until_emigration_refuses_a_control_from_its_emigration_date() {
         use crate::types::RoleTransitionRecord;
 
-        let constraint =
-            MustBeResident::at_index_date(|r: &RoleTransitionRecord<BaseRecord>, index_date| {
-                // Mock logic: resident if id starts with 'res' or index_date is early
-                r.id().starts_with("res") || index_date < date(2015, 1, 1)
-            });
+        let constraint = MustBeResidentInSpells::until_emigration();
 
         let case_late = RoleTransitionRecord::from_record(
             record("case", date(2010, 1, 1)),
             Some(date(2020, 1, 1)),
         );
-
-        let res_ctrl =
-            RoleTransitionRecord::from_record(record("res_ctrl", date(2010, 1, 1)), None);
-
-        let non_res_ctrl =
-            RoleTransitionRecord::from_record(record("non_res_ctrl", date(2010, 1, 1)), None);
+        let control = |emigration: Option<NaiveDate>| {
+            let mut base = record("control", date(2010, 1, 1));
+            base.emigration_date = emigration;
+            RoleTransitionRecord::from_record(base, None)
+        };
+        let res_ctrl = control(Some(date(2020, 1, 2)));
+        let non_res_ctrl = control(Some(date(2020, 1, 1)));
+        let never_left = control(None);
+        assert!(constraint.allows_at_risk(&case_late, &never_left));
+        assert!(Constraint::<RoleTransitionRecord<BaseRecord>>::status_rule(&constraint).is_some());
 
         let criteria = crate::types::MatchingCriteria::default();
         let used_controls = UsedControlsVec::with_capacity(0);

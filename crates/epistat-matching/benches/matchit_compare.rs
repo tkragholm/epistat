@@ -39,7 +39,7 @@ use epistat_core::{Bootstrap, Seed};
 use epistat_matching::CbpsConfig;
 use epistat_matching::abadie_imbens::{AbadieImbensData, AbadieImbensSpec, abadie_imbens};
 use epistat_matching::effects::{
-    BootstrapSpec, Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, bootstrap,
+    BootstrapOptions, Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, bootstrap,
     estimate_effects,
 };
 use epistat_matching::imputation::{
@@ -974,7 +974,7 @@ fn run_effects<R: CovariateRecord>(input: &Inputs<R>, reps: usize, boot: bool) -
             bootstrap(
                 &sample,
                 &spec,
-                &BootstrapSpec::new(Bootstrap::new(BOOT_REPLICATES, Seed(11))),
+                &BootstrapOptions::new(Bootstrap::new(BOOT_REPLICATES, Seed(11))),
             )
             .expect("bootstrap");
         } else {
@@ -1122,7 +1122,7 @@ fn run_impute_on<R: CovariateRecord>(sets_data: &[Inputs<R>], y: &[f64], reps: u
             &sets,
             ImputationApproach::Within,
             &criteria,
-            &NearestSelection::new(0),
+            &NearestSelection::new(Seed(0)),
             &[],
             &(),
             &config,
@@ -1203,7 +1203,7 @@ fn run_on_groups<R: CovariateRecord>(
                 PropensityLink::Logit,
                 PropensityEstimator::ElasticNetCv(ElasticNetCvConfig {
                     alpha: 1.0,
-                    ..ElasticNetCvConfig::new(3)
+                    ..ElasticNetCvConfig::new(Seed(3))
                 }),
             ),
         ),
