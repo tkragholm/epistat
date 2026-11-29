@@ -48,6 +48,11 @@
 //! units in total), so where two solutions are closer than that it may pick the
 //! other one.
 //!
+//! When several matchings are equally optimal, which one is returned can
+//! depend on the last bits of the distances. A propensity score fitted on
+//! another platform can differ in those bits, so the subclasses may differ
+//! between platforms while the total distance agrees within the bound above.
+//!
 //! # Ties
 //!
 //! Among solutions of the same cost the solver returns one that depends only
