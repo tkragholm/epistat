@@ -83,6 +83,7 @@ use epistat_linalg::cholesky::{self, Pivot};
 use epistat_linalg::small;
 use epistat_rng::Stream;
 use epistat_stats::dist::normal;
+use epistat_stats::sum::lanes;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -278,12 +279,8 @@ pub fn analyse_pretest(
     let mut bias = Vec::new();
     for r in p..k {
         let cross = &input.covariance[r][..p];
-        let adj: f64 = cross.iter().zip(&weights).map(|(c, w)| c * w).sum();
-        let err: f64 = cross
-            .iter()
-            .zip(&abs_weights_err)
-            .map(|(c, e)| c.abs() * e)
-            .sum();
+        let adj = lanes::dot(cross, &weights);
+        let err = lanes::sum_map2(cross, &abs_weights_err, |c, e| c.abs() * e);
         mean_post.push(Evaluated {
             value: delta[r] + adj,
             error: err,
@@ -800,8 +797,8 @@ fn genz(
             estimates.push(sum / np as f64);
         }
         let m = estimates.len() as f64;
-        let mean = estimates.iter().sum::<f64>() / m;
-        let var = estimates.iter().map(|e| (e - mean).powi(2)).sum::<f64>() / (m - 1.0);
+        let mean = lanes::sum(&estimates) / m;
+        let var = lanes::centred_squares(&estimates, mean) / (m - 1.0);
         result = Evaluated {
             value: mean,
             error: (var / m).sqrt(),
@@ -865,8 +862,8 @@ fn conditional_mean(
     }
     Ok((0..p)
         .map(|k| {
-            let tally: f64 = (0..p).map(|i| cov[k][i] * g[i]).sum();
-            let tally_err: f64 = (0..p).map(|i| cov[k][i].abs() * g_err[i]).sum();
+            let tally = lanes::dot(&cov[k][..p], &g[..p]);
+            let tally_err = lanes::sum_map2(&cov[k][..p], &g_err[..p], |c, e| c.abs() * e);
             let shift = tally / pass.value;
             let error = tally_err / pass.value + shift.abs() * pass.error / pass.value;
             Evaluated {
