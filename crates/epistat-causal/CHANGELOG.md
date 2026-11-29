@@ -19,6 +19,7 @@ First release of `epistat-causal`: augmented inverse probability weighting, targ
 - `epistat_causal::prelude`, a compiled example of `aipw_glm` and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
 - The periods of the g-formula are `u32`: `Term::PeriodIs`, the lags of `Term::Lag` and `Term::LaggedCumulativeAverage`, `Rule::periods` and `History::period`. `History::value`, `current`, `lag`, `cumulative_average` and `lagged_cumulative_average` return `Option<f64>`, `None` for a value not yet simulated or a later period, and a simulated course's probabilities and values are `None` before the end of an outcome measured at the end. A restriction or dynamic rule reads `h.current(v).is_some_and(|x| x > 0.5)` where it compared a NaN. Data with more than `u32::MAX` periods are refused.
+- `tmle_survival` with fewer than two clusters no longer fails with `Error::Invalid`: its standard errors are `None`, as in the other estimators, and the stopping rule of its targeting takes each person as a cluster, as survtmle does.
 
 ### Results
 

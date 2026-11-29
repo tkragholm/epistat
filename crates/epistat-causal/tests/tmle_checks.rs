@@ -616,3 +616,49 @@ fn survival_refusals() {
     let none = Mat::from_fn(n, 2, |_, _| 0.0);
     assert!(run(&time, &h, &none, 3).is_ok());
 }
+
+#[test]
+fn survival_with_one_cluster_has_no_standard_errors() {
+    use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
+    let n = 40;
+    let time: Vec<usize> = (0..n).map(|i| 1 + i % 3).collect();
+    let event: Vec<bool> = (0..n).map(|i| i % 2 == 0).collect();
+    let a: Vec<bool> = (0..n).map(|i| i % 4 < 2).collect();
+    let g = vec![0.5; n];
+    let h = Mat::from_fn(n, 3, |_, _| 0.2);
+    let c = Mat::from_fn(n, 2, |_, _| 0.1);
+    let one = vec![7_u32; n];
+    let run = |cluster: Option<&[u32]>| {
+        tmle_survival(
+            &SurvivalInput {
+                time: &time,
+                event: &event,
+                treatment: &a,
+                hazard1: h.as_ref(),
+                hazard0: h.as_ref(),
+                censoring1: c.as_ref(),
+                censoring0: c.as_ref(),
+                propensity: &g,
+                weight: None,
+                cluster,
+            },
+            &SurvivalOptions::new(3),
+        )
+        .expect("fit")
+    };
+    let clustered = run(Some(&one));
+    let plain = run(None);
+    // The stopping rule takes each person as a cluster, so the estimates are
+    // those without clusters, and only the standard errors are undefined.
+    assert_eq!(
+        clustered.contrast.mean1.estimate,
+        plain.contrast.mean1.estimate
+    );
+    assert_eq!(
+        clustered.contrast.mean0.estimate,
+        plain.contrast.mean0.estimate
+    );
+    assert_eq!(clustered.contrast.mean1.se, None);
+    assert_eq!(clustered.contrast.difference.se, None);
+    assert!(plain.contrast.mean1.se.is_some());
+}

@@ -55,8 +55,10 @@
 //! (G - 1)` for `G` clusters, with them, as in [`crate::aipw`]. The difference
 //! and the ratio of the risks have the influences `IF_1 - IF_0` and `(IF_1 -
 //! ratio IF_0) / F_0(t)`. The `se_a` of the stopping rule is the same standard
-//! error of the arm's risk at the current hazards, so fewer than two clusters,
-//! where it is undefined, are an error.
+//! error of the arm's risk at the current hazards. With fewer than two
+//! clusters, where the clustered standard errors are undefined and reported
+//! as `None`, as in the other estimators of the crate, the stopping rule
+//! takes each person as a cluster, as survtmle does.
 //!
 //! [`SurvivalTmle::initial`] is the plug-in risk of each arm from the given
 //! hazards, before targeting.
@@ -295,22 +297,25 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
         let influence: Vec<f64> = (0..n)
             .map(|i| c.w[i] * (first[i] + s[i * t + t - 1] - psi) / c.total)
             .collect();
-        let se = Influence::from_values(
-            influence.clone(),
-            Keys::Rows(c.rows.clone()),
-            1,
-            InfluenceScale::Dfbeta,
-            c.rule,
-        )
-        .and_then(|f| f.variance(c.clusters.as_ref()))
-        .map_err(Error::from)?
-        .get(0, 0)
-        .ok_or(Error::invalid(
-            "cluster",
-            "the stopping rule needs two clusters",
-        ))?
-        .max(0.0)
-        .sqrt();
+        let variance = |rule, clusters: Option<&Clusters>| {
+            Influence::from_values(
+                influence.clone(),
+                Keys::Rows(c.rows.clone()),
+                1,
+                InfluenceScale::Dfbeta,
+                rule,
+            )
+            .and_then(|f| f.variance(clusters))
+            .map(|v| v.get(0, 0))
+            .map_err(Error::from)
+        };
+        // With fewer than two clusters the clustered variance is undefined and
+        // the stopping rule takes each person as a cluster, as survtmle does.
+        let variance = match variance(c.rule, c.clusters.as_ref())? {
+            Some(v) => v,
+            None => variance(ClusterRule::NoSmallSample, None)?.unwrap_or(0.0),
+        };
+        let se = variance.max(0.0).sqrt();
         let score = compensated((0..n).map(|i| c.w[i] * first[i])) / c.total;
         if score.abs() <= se / rule {
             return Ok(Arm {
@@ -398,9 +403,8 @@ fn check_matrix(
 /// [`Error::Input`] for inputs of different lengths, no persons, a horizon of 0,
 /// a follow-up of 0 intervals, predictions outside their ranges (see the module
 /// documentation), a negative or non-finite weight and options outside their
-/// ranges; [`Error::Invalid`] for an arm without persons of positive weight,
-/// predictions with fewer columns than the horizon and fewer than two
-/// clusters; [`Error::NotConverged`] for a fluctuation that does not converge
+/// ranges; [`Error::Invalid`] for an arm without persons of positive weight
+/// and predictions with fewer columns than the horizon; [`Error::NotConverged`] for a fluctuation that does not converge
 /// or targeting that does not meet its rule.
 pub fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -> Result<SurvivalTmle> {
     let n = input.treatment.len();
