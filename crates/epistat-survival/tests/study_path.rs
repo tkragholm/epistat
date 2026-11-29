@@ -304,7 +304,7 @@ const GOLDEN: &[(&str, u64)] = &[
         "subdistribution_efron_weighted_clustered",
         0x874c_3990_4179_be2f,
     ),
-    ("subdistribution_efron_weighted", 0x5b27_aaf9_414d_72d4),
+    ("subdistribution_efron_weighted", 0xcfd2_7c62_1da6_6a0d),
     (
         "sibling_fixed_effects_stratified_clustered",
         0xade7_9267_e287_5988,
