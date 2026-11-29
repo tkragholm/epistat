@@ -66,7 +66,7 @@ mod run;
 
 use std::collections::BTreeMap;
 
-use epistat_core::Extensible;
+use epistat_core::{Extensible, Seed};
 use serde::{Deserialize, Serialize};
 
 pub use crate::matching::{BalanceMode, FineBalance};
@@ -201,7 +201,7 @@ pub struct Options {
     pub discard: Option<Discard>,
     /// The seed of the draws: required when something draws at random
     /// ([`Method::draws`]) and refused otherwise.
-    pub seed: Option<u64>,
+    pub seed: Option<Seed>,
     #[doc(hidden)]
     #[serde(skip)]
     pub _extensible: Extensible,
@@ -1754,7 +1754,7 @@ impl Options {
         let mut spec = MatchSpec {
             estimand: self.estimand,
             // The seed of a method that draws nothing is never read.
-            seed: Some(self.seed.unwrap_or(0)),
+            seed: Some(self.seed.map_or(0, Seed::value)),
             ..MatchSpec::default()
         };
         for constraint in &self.constraints {

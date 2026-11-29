@@ -5,7 +5,7 @@
 mod common;
 
 use common::{cohort, door_cohort, two_pass_options};
-use epistat_core::Classify;
+use epistat_core::{Classify, Seed};
 use epistat_matching::risk_set::{self, ControlReuse, Options, PassSeeds, Ratio};
 use epistat_matching::{
     DateCol, Error, MatchKind, MatchOutcome, MatchWeightMethod, Matched, RiskSetCohort, Role,
@@ -39,7 +39,7 @@ fn small() -> (Vec<&'static str>, RiskSetCohort) {
 fn options() -> Options {
     Options {
         resident: false,
-        ..Options::new(3, Ratio::up_to(2).expect("valid ratio"))
+        ..Options::new(Seed(3), Ratio::up_to(2).expect("valid ratio"))
     }
 }
 

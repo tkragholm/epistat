@@ -680,7 +680,7 @@ fn fit_propensity(
     let config = propensity_config(
         &spec,
         options.estimand,
-        Seed(options.seed.unwrap_or(0)),
+        options.seed.unwrap_or(Seed(0)),
         None,
         false,
     )?;

@@ -10,7 +10,7 @@ fn refused_option(result: Result<(), Error>) -> &'static str {
 }
 
 fn options() -> Options {
-    Options::new(1, Ratio::up_to(2).expect("valid ratio"))
+    Options::new(Seed(1), Ratio::up_to(2).expect("valid ratio"))
 }
 
 #[test]
@@ -126,14 +126,14 @@ fn the_defaults_have_no_birth_window_and_no_age_limit() {
 
 #[test]
 fn pass_seeds_derive_or_add() {
-    assert_eq!(PassSeeds::Legacy.seed(41, 0), 41);
-    assert_eq!(PassSeeds::Legacy.seed(41, 1), 42);
-    assert_eq!(PassSeeds::Legacy.seed(u64::MAX, 1), 0);
+    assert_eq!(PassSeeds::Legacy.seed(Seed(41), 0), Seed(41));
+    assert_eq!(PassSeeds::Legacy.seed(Seed(41), 1), Seed(42));
+    assert_eq!(PassSeeds::Legacy.seed(Seed(u64::MAX), 1), Seed(0));
     assert_eq!(
-        PassSeeds::Replicate.seed(41, 1),
-        epistat_rng::replicate_seed(41, 1)
+        PassSeeds::Replicate.seed(Seed(41), 1),
+        Seed(epistat_rng::replicate_seed(41, 1))
     );
-    assert_ne!(PassSeeds::Replicate.seed(41, 0), 41);
+    assert_ne!(PassSeeds::Replicate.seed(Seed(41), 0), Seed(41));
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn options_read_back_from_their_serde_form_with_the_defaults_filled_in() {
     let expected = Options {
         age_limit: Some(AgeLimit::civil_years(6)),
         pass_seeds: PassSeeds::Legacy,
-        ..Options::new(7, Ratio::tiers([4, 3, 2]).expect("valid tiers"))
+        ..Options::new(Seed(7), Ratio::tiers([4, 3, 2]).expect("valid tiers"))
     };
     assert_eq!(read, expected);
     let round: Options =

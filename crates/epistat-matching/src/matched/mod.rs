@@ -14,6 +14,7 @@ pub(crate) use tables::{field as csv_field, write_lines};
 use std::fmt;
 use std::sync::OnceLock;
 
+use epistat_core::Seed;
 use serde::{Deserialize, Serialize};
 
 use crate::matching::{GeneticOutcome, PropensityScoreEstimate, StratumReport, to_f64};
@@ -180,7 +181,7 @@ pub struct PassSummary {
     pub ran: bool,
     /// The seed its draws came from; `None` for a result built from an
     /// engine outcome, which does not carry its seed.
-    pub seed: Option<u64>,
+    pub seed: Option<Seed>,
     /// The cases it tried.
     pub cases: usize,
     /// The cases it matched.
@@ -419,7 +420,7 @@ impl Membership {
 ///
 /// ```
 /// use epistat_matching::risk_set::{self, Options, Ratio};
-/// use epistat_matching::{DateCol, RiskSetCohort, Role};
+/// use epistat_matching::{DateCol, RiskSetCohort, Role, Seed};
 ///
 /// let ids = ["a", "p1", "p2", "p3"];
 /// let birth = [0_i64, 1, 2, 3];
@@ -429,7 +430,7 @@ impl Membership {
 ///     .build()?;
 /// let options = Options {
 ///     resident: false,
-///     ..Options::new(7, Ratio::up_to(2)?)
+///     ..Options::new(Seed(7), Ratio::up_to(2)?)
 /// };
 /// let matched = risk_set::match_cases(&cohort, &options)?;
 /// assert_eq!(matched.n_sets(), 1);

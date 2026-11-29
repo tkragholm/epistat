@@ -215,7 +215,7 @@ fn run_pass<'c>(
     records: &[Rec<'c>],
     prepared: &Prepared<'_>,
     pass: usize,
-    seed: u64,
+    seed: Seed,
     cascade: &Cascade,
 ) -> Result<RecordedOutcome, Error> {
     let options = prepared.options;
@@ -250,7 +250,7 @@ fn run_pass<'c>(
         drawn: &cascade.drawn,
         comparator_until: cohort.comparator_until(),
     };
-    let mut job = MatchJob::new_transition(records, Seed(seed))
+    let mut job = MatchJob::new_transition(records, seed)
         .with_id_order(Some(cohort.id_order()))
         .with_ratio(ratio(primary))
         .with_ratio_fallback(fallbacks.into_iter().map(ratio).collect())

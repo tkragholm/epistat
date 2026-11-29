@@ -122,7 +122,7 @@ fn a_seed_is_required_exactly_when_the_method_draws() {
         assert_eq!(option_of(&options.check().unwrap_err()), "seed");
         assert!(
             Options {
-                seed: Some(3),
+                seed: Some(Seed(3)),
                 ..options
             }
             .check()
@@ -147,7 +147,7 @@ fn a_seed_is_required_exactly_when_the_method_draws() {
     for options in quiet {
         assert!(options.check().is_ok(), "{:?}", options.method);
         let error = Options {
-            seed: Some(3),
+            seed: Some(Seed(3)),
             ..options
         }
         .check()
@@ -553,9 +553,9 @@ fn random_choice_among_the_eligible_follows_its_seed() {
             .pair_table()
             .expect("pairs")
     };
-    assert_eq!(pairs(5), pairs(5));
-    assert_ne!(pairs(5), pairs(6));
-    let matched = match_groups(&data, &options(5)).expect("matches");
+    assert_eq!(pairs(Seed(5)), pairs(Seed(5)));
+    assert_ne!(pairs(Seed(5)), pairs(Seed(6)));
+    let matched = match_groups(&data, &options(Seed(5))).expect("matches");
     assert_eq!(
         matched.n_sets() + matched.unmatched().len(),
         data.n_treated()
@@ -751,7 +751,7 @@ fn the_further_methods_draw_only_as_their_options_say() {
         assert_eq!(option_of(&options.check().unwrap_err()), "seed");
         assert!(
             Options {
-                seed: Some(3),
+                seed: Some(Seed(3)),
                 ..options
             }
             .check()
@@ -771,7 +771,7 @@ fn the_further_methods_draw_only_as_their_options_say() {
         assert!(!options.draws(), "{:?}", options.method);
         assert!(options.check().is_ok(), "{:?}", options.method);
         let seeded = Options {
-            seed: Some(3),
+            seed: Some(Seed(3)),
             ..options
         };
         assert_eq!(option_of(&seeded.check().unwrap_err()), "seed");
@@ -917,7 +917,7 @@ fn the_further_options_refuse_what_they_cannot_read() {
         (
             "genetic",
             Options {
-                seed: Some(1),
+                seed: Some(Seed(1)),
                 ..with_method(Method::Genetic(Genetic {
                     population: 1,
                     ..Genetic::default()
@@ -1194,7 +1194,7 @@ fn the_further_options_read_back_from_their_serde_form() {
             ..Propensity::default()
         }),
         discard: Some(Discard::group(DiscardGroup::Control).reestimated()),
-        seed: Some(11),
+        seed: Some(Seed(11)),
         ..Options::default()
     };
     let text = serde_json::to_string(&options).expect("serialises");
@@ -1237,7 +1237,7 @@ fn the_penalised_and_balancing_models_are_those_of_run_spec() {
                 folds: 5,
                 rule: PenaltyRule::OneStandardError,
             },
-            Some(17),
+            Some(Seed(17)),
         ),
         (PsModel::Cbps { over: true }, None),
     ];
@@ -1255,7 +1255,7 @@ fn the_penalised_and_balancing_models_are_those_of_run_spec() {
         let spec = MatchSpec {
             method: MatchMethod::Nearest,
             distance: options.propensity_spec(propensity, None),
-            seed: Some(seed.unwrap_or(0)),
+            seed: Some(seed.map_or(0, Seed::value)),
             ..MatchSpec::default()
         };
         let SpecOutput::Pairs {

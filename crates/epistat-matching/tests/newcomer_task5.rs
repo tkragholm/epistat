@@ -68,7 +68,7 @@ fn options() -> Options {
     Options {
         passes: vec![Pass::new("all", ["sex"])],
         constraints: vec![Constraint::birth_window(365)],
-        ..Options::new(2026, Ratio::up_to(4).expect("a ratio"))
+        ..Options::new(Seed(2026), Ratio::up_to(4).expect("a ratio"))
     }
 }
 

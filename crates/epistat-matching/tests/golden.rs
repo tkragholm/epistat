@@ -223,7 +223,7 @@ fn the_door_with_legacy_seeds_draws_the_recorded_single_pass_sets() {
         resident: false,
         age_limit: Some(AgeLimit::civil_years(6)),
         pass_seeds: PassSeeds::Legacy,
-        ..risk_set::Options::new(99, Ratio::up_to(3).expect("valid ratio"))
+        ..risk_set::Options::new(Seed(99), Ratio::up_to(3).expect("valid ratio"))
     };
     let matched = risk_set::match_cases(&door_cohort(&people, false, false), &options)
         .expect("a valid match");
@@ -237,7 +237,7 @@ fn the_door_with_legacy_seeds_draws_the_recorded_single_pass_sets() {
         resident: false,
         age_limit: Some(AgeLimit::civil_years(6)),
         pass_seeds: PassSeeds::Legacy,
-        ..risk_set::Options::new(5, Ratio::up_to(2).expect("valid ratio"))
+        ..risk_set::Options::new(Seed(5), Ratio::up_to(2).expect("valid ratio"))
     };
     let matched =
         risk_set::match_cases(&door_cohort(&people, false, true), &options).expect("a valid match");

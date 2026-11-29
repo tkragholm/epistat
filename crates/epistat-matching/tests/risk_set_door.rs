@@ -6,7 +6,7 @@ mod common;
 
 use chrono::NaiveDate;
 use common::{cohort, door_cohort, two_pass_options};
-use epistat_core::Classify;
+use epistat_core::{Classify, Seed};
 use epistat_matching::risk_set::{self, AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio};
 use epistat_matching::{
     CaliperMissing, ColumnKind, Constraint, DateCol, Error, Matched, RiskSetCohort, Unmatched,
@@ -41,7 +41,7 @@ const SEX: [Option<&str>; 10] = [Some("F"); 10];
 fn base() -> Options {
     Options {
         resident: false,
-        ..Options::new(11, Ratio::up_to(2).expect("valid ratio"))
+        ..Options::new(Seed(11), Ratio::up_to(2).expect("valid ratio"))
     }
 }
 
@@ -193,7 +193,7 @@ fn a_column_of_another_kind_is_refused() {
 
 #[test]
 fn residence_is_required_unless_resident_is_off() {
-    let options = Options::new(11, Ratio::up_to(2).expect("valid ratio"));
+    let options = Options::new(Seed(11), Ratio::up_to(2).expect("valid ratio"));
     assert!(matches!(
         run(&small(&SEX), &options),
         Err(Error::Option {
@@ -347,8 +347,8 @@ fn every_case_is_matched_or_listed_with_its_pass() {
     };
     assert!(first.ran && second.ran);
     assert_eq!(second.cases, first.unmatched);
-    assert_eq!(first.seed, Some(epistat_rng::replicate_seed(5, 0)));
-    assert_eq!(second.seed, Some(epistat_rng::replicate_seed(5, 1)));
+    assert_eq!(first.seed, Some(Seed(epistat_rng::replicate_seed(5, 0))));
+    assert_eq!(second.seed, Some(Seed(epistat_rng::replicate_seed(5, 1))));
     // A control is drawn once across both passes.
     let table = matched.pair_table().expect("risk sets are pairs");
     let mut controls = table.control.clone();
@@ -530,7 +530,7 @@ fn each_unmatched_case_says_at_which_stage_its_pool_emptied() {
         passes: vec![Pass::new("all", ["municipality"])],
         ..Options {
             resident: false,
-            ..Options::new(11, Ratio::exactly(1).expect("valid ratio"))
+            ..Options::new(Seed(11), Ratio::exactly(1).expect("valid ratio"))
         }
     };
     let cohort = reasons_cohort(["1", "1", "1", "2", "2", "2"], alive, born);
@@ -547,7 +547,7 @@ fn each_unmatched_case_says_at_which_stage_its_pool_emptied() {
         passes: vec![Pass::new("all", ["municipality"])],
         ..Options {
             resident: false,
-            ..Options::new(11, Ratio::exactly(3).expect("valid ratio"))
+            ..Options::new(Seed(11), Ratio::exactly(3).expect("valid ratio"))
         }
     };
     let cohort = reasons_cohort(["1", "2", "1", "1", "2", "2"], alive, born);

@@ -402,7 +402,7 @@ pub fn two_pass_options(seed: u64, with_caliper: bool, pass_seeds: PassSeeds) ->
         constraints,
         age_limit: Some(AgeLimit::civil_years(6)),
         pass_seeds,
-        ..Options::new(seed, Ratio::tiers([4, 2, 1]).expect("valid tiers"))
+        ..Options::new(Seed(seed), Ratio::tiers([4, 2, 1]).expect("valid tiers"))
     }
 }
 

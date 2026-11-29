@@ -105,7 +105,7 @@
 //!         Pass::new("region", ["sex", "region"]),
 //!     ],
 //!     constraints: vec![Constraint::birth_window(30)],
-//!     ..risk_set::Options::new(20_261_128, Ratio::up_to(4)?)
+//!     ..risk_set::Options::new(Seed(20_261_128), Ratio::up_to(4)?)
 //! };
 //! let matched = risk_set::match_cases(&cohort, &options)?;
 //! println!("{matched}");
@@ -547,7 +547,7 @@ pub fn benchmark_eqq_distance_stats(
 }
 
 /// The names a first match needs: the two doors, their input views, the
-/// columns, the constraints, the result, balance and the estimand.
+/// columns, the constraints, the seed, the result, balance and the estimand.
 ///
 /// ```
 /// use epistat_matching::prelude::*;
@@ -565,8 +565,8 @@ pub fn benchmark_eqq_distance_stats(
 pub mod prelude {
     pub use crate::{
         Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Col, Constraint,
-        DateCol, Day, Matched, Residence, RiskSetCohort, Role, SpellEnd, Thresholds, TreatmentData,
-        Unmatched, risk_set, treatment,
+        DateCol, Day, Matched, Residence, RiskSetCohort, Role, Seed, SpellEnd, Thresholds,
+        TreatmentData, Unmatched, risk_set, treatment,
     };
     pub use epistat_core::Estimand;
 }

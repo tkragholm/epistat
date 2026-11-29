@@ -393,7 +393,7 @@ fn run_door(
         constraints,
         age_limit: Some(AgeLimit::civil_years(cfg.age_limit_years)),
         pass_seeds,
-        ..risk_set::Options::new(cfg.seed, ratio)
+        ..risk_set::Options::new(Seed(cfg.seed), ratio)
     };
     let matched = risk_set::match_cases(&cohort, &options).expect("a valid match");
 
