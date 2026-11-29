@@ -469,6 +469,12 @@ impl Aggte {
         )?)
     }
 
+    /// The cluster code of each unit of the influence function, when the
+    /// fit was clustered.
+    pub(crate) fn cluster_codes(&self) -> Option<&[u32]> {
+        self.clusters.as_deref()
+    }
+
     fn numbered_clusters(&self) -> Result<Clusters, Error> {
         Ok(match &self.clusters {
             Some(codes) => Clusters::from_codes(codes),

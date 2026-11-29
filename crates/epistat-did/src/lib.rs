@@ -182,6 +182,17 @@
 //! Sums run in a fixed order, so the results do not depend on the number of
 //! threads.
 //!
+//! Every result with estimates has a coefficient table through
+//! [`epistat_core::Tidy`]. The fixed-effects fits' tables use the fit's own
+//! covariance and reference distribution. Those of [`att_gt::AttGt`],
+//! [`att_gt::Aggte`], [`Dcdh`], [`SynthDid`] and [`BaconDecomposition`] are
+//! normal and pointwise, on the covariance of the influence functions
+//! (clustered as `did` clusters it), on the fit's covariance, on the
+//! variances of [`SynthDidOptions::variance`] without covariances between
+//! terms, and without standard errors for the 2x2 comparisons. With a
+//! bootstrap or a uniform band the fit's own intervals are the bootstrap's
+//! and differ from the table's.
+//!
 //! # References
 //!
 //! 1. Callaway B, Sant'Anna PHC. Difference-in-differences with multiple time

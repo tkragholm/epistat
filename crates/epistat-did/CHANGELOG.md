@@ -22,7 +22,7 @@ First release of `epistat-did`, which continues `did_methods` (last release 0.2.
 - `AttGt::event_study` takes `EventStudyOptions { balance_e, min_e, max_e, weights }` and refuses a varying base period before aggregating, naming `BasePeriod::Universal`.
 - `cohort::from_r` converts R's never-treated codes 0, `Inf` and `NA` to `None`. A cohort of 0 among positive periods is refused by `StaggeredPanel`.
 - The data views take `CaseWeights` and their nullable columns as `impl Into<Col>`; the views hold those columns and are `Clone` rather than `Copy`.
-- `Tidy` for `TwfeFit`, `SunabFit`, `EtwfeFit`, `Imputation` and `TwoStage`.
+- `Tidy` for `TwfeFit`, `SunabFit`, `EtwfeFit`, `Imputation`, `TwoStage`, `AttGt`, `Aggte`, `Dcdh`, `SynthDid` and `BaconDecomposition`. The tables of the estimands that carry their own intervals are normal and pointwise, on the covariance of their influence functions under `VarianceKind::Robust`; with a bootstrap or a uniform band the fit's own intervals stay the bootstrap's.
 - Every options struct has a hidden extensibility field: literals end in `..Default::default()`.
 - `did_cc::CrossFitting::seed`, `missing::MissingFolds::CrossFit::seed` and `missing::cross_fit_folds` take a `Seed`.
 - A table of the estimators in the crate documentation.
