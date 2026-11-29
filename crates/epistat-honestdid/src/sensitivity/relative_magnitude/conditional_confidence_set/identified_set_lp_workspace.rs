@@ -7,6 +7,7 @@
 use crate::sensitivity::EngineError;
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::SupportedConeT;
+use epistat_stats::sum::lanes;
 
 use crate::sensitivity::SolverCounter;
 use crate::sensitivity::conic::ConicWorkspace;
@@ -42,12 +43,9 @@ impl RelativeMagnitudeIdentifiedSetWorkspace {
         q: &[f64],
         counter: &SolverCounter,
     ) -> Result<Option<f64>, EngineError> {
-        Ok(self.program.solve_with_q(q, counter)?.map(|solution| {
-            self.base_objective
-                .iter()
-                .zip(solution)
-                .map(|(left, right)| left * right)
-                .sum::<f64>()
-        }))
+        Ok(self
+            .program
+            .solve_with_q(q, counter)?
+            .map(|solution| lanes::dot(&self.base_objective, &solution)))
     }
 }

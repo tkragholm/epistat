@@ -16,6 +16,7 @@ mod identified_set_lp_workspace;
 
 use crate::sensitivity::EngineError;
 use clarabel::algebra::CscMatrix;
+use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -341,11 +342,7 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_branch_identified_sets_
 ) -> Result<Vec<Option<HonestIdentifiedSet>>, EngineError> {
     let num_pre = input.num_pre_periods();
     let num_post = input.num_post_periods();
-    let target_estimate = post_weights
-        .iter()
-        .zip(&input.betahat[num_pre..])
-        .map(|(weight, beta)| weight * beta)
-        .sum::<f64>();
+    let target_estimate = lanes::dot(post_weights, &input.betahat[num_pre..]);
     let objective = relative_magnitude_objective(num_pre, num_post, post_weights);
     let max_q: Vec<f64> = objective.iter().map(|value| -*value).collect();
     let quadratic = CscMatrix::<f64>::zeros((num_pre + num_post, num_pre + num_post));
@@ -975,14 +972,7 @@ fn pre_rows_infeasible(rows: &[Vec<f64>], num_pre: usize, beta_pre: &[f64]) -> b
         .fold(1.0_f64, |acc, value| acc.max(value.abs()));
     rows.iter()
         .filter(|row| row[num_pre..].iter().all(|value| *value == 0.0))
-        .any(|row| {
-            row[..num_pre]
-                .iter()
-                .zip(beta_pre)
-                .map(|(a, b)| a * b)
-                .sum::<f64>()
-                > 1e-9 * scale
-        })
+        .any(|row| lanes::dot(&row[..num_pre], beta_pre) > 1e-9 * scale)
 }
 
 pub(in crate::sensitivity) fn solve_relative_magnitude_branch_with_matrix(
@@ -993,11 +983,7 @@ pub(in crate::sensitivity) fn solve_relative_magnitude_branch_with_matrix(
     inequality_matrix: &[Vec<f64>],
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<Option<HonestIdentifiedSet>, EngineError> {
-    let target_estimate = post_weights
-        .iter()
-        .zip(&true_beta[num_pre..])
-        .map(|(weight, beta)| weight * beta)
-        .sum::<f64>();
+    let target_estimate = lanes::dot(post_weights, &true_beta[num_pre..]);
     if pre_rows_infeasible(inequality_matrix, num_pre, &true_beta[..num_pre]) {
         return Ok(None);
     }
