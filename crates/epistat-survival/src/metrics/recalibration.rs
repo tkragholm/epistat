@@ -279,8 +279,8 @@ pub fn smoothed_curve(
     }
     let mut p: Vec<f64> = rows.iter().map(|&r| risk[r as usize]).collect();
     if bandwidth >= 1.0 {
-        let mean_p = p.iter().sum::<f64>() / nf;
-        let mean_y = y.iter().sum::<f64>() / nf;
+        let mean_p = epistat_stats::sum::compensated(p.iter().copied()) / nf;
+        let mean_y = epistat_stats::sum::compensated(y.iter().copied()) / nf;
         return Ok(SmoothedCurve {
             time,
             bandwidth,
@@ -338,7 +338,8 @@ pub fn smoothed_curve(
         }
         let mut members: Vec<usize> = order[first - 1..last].to_vec();
         members.sort_unstable();
-        let mean = members.iter().map(|&i| y[i]).sum::<f64>() / members.len() as f64;
+        let mean =
+            epistat_stats::sum::compensated(members.iter().map(|&i| y[i])) / members.len() as f64;
         points.push(SmoothedPoint {
             predicted: p[order[c - 1]],
             observed: mean,

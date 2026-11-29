@@ -265,7 +265,8 @@ pub fn estimate(
         if rows.is_empty() {
             continue;
         }
-        let predicted = rows.iter().map(|&pos| p[pos]).sum::<f64>() / rows.len() as f64;
+        let predicted =
+            epistat_stats::sum::compensated(rows.iter().map(|&pos| p[pos])) / rows.len() as f64;
         let time_g: Vec<f64> = rows.iter().map(|&pos| sorted.time[pos]).collect();
         let kind_g: Vec<_> = rows.iter().map(|&pos| sorted.kind[pos]).collect();
         let observed =
