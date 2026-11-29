@@ -784,7 +784,7 @@ fn curves(
                     continue;
                 }
                 let scale = s_of(gi) * s_of(hi);
-                let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+                let dot = epistat_stats::sum::lanes::dot;
                 cov_known[(ti * n_out + gi) * n_out + hi] =
                     Some(scale * dot(&known[gi], &known[hi]));
                 cov[(ti * n_out + gi) * n_out + hi] = Some(

@@ -171,7 +171,7 @@ pub fn fit_msm_competing(input: &MsmInput<'_>, competing: &[bool]) -> Result<Msm
         }
     }
     let meat = Mat::from_fn(p, p, |i, j| {
-        (0..g).map(|k| u[k * p + i] * v[k * p + j]).sum::<f64>()
+        epistat_stats::sum::compensated((0..g).map(|k| u[k * p + i] * v[k * p + j]))
     });
     let invert = |m: &Mat<f64>| {
         inverse(m.as_ref(), &Attempt::SYMMETRIC)
@@ -202,7 +202,7 @@ pub fn fit_msm_competing(input: &MsmInput<'_>, competing: &[bool]) -> Result<Msm
 /// `a b` by sums in the order of the inner index, without fused operations.
 fn product(a: &Mat<f64>, b: &Mat<f64>) -> Mat<f64> {
     Mat::from_fn(a.nrows(), b.ncols(), |i, j| {
-        (0..a.ncols()).map(|k| a[(i, k)] * b[(k, j)]).sum::<f64>()
+        epistat_stats::sum::compensated((0..a.ncols()).map(|k| a[(i, k)] * b[(k, j)]))
     })
 }
 
