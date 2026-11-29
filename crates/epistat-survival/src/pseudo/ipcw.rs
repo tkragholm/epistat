@@ -96,6 +96,8 @@ pub struct PseudoIpcwOptions {
     pub method: IpcwMethod,
     /// How near-equal times are treated, `survival`'s rule by default.
     pub timefix: TimeFix,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl PseudoIpcwOptions {
@@ -107,6 +109,7 @@ impl PseudoIpcwOptions {
             target,
             method: IpcwMethod::default(),
             timefix: TimeFix::default(),
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -150,7 +153,7 @@ pub fn pseudo_ipcw(
         || data.stratum().is_some()
         || data.cluster().is_some()
         || data.id().is_some()
-        || data.followup()?.start().is_some()
+        || data.followup().start().is_some()
     {
         return Err(Error::not_applicable(
             "inverse probability of censoring weighting takes each row as a subject, \
@@ -172,7 +175,7 @@ pub fn pseudo_ipcw(
         }));
     }
     let data = data.clone().with_timefix(opts.timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let (stop, status) = (surv.stop(), surv.status());
     let n_codes = surv.n_codes();
     match opts.target {
@@ -215,12 +218,7 @@ pub fn pseudo_ipcw(
             iterations: model.iterations as usize,
         });
     }
-    let fitted = FittedModel {
-        data: &cdata,
-        x: censoring,
-        fit: &model,
-        options: &copts,
-    };
+    let fitted = FittedModel::trusted(&cdata, censoring, &model, copts.clone());
     let last_time = stop.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let k = times.len();
     let mut values = vec![0.0f64; n * k];

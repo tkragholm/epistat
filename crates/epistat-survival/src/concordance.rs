@@ -211,6 +211,8 @@ pub struct ConcordanceOptions {
     /// Return the influence of each row on the concordance, `dfbeta` of
     /// `concordance`. Needs `variance`.
     pub influence: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for ConcordanceOptions {
@@ -223,6 +225,7 @@ impl Default for ConcordanceOptions {
             ymax: None,
             variance: true,
             influence: false,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -393,7 +396,7 @@ pub fn estimate(
         ));
     }
     let data = data.clone().with_timefix(opts.timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     if surv.n_codes() != 1 {
         return Err(Error::not_applicable(format!(
             "status has {} event codes, and concordance takes one; pass one cause as 0 and 1",
@@ -553,9 +556,7 @@ fn stratum_rows(data: &SurvData<'_>) -> Vec<(usize, Vec<u32>)> {
 
 /// The columns of the rows of one stratum, with the scores ranked.
 fn gather(data: &SurvData<'_>, stop: &[f64], score: &[f64], rows: &[u32]) -> Local {
-    let surv = data
-        .followup()
-        .expect("the data was checked as follow-up data");
+    let surv = data.followup();
     let pick = |column: &[f64]| rows.iter().map(|&r| column[r as usize]).collect::<Vec<_>>();
     let status = surv.status();
     let x = pick(score);

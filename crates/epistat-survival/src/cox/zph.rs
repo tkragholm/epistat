@@ -122,6 +122,8 @@ pub struct ZphOptions {
     /// Test a term of several columns as its one linear predictor, `singledf`
     /// of `cox.zph`.
     pub singledf: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for ZphOptions {
@@ -131,6 +133,7 @@ impl Default for ZphOptions {
             transform: ZphTransform::Km,
             groups: None,
             singledf: false,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -163,7 +166,7 @@ pub struct CoxZph {
     pub y: Vec<Vec<Option<f64>>>,
     /// The inverse of the matrix that scaled `y`, `terms` by `terms`, with
     /// `None` in every entry when it cannot be inverted.
-    pub variance: Covariance,
+    pub covariance: Covariance,
     /// The rows of the data.
     pub n_rows: usize,
     /// The rows with a weight above zero.
@@ -378,12 +381,14 @@ fn terms_of(groups: Option<&[Vec<usize>]>, keep: &[usize], columns: usize) -> Re
 /// The test of proportional hazards of a Cox fit, as `cox.zph`.
 ///
 /// `data`, `x` and `opts.cox` are those the fit was made with, and `fit` is its
-/// result. See the module documentation for the test, the transforms and the
-/// scaled residuals.
+/// result, which is checked against the record the fit keeps of them. See the
+/// module documentation for the test, the transforms and the scaled residuals.
 ///
 /// # Errors
 ///
-/// An input error for the invalid input of [`fit`](super::fit), for a fit
+/// An input error when `data`, `x` or the ties, tie rule or cause of
+/// `opts.cox` are not those of the fit, for a Fine-Gray fit, for the invalid
+/// input of [`fit`](super::fit), for a fit
 /// without a coefficient or without an event, for ties other than Breslow and
 /// Efron, for `groups` that name a column outside the design, name a column
 /// twice or hold an empty term, for the `Log` transform with an event time that
@@ -395,6 +400,7 @@ pub fn zph(
     fit: &CoxModelFit,
     opts: &ZphOptions,
 ) -> Result<CoxZph> {
+    fit.check_input(data, x, Some(&opts.cox))?;
     let columns = x.ncols();
     check_lengths(&[
         ("x columns", columns),
@@ -695,7 +701,7 @@ pub fn zph(
         rows: rows.row,
         stratum,
         y,
-        variance: crate::covariance::from_options(nterm, variance)?,
+        covariance: crate::covariance::from_options(nterm, variance)?,
         n_rows: prep.n_rows,
         n_used: prep.n_used,
     })

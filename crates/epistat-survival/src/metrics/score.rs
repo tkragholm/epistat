@@ -236,12 +236,55 @@ pub struct SuppliedCensoring<'a> {
     pub at_times: MatRef<'a, f64>,
 }
 
-/// The scale the predictions are on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// The predictions of a Brier score with the scale they are on, so that the
+/// scale is stated where the matrix is passed: survival probabilities from
+/// `survfit` or `cox::survfit` are [`Predictions::event_free`], and
+/// probabilities of the event are [`Predictions::risk`].
+#[derive(Debug, Clone, Copy)]
+pub struct Predictions<'a> {
+    values: MatRef<'a, f64>,
+    scale: Predicted,
+}
+
+impl<'a> Predictions<'a> {
+    /// The probabilities of the event by each time, one row per row of the
+    /// data and one column per time: `predictRisk` of `Score`.
+    #[must_use]
+    pub fn risk(values: MatRef<'a, f64>) -> Self {
+        Self {
+            values,
+            scale: Predicted::AbsoluteRisk,
+        }
+    }
+
+    /// The probabilities of being free of the event by each time, as a
+    /// survival curve gives them. Only for data with one event code.
+    #[must_use]
+    pub fn event_free(values: MatRef<'a, f64>) -> Self {
+        Self {
+            values,
+            scale: Predicted::EventFreeProbability,
+        }
+    }
+
+    /// The matrix.
+    #[must_use]
+    pub fn values(&self) -> MatRef<'a, f64> {
+        self.values
+    }
+
+    /// The scale.
+    #[must_use]
+    pub fn scale(&self) -> Predicted {
+        self.scale
+    }
+}
+
+/// The scale predictions are on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Predicted {
     /// The probability of the event by the time.
-    #[default]
     AbsoluteRisk,
     /// The probability of being free of the event by the time. Only for data
     /// with one event code.
@@ -278,8 +321,10 @@ pub struct ScoreOptions {
     /// applied to the data first. `Exact`: neither `Score` nor `timeROC`
     /// applies one.
     pub timefix: TimeFix,
-    /// The event of interest. 1, which is the first cause as in `Score`.
-    pub cause: u32,
+    /// The event of interest, a code of the status. It may be left `None`
+    /// only when the status has one event code; with several the choice is
+    /// the caller's, where `Score` takes the first cause.
+    pub cause: Option<u32>,
     /// Compute the standard errors, `se.fit = TRUE` of `Score`.
     pub variance: bool,
     /// Leave the estimation of the censoring distribution out of the standard
@@ -288,25 +333,25 @@ pub struct ScoreOptions {
     /// Keep the influence function of every row, which an IPA standard error
     /// needs. Costs 8 bytes per row and time.
     pub keep_influence: bool,
-    /// The scale of the predictions, Brier score only.
-    pub predicted: Predicted,
     /// Which rows are controls of the area, competing risks only.
     pub controls: ControlSet,
     /// How a row at exactly the evaluation time is counted, area only.
     pub horizon: HorizonRule,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for ScoreOptions {
     fn default() -> Self {
         Self {
             timefix: TimeFix::Exact,
-            cause: 1,
+            cause: None,
             variance: true,
             conservative: false,
             keep_influence: false,
-            predicted: Predicted::AbsoluteRisk,
             controls: ControlSet::EventFreeAndCompeting,
             horizon: HorizonRule::Inclusive,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -676,18 +721,19 @@ fn collect_score(
 /// when supplied censoring probabilities are not in `(0, 1]`.
 pub fn brier(
     data: &SurvData<'_>,
-    predicted: MatRef<'_, f64>,
+    predictions: Predictions<'_>,
     times: &[f64],
     censoring: &ScoreCensoring<'_>,
     opts: &ScoreOptions,
 ) -> Result<Score> {
+    let predicted = predictions.values;
     let core = Core::new(data, censoring, opts, times)?;
     check_times(times, core.sorted.max_time)?;
     check_matrix("predicted", predicted, core.sorted.n_rows, times.len())?;
-    let complement = match opts.predicted {
+    let complement = match predictions.scale {
         Predicted::AbsoluteRisk => false,
         Predicted::EventFreeProbability => {
-            if core.sorted.kind.contains(&Kind::Competing) || data.followup()?.n_codes() > 1 {
+            if core.sorted.kind.contains(&Kind::Competing) || data.followup().n_codes() > 1 {
                 return Err(Error::not_applicable(
                     "event-free probabilities are for data with one event code; with competing \
                      risks give the absolute risk of the cause",
@@ -962,7 +1008,7 @@ fn auc_column(
 /// # Errors
 ///
 /// An input error as for [`brier`], except that a marker may be any finite
-/// number, and [`ScoreOptions::predicted`] is not read.
+/// number.
 pub fn auc(
     data: &SurvData<'_>,
     marker: MatRef<'_, f64>,

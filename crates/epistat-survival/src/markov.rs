@@ -487,6 +487,8 @@ pub struct MarkovOptions {
     /// How times that differ by rounding error are treated before the test.
     /// `survival::aeqSurv` by default.
     pub timefix: TimeFix,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// `MarkovOptions`, under its name in 0.3.
@@ -563,7 +565,7 @@ pub fn test(
     let data = data.clone().with_timefix(opts.timefix)?;
     let check = survcheck(&data)?;
     check.enforce(Policy::for_data(&data))?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let n_codes = surv.n_codes();
     if qualifying.is_empty() || grid.is_empty() {
         return Err(Error::options(

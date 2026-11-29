@@ -107,6 +107,8 @@ pub struct RttrightOptions {
     /// Divide the case weights of each stratum by their total, so that the
     /// weights of a stratum sum to 1 (`renorm = TRUE`, as in `rttright`).
     pub renorm: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for RttrightOptions {
@@ -114,6 +116,7 @@ impl Default for RttrightOptions {
         Self {
             timefix: TimeFix::default(),
             renorm: true,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -125,7 +128,7 @@ pub struct Rttright {
     /// The weights, one row per row of the data and one column per reporting
     /// time, or one column when no time was given. Rows of weight 0 have
     /// weight 0.
-    pub weights: Mat<f64>,
+    pub weights: epistat_core::Matrix,
     /// The number of rows given.
     pub n_rows: usize,
     /// The number of rows of positive weight.
@@ -161,7 +164,7 @@ pub fn estimate(
         return Err(Error::from(InputError::Empty { what: "times" }));
     }
     let data = data.clone().with_timefix(opts.timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     if surv.start().is_some() {
         return counting(&data, times, opts);
     }
@@ -233,7 +236,7 @@ pub fn estimate(
         }
     }
     Ok(Rttright {
-        weights,
+        weights: epistat_linalg::convert::to_matrix(weights.as_ref())?,
         n_rows: n,
         n_used: data.n_used(),
     })
@@ -253,7 +256,7 @@ fn counting(
     times: Option<&[f64]>,
     opts: &RttrightOptions,
 ) -> Result<Rttright> {
-    let surv = data.followup()?;
+    let surv = data.followup();
     let (start, stop, status) = (
         surv.start().expect("counting data has a start column"),
         surv.stop(),
@@ -410,7 +413,7 @@ fn counting(
         }
     }
     Ok(Rttright {
-        weights,
+        weights: epistat_linalg::convert::to_matrix(weights.as_ref())?,
         n_rows: n,
         n_used: data.n_used(),
     })

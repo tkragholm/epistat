@@ -38,7 +38,7 @@ use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::{CoxModelFit, Ties};
 use epistat_survival::fine_gray::{
-    FineGrayOptions, FineGrayRows, RowsOptions, fit, risk_rows, rows,
+    CensoringStrata, FineGrayOptions, FineGrayRows, RowsOptions, fit, risk_rows, rows,
 };
 use epistat_survival::lowlevel::float_codes;
 use epistat_testkit::load_json;
@@ -523,25 +523,34 @@ fn fits_match_coxph_on_finegray_rows() {
                     "{} cause {} {} {} {}",
                     data.name, result.cause, r.covariate, r.ties, r.cluster
                 );
-                assert!(fit.converged, "{label}");
-                assert_eq!(fit.iterations, r.iterations, "{label}");
+                assert!(fit.converged(), "{label}");
+                assert_eq!(fit.iterations(), r.iterations, "{label}");
 
                 let range = x.iter().copied().fold(f64::NEG_INFINITY, f64::max)
                     - x.iter().copied().fold(f64::INFINITY, f64::min);
                 let coefficient = coefficient_deviation(
-                    fit.coefficients[0].unwrap(),
+                    fit.coefficients()[0].unwrap(),
                     r.coefficient,
                     r.n_events,
                     range,
                     r.se,
                 );
-                let se = fit_deviation(fit.se[0].unwrap(), r.se);
-                let robust = match (&fit.robust_se, r.robust_se) {
+                let se = fit_deviation(
+                    fit.se(epistat_core::VarianceKind::ModelBased).unwrap()[0].unwrap(),
+                    r.se,
+                );
+                let robust = match (
+                    &fit.se(epistat_core::VarianceKind::Robust).ok(),
+                    r.robust_se,
+                ) {
                     (Some(got), Some(want)) => fit_deviation(got[0].unwrap(), want),
-                    (None, None) => 0.0,
+                    // Without a cluster column the fit clusters by
+                    // individual, which R's reference without `cluster`
+                    // does not report; the clustered cases check it.
+                    (Some(_), None) => 0.0,
                     other => panic!("{label}: robust standard errors {other:?}"),
                 };
-                let events = fit_deviation(fit.n_events, r.n_events);
+                let events = fit_deviation(fit.n_events(), r.n_events);
                 for (slot, value) in worst.iter_mut().zip([coefficient, se, robust, events]) {
                     *slot = slot.max(value);
                 }
@@ -600,7 +609,7 @@ fn coefficients_match_crr_when_no_failure_ties_with_a_censoring() {
                     },
                 )
                 .unwrap();
-                let beta = fit.coefficients[0].unwrap();
+                let beta = fit.coefficients()[0].unwrap();
                 let tolerance = 2.0 * CRR_GTOL * r.loglik.abs().max(1.0) / r.information;
                 let difference = (beta - r.coefficient).abs();
                 eprintln!(
@@ -610,7 +619,7 @@ fn coefficients_match_crr_when_no_failure_ties_with_a_censoring() {
                     r.covariate,
                     r.coefficient,
                     difference / tolerance,
-                    fit.se[0].unwrap(),
+                    fit.se(epistat_core::VarianceKind::ModelBased).unwrap()[0].unwrap(),
                     r.se
                 );
                 if tie {
@@ -745,8 +754,8 @@ fn fits_on_several_covariates_match_coxph_on_finegray_rows() {
                     },
                 )
                 .unwrap();
-                assert!(model.converged && model.rank == 4, "{label}");
-                assert_eq!(model.iterations, r.iterations, "{label}");
+                assert!(model.converged() && model.rank() == 4, "{label}");
+                assert_eq!(model.iterations(), r.iterations, "{label}");
                 check_multi(
                     &model,
                     r,
@@ -782,23 +791,31 @@ fn check_multi(
     let n = k as f64;
     let p = 4.0;
     let eps = f64::EPSILON;
-    assert!(units(model.n_events, w, 4.0 * b.f * w) <= 1.0, "{label}");
+    assert!(units(model.n_events(), w, 4.0 * b.f * w) <= 1.0, "{label}");
 
     let mut coefficient = 0.0f64;
     let mut se = 0.0f64;
     let mut covariance = 0.0f64;
     for a in 0..4 {
-        let beta = model.coefficients[a].unwrap();
+        let beta = model.coefficients()[a].unwrap();
         let tolerance = b.db[a] + b.solve * r.coefficients[a].abs().max(1.0);
         coefficient = coefficient.max(units(beta, r.coefficients[a], tolerance));
         let sd = r.vcov[a][a].sqrt();
         // sqrt is 1/2 relative of the variance.
         let tolerance = f64::midpoint(b.dv[a][a], p * b.solve * r.vcov[a][a]) / sd;
-        se = se.max(units(model.se[a].unwrap(), sd, tolerance));
+        se = se.max(units(
+            model.se(epistat_core::VarianceKind::ModelBased).unwrap()[a].unwrap(),
+            sd,
+            tolerance,
+        ));
         for c in 0..4 {
             let tolerance = b.dv[a][c] + p * b.solve * (r.vcov[a][a] * r.vcov[c][c]).sqrt();
             covariance = covariance.max(units(
-                model.covariance.get(a, c).unwrap(),
+                model
+                    .vcov(epistat_core::VarianceKind::ModelBased)
+                    .unwrap()
+                    .get(a, c)
+                    .unwrap(),
                 r.vcov[a][c],
                 tolerance,
             ));
@@ -813,10 +830,18 @@ fn check_multi(
     // weights squared, and the solves and sums are those of
     // `r_cox.rs`: `4 p bound + 2 n epsilon`.
     if r.cluster == "none" {
-        assert!(model.robust_covariance.is_none(), "{label}");
+        // The fit clusters by individual without a cluster column, which
+        // the reference without `cluster` does not report.
+        assert!(
+            model
+                .vcov(epistat_core::VarianceKind::Robust)
+                .ok()
+                .is_some(),
+            "{label}"
+        );
         assert!(!r.vcov_robust.iter().any(|row| !row.is_empty()), "{label}");
     } else {
-        let robust = model.robust_covariance.as_ref().unwrap();
+        let robust = model.vcov(epistat_core::VarianceKind::Robust).ok().unwrap();
         let relative_v = (0..4)
             .flat_map(|a| (0..4).map(move |c| (a, c)))
             .map(|(a, c)| b.dv[a][c] / (r.vcov[a][a] * r.vcov[c][c]).sqrt())
@@ -843,15 +868,15 @@ fn check_multi(
     let tolerance_loglik =
         2.0 * b.f * w * (1.0 + eta) + (b.solve + n * eps) * r.loglik.abs().max(1.0);
     let tolerance_null = 2.0 * b.f * w + n * eps * r.loglik_null.abs().max(1.0);
-    let loglik = model.log_partial_likelihood.unwrap();
-    let null = model.null_log_partial_likelihood.unwrap();
+    let loglik = model.log_likelihood().unwrap();
+    let null = model.null_log_likelihood().unwrap();
     record("loglik", units(loglik, r.loglik, tolerance_loglik), label);
     record(
         "null loglik",
         units(null, r.loglik_null, tolerance_null),
         label,
     );
-    let lr = model.tests.likelihood_ratio.unwrap();
+    let lr = model.tests().likelihood_ratio.unwrap();
     assert_eq!(lr.df, 4, "{label}");
     record(
         "likelihood ratio",
@@ -879,7 +904,7 @@ fn check_multi(
             .flat_map(|k| (0..4).map(move |l| (k, l)))
             .map(|(k, l)| r.coefficients[k].abs() * b.di[k][l] * r.coefficients[l].abs())
             .sum::<f64>();
-    let wald = model.tests.wald.unwrap();
+    let wald = model.tests().wald.unwrap();
     assert_eq!(wald.df, 4, "{label}");
     record(
         "wald",
@@ -891,7 +916,8 @@ fn check_multi(
         label,
     );
     if r.cluster == "none" {
-        assert!(model.tests.robust_wald.is_none(), "{label}");
+        // Clustered by individual, which the reference does not report.
+        assert!(model.tests().robust_wald.is_some(), "{label}");
     } else {
         // `d' V^-1 d` with the robust `V`: a relative change of `V`
         // moves it by at most kappa(V) times that change.
@@ -904,7 +930,7 @@ fn check_multi(
             * (4.0 * p * b.solve + 2.0 * n * eps + 2.0 * r.kappa * relative_v + 4.0 * b.f)
             + 8.0 * kappa * eps
             + 2.0 * relative_v;
-        let robust_wald = model.tests.robust_wald.unwrap();
+        let robust_wald = model.tests().robust_wald.unwrap();
         record(
             "robust wald",
             units(robust_wald.statistic, r.wald, relative * r.wald.max(1.0)),
@@ -914,7 +940,7 @@ fn check_multi(
     // The score test is at zero, where only the weights act:
     // `u' I^-1 u` changes by `6 f` relative, and the solve and
     // the sums add `8 kappa_0 epsilon + n epsilon`.
-    let score = model.tests.score.unwrap();
+    let score = model.tests().score.unwrap();
     record(
         "score",
         units(
@@ -970,7 +996,7 @@ fn several_coefficients_match_crr_when_no_failure_ties_with_a_censoring() {
                 .fold(0.0, f64::max);
             let tolerance = 2.0 * CRR_GTOL * crr.loglik.abs().max(1.0) * norm;
             for (j, &want) in crr.coefficients.iter().enumerate() {
-                let got = model.coefficients[j].unwrap();
+                let got = model.coefficients()[j].unwrap();
                 eprintln!(
                     "{} cause {} column {j}: rust {got:.10} crr {want:.10} |diff| {:.2e} of tolerance",
                     data.name,
@@ -1123,12 +1149,13 @@ fn censoring_strata_match_coxph_on_rows_of_each_stratum() {
                     x.as_ref(),
                     &FineGrayOptions {
                         ties: ties_of(&r.ties),
+                        censoring_strata: CensoringStrata::ByStratum,
                         ..FineGrayOptions::new(cause_code_of(result.cause))
                     },
                 )
                 .unwrap();
-                assert!(model.converged && model.rank == 4, "{label}");
-                assert_eq!(model.iterations, r.iterations, "{label}");
+                assert!(model.converged() && model.rank() == 4, "{label}");
+                assert_eq!(model.iterations(), r.iterations, "{label}");
                 check_multi(
                     &model,
                     r,
@@ -1171,6 +1198,7 @@ fn censoring_strata_match_crr_with_censoring_groups() {
                 &FineGrayOptions {
                     ties: Ties::Breslow,
                     tolerance: 1e-13,
+                    censoring_strata: CensoringStrata::ByStratum,
                     ..FineGrayOptions::new(cause_code_of(result.cause))
                 },
             )
@@ -1182,7 +1210,7 @@ fn censoring_strata_match_crr_with_censoring_groups() {
                 .fold(0.0, f64::max);
             let tolerance = 2.0 * CRR_GTOL * crr.loglik.abs().max(1.0) * norm;
             for (j, &want) in crr.coefficients.iter().enumerate() {
-                let got = model.coefficients[j].unwrap();
+                let got = model.coefficients()[j].unwrap();
                 eprintln!(
                     "strata {} cause {} column {j}: rust {got:.10} crr {want:.10} |diff| {:.2e} of tolerance",
                     data.name,

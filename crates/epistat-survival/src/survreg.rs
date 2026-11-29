@@ -136,7 +136,7 @@
 //! # The robust variance
 //!
 //! With [`SurvregOptions::robust`], or with clusters in the data,
-//! [`SurvregFit::robust_variance`] is `sum over clusters of s_g s_g'`, where
+//! [`SurvregFit::robust_covariance`] is `sum over clusters of s_g s_g'`, where
 //! `s_g` is the sum over the rows of the cluster of `w_i u_i' V`, `u_i` the
 //! score of row `i` for the coefficients and log scales and `V` the
 //! model-based variance. Without clusters each row is its own. These are the
@@ -145,7 +145,7 @@
 //! covariance multiplies by `G / (G - 1)` and divides by `n^2`, and its
 //! sandwich solves with the information, which `survreg` does not, so neither
 //! is used.
-//! [`SurvregFit::variance`] stays the model-based variance, which the
+//! [`SurvregFit::covariance`] stays the model-based variance, which the
 //! residuals use, as they use `naive.var` in `survreg`.
 //!
 //! # Residuals and terms
@@ -239,7 +239,7 @@ pub use predict::{PredictOptions, PredictType, Prediction, ResidualKind};
 use crate::covariance;
 use crate::error::{Error, Result};
 use crate::ldl;
-use crate::surv::{IntervalKind, Outcome, SurvData};
+use crate::surv::{IntervalKind, Outcome, OutcomeKind, SurvData};
 
 /// The distribution of the error term, and with it the transformation of the
 /// times. See the [module documentation](self) for the list.
@@ -313,7 +313,7 @@ pub struct SurvregOptions {
     /// Whether to compute the robust variance, `robust = TRUE` of `survreg`.
     /// It is computed too when the data have clusters, as `survreg` does for
     /// a `cluster()` term, and then sums by cluster. See
-    /// [`SurvregFit::robust_variance`].
+    /// [`SurvregFit::robust_covariance`].
     pub robust: bool,
     /// A fixed scale, as `scale` of `survreg`. `None` estimates one scale for
     /// each stratum. Not allowed with the exponential and Rayleigh
@@ -327,6 +327,8 @@ pub struct SurvregOptions {
     /// Relative size below which a pivot of the information matrix is zero,
     /// `toler.chol` of `survreg.control`. 1e-10.
     pub toler_chol: f64,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for SurvregOptions {
@@ -339,6 +341,7 @@ impl Default for SurvregOptions {
             max_iterations: 30,
             tolerance: 1e-9,
             toler_chol: 1e-10,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -360,23 +363,23 @@ pub struct SurvregFit {
     /// coefficients plus the number of estimated log scales. `None` in the row
     /// and column of an aliased coefficient, and in every entry when the
     /// information matrix at the estimate is not positive semi-definite.
-    pub variance: Covariance,
-    /// The robust (sandwich) variance, laid out as `variance`: the sum over
+    pub covariance: Covariance,
+    /// The robust (sandwich) variance, laid out as `covariance`: the sum over
     /// the clusters of the products of the cluster totals of the weighted
     /// dfbeta residuals, which is `var` of `survreg(robust = TRUE)`. `None`
     /// unless [`SurvregOptions::robust`] was set or the data had clusters.
-    /// `variance` stays the model-based one, `naive.var` of `survreg`, and is
+    /// `covariance` stays the model-based one, `naive.var` of `survreg`, and is
     /// the one the residuals use. All entries are `None` when the model-based
     /// variance is not defined.
-    pub robust_variance: Option<Covariance>,
+    pub robust_covariance: Option<Covariance>,
     /// The number of clusters of the robust variance: those of the data, or
     /// the rows used when there are none. `None` without a robust variance.
     pub n_clusters: Option<usize>,
     /// The log likelihood at the estimate, in the density of the times.
-    pub loglik: f64,
+    pub log_likelihood: f64,
     /// The log likelihood of the model with an intercept only and the same
     /// distribution and scale structure.
-    pub loglik_null: f64,
+    pub null_log_likelihood: f64,
     /// The trial points computed.
     pub iterations: usize,
     /// Whether the log likelihood stopped changing within the iteration limit.
@@ -450,7 +453,10 @@ pub(super) struct Times {
 ///
 /// A time that a transformed distribution cannot take is NaN in `y1`, so that
 /// the caller can refuse it when the row is used.
-pub(super) fn times_of(data: &SurvData<'_>, distribution: Distribution) -> Result<Times> {
+pub(super) fn times_of<K: OutcomeKind>(
+    data: &SurvData<'_, K>,
+    distribution: Distribution,
+) -> Result<Times> {
     let n = data.n_rows();
     let mut times = match data.outcome() {
         Outcome::Followup(surv) => {
@@ -597,8 +603,8 @@ fn design_of(x: MatRef<'_, f64>, used: &[usize]) -> Design {
     clippy::too_many_lines,
     reason = "the steps of the fit read in order, each its own paragraph"
 )]
-pub fn fit(
-    data: &SurvData<'_>,
+pub fn fit<K: OutcomeKind>(
+    data: &SurvData<'_, K>,
     x: MatRef<'_, f64>,
     options: &SurvregOptions,
 ) -> Result<SurvregFit> {
@@ -1043,13 +1049,13 @@ pub fn fit(
             .collect(),
         log_scale,
         scale_estimated: n_scale > 0,
-        variance: covariance::from_options(q, variance_out)?,
-        robust_variance: robust_variance
+        covariance: covariance::from_options(q, variance_out)?,
+        robust_covariance: robust_variance
             .map(|v| covariance::from_options(q, v))
             .transpose()?,
         n_clusters,
-        loglik: fitted.loglik + log_correction,
-        loglik_null: null_loglik,
+        log_likelihood: fitted.loglik + log_correction,
+        null_log_likelihood: null_loglik,
         iterations: fitted.iterations,
         converged: fitted.converged,
         outer_product_steps: fitted.outer_product_steps,

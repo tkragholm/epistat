@@ -14,7 +14,7 @@ use epistat_survival::metrics::brier::{self, BrierOptions};
 use epistat_survival::metrics::calibration::{self, CalibrationOptions, Groups};
 use epistat_survival::metrics::rttright::{self, RttrightOptions};
 use epistat_survival::metrics::score::{
-    Predicted, ScoreCensoring, ScoreOptions, SuppliedCensoring, auc, brier as score_brier, ipa,
+    Predictions, ScoreCensoring, ScoreOptions, SuppliedCensoring, auc, brier as score_brier, ipa,
     null_brier,
 };
 use epistat_survival::survfit::{SurvfitOptions, estimate as km};
@@ -39,7 +39,7 @@ fn without_censoring_the_metrics_are_the_plain_ones() {
     let opts = ScoreOptions::default();
     let b = score_brier(
         &data,
-        m.as_ref(),
+        Predictions::risk(m.as_ref()),
         &times,
         &ScoreCensoring::KaplanMeier,
         &opts,
@@ -138,7 +138,7 @@ fn rows_of_weight_zero_are_left_out_and_the_influence_has_one_row_per_used_row()
     };
     let a = score_brier(
         &weighted,
-        m.as_ref(),
+        Predictions::risk(m.as_ref()),
         &[5.0],
         &ScoreCensoring::KaplanMeier,
         &opts,
@@ -146,7 +146,7 @@ fn rows_of_weight_zero_are_left_out_and_the_influence_has_one_row_per_used_row()
     .unwrap();
     let b = score_brier(
         &reduced,
-        m2.as_ref(),
+        Predictions::risk(m2.as_ref()),
         &[5.0],
         &ScoreCensoring::KaplanMeier,
         &opts,
@@ -173,19 +173,16 @@ fn event_free_probabilities_are_the_complement_of_the_risk() {
     let free = Mat::from_fn(n, 1, |i, _| 1.0 - risk[i]);
     let a = score_brier(
         &data,
-        m.as_ref(),
+        Predictions::risk(m.as_ref()),
         &[5.0],
         &ScoreCensoring::KaplanMeier,
         &ScoreOptions::default(),
     )
     .unwrap();
-    let opts = ScoreOptions {
-        predicted: Predicted::EventFreeProbability,
-        ..ScoreOptions::default()
-    };
+    let opts = ScoreOptions::default();
     let b = score_brier(
         &data,
-        free.as_ref(),
+        Predictions::event_free(free.as_ref()),
         &[5.0],
         &ScoreCensoring::KaplanMeier,
         &opts,
@@ -228,7 +225,7 @@ fn score_refuses_what_it_cannot_score() {
     let msg = |times: &[f64]| {
         score_brier(
             &data,
-            m.as_ref(),
+            Predictions::risk(m.as_ref()),
             times,
             &ScoreCensoring::KaplanMeier,
             &opts,
@@ -246,7 +243,7 @@ fn score_refuses_what_it_cannot_score() {
     let bad = Mat::from_fn(n, 2, |i, _| risk[i] * 2.0);
     let e = score_brier(
         &data,
-        bad.as_ref(),
+        Predictions::risk(bad.as_ref()),
         &[2.0, 5.0],
         &ScoreCensoring::KaplanMeier,
         &opts,
@@ -272,7 +269,7 @@ fn score_refuses_what_it_cannot_score() {
         .unwrap();
     let e = score_brier(
         &delayed,
-        m.as_ref(),
+        Predictions::risk(m.as_ref()),
         &[2.0, 5.0],
         &ScoreCensoring::KaplanMeier,
         &opts,
@@ -287,7 +284,7 @@ fn score_refuses_what_it_cannot_score() {
         .unwrap();
     let e = score_brier(
         &weighted,
-        m.as_ref(),
+        Predictions::risk(m.as_ref()),
         &[2.0, 5.0],
         &ScoreCensoring::KaplanMeier,
         &opts,
@@ -297,11 +294,11 @@ fn score_refuses_what_it_cannot_score() {
 
     let e = score_brier(
         &data,
-        m.as_ref(),
+        Predictions::risk(m.as_ref()),
         &[2.0, 5.0],
         &ScoreCensoring::KaplanMeier,
         &ScoreOptions {
-            cause: 2,
+            cause: Some(2),
             ..opts.clone()
         },
     )
@@ -312,13 +309,23 @@ fn score_refuses_what_it_cannot_score() {
         .n_codes(2)
         .build()
         .unwrap();
+    // Several event codes: the cause is required.
+    let e = score_brier(
+        &competing,
+        Predictions::risk(m.as_ref()),
+        &[2.0, 5.0],
+        &ScoreCensoring::KaplanMeier,
+        &opts,
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("the event code is required"));
     let free = ScoreOptions {
-        predicted: Predicted::EventFreeProbability,
+        cause: Some(1),
         ..opts.clone()
     };
     let e = score_brier(
         &competing,
-        m.as_ref(),
+        Predictions::event_free(m.as_ref()),
         &[2.0, 5.0],
         &ScoreCensoring::KaplanMeier,
         &free,
@@ -335,7 +342,14 @@ fn score_refuses_what_it_cannot_score() {
         before_own_time: &own,
         at_times: at.as_ref(),
     });
-    let e = score_brier(&data, m.as_ref(), &[2.0, 5.0], &supplied, &opts).unwrap_err();
+    let e = score_brier(
+        &data,
+        Predictions::risk(m.as_ref()),
+        &[2.0, 5.0],
+        &supplied,
+        &opts,
+    )
+    .unwrap_err();
     assert!(
         e.to_string()
             .contains("censoring probabilities must be in (0, 1]")
@@ -343,7 +357,7 @@ fn score_refuses_what_it_cannot_score() {
 
     let a = score_brier(
         &data,
-        m.as_ref(),
+        Predictions::risk(m.as_ref()),
         &[2.0, 5.0],
         &ScoreCensoring::KaplanMeier,
         &opts,
@@ -366,7 +380,7 @@ fn a_single_row_has_no_standard_error() {
     let m = Mat::from_fn(1, 1, |_, _| 0.4);
     let b = score_brier(
         &data,
-        m.as_ref(),
+        Predictions::risk(m.as_ref()),
         &[3.0],
         &ScoreCensoring::KaplanMeier,
         &ScoreOptions::default(),
@@ -439,14 +453,14 @@ fn rttright_weights_reproduce_kaplan_meier() {
         .unwrap();
     let times = [3.0, 8.0, 12.0, 20.0, 26.0];
     let w = rttright::estimate(&data, Some(&times), &RttrightOptions::default()).unwrap();
-    let curve = km(&data, &SurvfitOptions::default()).unwrap();
+    let curve = km(&data, None, &SurvfitOptions::default()).unwrap();
     let g = &curve.groups[0];
     let bound = 8.0 * n as f64 * EPS;
     for (j, &t) in times.iter().enumerate() {
         // The weighted share with the event by t is one minus the curve at t.
         let share: f64 = (0..n)
             .filter(|&i| time[i] <= t && status[i] == 1)
-            .map(|i| w.weights[(i, j)])
+            .map(|i| w.weights.get(i, j).unwrap())
             .sum();
         let k = g.time.partition_point(|&u| u <= t);
         let surv = if k == 0 { 1.0 } else { g.surv[k - 1] };
@@ -458,7 +472,7 @@ fn rttright_weights_reproduce_kaplan_meier() {
         // The weights add to 1 while someone is still at risk at t: a censored
         // row's weight went to the rows to its right. After the last time it
         // went nowhere, and the total is the share that has the event.
-        let total: f64 = (0..n).map(|i| w.weights[(i, j)]).sum();
+        let total: f64 = (0..n).map(|i| w.weights.get(i, j).unwrap()).sum();
         let still_at_risk = time.iter().any(|&u| u >= t);
         let expected = if still_at_risk { 1.0 } else { share };
         assert!((total - expected).abs() <= bound, "t = {t}: total {total}");

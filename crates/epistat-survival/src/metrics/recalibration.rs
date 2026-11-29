@@ -121,14 +121,18 @@ pub struct SmoothOptions {
     /// The rule that makes times equal when they differ by rounding error,
     /// applied to the data first. `Exact`: `Score` applies none.
     pub timefix: TimeFix,
-    /// The event of interest. 1, the first cause as in `Score`.
-    pub cause: u32,
+    /// The event of interest, a code of the status. It may be left `None`
+    /// only when the status has one event code; with several the choice is
+    /// the caller's, where `Score` takes the first cause.
+    pub cause: Option<u32>,
     /// The size of the neighbourhoods. It has no default.
     pub bandwidth: Bandwidth,
     /// Round the predictions to this many decimals before smoothing, as
     /// `round` of `plotCalibration`, which is 2. `None` leaves them as they
     /// are. Not used when the bandwidth is at least 1.
     pub rounding: Option<i32>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl SmoothOptions {
@@ -138,9 +142,10 @@ impl SmoothOptions {
     pub fn new(bandwidth: Bandwidth) -> Self {
         Self {
             timefix: TimeFix::Exact,
-            cause: 1,
+            cause: None,
             bandwidth,
             rounding: Some(2),
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -179,15 +184,16 @@ fn pseudo_risk(
     data: &SurvData<'_>,
     time: f64,
     timefix: TimeFix,
-    cause: u32,
+    cause: Option<u32>,
 ) -> Result<(Vec<u32>, Vec<f64>)> {
+    let cause = super::prepare::event_code(data, cause)?;
     if data.cluster().is_some() || data.id().is_some() || data.stratum().is_some() {
         return Err(Error::not_applicable(
             "pseudo-values of the risk are of the whole sample: the data must have no \
              cluster, id or stratum column",
         ));
     }
-    let sorted = sort_rows(data, timefix, cause)?;
+    let sorted = sort_rows(data, timefix, Some(cause))?;
     check_times(&[time], sorted.max_time)?;
     let options = PseudoOptions {
         method: PseudoMethod::Jackknife,
@@ -412,8 +418,10 @@ pub struct RecalibrationOptions {
     /// The rule that makes times equal when they differ by rounding error,
     /// applied to the data first. `Exact`.
     pub timefix: TimeFix,
-    /// The event of interest. 1.
-    pub cause: u32,
+    /// The event of interest, a code of the status. It may be left `None`
+    /// only when the status has one event code; with several the choice is
+    /// the caller's, where `Score` takes the first cause.
+    pub cause: Option<u32>,
     /// The scale. It has no default.
     pub scale: RecalibrationScale,
     /// A step of Fisher scoring smaller than this, relative to the larger of 1
@@ -422,6 +430,8 @@ pub struct RecalibrationOptions {
     pub tolerance: f64,
     /// The most steps taken: 25.
     pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl RecalibrationOptions {
@@ -430,10 +440,11 @@ impl RecalibrationOptions {
     pub fn new(scale: RecalibrationScale) -> Self {
         Self {
             timefix: TimeFix::Exact,
-            cause: 1,
+            cause: None,
             scale,
             tolerance: 1e-8,
             max_iterations: 25,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -588,7 +599,10 @@ fn gee(
         max_iterations: opts.max_iterations,
         ..PseudoRegressionOptions::new(link)
     };
-    let fit = regression::fit(x.as_ref(), y, &cluster, None, None, None, &options)?;
+    let fit = regression::fit(
+        &regression::PseudoData::builder(x.as_ref(), y, &cluster).build()?,
+        &options,
+    )?;
     let a = &fit.information;
     Ok(Gee {
         beta: [fit.coefficients[0], fit.coefficients[1]],

@@ -65,7 +65,7 @@ use std::collections::HashMap;
 use epistat_survival::Level;
 use epistat_survival::SurvData;
 use epistat_survival::survfit::{
-    ConfLower, ConfType, HazardType, SurvfitOptions, SurvivalType, Variance, estimate,
+    ConfLower, ConfType, HazardType, SurvfitOptions, SurvfitVariance, SurvivalType, estimate,
 };
 use epistat_testkit::{load_json, na_f64_vec};
 use serde::Deserialize;
@@ -590,9 +590,6 @@ fn survfit_matches_r() {
         if !d.weight.is_empty() {
             builder = builder.weight(&d.weight);
         }
-        if !d.group.is_empty() {
-            builder = builder.stratum(&d.group);
-        }
         if !d.id.is_empty() {
             builder = builder.id(&d.id);
         }
@@ -612,7 +609,8 @@ fn survfit_matches_r() {
                 "{}: R's scale flag",
                 case.name
             );
-            let got = estimate(&data, &opts).unwrap();
+            let groups = (!d.group.is_empty()).then_some(d.group.as_slice());
+            let got = estimate(&data, groups, &opts).unwrap();
             let name = format!(
                 "{} fit {fit_index} (stype {}, ctype {}, {}, {})",
                 case.name, fit.stype, fit.ctype, fit.conf_type, fit.conf_lower
@@ -620,9 +618,9 @@ fn survfit_matches_r() {
             assert_eq!(
                 got.variance,
                 if fit.robust {
-                    Variance::InfinitesimalJackknife
+                    SurvfitVariance::InfinitesimalJackknife
                 } else {
-                    Variance::Greenwood
+                    SurvfitVariance::Greenwood
                 },
                 "{name}: variance"
             );
@@ -670,7 +668,7 @@ fn survfit_matches_r() {
                     worst.see(
                         "se_cumhaz",
                         &label,
-                        g.se_cumhaz[i],
+                        g.se_cumhaz[i].unwrap(),
                         r.se_cumhaz[i],
                         b.se_h[i],
                     );
@@ -791,7 +789,7 @@ fn survfit_matches_r() {
                     let got = g.rmean(tau).unwrap();
                     let (mean_tol, se_tol) = rmean_bounds(r, &b, tau, dw);
                     worst.see("rmean", &label, got.mean, r.rmean[k], mean_tol);
-                    worst.see("rmean se", &label, got.se, r.rmean_se[k], se_tol);
+                    worst.see("rmean se", &label, got.se.unwrap(), r.rmean_se[k], se_tol);
                 }
             }
         }

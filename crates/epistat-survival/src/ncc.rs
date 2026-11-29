@@ -376,7 +376,7 @@ fn weighted_data<'a>(
         ));
     }
     refuse_non_finite(weights, "weights")?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let mut builder = SurvData::builder(surv.stop(), surv.status())
         .n_codes(surv.n_codes())
         .weight(weights)
@@ -453,13 +453,9 @@ pub fn baseline(
     }
     let clusters: Vec<u32> = (0..data.n_rows() as u32).collect();
     let weighted = weighted_data(data, weights, &clusters)?;
+    fit.check_input(&weighted, x, Some(opts))?;
     let zeros = vec![0.0; x.ncols()];
-    let model = FittedModel {
-        data: &weighted,
-        x,
-        fit,
-        options: opts,
-    };
+    let model = FittedModel::trusted(&weighted, x, fit, opts.clone());
     let result = basehaz(
         &model,
         &BaselineOptions {
@@ -472,7 +468,7 @@ pub fn baseline(
         .first()
         .ok_or_else(|| Error::no_information("fit: the baseline has no stratum"))?;
     let last_time = weighted
-        .followup()?
+        .followup()
         .stop()
         .iter()
         .zip(weights)
@@ -543,3 +539,7 @@ pub fn absolute_risk(
         })
         .collect())
 }
+
+/// The weighted Cox fit under the name of the method, as the crate's entry points are
+/// named; [`fit_weighted`] is the same function.
+pub use self::fit_weighted as fit;

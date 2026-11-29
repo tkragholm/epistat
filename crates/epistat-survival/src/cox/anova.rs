@@ -279,3 +279,26 @@ pub fn anova_terms(
         n_events: first.n_events,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SurvData;
+    use crate::cox::{CoxOptions, fit};
+    use epistat_linalg::Mat;
+
+    /// A larger model whose log likelihood is below the smaller one's is not
+    /// nested in it, which no fit gives and an edited one can.
+    #[test]
+    fn a_larger_model_with_a_lower_log_likelihood_is_refused() {
+        let stop: Vec<f64> = (0..40).map(|i| 1.0 + f64::from(i) * 0.37).collect();
+        let status: Vec<i32> = (0..40).map(|i| i32::from(i % 3 != 0)).collect();
+        let data = SurvData::builder(&stop, &status).build().unwrap();
+        let x = Mat::from_fn(40, 2, |i, j| ((i * (7 - 2 * j)) % 11) as f64);
+        let one = Mat::from_fn(40, 1, |i, _| x[(i, 0)]);
+        let f1 = fit(&data, one.as_ref(), &CoxOptions::default()).unwrap();
+        let mut lower = fit(&data, x.as_ref(), &CoxOptions::default()).unwrap();
+        lower.log_partial_likelihood = f1.log_partial_likelihood.map(|l| l - 1.0);
+        assert!(anova(&[&f1, &lower]).is_err());
+    }
+}

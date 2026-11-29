@@ -247,6 +247,8 @@ pub struct AipwSurvOptions {
     /// propensity is truncated, which changes the estimand. `None` is no
     /// truncation.
     pub truncation: Option<ProbabilityBounds>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for AipwSurvOptions {
@@ -259,6 +261,7 @@ impl Default for AipwSurvOptions {
             product_limit: false,
             grid: None,
             truncation: None,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -425,16 +428,12 @@ fn cox_model(
     let beta = coefficients(&fit, what)?;
     let zero = vec![0.0; x.ncols()];
     let base = basehaz(
-        &FittedModel {
-            data,
-            x,
-            fit: &fit,
-            options: &options,
-        },
+        &FittedModel::trusted(data, x, &fit, options.clone()),
         &BaselineOptions {
             centring: Centring::Given(zero.clone()),
             hazard: Some(CoxHazardType::Breslow),
             variance: CoxVariance::Model,
+            _extensible: epistat_core::Extensible::NEW,
         },
     )?;
     let steps = base.strata.first().map_or(
@@ -521,7 +520,7 @@ impl Model {
         }
         check_ascending(times, "times", true)?;
         let fixed = data.clone().with_timefix(opts.timefix)?;
-        let surv = fixed.followup()?;
+        let surv = fixed.followup();
         if surv.start().is_some()
             || fixed.weight().is_some()
             || fixed.stratum().is_some()

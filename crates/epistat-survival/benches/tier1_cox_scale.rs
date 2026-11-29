@@ -111,18 +111,26 @@ fn main() {
         fit(&surv, d.x.as_ref(), &opts).expect("cox fit")
     });
     let mut lines = Lines::default();
-    for (j, (&coef, &se)) in f.coefficients.iter().zip(&f.se).enumerate() {
+    for (j, (&coef, &se)) in f
+        .coefficients()
+        .iter()
+        .zip(f.se(epistat_core::VarianceKind::ModelBased).unwrap())
+        .enumerate()
+    {
         lines.push_opt(&format!("coef_{j}"), coef);
         lines.push_opt(&format!("se_{j}"), se);
         lines.push_opt(
             &format!("robust_se_{j}"),
-            f.robust_se.as_ref().and_then(|robust| robust[j]),
+            f.se(epistat_core::VarianceKind::Robust)
+                .ok()
+                .as_ref()
+                .and_then(|robust| robust[j]),
         );
     }
-    lines.push_opt("loglik", f.log_partial_likelihood);
+    lines.push_opt("loglik", f.log_likelihood());
     lines.push(
         "iterations",
-        f64::from(u32::try_from(f.iterations).unwrap()),
+        f64::from(u32::try_from(f.iterations()).unwrap()),
     );
     common::finish(&method, n, &times, &lines);
 }

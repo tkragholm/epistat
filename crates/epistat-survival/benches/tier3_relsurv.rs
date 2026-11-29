@@ -168,7 +168,13 @@ fn main() {
             let (times, f) = common::timed(common::reps(), || {
                 let e = ExpectedHazard::from_table(&rates, &data, &[age0, date0], &[&sex])
                     .expect("expected");
-                excess_hazard(&data, &[x1, x2], &e, &ExcessOptions::new(&cuts)).expect("excess")
+                excess_hazard(
+                    &data,
+                    epistat_survival::Mat::from_fn(x1.len(), 2, |i, j| [x1, x2][j][i]).as_ref(),
+                    &e,
+                    &ExcessOptions::new(&cuts),
+                )
+                .expect("excess")
             });
             let b: Vec<f64> = f
                 .coefficients

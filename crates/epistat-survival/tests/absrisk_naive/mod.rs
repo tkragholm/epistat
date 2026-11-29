@@ -58,12 +58,7 @@ pub fn model_pieces(
 ) -> (Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<f64>) {
     let p = x.ncols();
     let zero = vec![0.0; p];
-    let fitted = FittedModel {
-        data,
-        x: x.as_ref(),
-        fit,
-        options,
-    };
+    let fitted = FittedModel::new(fit, data, x.as_ref()).unwrap();
     let base = basehaz(
         &fitted,
         &BaselineOptions {
@@ -79,20 +74,22 @@ pub fn model_pieces(
             lam[s][j] = *h;
         }
     }
-    let coefficients: Vec<Option<f64>> = fit.coefficients.clone();
+    let coefficients: Vec<Option<f64>> = fit.coefficients().to_vec();
     let breslow = CoxOptions {
         ties: Ties::Breslow,
         ..options.clone()
     };
     let scores = score_residuals(data, x.as_ref(), &coefficients, &breslow).unwrap();
     let v: Vec<f64> = fit
-        .covariance
+        .vcov(epistat_core::VarianceKind::ModelBased)
+        .unwrap()
         .as_slice()
         .iter()
         .map(|v| v.unwrap())
         .collect();
     let v = fit
-        .robust_covariance
+        .vcov(epistat_core::VarianceKind::Robust)
+        .ok()
         .as_ref()
         .map_or(v, |r| r.as_slice().iter().map(|v| v.unwrap()).collect());
     let n = x.nrows();

@@ -328,6 +328,8 @@ pub struct MsOptions {
     /// The relative change of the log partial likelihood at which the iteration
     /// stops, as in [`CoxOptions`].
     pub tolerance: f64,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for MsOptions {
@@ -343,6 +345,7 @@ impl Default for MsOptions {
             start: None,
             max_iterations: cox.max_iterations,
             tolerance: cox.tolerance,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -407,7 +410,7 @@ pub fn observed_transitions(data: &SurvData<'_>, timefix: TimeFix) -> Result<Vec
 /// The data with the tie rule applied and the state each row starts in.
 fn resolve<'a>(data: &SurvData<'a>, timefix: TimeFix) -> Result<(SurvData<'a>, Vec<u32>)> {
     let data = data.clone().with_timefix(timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     if surv.n_codes() < 2 {
         return Err(Error::not_applicable(
             "the status has one code, so there is one transition and no multi-state model; \

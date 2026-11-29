@@ -35,7 +35,7 @@ use epistat_survival::cox::CoxOptions;
 use epistat_survival::weighting::cox as wcox;
 use epistat_survival::weighting::pooled::PooledOptions;
 use epistat_survival::weighting::pooled::{PooledEvent, TreatmentHistory};
-use epistat_survival::weighting::{OutcomeCensoring, WeightAt, Weights};
+use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -149,6 +149,7 @@ fn weights_match_ipwtm() {
             zn.as_ref().map(Mat::as_ref),
             &PooledOptions {
                 truncation: trunc.map(|(l, u): (f64, f64)| ProbabilityBounds::new(l, u).unwrap()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -272,6 +273,7 @@ fn variances_match_the_jackknife_of_refits() {
             zn.as_ref().map(Mat::as_ref),
             &PooledOptions {
                 truncation: trunc.map(|(l, u): (f64, f64)| ProbabilityBounds::new(l, u).unwrap()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -287,7 +289,7 @@ fn variances_match_the_jackknife_of_refits() {
             max_iterations: 100,
             ..CoxOptions::default()
         };
-        let estimated = Weights {
+        let estimated = OutcomeWeights {
             iptw: None,
             subject: None,
             censoring: Some(OutcomeCensoring::Pooled {
@@ -313,7 +315,11 @@ fn variances_match_the_jackknife_of_refits() {
         let mut worst = [0.0f64; 3];
         for (slot, (mine, theirs, plain)) in [
             (flat(&fit.covariance), &c.covariance, &c.covariance_plain),
-            (flat(&fit.robust_covariance), &c.known, &c.known_plain),
+            (
+                flat(&fit.known_weights_covariance),
+                &c.known,
+                &c.known_plain,
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -339,13 +345,14 @@ fn variances_match_the_jackknife_of_refits() {
         }
         for i in 0..m {
             let tol = 16.0 * omega * (n * c.known[i][i]).sqrt() + 64.0 * rows as f64 * EPS;
-            let dev = (fit.coefficients[i] - c.estimate[i]).abs() / tol;
+            let dev = (fit.coefficients[i].unwrap() - c.estimate[i]).abs() / tol;
             assert!(dev <= 1.0, "{} estimate {i}", c.name);
             worst[2] = worst[2].max(dev);
         }
         let differs = (0..m).any(|i| {
-            (fit.covariance.get(i, i).unwrap() - fit.robust_covariance.get(i, i).unwrap()).abs()
-                > 1e-6 * fit.robust_covariance.get(i, i).unwrap()
+            (fit.covariance.get(i, i).unwrap() - fit.known_weights_covariance.get(i, i).unwrap())
+                .abs()
+                > 1e-6 * fit.known_weights_covariance.get(i, i).unwrap()
         });
         assert!(
             differs,

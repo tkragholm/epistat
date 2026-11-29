@@ -203,7 +203,7 @@ fn matches_r_survfit() {
                 );
                 w[2].1.see(
                     &at(&format!("std.auc {s}")),
-                    (got.std_time[t * STATES + s] - case.std_auc[s][t]).abs(),
+                    (got.se_time[t * STATES + s] - case.std_auc[s][t]).abs(),
                     tol_auc(case.time[t]),
                 );
             }
@@ -212,7 +212,7 @@ fn matches_r_survfit() {
                 let col = case.cname.iter().position(|x| *x == name).unwrap();
                 w[1].1.see(
                     &at(&format!("std.chaz {name}")),
-                    (got.std_cumhaz[t * h + jk] - case.std_chaz[col][t]).abs(),
+                    (got.se_cumhaz[t * h + jk] - case.std_chaz[col][t]).abs(),
                     tol_se,
                 );
                 let value = case.cumhaz[col][t];
@@ -227,7 +227,7 @@ fn matches_r_survfit() {
             for s in 0..STATES {
                 w[3].1.see(
                     &format!("{} tau={tau} state {s}", case.name),
-                    (got.std_rmean[ti * STATES + s] - case.rmean[ti].se[s]).abs(),
+                    (got.se_rmean[ti * STATES + s] - case.rmean[ti].se[s]).abs(),
                     tol_auc(tau),
                 );
             }
@@ -236,12 +236,12 @@ fn matches_r_survfit() {
             for s in 0..STATES {
                 w[5].1.see(
                     &format!("{} se0 state {s}", case.name),
-                    (got.std_initial[s] - case.se0[s]).abs(),
+                    (got.se_initial[s] - case.se0[s]).abs(),
                     2.0 * kap * eps * opening.iter().map(|x| x * x).sum::<f64>().sqrt(),
                 );
             }
         } else {
-            assert!(got.std_initial.iter().all(|&x| x == 0.0), "{}", case.name);
+            assert!(got.se_initial.iter().all(|&x| x == 0.0), "{}", case.name);
         }
         if let (Some(uclust), Some(influence)) = (&case.uclust, &case.influence) {
             for (s, per_state) in influence.iter().enumerate() {

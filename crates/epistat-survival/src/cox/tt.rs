@@ -156,6 +156,8 @@ pub struct TtOptions {
     /// limit but the `u32` row count and the memory of the machine, which
     /// the function cannot check. There is no principled default.
     pub max_expanded_rows: Option<usize>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// A Cox fit with time-transform covariates.
@@ -232,7 +234,7 @@ pub fn fit_tt(
     }
     refuse_non_finite_matrix(x, "x")?;
     let data = data.clone().with_timefix(opts.cox.timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let code = match (opts.cox.cause, surv.n_codes()) {
         (None, 1) => 1,
         (Some(code), _) => code,

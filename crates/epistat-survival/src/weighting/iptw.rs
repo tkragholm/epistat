@@ -113,6 +113,8 @@ pub struct IptwOptions {
     /// subjects inside it and 0 outside. Only with the estimand `Ate`. `None`,
     /// the default, keeps everyone.
     pub optimal_subset: Option<OptimalSubset>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for IptwOptions {
@@ -121,6 +123,7 @@ impl Default for IptwOptions {
             estimand: Estimand::Ate,
             stabilise: false,
             optimal_subset: None,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -155,9 +158,9 @@ pub struct Iptw {
     pub coefficients: Vec<f64>,
     /// The proportion treated, used by stabilised weights, otherwise `None`.
     pub marginal: Option<f64>,
-    /// The cut-off `alpha` of the optimal subset, `Some` only when the weights
+    /// The cut-off `cutoff` of the optimal subset, `Some` only when the weights
     /// are restricted to one.
-    pub alpha: Option<f64>,
+    pub cutoff: Option<f64>,
     /// The summary of the weights by treatment group.
     pub summary: IptwSummary,
     pub(super) treatment: Vec<bool>,
@@ -184,7 +187,7 @@ impl Iptw {
 /// the design of `glm`. `treatment` is true for the treated. For
 /// an [`OptimalSubset`] the weights are those of the average treatment effect
 /// inside the subset between `alpha` and `1 - alpha` and 0 outside, and
-/// [`Iptw::alpha`] holds the cut-off used.
+/// [`Iptw::cutoff`] holds the cut-off used.
 ///
 /// # Errors
 ///
@@ -332,7 +335,7 @@ fn fit_with(
         propensity,
         coefficients,
         marginal,
-        alpha,
+        cutoff: alpha,
         summary,
         treatment: treatment.to_vec(),
         design: design.to_owned(),

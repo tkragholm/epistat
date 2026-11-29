@@ -16,7 +16,7 @@ use epistat_survival::weighting::km::{self, KmOptions};
 use epistat_survival::weighting::pooled;
 use epistat_survival::weighting::pooled::PooledEvent;
 use epistat_survival::weighting::pooled::PooledOptions;
-use epistat_survival::weighting::{OutcomeCensoring, WeightAt, Weights};
+use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
 
 /// Four subjects with two or three rows each.
 struct Tiny {
@@ -136,7 +136,7 @@ fn estimated_variances_refuse_invalid_input() {
     let d = data(&t);
     let x = Mat::from_fn(t.id.len(), 1, |i, _| t.design[(i, 1)]);
     let opts = CoxOptions::default();
-    let nothing = Weights::known();
+    let nothing = OutcomeWeights::known();
     let e = wcox::fit(&d, x.as_ref(), &opts, &nothing).unwrap_err();
     assert!(e.to_string().contains("no model of the weights"));
     // Known weights are the curves of `survfit(robust = TRUE)`.
@@ -144,7 +144,7 @@ fn estimated_variances_refuse_invalid_input() {
     // A subject map without treatment weights.
     let ids = t.id.clone();
     let km_model = IpcwOptions::default();
-    let est = Weights {
+    let est = OutcomeWeights {
         iptw: None,
         subject: Some(&ids),
         censoring: Some(OutcomeCensoring::Hazard {
@@ -163,7 +163,7 @@ fn estimated_variances_refuse_invalid_input() {
         .weight(&w)
         .build()
         .unwrap();
-    let est = Weights {
+    let est = OutcomeWeights {
         iptw: None,
         subject: None,
         censoring: Some(OutcomeCensoring::Hazard {
@@ -179,7 +179,7 @@ fn estimated_variances_refuse_invalid_input() {
         ties: Ties::Exact,
         ..IpcwOptions::default()
     };
-    let est = Weights {
+    let est = OutcomeWeights {
         iptw: None,
         subject: None,
         censoring: Some(OutcomeCensoring::Hazard {
@@ -204,7 +204,7 @@ fn estimated_variances_refuse_invalid_input() {
         &PooledOptions::default(),
     );
     if let Ok(fit) = fit {
-        let est = Weights {
+        let est = OutcomeWeights {
             iptw: None,
             subject: None,
             censoring: Some(OutcomeCensoring::Pooled {
@@ -287,8 +287,14 @@ fn propensity_weights_alone_give_the_propensity_only_variance() {
         )
         .unwrap();
         let opts = CoxOptions::default();
-        let old = wcox::fit(&d, x.as_ref(), &opts, &Weights::iptw(&w, Some(&subject))).unwrap();
-        let est = Weights {
+        let old = wcox::fit(
+            &d,
+            x.as_ref(),
+            &opts,
+            &OutcomeWeights::iptw(&w, Some(&subject)),
+        )
+        .unwrap();
+        let est = OutcomeWeights {
             iptw: Some(&w),
             subject: Some(&subject),
             censoring: None,
@@ -304,7 +310,7 @@ fn propensity_weights_alone_give_the_propensity_only_variance() {
         assert_eq!(old.coefficients, new.coefficients);
         for (a, b) in [
             (&old.covariance, &new.covariance),
-            (&old.robust_covariance, &new.robust_covariance),
+            (&old.known_weights_covariance, &new.known_weights_covariance),
         ] {
             for (u, v) in a.as_slice().iter().zip(b.as_slice()) {
                 let scale = old
@@ -320,7 +326,7 @@ fn propensity_weights_alone_give_the_propensity_only_variance() {
             &arms,
             &times,
             &KmOptions::default(),
-            &Weights::iptw(&w, Some(&subject)),
+            &OutcomeWeights::iptw(&w, Some(&subject)),
         )
         .unwrap();
         #[expect(
@@ -378,7 +384,7 @@ fn the_contrast_of_two_weighted_curves_reads_their_covariance() {
         &data,
         &times,
         &KmOptions::default(),
-        &Weights::iptw(&w, None),
+        &OutcomeWeights::iptw(&w, None),
     )
     .unwrap();
     let level = epistat_survival::Level::default();

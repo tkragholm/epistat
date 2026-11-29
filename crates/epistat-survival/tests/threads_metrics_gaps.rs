@@ -60,6 +60,7 @@ fn cox_censoring_contrasts_and_calibration() {
     let times: Vec<f64> = (1..=n_times).map(|j| 0.4 * j as f64).collect();
     let opts = ScoreOptions {
         keep_influence: true,
+        cause: Some(1),
         ..ScoreOptions::default()
     };
     let censoring = ScoreCensoring::Cox(CoxCensoring {
@@ -67,8 +68,22 @@ fn cox_censoring_contrasts_and_calibration() {
         options: CoxOptions::default(),
     });
     assert_same_on_pools(&POOLS, || {
-        let sa = brier(&data, a.as_ref(), &times, &censoring, &opts).unwrap();
-        let sb = brier(&data, b.as_ref(), &times, &censoring, &opts).unwrap();
+        let sa = brier(
+            &data,
+            epistat_survival::metrics::score::Predictions::risk(a.as_ref()),
+            &times,
+            &censoring,
+            &opts,
+        )
+        .unwrap();
+        let sb = brier(
+            &data,
+            epistat_survival::metrics::score::Predictions::risk(b.as_ref()),
+            &times,
+            &censoring,
+            &opts,
+        )
+        .unwrap();
         let s0 = null_brier(&data, &times, &censoring, &opts).unwrap();
         let aa = auc(&data, a.as_ref(), &times, &censoring, &opts).unwrap();
         let ab = auc(&data, b.as_ref(), &times, &censoring, &opts).unwrap();
@@ -100,7 +115,10 @@ fn cox_censoring_contrasts_and_calibration() {
             &one,
             &risk,
             2.0,
-            &SmoothOptions::new(Bandwidth::Fixed(0.05)),
+            &SmoothOptions {
+                cause: Some(1),
+                ..SmoothOptions::new(Bandwidth::Fixed(0.05))
+            },
         )
         .unwrap();
         let mut out = vec![curve.bandwidth];
@@ -108,7 +126,16 @@ fn cox_censoring_contrasts_and_calibration() {
             out.extend([p.predicted, p.observed, p.n_neighbors as f64]);
         }
         for scale in [RecalibrationScale::Logit, RecalibrationScale::Cloglog] {
-            let r = slope_intercept(&one, &risk, 2.0, &RecalibrationOptions::new(scale)).unwrap();
+            let r = slope_intercept(
+                &one,
+                &risk,
+                2.0,
+                &RecalibrationOptions {
+                    cause: Some(1),
+                    ..RecalibrationOptions::new(scale)
+                },
+            )
+            .unwrap();
             out.extend([r.intercept, r.slope, r.information_condition]);
             out.extend(r.covariance.as_slice().iter().map(|v| v.unwrap()));
         }
@@ -169,9 +196,9 @@ fn rttright_with_a_start() {
         for given in [None, Some(times.as_slice())] {
             let w = rttright::estimate(&data, given, &RttrightOptions::default()).unwrap();
             out.extend(
-                (0..w.weights.nrows())
-                    .flat_map(|i| (0..w.weights.ncols()).map(move |j| (i, j)))
-                    .map(|(i, j)| w.weights[(i, j)]),
+                (0..w.weights.n_rows())
+                    .flat_map(|i| (0..w.weights.n_columns()).map(move |j| (i, j)))
+                    .map(|(i, j)| w.weights.get(i, j).unwrap()),
             );
         }
         out

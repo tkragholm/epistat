@@ -196,6 +196,8 @@ pub struct SccsOptions {
     pub alias_tolerance: f64,
     /// Whether to form the person-level sandwich covariance.
     pub robust: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for SccsOptions {
@@ -205,6 +207,7 @@ impl Default for SccsOptions {
             tolerance: 1e-10,
             alias_tolerance: f64::EPSILON.powf(0.75),
             robust: false,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -1358,6 +1361,10 @@ fn empty(spec: &PieceSpec<'_>) -> Pieces {
         n_calendar_periods: n_periods,
     }
 }
+
+/// The pieces of follow-up under the name of the method, as the crate's entry points are
+/// named; [`build_pieces`] is the same function.
+pub use self::build_pieces as build;
 
 #[cfg(test)]
 mod tests {

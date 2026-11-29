@@ -102,6 +102,7 @@ fn push_curves(
 /// Times are compared as they are.
 const EXACT: AalenJohansenOptions = AalenJohansenOptions {
     timefix: TimeFix::Exact,
+    _extensible: epistat_core::Extensible::NEW,
 };
 
 /// The curves of rows with the given columns, one stratum per group code, and
@@ -116,12 +117,11 @@ fn curves(
 ) -> Result<epistat_survival::aalen_johansen::Curves, epistat_survival::Error> {
     let mut builder = SurvData::builder(time, event)
         .n_codes(n_codes)
-        .weight(weight)
-        .stratum(group);
+        .weight(weight);
     if let Some(entry) = entry {
         builder = builder.start(entry);
     }
-    estimate(&builder.build()?, &EXACT)
+    estimate(&builder.build()?, Some(group), &EXACT)
 }
 
 fn curve_cases(out: &mut Vec<(String, Vec<u64>)>) {

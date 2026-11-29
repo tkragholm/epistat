@@ -14,20 +14,27 @@ use epistat_survival::cox::{CoxOptions, Ties, fit};
 use epistat_testkit::{POOLS, absent, absent_all, assert_same_on_pools};
 
 fn summary(model: &epistat_survival::cox::CoxModelFit) -> Vec<f64> {
-    let mut out = absent_all(&model.coefficients);
-    out.extend(absent_all(&model.se));
-    out.extend(absent_all(model.covariance.as_slice()));
+    let mut out = absent_all(model.coefficients());
+    out.extend(absent_all(
+        model.se(epistat_core::VarianceKind::ModelBased).unwrap(),
+    ));
+    out.extend(absent_all(
+        model
+            .vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap()
+            .as_slice(),
+    ));
     out.extend([
-        absent(model.log_partial_likelihood),
-        absent(model.null_log_partial_likelihood),
-        model.n_events,
-        model.n_rows as f64,
-        model.rank as f64,
-        f64::from(u32::try_from(model.iterations).unwrap()),
-        f64::from(u8::from(model.converged)),
+        absent(model.log_likelihood()),
+        absent(model.null_log_likelihood()),
+        model.n_events(),
+        model.n_rows() as f64,
+        model.rank() as f64,
+        f64::from(u32::try_from(model.iterations()).unwrap()),
+        f64::from(u8::from(model.converged())),
     ]);
-    out.extend(model.tests.score.map(|t| t.statistic));
-    out.extend(model.tests.wald.map(|t| t.statistic));
+    out.extend(model.tests().score.map(|t| t.statistic));
+    out.extend(model.tests().wald.map(|t| t.statistic));
     out
 }
 
@@ -72,8 +79,11 @@ fn cox_exact() {
         };
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &options).unwrap();
-            assert!(model.converged && model.coefficients[0].is_some());
-            assert!(model.coefficients[2].is_none(), "the duplicate is aliased");
+            assert!(model.converged() && model.coefficients()[0].is_some());
+            assert!(
+                model.coefficients()[2].is_none(),
+                "the duplicate is aliased"
+            );
             summary(&model)
         });
     }
@@ -112,7 +122,7 @@ fn clogit_methods() {
         };
         assert_same_on_pools(&POOLS, || {
             let model = clogit(&MatchedSets::new(&case, &set), x.as_ref(), &options).unwrap();
-            assert!(model.converged);
+            assert!(model.converged());
             summary(&model)
         });
     }

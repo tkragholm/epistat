@@ -178,9 +178,9 @@ fn fit_series(c: &Casecross, referent: Referent) -> (f64, f64, usize) {
         &ClogitOptions::default(),
     )
     .unwrap();
-    let se = f.se[0].unwrap();
+    let se = f.se(epistat_core::VarianceKind::ModelBased).unwrap()[0].unwrap();
     let sets = w.is_case.iter().filter(|&&b| b).count();
-    (f.coefficients[0].unwrap(), se * se, sets)
+    (f.coefficients()[0].unwrap(), se * se, sets)
 }
 
 #[test]

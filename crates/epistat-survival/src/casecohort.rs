@@ -137,7 +137,6 @@ use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::cox::{
     Collapse, CoxModelFit, CoxOptions, CoxResidualKind, ResidualOptions, Ties, fit as cox_fit,
-    residuals,
 };
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
@@ -198,6 +197,8 @@ pub struct CaseCohortOptions {
     /// The relative change of the log partial likelihood at which the fits
     /// stop, `eps` of `coxph.control`.
     pub tolerance: f64,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl CaseCohortOptions {
@@ -212,6 +213,7 @@ impl CaseCohortOptions {
             ties: Ties::Efron,
             cause: None,
             tolerance: 1e-9,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -292,6 +294,7 @@ impl Stack {
             start: start.map(<[f64]>::to_vec),
             max_iterations,
             tolerance: control.tolerance,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 
@@ -319,7 +322,13 @@ impl Stack {
         let mut options = ResidualOptions::new(kind, Self::options(control, None, ITER_DEFAULT));
         options.weighted = Some(false);
         options.collapse = Collapse::None;
-        Ok(residuals(&self.data()?, self.x.as_ref(), model, &options)?.columns)
+        Ok(crate::cox::residuals::residuals_trusted(
+            &self.data()?,
+            self.x.as_ref(),
+            model,
+            &options,
+        )?
+        .columns)
     }
 }
 
@@ -568,7 +577,7 @@ pub fn fit(
         return Err(Error::no_information("x: the design has no columns"));
     }
     check_inputs(data, stratum, opts)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let code = match (opts.cause, surv.n_codes()) {
         (None, 1) => 1,
         (Some(code), _) => code,

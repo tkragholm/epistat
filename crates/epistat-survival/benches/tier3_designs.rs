@@ -210,8 +210,10 @@ fn main() {
                     let w: Vec<f64> = rows.iter().map(|&i| w_all[i]).collect();
                     fit_weighted(&data, x.as_ref(), &w, &CoxOptions::default()).expect("fit")
                 });
-                let robust = model.robust_covariance.expect("robust covariance");
-                for (j, &coefficient) in model.coefficients.iter().enumerate().take(2) {
+                let robust = model
+                    .vcov(epistat_core::VarianceKind::Robust)
+                    .expect("robust covariance");
+                for (j, &coefficient) in model.coefficients().iter().enumerate().take(2) {
                     lines.push_opt(&format!("coef{j}"), coefficient);
                     lines.push_opt(&format!("se{j}"), robust.get(j, j).map(f64::sqrt));
                 }

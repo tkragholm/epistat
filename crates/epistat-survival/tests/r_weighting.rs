@@ -35,7 +35,7 @@ use epistat_core::Estimand;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::{CoxOptions, Ties};
-use epistat_survival::weighting::Weights;
+use epistat_survival::weighting::OutcomeWeights;
 use epistat_survival::weighting::cox as wcox;
 use epistat_survival::weighting::iptw::{self, IptwOptions};
 use epistat_testkit::load_json;
@@ -175,6 +175,7 @@ fn weights_and_summaries_match_weightit() {
             estimand: estimand(&r.estimand),
             stabilise: r.stabilise,
             optimal_subset: None,
+            ..Default::default()
         };
         let w = iptw::fit(&treat, z.as_ref(), &opts).unwrap();
         let eta = eta_bounds(&z, &r.coefficients, r.kappa);
@@ -291,6 +292,7 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
         estimand: estimand(&ri.estimand),
         stabilise: ri.stabilise,
         optimal_subset: None,
+        ..Default::default()
     };
     let w = iptw::fit(&treat, z.as_ref(), &opts).unwrap();
     let rows = c.stop.len();
@@ -322,7 +324,7 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
         &data,
         x.as_ref(),
         &cox_opts,
-        &Weights::iptw(&w, c.subject.as_deref()),
+        &OutcomeWeights::iptw(&w, c.subject.as_deref()),
     )
     .unwrap();
 
@@ -331,7 +333,10 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
     // Kappa of the information of the Cox fit on the scaled columns: from R
     // when it recorded one, otherwise from the covariance of the fit.
     let kappa = c.kappa.unwrap_or_else(|| {
-        let v = &fit.fit.covariance;
+        let v = &fit
+            .fit
+            .vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap();
         let diag: Vec<f64> = (0..p).map(|i| v.get(i, i).unwrap().sqrt()).collect();
         let scaled = Mat::from_fn(p, p, |i, j| v.get(i, j).unwrap() / (diag[i] * diag[j]));
         let inv = epistat_linalg::inverse(scaled.as_ref(), &epistat_linalg::Attempt::SYMMETRIC)
@@ -354,11 +359,11 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
     let rel = 16.0 * (bound * big_x + omega) + 16.0 * rows as f64 * EPS;
     let mut worst = (0.0f64, 0.0f64);
     for j in 0..p {
-        let d = (fit.coefficients[j] - c.coefficients[j]).abs()
+        let d = (fit.coefficients[j].unwrap() - c.coefficients[j]).abs()
             / (bound * c.coefficients[j].abs().max(1.0) + 2.0 * omega * c.coefficients[j].abs());
         assert!(
             d <= 1.0,
-            "{} coefficient {j}: {} against {}",
+            "{} coefficient {j}: {:?} against {}",
             c.name,
             fit.coefficients[j],
             c.coefficients[j]
@@ -383,7 +388,7 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
             0,
         ),
         (
-            &fit.robust_covariance,
+            &fit.known_weights_covariance,
             &c.robust_covariance,
             &c.robust_covariance_plain,
             "robust",
@@ -452,7 +457,7 @@ fn cox_case(reference: &Reference, c: &RCox) -> (f64, f64) {
         c.name, worst.0, worst.1
     );
     // The adjustment is not the identity: the adjusted and the robust variance differ.
-    assert_ne!(fit.covariance, fit.robust_covariance);
+    assert_ne!(fit.covariance, fit.known_weights_covariance);
     worst
 }
 

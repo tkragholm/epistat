@@ -67,7 +67,7 @@ use epistat_survival::weighting::clone::{self, Adherence, CloneInput, Strategy, 
 use epistat_survival::weighting::pooled::{self, PooledEvent, PooledOptions};
 use epistat_survival::weighting::trials::{self, PersonPeriod, WeightModel, WeightRows};
 use epistat_survival::weighting::{
-    Weights, cox as wcox,
+    OutcomeWeights, cox as wcox,
     ipcw::{self, CensoringModel, IpcwOptions},
     iptw::{self, IptwOptions},
     km::{self, KmOptions},
@@ -395,7 +395,7 @@ fn cox_models_refuse_bad_columns() {
     rejects("cox::score_residuals", |bad| {
         let x = column(&col(bad, &COVARIATE));
         unordered(bad).then(|| {
-            cox::score_residuals(&data, x.as_ref(), &fitted.coefficients, &options).map(|_| ())
+            cox::score_residuals(&data, x.as_ref(), fitted.coefficients(), &options).map(|_| ())
         })
     });
     let both = competing();
@@ -411,20 +411,20 @@ fn cox_models_refuse_bad_columns() {
 fn curves_refuse_bad_columns() {
     rejects("survfit::estimate", |bad| {
         on_data(bad, &STATUS, 1, |d| {
-            survfit::estimate(d, &SurvfitOptions::default())
+            survfit::estimate(d, None, &SurvfitOptions::default())
         })
     });
     rejects("aalen_johansen::estimate", |bad| {
         on_data(bad, &CAUSE, 2, |d| {
-            aalen_johansen::estimate(d, &AalenJohansenOptions::default())
+            aalen_johansen::estimate(d, None, &AalenJohansenOptions::default())
         })
     });
     rejects("rmst::rmst2", |bad| {
         let groups = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1];
         let stop = col(bad, &STOP);
         unordered(bad).then(|| {
-            let data = SurvData::builder(&stop, &STATUS).stratum(&groups).build()?;
-            rmst::rmst2(&data, &RmstOptions::new(Tau::Fixed(4.0))).map(|_| ())
+            let data = SurvData::builder(&stop, &STATUS).build()?;
+            rmst::rmst2(&data, &groups, &RmstOptions::new(Tau::Fixed(4.0))).map(|_| ())
         })
     });
     let buf = follow_up();
@@ -611,7 +611,7 @@ fn sampled_cohorts_refuse_bad_columns() {
         non_finite(bad).then(|| {
             ncc::absolute_risk(
                 &baseline,
-                &fitted.coefficients,
+                fitted.coefficients(),
                 new_x.as_ref(),
                 &col(bad, &times),
             )
@@ -621,7 +621,7 @@ fn sampled_cohorts_refuse_bad_columns() {
     rejects("ncc::absolute_risk new_x", |bad| {
         let new_x = column(&col(bad, &[0.0, 1.0, 2.0, 3.0]));
         non_finite(bad).then(|| {
-            ncc::absolute_risk(&baseline, &fitted.coefficients, new_x.as_ref(), &times).map(|_| ())
+            ncc::absolute_risk(&baseline, fitted.coefficients(), new_x.as_ref(), &times).map(|_| ())
         })
     });
     rejects("casecohort::fit x", |bad| {
@@ -680,6 +680,7 @@ fn follow_up_tools_refuse_bad_columns() {
                 &shortened(bad, &key),
                 &CondenseOptions {
                     merge_over_events: true,
+                    ..Default::default()
                 },
             )
             .map(|_| ())
@@ -749,7 +750,7 @@ fn scores_refuse_bad_columns() {
         unordered(bad).then(|| {
             score::brier(
                 &data,
-                predicted.as_ref(),
+                epistat_survival::metrics::score::Predictions::risk(predicted.as_ref()),
                 &TIMES,
                 &ScoreCensoring::KaplanMeier,
                 &options,
@@ -762,7 +763,7 @@ fn scores_refuse_bad_columns() {
         grid(bad).then(|| {
             score::brier(
                 &data,
-                predicted.as_ref(),
+                epistat_survival::metrics::score::Predictions::risk(predicted.as_ref()),
                 &col(bad, &TIMES),
                 &ScoreCensoring::KaplanMeier,
                 &options,
@@ -905,12 +906,7 @@ fn pseudo_values_refuse_bad_columns() {
         let y = col(bad, &RISK);
         unordered(bad).then(|| {
             pseudo::regression::fit(
-                x.as_ref(),
-                &y,
-                &cluster,
-                None,
-                None,
-                None,
+                &epistat_survival::pseudo::PseudoData::builder(x.as_ref(), &y, &cluster).build()?,
                 &PseudoRegressionOptions::new(epistat_glm::Link::Identity),
             )
             .map(|_| ())
@@ -920,12 +916,8 @@ fn pseudo_values_refuse_bad_columns() {
         let x = matrix(&col(bad, &COVARIATE), 1);
         unordered(bad).then(|| {
             pseudo::regression::fit(
-                x.as_ref(),
-                &RISK,
-                &cluster,
-                None,
-                None,
-                None,
+                &epistat_survival::pseudo::PseudoData::builder(x.as_ref(), &RISK, &cluster)
+                    .build()?,
                 &PseudoRegressionOptions::new(epistat_glm::Link::Identity),
             )
             .map(|_| ())
@@ -936,12 +928,8 @@ fn pseudo_values_refuse_bad_columns() {
         let cluster = shortened(bad, &cluster);
         lengths(bad).then(|| {
             pseudo::regression::fit(
-                x.as_ref(),
-                &RISK,
-                &cluster,
-                None,
-                None,
-                None,
+                &epistat_survival::pseudo::PseudoData::builder(x.as_ref(), &RISK, &cluster)
+                    .build()?,
                 &PseudoRegressionOptions::new(epistat_glm::Link::Identity),
             )
             .map(|_| ())
@@ -1038,7 +1026,7 @@ fn tests_and_weights_refuse_bad_columns() {
                 &data,
                 &col(bad, &TIMES),
                 &KmOptions::default(),
-                &Weights::known(),
+                &OutcomeWeights::known(),
             )
             .map(|_| ())
         })
@@ -1063,7 +1051,7 @@ fn tests_and_weights_refuse_bad_columns() {
                 &data,
                 x.as_ref(),
                 &CoxOptions::default(),
-                &Weights::iptw(&propensity, None),
+                &OutcomeWeights::iptw(&propensity, None),
             )
             .map(|_| ())
         })
@@ -1287,7 +1275,7 @@ fn merging_and_windows_refuse_bad_columns() {
                 "x",
                 &Observations {
                     id: &ids,
-                    time: &obs_time,
+                    time: epistat_core::Col::from_options(&obs_time),
                     value: None,
                 },
                 None,
@@ -1304,7 +1292,7 @@ fn merging_and_windows_refuse_bad_columns() {
                 "x",
                 &Observations {
                     id: &obs_id,
-                    time: &times,
+                    time: (&times).into(),
                     value: None,
                 },
                 None,
@@ -1316,7 +1304,7 @@ fn merging_and_windows_refuse_bad_columns() {
             "y",
             &Observations {
                 id: &obs_id,
-                time: &obs_time,
+                time: epistat_core::Col::from_options(&obs_time),
                 value: None,
             },
         )
@@ -1338,6 +1326,7 @@ fn timelines_and_exposure_windows_refuse_bad_columns() {
         status: StatusKind::Binary,
         repeated: Repeated::Collapse,
         lvcf: true,
+        ..TimelineOptions::new(StatusKind::Binary)
     };
     rejects("surv2::counting id", |bad| {
         let ids = shortened(bad, &id);
@@ -1346,7 +1335,7 @@ fn timelines_and_exposure_windows_refuse_bad_columns() {
                 &Timeline {
                     id: &ids,
                     time: &time,
-                    status: &status,
+                    status: epistat_core::Col::from_options(&status),
                     covariates: &[],
                 },
                 &options,
@@ -1361,7 +1350,7 @@ fn timelines_and_exposure_windows_refuse_bad_columns() {
                 &Timeline {
                     id: &id,
                     time: &times,
-                    status: &status,
+                    status: epistat_core::Col::from_options(&status),
                     covariates: &[],
                 },
                 &options,
@@ -1376,7 +1365,7 @@ fn timelines_and_exposure_windows_refuse_bad_columns() {
                 &Timeline {
                     id: &id,
                     time: &time,
-                    status: &statuses,
+                    status: (&statuses).into(),
                     covariates: &[],
                 },
                 &options,
@@ -1596,7 +1585,8 @@ fn net_survival_refuses_bad_columns() {
         unordered(bad).then(|| {
             relsurv::excess_hazard(
                 &data,
-                &[&x],
+                epistat_survival::Mat::from_fn([&x][0].len(), [&x].len(), |i, j| [&x][j][i])
+                    .as_ref(),
                 &expected,
                 &ExcessOptions::new(&[0.0, 4.0, 10.0]),
             )
@@ -1606,8 +1596,18 @@ fn net_survival_refuses_bad_columns() {
     rejects("relsurv::excess_hazard cuts", |bad| {
         let cuts = col(bad, &[0.0, 4.0, 10.0]);
         grid(bad).then(|| {
-            relsurv::excess_hazard(&data, &[&COVARIATE], &expected, &ExcessOptions::new(&cuts))
-                .map(|_| ())
+            relsurv::excess_hazard(
+                &data,
+                epistat_survival::Mat::from_fn(
+                    [&COVARIATE][0].len(),
+                    [&COVARIATE].len(),
+                    |i, j| [&COVARIATE][j][i],
+                )
+                .as_ref(),
+                &expected,
+                &ExcessOptions::new(&cuts),
+            )
+            .map(|_| ())
         })
     });
     let curves = relsurv::net_survival(&data, &expected, &NetOptions::default()).unwrap();
@@ -1686,6 +1686,7 @@ fn standardisation_refuses_bad_columns() {
         link: InverseLink::Identity,
         centre: None,
         test: YatesTest::Global,
+        ..Default::default()
     };
     rejects("yates::yates coefficients", |bad| {
         let coefficients = col(bad, &coefficients);
@@ -2106,12 +2107,12 @@ fn control_sampling_and_clones_refuse_bad_columns() {
                     person: &candidate_person,
                     start: &start,
                     end: &end,
-                    first_event: &first_event,
+                    first_event: epistat_core::Col::from_options(&first_event),
                     key: None,
                 },
                 ControlRule::EventFree,
                 1,
-                7,
+                epistat_core::Seed(7),
             )
             .map(|_| ())
         })
@@ -2129,12 +2130,12 @@ fn control_sampling_and_clones_refuse_bad_columns() {
                     person: &candidate_person,
                     start: &start,
                     end: &ends,
-                    first_event: &first_event,
+                    first_event: epistat_core::Col::from_options(&first_event),
                     key: None,
                 },
                 ControlRule::EventFree,
                 1,
-                7,
+                epistat_core::Seed(7),
             )
             .map(|_| ())
         })
@@ -2230,6 +2231,7 @@ fn bootstraps_and_variances_refuse_bad_columns() {
         on_data(bad, &CAUSE, 2, |d| {
             aalen_johansen::variance(
                 d,
+                None,
                 &AalenJohansenOptions::default(),
                 &AalenJohansenVarianceOptions::default(),
             )

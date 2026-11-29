@@ -11,7 +11,7 @@ use crate::check::refuse_non_finite_matrix;
 use crate::cox::residuals::Collapse;
 use crate::error::{Error, Result};
 use crate::order::{dense_index, dense_of_present};
-use crate::surv::SurvData;
+use crate::surv::{OutcomeKind, SurvData};
 
 /// What [`SurvregFit::predict`] returns for each row.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -84,6 +84,8 @@ pub struct SurvregPredictOptions {
     /// of the model-based one, as `predict.survreg` does for a fit with
     /// `robust = TRUE`.
     pub robust: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// `SurvregPredictOptions`, under its name in 0.3.
@@ -151,6 +153,8 @@ pub struct DfbetaOptions {
     /// other groups, give their codes as the cluster or the id column of the
     /// data.
     pub collapse: Collapse,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// The dfbeta residuals: for each row (or group of rows), the approximate
@@ -174,7 +178,7 @@ pub struct Dfbeta {
 
 impl SurvregFit {
     fn dense_variance(&self) -> Result<Vec<f64>> {
-        self.dense_of(self.variance.as_slice())
+        self.dense_of(self.covariance.as_slice())
     }
 
     fn dense_of(&self, variance: &[Option<f64>]) -> Result<Vec<f64>> {
@@ -290,7 +294,7 @@ impl SurvregFit {
         };
         let variance = if options.se_fit {
             Some(if options.robust {
-                match &self.robust_variance {
+                match &self.robust_covariance {
                     Some(v) => self.dense_of(v.as_slice())?,
                     None => {
                         return Err(Error::fit("the fit has no robust variance".to_owned()));
@@ -430,9 +434,9 @@ impl SurvregFit {
     /// # Panics
     ///
     /// Never: the variance a displacement uses is present when it is asked for.
-    pub fn residuals(
+    pub fn residuals<K: OutcomeKind>(
         &self,
-        data: &SurvData<'_>,
+        data: &SurvData<'_, K>,
         x: MatRef<'_, f64>,
         kind: SurvregResidualKind,
         weighted: bool,
@@ -552,9 +556,9 @@ impl SurvregFit {
     /// An input error for data or a design that does not match the fit, for
     /// a `collapse` of another length than the data, and when the variance of
     /// the fit is not defined.
-    pub fn dfbeta(
+    pub fn dfbeta<K: OutcomeKind>(
         &self,
-        data: &SurvData<'_>,
+        data: &SurvData<'_, K>,
         x: MatRef<'_, f64>,
         options: &DfbetaOptions,
     ) -> Result<Dfbeta> {

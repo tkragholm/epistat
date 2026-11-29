@@ -98,8 +98,8 @@ fn fit_of(reference: &Reference, r: &RFit) -> (CoxModelFit, Vec<Option<Vec<f64>>
         ..CoxOptions::default()
     };
     let model = fit(&data, x.as_ref(), &opts).unwrap();
-    assert_eq!(model.n_rows, rows, "{}", r.name);
-    let residuals = score_residuals(&data, x.as_ref(), &model.coefficients, &opts).unwrap();
+    assert_eq!(model.n_rows(), rows, "{}", r.name);
+    let residuals = score_residuals(&data, x.as_ref(), model.coefficients(), &opts).unwrap();
     (model, residuals)
 }
 
@@ -200,53 +200,66 @@ fn fits_match_r() {
             // R reports a finite coefficient with a warning; the fit reports
             // none, and names the same columns.
             let columns: Vec<usize> = r.monotone_columns.iter().map(|c| c - 1).collect();
-            assert_eq!(fit.monotone_columns, columns, "{}", r.name);
-            assert!(fit.coefficients.iter().all(Option::is_none), "{}", r.name);
-            assert!(fit.se.iter().all(Option::is_none), "{}", r.name);
+            assert_eq!(fit.monotone_columns(), columns, "{}", r.name);
+            assert!(fit.coefficients().iter().all(Option::is_none), "{}", r.name);
             assert!(
-                fit.log_partial_likelihood.is_none() && !fit.converged,
+                fit.se(epistat_core::VarianceKind::ModelBased)
+                    .unwrap()
+                    .iter()
+                    .all(Option::is_none),
                 "{}",
                 r.name
             );
-            assert_eq!(fit.iterations, r.iterations, "{}", r.name);
+            assert!(
+                fit.log_likelihood().is_none() && !fit.converged(),
+                "{}",
+                r.name
+            );
+            assert_eq!(fit.iterations(), r.iterations, "{}", r.name);
             continue;
         }
         assert!(
-            fit.converged && fit.monotone_columns.is_empty(),
+            fit.converged() && fit.monotone_columns().is_empty(),
             "{}",
             r.name
         );
-        assert_eq!(fit.rank, r.rank, "{}", r.name);
-        assert_eq!(fit.iterations, r.iterations, "{}", r.name);
+        assert_eq!(fit.rank(), r.rank, "{}", r.name);
+        assert_eq!(fit.iterations(), r.iterations, "{}", r.name);
         let coefficient = worst_deviation(
-            &none_as_nan(&fit.coefficients),
+            &none_as_nan(fit.coefficients()),
             &r.coefficients,
             bound,
             1.0,
             NanRule::Coincide,
         );
-        let se = worst_deviation(&none_as_nan(&fit.se), &r.se, bound, 1.0, NanRule::Coincide);
+        let se = worst_deviation(
+            &none_as_nan(fit.se(epistat_core::VarianceKind::ModelBased).unwrap()),
+            &r.se,
+            bound,
+            1.0,
+            NanRule::Coincide,
+        );
         let robust = if r.use_cluster {
             worst_deviation(
-                &none_as_nan(fit.robust_se.as_ref().unwrap()),
+                &none_as_nan(fit.se(epistat_core::VarianceKind::Robust).ok().unwrap()),
                 &r.robust_se,
                 bound,
                 1.0,
                 NanRule::Coincide,
             )
         } else {
-            assert!(fit.robust_se.is_none());
+            assert!(fit.se(epistat_core::VarianceKind::Robust).ok().is_none());
             0.0
         };
         let loglik = worst_deviation(
-            &[fit.log_partial_likelihood.unwrap()],
+            &[fit.log_likelihood().unwrap()],
             &[r.loglik],
             bound,
             1.0,
             NanRule::Coincide,
         );
         let null = worst_deviation(
-            &[fit.null_log_partial_likelihood.unwrap()],
+            &[fit.null_log_likelihood().unwrap()],
             &[r.loglik_null],
             bound,
             1.0,
@@ -254,7 +267,13 @@ fn fits_match_r() {
         );
         // The deviations in absolute terms, relative to the value or to 1.
         let p = r.columns.len() as f64;
-        let covariance = covariance_deviation(fit.covariance.as_slice(), &r.vcov, p * bound);
+        let covariance = covariance_deviation(
+            fit.vcov(epistat_core::VarianceKind::ModelBased)
+                .unwrap()
+                .as_slice(),
+            &r.vcov,
+            p * bound,
+        );
         let rows_used = if r.use_weights {
             reference.weight.iter().filter(|&&w| w > 0.0).count()
         } else {
@@ -262,12 +281,18 @@ fn fits_match_r() {
         } as f64;
         let robust_covariance = if r.use_cluster {
             covariance_deviation(
-                fit.robust_covariance.as_ref().unwrap().as_slice(),
+                fit.vcov(epistat_core::VarianceKind::Robust)
+                    .ok()
+                    .unwrap()
+                    .as_slice(),
                 &r.vcov_robust,
                 4.0 * p * bound + 2.0 * rows_used * f64::EPSILON,
             )
         } else {
-            assert!(fit.robust_covariance.is_none() && r.vcov_robust.is_empty());
+            assert!(
+                fit.vcov(epistat_core::VarianceKind::Robust).ok().is_none()
+                    && r.vcov_robust.is_empty()
+            );
             0.0
         };
         let ones = vec![1.0; reference.stop.len()];

@@ -161,6 +161,7 @@ fn run(reference: &Reference, r: &RFit) -> CoxModelFit {
             start: start.clone(),
             max_iterations: r.iter_max,
             tolerance: r.eps,
+            ..Default::default()
         };
         let sets = MatchedSets {
             offset,
@@ -223,35 +224,35 @@ fn fits_match_r() {
         let rank = r.rank;
         let mut worst = vec![(
             "score",
-            test_value(name, model.tests.score, r.score, rank, score_bound),
+            test_value(name, model.tests().score, r.score, rank, score_bound),
         )];
 
-        assert_eq!(model.n_rows, r.n, "{name}");
-        assert_eq!(model.n_events.to_bits(), r.nevent.to_bits(), "{name}");
+        assert_eq!(model.n_rows(), r.n, "{name}");
+        assert_eq!(model.n_events().to_bits(), r.nevent.to_bits(), "{name}");
         if !r.monotone_columns.is_empty() && r.iter_max > 1 {
             // R reports a finite coefficient with a warning; the fit reports
             // none, names the same columns and keeps only the score tests.
             let columns: Vec<usize> = r.monotone_columns.iter().map(|c| c - 1).collect();
-            assert_eq!(model.monotone_columns, columns, "{name}");
-            assert!(model.coefficients.iter().all(Option::is_none), "{name}");
-            assert!(model.tests.wald.is_none(), "{name}");
+            assert_eq!(model.monotone_columns(), columns, "{name}");
+            assert!(model.coefficients().iter().all(Option::is_none), "{name}");
+            assert!(model.tests().wald.is_none(), "{name}");
         } else {
             let kappa_fit = r.kappa_fit.unwrap_or(1.0);
-            let bound = if model.converged || r.iter_max == 0 {
+            let bound = if model.converged() || r.iter_max == 0 {
                 8.0 * kappa_fit.max(kappa_init) * eps + recursion
             } else {
                 8.0 * r.kappa_path.iter().sum::<f64>() * eps + recursion
             };
-            assert_eq!(model.rank, r.rank, "{name}");
-            assert_eq!(model.n_used, r.n, "{name}");
+            assert_eq!(model.rank(), r.rank, "{name}");
+            assert_eq!(model.n_used(), r.n, "{name}");
             if r.iter_max >= 2 {
-                assert_eq!(model.converged, !r.ran_out, "{name}");
+                assert_eq!(model.converged(), !r.ran_out, "{name}");
             } else if r.iter_max == 0 {
-                assert!(!model.converged, "{name}");
+                assert!(!model.converged(), "{name}");
             }
-            assert_eq!(model.iterations, r.iterations, "{name}");
+            assert_eq!(model.iterations(), r.iterations, "{name}");
             let coefficient = {
-                let got = none_as_nan(&model.coefficients);
+                let got = none_as_nan(model.coefficients());
                 let mut worst = 0.0f64;
                 for (a, (g, e)) in got.iter().zip(&r.coefficients).enumerate() {
                     assert_eq!(g.is_nan(), e.is_nan(), "{name}");
@@ -263,15 +264,22 @@ fn fits_match_r() {
                 worst
             };
             let se = worst_deviation(
-                &none_as_nan(&model.se),
+                &none_as_nan(model.se(epistat_core::VarianceKind::ModelBased).unwrap()),
                 &r.se,
                 bound,
                 1.0,
                 NanRule::Coincide,
             );
-            let covariance = covariance_deviation(model.covariance.as_slice(), &r.vcov, p * bound);
+            let covariance = covariance_deviation(
+                model
+                    .vcov(epistat_core::VarianceKind::ModelBased)
+                    .unwrap()
+                    .as_slice(),
+                &r.vcov,
+                p * bound,
+            );
             let loglik = worst_deviation(
-                &[model.log_partial_likelihood.unwrap()],
+                &[model.log_likelihood().unwrap()],
                 &[r.loglik],
                 bound,
                 1.0,
@@ -279,7 +287,7 @@ fn fits_match_r() {
             );
             let null = if r.init.is_empty() {
                 worst_deviation(
-                    &[model.null_log_partial_likelihood.unwrap()],
+                    &[model.null_log_likelihood().unwrap()],
                     &[r.loglik_init],
                     bound,
                     1.0,
@@ -290,12 +298,12 @@ fn fits_match_r() {
             };
             let lr_tolerance = 2.0 * bound * r.loglik.abs().max(1.0)
                 + 2.0 * (n * eps + recursion) * r.loglik_init.abs().max(1.0);
-            let lr = model.tests.likelihood_ratio.expect("likelihood ratio");
+            let lr = model.tests().likelihood_ratio.expect("likelihood ratio");
             assert_eq!(lr.df, r.rank, "{name}");
             let lr_value = (lr.statistic - 2.0 * (r.loglik - r.loglik_init)).abs() / lr_tolerance;
             let wald = test_value(
                 name,
-                model.tests.wald,
+                model.tests().wald,
                 r.wald.unwrap(),
                 r.rank,
                 2.0 * p * bound,

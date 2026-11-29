@@ -102,6 +102,8 @@ pub struct StateOptions {
     /// [`PseudoOptions::max_influence_values`](super::PseudoOptions). `None`
     /// sets no bound.
     pub max_influence_values: Option<usize>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl StateOptions {
@@ -115,6 +117,7 @@ impl StateOptions {
             initial: None,
             timefix: TimeFix::default(),
             max_influence_values: None,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -206,7 +209,7 @@ pub fn pseudo_states(
         )));
     }
     let data = data.clone().with_timefix(opts.timefix)?;
-    let n_states = data.followup()?.n_codes() as usize;
+    let n_states = data.followup().n_codes() as usize;
     let mut out = StatePseudo {
         times: times.to_vec(),
         width: 0,
@@ -322,7 +325,7 @@ pub fn pseudo_states(
 /// The rows of `rows` as a data set of their own, with the times already fixed
 /// and the grouping columns given by the caller's codes.
 fn subset(data: &SurvData<'_>, rows: &[u32]) -> Result<SurvBuf> {
-    let surv = data.followup()?;
+    let surv = data.followup();
     let pick = |v: &[f64]| rows.iter().map(|&r| v[r as usize]).collect::<Vec<f64>>();
     let codes = |dense: Option<&[u32]>, levels: Option<crate::surv::Levels<'_>>| {
         dense.map(|d| {
@@ -367,17 +370,17 @@ struct Stratum {
 }
 
 /// The distinct stop times of the rows used, ascending.
-fn exit_times(data: &SurvData<'_>) -> Result<Vec<f64>> {
-    let stop = data.followup()?.stop();
+fn exit_times(data: &SurvData<'_>) -> Vec<f64> {
+    let stop = data.followup().stop();
     let mut times: Vec<f64> = data.used_rows().map(|r| stop[r as usize]).collect();
     times.sort_by(f64::total_cmp);
     times.dedup_by(|a, b| a.total_cmp(b).is_eq());
-    Ok(times)
+    times
 }
 
 fn one_stratum(data: &SurvData<'_>, at: &[f64], opts: &StateOptions) -> Result<Stratum> {
     let k = at.len();
-    let grid = exit_times(data)?;
+    let grid = exit_times(data);
     let Some(&last) = grid.last() else {
         return Err(Error::no_information("no row has positive weight"));
     };
@@ -392,6 +395,7 @@ fn one_stratum(data: &SurvData<'_>, at: &[f64], opts: &StateOptions) -> Result<S
         timefix: TimeFix::Exact,
         rate_tolerance: None,
         initial: opts.initial.clone(),
+        _extensible: epistat_core::Extensible::NEW,
     };
     if opts.target == StateTarget::CumulativeHazard {
         return hazards(data, &grid, at, beyond);
@@ -415,6 +419,7 @@ fn one_stratum(data: &SurvData<'_>, at: &[f64], opts: &StateOptions) -> Result<S
             origin: opts.origin,
             horizons: Vec::new(),
             influence_times: Vec::new(),
+            _extensible: epistat_core::Extensible::NEW,
         },
     )?
     .clusters;
@@ -461,6 +466,7 @@ fn one_stratum(data: &SurvData<'_>, at: &[f64], opts: &StateOptions) -> Result<S
                     origin: opts.origin,
                     horizons: Vec::new(),
                     influence_times: chunk.to_vec(),
+                    _extensible: epistat_core::Extensible::NEW,
                 },
             )?;
             Ok(vec![influence])
@@ -531,7 +537,7 @@ struct Piece {
 fn hazards(data: &SurvData<'_>, grid: &[f64], at: &[f64], beyond: Vec<bool>) -> Result<Stratum> {
     let check = survcheck(data)?;
     check.enforce(Policy::for_data(data))?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let start = surv
         .start()
         .ok_or_else(|| Error::missing("multi-state estimates need the start of each interval"))?;

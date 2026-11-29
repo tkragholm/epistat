@@ -23,7 +23,7 @@
 use epistat_core::Estimand;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
-use epistat_survival::weighting::Weights;
+use epistat_survival::weighting::OutcomeWeights;
 use epistat_survival::weighting::iptw::{self, IptwOptions};
 use epistat_survival::weighting::km::{KmOptions, estimate};
 use epistat_testkit::load_json;
@@ -96,7 +96,7 @@ fn weighted_curves_match_survfit_and_finite_differences() {
             &known_data,
             &r.times,
             &KmOptions::default(),
-            &Weights::known(),
+            &OutcomeWeights::known(),
         )
         .unwrap();
         assert_eq!(k.groups, vec![0, 1]);
@@ -107,7 +107,7 @@ fn weighted_curves_match_survfit_and_finite_differences() {
                 let dev = (k.surv[g * m_times + t] - r.surv[t][g]).abs() / tol;
                 assert!(dev <= 1.0, "{} curve ({t},{g})", r.name);
                 worst[0] = worst[0].max(dev);
-                let se = k.se_known(g, t).unwrap();
+                let se = k.se_known(k.groups[g], t).unwrap();
                 let tol = r.se_robust_survfit[g * m_times + t] * 4.0 * (n + m_times) as f64 * EPS;
                 let dev = (se - r.se_robust_survfit[g * m_times + t]).abs() / tol.max(1e-300);
                 // survfit prints its standard error to the rounding of its own sums.
@@ -129,6 +129,7 @@ fn weighted_curves_match_survfit_and_finite_differences() {
             },
             stabilise: r.stabilise,
             optimal_subset: None,
+            ..Default::default()
         };
         let w = iptw::fit(&treat, z.as_ref(), &opts).unwrap();
         let data = builder.build().unwrap();
@@ -136,7 +137,7 @@ fn weighted_curves_match_survfit_and_finite_differences() {
             &data,
             &r.times,
             &KmOptions::default(),
-            &Weights::iptw(&w, None),
+            &OutcomeWeights::iptw(&w, None),
         )
         .unwrap();
         let ri = reference

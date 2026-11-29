@@ -31,7 +31,7 @@ use epistat_core::Estimand;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::CoxOptions;
-use epistat_survival::weighting::Weights;
+use epistat_survival::weighting::OutcomeWeights;
 use epistat_survival::weighting::cox as wcox;
 use epistat_survival::weighting::iptw::{self, IptwOptions, OptimalSubset};
 use epistat_testkit::load_json;
@@ -151,6 +151,7 @@ fn weights_match_weightit_and_psweight() {
             estimand,
             stabilise: false,
             optimal_subset,
+            ..Default::default()
         };
         let w = iptw::fit(&treat, z.as_ref(), &opts).unwrap();
         let eta = eta_bounds(&z, &r.coefficients, r.kappa);
@@ -174,14 +175,14 @@ fn weights_match_weightit_and_psweight() {
             assert!(dp <= 1.0, "{} propensity {i}", r.name);
         }
         if let Some(alpha) = r.alpha {
-            let mine = w.alpha.unwrap();
+            let mine = w.cutoff.unwrap();
             assert!(
                 (mine - alpha).abs() <= 1e-9,
                 "{} alpha {mine} against {alpha}",
                 r.name
             );
         } else {
-            assert!(w.alpha.is_none());
+            assert!(w.cutoff.is_none());
         }
         let omega = eta.iter().map(|e| 2.0 * e + 4.0 * EPS).fold(0.0, f64::max);
         let rel = 4.0 * omega + 16.0 * n as f64 * EPS;
@@ -258,7 +259,7 @@ fn caller_alpha_trims_the_optimal_subset() {
         &treat,
         z.as_ref(),
         &IptwOptions {
-            optimal_subset: crump.alpha.map(OptimalSubset::Alpha),
+            optimal_subset: crump.cutoff.map(OptimalSubset::Alpha),
             ..IptwOptions::default()
         },
     )
@@ -318,6 +319,7 @@ fn cox_variances_match_finite_differences_of_refits() {
             estimand,
             stabilise: false,
             optimal_subset,
+            ..Default::default()
         };
         let w = iptw::fit(&treat, z.as_ref(), &opts).unwrap();
         // Rows of weight 0 do not enter the fit.
@@ -342,12 +344,15 @@ fn cox_variances_match_finite_differences_of_refits() {
             &data,
             x.as_ref(),
             &cox_opts,
-            &Weights::iptw(&w, Some(&subject)),
+            &OutcomeWeights::iptw(&w, Some(&subject)),
         )
         .unwrap();
         let eta = eta_bounds(&z, &ri.coefficients, ri.kappa);
         let omega = eta.iter().map(|e| 2.0 * e + 4.0 * EPS).fold(0.0, f64::max);
-        let v = &fit.fit.covariance;
+        let v = &fit
+            .fit
+            .vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap();
         let diag: Vec<f64> = (0..p).map(|i| v.get(i, i).unwrap().sqrt()).collect();
         let scaled = Mat::from_fn(p, p, |i, j| v.get(i, j).unwrap() / (diag[i] * diag[j]));
         let inv = epistat_linalg::inverse(scaled.as_ref(), &epistat_linalg::Attempt::SYMMETRIC)
@@ -368,7 +373,7 @@ fn cox_variances_match_finite_differences_of_refits() {
             .sum();
         let rel = 16.0 * (bound * big_x + omega) + 16.0 * n as f64 * EPS;
         for j in 0..p {
-            let d = (fit.coefficients[j] - c.coefficients[j]).abs()
+            let d = (fit.coefficients[j].unwrap() - c.coefficients[j]).abs()
                 / (bound * c.coefficients[j].abs().max(1.0)
                     + 2.0 * omega * c.coefficients[j].abs());
             assert!(d <= 1.0, "{} coefficient {j}", c.estimand);
@@ -377,7 +382,7 @@ fn cox_variances_match_finite_differences_of_refits() {
         for (mine, theirs, plain, slot) in [
             (&fit.covariance, &c.covariance, &c.covariance_plain, 0),
             (
-                &fit.robust_covariance,
+                &fit.known_weights_covariance,
                 &c.robust_covariance,
                 &c.robust_covariance_plain,
                 1,
@@ -403,7 +408,7 @@ fn cox_variances_match_finite_differences_of_refits() {
                 }
             }
         }
-        assert_ne!(fit.covariance, fit.robust_covariance);
+        assert_ne!(fit.covariance, fit.known_weights_covariance);
         println!(
             "{}: worst deviation in tolerances: adjusted {:.3e}, robust {:.3e}",
             c.estimand, worst.0, worst.1

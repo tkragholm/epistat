@@ -68,12 +68,7 @@ fn predictions_and_curves() {
         };
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &opts).unwrap();
-            let fitted = FittedModel {
-                data: &data,
-                x: x.as_ref(),
-                fit: &model,
-                options: &opts,
-            };
+            let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
             let mut out = Vec::new();
             let b = basehaz(&fitted, &BaselineOptions::default()).unwrap();
             for s in &b.strata {

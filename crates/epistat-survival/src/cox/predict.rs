@@ -223,18 +223,71 @@ use crate::survfit::confint::{self, Scale};
 
 /// The fit with the data and the design it was fitted on.
 ///
-/// `options` must be the options `fit` was called with: the event code, the
-/// tie rule for the times, the offset and the ties are read from them.
-#[derive(Debug, Clone, Copy)]
+/// Built by [`FittedModel::new`], which checks that the data and the design
+/// are those the fit was made on, and takes the event code, the tie rule for
+/// the times and the ties from the fit, so that a prediction cannot pair a
+/// fit with other data or other options.
+#[derive(Debug, Clone)]
 pub struct FittedModel<'a> {
+    pub(crate) data: &'a SurvData<'a>,
+    pub(crate) x: MatRef<'a, f64>,
+    pub(crate) fit: &'a CoxModelFit,
+    pub(crate) options: CoxOptions,
+}
+
+impl<'a> FittedModel<'a> {
+    /// The fit `fit` of [`fit`](super::fit) with the data and the design it
+    /// was made on.
+    ///
+    /// # Errors
+    ///
+    /// An input error when `data` or `x` are not those the fit was made on,
+    /// compared by a fingerprint of every column the fit reads, and for a
+    /// Fine-Gray fit, which has no cause-specific baseline hazard to predict
+    /// from.
+    pub fn new(fit: &'a CoxModelFit, data: &'a SurvData<'a>, x: MatRef<'a, f64>) -> Result<Self> {
+        fit.check_input(data, x, None)?;
+        Ok(Self {
+            data,
+            x,
+            fit,
+            options: fit.recorded_options()?,
+        })
+    }
+
+    /// The model of a fit a step of the crate made, on data it may have
+    /// rebuilt, with the options it used.
+    pub(crate) fn trusted(
+        data: &'a SurvData<'a>,
+        x: MatRef<'a, f64>,
+        fit: &'a CoxModelFit,
+        options: CoxOptions,
+    ) -> Self {
+        Self {
+            data,
+            x,
+            fit,
+            options,
+        }
+    }
+
     /// The data of the fit.
-    pub data: &'a SurvData<'a>,
+    #[must_use]
+    pub fn data(&self) -> &'a SurvData<'a> {
+        self.data
+    }
+
     /// The design matrix of the fit.
-    pub x: MatRef<'a, f64>,
-    /// The result of [`fit`](super::fit).
-    pub fit: &'a CoxModelFit,
-    /// The options of the fit.
-    pub options: &'a CoxOptions,
+    #[must_use]
+    pub fn x(&self) -> MatRef<'a, f64> {
+        self.x
+    }
+
+    /// The fit.
+    #[must_use]
+    pub fn fit(&self) -> &'a CoxModelFit {
+        self.fit
+    }
 }
 
 /// The point the covariates are measured from. See the module documentation.
@@ -355,6 +408,8 @@ pub struct BaselineOptions {
     pub hazard: Option<CoxHazardType>,
     /// The covariance used for the variance parts.
     pub variance: CoxVariance,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// The options of [`predict`] and [`predict_terms`].
@@ -372,6 +427,8 @@ pub struct CoxPredictOptions {
     pub se_fit: bool,
     /// The hazard form of the expected number, `None` as in [`BaselineOptions`].
     pub hazard: Option<CoxHazardType>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for CoxPredictOptions {
@@ -382,6 +439,7 @@ impl Default for CoxPredictOptions {
             variance: CoxVariance::Auto,
             se_fit: false,
             hazard: None,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -432,6 +490,8 @@ pub struct CoxSurvfitOptions {
     /// stratum, `censor = TRUE` of `survfit` and its default, with `n_censor`
     /// at the times without an event. Otherwise at the event times only.
     pub censor_times: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for CoxSurvfitOptions {
@@ -446,6 +506,7 @@ impl Default for CoxSurvfitOptions {
             curve_type: CurveType::ExpCumulativeHazard,
             start_time: None,
             censor_times: true,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -705,7 +766,7 @@ impl<'a> Model<'a> {
         }
         let variance: Vec<f64> = chosen.as_slice().iter().map(|v| v.unwrap_or(0.0)).collect();
         let data = m.data.clone().with_timefix(m.options.timefix)?;
-        let surv = data.followup()?;
+        let surv = data.followup();
         let code = match (m.options.cause, surv.n_codes()) {
             (None, 1) => 1,
             (Some(code), _) => code,
@@ -748,11 +809,11 @@ impl<'a> Model<'a> {
     }
 
     fn stop(&self) -> &[f64] {
-        self.data.followup().map_or(&[], |s| s.stop())
+        self.data.followup().stop()
     }
 
     fn start(&self) -> Option<&[f64]> {
-        self.data.followup().ok().and_then(|s| s.start())
+        self.data.followup().start()
     }
 
     /// The default hazard form follows the ties of the fit. Any rule other
@@ -1802,21 +1863,21 @@ pub fn survfit(
 ///
 /// An input error as for [`predict`] and [`residuals`](super::residuals::residuals).
 pub fn predict_expected_martingale(model: &FittedModel<'_>) -> Result<Vec<f64>> {
-    use super::residuals::{CoxResidualKind, ResidualOptions, residuals};
+    use super::residuals::{CoxResidualKind, ResidualOptions};
     let defined = predict(
         model,
         CoxPredictType::Expected,
         None,
         &CoxPredictOptions::default(),
     )?;
-    let m = residuals(
+    let m = super::residuals::residuals_trusted(
         model.data,
         model.x,
         model.fit,
         &ResidualOptions::new(CoxResidualKind::Martingale, model.options.clone()),
     )?;
     let data = model.data.clone().with_timefix(model.options.timefix)?;
-    let code = match (model.options.cause, data.followup()?.n_codes()) {
+    let code = match (model.options.cause, data.followup().n_codes()) {
         (None, 1) => 1,
         (Some(code), _) => code,
         (None, _) => {
@@ -1839,6 +1900,13 @@ pub fn predict_expected_martingale(model: &FittedModel<'_>) -> Result<Vec<f64>> 
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the inputs are a few hundred rows, far below the limits of the casts"
+)]
+mod checks;
 
 #[cfg(test)]
 mod tests {

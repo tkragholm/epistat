@@ -98,6 +98,7 @@ fn residuals_and_zph() {
                     transform,
                     groups: Some(groups.to_vec()),
                     singledf: false,
+                    ..Default::default()
                 };
                 let got = zph(&data, x.as_ref(), &model, &opts).unwrap();
                 for t in got.tests.iter().chain(std::iter::once(&got.global)) {
@@ -108,7 +109,7 @@ fn residuals_and_zph() {
                 for column in &got.y {
                     out.extend(column.iter().copied().map(absent));
                 }
-                out.extend(got.variance.as_slice().iter().copied().map(absent));
+                out.extend(got.covariance.as_slice().iter().copied().map(absent));
             }
             out
         });

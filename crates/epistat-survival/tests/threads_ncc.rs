@@ -85,7 +85,7 @@ fn nested_case_control_pipeline() {
         let base = baseline(&model, &data, x.as_ref(), &w, &opts).unwrap();
         let risk = absolute_risk(
             &base,
-            &model.coefficients,
+            model.coefficients(),
             profile.as_ref(),
             &[1.0, 3.0, 5.0],
         )
@@ -93,10 +93,11 @@ fn nested_case_control_pipeline() {
         let mut out: Vec<f64> = inc.probability.clone();
         out.extend(inc.risk_set_size.iter().map(|&s| s as f64));
         out.extend(w.iter().copied());
-        out.extend(model.coefficients.iter().copied().map(absent));
+        out.extend(model.coefficients().iter().copied().map(absent));
         out.extend(
             model
-                .robust_covariance
+                .vcov(epistat_core::VarianceKind::Robust)
+                .ok()
                 .as_ref()
                 .unwrap()
                 .as_slice()

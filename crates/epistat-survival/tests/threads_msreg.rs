@@ -25,13 +25,25 @@ fn push(out: &mut Vec<f64>, values: &[Option<f64>]) {
 
 fn bits_of(model: &MsModel, profile: &[f64]) -> Vec<f64> {
     let mut out = Vec::new();
-    push(&mut out, &model.fit.coefficients);
-    push(&mut out, model.fit.covariance.as_slice());
+    push(&mut out, model.fit.coefficients());
     push(
         &mut out,
-        model.fit.robust_covariance.as_ref().unwrap().as_slice(),
+        model
+            .fit
+            .vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap()
+            .as_slice(),
     );
-    out.push(model.fit.log_partial_likelihood.unwrap());
+    push(
+        &mut out,
+        model
+            .fit
+            .vcov(epistat_core::VarianceKind::Robust)
+            .ok()
+            .unwrap()
+            .as_slice(),
+    );
+    out.push(model.fit.log_likelihood().unwrap());
     let h = model.msfit(profile, &MsFitOptions::default()).unwrap();
     out.extend_from_slice(&h.time);
     for c in &h.cumulative_hazard {

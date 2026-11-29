@@ -86,6 +86,8 @@ pub struct IpcwOptions {
     /// The rule that makes times equal when they differ by rounding error,
     /// applied to the times before anything is estimated.
     pub timefix: TimeFix,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for IpcwOptions {
@@ -94,6 +96,7 @@ impl Default for IpcwOptions {
             stabilise: false,
             ties: Ties::Efron,
             timefix: TimeFix::default(),
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -155,7 +158,7 @@ pub(super) fn fit_parts<'a>(
     model: CensoringModel<'a>,
     opts: &IpcwOptions,
 ) -> Result<(Ipcw, Parts<'a>)> {
-    let surv = data.followup()?;
+    let surv = data.followup();
     let n = data.n_rows();
     let fixed = {
         let mut builder =
@@ -167,8 +170,8 @@ pub(super) fn fit_parts<'a>(
     };
     let fixed = fixed.as_data().with_timefix(opts.timefix)?;
     let (start, stop) = (
-        fixed.followup()?.start().map(<[f64]>::to_vec),
-        fixed.followup()?.stop().to_vec(),
+        fixed.followup().start().map(<[f64]>::to_vec),
+        fixed.followup().stop().to_vec(),
     );
     let status = surv.status();
 
@@ -215,7 +218,7 @@ pub(super) fn fit_parts<'a>(
     let label = |g: usize| data.stratum_levels().map_or(0, |l| l.code(g).unwrap_or(0));
 
     // The Kaplan-Meier censoring survival of each stratum, on the log scale.
-    let km = survfit::estimate(
+    let km = survfit::by_strata(
         &process,
         &SurvfitOptions {
             timefix: TimeFix::Exact,
@@ -267,16 +270,12 @@ pub(super) fn fit_parts<'a>(
         }
         let zero = vec![0.0; x.ncols()];
         let base = basehaz(
-            &FittedModel {
-                data: &process,
-                x,
-                fit: &model_fit,
-                options: &cox_opts,
-            },
+            &FittedModel::trusted(&process, x, &model_fit, cox_opts.clone()),
             &BaselineOptions {
                 centring: Centring::Given(zero.clone()),
                 hazard: None,
                 variance: CoxVariance::Model,
+                _extensible: epistat_core::Extensible::NEW,
             },
         )?;
         for r in 0..n {

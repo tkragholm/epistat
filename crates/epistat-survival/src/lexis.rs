@@ -164,6 +164,8 @@ pub struct LexisOptions {
     /// with at least two breaks, see the module documentation. `splitMulti`'s
     /// `drop = TRUE`. The default is no cropping, as `splitLexis`.
     pub crop: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// The pieces of a split, as columns of equal length.
@@ -448,7 +450,7 @@ pub fn split_cells(
     cause: Option<u32>,
     options: &LexisOptions,
 ) -> Result<Cells> {
-    let surv = data.followup()?;
+    let surv = data.followup();
     let code = match cause {
         Some(code) => data.cause(code)?.code(),
         None if surv.n_codes() == 1 => 1,
@@ -573,7 +575,7 @@ impl<'a> Walk<'a> {
         scales: &[TimeScale<'a>],
         options: LexisOptions,
     ) -> Result<Self> {
-        let surv = data.followup()?;
+        let surv = data.followup();
         let n = data.n_rows();
         check_row_count(n)?;
         let stop = surv.stop();
@@ -730,3 +732,7 @@ impl Walk<'_> {
         }
     }
 }
+
+/// The follow-up split on several time scales under the name of the method, as the crate's entry points are
+/// named; [`split_lexis`] is the same function.
+pub use self::split_lexis as expand;

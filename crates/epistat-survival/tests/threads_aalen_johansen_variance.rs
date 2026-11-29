@@ -50,32 +50,33 @@ fn variance_does_not_depend_on_the_number_of_threads() {
         .n_codes(3)
         .weight(&weight)
         .cluster(&cluster)
-        .stratum(&stratum)
         .build()
         .unwrap();
     let opts = AalenJohansenOptions {
         timefix: TimeFix::Exact,
+        ..Default::default()
     };
     let v = AalenJohansenVarianceOptions {
         horizons: vec![0.5, 3.0, 20.0, 40.0],
         influence_times: vec![0.5, 4.0, 9.0, 30.0],
+        ..Default::default()
     };
     assert_same_on_pools(&POOLS, || {
-        let got = variance(&data, &opts, &v).unwrap();
+        let got = variance(&data, Some(&stratum), &opts, &v).unwrap();
         assert!(got.groups.iter().any(|g| g.clusters.len() > 512));
         let mut out = got.time.clone();
         out.extend(&got.event_free);
-        out.extend(&got.std_event_free);
-        out.extend(&got.std_time_event_free);
+        out.extend(&got.se_event_free);
+        out.extend(&got.se_time_event_free);
         for c in 0..3 {
             out.extend(&got.cif[c]);
-            out.extend(&got.std_cif[c]);
+            out.extend(&got.se_cif[c]);
             out.extend(&got.cumhaz[c]);
-            out.extend(&got.std_cumhaz[c]);
-            out.extend(&got.std_time[c]);
+            out.extend(&got.se_cumhaz[c]);
+            out.extend(&got.se_time[c]);
         }
         for g in &got.groups {
-            out.extend(&g.std_rmean);
+            out.extend(&g.se_rmean);
             let inf = g.influence.as_ref().unwrap();
             out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
         }

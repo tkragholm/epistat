@@ -71,7 +71,7 @@ fn a_constant_offset_moves_the_intercept_and_nothing_else() {
     let (a, b) = (&plain.coefficients, &shifted.coefficients);
     assert!((a[0].unwrap() - 0.7 - b[0].unwrap()).abs() < 1e-7);
     assert!((a[1].unwrap() - b[1].unwrap()).abs() < 1e-7);
-    assert!((plain.loglik - shifted.loglik).abs() < 1e-8);
+    assert!((plain.log_likelihood - shifted.log_likelihood).abs() < 1e-8);
     for (p, s) in plain
         .linear_predictors
         .iter()
@@ -86,7 +86,7 @@ fn the_robust_variance_needs_robust_or_clusters() {
     let (time, status, cluster, x) = data();
     let plain = SurvData::builder(&time, &status).build().unwrap();
     let f = fit(&plain, x.as_ref(), &SurvregOptions::default()).unwrap();
-    assert!(f.robust_variance.is_none() && f.n_clusters.is_none());
+    assert!(f.robust_covariance.is_none() && f.n_clusters.is_none());
     let robust = fit(
         &plain,
         x.as_ref(),
@@ -104,7 +104,7 @@ fn the_robust_variance_needs_robust_or_clusters() {
         .build()
         .unwrap();
     let by_cluster = fit(&singletons, x.as_ref(), &SurvregOptions::default()).unwrap();
-    assert_eq!(by_cluster.robust_variance, robust.robust_variance);
+    assert_eq!(by_cluster.robust_covariance, robust.robust_covariance);
     // Clusters alone switch it on, and change it.
     let grouped = SurvData::builder(&time, &status)
         .cluster(&cluster)
@@ -112,8 +112,8 @@ fn the_robust_variance_needs_robust_or_clusters() {
         .unwrap();
     let g = fit(&grouped, x.as_ref(), &SurvregOptions::default()).unwrap();
     assert_eq!(g.n_clusters, Some(10));
-    assert_ne!(g.robust_variance, robust.robust_variance);
-    assert_eq!(g.variance, robust.variance);
+    assert_ne!(g.robust_covariance, robust.robust_covariance);
+    assert_eq!(g.covariance, robust.covariance);
     // Standard errors can be asked of either variance.
     let ask = |robust| {
         g.predict(
@@ -165,7 +165,7 @@ fn dfbeta_collapsed_by_the_cluster_of_the_fit_sums_to_the_robust_meat() {
         )
         .unwrap();
     let q = collapsed.width;
-    let robust = f.robust_variance.as_ref().unwrap();
+    let robust = f.robust_covariance.as_ref().unwrap();
     for a in 0..q {
         for b in 0..q {
             let mut sum = 0.0;
@@ -220,7 +220,7 @@ fn terms_sum_to_the_centred_linear_predictor() {
     }
     // The standard error of one term is |x - mean| times that of its
     // coefficient. The variance has the two coefficients and the log scale.
-    let se_b1 = f.variance.get(1, 1).unwrap().sqrt();
+    let se_b1 = f.covariance.get(1, 1).unwrap().sqrt();
     for i in 0..40 {
         let want = (x[(i, 1)] - f.column_means[1]).abs() * se_b1;
         assert!((sample.se.as_ref().unwrap()[2 * i + 1] - want).abs() < 1e-12);

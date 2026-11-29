@@ -73,7 +73,10 @@ fn flatten(fit: &Survfit, out: &mut Vec<f64>) {
             &g.n_censor,
             &g.surv,
             &g.cumhaz,
-            &g.se_cumhaz,
+            &g.se_cumhaz
+                .iter()
+                .map(|v| v.unwrap_or(f64::NAN))
+                .collect::<Vec<f64>>(),
         ] {
             out.extend_from_slice(column);
         }
@@ -88,7 +91,7 @@ fn flatten(fit: &Survfit, out: &mut Vec<f64>) {
         }
         for tau in [0.5, 2.0, 6.0, 40.0] {
             let r = g.rmean(tau).unwrap();
-            out.extend([r.mean, r.se]);
+            out.extend([r.mean, r.se.unwrap()]);
         }
     }
 }
@@ -109,9 +112,7 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
             if robust == Some(true) && start.is_some() && !cluster && !id {
                 continue;
             }
-            let mut builder = SurvData::builder(&s.stop, &s.status)
-                .weight(&s.weight)
-                .stratum(&s.stratum);
+            let mut builder = SurvData::builder(&s.stop, &s.status).weight(&s.weight);
             if let Some(start) = start {
                 builder = builder.start(start);
             }
@@ -151,7 +152,7 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
                     ..SurvfitOptions::default()
                 };
                 assert_same_on_pools(&POOLS, || {
-                    let fit = estimate(&data, &opts).unwrap();
+                    let fit = estimate(&data, Some(&s.stratum), &opts).unwrap();
                     let mut out = Vec::new();
                     flatten(&fit, &mut out);
                     assert!(out.len() > 1000);

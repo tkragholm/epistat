@@ -93,6 +93,8 @@ pub struct BrierOptions {
     /// Move the censoring times right by half the smallest gap, `ties = TRUE`
     /// of `brier`.
     pub ties: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for BrierOptions {
@@ -100,6 +102,7 @@ impl Default for BrierOptions {
         Self {
             timefix: TimeFix::default(),
             ties: true,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -136,7 +139,7 @@ pub struct Brier {
 /// [`SurvData::followup`].
 pub fn event_times(data: &SurvData<'_>, timefix: TimeFix) -> Result<Vec<f64>> {
     let data = data.clone().with_timefix(timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let mut times: Vec<f64> = data
         .used_rows()
         .filter(|&r| surv.status()[r as usize] != 0)
@@ -185,7 +188,7 @@ pub fn estimate(
         }));
     }
     let data = data.clone().with_timefix(opts.timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     check_common_start(&data)?;
     if surv.n_codes() != 1 {
         return Err(Error::not_applicable(format!(

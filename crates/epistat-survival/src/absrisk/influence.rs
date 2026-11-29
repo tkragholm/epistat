@@ -68,12 +68,8 @@ impl Baselines {
                     "model {m}: a coefficient is not defined; drop the aliased column"
                 )));
             }
-            let fitted = FittedModel {
-                data: &model.data,
-                x: model.x,
-                fit: model.fit,
-                options: &model.options,
-            };
+            let fitted =
+                FittedModel::trusted(&model.data, model.x, model.fit, model.options.clone());
             let zero = vec![0.0; model.x.ncols()];
             let opts = BaselineOptions {
                 centring: Centring::Given(zero.clone()),
@@ -125,7 +121,7 @@ impl Baselines {
                 strata,
             });
         }
-        let surv = first.followup()?;
+        let surv = first.followup();
         let mut last_time = vec![f64::NEG_INFINITY; n_strata];
         let stratum = first.stratum();
         for i in first.used_rows() {
@@ -193,7 +189,7 @@ impl Influence {
     pub(crate) fn new(models: &[ModelInput<'_>], base: &Baselines) -> Result<Self> {
         let data = &models[0].data;
         let rows: Vec<usize> = data.used_rows().map(|i| i as usize).collect();
-        let stop = data.followup()?.stop();
+        let stop = data.followup().stop();
         let stratum: Vec<usize> = rows
             .iter()
             .map(|&i| data.stratum().map_or(0, |c| c[i] as usize))
@@ -202,7 +198,7 @@ impl Influence {
             .iter()
             .map(|&i| base.grid.partition_point(|&g| g <= stop[i]))
             .collect();
-        let count_le0: Vec<usize> = match data.followup()?.start() {
+        let count_le0: Vec<usize> = match data.followup().start() {
             Some(start) => rows
                 .iter()
                 .map(|&i| base.grid.partition_point(|&g| g <= start[i]))
@@ -255,7 +251,7 @@ fn train_model(
     let n = rows.len();
     let beta = &grid_model.beta;
     let event: Vec<bool> = {
-        let surv = model.data.followup()?;
+        let surv = model.data.followup();
         let code = model.options.cause.unwrap_or(1);
         let status = surv.status();
         rows.iter()
@@ -318,7 +314,7 @@ fn train_model(
             x,
             p,
             jumps.iter().map(|&j| base.grid[j]),
-        )?;
+        );
         let mut lam_over_s0 = vec![0.0; n_grid];
         let mut e_lam = vec![0.0; n_grid * p];
         for (l, &j) in jumps.iter().enumerate() {
@@ -423,8 +419,8 @@ fn risk_sets(
     x: MatRef<'_, f64>,
     p: usize,
     times: impl DoubleEndedIterator<Item = f64> + ExactSizeIterator,
-) -> Result<(Vec<f64>, Vec<f64>)> {
-    let surv = data.followup()?;
+) -> (Vec<f64>, Vec<f64>) {
+    let surv = data.followup();
     let stop = surv.stop();
     let start = surv.start();
     let mut order: Vec<usize> = (0..rows.len()).filter(|&i| stratum[i] == s).collect();
@@ -468,7 +464,7 @@ fn risk_sets(
             e[l * p + a] = s1[a].value() / s0[l];
         }
     }
-    Ok((s0, e))
+    (s0, e)
 }
 
 /// How the influence function treats the product-limit survival of the

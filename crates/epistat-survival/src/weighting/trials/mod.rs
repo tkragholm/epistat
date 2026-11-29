@@ -954,7 +954,7 @@ pub struct CumulativeIncidence {
     /// `1 - mean(prod over s <= t of (1 - p_s))` at each time.
     pub risk: Vec<f64>,
     /// The delta-method standard error at each time.
-    pub se: Vec<f64>,
+    pub se: Vec<Option<f64>>,
 }
 
 /// The population whose cumulative incidence [`cumulative_incidence`] gives:
@@ -1097,12 +1097,17 @@ pub fn cumulative_incidence(msm: &Msm, population: &Population<'_>) -> Result<Cu
         risk.push(1.0 - mean[t] / nf);
         // The risk is 1 - mean S, so its derivative is + mean(S dlog).
         let g: Vec<f64> = grad[t * p..(t + 1) * p].iter().map(|v| v / nf).collect();
-        std_err.push(quadratic_form(&g, &covariance).max(0.0).sqrt());
+        std_err.push(root(quadratic_form(&g, &covariance)));
     }
     Ok(CumulativeIncidence { risk, se: std_err })
 }
 
 /// The entries of `covariance`, row-major, refusing an undefined one.
+/// The standard error of a variance, `None` for a negative one.
+pub(crate) fn root(variance: f64) -> Option<f64> {
+    (variance >= 0.0).then(|| variance.sqrt())
+}
+
 pub(crate) fn dense(covariance: &Covariance, what: &str) -> Result<Vec<f64>> {
     covariance
         .as_slice()

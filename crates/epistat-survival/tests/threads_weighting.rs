@@ -13,7 +13,7 @@ use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
 use epistat_survival::cox::CoxOptions;
-use epistat_survival::weighting::Weights;
+use epistat_survival::weighting::OutcomeWeights;
 use epistat_survival::weighting::cox as wcox;
 use epistat_survival::weighting::ipcw::{self, CensoringModel, IpcwOptions};
 use epistat_survival::weighting::iptw::{self, IptwOptions};
@@ -111,6 +111,7 @@ fn weighting_is_the_same_on_every_pool() {
                     estimand,
                     stabilise,
                     optimal_subset: None,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -131,12 +132,17 @@ fn weighting_is_the_same_on_every_pool() {
                 &data,
                 x.as_ref(),
                 &CoxOptions::default(),
-                &Weights::iptw(&w, Some(&s.subject)),
+                &OutcomeWeights::iptw(&w, Some(&s.subject)),
             )
             .unwrap();
-            out.extend(&cox.coefficients);
+            out.extend(cox.coefficients.iter().map(|c| c.unwrap()));
             out.extend(cox.covariance.as_slice().iter().map(|v| v.unwrap()));
-            out.extend(cox.robust_covariance.as_slice().iter().map(|v| v.unwrap()));
+            out.extend(
+                cox.known_weights_covariance
+                    .as_slice()
+                    .iter()
+                    .map(|v| v.unwrap()),
+            );
             out.extend(
                 cox.weight_covariance
                     .as_ref()
@@ -149,7 +155,7 @@ fn weighting_is_the_same_on_every_pool() {
                 &arms,
                 &times,
                 &KmOptions::default(),
-                &Weights::iptw(&w, Some(&s.subject)),
+                &OutcomeWeights::iptw(&w, Some(&s.subject)),
             )
             .unwrap();
             out.extend(&curves.surv);

@@ -175,15 +175,23 @@ fn run_case(
             ..CoxOptions::default()
         };
         let mut fit = cox::fit(&data, *design, &options).unwrap();
-        fit.coefficients = case.coefficients[m].iter().copied().map(Some).collect();
+        let new_coefficients: Vec<Option<f64>> =
+            case.coefficients[m].iter().copied().map(Some).collect();
         let p = case.coefficients[m].len();
-        fit.covariance = epistat_survival::Covariance::new(
-            p,
-            (0..p * p)
-                .map(|i| Some(case.var[m][i / p][i % p]))
-                .collect(),
-        )
-        .unwrap();
+        fit = fit
+            .clone()
+            .with_estimate(
+                new_coefficients,
+                epistat_survival::Covariance::new(
+                    p,
+                    (0..p * p)
+                        .map(|i| Some(case.var[m][i / p][i % p]))
+                        .collect(),
+                )
+                .unwrap(),
+                None,
+            )
+            .unwrap();
         fits.push(fit);
     }
     let sets: Vec<Vec<(usize, f64)>> = (0..case.nlevels)
@@ -453,12 +461,20 @@ fn stdreg_check(reference: &StdReg, case: &Case, b_se: f64) {
         ..CoxOptions::default()
     };
     let mut fit = cox::fit(&data, design.as_ref(), &options).unwrap();
-    fit.coefficients = reference.coefficients.iter().copied().map(Some).collect();
-    fit.covariance = epistat_survival::Covariance::new(
-        3,
-        (0..9).map(|i| Some(reference.var[i / 3][i % 3])).collect(),
-    )
-    .unwrap();
+    let new_coefficients: Vec<Option<f64>> =
+        reference.coefficients.iter().copied().map(Some).collect();
+    fit = fit
+        .clone()
+        .with_estimate(
+            new_coefficients,
+            epistat_survival::Covariance::new(
+                3,
+                (0..9).map(|i| Some(reference.var[i / 3][i % 3])).collect(),
+            )
+            .unwrap(),
+            None,
+        )
+        .unwrap();
     let set0 = [(0, 0.0)];
     let set1 = [(0, 1.0)];
     let levels = [

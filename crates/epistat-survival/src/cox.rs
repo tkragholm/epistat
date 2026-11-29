@@ -18,6 +18,7 @@
 
 pub mod anova;
 pub mod design;
+pub(crate) mod fitted;
 pub(crate) mod moments;
 pub mod predict;
 pub mod residuals;
@@ -26,6 +27,7 @@ pub mod tt;
 pub mod zph;
 pub use anova::{AnovaRow, AnovaTable, anova, anova_terms};
 pub use design::{ChiSquareTest, CoxModelFit, CoxOptions, CoxTests, fit, score_residuals};
+pub use fitted::CoxModel;
 pub use predict::predict_expected_martingale;
 pub use predict::{
     Baseline, BaselineOptions, Centring, ConfType, CoxHazardType, CoxPredictOptions,

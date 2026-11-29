@@ -721,6 +721,8 @@ pub struct MultistateOptions {
     /// forms it in each replicate from the replicate's weights, so it refuses
     /// a distribution given here.
     pub initial: Option<Vec<f64>>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// `MultistateOptions`, under its name in 0.3.
@@ -810,7 +812,7 @@ impl<'a> Prepared<'a> {
         let data = data.clone().with_timefix(timefix)?;
         let check = survcheck(&data)?;
         check.enforce(Policy::for_data(&data))?;
-        let surv = data.followup()?;
+        let surv = data.followup();
         let stop = surv.stop();
         let start = surv.start().ok_or_else(|| {
             Error::missing(
@@ -913,7 +915,7 @@ impl<'a> Prepared<'a> {
 
     /// The start, stop and weight of the rows used.
     fn columns(&self) -> Result<Columns<'_>> {
-        let surv = self.data.followup()?;
+        let surv = self.data.followup();
         let start = surv
             .start()
             .ok_or_else(|| Error::missing("multi-state estimates need a start column"))?;
@@ -1118,6 +1120,8 @@ pub struct OccupationVarianceOptions {
     /// that of the initial distribution before the first. The influence of all
     /// clusters at all times is not kept, see [`OccupationVariance::influence`].
     pub influence_times: Vec<f64>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl OccupationVarianceOptions {
@@ -1128,6 +1132,7 @@ impl OccupationVarianceOptions {
             origin,
             horizons: Vec::new(),
             influence_times: Vec::new(),
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -1158,21 +1163,21 @@ pub struct OccupationVariance {
     /// `time * transition`: the cumulative hazard of each transition.
     pub cumhaz: Vec<f64>,
     /// `time * transition`: its standard error, `fit$std.chaz`.
-    pub std_cumhaz: Vec<f64>,
+    pub se_cumhaz: Vec<f64>,
     /// `time * state`: the standard error of the restricted time in each state
     /// from `origin` to each time, `fit$std.auc`. It is exact when `times`
     /// holds every event time.
-    pub std_time: Vec<f64>,
+    pub se_time: Vec<f64>,
     /// The standard error of each state's initial probability, 0 when the
     /// initial distribution is given.
-    pub std_initial: Vec<f64>,
+    pub se_initial: Vec<f64>,
     /// The horizons of [`OccupationVarianceOptions::horizons`].
     pub horizons: Vec<f64>,
     /// `horizon * state`: the standard error of the restricted time in each
     /// state from the origin to the horizon, the `se(rmean)` that
     /// `summary(fit, rmean = horizon)` gives for a `fit` made with
     /// `influence = TRUE`.
-    pub std_rmean: Vec<f64>,
+    pub se_rmean: Vec<f64>,
     /// The number of states.
     pub n_states: usize,
     /// The number of clusters, the cluster column or else the ids, among the
@@ -1359,11 +1364,11 @@ pub(crate) fn variance_dfbeta(
         se: out.std_p,
         transitions: out.transitions,
         cumhaz: out.cumhaz,
-        std_cumhaz: out.std_c,
-        std_time: out.std_a,
-        std_initial: out.std_initial,
+        se_cumhaz: out.std_c,
+        se_time: out.std_a,
+        se_initial: out.std_initial,
         horizons: v.horizons.clone(),
-        std_rmean: out.std_h,
+        se_rmean: out.std_h,
         n_states: states,
         n_clusters,
         clusters: present

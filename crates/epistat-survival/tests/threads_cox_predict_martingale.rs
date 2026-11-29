@@ -38,11 +38,6 @@ fn martingale_form_is_the_same_on_every_pool() {
         ..CoxOptions::default()
     };
     let model = fit(&data, x.as_ref(), &opts).unwrap();
-    let fitted = FittedModel {
-        data: &data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     assert_same_on_pools(&POOLS, || predict_expected_martingale(&fitted).unwrap());
 }

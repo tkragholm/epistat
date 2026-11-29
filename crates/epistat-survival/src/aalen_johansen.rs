@@ -39,9 +39,11 @@
 //! # Input
 //!
 //! [`estimate`] and [`bootstrap`] take a [`SurvData`]. It supplies the exit
-//! time (`stop`), the status, the optional entry time (`start`), the weight and
-//! the groups, which are its strata, with the caller's stratum codes carried
-//! into the output. Status 0 is censoring and a code from 1 to `n_codes` is a
+//! time (`stop`), the status, the optional entry time (`start`) and the
+//! weight. The groups of [`estimate`] and [`variance`] are an argument, with
+//! the caller's group codes carried into the output, and not the stratum
+//! column of the data, which holds the baseline strata of a regression and is
+//! refused here. Status 0 is censoring and a code from 1 to `n_codes` is a
 //! cause. The estimate has a column for every code, observed or not, as
 //! `survfit` has a level for every level of a factor status. The tie rule of
 //! `survival::aeqSurv` is applied to the times first and is the default, as in
@@ -103,8 +105,9 @@
 //! row is a separate argument, since it is not part of the survival data. The
 //! cells stay a [`RowWindows`] over the rows of the data.
 //!
-//! Seeds are supplied per cell, so the caller decides where a seed comes from.
-//! The output holds the incidence of each arm, not their difference, so a
+//! One root seed, that of the [`Bootstrap`], gives every cell its own seed,
+//! `replicate_seed(seed, c)` for cell `c`, so a cell's draws do not depend on
+//! which other cells are asked for. The output holds the incidence of each arm, not their difference, so a
 //! caller can form a difference, a ratio or per-arm bands from the same draws.
 //!
 //! # Edge cases
@@ -425,13 +428,16 @@ pub struct AalenJohansenOptions {
     /// How near-equal times are treated. The default is `survival`'s rule,
     /// see [`TimeFix`].
     pub timefix: TimeFix,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
-/// The weighted Aalen-Johansen estimate for every stratum of `data`.
+/// The weighted Aalen-Johansen estimate for every group, as
+/// `survfit(Surv(time, cause) ~ group)` with a factor status.
 ///
 /// Status 0 is censoring and a code `k` in `1..=n_codes` is an event of cause
-/// `k`. The strata are the groups, and the result carries the caller's stratum
-/// codes. Without a stratum column there is one group, coded 0. A start time
+/// `k`. `groups` holds one code per row of `data`, any `u32` values, and the
+/// result carries them. Without groups there is one group, coded 0. A start time
 /// is the delayed-entry time: a row is at risk on `(start, stop]`. The tie rule
 /// of `opts` is applied to the times first, `survival`'s by default. Rows of
 /// weight 0 are not used. They are counted in `n_rows` and not in `n_used`, and
@@ -443,11 +449,21 @@ pub struct AalenJohansenOptions {
 ///
 /// # Errors
 ///
-/// An input error when the tie rule fails, see
-/// [`SurvData::with_timefix`], or `n_codes` does not fit an `i32`.
-pub fn estimate(data: &SurvData<'_>, opts: &AalenJohansenOptions) -> Result<Curves> {
+/// An input error when `data` has a stratum column (pass the groups as
+/// `groups`), `groups` has another length than `data`, the tie rule fails,
+/// see [`SurvData::with_timefix`], or `n_codes` does not fit an `i32`.
+pub fn estimate(
+    data: &SurvData<'_>,
+    groups: Option<&[u32]>,
+    opts: &AalenJohansenOptions,
+) -> Result<Curves> {
+    by_strata(&data.with_groups(groups, "aalen_johansen", "groups")?, opts)
+}
+
+/// [`estimate`] with the stratum column of `data` as the groups.
+pub(crate) fn by_strata(data: &SurvData<'_>, opts: &AalenJohansenOptions) -> Result<Curves> {
     let data = data.clone().with_timefix(opts.timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let n_codes = i32::try_from(surv.n_codes())
         .map_err(|_| Error::out_of_range("n_codes must fit an i32 status"))?;
     let used = data.used_index();
@@ -494,6 +510,8 @@ pub struct AalenJohansenVarianceOptions {
     /// and zero before the first. Empty, the default, asks for none: the
     /// influence of all clusters at all times is not kept.
     pub influence_times: Vec<f64>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// `AalenJohansenVarianceOptions`, under its name in 0.3.
@@ -513,7 +531,7 @@ pub struct GroupInfluence {
     /// `horizon * state`, row-major, the states being the event-free state and
     /// then each cause: the standard error of the restricted time in the state
     /// from the origin to each horizon.
-    pub std_rmean: Vec<f64>,
+    pub se_rmean: Vec<f64>,
     /// The influence function of each cluster on the event-free probability
     /// and the incidence of each cause at the influence times, per cluster,
     /// with the codes of `clusters` as units: column `t * states + s` is
@@ -545,20 +563,20 @@ pub struct AalenJohansenVariance {
     pub cif: Vec<Vec<f64>>,
     /// The standard error of `S(t)`, `fit$std.err` of `survfit` in the column of
     /// the event-free state.
-    pub std_event_free: Vec<f64>,
+    pub se_event_free: Vec<f64>,
     /// The standard error of `F_k(t)`, one column per cause.
-    pub std_cif: Vec<Vec<f64>>,
+    pub se_cif: Vec<Vec<f64>>,
     /// The cumulative hazard of each cause from the event-free state, one column
     /// per cause, 0 for a cause that is not observed.
     pub cumhaz: Vec<Vec<f64>>,
     /// The standard error of each cumulative hazard, `fit$std.chaz`.
-    pub std_cumhaz: Vec<Vec<f64>>,
+    pub se_cumhaz: Vec<Vec<f64>>,
     /// The standard error of the restricted time event-free from the origin to
     /// each time, `fit$std.auc` of the event-free state.
-    pub std_time_event_free: Vec<f64>,
+    pub se_time_event_free: Vec<f64>,
     /// The same for the restricted time lost to each cause, one column per
     /// cause.
-    pub std_time: Vec<Vec<f64>>,
+    pub se_time: Vec<Vec<f64>>,
     /// The origin of the restricted times: the earliest start time, or without
     /// start times the smaller of 0 and the earliest exit time, over every row
     /// used, as `survfit` takes its `t0`.
@@ -602,15 +620,16 @@ pub type Variance = AalenJohansenVariance;
 ///
 /// # Errors
 ///
-/// An input error when the tie rule fails, see [`SurvData::with_timefix`],
-/// `n_codes` does not fit an `i32`, or `horizons` or `influence_times` is not
-/// ascending or holds a value that is not finite.
+/// An input error as for [`estimate`], and when `horizons` or
+/// `influence_times` is not ascending or holds a value that is not finite.
 pub fn variance(
     data: &SurvData<'_>,
+    groups: Option<&[u32]>,
     opts: &AalenJohansenOptions,
     v: &AalenJohansenVarianceOptions,
 ) -> Result<AalenJohansenVariance> {
-    let (mut out, dfbeta) = variance_dfbeta(data, opts, v)?;
+    let data = data.with_groups(groups, "aalen_johansen", "groups")?;
+    let (mut out, dfbeta) = variance_dfbeta(&data, opts, v)?;
     let columns = v.influence_times.len() * (out.causes.len() + 1);
     for (group, values) in out.groups.iter_mut().zip(dfbeta) {
         group.influence = influence::per_cluster(&values, &group.clusters, columns)?;
@@ -629,7 +648,7 @@ pub(crate) fn variance_dfbeta(
     check_ascending(&v.horizons, "horizons", false)?;
     check_ascending(&v.influence_times, "influence_times", false)?;
     let data = data.clone().with_timefix(opts.timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let n_codes = i32::try_from(surv.n_codes())
         .map_err(|_| Error::out_of_range("n_codes must fit an i32 status"))?;
     let causes: Vec<i32> = (1..=n_codes).collect();
@@ -671,10 +690,10 @@ pub(crate) fn variance_dfbeta(
 
     let mut out = AalenJohansenVariance {
         cif: vec![Vec::new(); k],
-        std_cif: vec![Vec::new(); k],
+        se_cif: vec![Vec::new(); k],
         cumhaz: vec![Vec::new(); k],
-        std_cumhaz: vec![Vec::new(); k],
-        std_time: vec![Vec::new(); k],
+        se_cumhaz: vec![Vec::new(); k],
+        se_time: vec![Vec::new(); k],
         causes,
         origin,
         horizons: v.horizons.clone(),
@@ -757,26 +776,26 @@ pub(crate) fn variance_dfbeta(
             out.group.push(g_code);
             out.time.push(time);
             out.event_free.push(result.p[t * states]);
-            out.std_event_free.push(result.std_p[t * states]);
-            out.std_time_event_free.push(result.std_a[t * states]);
+            out.se_event_free.push(result.std_p[t * states]);
+            out.se_time_event_free.push(result.std_a[t * states]);
             for c in 0..k {
                 out.cif[c].push(result.p[t * states + 1 + c]);
-                out.std_cif[c].push(result.std_p[t * states + 1 + c]);
-                out.std_time[c].push(result.std_a[t * states + 1 + c]);
+                out.se_cif[c].push(result.std_p[t * states + 1 + c]);
+                out.se_time[c].push(result.std_a[t * states + 1 + c]);
                 out.cumhaz[c].push(0.0);
-                out.std_cumhaz[c].push(0.0);
+                out.se_cumhaz[c].push(0.0);
             }
             for (jk, &(_, to)) in result.transitions.iter().enumerate() {
                 let c = to as usize - 1;
                 let last = out.cumhaz[c].len() - 1;
                 out.cumhaz[c][last] = result.cumhaz[t * h + jk];
-                out.std_cumhaz[c][last] = result.std_c[t * h + jk];
+                out.se_cumhaz[c][last] = result.std_c[t * h + jk];
             }
         }
         out.groups.push(GroupInfluence {
             group: g_code,
             clusters: labels,
-            std_rmean: result.std_h,
+            se_rmean: result.std_h,
             influence: None,
         });
         dfbeta.push(result.influence);
@@ -1109,6 +1128,8 @@ pub struct BootstrapOptions {
     /// How near-equal times are treated. The default is `survival`'s rule,
     /// see [`TimeFix`].
     pub timefix: TimeFix,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl BootstrapOptions {
@@ -1119,6 +1140,7 @@ impl BootstrapOptions {
         Self {
             draw,
             timefix: TimeFix::default(),
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -1164,7 +1186,7 @@ pub fn bootstrap(
     let data = data.clone().with_timefix(opts.timefix)?;
     let code = i32::try_from(data.cause(cause)?.code())
         .map_err(|_| Error::out_of_range("the cause must fit an i32 status"))?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     if surv.start().is_some() {
         return Err(Error::not_applicable(
             "the bootstrap takes no start times, everyone is at risk from a common origin",
@@ -1359,7 +1381,7 @@ fn scatter(by_age: &[f64], replicate: usize, n_replicates: usize, block: &mut [f
 
 #[cfg(test)]
 mod curve_tests {
-    use super::{AalenJohansenOptions, Curves, estimate};
+    use super::{AalenJohansenOptions, Curves, by_strata};
     use crate::error::Result;
     use crate::surv::SurvData;
     use crate::timefix::TimeFix;
@@ -1387,10 +1409,11 @@ mod curve_tests {
         if let Some(entry) = entry {
             builder = builder.start(entry);
         }
-        estimate(
+        by_strata(
             &builder.build()?,
             &AalenJohansenOptions {
                 timefix: TimeFix::Exact,
+                _extensible: epistat_core::Extensible::NEW,
             },
         )
     }
@@ -1768,7 +1791,7 @@ mod tests {
 #[cfg(test)]
 mod estimate_tests {
     use super::{
-        AalenJohansenOptions, BootstrapOptions, Curves, Draw, RowWindows, bootstrap, estimate,
+        AalenJohansenOptions, BootstrapOptions, Curves, Draw, RowWindows, bootstrap, by_strata,
     };
     use crate::surv::SurvData;
     use crate::timefix::TimeFix;
@@ -1776,6 +1799,7 @@ mod estimate_tests {
 
     const EXACT: AalenJohansenOptions = AalenJohansenOptions {
         timefix: TimeFix::Exact,
+        _extensible: epistat_core::Extensible::NEW,
     };
 
     fn bits(values: &[f64]) -> Vec<u64> {
@@ -1814,7 +1838,7 @@ mod estimate_tests {
             .stratum(&GROUP)
             .build()
             .unwrap();
-        let new = estimate(&data, &EXACT).unwrap();
+        let new = by_strata(&data, &EXACT).unwrap();
         assert_eq!((new.n_rows, new.n_used), (8, 8));
         // Each group's event-free probability and incidences add up to 1.
         for group in [0, 1] {
@@ -1832,13 +1856,13 @@ mod estimate_tests {
             .stratum(&strata)
             .build()
             .unwrap();
-        let new = estimate(&data, &EXACT).unwrap();
+        let new = by_strata(&data, &EXACT).unwrap();
         let coded = SurvData::builder(&TIME, &EVENT)
             .n_codes(2)
             .stratum(&GROUP)
             .build()
             .unwrap();
-        let old = estimate(&coded, &EXACT).unwrap();
+        let old = by_strata(&coded, &EXACT).unwrap();
         assert!(new.group.iter().all(|g| [10, 30].contains(g)));
         let relabelled: Vec<u32> = old.group.iter().map(|&g| 10 + 20 * g).collect();
         assert_eq!(new.group, relabelled);
@@ -1854,7 +1878,7 @@ mod estimate_tests {
             .stratum(&GROUP)
             .build()
             .unwrap();
-        let new = estimate(&data, &EXACT).unwrap();
+        let new = by_strata(&data, &EXACT).unwrap();
         let keep = [0usize, 2, 3, 5, 6, 7];
         let pick = |c: &[f64]| keep.iter().map(|&i| c[i]).collect::<Vec<_>>();
         let kept_event: Vec<i32> = keep.iter().map(|&i| EVENT[i]).collect();
@@ -1866,7 +1890,7 @@ mod estimate_tests {
             .stratum(&kept_group)
             .build()
             .unwrap();
-        let old = estimate(&kept, &EXACT).unwrap();
+        let old = by_strata(&kept, &EXACT).unwrap();
         same(&new, &old);
         assert_eq!((new.n_rows, new.n_used), (8, 6));
     }
@@ -1874,7 +1898,7 @@ mod estimate_tests {
     #[test]
     fn every_code_is_a_cause_whether_observed_or_not() {
         let data = SurvData::builder(&TIME, &EVENT).n_codes(4).build().unwrap();
-        let new = estimate(&data, &EXACT).unwrap();
+        let new = by_strata(&data, &EXACT).unwrap();
         assert_eq!(new.causes, vec![1, 2, 3, 4]);
         assert_eq!(new.cif.len(), 4);
         assert!(new.cif[2].iter().chain(&new.cif[3]).all(|&v| v == 0.0));
@@ -1885,10 +1909,10 @@ mod estimate_tests {
         let time = [1.0, 1.0 + 1e-12, 2.0];
         let status = [1, 0, 1];
         let data = SurvData::builder(&time, &status).build().unwrap();
-        let fixed = estimate(&data, &AalenJohansenOptions::default()).unwrap();
+        let fixed = by_strata(&data, &AalenJohansenOptions::default()).unwrap();
         assert_eq!(fixed.time, vec![1.0, 2.0]);
         assert_eq!(fixed.n_at_risk, vec![3.0, 1.0]);
-        let exact = estimate(&data, &EXACT).unwrap();
+        let exact = by_strata(&data, &EXACT).unwrap();
         assert_eq!(exact.time.len(), 3);
     }
 
@@ -1899,7 +1923,7 @@ mod estimate_tests {
             .n_codes(2)
             .build()
             .unwrap();
-        let new = estimate(&data, &EXACT).unwrap();
+        let new = by_strata(&data, &EXACT).unwrap();
         assert!(new.time.is_empty() && new.group.is_empty());
         assert_eq!((new.n_rows, new.n_used), (8, 0));
         assert_eq!(new.cif.len(), 2);
@@ -1955,6 +1979,7 @@ mod estimate_tests {
             let opts = BootstrapOptions {
                 draw,
                 timefix: TimeFix::Exact,
+                _extensible: epistat_core::Extensible::NEW,
             };
             let first = bootstrap(&data, &exposed, &cells, seeds, &ages, 1, &opts).unwrap();
             let second = bootstrap(&data, &exposed, &cells, seeds, &ages, 1, &opts).unwrap();
@@ -1984,6 +2009,7 @@ mod estimate_tests {
         let opts = BootstrapOptions {
             draw: Draw::PerCell,
             timefix: TimeFix::Exact,
+            _extensible: epistat_core::Extensible::NEW,
         };
         let new = bootstrap(
             &data,
@@ -2074,6 +2100,7 @@ mod variance_tests {
             .unwrap();
         let got = variance(
             &data,
+            None,
             &AalenJohansenOptions::default(),
             &AalenJohansenVarianceOptions::default(),
         )
@@ -2082,9 +2109,9 @@ mod variance_tests {
         for (t, &count) in cumulative.iter().enumerate() {
             let f = count / 8.0;
             let expected = (f * (1.0 - f) / 8.0_f64).sqrt();
-            assert!((got.std_cif[0][t] - expected).abs() < 1e-15, "cif at {t}");
+            assert!((got.se_cif[0][t] - expected).abs() < 1e-15, "cif at {t}");
             assert!(
-                (got.std_event_free[t] - expected).abs() < 1e-15,
+                (got.se_event_free[t] - expected).abs() < 1e-15,
                 "event free at {t}"
             );
             assert!((got.cif[0][t] - f).abs() < 1e-15);
@@ -2113,16 +2140,23 @@ mod variance_tests {
             .build()
             .unwrap();
         let opts = AalenJohansenOptions::default();
-        let by_id = variance(&whole, &opts, &AalenJohansenVarianceOptions::default()).unwrap();
-        let by_row = variance(&rows, &opts, &AalenJohansenVarianceOptions::default()).unwrap();
+        let by_id = variance(
+            &whole,
+            None,
+            &opts,
+            &AalenJohansenVarianceOptions::default(),
+        )
+        .unwrap();
+        let by_row =
+            variance(&rows, None, &opts, &AalenJohansenVarianceOptions::default()).unwrap();
         assert_eq!(by_id.groups[0].clusters, vec![0, 1, 2]);
         assert_eq!(by_row.groups[0].clusters, vec![0, 1, 2, 3]);
         // the estimates are the same, the errors are not
         assert_eq!(by_id.cif, by_row.cif);
         assert!(
-            by_id.std_cif[0]
+            by_id.se_cif[0]
                 .iter()
-                .zip(&by_row.std_cif[0])
+                .zip(&by_row.se_cif[0])
                 .any(|(a, b)| (a - b).abs() > 1e-6)
         );
     }
@@ -2145,8 +2179,9 @@ mod variance_tests {
         let v = AalenJohansenVarianceOptions {
             horizons: vec![],
             influence_times: times.clone(),
+            _extensible: epistat_core::Extensible::NEW,
         };
-        let got = variance(&data, &AalenJohansenOptions::default(), &v).unwrap();
+        let got = variance(&data, None, &AalenJohansenOptions::default(), &v).unwrap();
         let g = &got.groups[0];
         assert_eq!(g.clusters.len(), n);
         let width = 4;
@@ -2169,9 +2204,9 @@ mod variance_tests {
                 let j = k * width + s;
                 let se = covariance.get(j, j).unwrap().sqrt();
                 let reported = if s == 0 {
-                    got.std_event_free[t]
+                    got.se_event_free[t]
                 } else {
-                    got.std_cif[s - 1][t]
+                    got.se_cif[s - 1][t]
                 };
                 assert!(
                     (se - reported).abs() <= tolerance * reported.max(1e-3),
@@ -2194,13 +2229,18 @@ mod variance_tests {
             AalenJohansenVarianceOptions {
                 horizons: vec![2.0, 1.0],
                 influence_times: vec![],
+                _extensible: epistat_core::Extensible::NEW,
             },
             AalenJohansenVarianceOptions {
                 horizons: vec![],
                 influence_times: vec![f64::NAN],
+                _extensible: epistat_core::Extensible::NEW,
             },
         ] {
-            assert!(matches!(variance(&data, &opts, &v), Err(Error::Input(_))));
+            assert!(matches!(
+                variance(&data, None, &opts, &v),
+                Err(Error::Input(_))
+            ));
         }
     }
 }

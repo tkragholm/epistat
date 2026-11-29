@@ -93,18 +93,20 @@ fn martingale_form_matches_r() {
             ..CoxOptions::default()
         };
         let mut model = fit(&data, x.as_ref(), &opts).unwrap();
-        model.coefficients = r.coefficients.iter().copied().map(Some).collect();
-        model.covariance = epistat_survival::Covariance::new(
-            r.naive_var.len(),
-            r.naive_var.iter().flatten().copied().map(Some).collect(),
-        )
-        .unwrap();
-        let fitted = FittedModel {
-            data: &data,
-            x: x.as_ref(),
-            fit: &model,
-            options: &opts,
-        };
+        let new_coefficients: Vec<Option<f64>> = r.coefficients.iter().copied().map(Some).collect();
+        model = model
+            .clone()
+            .with_estimate(
+                new_coefficients,
+                epistat_survival::Covariance::new(
+                    r.naive_var.len(),
+                    r.naive_var.iter().flatten().copied().map(Some).collect(),
+                )
+                .unwrap(),
+                None,
+            )
+            .unwrap();
+        let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
         let got = predict_expected_martingale(&fitted).unwrap();
         let mut xb = 0.0f64;
         for a in 0..p {

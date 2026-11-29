@@ -56,6 +56,18 @@ pub struct CondenseOptions {
     /// Merge a row that ended in an event into the next row, as R does. When
     /// `false`, only rows without an event are merged into their successor.
     pub merge_over_events: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
+}
+
+impl Default for CondenseOptions {
+    /// Merging over events, as `survcondense` does.
+    fn default() -> Self {
+        Self {
+            merge_over_events: true,
+            _extensible: epistat_core::Extensible::NEW,
+        }
+    }
 }
 
 /// The rows left after merging, as columns of equal length.
@@ -120,7 +132,7 @@ pub fn condense(data: &SurvData<'_>, key: &[u64], options: &CondenseOptions) -> 
     let id = data
         .id()
         .ok_or_else(|| Error::missing("condense needs an id column"))?;
-    let data = data.followup()?;
+    let data = data.followup();
     let n = data.len();
     check_lengths(&[("status", n), ("key", key.len())])?;
     let start = data
@@ -167,3 +179,7 @@ pub fn condense(data: &SurvData<'_>, key: &[u64], options: &CondenseOptions) -> 
     }
     Ok(out)
 }
+
+/// The condensed rows under the name of the method, as the crate's entry points are
+/// named; [`condense`] is the same function.
+pub use self::condense as apply;

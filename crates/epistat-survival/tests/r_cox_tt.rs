@@ -131,30 +131,40 @@ fn fits_match_r() {
                 ..CoxOptions::default()
             },
             max_expanded_rows: None,
+            ..Default::default()
         };
         let got = fit_tt(&data, x.as_ref(), &transforms, &opts).unwrap();
         let model = &got.fit;
         let name = &r.name;
         assert_eq!(got.n_expanded, r.n_expanded, "{name}");
         assert_eq!(got.n_risk_sets, r.n_risk_sets, "{name}");
-        assert_eq!(model.n_rows, rows, "{name}");
+        assert_eq!(model.n_rows(), rows, "{name}");
         // R counts the events, the fit sums their weights.
         if !r.use_weights {
-            assert!((model.n_events - r.nevent).abs() < 0.5, "{name}");
+            assert!((model.n_events() - r.nevent).abs() < 0.5, "{name}");
         }
-        assert!(model.converged, "{name}");
-        assert_eq!(model.iterations, r.iterations, "{name}");
+        assert!(model.converged(), "{name}");
+        assert_eq!(model.iterations(), r.iterations, "{name}");
         let bound = 8.0 * r.kappa * f64::EPSILON + got.n_expanded as f64 * f64::EPSILON;
         let flat = |v: &[Option<f64>]| v.iter().map(|x| x.unwrap()).collect::<Vec<_>>();
         let coefficient = worst_deviation(
-            &flat(&model.coefficients),
+            &flat(model.coefficients()),
             &r.coefficients,
             bound,
             1.0,
             NanRule::Coincide,
         );
-        let se = worst_deviation(&flat(&model.se), &r.se, bound, 1.0, NanRule::Coincide);
-        let robust = match (&model.robust_se, &r.robust_se) {
+        let se = worst_deviation(
+            &flat(model.se(epistat_core::VarianceKind::ModelBased).unwrap()),
+            &r.se,
+            bound,
+            1.0,
+            NanRule::Coincide,
+        );
+        let robust = match (
+            &model.se(epistat_core::VarianceKind::Robust).ok(),
+            &r.robust_se,
+        ) {
             (Some(got), Some(expected)) => {
                 worst_deviation(&flat(got), expected, bound, 1.0, NanRule::Coincide)
             }
@@ -163,8 +173,8 @@ fn fits_match_r() {
         };
         let loglik = worst_deviation(
             &[
-                model.null_log_partial_likelihood.unwrap(),
-                model.log_partial_likelihood.unwrap(),
+                model.null_log_likelihood().unwrap(),
+                model.log_likelihood().unwrap(),
             ],
             &r.loglik,
             bound,

@@ -40,7 +40,7 @@ use std::collections::HashMap;
 use crate::SurvData;
 use crate::survfit::{
     ConfType, CurveIndex, GroupCurve, HazardType, ReadOptions, SurvfitOptions, SurvivalType,
-    estimate,
+    by_strata as estimate,
 };
 use epistat_testkit::{load_json, na_f64_vec};
 use serde::Deserialize;
@@ -164,7 +164,7 @@ fn to_curve(c: &Curve) -> GroupCurve {
         lower: opt(&c.lower),
         upper: opt(&c.upper),
         cumhaz: c.cumhaz.clone(),
-        se_cumhaz: c.se_cumhaz.clone(),
+        se_cumhaz: opt(&c.se_cumhaz),
     }
 }
 
@@ -209,7 +209,14 @@ fn reads_and_starting_points_match_r() {
             same(&format!("{name} surv"), &got.surv, &s.surv);
             same_opt(&format!("{name} se"), &got.se, &s.se);
             same(&format!("{name} cumhaz"), &got.cumhaz, &s.cumhaz);
-            same(&format!("{name} se_cumhaz"), &got.se_cumhaz, &s.se_cumhaz);
+            same(
+                &format!("{name} se_cumhaz"),
+                &got.se_cumhaz
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect::<Vec<f64>>(),
+                &s.se_cumhaz,
+            );
             same_opt(&format!("{name} lower"), &got.lower, &s.lower);
             same_opt(&format!("{name} upper"), &got.upper, &s.upper);
             assert_eq!(got.with_start(), got, "{name}: idempotent");
@@ -220,6 +227,7 @@ fn reads_and_starting_points_match_r() {
             let opts = ReadOptions {
                 extend: rd.extend,
                 sum: rd.dosum,
+                _extensible: epistat_core::Extensible::NEW,
             };
             for (c, s) in curves.iter().zip(&rd.groups) {
                 let name = format!(
@@ -235,7 +243,14 @@ fn reads_and_starting_points_match_r() {
                 same(&format!("{name} surv"), &got.surv, &s.surv);
                 same_opt(&format!("{name} se"), &got.se, &s.se);
                 same(&format!("{name} cumhaz"), &got.cumhaz, &s.cumhaz);
-                same(&format!("{name} se_cumhaz"), &got.se_cumhaz, &s.se_cumhaz);
+                same(
+                    &format!("{name} se_cumhaz"),
+                    &got.se_cumhaz
+                        .iter()
+                        .map(|v| v.unwrap_or(f64::NAN))
+                        .collect::<Vec<f64>>(),
+                    &s.se_cumhaz,
+                );
                 same_opt(&format!("{name} lower"), &got.lower, &s.lower);
                 same_opt(&format!("{name} upper"), &got.upper, &s.upper);
                 n_reads += 1;
@@ -275,6 +290,7 @@ fn reads_equal_a_scan_of_the_rows() {
                         &ReadOptions {
                             extend: true,
                             sum: Some(sum),
+                            _extensible: epistat_core::Extensible::NEW,
                         },
                     )
                     .unwrap();
@@ -347,6 +363,7 @@ fn estimated_lung_curve_read_matches_r() {
             let ropts = ReadOptions {
                 extend: rd.extend,
                 sum: rd.dosum,
+                _extensible: epistat_core::Extensible::NEW,
             };
             let got = fit.at(&rd.times, &ropts).unwrap();
             for (g, s) in got.iter().zip(&rd.groups) {
@@ -385,7 +402,7 @@ fn estimated_lung_curve_read_matches_r() {
 /// incidence adds terms no larger than the survival before them.
 #[test]
 fn aalen_johansen_curves_are_read_by_the_same_index() {
-    use crate::aalen_johansen::{AalenJohansenOptions, estimate as aj};
+    use crate::aalen_johansen::{AalenJohansenOptions, by_strata as aj};
     let r: Reference = load_json(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/data/survfit_times.json"
@@ -419,6 +436,7 @@ fn aalen_johansen_curves_are_read_by_the_same_index() {
             let opts = ReadOptions {
                 extend: rd.extend,
                 sum: None,
+                _extensible: epistat_core::Extensible::NEW,
             };
             let index = CurveIndex::new(&time, &r.cr.times, &opts).unwrap();
             same("time", index.time(), &want.time);

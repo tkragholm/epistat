@@ -253,15 +253,19 @@ fn absolute_risk_matches_r() {
         // The coefficients and the covariances are R's.
         let mut fits = fitted.fits().to_vec();
         for (fit, &m) in fits.iter_mut().zip(&order) {
-            fit.coefficients = case.coefficients[m].iter().copied().map(Some).collect();
             let p = case.coefficients[m].len();
-            fit.covariance = epistat_survival::Covariance::new(
+            let covariance = epistat_survival::Covariance::new(
                 p,
                 (0..p * p)
                     .map(|i| Some(case.var[m][i / p][i % p]))
                     .collect(),
             )
             .unwrap();
+            let coefficients = case.coefficients[m].iter().copied().map(Some).collect();
+            *fit = fit
+                .clone()
+                .with_estimate(coefficients, covariance, None)
+                .unwrap();
             // The fitted values agree with R's to the convergence of the fit.
         }
         let model = CauseSpecificCox::from_fits(&data, &design_refs, fits.clone(), &opts).unwrap();
@@ -374,7 +378,7 @@ fn absolute_risk_matches_r() {
                     .iter()
                     .map(|&s| code.map_or(s != 0, |c| s == c as i32))
                     .collect(),
-                beta: fit.coefficients.iter().map(|c| c.unwrap()).collect(),
+                beta: fit.coefficients().iter().map(|c| c.unwrap()).collect(),
                 v: v_matrix,
                 lam,
                 if_beta,
@@ -415,6 +419,7 @@ fn absolute_risk_matches_r() {
                 influence: InfluenceForm::Exponential,
                 limits: RiskLimits::LogLog,
                 level: Level::default(),
+                ..Default::default()
             };
             let got = model
                 .predict(&new, &case.times, case.cause, &ropts)

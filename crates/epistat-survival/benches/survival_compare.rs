@@ -271,15 +271,11 @@ fn run_cox(ties: Ties, f: &Frame, c: &Cohort, reps: usize) -> Timed {
         let _ = writeln!(
             lines,
             "coef_{name},{}\nse_{name},{}",
-            fit.coefficients[k].expect("coefficient"),
-            fit.se[k].expect("se")
+            fit.coefficients()[k].expect("coefficient"),
+            fit.se(epistat_core::VarianceKind::ModelBased).unwrap()[k].expect("se")
         );
     }
-    let _ = writeln!(
-        lines,
-        "loglik,{}",
-        fit.log_partial_likelihood.expect("loglik")
-    );
+    let _ = writeln!(lines, "loglik,{}", fit.log_likelihood().expect("loglik"));
     Timed { times, lines }
 }
 
@@ -287,12 +283,11 @@ fn run_aj(f: &Frame, c: &Cohort, reps: usize) -> Timed {
     let arm = f.pick(&c.arm);
     let data = SurvData::builder(&f.stop, &f.status)
         .start(&f.start)
-        .stratum(&arm)
         .n_codes(2)
         .build()
         .expect("data");
     let (times, curves) = timed(reps, || {
-        aalen_johansen::estimate(&data, &AalenJohansenOptions::default()).expect("aj")
+        aalen_johansen::estimate(&data, Some(&arm), &AalenJohansenOptions::default()).expect("aj")
     });
     let mut lines = String::new();
     for g in [0u32, 1] {
@@ -378,8 +373,8 @@ fn run_finegray(c: &Cohort, reps: usize) -> Timed {
         let _ = writeln!(
             lines,
             "coef_{name},{}\nse_{name},{}",
-            fit.coefficients[k].expect("coefficient"),
-            fit.se[k].expect("se")
+            fit.coefficients()[k].expect("coefficient"),
+            fit.se(epistat_core::VarianceKind::ModelBased).unwrap()[k].expect("se")
         );
     }
     Timed { times, lines }
@@ -390,11 +385,10 @@ fn run_survfit(f: &Frame, c: &Cohort, reps: usize) -> Timed {
     let event: Vec<i32> = f.status.iter().map(|&s| i32::from(s > 0)).collect();
     let data = SurvData::builder(&f.stop, &event)
         .start(&f.start)
-        .stratum(&arm)
         .build()
         .expect("data");
     let (times, fit) = timed(reps, || {
-        survfit::estimate(&data, &SurvfitOptions::default()).expect("survfit")
+        survfit::estimate(&data, Some(&arm), &SurvfitOptions::default()).expect("survfit")
     });
     let mut lines = String::new();
     for g in &fit.groups {

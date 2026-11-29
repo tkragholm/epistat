@@ -139,6 +139,32 @@
 //! - [`timefix`]: the tie policy of `survival::aeqSurv`, which makes times equal
 //!   up to rounding error equal.
 //!
+//! # Ties in time
+//!
+//! Most entry points apply the rule of `survival::aeqSurv` to the times first
+//! ([`timefix::TimeFix::default`]), as the R functions they follow do; a
+//! few compare times exactly, as theirs do. The rule is a field `timefix` of
+//! each options struct.
+//!
+//! | default | entry points |
+//! |---|---|
+//! | `aeqSurv` | `cox`, `fine_gray`, `survfit`, `aalen_johansen`, `multistate`, `survdiff`, `concordance`, `frailty`, `msreg`, `rmst`, `absrisk`, `aipw`, `split`, `markov`, `metrics::brier`, `metrics::rttright`, `metrics::royston`, `weighting` |
+//! | exact | `metrics::score` and its calibration, as `riskRegression::Score` and `timeROC`; `pyears`, as `survival::pyears` |
+//!
+//! [`SurvData::with_timefix`] applies a rule once to the data, for a caller
+//! who wants one rule across entry points.
+//!
+//! # Grouping columns
+//!
+//! The stratum column of [`SurvData`] holds the strata of R's `strata()`
+//! term: the baseline strata of [`cox`] and the regressions built on it, and
+//! the strata of [`survdiff`] and [`concordance`]. A role other than that is
+//! named in the signature: the curves of [`survfit`] and [`aalen_johansen`]
+//! are a `groups` argument, the arms of [`rmst`] an `arm`, and the censoring
+//! strata of [`fine_gray`] the option
+//! [`CensoringStrata::ByStratum`](fine_gray::CensoringStrata). An entry point
+//! that has its own argument for the role refuses data with a stratum column.
+//!
 //! # Arithmetic
 //!
 //! The operations and their order are fixed, with no fused multiply-add and no
@@ -193,13 +219,23 @@ pub mod survcheck;
 pub mod survdiff;
 pub mod survfit;
 pub mod survreg;
+mod tidy;
 pub mod timefix;
 pub mod tmerge;
 pub mod weighting;
 
-pub use epistat_core::{Bootstrap, Covariance, Level, Seed};
+pub use epistat_core::{
+    Bootstrap, Coefficients, Col, Covariance, EffectScale, Glance, Level, Matrix, Seed, Tidy,
+    VarianceKind,
+};
+/// The design matrix type the regressions take, column-major, and the
+/// function that builds one from columns, so that a caller needs no other
+/// crate for them. A design for Cox, Fine-Gray and the other models without
+/// an intercept is built with `from_columns(&columns, false)`.
+pub use epistat_linalg::{Mat, MatRef, design::from_columns};
 pub use error::{Error, Result};
 pub use surv::{
-    Cause, IntervalDataBuilder, IntervalKind, IntervalSurv, Levels, Outcome, Surv, SurvBuf,
-    SurvBufBuilder, SurvData, SurvDataBuilder, UsedRows,
+    AnyOutcome, Cause, Followup, IntervalCensored, IntervalDataBuilder, IntervalKind, IntervalSurv,
+    Levels, Outcome, OutcomeKind, Surv, SurvBuf, SurvBufBuilder, SurvData, SurvDataBuilder,
+    UsedRows,
 };

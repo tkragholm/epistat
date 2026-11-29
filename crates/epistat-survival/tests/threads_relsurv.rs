@@ -80,7 +80,15 @@ fn excess_hazard_on_threads() {
             vec![&c.x1, &c.x2]
         };
         assert_same_on_pools(&POOLS, || {
-            flat_excess(&excess_hazard(&data, &x, &expected, &opts).unwrap())
+            flat_excess(
+                &excess_hazard(
+                    &data,
+                    epistat_survival::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i]).as_ref(),
+                    &expected,
+                    &opts,
+                )
+                .unwrap(),
+            )
         });
     }
 }

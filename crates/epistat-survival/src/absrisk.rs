@@ -220,6 +220,8 @@ pub struct CscOptions {
     pub timefix: TimeFix,
     /// What the models are, `surv.type`. `Hazard`, as in `CSC`.
     pub surv_type: SurvType,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for CscOptions {
@@ -228,6 +230,7 @@ impl Default for CscOptions {
             ties: Ties::Efron,
             timefix: TimeFix::default(),
             surv_type: SurvType::Hazard,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -282,6 +285,8 @@ pub struct RiskOptions {
     pub limits: RiskLimits,
     /// The confidence level.
     pub level: Level,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for RiskOptions {
@@ -292,6 +297,7 @@ impl Default for RiskOptions {
             influence: InfluenceForm::Exact,
             limits: RiskLimits::LogLog,
             level: Level::default(),
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -369,6 +375,7 @@ impl<'a> CauseSpecificCox<'a> {
     ) -> Result<Self> {
         let plan = Plan::new(data, designs, opts)?;
         check_lengths(&[("designs", designs.len()), ("fits", fits.len())])?;
+        plan.check_fits(data, designs, &fits)?;
         Ok(plan.into_model(designs, fits))
     }
 
@@ -451,7 +458,7 @@ struct Plan<'a> {
 impl<'a> Plan<'a> {
     fn new(data: &SurvData<'a>, designs: &[MatRef<'a, f64>], opts: &CscOptions) -> Result<Self> {
         let fixed = data.clone().with_timefix(opts.timefix)?;
-        let n_codes = fixed.followup()?.n_codes();
+        let n_codes = fixed.followup().n_codes();
         if n_codes < 2 {
             return Err(Error::not_applicable(
                 "data: absolute risk needs competing causes, so the status needs at least two codes",
@@ -512,6 +519,33 @@ impl<'a> Plan<'a> {
         })
     }
 
+    /// Check that each fit is the Cox fit of its slot: of its design, on the
+    /// data as given or with the tie rule applied, for the cause of the slot
+    /// and with the ties of the options.
+    fn check_fits(
+        &self,
+        data: &SurvData<'_>,
+        designs: &[MatRef<'a, f64>],
+        fits: &[CoxModelFit],
+    ) -> Result<()> {
+        let overall = self.overall.as_ref().map(SurvBuf::as_data);
+        for (k, ((fit, design), options)) in fits.iter().zip(designs).zip(&self.options).enumerate()
+        {
+            let candidates: Vec<&SurvData<'_>> = match (&overall, k) {
+                (Some(overall), 1) => vec![overall],
+                _ => vec![data, &self.data],
+            };
+            fit.check_slot(
+                &candidates,
+                *design,
+                options.cause,
+                options.ties,
+                &format!("fit {k}"),
+            )?;
+        }
+        Ok(())
+    }
+
     fn into_model(
         self,
         designs: &[MatRef<'a, f64>],
@@ -531,7 +565,7 @@ impl<'a> Plan<'a> {
 /// The data with every event as the event, for the model of the time to any
 /// event.
 pub(crate) fn overall_data(data: &SurvData<'_>) -> Result<SurvBuf> {
-    let surv = data.followup()?;
+    let surv = data.followup();
     let status: Vec<i32> = surv.status().iter().map(|&s| i32::from(s != 0)).collect();
     let mut builder = SurvBuf::builder(surv.stop().to_vec(), status);
     if let Some(start) = surv.start() {
@@ -600,7 +634,7 @@ impl CauseSpecificCox<'_> {
         opts: &RiskOptions,
     ) -> Result<Context> {
         refuse_non_finite(times, "times")?;
-        let n_codes = self.data.followup()?.n_codes();
+        let n_codes = self.data.followup().n_codes();
         if cause == 0 || cause > n_codes {
             return Err(Error::out_of_range(format!(
                 "cause {cause} is outside 1..={n_codes}"

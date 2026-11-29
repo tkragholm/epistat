@@ -175,19 +175,20 @@ fn rttright_against_survival() {
         let opts = RttrightOptions {
             timefix: timefix_of(case.timefix.unwrap_or(true)),
             renorm: case.renorm.unwrap_or(true),
+            ..Default::default()
         };
         let got = rttright::estimate(&data, case.times.as_deref(), &opts).unwrap();
         let want: Vec<Vec<f64>> = match &case.w {
             Weights::Vector(v) => v.iter().map(|&x| vec![x]).collect(),
             Weights::Matrix(m) => m.clone(),
         };
-        assert_eq!(got.weights.nrows(), n, "{}", case.name);
-        assert_eq!(got.weights.ncols(), want[0].len(), "{}", case.name);
+        assert_eq!(got.weights.n_rows(), n, "{}", case.name);
+        assert_eq!(got.weights.n_columns(), want[0].len(), "{}", case.name);
         let bound = 2.0 * (3.0 * n as f64 + 4.0) * eps;
         let mut worst_here = 0.0f64;
         for (i, row) in want.iter().enumerate() {
             for (j, &w) in row.iter().enumerate() {
-                let g = got.weights[(i, j)];
+                let g = got.weights.get(i, j).unwrap();
                 if w == 0.0 {
                     assert!(g == 0.0, "{}: weight ({i},{j}) is {g}, R has 0", case.name);
                 } else {
@@ -205,8 +206,8 @@ fn rttright_against_survival() {
         // The weights of a stratum add to its total, so a weighted mean of a
         // constant is the constant, at every time.
         if case.times.is_some() && !case.rhs.contains("strata") && case.renorm.unwrap_or(true) {
-            for j in 0..got.weights.ncols() {
-                let sum: f64 = (0..n).map(|i| got.weights[(i, j)]).sum();
+            for j in 0..got.weights.n_columns() {
+                let sum: f64 = (0..n).map(|i| got.weights.get(i, j).unwrap()).sum();
                 assert!(sum.is_finite());
             }
         }
@@ -226,19 +227,20 @@ fn probabilities(
 ) -> Mat<f64> {
     let opts = CoxOptions::default();
     let mut model = fit(data, x.as_ref(), &opts).unwrap();
-    model.coefficients = coefficients.iter().copied().map(Some).collect();
-    model.covariance = epistat_survival::Covariance::new(
-        coefficients.len(),
-        vec![None; coefficients.len() * coefficients.len()],
-    )
-    .unwrap();
-    model.robust_covariance = None;
-    let fitted = FittedModel {
-        data,
-        x: x.as_ref(),
-        fit: &model,
-        options: &opts,
-    };
+    let new_coefficients: Vec<Option<f64>> = coefficients.iter().copied().map(Some).collect();
+    model = model
+        .clone()
+        .with_estimate(
+            new_coefficients,
+            epistat_survival::Covariance::new(
+                coefficients.len(),
+                vec![None; coefficients.len() * coefficients.len()],
+            )
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+    let fitted = FittedModel::new(&model, data, x.as_ref()).unwrap();
     let sopts = CoxSurvfitOptions {
         se_fit: false,
         ..CoxSurvfitOptions::default()
@@ -272,6 +274,7 @@ fn brier_against_survival() {
         let opts = BrierOptions {
             timefix: timefix_of(case.timefix),
             ties: case.ties,
+            ..Default::default()
         };
         let times = if case.times_given {
             case.times.clone()

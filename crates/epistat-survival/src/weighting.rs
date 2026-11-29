@@ -20,7 +20,7 @@
 //!   `ipw::ipwtm(type = "cens", family = "binomial")`, stabilised by a numerator
 //!   model, and inverse probability weights for a treatment that changes over
 //!   time from a pooled logistic model of treatment, as `ipwtm(type = "first"`
-//!   or `"all")`, with truncation. Its fit goes into [`Weights`] as a
+//!   or `"all")`, with truncation. Its fit goes into [`OutcomeWeights`] as a
 //!   [`OutcomeCensoring::Pooled`], since the variance treats it as any other pooled
 //!   model of weights.
 //! - [`clone`] clones persons under treatment strategies with grace periods,
@@ -68,7 +68,7 @@
 //! # Estimated censoring weights, and both kinds together
 //!
 //! With censoring weights, [`cox::fit`] and [`km::estimate`] take the weights as
-//! the product of those of the models named in a [`Weights`]: the propensity model
+//! the product of those of the models named in a [`OutcomeWeights`]: the propensity model
 //! of treatment, and the pooled logistic, Kaplan-Meier or Cox model of
 //! censoring. Write the stacked equations for one model of weights with parameters
 //! `theta` as above. The influence of a unit `u` on the outcome estimate is
@@ -167,6 +167,6 @@ pub use adjust::WeightAt;
 pub use estimated::Censoring;
 #[expect(deprecated, reason = "the 0.3 name stays for one release")]
 pub use estimated::Estimated;
-pub use estimated::{OutcomeCensoring, Weights};
+pub use estimated::{OutcomeCensoring, OutcomeWeights};
 pub use iptw::{Iptw, IptwOptions, IptwSummary, OptimalSubset};
 pub use summary::WeightSummary;

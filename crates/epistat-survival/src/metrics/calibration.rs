@@ -90,11 +90,15 @@ pub struct CalibrationOptions {
     /// The rule that makes times equal when they differ by rounding error,
     /// applied to the data first. `Exact`: `plotCalibration` applies none.
     pub timefix: TimeFix,
-    /// The event of interest. 1, the first cause as in `Score`.
-    pub cause: u32,
+    /// The event of interest, a code of the status. It may be left `None`
+    /// only when the status has one event code; with several the choice is
+    /// the caller's, where `Score` takes the first cause.
+    pub cause: Option<u32>,
     /// How the groups are formed. Without a default: the number of groups has
     /// no principled value.
     pub groups: Groups,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl CalibrationOptions {
@@ -103,8 +107,9 @@ impl CalibrationOptions {
     pub fn new(groups: Groups) -> Self {
         Self {
             timefix: TimeFix::Exact,
-            cause: 1,
+            cause: None,
             groups,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }

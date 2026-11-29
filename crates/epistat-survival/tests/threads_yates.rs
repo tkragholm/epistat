@@ -55,11 +55,12 @@ fn population_means_are_the_same_on_every_pool() {
                         link,
                         centre: None,
                         test,
+                        ..Default::default()
                     },
                 )
                 .unwrap();
                 let mut all = out.estimate.clone();
-                all.extend(&out.se);
+                all.extend(out.se.iter().map(|v| v.unwrap_or(f64::NAN)));
                 all.extend(out.covariance.as_slice().iter().map(|v| v.unwrap()));
                 for t in &out.tests {
                     all.push(t.chi_square);

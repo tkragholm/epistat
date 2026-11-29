@@ -120,6 +120,8 @@ pub struct PyearsOptions {
     /// `pyears` has no tie rule; [`TimeFix::default`] gives `survival`'s
     /// `aeqSurv` rule for callers who want near-ties merged.
     pub timefix: TimeFix,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for PyearsOptions {
@@ -128,6 +130,7 @@ impl Default for PyearsOptions {
             scale: 1.0,
             cause: None,
             timefix: TimeFix::Exact,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -253,7 +256,7 @@ pub fn pyears(data: &SurvData<'_>, dims: &[Dimension<'_>], opts: &PyearsOptions)
     let mut offtable = 0.0;
     let n_rows = data.n_rows();
     {
-        let surv = data.followup()?;
+        let surv = data.followup();
         let status = surv.status();
         let weight = data.weight();
         let weight_of = |i: usize| weight.map_or(1.0, |w| w[i]);
@@ -276,7 +279,7 @@ pub fn pyears(data: &SurvData<'_>, dims: &[Dimension<'_>], opts: &PyearsOptions)
                     events[cell] += weight_of(i);
                 }
             },
-        )?;
+        );
     }
     for value in &mut person_time {
         *value /= opts.scale;
@@ -319,7 +322,7 @@ impl<'d, 'x> Layout<'d, 'x> {
             return Err(Error::options("scale must be finite and positive"));
         }
         let data = data.clone().with_timefix(opts.timefix)?;
-        let surv = data.followup()?;
+        let surv = data.followup();
         let code = match opts.cause {
             _ if !needs_cause => 0,
             Some(code) => data.cause(code)?.code(),
@@ -458,8 +461,8 @@ impl Cursor<'_> {
         data: &SurvData<'_>,
         on_piece: &mut impl FnMut(usize, Option<usize>, f64),
         on_end: &mut impl FnMut(usize, Option<usize>),
-    ) -> Result<()> {
-        let surv = data.followup()?;
+    ) {
+        let surv = data.followup();
         let stop = surv.stop();
         let start = surv.start();
         let factors = &self.factors;
@@ -477,7 +480,6 @@ impl Cursor<'_> {
             });
             on_end(i, last);
         }
-        Ok(())
     }
 }
 
@@ -605,6 +607,10 @@ fn length_error(what: &'static str, got: usize, rows: usize) -> Error {
         found: got,
     })
 }
+
+/// The person-time table under the name of the method, as the crate's entry points are
+/// named; [`pyears`] is the same function.
+pub use self::pyears as estimate;
 
 #[cfg(test)]
 mod tests {

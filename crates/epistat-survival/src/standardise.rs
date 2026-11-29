@@ -184,6 +184,8 @@ pub struct StandardiseOptions {
     /// cause-specific models, see [`InfluenceForm`]. Not read for one Cox model
     /// or without `product_limit`.
     pub influence: InfluenceForm,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for StandardiseOptions {
@@ -193,6 +195,7 @@ impl Default for StandardiseOptions {
             level: ConfidenceLevel::default(),
             product_limit: true,
             influence: InfluenceForm::Exact,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -431,6 +434,7 @@ pub fn standardise_cox<'a>(
     times: &[f64],
     opts: &StandardiseOptions,
 ) -> Result<Standardised> {
+    fit.check_input(data, design, Some(options))?;
     let fixed = data.clone().with_timefix(options.timefix)?;
     let models = vec![ModelInput {
         data: fixed,
@@ -470,7 +474,7 @@ pub fn standardise_cause_specific<'a>(
     opts: &StandardiseOptions,
 ) -> Result<Standardised> {
     let fixed = data.clone().with_timefix(csc.timefix)?;
-    let n_codes = fixed.followup()?.n_codes();
+    let n_codes = fixed.followup().n_codes();
     if n_codes < 2 {
         return Err(Error::not_applicable(
             "data: absolute risk needs competing causes, so the status needs at least two codes",
@@ -504,6 +508,7 @@ pub fn standardise_cause_specific<'a>(
                     },
                 })
                 .collect();
+            check_models(data, &models)?;
             let survival: Vec<usize> = (0..models.len()).collect();
             run(
                 &models,
@@ -548,9 +553,25 @@ pub fn standardise_cause_specific<'a>(
                     },
                 },
             ];
+            check_models(data, &models)?;
             run(&models, Some((0, &[1])), levels, times, opts)
         }
     }
+}
+
+/// Check that each fit is the Cox fit of its model: of its design, on the
+/// data as given or as the model reads it, for the model's cause and ties.
+fn check_models(data: &SurvData<'_>, models: &[ModelInput<'_>]) -> Result<()> {
+    for (k, m) in models.iter().enumerate() {
+        m.fit.check_slot(
+            &[data, &m.data],
+            m.x,
+            m.options.cause,
+            m.options.ties,
+            &format!("fits[{k}]"),
+        )?;
+    }
+    Ok(())
 }
 
 /// The rows of a level for one model.
@@ -826,3 +847,11 @@ pub(crate) fn ordered_reduce<T: Send>(
 ) -> Result<T> {
     par::try_ordered_reduce(n, BLOCK, WAVE, make, merge)
 }
+
+/// The standardised risks of a Cox model under the name of the method, as the crate's entry points are
+/// named; [`standardise_cox`] is the same function.
+pub use self::standardise_cox as cox;
+
+/// The standardised absolute risk of cause-specific Cox models under the name of the method, as the crate's entry points are
+/// named; [`standardise_cause_specific`] is the same function.
+pub use self::standardise_cause_specific as cause_specific;

@@ -141,12 +141,36 @@ fn check_arm(w: &mut Worst, label: &str, got: &GroupRmst, r: &Arm, tau: f64, n: 
     let se_tol = 10.0 * (n + 2.0) * EPS * r.se + EPS;
     let limit_tol = mean_tol + z * se_tol + z * r.se * 4.0 * EPS + 3.0 * EPS * tau;
     w.see("rmst", label, got.rmst, r.rmst, mean_tol);
-    w.see("rmst se", label, got.se, r.se, se_tol);
-    w.see("rmst lower", label, got.rmst_lower, r.rmst_lower, limit_tol);
-    w.see("rmst upper", label, got.rmst_upper, r.rmst_upper, limit_tol);
+    w.see("rmst se", label, got.se.unwrap(), r.se, se_tol);
+    w.see(
+        "rmst lower",
+        label,
+        got.rmst_lower.unwrap(),
+        r.rmst_lower,
+        limit_tol,
+    );
+    w.see(
+        "rmst upper",
+        label,
+        got.rmst_upper.unwrap(),
+        r.rmst_upper,
+        limit_tol,
+    );
     w.see("rmtl", label, got.rmtl, r.rmtl, mean_tol);
-    w.see("rmtl lower", label, got.rmtl_lower, r.rmtl_lower, limit_tol);
-    w.see("rmtl upper", label, got.rmtl_upper, r.rmtl_upper, limit_tol);
+    w.see(
+        "rmtl lower",
+        label,
+        got.rmtl_lower.unwrap(),
+        r.rmtl_lower,
+        limit_tol,
+    );
+    w.see(
+        "rmtl upper",
+        label,
+        got.rmtl_upper.unwrap(),
+        r.rmtl_upper,
+        limit_tol,
+    );
 }
 
 fn p_tolerance(stat: f64, rel_numerator: f64, rel_denominator: f64) -> f64 {
@@ -170,16 +194,13 @@ fn rmst2_agrees_with_survrm2() {
         let status: Vec<i32> = d.status.iter().map(|&s| s as i32).collect();
         let arm: Vec<u32> = d.arm.iter().map(|&a| a as u32).collect();
         let n_arm = |a: u32| arm.iter().filter(|&&x| x == a).count() as f64;
-        let data = SurvData::builder(stop, &status)
-            .stratum(&arm)
-            .build()
-            .unwrap();
+        let data = SurvData::builder(stop, &status).build().unwrap();
         for (i, fit) in case.fits.iter().enumerate() {
             let label = format!("{} fit {i} (tau {:?})", case.name, fit.tau_given);
             let tau = fit.tau_given.map_or(Tau::Largest, Tau::Fixed);
             let mut opts = RmstOptions::new(tau);
             opts.level = Level::confidence(1.0 - fit.alpha).unwrap();
-            let got = rmst2(&data, &opts);
+            let got = rmst2(&data, &arm, &opts);
             if fit.error {
                 assert!(got.is_err(), "{label}: R refuses the horizon");
                 refused += 1;

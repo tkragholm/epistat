@@ -117,7 +117,7 @@ fn run(scale: FlexparScale, case: &Case) -> (u64, u64) {
             for p in curve {
                 h = h
                     .f64(p.estimate)
-                    .f64(p.se)
+                    .f64(p.se.unwrap())
                     .option_f64(p.lower)
                     .option_f64(p.upper);
             }
@@ -132,7 +132,7 @@ fn run(scale: FlexparScale, case: &Case) -> (u64, u64) {
             for p in curve {
                 h = h
                     .f64(p.estimate)
-                    .f64(p.se)
+                    .f64(p.se.unwrap())
                     .option_f64(p.lower)
                     .option_f64(p.upper);
             }

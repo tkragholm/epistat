@@ -157,6 +157,8 @@ pub struct RoystonOptions {
     /// Compute `C.GH`, which costs time quadratic in the rows used. The
     /// default is `true`, as `royston` always computes it.
     pub gonen_heller: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for RoystonOptions {
@@ -167,6 +169,7 @@ impl Default for RoystonOptions {
             ties: true,
             adjust: None,
             gonen_heller: true,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -216,6 +219,8 @@ pub struct FitOptions {
     pub adjust: bool,
     /// Compute `C.GH`, see [`RoystonOptions::gonen_heller`].
     pub gonen_heller: bool,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for FitOptions {
@@ -224,6 +229,7 @@ impl Default for FitOptions {
             ties: true,
             adjust: false,
             gonen_heller: true,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -256,7 +262,7 @@ pub fn estimate(data: &SurvData<'_>, eta: &[f64], opts: &RoystonOptions) -> Resu
     }
     check_row_count(data.n_rows())?;
     let timefixed = data.clone().with_timefix(opts.timefix)?;
-    let surv = timefixed.followup()?;
+    let surv = timefixed.followup();
     let code = match (opts.cause, surv.n_codes()) {
         (None, 1) => 1,
         (Some(code), _) => code,
@@ -357,6 +363,7 @@ pub fn from_fit(
     opts: &FitOptions,
 ) -> Result<Royston> {
     check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
+    fitted.check_input(data, x, Some(cox))?;
     if x.ncols() != fitted.coefficients.len() {
         return Err(Error::mismatch(format!(
             "x has {} columns but the fit has {} coefficients",
@@ -368,12 +375,7 @@ pub fn from_fit(
         return Err(Error::fit("fit: the fit has no estimate"));
     }
     let eta = predict(
-        &FittedModel {
-            data,
-            x,
-            fit: fitted,
-            options: cox,
-        },
+        &FittedModel::trusted(data, x, fitted, cox.clone()),
         CoxPredictType::LinearPredictor,
         None,
         &CoxPredictOptions::default(),
@@ -382,7 +384,7 @@ pub fn from_fit(
     let code = cox.cause;
     let adjust = if opts.adjust {
         let timefixed = data.clone().with_timefix(cox.timefix)?;
-        let ev = timefixed.followup()?;
+        let ev = timefixed.followup();
         let k = match (code, ev.n_codes()) {
             (None, 1) => 1,
             (Some(k), _) => k,
@@ -408,6 +410,7 @@ pub fn from_fit(
             ties: opts.ties,
             adjust,
             gonen_heller: opts.gonen_heller,
+            _extensible: epistat_core::Extensible::NEW,
         },
     )?;
     if let (Some(l1), Some(l0)) = (

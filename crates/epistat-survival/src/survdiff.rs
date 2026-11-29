@@ -95,6 +95,8 @@ pub struct SurvdiffOptions {
     /// How times that differ by rounding error are treated before the test.
     /// `survival::aeqSurv` by default.
     pub timefix: TimeFix,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 /// `SurvdiffOptions`, under its name in 0.3.
@@ -115,7 +117,7 @@ pub struct Survdiff {
     pub expected: Vec<f64>,
     /// The variance matrix of the expected counts, `groups` by `groups`,
     /// summed over the strata.
-    pub variance: Covariance,
+    pub covariance: Covariance,
     /// The caller's stratum code of each stratum with rows used, ascending, or
     /// `None` without a stratum column.
     pub strata: Option<Vec<u32>>,
@@ -126,7 +128,7 @@ pub struct Survdiff {
     /// Expected events per stratum and group, `n_strata * groups`.
     pub expected_by_stratum: Vec<f64>,
     /// The chi-square statistic, or `None` when the variance matrix has rank
-    /// 0: one group, or no event.
+    /// 0, when no stratum has an event.
     pub statistic: Option<f64>,
     /// The degrees of freedom, the rank of the variance matrix.
     pub df: Option<usize>,
@@ -164,7 +166,7 @@ pub struct OneSample {
 /// What the data must be for survdiff, and the rows it uses.
 fn prepare<'a>(data: &SurvData<'a>, opts: &SurvdiffOptions) -> Result<SurvData<'a>> {
     let data = data.clone().with_timefix(opts.timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     if surv.start().is_some() {
         return Err(Error::not_applicable(
             "survdiff is defined for right-censored data: leave the start column out",
@@ -215,14 +217,17 @@ struct Block {
 /// column of the data. See the module documentation for the method and what
 /// comes back in [`Survdiff`].
 ///
-/// One group, or no event in any stratum, leaves the statistic, its degrees of
+/// A group that is constant within every stratum is refused: there is
+/// nothing to compare, which happens when the groups were also given as the
+/// strata. No event in any stratum leaves the statistic, its degrees of
 /// freedom and the p-value `None`, and the counts are still reported.
 ///
 /// The result is the same on any number of threads.
 ///
 /// # Errors
 ///
-/// An input error when `group` is not as long as the data, when the data have
+/// An input error when `group` is not as long as the data or constant within
+/// every stratum of the rows used, when the data have
 /// a start column or more than one event code, when a weight is neither 0 nor
 /// 1, when no row has weight 1, when `rho` is not finite, or when the tie rule
 /// fails.
@@ -237,7 +242,7 @@ pub fn test(data: &SurvData<'_>, group: &[u32], opts: &SurvdiffOptions) -> Resul
         return Err(Error::from(InputError::Empty { what: "group" }));
     }
     check_lengths(&[("time", data.n_rows()), ("group", group.len())])?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let time = surv.stop();
     let status = surv.status();
     let rho = opts.rho;
@@ -265,6 +270,15 @@ pub fn test(data: &SurvData<'_>, group: &[u32], opts: &SurvdiffOptions) -> Resul
             .then(a.cmp(&b))
     });
     let grp: Vec<u32> = rows.par_iter().map(|&r| dense(r)).collect();
+    let varies = (1..rows.len())
+        .any(|i| stratum_of(rows[i]) == stratum_of(rows[i - 1]) && grp[i] != grp[i - 1]);
+    if !varies {
+        return Err(Error::not_applicable(
+            "group: constant within every stratum, so the test compares nothing; the \
+             groups under test go in `group`, and the stratum column holds only the strata \
+             of a stratified test",
+        ));
+    }
 
     let mut n = vec![0_usize; k];
     for &g in &grp {
@@ -350,7 +364,7 @@ pub fn test(data: &SurvData<'_>, group: &[u32], opts: &SurvdiffOptions) -> Resul
         n,
         observed,
         expected,
-        variance: crate::covariance::from_values(k, &variance)?,
+        covariance: crate::covariance::from_values(k, &variance)?,
         strata,
         n_strata: if data.stratum().is_some() {
             n_strata
@@ -488,7 +502,7 @@ pub fn one_sample(
         ("time", data.n_rows()),
         ("expected_survival", expected_survival.len()),
     ])?;
-    let status = data.followup()?.status();
+    let status = data.followup().status();
     let rho = opts.rho;
     let mut observed = 0.0;
     let mut expected = 0.0;

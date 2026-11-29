@@ -46,10 +46,11 @@
 //!
 //! # Input
 //!
-//! The data are follow-up data with one event code and a stratum column with
-//! two levels, the groups. The stratum with the smaller code is group 0, the
-//! reference, and the other is group 1, as `arm == 0` and `arm == 1` in
-//! `rmst2`. The tie rule of [`TimeFix`] is applied first, as `survfit` does.
+//! The data are follow-up data with one event code, and the arm is an
+//! argument with one code per row and two levels, not the stratum column of
+//! the data, which these functions refuse. The arm with the smaller code is
+//! group 0, the reference, and the other is group 1, as `arm == 0` and
+//! `arm == 1` in `rmst2`. The tie rule of [`TimeFix`] is applied first, as `survfit` does.
 //! Rows of weight 0 are not used, and a group with no row of positive weight
 //! is an error. Case weights, delayed entry and the other things
 //! [`survfit`](crate::survfit) accepts are accepted here, which `rmst2` does
@@ -61,7 +62,7 @@
 //!   the curves, the smaller of 0 and every time, which is the same for times
 //!   that are not negative.
 //! - `rmst2` with `covariates` is [`rmst2_regression`], see below. It takes the
-//!   arm from the stratum column and the covariates as a matrix, and refuses
+//!   arm as an argument and the covariates as a matrix, and refuses
 //!   case weights and delayed entry, which `rmst2` does not take.
 //!
 //! # Covariates
@@ -119,7 +120,7 @@ use crate::covariance;
 use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
 use crate::surv::SurvData;
-use crate::survfit::{ConfType, GroupCurve, SurvfitOptions, estimate};
+use crate::survfit::{ConfType, GroupCurve, SurvfitOptions, by_strata};
 use crate::timefix::TimeFix;
 
 /// The horizon of the restricted means.
@@ -143,6 +144,8 @@ pub struct RmstOptions {
     pub timefix: TimeFix,
     /// The confidence level, `1 - alpha` of `rmst2`.
     pub level: Level,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl RmstOptions {
@@ -154,6 +157,7 @@ impl RmstOptions {
             tau,
             timefix: TimeFix::default(),
             level: Level::default(),
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -162,24 +166,25 @@ impl RmstOptions {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct GroupRmst {
-    /// The caller's stratum code of the group.
+    /// The caller's arm code of the group.
     pub group: u32,
     /// The number of rows used in the group.
     pub n: usize,
     /// The restricted mean survival time.
     pub rmst: f64,
-    /// Its standard error, which is also that of the time lost.
-    pub se: f64,
+    /// Its standard error, which is also that of the time lost, `None` where
+    /// it is undefined.
+    pub se: Option<f64>,
     /// The lower confidence limit of the restricted mean survival time.
-    pub rmst_lower: f64,
+    pub rmst_lower: Option<f64>,
     /// The upper confidence limit of the restricted mean survival time.
-    pub rmst_upper: f64,
+    pub rmst_upper: Option<f64>,
     /// The restricted mean time lost, `tau - rmst`.
     pub rmtl: f64,
     /// The lower confidence limit of the time lost.
-    pub rmtl_lower: f64,
+    pub rmtl_lower: Option<f64>,
     /// The upper confidence limit of the time lost.
-    pub rmtl_upper: f64,
+    pub rmtl_upper: Option<f64>,
     /// The last time of the group's curve.
     pub last_time: f64,
     /// Whether every row at the last time has the event, so that the curve is
@@ -215,7 +220,7 @@ pub struct Rmst2 {
     pub tau: f64,
     /// The largest horizon the data determine, see [`Tau::Largest`].
     pub tau_largest: f64,
-    /// The reference group, the stratum with the smaller code.
+    /// The reference group, the arm with the smaller code.
     pub group0: GroupRmst,
     /// The other group.
     pub group1: GroupRmst,
@@ -241,24 +246,22 @@ pub struct Rmst2 {
 ///
 /// # Errors
 ///
-/// An input error when `data` has more than one event code or no row of
-/// positive weight, a stratum column with other than two levels used, or a
-/// group with no row used, the tie rule fails (see
+/// An input error when `data` has a stratum column, `arm` has another length
+/// than `data` or other than two levels, `data` has more than one event code
+/// or no row of positive weight, or an arm has no row used, the tie rule fails (see
 /// [`SurvData::with_timefix`]), or the horizon is not finite, is before the
 /// origin of the curves or is above the largest the data determine.
-pub fn rmst2(data: &SurvData<'_>, opts: &RmstOptions) -> Result<Rmst2> {
-    if data.n_strata() != 2 {
-        return Err(Error::not_applicable(format!(
-            "rmst2 compares two groups, and the stratum column has {} levels",
-            data.n_strata()
-        )));
-    }
+pub fn rmst2(data: &SurvData<'_>, arm: &[u32], opts: &RmstOptions) -> Result<Rmst2> {
+    let data = &with_arm(data, arm)?;
     let (curve0, curve1, tau, tau_largest) = horizon(data, opts)?;
     let (curve0, curve1) = (&curve0, &curve1);
     let z = epistat_stats::dist::normal::quantile(opts.level.upper_probability());
     let group0 = group_rmst(curve0, tau, z)?;
     let group1 = group_rmst(curve1, tau, z)?;
-    let (v0, v1) = (group0.se * group0.se, group1.se * group1.se);
+    // An undefined standard error enters as NaN, which leaves every part of
+    // a contrast that depends on it undefined.
+    let square = |se: Option<f64>| se.map_or(f64::NAN, |se| se * se);
+    let (v0, v1) = (square(group0.se), square(group1.se));
 
     let difference = {
         let estimate = group1.rmst - group0.rmst;
@@ -295,10 +298,22 @@ pub fn rmst2(data: &SurvData<'_>, opts: &RmstOptions) -> Result<Rmst2> {
     })
 }
 
+/// The data with `arm` as its groups, checked to have two levels.
+fn with_arm<'a>(data: &SurvData<'a>, arm: &'a [u32]) -> Result<SurvData<'a>> {
+    let data = data.with_groups(Some(arm), "rmst2", "arm")?;
+    if data.n_strata() != 2 {
+        return Err(Error::not_applicable(format!(
+            "rmst2 compares two arms, and the arm has {} levels",
+            data.n_strata()
+        )));
+    }
+    Ok(data)
+}
+
 /// The two curves and the horizon: the one asked for, checked against the
 /// largest the data determine, and that largest.
 fn horizon(data: &SurvData<'_>, opts: &RmstOptions) -> Result<(GroupCurve, GroupCurve, f64, f64)> {
-    let fit = estimate(
+    let fit = by_strata(
         data,
         &SurvfitOptions {
             timefix: opts.timefix,
@@ -349,18 +364,18 @@ fn ends_in_event(curve: &GroupCurve) -> bool {
 
 fn group_rmst(curve: &GroupCurve, tau: f64, z: f64) -> Result<GroupRmst> {
     let r = curve.rmean(tau)?;
-    let half = z * r.se;
+    let half = r.se.map(|se| z * se);
     let rmtl = tau - r.mean;
     Ok(GroupRmst {
         group: curve.group,
         n: curve.n,
         rmst: r.mean,
         se: r.se,
-        rmst_lower: r.mean - half,
-        rmst_upper: r.mean + half,
+        rmst_lower: half.map(|half| r.mean - half),
+        rmst_upper: half.map(|half| r.mean + half),
         rmtl,
-        rmtl_lower: tau - (r.mean + half),
-        rmtl_upper: tau - (r.mean - half),
+        rmtl_lower: half.map(|half| tau - (r.mean + half)),
+        rmtl_upper: half.map(|half| tau - (r.mean - half)),
         last_time: curve.time[curve.time.len() - 1],
         ends_in_event: ends_in_event(curve),
     })
@@ -377,11 +392,12 @@ fn contrast(centre: f64, se: f64, z: f64, exponentiate: bool) -> RmstContrast {
     } else {
         Some(2.0 * epistat_stats::dist::normal::cdf(-statistic.abs()))
     };
+    let defined = |v: f64| Some(v).filter(|v| !v.is_nan());
     RmstContrast {
-        estimate: Some(map(centre)),
-        se: Some(se),
-        lower: Some(map(centre - z * se)),
-        upper: Some(map(centre + z * se)),
+        estimate: defined(map(centre)),
+        se: defined(se),
+        lower: defined(map(centre - z * se)),
+        upper: defined(map(centre + z * se)),
         p_value,
     }
 }
@@ -411,20 +427,20 @@ pub struct RmstRegression {
     /// The coefficients: the intercept, the arm and then the covariates.
     pub coefficients: Vec<f64>,
     /// Their standard errors.
-    pub se: Vec<f64>,
+    pub se: Vec<Option<f64>>,
     /// The covariance matrix, `p` by `p`.
     pub covariance: Covariance,
     /// `coefficient / se`.
-    pub z: Vec<f64>,
+    pub z: Vec<Option<f64>>,
     /// The two-sided normal p-value of each coefficient.
-    pub p_value: Vec<f64>,
+    pub p_value: Vec<Option<f64>>,
     /// `exp(coefficient)` for a ratio, `None` for a difference.
     pub ratio: Option<Vec<f64>>,
     /// The lower limit, on the scale of the ratio for a ratio and of the
     /// coefficient for a difference.
-    pub lower: Vec<f64>,
+    pub lower: Vec<Option<f64>>,
     /// The upper limit, on the same scale.
-    pub upper: Vec<f64>,
+    pub upper: Vec<Option<f64>>,
     /// The confidence level of the limits.
     pub level: Level,
     /// The number of rows used.
@@ -452,13 +468,14 @@ pub struct AdjustedRmst {
 /// As [`rmst2_regression`].
 pub fn rmst2_adjusted(
     data: &SurvData<'_>,
+    arm: &[u32],
     covariates: Option<MatRef<'_, f64>>,
     opts: &RmstOptions,
 ) -> Result<AdjustedRmst> {
     Ok(AdjustedRmst {
-        difference: rmst2_regression(data, covariates, RmstEffect::Difference, opts)?,
-        ratio: rmst2_regression(data, covariates, RmstEffect::Ratio, opts)?,
-        loss_ratio: rmst2_regression(data, covariates, RmstEffect::LossRatio, opts)?,
+        difference: rmst2_regression(data, arm, covariates, RmstEffect::Difference, opts)?,
+        ratio: rmst2_regression(data, arm, covariates, RmstEffect::Ratio, opts)?,
+        loss_ratio: rmst2_regression(data, arm, covariates, RmstEffect::LossRatio, opts)?,
     })
 }
 
@@ -466,8 +483,8 @@ pub fn rmst2_adjusted(
 /// inverse probability of censoring weighting, as `survRM2::rmst2` with
 /// `covariates`.
 ///
-/// The arm is the stratum column, which must have two levels, the one with the
-/// smaller code being 0. `covariates` has one row per row of the data and is
+/// `arm` holds one code per row and has two levels, the one with the smaller
+/// code being 0. `covariates` has one row per row of the data and is
 /// given without an intercept. The horizon, the tie rule and the confidence
 /// level are those of [`RmstOptions`]. The weighted fit uses `glm.control`'s
 /// defaults, 1e-8 and 25 iterations, as `rmst2` does. See the [module
@@ -480,22 +497,18 @@ pub fn rmst2_adjusted(
 /// not finite, the design is rank deficient, or the fit does not converge.
 pub fn rmst2_regression(
     data: &SurvData<'_>,
+    arm: &[u32],
     covariates: Option<MatRef<'_, f64>>,
     effect: RmstEffect,
     opts: &RmstOptions,
 ) -> Result<RmstRegression> {
-    if data.n_strata() != 2 {
-        return Err(Error::not_applicable(format!(
-            "the arm is the stratum column, which must have two levels, and it has {}",
-            data.n_strata()
-        )));
-    }
+    let data = &with_arm(data, arm)?;
     if data.weight().is_some() {
         return Err(Error::not_applicable(
             "the regression of the restricted mean takes no case weights",
         ));
     }
-    if data.followup()?.start().is_some() {
+    if data.followup().start().is_some() {
         return Err(Error::not_applicable(
             "the regression of the restricted mean takes no delayed entry",
         ));
@@ -515,10 +528,10 @@ pub fn rmst2_regression(
     }
     let (_, _, tau, tau_largest) = horizon(data, opts)?;
     let data = data.clone().with_timefix(opts.timefix)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let arm_of = data
         .stratum()
-        .ok_or_else(|| Error::missing("the arm is the stratum column"))?;
+        .ok_or_else(|| Error::missing("rmst2 needs an arm"))?;
     let p = 2 + q;
     let x = Mat::from_fn(n, p, |i, j| match j {
         0 => 1.0,
@@ -631,12 +644,22 @@ pub fn rmst2_regression(
     let a_weight: Vec<f64> = if log_link { mean.clone() } else { ones };
     let a = weighted_gram(x.as_ref(), &a_weight)?;
     let covariance = sandwich(a.as_ref(), gamma.as_ref(), &Attempt::SYMMETRIC)?;
-    let std_err: Vec<f64> = (0..p).map(|j| covariance[(j, j)].max(0.0).sqrt()).collect();
+    // A negative variance leaves the standard error and all that follows
+    // from it undefined, and so does a standard error of zero for the test.
+    let std_err: Vec<Option<f64>> = (0..p)
+        .map(|j| {
+            Some(covariance[(j, j)])
+                .filter(|v| *v >= 0.0)
+                .map(f64::sqrt)
+        })
+        .collect();
     let z_value = epistat_stats::dist::normal::quantile(opts.level.upper_probability());
-    let z: Vec<f64> = (0..p).map(|j| beta[j] / std_err[j]).collect();
-    let p_value: Vec<f64> = z
+    let z: Vec<Option<f64>> = (0..p)
+        .map(|j| std_err[j].map(|se| beta[j] / se).filter(|v| !v.is_nan()))
+        .collect();
+    let p_value: Vec<Option<f64>> = z
         .iter()
-        .map(|&v| 2.0 * epistat_stats::dist::normal::cdf(-v.abs()))
+        .map(|v| v.map(|v| 2.0 * epistat_stats::dist::normal::cdf(-v.abs())))
         .collect();
     let scale = |v: f64| if log_link { v.exp() } else { v };
     Ok(RmstRegression {
@@ -644,10 +667,10 @@ pub fn rmst2_regression(
         tau,
         tau_largest,
         lower: (0..p)
-            .map(|j| scale(beta[j] - z_value * std_err[j]))
+            .map(|j| std_err[j].map(|se| scale(beta[j] - z_value * se)))
             .collect(),
         upper: (0..p)
-            .map(|j| scale(beta[j] + z_value * std_err[j]))
+            .map(|j| std_err[j].map(|se| scale(beta[j] + z_value * se)))
             .collect(),
         ratio: log_link.then(|| beta.iter().map(|b| b.exp()).collect()),
         covariance: covariance::from_values(
@@ -666,3 +689,7 @@ pub fn rmst2_regression(
         n_rows: n,
     })
 }
+
+/// The restricted means of two arms under the name of the method, as the crate's entry points are
+/// named; [`rmst2`] is the same function.
+pub use self::rmst2 as estimate;

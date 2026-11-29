@@ -36,21 +36,33 @@ fn refuses_what_it_can_see_is_wrong() {
     let x2 = Mat::from_fn(30, 2, |i, j| x[(i, j)]);
     let other = prefix(stop2, status2, &x2, 2);
     assert!(anova(&[&f1, &other]).is_err());
-    // A fit that did not converge.
-    let mut unconverged = f2.clone();
-    unconverged.converged = false;
+    // A fit that did not converge, and one without a log likelihood; the
+    // unit tests of the module refuse a larger model with a lower one.
+    let data = SurvData::builder(&stop, &status).build().unwrap();
+    let two = Mat::from_fn(40, 2, |i, j| x[(i, j)]);
+    let options = CoxOptions {
+        max_iterations: 1,
+        tolerance: 1e-300,
+        ..CoxOptions::default()
+    };
+    let unconverged = fit(&data, two.as_ref(), &options).unwrap();
+    assert!(!unconverged.converged());
     assert!(anova(&[&f1, &unconverged]).is_err());
-    // A larger model with a lower log likelihood is not nested.
-    let mut lower = f2.clone();
-    lower.log_partial_likelihood = f1.log_partial_likelihood.map(|l| l - 1.0);
-    assert!(anova(&[&f1, &lower]).is_err());
-    // A fit without a log likelihood.
-    let mut none = f2.clone();
-    none.log_partial_likelihood = None;
+    let none = f2
+        .clone()
+        .with_estimate(
+            f2.coefficients().to_vec(),
+            f2.vcov(epistat_core::VarianceKind::ModelBased)
+                .unwrap()
+                .clone(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(none.log_likelihood(), None);
     assert!(anova(&[&f1, &none]).is_err());
     // A valid pair is accepted and tests twice the difference.
     let table = anova(&[&f1, &f2]).unwrap();
-    let want = 2.0 * (f2.log_partial_likelihood.unwrap() - f1.log_partial_likelihood.unwrap());
+    let want = 2.0 * (f2.log_likelihood().unwrap() - f1.log_likelihood().unwrap());
     assert!((table.rows[1].chisq.unwrap() - want).abs() <= 1e-12 * want.abs().max(1.0));
     assert_eq!(table.rows[1].df, Some(1));
 }

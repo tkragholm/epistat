@@ -174,19 +174,19 @@ fn fits_match_r() {
         // `n` times it.
         let score_bound = 8.0 * r.kappa_init * eps + n * eps;
         let rank = r.rank;
-        let score = test_deviation(name, model.tests.score, r.score, rank, score_bound);
+        let score = test_deviation(name, model.tests().score, r.score, rank, score_bound);
         let robust_score =
             if let (Some(expected), Some(kappa)) = (r.robust_score_at_init, r.kappa_meat) {
                 let bound = 8.0 * kappa * eps + n * eps;
                 test_deviation(
                     name,
-                    model.tests.robust_score,
+                    model.tests().robust_score,
                     expected,
                     rank,
                     bound.max(score_bound),
                 )
             } else {
-                assert!(model.tests.robust_score.is_none(), "{name}");
+                assert!(model.tests().robust_score.is_none(), "{name}");
                 0.0
             };
         let mut worst = vec![("score", score), ("robust score", robust_score)];
@@ -195,10 +195,10 @@ fn fits_match_r() {
             // R reports a finite coefficient with a warning; the fit reports
             // none, names the same columns and keeps only the score tests.
             let columns: Vec<usize> = r.monotone_columns.iter().map(|c| c - 1).collect();
-            assert_eq!(model.monotone_columns, columns, "{name}");
-            assert!(model.coefficients.iter().all(Option::is_none), "{name}");
-            assert!(model.tests.wald.is_none(), "{name}");
-            assert!(model.tests.likelihood_ratio.is_none(), "{name}");
+            assert_eq!(model.monotone_columns(), columns, "{name}");
+            assert!(model.coefficients().iter().all(Option::is_none), "{name}");
+            assert!(model.tests().wald.is_none(), "{name}");
+            assert!(model.tests().likelihood_ratio.is_none(), "{name}");
         } else {
             // Two implementations of one Newton iteration that take the same
             // steps differ by the error of each solve, about the condition
@@ -209,32 +209,32 @@ fn fits_match_r() {
             // stopped at the iteration limit has not, so its bound is 8
             // times the sum of the condition numbers at the points where a
             // solve was made, which R's script records.
-            let bound = if model.converged || r.iter_max == 0 {
+            let bound = if model.converged() || r.iter_max == 0 {
                 8.0 * r.kappa_fit.max(r.kappa_init) * eps
             } else {
                 8.0 * r.kappa_path.iter().sum::<f64>() * eps
             };
-            assert_eq!(model.rank, r.rank, "{name}");
+            assert_eq!(model.rank(), r.rank, "{name}");
             if r.iter_max >= 2 {
-                assert_eq!(model.converged, !r.ran_out, "{name}");
+                assert_eq!(model.converged(), !r.ran_out, "{name}");
             } else if r.iter_max == 0 {
-                assert!(!model.converged, "{name}");
+                assert!(!model.converged(), "{name}");
             }
             // coxph.fit, which has no entry times, counts one trial point more
             // than the limit when it runs out of iterations.
-            let expected_iterations = if !r.use_start && r.iter_max > 0 && !model.converged {
+            let expected_iterations = if !r.use_start && r.iter_max > 0 && !model.converged() {
                 r.iterations - 1
             } else {
                 r.iterations
             };
-            assert_eq!(model.iterations, expected_iterations, "{name}");
+            assert_eq!(model.iterations(), expected_iterations, "{name}");
             // The error of a Newton solve is the condition number times the
             // machine epsilon times the size of the step, and the first steps
             // are as long as the distance from the starting values to the
             // estimate. So the tolerance of a coefficient is relative to the
             // largest of its value, its starting value and 1.
             let coefficient = {
-                let got = none_as_nan(&model.coefficients);
+                let got = none_as_nan(model.coefficients());
                 let mut worst = 0.0f64;
                 for (a, (g, e)) in got.iter().zip(&r.coefficients).enumerate() {
                     assert_eq!(g.is_nan(), e.is_nan(), "{name}");
@@ -246,16 +246,23 @@ fn fits_match_r() {
                 worst
             };
             let se = worst_deviation(
-                &none_as_nan(&model.se),
+                &none_as_nan(model.se(epistat_core::VarianceKind::ModelBased).unwrap()),
                 &r.se,
                 bound,
                 1.0,
                 NanRule::Coincide,
             );
-            let covariance = covariance_deviation(model.covariance.as_slice(), &r.vcov, p * bound);
+            let covariance = covariance_deviation(
+                model
+                    .vcov(epistat_core::VarianceKind::ModelBased)
+                    .unwrap()
+                    .as_slice(),
+                &r.vcov,
+                p * bound,
+            );
             let robust = if r.use_cluster {
                 worst_deviation(
-                    &none_as_nan(model.robust_se.as_ref().unwrap()),
+                    &none_as_nan(model.se(epistat_core::VarianceKind::Robust).ok().unwrap()),
                     &r.robust_se,
                     bound,
                     1.0,
@@ -265,7 +272,7 @@ fn fits_match_r() {
                 0.0
             };
             let loglik = worst_deviation(
-                &[model.log_partial_likelihood.unwrap()],
+                &[model.log_likelihood().unwrap()],
                 &[r.loglik],
                 bound,
                 1.0,
@@ -273,7 +280,7 @@ fn fits_match_r() {
             );
             let null = if r.init.is_empty() {
                 worst_deviation(
-                    &[model.null_log_partial_likelihood.unwrap()],
+                    &[model.null_log_likelihood().unwrap()],
                     &[r.loglik_init],
                     bound,
                     1.0,
@@ -288,7 +295,7 @@ fn fits_match_r() {
             // rounding error of a sum over `n` rows.
             let lr_tolerance = 2.0 * bound * r.loglik.abs().max(1.0)
                 + 2.0 * n * eps * r.loglik_init.abs().max(1.0);
-            let lr = model.tests.likelihood_ratio.expect("likelihood ratio");
+            let lr = model.tests().likelihood_ratio.expect("likelihood ratio");
             assert_eq!(lr.df, r.rank, "{name}");
             let lr_expected = -2.0 * (r.loglik_init - r.loglik);
             let lr_value = (lr.statistic - lr_expected).abs() / lr_tolerance;
@@ -298,7 +305,7 @@ fn fits_match_r() {
             let wald_expected = r.wald_model.unwrap();
             let wald = test_deviation(
                 name,
-                model.tests.wald,
+                model.tests().wald,
                 wald_expected,
                 r.rank,
                 2.0 * p * bound,
@@ -318,13 +325,13 @@ fn fits_match_r() {
                 let bound_robust = kappa * (4.0 * p * bound + 2.0 * n * eps) + 8.0 * kappa * eps;
                 test_deviation(
                     name,
-                    model.tests.robust_wald,
+                    model.tests().robust_wald,
                     r.wald.unwrap(),
                     r.rank,
                     bound_robust,
                 )
             } else {
-                assert!(model.tests.robust_wald.is_none(), "{name}");
+                assert!(model.tests().robust_wald.is_none(), "{name}");
                 0.0
             };
             worst.extend([

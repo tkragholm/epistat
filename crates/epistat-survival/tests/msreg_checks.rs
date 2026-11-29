@@ -103,8 +103,16 @@ fn the_model_without_covariates_is_the_aalen_johansen_estimate() {
     let x = Mat::<f64>::zeros(d.stop.len(), 0);
     let model = fit(&data, x.as_ref(), &MsOptions::default()).unwrap();
     assert!(model.terms.is_empty() && model.coefficients().is_empty());
-    assert_eq!(model.fit.coefficients.len() + model.fit.covariance.dim(), 0);
-    assert_eq!(model.fit.rank, 0);
+    assert_eq!(
+        model.fit.coefficients().len()
+            + model
+                .fit
+                .vcov(epistat_core::VarianceKind::ModelBased)
+                .unwrap()
+                .dim(),
+        0
+    );
+    assert_eq!(model.fit.rank(), 0);
     let h = model
         .msfit(
             &[],
@@ -208,10 +216,10 @@ fn rows_of_weight_zero_change_nothing() {
     let x_reduced = Mat::from_fn(keep.len(), 2, |i, j| d.x[(keep[i], j)]);
     let a = fit(&data, d.x.as_ref(), &MsOptions::default()).unwrap();
     let b = fit(&reduced, x_reduced.as_ref(), &MsOptions::default()).unwrap();
-    assert_eq!(a.fit.n_rows, n);
-    assert_eq!(b.fit.n_rows, keep.len());
+    assert_eq!(a.fit.n_rows(), n);
+    assert_eq!(b.fit.n_rows(), keep.len());
     assert_eq!(a.n_stacked, b.n_stacked);
-    for (u, v) in a.fit.coefficients.iter().zip(&b.fit.coefficients) {
+    for (u, v) in a.fit.coefficients().iter().zip(b.fit.coefficients()) {
         assert_eq!(u.unwrap().to_bits(), v.unwrap().to_bits());
     }
 }
@@ -403,7 +411,13 @@ fn bad_input_is_refused_with_the_reason() {
         },
     )
     .unwrap();
-    assert!(model_only.fit.robust_covariance.is_none());
+    assert!(
+        model_only
+            .fit
+            .vcov(epistat_core::VarianceKind::Robust)
+            .ok()
+            .is_none()
+    );
     let msg = err(model_only.msfit(&[1.0, 0.0], &robust));
     assert!(msg.contains("robust"), "{msg}");
     let h = model.msfit(&[1.0, 0.0], &MsFitOptions::default()).unwrap();

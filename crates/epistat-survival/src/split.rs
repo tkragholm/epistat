@@ -76,6 +76,8 @@ pub struct SplitOptions {
     pub zero: f64,
     /// The tie rule applied to the times and the cut points together.
     pub timefix: TimeFix,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for SplitOptions {
@@ -84,6 +86,7 @@ impl Default for SplitOptions {
         Self {
             zero: 0.0,
             timefix: TimeFix::default(),
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -158,7 +161,7 @@ impl Split {
 /// (see [`crate::timefix::fix_times`]), when `zero` is not finite, or when the
 /// data has no start column and a stop is not above `zero`.
 pub fn split(data: &SurvData<'_>, cuts: &[f64], options: &SplitOptions) -> Result<Split> {
-    let data = data.followup()?;
+    let data = data.followup();
     refuse_non_finite(cuts, "cuts")?;
     if !options.zero.is_finite() {
         return Err(Error::options("zero must be finite"));
@@ -273,3 +276,7 @@ fn pooled_fix(data: &Surv<'_>, cuts: &[f64], policy: TimeFix) -> Result<Option<F
     let start = fixed.start.map(|s| s[m..].to_vec()).unwrap_or_default();
     Ok(Some((cut, start, stop)))
 }
+
+/// The split rows under the name of the method, as the crate's entry points are
+/// named; [`split`] is the same function.
+pub use self::split as expand;

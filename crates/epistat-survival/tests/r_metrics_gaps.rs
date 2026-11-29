@@ -146,7 +146,13 @@ fn condition(x: &Mat<f64>, data: &SurvData<'_>) -> f64 {
         },
     )
     .unwrap();
-    let v = Mat::from_fn(p, p, |i, j| model.covariance.get(i, j).unwrap());
+    let v = Mat::from_fn(p, p, |i, j| {
+        model
+            .vcov(epistat_core::VarianceKind::ModelBased)
+            .unwrap()
+            .get(i, j)
+            .unwrap()
+    });
     let inv = inverse(v.as_ref(), &Attempt::SYMMETRIC).unwrap().x;
     let norm = |m: &Mat<f64>| {
         (0..p)
@@ -204,6 +210,7 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             let opts = ScoreOptions {
                 keep_influence: true,
                 conservative: run.conservative,
+                cause: Some(1),
                 ..ScoreOptions::default()
             };
             let censoring = if run.cens == "cox" {
@@ -220,8 +227,22 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             let ka = if run.cens == "cox" { 1.0 + kappa } else { 1.0 };
             let b_b = 4.0 * (nf + m + 3.0) * eps * w * ka;
             let b_a = 8.0 * (nf + m + 3.0) * eps * ka;
-            let sa = brier(&data, ma.as_ref(), &d.times, &censoring, &opts).unwrap();
-            let sb = brier(&data, mb.as_ref(), &d.times, &censoring, &opts).unwrap();
+            let sa = brier(
+                &data,
+                epistat_survival::metrics::score::Predictions::risk(ma.as_ref()),
+                &d.times,
+                &censoring,
+                &opts,
+            )
+            .unwrap();
+            let sb = brier(
+                &data,
+                epistat_survival::metrics::score::Predictions::risk(mb.as_ref()),
+                &d.times,
+                &censoring,
+                &opts,
+            )
+            .unwrap();
             let s0 = null_brier(&data, &d.times, &censoring, &opts).unwrap();
             let aa = auc(&data, ma.as_ref(), &d.times, &censoring, &opts).unwrap();
             let ab = auc(&data, mb.as_ref(), &d.times, &censoring, &opts).unwrap();

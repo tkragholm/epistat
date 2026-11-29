@@ -47,12 +47,12 @@
 )]
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
 use epistat_survival::cox::Collapse;
 use epistat_survival::survreg::{
     DfbetaOptions, Distribution, SurvregOptions, SurvregPredictOptions, SurvregPredictType,
     SurvregResidualKind, TermsReference, fit,
 };
+use epistat_survival::{AnyOutcome, SurvData};
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -248,7 +248,7 @@ fn columns(dataset: &str, d: &Dataset) -> Columns {
 
 /// The data of the fit, with the clusters of `c` when the fit is clustered or
 /// `clustered` asks for them.
-fn build<'a>(dataset: &str, c: &'a Columns, r: &RFit, clustered: bool) -> SurvData<'a> {
+fn build<'a>(dataset: &str, c: &'a Columns, r: &RFit, clustered: bool) -> SurvData<'a, AnyOutcome> {
     if dataset == "lung" || dataset == "right" {
         let mut b = SurvData::builder(&c.time, &c.status);
         if r.use_strata {
@@ -263,7 +263,7 @@ fn build<'a>(dataset: &str, c: &'a Columns, r: &RFit, clustered: bool) -> SurvDa
         if r.use_offset {
             b = b.offset(&c.offset);
         }
-        b.build().unwrap()
+        b.build().unwrap().erase()
     } else {
         let mut b = SurvData::interval_builder(&c.lower, &c.upper);
         if r.use_strata {
@@ -278,7 +278,7 @@ fn build<'a>(dataset: &str, c: &'a Columns, r: &RFit, clustered: bool) -> SurvDa
         if r.use_offset {
             b = b.offset(&c.offset);
         }
-        b.build().unwrap()
+        b.build().unwrap().erase()
     }
 }
 
@@ -412,17 +412,23 @@ fn extra_options_match_r() {
         };
         note(
             "variance",
-            variance_units(f.variance.as_slice(), &dense(&r.variance), q as f64),
+            variance_units(f.covariance.as_slice(), &dense(&r.variance), q as f64),
         );
         let ll_bound = 4.0 * n * f64::EPSILON;
         note(
             "loglik",
-            worst_deviation(&[f.loglik], &[r.loglik], ll_bound, 1.0, NanRule::Coincide),
+            worst_deviation(
+                &[f.log_likelihood],
+                &[r.loglik],
+                ll_bound,
+                1.0,
+                NanRule::Coincide,
+            ),
         );
         note(
             "null loglik",
             worst_deviation(
-                &[f.loglik_null],
+                &[f.null_log_likelihood],
                 &[r.loglik_null],
                 ll_bound,
                 1.0,
@@ -442,13 +448,13 @@ fn extra_options_match_r() {
 
         // Robust variance.
         assert_eq!(
-            f.robust_variance.is_some(),
+            f.robust_covariance.is_some(),
             r.robust != "none",
             "{}",
             r.name
         );
         if let (Some(got), Some(native), Some(corrected)) = (
-            &f.robust_variance,
+            &f.robust_covariance,
             r.robust_variance.as_ref().map(dense),
             r.robust_variance_corrected.as_ref().map(dense),
         ) {
@@ -495,6 +501,7 @@ fn extra_options_match_r() {
                         strata: r.use_strata.then(|| strata.clone()),
                         offset: (r.use_offset && with_offset).then(|| offset.clone()),
                         robust: r.robust != "none",
+                        ..Default::default()
                     },
                 )
                 .unwrap()

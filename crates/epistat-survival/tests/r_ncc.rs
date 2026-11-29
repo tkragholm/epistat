@@ -126,28 +126,34 @@ fn weights_fit_and_absolute_risk_match_r() {
             .unwrap();
         let opts = CoxOptions::default();
         let model = fit_weighted(&data, x.as_ref(), &w, &opts).unwrap();
-        assert_eq!(model.iterations, s.iter, "{}", s.name);
+        assert_eq!(model.iterations(), s.iter, "{}", s.name);
         let bound = 8.0 * s.kappa * eps + 4.0 * (rows.len() as f64).sqrt() * eps;
         let mut coefficient = 0.0f64;
-        for (g, e) in model.coefficients.iter().zip(&s.coefficients) {
+        for (g, e) in model.coefficients().iter().zip(&s.coefficients) {
             coefficient = coefficient.max((g.unwrap() - e).abs() / (bound * e.abs().max(1.0)));
         }
         let cov_bound = 3.0 * 2.0 * bound;
         let model_cov = matrix_deviation(
             &s.name,
-            model.covariance.as_slice(),
+            model
+                .vcov(epistat_core::VarianceKind::ModelBased)
+                .unwrap()
+                .as_slice(),
             &s.var_model,
             cov_bound,
         );
         let robust = matrix_deviation(
             &s.name,
-            model.robust_covariance.as_ref().unwrap().as_slice(),
+            model
+                .vcov(epistat_core::VarianceKind::Robust)
+                .ok()
+                .unwrap()
+                .as_slice(),
             &s.var_robust,
             cov_bound,
         );
-        let loglik =
-            (model.log_partial_likelihood.unwrap() - s.loglik).abs() / (bound * s.loglik.abs());
-        let null = (model.null_log_partial_likelihood.unwrap() - s.loglik_null).abs()
+        let loglik = (model.log_likelihood().unwrap() - s.loglik).abs() / (bound * s.loglik.abs());
+        let null = (model.null_log_likelihood().unwrap() - s.loglik_null).abs()
             / (bound * s.loglik_null.abs());
 
         // The baseline hazard and the absolute risk.
@@ -166,7 +172,7 @@ fn weights_fit_and_absolute_risk_match_r() {
             hazard = hazard.max((g - e).abs() / (bound * 4.0 * base.times.len() as f64 * e.abs()));
         }
         let profiles = Mat::from_fn(s.profiles.len(), 2, |i, j| s.profiles[i][j]);
-        let risk = absolute_risk(&base, &model.coefficients, profiles.as_ref(), &s.times).unwrap();
+        let risk = absolute_risk(&base, model.coefficients(), profiles.as_ref(), &s.times).unwrap();
         let mut absolute = 0.0f64;
         for (g_row, e_row) in risk.iter().zip(&s.risk) {
             for (g, e) in g_row.iter().zip(e_row) {

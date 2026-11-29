@@ -53,6 +53,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
                 grid,
                 level: Level::confidence(0.9).unwrap(),
                 transform: NetTransform::LogLog,
+                ..Default::default()
             };
             let mut v = Vec::new();
             for s in net_survival(&data, &expected, &opts).unwrap() {
@@ -84,7 +85,13 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         } else {
             vec![&c.x1, &c.x2]
         };
-        let f = excess_hazard(&plain, &x, &expected, &opts).unwrap();
+        let f = excess_hazard(
+            &plain,
+            epistat_survival::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i]).as_ref(),
+            &expected,
+            &opts,
+        )
+        .unwrap();
         let mut v: Vec<f64> = f
             .coefficients
             .iter()

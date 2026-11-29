@@ -87,6 +87,8 @@ pub struct NetOptions {
     pub level: Level,
     /// The scale of the limits.
     pub transform: NetTransform,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for NetOptions {
@@ -96,6 +98,7 @@ impl Default for NetOptions {
             grid: Grid::EventTimes,
             level: Level::default(),
             transform: NetTransform::LogLog,
+            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -190,7 +193,7 @@ fn check(data: &SurvData<'_>, expected: &ExpectedHazard, opts: &NetOptions) -> R
     {
         return Err(Error::options("the grid width must be finite and positive"));
     }
-    if data.followup()?.n_codes() != 1 {
+    if data.followup().n_codes() != 1 {
         return Err(Error::not_applicable(
             "net survival needs a binary status: use SurvData::cause for competing events",
         ));
@@ -242,7 +245,7 @@ pub fn net_survival(
     opts: &NetOptions,
 ) -> Result<Vec<NetSurvival>> {
     check(data, expected, opts)?;
-    let surv = data.followup()?;
+    let surv = data.followup();
     let (stop, status) = (surv.stop(), surv.status());
     let start = surv.start();
     let n_strata = data.n_strata().max(1);

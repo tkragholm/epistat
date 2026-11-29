@@ -73,12 +73,13 @@ fn score_metrics_and_calibration() {
                 keep_influence: true,
                 controls,
                 horizon,
+                cause: Some(1),
                 ..ScoreOptions::default()
             };
             assert_same_on_pools(&POOLS, || {
                 let b = score_brier(
                     &data,
-                    s.risk.as_ref(),
+                    epistat_survival::metrics::score::Predictions::risk(s.risk.as_ref()),
                     &times,
                     &ScoreCensoring::KaplanMeier,
                     &opts,
@@ -116,7 +117,10 @@ fn score_metrics_and_calibration() {
             &data,
             &column,
             2.0,
-            &CalibrationOptions::new(Groups::Quantiles(10)),
+            &CalibrationOptions {
+                cause: Some(1),
+                ..CalibrationOptions::new(Groups::Quantiles(10))
+            },
         )
         .unwrap();
         let mut out = c.breaks.clone();
@@ -167,11 +171,11 @@ fn rttright_and_brier() {
             .unwrap();
             let mut out = Vec::new();
             out.extend(
-                (0..w.weights.nrows())
-                    .flat_map(|i| (0..w.weights.ncols()).map(move |j| (i, j)))
-                    .map(|(i, j)| w.weights[(i, j)]),
+                (0..w.weights.n_rows())
+                    .flat_map(|i| (0..w.weights.n_columns()).map(move |j| (i, j)))
+                    .map(|(i, j)| w.weights.get(i, j).unwrap()),
             );
-            out.extend((0..end.weights.nrows()).map(|i| end.weights[(i, 0)]));
+            out.extend((0..end.weights.n_rows()).map(|i| end.weights.get(i, 0).unwrap()));
             out.extend(&b.brier);
             out.extend(&b.null_brier);
             out.extend(b.rsquared.iter().map(|&v| absent(v)));

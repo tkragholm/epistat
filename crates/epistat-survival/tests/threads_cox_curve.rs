@@ -67,12 +67,7 @@ fn product_limit_start_time_and_paths() {
         };
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &opts).unwrap();
-            let fitted = FittedModel {
-                data: &data,
-                x: x.as_ref(),
-                fit: &model,
-                options: &opts,
-            };
+            let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
             let mut new = NewData::new(new_x.as_ref());
             new.stratum = Some(&new_stratum);
             let paths = PathData {
