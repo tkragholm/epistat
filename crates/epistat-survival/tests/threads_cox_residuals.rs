@@ -44,7 +44,7 @@ fn residuals_and_zph() {
     });
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .cluster(&cluster)
         .build()
@@ -53,7 +53,7 @@ fn residuals_and_zph() {
     // The same data with other groups as its clusters, to collapse within them.
     let grouped = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .cluster(&codes)
         .build()

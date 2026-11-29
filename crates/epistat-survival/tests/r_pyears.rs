@@ -57,7 +57,7 @@ fn pyears_matches_survival() {
             builder = builder.start(start);
         }
         if let Some(weight) = &case.weight {
-            builder = builder.weight(weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(weight).unwrap());
         }
         let data = builder.build().unwrap();
         let dims: Vec<Dimension<'_>> = case

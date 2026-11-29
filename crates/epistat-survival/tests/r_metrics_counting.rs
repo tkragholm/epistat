@@ -140,7 +140,7 @@ fn rttright_with_a_start_against_survival() {
         let mut builder = SurvData::builder(&s.stop, &status)
             .start(&s.start)
             .id(&s.id)
-            .weight(&s.w)
+            .case_weights(epistat_survival::CaseWeights::new(&s.w).unwrap())
             .n_codes(if case.competing { 2 } else { 1 });
         if case.strata {
             builder = builder.stratum(&grp0);

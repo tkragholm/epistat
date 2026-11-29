@@ -176,7 +176,7 @@ fn the_semiparametric_fit_matches_semisccs() {
         ..PieceSpec::default()
     })
     .unwrap();
-    assert_eq!(pieces.event_times.len(), s.n_event_times);
+    assert_eq!(pieces.event_times().len(), s.n_event_times);
     let x = pieces.design();
     assert_eq!(x.ncols(), s.coef.len());
     let opts = SccsOptions {

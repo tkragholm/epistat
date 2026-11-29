@@ -164,7 +164,7 @@ fn occupation_and_restricted_time_match_r() {
         let data = if case.weights == "none" {
             builder
         } else {
-            builder.weight(&case.weight)
+            builder.case_weights(epistat_survival::CaseWeights::new(&case.weight).unwrap())
         }
         .build()
         .unwrap();

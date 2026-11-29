@@ -96,7 +96,7 @@ fn fits_match_r() {
             builder = builder.start(&d.start);
         }
         if r.use_weights {
-            builder = builder.weight(&d.weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
         }
         if let Some(s) = &stratum {
             builder = builder.stratum(s);

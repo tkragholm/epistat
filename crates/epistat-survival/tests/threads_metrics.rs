@@ -62,7 +62,7 @@ fn score_metrics_and_calibration() {
     let s = sample(4001, n_times, 17);
     let data = SurvData::builder(&s.time, &s.status)
         .n_codes(2)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .build()
         .unwrap();
     let times: Vec<f64> = (1..=n_times).map(|j| 0.4 * j as f64).collect();
@@ -146,12 +146,12 @@ fn rttright_and_brier() {
     let times: Vec<f64> = (1..=n_times).map(|j| 0.4 * j as f64).collect();
     let competing = SurvData::builder(&s.time, &s.status)
         .n_codes(2)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .stratum(&s.stratum)
         .build()
         .unwrap();
     let binary = SurvData::builder(&s.time, &single)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .build()
         .unwrap();
     for ties in [true, false] {

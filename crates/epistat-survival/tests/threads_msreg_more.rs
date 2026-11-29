@@ -100,7 +100,7 @@ fn msreg_more_does_not_depend_on_the_number_of_threads() {
         .id(&id)
         .istate(&istate)
         .n_codes(3)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let rows = [vec![1.0, 1.0], vec![0.0, 0.5], vec![1.0, 0.0]];

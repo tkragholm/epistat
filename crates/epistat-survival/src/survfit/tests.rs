@@ -147,7 +147,7 @@ fn input_that_survfit_cannot_use_is_refused() {
     assert!(by_strata(&competing, &SurvfitOptions::default()).is_err());
     let zero = [0.0; 7];
     let nothing = SurvData::builder(&stop, &status)
-        .weight(&zero)
+        .prior_weight(&zero)
         .build()
         .unwrap();
     assert!(by_strata(&nothing, &SurvfitOptions::default()).is_err());
@@ -165,7 +165,7 @@ fn rows_of_weight_zero_change_nothing() {
     let (stop, status, _) = data_two_groups();
     let weight = [1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0];
     let all = SurvData::builder(&stop, &status)
-        .weight(&weight)
+        .prior_weight(&weight)
         .build()
         .unwrap();
     let used = SurvData::builder(&stop[..5], &status[..5]).build().unwrap();

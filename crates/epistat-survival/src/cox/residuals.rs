@@ -637,10 +637,6 @@ pub(crate) fn residuals_trusted(
         .weight()
         .map_or_else(|| Cow::Owned(vec![1.0; rows]), Cow::Borrowed);
 
-    if schoenfeld {
-        return schoenfeld_residuals(data, fit, &prep, kind, weighted);
-    }
-
     // One value per row of the data for each column, zero for rows not used.
     let mut status_sum: Option<Vec<f64>> = None;
     let columns: Vec<Option<Vec<f64>>> = match kind {
@@ -689,7 +685,9 @@ pub(crate) fn residuals_trusted(
                 )
             }
         }
-        CoxResidualKind::Schoenfeld | CoxResidualKind::ScaledSchoenfeld => unreachable!(),
+        CoxResidualKind::Schoenfeld | CoxResidualKind::ScaledSchoenfeld => {
+            return schoenfeld_residuals(data, fit, &prep, kind, weighted);
+        }
     };
 
     let used: Vec<u32> = (0..rows as u32)
@@ -738,11 +736,9 @@ pub(crate) fn residuals_trusted(
         return Ok(result);
     };
     // Sum within the groups, in the order of the rows.
-    let group_of = |row: u32| -> usize {
-        labels
-            .binary_search(&per_row[row as usize])
-            .unwrap_or_else(|_| unreachable!("every used row's code is among the labels"))
-    };
+    // The labels are the codes of the used rows, so each used row's code is
+    // found at its own position.
+    let group_of = |row: u32| -> usize { labels.partition_point(|&l| l < per_row[row as usize]) };
     let sum_by_group = |values: &[f64]| -> Vec<f64> {
         let mut totals = vec![0.0f64; labels.len()];
         for &i in &used {

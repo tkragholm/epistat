@@ -42,7 +42,7 @@ fn rows_of_weight_zero_are_dropped() {
     }
     let small = SurvData::builder(&STOP, &STATUS).build().unwrap();
     let big = SurvData::builder(&stop, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let (xs, xb) = (x_matrix(&X), x_matrix(&values));

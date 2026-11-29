@@ -70,9 +70,9 @@ fn sccs_does_not_depend_on_the_number_of_threads() {
         };
         let f = fit(&pieces.data(&length), x.as_ref(), &opts).unwrap();
         let mut out = vec![];
-        out.extend(&pieces.start);
-        out.extend(&pieces.end);
-        out.extend(&pieces.events);
+        out.extend(pieces.start());
+        out.extend(pieces.end());
+        out.extend(pieces.events());
         out.extend(f.coefficients.iter().map(|c| c.unwrap()));
         out.extend(f.covariance.as_slice().iter().map(|c| c.unwrap()));
         out.extend(

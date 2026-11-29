@@ -1573,16 +1573,13 @@ fn column_scale(input: &Input<'_>, kept: &[u32], total_weight: f64, a: usize) ->
     if kept.iter().all(|&i| x(i) - first == 0.0) {
         return (0.0, 0.0);
     }
-    let mean: f64 = kept
-        .iter()
-        .map(|&i| input.weight(i as usize) * x(i))
-        .sum::<f64>()
-        / total_weight;
-    let deviation: f64 = kept
-        .iter()
-        .map(|&i| input.weight(i as usize) * (x(i) - mean).abs())
-        .sum::<f64>()
-        / total_weight;
+    let mean =
+        epistat_stats::sum::compensated(kept.iter().map(|&i| input.weight(i as usize) * x(i)))
+            / total_weight;
+    let deviation = epistat_stats::sum::compensated(
+        kept.iter()
+            .map(|&i| input.weight(i as usize) * (x(i) - mean).abs()),
+    ) / total_weight;
     (
         mean,
         if deviation > 0.0 {
@@ -1604,7 +1601,8 @@ fn column_scale(input: &Input<'_>, kept: &[u32], total_weight: f64, a: usize) ->
 fn prepare(input: &Input<'_>, kept: &[u32]) -> Prepared {
     let p = input.x.ncols();
     // Centre and scale as coxph does.
-    let total_weight: f64 = kept.iter().map(|&i| input.weight(i as usize)).sum();
+    let total_weight =
+        epistat_stats::sum::compensated(kept.iter().map(|&i| input.weight(i as usize)));
     let scales: Vec<(f64, f64)> = (0..p)
         .into_par_iter()
         .map(|a| column_scale(input, kept, total_weight, a))
@@ -1614,9 +1612,10 @@ fn prepare(input: &Input<'_>, kept: &[u32]) -> Prepared {
 
     // The partial likelihood does not change when a constant is added to every
     // offset. The mean is taken out, as `coxph` does, to keep `exp` in range.
-    let shift = input
-        .offset
-        .map(|offset| kept.iter().map(|&i| offset[i as usize]).sum::<f64>() / kept.len() as f64);
+    let shift = input.offset.map(|offset| {
+        epistat_stats::sum::compensated(kept.iter().map(|&i| offset[i as usize]))
+            / kept.len() as f64
+    });
     let order: Vec<u32> = {
         let mut keyed: Vec<(u32, u64, u32)> = kept
             .par_iter()

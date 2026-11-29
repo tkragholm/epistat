@@ -283,7 +283,7 @@ fn rmst_regression_refuses_what_rmst2_does_not_take() {
     let weight = [1.0; 8];
     let start = [0.0; 8];
     let data = SurvData::builder(&time, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     assert!(rmst2_regression(&data, &arm, None, RmstEffect::Difference, &opts).is_err());

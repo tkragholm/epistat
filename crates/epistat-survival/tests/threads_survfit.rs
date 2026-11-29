@@ -112,7 +112,8 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
             if robust == Some(true) && start.is_some() && !cluster && !id {
                 continue;
             }
-            let mut builder = SurvData::builder(&s.stop, &s.status).weight(&s.weight);
+            let mut builder = SurvData::builder(&s.stop, &s.status)
+                .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
             if let Some(start) = start {
                 builder = builder.start(start);
             }

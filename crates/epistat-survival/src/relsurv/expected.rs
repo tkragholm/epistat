@@ -59,7 +59,10 @@ impl ExpectedHazard {
     ///
     /// An input error as for [`RateTable::expected`], and when a used row
     /// has follow-up off the table, which has no expected hazard and is not
-    /// assumed to be zero.
+    /// assumed to be zero. [`RateTable::expected`] instead counts such
+    /// follow-up in its `offtable` and goes on, since an expected count can
+    /// say how much of it is missing and a hazard cannot. A table with
+    /// [`RateTable::extend_ends`] gives every follow-up a rate.
     pub fn from_table(
         table: &RateTable,
         data: &SurvData<'_>,
@@ -71,7 +74,7 @@ impl ExpectedHazard {
         let from_origin = {
             let mut b = SurvData::builder(surv.stop(), surv.status());
             if let Some(w) = data.weight() {
-                b = b.weight(w);
+                b = b.prior_weight(w);
             }
             b.build()?
         };
@@ -199,13 +202,14 @@ impl ExpectedHazard {
 
     /// The reference hazard of row `i` at time `t`, that of the piece that
     /// ends at or after `t`, so that at a cut of the table it is the hazard
-    /// before the cut. Beyond the follow-up of the row it is that of the row's
-    /// walk through the table from there, as in [`ExpectedHazard::cumulative`].
-    /// `None` for `t` not above 0 or not a number, for a row of weight 0, and
-    /// for a `t` beyond the follow-up whose walk leaves the table.
+    /// before the cut, and at time 0, the origin, that of the first piece.
+    /// Beyond the follow-up of the row it is that of the row's walk through
+    /// the table from there, as in [`ExpectedHazard::cumulative`]. `None` for
+    /// `t` below 0 or not a number, for a row of weight 0, and for a `t`
+    /// beyond the follow-up whose walk leaves the table.
     #[must_use]
     pub fn hazard(&self, i: usize, t: f64) -> Option<f64> {
-        if t.is_nan() || t <= 0.0 || !self.used[i] {
+        if !(t >= 0.0 && self.used[i]) {
             return None;
         }
         if t <= self.horizon[i] {

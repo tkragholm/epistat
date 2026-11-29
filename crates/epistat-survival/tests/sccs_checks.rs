@@ -36,29 +36,29 @@ const W: WindowSpec = WindowSpec {
 #[test]
 fn a_window_cut_by_the_end_of_observation_is_shorter() {
     let p = epistat_survival::sccs::build(&one_person(&[5.0], &[95.0], &[W], &[])).unwrap();
-    assert_eq!(p.start, vec![0.0, 95.0]);
-    assert_eq!(p.end, vec![95.0, 100.0]);
-    assert_eq!(p.window, vec![vec![None, Some(0)]]);
+    assert_eq!(p.start(), vec![0.0, 95.0]);
+    assert_eq!(p.end(), vec![95.0, 100.0]);
+    assert_eq!(p.window(), vec![vec![None, Some(0)]]);
 }
 
 #[test]
 fn an_exposure_before_observation_gives_the_rest_of_its_window() {
     let p = epistat_survival::sccs::build(&one_person(&[5.0], &[-4.0], &[W], &[])).unwrap();
-    assert_eq!(p.start, vec![0.0, 6.0]);
-    assert_eq!(p.window, vec![vec![Some(0), None]]);
+    assert_eq!(p.start(), vec![0.0, 6.0]);
+    assert_eq!(p.window(), vec![vec![Some(0), None]]);
     // An exposure whose window ends before observation starts adds no cut.
     let q = epistat_survival::sccs::build(&one_person(&[5.0], &[-40.0], &[W], &[])).unwrap();
-    assert_eq!(q.start, vec![0.0]);
-    assert_eq!(q.window, vec![vec![None]]);
+    assert_eq!(q.start(), vec![0.0]);
+    assert_eq!(q.window(), vec![vec![None]]);
 }
 
 #[test]
 fn an_event_on_a_boundary_belongs_to_the_piece_that_starts_there() {
     let p = epistat_survival::sccs::build(&one_person(&[10.0, 20.0, 0.0], &[10.0], &[W], &[20.0]))
         .unwrap();
-    assert_eq!(p.start, vec![0.0, 10.0, 20.0]);
-    assert_eq!(p.events, vec![1.0, 1.0, 1.0]);
-    assert_eq!(p.age_band, vec![0, 0, 1]);
+    assert_eq!(p.start(), vec![0.0, 10.0, 20.0]);
+    assert_eq!(p.events(), vec![1.0, 1.0, 1.0]);
+    assert_eq!(p.age_band(), vec![0, 0, 1]);
 }
 
 #[test]
@@ -76,8 +76,8 @@ fn the_latest_exposure_date_takes_an_overlapping_piece() {
     let p =
         epistat_survival::sccs::build(&one_person(&[], &[20.0, 40.0], &[pre, after], &[])).unwrap();
     let at = |t: f64| {
-        let i = p.start.iter().rposition(|&s| s <= t).unwrap();
-        p.window[0][i]
+        let i = p.start().iter().rposition(|&s| s <= t).unwrap();
+        p.window()[0][i]
     };
     assert_eq!(at(30.0), Some(1));
     assert_eq!(at(36.0), Some(0));
@@ -267,16 +267,16 @@ fn two_exposure_series_have_their_own_windows_and_columns() {
         ..PieceSpec::default()
     };
     let p = epistat_survival::sccs::build(&spec).unwrap();
-    assert_eq!(p.start, vec![0.0, 20.0, 25.0, 30.0, 55.0, 65.0, 0.0]);
+    assert_eq!(p.start(), vec![0.0, 20.0, 25.0, 30.0, 55.0, 65.0, 0.0]);
     assert_eq!(
-        p.window,
+        p.window(),
         vec![
             vec![None, Some(0), Some(0), None, None, None, None],
             vec![None, None, Some(0), Some(0), Some(1), None, None],
         ]
     );
-    assert_eq!(p.events, vec![0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]);
-    assert_eq!(p.n_windows, vec![1, 2]);
+    assert_eq!(p.events(), vec![0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]);
+    assert_eq!(p.n_windows(), vec![1, 2]);
     let x = p.design();
     assert_eq!(x.ncols(), 3);
     // Days 25 to 29 are in both: the two indicators are both 1.
@@ -300,6 +300,7 @@ fn two_exposure_series_have_their_own_windows_and_columns() {
 
 #[test]
 fn calendar_input_that_is_not_usable_is_refused() {
+    use epistat_survival::Day;
     use epistat_survival::sccs::{Calendar, SeasonStart};
     let with = |calendar: Calendar<'_>| {
         epistat_survival::sccs::build(&PieceSpec {
@@ -312,7 +313,7 @@ fn calendar_input_that_is_not_usable_is_refused() {
     };
     let march = SeasonStart { month: 3, day: 1 };
     let ok = with(Calendar {
-        origin: &[0.0],
+        origin: &[Day::default()],
         cuts: &[],
         season_starts: &[march, SeasonStart { month: 9, day: 1 }],
     });
@@ -326,7 +327,7 @@ fn calendar_input_that_is_not_usable_is_refused() {
     ] {
         assert!(
             with(Calendar {
-                origin: &[0.0],
+                origin: &[Day::default()],
                 cuts: &[],
                 season_starts: starts,
             })
@@ -340,17 +341,11 @@ fn calendar_input_that_is_not_usable_is_refused() {
         })
         .is_err()
     );
+    let day = |d: i64| Day::from_unix_days(d).unwrap();
     assert!(
         with(Calendar {
-            origin: &[f64::NAN],
-            ..Calendar::default()
-        })
-        .is_err()
-    );
-    assert!(
-        with(Calendar {
-            origin: &[0.0],
-            cuts: &[200.0, 100.0],
+            origin: &[Day::default()],
+            cuts: &[day(200), day(100)],
             season_starts: &[],
         })
         .is_err()

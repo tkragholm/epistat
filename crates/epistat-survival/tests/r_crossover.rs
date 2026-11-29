@@ -15,6 +15,7 @@
 //! same order.
 
 use epistat_linalg::Mat;
+use epistat_survival::Day;
 use epistat_survival::clogit::{ClogitMethod, ClogitOptions, MatchedSets};
 use epistat_survival::crossover::{
     ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
@@ -42,10 +43,10 @@ struct Case {
     h: i64,
     lag: i64,
     referent: Ref,
-    event_day: Vec<i64>,
+    event_day: Vec<Day>,
     person: Vec<u32>,
-    obs_start: Vec<i64>,
-    obs_end: Vec<i64>,
+    obs_start: Vec<Day>,
+    obs_end: Vec<Day>,
     group: Option<Vec<u8>>,
     exposure: Exposure,
     windows: Win,
@@ -68,16 +69,16 @@ struct Ref {
 #[derive(Deserialize)]
 struct Exposure {
     person: Vec<u32>,
-    start: Vec<i64>,
-    end: Vec<i64>,
+    start: Vec<Day>,
+    end: Vec<Day>,
 }
 
 #[derive(Deserialize)]
 struct Win {
     set: Vec<u32>,
     person: Vec<u32>,
-    start: Vec<i64>,
-    end: Vec<i64>,
+    start: Vec<Day>,
+    end: Vec<Day>,
     is_case: Vec<bool>,
     days: Vec<f64>,
 }

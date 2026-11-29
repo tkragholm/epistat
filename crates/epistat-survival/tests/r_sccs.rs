@@ -150,7 +150,7 @@ fn design(case: &Case, pieces: &Pieces) -> Mat<f64> {
             if j < base.ncols() {
                 base[(i, j)]
             } else {
-                extra[pieces.person[i] as usize]
+                extra[pieces.person()[i] as usize]
             }
         }),
     }
@@ -194,18 +194,18 @@ fn pieces_equal_the_explicit_loop() {
     for case in &reference.cases {
         let got = build(&case.spec);
         let want = &case.pieces;
-        assert_eq!(got.person, want.person, "{}", case.label);
-        assert_eq!(got.start, want.start, "{}", case.label);
-        assert_eq!(got.end, want.end, "{}", case.label);
-        assert_eq!(got.events, want.events, "{}", case.label);
-        assert_eq!(got.age_band, want.age_band, "{}", case.label);
-        let window: Vec<i64> = got.window[0]
+        assert_eq!(got.person(), want.person, "{}", case.label);
+        assert_eq!(got.start(), want.start, "{}", case.label);
+        assert_eq!(got.end(), want.end, "{}", case.label);
+        assert_eq!(got.events(), want.events, "{}", case.label);
+        assert_eq!(got.age_band(), want.age_band, "{}", case.label);
+        let window: Vec<i64> = got.window()[0]
             .iter()
             .map(|w| w.map_or(-1, i64::from))
             .collect();
         assert_eq!(window, want.window, "{}", case.label);
-        assert_eq!(got.n_windows, vec![case.n_windows]);
-        assert_eq!(got.n_age_bands, case.n_age_bands);
+        assert_eq!(got.n_windows(), vec![case.n_windows]);
+        assert_eq!(got.n_age_bands(), case.n_age_bands);
     }
 }
 

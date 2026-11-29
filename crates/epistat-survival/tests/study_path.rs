@@ -204,7 +204,8 @@ fn cause_specific(f: &Frame, keep: &[usize], clustered: bool, stratified: bool) 
     let stop: Vec<f64> = keep.iter().map(|&i| f.time[i]).collect();
     let weight: Vec<f64> = keep.iter().map(|&i| f.weight[i]).collect();
     let family: Vec<u32> = keep.iter().map(|&i| f.family[i]).collect();
-    let mut builder = SurvData::builder(&stop, &status).weight(&weight);
+    let mut builder = SurvData::builder(&stop, &status)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap());
     if stratified {
         builder = builder.stratum(&family);
     }
@@ -227,7 +228,7 @@ fn cause_specific(f: &Frame, keep: &[usize], clustered: bool, stratified: bool) 
 fn subdistribution(f: &Frame, clustered: bool) -> CoxModelFit {
     let mut builder = SurvData::builder(&f.time, &f.event)
         .n_codes(2)
-        .weight(&f.weight);
+        .case_weights(epistat_survival::CaseWeights::new(&f.weight).unwrap());
     if clustered {
         builder = builder.cluster(&f.family);
     }
@@ -295,17 +296,17 @@ fn cases() -> Vec<(&'static str, u64)> {
 const GOLDEN: &[(&str, u64)] = &[
     (
         "cause_specific_efron_weighted_clustered",
-        0x8507_0140_798d_45ff,
+        0xbb32_3f65_e7e0_fb1c,
     ),
-    ("cause_specific_efron_weighted", 0x4932_0890_175a_c63e),
+    ("cause_specific_efron_weighted", 0x07a8_0a68_2021_dc1b),
     (
         "subdistribution_efron_weighted_clustered",
-        0x874c_3990_4179_be2f,
+        0xd89d_0eb5_0fb8_27b3,
     ),
-    ("subdistribution_efron_weighted", 0xcfd2_7c62_1da6_6a0d),
+    ("subdistribution_efron_weighted", 0x1af4_dd21_58ef_1368),
     (
         "sibling_fixed_effects_stratified_clustered",
-        0xade7_9267_e287_5988,
+        0x59b7_7d1a_01ae_ff44,
     ),
 ];
 

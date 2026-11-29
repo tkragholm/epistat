@@ -398,7 +398,7 @@ fn contrast(centre: f64, se: f64, z: f64, exponentiate: bool) -> RmstContrast {
     let p_value = if statistic.is_nan() {
         None
     } else {
-        Some(2.0 * epistat_stats::dist::normal::cdf(-statistic.abs()))
+        Some(epistat_stats::dist::normal::two_sided_p(statistic))
     };
     let defined = |v: f64| Some(v).filter(|v| !v.is_nan());
     RmstContrast {
@@ -667,7 +667,7 @@ pub fn rmst2_regression(
         .collect();
     let p_value: Vec<Option<f64>> = z
         .iter()
-        .map(|v| v.map(|v| 2.0 * epistat_stats::dist::normal::cdf(-v.abs())))
+        .map(|v| v.map(epistat_stats::dist::normal::two_sided_p))
         .collect();
     let scale = |v: f64| if log_link { v.exp() } else { v };
     Ok(RmstRegression {

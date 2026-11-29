@@ -48,7 +48,7 @@ fn royston_does_not_depend_on_the_number_of_threads() {
     }
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .n_codes(2)
         .build()
         .unwrap();

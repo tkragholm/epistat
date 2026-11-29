@@ -17,10 +17,10 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("aiptw km", 7224, 0x1e95_cb32_9231_3cb5),
-    ("aiptw cox", 7224, 0xdfbb_70e3_cfa7_18ec),
+    ("aiptw km", 7224, 0x7732_e520_4010_65b1),
+    ("aiptw cox", 7224, 0x26c3_c25d_6807_772c),
     ("iptw km", 7224, 0x412f_1fcf_3b65_533b),
-    ("iptw cox", 7224, 0x23a1_d66b_3867_31c9),
+    ("iptw cox", 7224, 0x479e_2073_8dc8_9662),
 ];
 
 fn outputs() -> Vec<(String, Vec<f64>)> {

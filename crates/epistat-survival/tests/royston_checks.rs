@@ -20,7 +20,7 @@ fn rows_of_weight_zero_are_left_out() {
     }
     w[0] = 2.5;
     let all = SurvData::builder(&stop, &status)
-        .weight(&w)
+        .case_weights(epistat_survival::CaseWeights::new(&w).unwrap())
         .build()
         .unwrap();
     let keep: Vec<usize> = (0..40).filter(|i| w[*i] > 0.0).collect();

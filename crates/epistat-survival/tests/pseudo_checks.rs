@@ -82,7 +82,7 @@ fn the_infinitesimal_pseudo_values_average_to_the_estimate() {
     for with_start in [false, true] {
         let mut builder = SurvData::builder(&s.stop, &s.status)
             .n_codes(2)
-            .weight(&s.weight)
+            .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
             .stratum(&s.stratum)
             .id(&s.id);
         if with_start {
@@ -215,6 +215,10 @@ fn refusals() {
     assert!(epistat_survival::pseudo::estimate(&crossing, &[2.0], &ok).is_err());
     // No row of positive weight.
     let weight = [0.0; 6];
+    #[expect(
+        deprecated,
+        reason = "the estimator's own refusal of weights that are zero in every row, which CaseWeights refuses where it is made"
+    )]
     let none = SurvData::builder(&stop, &status)
         .n_codes(2)
         .weight(&weight)

@@ -588,7 +588,7 @@ fn survfit_matches_r() {
             builder = builder.start(&d.start);
         }
         if !d.weight.is_empty() {
-            builder = builder.weight(&d.weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
         }
         if !d.id.is_empty() {
             builder = builder.id(&d.id);

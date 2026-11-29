@@ -255,7 +255,7 @@ fn build<'a>(dataset: &str, c: &'a Columns, r: &RFit, clustered: bool) -> SurvDa
             b = b.stratum(&c.stratum);
         }
         if r.use_weights {
-            b = b.weight(&c.weight);
+            b = b.case_weights(epistat_survival::CaseWeights::new(&c.weight).unwrap());
         }
         if clustered || r.robust == "cluster" {
             b = b.cluster(&c.cluster);

@@ -185,7 +185,7 @@ fn rttright_with_a_start() {
     let data = SurvData::builder(&stop, &status)
         .start(&start)
         .id(&id)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .n_codes(2)
         .build()

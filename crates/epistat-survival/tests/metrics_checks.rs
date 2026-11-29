@@ -126,7 +126,7 @@ fn rows_of_weight_zero_are_left_out_and_the_influence_has_one_row_per_used_row()
     let t2: Vec<f64> = keep.iter().map(|&i| time[i]).collect();
     let s2: Vec<i32> = keep.iter().map(|&i| status[i]).collect();
     let weighted = SurvData::builder(&time, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let reduced = SurvData::builder(&t2, &s2).build().unwrap();
@@ -279,7 +279,7 @@ fn score_refuses_what_it_cannot_score() {
 
     let weight: Vec<f64> = vec![2.0; n];
     let weighted = SurvData::builder(&time, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let e = score_brier(
@@ -448,7 +448,7 @@ fn rttright_weights_reproduce_kaplan_meier() {
     let status: Vec<i32> = (0..n).map(|_| i32::from(rng.below(2) == 0)).collect();
     let weight: Vec<f64> = (0..n).map(|_| 0.5 + rng.uniform() * 2.0).collect();
     let data = SurvData::builder(&time, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let times = [3.0, 8.0, 12.0, 20.0, 26.0];

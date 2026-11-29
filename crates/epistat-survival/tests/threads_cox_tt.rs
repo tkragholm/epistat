@@ -43,7 +43,7 @@ fn fit_tt_is_the_same_on_every_pool() {
     });
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .cluster(&cluster)
         .build()

@@ -36,6 +36,10 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - `weighting::pooled::fit` takes a `PooledEvent` (`Censoring` or `Treatment`) and `&PooledOptions` in place of the censoring indicator alone.
 - `aalen_johansen::BootstrapOptions::new` takes the draw alone; the number of replicates comes from the `Bootstrap` passed to `bootstrap`.
 - `lowlevel::advance` and `lowlevel::integrate` refuse slices of different lengths, an initial distribution of the wrong length and a horizon before the origin, where the 0.3.0 functions advanced the shorter slice, panicked or returned zeros.
+- `sccs::Pieces` and `sccs::SemiparametricPieces` keep their columns private, read through methods of the same names (`pieces.start()`, `pieces.window()`, `semi.event_times()`), so pieces given to `data` and `design` are those `sccs::build` and `semiparametric_pieces` made. Add `()` to each field read.
+- The dates of `crossover` and of `sccs::Calendar` are `epistat_core::Day` (re-exported as `epistat_survival::Day`), not day counts: the event days, observation periods, strata, exposure intervals, window starts and ends, the case events, candidates and controls of `sample_controls`, `StratumUnit::Fixed::origin`, and `Calendar::origin` and `Calendar::cuts`. Lengths, lags, steps and gaps stay whole days as `i64`. Convert a Unix day column with `Day::from_unix_column(&days)?` (or `from_sas_column`, `from_unix_column_i32` for Arrow's `Date32`) and back with `Day::to_unix_column`. A window that would reach beyond the days a `Day` holds is refused with `Error::OutOfRange`.
+- `aalen_johansen::Curves::causes` and `AalenJohansenVariance::causes` are `Vec<u32>`, the type every `cause` of the options and of `aalen_johansen::bootstrap` has. Compare them with `u32` codes.
+- Strata in results are the caller's codes, as in `WeightedKm`: `relsurv`'s `NetSurvival::stratum`, `ExpectedCurve::stratum` and `CrudeMortality::stratum` are the `u32` code (0 without strata), and `cox::predict::Curve::stratum` and `PathCurve::stratum` are `Option<u32>` codes (`None` without strata). Read a curve's times with `SurvCurves::times_of(row)` instead of indexing `strata` by the old position.
 
 ### Added
 
@@ -56,6 +60,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - Each error variant's documentation starts with its code, such as `survival.not_converged`, and a test checks that every code is named.
 - `epistat_survival::prelude`, a compiled example (a Cox hazard ratio, Kaplan-Meier curves by arm, Fine-Gray and Aalen-Johansen) and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `GlmError`, so a caller needs no second dependency to use them.
+- `multistate::OccupationEstimate::at(time)` and `OccupationVariance::se_at(time)`, the probability or standard error of each state after one time, in place of slicing the row-major vectors by `n_states`.
 
 ### Changed
 
@@ -88,6 +93,7 @@ All of these are removed in the next release that breaks the API.
 - `weighting`: `estimated::Censoring` (use `OutcomeCensoring`), `estimated::Estimated` (use `Weights`), `cox::WeightedCox` (use `EstimatedCox`), `cox::fit_estimated` (use `cox::fit`), `km::estimate_estimated` and `km::estimate_known` (use `km::estimate`, with `Weights::known()` for known weights), `WeightedKm::standard_error` and `standard_error_known` (use `se` and `se_known`).
 - `Tmerge::tstart` and `tstop` (use `start` and `stop`), `ProbTrans::std_err_of` (use `se_of`), the pair-index layout of the `msreg` cumulative hazard covariance (use `covariance[t].get(a, b)` or `covariance_of`).
 - The entry points named after their R function, use the name of the method beside them, the same function: `pyears::pyears` (use `pyears::estimate`), `rmst::rmst2` (use `rmst::estimate`), `clogit::clogit` (use `clogit::fit`), `survcheck::survcheck` (use `survcheck::check`), `split::split` (use `split::expand`), `lexis::split_lexis` (use `lexis::expand`), `pseudo::pseudo` (use `pseudo::estimate`), `sccs::build_pieces` (use `sccs::build`), `ncc::fit_weighted` (use `ncc::fit`), `condense::condense` (use `condense::apply`), `standardise::standardise_cox` and `standardise_cause_specific` (use `standardise::cox` and `standardise::cause_specific`).
+- `SurvDataBuilder::weight(&[f64])`: use `case_weights(CaseWeights::new(&weight)?)`, which checks the weights where they are made and refuses weights that are zero in every row. `CaseWeights` is re-exported at the crate root.
 - Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.5.0.
 
 ### Removed
@@ -98,6 +104,7 @@ All of these are removed in the next release that breaks the API.
 
 ### Fixed
 
+- `relsurv::ExpectedHazard::hazard` at time 0 gives the hazard of the first piece; it was `None`, so a hazard at the origin needed a small positive time. `from_table` says why it refuses follow-up off the table where `RateTable::expected` counts it in `offtable`.
 - `fine_gray` ignored the stratum of the data. It is now refused, or read as the censoring stratum under `CensoringStrata::ByStratum`.
 
 ### Results
@@ -108,6 +115,7 @@ All of these are removed in the next release that breaks the API.
 - `fine_gray::fit`: the sweep over event times changes coefficients and standard errors by at most 1.3e-14 relative. A fit on data with strata is refused unless `CensoringStrata::ByStratum` asks for them as censoring strata, which changes the result by more than rounding.
 - `weighting::pooled::fit`: the covariance of the weighted Cox coefficients with truncated weights changes by up to 1.5 per cent on the test data, because the limits' derivative is included. Weights and coefficients are bit-identical on that path. The treatment weights' coefficients change by up to 9.4e-14 relative because of glm's inverse link.
 - `concordance`: the returned influence values are n times the old values, since they are now on the per-unit scale. The variance and standard error are unchanged.
+- The means, total weights and centrings that were plain sums are compensated sums from `epistat-stats`, and `WeightedKm`'s covariance takes its dot products from `stats::sum::lanes`. Cox and Fine-Gray fits, and those built on them (case-cohort, nested case-control, attributable fractions, AIPW, treatment weights, frailty), change in their last bits: at most 2.6e-12 relative on the test designs, 9.5e-13 on the register-study configurations of `study_path`, with no count, iteration or convergence flag changing. The case-cohort Lin-Ying and Borgan II variances change by at most 3.5e-16 relative.
 
 ## [0.3.0] - 2026-11-22
 

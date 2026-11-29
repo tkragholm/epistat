@@ -154,12 +154,7 @@ pub fn sample_size(spec: &SampleSizeSpec<'_>) -> Result<f64> {
     let odds: Vec<f64> = share.iter().map(|&s| s * rho + 1.0 - s).collect();
     let pi: Vec<f64> = share.iter().zip(&odds).map(|(s, o)| s * rho / o).collect();
     let denominator = 1.0 - total
-        + spec
-            .exposed
-            .iter()
-            .zip(&odds)
-            .map(|(p, o)| p * o)
-            .sum::<f64>();
+        + epistat_stats::sum::compensated(spec.exposed.iter().zip(&odds).map(|(p, o)| p * o));
     let v: Vec<f64> = spec
         .exposed
         .iter()
@@ -167,14 +162,12 @@ pub fn sample_size(spec: &SampleSizeSpec<'_>) -> Result<f64> {
         .map(|(p, o)| p * o / denominator)
         .collect();
     let log_rho = rho.ln();
-    let a: f64 = 2.0
-        * (0..bands)
-            .map(|j| v[j] * (pi[j] * log_rho - odds[j].ln()))
-            .sum::<f64>();
+    let a = 2.0
+        * epistat_stats::sum::compensated(
+            (0..bands).map(|j| v[j] * (pi[j] * log_rho - odds[j].ln())),
+        );
     let b = log_rho * log_rho / a
-        * (0..bands)
-            .map(|j| v[j] * pi[j] * (1.0 - pi[j]))
-            .sum::<f64>();
+        * epistat_stats::sum::compensated((0..bands).map(|j| v[j] * pi[j] * (1.0 - pi[j])));
     let za = epistat_stats::dist::normal::quantile(spec.level.upper_probability());
     let zb = epistat_stats::dist::normal::quantile(spec.power);
     let root = za + zb * b.sqrt();

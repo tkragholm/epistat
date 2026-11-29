@@ -168,7 +168,7 @@ fn run(reference: &Reference, r: &RFit) -> Run {
         builder = builder.start(&d.start);
     }
     if r.weighted {
-        builder = builder.weight(&d.weight);
+        builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
     }
     if r.source == "transcription" {
         builder = builder.cluster(&cluster);

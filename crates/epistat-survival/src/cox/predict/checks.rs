@@ -108,7 +108,7 @@ fn rows_of_weight_zero_change_no_baseline_bit() {
     let opts = CoxOptions::default();
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .prior_weight(&weight)
         .stratum(&stratum)
         .build()
         .unwrap();
@@ -130,7 +130,7 @@ fn rows_of_weight_zero_change_no_baseline_bit() {
     let x2 = Mat::from_fn(n + extra, 2, |i, j| x[(i % n, j)]);
     let data2 = SurvData::builder(&stop2, &status2)
         .start(&start2)
-        .weight(&weight2)
+        .prior_weight(&weight2)
         .stratum(&stratum2)
         .build()
         .unwrap();
@@ -170,7 +170,7 @@ fn curves_do_not_depend_on_the_means() {
     let opts = CoxOptions::default();
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .prior_weight(&weight)
         .stratum(&stratum)
         .build()
         .unwrap();
@@ -238,7 +238,7 @@ fn refusals() {
     let opts = CoxOptions::default();
     let data = SurvData::builder(&stop, &status)
         .start(&start)
-        .weight(&weight)
+        .prior_weight(&weight)
         .stratum(&stratum)
         .build()
         .unwrap();

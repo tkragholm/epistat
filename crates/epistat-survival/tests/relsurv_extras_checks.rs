@@ -98,7 +98,10 @@ fn the_conditional_curve_is_the_expected_part_of_ederer_two() {
     for curve in &e2 {
         let conditional =
             expected_survival(&data, &expected, &curve.times, ExpectedMethod::Conditional).unwrap();
-        let mine = &conditional[curve.stratum];
+        let mine = conditional
+            .iter()
+            .find(|e| e.stratum == curve.stratum)
+            .unwrap();
         let mut observed = 0.0;
         for k in 0..curve.times.len() {
             observed += curve.events[k] / curve.n_at_risk[k];
@@ -156,6 +159,9 @@ fn refusals() {
     assert_eq!(h.hazard(0, 12.0), None);
     assert!((h.cumulative(0, 8.0).unwrap() - 0.8).abs() < 1e-15);
     assert_eq!(h.hazard(0, 8.0), Some(0.1));
+    // At the origin the hazard is that of the first piece.
+    assert_eq!(h.hazard(0, 0.0), Some(0.1));
+    assert_eq!(h.hazard(0, -1.0), None);
     assert!(expected_survival(&d, &h, &[12.0], ExpectedMethod::EdererI).is_err());
     let open = ExpectedHazard::from_table(&short.extend_ends(), &d, &[&[0.0, 0.0]], &[]).unwrap();
     assert!((open.cumulative(0, 12.0).unwrap() - 1.2).abs() < 1e-15);

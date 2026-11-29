@@ -181,7 +181,7 @@ fn build<'a>(c: &'a Columns, route: Route, r: &RFit) -> SurvData<'a, AnyOutcome>
                 b = b.stratum(&c.stratum);
             }
             if r.use_weights {
-                b = b.weight(&c.weight);
+                b = b.case_weights(epistat_survival::CaseWeights::new(&c.weight).unwrap());
             }
             b.build().unwrap().erase()
         }

@@ -254,9 +254,9 @@ fn survival_data_refuses_bad_columns() {
     rejects("SurvData weight", |bad| {
         let weight = col(bad, &WEIGHT);
         unordered(bad).then(|| {
-            SurvData::builder(&STOP, &STATUS)
-                .weight(&weight)
-                .build()
+            epistat_survival::CaseWeights::new(&weight)
+                .map_err(epistat_survival::Error::from)
+                .and_then(|w| SurvData::builder(&STOP, &STATUS).case_weights(w).build())
                 .map(|_| ())
         })
     });
@@ -1372,7 +1372,8 @@ fn timelines_and_exposure_windows_refuse_bad_columns() {
             .map(|_| ())
         })
     });
-    let day = [100_i64, 200, 300, 400];
+    let on = |d: i64| epistat_survival::Day::from_unix_days(d).unwrap();
+    let day = [on(100), on(200), on(300), on(400)];
     let person = [0_u32, 1, 2, 3];
     let referent = Referent::Unidirectional { n: 1, step: 14 };
     rejects("crossover::build_windows event_day", |bad| {
@@ -1386,8 +1387,8 @@ fn timelines_and_exposure_windows_refuse_bad_columns() {
             .then(|| crossover::build_windows(&day, &persons, 7, 0, referent, None).map(|_| ()))
     });
     rejects("crossover::build_windows observation", |bad| {
-        let start = shortened(bad, &[0_i64, 0, 0, 0]);
-        let end = [1000_i64; 4];
+        let start = shortened(bad, &[on(0); 4]);
+        let end = [on(1000); 4];
         lengths(bad).then(|| {
             crossover::build_windows(
                 &day,
@@ -1406,8 +1407,8 @@ fn timelines_and_exposure_windows_refuse_bad_columns() {
     let windows = crossover::build_windows(&day, &person, 7, 0, referent, None).unwrap();
     rejects("crossover::exposure_in_windows", |bad| {
         let who = [0_u32, 1, 2, 3];
-        let start = shortened(bad, &[90_i64, 190, 290, 390]);
-        let end = [95_i64, 195, 295, 395];
+        let start = shortened(bad, &[on(90), on(190), on(290), on(390)]);
+        let end = [on(95), on(195), on(295), on(395)];
         lengths(bad).then(|| {
             crossover::exposure_in_windows(
                 &windows,
@@ -2087,12 +2088,13 @@ fn trial_weights_refuse_bad_columns() {
 
 #[test]
 fn control_sampling_and_clones_refuse_bad_columns() {
-    let day = [100_i64, 200, 300];
+    let on = |d: i64| epistat_survival::Day::from_unix_days(d).unwrap();
+    let day = [on(100), on(200), on(300)];
     let person = [0_u32, 1, 2];
     let candidate_person = [3_u32, 4, 5, 6, 7, 8];
-    let start = [0_i64; 6];
-    let end = [1000_i64; 6];
-    let first_event: [Option<i64>; 6] = [None; 6];
+    let start = [on(0); 6];
+    let end = [on(1000); 6];
+    let first_event: [Option<epistat_survival::Day>; 6] = [None; 6];
     rejects("sample_controls day", |bad| {
         let day = shortened(bad, &day);
         lengths(bad).then(|| {

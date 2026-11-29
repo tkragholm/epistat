@@ -417,7 +417,8 @@ fn fit_parts(
     } else {
         // The working response of the first iteration at the mean of the
         // pseudo-values, and one weighted least squares step on it.
-        let mean = y.iter().zip(&w).map(|(v, wi)| v * wi).sum::<f64>() / total_weight;
+        let mean =
+            epistat_stats::sum::compensated(y.iter().zip(&w).map(|(v, wi)| v * wi)) / total_weight;
         if admits(link, mean) != Some(true) {
             return Err(Error::value(format!(
                 "the mean {mean} of the pseudo-values is outside the range of the link, \
@@ -535,7 +536,7 @@ fn fit_parts(
     let covariance = sandwich(a.as_ref(), m.as_ref(), &Attempt::SYMMETRIC)?;
     let one_norm = |m: &Mat<f64>| {
         (0..p)
-            .map(|j| (0..p).map(|i| m[(i, j)].abs()).sum::<f64>())
+            .map(|j| epistat_stats::sum::compensated((0..p).map(|i| m[(i, j)].abs())))
             .fold(0.0f64, f64::max)
     };
     let row_major = |m: &Mat<f64>| -> Vec<f64> {

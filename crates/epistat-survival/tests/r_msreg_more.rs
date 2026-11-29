@@ -597,7 +597,7 @@ fn weighted_hazards_match_survfit() {
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     for w in &reference.weights {

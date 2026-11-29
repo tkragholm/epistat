@@ -86,7 +86,7 @@ fn weighted_curves_match_survfit_and_finite_differences() {
         let known_data = {
             let mut b = SurvData::builder(&r.stop, &r.status)
                 .stratum(&stratum)
-                .weight(&r.iptw_weights);
+                .case_weights(epistat_survival::CaseWeights::new(&r.iptw_weights).unwrap());
             if entry {
                 b = b.start(&r.start);
             }

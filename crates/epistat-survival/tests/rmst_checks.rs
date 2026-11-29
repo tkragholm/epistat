@@ -38,7 +38,7 @@ fn whole_number_weights_act_as_counts() {
     let (stop, status, arm) = two_arms();
     let weight: Vec<f64> = (0..stop.len()).map(|i| 1.0 + (i % 3) as f64).collect();
     let weighted = SurvData::builder(&stop, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let (mut s2, mut st2, mut a2) = (vec![], vec![], vec![]);
@@ -75,7 +75,7 @@ fn the_rows_of_weight_zero_are_not_used() {
     let mut weight = vec![1.0; stop.len()];
     weight[5] = 0.0;
     let data = SurvData::builder(&stop, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let r =
@@ -120,7 +120,7 @@ fn refusals() {
         .map(|&a| if a == 9 { 0.0 } else { 1.0 })
         .collect();
     let empty = SurvData::builder(&stop, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     assert!(
