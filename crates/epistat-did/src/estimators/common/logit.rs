@@ -1,13 +1,9 @@
 //! Maximum-likelihood logistic regression, through `epistat_glm`.
 
-#![expect(
-    deprecated,
-    reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
-)]
-
 use std::collections::HashMap;
 
-use epistat_glm::{Family, Glm, GlmError, Link};
+use epistat_core::CaseWeights;
+use epistat_glm::{Error as GlmError, Family, Glm, GlmData, Link};
 use epistat_linalg::{Attempt, solve};
 use epistat_linalg::{Mat, MatRef};
 
@@ -28,7 +24,7 @@ pub struct LogitFit {
 /// `tolerance` and `maxit` to `max_iterations`.
 ///
 /// # Errors
-/// Returns the [`GlmError`] of the fit.
+/// Returns the [`GlmError`] of the weights, of the data or of the fit.
 pub fn fit_logit(
     design: MatRef<'_, f64>,
     treated: &[f64],
@@ -41,7 +37,12 @@ pub fn fit_logit(
         max_iterations,
         ..Glm::new(Family::Binomial, Link::Logit)
     };
-    let fit = model.fit_slices(design, treated, weights, None, None)?;
+    let builder = GlmData::builder(design, treated);
+    let builder = match weights {
+        Some(weights) => builder.case_weights(CaseWeights::new(weights)?),
+        None => builder,
+    };
+    let fit = model.fit(&builder.build()?)?;
     Ok(LogitFit {
         coefficients: fit
             .coefficients
@@ -106,8 +107,11 @@ pub fn fit_logit_collapsed(
     };
     for iteration in 1..=max_iterations {
         if iteration > 1 {
-            let step =
-                model.fit_slices(grouped.as_ref(), &shares, Some(&counts), None, Some(&beta))?;
+            let data = GlmData::builder(grouped.as_ref(), &shares)
+                .case_weights(CaseWeights::new(&counts)?)
+                .start(&beta)
+                .build()?;
+            let step = model.fit(&data)?;
             beta = step
                 .coefficients
                 .iter()
