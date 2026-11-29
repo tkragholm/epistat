@@ -161,9 +161,9 @@ use epistat_stats::weighted::ProbabilityBounds;
 use crate::aipw::{AipwInput, GlmInput, fitted_mean};
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
-    case_weights, check_arms, check_design, check_estimand, check_finite, check_intercept,
-    check_len, check_probabilities, check_separation, clusters, compensated,
-    contrast_and_covariance, fit_glm, glm_data, influence, is_binary, means_table, row_keys,
+    binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
+    check_intercept, check_len, check_separation, clusters, compensated, contrast_and_covariance,
+    fit_glm, glm_data, influence, means_table, row_keys,
 };
 
 /// The predictions of the models and the data of [`tmle`], the same as those of
@@ -237,6 +237,11 @@ pub struct TmleOptions {
     /// Whether the effect on the treated or on the controls leaves out persons
     /// outside the support of the other arm, as `tmle`. The default is true.
     pub restrict_support: bool,
+    /// Whether [`tmle`] moves a given prediction of a binary outcome that is
+    /// outside `[0, 1]` to the nearer bound, counted in [`Tmle::n_clamped`],
+    /// instead of refusing it. The default refuses: such a prediction is
+    /// usually a log odds or a percent, not a probability.
+    pub clamp_predictions: bool,
     #[doc(hidden)]
     pub _extensible: epistat_core::Extensible,
 }
@@ -252,6 +257,7 @@ impl Default for TmleOptions {
             outcome_bound: 0.0005,
             step: 0.001,
             restrict_support: true,
+            clamp_predictions: false,
         }
     }
 }
@@ -352,6 +358,9 @@ pub struct Tmle {
     /// The number of persons used, fewer than all for the effect on the treated
     /// or on the controls under the support rule.
     pub n_used: usize,
+    /// The given predictions of a binary outcome moved into `[0, 1]` under
+    /// [`TmleOptions::clamp_predictions`], 0 otherwise.
+    pub n_clamped: usize,
     covariance: Covariance,
 }
 
@@ -1023,6 +1032,7 @@ fn finish(
         propensity_bound: p.bounds,
         n_trimmed,
         n_used: rows.len(),
+        n_clamped: 0,
         covariance,
     })
 }
@@ -1037,13 +1047,15 @@ fn finish(
 /// both of its cases.
 ///
 /// For a binary outcome the predictions are probabilities, and one outside
-/// `[0, 1]` is refused.
+/// `[0, 1]` is refused, unless [`TmleOptions::clamp_predictions`] moves it to
+/// the nearer bound.
 ///
 /// # Errors
 ///
 /// [`Error::Input`] for inputs of different lengths, no persons, a value that is
 /// not finite, a propensity outside `(0, 1)`, an outcome outside the known
-/// range, a prediction of a binary outcome outside `[0, 1]` and options
+/// range, a prediction of a binary outcome outside `[0, 1]` unless it is
+/// clamped, and options
 /// outside their ranges;
 /// [`Error::Invalid`] for an outcome with one value, an estimand other than
 /// the ATE, ATT and ATC and a group without persons of positive weight;
@@ -1064,18 +1076,21 @@ pub fn tmle(input: &TmleInput<'_>, opts: &TmleOptions) -> Result<Tmle> {
     check_len("propensity", input.propensity.len(), n)?;
     check_finite("mu1", input.mu1)?;
     check_finite("mu0", input.mu0)?;
-    if is_binary(input.outcome) {
-        check_probabilities("mu1", input.mu1)?;
-        check_probabilities("mu0", input.mu0)?;
-    }
+    let ([mu1, mu0], n_clamped) = binary_predictions(
+        input.outcome,
+        [("mu1", input.mu1), ("mu0", input.mu0)],
+        opts.clamp_predictions,
+    )?;
     check_propensity(input.propensity)?;
     let scale = |v: &[f64]| -> Vec<f64> {
         v.iter()
             .map(|&x| ((x - p.lower) / p.width).clamp(p.delta, 1.0 - p.delta))
             .collect()
     };
-    let (q1, q0) = (scale(input.mu1), scale(input.mu0));
-    targeted(&p, &q1, &q0, input.propensity, Refit::Intercept, opts)
+    let (q1, q0) = (scale(&mu1), scale(&mu0));
+    let mut result = targeted(&p, &q1, &q0, input.propensity, Refit::Intercept, opts)?;
+    result.n_clamped = n_clamped;
+    Ok(result)
 }
 
 /// The targeted estimator with generalised linear models for the outcome and a

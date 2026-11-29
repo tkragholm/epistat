@@ -96,9 +96,9 @@ use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::error::{Error, Model, Result, domain_at, empty};
 use crate::shared::{
-    case_weights, check_arms, check_design, check_estimand, check_finite, check_intercept,
-    check_len, check_probabilities, check_separation, clusters, compensated,
-    contrast_and_covariance, fit_glm, glm_data, influence, is_binary, means_table, row_keys, rule,
+    binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
+    check_intercept, check_len, check_separation, clusters, compensated, contrast_and_covariance,
+    fit_glm, glm_data, influence, means_table, row_keys, rule,
 };
 
 /// Which variance an estimate carries.
@@ -123,6 +123,11 @@ pub struct AipwOptions {
     /// Bounds at which the propensity is truncated, with
     /// `0 < lower < upper < 1`. The default is no truncation.
     pub truncation: Option<ProbabilityBounds>,
+    /// Whether [`aipw`] moves a given prediction of a binary outcome that is
+    /// outside `[0, 1]` to the nearer bound, counted in [`Aipw::n_clamped`],
+    /// instead of refusing it. The default refuses: such a prediction is
+    /// usually a log odds or a percent, not a probability.
+    pub clamp_predictions: bool,
     #[doc(hidden)]
     pub _extensible: epistat_core::Extensible,
 }
@@ -134,6 +139,7 @@ impl Default for AipwOptions {
             estimand: Estimand::Ate,
             level: Level::default(),
             truncation: None,
+            clamp_predictions: false,
         }
     }
 }
@@ -183,6 +189,9 @@ pub struct Aipw {
     pub min_propensity: f64,
     /// The largest propensity used, after truncation.
     pub max_propensity: f64,
+    /// The given predictions of a binary outcome moved into `[0, 1]` under
+    /// [`AipwOptions::clamp_predictions`], 0 otherwise.
+    pub n_clamped: usize,
     /// The persons, and those of them with a positive weight.
     n: (usize, usize),
     covariance: Covariance,
@@ -336,6 +345,7 @@ fn finish(
         n_trimmed: c.clipped.iter().filter(|&&x| x).count(),
         min_propensity: c.e.iter().copied().fold(f64::INFINITY, f64::min),
         max_propensity: c.e.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        n_clamped: 0,
         n: (n, c.omega.iter().filter(|&&w| w > 0.0).count()),
         covariance,
     })
@@ -346,23 +356,36 @@ fn finish(
 ///
 /// For a binary outcome, every outcome 0 or 1, the predictions `mu1` and
 /// `mu0` are probabilities and one outside `[0, 1]`, such as a log odds or a
-/// percent, is refused.
+/// percent, is refused, unless [`AipwOptions::clamp_predictions`] moves it to
+/// the nearer bound.
 ///
 /// # Errors
 ///
 /// [`Error::Input`] for inputs of different lengths, no persons, a value that is
 /// not finite, a propensity outside `(0, 1)` and, for a binary outcome, a
-/// prediction outside `[0, 1]`;
+/// prediction outside `[0, 1]` unless it is clamped;
 /// [`Error::Invalid`] for truncation limits that are not `0 < lower < upper <
 /// 1`, an estimand other than the ATE, ATT and ATC, a group without persons
 /// of positive weight and a target population of weight 0.
 pub fn aipw(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Aipw> {
-    let c = core(input, opts)?;
-    if is_binary(input.outcome) {
-        check_probabilities("mu1", input.mu1)?;
-        check_probabilities("mu0", input.mu0)?;
-    }
-    finish(&c, &c.influence, input.cluster, Variance::Efficient, opts)
+    check_len("mu1", input.mu1.len(), input.treatment.len())?;
+    check_len("mu0", input.mu0.len(), input.treatment.len())?;
+    check_finite("mu1", input.mu1)?;
+    check_finite("mu0", input.mu0)?;
+    let ([mu1, mu0], n_clamped) = binary_predictions(
+        input.outcome,
+        [("mu1", input.mu1), ("mu0", input.mu0)],
+        opts.clamp_predictions,
+    )?;
+    let input = AipwInput {
+        mu1: &mu1,
+        mu0: &mu0,
+        ..*input
+    };
+    let c = core(&input, opts)?;
+    let mut result = finish(&c, &c.influence, input.cluster, Variance::Efficient, opts)?;
+    result.n_clamped = n_clamped;
+    Ok(result)
 }
 
 /// The data of [`aipw_glm`] and of [`crate::tmle::tmle_glm`].
