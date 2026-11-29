@@ -1,7 +1,8 @@
-//! The difference-in-differences calls of Study I, hashed to the bit.
+//! The difference-in-differences configurations a downstream register study
+//! runs, pinned to their bits.
 //!
-//! Each case makes the calls of PHD's `kernels::did` with the settings it will
-//! pass on epistat-did (decision 117): the doubly robust ATT(g,t) on the panel
+//! Each case makes the study's calls with the settings it passes on
+//! epistat-did: the doubly robust ATT(g,t) on the panel
 //! route with a universal base period, comparators matched to each cohort,
 //! the unbalanced panel estimated cell by cell, `refuse_poor_overlap` off,
 //! `legacy_repeated_cross_section` on, propensity clip 1e-6, ridge 1e-8, 200
@@ -9,22 +10,22 @@
 //! with the pooled never-treated comparators and with two years of
 //! anticipation; the `did::aggte` aggregations by event time, cohort, period
 //! and overall on the sample's own unit panel with family clusters, the
-//! event-time path restricted by `balance_e` as the kernels restrict it, and
+//! event-time path restricted by `balance_e` as the study restricts it, and
 //! the fixed-weight aggregations under equal and total weights; the family
 //! cluster sums; the two-period doubly robust estimate and the nuisance fits
 //! of the pairwise estimator. The HonestDiD calls on the event-time curve are
 //! in epistat-honestdid's study path.
 //!
-//! The data are a simulated Study I panel: diagnosed children's parents in
-//! cohorts 2004 to 2013 and a few diagnosed in the first period, each family
-//! matched to two to four comparator families, parents followed from six
-//! years before the index year to eight after with some entering late and
-//! leaving early, match weights, and the parent's age, sex and a rare
+//! The data are a simulated panel of the study's shape: diagnosed children's
+//! parents in cohorts 2004 to 2013 and a few diagnosed in the first period,
+//! each family matched to two to four comparator families, parents followed
+//! from six years before the index year to eight after with some entering late
+//! and leaving early, match weights, and the parent's age, sex and a rare
 //! indicator as covariates.
 //!
-//! A change that moves a hash moves Study I, except as decided (decisions 104,
-//! 111, 112 and 117 move named parts at the switch), so a port of these calls
-//! to new names must reproduce every hash.
+//! A change that moves a hash moves the study's results, except for the parts
+//! recorded as moving when the study next updates its dependency, so a port
+//! of these calls to new names must reproduce every hash.
 //!
 //! The hashes were recorded on aarch64 macOS and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
@@ -149,10 +150,10 @@ fn normal(stream: &mut SplitMix64) -> f64 {
     (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
 }
 
-/// One person-year of the analysis table, in the kernels' columns.
+/// One person-year of the analysis table, in the study's columns.
 struct Row {
     time: i32,
-    /// The cohort, 0 for never treated, as `kernels::did::NEVER_TREATED`.
+    /// The cohort, 0 for never treated, as the study codes it.
     group: i32,
     outcome: f64,
     weight: f64,
@@ -229,7 +230,7 @@ fn panel() -> Vec<Row> {
 }
 
 /// The analysis table as panel columns, sorted by unit and then period, as
-/// `kernels::did` hands it to the estimator.
+/// the study hands it to the estimator.
 struct Columns {
     unit: Vec<u32>,
     period: Vec<i64>,
@@ -269,10 +270,10 @@ fn columns(rows: &[Row]) -> Columns {
     }
 }
 
-/// Study I's ATT(g,t): the matched or pooled never-treated comparators, a
+/// The study's ATT(g,t): the matched or pooled never-treated comparators, a
 /// universal base, the per-cell panel, no overlap refusal, the legacy
 /// repeated cross-section computation, and the one-replicate cell bootstrap
-/// the kernels set, seeded as the estimator's former default.
+/// the study sets, seeded as the estimator's former default.
 fn study_att_gt(
     data: &Columns,
     comparison_group: ComparisonGroup,
@@ -391,7 +392,7 @@ fn att_gt_digest(fitted: &AttGt) -> u64 {
     h.finish()
 }
 
-/// The aggregations of the kernels: `did::aggte`'s four summaries on the
+/// The aggregations of the study: `did::aggte`'s four summaries on the
 /// family-clustered fit, the event study restricted by `balance_e`, and the
 /// fixed-weight summaries, whose event-time path is unclustered.
 fn aggregations(out: &mut Vec<(&'static str, u64)>, fitted: &AttGt, clustered: &AttGt) {
@@ -462,7 +463,7 @@ fn aggregations(out: &mut Vec<(&'static str, u64)>, fitted: &AttGt, clustered: &
     out.push(("cluster_sums", h.finish()));
 }
 
-/// Study I's nuisance settings: propensity clip 1e-6, ridge 1e-8, 200
+/// The study's nuisance settings: propensity clip 1e-6, ridge 1e-8, 200
 /// iterations to 1e-8, and the legacy repeated cross-section computation,
 /// which the panel ignores.
 fn nuisance_options() -> NuisanceOptions {
@@ -512,7 +513,7 @@ fn pairwise(out: &mut Vec<(&'static str, u64)>, rows: &[Row]) {
             .collect();
         let covariates = MatRef::from_column_major_slice(&covariates, n, 3);
 
-        // The kernels' two-period call passes the covariates, to which the
+        // The study's two-period call passes the covariates, to which the
         // estimator adds the intercept.
         let data = TwoPeriodData::panel(&treated, &delta)
             .weights(epistat_core::CaseWeights::new(&weight).expect("weights"))
@@ -547,7 +548,7 @@ fn pairwise(out: &mut Vec<(&'static str, u64)>, rows: &[Row]) {
         )
         .expect("sums"));
 
-        // `kernels::did::nuisance`: the covariates, with the intercept the
+        // The study's nuisance models: the covariates, with the intercept the
         // estimators add.
         let nuisance_settings = NuisanceOptions {
             legacy_repeated_cross_section: false,

@@ -1,21 +1,23 @@
-//! The HonestDiD calls of Study I, hashed to the bit.
+//! The HonestDiD configurations a downstream register study runs, pinned to
+//! their bits.
 //!
-//! The event study is the one of epistat-did's study path: Study I's doubly
+//! The event study is the one of epistat-did's study path: the study's doubly
 //! robust ATT(g,t) on a simulated panel of diagnosed children's parents and
 //! their matched comparator families, with family clusters, aggregated by
 //! event time as `did::aggte` does, without the reference period -1 and
 //! within event times -5 to 8, its covariance from the family cluster sums of
-//! the aggregated influence functions as PHD's `kernels::did` forms it. On it
-//! the test makes the calls of `kernels::did::honest`: the relative-magnitude
+//! the aggregated influence functions as the study forms it. On it the test
+//! makes the study's sensitivity calls: the relative-magnitude
 //! surface for every post period, the average and the average of the first
 //! three; the joint path at three values of Mbar with the Gaussian
 //! calibration; and the smoothness bound from the pre-trends with the
-//! smoothness surface below it; on the event study scaled as the kernels
-//! scale it, with Study I's grids and 20,000 draws.
+//! smoothness surface below it; on the event study scaled as the study
+//! scales it, with the study's grids and 20,000 draws.
 //!
-//! A change that moves a hash moves Study I, except as decided (decision 112
-//! moves the smoothness bounds at the switch), so a port of these calls to
-//! new names must reproduce every hash.
+//! A change that moves a hash moves the study's results, except for the
+//! smoothness bounds, recorded as moving when the study next updates its
+//! dependency, so a port of these calls to new names must reproduce every
+//! hash.
 //!
 //! The hashes were recorded on aarch64 macOS and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
@@ -41,7 +43,7 @@ const CONFIDENCE: f64 = 0.95;
 const FIRST_YEAR: i32 = 2000;
 const LAST_YEAR: i32 = 2016;
 /// Draws behind every least-favorable critical value and the joint path's
-/// calibration, Study I's `analysis_honest_least_favorable_draws`.
+/// calibration, as the study sets them.
 const DRAWS: usize = 20_000;
 const JOINT_SEED: u64 = 20_260_819;
 const RM_GRID: [f64; 9] = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5];
@@ -91,10 +93,10 @@ fn normal(stream: &mut SplitMix64) -> f64 {
     (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
 }
 
-/// One person-year of the analysis table, in the kernels' columns.
+/// One person-year of the analysis table, in the study's columns.
 struct Row {
     time: i32,
-    /// The cohort, 0 for never treated, as `kernels::did::NEVER_TREATED`.
+    /// The cohort, 0 for never treated, as the study codes it.
     group: i32,
     outcome: f64,
     weight: f64,
@@ -171,7 +173,7 @@ fn panel() -> Vec<Row> {
 }
 
 /// The analysis table as panel columns, sorted by unit and then period, as
-/// `kernels::did` hands it to the estimator.
+/// the study hands it to the estimator.
 struct Columns {
     unit: Vec<u32>,
     period: Vec<i64>,
@@ -211,10 +213,10 @@ fn columns(rows: &[Row]) -> Columns {
     }
 }
 
-/// Study I's ATT(g,t): the matched or pooled never-treated comparators, a
+/// The study's ATT(g,t): the matched or pooled never-treated comparators, a
 /// universal base, the per-cell panel, no overlap refusal, the legacy
 /// repeated cross-section computation, and the one-replicate cell bootstrap
-/// the kernels set, seeded as the estimator's former default.
+/// the study sets, seeded as the estimator's former default.
 fn study_att_gt(
     data: &Columns,
     comparison_group: ComparisonGroup,
@@ -249,7 +251,7 @@ fn study_att_gt(
     att_gt::estimate(&panel, &options).expect("ATT(g,t)")
 }
 
-/// `kernels::did::honest`'s scale: the root of the largest variance.
+/// The study's scale: the root of the largest variance.
 fn honest_scale(covariance: &Covariance) -> f64 {
     let largest = (0..covariance.dim())
         .map(|index| covariance.get(index, index).unwrap_or(0.0))
@@ -285,8 +287,8 @@ fn scaled(study: &EventStudy, scale: f64) -> EventStudy {
     .expect("event study")
 }
 
-/// The event-time curve with its family-clustered covariance, as the kernels
-/// form it from the aggregated influence functions, without the reference
+/// The event-time curve with its family-clustered covariance, as the study
+/// forms it from the aggregated influence functions, without the reference
 /// period -1 and within event times -5 to 8.
 fn event_study(dynamic: &Aggte, clusters: &Clusters) -> EventStudy {
     let influence = dynamic.influence();
@@ -317,7 +319,7 @@ fn event_study(dynamic: &Aggte, clusters: &Clusters) -> EventStudy {
 }
 
 /// The event-time aggregation of the family-clustered fit and the family
-/// clusters, as the kernels form them.
+/// clusters, as the study forms them.
 fn dynamic(clustered: &AttGt) -> (Aggte, Clusters) {
     let families = clustered.clusters().expect("clusters").to_vec();
     let clusters = Clusters::from_labels_first_seen(&families).unwrap();
@@ -332,7 +334,7 @@ fn dynamic(clustered: &AttGt) -> (Aggte, Clusters) {
     )
 }
 
-/// `kernels::did::honest`'s three entry points on the event-time curve.
+/// The study's three sensitivity calls on the event-time curve.
 fn honest(out: &mut Vec<(&'static str, u64)>, study: &EventStudy) {
     let level = Level::confidence(CONFIDENCE).expect("level");
     let options = HonestOptions {

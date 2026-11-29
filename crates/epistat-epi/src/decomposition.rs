@@ -93,8 +93,8 @@
 //! `DasGuptR::dgnpop` with `crossclassified`. They check the decomposition
 //! with a reference and the variances against the formulas written out in R,
 //! the exact addition of the parts to the gap, and the reference
-//! decomposition of the PHD equity kernel (`kernels::equity`), which forms
-//! the same sums.
+//! decomposition of a downstream analysis that forms the same sums with
+//! Python's `math.fsum`.
 //!
 //! # References
 //!
@@ -576,8 +576,8 @@ mod tests {
         assert_eq!(kitagawa_symmetric(&a, &r, &b, &q), None);
     }
 
-    /// The sums of `estimates` in `kernels/src/equity.rs`, for one level against
-    /// the reference: `sum_products` with `math.fsum`, then the gap and the two
+    /// The sums a downstream analysis forms for one level against the
+    /// reference: `sum_products` with `math.fsum`, then the gap and the two
     /// parts.
     fn kernel_copy(
         shares: &[f64],

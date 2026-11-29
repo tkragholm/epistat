@@ -655,7 +655,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     );
     out.push(("att_gt_efficient", efficient_digest(&efficient_panel)));
 
-    // The panel route, as Study I runs it, and the aggregations.
+    // The panel route, as a register event study runs it, and the aggregations.
     for (name, comparison, base) in [
         (
             "att_gt_dr_panel_universal_never",

@@ -1,10 +1,10 @@
-//! The calls Study II makes into this crate, hashed to the bit.
+//! The calls a downstream register study makes into this crate, pinned to
+//! their bits.
 //!
-//! Each case makes the calls of PHD's `crates/kernels` (`stats.rs`,
-//! `equity.rs`) with the arguments they pass: direct standardisation and the
-//! Kitagawa decomposition. The hashes are those epistat-stats recorded for
-//! the same calls before the modules moved here; a change that moves a hash
-//! moves a protected study.
+//! Each case makes the study's calls with the arguments they pass: direct
+//! standardisation and the Kitagawa decomposition. The hashes are those
+//! epistat-stats recorded for the same calls before the modules moved here; a
+//! change that moves a hash moves a protected study.
 //!
 //! The hashes were recorded on aarch64 macOS and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
@@ -39,7 +39,7 @@ impl Hash {
 }
 
 /// Positive costs with about a third zeros, weights, strata and an exposure,
-/// shaped like a Study II slice.
+/// shaped like a slice of the study's data.
 struct Slice {
     cost: Vec<f64>,
     weight: Vec<f64>,
@@ -81,7 +81,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     let mut out = Vec::new();
     let data = slice();
 
-    // kernels::stats::standardisation_columns, unit and bootstrap weights.
+    // Standardisation columns, with unit and bootstrap weights.
     let mut h = Hash::new();
     let ones = vec![1.0; data.cost.len()];
     for weights in [ones.as_slice(), data.weight.as_slice()] {
@@ -106,7 +106,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("standardisation", h.finish()));
 
-    // kernels::equity: Kitagawa parts of the excess-cost gap.
+    // Kitagawa parts of the excess-cost gap.
     let mut h = Hash::new();
     let mut stream = SplitMix64::new(7);
     for _ in 0..200 {

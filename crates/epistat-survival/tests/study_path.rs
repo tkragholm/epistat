@@ -1,18 +1,16 @@
-//! The Cox and Fine-Gray fits of the edu_labour_trajectories analysis in PHD
-//! (Study III), hashed to the bit.
+//! The Cox and Fine-Gray configurations a downstream register study runs,
+//! pinned to their bits.
 //!
-//! `production_handlers/analysis_primary/hazards.py` fits the log hazard ratio
-//! of one binary exposure through `dansk_register.estimation.cox_fit` and
-//! `fine_gray_fit`, which reach this crate through `kernels::survival`. That
-//! module builds a [`SurvData`] with the case weight, the cluster and the
-//! stratum, gives `cox::fit` a one-column design and `CoxOptions` that differ
-//! from the default only in the tie rule, and gives `fine_gray::fit` the same
-//! with `FineGrayOptions::new(cause)`. Every fit uses Efron's approximation.
-//! No entry time, offset, starting values or iteration limits are set, so the
-//! defaults of `coxph` apply: at most 20 trial points, a relative tolerance of
-//! 1e-9 and the `aeqSurv` rule for times.
+//! The study fits the log hazard ratio of one binary exposure with `cox::fit`
+//! and `fine_gray::fit`. It builds a [`SurvData`] with the case weight, the
+//! cluster and the stratum, gives `cox::fit` a one-column design and
+//! `CoxOptions` that differ from the default only in the tie rule, and gives
+//! `fine_gray::fit` the same with `FineGrayOptions::new(cause)`. Every fit uses
+//! Efron's approximation. No entry time, offset, starting values or iteration
+//! limits are set, so the defaults of `coxph` apply: at most 20 trial points, a
+//! relative tolerance of 1e-9 and the `aeqSurv` rule for times.
 //!
-//! Each case mirrors one call of that file:
+//! Each case mirrors one call of the study:
 //!
 //! - cause-specific hazard: `fit_binary_cox` with the match weight, the family
 //!   as cluster and the outcome as the event, death as censoring;
@@ -23,15 +21,15 @@
 //! - sibling fixed effects: `fit_binary_cox` on the families that have both an
 //!   exposed and an unexposed member, stratified and clustered on the family.
 //!
-//! The data have the shape of the analysis: thousands of rows in families of
-//! one to six, a binary exposure that is shared within most families, match
+//! The data have the shape of the study's data: thousands of rows in families
+//! of one to six, a binary exposure that is shared within most families, match
 //! weights of a quarter to one, follow-up in whole days so that events tie, an
 //! outcome, a competing death and censoring. Each case hashes everything the
 //! fit returns: coefficients, standard errors, both covariance matrices, the
 //! log partial likelihoods, the five tests, the counts, the iterations and
 //! whether it converged.
 //!
-//! A change that moves a hash moves the hazard ratios of Study III. The hashes
+//! A change that moves a hash moves the study's hazard ratios. The hashes
 //! were recorded on aarch64 macOS and are asserted only there. Elsewhere the
 //! test computes them and, when `EPISTAT_HASH_OUT` is set, appends them to that
 //! file. Print them with

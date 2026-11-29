@@ -166,9 +166,9 @@ mod tests {
         assert!((se - (2.0_f64 * 0.25).sqrt()).abs() < 1e-15);
     }
 
-    /// PHD's `did_cluster_sums` and `event_time_covariance`, transcribed. The
-    /// public functions must give the same bits, so that the kernel can call
-    /// them in place of its copy.
+    /// A downstream copy of `did_cluster_sums` and `event_time_covariance`,
+    /// transcribed. The public functions must give the same bits, so that the
+    /// caller can use them in place of its copy.
     #[test]
     fn the_sums_and_the_covariance_follow_the_summation_order_of_the_kernel() {
         let mut stream = epistat_rng::Stream::seeded(17);

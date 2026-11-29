@@ -5,7 +5,7 @@
 //!
 //! Golden-section steps agree bit for bit. Parabolic steps can differ in the
 //! last bits from R's, which a fused multiply-add in R's build of
-//! `Brent_fmin` would explain and which epistat does not use (decision 1).
+//! `Brent_fmin` would explain and which epistat does not use.
 //! Near the end of a search such a difference can swap the order of the two
 //! probes at `x +- tol1`, so each point is compared within `2 tol1`, taken at
 //! the larger of the two points and widened by `1e-12` of itself for rounding,

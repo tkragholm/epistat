@@ -112,7 +112,7 @@ fn cases(honest: &HonestEventStudyInput) -> Vec<(&'static str, u64)> {
     let mut out = Vec::new();
     let inference = InferenceConfig::default();
 
-    // HonestDiD, on the paths Study I calls.
+    // HonestDiD, on the paths a downstream event study calls.
     let first = [1.0, 0.0, 0.0, 0.0];
     let average = [0.25, 0.25, 0.25, 0.25];
     let simulation = LeastFavorableSimulation {

@@ -1415,8 +1415,8 @@ mod tests {
         }
     }
 
-    /// Study II's shape: an intercept, period and cell dummies that are
-    /// sparse in one arm, and one that only the treated arm has.
+    /// A register cost study's shape: an intercept, period and cell dummies
+    /// that are sparse in one arm, and one that only the treated arm has.
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,

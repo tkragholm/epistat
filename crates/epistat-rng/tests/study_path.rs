@@ -1,11 +1,11 @@
-//! The draws Studies I and II take from this crate, hashed to the bit.
+//! The draws two downstream register studies take from this crate, pinned to
+//! their bits.
 //!
-//! Each case makes the calls of PHD's `crates/kernels` (`rng.rs`,
-//! `bootstrap.rs`, `weighted.rs`, `stats.rs`, `equity.rs`) with the arguments
-//! they pass: the stream primitives, the replicate seeds, the seeded id hash,
-//! the cluster resampling counts and the Dirichlet weights of the Bayesian
-//! bootstrap. A change that moves a hash moves a protected study, so a port of
-//! these calls to new names must reproduce every hash.
+//! Each case makes the studies' calls with the arguments they pass: the stream
+//! primitives, the replicate seeds, the seeded id hash, the cluster resampling
+//! counts and the Dirichlet weights of the Bayesian bootstrap. A change that
+//! moves a hash moves a protected study, so a port of these calls to new names
+//! must reproduce every hash.
 //!
 //! The hashes were recorded on aarch64 macOS and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
@@ -46,7 +46,7 @@ const SEED: u64 = 20_260_819;
 fn cases() -> Vec<(&'static str, u64)> {
     let mut out = Vec::new();
 
-    // kernels::rng::probe: three streams on one seed.
+    // Three streams on one seed.
     let mut h = Hash::new();
     let (mut raw, mut uniform, mut below) = (
         Stream::seeded(SEED),
@@ -60,7 +60,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("stream_primitives", h.finish()));
 
-    // kernels::stats::corrected_draws: a choice and a normal per draw.
+    // Corrected draws: a choice and a normal per draw.
     let mut h = Hash::new();
     let mut stream = Stream::seeded(SEED);
     let sensitivities = [0.61, 0.72, 0.8, 0.93];
@@ -85,7 +85,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("seeds", h.finish()));
 
-    // kernels::rng::cluster_draw_counts, one replicate seed per draw.
+    // Cluster draw counts, one replicate seed per draw.
     let mut h = Hash::new();
     for replicate in 0..50 {
         for count in resample_counts(1_303, replicate_seed(SEED, replicate)) {
@@ -94,7 +94,7 @@ fn cases() -> Vec<(&'static str, u64)> {
     }
     out.push(("resample_counts", h.finish()));
 
-    // kernels::bootstrap::cluster_weights and kernels::weighted's scales.
+    // Cluster bootstrap weights and their scales.
     let mut h = Hash::new();
     let mut weights = Vec::new();
     for replicate in 0..50 {

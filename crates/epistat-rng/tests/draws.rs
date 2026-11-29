@@ -277,7 +277,7 @@ fn did_methods_signs(stream: &mut Stream, signs: &mut [f64]) {
     }
 }
 
-/// kernels `bootstrap.rs`, `cluster_weight_scale`.
+/// A downstream copy of the cluster weight scale.
 fn kernels_cluster_weight_scale(n_clusters: usize, seed: u64) -> f64 {
     let mut stream = Stream::seeded(seed);
     let mut sum = 0.0f64;
