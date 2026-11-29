@@ -21,6 +21,7 @@ First release of `epistat-semicontinuous`, which continues `semicontinuous_model
 - `epistat_semicontinuous::prelude`, a compiled example of the two-part model and a "From R" table in the crate documentation, and a README example that is compiled as a doctest. `Model` is sealed: the three fitted models of the crate implement it.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
 - A converged fit whose covariance is undefined stands: when the information matrix at the estimate has no inverse, the two-part, Tweedie and log-normal fits return their coefficients with `covariance` `None` and every standard error `None`, as the `Variance` documentation states. The model-based covariance is not stabilised for this.
+- A section of the crate documentation, "Settings of the earlier releases", with a compiled example that sets the variance, separation and fold choices of `semicontinuous_models` 0.x explicitly.
 
 ### Results
 

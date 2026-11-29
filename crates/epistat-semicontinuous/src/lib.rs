@@ -77,6 +77,65 @@
 //!
 //! The fits use their own IRLS with fused multiply-add, so results are the same
 //! on any number of threads but can differ between platforms in the last bits.
+//!
+//! # Settings of the earlier releases
+//!
+//! `semicontinuous_models` 0.x reported the model-based covariance of the
+//! two-part model on clustered data too, computed no covariance for the
+//! Tweedie and log-normal fits unless the sandwich was asked for, replaced a
+//! logit without a finite estimate by the intercept-only model without an
+//! error, and cut the cross-validation folds from rows. The defaults here are
+//! [`Variance::Auto`], [`Separation::Refuse`](two_part::Separation::Refuse)
+//! and [`FoldRule::Clusters`](compare::FoldRule::Clusters). Each earlier
+//! choice is an explicit setting:
+//!
+//! ```
+//! use epistat_semicontinuous::prelude::*;
+//! use epistat_semicontinuous::VarianceKind;
+//!
+//! let n = 60;
+//! let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { (i % 10) as f64 / 10.0 });
+//! let y: Vec<f64> = (0..n)
+//!     .map(|i| if i % 3 == 0 { 0.0 } else { 1.0 + 0.1 * i as f64 })
+//!     .collect();
+//! let clusters: Vec<u32> = (0..n as u32).map(|i| i / 3).collect();
+//! let data = CostData::builder(x.as_ref(), &y).clusters(&clusters).build()?;
+//!
+//! let two_part_options = TwoPartOptions {
+//!     variance: Variance::ModelBased,
+//!     separation: Separation::InterceptOnly,
+//!     ..TwoPartOptions::default()
+//! };
+//! let tweedie_options = TweedieOptions {
+//!     variance: Variance::None,
+//!     ..TweedieOptions::default()
+//! };
+//! let lognormal_options = LogNormalOptions {
+//!     variance: Variance::None,
+//!     ..LogNormalOptions::default()
+//! };
+//! let compare_options = CompareOptions {
+//!     two_part: two_part_options,
+//!     tweedie: tweedie_options,
+//!     lognormal: lognormal_options,
+//!     fold_rule: FoldRule::Rows,
+//!     ..CompareOptions::new(Seed(42))
+//! };
+//!
+//! let model = two_part::fit(&data, &two_part_options, None)?;
+//! assert_eq!(model.report.variance, Some(VarianceKind::ModelBased));
+//! let tweedie = tweedie::fit(&data, 1.5, &tweedie_options, None, None)?;
+//! assert!(tweedie.covariance.is_none());
+//! let comparison = compare::compare(&data, &compare_options)?;
+//! assert!(!comparison.in_sample.is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! [`CrossValidationOptions`](compare::CrossValidationOptions) takes the same
+//! `fold_rule` and fit options. These settings give the earlier choices, not
+//! always the earlier numbers, since some estimates were corrected. With
+//! sampling weights the model-based covariance is refused, so no setting gives
+//! the earlier one there.
 
 pub mod compare;
 pub mod counterfactual;
