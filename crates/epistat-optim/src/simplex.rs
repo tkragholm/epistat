@@ -290,7 +290,9 @@ impl DenseSimplex {
     /// Sets the cost vector `c`, of length `n`, used by the next solve.
     ///
     /// # Panics
-    /// In debug builds, when `cost.len()` is not the number of columns.
+    ///
+    /// When `cost.len()` is not the number of columns, in every build: the
+    /// copy into the stored cost checks the length.
     pub fn set_cost(&mut self, cost: &[f64]) {
         debug_assert_eq!(cost.len(), self.n);
         self.cost.copy_from_slice(cost);
