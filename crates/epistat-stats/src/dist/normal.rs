@@ -475,7 +475,11 @@ pub(crate) fn truncated_quantile_central(p: f64, lower: f64, upper: f64) -> Opti
         return truncated_quantile_central(1.0 - p, -upper, -lower).map(|z| -z);
     }
     let (cdf_lower, cdf_upper) = (cdf(lower), cdf(upper));
-    if cdf_upper <= cdf_lower {
+    // Below the smallest normal number the probabilities lose their precision
+    // one bit at a time, down to a mass of one subnormal step at 38 standard
+    // deviations, and their quantile is meaningless; the far-tail inversion
+    // takes over there.
+    if !(cdf_upper - cdf_lower >= f64::MIN_POSITIVE) {
         return None;
     }
     let z = quantile(cdf_lower + p * (cdf_upper - cdf_lower));
@@ -708,6 +712,29 @@ mod tests {
         assert!((folded_quantile(0.95, -3.0) - folded_quantile(0.95, 3.0)).abs() < 1e-15);
         assert!(folded_quantile(1.0, 0.0).is_nan());
         assert!(folded_quantile(0.5, f64::NAN).is_nan());
+    }
+
+    /// An interval whose probability is subnormal, where `Phi` keeps a few
+    /// bits or none, is inverted in the far tail: beyond `a` the normal is
+    /// close to `a` plus an exponential of rate `a`, so the 0.95 quantile is
+    /// near `a + ln(20) / a`, and far below the upper bound.
+    #[test]
+    fn an_interval_of_subnormal_probability_is_inverted_in_the_far_tail() {
+        for &(lower, upper) in &[
+            (38.439_143_366_502_854, 150.651_972_056_106_53),
+            (37.6, 40.0),
+        ] {
+            for (p, z) in [
+                (0.95_f64, truncated_quantile(0.95, lower, upper)),
+                (0.05, -truncated_quantile(0.95, -upper, -lower)),
+            ] {
+                let approximate = lower - (1.0_f64 - p).ln() / lower;
+                assert!(
+                    (z - approximate).abs() < 1e-2,
+                    "{p} on ({lower}, {upper}): {z}"
+                );
+            }
+        }
     }
 
     /// Where the distribution function does not underflow, the far-tail
