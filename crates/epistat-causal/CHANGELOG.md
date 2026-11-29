@@ -15,6 +15,7 @@ First release of `epistat-causal`: augmented inverse probability weighting, targ
 - Not included: continuous and multi-valued treatments, non-parametric CBPS, categorical and truncated covariates in the g-formula, restrictions on its outcome model and hazard ratios.
 - Each error variant's documentation starts with its code, such as `causal.no_rows`, and a test checks that every code is named.
 - `aipw_glm` and `tmle_survival_glm` refuse data without persons with `InputError::Empty` for `treatment`, as `aipw` and `tmle_survival` do, before any model is fitted.
+- `epistat_causal::prelude`, a compiled example of `aipw_glm` and a "From R" table in the crate documentation, and a README example that is compiled as a doctest.
 
 ### Results
 
