@@ -70,9 +70,9 @@
 //! 4. Efron B, Tibshirani RJ. An introduction to the bootstrap. New York:
 //!    Chapman & Hall; 1993.
 
-use epistat_core::{Bootstrap, check};
 #[cfg(doc)]
 use epistat_core::InputError;
+use epistat_core::{Bootstrap, check};
 use epistat_rng::{Stream, rademacher_sum, rademacher_sums, replicate_seed, resample_counts};
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;

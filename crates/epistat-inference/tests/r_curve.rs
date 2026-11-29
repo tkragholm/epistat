@@ -17,8 +17,8 @@
 //! limits are the estimate plus or minus a multiple of the standard error. The
 //! test prints the largest deviation in units of its bound.
 
-use epistat_core::{Bootstrap, Level, Seed};
-use epistat_inference::curve::{Band, contrast_curve};
+use epistat_core::{Bootstrap, Estimate, Level, Seed};
+use epistat_inference::curve::{Band, ContrastCurve, contrast_curve};
 use epistat_inference::simultaneous::sup_t_from_covariance;
 use epistat_linalg::Mat;
 use epistat_linalg::basis::{Basis, NaturalSpline, RestrictedCubic};
@@ -75,6 +75,30 @@ fn units(worst: &mut f64, got: f64, want: f64, relative: f64, absolute: f64) {
     *worst = worst.max((got - want).abs() / (absolute + relative * want.abs()));
 }
 
+/// The estimates, standard errors and limits of a curve, by point.
+struct Columns {
+    estimate: Vec<f64>,
+    se: Vec<f64>,
+    lower: Vec<f64>,
+    upper: Vec<f64>,
+}
+
+fn columns(curve: &ContrastCurve) -> Columns {
+    let of = |f: &dyn Fn(&Estimate) -> Option<f64>| -> Vec<f64> {
+        curve
+            .points
+            .iter()
+            .map(|p| f(&p.estimate).expect("defined"))
+            .collect()
+    };
+    Columns {
+        estimate: of(&|e| Some(e.estimate)),
+        se: of(&|e| e.se),
+        lower: of(&Estimate::lower),
+        upper: of(&Estimate::upper),
+    }
+}
+
 #[test]
 fn rcs_curves_match_predict() {
     let mut worst = 0.0_f64;
@@ -92,6 +116,7 @@ fn rcs_curves_match_predict() {
             Band::Pointwise,
         )
         .unwrap();
+        let curve = columns(&curve);
         for i in 0..case.grid.len() {
             units(
                 &mut worst,
@@ -139,6 +164,7 @@ fn natural_spline_curve_matches_ci_lin() {
         Band::Pointwise,
     )
     .unwrap();
+    let curve = columns(&curve);
     let mut worst = 0.0_f64;
     for i in 0..case.grid.len() {
         units(
@@ -235,9 +261,10 @@ fn simultaneous_band_uses_the_sup_t_value() {
     assert!((got - want).abs() < 5e-3 * want, "{got} {want}");
     let values = || {
         let r = run();
+        let c = columns(&r);
         let mut v = vec![r.critical];
-        v.extend(&r.lower);
-        v.extend(&r.upper);
+        v.extend(&c.lower);
+        v.extend(&c.upper);
         v
     };
     assert_same_on_threads(values);
@@ -247,10 +274,15 @@ fn simultaneous_band_uses_the_sup_t_value() {
     // where they were recorded. Elsewhere the hash is written to
     // `EPISTAT_HASH_OUT` when that is set.
     let r = run();
+    let c = columns(&r);
+    assert!(r.points.iter().all(|p| {
+        p.estimate.p_value.is_none()
+            && p.estimate.interval.unwrap().coverage.critical() == Some(r.critical)
+    }));
     let hash = epistat_testkit::Fingerprint::new()
         .f64(r.critical)
-        .f64s(&r.lower)
-        .f64s(&r.upper)
+        .f64s(&c.lower)
+        .f64s(&c.upper)
         .finish();
     eprintln!("curve fingerprint {hash:#018x}");
     epistat_testkit::hash_out("curve", hash);
