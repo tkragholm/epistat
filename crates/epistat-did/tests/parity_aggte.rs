@@ -25,7 +25,7 @@ use epistat_did::att_gt::{
 };
 use epistat_inference::Clusters;
 use epistat_rng::Stream;
-use epistat_testkit::{Tolerance, assert_same_on_threads, load_json};
+use epistat_testkit::{Tolerance, assert_close_to, assert_same_on_threads, load_json};
 use rows::{Obs, Summary};
 use serde::Deserialize;
 
@@ -203,13 +203,13 @@ fn aggregate(fit: &AttGt, options: AggteOptions) -> Summary {
 const ESTIMATE: f64 = 1e-9;
 const INFLUENCE: f64 = 1e-6;
 
+#[track_caller]
 fn close(got: f64, want: f64, tolerance: f64, label: &str) {
-    assert!(
-        Tolerance::exact()
-            .abs(tolerance)
-            .rel(tolerance)
-            .accepts(got, want),
-        "{label}: {got} vs R {want}"
+    assert_close_to(
+        label,
+        got,
+        want,
+        Tolerance::exact().abs(tolerance).rel(tolerance),
     );
 }
 

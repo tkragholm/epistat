@@ -33,7 +33,7 @@ use epistat_did::{
     NuisanceModels,
 };
 use epistat_linalg::Mat;
-use epistat_testkit::{Tolerance, load_json};
+use epistat_testkit::{Tolerance, assert_close_to, load_json};
 use serde::Deserialize;
 
 const U: f64 = f64::EPSILON / 2.0;
@@ -384,12 +384,15 @@ fn prediction_bound(fit: &Fit, logistic: bool, fit_rows: &[bool], p: usize) -> f
 /// coefficients.
 type Check<'a> = (&'static str, &'a [f64], bool, Vec<bool>, usize);
 
+#[track_caller]
 fn assert_close_each(what: &str, got: &[f64], expected: &[f64], bound: f64) {
     assert_eq!(got.len(), expected.len(), "{what}: lengths differ");
     for (i, (&g, &e)) in got.iter().zip(expected).enumerate() {
-        assert!(
-            Tolerance::exact().abs(bound).accepts(g, e),
-            "{what}: unit {i}: {g} vs {e}, bound {bound:e}"
+        assert_close_to(
+            &format!("{what}: unit {i}"),
+            g,
+            e,
+            Tolerance::exact().abs(bound),
         );
     }
 }
