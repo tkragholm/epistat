@@ -569,7 +569,8 @@ fn outcome_hc0_standard_errors(
     let meat = Mat::from_fn(feature_count, feature_count, |row, col| {
         meat[row * feature_count + col]
     });
-    let covariance = &bread_inverse * &meat * &bread_inverse;
+    let covariance =
+        epistat_inference::sandwich::sandwich_with_inverse(bread_inverse.as_ref(), meat.as_ref());
     Ok((0..feature_count)
         .map(|i| covariance[(i, i)].max(0.0).sqrt())
         .collect())
