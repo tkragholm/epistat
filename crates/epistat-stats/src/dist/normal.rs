@@ -479,7 +479,7 @@ pub(crate) fn truncated_quantile_central(p: f64, lower: f64, upper: f64) -> Opti
     // one bit at a time, down to a mass of one subnormal step at 38 standard
     // deviations, and their quantile is meaningless; the far-tail inversion
     // takes over there.
-    if !(cdf_upper - cdf_lower >= f64::MIN_POSITIVE) {
+    if cdf_upper - cdf_lower < f64::MIN_POSITIVE {
         return None;
     }
     let z = quantile(cdf_lower + p * (cdf_upper - cdf_lower));
