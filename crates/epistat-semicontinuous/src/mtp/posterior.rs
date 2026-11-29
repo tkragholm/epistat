@@ -133,15 +133,8 @@ fn summarize_scalar_in_place(values: &mut [f64]) -> ParameterSummary {
     }
 
     let n = usize_to_f64(values.len());
-    let mean = values.iter().sum::<f64>() / n;
-    let variance = values
-        .iter()
-        .map(|value| {
-            let centered = value - mean;
-            centered * centered
-        })
-        .sum::<f64>()
-        / n.max(1.0);
+    let mean = epistat_stats::sum::lanes::sum(values) / n;
+    let variance = epistat_stats::sum::lanes::centred_squares(values, mean) / n.max(1.0);
 
     values.sort_by(f64::total_cmp);
 

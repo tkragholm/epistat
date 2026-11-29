@@ -678,7 +678,7 @@ const GOLDEN: &[(&str, u64)] = &[
     ("selection", 0x6417_d753_5de5_6518),
     ("lognormal/weighted", 0x0ff3_a53d_6429_de6d),
     ("mtp/draws", 0x900b_fb33_9133_23ac),
-    ("mtp/convergence", 0x773a_aa56_aa7d_bb2f),
+    ("mtp/convergence", 0x54bf_b8d5_f518_81c7),
     ("mtp/posterior_predictive", 0x85e2_6592_dc8a_198c),
     ("mtp/autocorrelation", 0x9774_2492_a8de_f4be),
 ];
