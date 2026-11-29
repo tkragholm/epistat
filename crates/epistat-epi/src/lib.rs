@@ -47,8 +47,8 @@
 //! [`epistat_core::Level`], whose default is a confidence of 0.95 and which
 //! keeps the number the caller gave, so `Level::confidence(0.95)` and
 //! `Level::alpha(0.05)` give the limits R gives for `conf.level = 0.95` and
-//! `alpha = 0.05`. The sensitivity values of [`rosenbaum`] take the `alpha`
-//! of a one-sided test as a number, since they form no interval.
+//! `alpha = 0.05`. The sensitivity values of [`rosenbaum`] take the level of
+//! a one-sided test, whose alpha is the significance level.
 //!
 //! # Names shared between modules
 //!

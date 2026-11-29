@@ -2,16 +2,16 @@
 
 ## [0.3.0] - unreleased
 
-The distribution functions move into a `dist` module, the epidemiological methods move to the new crate `epistat-epi`, and the crate has one error type. Every path of 0.2 is still there and deprecated.
+The distribution functions move into a `dist` module, the epidemiological methods move to the new crate `epistat-epi`, and the crate has one error type. The 0.2 paths of the distribution functions are still there and deprecated; the epidemiological modules are not.
 
 ### Breaking changes
 
 - `cluster::KMeansError` is replaced by `epistat_stats::Error`, a non-exhaustive enum with the variants `Input` (wrapping `epistat_core::InputError`) and `EmptyCluster`. `kmeans` returns `Result<KMeans, Error>`. The old variants `Empty`, `Shape`, `NotFinite`, `Centres` and `NoIterations` are now `Error::Input`. It is not `Eq`. Match on `Error` or read `code()` through `epistat_core::Classify`.
 - `likelihood::InformationCriteria` and `cluster::KMeans` are `#[non_exhaustive]`. Read their fields and do not build them with a struct literal.
 - `cluster::KMeansAlgorithm` and `dist::poisson::Method`, which the deprecated `poisson::Method` names, are `#[non_exhaustive]`, so a `match` on them needs a wildcard arm.
-- The deprecated `standardisation::stratum_counts` and `standardisation_weights` have no `places` argument: drop the last argument. They sum the weights correctly rounded, as `epistat-epi` does, where 0.2.5 rounded each weight to `places` decimals before a fixed-point sum. Integer weights give the same counts.
+- The modules `balance`, `decomposition`, `evalue`, `rosenbaum`, `signed_rank` and `standardisation` are removed. Each is in `epistat-epi` under the same module name with the same items: change `epistat_stats::balance` to `epistat_epi::balance`, and so on. The epi versions of `standardisation::stratum_counts` and `standardisation_weights` have no `places` argument and sum the weights correctly rounded, where 0.2.5 rounded each weight to `places` decimals before a fixed-point sum; integer weights give the same counts.
 - The minimum supported Rust version is 1.89, up from 1.85.
-- The crate depends on `epistat-core` and `epistat-rng`.
+- The crate depends on `epistat-core`.
 
 ### Added
 
@@ -32,7 +32,7 @@ The distribution functions move into a `dist` module, the epidemiological method
 
 ### Changed
 
-- `mcmc::autocorrelation`, `effective_sample_size` and `split_rhat`, `quantile::weighted_type1`, and the weighted balance statistics sum over eight fixed lanes. See Results.
+- `mcmc::autocorrelation`, `effective_sample_size` and `split_rhat`, and `quantile::weighted_type1` sum over eight fixed lanes. See Results.
 - Each error variant's documentation starts with its code, and a test checks that every code is named.
 
 ### Deprecated
@@ -47,7 +47,6 @@ Deprecated items are removed in the next release that breaks the API.
 - `quantile::rounded_rank`, use `compat::rounded_rank`.
 - `cluster::KMeansError`, use `epistat_stats::Error`.
 - `weighted::mean` and `weighted::variance`, which take the weights as a bare slice and return `None` without a reason, use `weighted::try_mean` and `weighted::try_variance` with `epistat_core::CaseWeights`. The bits are the same.
-- Everything in `balance`, `decomposition`, `evalue`, `rosenbaum`, `signed_rank` and `standardisation` has moved to the same module name in `epistat-epi`. The deprecation note on each item gives its new path.
 - Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Fixed
@@ -59,6 +58,8 @@ Deprecated items are removed in the next release that breaks the API.
 - The regularised incomplete gamma functions `dist::gamma::cdf` and `sf`, and with them the chi-square and Poisson tails, the F tail at large degrees of freedom, the gamma and chi-square quantiles and the exact Poisson limits, are written again from Gil, Segura and Temme (2012): the uniform asymptotic expansion near `x = a` from a shape of 12, the series for `P`, a series for `Q` at small shapes and the continued fraction for `Q`, with the prefactor `x^a e^-x / Γ(a + 1)` formed as a product below a shape of 10 and about `x = a` above. Against mpmath at 60 digits the relative error of the smaller tail is below 6e-15 for shapes below 12 and 2e-13 for shapes to 1e7, where it was up to 2e-14, 1e-11 at 1e4 and 1.7e-8 at 1e7. `P(1e15, 1e15)` is 0.5000000042 where it was 0.0485, `P(1e300, 1e300)` is 0.5 where it was NaN, `Q(1e-300, 1e-300)` is 6.9e-298 where it was -2.35e-14, and a subnormal shape gives `Q = a E1(x)` where it gave NaN. An infinite shape gives `P = 0` and `Q = 1` at finite `x`, as R does.
 - The Poisson and binomial point probabilities take their Stirling correction and deviance term from the same helper, with the Stirling series from 10 on.
 - The incomplete beta function, and with it the t, F and binomial tails, lost accuracy for large shapes. At a shape of 1000 the largest error against a 50-digit reference falls from about 2,000 units in the last place to about 20. For a and b of 1e7 it falls from about 1.6e-8 relative to below 2e-12. The t tail at 1e5 degrees of freedom was off by about 5e-10 relative to R.
+- `dist::t::cdf`, `sf` and `quantile` far in the tail at small degrees of freedom. Where `t^2` overflowed, beyond about `1.3e154`, the tail was NaN, and the quantile stopped its search there: `quantile(1e-50, 0.3)` was `-1.34e154` where R's `qt` gives `-1.40e155`. The tail is now the leading term of the incomplete beta series at small `x`, on the log scale, and the quantile is infinite only where it lies beyond the largest double, as `qt(1e-300, 0.3)` is in R. Values where `t^2` and `nu / (nu + t^2)` are normal doubles are the same bits as before.
+- `dist::t::ln_pdf` is the log of `dist::t::pdf`, from the same terms. It formed its constant as the difference of two log-gamma values, which loses about `eps nu ln nu` from `nu = 2000` on (2e-9 relative at `nu = 1e7`), and was NaN at an infinite `nu`, where it is now the normal log density.
 
 ### Results
 
@@ -66,8 +67,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `dist::beta::regularised`, `cdf` and `quantile`, `dist::t`, `dist::f` and `dist::binomial` tails and quantiles (and the deprecated `student::regularised_beta`, `t_cdf_sf` and `t_quantile`): in the last bits, typically 1e-15 to 5e-15 relative, at most 1.4e-14 on a derived quantile, because the incomplete beta function is evaluated by a new continued fraction and prefactor. For a shape of 1000 or more the change is larger, as described under Fixed.
 - `mcmc::autocorrelation`, `mcmc::effective_sample_size` and `mcmc::split_rhat`: in the last bits, because the sums run over eight fixed lanes. Chains shorter than 8 draws are unchanged.
 - `quantile::weighted_type1`: the total weight is summed over eight lanes, so it can differ in the last bit. The selected observation changes only if the target falls within that rounding of a cumulative weight.
-- The deprecated `standardisation::stratum_counts` and `standardisation_weights`: the counts and weights no longer carry 0.2.5's rounding of each weight to `places` decimals, so weights with more decimals than that give other values. Integer weights give the same bits.
-- Balance statistics that sum weights or gaps (`balance::eqq_distance`, `ecdf_distance`, `eqq_distance_weighted`, `cramers_v_weighted`) and `signed_rank::normal_upper_tail`: in the last bits, for the same reason.
+- `dist::t::quantile` and `isf`, the `StudentT` quantiles and the deprecated `student::t_quantile`, from `nu = 2000` on: in the last bits, at most 5.6e-15 relative, because Newton's method takes its slope from the density of `dist::t::pdf`. Against R's `qt` as many values moved closer as further. Below `nu = 2000` the bits are the same. `dist::t::ln_pdf` changes from `nu = 2000` on as described under Fixed.
 
 ## [0.2.5] - 2026-11-22
 

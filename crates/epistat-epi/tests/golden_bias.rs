@@ -7,8 +7,8 @@
 use epistat_core::{Bootstrap, Estimate, Level, Seed};
 use epistat_epi::Counts2x2;
 use epistat_epi::bias::{
-    Cells, ConfoundingMeasure, Dist, Kind, Pair, ProbOptions, probabilistic_confounding,
-    probabilistic_misclass, probabilistic_selection,
+    ByExposure, ByOutcome, Cells, ConfoundingMeasure, Dist, Misclassification, Pair, ProbOptions,
+    probabilistic_confounding, probabilistic_misclass, probabilistic_selection,
 };
 use epistat_testkit::Fingerprint;
 
@@ -21,9 +21,9 @@ const T: Counts2x2 = Counts2x2 {
 
 fn options(random_error: bool) -> ProbOptions {
     ProbOptions {
-        bootstrap: Bootstrap::new(20_000, Seed(2026)),
         random_error,
         level: Level::alpha(0.05).unwrap(),
+        ..ProbOptions::new(Bootstrap::new(20_000, Seed(2026)))
     }
 }
 
@@ -36,27 +36,44 @@ fn summary(fp: Fingerprint, s: Option<Estimate>) -> Fingerprint {
 
 #[test]
 fn probabilistic_results_are_unchanged() {
-    let se = Pair::Correlated {
-        dists: [
-            Dist::Trapezoidal {
-                a: 0.70,
-                b: 0.75,
-                c: 0.85,
-                d: 0.90,
-            },
-            Dist::Beta {
-                alpha: 80.0,
-                beta: 20.0,
-            },
-        ],
-        rho: 0.8,
-    };
+    let (first, second) = (
+        Dist::Trapezoidal {
+            a: 0.70,
+            b: 0.75,
+            c: 0.85,
+            d: 0.90,
+        },
+        Dist::Beta {
+            alpha: 80.0,
+            beta: 20.0,
+        },
+    );
     // Wide enough that some draws are discarded.
-    let sp = Pair::Same(Dist::Uniform { lo: 0.985, hi: 1.0 });
+    let sp = Dist::Uniform { lo: 0.985, hi: 1.0 };
+    let exposure = Misclassification::Exposure {
+        se: Pair::Correlated {
+            dists: ByOutcome {
+                cases: first,
+                noncases: second,
+            },
+            rho: 0.8,
+        },
+        sp: Pair::Same(sp),
+    };
+    let outcome = Misclassification::Outcome {
+        se: Pair::Correlated {
+            dists: ByExposure {
+                exposed: first,
+                unexposed: second,
+            },
+            rho: 0.8,
+        },
+        sp: Pair::Same(sp),
+    };
     let mut fp = Fingerprint::new();
-    for kind in [Kind::Exposure, Kind::Outcome] {
+    for misclassification in [exposure, outcome] {
         for random_error in [false, true] {
-            let r = probabilistic_misclass(&T, kind, &se, &sp, &options(random_error)).unwrap();
+            let r = probabilistic_misclass(&T, &misclassification, &options(random_error)).unwrap();
             fp = summary(fp, r.risk_ratio);
             fp = summary(fp, r.odds_ratio);
             if random_error {
@@ -76,16 +93,16 @@ fn probabilistic_results_are_unchanged() {
     fp = summary(fp, r.risk_ratio);
     fp = summary(fp, r.odds_ratio);
     fp = summary(fp, r.risk_ratio_total);
-    let prevalence = Pair::Independent([
-        Dist::Beta {
+    let prevalence = Pair::Independent(ByExposure {
+        exposed: Dist::Beta {
             alpha: 30.0,
             beta: 70.0,
         },
-        Dist::Beta {
+        unexposed: Dist::Beta {
             alpha: 20.0,
             beta: 80.0,
         },
-    ]);
+    });
     let association = Dist::LogNormal {
         mu: 2f64.ln(),
         sigma: 0.2,

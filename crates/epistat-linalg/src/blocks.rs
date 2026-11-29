@@ -300,11 +300,12 @@ pub fn xtv(x: MatRef<'_, f64>, v: &[f64]) -> Mat<f64> {
 /// # Errors
 ///
 /// [`Error::Input`] when `weights` or `z` does not have one entry per
-/// row of `x`, and [`Error::Input`] for a weight that is negative or
-/// not finite.
+/// row of `x`, for a weight that is negative or not finite, and for a `z`
+/// that is NaN or infinite (`input.not_finite`, at its row).
 pub fn weighted_xtz(x: MatRef<'_, f64>, weights: &[f64], z: &[f64]) -> Result<Mat<f64>, Error> {
     check_weights(weights, x.nrows())?;
     check_length("z", z.len(), x.nrows())?;
+    epistat_core::check::finite("z", z).map_err(Error::Input)?;
     let weighted: Vec<f64> = weights.iter().zip(z).map(|(w, v)| w * v).collect();
     Ok(xtv(x, &weighted))
 }
@@ -574,5 +575,15 @@ mod tests {
             Err(crate::Error::Input(epistat_core::InputError::Length { .. }))
         ));
         assert!(weighted_gram(x.as_ref(), &[0.0; 10]).is_ok());
+        let mut nan = z.clone();
+        nan[3] = f64::NAN;
+        assert_eq!(
+            weighted_xtz(x.as_ref(), &[1.0; 10], &nan).map(|_| ()),
+            Err(crate::Error::Input(epistat_core::InputError::NotFinite {
+                what: "z",
+                row: 3,
+                column: None,
+            }))
+        );
     }
 }

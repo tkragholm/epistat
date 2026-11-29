@@ -12,6 +12,7 @@ The crate grows from person-time, spans and deflation into the main tools for re
 - The crate depends on `epistat-core`, `epistat-optim` and `epistat-stats`, and its minimum supported Rust version is 1.89, up from 1.85.
 - `YearOverlap.calendar_year` is an `i64`, as the day counts are, where it was an `i32` that a year beyond its range turned into `i32::MAX`. Read it as `i64` or convert with `i32::try_from`.
 - `age::birthday_on_age` takes and returns an `epistat_core::Day`, so the epoch of the date is part of its type: write `birthday_on_age(Day::from_unix_days(birth)?, age, rule)` and read `.unix_days()` for the count.
+- `comorbidity::ComorbidityMap::score` refuses a NaN or infinite weight with `InputError::NotFinite`, where it returned a NaN or infinite score. Finite weights give the same score.
 
 ### Added
 
@@ -24,7 +25,7 @@ The crate grows from person-time, spans and deflation into the main tools for re
 - `lexis`, follow-up cut on integer days at calendar years, civil birthdays, periods and times since entry.
 - `pedigree`, siblings, cousins, multiple births, family clusters and relatedness from the mother and father of each person.
 - `residence`, residence spells and the end of observation from dated emigrations and immigrations.
-- `wtd`, the parametric waiting time distribution and the duration of a prescription as a percentile of the time between redemptions, and `pre2dup`, drug use periods from each person's own pattern of purchases by the PRE2DUP method.
+- `wtd`, the parametric waiting time distribution and the duration of a prescription as a percentile of the time between redemptions, and `pre2dup`, drug use periods from each person's own pattern of purchases by the PRE2DUP method. Its `GroupParameters` and `GlobalParameters` have a hidden field: a literal of group parameters names every field and ends in `..GroupParameters::UNSET`, whose fields are NaN so that one left out is refused naming it, and a literal of global parameters ends in `..GlobalParameters::TANSKANEN_2015`.
 - `age::birthday_on_age`, and `person_time::add_months` and `add_years`.
 - `MergedSpans::bounds`, the start and end of each merged span.
 - `Error`, with `CodeItemProblem`, `CrosswalkProblem` and `PedigreeProblem`, which implements `Classify`.

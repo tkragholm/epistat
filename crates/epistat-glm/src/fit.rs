@@ -242,6 +242,7 @@ use epistat_core::{Covariance, Extensible, WeightKind};
 use epistat_linalg::design::select_columns;
 use epistat_linalg::{Attempt, Factor, weighted_gram, xtv};
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
 use crate::error::{finite, finite_matrix, length};
@@ -674,7 +675,7 @@ impl Glm {
         // counts its weight times, a whole number the weights have checked.
         let kind = data.weight_kind();
         let represented = match (kind, weights) {
-            (WeightKind::Frequency, Some(w)) => w.iter().sum::<f64>(),
+            (WeightKind::Frequency, Some(w)) => lanes::sum(w),
             _ => used as f64,
         };
         let columns: Vec<usize> = active
@@ -980,7 +981,7 @@ impl Screen {
             }
             l[a] = value / self.l[a * k + a];
         }
-        let pivot2 = Self::entry(gram, j, j) - l.iter().map(|v| v * v).sum::<f64>();
+        let pivot2 = Self::entry(gram, j, j) - lanes::sum_squares(&l);
         Some(Row { l, pivot2 })
     }
 
@@ -1067,7 +1068,7 @@ impl Screen {
                 -(b..k).map(|a| row.l[a] * z_old[a * k + b]).sum::<f64>() / pivot
             }
         });
-        let last = |m: &[f64]| m[k * (k + 1)..].iter().map(|v| v * v).sum::<f64>();
+        let last = |m: &[f64]| lanes::sum_squares(&m[k * (k + 1)..]);
         self.l_norm2 += last(&l);
         self.z_norm2 += last(&z);
         self.l = l;
@@ -1166,7 +1167,7 @@ fn update_and_dot(u: &mut [f64], deferred: Option<(f64, &[f64])>, q: Option<&[f6
 }
 
 fn norm(v: &[f64]) -> f64 {
-    v.iter().map(|a| a * a).sum::<f64>().sqrt()
+    lanes::sum_squares(v).sqrt()
 }
 
 #[cfg(test)]

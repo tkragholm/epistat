@@ -189,13 +189,16 @@ fn closed_forms() {
 
 /// `P(a + 1, x) = P(a, x) - D(a, x)` and `Q(a + 1, x) = Q(a, x) + D(a, x)`
 /// (DLMF 8.8.5, 8.8.6), with `D` from mpmath, on random `(a, x)` in
-/// `(0, 1]^2` and `(0, 500]^2`. Each side carries the error allowed at its
+/// `(0, 1]^2` and `(0, 500]^2`, and at shapes from 500 to `1e4` with `x`
+/// from `0.8 a` to `1.25 a`, where the uniform expansion holds on both sides
+/// of the identity. Each side carries the error allowed at its
 /// shape, so the identity holds to their sum plus the rounding of the
 /// difference.
 #[test]
 fn recurrence() {
     let r = reference();
-    assert!(r.recurrence.len() > 150);
+    assert!(r.recurrence.len() > 250);
+    assert!(r.recurrence.iter().any(|s| s.a > 5e3));
     for s in &r.recurrence {
         let (a, x, d) = (s.a, s.x, s.prefactor);
         let allowed = |shape: f64| {

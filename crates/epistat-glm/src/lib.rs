@@ -84,6 +84,8 @@
 //! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`Fit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
 //! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
+//! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
+//! | the same objective without glmnet's scalings | `scaling: ResponseScaling::None` and `penalty_scaling: PenaltyFactors::AsGiven` |
 //! | `fixest::feols(y ~ x \| fe)` | [`Feols`]`::default().fit(x, &y, &fixed_effects)` with [`FixedEffects`] |
 //! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).fit(&data)` on an [`OrdinalData`] |
 //! | `nnet::multinom(y ~ x)` | [`Multinom::default`]`().fit(&data)` on a [`MultinomData`] |
@@ -117,7 +119,7 @@ pub use data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,
 };
-pub use elastic_net::{ElasticNet, ElasticNetFit, ResponseScaling};
+pub use elastic_net::{ElasticNet, ElasticNetFit, PenaltyFactors, ResponseScaling};
 pub use epistat_linalg::design::from_columns;
 pub use epistat_linalg::{Mat, MatRef};
 pub use epistat_stats::logistic::expit;
@@ -177,8 +179,8 @@ pub mod prelude {
         FeolsFit, Fit, FixedEffects, Gee, GeeData, GeeDataBuilder, GeeFit, Glm, GlmData,
         GlmDataBuilder, Link, Mat, MatRef, Multinom, MultinomData, MultinomDataBuilder,
         MultinomFit, NegBin, NegBinFit, Ordinal, OrdinalData, OrdinalDataBuilder, OrdinalFit,
-        OrdinalLink, ResponseScaling, RiskFit, RiskScale, SandwichType, ThetaRule, Vcov,
-        between_within, brant, expit, from_columns, risk_regression,
+        OrdinalLink, PenaltyFactors, ResponseScaling, RiskFit, RiskScale, SandwichType, ThetaRule,
+        Vcov, between_within, brant, expit, from_columns, risk_regression,
     };
     pub use epistat_core::{CaseWeights, Coefficients, Covariance, Level, Tidy, VarianceKind};
 }

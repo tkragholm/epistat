@@ -20,7 +20,7 @@ struct Held {
     x: Mat<f64>,
     y: Vec<f64>,
     w: Vec<f64>,
-    cluster: Vec<usize>,
+    cluster: Vec<u32>,
 }
 
 impl Rows for Held {
@@ -96,9 +96,7 @@ fn problem(n: usize, family: Family, aliased: bool, scattered: bool, seed: u64) 
     let cluster = Clusters::from_labels_first_seen(&labels)
         .unwrap()
         .of()
-        .iter()
-        .map(|&c| c as usize)
-        .collect();
+        .to_vec();
     Held { x, y, w, cluster }
 }
 

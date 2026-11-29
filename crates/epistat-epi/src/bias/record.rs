@@ -33,11 +33,11 @@
 //!    Epidemiol. 2005;34(6):1370-6.
 
 use crate::Error;
-use epistat_rng::{Stream, replicate_seed};
+use epistat_rng::Stream;
 
 use super::{
-    AdjustedResult, BiasError, Counts2x2, Draws, Kind, Pair, ProbOptions, check_options,
-    exposure_cells, finish_single, names, outcome_cells, positive_cells,
+    AdjustedResult, BiasError, Counts2x2, Draws, Kind, Misclassification, ProbOptions,
+    check_options, exposure_cells, finish_single, outcome_cells, positive_cells,
 };
 
 /// A probabilistic record-level correction for misclassification of the
@@ -45,7 +45,8 @@ use super::{
 ///
 /// `exposed` and `case` are the recorded exposure and outcome of each
 /// record. `fit` receives the reclassified variable, the exposure for
-/// [`Kind::Exposure`] and the outcome for [`Kind::Outcome`], in the order of
+/// [`Misclassification::Exposure`] and the outcome for
+/// [`Misclassification::Outcome`], in the order of
 /// the records, and returns the estimate on the log scale and its standard
 /// error, or `None` when the model cannot be fitted. The result is on the
 /// ratio scale. The parameters of each draw are named as in
@@ -59,9 +60,7 @@ use super::{
 pub fn record_level_misclass<F>(
     exposed: &[bool],
     case: &[bool],
-    kind: Kind,
-    se: &Pair,
-    sp: &Pair,
+    misclassification: &Misclassification,
     opts: &ProbOptions,
     mut fit: F,
 ) -> Result<AdjustedResult, Error>
@@ -71,9 +70,9 @@ where
     if exposed.len() != case.len() {
         return Err(BiasError::Table("exposure and outcome need one value a record").into());
     }
-    se.validate()?;
-    sp.validate()?;
+    misclassification.validate()?;
     check_options(opts)?;
+    let kind = misclassification.kind();
     let mut t = Counts2x2 {
         exposed_cases: 0.0,
         unexposed_cases: 0.0,
@@ -95,23 +94,17 @@ where
         Kind::Outcome => (case, exposed),
     };
     let mut draws = Draws::new(
-        names(&[
-            "sensitivity 0",
-            "sensitivity 1",
-            "specificity 0",
-            "specificity 1",
-        ]),
+        misclassification.names().to_vec(),
         opts.bootstrap.replicates,
         opts.random_error,
     );
     let mut reclassified = vec![false; recorded.len()];
     for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::seeded(replicate_seed(opts.bootstrap.seed.value(), r as u64));
+        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
         let mut parameters = [f64::NAN; 4];
         let fitted = (|| {
-            let s_e = se.draw(&mut stream)?;
+            let (s_e, s_p) = misclassification.draw(&mut stream)?;
             parameters[..2].copy_from_slice(&s_e);
-            let s_p = sp.draw(&mut stream)?;
             parameters[2..].copy_from_slice(&s_p);
             if s_e.iter().chain(&s_p).any(|x| !(0.0..=1.0).contains(x))
                 || s_e.iter().zip(&s_p).any(|(e, p)| e - (1.0 - p) <= 0.0)
@@ -185,7 +178,7 @@ where
 mod tests {
     use super::*;
     use crate::bias::roles::Pairs;
-    use crate::bias::{Dist, correct_exposure};
+    use crate::bias::{Dist, Pair, correct_exposure};
     use epistat_core::{Bootstrap, Level, Seed};
 
     #[expect(
@@ -234,13 +227,13 @@ mod tests {
         let r = record_level_misclass(
             &exposed,
             &case,
-            Kind::Exposure,
-            &Pair::Same(Dist::Constant(1.0)),
-            &Pair::Same(Dist::Constant(1.0)),
+            &Misclassification::Exposure {
+                se: Pair::Same(Dist::Constant(1.0)),
+                sp: Pair::Same(Dist::Constant(1.0)),
+            },
             &ProbOptions {
-                bootstrap: Bootstrap::new(10, Seed(3)),
-                random_error: false,
                 level: Level::alpha(0.05).unwrap(),
+                ..ProbOptions::new(Bootstrap::new(10, Seed(3)))
             },
             |x| log_rr(x, &case),
         )
@@ -281,13 +274,14 @@ mod tests {
         let r = record_level_misclass(
             &exposed,
             &case,
-            Kind::Exposure,
-            &Pair::Same(Dist::Constant(0.85)),
-            &Pair::Same(Dist::Constant(0.97)),
+            &Misclassification::Exposure {
+                se: Pair::Same(Dist::Constant(0.85)),
+                sp: Pair::Same(Dist::Constant(0.97)),
+            },
             &ProbOptions {
-                bootstrap: Bootstrap::new(400, Seed(9)),
                 random_error: true,
                 level: Level::alpha(0.05).unwrap(),
+                ..ProbOptions::new(Bootstrap::new(400, Seed(9)))
             },
             |x| log_rr(x, &case),
         )

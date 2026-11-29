@@ -539,7 +539,7 @@ fn check_pair(table: &PersonTime2) -> Result<(f64, f64, f64, f64), Error> {
 fn wald(estimate: f64, se: f64, level: Level, scale: Scale) -> Estimate {
     let z = normal::two_sided_z(level);
     let (lower, upper) = (estimate - z * se, estimate + z * se);
-    let p = 2.0 * normal::cdf(-(estimate / se).abs());
+    let p = normal::two_sided_p(estimate / se);
     let (estimate, lower, upper) = match scale {
         Scale::Log => (estimate.exp(), lower.exp(), upper.exp()),
         _ => (estimate, lower, upper),

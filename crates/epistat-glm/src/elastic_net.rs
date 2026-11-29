@@ -126,14 +126,29 @@
 //! (1/n) Σ w̄ (y - η)² / 2  +  λ Σ_j f_j ( α |β_j| + (1 - α)/(2 s) β_j² )
 //! ```
 //!
-//! [`ResponseScaling::Glmnet`] does this, and the fit then agrees with
-//! `glmnet(family = "gaussian", standardize = FALSE)` to the tolerance of the
-//! stopping rule. [`ResponseScaling::None`], the default, uses the objective
-//! above without `s`, so that `λ` means the same in both families and does not
-//! change with the units of `y`. With ridge only, the two differ by a factor
-//! `s` in `λ`. glmnet also rescales `penalty.factor` to sum to the number of
-//! columns, which is not done here, so factors that sum to the number of
-//! columns agree with glmnet and others differ by that factor in `λ`.
+//! [`ResponseScaling::Glmnet`], the default, does this, and the fit then
+//! agrees with `glmnet(family = "gaussian", standardize = FALSE)` to the
+//! tolerance of the stopping rule. [`ResponseScaling::None`] uses the
+//! objective above without `s`, so that `λ` means the same in both families
+//! and does not change with the units of `y`. With ridge only, the two differ
+//! by a factor `s` in `λ`.
+//!
+//! glmnet also rescales `penalty.factor` so that the factors sum to the
+//! number of columns of its design, which has no intercept column: a factor
+//! of 0 counts as a column and stays 0. [`PenaltyFactors::Glmnet`], the
+//! default, does the same here. The unpenalised constant column, if there is
+//! one, plays the part of glmnet's intercept and is left out of the count and
+//! the sum, so with `m` other columns each factor becomes
+//! `f_j m / Σ_k f_k`. Factors that already sum to `m` are unchanged, and so
+//! are factors that are all 0. [`PenaltyFactors::AsGiven`] uses the factors
+//! as they are, so that `λ` multiplies them directly.
+//!
+//! | glmnet | here |
+//! |---|---|
+//! | `standardize = FALSE` | always, the design is used as given |
+//! | the Gaussian response scaled by its standard deviation | [`ResponseScaling::Glmnet`], the default; [`ResponseScaling::None`] leaves it |
+//! | `penalty.factor` rescaled to sum to `nvars` | [`PenaltyFactors::Glmnet`], the default; [`PenaltyFactors::AsGiven`] uses them as given |
+//! | `intercept = TRUE` | a constant column with penalty factor 0 |
 //!
 //! # Warm starts
 //!
@@ -176,20 +191,33 @@ const MAX_HALVINGS: usize = 30;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ResponseScaling {
     /// The objective as written, whatever the units of the response.
-    #[default]
     None,
     /// glmnet's: the ridge term divided by the weighted standard deviation of
-    /// the response.
+    /// the response. A response that does not vary is refused with
+    /// [`Error::ConstantResponse`], as glmnet refuses it.
+    #[default]
     Glmnet,
+}
+
+/// How the penalty factors are applied, see the module documentation.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PenaltyFactors {
+    /// glmnet's: rescaled to sum to the number of columns other than an
+    /// unpenalised constant column.
+    #[default]
+    Glmnet,
+    /// As given in [`ElasticNet::penalty_factor`].
+    AsGiven,
 }
 
 /// An elastic-net model and its fitting controls, built as a struct literal
 /// so that `lambda` and `alpha` are named.
 ///
-/// Three defaults differ from `glmnet`: the design is not standardised
-/// (`standardize = FALSE`), the Gaussian response is not scaled
-/// ([`ResponseScaling::None`]; glmnet's is [`ResponseScaling::Glmnet`]), and
-/// the penalty factors are not rescaled to sum to the number of columns.
+/// One default differs from `glmnet`: the design is not standardised
+/// (`standardize = FALSE`). The Gaussian response is scaled and the penalty
+/// factors are rescaled as glmnet does them, unless [`ElasticNet::scaling`]
+/// and [`ElasticNet::penalty_scaling`] say otherwise.
 /// `lambda` is per observation, glmnet's scale: the loss is a weighted mean
 /// over the rows, so the same `lambda` penalises the same amount whatever
 /// the number of rows. The default `lambda` is 0, no penalty, and the default
@@ -235,6 +263,8 @@ pub struct ElasticNet {
     /// `penalty.factor`: 1 for every column when `None`, 0 for an unpenalised
     /// column such as the intercept.
     pub penalty_factor: Option<Vec<f64>>,
+    /// Whether the penalty factors are rescaled as glmnet rescales them.
+    pub penalty_scaling: PenaltyFactors,
     #[doc(hidden)]
     pub _extensible: Extensible,
 }
@@ -242,7 +272,8 @@ pub struct ElasticNet {
 impl Default for ElasticNet {
     /// The Gaussian lasso without a penalty, `lambda` 0, with glmnet's
     /// `thresh` of `1e-7`, 10,000 passes, 100 IRLS steps, a probability clip of
-    /// `1e-8`, no response scaling and no penalty factors.
+    /// `1e-8`, glmnet's response scaling and no penalty factors, rescaled as
+    /// glmnet does when given.
     fn default() -> Self {
         Self::lasso(Family::Gaussian, 0.0)
     }
@@ -284,8 +315,9 @@ impl ElasticNet {
             max_passes: DEFAULT_MAX_PASSES,
             max_iterations: 100,
             probability_clip: 1e-8,
-            scaling: ResponseScaling::None,
+            scaling: ResponseScaling::Glmnet,
             penalty_factor: None,
+            penalty_scaling: PenaltyFactors::Glmnet,
             _extensible: Extensible::NEW,
         }
     }
@@ -343,6 +375,34 @@ fn soft_threshold(value: f64, threshold: f64) -> f64 {
     } else {
         0.0
     }
+}
+
+/// The penalty factor of each of the `p` columns: 1 without factors, the
+/// factors as given under [`PenaltyFactors::AsGiven`], and otherwise
+/// `f_j m / Σ_k f_k` over the `m` columns other than `intercept`, unless
+/// that sum is 0.
+fn penalty_factors(
+    given: Option<&[f64]>,
+    p: usize,
+    intercept: Option<usize>,
+    scaling: PenaltyFactors,
+) -> Vec<f64> {
+    let Some(given) = given else {
+        return vec![1.0; p];
+    };
+    if scaling == PenaltyFactors::AsGiven {
+        return given.to_vec();
+    }
+    let others: Vec<f64> = (0..p)
+        .filter(|&j| Some(j) != intercept)
+        .map(|j| given[j])
+        .collect();
+    let total = epistat_stats::sum::lanes::sum(&others);
+    if total <= 0.0 {
+        return given.to_vec();
+    }
+    let m = others.len() as f64;
+    given.iter().map(|f| f * m / total).collect()
 }
 
 /// The probability at `eta`, kept within `[clip, 1 - clip]`.
@@ -1226,15 +1286,20 @@ impl ElasticNet {
         }
         let l1_base = self.lambda * self.alpha;
         let l2_base = self.lambda * (1.0 - self.alpha) * l2_scale;
-        let factor = |j: usize| penalty_factor.map_or(1.0, |f| f[j]);
+        let given = |j: usize| penalty_factor.map_or(1.0, |f| f[j]);
+        // The unpenalised constant column, which stands for the intercept.
+        // A factor of 0 stays 0 under the rescaling, so it is found the same
+        // way before and after it.
+        let intercept = (0..p).find(|&j| {
+            given(j) == 0.0
+                && x[(0, j)] != 0.0
+                && (1..n).all(|i| x[(i, j)].to_bits() == x[(0, j)].to_bits())
+        });
+        let factors = penalty_factors(penalty_factor, p, intercept, self.penalty_scaling);
+        let factor = |j: usize| factors[j];
 
         if covariance {
             assert!(p <= COVARIANCE_MAX_COLUMNS);
-            let intercept = (0..p).find(|&j| {
-                factor(j) == 0.0
-                    && x[(0, j)] != 0.0
-                    && (1..n).all(|i| x[(i, j)].to_bits() == x[(0, j)].to_bits())
-            });
             let moments = Covariance {
                 x,
                 n,
@@ -1272,11 +1337,6 @@ impl ElasticNet {
             l2: (0..p).map(|j| l2_base * factor(j)).collect(),
             intercept: None,
         };
-        let intercept = (0..p).find(|&j| {
-            factor(j) == 0.0
-                && x[(0, j)] != 0.0
-                && (1..n).all(|i| x[(i, j)].to_bits() == x[(0, j)].to_bits())
-        });
         let problem = Problem {
             intercept: intercept.map(|j| (j, x[(0, j)])),
             ..problem
@@ -1412,11 +1472,13 @@ mod tests {
 
     #[test]
     fn ridge_has_a_closed_form() {
-        // (X'WX / n + lambda D) b = X'W y / n with D zero for the intercept.
+        // (X'WX / n + lambda D) b = X'W y / n with D zero for the intercept,
+        // the objective without glmnet's scaling of the response.
         let (x, y) = data(40);
         let lambda = 0.3;
         let enet = ElasticNet {
             tolerance: 1e-26,
+            scaling: ResponseScaling::None,
             ..ElasticNet::with_controls(Family::Gaussian, lambda, 0.0)
         };
         let factors = [0.0, 1.0, 1.0];
@@ -1438,6 +1500,51 @@ mod tests {
         for j in 0..3 {
             assert!((fit.coefficients[j] - solved.x[(j, 0)]).abs() < 1e-11);
         }
+    }
+
+    /// glmnet's rescaling divides the factors by their mean over the columns
+    /// other than the intercept, so factors given in other units fit the same
+    /// model, and `AsGiven` with the rescaled factors is the same fit to the
+    /// bit. A factor of 0 stays 0 and counts as a column.
+    #[test]
+    fn penalty_factors_are_rescaled_as_glmnet_rescales_them() {
+        let (x, y) = data(40);
+        let fit = |factors: &[f64], penalty_scaling| {
+            ElasticNet {
+                tolerance: 1e-24,
+                penalty_factor: Some(factors.to_vec()),
+                penalty_scaling,
+                ..ElasticNet::with_controls(Family::Gaussian, 0.05, 0.5)
+            }
+            .fit6(x.as_ref(), &y, None, None, None, None)
+            .unwrap()
+            .coefficients
+        };
+        let bits = |v: Vec<f64>| v.iter().map(|c| c.to_bits()).collect::<Vec<_>>();
+        let raw = [0.0, 3.0, 0.0];
+        let rescaled = [0.0, 3.0 * 2.0 / 3.0, 0.0];
+        assert_eq!(
+            penalty_factors(Some(&raw), 3, Some(0), PenaltyFactors::Glmnet),
+            rescaled
+        );
+        assert_eq!(
+            bits(fit(&raw, PenaltyFactors::Glmnet)),
+            bits(fit(&rescaled, PenaltyFactors::AsGiven))
+        );
+        let doubled = [0.0, 6.0, 0.0];
+        let a = fit(&doubled, PenaltyFactors::Glmnet);
+        for (u, v) in a.iter().zip(fit(&raw, PenaltyFactors::Glmnet)) {
+            assert!((u - v).abs() <= 1e-12, "{u} {v}");
+        }
+        // Without an unpenalised constant column every column counts.
+        assert_eq!(
+            penalty_factors(Some(&[1.0, 2.0, 0.0]), 3, None, PenaltyFactors::Glmnet),
+            [1.0, 2.0, 0.0]
+        );
+        assert_eq!(
+            penalty_factors(Some(&[0.0; 3]), 3, Some(0), PenaltyFactors::Glmnet),
+            [0.0; 3]
+        );
     }
 
     #[test]

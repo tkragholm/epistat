@@ -20,7 +20,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
-epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 rayon = "1.10"
 thiserror = "2"
 

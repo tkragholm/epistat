@@ -100,6 +100,7 @@ use epistat_core::{Estimate, Extensible, Interval, Level, Scale};
 use epistat_inference::Clusters;
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
+use epistat_stats::sum::lanes;
 
 use crate::error::length;
 use crate::fit::Fit;
@@ -236,7 +237,7 @@ pub fn attributable_logistic(
         .map(|&j| fit.coefficients[j].unwrap_or(0.0))
         .collect();
     let n_f = n as f64;
-    let sum_w: f64 = w.iter().sum();
+    let sum_w = lanes::sum(w);
     let wbar = sum_w / n_f;
     let cases = (0..n).filter(|&i| event[i] && w[i] > 0.0).count();
     let mut result = Attributable {
@@ -296,8 +297,8 @@ pub fn attributable_logistic(
         scale_a = 0.0;
         scale_b = 0.0;
     } else {
-        p_obs = (0..n).map(|i| w[i] * y[i]).sum::<f64>() / sum_w;
-        p_unexposed = (0..n).map(|i| w[i] * p0[i]).sum::<f64>() / sum_w;
+        p_obs = lanes::dot(w, y) / sum_w;
+        p_unexposed = lanes::dot(w, &p0) / sum_w;
         if p_obs == 0.0 {
             return Ok(result);
         }
@@ -354,8 +355,8 @@ pub fn attributable_logistic(
     result.n_clusters = n_clusters;
     let m = sums.len();
     if m >= 2 {
-        let mean = sums.iter().sum::<f64>() / m as f64;
-        let ss: f64 = sums.iter().map(|t| (t - mean) * (t - mean)).sum();
+        let mean = lanes::sum(&sums) / m as f64;
+        let ss = lanes::centred_squares(&sums, mean);
         let factor = if n_clusters == 0 {
             1.0 / n_f
         } else {

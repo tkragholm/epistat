@@ -677,7 +677,7 @@ const GOLDEN: &[(&str, u64)] = &[
     ("compact/two_part", 0xbc06_d03e_59d9_f18a),
     ("comparison/default", 0x7569_e6b8_0190_0fb6),
     ("comparison/elastic_net", 0xd611_0d5d_497b_dd4e),
-    ("selection", 0x2d79_0e02_f20b_52ed),
+    ("selection", 0xafe9_b6f6_142d_59cc),
     ("lognormal/weighted", 0x22f8_bede_7fbf_6966),
     ("mtp/draws", 0xf090_2e04_a16e_a2fd),
     ("mtp/convergence", 0x062b_db42_0fa8_775c),

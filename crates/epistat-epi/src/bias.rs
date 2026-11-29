@@ -79,7 +79,7 @@
 //!
 //! # Random numbers
 //!
-//! Draw `r` uses `Stream::seeded(replicate_seed(seed, r))`, so the draws do
+//! Draw `r` uses `Stream::for_replicate(seed, r)`, so the draws do
 //! not depend on the thread count, the order of work or the number of other
 //! draws. Within a draw, a parameter pair is drawn first (sensitivity, then
 //! specificity, then the other bias parameters), then the sampling error. A
@@ -109,7 +109,7 @@
 //!    1997. Section 3.4.1, exercise 22 (binomial variates by beta splitting).
 
 use crate::Error;
-use epistat_rng::{Stream, replicate_seed};
+use epistat_rng::Stream;
 
 mod multiple;
 mod rates;
@@ -123,10 +123,10 @@ pub use rates::{
 pub use record::record_level_misclass;
 pub use roles::{
     ByExposure, ByOutcome, ByRateCell, Cells, ExposureMisclass, OutcomeMisclass, PpvSe, Predictive,
-    RateMisclass, SeSp,
+    RateMisclass, SeSp, Strata,
 };
 
-use epistat_core::{Bootstrap, Estimate, Level};
+use epistat_core::{Bootstrap, Estimate, Extensible, Level};
 use epistat_stats::dist::beta;
 use epistat_stats::dist::normal;
 
@@ -801,28 +801,48 @@ impl Dist {
     }
 }
 
-/// How a pair of bias parameters, one for each stratum, is drawn.
+/// How a pair of bias parameters, one for each of the two strata of `S`, is
+/// drawn.
+///
+/// `S` names the strata: [`ByOutcome`] for a misclassified exposure (cases
+/// and non-cases), [`ByExposure`] for a misclassified outcome and for a
+/// confounder's prevalence (the exposed and the unexposed), and
+/// [`ByRateCell`] for the exposure of a rate table (events and person-time),
+/// each holding a [`Dist`] per stratum. Parameters written for one analysis
+/// therefore do not compile for another.
+///
+/// ```
+/// use epistat_epi::bias::{ByOutcome, Dist, Pair};
+///
+/// let se: Pair<ByOutcome<Dist>> = Pair::Independent(ByOutcome {
+///     cases: Dist::Uniform { lo: 0.75, hi: 0.85 },
+///     noncases: Dist::Uniform { lo: 0.7, hi: 0.8 },
+/// });
+/// let sp = Pair::<ByOutcome<Dist>>::Same(Dist::Uniform { lo: 0.95, hi: 1.0 });
+/// # let _ = (se, sp);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Pair {
+pub enum Pair<S> {
     /// One draw used for both strata: a non-differential parameter.
     Same(Dist),
-    /// Independent draws.
-    Independent([Dist; 2]),
+    /// Independent draws, the first stratum first.
+    Independent(S),
     /// Draws with a correlation `rho` on the normal scale, a Gaussian copula.
     Correlated {
         /// The distributions of the two strata.
-        dists: [Dist; 2],
+        dists: S,
         /// The correlation, strictly between 0 and 1.
         rho: f64,
     },
 }
 
-impl Pair {
+impl<S: Strata> Pair<S> {
     fn validate(&self) -> Result<(), Error> {
         match self {
             Self::Same(d) => d.validate(),
-            Self::Independent(ds) => ds.iter().try_for_each(Dist::validate),
+            Self::Independent(ds) => ds.dists().iter().try_for_each(Dist::validate),
             Self::Correlated { dists, rho } => {
+                let dists = dists.dists();
                 if !(*rho > 0.0 && *rho < 1.0) {
                     return Err(BiasError::Parameter("a correlation must be in (0, 1)").into());
                 }
@@ -837,11 +857,16 @@ impl Pair {
         }
     }
 
+    /// The parameters of the two strata, the first stratum first.
     fn draw(&self, stream: &mut Stream) -> Option<[f64; 2]> {
         match self {
             Self::Same(d) => d.draw(stream).map(|x| [x, x]),
-            Self::Independent([d0, d1]) => Some([d0.draw(stream)?, d1.draw(stream)?]),
+            Self::Independent(ds) => {
+                let [d0, d1] = ds.dists();
+                Some([d0.draw(stream)?, d1.draw(stream)?])
+            }
             Self::Correlated { dists, rho } => {
+                let dists = dists.dists();
                 let z0 = stream.normal();
                 let z1 = rho * z0 + (1.0 - rho * rho).sqrt() * stream.normal();
                 Some([
@@ -855,11 +880,26 @@ impl Pair {
 
 /// Options of a probabilistic bias analysis.
 ///
-/// There is no default: the seed of the draws is the caller's.
+/// There is no `Default`, since the seed of the draws is the caller's:
+/// [`ProbOptions::new`] takes the draws and their seed, and a literal names
+/// the other options and ends in `..ProbOptions::new(bootstrap)`.
+///
+/// ```
+/// use epistat_core::{Bootstrap, Level, Seed};
+/// use epistat_epi::bias::ProbOptions;
+///
+/// let opts = ProbOptions {
+///     random_error: true,
+///     level: Level::alpha(0.05)?,
+///     ..ProbOptions::new(Bootstrap::new(10_000, Seed(2026)))
+/// };
+/// assert!(opts.random_error);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProbOptions {
     /// The number of draws, `bootstrap.replicates`, and their root seed:
-    /// draw `r` uses `Stream::seeded(replicate_seed(bootstrap.seed, r))`.
+    /// draw `r` uses `Stream::for_replicate(bootstrap.seed, r)`.
     pub bootstrap: Bootstrap,
     /// Whether to add the sampling error of the table to the systematic error.
     pub random_error: bool,
@@ -868,6 +908,99 @@ pub struct ProbOptions {
     /// `Level::alpha(0.05)` gives the 2.5 and 97.5 percentiles, as
     /// `episensr`'s `alpha = 0.05`.
     pub level: Level,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
+}
+
+impl ProbOptions {
+    /// `bootstrap.replicates` draws from the root seed `bootstrap.seed`,
+    /// without random error, with limits at [`Level::P95`].
+    #[must_use]
+    pub const fn new(bootstrap: Bootstrap) -> Self {
+        Self {
+            bootstrap,
+            random_error: false,
+            level: Level::P95,
+            _extensible: Extensible::NEW,
+        }
+    }
+}
+
+/// The misclassified variable of a probabilistic correction, with the
+/// distributions of its sensitivity and specificity in the strata that the
+/// variable defines.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Misclassification {
+    /// The exposure, with its sensitivity and specificity among the cases
+    /// and among the non-cases.
+    Exposure {
+        /// The sensitivities.
+        se: Pair<ByOutcome<Dist>>,
+        /// The specificities.
+        sp: Pair<ByOutcome<Dist>>,
+    },
+    /// The outcome, with its sensitivity and specificity among the exposed
+    /// and among the unexposed.
+    Outcome {
+        /// The sensitivities.
+        se: Pair<ByExposure<Dist>>,
+        /// The specificities.
+        sp: Pair<ByExposure<Dist>>,
+    },
+}
+
+impl Misclassification {
+    /// Which variable is misclassified.
+    #[must_use]
+    pub const fn kind(&self) -> Kind {
+        match self {
+            Self::Exposure { .. } => Kind::Exposure,
+            Self::Outcome { .. } => Kind::Outcome,
+        }
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::Exposure { se, sp } => {
+                se.validate()?;
+                sp.validate()
+            }
+            Self::Outcome { se, sp } => {
+                se.validate()?;
+                sp.validate()
+            }
+        }
+    }
+
+    /// The sensitivities and then the specificities of one draw, each in the
+    /// order of the strata.
+    pub(crate) fn draw(&self, stream: &mut Stream) -> Option<([f64; 2], [f64; 2])> {
+        match self {
+            Self::Exposure { se, sp } => Some((se.draw(stream)?, sp.draw(stream)?)),
+            Self::Outcome { se, sp } => Some((se.draw(stream)?, sp.draw(stream)?)),
+        }
+    }
+
+    /// The names of the four parameters of a draw.
+    pub(crate) fn names(&self) -> [String; 4] {
+        match self {
+            Self::Exposure { .. } => parameter_names::<ByOutcome<Dist>>(),
+            Self::Outcome { .. } => parameter_names::<ByExposure<Dist>>(),
+        }
+    }
+}
+
+/// `sensitivity` and `specificity` in each stratum of `S`: `sensitivity
+/// cases`, `sensitivity non-cases`, `specificity cases` and `specificity
+/// non-cases` for [`ByOutcome`].
+pub(crate) fn parameter_names<S: Strata>() -> [String; 4] {
+    let [first, second] = <S as roles::sealed::Sealed>::NAMES;
+    [
+        format!("sensitivity {first}"),
+        format!("sensitivity {second}"),
+        format!("specificity {first}"),
+        format!("specificity {second}"),
+    ]
 }
 
 /// The result of a probabilistic bias analysis, for the risk ratio, the odds
@@ -1174,13 +1307,14 @@ fn standard_errors(t: &Counts2x2) -> [f64; 3] {
 /// A probabilistic correction for misclassification of the exposure or the
 /// outcome.
 ///
-/// `se` and `sp` are the distributions of the sensitivity and specificity in
-/// the two strata, the first stratum of each [`Pair`] being the cases for
-/// [`Kind::Exposure`] and the exposed for [`Kind::Outcome`], as the fields of
+/// `misclassification` holds the distributions of the sensitivity and
+/// specificity in the two strata, cases and non-cases for the exposure and
+/// the exposed and the unexposed for the outcome, as the fields of
 /// [`ExposureMisclass`] and [`OutcomeMisclass`] are. See the module
 /// documentation for the draws and the random error. The parameters of each
-/// draw are named `sensitivity 0`, `sensitivity 1`, `specificity 0` and
-/// `specificity 1`, stratum 0 the first.
+/// draw are named by stratum: `sensitivity cases`, `sensitivity non-cases`,
+/// `specificity cases` and `specificity non-cases` for the exposure, and
+/// `exposed` and `unexposed` in place of the strata for the outcome.
 ///
 /// # Errors
 ///
@@ -1189,35 +1323,22 @@ fn standard_errors(t: &Counts2x2) -> [f64; 3] {
 /// [`crate::Error`] when every draw is discarded.
 pub fn probabilistic_misclass(
     t: &Counts2x2,
-    kind: Kind,
-    se: &Pair,
-    sp: &Pair,
+    misclassification: &Misclassification,
     opts: &ProbOptions,
 ) -> Result<ProbResult, Error> {
     t.check()?;
-    se.validate()?;
-    sp.validate()?;
+    misclassification.validate()?;
     check_options(opts)?;
     if opts.random_error && !t.is_integer() {
         return Err(BiasError::Table("random error needs whole counts").into());
     }
-    let mut out = Collector::new(
-        names(&[
-            "sensitivity 0",
-            "sensitivity 1",
-            "specificity 0",
-            "specificity 1",
-        ]),
-        opts,
-    );
+    let mut out = Collector::new(misclassification.names().to_vec(), opts);
     for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::seeded(replicate_seed(opts.bootstrap.seed.value(), r as u64));
+        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
         let mut parameters = [f64::NAN; 4];
         let draw = misclass_draw(
             t,
-            kind,
-            se,
-            sp,
+            misclassification,
             opts.random_error,
             &mut stream,
             &mut parameters,
@@ -1229,16 +1350,14 @@ pub fn probabilistic_misclass(
 
 fn misclass_draw(
     t: &Counts2x2,
-    kind: Kind,
-    se: &Pair,
-    sp: &Pair,
+    misclassification: &Misclassification,
     random_error: bool,
     stream: &mut Stream,
     parameters: &mut [f64; 4],
 ) -> Option<Draw> {
-    let se = se.draw(stream)?;
+    let kind = misclassification.kind();
+    let (se, sp) = misclassification.draw(stream)?;
     parameters[..2].copy_from_slice(&se);
-    let sp = sp.draw(stream)?;
     parameters[2..].copy_from_slice(&sp);
     if se.iter().chain(&sp).any(|x| !(0.0..=1.0).contains(x))
         || se.iter().zip(&sp).any(|(e, p)| e - (1.0 - p) <= 0.0)
@@ -1357,7 +1476,7 @@ pub fn probabilistic_selection(
     let se_log = standard_errors(t);
     let mut out = Collector::new(names(&SELECTION_NAMES), opts);
     for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::seeded(replicate_seed(opts.bootstrap.seed.value(), r as u64));
+        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
         let mut parameters = [f64::NAN; 4];
         let draw = (|| {
             let p = draw_selection(s, &mut stream, &mut parameters)?;
@@ -1454,8 +1573,8 @@ fn shift_measure(measure: ConfoundingMeasure, value: f64, z: f64, se: [f64; 3]) 
 }
 
 /// A probabilistic adjustment for an unmeasured binary confounder: the
-/// prevalences among the exposed (stratum 0) and the unexposed are the
-/// [`Pair`], and `association` is the distribution of the confounder-outcome
+/// prevalences among the exposed and the unexposed are the [`Pair`], and
+/// `association` is the distribution of the confounder-outcome
 /// association among the unexposed, on the scale of `measure`. Each draw gives
 /// the Mantel-Haenszel adjusted measure of [`adjust_confounding`]. With random
 /// error, the adjusted log measure is shifted by a standard normal draw times
@@ -1470,7 +1589,7 @@ fn shift_measure(measure: ConfoundingMeasure, value: f64, z: f64, se: [f64; 3]) 
 pub fn probabilistic_confounding(
     t: &Counts2x2,
     measure: ConfoundingMeasure,
-    prevalence: &Pair,
+    prevalence: &Pair<ByExposure<Dist>>,
     association: &Dist,
     opts: &ProbOptions,
 ) -> Result<AdjustedResult, Error> {
@@ -1485,7 +1604,7 @@ pub fn probabilistic_confounding(
         opts.random_error,
     );
     for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::seeded(replicate_seed(opts.bootstrap.seed.value(), r as u64));
+        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
         let mut parameters = [f64::NAN; 3];
         let adjusted = draw_confounding(
             t,
@@ -1511,7 +1630,7 @@ pub fn probabilistic_confounding(
 fn draw_confounding(
     t: &Counts2x2,
     measure: ConfoundingMeasure,
-    prevalence: &Pair,
+    prevalence: &Pair<ByExposure<Dist>>,
     association: &Dist,
     stream: &mut Stream,
     parameters: &mut [f64],
@@ -1900,10 +2019,18 @@ mod tests {
 
     fn options(draws: usize, random_error: bool) -> ProbOptions {
         ProbOptions {
-            bootstrap: Bootstrap::new(draws, Seed(11)),
             random_error,
             level: Level::alpha(0.05).unwrap(),
+            ..ProbOptions::new(Bootstrap::new(draws, Seed(11)))
         }
+    }
+
+    fn by_outcome(cases: Dist, noncases: Dist) -> ByOutcome<Dist> {
+        ByOutcome { cases, noncases }
+    }
+
+    fn by_exposure(exposed: Dist, unexposed: Dist) -> ByExposure<Dist> {
+        ByExposure { exposed, unexposed }
     }
 
     #[test]
@@ -1916,9 +2043,10 @@ mod tests {
         let simple = correct_exposure(&t, &m.exposure()).unwrap();
         let r = probabilistic_misclass(
             &t,
-            Kind::Exposure,
-            &Pair::Independent([Dist::Constant(0.9), Dist::Constant(0.85)]),
-            &Pair::Independent([Dist::Constant(0.95), Dist::Constant(0.9)]),
+            &Misclassification::Exposure {
+                se: Pair::Independent(by_outcome(Dist::Constant(0.9), Dist::Constant(0.85))),
+                sp: Pair::Independent(by_outcome(Dist::Constant(0.95), Dist::Constant(0.9))),
+            },
             &options(50, false),
         )
         .unwrap();
@@ -1938,14 +2066,14 @@ mod tests {
             exposed_noncases: 500.0,
             unexposed_noncases: 4500.0,
         };
-        let se = Pair::Same(Dist::Uniform { lo: 0.55, hi: 1.0 });
-        let sp = Pair::Same(Dist::Uniform { lo: 0.9, hi: 1.0 });
+        let m = Misclassification::Exposure {
+            se: Pair::Same(Dist::Uniform { lo: 0.55, hi: 1.0 }),
+            sp: Pair::Same(Dist::Uniform { lo: 0.9, hi: 1.0 }),
+        };
         let run = |seed| {
             probabilistic_misclass(
                 &t,
-                Kind::Exposure,
-                &se,
-                &sp,
+                &m,
                 &ProbOptions {
                     bootstrap: Bootstrap::new(2000, Seed(seed)),
                     ..options(2000, true)
@@ -1972,9 +2100,10 @@ mod tests {
         };
         let r = probabilistic_misclass(
             &t,
-            Kind::Exposure,
-            &Pair::Same(Dist::Constant(0.9)),
-            &Pair::Same(Dist::Constant(0.95)),
+            &Misclassification::Exposure {
+                se: Pair::Same(Dist::Constant(0.9)),
+                sp: Pair::Same(Dist::Constant(0.95)),
+            },
             &options(20, false),
         );
         assert_eq!(r.unwrap_err(), Error::NoValidDraws { discarded: 20 });
@@ -1983,38 +2112,33 @@ mod tests {
     #[test]
     fn refusals() {
         let ok = Pair::Same(Dist::Constant(0.9));
+        let both_ok = Misclassification::Exposure { se: ok, sp: ok };
         let bad = Counts2x2 {
             exposed_cases: -1.0,
             ..TRUE
         };
-        assert!(
-            probabilistic_misclass(&bad, Kind::Exposure, &ok, &ok, &options(5, false)).is_err()
-        );
-        assert!(
-            probabilistic_misclass(&TRUE, Kind::Exposure, &ok, &ok, &options(0, false)).is_err()
-        );
+        assert!(probabilistic_misclass(&bad, &both_ok, &options(5, false)).is_err());
+        assert!(probabilistic_misclass(&TRUE, &both_ok, &options(0, false)).is_err());
         let fractional = Counts2x2 {
             exposed_cases: 300.5,
             ..TRUE
         };
-        assert!(
-            probabilistic_misclass(&fractional, Kind::Exposure, &ok, &ok, &options(5, true))
-                .is_err()
-        );
+        assert!(probabilistic_misclass(&fractional, &both_ok, &options(5, true)).is_err());
         let corr = Pair::Correlated {
-            dists: [Dist::Constant(0.9), Dist::Uniform { lo: 0.0, hi: 1.0 }],
+            dists: by_outcome(Dist::Constant(0.9), Dist::Uniform { lo: 0.0, hi: 1.0 }),
             rho: 0.5,
         };
-        assert!(
-            probabilistic_misclass(&TRUE, Kind::Exposure, &corr, &ok, &options(5, false)).is_err()
-        );
+        let m = Misclassification::Exposure { se: corr, sp: ok };
+        assert!(probabilistic_misclass(&TRUE, &m, &options(5, false)).is_err());
         let rho = Pair::Correlated {
-            dists: [Dist::Uniform { lo: 0.0, hi: 1.0 }; 2],
+            dists: by_outcome(
+                Dist::Uniform { lo: 0.0, hi: 1.0 },
+                Dist::Uniform { lo: 0.0, hi: 1.0 },
+            ),
             rho: 1.0,
         };
-        assert!(
-            probabilistic_misclass(&TRUE, Kind::Exposure, &rho, &ok, &options(5, false)).is_err()
-        );
+        let m = Misclassification::Exposure { se: rho, sp: ok };
+        assert!(probabilistic_misclass(&TRUE, &m, &options(5, false)).is_err());
     }
 
     #[test]
@@ -2140,12 +2264,14 @@ mod tests {
             exposed_noncases: 9_850.0,
             unexposed_noncases: 89_100.0,
         };
-        let se = Pair::Independent([
-            Dist::Uniform { lo: 0.7, hi: 0.9 },
-            Dist::Uniform { lo: 0.6, hi: 0.9 },
-        ]);
-        let sp = Pair::Same(Dist::Uniform { lo: 0.985, hi: 1.0 });
-        let r = probabilistic_misclass(&t, Kind::Outcome, &se, &sp, &options(500, true)).unwrap();
+        let m = Misclassification::Outcome {
+            se: Pair::Independent(by_exposure(
+                Dist::Uniform { lo: 0.7, hi: 0.9 },
+                Dist::Uniform { lo: 0.6, hi: 0.9 },
+            )),
+            sp: Pair::Same(Dist::Uniform { lo: 0.985, hi: 1.0 }),
+        };
+        let r = probabilistic_misclass(&t, &m, &options(500, true)).unwrap();
         assert_eq!(r.draws.len(), 500);
         assert_eq!(r.draws.total.len(), 500);
         let mut discarded = 0;
@@ -2208,12 +2334,9 @@ mod tests {
         });
         let sp = Pair::Same(Dist::Uniform { lo: 0.99, hi: 1.0 });
         let systematic = options(400, false);
-        let single = probabilistic_misclass(&t, Kind::Outcome, &se, &sp, &systematic).unwrap();
-        let step = BiasStep::Misclassification {
-            kind: Kind::Outcome,
-            se,
-            sp,
-        };
+        let m = Misclassification::Outcome { se, sp };
+        let single = probabilistic_misclass(&t, &m, &systematic).unwrap();
+        let step = BiasStep::Misclassification(m);
         let multiple = probabilistic_multiple(
             &t,
             &[step],
@@ -2223,7 +2346,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(multiple.adjusted, single.risk_ratio);
-        assert_eq!(multiple.draws.names[0], "step 1: sensitivity 0");
+        assert_eq!(multiple.draws.names[0], "step 1: sensitivity exposed");
 
         let s = Cells {
             exposed_cases: Dist::Uniform { lo: 0.7, hi: 0.9 },
@@ -2244,7 +2367,7 @@ mod tests {
         assert_eq!(multiple.adjusted, single.odds_ratio);
         assert_eq!(multiple.adjusted_total, single.odds_ratio_total);
 
-        let prevalence = Pair::Independent([
+        let prevalence = Pair::Independent(by_exposure(
             Dist::Beta {
                 alpha: 30.0,
                 beta: 70.0,
@@ -2253,7 +2376,7 @@ mod tests {
                 alpha: 20.0,
                 beta: 80.0,
             },
-        ]);
+        ));
         let association = Dist::LogNormal {
             mu: 2f64.ln(),
             sigma: 0.2,
@@ -2293,11 +2416,10 @@ mod tests {
             unexposed_noncases: 89_100.0,
         };
         let steps = [
-            BiasStep::Misclassification {
-                kind: Kind::Outcome,
+            BiasStep::Misclassification(Misclassification::Outcome {
                 se: Pair::Same(Dist::Uniform { lo: 0.7, hi: 0.9 }),
                 sp: Pair::Same(Dist::Uniform { lo: 0.995, hi: 1.0 }),
-            },
+            }),
             BiasStep::Selection(Cells::every(Dist::Uniform { lo: 0.8, hi: 0.95 })),
         ];
         let confounder = ConfoundingStep {
@@ -2357,7 +2479,10 @@ mod tests {
     #[test]
     fn correlated_draws_are_correlated() {
         let pair = Pair::Correlated {
-            dists: [Dist::Uniform { lo: 0.0, hi: 1.0 }; 2],
+            dists: by_exposure(
+                Dist::Uniform { lo: 0.0, hi: 1.0 },
+                Dist::Uniform { lo: 0.0, hi: 1.0 },
+            ),
             rho: 0.8,
         };
         let mut stream = Stream::seeded(3);

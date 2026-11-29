@@ -248,7 +248,7 @@ impl Pooled {
         let z = ((self.estimate - null) / se).abs();
         // P(|T| > z) on df degrees of freedom is the upper tail of F(1, df) at z^2.
         let p = if df.is_infinite() {
-            2.0 * epistat_stats::dist::normal::cdf(-z)
+            epistat_stats::dist::normal::two_sided_p(z)
         } else {
             f_sf(z * z, 1.0, df)
         };
