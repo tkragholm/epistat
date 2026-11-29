@@ -128,11 +128,14 @@ use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 /// cohort, a cohort without a case ([`Error::Input`]), a column the options
 /// name that the cohort does not have ([`Error::UnknownColumn`]) or that is
 /// of another kind ([`Error::WrongColumnKind`]), a null exact key that is
-/// not a level of its own ([`Error::NullKey`]), a caliper column that no
-/// case or no control has a value in under [`CaliperMissing::Refuse`]
-/// (`Error::Option` for `constraints`) and `resident` without residence data
-/// (`Error::Option` for `resident`). A case without controls is not an
-/// error.
+/// not a level of its own ([`Error::NullKey`]) and `resident` without
+/// residence data (`Error::Option` for `resident`). A case without controls
+/// is not an error. Nor is a caliper column that no case has a value in,
+/// every value null or only controls': under [`CaliperMissing::Refuse`] it
+/// refuses every pair, so every case is listed in
+/// [`Matched::unmatched`](crate::Matched::unmatched) with its reason, as a
+/// case whose own value is null is, and `Display` names the column. A
+/// column the cohort does not have is still [`Error::UnknownColumn`].
 ///
 /// [`CaliperMissing::Refuse`]: crate::CaliperMissing::Refuse
 pub fn match_cases(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, Error> {
