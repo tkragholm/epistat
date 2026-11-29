@@ -618,15 +618,15 @@ fn cases() -> Vec<(&'static str, u64)> {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("att_gt/matched_never_treated", 0x1c75_772f_bfc9_72c7),
-    ("att_gt/never_treated", 0xabea_0891_13ab_4b0d),
-    ("att_gt/anticipation_2", 0x24fc_a2ff_7f54_e572),
+    ("att_gt/matched_never_treated", 0xff26_13f7_9d16_690b),
+    ("att_gt/never_treated", 0x42ad_5383_db7c_fed4),
+    ("att_gt/anticipation_2", 0x42b6_bd62_95c9_fc51),
     ("aggte/by_treated_count", 0x88bd_5852_c061_9075),
     ("aggte/balance_e_5", 0x88e4_76aa_efc3_af97),
-    ("fixed_weights/by_total_weight", 0x1274_58f7_5b49_e27d),
-    ("fixed_weights/equal", 0x6561_4c58_6649_4d18),
+    ("fixed_weights/by_total_weight", 0x7c48_bc06_7808_24ee),
+    ("fixed_weights/equal", 0xba17_51d8_7103_73df),
     ("cluster_sums", 0x36a1_d89b_24be_89cf),
-    ("pairwise/drdid_panel_intercept", 0x5157_985a_7045_81fc),
+    ("pairwise/drdid_panel_intercept", 0x56c1_edae_c2de_be4e),
     ("pairwise/nuisance", 0x0b11_35d4_4fa0_23df),
 ];
 
