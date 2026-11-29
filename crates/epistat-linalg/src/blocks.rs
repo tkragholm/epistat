@@ -334,9 +334,7 @@ pub fn matvec_into(out: &mut [f64], x: MatRef<'_, f64>, beta: MatRef<'_, f64>) {
         );
     };
     #[cfg(feature = "parallel")]
-    out.par_chunks_mut(ROW_BLOCK)
-        .enumerate()
-        .for_each(product);
+    out.par_chunks_mut(ROW_BLOCK).enumerate().for_each(product);
     #[cfg(not(feature = "parallel"))]
     out.chunks_mut(ROW_BLOCK).enumerate().for_each(product);
 }
