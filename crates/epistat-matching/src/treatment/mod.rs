@@ -1137,12 +1137,12 @@ impl Options {
     /// configuration when it reads it.
     ///
     /// ```
-    /// use epistat_core::Estimand;
+    /// use epistat_core::{Estimand, Seed};
     /// use epistat_matching::treatment::{Method, Nearest, Options, Order};
     ///
     /// assert!(Options::default().check().is_ok());
     /// // Nearest neighbour matching in the data order draws nothing.
-    /// let seeded = Options { seed: Some(7), ..Options::default() };
+    /// let seeded = Options { seed: Some(Seed(7)), ..Options::default() };
     /// assert!(seeded.check().is_err());
     /// // A random order needs the seed.
     /// let random = Options {
@@ -1150,7 +1150,7 @@ impl Options {
     ///     ..Options::default()
     /// };
     /// assert!(random.check().is_err());
-    /// assert!(Options { seed: Some(7), ..random }.check().is_ok());
+    /// assert!(Options { seed: Some(Seed(7)), ..random }.check().is_ok());
     /// // Pairs have no weights for the ATE.
     /// assert!(Options { estimand: Estimand::Ate, ..Options::default() }.check().is_err());
     /// ```
