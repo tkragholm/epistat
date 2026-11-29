@@ -81,7 +81,10 @@ fn fits_match_glmnet() {
         let enet = ElasticNet {
             tolerance: 1e-20,
             scaling: ResponseScaling::Glmnet,
-            ..ElasticNet::new(family, r.lambda, r.alpha)
+            family,
+            lambda: r.lambda,
+            alpha: r.alpha,
+            ..ElasticNet::default()
         };
         let fit = enet
             .fit6(x.as_ref(), y, weights, offset, Some(&factors), None)
@@ -166,7 +169,7 @@ fn unscaled_gaussian_equals_glmnet_at_a_rescaled_ridge() {
         ElasticNet {
             tolerance: 1e-24,
             scaling,
-            ..ElasticNet::new(Family::Gaussian, lambda, 0.0)
+            ..ElasticNet::ridge(Family::Gaussian, lambda)
         }
         .fit6(
             x.as_ref(),
@@ -218,9 +221,14 @@ fn default_tolerance_converges_in_few_passes() {
         };
         let mut factors = vec![1.0; p];
         factors[0] = 0.0;
-        let fit = ElasticNet::new(family, r.lambda, r.alpha)
-            .fit6(x.as_ref(), y, None, None, Some(&factors), None)
-            .unwrap();
+        let fit = ElasticNet {
+            family,
+            lambda: r.lambda,
+            alpha: r.alpha,
+            ..ElasticNet::default()
+        }
+        .fit6(x.as_ref(), y, None, None, Some(&factors), None)
+        .unwrap();
         assert!(fit.converged);
         most = most.max(fit.passes.div_ceil(fit.iterations));
     }

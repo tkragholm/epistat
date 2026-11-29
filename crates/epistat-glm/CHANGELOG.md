@@ -46,7 +46,7 @@ Models take their data as one checked value instead of five loose arguments, err
 - `Fit::require_converged`, `Fit::model` and `Fit::n_used`; `Fit` is `#[must_use]` with a message naming `converged`.
 - `Tidy` for `GeeFit` (robust by default, as `geeglm`), `NegBinFit` (AIC counting `theta`, as `glm.nb`), `OrdinalFit` (thresholds, coefficients and category-specific terms in the covariance's order), `MultinomFit` (terms `class:column`), `FeolsFit` (the iid covariance on `n - K` degrees of freedom) and `ElasticNetFit` (coefficients without standard errors). The fits keep the names of their data's columns.
 - `require_converged` on `GeeFit`, `NegBinFit`, `OrdinalFit`, `MultinomFit`, `ElasticNetFit` and `RowsFit`, each `#[must_use]` with a message naming `converged`.
-- `ElasticNet` implements `Default` (the Gaussian lasso without a penalty) for struct literals that name `lambda` and `alpha`, and `ElasticNet::lasso` and `ElasticNet::ridge` take one number each; `ElasticNet::new(family, lambda, alpha)` remains, and its two numbers swap without an error. Its documentation names the defaults that differ from glmnet: no standardisation, no response scaling, penalty factors not rescaled, `lambda` per observation.
+- `ElasticNet` implements `Default` (the Gaussian lasso without a penalty) for struct literals that name `lambda` and `alpha`, and `ElasticNet::lasso` and `ElasticNet::ridge` take one number each; `ElasticNet::new(family, lambda, alpha)`, whose two numbers swap without an error, is deprecated. Its documentation names the defaults that differ from glmnet: no standardisation, no response scaling, penalty factors not rescaled, `lambda` per observation.
 - `Mat`, `MatRef` and `from_columns` re-exported from `epistat-linalg`, so a caller needs no other crate to build a design.
 - `FeolsFit::residuals_by_row`, the residuals at the input rows with `None` where a row did not enter.
 - `expit`, re-exported from `epistat_stats::logistic`.
@@ -65,6 +65,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `weights(&[f64])` on the builders of `GlmData`, `GeeData`, `OrdinalData` and `MultinomData`, use `case_weights(CaseWeights::new(w)?)`, which checks the weights once where they are built and refuses a column of zeros.
 - `robust_covariance`, use `Fit::sandwich`, which takes the model from the fit and checks that the data are those it was fitted to.
 - `SandwichType::Hc0` and `SandwichType::Cr1`, use `SandwichType::Unadjusted` and `SandwichType::ClusterCount`.
+- `ElasticNet::new(family, lambda, alpha)`, whose two numbers swap without an error, use a struct literal that names `lambda` and `alpha` with `..ElasticNet::default()`, or `ElasticNet::lasso` or `ElasticNet::ridge`. The controls are the same.
 - Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Results

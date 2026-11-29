@@ -17,9 +17,9 @@
 //! normal quantile at the upper probability of the level, `1 - alpha / 2`. It
 //! refuses a standard error that is negative or NaN, which would give reversed
 //! or undefined limits, and an estimate that is NaN; an infinite standard
-//! error gives infinite limits. [`normal()`] is the same interval without the
-//! checks: a NaN limit is `None` and a negative standard error gives the
-//! limits in reverse order.
+//! error gives infinite limits. A caller whose standard error can be NaN,
+//! such as the spread of fewer than two replicates, maps the error to
+//! `Interval::new(None, None, level)`, an interval without limits.
 //!
 //! # Percentile intervals
 //!
@@ -148,8 +148,18 @@ impl Percentile {
 /// probability, `1 - alpha / 2`, without checking `se`: a NaN limit is
 /// `None` and a negative `se` gives the limits in reverse order.
 /// [`try_normal`] refuses both.
+#[doc(hidden)]
+#[deprecated(
+    since = "0.4.0",
+    note = "use try_normal, which refuses a negative or NaN se; removed in 0.5.0"
+)]
 #[must_use]
 pub fn normal(estimate: f64, se: f64, level: Level) -> Interval {
+    normal_limits(estimate, se, level)
+}
+
+/// `estimate -/+ z se`, a NaN limit as `None`.
+fn normal_limits(estimate: f64, se: f64, level: Level) -> Interval {
     let margin = normal::quantile(level.upper_probability()) * se;
     let defined = |v: f64| (!v.is_nan()).then_some(v);
     Interval::new(
@@ -159,8 +169,9 @@ pub fn normal(estimate: f64, se: f64, level: Level) -> Interval {
     )
 }
 
-/// The normal interval `estimate -/+ z se`, as [`normal()`], for a standard
-/// error that is not negative.
+/// The normal interval `estimate -/+ z se`, with `z` the normal quantile at
+/// the level's upper probability, `1 - alpha / 2`, for a standard error that
+/// is not negative.
 ///
 /// ```
 /// use epistat_core::Level;
@@ -196,7 +207,7 @@ pub fn try_normal(estimate: f64, se: f64, level: Level) -> Result<Interval, Erro
         }
         .into());
     }
-    Ok(normal(estimate, se, level))
+    Ok(normal_limits(estimate, se, level))
 }
 
 /// The percentile interval of the replicates, which it sorts.
@@ -442,7 +453,7 @@ mod tests {
     fn the_checked_normal_interval_refuses_a_negative_or_nan_se() {
         assert_eq!(
             try_normal(1.0, 0.5, alpha(0.05)).unwrap(),
-            normal(1.0, 0.5, alpha(0.05))
+            normal_limits(1.0, 0.5, alpha(0.05))
         );
         assert!(matches!(
             try_normal(1.0, -0.5, alpha(0.05)),
@@ -506,11 +517,25 @@ mod tests {
 
     #[test]
     fn the_normal_interval() {
-        let (lower, upper) = bounds(normal(1.0, 0.5, alpha(0.05)));
+        let (lower, upper) = bounds(try_normal(1.0, 0.5, alpha(0.05)).unwrap());
         assert!((upper - 1.0 - 1.959_963_984_540_054 * 0.5).abs() < 1e-15);
         assert_eq!((lower + upper).to_bits(), 2.0_f64.to_bits());
-        let confidence = normal(1.0, 0.5, Level::default());
+        let confidence = try_normal(1.0, 0.5, Level::default()).unwrap();
         assert!((confidence.upper.unwrap() - upper).abs() < 1e-15);
-        assert_eq!(normal(0.0, f64::NAN, Level::default()).lower, None);
+        assert_eq!(normal_limits(0.0, f64::NAN, Level::default()).lower, None);
+    }
+
+    #[test]
+    #[expect(
+        deprecated,
+        reason = "the unchecked interval of 0.3 is the same arithmetic"
+    )]
+    fn the_unchecked_interval_of_0_3_is_the_same_arithmetic() {
+        for se in [0.5, -0.5, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                normal(1.0, se, Level::P95),
+                normal_limits(1.0, se, Level::P95)
+            );
+        }
     }
 }

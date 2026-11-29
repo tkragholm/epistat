@@ -54,6 +54,7 @@ Deprecated items are removed in the next release that breaks the API.
 - `interval::Percentile::OutwardFromLast` and `OutwardFromCount`, use `Percentile::OutwardRank` and `Percentile::OutwardCount`.
 - `Influence::new`, `over_rows`, `from_dfbeta` and `from_dfbeta_over_rows`, use `Influence::from_values` with the keys (`Keys::Units` or `Keys::Rows`) and the scale (`InfluenceScale::PerUnit` or `Dfbeta`) named. The values are the same.
 - `sandwich::standard_errors`, which reads a negative variance as zero, use `sandwich::defined_standard_errors`, which gives `None` for it.
+- `interval::normal`, which returns reversed or undefined limits for a negative or NaN standard error, use `interval::try_normal`, which refuses them. A caller whose standard error can be NaN maps the error to `Interval::new(None, None, level)`, the interval `normal` gave.
 - Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item.
 
 ### Results
