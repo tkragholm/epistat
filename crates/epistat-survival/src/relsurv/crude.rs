@@ -26,12 +26,14 @@ pub struct CrudeMortality {
     /// The probability of having died of the disease by each time, the
     /// cumulative excess hazard weighted by the observed survival.
     pub disease: Vec<f64>,
-    /// Its variance.
+    /// Its variance. The variance is a weighted sum of squares updated by
+    /// recurrence, so rounding can take it below 0; such a value is
+    /// reported as 0.
     pub disease_variance: Vec<f64>,
     /// The probability of having died of other causes, at the population's
     /// rates, by each time.
     pub other: Vec<f64>,
-    /// Its variance.
+    /// Its variance, below 0 only by rounding and then reported as 0.
     pub other_variance: Vec<f64>,
     /// The normal limits of `disease`, `estimate -/+ z se`.
     pub disease_limits: Vec<(f64, f64)>,

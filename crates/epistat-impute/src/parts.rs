@@ -119,7 +119,8 @@ pub fn linear_fit(x: MatRef<'_, f64>, y: &[f64], column: usize) -> Result<Linear
         return Err(Error::NotConverged { column });
     }
     let active: Vec<bool> = fit.coefficients.iter().map(Option::is_some).collect();
-    let covariance = unscaled_covariance(fit.covariance.as_slice(), &active, fit.dispersion);
+    let covariance =
+        unscaled_covariance(fit.covariance.as_slice(), &active, fit.dispersion, column)?;
     Ok(LinearFit {
         coefficients: fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect(),
         active,
@@ -130,19 +131,25 @@ pub fn linear_fit(x: MatRef<'_, f64>, y: &[f64], column: usize) -> Result<Linear
 }
 
 /// The covariance of the active coefficients divided by the dispersion, which
-/// is `(X'X)^-1` for the Gaussian model. A zero dispersion gives zeros.
-fn unscaled_covariance(full: &[Option<f64>], active: &[bool], dispersion: Option<f64>) -> Vec<f64> {
+/// is `(X'X)^-1` for the Gaussian model. A zero dispersion gives zeros, and an
+/// undefined dispersion or entry is [`Error::Covariance`].
+fn unscaled_covariance(
+    full: &[Option<f64>],
+    active: &[bool],
+    dispersion: Option<f64>,
+    column: usize,
+) -> Result<Vec<f64>> {
     let p = active.len();
-    let scale = dispersion.unwrap_or(1.0);
+    let scale = dispersion.ok_or(Error::Covariance { column })?;
     let keep: Vec<usize> = (0..p).filter(|&j| active[j]).collect();
     let mut out = Vec::with_capacity(keep.len() * keep.len());
     for &i in &keep {
         for &j in &keep {
-            let v = full[i * p + j].unwrap_or(0.0);
+            let v = full[i * p + j].ok_or(Error::Covariance { column })?;
             out.push(if scale == 0.0 { 0.0 } else { v / scale });
         }
     }
-    out
+    Ok(out)
 }
 
 /// A draw of the regression parameters: `mice:::.norm.draw`.

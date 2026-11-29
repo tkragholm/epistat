@@ -265,6 +265,8 @@ pub(super) struct Maximum {
     pub totals: Totals,
     pub iterations: usize,
     pub converged: bool,
+    /// Whether the estimate is Newton's from the minimum BFGS found.
+    pub after_bfgs: bool,
 }
 
 /// Newton's method with step halving in the region where the model is
@@ -300,7 +302,10 @@ pub(super) fn maximise(
         {
             let mut again = m.x;
             if let Some(n) = newton(model, &mut again, tolerance, max_iterations, &mut used) {
-                best = n;
+                best = Maximum {
+                    after_bfgs: true,
+                    ..n
+                };
             }
         }
     }
@@ -357,6 +362,7 @@ fn newton(
         totals: current,
         iterations: 0,
         converged,
+        after_bfgs: false,
     })
 }
 

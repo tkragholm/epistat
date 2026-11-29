@@ -58,7 +58,8 @@ pub enum Method {
     Norm,
     /// Predictive mean matching of a continuous column: `mice.impute.pmm`.
     Pmm {
-        /// The number of donors, `donors` of `mice`, whose default is 5.
+        /// The number of donors, `donors` of `mice`, whose default is 5. With
+        /// fewer observed values every one is a donor, as in `mice`.
         donors: usize,
         /// Which predicted values are compared.
         match_type: MatchType,
