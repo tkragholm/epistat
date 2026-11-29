@@ -19,6 +19,14 @@
 //! Each part is [`epistat_glm::Glm::fit`] with prior weights `w_i`: R's
 //! `glm.fit` iteration, step halving and convergence rule, the relative change
 //! of the deviance `|D - D_old| / (|D| + 0.1)` below `tolerance` \[3\]. The
+//! gamma part stops only when its coefficients have also stopped moving, by
+//! the rule and with the derivation of [`tweedie`](crate::tweedie#convergence):
+//! `max_j s_j |b_j - b_j,old| / (s_j |b_j| + 1)` below the same `tolerance`,
+//! with `s_j` the weighted standard deviation of centred column `j` and 1 for
+//! the intercept. The deviance rule alone leaves the gamma part, which glm
+//! fits by Fisher scoring, short of its maximum by a distance that grows with
+//! the rows; the logit is fitted by Newton's method, which converges
+//! quadratically, and stops by the deviance rule alone. The
 //! logit is fitted on every row, the gamma part with log link on the positive
 //! ones. Both are fitted on a design whose non-intercept columns are centred
 //! on their weighted means, and the coefficients are mapped back to the design
@@ -185,7 +193,10 @@ pub struct TwoPartOptions {
     /// The most IRLS iterations of each part.
     pub max_iterations: usize,
     /// The relative change of the deviance below which a part has converged,
-    /// `|D - D_old| / (|D| + 0.1)`, R's `epsilon` and its default.
+    /// `|D - D_old| / (|D| + 0.1)`, R's `epsilon` and its default; for the
+    /// gamma part also the bound on the change of its coefficients
+    /// ([`tweedie`](crate::tweedie#convergence)). Below about `1e-13` that
+    /// change may not be reached in rounding.
     pub tolerance: f64,
     /// The intercept-only prevalence of [`Separation::InterceptOnly`] is kept
     /// in `[min_prevalence, 1 - min_prevalence]`.

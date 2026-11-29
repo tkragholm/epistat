@@ -431,3 +431,42 @@ fn a_risk_set_cohort_refuses_bad_dates_and_spells() {
         }
     );
 }
+
+/// The codes of an engine outcome on the cohort's ids read back, through
+/// `label`, to the ids of the door's pairs.
+#[test]
+fn the_codes_of_an_engine_outcome_read_back_to_the_ids() {
+    use crate::risk_set::{self, Options, Ratio};
+    let ids = ["p9", "p10", "a", "b"];
+    let birth = [0_i64, 1, 2, 3];
+    let index = [Some(800_i64), None, Some(900), None];
+    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
+        .index_date(DateCol::unix_days(&index[..]))
+        .build()
+        .expect("a valid cohort");
+    let options = Options {
+        resident: false,
+        ..Options::new(crate::Seed(3), Ratio::up_to(1).expect("ratio"))
+    };
+    let matched = risk_set::match_cases(&cohort, &options).expect("match");
+    let outcome = matched
+        .to_outcome(0, &ids)
+        .expect("labels")
+        .expect("one pass");
+    let table = matched.pair_table().expect("pairs");
+    assert_eq!(outcome.pairs.len(), table.focal.len());
+    for (k, pair) in outcome.pairs.iter().enumerate() {
+        assert_eq!(
+            cohort.label(pair.case_id),
+            Some(ids[table.focal[k] as usize])
+        );
+        assert_eq!(
+            cohort.label(pair.control_id),
+            Some(ids[table.control[k] as usize])
+        );
+        assert_eq!(
+            cohort.code_of(ids[table.focal[k] as usize]),
+            Some(pair.case_id)
+        );
+    }
+}

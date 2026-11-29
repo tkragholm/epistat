@@ -21,7 +21,8 @@
 //!
 //! The fits take the steps of [`tweedie::fit`](crate::tweedie::fit) at power 2 and of
 //! [`two_part::fit`](crate::two_part::fit): the same start, step halving and stopping
-//! rule. The arithmetic is done in another order, so results agree up to rounding and are
+//! rules, the gamma fits' coefficient rule
+//! ([`tweedie`](crate::tweedie#convergence)) included. The arithmetic is done in another order, so results agree up to rounding and are
 //! not bit-identical to the dense fits. A fit here is deterministic in its inputs and does
 //! not depend on the thread it runs on or on what its scratch held before.
 //!
@@ -98,7 +99,8 @@ use crate::two_part::{
     InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartWarmStart,
 };
 use crate::utils::add_ridge_to_diagonal;
-use epistat_glm::Link;
+use epistat_glm::fit::coefficient_change;
+use epistat_glm::{Family, Link};
 use epistat_linalg::{Attempt, Factor, Method};
 
 /// The most columns a compact design holds: a row's list stores column numbers in a byte.
@@ -476,6 +478,7 @@ pub struct PreparedScratch {
     weighted_response: Vec<f64>,
     irls_weights: Vec<f64>,
     positive_weights: Vec<f64>,
+    scales: Vec<f64>,
 }
 
 /// The result of [`PreparedGammaDesign::fit`].
@@ -826,7 +829,8 @@ struct CompactGammaControl {
     /// The ridge on every coefficient but the intercept.
     ridge: f64,
     max_iterations: usize,
-    /// glm's `epsilon`, on the relative change of the deviance.
+    /// glm's `epsilon`, on the relative change of the deviance and on the
+    /// change of the coefficients.
     tolerance: f64,
     /// A converged fit whose largest `|eta|` reaches this is refused with
     /// [`Error::Saturated`].
@@ -837,7 +841,10 @@ struct CompactGammaControl {
 /// `positive_weights`, from the raw-scale coefficients `warm`, in the steps of
 /// [`epistat_glm::Glm::fit`]: the working weights are the prior weights, so the
 /// information is factored once; a step is halved only while the deviance is not
-/// finite; and the fit stops when `|D - D_old| / (|D| + 0.1)` is below the tolerance.
+/// finite; and the fit stops when `|D - D_old| / (|D| + 0.1)` and glm's coefficient
+/// change ([`epistat_glm::fit::coefficient_change`]) on the centred design are both
+/// below the tolerance. The column scales are those of the centred columns, read off
+/// the diagonal of the centred information, and 1 for the intercept.
 /// Returns the raw-scale coefficients and the iterations.
 fn fit_compact_gamma(
     design: &CompactRows,
@@ -860,6 +867,7 @@ fn fit_compact_gamma(
         eta,
         mu,
         weighted_response,
+        scales,
         ..
     } = scratch;
     warm_values(warm, p, beta)?;
@@ -868,6 +876,12 @@ fn fit_compact_gamma(
     // so the information is the same in every iteration.
     design.weighted_gram(positive_weights, products);
     let mut information = centred_information(products, p, means)?;
+    let coefficient_tolerance =
+        crate::glm_part::coefficient_tolerance(Family::Gamma, control.tolerance);
+    let total = information[(0, 0)];
+    scales.clear();
+    scales.push(1.0);
+    scales.extend((1..p).map(|j| (information[(j, j)] / total).sqrt()));
     if control.ridge > 0.0 {
         add_ridge_to_diagonal(&mut information, control.ridge, true);
     }
@@ -932,7 +946,12 @@ fn fit_compact_gamma(
             deviance = gamma_deviance(y, mu, positive_weights);
         }
         beta.copy_from_slice(candidate);
-        if (deviance - old_deviance).abs() / (0.1 + deviance.abs()) < control.tolerance {
+        let deviance_settled =
+            (deviance - old_deviance).abs() / (0.1 + deviance.abs()) < control.tolerance;
+        if deviance_settled
+            && coefficient_tolerance
+                .is_none_or(|tolerance| coefficient_change(beta, previous, scales) < tolerance)
+        {
             let max_eta = eta.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
             if max_eta >= control.eta_bound {
                 return Err(Error::Saturated);

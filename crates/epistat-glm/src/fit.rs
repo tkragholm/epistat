@@ -72,6 +72,34 @@
 //! has `converged = false`, and the coefficients are those of the last
 //! iteration. The rule is that of R's `glm.control` \[1\].
 //!
+//! With [`Glm::coefficient_tolerance`] set to `τ`, the iteration stops only
+//! when, in the same iteration, the coefficients have also stopped moving:
+//!
+//! ```text
+//! max_j  s_j |β_j - β_j,old| / (s_j |β_j| + 1)  <  τ
+//! ```
+//!
+//! with `β_old` the coefficients of the iteration before, or the starting
+//! coefficients, and `s_j` the root mean square of column `j` under the prior
+//! weights, `sqrt(Σ w x_j² / Σ w)` ([`coefficient_change`]). `s_j β_j` is the
+//! size of column `j`'s part of the linear predictor, so the measure is a
+//! relative change where that part exceeds 1 and an absolute change of the
+//! linear predictor where it is smaller, the same for a column in any units.
+//! Without starting coefficients the first iteration has nothing to compare
+//! with and does not stop. The default, `None`, is R's rule alone.
+//!
+//! The deviance rule alone stops further from the maximum the more rows there
+//! are. Near the maximum `D - D_min ≈ φ z²`, with `z` the distance from it in
+//! standard errors (the Mahalanobis distance under the covariance), and
+//! `D ≈ φ (n - k)`. An iteration that contracts the error by `ρ` per step stops
+//! when the change `(1 - ρ²)(D - D_min)` falls below `epsilon D`, so
+//! `z ≈ ρ sqrt(epsilon (n - k) / (1 - ρ²))`: at `ρ = 0.1`, `10^-3` standard
+//! errors at `10^4` rows and `3·10^-2` at `10^7`. Fisher scoring, as with the
+//! gamma family and log link, contracts linearly and stops there; Newton's
+//! method, as with a canonical link, contracts quadratically and lands far
+//! nearer. The coefficient rule bounds the last step instead, whatever `n`,
+//! and the distance after it is about `ρ / (1 - ρ)` times that step.
+//!
 //! # Aliased columns
 //!
 //! R's pivoted QR (LINPACK `dqrdc2`) tests the columns of `U = sqrt(W) X` in
@@ -268,6 +296,11 @@ pub struct Glm {
     /// which is 0 in R. The first column is then the intercept and must be
     /// constant.
     pub ridge: f64,
+    /// When set, the fit converges only when the change of the coefficients
+    /// ([`coefficient_change`]) is also below it, as described in the
+    /// [module documentation](self#convergence). `None`, the default, is R's
+    /// rule on the deviance alone.
+    pub coefficient_tolerance: Option<f64>,
     #[doc(hidden)]
     pub _extensible: Extensible,
 }
@@ -282,9 +315,71 @@ impl Glm {
             tolerance: 1e-8,
             max_iterations: 25,
             ridge: 0.0,
+            coefficient_tolerance: None,
             _extensible: Extensible::NEW,
         }
     }
+}
+
+/// The root mean square of each column of `x` under the prior `weights`,
+/// `sqrt(Σ w x_j² / Σ w)`, or under unit weights without them: the `s_j` of
+/// [`coefficient_change`]. Rows with weight 0 do not count; with no weight at
+/// all every scale is 0.
+#[must_use]
+pub fn column_scales(x: MatRef<'_, f64>, weights: Option<&[f64]>) -> Vec<f64> {
+    let copy = contiguous_copy(x);
+    scales_of(&column_slices(x, &copy), weights, x.nrows())
+}
+
+/// [`column_scales`] of the `n` rows of `columns`.
+fn scales_of(columns: &[&[f64]], weights: Option<&[f64]>, n: usize) -> Vec<f64> {
+    let total = weights.map_or(n as f64, lanes::sum);
+    columns
+        .iter()
+        .map(|column| {
+            let squares = match weights {
+                Some(w) => lanes::sum_map2(w, column, |w, x| w * x * x),
+                None => lanes::sum_squares(column),
+            };
+            if total > 0.0 {
+                (squares / total).sqrt()
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+/// The change of the coefficients from `previous` to `current` that
+/// [`Glm::coefficient_tolerance`] bounds,
+/// `max_j s_j |current_j - previous_j| / (s_j |current_j| + 1)`, with the
+/// column scales `s_j` of [`column_scales`]. A column of scale 0 does not
+/// count. Infinite when a coefficient is not finite.
+///
+/// Exposed for fitters that take [`Glm::fit`]'s steps on their own, so that
+/// they stop by the same rule.
+///
+/// # Panics
+///
+/// Panics if the three slices differ in length.
+#[must_use]
+pub fn coefficient_change(current: &[f64], previous: &[f64], scales: &[f64]) -> f64 {
+    assert!(
+        current.len() == previous.len() && current.len() == scales.len(),
+        "one coefficient, one previous value and one scale per column"
+    );
+    current
+        .iter()
+        .zip(previous)
+        .zip(scales)
+        .fold(0.0_f64, |largest, ((&b, &old), &s)| {
+            let change = s * (b - old).abs() / (s * b.abs() + 1.0);
+            if change.is_nan() {
+                f64::INFINITY
+            } else {
+                largest.max(change)
+            }
+        })
 }
 
 /// A fitted model.
@@ -314,7 +409,7 @@ pub struct Fit {
     pub deviance: f64,
     /// The number of IRLS iterations.
     pub iterations: usize,
-    /// Whether the deviance converged within the iteration limit.
+    /// Whether the convergence rule held within the iteration limit.
     pub converged: bool,
     /// Whether a step was halved in the last iteration.
     pub boundary: bool,
@@ -531,6 +626,9 @@ impl Glm {
         let (weights, offset, start) = (data.weights(), data.offset(), data.start());
         let (n, p) = (x.nrows(), x.ncols());
         crate::error::tolerance("tolerance", self.tolerance)?;
+        if let Some(tolerance) = self.coefficient_tolerance {
+            crate::error::tolerance("coefficient_tolerance", tolerance)?;
+        }
         self.family.check()?;
         self.family.check_link(self.link)?;
         if self.ridge != 0.0 && p > 0 && !constant(x, 0) {
@@ -582,6 +680,9 @@ impl Glm {
             });
         }
         let mut old_deviance = deviance(&mu, &mut z);
+        let scales = self
+            .coefficient_tolerance
+            .map(|_| scales_of(&columns, weights, n));
         let mut previous: Option<Vec<f64>> = start.map(<[f64]>::to_vec);
         let mut beta = previous.clone().unwrap_or_else(|| vec![0.0; p]);
         let (mut converged, mut boundary, mut iterations) = (false, false, 0);
@@ -660,9 +761,16 @@ impl Glm {
                 }
                 boundary = true;
             }
-            if (current_deviance - old_deviance).abs() / (0.1 + current_deviance.abs())
-                < self.tolerance
-            {
+            let deviance_settled = (current_deviance - old_deviance).abs()
+                / (0.1 + current_deviance.abs())
+                < self.tolerance;
+            let coefficients_settled = match (self.coefficient_tolerance, &scales) {
+                (Some(tolerance), Some(scales)) => previous
+                    .as_ref()
+                    .is_some_and(|old| coefficient_change(&beta, old, scales) < tolerance),
+                _ => true,
+            };
+            if deviance_settled && coefficients_settled {
                 converged = true;
                 break;
             }
@@ -1500,6 +1608,73 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn the_coefficient_rule_refuses_a_bad_tolerance_and_ends_nearer_the_maximum() {
+        let (x, y) = data();
+        let model = Glm::new(Family::Gamma, Link::Log);
+        let refused = Glm {
+            coefficient_tolerance: Some(-1.0),
+            ..model
+        };
+        assert!(matches!(
+            refused.fit5(x.as_ref(), &y, None, None, None).unwrap_err(),
+            Error::Input(epistat_core::InputError::Domain {
+                what: "coefficient_tolerance",
+                ..
+            })
+        ));
+        let coefficients = |model: Glm| -> (Vec<f64>, usize) {
+            let fit = model.fit5(x.as_ref(), &y, None, None, None).unwrap();
+            assert!(fit.converged);
+            let beta = fit.coefficients.iter().map(|b| b.unwrap()).collect();
+            (beta, fit.iterations)
+        };
+        let (deviance_only, iterations) = coefficients(model);
+        let (both, more) = coefficients(Glm {
+            coefficient_tolerance: Some(1e-8),
+            ..model
+        });
+        let (tight, _) = coefficients(Glm {
+            tolerance: 1e-15,
+            coefficient_tolerance: Some(1e-14),
+            ..model
+        });
+        let scales = column_scales(x.as_ref(), None);
+        assert!(more > iterations, "{more} against {iterations}");
+        // A step below 1e-8 leaves at most about that distance when the
+        // iteration contracts by less than a half per step.
+        let distance = coefficient_change(&both, &tight, &scales);
+        assert!(distance < 1e-8, "{distance}");
+        assert!(coefficient_change(&deviance_only, &tight, &scales) > distance);
+    }
+
+    #[test]
+    fn the_coefficient_change_is_relative_above_one_and_absolute_below() {
+        assert_eq!(
+            column_scales(
+                Mat::from_fn(2, 1, |i, _| [3.0, 4.0][i]).as_ref(),
+                Some(&[1.0, 1.0])
+            ),
+            [12.5_f64.sqrt()]
+        );
+        assert_eq!(
+            column_scales(
+                Mat::from_fn(2, 1, |i, _| [3.0, 4.0][i]).as_ref(),
+                Some(&[0.0, 0.0])
+            ),
+            [0.0]
+        );
+        let change = coefficient_change(&[100.0, 0.001], &[101.0, 0.0], &[1.0, 1.0]);
+        assert!((change - 1.0 / 101.0).abs() < 1e-15);
+        let change = coefficient_change(&[0.0, 0.001], &[0.0, 0.0], &[1.0, 0.5]);
+        assert!((change - 0.0005 / 1.0005).abs() < 1e-15);
+        assert_eq!(coefficient_change(&[1.0], &[2.0], &[0.0]), 0.0);
+        assert_eq!(
+            coefficient_change(&[f64::NAN], &[2.0], &[1.0]),
+            f64::INFINITY
+        );
     }
 
     #[test]

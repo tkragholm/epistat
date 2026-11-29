@@ -16,8 +16,7 @@
 //!
 //! The fit is [`epistat_glm::Glm::fit`] with `Family::Tweedie { power }` and the
 //! log link: the iteration of R's `glm.fit`, which halves a step only when the
-//! deviance is not finite, and its convergence rule `|D - D_old| / (|D| + 0.1)
-//! < tolerance` on the deviance
+//! deviance is not finite, and its convergence rule on the deviance
 //!
 //! ```text
 //! D = 2 sum_i w_i [ y_i^(2-p) / ((1-p)(2-p)) - y_i mu_i^(1-p) / (1-p) + mu_i^(2-p) / (2-p) ],
@@ -30,6 +29,47 @@
 //! `ln` of the weighted mean of `y`, or from the warm start. A converged fit whose
 //! largest `|x' b|` reaches 30 is refused with [`Error::Saturated`]. The
 //! quasi-likelihood used for information criteria is `-D / 2` \[2\].
+//!
+//! # Convergence
+//!
+//! The fit stops when two rules hold in the same iteration: R's rule on the
+//! deviance, `|D - D_old| / (|D| + 0.1) < tolerance`, and glm's rule on the
+//! coefficients ([`epistat_glm::Glm::coefficient_tolerance`]),
+//!
+//! ```text
+//! max_j  s_j |b_j - b_j,old| / (s_j |b_j| + 1)  <  tolerance,
+//! ```
+//!
+//! on the centred design, with `s_j` the weighted root mean square of centred
+//! column `j`, its weighted standard deviation, and 1 for the intercept. The
+//! default `tolerance` is R's `epsilon`, `1e-8`, for both.
+//!
+//! The coefficient rule is there because the deviance rule alone stops this
+//! fit short of the maximum, the more so the more rows there are. The
+//! iteration is Fisher scoring, which shrinks the distance from the maximum by
+//! a factor `ρ` per step. Near the maximum `D - D_min` is about `φ z²`, with
+//! `z` the distance in standard errors, and `D` about `φ n`, so the deviance
+//! rule stops about `ρ sqrt(tolerance n)` standard errors short: at `ρ = 0.1`,
+//! `10^-3` at `10^4` rows and `3·10^-2` at `10^7`.
+//!
+//! After a step that moves the coefficients by less than `tolerance` in the
+//! measure above, the fit is about `ρ / (1 - ρ)` times that step from the
+//! maximum, so within `tolerance` when `ρ < 1/2`; the weighted cost fits of
+//! this crate's tests contract by 0.02 to 0.08 per step. The `+ 1` and the
+//! scales `s_j` make the measure a relative change for a coefficient whose
+//! term `s_j b_j` of the linear predictor exceeds 1, and an absolute change of
+//! the linear predictor, in the units of `log(mu)`, for a smaller one,
+//! whatever the units of the column. In standard errors, a coefficient of a column little
+//! correlated with the others has `se_j ≈ sqrt(φ / n) / s_j`, so the distance
+//! is about `tolerance sqrt(n / φ) (s_j |b_j| + 1)` standard errors:
+//! `3·10^-5 (s_j |b_j| + 1)` at `10^7` rows and `φ = 1`, far below what the
+//! covariance resolves. The step cannot fall below the rounding of the
+//! normal equations, about `κ 10^-16` with `κ` the condition number of the
+//! information on the scaled columns, so `1e-8` is reached up to `κ` near
+//! `10^7`, and a tolerance below about `1e-13` may not be reached at all.
+//! The fit then reports [`Error::NotConverged`] after `max_iterations`, 50 by
+//! default, which leaves room for slow iterations: a contraction of 0.3 per
+//! step goes from a distance of 1 to `1e-8` in 16 steps.
 //!
 //! # Standard errors
 //!
@@ -81,13 +121,17 @@ pub(crate) const LINEAR_PREDICTOR_CLIP: f64 = 30.0;
 /// The options of [`fit`].
 ///
 /// `max_iterations` and `tolerance` are R's `maxit` and `epsilon` of
-/// `glm.control`, with `maxit` at 50 rather than 25.
+/// `glm.control`, with `maxit` at 50 rather than 25, and `tolerance` bounds the
+/// change of the coefficients as well ([convergence](self#convergence)).
+/// Below about `1e-13` that change may not be reached in rounding.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TweedieOptions {
     /// The most IRLS iterations.
     pub max_iterations: usize,
-    /// The relative change of the deviance below which the fit has
-    /// converged, `|D - D_old| / (|D| + 0.1)`, R's `epsilon` and its default.
+    /// The fit has converged when the relative change of the deviance,
+    /// `|D - D_old| / (|D| + 0.1)`, and the change of the coefficients are
+    /// both below this ([convergence](self#convergence)); R's `epsilon` and
+    /// its default.
     pub tolerance: f64,
     /// L2 (ridge) penalty on the sum scale of the weights, on every
     /// coefficient but the intercept in column 0.

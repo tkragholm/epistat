@@ -1,9 +1,13 @@
 //! The generalised linear models of the crate, fitted by [`epistat_glm`].
 //!
-//! The logit and gamma parts of the two-part model and the log-normal
-//! regression are [`Glm::fit`]: R's `glm.fit` iteration, its convergence
-//! rule and its covariances. This module adds what the crate documents on top:
+//! The logit and gamma parts of the two-part model, the Tweedie model and the
+//! log-normal regression are [`Glm::fit`]: R's `glm.fit` iteration, its
+//! convergence rule and its covariances. This module adds what the crate
+//! documents on top:
 //!
+//! - the gamma and Tweedie fits stop only when glm's coefficient rule holds as
+//!   well as its deviance rule, both at the deviance tolerance
+//!   ([`coefficient_tolerance`]);
 //! - the non-intercept columns of the design are centred on their weighted
 //!   means before the fit, when column 0 is a constant intercept, and the
 //!   coefficients and covariances are mapped back to the design as given;
@@ -38,6 +42,25 @@ pub(crate) const GLM_MAX_ITERATIONS: usize = 25;
 /// glm's `epsilon`, R's default.
 pub(crate) const GLM_TOLERANCE: f64 = 1e-8;
 
+/// The bound on glm's coefficient change ([`epistat_glm::fit::coefficient_change`])
+/// of a fit of `family` at the deviance tolerance `tolerance`: the same tolerance
+/// for the gamma and Tweedie families, which glm fits by Fisher scoring, and none
+/// for the others, whose deviance rule already stops near the maximum.
+///
+/// Fisher scoring contracts the distance from the maximum by a factor `ρ` per
+/// step, and the deviance rule alone stops it about `ρ sqrt(tolerance n)`
+/// standard errors short of it, a distance that grows with the rows `n`. After a
+/// step whose coefficient change is below `tolerance` the fit is about
+/// `ρ / (1 - ρ)` times that change from the maximum, below the change when
+/// `ρ < 1/2`. The logit converges by Newton's method, quadratically, and the
+/// log-normal model in one step, so neither needs the rule.
+pub(crate) const fn coefficient_tolerance(family: Family, tolerance: f64) -> Option<f64> {
+    match family {
+        Family::Gamma | Family::Tweedie { .. } => Some(tolerance),
+        _ => None,
+    }
+}
+
 /// The model and controls of one fit.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Control {
@@ -46,7 +69,9 @@ pub(crate) struct Control {
     /// The ridge on every coefficient but the intercept.
     pub ridge: f64,
     pub max_iterations: usize,
-    /// glm's `epsilon`, on the relative change of the deviance.
+    /// glm's `epsilon`, on the relative change of the deviance, and for the
+    /// gamma and Tweedie families on the change of the coefficients as well
+    /// ([`coefficient_tolerance`]).
     pub tolerance: f64,
     /// A converged fit whose largest `|eta|` reaches this is refused with
     /// [`Error::Saturated`]; infinite for no bound.
@@ -123,6 +148,7 @@ pub(crate) fn fit(
         tolerance: control.tolerance,
         max_iterations: control.max_iterations,
         ridge: control.ridge,
+        coefficient_tolerance: coefficient_tolerance(control.family, control.tolerance),
         ..Glm::new(control.family, control.link)
     };
     let fit = model
