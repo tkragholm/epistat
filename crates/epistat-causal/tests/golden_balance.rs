@@ -26,7 +26,7 @@ const EXPECTED: &[(&str, usize, u64)] = &[
     ("entropy ate", 12568, 0x001e_978b_6437_9ee2),
     ("entropy atc", 12560, 0x629b_b489_f6e4_a630),
     ("cbps ate exact", 15058, 0x46c5_5e24_eb69_093b),
-    ("cbps att over", 15058, 0xcc1b_4b96_5239_b81e),
+    ("cbps att over", 15058, 0x0b6d_e2d6_27df_bbfb),
     ("cbps atc over updated", 15058, 0xb2a9_82ea_013d_11f8),
 ];
 

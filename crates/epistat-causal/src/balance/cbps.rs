@@ -58,12 +58,18 @@
 //!                     [ (n/n_t) e xx'       (n/n_t)^2 e/(1-e) xx'        ]
 //! ```
 //!
-//! as in the `CBPS` package. With [`CbpsOptions::two_step`], `W = V(beta_0)^-1`
-//! at the logistic maximum likelihood fit `beta_0`, which is the fit of
-//! `epistat_glm` polished by Newton steps to a score of at most 1e-14, since the
-//! fit stops at a deviance change of 1e-8 and would leave `W` imprecise. The package takes `beta_0` scaled by a factor
-//! found by a coarse line search in `[0.8, 1.1]`, so its weighting matrix, and
-//! with it the minimum, differs from this one in the fourth digit. Without
+//! as in the `CBPS` package. With [`CbpsOptions::two_step`], `W` is fixed at a
+//! start that [`CbpsOptions::start`] chooses. [`TwoStepStart::Package`], the
+//! default, is the start of `CBPS::CBPS`: the logistic fit of `epistat_glm`,
+//! `beta_0`, scaled by the factor `a` in `[0.8, 1.1]` that minimises the
+//! continuously updated `J(a beta_0)`, found by Brent's method with tolerance
+//! `eps^(1/4)` as R's `optimize()` finds it, and `W = V(a beta_0)^-1`. The
+//! weighting matrix, and with it the minimum, are those of the package. A
+//! scale at which `V` cannot be inverted counts as worse than every other.
+//! [`TwoStepStart::Logistic`] takes `W = V(beta_0)^-1` at the logistic fit
+//! itself, polished by Newton steps to a score of at most 1e-14, since the fit
+//! stops at a deviance change of 1e-8 and would leave `W` imprecise. Its
+//! minimum differs from the package's in the fourth digit. Without
 //! `two_step`, `W = V(beta)^-1` is updated at every `beta`, which is the
 //! continuously updated estimator.
 //!
@@ -108,7 +114,7 @@
 //!
 //! For the two-step estimator the influence is instead the exact derivative of the
 //! minimiser with respect to the case weight of the person (the infinitesimal
-//! jackknife):
+//! jackknife), with the weighting matrix held where its start put it:
 //!
 //! ```text
 //! phi_i = -n^-1 A^-1 [ G'W (psi_i - s_i kappa_i g) + s_i (E_i - a_1 - kappa_i a_2) ]
@@ -190,6 +196,10 @@ use epistat_core::check;
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{check_design, check_estimand, fit_glm, glm_data};
 
+/// The bracket of the factor that scales the logistic fit to the package's
+/// start, as `CBPS::CBPS` searches it.
+const PACKAGE_SCALE: (f64, f64) = (0.8, 1.1);
+
 /// Whether the balance conditions alone or with the score conditions fix the
 /// coefficients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -200,6 +210,18 @@ pub enum Identification {
     /// moments.
     #[default]
     Over,
+}
+
+/// Where the two-step estimator fixes its weighting matrix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TwoStepStart {
+    /// The logistic fit scaled by the factor in `[0.8, 1.1]` that minimises the
+    /// continuously updated objective, as `CBPS::CBPS` does with `twostep =
+    /// TRUE`.
+    #[default]
+    Package,
+    /// The logistic maximum likelihood fit, polished to a score of 1e-14.
+    Logistic,
 }
 
 /// Where the minimum of the over-identified objective was found from.
@@ -230,9 +252,12 @@ pub struct CbpsOptions {
     pub estimand: Estimand,
     /// Just or over identified. The default is over identified.
     pub identification: Identification,
-    /// Whether the weighting matrix is fixed at the logistic fit (the default)
-    /// or updated at every coefficient.
+    /// Whether the weighting matrix is fixed (the default) or updated at every
+    /// coefficient.
     pub two_step: bool,
+    /// Where a fixed weighting matrix is evaluated. The default is the
+    /// package's start.
+    pub start: TwoStepStart,
     /// Whether the weights sum to 1 in each group, as the `CBPS` package does by
     /// default.
     pub standardise: bool,
@@ -252,6 +277,7 @@ impl Default for CbpsOptions {
             estimand: Estimand::Ate,
             identification: Identification::Over,
             two_step: true,
+            start: TwoStepStart::Package,
             standardise: true,
             tolerance: 1e-10,
             max_iterations: 200,
@@ -272,11 +298,26 @@ pub struct Cbps {
     /// The over-identified objective `J` at the estimate, without the factor `n`
     /// of the test statistic, as `CBPS` reports it. `None` when just identified.
     pub objective: Option<f64>,
-    /// `J` at the logistic fit, with the same weighting matrix. `None` when just
-    /// identified.
+    /// `J` at the logistic fit, with the same weighting matrix: the fixed one
+    /// of the two-step estimator, also when just identified, as `CBPS`
+    /// reports it. `None` when just identified without a fixed weighting
+    /// matrix.
     pub objective_logistic: Option<f64>,
     /// The start of the minimum, `None` when just identified.
     pub start: Option<Start>,
+    /// The factor that scales the logistic fit to the package's start of the
+    /// two-step estimator, `None` for the other starts and the continuously
+    /// updated estimator.
+    pub start_scale: Option<f64>,
+    /// The Euclidean norm of the change in the linear predictors that one more
+    /// Newton step from the estimate would make, a measure of its distance
+    /// from the exact solution. `None` for the continuously updated
+    /// estimator.
+    pub newton_step: Option<f64>,
+    /// `J` with the two-step weighting matrix at the fitted coefficients,
+    /// also for the just identified estimator, as `CBPS` reports it. `None`
+    /// for the continuously updated estimator.
+    pub objective_fixed: Option<f64>,
     /// The largest standardised difference between the weighted means of the
     /// treated and the controls over the columns of the design that vary.
     pub max_imbalance: f64,
@@ -868,6 +909,47 @@ impl Problem {
     }
 
     /// `J` at `beta` for a fixed weighting matrix.
+    /// The factor `a` in `[0.8, 1.1]` that minimises the continuously updated
+    /// `J(a beta)`, by Brent's method with the tolerance of R's `optimize()`.
+    /// A factor at which the weighting matrix cannot be formed counts as
+    /// `+inf`, and the search runs to its end; the first such error is then
+    /// returned, since the start would rest on a search that met it.
+    fn package_scale(&self, beta: &[f64]) -> Result<f64> {
+        let mut failure = None;
+        let options = epistat_optim::brent::Brent {
+            tolerance: f64::EPSILON.powf(0.25),
+            ..epistat_optim::brent::Brent::default()
+        };
+        let objective = |a: f64| -> Result<f64> {
+            let scaled: Vec<f64> = beta.iter().map(|b| b * a).collect();
+            let e = self.probs(&scaled);
+            let w = self.v_inverse(&e)?;
+            Ok(quad(&w, &self.moments(&e)).0)
+        };
+        let scale = epistat_optim::brent::minimize::<epistat_optim::Error>(
+            |a| match objective(a) {
+                Ok(value) => Ok(value),
+                Err(error) => {
+                    failure.get_or_insert(error);
+                    Ok(f64::INFINITY)
+                }
+            },
+            PACKAGE_SCALE.0,
+            PACKAGE_SCALE.1,
+            &options,
+        )
+        // The bracket is finite and ordered, so the search itself cannot fail.
+        .map_err(|_| Error::NotConverged {
+            model: Model::Balance,
+            iterations: None,
+        })?
+        .x;
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(scale),
+        }
+    }
+
     fn j_fixed(&self, w: &Mat<f64>, beta: &[f64]) -> Result<f64> {
         let e = self.probs(beta);
         check_probs(&e)?;
@@ -1123,22 +1205,42 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
         &glm_data(prob.x.as_ref(), &y, Some(&s), None, what)?,
         what,
     )?;
+    let glm_fit = ml.clone();
     prob.polish_logistic(&mut ml);
     check_probs(&prob.probs(&ml))?;
+    // Where a fixed weighting matrix is evaluated, and the logistic fit whose
+    // objective is reported beside the minimum.
+    let (fixed_at, logistic_at, start_scale) = match (opts.two_step, opts.start) {
+        (true, TwoStepStart::Package) => {
+            let scale = prob.package_scale(&glm_fit)?;
+            let scaled: Vec<f64> = glm_fit.iter().map(|b| b * scale).collect();
+            (Some(scaled), glm_fit.clone(), Some(scale))
+        }
+        (true, TwoStepStart::Logistic) => (Some(ml.clone()), ml.clone(), None),
+        (false, _) => (None, ml.clone(), None),
+    };
+    let w_fixed = fixed_at
+        .as_ref()
+        .map(|b| prob.v_inverse(&prob.probs(b)))
+        .transpose()?;
 
     let mut iterations = 0;
     let (beta, objective, objective_logistic, start) = match opts.identification {
         Identification::Exact => {
             let (b, it) = prob.just_identified(&ml, opts)?;
             iterations += it;
-            (b, None, None, None)
+            let jl = w_fixed
+                .as_ref()
+                .map(|w0| prob.j_fixed(w0, &logistic_at))
+                .transpose()?;
+            (b, None, jl, None)
         }
         Identification::Over => {
             let exact = prob.just_identified(&ml, opts).ok();
-            let e0 = prob.probs(&ml);
-            let w0 = prob.v_inverse(&e0)?;
-            let j_ml = quad(&w0, &prob.moments(&e0)).0;
-            let mut starts = vec![(Start::Logistic, ml.clone())];
+            let mut starts = vec![(
+                Start::Logistic,
+                fixed_at.clone().unwrap_or_else(|| ml.clone()),
+            )];
             if let Some((b, it)) = exact {
                 iterations += it;
                 starts.push((Start::JustIdentified, b));
@@ -1146,8 +1248,8 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
             let mut best: Option<(Start, Vec<f64>, f64)> = None;
             let mut last_err = None;
             for (which, s0) in starts {
-                let run = if opts.two_step {
-                    prob.newton_fixed(&w0, &s0, opts)
+                let run = if let Some(w0) = &w_fixed {
+                    prob.newton_fixed(w0, &s0, opts)
                 } else {
                     let bfgs = Bfgs {
                         max_iterations: opts.max_iterations,
@@ -1193,7 +1295,10 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
                     iterations: None,
                 })
             })?;
-            let jl = if opts.two_step { j_ml } else { prob.cu(&ml).0 };
+            let jl = match &w_fixed {
+                Some(w0) => prob.j_fixed(w0, &logistic_at)?,
+                None => prob.cu(&ml).0,
+            };
             (b, Some(j), Some(jl), Some(which))
         }
     };
@@ -1235,7 +1340,11 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
     let e_final = &e;
     let jac = prob.jacobian(e_final);
     let wbal = prob.wbal(e_final);
-    let (kmat, kmat_extra): (Mat<f64>, Mat<f64>) = match opts.identification {
+    let gbar = prob.moments(e_final);
+    // `step`: the Newton step left at the estimate, `A^-1 G'W g` or `G_b^-1
+    // g_b`, whose image in the linear predictors measures the distance from
+    // the exact solution.
+    let (kmat, kmat_extra, step): (Mat<f64>, Mat<f64>, Vec<f64>) = match opts.identification {
         Identification::Exact => {
             let gb = Mat::from_fn(k, k, |r, c| jac[(k + r, c)]);
             let inv = inverse(gb.as_ref(), &Attempt::SYMMETRIC)
@@ -1243,6 +1352,9 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
                     model: Model::Balance,
                 })?
                 .x;
+            let step = (0..k)
+                .map(|r| compensated((0..k).map(|c| inv[(r, c)] * gbar[k + c])))
+                .collect();
             // K = -n^-1 Gb^-1 on the balance block, 0 on the score block.
             (
                 Mat::from_fn(k, 2 * k, |r, c| {
@@ -1253,13 +1365,13 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
                     }
                 }),
                 Mat::zeros(k, k),
+                step,
             )
         }
         Identification::Over => {
-            let w = if opts.two_step {
-                prob.v_inverse(&prob.probs(&ml))?
-            } else {
-                prob.v_inverse(e_final)?
+            let w = match &w_fixed {
+                Some(w0) => w0.clone(),
+                None => prob.v_inverse(e_final)?,
             };
             let wg = Mat::from_fn(2 * k, k, |r, c| {
                 compensated((0..2 * k).map(|m| w[(r, m)] * jac[(m, c)]))
@@ -1284,12 +1396,19 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
                     model: Model::Balance,
                 })?
                 .x;
+            let gwg: Vec<f64> = (0..k)
+                .map(|c| compensated((0..2 * k).map(|m| wg[(m, c)] * gbar[m])))
+                .collect();
+            let step = (0..k)
+                .map(|r| compensated((0..k).map(|m| ainv[(r, m)] * gwg[m])))
+                .collect();
             // K = -n^-1 A^-1 G'W
             (
                 Mat::from_fn(k, 2 * k, |r, c| {
                     -compensated((0..k).map(|m| ainv[(r, m)] * wg[(c, m)])) / total
                 }),
                 Mat::from_fn(k, k, |r, c| -ainv[(r, c)] / total),
+                step,
             )
         }
     };
@@ -1302,12 +1421,12 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
     // person i, `v = W g`, and `a_1` and `a_2` the parts of `G' v` of the two blocks.
     // These terms are proportional to `g`.
     let exact = opts.identification == Identification::Over && opts.two_step;
-    let gbar = prob.moments(e_final);
+    let newton_step = (opts.identification == Identification::Exact || opts.two_step)
+        .then(|| compensated(prob.eta(&step).iter().map(|d| d * d)).sqrt());
     let mut extra = vec![vec![0.0; k]; if exact { n } else { 0 }];
     let (mut a1, mut a2) = (vec![0.0; k], vec![0.0; k]);
-    if exact {
-        let w = prob.v_inverse(&prob.probs(&ml))?;
-        let (_, v) = quad(&w, &gbar);
+    if let (true, Some(w)) = (exact, &w_fixed) {
+        let (_, v) = quad(w, &gbar);
         for c in 0..k {
             a1[c] = compensated((0..k).map(|r| jac[(r, c)] * v[r]));
             a2[c] = compensated((0..k).map(|r| jac[(k + r, c)] * v[k + r]));
@@ -1444,6 +1563,9 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
         objective,
         objective_logistic,
         start,
+        start_scale,
+        newton_step,
+        objective_fixed: w_fixed.as_ref().map(|w| quad(w, &prob.moments(&e)).0),
         max_imbalance,
     })
 }
