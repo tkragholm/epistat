@@ -280,7 +280,7 @@ fn rttright_with_a_start_refuses_inconsistent_follow_up() {
     let weighted = SurvData::builder(&stop, &status)
         .start(&start)
         .id(&id)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let e = rttright::estimate(&weighted, None, &opts).unwrap_err();

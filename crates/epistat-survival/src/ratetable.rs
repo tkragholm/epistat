@@ -272,6 +272,8 @@ impl RateTable {
         check::non_empty("dims", dims.len())?;
         check::non_empty("rates", n)?;
         let mut table_dims = Vec::with_capacity(dims.len());
+        // The position of each row's cell along each dimension.
+        let mut positions: Vec<Vec<usize>> = Vec::with_capacity(dims.len());
         for (d, dim) in dims.iter().enumerate() {
             let (name, length) = match dim {
                 LongDim::Time { start, .. } => ("start", start.len()),
@@ -291,11 +293,20 @@ impl RateTable {
                         )));
                     }
                     cuts.push(end);
+                    positions.push(
+                        start
+                            .iter()
+                            .map(|&s| cuts.partition_point(|&c| c < s))
+                            .collect(),
+                    );
                     RateDim::Time { cuts }
                 }
-                LongDim::Factor { level } => RateDim::Factor {
-                    levels: level.iter().max().map_or(0, |&m| m as usize + 1),
-                },
+                LongDim::Factor { level } => {
+                    positions.push(level.iter().map(|&l| l as usize).collect());
+                    RateDim::Factor {
+                        levels: level.iter().max().map_or(0, |&m| m as usize + 1),
+                    }
+                }
             });
         }
         let sizes: Vec<usize> = table_dims.iter().map(RateDim::len).collect();
@@ -324,15 +335,8 @@ impl RateTable {
         for row in 0..n {
             let mut position = 0;
             let mut stride = 1;
-            for ((dim, table_dim), &size) in dims.iter().zip(&table_dims).zip(&sizes) {
-                let k = match (dim, table_dim) {
-                    (LongDim::Time { start, .. }, RateDim::Time { cuts }) => {
-                        cuts.partition_point(|&c| c < start[row])
-                    }
-                    (LongDim::Factor { level }, _) => level[row] as usize,
-                    _ => unreachable!("the dimensions are built in the same order"),
-                };
-                position += k * stride;
+            for (levels, &size) in positions.iter().zip(&sizes) {
+                position += levels[row] * stride;
                 stride *= size;
             }
             if let Some(first) = dense[position] {

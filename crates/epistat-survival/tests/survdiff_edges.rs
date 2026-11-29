@@ -72,7 +72,7 @@ fn rows_of_weight_zero_are_left_out_and_labels_follow_the_codes() {
     let stratum = [7, 7, 2, 2, 7, 2];
     let weight = [1.0, 1.0, 0.0, 1.0, 1.0, 1.0];
     let full = SurvData::builder(&time, &status)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .stratum(&stratum)
         .build()
         .unwrap();
@@ -122,11 +122,15 @@ fn refused_input() {
     assert!(test(&competing, &group, &opts).is_err());
     let w = [1.0, 2.0, 1.0];
     let weighted = SurvData::builder(&time, &status)
-        .weight(&w)
+        .case_weights(epistat_survival::CaseWeights::new(&w).unwrap())
         .build()
         .unwrap();
     assert!(test(&weighted, &group, &opts).is_err());
     let w0 = [0.0, 0.0, 0.0];
+    #[expect(
+        deprecated,
+        reason = "the estimator's own refusal of weights that are zero in every row, which CaseWeights refuses where it is made"
+    )]
     let empty = SurvData::builder(&time, &status)
         .weight(&w0)
         .build()

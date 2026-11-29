@@ -78,7 +78,7 @@ fn test_reports_its_rows_and_leaves_a_state_without_variance_untested() {
         .n_codes(3)
         .id(&p.person)
         .istate(&istate)
-        .weight(&p.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
         .build()
         .unwrap();
     let grid = [0.3, 0.9, 1.6, 2.4, 3.5, 4.8, 6.1];
@@ -116,6 +116,10 @@ fn test_reports_its_rows_and_leaves_a_state_without_variance_untested() {
     assert!(undefined > 0, "the fixture has a state without a test");
 }
 
+#[expect(
+    deprecated,
+    reason = "inputs with weights of zero in every row, which CaseWeights refuses where it is made"
+)]
 fn build<'a>(
     cols: (&'a [f64], &'a [f64], &'a [i32], &'a [u32]),
     weight: Option<&'a [f64]>,

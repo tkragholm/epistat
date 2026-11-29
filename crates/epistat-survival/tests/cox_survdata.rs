@@ -89,7 +89,8 @@ fn every_combination_of_columns_fits() {
                         builder = builder.start(&s.start);
                     }
                     if weighted {
-                        builder = builder.weight(&s.weight);
+                        builder = builder
+                            .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
                     }
                     if grouped {
                         builder = builder.stratum(&s.stratum).cluster(&s.cluster);
@@ -127,7 +128,7 @@ fn rows_of_weight_zero_are_counted_and_not_fitted() {
     let x = Mat::from_fn(n, 1, |i, _| s.x[(i, 0)]);
     let status: Vec<i32> = s.status.iter().map(|&c| i32::from(c == 1)).collect();
     let data = SurvData::builder(&s.stop, &status)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .build()
         .unwrap();
     let model = fit(&data, x.as_ref(), &no_fix()).unwrap();
@@ -143,7 +144,7 @@ fn the_event_code_picks_the_cause() {
     let x = Mat::from_fn(n, 2, |i, j| s.x[(i, j)]);
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(3)
-        .weight(&s.weight)
+        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .build()
         .unwrap();
     for code in 1..=3_i32 {
@@ -155,7 +156,7 @@ fn the_event_code_picks_the_cause() {
         // The same rows with the status 1 for this cause and 0 for the rest.
         let binary: Vec<i32> = s.status.iter().map(|&c| i32::from(c == code)).collect();
         let reference = SurvData::builder(&s.stop, &binary)
-            .weight(&s.weight)
+            .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
             .build()
             .unwrap();
         let want = fit(&reference, x.as_ref(), &no_fix()).unwrap();

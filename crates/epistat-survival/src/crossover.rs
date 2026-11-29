@@ -10,8 +10,8 @@
 //! `[t - l - h + s, t - l - 1 + s]` \[1\]. A set holds the hazard window, the
 //! case, and its referent windows, the controls, and the analysis is the
 //! conditional logistic regression of the exposure in the window on the case
-//! indicator within sets. Days are integers, as days since 1970-01-01, and both
-//! ends of a window are included. The shifts are those of the [`Referent`]
+//! indicator within sets. Days are [`Day`]s, and both ends of a window are
+//! included; lengths, lags and shifts are whole numbers of days. The shifts are those of the [`Referent`]
 //! chosen:
 //!
 //! - [`Referent::Unidirectional`]: `-step, -2 step, .., -n step`, windows
@@ -109,7 +109,7 @@ pub use controls::{
     case_time_control_windows, sample_controls,
 };
 
-use epistat_core::{InputError, day};
+use epistat_core::{Day, InputError, day};
 use epistat_linalg::Mat;
 use rayon::prelude::*;
 
@@ -127,11 +127,11 @@ pub enum StratumUnit {
     Quarter,
     /// The same calendar year.
     Year,
-    /// Consecutive blocks of `length` days, the first starting on day
+    /// Consecutive blocks of `length` days, one of them starting on
     /// `origin`, as the strata of `season::casecross` with `stratalength`.
     Fixed {
         /// The first day of a stratum.
-        origin: i64,
+        origin: Day,
         /// The days of each stratum, at least 1.
         length: i64,
     },
@@ -179,18 +179,18 @@ pub enum Referent {
 #[derive(Debug, Clone, Copy)]
 pub struct EventStrata<'a> {
     /// The first day of the stratum of each event.
-    pub first: &'a [i64],
+    pub first: &'a [Day],
     /// The last day of the stratum of each event.
-    pub last: &'a [i64],
+    pub last: &'a [Day],
 }
 
 /// The days of observation of each event's person, both ends included.
 #[derive(Debug, Clone, Copy)]
 pub struct Observation<'a> {
     /// The first observed day of each event's person.
-    pub start: &'a [i64],
+    pub start: &'a [Day],
     /// The last observed day of each event's person.
-    pub end: &'a [i64],
+    pub end: &'a [Day],
 }
 
 /// The windows of a set of events, grouped by set, the hazard window first.
@@ -202,9 +202,9 @@ pub struct Windows {
     /// The person of each window.
     pub person: Vec<u32>,
     /// The first day of each window.
-    pub start: Vec<i64>,
+    pub start: Vec<Day>,
     /// The last day of each window.
-    pub end: Vec<i64>,
+    pub end: Vec<Day>,
     /// Whether the window is the hazard window of its set.
     pub is_case: Vec<bool>,
     /// The sets dropped because no referent window was left.
@@ -259,9 +259,9 @@ pub struct ExposureIntervals<'a> {
     /// The person of each interval.
     pub person: &'a [u32],
     /// The first day of each interval.
-    pub start: &'a [i64],
+    pub start: &'a [Day],
     /// The last day of each interval, not before the first.
-    pub end: &'a [i64],
+    pub end: &'a [Day],
 }
 
 /// Events per task of the construction.
@@ -283,6 +283,7 @@ fn stratum_of(t: i64, unit: StratumUnit) -> (i64, i64) {
         }
         StratumUnit::Year => (day::from_civil(y, 1, 1), day::from_civil(y + 1, 1, 1) - 1),
         StratumUnit::Fixed { origin, length } => {
+            let origin = origin.unix_days();
             let first = origin + (t - origin).div_euclid(length) * length;
             (first, first + length - 1)
         }
@@ -308,10 +309,16 @@ fn stratum_shifts(t: i64, first: i64, last: i64, spacing: i64) -> Vec<i64> {
 )]
 fn shifts(t: i64, referent: Referent) -> Vec<i64> {
     match referent {
-        Referent::Unidirectional { n, step } => (1..=n as i64).rev().map(|k| -k * step).collect(),
+        Referent::Unidirectional { n, step } => (1..=n as i64)
+            .rev()
+            .map(|k| k.saturating_mul(step).saturating_neg())
+            .collect(),
         Referent::Bidirectional { n, step } => {
-            let mut s: Vec<i64> = (1..=n as i64).rev().map(|k| -k * step).collect();
-            s.extend((1..=n as i64).map(|k| k * step));
+            let mut s: Vec<i64> = (1..=n as i64)
+                .rev()
+                .map(|k| k.saturating_mul(step).saturating_neg())
+                .collect();
+            s.extend((1..=n as i64).map(|k| k.saturating_mul(step)));
             s
         }
         Referent::TimeStratified { unit } => {
@@ -339,9 +346,10 @@ fn shifts(t: i64, referent: Referent) -> Vec<i64> {
 /// `hazard_days` (below 7 days for a time-stratified referent, whose smallest
 /// shift is 7, and below the spacing of a stratified one), a fixed stratum or
 /// a spacing is shorter than a day, an observation period ends before it
-/// starts, or there are more events than a `u32` addresses.
+/// starts, there are more events than a `u32` addresses, or a window kept
+/// reaches beyond the days a [`Day`] holds.
 pub fn build_windows(
-    event_day: &[i64],
+    event_day: &[Day],
     person: &[u32],
     hazard_days: i64,
     lag: i64,
@@ -370,14 +378,9 @@ pub fn build_windows(
         }
     };
     check_events(event_day, person, hazard_days, lag, smallest, observation)?;
-    Ok(build_with(
-        event_day,
-        person,
-        hazard_days,
-        lag,
-        observation,
-        |_, t| shifts(t, referent),
-    ))
+    build_with(event_day, person, hazard_days, lag, observation, |_, t| {
+        shifts(t, referent)
+    })
 }
 
 /// Builds the hazard and referent windows of each event with strata the
@@ -391,7 +394,7 @@ pub fn build_windows(
 /// or an event day is not within its stratum, or `spacing` is below
 /// `hazard_days`.
 pub fn build_windows_in_strata(
-    event_day: &[i64],
+    event_day: &[Day],
     person: &[u32],
     hazard_days: i64,
     lag: i64,
@@ -419,14 +422,14 @@ pub fn build_windows_in_strata(
         )));
     }
     check_events(event_day, person, hazard_days, lag, spacing, observation)?;
-    Ok(build_with(
-        event_day,
-        person,
-        hazard_days,
-        lag,
-        observation,
-        |i, t| stratum_shifts(t, strata.first[i], strata.last[i], spacing),
-    ))
+    build_with(event_day, person, hazard_days, lag, observation, |i, t| {
+        stratum_shifts(
+            t,
+            strata.first[i].unix_days(),
+            strata.last[i].unix_days(),
+            spacing,
+        )
+    })
 }
 
 fn check_unit(unit: StratumUnit) -> Result<()> {
@@ -439,7 +442,7 @@ fn check_unit(unit: StratumUnit) -> Result<()> {
 }
 
 fn check_events(
-    event_day: &[i64],
+    event_day: &[Day],
     person: &[u32],
     hazard_days: i64,
     lag: i64,
@@ -486,30 +489,37 @@ fn check_events(
     reason = "the number of events is checked against u32 first"
 )]
 fn build_with(
-    event_day: &[i64],
+    event_day: &[Day],
     person: &[u32],
     hazard_days: i64,
     lag: i64,
     observation: Option<Observation<'_>>,
     shifts_of: impl Fn(usize, i64) -> Vec<i64> + Sync,
-) -> Windows {
+) -> Result<Windows> {
     let n = event_day.len();
-    let blocks: Vec<Windows> = (0..n.div_ceil(BLOCK))
+    let blocks: Vec<Result<Windows>> = (0..n.div_ceil(BLOCK))
         .into_par_iter()
         .map(|block| {
             let mut w = Windows::default();
             for i in block * BLOCK..((block + 1) * BLOCK).min(n) {
-                let t = event_day[i];
-                let (hs, he) = (t - lag - hazard_days, t - lag - 1);
-                let within =
-                    |a: i64, b: i64| observation.is_none_or(|o| a >= o.start[i] && b <= o.end[i]);
+                let t = event_day[i].unix_days();
+                // Day counts are far inside the i64 range, so only a lag, a
+                // hazard window or a shift near the ends of that range can
+                // overflow; such a window lies outside every observation
+                // period and every Day.
+                let hs = t.saturating_sub(lag).saturating_sub(hazard_days);
+                let he = t.saturating_sub(lag).saturating_sub(1);
+                let within = |a: i64, b: i64| {
+                    observation
+                        .is_none_or(|o| a >= o.start[i].unix_days() && b <= o.end[i].unix_days())
+                };
                 if !within(hs, he) {
                     w.sets_case_outside_observation.push(i as u32);
                     continue;
                 }
                 let mut referents = Vec::new();
                 for s in shifts_of(i, t) {
-                    let (a, b) = (hs + s, he + s);
+                    let (a, b) = (hs.saturating_add(s), he.saturating_add(s));
                     if a <= t && t <= b {
                         w.n_referents_on_event_day += 1;
                     } else if !within(a, b) {
@@ -523,6 +533,12 @@ fn build_with(
                     continue;
                 }
                 for (k, (a, b)) in std::iter::once((hs, he)).chain(referents).enumerate() {
+                    let (Some(a), Some(b)) = (Day::from_unix_days(a), Day::from_unix_days(b))
+                    else {
+                        return Err(Error::out_of_range(format!(
+                            "a window of event {i} reaches beyond the days a Day holds"
+                        )));
+                    };
                     w.set.push(i as u32);
                     w.person.push(person[i]);
                     w.start.push(a);
@@ -530,11 +546,12 @@ fn build_with(
                     w.is_case.push(k == 0);
                 }
             }
-            w
+            Ok(w)
         })
         .collect();
     let mut out = Windows::default();
     for w in blocks {
+        let w = w?;
         out.set.extend(w.set);
         out.person.extend(w.person);
         out.start.extend(w.start);
@@ -546,7 +563,7 @@ fn build_with(
         out.n_referents_outside_observation += w.n_referents_outside_observation;
         out.n_referents_on_event_day += w.n_referents_on_event_day;
     }
-    out
+    Ok(out)
 }
 
 /// The exposure in each window: the days of the window covered by the
@@ -584,10 +601,14 @@ pub fn exposure_in_windows(
     ])?;
     let mut order: Vec<usize> = (0..m).collect();
     order.sort_by_key(|&i| (exposure.person[i], exposure.start[i], exposure.end[i]));
-    // Merged intervals as (person, start, end), sorted.
+    // Merged intervals as (person, start, end) in day counts, sorted.
     let mut merged: Vec<(u32, i64, i64)> = Vec::with_capacity(m);
     for &i in &order {
-        let (p, a, b) = (exposure.person[i], exposure.start[i], exposure.end[i]);
+        let (p, a, b) = (
+            exposure.person[i],
+            exposure.start[i].unix_days(),
+            exposure.end[i].unix_days(),
+        );
         match merged.last_mut() {
             Some(last) if last.0 == p && a <= last.2.saturating_add(1) => last.2 = last.2.max(b),
             _ => merged.push((p, a, b)),
@@ -596,7 +617,11 @@ pub fn exposure_in_windows(
     let out = (0..windows.len())
         .into_par_iter()
         .map(|r| {
-            let (p, a, b) = (windows.person[r], windows.start[r], windows.end[r]);
+            let (p, a, b) = (
+                windows.person[r],
+                windows.start[r].unix_days(),
+                windows.end[r].unix_days(),
+            );
             let mut k = merged.partition_point(|&(q, _, e)| (q, e) < (p, a));
             let mut days = 0_i64;
             while k < merged.len() && merged[k].0 == p && merged[k].1 <= b {

@@ -106,9 +106,9 @@ fn sccs_bits_are_recorded() {
         calendar: None,
     };
     let pieces = epistat_survival::sccs::build(&spec).unwrap();
-    check("pieces/start", &pieces.start);
-    check("pieces/end", &pieces.end);
-    check("pieces/events", &pieces.events);
+    check("pieces/start", pieces.start());
+    check("pieces/end", pieces.end());
+    check("pieces/events", pieces.events());
     let length = pieces.length();
     let x = pieces.design();
     let opts = SccsOptions {

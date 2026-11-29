@@ -483,7 +483,7 @@ fn from_curves(
     ll: &epistat_survival::cox::predict::SurvCurves,
 ) -> Got {
     let curve = &c.curves[i];
-    let t = &c.strata[curve.stratum];
+    let t = c.times_of(i).unwrap();
     let len = t.time.len();
     Got {
         time: t.time.clone(),
@@ -532,7 +532,7 @@ fn curves_match_r() {
             builder = builder.stratum(&r.stratum);
         }
         if r.weights {
-            builder = builder.weight(&r.weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
         }
         if r.offset {
             builder = builder.offset(&r.offset_values);
@@ -779,11 +779,7 @@ fn curves_match_r() {
                 }
                 let got = Got {
                     time: c.time.clone(),
-                    stratum_code: c
-                        .stratum
-                        .iter()
-                        .map(|&s| log.strata[s].unwrap_or(0))
-                        .collect(),
+                    stratum_code: c.stratum.iter().map(|&s| s.unwrap_or(0)).collect(),
                     n_risk: c.n_risk.clone(),
                     n_event: c.n_event.clone(),
                     n_censor: c.n_censor.clone(),

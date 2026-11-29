@@ -151,7 +151,7 @@ fn data_of<'a>(s: &'a Sim, w: &'a [f64], cfg: Cfg, n_codes: u32) -> SurvData<'a>
     let mut builder = SurvData::builder(&s.stop, &s.status)
         .n_codes(n_codes)
         .stratum(&s.stratum)
-        .weight(w);
+        .case_weights(epistat_survival::CaseWeights::new(w).unwrap());
     if cfg.entry {
         builder = builder.start(&s.start);
     }
@@ -449,7 +449,7 @@ fn predict_run(
                 let status: Vec<i32> = s.status.iter().map(|&v| i32::from(v != 0)).collect();
                 let mut builder = SurvData::builder(&s.stop, &status)
                     .stratum(&s.stratum)
-                    .weight(w);
+                    .case_weights(epistat_survival::CaseWeights::new(w).unwrap());
                 if cfg.entry {
                     builder = builder.start(&s.start);
                 }
@@ -612,7 +612,7 @@ fn survival_type_run(
     let any_status: Vec<i32> = s.status.iter().map(|&v| i32::from(v != 0)).collect();
     let mut builder = SurvData::builder(&s.stop, &any_status)
         .stratum(&s.stratum)
-        .weight(w);
+        .case_weights(epistat_survival::CaseWeights::new(w).unwrap());
     if cfg.entry {
         builder = builder.start(&s.start);
     }

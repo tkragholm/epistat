@@ -124,7 +124,8 @@ fn matches_r_survfit() {
             builder = builder.cluster(&case.cluster);
         }
         if case.weights != "none" {
-            builder = builder.weight(&case.weight);
+            builder =
+                builder.case_weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
         }
         let data = builder.build().unwrap();
         let opts = MultistateOptions {
@@ -144,6 +145,11 @@ fn matches_r_survfit() {
         for (a, b) in got.probabilities.iter().zip(&est.probabilities) {
             assert!((a - b).abs() <= 2.0 * (4 * case.time.len() + 2 * n) as f64 * eps);
         }
+        // The rows of a time, read by position.
+        let k = est.n_states;
+        assert_eq!(est.at(0), Some(&est.probabilities[..k]));
+        assert_eq!(got.se_at(0), Some(&got.se[..k]));
+        assert_eq!(est.at(case.time.len()), None);
 
         // Clusters and rows, as the data have them.
         let labels = &got.clusters;

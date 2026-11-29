@@ -399,7 +399,7 @@ fn one_level(
             if w.iter().any(|v| !v.is_finite() || *v < 0.0) {
                 return Err(Error::value(message()));
             }
-            w.iter().sum::<f64>()
+            epistat_stats::sum::compensated(w.iter().copied())
         }
         None => rows as f64,
     };

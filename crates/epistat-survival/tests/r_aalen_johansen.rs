@@ -208,7 +208,7 @@ fn curves_match_r() {
         };
         let mut builder = SurvData::builder(&reference.time, &reference.status).n_codes(3);
         if case.weights != "none" {
-            builder = builder.weight(&weight);
+            builder = builder.case_weights(epistat_survival::CaseWeights::new(&weight).unwrap());
         }
         if case.use_entry {
             builder = builder.start(&reference.entry);

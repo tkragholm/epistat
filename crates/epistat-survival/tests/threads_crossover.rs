@@ -12,6 +12,7 @@
 )]
 
 use epistat_rng::Stream;
+use epistat_survival::Day;
 use epistat_survival::crossover::{
     ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
     exposure_in_windows,
@@ -31,6 +32,9 @@ fn crossover_does_not_depend_on_the_number_of_threads() {
     let ex_person: Vec<u32> = (0..m).map(|_| rng.below(500) as u32).collect();
     let ex_start: Vec<i64> = (0..m).map(|_| day(&mut rng, 17_500, 19_000)).collect();
     let ex_end: Vec<i64> = ex_start.iter().map(|&s| s + rng.below(40) as i64).collect();
+    let days = |values: &[i64]| Day::from_unix_column(values).unwrap();
+    let (event, start, end) = (days(&event), days(&start), days(&end));
+    let (ex_start, ex_end) = (days(&ex_start), days(&ex_end));
     let referent = Referent::TimeStratified {
         unit: StratumUnit::Month,
     };
@@ -55,8 +59,8 @@ fn crossover_does_not_depend_on_the_number_of_threads() {
         let days = exposure_in_windows(&w, &exposure, Measure::Days).unwrap();
         let mut out: Vec<f64> = vec![];
         out.extend(w.set.iter().map(|&v| f64::from(v)));
-        out.extend(w.start.iter().map(|&v| v as f64));
-        out.extend(w.end.iter().map(|&v| v as f64));
+        out.extend(w.start.iter().map(|&v| v.unix_days() as f64));
+        out.extend(w.end.iter().map(|&v| v.unix_days() as f64));
         out.extend(w.is_case.iter().map(|&v| f64::from(u8::from(v))));
         out.extend(days);
         out.push(w.n_referents_outside_observation as f64);

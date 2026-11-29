@@ -38,7 +38,7 @@
 //!    cases as present controls to adjust for exposure trend bias in
 //!    case-only studies. Epidemiology 2011;22(4):568-74.
 
-use epistat_core::InputError;
+use epistat_core::{Col, Day, InputError};
 use epistat_rng::{Stream, replicate_seed};
 use rayon::prelude::*;
 
@@ -51,7 +51,7 @@ use epistat_core::Seed;
 #[derive(Debug, Clone, Copy)]
 pub struct CaseEvents<'a> {
     /// The day of each case event.
-    pub day: &'a [i64],
+    pub day: &'a [Day],
     /// The person of each case event.
     pub person: &'a [u32],
     /// The matching key of each case event, such as a code of sex and birth
@@ -65,11 +65,11 @@ pub struct Candidates<'a> {
     /// The person code, as in the exposure data.
     pub person: &'a [u32],
     /// The first observed day.
-    pub start: &'a [i64],
+    pub start: &'a [Day],
     /// The last observed day.
-    pub end: &'a [i64],
+    pub end: &'a [Day],
     /// The day of the person's first event, `None` without one.
-    pub first_event: epistat_core::Col<'a, i64>,
+    pub first_event: Col<'a, Day>,
     /// The matching key, compared with that of the case; `None` when the
     /// cases have none.
     pub key: Option<&'a [u64]>,
@@ -100,11 +100,11 @@ pub struct Controls {
     /// The control's person code.
     pub person: Vec<u32>,
     /// The index day, the day of the case event.
-    pub day: Vec<i64>,
+    pub day: Vec<Day>,
     /// The control's first observed day.
-    pub start: Vec<i64>,
+    pub start: Vec<Day>,
     /// The control's last observed day.
-    pub end: Vec<i64>,
+    pub end: Vec<Day>,
     /// The case events with fewer than `per_case` controls.
     pub cases_short: Vec<u32>,
 }
@@ -128,7 +128,7 @@ struct Group {
     key: u64,
     /// Candidate positions.
     members: Vec<usize>,
-    /// The first event of each member, `i64::MAX` for none.
+    /// The first event of each member as a day count, `i64::MAX` for none.
     first: Vec<i64>,
 }
 
@@ -199,14 +199,14 @@ pub fn sample_controls(
         .into());
     }
     let key_of = |i: usize| candidates.key.map_or(0, |k| k[i]);
+    let first_of = |i: usize| {
+        candidates
+            .first_event
+            .get(i)
+            .map_or(i64::MAX, Day::unix_days)
+    };
     let mut order: Vec<usize> = (0..m).collect();
-    order.sort_by_key(|&i| {
-        (
-            key_of(i),
-            candidates.first_event.get(i).unwrap_or(i64::MAX),
-            i,
-        )
-    });
+    order.sort_by_key(|&i| (key_of(i), first_of(i), i));
     let mut groups: Vec<Group> = Vec::new();
     for &i in &order {
         let k = key_of(i);
@@ -219,14 +219,13 @@ pub fn sample_controls(
         }
         let last = groups.len() - 1;
         groups[last].members.push(i);
-        groups[last]
-            .first
-            .push(candidates.first_event.get(i).unwrap_or(i64::MAX));
+        groups[last].first.push(first_of(i));
     }
     let per: Vec<Vec<usize>> = (0..n)
         .into_par_iter()
         .map(|c| {
-            let t = cases.day[c];
+            let day = cases.day[c];
+            let t = day.unix_days();
             let key = cases.key.map_or(0, |k| k[c]);
             let Ok(g) = groups.binary_search_by_key(&key, |g| g.key) else {
                 return Vec::new();
@@ -241,8 +240,8 @@ pub fn sample_controls(
             };
             let pool = &g.members[from..to.max(from)];
             let ok = |i: usize| {
-                candidates.start[i] <= t
-                    && t <= candidates.end[i]
+                candidates.start[i] <= day
+                    && day <= candidates.end[i]
                     && candidates.person[i] != cases.person[c]
             };
             draw(pool, per_case, &ok, replicate_seed(seed, c as u64))
@@ -317,7 +316,7 @@ pub struct CaseTimeControlWindows {
 ///
 /// As [`build_windows`], and when the cases' columns differ in length.
 pub fn case_time_control_windows(
-    case_day: &[i64],
+    case_day: &[Day],
     case_person: &[u32],
     case_observation: Option<Observation<'_>>,
     controls: &Controls,
@@ -334,22 +333,22 @@ pub fn case_time_control_windows(
             ("case_observation end", o.end.len()),
         ])?;
     }
-    let day: Vec<i64> = case_day.iter().chain(&controls.day).copied().collect();
+    let day: Vec<Day> = case_day.iter().chain(&controls.day).copied().collect();
     let person: Vec<u32> = case_person
         .iter()
         .chain(&controls.person)
         .copied()
         .collect();
-    let (start, end): (Vec<i64>, Vec<i64>) = match case_observation {
+    let (start, end): (Vec<Day>, Vec<Day>) = match case_observation {
         Some(o) => (
             o.start.iter().chain(&controls.start).copied().collect(),
             o.end.iter().chain(&controls.end).copied().collect(),
         ),
         None => (
-            std::iter::repeat_n(i64::MIN, n)
+            std::iter::repeat_n(Day::MIN, n)
                 .chain(controls.start.iter().copied())
                 .collect(),
-            std::iter::repeat_n(i64::MAX, n)
+            std::iter::repeat_n(Day::MAX, n)
                 .chain(controls.end.iter().copied())
                 .collect(),
         ),

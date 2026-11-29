@@ -258,7 +258,7 @@ fn rows_of_weight_zero_are_left_out() {
         .collect();
     let weighted = SurvData::builder(&c.time, &c.status)
         .start(&c.start)
-        .weight(&weight)
+        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let pick = |v: &[f64]| keep.iter().map(|&i| v[i]).collect::<Vec<f64>>();
@@ -320,7 +320,7 @@ fn invalid_input_is_an_error() {
     // Weights other than 0 and 1.
     let w = vec![2.0; c.time.len()];
     let weighted = SurvData::builder(&c.time, &c.status)
-        .weight(&w)
+        .case_weights(epistat_survival::CaseWeights::new(&w).unwrap())
         .build()
         .unwrap();
     assert!(net_survival(&weighted, &expected, &NetOptions::default()).is_err());

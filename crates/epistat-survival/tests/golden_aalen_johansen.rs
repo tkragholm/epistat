@@ -76,10 +76,7 @@ fn push_curves(
 ) {
     out.push((
         format!("{name} causes"),
-        c.causes
-            .iter()
-            .map(|&k| u64::from(k.unsigned_abs()))
-            .collect(),
+        c.causes.iter().map(|&k| u64::from(k)).collect(),
     ));
     out.push((
         format!("{name} group"),
@@ -107,6 +104,10 @@ const EXACT: AalenJohansenOptions = AalenJohansenOptions {
 
 /// The curves of rows with the given columns, one stratum per group code, and
 /// `n_codes` causes.
+#[expect(
+    deprecated,
+    reason = "inputs with weights of zero in every row, which CaseWeights refuses where it is made"
+)]
 fn curves(
     time: &[f64],
     event: &[i32],

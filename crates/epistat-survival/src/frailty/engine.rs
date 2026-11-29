@@ -472,7 +472,7 @@ impl Layout {
         let mut fdiag = vec![0.0; g];
         let mut curvature = vec![0.0; g];
         let mut ppl = loglik;
-        if frail {
+        if let Penalty::Gamma { nu } = penalty {
             let hp = self.prefix(&h, 1);
             let k1p = self.prefix(&k1, 1);
             let m1p = self.prefix(&m1, p);
@@ -510,20 +510,15 @@ impl Layout {
             for i in 0..g {
                 hdiag[i] -= fdiag[i];
             }
-            match penalty {
-                Penalty::Gamma { nu } => {
-                    let mut pen = 0.0;
-                    for (i, &w) in state.w.iter().enumerate() {
-                        let z = w.exp();
-                        pen += z - w;
-                        grad[p + i] -= nu * (z - 1.0);
-                        curvature[i] = nu * z;
-                        hdiag[i] += nu * z;
-                    }
-                    ppl -= nu * pen;
-                }
-                Penalty::None => unreachable!("frail implies a penalty"),
+            let mut pen = 0.0;
+            for (i, &w) in state.w.iter().enumerate() {
+                let z = w.exp();
+                pen += z - w;
+                grad[p + i] -= nu * (z - 1.0);
+                curvature[i] = nu * z;
+                hdiag[i] += nu * z;
             }
+            ppl -= nu * pen;
         }
         if !(ppl.is_finite() && grad.iter().all(|v| v.is_finite())) {
             return None;

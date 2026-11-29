@@ -703,7 +703,7 @@ fn monotone_on_data(
     let (mut z, mut w) = (vec![0.0; q], vec![0.0; q]);
     let mut positive = |row: usize, u: f64| {
         design.fill(x, row, u, &mut z, Some(&mut w));
-        w.iter().zip(theta).map(|(a, b)| a * b).sum::<f64>() > 0.0
+        epistat_stats::sum::compensated(w.iter().zip(theta).map(|(a, b)| a * b)) > 0.0
     };
     let n = stop.len();
     let used = |i: usize| weight.is_none_or(|c| c[i] > 0.0);

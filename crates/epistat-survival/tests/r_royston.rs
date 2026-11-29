@@ -135,7 +135,7 @@ fn data_of(c: &Case) -> SurvData<'_> {
         b = b.start(s);
     }
     if let Some(w) = &c.weight {
-        b = b.weight(w);
+        b = b.case_weights(epistat_survival::CaseWeights::new(w).unwrap());
     }
     if let Some(s) = &c.stratum {
         b = b.stratum(s);

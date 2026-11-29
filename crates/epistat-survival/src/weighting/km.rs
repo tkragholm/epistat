@@ -89,8 +89,10 @@ pub struct WeightedKm {
     pub times: Vec<f64>,
     /// The caller's stratum code of each group, 0 without strata.
     pub groups: Vec<u32>,
-    /// The survival probability, `surv[g * times.len() + t]`. The curve is 1
-    /// before the first event of its group.
+    /// The survival probability, `surv[g * times.len() + t]` for group
+    /// position `g`, read by the group's code with [`WeightedKm::at`] or
+    /// [`WeightedKm::survival`]. The curve is 1 before the first event of its
+    /// group.
     pub surv: Vec<f64>,
     /// The covariance between the curves of the groups at each time that
     /// accounts for the estimation of the weights, one matrix over the groups
@@ -782,7 +784,7 @@ fn curves(
                     continue;
                 }
                 let scale = s_of(gi) * s_of(hi);
-                let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+                let dot = epistat_stats::sum::lanes::dot;
                 cov_known[(ti * n_out + gi) * n_out + hi] =
                     Some(scale * dot(&known[gi], &known[hi]));
                 cov[(ti * n_out + gi) * n_out + hi] = Some(

@@ -83,7 +83,8 @@ fn fit_of(reference: &Reference, r: &RFit) -> (CoxModelFit, Vec<Option<Vec<f64>>
         builder = builder.stratum(&reference.stratum);
     }
     if r.use_weights {
-        builder = builder.weight(&reference.weight);
+        builder =
+            builder.case_weights(epistat_survival::CaseWeights::new(&reference.weight).unwrap());
     }
     if r.use_cluster {
         builder = builder.cluster(&reference.id);

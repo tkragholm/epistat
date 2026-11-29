@@ -661,7 +661,7 @@ fn brier_column(
         };
     }
     let nf = n as f64;
-    let mean = residual.iter().sum::<f64>() / nf;
+    let mean = epistat_stats::sum::compensated(residual.iter().copied()) / nf;
     let brier = mean;
     if !opts.variance {
         return Ok(BrierColumn {

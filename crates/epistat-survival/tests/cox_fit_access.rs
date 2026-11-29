@@ -139,7 +139,7 @@ fn sampling_weights_have_only_the_robust_variance() {
     assert_eq!(model.tidy().unwrap().variance(), VarianceKind::Robust);
     // Prior weights of the same values give the same estimate.
     let prior = SurvData::builder(&STOP, &STATUS)
-        .weight(&w)
+        .case_weights(epistat_survival::CaseWeights::new(&w).unwrap())
         .cluster(&person)
         .build()
         .unwrap();

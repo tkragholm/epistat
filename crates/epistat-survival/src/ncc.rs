@@ -379,7 +379,7 @@ fn weighted_data<'a>(
     let surv = data.followup();
     let mut builder = SurvData::builder(surv.stop(), surv.status())
         .n_codes(surv.n_codes())
-        .weight(weights)
+        .prior_weight(weights)
         .cluster(clusters);
     if let Some(start) = surv.start() {
         builder = builder.start(start);

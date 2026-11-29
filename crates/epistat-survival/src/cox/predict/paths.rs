@@ -71,8 +71,9 @@ pub struct PathCurve {
     pub id: u32,
     /// The times, ascending when the intervals are in order.
     pub time: Vec<f64>,
-    /// The index in [`PathCurves::strata`] of the stratum each time is read from.
-    pub stratum: Vec<usize>,
+    /// The caller's code of the stratum each time is read from, `None`
+    /// without strata.
+    pub stratum: Vec<Option<u32>>,
     /// The sum of the case weights at risk at each time, in its stratum.
     pub n_risk: Vec<f64>,
     /// The sum of the case weights of the events at each time.
@@ -223,7 +224,7 @@ pub fn survfit_paths(
                     d[a] += (base.hazard[k] * z[a] - base.xbar_increment[k * p + a]) * theta;
                 }
                 curve.time.push(base.time[k]);
-                curve.stratum.push(s);
+                curve.stratum.push(base.code);
                 curve.n_risk.push(base.n_risk[k]);
                 curve.n_event.push(base.n_events[k]);
                 curve.n_censor.push(base.n_censor[k]);

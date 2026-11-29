@@ -121,7 +121,7 @@ fn follow_up_paths_give_the_bits_of_slices() {
                     }
                     if weighted {
                         a = a.weight(&weight);
-                        b = b.weight(&s.weight);
+                        b = b.case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
                     }
                     match grouping {
                         1 => {

@@ -11,6 +11,7 @@
 )]
 
 use epistat_rng::Stream;
+use epistat_survival::Day;
 use epistat_survival::crossover::{
     ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
     exposure_in_windows,
@@ -61,8 +62,12 @@ fn check(name: &str, values: &[f64]) {
     assert_eq!(got, (want.1, want.2), "{name}: the output changed");
 }
 
-fn as_f64(values: &[i64]) -> Vec<f64> {
-    values.iter().map(|&v| v as f64).collect()
+fn as_f64(values: &[Day]) -> Vec<f64> {
+    values.iter().map(|&v| v.unix_days() as f64).collect()
+}
+
+fn days(values: &[i64]) -> Vec<Day> {
+    Day::from_unix_column(values).unwrap()
 }
 
 #[test]
@@ -78,6 +83,8 @@ fn crossover_outputs_are_recorded() {
     let ex_person: Vec<u32> = (0..m).map(|_| rng.below(80) as u32).collect();
     let ex_start: Vec<i64> = (0..m).map(|_| day(&mut rng, 17_500, 19_000)).collect();
     let ex_end: Vec<i64> = ex_start.iter().map(|&s| s + rng.below(40) as i64).collect();
+    let (event, start, end) = (days(&event), days(&start), days(&end));
+    let (ex_start, ex_end) = (days(&ex_start), days(&ex_end));
     let exposure = ExposureIntervals {
         person: &ex_person,
         start: &ex_start,
