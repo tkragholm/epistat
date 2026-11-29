@@ -120,7 +120,9 @@ All of these work as before, are hidden from the documentation, and are removed 
 
 ### Results
 
-The effect bootstrap draws its replicates as counts with `epistat_rng::resample_counts`. The pairs drawn are those of 0.2.0, but a replicate's rows are grouped by pair rather than in the order of the draws, so the refitted model sums them in another order and the last bits of the replicates, their standard error and the intervals can change. No other released result changes.
+CBPS propensity scores move: the fit is solved to its tolerance where the copy stopped its BFGS searches on the gradient norm, and the starting scale is found on the same objective. On the reference fits the scores move within the distance the comparison with R allows. The variances of the bootstrap summaries, the effect estimates, the balance statistics, the elastic net's cross-validation, cardinality matching's distances, standard-deviation calipers and the genetic search's standardisation add their terms with `epistat_stats::sum` (`compensated`, or `lanes` for whole slices), so their last bits can change.
+
+The effect bootstrap draws its replicates as counts with `epistat_rng::resample_counts`. The pairs drawn are those of 0.2.0, but a replicate's rows are grouped by pair rather than in the order of the draws, so the refitted model sums them in another order and the last bits of the replicates, their standard error and the intervals can change. No other released result changes, apart from the CBPS scores and the last bits above.
 
 ## [0.2.0] - 2026-11-22
 

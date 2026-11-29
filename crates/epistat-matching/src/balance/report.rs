@@ -55,6 +55,7 @@ use epistat_epi::balance::{
     cramers_v_weighted, ecdf_distance_weighted_ordered, eqq_distance_weighted_sorted,
     variance_ratio,
 };
+use epistat_stats::sum::compensated;
 use epistat_stats::weighted;
 use itertools::Itertools;
 use rapidhash::{RapidHashMap, RapidHashSet};
@@ -1086,11 +1087,14 @@ impl SortedUnits {
         is_case: bool,
         matched: bool,
     ) -> (Vec<f64>, Vec<f64>, f64) {
-        let total = units
+        // A plain left-to-right sum, as R's `sum()` adds the weights whose
+        // cumulative shares cut the quantile functions; another order moves
+        // a cut by a rounding and changes which value is read.
+        let total: f64 = units
             .iter()
             .filter(|unit| unit.is_case == is_case && unit.value.is_finite())
             .map(|unit| unit.weight(matched))
-            .sum::<f64>();
+            .sum();
         let (values, weights) = order
             .iter()
             .map(|&position| {
@@ -1358,7 +1362,7 @@ fn level_mass(units: &[Unit<usize>], is_case: bool, matched: bool, level_count: 
 /// Weighted share of each level among the records of one group, `None` when
 /// the group has no weight.
 fn level_shares(mass: &[f64]) -> Option<Vec<f64>> {
-    let total = mass.iter().sum::<f64>();
+    let total = compensated(mass.iter().copied());
     (total > 0.0).then(|| mass.iter().map(|value| value / total).collect())
 }
 
