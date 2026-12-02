@@ -36,6 +36,12 @@
 //! totals, replicate by replicate. All columns use the same counts within a
 //! replicate.
 //!
+//! [`ClusterSums`] is the fractional random weight bootstrap of per-cluster
+//! sums: each replicate gives every cluster a Dirichlet weight with mean one
+//! rather than a count, and an estimator built from weighted sums over rows,
+//! such as a difference of weighted means ([`mean_difference`]), reads the
+//! reweighted totals without returning to the rows.
+//!
 //! [`unit_counts_of`] gives those counts themselves, one replicate at a time,
 //! for a bootstrap that draws `n` units with replacement and refits on each
 //! replicate: replicate `r` is `resample_counts(n, replicate_seed(seed, r))`.
@@ -78,6 +84,9 @@ use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
 use crate::{Error, check_length, empty};
+
+mod cluster_sums;
+pub use cluster_sums::{ClusterSums, mean_difference};
 
 /// Replicates of a linear estimator under the Rademacher multiplier
 /// bootstrap: `estimate + sum(s_i psi_i) / n` with independent signs `s_i`.

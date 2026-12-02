@@ -25,6 +25,7 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 
 ### Added
 
+- `bootstrap::ClusterSums`, the fractional random weight bootstrap of per-cluster sums: the rows are reduced to per-cluster columns once, and each replicate's totals are a dot product with Dirichlet weights, added in cluster order so that each total is the left-to-right sum. `bootstrap::mean_difference` forms a difference of weighted means from four totals, undefined when an arm has no weight.
 - The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
 - A `prelude` module, a compiled example and a `From R` table (`sandwich`, `stats::p.adjust`, `mice`, `quantile`) in the crate root docs, and a README example that is compiled as a doctest.
 - `Influence`, the influence function of one or more estimates, with `ClusterRule` for the small-sample rule, `variance` and `variance_with` for the clustered covariance, and `combine`, `select` and `with_values`. It is built by `Influence::from_values`, keyed either by unit codes (`Keys::Units`) or by rows (`Keys::Rows`), and `KeyedBy` names which.
