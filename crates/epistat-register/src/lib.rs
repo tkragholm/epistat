@@ -63,6 +63,8 @@
 //! - `sep`, behind the cargo feature `denmark`, classifies Danish register
 //!   codes for education, labour market, cohabitation and ethnic background
 //!   by the SEPLINE guideline, and combines two parents' values.
+//! - [`snapshots`] picks the yearly snapshot that describes a person on an
+//!   index date and keeps a repeated value only when the repeats agree.
 //! - [`wtd`] fits the parametric waiting time distribution and gives the
 //!   duration of a prescription as a percentile of the time between
 //!   redemptions.
@@ -140,6 +142,7 @@ pub mod relations;
 pub mod residence;
 #[cfg(feature = "denmark")]
 pub mod sep;
+pub mod snapshots;
 pub mod spans;
 pub mod wtd;
 
