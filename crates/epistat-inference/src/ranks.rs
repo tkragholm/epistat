@@ -24,7 +24,9 @@
 //! `K - #{j separated above i}`. All pairs are covered together with the
 //! confidence of the level, so the sets hold jointly. A pair whose
 //! difference does not vary over the replicates, `s_ij = 0` or undefined,
-//! enters neither the maximum nor the separation.
+//! enters neither the maximum nor the separation. A constant series has
+//! standard deviation exactly 0, which a summed variance can miss by a
+//! rounding error.
 //!
 //! [`empirical_bayes`] shrinks each estimate towards their mean,
 //!
@@ -136,10 +138,7 @@ pub fn rank_sets(estimates: &[f64], draws: &[&[f64]], level: Level) -> Result<Ra
             for (r, gap) in gaps.iter_mut().enumerate() {
                 *gap = draws[i][r] - draws[j][r];
             }
-            let Some(sd) = variance(&gaps, Divisor::NMinusOne)
-                .map(f64::sqrt)
-                .filter(|sd| *sd > 0.0)
-            else {
+            let Some(sd) = standard_deviation(&gaps).filter(|sd| *sd > 0.0) else {
                 continue;
             };
             spread[i * k + j] = Some(sd);
@@ -184,13 +183,23 @@ pub fn rank_sets(estimates: &[f64], draws: &[&[f64]], level: Level) -> Result<Ra
         .collect();
     let standard_errors = draws
         .iter()
-        .map(|series| variance(series, Divisor::NMinusOne).map(f64::sqrt))
+        .map(|series| standard_deviation(series))
         .collect();
     Ok(RankSets {
         critical,
         sets,
         standard_errors,
     })
+}
+
+/// The sample standard deviation of `values`, exactly 0 for a constant
+/// series, where a summed variance can be left a rounding error above it.
+/// `None` for fewer than two values.
+fn standard_deviation(values: &[f64]) -> Option<f64> {
+    if values.len() > 1 && values.iter().all(|v| v.to_bits() == values[0].to_bits()) {
+        return Some(0.0);
+    }
+    variance(values, Divisor::NMinusOne).map(f64::sqrt)
 }
 
 /// The empirical Bayes estimates of `estimates` with standard errors
@@ -284,6 +293,20 @@ mod tests {
         let got = rank_sets(&centres, &refs, Level::P95).unwrap();
         assert_eq!(got.critical, 0.0);
         assert!(got.sets.iter().all(|s| s.low == 1 && s.high == 2));
+    }
+
+    /// 0.1 summed fifty times is not 5 in floating point, so a summed
+    /// variance of a constant series can come out a rounding error above 0.
+    #[test]
+    fn a_constant_series_has_no_spread() {
+        let constant = vec![0.1; 50];
+        let varying: Vec<f64> = (0..50).map(f64::from).collect();
+        let got = rank_sets(&[0.1, 3.0], &[&constant, &varying], Level::P95).unwrap();
+        assert_eq!(got.standard_errors[0], Some(0.0));
+        // Kept, as mean + 1 (estimate - mean), rather than pulled to the mean.
+        let shrunk = empirical_bayes(&[0.1, 3.0], &[0.0, 100.0]).unwrap();
+        assert!((shrunk[0] - 0.1).abs() < 1e-15);
+        assert_eq!(shrunk[1], 1.55);
     }
 
     #[test]
