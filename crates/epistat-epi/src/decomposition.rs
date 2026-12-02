@@ -35,6 +35,11 @@
 //! reference \[1\], \[2\]. The choice between them changes the split, not the gap.
 //! [`shares`] turns weights into shares.
 //!
+//! [`kitagawa_levels`] takes weights and means for populations that need not
+//! hold the same strata: the gap is over each population's own strata, both
+//! parts over the strata both hold, at either population's rates, and the
+//! strata held by one population are what remains of the gap.
+//!
 //! [`kitagawa_parts`] forms the same three quantities as [`kitagawa`] but
 //! reports each one on its own, so a quantity that is undefined does not take
 //! the others with it.
@@ -273,6 +278,88 @@ pub fn kitagawa_symmetric(
         gap: exact(own) - exact(reference),
         composition: exact(composition),
         rate: exact(rate),
+    })
+}
+
+/// The composition and rate parts of a gap over the strata both populations
+/// hold, and the remainder from the strata only one holds.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LevelSplit {
+    /// The part from the difference in shares, over the shared strata.
+    pub composition: f64,
+    /// The part from the difference in rates, over the shared strata.
+    pub rate: f64,
+    /// `gap - composition - rate`: what the strata held by one population
+    /// contribute.
+    pub unmatched: f64,
+}
+
+/// [`kitagawa_levels`]: the gap, its split at each population's rates, and
+/// the number of strata both hold and one holds.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LevelDecomposition {
+    /// The overall rate of A minus that of B, each over its own strata.
+    pub gap: f64,
+    /// The split with B's rates as the standard: `composition = sum((a - b)
+    /// q)` and `rate = sum(a (r - q))` over the shared strata.
+    pub at_reference_rates: LevelSplit,
+    /// The split with A's rates as the standard: `composition = sum((a - b)
+    /// r)` and `rate = sum(b (r - q))` over the shared strata.
+    pub at_own_rates: LevelSplit,
+    /// Strata with positive weight in both populations.
+    pub shared: usize,
+    /// Strata with positive weight in one population only.
+    pub unmatched: usize,
+}
+
+/// The Kitagawa decomposition of two weighted means whose populations need
+/// not hold the same strata.
+///
+/// Stratum `i` has the weight `weights[i]` and mean `rates[i]` in A, and
+/// `reference_weights[i]` and `reference_rates[i]` in B; a weight of 0 means
+/// the population does not hold the stratum, and its rate is not read. The
+/// shares are each population's weights over its own total, so the gap is
+/// `sum(a r) - sum(b q)` over all strata. The composition and rate parts are
+/// formed over the strata both hold, at B's rates and at A's, and the strata
+/// held by one population, which have no comparison within the stratum, are
+/// what remains of the gap. Every sum is correctly rounded, as in
+/// [`kitagawa`].
+///
+/// `None` when the slices differ in length or are empty, a weight is NaN,
+/// infinite or negative, a population has no weight, or a term used is not
+/// finite.
+#[must_use]
+pub fn kitagawa_levels(
+    weights: &[f64],
+    rates: &[f64],
+    reference_weights: &[f64],
+    reference_rates: &[f64],
+) -> Option<LevelDecomposition> {
+    if !same_length([weights, rates, reference_weights, reference_rates]) {
+        return None;
+    }
+    let a = shares(weights)?;
+    let b = shares(reference_weights)?;
+    let gap = sum_products(&a, rates)? - sum_products(&b, reference_rates)?;
+    let both: Vec<usize> = (0..a.len()).filter(|&i| a[i] > 0.0 && b[i] > 0.0).collect();
+    let held = (0..a.len()).filter(|&i| a[i] > 0.0 || b[i] > 0.0).count();
+    let pick = |values: &[f64]| -> Vec<f64> { both.iter().map(|&i| values[i]).collect() };
+    let (a, b, r, q) = (pick(&a), pick(&b), pick(rates), pick(reference_rates));
+    let share_gap: Vec<f64> = a.iter().zip(&b).map(|(x, y)| x - y).collect();
+    let rate_gap: Vec<f64> = r.iter().zip(&q).map(|(x, y)| x - y).collect();
+    let split = |composition: f64, rate: f64| LevelSplit {
+        composition,
+        rate,
+        unmatched: gap - composition - rate,
+    };
+    Some(LevelDecomposition {
+        gap,
+        at_reference_rates: split(sum_products(&share_gap, &q)?, sum_products(&a, &rate_gap)?),
+        at_own_rates: split(sum_products(&share_gap, &r)?, sum_products(&b, &rate_gap)?),
+        shared: both.len(),
+        unmatched: held - both.len(),
     })
 }
 
@@ -524,6 +611,63 @@ mod tests {
     const R: [f64; 2] = [8.0, 16.0];
     const B: [f64; 2] = [0.5, 0.5];
     const Q: [f64; 2] = [4.0, 12.0];
+
+    /// With every stratum shared, the split at B's rates is [`kitagawa`]'s,
+    /// the split at A's rates is [`kitagawa`]'s with the populations swapped
+    /// and the signs turned, and nothing is unmatched.
+    #[test]
+    fn shared_strata_give_kitagawa_at_either_standard() {
+        // Weights in the proportions of A and B.
+        let d = kitagawa_levels(&[3.0, 1.0], &R, &[2.0, 2.0], &Q).unwrap();
+        let at_b = kitagawa(&A, &R, &B, &Q).unwrap();
+        let swapped = kitagawa(&B, &Q, &A, &R).unwrap();
+        assert_eq!(d.gap, at_b.gap);
+        assert_eq!(
+            (d.at_reference_rates.composition, d.at_reference_rates.rate),
+            (at_b.composition, at_b.rate)
+        );
+        assert_eq!(
+            (d.at_own_rates.composition, d.at_own_rates.rate),
+            (-swapped.composition, -swapped.rate)
+        );
+        assert_eq!(d.at_reference_rates.unmatched, 0.0);
+        assert_eq!(d.at_own_rates.unmatched, 0.0);
+        assert_eq!((d.shared, d.unmatched), (2, 0));
+    }
+
+    /// A stratum held by one population enters the gap and neither part, and
+    /// its rate in the other population is not read.
+    #[test]
+    fn a_stratum_held_by_one_population_is_the_remainder() {
+        // A: shares 1/2, 1/4, 1/4 with rates 8, 16, 4. B: shares 1/2, 1/2, 0.
+        let d = kitagawa_levels(
+            &[2.0, 1.0, 1.0],
+            &[8.0, 16.0, 4.0],
+            &[1.0, 1.0, 0.0],
+            &[4.0, 12.0, f64::NAN],
+        )
+        .unwrap();
+        // sum(a r) = 4 + 4 + 1 = 9, sum(b q) = 2 + 6 = 8.
+        assert_eq!(d.gap, 1.0);
+        // At B's rates: (0 * 4) + (-1/4 * 12) = -3; 1/2 * 4 + 1/4 * 4 = 3.
+        assert_eq!(d.at_reference_rates.composition, -3.0);
+        assert_eq!(d.at_reference_rates.rate, 3.0);
+        assert_eq!(d.at_reference_rates.unmatched, 1.0);
+        // At A's rates: -1/4 * 16 = -4; 1/2 * 4 + 1/2 * 4 = 4.
+        assert_eq!(d.at_own_rates.composition, -4.0);
+        assert_eq!(d.at_own_rates.rate, 4.0);
+        assert_eq!(d.at_own_rates.unmatched, 1.0);
+        assert_eq!((d.shared, d.unmatched), (2, 1));
+    }
+
+    #[test]
+    fn levels_without_weight_or_with_bad_input_are_refused() {
+        assert!(kitagawa_levels(&[1.0], &[1.0], &[0.0], &[1.0]).is_none());
+        assert!(kitagawa_levels(&[1.0, -1.0], &[1.0, 1.0], &[1.0, 1.0], &[1.0, 1.0]).is_none());
+        assert!(kitagawa_levels(&[1.0], &[f64::NAN], &[1.0], &[1.0]).is_none());
+        assert!(kitagawa_levels(&[1.0], &[1.0], &[1.0, 1.0], &[1.0, 1.0]).is_none());
+        assert!(kitagawa_levels(&[], &[], &[], &[]).is_none());
+    }
 
     #[test]
     fn hand_computed_reference_decomposition() {
