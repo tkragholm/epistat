@@ -38,6 +38,11 @@
 //! length ([`inpatient_by_stay`]). The contact classes follow the encounter
 //! types of the EpiCore common data model \[4\].
 //!
+//! # Hospitals and departments
+//!
+//! [`shak`] reads the SHAK hospital and department codes of LPR2 and
+//! translates LPR3's SOR units to them.
+//!
 //! # References
 //!
 //! 1. Schmidt M, Schmidt SAJ, Sandegaard JL, Ehrenstein V, Pedersen L, Sorensen
@@ -52,6 +57,8 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::sep::UnknownLabel;
+
+pub mod shak;
 
 /// The action diagnosis position.
 pub const ACTION_POSITIONS: [&str; 1] = ["A"];
