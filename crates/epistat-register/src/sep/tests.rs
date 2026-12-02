@@ -136,3 +136,16 @@ fn ethnicity_reads_the_ancestry_type_only_without_a_country() {
         Ethnicity::Unknown
     );
 }
+
+#[test]
+fn income_uses_the_three_years_before_the_index_and_rank_groups() {
+    assert!(in_income_window(2009, 2010));
+    assert!(in_income_window(2007, 2010));
+    assert!(!in_income_window(2006, 2010));
+    assert!(!in_income_window(2010, 2010));
+    // Six values: the groups of ranks 0 to 5.
+    let groups: Vec<_> = (0..6).map(|b| income_group(b, 6, INCOME_GROUPS)).collect();
+    assert_eq!(groups, [1, 1, 2, 3, 4, 5].map(Some));
+    assert_eq!(income_group(6, 6, 5), None);
+    assert_eq!(income_group(0, 0, 5), None);
+}

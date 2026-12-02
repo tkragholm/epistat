@@ -47,6 +47,14 @@
 //! follows the categories of SEPLINE Table 14 from the country of origin, the
 //! ancestry type and the parents' countries of origin.
 //!
+//! # Income
+//!
+//! SEPLINE's income indicator is equivalised disposable family income
+//! (`FAMAEKVIVADISP_13`), averaged over the [`INCOME_YEARS`] calendar years
+//! before the index year, over the years that are not missing
+//! ([`in_income_window`]). Income groups such as quintiles are formed by rank
+//! ([`income_group`]).
+//!
 //! # Parents
 //!
 //! A family value is the higher-ranked parent's value, the mother's on a tie
@@ -255,6 +263,35 @@ labelled! {
         /// Not known.
         Unknown => "unknown";
     }
+}
+
+/// The number of calendar years before the index year that SEPLINE's income
+/// indicator averages.
+pub const INCOME_YEARS: i32 = 3;
+
+/// Whether a calendar year is one of the [`INCOME_YEARS`] years before an
+/// index year, the index year itself excluded.
+#[must_use]
+pub const fn in_income_window(year: i32, index_year: i32) -> bool {
+    year < index_year && year >= index_year - INCOME_YEARS
+}
+
+/// The number of income groups in SEPLINE's income quintiles.
+pub const INCOME_GROUPS: u8 = 5;
+
+/// The income group, from 1 for the lowest, of a value that `below` of `n`
+/// values lie strictly below: `1 + floor(groups * below / n)`. Tied values
+/// share `below` and so a group, the one of the lowest-ranked of them, and
+/// with `n` not a multiple of `groups` the group sizes differ by at most one
+/// when there are no ties. `None` when `n` is 0, `groups` is 0 or `below` is
+/// not below `n`.
+#[must_use]
+pub fn income_group(below: u64, n: u64, groups: u8) -> Option<u8> {
+    if groups == 0 || below >= n {
+        return None;
+    }
+    let group = u128::from(below) * u128::from(groups) / u128::from(n);
+    u8::try_from(group + 1).ok()
 }
 
 /// The HFAUDD codes of the selective middle school (realskole), which the

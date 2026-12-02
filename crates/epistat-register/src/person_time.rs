@@ -198,6 +198,43 @@ pub fn calendar_year_overlaps(
     }
 }
 
+/// The calendar year that holds most of an interval: the year with the most
+/// overlap days, the earlier on a tie. `years` and `overlap_days` are
+/// parallel, as [`calendar_year_overlaps`] gives them; `None` when they are
+/// empty or differ in length.
+#[must_use]
+pub fn dominant_year(years: &[i64], overlap_days: &[i64]) -> Option<i64> {
+    if years.len() != overlap_days.len() {
+        return None;
+    }
+    years
+        .iter()
+        .zip(overlap_days)
+        .min_by_key(|&(&year, &days)| (std::cmp::Reverse(days), year))
+        .map(|(&year, _)| year)
+}
+
+/// The mean of yearly values weighted by each year's overlap days, over the
+/// years that have a value: `sum(v d) / sum(d)`, summed in the order given.
+/// A missing year leaves the weights of the others to sum alone, so a year of
+/// life with one year's income recorded has that year's value. `None` when no
+/// year with a value has overlap, or the slices differ in length.
+#[must_use]
+#[expect(clippy::cast_precision_loss, reason = "day counts are far below 2^53")]
+pub fn overlap_weighted_mean(overlap_days: &[i64], values: &[Option<f64>]) -> Option<f64> {
+    if overlap_days.len() != values.len() {
+        return None;
+    }
+    let (mut weighted, mut days) = (0.0, 0_i64);
+    for (&d, value) in overlap_days.iter().zip(values) {
+        if let Some(value) = value {
+            weighted += value * d as f64;
+            days += d;
+        }
+    }
+    (days != 0).then(|| weighted / days as f64)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -231,6 +268,20 @@ mod tests {
         let mut out = Vec::new();
         calendar_year_overlaps(start, end, floor, keep_empty, &mut out);
         out
+    }
+
+    #[test]
+    fn the_dominant_year_and_the_weighted_mean() {
+        assert_eq!(dominant_year(&[2000, 2001], &[100, 265]), Some(2001));
+        assert_eq!(dominant_year(&[2000, 2001], &[183, 183]), Some(2000));
+        assert_eq!(dominant_year(&[], &[]), None);
+        let mean = overlap_weighted_mean(&[100, 265], &[Some(1.0), Some(2.0)]);
+        assert_eq!(mean, Some((100.0 + 530.0) / 365.0));
+        assert_eq!(
+            overlap_weighted_mean(&[100, 265], &[None, Some(2.0)]),
+            Some(2.0)
+        );
+        assert_eq!(overlap_weighted_mean(&[0], &[Some(2.0)]), None);
     }
 
     #[test]
