@@ -8,6 +8,7 @@
 - `lpr::shak`: SHAK hospital and department codes. `read_department` reads an LPR2 department column as the whole seven-character code or as the part after the hospital, and `SorTranslator` translates LPR3's SOR units to SHAK codes on a date through the SOR extract, walking up to a parent unit, and the organisation register, which also gives each department's main specialty.
 - `sep`, behind the feature `denmark`: Danish register codes classified by the SEPLINE guideline. Highest completed education (`HFAUDD`) in six levels and the four categories of SEPLINE Table 3, with the main groups of the Statistics Denmark format `AUDD_HOVED_E_L1L5_K`; `SOCIO13` in the four categories of Table 6 and eight occupational groups; cohabitation by Table 12 and ethnic background by Table 14; and the rank and precedence rules that combine two parents' values.
 - `strip_register_prefix`, a diagnosis code with the register's `D` prefix, dots and whitespace removed and every other character kept. `normalize_diagnosis_code` also drops other punctuation and anything before the first letter.
+- `perinatal`: bands of gestational age, birth weight, parity, maternal age and the five-minute Apgar score as data with a rule to test against, whether a birth is multiple, and, behind `denmark`, the recording era of the Danish Medical Birth Register.
 - `residence::EndReason::ALL`, the reasons in the order ties are resolved, and `EndReason::label`.
 
 ## [0.2.0] - unreleased

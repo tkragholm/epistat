@@ -53,6 +53,8 @@
 //!   birthdays, periods and times since entry.
 //! - [`pedigree`] finds siblings, cousins, multiple births, family clusters and
 //!   relatedness from the mother and father of each person.
+//! - [`perinatal`] bands gestational age, birth weight, parity, maternal age
+//!   and the Apgar score, and tells whether a birth is multiple.
 //! - [`residence`] turns dated emigrations and immigrations into residence
 //!   spells and gives the end of observation.
 //! - `lpr`, behind the cargo feature `denmark`, holds the rules of the Danish
@@ -131,6 +133,7 @@ pub mod lexis;
 #[cfg(feature = "denmark")]
 pub mod lpr;
 pub mod pedigree;
+pub mod perinatal;
 pub mod person_time;
 pub mod pre2dup;
 pub mod relations;
