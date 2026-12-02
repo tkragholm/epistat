@@ -373,18 +373,21 @@ fn deliveries(
     birth_day: &[Option<i64>],
     tolerance_days: u32,
 ) -> (Vec<u32>, Vec<u32>) {
-    let n = mother.len();
-    let mut rows: Vec<u32> = (0..n as u32)
-        .filter(|&r| mother[r as usize].is_some() && birth_day[r as usize].is_some())
+    // The keys are copied next to the row so the sort compares contiguous
+    // values; the row makes the order total, so an unstable sort is enough.
+    let mut keyed: Vec<(u64, i64, u32)> = mother
+        .iter()
+        .zip(birth_day)
+        .zip(0_u32..)
+        .filter_map(|((&m, &d), r)| Some((m?, d?, r)))
         .collect();
-    rows.sort_by_key(|&r| (mother[r as usize], birth_day[r as usize], r));
+    keyed.sort_unstable();
+    let rows: Vec<u32> = keyed.iter().map(|&(_, _, r)| r).collect();
     let mut delivery = Vec::with_capacity(rows.len());
     let mut current = 0_u32;
     let mut first_day = i64::MIN;
-    for (k, &r) in rows.iter().enumerate() {
-        let r = r as usize;
-        let day = birth_day[r].unwrap_or(i64::MIN);
-        let same_mother = k > 0 && mother[rows[k - 1] as usize] == mother[r];
+    for (k, &(m, day, _)) in keyed.iter().enumerate() {
+        let same_mother = k > 0 && keyed[k - 1].0 == m;
         let joins = same_mother && day.saturating_sub(first_day) <= i64::from(tolerance_days);
         if k > 0 && !joins {
             current += 1;

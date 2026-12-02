@@ -11,6 +11,10 @@
 - `perinatal`: bands of gestational age, birth weight, parity, maternal age and the five-minute Apgar score as data with a rule to test against, whether a birth is multiple, and, behind `denmark`, the recording era of the Danish Medical Birth Register.
 - `residence::EndReason::ALL`, the reasons in the order ties are resolved, and `EndReason::label`.
 
+### Changed
+
+- `pedigree::delivery_order` and `multiple_birth_groups` sort contiguous keys, which makes them faster on large inputs. The results are the same.
+
 ## [0.2.0] - unreleased
 
 The crate grows from person-time, spans and deflation into the main tools for register data: code sets, event definitions, comorbidity indices, drug exposure, Lexis splitting, pedigrees and residence spells. It also has one error type with stable codes.
