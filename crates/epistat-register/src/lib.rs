@@ -222,7 +222,7 @@ pub mod prelude {
     pub use crate::{
         AgeRule, CpiTable, Day, Icd10Chapter, LeapBirthday, MergedSpans, NormalizedDiagnosis,
         YearOverlap, age, age_at, age_in_years, birthday_on_age, calendar_year_overlaps, codes,
-        comorbidity, connected_components, cpi, events, exposure, icd10, intervals, lexis,
+        comorbidity, connected_components, costs, cpi, events, exposure, icd10, intervals, lexis,
         merge_sorted_spans, normalize_diagnosis_code, pedigree, perinatal, person_time, pre2dup,
         relations, residence, snapshots, spans, wtd,
     };
