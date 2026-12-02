@@ -4,6 +4,8 @@
 
 ### Added
 
+- `costs`: the priority coalesce that prices register cost records by the first of an ordered list of price rules present on each record, with sums in the order polars adds in.
+- `costs::denmark`, behind the feature `denmark`: the price columns and price rules of the DRG-grouped hospital files, the subsidy fields of the prescription register, the two versions of the health insurance register with their fee unit and the date of a fee week, and the sickness benefit case types for caring for an ill child.
 - `education`, behind the feature `denmark`: the ladder of education states that enrolment and completion of a DISCED-15 main group imply, the `AFG_ART` exit codes of the enrolment register, and the route of a programme code (10th grade, STX, HF, HHX, HTX, EUD, EUX) with the date from which code 3325 means EUX.
 - `income`, behind the feature `denmark`: the e-income type of care compensation under Serviceloven §42, the year it is counted twice in personal income, and `income_type_code`, which compares income types in any written form.
 - `lpr`, behind the feature `denmark`: the rules of the Danish National Patient Register as data and as one function per rule. Diagnosis position rules and the rank used to keep one row per contact and code; referral, supplementary and disconfirmed rows; the length-of-stay inpatient rule; the diagnosis a supplementary row counts as, which is its parent in LPR3 and its own code in LPR2; LPR2 contact classes with the 2014 recoding of emergency room contacts; LPR3 emergency presentations and contact classes; admission modes in both schemas. A pipeline builds its own filters from the data, so that they can reach its file scans, and tests them against the functions.

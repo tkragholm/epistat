@@ -57,6 +57,8 @@
 //!   and the Apgar score, and tells whether a birth is multiple.
 //! - [`residence`] turns dated emigrations and immigrations into residence
 //!   spells and gives the end of observation.
+//! - [`costs`] prices register cost records by the first of an ordered list of
+//!   price rules that is present.
 //! - `education`, behind the cargo feature `denmark`, holds the ladder of
 //!   education states and the route of a programme code.
 //! - `income`, behind the cargo feature `denmark`, holds facts of the
@@ -132,6 +134,7 @@ struct ReadmeDoctests;
 pub mod age;
 pub mod codes;
 pub mod comorbidity;
+pub mod costs;
 pub mod cpi;
 #[cfg(feature = "denmark")]
 pub mod education;
