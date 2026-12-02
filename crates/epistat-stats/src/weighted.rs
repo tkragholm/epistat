@@ -88,67 +88,21 @@ use epistat_core::{CaseWeights, InputError};
 
 use crate::Error;
 use crate::sum::blocked;
+use crate::sum::decimal::FixedPoint;
 
 /// The number of decimals each term of the weighted mean is rounded to.
 pub const WEIGHTED_DECIMAL_PLACES: u32 = 15;
 
-/// The largest number of decimals for which `10^places` is exact in an `f64`.
-pub const MAX_PLACES: u32 = 22;
-
-const POWERS_OF_TEN: [f64; 23] = [
-    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
-    1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
-];
-
-/// `10^38`, the first magnitude `Decimal(38, _)` cannot hold.
-const LIMIT: i128 = 10i128.pow(38);
-
-/// Terms below this scaled magnitude are converted through an `i64`; 2^63 is
-/// 9.22e18.
-const I64_BOUND: f64 = 9.0e18;
-
-/// `value` scaled by `scale` and rounded to the nearest integer, ties to even.
-/// `None` when it is NaN, infinite or `10^38` or more.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the rounded value is below 2^63 or checked against 10^38 before the cast"
-)]
-pub(crate) fn fixed_point(value: f64, scale: f64) -> Option<i128> {
-    let scaled = (value * scale).round_ties_even();
-    if scaled.abs() < I64_BOUND {
-        return Some(i128::from(scaled as i64));
-    }
-    if !scaled.is_finite() {
-        return None;
-    }
-    let integer = scaled as i128;
-    (integer.unsigned_abs() < LIMIT.unsigned_abs()).then_some(integer)
-}
-
-/// `10^places` as an `f64`, `None` above [`MAX_PLACES`].
-pub(crate) fn scale_for(places: u32) -> Option<f64> {
-    POWERS_OF_TEN.get(places as usize).copied()
-}
-
-/// An integer total as the `f64` it is converted to: the integer rounded to
-/// the nearest `f64`, divided by `scale`. `None` at `10^38` or more.
-pub(crate) fn total_to_f64(total: i128, scale: f64) -> Option<f64> {
-    (total.unsigned_abs() < LIMIT.unsigned_abs()).then(|| total as f64 / scale)
-}
+pub use crate::sum::decimal::MAX_PLACES;
 
 /// The sum of `values` with each term rounded to `places` decimals, to the
 /// nearest with ties to even, and the terms added exactly as integers, so the
-/// result does not depend on their order.
+/// result does not depend on their order: [`FixedPoint::sum`].
 ///
 /// `None` when `places` is above 22, a term is NaN or infinite, or a term or
 /// the total has a magnitude of `10^(38 - places)` or more. An empty sum is 0.
 pub fn fixed_point_sum(values: impl IntoIterator<Item = f64>, places: u32) -> Option<f64> {
-    let scale = scale_for(places)?;
-    let mut total = 0i128;
-    for value in values {
-        total = total.checked_add(fixed_point(value, scale)?)?;
-    }
-    total_to_f64(total, scale)
+    FixedPoint::new(places).ok()?.sum(values).ok()
 }
 
 /// The rows with a positive weight, as values and weights, or the reason
@@ -210,11 +164,11 @@ pub const ROUNDING_LIMIT: f64 = 1e-12;
 /// rounded by at most half a unit in the last decimal kept.
 fn guarded_sum(terms: &[f64]) -> Result<f64, Error> {
     let places = WEIGHTED_DECIMAL_PLACES;
-    let overflow = || Error::FixedPointOverflow { places };
-    let total = fixed_point_sum(terms.iter().copied(), places).ok_or_else(overflow)?;
-    let magnitude = fixed_point_sum(terms.iter().map(|t| t.abs()), places).ok_or_else(overflow)?;
+    let fixed = FixedPoint::new(places)?;
+    let total = fixed.sum(terms.iter().copied())?;
+    let magnitude = fixed.sum(terms.iter().map(|t| t.abs()))?;
     let rounded = terms.iter().filter(|&&t| t != 0.0).count();
-    let bound = rounded as f64 * 0.5 / POWERS_OF_TEN[places as usize];
+    let bound = rounded as f64 * 0.5 / fixed.scale();
     if bound > ROUNDING_LIMIT * magnitude {
         return Err(Error::FixedPointRounding {
             places,

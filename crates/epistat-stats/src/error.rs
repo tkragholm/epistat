@@ -42,6 +42,13 @@ pub enum Error {
         /// The decimals each term is rounded to.
         places: u32,
     },
+    /// `stats.fixed_point_not_finite`: a term of a fixed-point sum to `places`
+    /// decimals is NaN or infinite.
+    #[error("a term of a sum to {places} decimals is NaN or infinite")]
+    FixedPointNotFinite {
+        /// The decimals each term is rounded to.
+        places: u32,
+    },
     /// `stats.non_positive_divisor`: the divisor `what` is zero or negative,
     /// as the divisor `W - sum(w^2) / W` of a weighted variance is when one
     /// row carries all the weight.
@@ -59,6 +66,7 @@ impl Classify for Error {
             Self::EmptyCluster { .. }
             | Self::FixedPointRounding { .. }
             | Self::FixedPointOverflow { .. }
+            | Self::FixedPointNotFinite { .. }
             | Self::NonPositiveDivisor { .. } => ErrorKind::Numerical,
         }
     }
@@ -69,6 +77,7 @@ impl Classify for Error {
             Self::EmptyCluster { .. } => "stats.empty_cluster",
             Self::FixedPointRounding { .. } => "stats.fixed_point_rounding",
             Self::FixedPointOverflow { .. } => "stats.fixed_point_overflow",
+            Self::FixedPointNotFinite { .. } => "stats.fixed_point_not_finite",
             Self::NonPositiveDivisor { .. } => "stats.non_positive_divisor",
         }
     }

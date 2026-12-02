@@ -3,6 +3,8 @@
 //! [`compensated`] is a compensated sum that matches Python's `sum()` over floats,
 //! [`exact`] is the correctly rounded sum that matches Python's `math.fsum()`,
 //! and [`blocked`] is the pairwise sum that polars uses for a float column.
+//! [`decimal`] rounds each term to a number of decimals and adds the terms
+//! exactly as integers, as polars' `Decimal(38, places)` sum does.
 //! [`lanes`] holds sums and dot products over eight fixed lanes, for hot loops
 //! whose result is defined by that order rather than by a reference
 //! implementation.
@@ -72,6 +74,7 @@
 //! 2. Shewchuk JR. Adaptive precision floating-point arithmetic and fast robust
 //!    geometric predicates. Discrete and Computational Geometry 1997;18:305-363.
 
+pub mod decimal;
 pub mod lanes;
 
 /// A running Neumaier compensated sum, for terms that arrive one at a time.
