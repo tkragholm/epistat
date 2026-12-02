@@ -321,6 +321,28 @@ pub enum EndReason {
     Administrative,
 }
 
+impl EndReason {
+    /// Every reason, in the order ties are resolved: the first reason whose
+    /// day is the earliest is the one reported.
+    pub const ALL: &'static [Self] = &[
+        Self::Death,
+        Self::Emigration,
+        Self::DataCut,
+        Self::Administrative,
+    ];
+
+    /// The stable label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Death => "death",
+            Self::Emigration => "emigration",
+            Self::DataCut => "data_cut",
+            Self::Administrative => "administrative",
+        }
+    }
+}
+
 /// The earliest of death, emigration, a data cut and the study end, with the
 /// reason. On a tie the reason is the first of death, emigration, data cut,
 /// administrative end that has the earliest day.
