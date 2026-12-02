@@ -89,6 +89,30 @@ impl ClusterSums {
         })
     }
 
+    /// The sums as one column-major vector: column `c` is
+    /// `values[c * clusters..(c + 1) * clusters]`. A caller that fills the
+    /// columns in parallel, with `par_chunks_mut(clusters)`, hands them over
+    /// without a copy.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Length`] when `values` does not hold
+    /// `clusters * columns` values.
+    ///
+    /// [`InputError::Length`]: epistat_core::InputError::Length
+    pub fn from_column_major(
+        clusters: usize,
+        columns: usize,
+        values: Vec<f64>,
+    ) -> Result<Self, Error> {
+        check_length("per-cluster sums", clusters * columns, values.len())?;
+        Ok(Self {
+            clusters,
+            columns,
+            values,
+        })
+    }
+
     /// The number of clusters.
     #[must_use]
     pub const fn clusters(&self) -> usize {
@@ -281,6 +305,9 @@ mod tests {
             vec![vec![-0.0, -0.0]; 2]
         );
         assert!(ClusterSums::from_columns(&[&[1.0, 2.0], &[1.0]]).is_err());
+        assert!(ClusterSums::from_column_major(2, 2, vec![0.0; 3]).is_err());
+        let two = ClusterSums::from_column_major(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert_eq!(two.column(1), &[3.0, 4.0]);
         let mut nan = ClusterSums::zeros(2, 1);
         nan.add(0, 1, f64::NAN);
         assert!(nan.map_replicates(&[1], <[f64]>::to_vec).is_err());
