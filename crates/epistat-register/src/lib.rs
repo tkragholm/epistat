@@ -55,6 +55,9 @@
 //!   relatedness from the mother and father of each person.
 //! - [`residence`] turns dated emigrations and immigrations into residence
 //!   spells and gives the end of observation.
+//! - `sep`, behind the cargo feature `denmark`, classifies Danish register
+//!   codes for education, labour market, cohabitation and ethnic background
+//!   by the SEPLINE guideline, and combines two parents' values.
 //! - [`wtd`] fits the parametric waiting time distribution and gives the
 //!   duration of a prescription as a percentile of the time between
 //!   redemptions.
@@ -127,6 +130,8 @@ pub mod person_time;
 pub mod pre2dup;
 pub mod relations;
 pub mod residence;
+#[cfg(feature = "denmark")]
+pub mod sep;
 pub mod spans;
 pub mod wtd;
 
