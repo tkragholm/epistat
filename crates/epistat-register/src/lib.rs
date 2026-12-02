@@ -147,7 +147,7 @@ pub type RegisterError = Error;
 pub use epistat_core::Day;
 pub use icd10::{
     Icd10Chapter, NormalizedDiagnosis, UnknownChapter, icd10_chapter_label,
-    normalize_diagnosis_code,
+    normalize_diagnosis_code, strip_register_prefix,
 };
 pub use person_time::{
     SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, add_months, add_years,

@@ -126,6 +126,36 @@ pub fn normalize_diagnosis_code(code: &str) -> Option<NormalizedDiagnosis> {
     Some(NormalizedDiagnosis { full_code: cleaned })
 }
 
+/// Removes the register's `D` prefix from a diagnosis code and nothing else
+/// that a code list could match on.
+///
+/// The code is upper-cased and every dot and whitespace character is removed.
+/// A leading `D` is then dropped when the next character is an ASCII letter,
+/// so `"DE10"` and `"de1.0"` give `"E10"`, `"DZ03.9"` gives `"Z039"`, `"DD57"`
+/// gives `"D57"`, and `"D57"` and `"E10"` stay as they are. Every other
+/// character is kept, and an empty code gives an empty string.
+///
+/// This is a different method from [`normalize_diagnosis_code`], which also
+/// drops other punctuation and any characters before the first letter, and
+/// gives [`None`] for a code with no letter. The two agree on well-formed
+/// codes and differ on malformed ones: `"DJ45-"` gives `"J45-"` here and
+/// `"J45"` there, `"1DJ45"` gives `"1DJ45"` here and `"J45"` there. Use this
+/// one where a malformed code must stay malformed, so that it matches no
+/// entry of a code list rather than one it was never meant to match.
+#[must_use]
+pub fn strip_register_prefix(code: &str) -> String {
+    let mut text: String = code
+        .to_uppercase()
+        .chars()
+        .filter(|&c| c != '.' && !c.is_whitespace())
+        .collect();
+    let mut chars = text.chars();
+    if chars.next() == Some('D') && chars.next().is_some_and(|c| c.is_ascii_uppercase()) {
+        text.remove(0);
+    }
+    text
+}
+
 /// Returns the canonical chapter label for a raw diagnosis code, or [`None`] if
 /// the code cannot be classified.
 #[must_use]
@@ -406,6 +436,25 @@ mod tests {
         assert_eq!(normalize_diagnosis_code("D55").unwrap().full_code, "D55");
         // Register form of the same code is `DD55`.
         assert_eq!(normalize_diagnosis_code("DD55").unwrap().full_code, "D55");
+    }
+
+    #[test]
+    fn strips_only_the_register_prefix_dots_and_whitespace() {
+        for (code, expected) in [
+            ("DE10", "E10"),
+            ("de1.0", "E10"),
+            (" DZ03.9 ", "Z039"),
+            ("DD57", "D57"),
+            ("D57", "D57"),
+            ("E10", "E10"),
+            ("D.J45", "J45"),
+            ("DJ45-", "J45-"),
+            ("1DJ45", "1DJ45"),
+            ("D", "D"),
+            ("", ""),
+        ] {
+            assert_eq!(strip_register_prefix(code), expected, "{code:?}");
+        }
     }
 
     #[test]
