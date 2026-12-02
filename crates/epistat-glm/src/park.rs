@@ -32,6 +32,13 @@
 //! from the root of the likelihood equations. [`modified_park_test_with`] takes
 //! the controls of the fit for a tighter rule.
 //!
+//! R starts the gamma fit at the log of the response. Squared residuals spread
+//! over orders of magnitude, and from there the first steps can overshoot
+//! until the deviance is not finite, where R and [`modified_park_test`] fail.
+//! [`modified_park_test_from`] with [`ParkStart::Intercept`] starts instead
+//! from the fit without `ln μ`, the intercept at the log of the weighted mean
+//! squared residual and the power at 0, and reaches R's fit from that start.
+//!
 //! # Classic Park test
 //!
 //! [`classic_park_test`] is the original test \[2\]: ordinary least squares of
@@ -119,6 +126,38 @@ pub fn modified_park_test_with(
     outcome: &[f64],
     weights: Option<&[f64]>,
 ) -> Result<Option<ParkTest>, Error> {
+    modified_park_test_from(ParkStart::Response, controls, fitted, outcome, weights)
+}
+
+/// Where the gamma fit of the modified Park test starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ParkStart {
+    /// R's start for the gamma family: the linear predictor at the log of the
+    /// squared residual. Squared residuals spread over several orders of
+    /// magnitude, and from there the first steps can overshoot until the
+    /// deviance is not finite, where R stops with an error.
+    #[default]
+    Response,
+    /// The fit without `ln μ`: the intercept at the log of the weighted mean
+    /// squared residual and the power at 0. Every row starts at the same
+    /// mean, and the iterations reach the fit on data where they diverge
+    /// from [`ParkStart::Response`].
+    Intercept,
+}
+
+/// [`modified_park_test_with`] from the starting point `start`.
+///
+/// # Errors
+///
+/// As [`modified_park_test`].
+pub fn modified_park_test_from(
+    start: ParkStart,
+    controls: Glm,
+    fitted: &[f64],
+    outcome: &[f64],
+    weights: Option<&[f64]>,
+) -> Result<Option<ParkTest>, Error> {
     let n = fitted.len();
     length("outcome", n, outcome.len())?;
     if let Some(w) = weights {
@@ -145,7 +184,23 @@ pub fn modified_park_test_with(
         link: Link::Log,
         ..controls
     };
-    let data = GlmData::from_parts(design.as_ref(), &squared, prior.as_deref(), None, None)?;
+    let coefficients = match start {
+        ParkStart::Response => None,
+        ParkStart::Intercept => {
+            let mean = match &prior {
+                Some(w) => lanes::sum_map2(w, &squared, |w, r| w * r) / lanes::sum(w),
+                None => lanes::sum(&squared) / squared.len() as f64,
+            };
+            Some([mean.ln(), 0.0])
+        }
+    };
+    let data = GlmData::from_parts(
+        design.as_ref(),
+        &squared,
+        prior.as_deref(),
+        None,
+        coefficients.as_ref().map(<[f64; 2]>::as_slice),
+    )?;
     let fit = model.fit(&data)?;
     let (Some(intercept), Some(power), Some(Some(se))) = (
         fit.coefficients[0],
