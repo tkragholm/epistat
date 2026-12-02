@@ -126,6 +126,49 @@ macro_rules! labelled {
 }
 
 labelled! {
+    /// The schema of the register.
+    Schema {
+        /// LPR2, until early 2019.
+        Lpr2 => "lpr2";
+        /// LPR3, from early 2019.
+        Lpr3 => "lpr3";
+    }
+}
+
+impl Schema {
+    /// Whether a supplementary (`+`) row's parent column names the diagnosis
+    /// the row qualifies. In LPR3 the row holds the supplementary code and
+    /// `diagnosekode_parent` the qualified diagnosis. In LPR2 the two are the
+    /// other way round: the row's `C_DIAG` is the qualified diagnosis and
+    /// `C_TILDIAG` the supplementary code.
+    #[must_use]
+    pub const fn supplementary_parent_is_qualified(self) -> bool {
+        matches!(self, Self::Lpr3)
+    }
+}
+
+/// The diagnosis a row counts as: for a supplementary row in a schema whose
+/// parent column names the qualified diagnosis, the parent, trimmed, when one
+/// is recorded; otherwise the row's own code, as given.
+#[must_use]
+pub fn counted_code<'a>(
+    schema: Schema,
+    position: Option<&str>,
+    code: Option<&'a str>,
+    parent: Option<&'a str>,
+) -> Option<&'a str> {
+    let parent = parent.map(str::trim).filter(|p| !p.is_empty());
+    match parent {
+        Some(parent)
+            if schema.supplementary_parent_is_qualified() && is_supplementary(position) =>
+        {
+            Some(parent)
+        }
+        _ => code,
+    }
+}
+
+labelled! {
     /// Which diagnosis positions count.
     PositionRule {
         /// The action diagnosis only.
@@ -406,6 +449,22 @@ mod tests {
         assert_eq!(position_rank(Some("")), UNRANKED_POSITION);
         assert_eq!(position_rank(Some("H")), UNRANKED_POSITION);
         assert_eq!(position_rank(None), MISSING_POSITION);
+    }
+
+    #[test]
+    fn supplementary_rows_count_as_their_parent_in_lpr3_only() {
+        let lpr3 = counted_code(Schema::Lpr3, Some("+"), Some("DZ03"), Some(" DE10 "));
+        assert_eq!(lpr3, Some("DE10"));
+        let lpr2 = counted_code(Schema::Lpr2, Some("+"), Some("DE10"), Some("DZ03"));
+        assert_eq!(lpr2, Some("DE10"));
+        assert_eq!(
+            counted_code(Schema::Lpr3, Some("+"), Some("DZ03"), Some(" ")),
+            Some("DZ03")
+        );
+        assert_eq!(
+            counted_code(Schema::Lpr3, Some("A"), Some("DE10"), Some("DX")),
+            Some("DE10")
+        );
     }
 
     #[test]
