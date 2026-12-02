@@ -55,6 +55,9 @@
 //!   relatedness from the mother and father of each person.
 //! - [`residence`] turns dated emigrations and immigrations into residence
 //!   spells and gives the end of observation.
+//! - `lpr`, behind the cargo feature `denmark`, holds the rules of the Danish
+//!   National Patient Register for diagnosis positions, contact classes and
+//!   admission modes, as data and as one function per rule.
 //! - `sep`, behind the cargo feature `denmark`, classifies Danish register
 //!   codes for education, labour market, cohabitation and ethnic background
 //!   by the SEPLINE guideline, and combines two parents' values.
@@ -125,6 +128,8 @@ pub mod exposure;
 pub mod icd10;
 pub mod intervals;
 pub mod lexis;
+#[cfg(feature = "denmark")]
+pub mod lpr;
 pub mod pedigree;
 pub mod person_time;
 pub mod pre2dup;
