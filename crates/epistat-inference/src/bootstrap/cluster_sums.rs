@@ -186,9 +186,9 @@ impl ClusterSums {
         T: Send,
         F: Fn(&[f64]) -> T + Sync,
     {
-        for c in 0..self.columns {
-            check::finite_column("per-cluster sums", c, self.column(c))?;
-        }
+        (0..self.columns)
+            .into_par_iter()
+            .try_for_each(|c| check::finite_column("per-cluster sums", c, self.column(c)))?;
         Ok(seeds
             .par_chunks(REPLICATE_BLOCK)
             .flat_map_iter(|block| {
@@ -222,11 +222,16 @@ impl ClusterSums {
                     slot[lane] = stream.exp1() * scale;
                 }
             }
-            for (c, total) in totals.iter_mut().enumerate() {
-                let values = &self.column(c)[start..start + len];
-                for (&v, weights) in values.iter().zip(tile.iter()) {
-                    for lane in 0..REPLICATE_BLOCK {
-                        total[lane] += v * weights[lane];
+            let range = start..start + len;
+            for (g, group) in totals.chunks_mut(COLUMN_GROUP).enumerate() {
+                let column = |k: usize| &self.column(g * COLUMN_GROUP + k)[range.clone()];
+                if let Ok(four) =
+                    <&mut [[f64; REPLICATE_BLOCK]; COLUMN_GROUP]>::try_from(&mut *group)
+                {
+                    add_tile(four, std::array::from_fn(column), tile);
+                } else {
+                    for (k, total) in group.iter_mut().enumerate() {
+                        add_tile(std::array::from_mut(total), [column(k)], tile);
                     }
                 }
             }
@@ -235,6 +240,31 @@ impl ClusterSums {
         (0..width)
             .map(|lane| totals.iter().map(|total| total[lane]).collect())
             .collect()
+    }
+}
+
+/// Columns whose totals are advanced together in one pass over a tile, so
+/// that `4 * REPLICATE_BLOCK` independent sums run side by side and each
+/// weight is read once for all of them.
+const COLUMN_GROUP: usize = 4;
+
+/// Add one tile's terms to the totals of `K` columns, for every replicate of
+/// the block. Each total still adds its terms in cluster order.
+fn add_tile<const K: usize>(
+    totals: &mut [[f64; REPLICATE_BLOCK]; K],
+    values: [&[f64]; K],
+    tile: &[[f64; REPLICATE_BLOCK]],
+) {
+    let n = tile.len();
+    let values = values.map(|column| &column[..n]);
+    for (i, weights) in tile.iter().enumerate() {
+        for k in 0..K {
+            let v = values[k][i];
+            let total = &mut totals[k];
+            for lane in 0..REPLICATE_BLOCK {
+                total[lane] += v * weights[lane];
+            }
+        }
     }
 }
 
