@@ -318,3 +318,23 @@ fn codes_longer_than_the_stored_length_match_on_their_first_characters() {
     assert!(!set.contains("ABCDEFGI"));
     assert!(!set.contains("ABCDEFG"));
 }
+
+#[test]
+fn to_spec_reads_back_to_an_equal_set() {
+    let set = CodeSet::parse("I21, I252, I42.5-I42.9, C00-C26, I425, A, E10.2-E10.5").unwrap();
+    let spec = set.to_spec().unwrap();
+    assert_eq!(spec, "A, C00-C26, I21, E102-E105, I252, I425-I429");
+    assert_eq!(CodeSet::parse(&spec).unwrap(), set);
+    let prefixes = CodeSet::from_prefixes(["I425", "I426", "I427"]).unwrap();
+    assert_eq!(prefixes.to_spec().unwrap(), "I425-I427");
+    assert_eq!(CodeSet::default().to_spec().unwrap_or_default(), "");
+    assert_eq!(set.intersection(&prefixes).to_spec(), None);
+    for built_in in crate::comorbidity::ComorbidityMap::charlson_quan_icd10().conditions() {
+        let spec = built_in.codes.icd10.to_spec().unwrap();
+        assert_eq!(
+            CodeSet::parse(&spec).unwrap(),
+            built_in.codes.icd10,
+            "{spec}"
+        );
+    }
+}

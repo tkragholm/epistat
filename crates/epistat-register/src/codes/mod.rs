@@ -408,6 +408,30 @@ impl CodeSet {
         self.longest_item
     }
 
+    /// The set as a specification that [`parse`](Self::parse) reads back to an
+    /// equal set: its items by length, then in order, a range written with a
+    /// hyphen, separated by `", "`. Items that touch are merged, so
+    /// `"I425, I426-I429"` gives `"I425-I429"`. [`None`] for a set that has no
+    /// items, one from [`intersection`](Self::intersection) or
+    /// [`difference`](Self::difference).
+    #[must_use]
+    pub fn to_spec(&self) -> Option<String> {
+        let by_len = self.by_len.as_ref()?;
+        let text = |key: &Key, len: usize| String::from_utf8_lossy(&key[..len]).into_owned();
+        let mut items = Vec::new();
+        for (i, list) in by_len.iter().enumerate() {
+            for (lo, hi) in list {
+                let lo_text = text(lo, i + 1);
+                items.push(if lo == hi {
+                    lo_text
+                } else {
+                    format!("{lo_text}-{}", text(hi, i + 1))
+                });
+            }
+        }
+        Some(items.join(", "))
+    }
+
     /// The codes that are in either set.
     #[must_use]
     pub fn union(&self, other: &Self) -> Self {
