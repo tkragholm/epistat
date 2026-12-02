@@ -25,7 +25,7 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 - `basis::basis_matrix`, the basis evaluated at a vector of values, and `BSpline::nonzero_values_into`, the nonzero basis functions at one value.
 - `solve::lu_partial`, `solve::llt` and `solve::least_squares`, dense solves with one factorisation, and `solve::least_squares_rank`, which also returns the numerical rank in a `LeastSquares`.
 - `Solution::rcond` and `Factor::rcond`, the estimated reciprocal condition number of the matrix factorised, by Hager's method as LAPACK estimates it. `solve_with` and `SolveOptions` refuse a solution whose condition number is above `max_condition` with the new `Error::IllConditioned`; `Some(1.0 / f64::EPSILON)` is the rule of R's `solve`. `solve` has no limit, as before.
-- `small`, solves with a small Cholesky factor: `forward_solve`, `backward_solve`, `cholesky_solve`, `cholesky_inverse`, `log_det_from_cholesky` and `quadratic_form_inverse`.
+- `small`, solves with a small Cholesky factor: `forward_solve`, `backward_solve`, `cholesky_solve`, `cholesky_inverse`, `log_det_from_cholesky`, `quadratic_form_inverse`, and `solve_dropping_aliased`, which solves normal equations whose columns may be collinear by leaving out each column whose Cholesky pivot, given the columns kept before it, is negligible.
 - `cholesky::cholesky_lower` with `Pivot`, and `cholesky_factor` with `Regularisation`, `CholeskySolver` for repeated solves of one dimension, and `eigen::pinv`, the generalised inverse of a symmetric matrix.
 - `gram`, `congruence`, `block_scaled_gram`, `block_xtv` and `BlockSum`, products over fixed blocks of rows.
 - `design::from_columns`, a design matrix from columns.

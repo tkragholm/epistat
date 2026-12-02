@@ -25,7 +25,10 @@
 //! - [`log_det_from_cholesky`] is `ln det A = 2 sum_i ln l_ii`, summed in
 //!   order;
 //! - [`quadratic_form_inverse`] is `x' A^-1 x = |L^-1 x|^2`, the squares
-//!   added in order as the forward substitution produces them.
+//!   added in order as the forward substitution produces them;
+//! - [`solve_dropping_aliased`] solves the normal equations of a design whose
+//!   columns may be collinear, leaving out each column whose Cholesky pivot,
+//!   given the columns kept before it, is negligible against the column.
 //!
 //! The arithmetic is that of epistat-mixed's helpers and of the pre-trend
 //! power code of epistat-did, so either can call these without a change in
@@ -147,6 +150,75 @@ pub fn quadratic_form_inverse(l: &[f64], k: usize, x: &[f64]) -> Result<f64, Err
     Ok(q)
 }
 
+/// The solution of `A x = b` for the symmetric positive semidefinite `A` of
+/// side `k`, such as the normal equations of a regression, with the columns
+/// that are linear combinations of earlier ones left out.
+///
+/// The columns are taken in order. Column `i` is kept when its pivot, the
+/// diagonal entry of the Cholesky factorisation of the kept columns and `i`
+/// before its square root is taken, exceeds `tolerance * max(a_ii, 1)`: the
+/// part of the column not explained by the columns kept before it is not
+/// negligible against the column itself. The first `always_keep` columns are
+/// kept without the test, and the system has no solution when one of them
+/// fails it. The kept system is then solved by [`cholesky_solve`] on the
+/// factor built along the way.
+///
+/// Returns one entry per column, `None` for a column left out; `Ok(None)` when
+/// a column of the first `always_keep` fails the test. Only the lower triangle
+/// of `matrix` is read.
+///
+/// # Errors
+///
+/// [`Error::Input`] when `matrix` does not have `k * k` entries or `b` has not
+/// `k`.
+pub fn solve_dropping_aliased(
+    matrix: &[f64],
+    k: usize,
+    b: &[f64],
+    tolerance: f64,
+    always_keep: usize,
+) -> Result<Option<Vec<Option<f64>>>, Error> {
+    check(matrix, k, b.len())?;
+    let mut kept: Vec<usize> = Vec::with_capacity(k);
+    // The rows of the factor of the kept columns, each as long as its
+    // position in `kept` plus one.
+    let mut rows: Vec<Vec<f64>> = Vec::with_capacity(k);
+    for i in 0..k {
+        let mut row = Vec::with_capacity(kept.len() + 1);
+        for (m, &j) in kept.iter().enumerate() {
+            let mut s = matrix[i * k + j];
+            for (n, value) in row.iter().enumerate() {
+                s -= value * rows[m][n];
+            }
+            row.push(s / rows[m][m]);
+        }
+        let mut pivot = matrix[i * k + i];
+        for value in &row {
+            pivot -= value * value;
+        }
+        let diagonal = matrix[i * k + i];
+        if pivot > tolerance * diagonal.max(1.0) {
+            row.push(pivot.sqrt());
+            rows.push(row);
+            kept.push(i);
+        } else if i < always_keep {
+            return Ok(None);
+        }
+    }
+    let n = kept.len();
+    let mut factor = vec![0.0; n * n];
+    for (m, row) in rows.iter().enumerate() {
+        factor[m * n..m * n + row.len()].copy_from_slice(row);
+    }
+    let mut solution: Vec<f64> = kept.iter().map(|&i| b[i]).collect();
+    cholesky_solve(&factor, n, &mut solution)?;
+    let mut out = vec![None; k];
+    for (&i, value) in kept.iter().zip(solution) {
+        out[i] = Some(value);
+    }
+    Ok(Some(out))
+}
+
 fn forward(l: &[f64], k: usize, b: &mut [f64]) {
     for i in 0..k {
         let mut s = b[i];
@@ -173,6 +245,68 @@ mod tests {
     use crate::cholesky::{Pivot, cholesky_lower};
 
     const A: [f64; 9] = [4.0, 2.0, 0.4, 2.0, 3.0, 0.5, 0.4, 0.5, 2.0];
+
+    /// The cross products `X'X` and `X'y` of the columns of a design.
+    fn normal_equations(columns: &[&[f64]], y: &[f64]) -> (Vec<f64>, Vec<f64>) {
+        let k = columns.len();
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, z)| x * z).sum::<f64>();
+        let mut matrix = vec![0.0; k * k];
+        for i in 0..k {
+            for j in 0..k {
+                matrix[i * k + j] = dot(columns[i], columns[j]);
+            }
+        }
+        (matrix, columns.iter().map(|c| dot(c, y)).collect())
+    }
+
+    #[test]
+    fn a_full_rank_system_is_the_cholesky_solve() {
+        let b = [1.0, -2.0, 0.5];
+        let got = solve_dropping_aliased(&A, 3, &b, 1e-9, 1).unwrap().unwrap();
+        let l = cholesky_lower(&A, 3, Pivot::Strict).unwrap();
+        let mut expected = b;
+        cholesky_solve(&l, 3, &mut expected).unwrap();
+        let got: Vec<f64> = got.into_iter().map(Option::unwrap).collect();
+        assert_eq!(got, expected);
+    }
+
+    /// A column that is the sum of two earlier ones is left out, and the
+    /// others are the fit without it.
+    #[test]
+    fn a_collinear_column_is_left_out() {
+        let x0 = [1.0, 0.0, 1.0, 0.0, 1.0];
+        let x1 = [0.0, 1.0, 2.0, 1.0, 0.0];
+        let sum: Vec<f64> = x0.iter().zip(&x1).map(|(a, b)| a + b).collect();
+        let y = [1.0, 2.0, 4.0, 2.5, 1.5];
+        let (matrix, rhs) = normal_equations(&[&x0, &x1, &sum], &y);
+        let got = solve_dropping_aliased(&matrix, 3, &rhs, 1e-9, 1)
+            .unwrap()
+            .unwrap();
+        assert!(got[2].is_none());
+        let (reduced, reduced_rhs) = normal_equations(&[&x0, &x1], &y);
+        let expected = solve_dropping_aliased(&reduced, 2, &reduced_rhs, 1e-9, 1)
+            .unwrap()
+            .unwrap();
+        assert_eq!(got[..2], expected[..]);
+    }
+
+    #[test]
+    fn a_required_column_without_variation_has_no_solution() {
+        let zero = [0.0; 4];
+        let x1 = [1.0, 2.0, 3.0, 4.0];
+        let (matrix, rhs) = normal_equations(&[&zero, &x1], &[1.0; 4]);
+        assert_eq!(
+            solve_dropping_aliased(&matrix, 2, &rhs, 1e-9, 1).unwrap(),
+            None
+        );
+        // Not required, it is left out and the other column is solved.
+        let got = solve_dropping_aliased(&matrix, 2, &rhs, 1e-9, 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(got[0], None);
+        assert!((got[1].unwrap() - 10.0 / 30.0).abs() < 1e-15);
+        assert!(solve_dropping_aliased(&matrix, 3, &rhs, 1e-9, 0).is_err());
+    }
 
     /// epistat-mixed `small.rs`, `forward` and `backward`, as written there.
     fn mixed_solve(r: &[f64], p: usize, b: &mut [f64]) {
