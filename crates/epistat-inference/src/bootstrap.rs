@@ -88,6 +88,9 @@ use crate::{Error, check_length, empty};
 mod cluster_sums;
 pub use cluster_sums::{ClusterSums, mean_difference};
 
+mod replicated;
+pub use replicated::{Replicated, p_value};
+
 /// Replicates of a linear estimator under the Rademacher multiplier
 /// bootstrap: `estimate + sum(s_i psi_i) / n` with independent signs `s_i`.
 /// Replicate `r` draws its signs from `replicate_seed(seed, r)`.
