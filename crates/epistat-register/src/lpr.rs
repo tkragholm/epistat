@@ -53,10 +53,7 @@
 //!    Scand J Public Health. 2011;39(7 Suppl):30-3.
 //! 4. EpiCore common data model, encounter types.
 
-use std::fmt;
-use std::str::FromStr;
-
-use crate::sep::UnknownLabel;
+use crate::labels::labelled_enum;
 
 pub mod shak;
 
@@ -84,48 +81,7 @@ pub const MISSING_POSITION: u8 = 5;
 /// acute outpatient contacts.
 pub const EMERGENCY_RECODING_YEAR: i32 = 2014;
 
-macro_rules! labelled {
-    ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident => $label:literal;)+ }) => {
-        $(#[$meta])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        #[non_exhaustive]
-        pub enum $name {
-            $($(#[$vmeta])* $variant,)+
-        }
-
-        impl $name {
-            /// Every value, in the order of the type's documentation.
-            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
-
-            /// The stable label.
-            #[must_use]
-            pub const fn label(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $label,)+
-                }
-            }
-        }
-
-        impl fmt::Display for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(self.label())
-            }
-        }
-
-        impl FromStr for $name {
-            type Err = UnknownLabel;
-
-            fn from_str(label: &str) -> Result<Self, Self::Err> {
-                match label {
-                    $($label => Ok(Self::$variant),)+
-                    other => Err(UnknownLabel(other.to_owned())),
-                }
-            }
-        }
-    };
-}
-
-labelled! {
+labelled_enum! {
     /// The schema of the register.
     Schema {
         /// LPR2, until early 2019.
@@ -168,7 +124,7 @@ pub fn counted_code<'a>(
     }
 }
 
-labelled! {
+labelled_enum! {
     /// Which diagnosis positions count.
     PositionRule {
         /// The action diagnosis only.
@@ -180,7 +136,7 @@ labelled! {
     }
 }
 
-labelled! {
+labelled_enum! {
     /// Which contacts count.
     ContactRule {
         /// Every contact.
@@ -192,7 +148,7 @@ labelled! {
     }
 }
 
-labelled! {
+labelled_enum! {
     /// The class of a contact.
     ContactClass {
         /// An admitted stay.
@@ -204,7 +160,7 @@ labelled! {
     }
 }
 
-labelled! {
+labelled_enum! {
     /// The admission mode of a contact.
     Admission {
         /// An acute admission.

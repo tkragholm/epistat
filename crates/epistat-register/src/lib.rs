@@ -57,11 +57,16 @@
 //!   and the Apgar score, and tells whether a birth is multiple.
 //! - [`residence`] turns dated emigrations and immigrations into residence
 //!   spells and gives the end of observation.
+//! - `education`, behind the cargo feature `denmark`, holds the ladder of
+//!   education states and the route of a programme code.
 //! - `income`, behind the cargo feature `denmark`, holds facts of the
 //!   Danish income registers that a study corrects for.
 //! - `lpr`, behind the cargo feature `denmark`, holds the rules of the Danish
 //!   National Patient Register for diagnosis positions, contact classes and
 //!   admission modes, as data and as one function per rule.
+//! - `participation`, behind the cargo feature `denmark`, reads a year's or a
+//!   week's participation in education and work, and NEET, from `SOCIO13` and
+//!   DREAM.
 //! - `sep`, behind the cargo feature `denmark`, classifies Danish register
 //!   codes for education, labour market, cohabitation and ethnic background
 //!   by the SEPLINE guideline, and combines two parents' values.
@@ -128,6 +133,8 @@ pub mod age;
 pub mod codes;
 pub mod comorbidity;
 pub mod cpi;
+#[cfg(feature = "denmark")]
+pub mod education;
 mod error;
 pub mod events;
 pub mod exposure;
@@ -135,9 +142,13 @@ pub mod icd10;
 #[cfg(feature = "denmark")]
 pub mod income;
 pub mod intervals;
+#[cfg(feature = "denmark")]
+mod labels;
 pub mod lexis;
 #[cfg(feature = "denmark")]
 pub mod lpr;
+#[cfg(feature = "denmark")]
+pub mod participation;
 pub mod pedigree;
 pub mod perinatal;
 pub mod person_time;
