@@ -1,0 +1,313 @@
+//! Confidence sets for the ranks of several estimates, and their empirical
+//! Bayes shrinkage, from bootstrap replicates.
+//!
+//! Ordering groups by their point estimates presents a ranking the data may
+//! not support. A rank confidence set says which ranks a group can hold with
+//! a given confidence \[1\]. [`rank_sets`] gives the simultaneous sets of all
+//! groups from replicates drawn jointly, so that the groups' draws are
+//! dependent as their estimates are.
+//!
+//! # Method
+//!
+//! With `K` estimates `theta_i` and `R` replicates `theta*_ir`, rank 1 is the
+//! lowest estimate and the rank of `i` is `1 + #{j : theta_j < theta_i}`.
+//!
+//! ```text
+//! s_ij = sd over r of (theta*_ir - theta*_jr)                (divisor R - 1)
+//! M_r  = max over i < j with s_ij > 0 of
+//!            |(theta*_ir - theta*_jr) - (theta_i - theta_j)| / s_ij
+//! c    = M_(k) of the sorted M_r, k = min(R - 1, floor(level R)), from 0
+//! ```
+//!
+//! The pair `(i, j)` is separated when `|theta_i - theta_j| > c s_ij`, and the
+//! set of the rank of `i` runs from `1 + #{j separated below i}` to
+//! `K - #{j separated above i}`. All pairs are covered together with the
+//! confidence of the level, so the sets hold jointly. A pair whose
+//! difference does not vary over the replicates, `s_ij = 0` or undefined,
+//! enters neither the maximum nor the separation.
+//!
+//! [`empirical_bayes`] shrinks each estimate towards their mean,
+//!
+//! ```text
+//! theta_EB_i = mean + (1 - B_i)(theta_i - mean),    B_i = s_i^2 / (s_i^2 + tau^2)
+//! tau^2      = max(0, var(theta) - mean(s_i^2))
+//! ```
+//!
+//! with `s_i` the standard error of `theta_i` and `var` the sample variance of
+//! the estimates (0 for one estimate). Where `s_i^2 + tau^2` is 0 the estimate
+//! is kept.
+//!
+//! # Summation
+//!
+//! Means and variances are those of `epistat_stats::moments`, summed over its
+//! fixed lanes, so the results have the same bits on every target.
+//!
+//! # References
+//!
+//! 1. Mogstad M, Romano JP, Shaikh AM, Wilhelm D. Inference for ranks with
+//!    applications to mobility across neighbourhoods and academic achievement
+//!    across countries. Rev Econ Stud. 2024;91(1):476-518.
+
+use epistat_core::{InputError, Level};
+use epistat_stats::moments::{Divisor, mean, variance};
+
+use crate::Error;
+
+/// The rank of one estimate and its confidence set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RankSet {
+    /// One plus the number of estimates below this one.
+    pub rank: usize,
+    /// The lowest rank the estimate can hold.
+    pub low: usize,
+    /// The highest rank the estimate can hold.
+    pub high: usize,
+}
+
+/// The rank sets of [`rank_sets`].
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct RankSets {
+    /// The joint critical value `c`.
+    pub critical: f64,
+    /// One set per estimate, in the order given.
+    pub sets: Vec<RankSet>,
+    /// The standard deviation of each estimate's replicates, `None` with
+    /// fewer than two replicates or a value that is not finite.
+    pub standard_errors: Vec<Option<f64>>,
+}
+
+/// The simultaneous rank confidence sets of `estimates` from `draws`, where
+/// `draws[i][r]` is replicate `r` of estimate `i`. See the
+/// [module](self).
+///
+/// # Errors
+///
+/// [`Error::Input`] for fewer than two estimates, fewer than three
+/// replicates, draws that are not one series per estimate of one length,
+/// or an estimate or draw that is not finite.
+pub fn rank_sets(estimates: &[f64], draws: &[&[f64]], level: Level) -> Result<RankSets, Error> {
+    let k = estimates.len();
+    if k < 2 {
+        return Err(InputError::Domain {
+            what: "number of estimates",
+            value: k as f64,
+            domain: "[2, inf)",
+            row: None,
+        }
+        .into());
+    }
+    if draws.len() != k {
+        return Err(InputError::Length {
+            what: "draws",
+            expected: k,
+            found: draws.len(),
+        }
+        .into());
+    }
+    let n = draws[0].len();
+    if n < 3 {
+        return Err(InputError::Domain {
+            what: "number of replicates",
+            value: n as f64,
+            domain: "[3, inf)",
+            row: None,
+        }
+        .into());
+    }
+    for series in draws {
+        if series.len() != n {
+            return Err(InputError::Length {
+                what: "replicates",
+                expected: n,
+                found: series.len(),
+            }
+            .into());
+        }
+        epistat_core::check::finite("draws", series)?;
+    }
+    epistat_core::check::finite("estimates", estimates)?;
+
+    let mut spread = vec![None; k * k];
+    let mut maxima = vec![0.0_f64; n];
+    let mut gaps = vec![0.0; n];
+    for i in 0..k {
+        for j in i + 1..k {
+            for (r, gap) in gaps.iter_mut().enumerate() {
+                *gap = draws[i][r] - draws[j][r];
+            }
+            let Some(sd) = variance(&gaps, Divisor::NMinusOne)
+                .map(f64::sqrt)
+                .filter(|sd| *sd > 0.0)
+            else {
+                continue;
+            };
+            spread[i * k + j] = Some(sd);
+            spread[j * k + i] = Some(sd);
+            let centre = estimates[i] - estimates[j];
+            for (maximum, gap) in maxima.iter_mut().zip(&gaps) {
+                *maximum = maximum.max((gap - centre).abs() / sd);
+            }
+        }
+    }
+    maxima.sort_unstable_by(f64::total_cmp);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the product lies in [0, n]"
+    )]
+    let index = ((level.confidence_value() * n as f64) as usize).min(n - 1);
+    let critical = maxima[index];
+
+    let sets = (0..k)
+        .map(|i| {
+            let (mut below, mut above) = (0, 0);
+            for j in (0..k).filter(|&j| j != i) {
+                let Some(sd) = spread[i * k + j] else {
+                    continue;
+                };
+                let gap = estimates[i] - estimates[j];
+                if gap.abs() > critical * sd {
+                    if gap > 0.0 {
+                        below += 1;
+                    } else {
+                        above += 1;
+                    }
+                }
+            }
+            RankSet {
+                rank: 1 + estimates.iter().filter(|&&e| e < estimates[i]).count(),
+                low: 1 + below,
+                high: k - above,
+            }
+        })
+        .collect();
+    let standard_errors = draws
+        .iter()
+        .map(|series| variance(series, Divisor::NMinusOne).map(f64::sqrt))
+        .collect();
+    Ok(RankSets {
+        critical,
+        sets,
+        standard_errors,
+    })
+}
+
+/// The empirical Bayes estimates of `estimates` with standard errors
+/// `standard_errors`, shrunk towards their mean. See the [module](self).
+///
+/// `None` for no estimates, lengths that differ, or a value that is not
+/// finite.
+#[must_use]
+pub fn empirical_bayes(estimates: &[f64], standard_errors: &[f64]) -> Option<Vec<f64>> {
+    if estimates.len() != standard_errors.len() || standard_errors.iter().any(|s| !s.is_finite()) {
+        return None;
+    }
+    let centre = mean(estimates)?;
+    let spread = if estimates.len() > 1 {
+        variance(estimates, Divisor::NMinusOne)?
+    } else {
+        0.0
+    };
+    let squares: Vec<f64> = standard_errors.iter().map(|s| s * s).collect();
+    let noise = mean(&squares)?;
+    let tau2 = (spread - noise).max(0.0);
+    Some(
+        estimates
+            .iter()
+            .zip(&squares)
+            .map(|(estimate, square)| {
+                let denominator = square + tau2;
+                let factor = if denominator == 0.0 {
+                    1.0
+                } else {
+                    tau2 / denominator
+                };
+                centre + factor * (estimate - centre)
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draws of `k` groups around `centres`, with noise of size `noise`, from
+    /// a fixed sequence so that the test needs no generator.
+    fn draws(centres: &[f64], noise: f64, n: usize) -> Vec<Vec<f64>> {
+        centres
+            .iter()
+            .enumerate()
+            .map(|(g, c)| {
+                (0..n)
+                    .map(|r| {
+                        let u = ((r * 7919 + g * 104_729) % 1000) as f64 / 1000.0 - 0.5;
+                        c + noise * u
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn groups_far_apart_have_their_own_ranks() {
+        let centres = [3.0, 1.0, 2.0];
+        let d = draws(&centres, 0.1, 200);
+        let refs: Vec<&[f64]> = d.iter().map(Vec::as_slice).collect();
+        let got = rank_sets(&centres, &refs, Level::P95).unwrap();
+        let ranks: Vec<(usize, usize, usize)> =
+            got.sets.iter().map(|s| (s.rank, s.low, s.high)).collect();
+        assert_eq!(ranks, vec![(3, 3, 3), (1, 1, 1), (2, 2, 2)]);
+    }
+
+    #[test]
+    fn groups_within_the_noise_can_hold_every_rank() {
+        let centres = [1.00, 1.01, 0.99];
+        let d = draws(&centres, 5.0, 200);
+        let refs: Vec<&[f64]> = d.iter().map(Vec::as_slice).collect();
+        let got = rank_sets(&centres, &refs, Level::P95).unwrap();
+        assert!(got.sets.iter().all(|s| s.low == 1 && s.high == 3));
+    }
+
+    /// A pair whose difference never varies is left out: here every group
+    /// moves together, so no pair is separated and every set is full.
+    #[test]
+    fn pairs_without_spread_are_left_out() {
+        let centres = [1.0, 2.0];
+        let common: Vec<f64> = (0..10).map(f64::from).collect();
+        let d = [
+            common.iter().map(|c| c + 1.0).collect::<Vec<_>>(),
+            common.iter().map(|c| c + 2.0).collect(),
+        ];
+        let refs: Vec<&[f64]> = d.iter().map(Vec::as_slice).collect();
+        let got = rank_sets(&centres, &refs, Level::P95).unwrap();
+        assert_eq!(got.critical, 0.0);
+        assert!(got.sets.iter().all(|s| s.low == 1 && s.high == 2));
+    }
+
+    #[test]
+    fn bad_input_is_an_error() {
+        let one = [[0.0; 5]];
+        let refs: Vec<&[f64]> = one.iter().map(<[f64; 5]>::as_slice).collect();
+        assert!(rank_sets(&[1.0], &refs, Level::P95).is_err());
+        let two = [vec![0.0; 5], vec![0.0; 4]];
+        let refs: Vec<&[f64]> = two.iter().map(Vec::as_slice).collect();
+        assert!(rank_sets(&[1.0, 2.0], &refs, Level::P95).is_err());
+    }
+
+    #[test]
+    fn shrinkage_pulls_noisy_estimates_further() {
+        let estimates = [0.0, 2.0, 4.0, 10.0];
+        let got = empirical_bayes(&estimates, &[1.0, 1.0, 1.0, 3.0]).unwrap();
+        // mean 4, var = 56 / 3, mean s^2 = 3, tau^2 = 56/3 - 3.
+        let tau2 = 56.0 / 3.0 - 3.0;
+        assert_eq!(got[0], 4.0 + tau2 / (1.0 + tau2) * (0.0 - 4.0));
+        assert_eq!(got[3], 4.0 + tau2 / (9.0 + tau2) * (10.0 - 4.0));
+        // No spread beyond the noise: every estimate goes to the mean.
+        let flat = empirical_bayes(&[1.0, 2.0], &[5.0, 5.0]).unwrap();
+        assert_eq!(flat, vec![1.5, 1.5]);
+        assert_eq!(empirical_bayes(&[1.0], &[f64::NAN]), None);
+        assert_eq!(empirical_bayes(&[1.0], &[0.0]).unwrap(), vec![1.0]);
+    }
+}

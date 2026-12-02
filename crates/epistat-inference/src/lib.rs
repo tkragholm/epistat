@@ -1,7 +1,7 @@
 //! Standard errors, covariances, confidence intervals and tests for
 //! estimators.
 //!
-//! The crate has ten parts. [`influence`] gives covariances from an
+//! The crate has eleven parts. [`influence`] gives covariances from an
 //! influence function, with or without clusters, through [`Influence`].
 //! [`sandwich`] gives the M-estimator sandwich covariance and its
 //! small-sample factors. [`bootstrap`] draws multiplier and cluster bootstrap
@@ -13,7 +13,8 @@
 //! an estimate over multiply imputed data sets by Rubin's rules.
 //! [`multiplicity`] adjusts p-values for several tests. [`curve`] gives the
 //! contrast of a spline term against a reference value, with pointwise or
-//! simultaneous bands. The [`prelude`] holds the names a first program uses.
+//! simultaneous bands. [`ranks`] gives confidence sets for the ranks of
+//! several estimates and their empirical Bayes shrinkage. The [`prelude`] holds the names a first program uses.
 //!
 //! The influence function of a mean, its variance with units clustered in
 //! pairs, and a 95% interval:
@@ -102,6 +103,7 @@ mod input;
 pub mod interval;
 pub mod multiplicity;
 pub mod pooling;
+pub mod ranks;
 pub mod sandwich;
 pub mod simultaneous;
 pub mod wald;

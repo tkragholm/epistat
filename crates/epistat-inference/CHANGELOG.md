@@ -25,6 +25,7 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 
 ### Added
 
+- `ranks`: simultaneous confidence sets for the ranks of several estimates from jointly drawn bootstrap replicates (Mogstad, Romano, Shaikh and Wilhelm), with `empirical_bayes` shrinkage of the estimates towards their mean.
 - `bootstrap::ClusterSums`, the fractional random weight bootstrap of per-cluster sums: the rows are reduced to per-cluster columns once, and each replicate's totals are a dot product with Dirichlet weights, added in cluster order so that each total is the left-to-right sum. `bootstrap::mean_difference` forms a difference of weighted means from four totals, undefined when an arm has no weight.
 - `bootstrap::Replicated`, a point estimate with one optional draw per replicate, and the contrasts built from two such estimates replicate by replicate: `difference`, `ratio` (undefined unless the denominator is positive), `share` (undefined at zero), `combine` for another rule, and `weighted_sum`, which adds as Python's `sum()` does. `bootstrap::p_value` is the two-sided bootstrap p-value of a null value, with one added to each count as for a Monte Carlo p-value.
 - The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
