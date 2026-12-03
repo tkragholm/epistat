@@ -129,7 +129,10 @@ impl CodeList {
         }
         let mut sets = Vec::with_capacity(categories.len());
         for (k, category) in categories.iter().enumerate() {
-            if categories[..k].iter().any(|other| other.name == category.name) {
+            if categories[..k]
+                .iter()
+                .any(|other| other.name == category.name)
+            {
                 return Err(Error::DuplicateName {
                     what: "category",
                     name: category.name.clone(),
@@ -208,12 +211,12 @@ fn leading_run(code: &str) -> &str {
 fn check_prefix(prefix: &str) -> Result<(), Error> {
     let problem = if prefix.is_empty() {
         Some(CodeItemProblem::Empty)
+    } else if strip_register_prefix(prefix) != prefix {
+        Some(CodeItemProblem::NotNormalized)
     } else if let Some(ch) = prefix.chars().find(|c| !c.is_ascii_alphanumeric()) {
         Some(CodeItemProblem::Character(ch))
     } else if prefix.len() > 8 {
         Some(CodeItemProblem::TooLong)
-    } else if strip_register_prefix(prefix) != prefix {
-        Some(CodeItemProblem::NotNormalized)
     } else {
         None
     };

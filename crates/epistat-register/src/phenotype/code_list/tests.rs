@@ -122,6 +122,13 @@ fn prefixes_that_are_not_normalised_codes_are_refused() {
             "{prefix:?} gave {refused:?}"
         );
     }
+    let problem = |prefix: &str| match CodeList::new(vec![Category::new("c", [prefix], None)]) {
+        Err(Error::CodeItem { problem, .. }) => Some(problem),
+        _ => None,
+    };
+    assert_eq!(problem("E10.2"), Some(CodeItemProblem::NotNormalized));
+    assert_eq!(problem(" E10"), Some(CodeItemProblem::NotNormalized));
+    assert_eq!(problem("E10+"), Some(CodeItemProblem::Character('+')));
     assert!(CodeList::new(vec![Category::new("c", ["D57", "Z03", "E1234567"], None)]).is_ok());
 }
 
