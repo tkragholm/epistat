@@ -130,7 +130,7 @@ impl SamplerContext<'_> {
         }
     }
 
-    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code))]
+    #[cfg(any(test, debug_assertions))]
     pub(super) fn log_likelihood(&self, state: &ChainState) -> f64 {
         let omega = state.omega_sq.sqrt();
         let kappa = self.effective_kappa(state);
@@ -154,7 +154,7 @@ impl SamplerContext<'_> {
         sum
     }
 
-    #[cfg_attr(not(any(test, debug_assertions)), allow(dead_code))]
+    #[cfg(any(test, debug_assertions))]
     pub(super) fn row_log_likelihood(
         &self,
         state: &ChainState,
