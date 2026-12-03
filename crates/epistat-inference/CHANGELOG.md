@@ -25,6 +25,7 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 
 ### Added
 
+- `bootstrap::weighted::mean_differences` and `bootstrap::weighted::quantile_differences`, the differences between two arms in weighted means and in weighted quantiles over many windows of rows under the fractional random weight cluster bootstrap, all statistics read from one draw per replicate. `weighted::ArmRows` holds the rows and `weighted::QuantileSearch` chooses between the exact search for the quantile and the one with a tolerance of 1e-12.
 - `bootstrap::cluster_mean_difference`, the difference of two group means with its pairs cluster bootstrap, and `ranks::ranking`, the rank sets with each estimate's percentile interval and empirical Bayes estimate in one row per estimate.
 - `ranks`: simultaneous confidence sets for the ranks of several estimates from jointly drawn bootstrap replicates (Mogstad, Romano, Shaikh and Wilhelm), with `empirical_bayes` shrinkage of the estimates towards their mean.
 - `bootstrap::ClusterSums`, the fractional random weight bootstrap of per-cluster sums: the rows are reduced to per-cluster columns once, and each replicate's totals are a dot product with Dirichlet weights, added in cluster order so that each total is the left-to-right sum. `bootstrap::mean_difference` forms a difference of weighted means from four totals, undefined when an arm has no weight.

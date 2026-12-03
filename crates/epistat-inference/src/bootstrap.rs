@@ -43,6 +43,9 @@
 //! rather than a count, and an estimator built from weighted sums over rows,
 //! such as a difference of weighted means ([`mean_difference`]), reads the
 //! reweighted totals without returning to the rows.
+//! [`weighted::mean_differences`] and [`weighted::quantile_differences`] are
+//! two such estimators over many windows of rows at once: the difference
+//! between two arms in a weighted mean, and in weighted quantiles.
 //!
 //! [`unit_counts_of`] gives those counts themselves, one replicate at a time,
 //! for a bootstrap that draws `n` units with replacement and refits on each
@@ -92,6 +95,8 @@ pub use cluster_sums::{ClusterSums, mean_difference};
 
 mod replicated;
 pub use replicated::{Replicated, p_value};
+
+pub mod weighted;
 
 /// Replicates of a linear estimator under the Rademacher multiplier
 /// bootstrap: `estimate + sum(s_i psi_i) / n` with independent signs `s_i`.

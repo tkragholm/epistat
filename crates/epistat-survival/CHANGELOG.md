@@ -44,6 +44,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 
 ### Added
 
+- `aalen_johansen::stratum_weight_bootstrap`, the Aalen-Johansen risk difference between two arms under the fractional random weight cluster bootstrap, with the design weights held fixed and with stratum weights recomputed from each replicate's draw, the stratum sums added exactly in fixed point.
 - `aalen_johansen::cell_risk_differences`, the Aalen-Johansen risk difference of each cell at each age with its horizon and the shared-draw bootstrap differences of `aalen_johansen::bootstrap`.
 - The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
 - `frailty`: shared gamma frailty Cox models as `coxph(frailty(cluster, distribution = "gamma"))`, with the variance of theta from the profile score under Breslow ties, a confidence interval for theta, and `Theta::{Fixed, Profile}`.

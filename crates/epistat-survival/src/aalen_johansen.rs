@@ -110,6 +110,12 @@
 //! which other cells are asked for. The output holds the incidence of each arm, not their difference, so a
 //! caller can form a difference, a ratio or per-arm bands from the same draws.
 //!
+//! [`stratum_weight_bootstrap`] bootstraps the risk difference between two
+//! arms over the whole frame, once with the design weights fixed and once
+//! with stratum weights recomputed from each replicate's draw, which is not a
+//! reweighting of fixed rows: the weight of a comparator depends on the draw
+//! of every cluster in its stratum.
+//!
 //! # Edge cases
 //!
 //! A cell with an empty arm has no estimate, is flagged not estimable, and its
@@ -154,6 +160,9 @@ use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
 const CENSORED: i32 = 0;
+
+mod stratum_weights;
+pub use stratum_weights::{StratumWeightDraws, StratumWeightOptions, stratum_weight_bootstrap};
 
 /// Advances the estimator over one distinct time.
 ///
