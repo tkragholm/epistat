@@ -15,6 +15,7 @@ The distribution functions move into a `dist` module, the epidemiological method
 
 ### Added
 
+- `sum::kahan` and the running `sum::Kahan`, Kahan's compensated sum in the order polars 1.41 adds the rows of one group of a Float64 `group_by` sum.
 - `quantile::weighted_quantiles`, several weighted quantiles of an unsorted column with missing values in one call, under `quantile::WeightedRule::InverseCdf` or `WeightedRule::Interpolated`, the latter equal to type 7 under equal weights. `quantile::QuantileSearch` is the search of the inverse CDF, exact or with a tolerance of 1e-12, and `QuantileSearch::position` finds the first cumulative weight that reaches a target.
 - `dist`, one module per distribution: `normal`, `t`, `chi_square`, `f`, `beta`, `gamma`, `poisson` and `binomial`, with density or mass, cumulative and upper tail probabilities and quantiles, `gamma::digamma` and `gamma::trigamma`, `beta::regularised` and `poisson::cipoisson`, which takes a `Level` and returns an `epistat_core::Interval`. These functions return NaN for a parameter outside the domain, as R does.
 - `compat`, the older approximations kept for callers that need their numbers: `cdf_as26`, `erf_as26`, `quantile_acklam` and `rounded_rank`.

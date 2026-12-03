@@ -2,7 +2,9 @@
 //!
 //! [`compensated`] is a compensated sum that matches Python's `sum()` over floats,
 //! [`exact`] is the correctly rounded sum that matches Python's `math.fsum()`,
-//! and [`blocked`] is the pairwise sum that polars uses for a float column.
+//! [`blocked`] is the pairwise sum that polars uses for a float column, and
+//! [`kahan`] is the compensated sum polars uses within each group of a
+//! `group_by` aggregation.
 //! [`decimal`] rounds each term to a number of decimals and adds the terms
 //! exactly as integers, as polars' `Decimal(38, places)` sum does.
 //! [`lanes`] holds sums and dot products over eight fixed lanes, for hot loops
@@ -28,6 +30,24 @@
 //! infinite term stays infinite instead of becoming NaN, as in CPython. The
 //! error is not exact in general. It is about `2^-53` times the sum of the
 //! absolute values, plus terms of second order in the rounding error.
+//!
+//! # Kahan sum
+//!
+//! [`kahan`] is Kahan's compensated summation \[3\], in the order of
+//! operations of polars 1.41's Float64 `sum` inside `group_by(...).agg`, which
+//! adds the rows of a group in row order. With running total `s` and
+//! compensation `c`, both starting at 0, for each term `v`:
+//!
+//! ```text
+//! y = v - c
+//! t = s + y
+//! c = (t - s) - y
+//! s = t
+//! ```
+//!
+//! The result is `s`. Unlike [`compensated`], the compensation is carried into
+//! the next term rather than added at the end, so the two differ in the last
+//! bit on some inputs.
 //!
 //! # Exact sum
 //!
@@ -73,6 +93,8 @@
 //!    Summen. Zeitschrift für Angewandte Mathematik und Mechanik 1974;54:39-51.
 //! 2. Shewchuk JR. Adaptive precision floating-point arithmetic and fast robust
 //!    geometric predicates. Discrete and Computational Geometry 1997;18:305-363.
+//! 3. Kahan W. Further remarks on reducing truncation errors. Communications of
+//!    the ACM 1965;8(1):40.
 
 pub mod decimal;
 pub mod lanes;
@@ -128,6 +150,53 @@ impl Compensated {
 /// with an infinite term stays infinite rather than becoming NaN.
 pub fn compensated(values: impl IntoIterator<Item = f64>) -> f64 {
     let mut sum = Compensated::new();
+    for value in values {
+        sum.add(value);
+    }
+    sum.value()
+}
+
+/// A running Kahan sum, for terms that arrive one at a time, as polars adds
+/// the rows of one group of a `group_by` sum.
+///
+/// [`kahan`] is the sum of an iterator by this accumulator, so the two give
+/// the same bits over the same terms.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Kahan {
+    total: f64,
+    compensation: f64,
+}
+
+impl Kahan {
+    /// An empty sum, 0.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            total: 0.0,
+            compensation: 0.0,
+        }
+    }
+
+    /// Adds `value`.
+    pub fn add(&mut self, value: f64) {
+        let corrected = value - self.compensation;
+        let candidate = self.total + corrected;
+        self.compensation = (candidate - self.total) - corrected;
+        self.total = candidate;
+    }
+
+    /// The sum so far.
+    #[must_use]
+    pub const fn value(&self) -> f64 {
+        self.total
+    }
+}
+
+/// Kahan's compensated sum of `values` in the order given, the sum polars
+/// 1.41 forms for each group of a Float64 `group_by(...).agg(sum)`. An empty
+/// sum is 0.
+pub fn kahan(values: impl IntoIterator<Item = f64>) -> f64 {
+    let mut sum = Kahan::new();
     for value in values {
         sum.add(value);
     }
@@ -275,6 +344,36 @@ mod tests {
             f64::to_bits(f64::INFINITY)
         );
         assert!(compensated([f64::INFINITY, f64::NEG_INFINITY]).is_nan());
+    }
+
+    // Each expected value is what polars 1.41 returns for
+    // `pl.DataFrame({"g": [0] * n, "v": terms}).group_by("g").agg(pl.col("v").sum())`.
+    #[test]
+    fn kahan_matches_a_polars_group_sum() {
+        assert_eq!(kahan([]).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(kahan([0.1; 10]).to_bits(), 1.0_f64.to_bits());
+        assert_eq!(kahan([0.1, 0.2, 0.3]).to_bits(), 0.6_f64.to_bits());
+        // Kahan loses the 1.0 that Neumaier's sum keeps.
+        assert_eq!(kahan([1e100, 1.0, -1e100]).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(
+            compensated([1e100, 1.0, -1e100]).to_bits(),
+            1.0_f64.to_bits()
+        );
+    }
+
+    #[test]
+    fn the_running_kahan_sum_has_the_bits_of_the_iterator_sum() {
+        let terms = [0.1, 1e16, -3.3, 2.5e-8, -1e16, 0.7];
+        for n in 0..=terms.len() {
+            let mut sum = Kahan::new();
+            for &t in &terms[..n] {
+                sum.add(t);
+            }
+            assert_eq!(
+                sum.value().to_bits(),
+                kahan(terms[..n].iter().copied()).to_bits()
+            );
+        }
     }
 
     #[test]
