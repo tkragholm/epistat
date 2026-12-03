@@ -249,23 +249,14 @@ pub fn mean_differences(
 }
 
 /// How [`quantile_differences`] finds the first sorted value whose
-/// cumulative weight reaches the target `p` times the total.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum QuantileSearch {
-    /// The first value whose cumulative weight is at least the target as
-    /// floating-point numbers. Rows of equal value keep their order in the
-    /// window, so the cumulative weights are those of a sequential running
-    /// sum of the rows in that order.
-    Exact,
-    /// A cumulative weight short of the target by at most `1e-12` times the
-    /// target, or by `1e-12` for a target below 1, counts as reaching it.
-    /// Rows of equal value are sorted in no stated order. The tolerance is
-    /// not derived from the rounding of the cumulative sum, which grows with
-    /// the number of rows; it keeps agreement with an existing rule that
-    /// used it. Prefer [`Exact`](Self::Exact).
-    Tolerant,
-}
+/// cumulative weight reaches the target `p` times the total: epistat-stats'
+/// search, which [`epistat_stats::quantile::weighted_quantiles`] uses too.
+/// Here the search also decides the sort. Under
+/// [`Exact`](QuantileSearch::Exact) rows of equal value keep their order in
+/// the window, so the cumulative weights are those of a sequential running
+/// sum of the rows in that order. Under [`Tolerant`](QuantileSearch::Tolerant)
+/// they are sorted in no stated order. Prefer `Exact`.
+pub use epistat_stats::quantile::QuantileSearch;
 
 /// One arm of one window, its usable rows sorted by value.
 struct SortedArm {
@@ -295,9 +286,12 @@ impl SortedArm {
                 .partial_cmp(&value[b as usize])
                 .unwrap_or(std::cmp::Ordering::Equal)
         };
-        match search {
-            QuantileSearch::Exact => kept.sort_by(order),
-            QuantileSearch::Tolerant => kept.sort_unstable_by(order),
+        // Only the tolerant search leaves rows of equal value unordered; any
+        // other keeps them in window order.
+        if search == QuantileSearch::Tolerant {
+            kept.sort_unstable_by(order);
+        } else {
+            kept.sort_by(order);
         }
         Self {
             value: kept.iter().map(|&r| value[r as usize]).collect(),
@@ -330,34 +324,15 @@ impl SortedArm {
         if total <= 0.0 {
             return None;
         }
-        Some(
-            probabilities
-                .iter()
-                .map(|&p| inverse_cdf(&self.value, cumulative, total, p, search))
-                .collect(),
-        )
+        probabilities
+            .iter()
+            .map(|&p| {
+                search
+                    .position(cumulative, total, p)
+                    .map(|at| self.value[at])
+            })
+            .collect()
     }
-}
-
-/// The first of the sorted, non-empty `values` whose cumulative weight
-/// reaches `p * total` under `search`, by a binary search, and the last value
-/// when none does.
-fn inverse_cdf(
-    values: &[f64],
-    cumulative: &[f64],
-    total: f64,
-    p: f64,
-    search: QuantileSearch,
-) -> f64 {
-    let target = p * total;
-    let cutoff = match search {
-        QuantileSearch::Exact => target,
-        QuantileSearch::Tolerant => target - (1e-12f64).max(target.abs() * 1e-12),
-    };
-    let position = cumulative
-        .partition_point(|&c| c < cutoff)
-        .min(values.len() - 1);
-    values[position]
 }
 
 /// The quantile differences of both arms under `weights`, `None` when an arm

@@ -48,12 +48,55 @@
 //! plain left-to-right sums, so a rank can differ by one from [`type1`] at a
 //! boundary when equal weights such as 0.1 do not add up exactly.
 //!
-//! There is no weighted [`type7`]. Type 7 interpolates between order
-//! statistics at `1 + (n - 1) p`, a position that counts observations, and
-//! weights do not say how many observations there are. The frequency-weight
-//! form in Hmisc's `wtd.quantile` depends on the scale of the weights, and no
-//! standard definition keeps both equal-weight type 7 and scale invariance, so
-//! the crate offers none.
+//! There is no weighted [`type7`] among the Hyndman and Fan types. Type 7
+//! interpolates between order statistics at `1 + (n - 1) p`, a position that
+//! counts observations, and weights do not say how many observations there
+//! are. The frequency-weight form in Hmisc's `wtd.quantile` depends on the
+//! scale of the weights. [`WeightedRule::Interpolated`] below is one form that
+//! keeps type 7 under equal weights and does not depend on the scale, but it is
+//! not a standard definition.
+//!
+//! # Weighted quantiles of a column
+//!
+//! [`weighted_quantiles`] takes an unsorted column with missing values and
+//! returns several quantiles in one call. A row is used when its value is
+//! present and its weight positive. The used rows are sorted by value, NaN
+//! after every number and equal values in input order, with a stable parallel
+//! merge sort. Then, under [`WeightedRule::InverseCdf`], with `W_k` the running
+//! sum of the weights in that order and `W_n` the total, the quantile is the
+//! first value whose `W_k` reaches `p W_n`, found by a binary search, and the
+//! last value when none does. [`QuantileSearch`] says what reaching means:
+//!
+//! ```text
+//! Exact:     W_k >= p W_n
+//! Tolerant:  W_k >= p W_n - max(1e-12, 1e-12 |p W_n|)
+//! ```
+//!
+//! The tolerance keeps a running sum that rounds a little below the target,
+//! such as ten weights of 0.1 at the median, from moving the result to the
+//! next value. It is not derived from the rounding of the sum, which grows
+//! with the number of rows, and is kept for agreement with an existing rule;
+//! prefer `Exact`. The bootstrap of weighted quantile differences in
+//! epistat-inference uses the same search.
+//!
+//! Under [`WeightedRule::Interpolated`] the weights are rescaled to sum to the
+//! number of used rows `n`, by `w_k n / W` with `W` their compensated sum, and
+//! value `k` occupies the positions from the running sum of the rescaled
+//! weights before it up to that sum plus its own. Rows of equal value are
+//! ordered by weight, since the running sum adds them in that order. With
+//! `position = p (n - 1)`, `lo = floor(position)`, `hi = min(lo + 1, n - 1)`
+//! and `h = position - lo`, the quantile is
+//!
+//! ```text
+//! Q(p) = x(lo) (1 - h) + x(hi) h
+//! ```
+//!
+//! where `x(j)` is the value whose stretch contains the whole position `j`,
+//! the first value whose stretch ends above `j - 1e-9`. The `1e-9` keeps a
+//! rounding error at a boundary from moving the result to the next value; it
+//! too is not derived. Without weights `x(j)` is the order statistic at `j`,
+//! and the rule is [`type7`] with the product formed as written here, which
+//! can differ from [`type7`] in the last bit.
 //!
 //! # Other forms
 //!
@@ -90,6 +133,8 @@
 //!
 //! 1. Hyndman RJ, Fan Y. Sample quantiles in statistical packages. The American
 //!    Statistician 1996;50:361-365.
+
+use rayon::slice::ParallelSliceMut;
 
 /// R's type 7, the default of R and of most software: linear interpolation
 /// between the order statistics at `1 + (n - 1) p`. `None` for a sample that
@@ -191,6 +236,200 @@ pub fn weighted_type1(sorted: &[f64], weights: &[f64], p: f64) -> Option<f64> {
         }
     }
     last
+}
+
+/// How the inverse of a weighted empirical distribution function finds the
+/// first sorted value whose cumulative weight reaches the target `p` times
+/// the total. See the [module documentation](self).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum QuantileSearch {
+    /// The first cumulative weight that is at least the target as
+    /// floating-point numbers.
+    Exact,
+    /// A cumulative weight short of the target by at most `1e-12` times the
+    /// target, or by `1e-12` for a target below 1, counts as reaching it. The
+    /// tolerance is not derived and is kept for agreement with an existing
+    /// rule.
+    Tolerant,
+}
+
+impl QuantileSearch {
+    /// The position in ascending `cumulative` weights, summing to `total`,
+    /// of the first that reaches `p * total` under this search, by a binary
+    /// search, and the last position when none does. `None` when
+    /// `cumulative` is empty.
+    #[must_use]
+    pub fn position(self, cumulative: &[f64], total: f64, p: f64) -> Option<usize> {
+        let last = cumulative.len().checked_sub(1)?;
+        let target = p * total;
+        let cutoff = match self {
+            Self::Exact => target,
+            Self::Tolerant => target - (1e-12f64).max(target.abs() * 1e-12),
+        };
+        Some(cumulative.partition_point(|&c| c < cutoff).min(last))
+    }
+}
+
+/// The rule [`weighted_quantiles`] applies. See the
+/// [module documentation](self).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WeightedRule {
+    /// The smallest used value at which the weighted empirical distribution
+    /// function reaches `p`, under the given search. With equal weights and
+    /// [`QuantileSearch::Exact`], [`type1`] up to the rounding of the
+    /// running sum.
+    InverseCdf(QuantileSearch),
+    /// Linear interpolation between order statistics at `p (n - 1)`, with
+    /// the weights rescaled to sum to `n` and each value stretched over its
+    /// rescaled weight. With equal weights, [`type7`].
+    Interpolated,
+}
+
+/// Several weighted quantiles of one column, in one call.
+///
+/// `values[i]` is `None` for a missing value. `weights` `None` gives every
+/// row weight 1, and under [`WeightedRule::Interpolated`] takes the
+/// unweighted formula. A row is used when its value is present and its
+/// weight is present and positive; a missing or NaN weight drops the row.
+/// The used rows are sorted by value, NaN after every number, so a present
+/// NaN value takes part as the largest. Returns one entry per probability,
+/// every entry `None` when no row is used. See the
+/// [module documentation](self) for the rules.
+///
+/// # Errors
+///
+/// [`InputError::Length`] when `weights` differs in length from `values`,
+/// [`InputError::Domain`] for a probability outside `[0, 1]` or NaN, and
+/// [`InputError::NotFinite`] for a used row with an infinite weight.
+///
+/// [`InputError::Length`]: epistat_core::InputError::Length
+/// [`InputError::Domain`]: epistat_core::InputError::Domain
+/// [`InputError::NotFinite`]: epistat_core::InputError::NotFinite
+pub fn weighted_quantiles(
+    values: &[Option<f64>],
+    weights: Option<&[Option<f64>]>,
+    probabilities: &[f64],
+    rule: WeightedRule,
+) -> Result<Vec<Option<f64>>, crate::Error> {
+    if let Some(weights) = weights {
+        epistat_core::check::same_length("weights", values.len(), weights.len())?;
+    }
+    for &p in probabilities {
+        epistat_core::check::probability("probability", p)?;
+    }
+    let mut rows = Vec::with_capacity(values.len());
+    for (i, value) in values.iter().enumerate() {
+        let Some(value) = *value else { continue };
+        let weight = match weights {
+            None => 1.0,
+            Some(weights) => match weights[i] {
+                Some(w) if w > 0.0 => w,
+                _ => continue,
+            },
+        };
+        if weight.is_infinite() {
+            return Err(epistat_core::InputError::NotFinite {
+                what: "weight",
+                row: i,
+                column: None,
+            }
+            .into());
+        }
+        rows.push((value, weight));
+    }
+    if rows.is_empty() {
+        return Ok(vec![None; probabilities.len()]);
+    }
+    let by_value = |a: &(f64, f64), b: &(f64, f64)| nan_last(a.0, b.0);
+    Ok(match rule {
+        WeightedRule::InverseCdf(search) => {
+            rows.par_sort_by(by_value);
+            let values: Vec<f64> = rows.iter().map(|&(v, _)| v).collect();
+            let cumulative: Vec<f64> = rows
+                .iter()
+                .scan(0.0f64, |running, &(_, w)| {
+                    *running += w;
+                    Some(*running)
+                })
+                .collect();
+            let total = cumulative[cumulative.len() - 1];
+            if total <= 0.0 {
+                return Ok(vec![None; probabilities.len()]);
+            }
+            probabilities
+                .iter()
+                .map(|&p| search.position(&cumulative, total, p).map(|at| values[at]))
+                .collect()
+        }
+        WeightedRule::Interpolated => {
+            let weighted = weights.is_some();
+            if weighted {
+                rows.par_sort_by(|a, b| by_value(a, b).then_with(|| a.1.total_cmp(&b.1)));
+            } else {
+                rows.par_sort_by(by_value);
+            }
+            let values: Vec<f64> = rows.iter().map(|&(v, _)| v).collect();
+            let ends = weighted.then(|| stretch_ends(&rows));
+            probabilities
+                .iter()
+                .map(|&p| Some(interpolated(&values, ends.as_deref(), p)))
+                .collect()
+        }
+    })
+}
+
+/// Ascending order with NaN after every number and equal to NaN, and -0.0
+/// equal to 0.0: the order polars sorts a float column in.
+fn nan_last(a: f64, b: f64) -> std::cmp::Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => std::cmp::Ordering::Equal,
+        (true, false) => std::cmp::Ordering::Greater,
+        (false, true) => std::cmp::Ordering::Less,
+        (false, false) => a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal),
+    }
+}
+
+/// The end of each value's stretch on the position axis, for
+/// [`WeightedRule::Interpolated`]: the running sum of the weights rescaled to
+/// sum to the number of rows.
+fn stretch_ends(rows: &[(f64, f64)]) -> Vec<f64> {
+    let n = rows.len() as f64;
+    let total = crate::sum::compensated(rows.iter().map(|&(_, w)| w));
+    rows.iter()
+        .scan(0.0f64, |running, &(_, w)| {
+            *running += w * n / total;
+            Some(*running)
+        })
+        .collect()
+}
+
+/// Quantile `p` of sorted, non-empty `values` under
+/// [`WeightedRule::Interpolated`], with `ends` from [`stretch_ends`] or
+/// `None` for the unweighted rule.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the position is non-negative and below the length"
+)]
+fn interpolated(values: &[f64], ends: Option<&[f64]>, p: f64) -> f64 {
+    let n = values.len();
+    if n == 1 {
+        return values[0];
+    }
+    let position = p * (n - 1) as f64;
+    let lower = position as usize;
+    let upper = (lower + 1).min(n - 1);
+    let fraction = position - lower as f64;
+    let at = |index: usize| -> f64 {
+        ends.map_or(values[index], |ends| {
+            let target = index as f64;
+            let k = ends.partition_point(|&end| target >= end - 1e-9);
+            values[k.min(n - 1)]
+        })
+    };
+    at(lower) * (1.0 - fraction) + at(upper) * fraction
 }
 
 /// The order statistic nearest to position `p (n - 1)`.
@@ -389,5 +628,163 @@ mod tests {
         assert_eq!(weighted_type1(&values, &[1.0, f64::INFINITY], 0.5), None);
         assert_eq!(weighted_type1(&values, &[0.0, 0.0], 0.5), None);
         assert_eq!(weighted_type1(&values, &[f64::MAX, f64::MAX], 0.5), None);
+    }
+}
+
+#[cfg(test)]
+mod weighted_tests {
+    use super::{QuantileSearch, WeightedRule, type7, weighted_quantiles};
+
+    const PROBABILITIES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+    const INVERSE: WeightedRule = WeightedRule::InverseCdf(QuantileSearch::Tolerant);
+
+    fn some(values: &[f64]) -> Vec<Option<f64>> {
+        values.iter().copied().map(Some).collect()
+    }
+
+    fn quantiles(values: &[f64], weights: Option<&[f64]>, rule: WeightedRule) -> Vec<f64> {
+        let weights = weights.map(some);
+        weighted_quantiles(&some(values), weights.as_deref(), &PROBABILITIES, rule)
+            .unwrap()
+            .into_iter()
+            .map(Option::unwrap)
+            .collect()
+    }
+
+    /// Equal weights give R's `quantile(x, type = 1)`: 1 1 2 3 4 for 1..4.
+    #[test]
+    fn inverse_cdf_with_equal_weights_is_type_one() {
+        let x = [4.0, 1.0, 3.0, 2.0];
+        for search in [QuantileSearch::Exact, QuantileSearch::Tolerant] {
+            let rule = WeightedRule::InverseCdf(search);
+            let got = quantiles(&x, None, rule);
+            assert_eq!(got, vec![1.0, 1.0, 2.0, 3.0, 4.0]);
+            assert_eq!(quantiles(&x, Some(&[1.0; 4]), rule), got);
+        }
+    }
+
+    /// The first running weight falls short of half the total by far less
+    /// than 1e-12: the tolerant search counts that as the median, the exact
+    /// one does not.
+    #[test]
+    fn only_the_tolerant_search_forgives_a_near_miss() {
+        let weights = [0.5 - 1e-15, 0.5 + 1e-15];
+        assert!(weights[0] < f64::midpoint(weights[0], weights[1]));
+        assert_eq!(quantiles(&[1.0, 2.0], Some(&weights), INVERSE)[2], 1.0);
+        let exact = WeightedRule::InverseCdf(QuantileSearch::Exact);
+        assert_eq!(quantiles(&[1.0, 2.0], Some(&weights), exact)[2], 2.0);
+    }
+
+    #[test]
+    fn the_search_finds_the_first_cumulative_weight_reaching_the_target() {
+        let cumulative = [1.0, 2.0, 3.0, 4.0];
+        for search in [QuantileSearch::Exact, QuantileSearch::Tolerant] {
+            assert_eq!(search.position(&cumulative, 4.0, 0.5), Some(1));
+            assert_eq!(search.position(&cumulative, 4.0, 0.0), Some(0));
+            assert_eq!(search.position(&cumulative, 4.0, 1.0), Some(3));
+            // A target past the total gives the last position.
+            assert_eq!(search.position(&cumulative, 5.0, 1.0), Some(3));
+            assert_eq!(search.position(&[], 1.0, 0.5), None);
+        }
+        let short = [0.5 - 1e-15, 1.0];
+        assert_eq!(QuantileSearch::Tolerant.position(&short, 1.0, 0.5), Some(0));
+        assert_eq!(QuantileSearch::Exact.position(&short, 1.0, 0.5), Some(1));
+    }
+
+    #[test]
+    fn inverse_cdf_weight_moves_the_quantile() {
+        let got = quantiles(&[1.0, 2.0], Some(&[3.0, 1.0]), INVERSE);
+        assert_eq!(got[2], 1.0);
+    }
+
+    /// R's `quantile(1:4, type = 7)`: 1.00 1.75 2.50 3.25 4.00.
+    #[test]
+    fn interpolated_without_weights_is_type_seven() {
+        let got = quantiles(&[1.0, 2.0, 3.0, 4.0], None, WeightedRule::Interpolated);
+        assert_eq!(got, vec![1.0, 1.75, 2.5, 3.25, 4.0]);
+        let x = [3.0, 1.0, 4.0, 1.5, 9.0, 2.5, 2.5];
+        let mut sorted = x.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        for (p, q) in PROBABILITIES
+            .iter()
+            .zip(quantiles(&x, None, WeightedRule::Interpolated))
+        {
+            let r = type7(&sorted, *p).unwrap();
+            assert!((q - r).abs() <= 1e-15 * r.abs(), "p {p}: {q} and {r}");
+        }
+    }
+
+    /// Equal weights give every value a stretch of one, the unweighted rule.
+    #[test]
+    fn interpolated_with_equal_weights_is_unweighted() {
+        let x = [3.0, 1.0, 4.0, 1.5, 9.0, 2.5];
+        let plain = quantiles(&x, None, WeightedRule::Interpolated);
+        let equal = quantiles(&x, Some(&[0.25; 6]), WeightedRule::Interpolated);
+        assert_eq!(plain, equal);
+    }
+
+    /// Weights 1, 1, 1, 3 rescale to stretches ending at 2/3, 4/3, 2 and 4, so
+    /// positions 1 and 2 fall on 2 and 4: the median at 1.5 is 3.0, and the
+    /// upper quartile at 2.25 lies wholly in the last value.
+    #[test]
+    fn interpolated_weights_stretch_the_values() {
+        let got = quantiles(
+            &[1.0, 2.0, 3.0, 4.0],
+            Some(&[1.0, 1.0, 1.0, 3.0]),
+            WeightedRule::Interpolated,
+        );
+        assert_eq!(got, vec![1.0, 1.75, 3.0, 4.0, 4.0]);
+    }
+
+    #[test]
+    fn one_row_is_every_quantile() {
+        for rule in [INVERSE, WeightedRule::Interpolated] {
+            assert_eq!(quantiles(&[7.5], Some(&[0.3]), rule), vec![7.5; 5]);
+        }
+    }
+
+    #[test]
+    fn missing_values_and_non_positive_weights_drop_the_row() {
+        let values = [Some(1.0), None, Some(3.0), Some(4.0), Some(5.0), Some(6.0)];
+        let weights = [
+            Some(1.0),
+            Some(1.0),
+            Some(0.0),
+            Some(-1.0),
+            None,
+            Some(f64::NAN),
+        ];
+        for rule in [INVERSE, WeightedRule::Interpolated] {
+            let got = weighted_quantiles(&values, Some(&weights), &[0.5], rule).unwrap();
+            assert_eq!(got, vec![Some(1.0)]);
+        }
+    }
+
+    #[test]
+    fn a_present_nan_sorts_after_every_number() {
+        let got =
+            weighted_quantiles(&some(&[f64::NAN, 1.0, 2.0]), None, &[0.0, 1.0], INVERSE).unwrap();
+        assert_eq!(got[0], Some(1.0));
+        assert!(got[1].unwrap().is_nan());
+    }
+
+    #[test]
+    fn no_usable_row_gives_none_for_each_probability() {
+        for rule in [INVERSE, WeightedRule::Interpolated] {
+            let got = weighted_quantiles(&[None, None], None, &[0.25, 0.5], rule).unwrap();
+            assert_eq!(got, vec![None, None]);
+            let none: Vec<Option<f64>> = weighted_quantiles(&[], None, &[0.5], rule).unwrap();
+            assert_eq!(none, vec![None]);
+        }
+    }
+
+    #[test]
+    fn bad_input_is_refused() {
+        let values = some(&[1.0, 2.0]);
+        assert!(weighted_quantiles(&values, None, &[1.5], INVERSE).is_err());
+        assert!(weighted_quantiles(&values, None, &[f64::NAN], INVERSE).is_err());
+        assert!(weighted_quantiles(&values, Some(&some(&[1.0])), &[0.5], INVERSE).is_err());
+        let infinite = some(&[1.0, f64::INFINITY]);
+        assert!(weighted_quantiles(&values, Some(&infinite), &[0.5], INVERSE).is_err());
     }
 }
