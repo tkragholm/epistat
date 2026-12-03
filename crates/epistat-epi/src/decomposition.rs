@@ -40,6 +40,16 @@
 //! parts over the strata both hold, at either population's rates, and the
 //! strata held by one population are what remains of the gap.
 //!
+//! [`kitagawa_totals`] takes the weight and the weighted outcome sum of each
+//! stratum in place of the weight and the mean, and divides them.
+//! [`kitagawa_cluster_bootstrap`] adds the pairs cluster bootstrap \[3\] of that
+//! decomposition: from per-cluster totals of each stratum, each replicate
+//! draws the clusters with replacement, sums the totals over the drawn
+//! clusters and decomposes them, so the gap and both splits of a replicate
+//! come from one draw. The shares are drawn again in each replicate, since
+//! they are totals too. [`composition_share`] is the composition part over the
+//! gap, withheld where the two parts largely cancel.
+//!
 //! [`kitagawa_parts`] forms the same three quantities as [`kitagawa`] but
 //! reports each one on its own, so a quantity that is undefined does not take
 //! the others with it.
@@ -65,6 +75,11 @@
 //! slices that differ in length or are empty, and otherwise `None` only for the
 //! part with a term that is not finite. [`shares`] returns `None` when the weights do not have a
 //! positive finite total, or one is NaN or negative.
+//!
+//! In [`kitagawa_cluster_bootstrap`] a replicate whose draw gives a
+//! population no weight has no decomposition, and is `None` among the
+//! replicates rather than an error. A negative or non-finite cluster total is
+//! refused.
 //!
 //! # Variances
 //!
@@ -108,8 +123,11 @@
 //! 2. Das Gupta P. Standardization and Decomposition of Rates: A User's Manual.
 //!    Washington: US Bureau of the Census; 1993. Current Population Reports,
 //!    P23-186.
+//! 3. Efron B, Tibshirani RJ. An Introduction to the Bootstrap. New York:
+//!    Chapman & Hall; 1993.
 
-use epistat_core::{Estimate, InputError, Level, Scale, check};
+use epistat_core::{Bootstrap, Estimate, InputError, Level, Scale, check};
+use epistat_inference::bootstrap::{Replicated, cluster_totals};
 use epistat_stats::sum::exact;
 use epistat_stats::wald;
 
@@ -360,6 +378,166 @@ pub fn kitagawa_levels(
         at_own_rates: split(sum_products(&share_gap, &r)?, sum_products(&b, &rate_gap)?),
         shared: both.len(),
         unmatched: held - both.len(),
+    })
+}
+
+/// Totals of two populations over the same strata, from which their weights
+/// and mean rates follow: in stratum `i`, A has the weight `weights[i]` and
+/// the weighted outcome sum `weighted_sums[i]`, and B the same in the two
+/// reference columns. The mean rate of a stratum is its weighted sum over its
+/// weight, and a population with weight 0 in a stratum does not hold it.
+#[derive(Debug, Clone, Copy)]
+pub struct LevelTotals<'a> {
+    /// A's weight in each stratum.
+    pub weights: &'a [f64],
+    /// A's sum of weight times outcome in each stratum.
+    pub weighted_sums: &'a [f64],
+    /// B's weight in each stratum.
+    pub reference_weights: &'a [f64],
+    /// B's sum of weight times outcome in each stratum.
+    pub reference_weighted_sums: &'a [f64],
+}
+
+/// The mean rates of weighted sums: `sum / weight` where the weight is
+/// positive and 0, which is not read, where it is not.
+fn rates_of(weights: &[f64], sums: &[f64]) -> Vec<f64> {
+    weights
+        .iter()
+        .zip(sums)
+        .map(|(&w, &s)| if w > 0.0 { s / w } else { 0.0 })
+        .collect()
+}
+
+/// [`kitagawa_levels`] of the weights and the mean rates of `totals`. A
+/// stratum's rate is its weighted sum divided by its weight, in one division.
+///
+/// `None` as for [`kitagawa_levels`].
+#[must_use]
+pub fn kitagawa_totals(totals: LevelTotals<'_>) -> Option<LevelDecomposition> {
+    if totals.weights.len() != totals.weighted_sums.len()
+        || totals.reference_weights.len() != totals.reference_weighted_sums.len()
+    {
+        return None;
+    }
+    kitagawa_levels(
+        totals.weights,
+        &rates_of(totals.weights, totals.weighted_sums),
+        totals.reference_weights,
+        &rates_of(totals.reference_weights, totals.reference_weighted_sums),
+    )
+}
+
+/// The composition part of a split as a share of the gap, `composition /
+/// gap`, or `None` when the gap is 0 or `|gap| <= cancellation * (|composition|
+/// + |rate|)`.
+///
+/// Where the two parts largely cancel, the gap is a small remainder of two
+/// larger numbers and the share swings with it. `cancellation` is how small
+/// that remainder may be, relative to the movement of the two parts, before
+/// the share is withheld; `0.01` withholds it when the gap is at most 1% of
+/// the movement. The threshold is the caller's choice and is not derived.
+#[must_use]
+pub fn composition_share(gap: f64, split: &LevelSplit, cancellation: f64) -> Option<f64> {
+    let movement = split.composition.abs() + split.rate.abs();
+    if gap.abs() <= cancellation * movement || gap == 0.0 {
+        return None;
+    }
+    Some(split.composition / gap)
+}
+
+/// [`kitagawa_cluster_bootstrap`]: the decomposition at the point and in each
+/// replicate, `None` where it is undefined.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+pub struct LevelBootstrap {
+    /// The decomposition of the point totals.
+    pub point: Option<LevelDecomposition>,
+    /// The decomposition of each replicate's totals, in replicate order.
+    pub replicates: Vec<Option<LevelDecomposition>>,
+}
+
+impl LevelBootstrap {
+    /// One quantity of the decomposition at the point and in each replicate,
+    /// undefined where the decomposition is. For example
+    /// `boot.replicated(|d| d.at_reference_rates.composition)`.
+    #[must_use]
+    pub fn replicated(&self, part: impl Fn(&LevelDecomposition) -> f64) -> Replicated {
+        Replicated::new(
+            self.point.as_ref().map(&part),
+            self.replicates
+                .iter()
+                .map(|replicate| replicate.as_ref().map(&part))
+                .collect(),
+        )
+    }
+}
+
+/// The decomposition of [`kitagawa_totals`] with its pairs cluster bootstrap.
+///
+/// `point` gives the totals of the estimate itself, one value per stratum.
+/// `clusters` gives, for each stratum in the same order, the four totals of
+/// each cluster: every column holds one value per cluster, in the same
+/// cluster order. Each replicate draws `G` of the `G` clusters with
+/// replacement, as `epistat_inference::bootstrap::cluster_totals` does, sums
+/// each column over the drawn clusters, and decomposes those totals as
+/// [`kitagawa_totals`] does the point. Replicate `r` draws from
+/// `replicate_seed(bootstrap.seed, r)`.
+///
+/// The point totals are the caller's: they may be summed more exactly than
+/// the per-cluster ones, or over rows the bootstrap does not see, so the
+/// point need not be the decomposition of the summed cluster totals.
+///
+/// # Errors
+///
+/// [`InputError::Length`] when `clusters` does not hold one entry per
+/// stratum of `point` or its columns differ in length, [`InputError::Empty`]
+/// for no strata, [`InputError::NotFinite`] for a cluster total that is not
+/// finite, and [`InputError::Domain`] for a negative cluster weight.
+pub fn kitagawa_cluster_bootstrap(
+    point: LevelTotals<'_>,
+    clusters: &[LevelTotals<'_>],
+    bootstrap: Bootstrap,
+) -> Result<LevelBootstrap, Error> {
+    let strata = point.weights.len();
+    if strata == 0 {
+        return Err(InputError::Empty { what: "strata" }.into());
+    }
+    check::same_length("strata of the cluster totals", strata, clusters.len())?;
+    let mut columns: Vec<&[f64]> = Vec::with_capacity(4 * strata);
+    for totals in clusters {
+        columns.extend([
+            totals.weights,
+            totals.weighted_sums,
+            totals.reference_weights,
+            totals.reference_weighted_sums,
+        ]);
+        check::weights("cluster weight", totals.weights)?;
+        check::weights("cluster weight", totals.reference_weights)?;
+    }
+    let draws = cluster_totals(&columns, bootstrap).map_err(|error| match error {
+        epistat_inference::Error::Input(input) => Error::Input(input),
+        _ => Error::Input(InputError::Empty {
+            what: "the per-cluster totals",
+        }),
+    })?;
+    let width = columns.len();
+    let replicates = draws
+        .chunks_exact(width)
+        .map(|row| {
+            let column =
+                |offset: usize| -> Vec<f64> { (0..strata).map(|i| row[4 * i + offset]).collect() };
+            let (w, s, rw, rs) = (column(0), column(1), column(2), column(3));
+            kitagawa_totals(LevelTotals {
+                weights: &w,
+                weighted_sums: &s,
+                reference_weights: &rw,
+                reference_weighted_sums: &rs,
+            })
+        })
+        .collect();
+    Ok(LevelBootstrap {
+        point: kitagawa_totals(point),
+        replicates,
     })
 }
 
@@ -809,5 +987,161 @@ mod tests {
         assert_eq!(shares(&[1.0, -1.0]), None);
         assert_eq!(shares(&[1.0, f64::NAN]), None);
         assert_eq!(shares(&[1.0, 3.0]).unwrap(), [0.25, 0.75]);
+    }
+
+    #[test]
+    fn totals_divide_into_the_rates_of_kitagawa_levels() {
+        let (w, sums, rw, rsums) = (
+            [2.0, 0.0, 3.0],
+            [1.0, 0.0, 2.4],
+            [1.0, 4.0, 0.0],
+            [0.5, 1.0, 0.0],
+        );
+        let from_totals = kitagawa_totals(LevelTotals {
+            weights: &w,
+            weighted_sums: &sums,
+            reference_weights: &rw,
+            reference_weighted_sums: &rsums,
+        })
+        .unwrap();
+        let direct = kitagawa_levels(&w, &[0.5, 0.0, 2.4 / 3.0], &rw, &[0.5, 0.25, 0.0]).unwrap();
+        assert_eq!(from_totals, direct);
+        assert_eq!((direct.shared, direct.unmatched), (1, 2));
+    }
+
+    #[test]
+    fn the_share_is_withheld_where_the_parts_cancel() {
+        let split = LevelSplit {
+            composition: 2.0,
+            rate: -1.0,
+            unmatched: 0.0,
+        };
+        assert_eq!(composition_share(1.0, &split, 0.01), Some(2.0));
+        assert_eq!(composition_share(0.0, &split, 0.01), None);
+        assert_eq!(composition_share(0.03, &split, 0.01), None);
+        assert_eq!(composition_share(0.031, &split, 0.01), Some(2.0 / 0.031));
+    }
+
+    /// Four clusters over two strata, every cluster in both populations.
+    fn cluster_columns() -> [[Vec<f64>; 4]; 2] {
+        [
+            [
+                vec![1.0, 2.0, 0.0, 1.0],
+                vec![0.5, 1.0, 0.0, 0.25],
+                vec![2.0, 0.0, 1.0, 1.0],
+                vec![0.4, 0.0, 0.1, 0.3],
+            ],
+            [
+                vec![0.0, 1.0, 3.0, 1.0],
+                vec![0.0, 0.9, 1.2, 0.5],
+                vec![1.0, 1.0, 0.0, 2.0],
+                vec![0.6, 0.2, 0.0, 1.5],
+            ],
+        ]
+    }
+
+    fn views(columns: &[[Vec<f64>; 4]; 2]) -> Vec<LevelTotals<'_>> {
+        columns
+            .iter()
+            .map(|[w, s, rw, rs]| LevelTotals {
+                weights: w,
+                weighted_sums: s,
+                reference_weights: rw,
+                reference_weighted_sums: rs,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_replicate_decomposes_the_totals_of_its_draw() {
+        let columns = cluster_columns();
+        let clusters = views(&columns);
+        let point = LevelTotals {
+            weights: &[4.0, 5.0],
+            weighted_sums: &[1.75, 2.6],
+            reference_weights: &[4.0, 4.0],
+            reference_weighted_sums: &[0.8, 2.3],
+        };
+        let bootstrap = Bootstrap::new(50, epistat_core::Seed(11));
+        let out = kitagawa_cluster_bootstrap(point, &clusters, bootstrap).unwrap();
+        assert_eq!(out.point, kitagawa_totals(point));
+        assert_eq!(out.replicates.len(), 50);
+        let flat: Vec<&[f64]> = columns
+            .iter()
+            .flat_map(|c| c.iter().map(Vec::as_slice))
+            .collect();
+        let totals = cluster_totals(&flat, bootstrap).unwrap();
+        for (r, replicate) in out.replicates.iter().enumerate() {
+            let t = &totals[8 * r..8 * r + 8];
+            let expected = kitagawa_totals(LevelTotals {
+                weights: &[t[0], t[4]],
+                weighted_sums: &[t[1], t[5]],
+                reference_weights: &[t[2], t[6]],
+                reference_weighted_sums: &[t[3], t[7]],
+            });
+            assert_eq!(*replicate, expected);
+        }
+        let gap = out.replicated(|d| d.gap);
+        assert_eq!(gap.point(), out.point.map(|d| d.gap));
+        assert_eq!(gap.draws().len(), 50);
+    }
+
+    #[test]
+    fn a_draw_without_weight_in_a_population_has_no_decomposition() {
+        // Only the first cluster holds the reference population, so a draw
+        // that misses it has none.
+        let w = [1.0, 1.0, 1.0];
+        let s = [0.5, 0.2, 0.1];
+        let rw = [1.0, 0.0, 0.0];
+        let rs = [0.3, 0.0, 0.0];
+        let clusters = [LevelTotals {
+            weights: &w,
+            weighted_sums: &s,
+            reference_weights: &rw,
+            reference_weighted_sums: &rs,
+        }];
+        let point = LevelTotals {
+            weights: &[3.0],
+            weighted_sums: &[0.8],
+            reference_weights: &[1.0],
+            reference_weighted_sums: &[0.3],
+        };
+        let out = kitagawa_cluster_bootstrap(
+            point,
+            &clusters,
+            Bootstrap::new(200, epistat_core::Seed(5)),
+        )
+        .unwrap();
+        let undefined = out.replicates.iter().filter(|d| d.is_none()).count();
+        assert!(undefined > 0 && undefined < 200, "{undefined}");
+    }
+
+    #[test]
+    fn bootstrap_refusals() {
+        let columns = cluster_columns();
+        let clusters = views(&columns);
+        let point = LevelTotals {
+            weights: &[1.0, 1.0],
+            weighted_sums: &[1.0, 1.0],
+            reference_weights: &[1.0, 1.0],
+            reference_weighted_sums: &[1.0, 1.0],
+        };
+        let boot = Bootstrap::new(5, epistat_core::Seed(1));
+        assert!(kitagawa_cluster_bootstrap(point, &clusters[..1], boot).is_err());
+        let empty = LevelTotals {
+            weights: &[],
+            weighted_sums: &[],
+            reference_weights: &[],
+            reference_weighted_sums: &[],
+        };
+        assert!(kitagawa_cluster_bootstrap(empty, &[], boot).is_err());
+        let negative = [-1.0, 1.0, 1.0, 1.0];
+        let mut bad = views(&columns);
+        bad[0].weights = &negative;
+        assert!(kitagawa_cluster_bootstrap(point, &bad, boot).is_err());
+        let nan = [f64::NAN, 1.0, 1.0, 1.0];
+        let mut bad = views(&columns);
+        bad[1].weighted_sums = &nan;
+        assert!(kitagawa_cluster_bootstrap(point, &bad, boot).is_err());
     }
 }
