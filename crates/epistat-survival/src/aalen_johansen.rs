@@ -141,7 +141,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use epistat_core::Bootstrap;
+use epistat_core::{Bootstrap, CaseWeights};
 use epistat_inference::Influence;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use rayon::prelude::*;
@@ -1391,6 +1391,177 @@ fn scatter(by_age: &[f64], replicate: usize, n_replicates: usize, block: &mut [f
     }
 }
 
+/// The risk difference of one cell at each age, from
+/// [`cell_risk_differences`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct CellRiskDifference {
+    /// The exposed arm's cumulative incidence of the cause minus the
+    /// comparator arm's, at each age in the order given: the last step at or
+    /// before the age, 0 before the first. `None` past the cell's horizon, and
+    /// at every age when an arm has no row or no row of the cell has the cause
+    /// as its status.
+    pub estimates: Vec<Option<f64>>,
+    /// The last time both arms are observed. An arm whose last exit is a
+    /// censoring is observed up to that time, and one whose last exit is an
+    /// event without limit. The smaller of the two arms', `None` when an arm
+    /// has no row.
+    pub horizon: Option<f64>,
+    /// The bootstrap differences at each age in the order given, one per
+    /// replicate. Empty when the cell is not estimable in the bootstrap, see
+    /// [`bootstrap`].
+    pub draws: Vec<Vec<f64>>,
+}
+
+/// The Aalen-Johansen risk difference of `cause`, exposed arm minus
+/// comparator, of each cell at each of `ages`, with its [`bootstrap`] draws.
+///
+/// The point estimate of a cell uses its rows, the weights of `data` and the
+/// tie rule of `opts`; the horizon reads the times and statuses as given, all
+/// rows of the cell included. The draws are those of [`bootstrap`] with
+/// `data`, `exposed`, `cells`, `bootstrap` and `opts`, exposed minus
+/// comparator. `ages` may come in any order.
+///
+/// # Errors
+///
+/// As [`bootstrap`] and [`estimate`].
+pub fn cell_risk_differences(
+    data: &SurvData<'_>,
+    exposed: &[bool],
+    cells: &RowWindows,
+    bootstrap: Bootstrap,
+    ages: &[f64],
+    cause: u32,
+    opts: &BootstrapOptions,
+) -> Result<Vec<CellRiskDifference>> {
+    let mut sorted = ages.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let (on, off, estimable) =
+        self::bootstrap(data, exposed, cells, bootstrap, &sorted, cause, opts)?;
+    let at: Vec<usize> = ages
+        .iter()
+        .map(|age| sorted.partition_point(|a| a.total_cmp(age).is_lt()))
+        .collect();
+    let n = bootstrap.replicates;
+    let curve_opts = AalenJohansenOptions {
+        timefix: opts.timefix,
+        ..AalenJohansenOptions::default()
+    };
+    (0..cells.len())
+        .map(|cell| {
+            let rows = cells.get(cell)?;
+            let draws = if estimable[cell] {
+                at.iter()
+                    .map(|&a| {
+                        let start = (cell * sorted.len() + a) * n;
+                        on[start..start + n]
+                            .iter()
+                            .zip(&off[start..start + n])
+                            .map(|(e, c)| e - c)
+                            .collect()
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let horizon = arm_horizon(data, exposed, rows, true)
+                .zip(arm_horizon(data, exposed, rows, false))
+                .map(|(a, b)| a.min(b));
+            let estimates = match horizon {
+                Some(horizon) => cell_estimates(data, exposed, rows, ages, cause, &curve_opts)?
+                    .into_iter()
+                    .zip(ages)
+                    .map(|(value, &age)| value.filter(|_| age <= horizon))
+                    .collect(),
+                None => vec![None; ages.len()],
+            };
+            Ok(CellRiskDifference {
+                estimates,
+                horizon,
+                draws,
+            })
+        })
+        .collect()
+}
+
+/// The horizon of one arm of a cell: `None` without rows, its last exit when
+/// a censoring falls then, and unbounded otherwise.
+fn arm_horizon(data: &SurvData<'_>, exposed: &[bool], rows: &[u32], arm: bool) -> Option<f64> {
+    let (stop, status) = (data.followup().stop(), data.followup().status());
+    let mut last: Option<f64> = None;
+    let mut last_censored: Option<f64> = None;
+    for &row in rows {
+        let r = row as usize;
+        if exposed[r] != arm {
+            continue;
+        }
+        last = Some(last.map_or(stop[r], |t| t.max(stop[r])));
+        if status[r] == 0 {
+            last_censored = Some(last_censored.map_or(stop[r], |t| t.max(stop[r])));
+        }
+    }
+    let last = last?;
+    Some(match last_censored {
+        Some(censored) if censored >= last => last,
+        _ => f64::INFINITY,
+    })
+}
+
+/// The risk differences of one cell at `ages`, before the horizon is applied.
+fn cell_estimates(
+    data: &SurvData<'_>,
+    exposed: &[bool],
+    rows: &[u32],
+    ages: &[f64],
+    cause: u32,
+    opts: &AalenJohansenOptions,
+) -> Result<Vec<Option<f64>>> {
+    let code = i32::try_from(cause)
+        .map_err(|_| Error::out_of_range("the cause must fit an i32 status"))?;
+    let status = data.followup().status();
+    if !rows.iter().any(|&r| status[r as usize] == code) {
+        return Ok(vec![None; ages.len()]);
+    }
+    let pick = |column: &[f64]| -> Vec<f64> { rows.iter().map(|&r| column[r as usize]).collect() };
+    let stop = pick(data.followup().stop());
+    let cell_status: Vec<i32> = rows.iter().map(|&r| status[r as usize]).collect();
+    let group: Vec<u32> = rows
+        .iter()
+        .map(|&r| u32::from(exposed[r as usize]))
+        .collect();
+    let weight = data.weight().map(pick);
+    let mut builder = SurvData::builder(&stop, &cell_status).n_codes(data.followup().n_codes());
+    if let Some(weight) = &weight {
+        builder = builder.case_weights(CaseWeights::new(weight)?);
+    }
+    let curves = estimate(&builder.build()?, Some(&group), opts)?;
+    let column = curves
+        .causes
+        .binary_search(&cause)
+        .map_err(|_| Error::out_of_range("the cause is outside the status codes"))?;
+    let cif = &curves.cif[column];
+    Ok(ages
+        .iter()
+        .map(|&age| Some(incidence_at(&curves, cif, 1, age)? - incidence_at(&curves, cif, 0, age)?))
+        .collect())
+}
+
+/// The incidence `cif` of group `group` at `age`: the last step at or before
+/// it, 0 before the first, `None` for a group without rows in the curves.
+fn incidence_at(curves: &Curves, cif: &[f64], group: u32, age: f64) -> Option<f64> {
+    let mut seen = false;
+    let mut last: Option<(f64, f64)> = None;
+    for ((&g, &time), &value) in curves.group.iter().zip(&curves.time).zip(cif) {
+        if g != group {
+            continue;
+        }
+        seen = true;
+        if time <= age && last.is_none_or(|(at, _)| time >= at) {
+            last = Some((time, value));
+        }
+    }
+    seen.then(|| last.map_or(0.0, |(_, value)| value))
+}
+
 #[cfg(test)]
 mod curve_tests {
     use super::{AalenJohansenOptions, Curves, by_strata};
@@ -2254,5 +2425,114 @@ mod variance_tests {
                 Err(Error::Input(_))
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod risk_difference_tests {
+    use super::{
+        AalenJohansenOptions, BootstrapOptions, Draw, RowWindows, bootstrap, cell_risk_differences,
+        estimate,
+    };
+    use crate::surv::SurvData;
+    use epistat_core::{Bootstrap, CaseWeights, Seed};
+
+    /// Twelve rows in four families, two causes and censoring.
+    const TIME: [f64; 12] = [2.0, 5.0, 3.0, 7.0, 1.0, 6.0, 4.0, 8.0, 2.5, 6.5, 3.5, 9.0];
+    const STATUS: [i32; 12] = [1, 0, 2, 1, 0, 1, 1, 0, 2, 1, 0, 1];
+    const FAMILY: [u32; 12] = [0, 0, 1, 1, 2, 2, 3, 3, 0, 1, 2, 3];
+    const EXPOSED: [bool; 12] = [
+        true, false, true, false, true, false, true, false, false, true, false, true,
+    ];
+    const WEIGHT: [f64; 12] = [1.0, 2.0, 1.0, 1.0, 0.5, 1.0, 1.0, 1.0, 1.5, 1.0, 1.0, 0.0];
+
+    fn data() -> SurvData<'static> {
+        SurvData::builder(&TIME, &STATUS)
+            .n_codes(2)
+            .case_weights(CaseWeights::new(&WEIGHT).unwrap())
+            .cluster(&FAMILY)
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_cells_read_their_own_curves_and_the_shared_draws() {
+        let cells = RowWindows::new(
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7],
+            vec![0, 12, 20],
+            12,
+            "cells",
+        )
+        .unwrap();
+        let ages = [6.0, 2.0, 4.5];
+        let opts = BootstrapOptions::new(Draw::Shared);
+        let boot = Bootstrap::new(25, Seed(11));
+        let got = cell_risk_differences(&data(), &EXPOSED, &cells, boot, &ages, 1, &opts).unwrap();
+
+        let mut sorted = ages.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        let (on, off, estimable) =
+            bootstrap(&data(), &EXPOSED, &cells, boot, &sorted, 1, &opts).unwrap();
+        for (cell, result) in got.iter().enumerate() {
+            assert!(estimable[cell]);
+            for (a, &age) in ages.iter().enumerate() {
+                let at = sorted
+                    .iter()
+                    .position(|s| s.to_bits() == age.to_bits())
+                    .unwrap();
+                let start = (cell * sorted.len() + at) * 25;
+                let expected: Vec<f64> = (start..start + 25).map(|i| on[i] - off[i]).collect();
+                assert_eq!(result.draws[a], expected);
+            }
+        }
+
+        // Cell 1: rows 0..8, by hand from its own curves.
+        let rows = 0..8;
+        let group: Vec<u32> = rows.clone().map(|r| u32::from(EXPOSED[r])).collect();
+        let own = SurvData::builder(&TIME[..8], &STATUS[..8])
+            .n_codes(2)
+            .case_weights(CaseWeights::new(&WEIGHT[..8]).unwrap())
+            .build()
+            .unwrap();
+        let curves = estimate(&own, Some(&group), &AalenJohansenOptions::default()).unwrap();
+        let read = |g: u32, age: f64| {
+            curves
+                .group
+                .iter()
+                .zip(&curves.time)
+                .zip(&curves.cif[0])
+                .rfind(|((gg, t), _)| **gg == g && **t <= age)
+                .map_or(0.0, |(_, &v)| v)
+        };
+        // The comparator arm of cell 1 ends with a censoring at 8, the
+        // exposed arm with an event at 4, so the horizon is 8.
+        assert_eq!(got[1].horizon, Some(8.0));
+        for (a, &age) in ages.iter().enumerate() {
+            assert_eq!(got[1].estimates[a], Some(read(1, age) - read(0, age)));
+        }
+    }
+
+    #[test]
+    fn past_the_horizon_and_without_the_cause_there_is_no_estimate() {
+        // Rows 4 and 5: exposed censored at 1, comparator event of cause 1 at 6.
+        let cells = RowWindows::new(vec![4, 5, 2, 3], vec![0, 2, 4], 12, "cells").unwrap();
+        let opts = BootstrapOptions::new(Draw::Shared);
+        let got = cell_risk_differences(
+            &data(),
+            &EXPOSED,
+            &cells,
+            Bootstrap::new(5, Seed(1)),
+            &[0.5, 3.0],
+            2,
+            &opts,
+        )
+        .unwrap();
+        assert_eq!(got[0].horizon, Some(1.0));
+        assert_eq!(got[0].estimates, vec![None, None]);
+        // Rows 2 and 3 carry cause 2 at 3 and cause 1 at 7: the horizon is
+        // unbounded and the incidence of cause 2 is read at both ages.
+        assert_eq!(got[1].horizon, Some(f64::INFINITY));
+        assert_eq!(got[1].estimates[0], Some(0.0));
+        assert!(got[1].estimates[1].is_some_and(|v| v > 0.0));
     }
 }

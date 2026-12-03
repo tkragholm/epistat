@@ -34,7 +34,9 @@
 //! index with the multiply-and-shift mapping of `Stream::below`, so the
 //! draws carry its negligible bias. The output holds `replicates * columns`
 //! totals, replicate by replicate. All columns use the same counts within a
-//! replicate.
+//! replicate. [`cluster_mean_difference`] is one such statistic: the mean of a
+//! value in one group of rows minus its mean in another, from four totals per
+//! replicate, undefined in a replicate that draws no row of a group.
 //!
 //! [`ClusterSums`] is the fractional random weight bootstrap of per-cluster
 //! sums: each replicate gives every cluster a Dirichlet weight with mean one
@@ -171,6 +173,79 @@ pub fn cluster_totals(columns: &[&[f64]], bootstrap: Bootstrap) -> Result<Vec<f6
     Ok(totals)
 }
 
+/// The difference of two group means, with its pairs cluster bootstrap, from
+/// [`cluster_mean_difference`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeanDifference {
+    /// Rows in the first and in the second group.
+    pub n: [usize; 2],
+    /// The mean of each group, `None` for a group without rows.
+    pub means: [Option<f64>; 2],
+    /// The first mean minus the second, at the point and in each replicate,
+    /// undefined where a group has no row.
+    pub difference: Replicated,
+}
+
+/// The mean of `value` over the rows with `group` `Some(true)` minus its mean
+/// over the rows with `Some(false)`, at the point and in each replicate of
+/// the pairs cluster bootstrap of [`cluster_totals`]. Rows with `None` belong
+/// to neither group but their clusters are drawn: the clusters are every
+/// label of `cluster`, numbered in the order of the labels.
+///
+/// Each mean is the sum of the per-cluster sums, taken in cluster order,
+/// over the number of rows.
+///
+/// # Errors
+///
+/// [`InputError::Length`] when the columns differ in length, and
+/// [`InputError::NotFinite`] for a value of a row in a group that is not
+/// finite.
+pub fn cluster_mean_difference(
+    cluster: &[u32],
+    value: &[f64],
+    group: &[Option<bool>],
+    bootstrap: Bootstrap,
+) -> Result<MeanDifference, Error> {
+    check_length("value", cluster.len(), value.len())?;
+    check_length("group", cluster.len(), group.len())?;
+    let mut labels = cluster.to_vec();
+    labels.sort_unstable();
+    labels.dedup();
+    // Value sum and row count of the first group, then of the second.
+    let mut cells = vec![vec![0.0_f64; labels.len()]; 4];
+    let mut n = [0_usize; 2];
+    for ((label, &v), &g) in cluster.iter().zip(value).zip(group) {
+        let Some(first) = g else { continue };
+        check::finite("value", &[v])?;
+        let local = labels.binary_search(label).unwrap_or_default();
+        let at = if first { 0 } else { 2 };
+        cells[at][local] += v;
+        cells[at + 1][local] += 1.0;
+        n[usize::from(!first)] += 1;
+    }
+    #[expect(clippy::cast_precision_loss, reason = "row counts are far below 2^53")]
+    let mean =
+        |at: usize, rows: usize| (rows > 0).then(|| cells[at].iter().sum::<f64>() / rows as f64);
+    let means = [mean(0, n[0]), mean(2, n[1])];
+    let draws = if labels.is_empty() {
+        Vec::new()
+    } else {
+        let views: Vec<&[f64]> = cells.iter().map(Vec::as_slice).collect();
+        cluster_totals(&views, bootstrap)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|t| (t[1] != 0.0 && t[3] != 0.0).then(|| t[0] / t[1] - t[2] / t[3]))
+            .collect()
+    };
+    let point = means[0].zip(means[1]).map(|(a, b)| a - b);
+    Ok(MeanDifference {
+        n,
+        means,
+        difference: Replicated::new(point, draws),
+    })
+}
+
 /// How often each of `n` units is drawn, with replacement, in replicate
 /// `replicate` of `bootstrap`: `n` counts summing to `n`, from
 /// `resample_counts(n, replicate_seed(seed, replicate))`.
@@ -263,5 +338,60 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_mean_difference_reads_four_totals_per_replicate() {
+        let cluster = [3, 3, 8, 8, 1, 1, 5];
+        let value = [1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 9.0];
+        let group = [
+            Some(true),
+            Some(false),
+            Some(true),
+            Some(false),
+            Some(true),
+            Some(false),
+            None,
+        ];
+        let got =
+            cluster_mean_difference(&cluster, &value, &group, Bootstrap::new(40, Seed(3))).unwrap();
+        assert_eq!(got.n, [3, 3]);
+        assert_eq!(got.means, [Some(2.0 / 3.0), Some(2.0 / 3.0)]);
+        assert_eq!(got.difference.point(), Some(0.0));
+        // Clusters 1, 3, 5 and 8 in label order: the first group's sums and
+        // counts, then the second's. Cluster 5 holds only the ungrouped row
+        // but is drawn.
+        let cells: [&[f64]; 4] = [
+            &[0.0, 1.0, 0.0, 1.0],
+            &[1.0, 1.0, 0.0, 1.0],
+            &[1.0, 0.0, 0.0, 1.0],
+            &[1.0, 1.0, 0.0, 1.0],
+        ];
+        let totals = cluster_totals(&cells, Bootstrap::new(40, Seed(3))).unwrap();
+        let expected: Vec<Option<f64>> = totals
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|t| (t[1] != 0.0 && t[3] != 0.0).then(|| t[0] / t[1] - t[2] / t[3]))
+            .collect();
+        assert_eq!(got.difference.draws(), expected.as_slice());
+    }
+
+    #[test]
+    fn an_empty_group_has_no_mean_and_no_difference() {
+        let got = cluster_mean_difference(
+            &[0, 1],
+            &[1.0, 2.0],
+            &[Some(true), None],
+            Bootstrap::new(5, Seed(1)),
+        )
+        .unwrap();
+        assert_eq!(got.means, [Some(1.0), None]);
+        assert_eq!(got.difference.point(), None);
+        assert!(got.difference.draws().iter().all(Option::is_none));
+        assert!(
+            cluster_mean_difference(&[0], &[f64::NAN], &[Some(true)], Bootstrap::new(5, Seed(1)))
+                .is_err()
+        );
     }
 }

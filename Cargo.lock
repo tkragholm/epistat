@@ -642,6 +642,7 @@ name = "epistat-epi"
 version = "0.1.0"
 dependencies = [
  "epistat-core",
+ "epistat-inference",
  "epistat-rng",
  "epistat-stats",
  "epistat-testkit",

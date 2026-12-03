@@ -44,6 +44,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 
 ### Added
 
+- `aalen_johansen::cell_risk_differences`, the Aalen-Johansen risk difference of each cell at each age with its horizon and the shared-draw bootstrap differences of `aalen_johansen::bootstrap`.
 - The feature `parallel`, on by default, which passes `parallel` on to the epistat crates this one builds on. Without it faer runs on one thread.
 - `frailty`: shared gamma frailty Cox models as `coxph(frailty(cluster, distribution = "gamma"))`, with the variance of theta from the profile score under Breslow ties, a confidence interval for theta, and `Theta::{Fixed, Profile}`.
 - `flexpar`: flexible parametric survival models of Royston and Parmar on the log cumulative hazard, odds or normal scale, with an expected hazard and predictions. `FlexParFit::after_bfgs` says when Newton's method stopped without converging and the estimate came from a BFGS restart, and `null_log_likelihood` is `None` when the model without covariates does not converge.

@@ -32,12 +32,27 @@
 //! clusters. For counts below `2^26` the sums and products are exact, and
 //! every result is the correctly rounded quotient of exact integers.
 //!
+//! # Bootstrap
+//!
+//! [`cluster_bootstrap`] resamples clusters with replacement, as
+//! `epistat_inference::bootstrap::cluster_totals` does, and gives the table
+//! of each classification in every replicate. All classifications share the
+//! draws, so measures of different classifications are dependent as their
+//! point estimates are. A replicate's table is the per-cluster cells weighted
+//! by how often each cluster is drawn, so no rows are copied.
+//!
 //! # References
 //!
 //! 1. Cohen J. A coefficient of agreement for nominal scales. Educational and
 //!    Psychological Measurement 1960;20:37-46.
 //! 2. Feinstein AR, Cicchetti DV. High agreement but low kappa: I. The
 //!    problems of two paradoxes. J Clin Epidemiol 1990;43:543-549.
+
+use epistat_core::{Bootstrap, InputError};
+use epistat_inference::bootstrap::cluster_totals;
+
+use crate::Error;
+use crate::error::columns;
 
 /// A 2 x 2 table of a classification against a reference.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -131,9 +146,92 @@ impl Classification {
     }
 }
 
+/// A table at the point estimate and in each replicate of a bootstrap.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplicatedTable {
+    /// The table of all rows.
+    pub point: Classification,
+    /// The table of each replicate, in replicate order.
+    pub replicates: Vec<Classification>,
+}
+
+impl ReplicatedTable {
+    /// `measure` of each replicate in which it is defined, in replicate order,
+    /// such as `table.draws(Classification::sensitivity)`.
+    pub fn draws(&self, measure: impl Fn(&Classification) -> Option<f64>) -> Vec<f64> {
+        self.replicates.iter().filter_map(measure).collect()
+    }
+}
+
+/// The table of each of `classifications` against `reference`, at the point
+/// and in each replicate of a pairs cluster bootstrap that they share.
+///
+/// `cluster[i]` labels the cluster of row `i`. The clusters are numbered in
+/// the order of their labels, and replicate `r` draws as many clusters as
+/// there are, with replacement, from `replicate_seed(bootstrap.seed, r)`.
+/// See the [module](self).
+///
+/// # Errors
+///
+/// [`Error::Input`] when a column has another length than `reference`.
+pub fn cluster_bootstrap(
+    cluster: &[u32],
+    reference: &[bool],
+    classifications: &[&[bool]],
+    bootstrap: Bootstrap,
+) -> Result<Vec<ReplicatedTable>, Error> {
+    let mut lengths = vec![("reference", reference.len()), ("cluster", cluster.len())];
+    lengths.extend(classifications.iter().map(|c| ("classification", c.len())));
+    columns(&lengths)?;
+    let mut labels = cluster.to_vec();
+    labels.sort_unstable();
+    labels.dedup();
+    let code = |label: &u32| labels.binary_search(label).unwrap_or_default();
+    // Per-cluster cells: tp, fn, fp and tn of each classification in turn.
+    let mut cells = vec![vec![0.0_f64; labels.len()]; 4 * classifications.len()];
+    for (row, (label, &truth)) in cluster.iter().zip(reference).enumerate() {
+        let local = code(label);
+        for (k, classification) in classifications.iter().enumerate() {
+            let cell = match (truth, classification[row]) {
+                (true, true) => 0,
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
+            };
+            cells[4 * k + cell][local] += 1.0;
+        }
+    }
+    let totals = if cells.is_empty() || labels.is_empty() {
+        Vec::new()
+    } else {
+        let views: Vec<&[f64]> = cells.iter().map(Vec::as_slice).collect();
+        cluster_totals(&views, bootstrap).map_err(|error| match error {
+            epistat_inference::Error::Input(input) => Error::Input(input),
+            _ => Error::Input(InputError::Empty {
+                what: "the per-cluster cells",
+            }),
+        })?
+    };
+    let width = 4 * classifications.len();
+    Ok((0..classifications.len())
+        .map(|k| {
+            let sum = |cell: usize| cells[4 * k + cell].iter().sum::<f64>();
+            ReplicatedTable {
+                point: Classification::new(sum(0), sum(1), sum(2), sum(3)),
+                replicates: totals
+                    .chunks_exact(width)
+                    .map(|t| {
+                        Classification::new(t[4 * k], t[4 * k + 1], t[4 * k + 2], t[4 * k + 3])
+                    })
+                    .collect(),
+            }
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Classification;
+    use super::{Bootstrap, Classification, cluster_bootstrap};
 
     /// Cohen's example of two raters, written as a classification and a
     /// reference: 45 and 15 agreements, 25 and 15 disagreements, so p_o =
@@ -166,5 +264,56 @@ mod tests {
         assert_eq!(empty.specificity(), None);
         assert_eq!(empty.positive_predictive_value(), None);
         assert_eq!(empty.negative_predictive_value(), None);
+    }
+
+    fn bootstrap(replicates: usize) -> Bootstrap {
+        Bootstrap::new(replicates, epistat_core::Seed(7))
+    }
+
+    #[test]
+    fn the_point_table_counts_the_rows() {
+        let reference = [true, true, false, false, true];
+        let found = [true, false, true, false, true];
+        let [tables] = cluster_bootstrap(&[0, 0, 1, 2, 2], &reference, &[&found], bootstrap(5))
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert_eq!(tables.point, Classification::new(2.0, 1.0, 1.0, 1.0));
+        assert_eq!(tables.replicates.len(), 5);
+    }
+
+    #[test]
+    fn with_one_row_per_cluster_every_replicate_has_all_rows() {
+        let n = 40;
+        let reference: Vec<bool> = (0..n).map(|i| i % 3 == 0).collect();
+        let found: Vec<bool> = (0..n).map(|i| i % 4 == 0).collect();
+        let cluster: Vec<u32> = (0..n).map(|i| 1000 - i).collect();
+        let tables = cluster_bootstrap(&cluster, &reference, &[&found], bootstrap(30)).unwrap();
+        for t in &tables[0].replicates {
+            let total = t.true_positives + t.false_negatives + t.false_positives + t.true_negatives;
+            assert!((total - f64::from(n)).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn classifications_share_the_draws_and_labels_only_order_clusters() {
+        let reference = [true, false, true, true, false, true, false, false];
+        let found = [true, false, false, true, true, true, false, false];
+        let other = [false, false, true, true, false, false, true, false];
+        let cluster = [5, 5, 9, 2, 2, 9, 7, 7];
+        let both =
+            cluster_bootstrap(&cluster, &reference, &[&found, &other], bootstrap(50)).unwrap();
+        let alone = cluster_bootstrap(&cluster, &reference, &[&found], bootstrap(50)).unwrap();
+        assert_eq!(both[0], alone[0]);
+        let shifted: Vec<u32> = cluster.iter().map(|c| c * 10 + 3).collect();
+        let relabelled = cluster_bootstrap(&shifted, &reference, &[&found], bootstrap(50)).unwrap();
+        assert_eq!(relabelled[0], alone[0]);
+        let defined = both[0].draws(Classification::sensitivity);
+        assert!(defined.len() <= 50 && !defined.is_empty());
+    }
+
+    #[test]
+    fn columns_of_another_length_are_refused() {
+        assert!(cluster_bootstrap(&[0, 1], &[true, false], &[&[true]], bootstrap(3)).is_err());
     }
 }

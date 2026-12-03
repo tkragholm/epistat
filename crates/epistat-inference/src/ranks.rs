@@ -39,6 +39,9 @@
 //! the estimates (0 for one estimate). Where `s_i^2 + tau^2` is 0 the estimate
 //! is kept.
 //!
+//! [`ranking`] gives both with each estimate's percentile interval, R's type 7
+//! quantiles of its replicates, in one row per estimate.
+//!
 //! # Summation
 //!
 //! Means and variances are those of `epistat_stats::moments`, summed over its
@@ -54,6 +57,7 @@ use epistat_core::{InputError, Level};
 use epistat_stats::moments::{Divisor, mean, variance};
 
 use crate::Error;
+use crate::interval::{Percentile, percentile};
 
 /// The rank of one estimate and its confidence set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,6 +242,52 @@ pub fn empirical_bayes(estimates: &[f64], standard_errors: &[f64]) -> Option<Vec
     )
 }
 
+/// One estimate of [`ranking`] with its set, interval and shrunk value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ranked {
+    /// The rank and its joint confidence set.
+    pub set: RankSet,
+    /// The percentile interval of the estimate's replicates, R's type 7
+    /// quantiles.
+    pub interval: (f64, f64),
+    /// The empirical Bayes estimate, `None` when any estimate's replicate
+    /// standard deviation is undefined.
+    pub shrunk: Option<f64>,
+}
+
+/// [`rank_sets`] with each estimate's percentile interval at `level` and its
+/// empirical Bayes estimate, the replicates' standard deviations serving as
+/// the standard errors. Returns the critical value and one row per estimate,
+/// in the order given.
+///
+/// # Errors
+///
+/// As [`rank_sets`].
+pub fn ranking(
+    estimates: &[f64],
+    draws: &[&[f64]],
+    level: Level,
+) -> Result<(f64, Vec<Ranked>), Error> {
+    let sets = rank_sets(estimates, draws, level)?;
+    let deviations: Option<Vec<f64>> = sets.standard_errors.iter().copied().collect();
+    let shrunk = deviations.and_then(|sd| empirical_bayes(estimates, &sd));
+    let rows = draws
+        .iter()
+        .zip(&sets.sets)
+        .enumerate()
+        .map(|(i, (series, &set))| {
+            let bounds = percentile(&mut series.to_vec(), level, Percentile::Type7)?;
+            let interval = bounds.lower.zip(bounds.upper).ok_or(Error::NotFinite)?;
+            Ok(Ranked {
+                set,
+                interval,
+                shrunk: shrunk.as_ref().map(|values| values[i]),
+            })
+        })
+        .collect::<Result<_, Error>>()?;
+    Ok((sets.critical, rows))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,5 +382,26 @@ mod tests {
         assert_eq!(flat, vec![1.5, 1.5]);
         assert_eq!(empirical_bayes(&[1.0], &[f64::NAN]), None);
         assert_eq!(empirical_bayes(&[1.0], &[0.0]).unwrap(), vec![1.0]);
+    }
+
+    #[test]
+    fn the_ranking_joins_sets_intervals_and_shrinkage() {
+        let a: Vec<f64> = (0..50).map(|r| 1.0 + f64::from(r % 7) / 10.0).collect();
+        let b: Vec<f64> = (0..50).map(|r| 3.0 + f64::from(r % 5) / 10.0).collect();
+        let c: Vec<f64> = (0..50).map(|r| 1.1 + f64::from(r % 3) / 10.0).collect();
+        let estimates = [1.3, 3.2, 1.2];
+        let draws: [&[f64]; 3] = [&a, &b, &c];
+        let (critical, rows) = ranking(&estimates, &draws, Level::P95).unwrap();
+        let sets = rank_sets(&estimates, &draws, Level::P95).unwrap();
+        assert_eq!(critical.to_bits(), sets.critical.to_bits());
+        let sd: Vec<f64> = sets.standard_errors.iter().map(|s| s.unwrap()).collect();
+        let shrunk = empirical_bayes(&estimates, &sd).unwrap();
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.set, sets.sets[i]);
+            assert_eq!(row.shrunk, Some(shrunk[i]));
+            let bounds = percentile(&mut draws[i].to_vec(), Level::P95, Percentile::Type7).unwrap();
+            assert_eq!(Some(row.interval), bounds.lower.zip(bounds.upper));
+        }
+        assert_eq!(rows[1].set.rank, 3);
     }
 }
