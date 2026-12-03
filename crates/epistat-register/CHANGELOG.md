@@ -19,6 +19,7 @@
 - `strip_register_prefix`, a diagnosis code with the register's `D` prefix, dots and whitespace removed and every other character kept. `normalize_diagnosis_code` also drops other punctuation and anything before the first letter.
 - `participation`, behind the feature `denmark`: five states of participation in education and work, NEET among them, read from enrolment and `SOCIO13` with two named choices, and from the weekly benefit codes of DREAM by SEPLINE Table 6, with DREAM's week columns.
 - `perinatal`: bands of gestational age, birth weight, parity, maternal age and the five-minute Apgar score as data with a rule to test against, whether a birth is multiple, and, behind `denmark`, the recording era of the Danish Medical Birth Register.
+- `phenotype::severe_chronic_disease`: the Danish paediatric code list of severe chronic disease (Kristensen 2012, Jensen 2019 and 2022) in twelve categories, with its six documented boundary differences from the published table, and `first_diagnoses`, which gives each person with a qualifying code the earliest qualifying date, its ICD-10 chapter and the categories met.
 - `person_time::dominant_year` and `overlap_weighted_mean`, the two rules for giving an interval such as a year of life the value of the calendar years it overlaps.
 - `residence::EndReason::ALL`, the reasons in the order ties are resolved, and `EndReason::label`.
 

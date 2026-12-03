@@ -160,6 +160,7 @@ pub mod participation;
 pub mod pedigree;
 pub mod perinatal;
 pub mod person_time;
+pub mod phenotype;
 pub mod pre2dup;
 pub mod relations;
 pub mod residence;
