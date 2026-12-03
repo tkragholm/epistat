@@ -10,7 +10,7 @@ The distribution functions move into a `dist` module, the epidemiological method
 - `likelihood::InformationCriteria` and `cluster::KMeans` are `#[non_exhaustive]`. Read their fields and do not build them with a struct literal.
 - `cluster::KMeansAlgorithm` and `dist::poisson::Method`, which the deprecated `poisson::Method` names, are `#[non_exhaustive]`, so a `match` on them needs a wildcard arm.
 - The modules `balance`, `decomposition`, `evalue`, `rosenbaum`, `signed_rank` and `standardisation` are removed. Each is in `epistat-epi` under the same module name with the same items: change `epistat_stats::balance` to `epistat_epi::balance`, and so on. The epi versions of `standardisation::stratum_counts` and `standardisation_weights` have no `places` argument and sum the weights correctly rounded, where 0.2.5 rounded each weight to `places` decimals before a fixed-point sum; integer weights give the same counts.
-- The minimum supported Rust version is 1.89, up from 1.85.
+- The minimum supported Rust version is 1.100, up from 1.85.
 - The crate depends on `epistat-core`.
 
 ### Added

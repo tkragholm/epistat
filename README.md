@@ -71,7 +71,7 @@ platforms the last bits can differ, because the system's mathematical library
 
 ## Minimum Rust version and licence
 
-The minimum supported Rust version is 1.89. Licensed under either of MIT or
+The minimum supported Rust version is 1.100. Licensed under either of MIT or
 Apache-2.0, at your option.
 
 ## Reference implementations

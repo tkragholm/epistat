@@ -19,7 +19,7 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 - The fields of `Panel` are read through `count()`, `length()` and `alphabet()`.
 - `Attempt` and `Agreement` are `#[non_exhaustive]`.
 - `best_attempt`, `rank_labels` and `weighted_average` are no longer public.
-- The minimum supported Rust version is 1.89.
+- The minimum supported Rust version is 1.100.
 - Every seed is an `epistat_core::Seed`, so it cannot be passed where a count is meant: `Restarts::from_seed(Seed(seed), count)`, `Restarts::from_seeds(Vec<Seed>)`, `Restarts::seeds() -> &[Seed]`, and the `seed` arguments of `null_sequences`, `fit_typology` and `refit_agreements`. Wrap an integer as `Seed(20_381)`; the draws are unchanged.
 - `Distance` carries its costs: `Distance::DynamicHamming { costs }` and `Distance::OptimalMatching { costs }`, each `Costs::Derived` (from the weights of each fit, as before) or `Costs::Given`. `Distance::dynamic_hamming()`, `Distance::optimal_matching()` and `Distance::named` give the derived forms. `Distance` is `#[non_exhaustive]` and no longer `Copy` or `Eq`, `FitSettings` is no longer `Copy`, and `fit_typology`, `null_silhouettes` and `refit_agreements` take it by reference.
 - `fit_typology`, `null_silhouettes` and `refit_agreements` refuse a set that carries a cost table (`Error::CostsOnSet`, `sequences.costs_on_set`). They read costs from the distance only, and before they dropped the set's table without a word.

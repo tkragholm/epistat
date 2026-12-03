@@ -181,7 +181,7 @@ fn carry(values: &[f64], steps: &[usize], len: usize) -> Vec<f64> {
 pub(super) fn fit(rows: &GroupRows, s: &Settings, origin: f64) -> GroupCurve {
     let n = rows.stop.len();
     let by_stop = by_key(&rows.stop);
-    let by_start = rows.start.as_deref().map(by_key).unwrap_or_default();
+    let by_start = rows.start.as_deref().map_or_default(by_key);
     let last = last_of_chain(rows, &by_stop);
     let counts = count(rows, &by_start, &by_stop, &last);
     let m = counts.time.len();

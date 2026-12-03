@@ -76,7 +76,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 - The trial outcome models use `SandwichType::ClusterCount` from `epistat-glm`. Recalibration is fitted through `pseudo::regression::fit`, with `epistat_glm::Link` and `SandwichType` in place of the module's own `Link` and `Covariance`.
 - `ProbTrans::probability_of` and `se_of` return `None` for an index out of range. Entry points that panicked on caller input (landmark grids, horizons, times and exposures that are not finite, short columns) return an error.
 - Types that shared a name across modules carry the method as a prefix, for example `CoxPrediction`, `SurvregPrediction`, `MarkovOptions`, `MultistateOptions`, `SurvdiffOptions`, `OccupationEstimate`, `FineGrayRows`, `ExposureLevel`, `RoystonAdjustment`, `PseudoRegression` and `PseudoRegressionOptions`. The 0.3.0 names remain as deprecated aliases.
-- The minimum supported Rust version is 1.89.
+- The minimum supported Rust version is 1.100.
 - `weighting::km::estimate` computes IPTW-only weights and general weights through separate cores. Where both apply they agree to rounding, at most 4e-16 relative in nine covariance entries of the test case.
 
 ### Deprecated

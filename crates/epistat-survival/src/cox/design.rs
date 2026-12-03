@@ -1753,8 +1753,7 @@ fn gather_stratum(
         is_event,
         cluster: input
             .cluster
-            .map(|cluster| gathered(size, |k| cluster[row(k)]))
-            .unwrap_or_default(),
+            .map_or_default(|cluster| gathered(size, |k| cluster[row(k)])),
         by_start,
         start_sorted,
         event_times,

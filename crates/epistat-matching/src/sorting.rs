@@ -39,7 +39,7 @@ const RADIX: usize = 1 << DIGIT_BITS;
 
 /// The number of bits needed to write `value`.
 const fn width(value: u64) -> u32 {
-    u64::BITS - value.leading_zeros()
+    value.bit_width()
 }
 
 /// The start of each digit's block of output, from the digit counts.

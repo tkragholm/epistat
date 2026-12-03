@@ -309,7 +309,7 @@ impl UnitTable {
                 let mut line = vec![
                     label_field(labels, self.row[i])?,
                     self.role[i].as_str().to_string(),
-                    self.set[i].map(|set| set.to_string()).unwrap_or_default(),
+                    self.set[i].map_or_default(|set| set.to_string()),
                     self.weight[i].to_string(),
                     self.weight_normalized[i].to_string(),
                 ];
@@ -354,7 +354,7 @@ impl LongTable {
                     line.push(iso(days[i]));
                 }
                 if let Some(days) = &self.later_index_day {
-                    line.push(days[i].map(iso).unwrap_or_default());
+                    line.push(days[i].map_or_default(iso));
                 }
                 Ok(line)
             }),

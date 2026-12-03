@@ -181,8 +181,7 @@ fn run(reference: &Reference, c: &Case) -> Output {
         .cens
         .as_ref()
         .and_then(|s| s.xcols.as_ref())
-        .map(|cols| cols.iter().map(|name| column(c, name)).collect())
-        .unwrap_or_default();
+        .map_or_default(|cols| cols.iter().map(|name| column(c, name)).collect());
     let x_cens = Mat::from_fn(rows, cens_cols.len(), |i, j| cens_cols[j][i]);
     let ipcw_opts = c.spec.cens.as_ref().map(|s| IpcwOptions {
         stabilise: s.stab,

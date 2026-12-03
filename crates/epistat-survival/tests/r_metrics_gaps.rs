@@ -191,15 +191,11 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             .unwrap();
         let ma = Mat::from_fn(n, t, |i, j| ra[i][j]);
         let mb = Mat::from_fn(n, t, |i, j| rb[i][j]);
-        let cols: Vec<&Vec<f64>> = case
-            .cens_cols
-            .as_ref()
-            .map(|c| {
-                c.iter()
-                    .map(|s| if s == "x1" { &d.x1 } else { &d.x2 })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let cols: Vec<&Vec<f64>> = case.cens_cols.as_ref().map_or_default(|c| {
+            c.iter()
+                .map(|s| if s == "x1" { &d.x1 } else { &d.x2 })
+                .collect()
+        });
         let x = Mat::from_fn(n, cols.len(), |i, j| cols[j][i]);
         let kappa = condition(&x, &cdata);
         let m = d.any.iter().filter(|&&s| s == 0).count() as f64;

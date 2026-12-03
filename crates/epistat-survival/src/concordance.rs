@@ -312,7 +312,7 @@ impl Fenwick {
         let mut i = rank;
         while i < self.tree.len() {
             self.tree[i] += delta;
-            i += i & i.wrapping_neg();
+            i += i.isolate_lowest_one();
         }
     }
 

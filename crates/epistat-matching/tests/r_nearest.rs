@@ -547,17 +547,13 @@ fn rounds_for_the_existing_strategies_follow_matchit() {
                 candidates.push(record);
             }
         }
-        let calipers: Vec<_> = run
-            .caliper
-            .as_object()
-            .map(|map| {
-                map.iter()
-                    .map(|(name, window)| {
-                        caliper_on_field::<BaseRecord>(name, window.as_f64().expect("number"))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let calipers: Vec<_> = run.caliper.as_object().map_or_default(|map| {
+            map.iter()
+                .map(|(name, window)| {
+                    caliper_on_field::<BaseRecord>(name, window.as_f64().expect("number"))
+                })
+                .collect()
+        });
         let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
             .with_strategy(DeterministicSelection)
             .with_round_assignment()

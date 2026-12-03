@@ -142,7 +142,8 @@ pub(crate) fn ln_gamma_star(a: f64) -> f64 {
 /// term is below `2e-17` of the sum.
 #[expect(
     clippy::unreadable_literal,
-    reason = "the coefficients are written as generated"
+    clippy::approx_constant,
+    reason = "the coefficients are written as generated; the first is Euler's constant to the bit"
 )]
 const RECIPROCAL_GAMMA: [f64; 32] = [
     0.5772156649015329,

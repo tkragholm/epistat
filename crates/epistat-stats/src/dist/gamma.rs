@@ -922,7 +922,7 @@ mod tests {
 
     #[test]
     fn digamma_and_trigamma_known_values() {
-        let euler = 0.577_215_664_901_532_9;
+        let euler = std::f64::consts::EULER_GAMMA;
         assert!((digamma(1.0) + euler).abs() < 1e-15);
         assert!((digamma(0.5) + euler + 2.0 * 2f64.ln()).abs() < 1e-14);
         assert!((trigamma(1.0) - PI * PI / 6.0).abs() < 1e-14);

@@ -69,7 +69,7 @@ pub enum Error {
     /// persons or two rules for one variable. `index` is the row, variable or
     /// intervention the rule concerns, where there is one. Nothing was
     /// estimated.
-    #[error("{what}{}: {rule}", index.map(|i| format!(" {i}")).unwrap_or_default())]
+    #[error("{what}{}: {rule}", index.map_or_default(|i| format!(" {i}")))]
     Invalid {
         /// The argument, or what `index` counts.
         what: &'static str,
@@ -82,7 +82,7 @@ pub enum Error {
     /// not exist, a lag of 0, a current value simulated after the modelled
     /// variable, or an indicator of a value that is not finite; or the formula
     /// has no terms.
-    #[error("{model}: {rule}{}", variable.map(|v| format!(" (variable {v})")).unwrap_or_default())]
+    #[error("{model}: {rule}{}", variable.map_or_default(|v| format!(" (variable {v})")))]
     Term {
         /// The model whose formula holds the term.
         model: Model,
@@ -132,7 +132,7 @@ pub enum Error {
         why: &'static str,
     },
     /// `causal.not_converged`: an iteration did not reach its tolerance.
-    #[error("{model}: no convergence{}", iterations.map(|n| format!(" in {n} iterations")).unwrap_or_default())]
+    #[error("{model}: no convergence{}", iterations.map_or_default(|n| format!(" in {n} iterations")))]
     NotConverged {
         /// The model or step.
         model: Model,

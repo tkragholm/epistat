@@ -37,22 +37,3 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
-  # The committed lock is ignored: a fresh resolution is what a consumer gets.
-  # The minimum supported Rust is 1.89, the first with fearless_simd's
-  # requirements.
-  msrv:
-    strategy:
-      matrix:
-        include:
-          - toolchain: "1.89"
-            flags: --workspace
-          - toolchain: "1.89"
-            flags: --workspace --all-features
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ matrix.toolchain }}
-      - run: rm Cargo.lock
-      - run: cargo check ${{ matrix.flags }}

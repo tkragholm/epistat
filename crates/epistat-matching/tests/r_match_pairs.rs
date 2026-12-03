@@ -164,17 +164,13 @@ fn records(scenario: &Scenario, focal_value: u8) -> (Vec<usize>, Vec<BaseRecord>
 }
 
 fn run_ours(run: &Run, anchors: &[BaseRecord], candidates: &[BaseRecord]) -> MatchOutcome {
-    let calipers: Vec<_> = run
-        .caliper
-        .as_object()
-        .map(|map| {
-            map.iter()
-                .map(|(name, window)| {
-                    caliper_on_field::<BaseRecord>(name, window.as_f64().expect("number"))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let calipers: Vec<_> = run.caliper.as_object().map_or_default(|map| {
+        map.iter()
+            .map(|(name, window)| {
+                caliper_on_field::<BaseRecord>(name, window.as_f64().expect("number"))
+            })
+            .collect()
+    });
     MatchJob::new_standard(anchors, candidates, Seed(0))
         .with_strategy(DeterministicSelection)
         .with_ratio(MatchRatio::new(run.ratio).expect("non-zero ratio"))

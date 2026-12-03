@@ -54,5 +54,5 @@ is left out of `epistat::prelude` and reached through its module, so that
 turning on a feature never changes what a name means. Each crate's error
 type is named through its module, `epistat::survival::Error`.
 
-The minimum supported Rust version is 1.89. Licensed under either of MIT or
+The minimum supported Rust version is 1.100. Licensed under either of MIT or
 Apache-2.0, at your option.

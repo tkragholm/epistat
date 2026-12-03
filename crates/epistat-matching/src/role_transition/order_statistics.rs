@@ -55,7 +55,7 @@ impl Fenwick {
         tree.extend(counts);
         let n = tree.len();
         for i in 1..n {
-            let parent = i + (i & i.wrapping_neg());
+            let parent = i + i.isolate_lowest_one();
             if parent < n {
                 tree[parent] = tree[parent].wrapping_add(tree[i]);
             }
@@ -75,7 +75,7 @@ impl Fenwick {
         let mut i = position + 1;
         while i < self.tree.len() {
             self.tree[i] = self.tree[i].wrapping_add_signed(delta);
-            i += i & i.wrapping_neg();
+            i += i.isolate_lowest_one();
         }
     }
 
@@ -174,7 +174,7 @@ impl CountTree {
                 for lane in 0..LANES {
                     cell[lane] = cell[lane].wrapping_add_signed(delta[lane]);
                 }
-                i += i & i.wrapping_neg();
+                i += i.isolate_lowest_one();
             }
         } else {
             let deltas: Vec<[i32; LANES]> = (0..groups).map(delta).collect();
@@ -185,7 +185,7 @@ impl CountTree {
                         cell[lane] = cell[lane].wrapping_add_signed(delta[lane]);
                     }
                 }
-                i += i & i.wrapping_neg();
+                i += i.isolate_lowest_one();
             }
         }
     }
@@ -322,11 +322,7 @@ impl WaveletMatrix {
     /// `active(p)`.
     pub(crate) fn new(values: &[u32], active: impl Fn(usize) -> bool) -> Self {
         let n = values.len();
-        let bits = if n <= 1 {
-            1
-        } else {
-            usize::BITS - (n - 1).leading_zeros()
-        };
+        let bits = if n <= 1 { 1 } else { (n - 1).bit_width() };
         // (value, original position) in the order of the current level.
         let mut order: Vec<(u32, u32)> = values
             .iter()

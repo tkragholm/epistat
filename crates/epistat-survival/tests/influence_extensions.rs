@@ -492,8 +492,7 @@ fn predict_run(
     (
         out.risk.iter().map(|r| r.unwrap()).collect(),
         out.se
-            .map(|v| v.iter().map(|r| r.unwrap()).collect())
-            .unwrap_or_default(),
+            .map_or_default(|v| v.iter().map(|r| r.unwrap()).collect()),
     )
 }
 

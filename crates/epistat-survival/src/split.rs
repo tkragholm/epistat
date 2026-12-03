@@ -181,7 +181,7 @@ pub fn expand(data: &SurvData<'_>, cuts: &[f64], options: &SplitOptions) -> Resu
         start = start_fixed;
         stop = stop_fixed;
     } else {
-        start = data.start().map(<[f64]>::to_vec).unwrap_or_default();
+        start = data.start().map_or_default(<[f64]>::to_vec);
         stop = data.stop().to_vec();
     }
     if data.start().is_none() {
@@ -280,6 +280,6 @@ fn pooled_fix(data: &Surv<'_>, cuts: &[f64], policy: TimeFix) -> Result<Option<F
     };
     let cut = fixed.stop[..m].to_vec();
     let stop = fixed.stop[m..].to_vec();
-    let start = fixed.start.map(|s| s[m..].to_vec()).unwrap_or_default();
+    let start = fixed.start.map_or_default(|s| s[m..].to_vec());
     Ok(Some((cut, start, stop)))
 }

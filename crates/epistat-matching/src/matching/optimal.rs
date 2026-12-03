@@ -327,7 +327,7 @@ fn transpose(edges: &[Edge]) -> Vec<Edge> {
 /// The largest power of two by which the distances can be scaled so that the
 /// largest is at most about `2^bits`.
 fn cost_scale(max_distance: f64, nodes: usize) -> f64 {
-    let node_bits = i32::try_from(usize::BITS - (nodes + 2).leading_zeros()).unwrap_or(64);
+    let node_bits = i32::try_from((nodes + 2).bit_width()).unwrap_or(64);
     let bits = (56 - node_bits).clamp(20, 40);
     if max_distance <= 0.0 || !max_distance.is_finite() {
         return 1.0;
