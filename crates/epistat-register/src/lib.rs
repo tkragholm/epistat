@@ -73,6 +73,9 @@
 //! - `participation`, behind the cargo feature `denmark`, reads a year's or a
 //!   week's participation in education and work, and NEET, from `SOCIO13` and
 //!   DREAM.
+//! - `school`, behind the cargo feature `denmark`, reads the school years,
+//!   months and grades of the school absence register as the deliveries
+//!   spell them, and gives the grade a pupil is counted in.
 //! - `sep`, behind the cargo feature `denmark`, classifies Danish register
 //!   codes for education, labour market, cohabitation and ethnic background
 //!   by the SEPLINE guideline, and combines two parents' values.
@@ -165,6 +168,8 @@ pub mod phenotype;
 pub mod pre2dup;
 pub mod relations;
 pub mod residence;
+#[cfg(feature = "denmark")]
+pub mod school;
 #[cfg(feature = "denmark")]
 pub mod sep;
 pub mod snapshots;
