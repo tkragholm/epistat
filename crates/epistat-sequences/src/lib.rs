@@ -60,7 +60,10 @@
 //! [`silhouette`] turns either family's weighted cluster distance sums into the
 //! weighted average silhouette width, [`nulls`] draws sequences from four null
 //! models, and [`validation`] runs the replicate loops that compare a fit with
-//! those nulls and with refits under replicate weights.
+//! those nulls and with refits under replicate weights. [`typology`] fits a
+//! typology of people's sequences and reports the share of each type in two
+//! arms, with the cluster bootstrap of the shares and the stability of the
+//! typology, in one call.
 //!
 //! # Algorithm
 //!
@@ -147,6 +150,7 @@ pub mod optimal_matching;
 pub mod positionwise;
 mod restarts;
 pub mod silhouette;
+pub mod typology;
 pub mod validation;
 
 pub use alphabet::Alphabet;
@@ -167,6 +171,7 @@ pub use optimal_matching::{CondensedMatrix, condensed};
 pub use positionwise::Panel;
 pub use positionwise::SequenceSet;
 pub use restarts::Restarts;
+pub use typology::{People, TypologyReport, typology_report};
 pub use validation::{
     Agreement, AgreementPair, Distance, FitSettings, Typology, fit_typology, indel_for,
     null_silhouettes, partition_agreement, refit_agreements, substitution_costs, transition_costs,

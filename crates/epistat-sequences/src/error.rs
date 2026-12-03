@@ -80,6 +80,10 @@ pub enum Error {
         /// The repeated label.
         label: String,
     },
+    /// A fixed-point sum of weights met a term or reached a total it cannot
+    /// hold.
+    #[error(transparent)]
+    Sum(epistat_stats::Error),
 }
 
 impl Classify for Error {
@@ -94,6 +98,7 @@ impl Classify for Error {
             | Self::UnknownDistance { .. }
             | Self::UnknownState { .. }
             | Self::DuplicateState { .. } => ErrorKind::Input,
+            Self::Sum(error) => error.kind(),
         }
     }
 
@@ -108,6 +113,7 @@ impl Classify for Error {
             Self::UnknownDistance { .. } => "sequences.unknown_distance",
             Self::UnknownState { .. } => "sequences.unknown_state",
             Self::DuplicateState { .. } => "sequences.duplicate_state",
+            Self::Sum(error) => error.code(),
         }
     }
 }

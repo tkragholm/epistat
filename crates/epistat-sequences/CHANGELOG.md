@@ -35,6 +35,8 @@ This release gives the crate one typed `Error`, returns `None` where a measure i
 - `fit_typology(panel, weights, settings, seed)` derives the costs, fits and scores in one call and returns a `Typology` with the `Attempt` and the silhouette.
 - `Error` implements `Classify`, with kinds and stable `sequences.*` codes.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
+- `typology::typology_report`, which collapses people's sequences to distinct sequences with fixed-point summed weights, fits a typology with `fit_typology`, and reports the share of each type in two arms with the pairs cluster bootstrap of the differences and the stability of the typology under Bayesian bootstrap cluster weights, in one call.
+- `Error::Sum`, a fixed-point sum of weights that met a term or reached a total it cannot hold.
 
 ### Changed
 
