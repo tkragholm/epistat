@@ -23,7 +23,8 @@ Small methods for register data on plain slices.
   interval of days across the calendar years it spans.
 - `spans`: merging of overlapping intervals, with a grace, in one sweep.
 - `relations`: connected components of rows that share a code in any of several
-  key columns, numbered by first row.
+  key columns, numbered by first row, and sibling groups from parent links,
+  labelled as bootstrap clusters.
 - `cpi`: constant-price deflation with an annual price index the caller
   supplies. The Statistics Denmark index, 1900 to 2025, is available with the
   cargo feature `denmark`.

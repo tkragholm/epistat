@@ -33,7 +33,8 @@
 //! - [`spans`] merges intervals that overlap, or lie within a grace of each
 //!   other, in one sweep over rows sorted by key and start.
 //! - [`relations`] finds the connected components of rows that share a code in
-//!   any of several key columns, for example siblings through either parent.
+//!   any of several key columns, for example siblings through either parent,
+//!   and labels sibling groups as the clusters of a cluster bootstrap.
 //! - [`icd10`] normalizes ICD-10 diagnosis codes, including the Danish register
 //!   prefix, and classifies them into the 22 chapters.
 //! - [`age`] computes age in whole years from a birth date under a named rule.

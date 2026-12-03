@@ -22,6 +22,7 @@
 - `perinatal`: bands of gestational age, birth weight, parity, maternal age and the five-minute Apgar score as data with a rule to test against, whether a birth is multiple, and, behind `denmark`, the recording era of the Danish Medical Birth Register.
 - `phenotype::severe_chronic_disease`: the Danish paediatric code list of severe chronic disease (Kristensen 2012, Jensen 2019 and 2022) in twelve categories, with its six documented boundary differences from the published table, and `first_diagnoses`, which gives each person with a qualifying code the earliest qualifying date, its ICD-10 chapter and the categories met.
 - `person_time::dominant_year` and `overlap_weighted_mean`, the two rules for giving an interval such as a year of life the value of the calendar years it overlaps.
+- `relations::sibling_groups`, sibling groups from rows of parent links as the clusters of a cluster bootstrap: the smallest non-empty parent per role, groups of persons who share a mother or a father numbered by their smallest member, `sibling_group_label` for the label of a group and the person's own identifier for a person with no sibling. `relations::consistent_clusters` merges clusters that share a unit and labels each by its smallest member.
 - `residence::EndReason::ALL`, the reasons in the order ties are resolved, and `EndReason::label`.
 - `residence::Spells::new`, spells read from columns and refused unless they are sorted and disjoint within each person, as `resident_on` assumes.
 
