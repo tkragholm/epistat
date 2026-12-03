@@ -128,7 +128,13 @@ impl CodeList {
             return Err(InputError::Empty { what: "categories" }.into());
         }
         let mut sets = Vec::with_capacity(categories.len());
-        for category in &categories {
+        for (k, category) in categories.iter().enumerate() {
+            if categories[..k].iter().any(|other| other.name == category.name) {
+                return Err(Error::DuplicateName {
+                    what: "category",
+                    name: category.name.clone(),
+                });
+            }
             if category.name.is_empty() {
                 return Err(InputError::Empty {
                     what: "category name",
