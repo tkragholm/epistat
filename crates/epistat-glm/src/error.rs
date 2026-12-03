@@ -140,6 +140,9 @@ pub enum Error {
     /// A coefficient table could not be formed.
     #[error(transparent)]
     Table(epistat_stats::Error),
+    /// A fixed-point sum met a term or reached a total it cannot hold.
+    #[error(transparent)]
+    Sum(epistat_stats::Error),
 }
 
 impl Classify for Error {
@@ -148,7 +151,7 @@ impl Classify for Error {
             Self::Input(error) => error.kind(),
             Self::Design(error) | Self::Solve(error) => error.kind(),
             Self::Inference(error) => error.kind(),
-            Self::Table(error) => error.kind(),
+            Self::Table(error) | Self::Sum(error) => error.kind(),
             Self::Response { .. }
             | Self::OtherData
             | Self::Invalid(_)
@@ -175,7 +178,7 @@ impl Classify for Error {
             Self::Input(error) => error.code(),
             Self::Design(error) | Self::Solve(error) => error.code(),
             Self::Inference(error) => error.code(),
-            Self::Table(error) => error.code(),
+            Self::Table(error) | Self::Sum(error) => error.code(),
             Self::OtherData => "glm.other_data",
             Self::Response { .. } => "glm.response",
             Self::Invalid(_) => "glm.invalid",

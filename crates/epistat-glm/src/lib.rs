@@ -43,7 +43,9 @@
 //! preconditioned conjugate gradients, and [`feols`] fits linear models on
 //! top of it with the covariances of `fixest::feols`. The within-family
 //! (sibling) estimator is [`Feols`] with one factor, and [`between_within`]
-//! splits columns into family means and deviations.
+//! splits columns into family means and deviations. [`within`] fits the same
+//! one-factor model from fixed-point sums, which do not depend on the order of
+//! the rows, with the pairs cluster bootstrap of its coefficients in one call.
 //!
 //! [`rows`] fits the model of [`Glm::fit`] to rows formed block by block, for
 //! designs too large to hold, with the same bits.
@@ -112,6 +114,7 @@ pub mod rows;
 #[cfg(test)]
 mod test_support;
 pub mod tidy;
+pub mod within;
 
 pub use absorb::{Absorb, AbsorbMethod, Demeaned, FixedEffectValues, FixedEffects, Singletons};
 pub use between::between_within;
@@ -135,6 +138,7 @@ pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 #[expect(deprecated, reason = "the 0.2 path stays reachable for one release")]
 pub use robust::robust_covariance;
 pub use robust::{RiskFit, RiskScale, SandwichType, risk_regression};
+pub use within::{Centre, Within, WithinFit};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.

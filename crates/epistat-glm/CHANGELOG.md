@@ -58,6 +58,8 @@ Models take their data as one checked value instead of five loose arguments, err
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
 - Each error variant's documentation starts with its code, such as `glm.separation`, and a test checks that every code is named.
 - `Family::Tweedie { power: 2.0 }` accepts a response of 0, as `statmod::tweedie(var.power = 2)` does, with the unit deviance `2 ln(10 mu)` for a zero; `Family::Gamma` still refuses it. Above 2 a zero is still refused.
+- `within::Within`, the weighted linear model with a fixed effect per cluster, or one common intercept, solved from the normal equations of the within-centred columns with aliased columns dropped, and the pairs cluster bootstrap of its coefficients from per-cluster sums of the normal equations' terms. Centring and point totals use fixed-point sums, so the fit does not depend on row order.
+- `Error::Sum`, a fixed-point sum that met a term or reached a total it cannot hold.
 
 ### Deprecated
 
