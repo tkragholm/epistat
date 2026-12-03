@@ -6,6 +6,9 @@
 //! the rule for one person; a caller that builds the panel as a table can
 //! check its rows against it.
 //!
+//! The same rule gives follow-up years counted from an index date: pass the
+//! index date as `birth`, ages from 0, and the censoring date as the one exit.
+//!
 //! ```
 //! use epistat_register::LeapBirthday;
 //! use epistat_register::person_time::days_from_civil;
