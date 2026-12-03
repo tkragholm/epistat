@@ -103,29 +103,26 @@ pub fn school_year_start(text: &str) -> Option<i32> {
 pub fn school_month(month: &str, school_year: &str) -> Option<(i32, u32)> {
     let lower = month.trim().to_lowercase();
     let text = drop_float_zeros(&lower);
-    let (own_year, number) = match year_and_month(text) {
-        Some((year, number)) => (Some(year), number),
-        None => match text.parse::<i32>() {
-            Ok(number) => (None, number),
-            Err(_) => {
-                let prefix: String = text.chars().take(3).collect();
-                let number = MONTHS.iter().position(|name| name[..3] == prefix)?;
-                (None, i32::try_from(number).ok()? + 1)
-            }
-        },
+    let (own_year, number) = if let Some((year, number)) = year_and_month(text) {
+        (Some(year), number)
+    } else if let Ok(number) = text.parse::<i32>() {
+        (None, number)
+    } else {
+        let prefix: String = text.chars().take(3).collect();
+        let number = MONTHS.iter().position(|name| name[..3] == prefix)?;
+        (None, i32::try_from(number).ok()? + 1)
     };
     let number = u32::try_from(number)
         .ok()
         .filter(|n| (1..=12).contains(n))?;
-    let year = match own_year {
-        Some(year) => year,
-        None => {
-            let start = school_year_start(school_year)?;
-            if number >= FIRST_MONTH {
-                start
-            } else {
-                start + 1
-            }
+    let year = if let Some(year) = own_year {
+        year
+    } else {
+        let start = school_year_start(school_year)?;
+        if number >= FIRST_MONTH {
+            start
+        } else {
+            start + 1
         }
     };
     Some((year, number))
