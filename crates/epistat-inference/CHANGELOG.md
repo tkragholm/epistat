@@ -49,6 +49,8 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 - `Influence::from_values`, one constructor that takes the keys as `Keys::Units` or `Keys::Rows` and the scale of the values as a required `InfluenceScale::PerUnit` or `InfluenceScale::Dfbeta`, so values on the dfbeta scale cannot be read per unit by default, which gave a variance `n^2` times too small. The four constructors of one form each, `Influence::new`, `over_rows`, `from_dfbeta` and `from_dfbeta_over_rows`, are deprecated.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, wrapped errors under a crate-named alias such as `LinalgError`, so a caller needs no second dependency to use them.
 - Each error variant's documentation starts with its code, and a test checks that every code is named.
+- `bootstrap::standardised::mean_differences`, the weighted difference of two arm means in each window of rows, averaged over windows with given shares into pools and contrasted between pools, at the point and under fractional random cluster weights. Sums are fixed point, so the result does not depend on row order.
+- `Error::Sum`, a fixed-point sum that met a term or reached a total it cannot hold.
 
 ### Deprecated
 

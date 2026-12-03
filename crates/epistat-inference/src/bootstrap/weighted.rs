@@ -88,10 +88,10 @@ const ARM_SUMS: usize = 4;
 /// for each row.
 #[derive(Clone, Copy, Debug)]
 pub struct ArmRows<'a> {
-    weight: &'a [f64],
-    cluster: &'a [u32],
-    exposed: &'a [bool],
-    clusters: usize,
+    pub(crate) weight: &'a [f64],
+    pub(crate) cluster: &'a [u32],
+    pub(crate) exposed: &'a [bool],
+    pub(crate) clusters: usize,
 }
 
 impl<'a> ArmRows<'a> {
@@ -133,7 +133,7 @@ impl<'a> ArmRows<'a> {
     }
 
     /// Refuse a window row past the last row.
-    fn check_windows(&self, windows: &[&[u32]]) -> Result<(), Error> {
+    pub(crate) fn check_windows(&self, windows: &[&[u32]]) -> Result<(), Error> {
         let n = self.len();
         for window in windows {
             if let Some(&row) = window.iter().find(|&&row| row as usize >= n) {

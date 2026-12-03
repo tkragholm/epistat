@@ -166,6 +166,9 @@ pub enum Error {
     /// `inference.solve`: a linear system could not be solved.
     #[error(transparent)]
     Solve(#[from] epistat_linalg::Error),
+    /// A fixed-point sum met a term or reached a total it cannot hold.
+    #[error(transparent)]
+    Sum(epistat_stats::Error),
 }
 
 impl Classify for Error {
@@ -176,6 +179,7 @@ impl Classify for Error {
                 ErrorKind::Input
             }
             Self::NotFinite | Self::Solve(_) => ErrorKind::Numerical,
+            Self::Sum(error) => error.kind(),
         }
     }
 
@@ -187,6 +191,7 @@ impl Classify for Error {
             Self::Imputations { .. } => "inference.imputations",
             Self::KeyMismatch { .. } => "inference.key_mismatch",
             Self::Solve(_) => "inference.solve",
+            Self::Sum(error) => error.code(),
         }
     }
 }

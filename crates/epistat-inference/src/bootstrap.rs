@@ -46,6 +46,9 @@
 //! [`weighted::mean_differences`] and [`weighted::quantile_differences`] are
 //! two such estimators over many windows of rows at once: the difference
 //! between two arms in a weighted mean, and in weighted quantiles.
+//! [`standardised::mean_differences`] draws the same weights but sums each
+//! row in fixed point, and averages the differences of several windows with
+//! the shares of a reference mix.
 //!
 //! [`unit_counts_of`] gives those counts themselves, one replicate at a time,
 //! for a bootstrap that draws `n` units with replacement and refits on each
@@ -96,6 +99,7 @@ pub use cluster_sums::{ClusterSums, mean_difference};
 mod replicated;
 pub use replicated::{Replicated, p_value};
 
+pub mod standardised;
 pub mod weighted;
 
 /// Replicates of a linear estimator under the Rademacher multiplier
