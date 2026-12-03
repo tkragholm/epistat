@@ -46,6 +46,10 @@
 //!   it.
 //! - [`comorbidity`] scores the Charlson index and the Elixhauser measure from
 //!   diagnosis codes, with look-back windows and hierarchy rules.
+//! - [`phenotype`] holds case definitions from diagnosis codes: the Danish
+//!   paediatric list of severe chronic disease, and the rule for a definition
+//!   declared as ordered lists of code prefixes, with each person's first
+//!   qualifying event.
 //! - [`exposure`] turns dispensings into periods of drug exposure and
 //!   cumulative doses, under assumptions the caller declares.
 //! - [`intervals`] intersects, subtracts, complements and clips per-key sets of

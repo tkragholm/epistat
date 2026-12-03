@@ -37,6 +37,10 @@ Small methods for register data on plain slices.
   blocks from a table the caller supplies, ICD-8 beside ICD-10 and a crosswalk
   structure that holds no data. Sets, ATC levels, the routing by revision and
   the crosswalk checks are checked against the rules written out in base R.
+- `phenotype`: case definitions from diagnosis codes, a published list of
+  severe chronic disease in childhood and ordered lists of code prefixes the
+  caller declares, where the first declared category that matches wins, with
+  each person's first qualifying event.
 - `events`: first event in a window, washout and look-back, prior status with a
   separate state for a history that is too short, and confirmation by a second
   date or contact.

@@ -592,6 +592,16 @@ impl CodeMap {
         }
     }
 
+    /// The index of the first set, in bit order, that contains the code, or
+    /// [`None`] when no set does. With the sets in a declared order this is
+    /// the rule that the first declared set wins a code two sets share.
+    #[must_use]
+    pub fn first_match(&self, normalized: &str) -> Option<usize> {
+        self.sets
+            .iter()
+            .position(|(_, set)| set.contains(normalized))
+    }
+
     /// For each code, the index of the set whose original item matched the
     /// longest prefix of the code, or [`None`] when no set matches. This is
     /// the assignment of an ATC code to the most specific group that names it.
