@@ -77,7 +77,8 @@
 //!   codes for education, labour market, cohabitation and ethnic background
 //!   by the SEPLINE guideline, and combines two parents' values.
 //! - [`snapshots`] picks the yearly snapshot that describes a person on an
-//!   index date and keeps a repeated value only when the repeats agree.
+//!   index date, keeps a repeated value only when the repeats agree, and picks
+//!   the spell of a register delivered as spells that was in force in a year.
 //! - [`wtd`] fits the parametric waiting time distribution and gives the
 //!   duration of a prescription as a percentile of the time between
 //!   redemptions.

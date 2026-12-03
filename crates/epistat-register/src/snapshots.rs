@@ -6,11 +6,15 @@
 //! date. An annual register should hold one row per person and year but can
 //! repeat a few; [`agreed`] keeps a value only when the repeats agree, so that
 //! an arbitrary choice between conflicting records does not pass for a
-//! measurement.
+//! measurement. A register delivered as spells, such as the highest completed
+//! education with the date from which each record is valid, holds a record
+//! per change; [`in_force`] picks the one that applied in a given year.
 //!
-//! Both are rules over one person's rows, so a pipeline that aggregates in its
-//! own engine, over columns of any type, can test its aggregation against
-//! them.
+//! All three are rules over one person's rows, so a pipeline that aggregates
+//! in its own engine, over columns of any type, can test its aggregation
+//! against them.
+
+use crate::person_time::year_from_days;
 
 /// The position of the snapshot that describes a person on `index`: the
 /// latest snapshot dated on or before it, or, when there is none, the
@@ -30,6 +34,38 @@ pub fn at_index(days: &[Option<i64>], index: Option<i64>) -> Option<usize> {
             let before = day <= index;
             let nearness = if before { day } else { -day };
             Some(((before, nearness), row))
+        })
+        .max()
+        .map(|(_, row)| row)
+}
+
+/// The position of the spell in force in `reference_year`, from the day each
+/// spell is valid from.
+///
+/// A spell is in force when its first day falls in or before the reference
+/// year, compared by calendar year, so a spell that starts on any day of that
+/// year counts. A spell without a first day is in force too: the register
+/// holds the record without dating it, and dropping it would move the person
+/// to an earlier record or to none. Among the spells in force the latest
+/// first day wins, and a dated spell wins over an undated one, so an undated
+/// record never wins on a recency it cannot show. Among spells of the chosen
+/// first day, or among undated ones, the last in input order is taken, so a
+/// caller that orders its rows by a tie-break settles ties by it. `None` when
+/// no spell is in force.
+///
+/// Only the first day is read. A rule that ranks by the level a record
+/// attains before its recency is a different rule.
+#[must_use]
+pub fn in_force(valid_from: &[Option<i64>], reference_year: i64) -> Option<usize> {
+    // Dated spells rank above undated ones and, among themselves, by first
+    // day. On a tie the later position wins.
+    valid_from
+        .iter()
+        .enumerate()
+        .filter_map(|(row, day)| match *day {
+            None => Some(((false, 0), row)),
+            Some(day) if year_from_days(day) <= reference_year => Some(((true, day), row)),
+            Some(_) => None,
         })
         .max()
         .map(|(_, row)| row)
@@ -64,6 +100,25 @@ mod tests {
         assert_eq!(at_index(&days, None), None);
         assert_eq!(at_index(&[None, None], Some(1)), None);
         assert_eq!(at_index(&[Some(10), Some(10)], Some(12)), Some(1));
+    }
+
+    #[test]
+    fn the_spell_in_force_is_the_latest_started_by_the_year() {
+        use crate::person_time::days_from_civil;
+        let day = |y, m, d| Some(days_from_civil(y, m, d));
+        // 2010, 2015, an undated record, and 31 December 2020.
+        let from = [day(2010, 8, 1), day(2015, 6, 30), None, day(2020, 12, 31)];
+        assert_eq!(in_force(&from, 2016), Some(1));
+        assert_eq!(in_force(&from, 2015), Some(1));
+        // A spell that starts on the last day of the year is in force in it.
+        assert_eq!(in_force(&from, 2020), Some(3));
+        // Before any dated spell only the undated one is in force.
+        assert_eq!(in_force(&from, 2009), Some(2));
+        assert_eq!(in_force(&from[..2], 2009), None);
+        // A tie on the first day goes to the later position, as do undated ones.
+        assert_eq!(in_force(&[day(2010, 1, 1), day(2010, 1, 1)], 2010), Some(1));
+        assert_eq!(in_force(&[None, None], 2010), Some(1));
+        assert_eq!(in_force(&[], 2010), None);
     }
 
     #[test]
