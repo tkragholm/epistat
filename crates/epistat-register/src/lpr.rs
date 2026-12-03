@@ -81,6 +81,11 @@ pub const MISSING_POSITION: u8 = 5;
 /// acute outpatient contacts.
 pub const EMERGENCY_RECODING_YEAR: i32 = 2014;
 
+/// The first calendar year in which hospital contacts are coded in ICD-10
+/// (Schmidt and others, Clin Epidemiol 2015). Earlier contacts in the
+/// register are coded in ICD-8.
+pub const ICD10_FIRST_YEAR: i32 = 1994;
+
 labelled_enum! {
     /// The schema of the register.
     Schema {

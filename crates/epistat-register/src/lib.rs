@@ -51,6 +51,8 @@
 //!   half-open intervals.
 //! - [`lexis`] cuts follow-up on integer days at calendar years, civil
 //!   birthdays, periods and times since entry.
+//! - [`lookback`] hides the part of childhood an older birth cohort could not
+//!   observe, to emulate its truncated history in a younger one.
 //! - [`years_of_life`] splits follow-up from a birthday into years of life,
 //!   with death and emigration as exits and censoring at a coverage end.
 //! - [`pedigree`] finds siblings, cousins, multiple births, family clusters and
@@ -150,6 +152,7 @@ pub mod intervals;
 #[cfg(feature = "denmark")]
 mod labels;
 pub mod lexis;
+pub mod lookback;
 #[cfg(feature = "denmark")]
 pub mod lpr;
 #[cfg(feature = "denmark")]
