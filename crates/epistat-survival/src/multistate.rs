@@ -53,7 +53,10 @@
 //! cluster column. A subject's rows are checked with
 //! [`survcheck`](crate::survcheck::check) and the policy for multi-state
 //! data, so overlapping rows, jumps and teleports are errors, and gaps in the
-//! follow-up of a subject are allowed. The times first go through the tie rule
+//! follow-up of a subject are allowed. [`Stays::data`] makes such data from
+//! stays recorded one row per person and stay, joining stays of zero length to
+//! the stay before them and bridging a return in another state after a gap.
+//! The times first go through the tie rule
 //! of [`TimeFix`], `survival::aeqSurv` by default, as
 //! `survfit` applies it. Rows of weight 0 are not used. The result reports
 //! `n_rows`, all rows, and `n_used`, the rows of positive weight. The opening
@@ -165,6 +168,9 @@ use crate::order::{dense_index, dense_of_present, pick_used};
 use crate::surv::SurvData;
 use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
+
+mod stays;
+pub use stays::Stays;
 
 pub(crate) mod influence;
 

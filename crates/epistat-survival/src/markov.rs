@@ -59,6 +59,11 @@
 //! The test is unweighted. A weight is 0, which leaves the row out, or 1. The
 //! result reports `n_rows`, all rows, and `n_used`, the rows of weight 1.
 //!
+//! Stays recorded one row per person and stay, which may hold stays of zero
+//! length and returns in another state after a gap, become such data through
+//! [`multistate::Stays::data`](crate::multistate::Stays::data), which joins the
+//! instants and bridges the gaps with rows of weight 0.
+//!
 //! # Arithmetic
 //!
 //! The sums of traces, variances and scores are compensated. The cumulative
