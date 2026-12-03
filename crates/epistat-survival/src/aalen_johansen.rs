@@ -161,7 +161,11 @@ use crate::timefix::TimeFix;
 
 const CENSORED: i32 = 0;
 
+mod case_mix;
 mod stratum_weights;
+pub use case_mix::{
+    CaseMix, CaseMixData, CaseMixOptions, CaseMixRow, Group, Standardisation, case_mix,
+};
 pub use stratum_weights::{StratumWeightDraws, StratumWeightOptions, stratum_weight_bootstrap};
 
 /// Advances the estimator over one distinct time.
