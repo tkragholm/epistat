@@ -51,6 +51,8 @@
 //!   half-open intervals.
 //! - [`lexis`] cuts follow-up on integer days at calendar years, civil
 //!   birthdays, periods and times since entry.
+//! - [`years_of_life`] splits follow-up from a birthday into years of life,
+//!   with death and emigration as exits and censoring at a coverage end.
 //! - [`pedigree`] finds siblings, cousins, multiple births, family clusters and
 //!   relatedness from the mother and father of each person.
 //! - [`perinatal`] bands gestational age, birth weight, parity, maternal age
@@ -163,6 +165,7 @@ pub mod sep;
 pub mod snapshots;
 pub mod spans;
 pub mod wtd;
+pub mod years_of_life;
 
 pub use age::{AgeRule, LeapBirthday, age_at, age_in_years, birthday_on_age};
 pub use cpi::CpiTable;

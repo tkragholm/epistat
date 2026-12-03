@@ -4,6 +4,7 @@
 
 ### Added
 
+- `years_of_life`: follow-up from a birthday split into years of life, with observed days, death and emigration as exits (death wins a tie, a death after emigration is not an event), censoring at a register's coverage end and a flag for a second, earlier coverage end.
 - `CodeSet::to_spec`, the set as a specification that `CodeSet::parse` reads back to an equal set, for showing or storing a code list.
 - `costs`: the priority coalesce that prices register cost records by the first of an ordered list of price rules present on each record, with sums in the order polars adds in.
 - `costs::denmark`, behind the feature `denmark`: the price columns and price rules of the DRG-grouped hospital files, the subsidy fields of the prescription register, the two versions of the health insurance register with their fee unit and the date of a fee week, and the sickness benefit case types for caring for an ill child.
