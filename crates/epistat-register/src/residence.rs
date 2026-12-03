@@ -101,6 +101,61 @@ pub struct Spells {
 }
 
 impl Spells {
+    /// Spells read from columns, refused unless they are a layout that
+    /// [`residence_spells`] could have given.
+    ///
+    /// Person `p` has the spells `person_offsets[p]..person_offsets[p + 1]`.
+    /// Within a person the spells must be in order of start and disjoint: each
+    /// spell after the first starts on a day after the last day of the one
+    /// before it, so only the first spell may have an unknown start and only
+    /// the last may be open. [`resident_on`] searches the spells on that
+    /// assumption and does not check it again.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when `from` and `to` differ in length, the offsets are
+    /// not a layout over the spells, or a spell does not start after the last
+    /// day of the spell before it ([`InputError::Unsorted`] at that spell),
+    /// and [`Error::EndBeforeStart`] when a spell ends before it starts.
+    pub fn new(
+        person_offsets: Vec<usize>,
+        from: Vec<Option<i64>>,
+        to: Vec<Option<i64>>,
+    ) -> Result<Self, Error> {
+        length("to", from.len(), to.len())?;
+        csr("person offsets", &person_offsets, from.len())?;
+        for w in person_offsets.windows(2) {
+            for row in w[0]..w[1] {
+                if let (Some(start), Some(end)) = (from[row], to[row])
+                    && end < start
+                {
+                    return Err(Error::EndBeforeStart {
+                        what: "spells",
+                        row,
+                    });
+                }
+                if row > w[0] {
+                    let after_previous = matches!(
+                        (to[row - 1], from[row]),
+                        (Some(previous_end), Some(start)) if start > previous_end
+                    );
+                    if !after_previous {
+                        return Err(InputError::Unsorted {
+                            what: "spells",
+                            row,
+                        }
+                        .into());
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            person_offsets,
+            from,
+            to,
+        })
+    }
+
     /// The days of residence of each person inside the window
     /// `[window_start[p], window_end[p])`, as a half-open [`SpanSet`].
     ///
@@ -527,5 +582,51 @@ mod tests {
             direction: &[Out, In],
         };
         assert!(residence_spells(&bad, SameDay::Cancel).is_err());
+    }
+
+    #[test]
+    fn spells_from_columns_must_be_sorted_and_disjoint() {
+        let spells = |from: &[Option<i64>], to: &[Option<i64>]| {
+            Spells::new(vec![0, from.len()], from.to_vec(), to.to_vec())
+        };
+        // What residence_spells gives: an unknown start first, an open end last.
+        let ok = spells(&[None, Some(20)], &[Some(10), None]).unwrap();
+        assert_eq!(
+            resident_on(&ok, &[0, 0, 0], &[10, 15, 20]).unwrap(),
+            [true, false, true]
+        );
+        // Spells that touch on consecutive days are disjoint.
+        assert!(spells(&[Some(1), Some(4)], &[Some(3), Some(5)]).is_ok());
+        let unsorted = Err(Error::Input(InputError::Unsorted {
+            what: "spells",
+            row: 1,
+        }));
+        // Overlapping, sharing a day, after an open end, and an unknown start
+        // that is not the first.
+        assert_eq!(spells(&[Some(1), Some(5)], &[Some(10), Some(12)]), unsorted);
+        assert_eq!(
+            spells(&[Some(1), Some(10)], &[Some(10), Some(12)]),
+            unsorted
+        );
+        assert_eq!(spells(&[Some(1), Some(20)], &[None, None]), unsorted);
+        assert_eq!(spells(&[Some(1), None], &[Some(3), Some(9)]), unsorted);
+        assert_eq!(
+            spells(&[Some(5)], &[Some(4)]),
+            Err(Error::EndBeforeStart {
+                what: "spells",
+                row: 0
+            })
+        );
+        // The first spell of the next person may start anywhere.
+        assert!(
+            Spells::new(
+                vec![0, 1, 2],
+                vec![Some(5), Some(1)],
+                vec![Some(9), Some(2)]
+            )
+            .is_ok()
+        );
+        assert!(Spells::new(vec![0, 2], vec![Some(1)], vec![Some(2)]).is_err());
+        assert!(Spells::new(vec![0, 1], vec![Some(1)], vec![]).is_err());
     }
 }

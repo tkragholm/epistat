@@ -22,6 +22,7 @@
 - `phenotype::severe_chronic_disease`: the Danish paediatric code list of severe chronic disease (Kristensen 2012, Jensen 2019 and 2022) in twelve categories, with its six documented boundary differences from the published table, and `first_diagnoses`, which gives each person with a qualifying code the earliest qualifying date, its ICD-10 chapter and the categories met.
 - `person_time::dominant_year` and `overlap_weighted_mean`, the two rules for giving an interval such as a year of life the value of the calendar years it overlaps.
 - `residence::EndReason::ALL`, the reasons in the order ties are resolved, and `EndReason::label`.
+- `residence::Spells::new`, spells read from columns and refused unless they are sorted and disjoint within each person, as `resident_on` assumes.
 
 ### Changed
 
