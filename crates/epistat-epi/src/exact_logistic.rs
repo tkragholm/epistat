@@ -32,24 +32,31 @@
 //! `Σ_{j=0}^{n} C(n, j) u^{j x} v^{j}`, `v` marking the stratum's events,
 //! and the coefficient of `u^{(t, s)} v^{m}` in the product over the groups
 //! is `c(t, s, m)`, the multivariate shift algorithm of Hirji, Mehta and
-//! Patel \[3\]. The product is formed one group at a time over a sorted list
-//! of states, each a vector of partial sums with `ln` of its coefficient. A
+//! Patel \[3\]. The product is formed stratum by stratum \[3, 5\]: each
+//! stratum's own polynomial is the coefficient of `v^{m_s}` in the product
+//! of its groups, formed one group at a time over a sorted list of states,
+//! each a vector of partial sums and the stratum's events with `ln` of its
+//! coefficient; the running product over the strata is then multiplied by
+//! it, one merge of the list shifted by each of the stratum's points. A
 //! state is dropped as soon as a nuisance sum or the stratum's events can no
-//! longer reach their observed values through the groups that remain, and
-//! at the end of a stratum every state holds its observed events, so strata
-//! multiply one after another. Coefficients are added on the log scale,
+//! longer reach their observed values through the groups and strata that
+//! remain. A stratum whose polynomial is one point, with no events, all its
+//! trials events or one covariate pattern, only shifts the statistics by
+//! fixed sums, which are added at the end without a pass over the states.
+//! Coefficients are added on the log scale,
 //! `ln(e^a + e^b) = a + ln(1 + e^(b - a))` for `a >= b`, so no count
 //! overflows; each holds `ln C(n, j) - n ln 2` from
-//! `epistat_stats::dist::binomial::ln_pmf`, a constant offset that cancels.
-//! The covariates must be whole numbers, which a covariate on a lattice
-//! becomes by scaling: the coefficient of `x / h` is `h` times that of `x`.
+//! `epistat_stats::dist::binomial::ln_pmf`, a constant offset that cancels,
+//! as does the coefficient of a one-point stratum. The covariates must be
+//! whole numbers, which a covariate on a lattice becomes by scaling: the
+//! coefficient of `x / h` is `h` times that of `x`.
 //!
 //! The cost grows with the number of states, which is at most the product
 //! of the ranges of the statistics: exponential in the number of terms and
 //! nuisance covariates and polynomial in the number of rows. It suits tens
 //! to a few thousand rows with a few binary or small integer covariates;
 //! one binary term in 20,000 matched sets of five, 100,000 rows, takes
-//! `8e8` transitions and about 8 seconds.
+//! `2.7e8` transitions and about 2.5 seconds.
 //! [`ExactLogistic::max_states`] and [`ExactLogistic::max_work`] bound the
 //! states held and the transitions taken, and a problem past either is
 //! refused with [`Error::TooLarge`] rather than left to run.
@@ -102,6 +109,9 @@
 //!    logistic regression. J Am Stat Assoc. 1987;82(400):1110-7.
 //! 4. Hirji KF, Tsiatis AA, Mehta CR. Median unbiased estimation for binary
 //!    data. Am Stat. 1989;43(1):7-11.
+//! 5. Vollset SE, Hirji KF, Elashoff RM. Fast computation of exact confidence
+//!    limits for the common odds ratio in a series of 2 x 2 tables. J Am Stat
+//!    Assoc. 1991;86(414):404-9.
 
 mod network;
 
@@ -231,7 +241,8 @@ pub struct ExactLogistic {
     /// default, about 64 MB for each of the three lists it keeps.
     pub max_states: usize,
     /// The most state transitions of the enumeration, `2e9` by default,
-    /// about 20 seconds at the 10 ns a transition takes on a desktop.
+    /// about 20 seconds at the 10 ns a transition takes at most on a
+    /// desktop.
     pub max_work: u64,
     #[doc(hidden)]
     pub _extensible: Extensible,

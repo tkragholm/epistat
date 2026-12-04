@@ -1,11 +1,15 @@
 //! The joint distribution of the sufficient statistics of the terms of
 //! interest given those of the nuisance parameters, by multiplying the
-//! generating polynomials of the covariate patterns.
+//! generating polynomials of the covariate patterns within each stratum,
+//! then those of the strata.
 //!
 //! See the parent module for the method. A state is the vector of partial
 //! sums of every component, packed into one `i128` with a fixed bit field
 //! for each component, so that adding a row's covariates is one integer
 //! addition and the states sort in one fixed order.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 use epistat_stats::dist::binomial;
 
@@ -108,41 +112,247 @@ fn ln_add(a: f64, b: f64) -> f64 {
     hi + (lo - hi).exp().ln_1p()
 }
 
-/// The sorted states of `a` and `b` merged into `out`, the weights of a code
-/// in both added.
-fn merge(a: &[(i128, f64)], b: impl Iterator<Item = (i128, f64)>, out: &mut Vec<(i128, f64)>) {
+/// The states shifted by each of `shifts`, those that pass `allowed`,
+/// merged into `out` in the order of their codes, with the weights of a
+/// code reached from several shifts added in the order of the shifts.
+///
+/// `states` are sorted by code, so each shifted copy is too, and the merge
+/// takes one pass over all copies together: a pairwise merge for two shifts
+/// and a binary heap of the copies' heads for more.
+fn merge_shifted(
+    states: &[(i128, f64)],
+    shifts: &[(i128, f64)],
+    checks: &[Bound],
+    out: &mut Vec<(i128, f64)>,
+) {
     out.clear();
-    let mut a = a.iter().copied().peekable();
-    let mut b = b.peekable();
-    loop {
-        let next = match (a.peek(), b.peek()) {
-            (Some(&(ca, la)), Some(&(cb, lb))) => match ca.cmp(&cb) {
-                core::cmp::Ordering::Less => {
-                    a.next();
-                    (ca, la)
-                }
-                core::cmp::Ordering::Greater => {
-                    b.next();
-                    (cb, lb)
-                }
-                core::cmp::Ordering::Equal => {
-                    a.next();
-                    b.next();
-                    (ca, ln_add(la, lb))
-                }
-            },
-            (Some(_), None) => {
-                out.extend(a);
-                return;
-            }
-            (None, Some(_)) => {
-                out.extend(b);
-                return;
-            }
-            (None, None) => return,
-        };
-        out.push(next);
+    if checks.is_empty() && shifts.len() == 2 {
+        return merge_two(states, shifts[0], shifts[1], out);
     }
+    let allowed = |code: i128| within(checks, code);
+    let mut push = |code: i128, l: f64| match out.last_mut() {
+        Some(last) if last.0 == code => last.1 = ln_add(last.1, l),
+        _ => out.push((code, l)),
+    };
+    // The next allowed position of copy `i` from `at` on.
+    let next = |i: usize, mut at: usize| {
+        while at < states.len() && !allowed(states[at].0 + shifts[i].0) {
+            at += 1;
+        }
+        at
+    };
+    match shifts.len() {
+        0 => {}
+        1 => {
+            let (shift, w) = shifts[0];
+            for &(code, l) in states {
+                if allowed(code + shift) {
+                    push(code + shift, l + w);
+                }
+            }
+        }
+        2 => {
+            let (mut a, mut b) = (next(0, 0), next(1, 0));
+            while a < states.len() || b < states.len() {
+                let ca = states.get(a).map(|s| s.0 + shifts[0].0);
+                let cb = states.get(b).map(|s| s.0 + shifts[1].0);
+                let take_a = match (ca, cb) {
+                    (Some(x), Some(y)) => x <= y,
+                    (Some(_), None) => true,
+                    _ => false,
+                };
+                if take_a {
+                    push(states[a].0 + shifts[0].0, states[a].1 + shifts[0].1);
+                    a = next(0, a + 1);
+                } else {
+                    push(states[b].0 + shifts[1].0, states[b].1 + shifts[1].1);
+                    b = next(1, b + 1);
+                }
+            }
+        }
+        k => {
+            let mut at: Vec<usize> = (0..k).map(|i| next(i, 0)).collect();
+            let mut heads: BinaryHeap<Reverse<(i128, usize)>> = (0..k)
+                .filter(|&i| at[i] < states.len())
+                .map(|i| Reverse((states[at[i]].0 + shifts[i].0, i)))
+                .collect();
+            while let Some(Reverse((code, i))) = heads.pop() {
+                push(code, states[at[i]].1 + shifts[i].1);
+                at[i] = next(i, at[i] + 1);
+                if at[i] < states.len() {
+                    heads.push(Reverse((states[at[i]].0 + shifts[i].0, i)));
+                }
+            }
+        }
+    }
+}
+
+/// [`merge_shifted`] of two shifts with nothing to check: each code is in
+/// both copies at most once, so a code in both adds the two weights at once.
+fn merge_two(
+    states: &[(i128, f64)],
+    (sa, wa): (i128, f64),
+    (sb, wb): (i128, f64),
+    out: &mut Vec<(i128, f64)>,
+) {
+    out.reserve(2 * states.len());
+    let (mut a, mut b) = (0, 0);
+    while a < states.len() && b < states.len() {
+        let (ca, cb) = (states[a].0 + sa, states[b].0 + sb);
+        match ca.cmp(&cb) {
+            core::cmp::Ordering::Less => {
+                out.push((ca, states[a].1 + wa));
+                a += 1;
+            }
+            core::cmp::Ordering::Greater => {
+                out.push((cb, states[b].1 + wb));
+                b += 1;
+            }
+            core::cmp::Ordering::Equal => {
+                out.push((ca, ln_add(states[a].1 + wa, states[b].1 + wb)));
+                a += 1;
+                b += 1;
+            }
+        }
+    }
+    out.extend(states[a..].iter().map(|&(c, l)| (c + sa, l + wa)));
+    out.extend(states[b..].iter().map(|&(c, l)| (c + sb, l + wb)));
+}
+
+/// The bounds on the fields of a state, all within.
+fn within(checks: &[Bound], code: i128) -> bool {
+    checks
+        .iter()
+        .all(|b| (b.lo..=b.hi).contains(&b.field.value(code)))
+}
+
+/// The bit fields of the components of a state and of the events of a
+/// stratum, with the code of the state at which every partial sum is 0.
+struct Layout {
+    fields: Vec<Field>,
+    count: Field,
+    zero: i128,
+}
+
+/// What one enumeration has spent, against its limits.
+struct Spent {
+    limits: Limits,
+    largest: usize,
+    work: u64,
+}
+
+impl Spent {
+    /// Count `transitions` more, and refuse past the limit.
+    fn work(&mut self, transitions: u64) -> Result<(), Error> {
+        self.work = self.work.saturating_add(transitions);
+        if self.work > self.limits.work {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+
+    /// Note a list of `states`, and refuse past the limit.
+    fn held(&mut self, states: usize) -> Result<(), Error> {
+        self.largest = self.largest.max(states);
+        if states > self.limits.states {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+}
+
+/// The generating polynomial of one stratum given its `events`: the
+/// displacements of the partial sums it can add with exactly that many
+/// events, and the `ln` of their coefficients, sorted by displacement.
+/// Displacements whose nuisance sums fall outside `window`, one range per
+/// nuisance component, are dropped as soon as the stratum's groups that
+/// remain can no longer bring them back.
+fn stratum_polynomial(
+    layout: &Layout,
+    groups: &[Group],
+    deltas: &[i128],
+    events: i64,
+    terms: usize,
+    window: &[(i64, i64)],
+    spent: &mut Spent,
+) -> Result<Vec<(i128, f64)>, Error> {
+    let width = layout.fields.len();
+    let overflow = || Error::TooLarge;
+    // After group g, a nuisance sum must still reach the window and the
+    // events their number through the groups after g.
+    let mut rest_lo = vec![0_i64; width];
+    let mut rest_hi = vec![0_i64; width];
+    let mut rest_trials = 0_i64;
+    let mut bounds: Vec<Vec<Bound>> = vec![Vec::new(); groups.len()];
+    for (index, g) in groups.iter().enumerate().rev() {
+        let mut checks = Vec::with_capacity(width + 1 - terms);
+        for (k, &(lo, hi)) in window.iter().enumerate() {
+            let k = terms + k;
+            checks.push(Bound {
+                field: layout.fields[k],
+                lo: lo.saturating_sub(rest_hi[k]),
+                hi: hi.saturating_sub(rest_lo[k]),
+            });
+        }
+        checks.push(Bound {
+            field: layout.count,
+            lo: events - rest_trials,
+            hi: events,
+        });
+        bounds[index] = checks;
+        for (k, &x) in g.x.iter().enumerate() {
+            let (lo, hi) = reach(g.trials, x).ok_or_else(overflow)?;
+            rest_lo[k] += lo;
+            rest_hi[k] += hi;
+        }
+        rest_trials += i64::try_from(g.trials).map_err(|_| overflow())?;
+    }
+
+    let mut states: Vec<(i128, f64)> = vec![(layout.zero, 0.0)];
+    let mut next = Vec::new();
+    let mut shifts = Vec::new();
+    for (index, g) in groups.iter().enumerate() {
+        let checks = &bounds[index];
+        // The events this group can add: none that would take the stratum
+        // past its events, nor too few to reach them.
+        let events_bound = checks[checks.len() - 1];
+        let (mut fewest, mut most) = (i64::MAX, i64::MIN);
+        for &(code, _) in &states {
+            let e = layout.count.value(code);
+            fewest = fewest.min(e);
+            most = most.max(e);
+        }
+        let trials = i64::try_from(g.trials).map_err(|_| overflow())?;
+        let j_lo = (events_bound.lo - most).max(0);
+        let j_hi = (events_bound.hi - fewest).min(trials);
+        let steps = u64::try_from((j_hi - j_lo + 1).max(0)).unwrap_or(0);
+        let states_held = u64::try_from(states.len()).unwrap_or(u64::MAX);
+        spent.work(states_held.saturating_mul(steps))?;
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "counts of trials below 2^53, checked when the groups were formed"
+        )]
+        let n = g.trials as f64;
+        shifts.clear();
+        for j in j_lo..=j_hi {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "j is at most the group's trials"
+            )]
+            // ln C(n, j) - n ln 2: the constant is the same for every state.
+            let w = binomial::ln_pmf(j as f64, n, 0.5);
+            shifts.push((deltas[index] * i128::from(j), w));
+        }
+        merge_shifted(&states, &shifts, checks, &mut next);
+        spent.held(next.len())?;
+        core::mem::swap(&mut states, &mut next);
+    }
+    // Every state holds the stratum's events now.
+    let base = layout.zero + placed(events, layout.count);
+    for state in &mut states {
+        state.0 -= base;
+    }
+    Ok(states)
 }
 
 /// The joint distribution of the first `terms` components of the groups'
@@ -203,127 +413,141 @@ pub(super) fn joint(
         }
     }
     let count = fields[width];
-    let delta: Vec<i128> = groups
+    fields.truncate(width);
+    let layout = Layout {
+        zero: fields
+            .iter()
+            .chain([&count])
+            .map(|&f| placed(-f.min, f))
+            .sum(),
+        fields,
+        count,
+    };
+    let deltas: Vec<i128> = groups
         .iter()
         .map(|g| {
             g.x.iter()
-                .zip(&fields)
+                .zip(&layout.fields)
                 .map(|(&x, &f)| placed(x, f))
                 .sum::<i128>()
                 + placed(1, count)
         })
         .collect();
 
-    // After group g, a nuisance sum must still reach its observed value
-    // through the groups after g, and the stratum's events likewise through
-    // the stratum's groups after g.
-    let mut bounds: Vec<Vec<Bound>> = vec![Vec::new(); groups.len()];
-    let mut rest_lo = vec![0_i64; width];
-    let mut rest_hi = vec![0_i64; width];
-    let mut rest_trials = 0_u64;
-    for (index, g) in groups.iter().enumerate().rev() {
-        let last_of_stratum = groups
-            .get(index + 1)
-            .is_none_or(|next| next.stratum != g.stratum);
-        if last_of_stratum {
-            rest_trials = 0;
+    // The strata, and the sums fixed by those whose polynomial is one
+    // point: no events, every trial an event, or one covariate pattern.
+    let mut strata: Vec<(usize, usize)> = Vec::new();
+    let mut fixed = vec![0_i64; width];
+    let mut from = 0;
+    while from < groups.len() {
+        let stratum = groups[from].stratum;
+        let to = from
+            + groups[from..]
+                .iter()
+                .take_while(|g| g.stratum == stratum)
+                .count();
+        let (events, trials) = (stratum_events[stratum], stratum_trials[stratum]);
+        if events == 0 || events == trials || to - from == 1 {
+            for g in &groups[from..to] {
+                let j = if events == 0 {
+                    0
+                } else if events == trials {
+                    g.trials
+                } else {
+                    events
+                };
+                let j = i64::try_from(j).map_err(|_| overflow())?;
+                for (k, &x) in g.x.iter().enumerate() {
+                    let add = j.checked_mul(x).ok_or_else(overflow)?;
+                    fixed[k] = fixed[k].checked_add(add).ok_or_else(overflow)?;
+                }
+            }
+        } else {
+            strata.push((from, to));
         }
-        let mut checks = Vec::with_capacity(width + 1 - terms);
-        for k in terms..width {
-            checks.push(Bound {
-                field: fields[k],
-                lo: observed[k] - rest_hi[k],
-                hi: observed[k] - rest_lo[k],
-            });
-        }
-        let events = i64::try_from(stratum_events[g.stratum]).map_err(|_| overflow())?;
-        let rest = i64::try_from(rest_trials).map_err(|_| overflow())?;
-        checks.push(Bound {
-            field: count,
-            lo: events - rest,
-            hi: events,
-        });
-        bounds[index] = checks;
-        for (k, &x) in g.x.iter().enumerate() {
-            let (lo, hi) = reach(g.trials, x).ok_or_else(overflow)?;
-            rest_lo[k] += lo;
-            rest_hi[k] += hi;
-        }
-        rest_trials += g.trials;
+        from = to;
     }
 
-    let start: i128 = fields.iter().map(|&f| placed(-f.min, f)).sum();
-    let mut states: Vec<(i128, f64)> = vec![(start, 0.0)];
+    // After stratum s, a nuisance sum must still reach its observed value,
+    // less the fixed sums, through the strata after s.
+    let target: Vec<i64> = (0..width).map(|k| observed[k] - fixed[k]).collect();
+    let mut after: Vec<Vec<(i64, i64)>> = vec![Vec::new(); strata.len()];
+    let mut rest_lo = vec![0_i64; width];
+    let mut rest_hi = vec![0_i64; width];
+    for (s, &(from, to)) in strata.iter().enumerate().rev() {
+        after[s] = (terms..width)
+            .map(|k| (target[k] - rest_hi[k], target[k] - rest_lo[k]))
+            .collect();
+        for g in &groups[from..to] {
+            for (k, &x) in g.x.iter().enumerate() {
+                let (lo, hi) = reach(g.trials, x).ok_or_else(overflow)?;
+                rest_lo[k] += lo;
+                rest_hi[k] += hi;
+            }
+        }
+    }
+
+    let mut spent = Spent {
+        limits,
+        largest: 1,
+        work: 0,
+    };
+    let mut states: Vec<(i128, f64)> = vec![(layout.zero, 0.0)];
     let mut next = Vec::new();
-    let mut scratch = Vec::new();
-    let mut largest = 1;
-    let mut work = 0_u64;
-    for (index, g) in groups.iter().enumerate() {
-        let checks = &bounds[index];
-        let allowed = |code: i128| {
-            checks
-                .iter()
-                .all(|b| (b.lo..=b.hi).contains(&b.field.value(code)))
-        };
-        // The events this group can add: none that would take the stratum
-        // past its events, nor too few to reach them.
-        let events_bound = checks[checks.len() - 1];
-        let (mut fewest, mut most) = (i64::MAX, i64::MIN);
-        for &(code, _) in &states {
-            let e = count.value(code);
-            fewest = fewest.min(e);
-            most = most.max(e);
-        }
-        let trials = i64::try_from(g.trials).map_err(|_| overflow())?;
-        let j_lo = (events_bound.lo - most).max(0);
-        let j_hi = (events_bound.hi - fewest).min(trials);
-        let steps = u64::try_from((j_hi - j_lo + 1).max(0)).unwrap_or(0);
-        let states_held = u64::try_from(states.len()).unwrap_or(u64::MAX);
-        work = work.saturating_add(states_held.saturating_mul(steps));
-        if work > limits.work {
-            return Err(Error::TooLarge);
-        }
-        next.clear();
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "counts of trials below 2^53, checked when the groups were formed"
-        )]
-        let n = g.trials as f64;
-        for j in j_lo..=j_hi {
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "j is at most the group's trials"
-            )]
-            // ln C(n, j) - n ln 2: the constant is the same for every state.
-            let w = binomial::ln_pmf(j as f64, n, 0.5);
-            let shift = delta[index] * i128::from(j);
-            let moved = states
-                .iter()
-                .map(|&(code, l)| (code + shift, l + w))
-                .filter(|&(code, _)| allowed(code));
-            merge(&next, moved, &mut scratch);
-            core::mem::swap(&mut next, &mut scratch);
-            if next.len() > limits.states {
-                return Err(Error::TooLarge);
-            }
-        }
+    for (s, &(from, to)) in strata.iter().enumerate() {
+        // The window of the stratum's own sums: what the states held can
+        // add to and stay within the range after it.
+        let window: Vec<(i64, i64)> = after[s]
+            .iter()
+            .enumerate()
+            .map(|(k, &(lo, hi))| {
+                let field = layout.fields[terms + k];
+                let (mut least, mut most) = (i64::MAX, i64::MIN);
+                for &(code, _) in &states {
+                    let v = field.value(code);
+                    least = least.min(v);
+                    most = most.max(v);
+                }
+                (lo.saturating_sub(most), hi.saturating_sub(least))
+            })
+            .collect();
+        let stratum = groups[from].stratum;
+        let events = i64::try_from(stratum_events[stratum]).map_err(|_| overflow())?;
+        let polynomial = stratum_polynomial(
+            &layout,
+            &groups[from..to],
+            &deltas[from..to],
+            events,
+            terms,
+            &window,
+            &mut spent,
+        )?;
+        let held = u64::try_from(states.len()).unwrap_or(u64::MAX);
+        let points = u64::try_from(polynomial.len()).unwrap_or(u64::MAX);
+        spent.work(held.saturating_mul(points))?;
+        let checks: Vec<Bound> = after[s]
+            .iter()
+            .enumerate()
+            .map(|(k, &(lo, hi))| Bound {
+                field: layout.fields[terms + k],
+                lo,
+                hi,
+            })
+            .collect();
+        merge_shifted(&states, &polynomial, &checks, &mut next);
+        spent.held(next.len())?;
         core::mem::swap(&mut states, &mut next);
-        let last_of_stratum = groups.get(index + 1).is_none_or(|n| n.stratum != g.stratum);
-        if last_of_stratum {
-            // Every state holds the stratum's events now; the next stratum
-            // counts its own from 0.
-            let reset = placed(events_bound.hi, count);
-            for state in &mut states {
-                state.0 -= reset;
-            }
-        }
-        largest = largest.max(states.len());
     }
 
     let mut points = Vec::with_capacity(states.len() * terms);
     let mut ln_weights = Vec::with_capacity(states.len());
     for &(code, l) in &states {
-        points.extend(fields[..terms].iter().map(|f| f.value(code)));
+        points.extend(
+            layout.fields[..terms]
+                .iter()
+                .zip(&fixed)
+                .map(|(f, &c)| f.value(code) + c),
+        );
         ln_weights.push(l);
     }
     observed.truncate(terms);
@@ -332,8 +556,8 @@ pub(super) fn joint(
         points,
         ln_weights,
         observed,
-        largest,
-        work,
+        largest: spent.largest,
+        work: spent.work,
     })
 }
 
@@ -382,6 +606,51 @@ mod tests {
         let sum: f64 = weights.iter().sum();
         for (w, c) in weights.iter().zip(&counts) {
             assert!((w / sum - c / total).abs() < 1e-14);
+        }
+    }
+
+    /// Strata of one point shift the support by their fixed sums and leave
+    /// the probabilities as they are.
+    #[test]
+    fn strata_of_one_point_only_shift_the_statistics() {
+        let g = |stratum, trials, events, x: [i64; 2]| Group {
+            stratum,
+            trials,
+            events,
+            x: x.to_vec(),
+        };
+        let informative = vec![
+            g(0, 3, 1, [0, 1]),
+            g(0, 2, 1, [1, 0]),
+            g(1, 2, 1, [0, 2]),
+            g(1, 2, 0, [2, 1]),
+        ];
+        let mut with_fixed = informative.clone();
+        // No events, every trial an event, one covariate pattern.
+        with_fixed.extend([
+            g(2, 4, 0, [1, 1]),
+            g(2, 1, 0, [3, 0]),
+            g(3, 2, 2, [1, 3]),
+            g(3, 1, 1, [2, 1]),
+            g(4, 5, 2, [2, 2]),
+        ]);
+        let base = joint(&informative, &[2, 1], 1, LIMITS).unwrap();
+        let shifted = joint(&with_fixed, &[2, 1, 0, 3, 2], 1, LIMITS).unwrap();
+        // The fixed strata add 2 + 2 + 4 to the term and 3 + 1 + 4 to the
+        // nuisance covariate, observed as such.
+        assert_eq!(shifted.observed[0], base.observed[0] + 8);
+        let probabilities = |j: &Joint| {
+            let top = j.ln_weights.iter().copied().fold(f64::MIN, f64::max);
+            let w: Vec<f64> = j.ln_weights.iter().map(|l| (l - top).exp()).collect();
+            let total: f64 = w.iter().sum();
+            w.iter().map(|v| v / total).collect::<Vec<f64>>()
+        };
+        assert_eq!(shifted.points.len(), base.points.len());
+        for (a, b) in shifted.points.iter().zip(&base.points) {
+            assert_eq!(*a, b + 8);
+        }
+        for (a, b) in probabilities(&shifted).iter().zip(probabilities(&base)) {
+            assert!((a - b).abs() < 1e-15);
         }
     }
 
