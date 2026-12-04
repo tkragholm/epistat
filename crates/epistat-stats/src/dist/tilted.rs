@@ -1,0 +1,358 @@
+//! A discrete exponential family on consecutive integers: a distribution
+//! with given weights, tilted by `exp(θ x)`.
+//!
+//! With base weights `w(x)` on the integers `lo, lo + 1, ..., hi`, some of
+//! which may be 0, the tilted distribution with slope `θ` is
+//!
+//! ```text
+//! P(X = x; θ) = w(x) exp(θ x) / Σ_j w(j) exp(θ j).
+//! ```
+//!
+//! Every conditional distribution of an exact test on a sufficient statistic
+//! has this form, with `θ` the parameter the statistic is sufficient for:
+//! Fisher's noncentral hypergeometric distribution, with `w` the central
+//! hypergeometric probabilities and `θ` the log odds ratio
+//! ([`super::hypergeometric::Noncentral`]), and the distribution of a
+//! sufficient statistic of exact conditional logistic regression, with `w`
+//! the number of response vectors that give each value \[1\].
+//!
+//! # Algorithm
+//!
+//! [`Tilted`] holds `ln w(x)`, `-inf` where a weight is 0, and forms the
+//! probabilities as
+//!
+//! ```text
+//! P(X = x; θ) = exp(ln w(x) + θ x - c) / Σ_j exp(ln w(j) + θ j - c),
+//! ```
+//!
+//! with `c` the largest exponent, so that neither large weights nor an
+//! extreme `θ` overflow, and adds them in the order of the support. At
+//! `θ = -inf` all the mass is on the smallest point of the support and at
+//! `θ = inf` on the largest. The tails are sums of the point probabilities,
+//! the upper one formed directly rather than as a complement.
+//!
+//! # References
+//!
+//! 1. Hirji KF, Mehta CR, Patel NR. Computing distributions for exact
+//!    logistic regression. J Am Stat Assoc. 1987;82(400):1110-7.
+
+use epistat_core::InputError;
+
+use super::discrete::{floor_count, integer_point};
+use crate::Error;
+
+/// The largest magnitude, `2^53`, at which every integer is an exact `f64`.
+const MAX_POINT: f64 = 9_007_199_254_740_992.0;
+
+/// A discrete exponential family on consecutive integers: base weights
+/// tilted by `exp(θ x)`.
+///
+/// The probabilities of the whole support are formed when it is built, in
+/// `O(hi - lo)` operations, and the methods read them.
+///
+/// ```
+/// use epistat_stats::dist::tilted::Tilted;
+///
+/// // Weights 1, 0, 2 and 1 on the points -1 to 2.
+/// let base = Tilted::new(-1.0, &[0.0, f64::NEG_INFINITY, 2f64.ln(), 0.0])?;
+/// assert_eq!(base.support(), (-1.0, 2.0));
+/// assert!((base.pmf(1.0) - 0.5).abs() < 1e-15);
+/// assert_eq!(base.pmf(0.0), 0.0);
+/// let tilted = base.with_slope(1.0)?;
+/// assert!(tilted.mean() > base.mean());
+/// # Ok::<(), epistat_stats::Error>(())
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tilted {
+    lo: f64,
+    slope: f64,
+    ln_weights: Vec<f64>,
+    probabilities: Vec<f64>,
+}
+
+impl Tilted {
+    /// The distribution with base weights `exp(ln_weights[i])` on the
+    /// integers `lowest + i`, at slope 0. Weights of `-inf` are points of
+    /// zero weight, and those at either end are dropped, so that the
+    /// support starts and ends at a point of positive weight.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when `lowest` is not an integer of magnitude at most
+    /// `2^53`, a weight is NaN or `inf`, no weight is positive, or the
+    /// support reaches past `2^53`.
+    pub fn new(lowest: f64, ln_weights: &[f64]) -> Result<Self, Error> {
+        if !(lowest.fract() == 0.0 && lowest.abs() <= MAX_POINT) {
+            return Err(InputError::Domain {
+                what: "lowest",
+                value: lowest,
+                domain: "an integer of magnitude at most 2^53",
+                row: None,
+            }
+            .into());
+        }
+        if let Some(row) = ln_weights
+            .iter()
+            .position(|w| w.is_nan() || *w == f64::INFINITY)
+        {
+            return Err(InputError::NotFinite {
+                what: "ln_weights",
+                row,
+                column: None,
+            }
+            .into());
+        }
+        let Some(first) = ln_weights.iter().position(|w| w.is_finite()) else {
+            return Err(InputError::Empty {
+                what: "positive weights",
+            }
+            .into());
+        };
+        let last = ln_weights
+            .iter()
+            .rposition(|w| w.is_finite())
+            .unwrap_or(first);
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the offsets are checked against 2^53 just below"
+        )]
+        let (lo, hi) = (lowest + first as f64, lowest + last as f64);
+        if hi > MAX_POINT {
+            return Err(InputError::Domain {
+                what: "support",
+                value: hi,
+                domain: "integers of magnitude at most 2^53",
+                row: None,
+            }
+            .into());
+        }
+        let ln_weights = ln_weights[first..=last].to_vec();
+        Ok(Self::from_logs(lo, ln_weights, 0.0))
+    }
+
+    /// The distribution on the same base weights at slope `slope`, which
+    /// may be infinite, without checking the weights again. A search over
+    /// the slope, such as that of a conditional maximum likelihood
+    /// estimate, takes its steps through this.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a NaN `slope`.
+    pub fn with_slope(&self, slope: f64) -> Result<Self, Error> {
+        if slope.is_nan() {
+            return Err(InputError::NotFinite {
+                what: "slope",
+                row: 0,
+                column: None,
+            }
+            .into());
+        }
+        Ok(Self::from_logs(self.lo, self.ln_weights.clone(), slope))
+    }
+
+    /// The distribution with slope `slope`, not NaN, over a support starting
+    /// at `lo` whose base weights have the logarithms `ln_weights`, the
+    /// first and the last of them finite.
+    pub(crate) fn from_logs(lo: f64, ln_weights: Vec<f64>, slope: f64) -> Self {
+        let size = ln_weights.len();
+        let mut probabilities = vec![0.0; size];
+        if slope == f64::NEG_INFINITY {
+            probabilities[0] = 1.0;
+        } else if slope == f64::INFINITY {
+            probabilities[size - 1] = 1.0;
+        } else {
+            let mut x = 0.0;
+            for (p, &l) in probabilities.iter_mut().zip(&ln_weights) {
+                *p = l + slope * (lo + x);
+                x += 1.0;
+            }
+            let top = probabilities
+                .iter()
+                .fold(f64::NEG_INFINITY, |a, &b| a.max(b));
+            for p in &mut probabilities {
+                *p = (*p - top).exp();
+            }
+            let total: f64 = probabilities.iter().sum();
+            for p in &mut probabilities {
+                *p /= total;
+            }
+        }
+        Self {
+            lo,
+            slope,
+            ln_weights,
+            probabilities,
+        }
+    }
+
+    /// The slope `θ`.
+    #[must_use]
+    pub const fn slope(&self) -> f64 {
+        self.slope
+    }
+
+    /// The smallest and the largest value of the support, each a point of
+    /// positive weight.
+    #[must_use]
+    pub fn support(&self) -> (f64, f64) {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the support lies within 2^53 of 0"
+        )]
+        let width = (self.probabilities.len() - 1) as f64;
+        (self.lo, self.lo + width)
+    }
+
+    /// The logarithms of the base weights over the support, in order,
+    /// `-inf` where a weight is 0.
+    #[must_use]
+    pub fn ln_weights(&self) -> &[f64] {
+        &self.ln_weights
+    }
+
+    /// The point probabilities over the support, in order.
+    #[must_use]
+    pub fn probabilities(&self) -> &[f64] {
+        &self.probabilities
+    }
+
+    /// The index of the integer `x` in the support, if it is in it.
+    fn index(&self, x: f64) -> Option<usize> {
+        let (lo, hi) = self.support();
+        let x = integer_point(x)?;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a whole number offset within the support"
+        )]
+        (x >= lo && x <= hi).then_some((x - lo) as usize)
+    }
+
+    /// `P(X = x; θ)`, 0 outside the support or for an `x` that is not an
+    /// integer, NaN for a NaN `x`.
+    #[must_use]
+    pub fn pmf(&self, x: f64) -> f64 {
+        if x.is_nan() {
+            return f64::NAN;
+        }
+        self.index(x).map_or(0.0, |i| self.probabilities[i])
+    }
+
+    /// `P(X <= x; θ)`, the point probabilities summed upward from the
+    /// bottom of the support, with `x` taken down to an integer as
+    /// `floor(x + 1e-7)`.
+    #[must_use]
+    pub fn cdf(&self, x: f64) -> f64 {
+        if x.is_nan() {
+            return f64::NAN;
+        }
+        let x = floor_count(x);
+        let mut at = self.lo;
+        let mut total = 0.0;
+        for &p in &self.probabilities {
+            if at > x {
+                break;
+            }
+            total += p;
+            at += 1.0;
+        }
+        total
+    }
+
+    /// `P(X > x; θ)`, the point probabilities above `x` summed upward,
+    /// formed directly rather than as `1 - cdf`.
+    #[must_use]
+    pub fn sf(&self, x: f64) -> f64 {
+        if x.is_nan() {
+            return f64::NAN;
+        }
+        let x = floor_count(x);
+        let mut at = self.lo;
+        let mut total = 0.0;
+        for &p in &self.probabilities {
+            if at > x {
+                total += p;
+            }
+            at += 1.0;
+        }
+        total
+    }
+
+    /// The mean, `Σ x P(X = x; θ)`.
+    #[must_use]
+    pub fn mean(&self) -> f64 {
+        let mut at = self.lo;
+        let mut total = 0.0;
+        for &p in &self.probabilities {
+            total += at * p;
+            at += 1.0;
+        }
+        total
+    }
+
+    /// The variance, `Σ (x - μ)^2 P(X = x; θ)` about the [mean](Self::mean).
+    #[must_use]
+    pub fn variance(&self) -> f64 {
+        let mean = self.mean();
+        let mut at = self.lo;
+        let mut total = 0.0;
+        for &p in &self.probabilities {
+            let d = at - mean;
+            total += d * d * p;
+            at += 1.0;
+        }
+        total
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_what_is_not_a_distribution() {
+        assert!(Tilted::new(0.5, &[0.0]).is_err());
+        assert!(Tilted::new(0.0, &[]).is_err());
+        assert!(Tilted::new(0.0, &[f64::NEG_INFINITY]).is_err());
+        assert!(Tilted::new(0.0, &[0.0, f64::NAN]).is_err());
+        assert!(Tilted::new(0.0, &[f64::INFINITY]).is_err());
+        assert!(
+            Tilted::new(0.0, &[0.0])
+                .unwrap()
+                .with_slope(f64::NAN)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn trims_zero_weights_at_the_ends() {
+        let w = [
+            f64::NEG_INFINITY,
+            0.0,
+            f64::NEG_INFINITY,
+            0.0,
+            f64::NEG_INFINITY,
+        ];
+        let d = Tilted::new(-3.0, &w).unwrap();
+        assert_eq!(d.support(), (-2.0, 0.0));
+        assert_eq!(d.probabilities(), &[0.5, 0.0, 0.5]);
+        assert_eq!(d.pmf(-2.0), 0.5);
+        assert_eq!(d.pmf(-1.0), 0.0);
+        assert_eq!(d.pmf(-1.5), 0.0);
+        assert_eq!(d.cdf(-2.0), 0.5);
+        assert_eq!(d.sf(-2.0), 0.5);
+        assert_eq!(d.mean(), -1.0);
+        assert_eq!(d.variance(), 1.0);
+    }
+
+    #[test]
+    fn infinite_slopes_put_the_mass_on_an_end() {
+        let d = Tilted::new(2.0, &[0.0, 1.0, 0.5]).unwrap();
+        assert_eq!(d.with_slope(f64::NEG_INFINITY).unwrap().pmf(2.0), 1.0);
+        assert_eq!(d.with_slope(f64::INFINITY).unwrap().pmf(4.0), 1.0);
+        // A slope far beyond the weights' range overflows nothing.
+        let far = d.with_slope(1e6).unwrap();
+        assert_eq!(far.pmf(4.0), 1.0);
+        assert_eq!(far.slope(), 1e6);
+    }
+}

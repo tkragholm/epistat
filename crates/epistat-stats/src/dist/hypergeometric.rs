@@ -43,7 +43,8 @@
 //! P(X = x; ψ) = P(X = x) ψ^x / Σ_j P(X = j) ψ^j.
 //! ```
 //!
-//! [`Noncentral`] holds the logarithms of the central probabilities and
+//! [`Noncentral`] is the [`Tilted`] distribution with the logarithms of the
+//! central probabilities as its base weights and `ln ψ` as its slope, which
 //! forms these weights as `exp(ln P(X = x) + x ln ψ - c)`, with `c` the
 //! largest exponent, so that neither a large support nor an extreme `ψ`
 //! overflows, and adds them in the order of the support. It is the
@@ -67,6 +68,7 @@
 use epistat_core::InputError;
 
 use super::discrete::{dbinom, floor_count, ln_dbinom, smallest_count, support_point};
+use super::tilted::Tilted;
 use crate::Error;
 
 /// The relative amount by which `q` is lowered (raised for an upper tail)
@@ -445,10 +447,8 @@ impl Hypergeometric {
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Noncentral {
-    lo: f64,
     odds_ratio: f64,
-    ln_points: Vec<f64>,
-    probabilities: Vec<f64>,
+    tilted: Tilted,
 }
 
 impl Noncentral {
@@ -469,11 +469,11 @@ impl Noncentral {
             .into());
         }
         let ln_points = central.ln_points();
-        Ok(Self::from_logs(
+        Ok(Self::of(Tilted::from_logs(
             central.support().0,
             ln_points,
             odds_ratio.ln(),
-        ))
+        )))
     }
 
     /// The distribution on the same urn with the log odds ratio
@@ -494,46 +494,22 @@ impl Noncentral {
             }
             .into());
         }
-        Ok(Self::from_logs(
-            self.lo,
-            self.ln_points.clone(),
-            log_odds_ratio,
-        ))
+        Ok(Self::of(self.tilted.with_slope(log_odds_ratio)?))
     }
 
-    /// The distribution with log odds ratio `slope`, not NaN, over a support
-    /// starting at `lo` whose central probabilities have the logarithms
-    /// `ln_points`, which [`Hypergeometric`] forms.
-    fn from_logs(lo: f64, ln_points: Vec<f64>, slope: f64) -> Self {
-        let size = ln_points.len();
-        let mut probabilities = vec![0.0; size];
-        if slope == f64::NEG_INFINITY {
-            probabilities[0] = 1.0;
-        } else if slope == f64::INFINITY {
-            probabilities[size - 1] = 1.0;
-        } else {
-            let mut x = 0.0;
-            for (p, &l) in probabilities.iter_mut().zip(&ln_points) {
-                *p = l + slope * (lo + x);
-                x += 1.0;
-            }
-            let top = probabilities
-                .iter()
-                .fold(f64::NEG_INFINITY, |a, &b| a.max(b));
-            for p in &mut probabilities {
-                *p = (*p - top).exp();
-            }
-            let total: f64 = probabilities.iter().sum();
-            for p in &mut probabilities {
-                *p /= total;
-            }
-        }
+    /// The distribution of `tilted`, whose slope is the log odds ratio.
+    fn of(tilted: Tilted) -> Self {
         Self {
-            lo,
-            odds_ratio: slope.exp(),
-            ln_points,
-            probabilities,
+            odds_ratio: tilted.slope().exp(),
+            tilted,
         }
+    }
+
+    /// The same distribution as a [`Tilted`] one: the central probabilities
+    /// as base weights and the log odds ratio as the slope.
+    #[must_use]
+    pub const fn tilted(&self) -> &Tilted {
+        &self.tilted
     }
 
     /// The odds ratio `ψ`.
@@ -545,40 +521,20 @@ impl Noncentral {
     /// The smallest and the largest value of the support.
     #[must_use]
     pub fn support(&self) -> (f64, f64) {
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "the support of a distribution with counts below 2^53"
-        )]
-        let width = (self.probabilities.len() - 1) as f64;
-        (self.lo, self.lo + width)
+        self.tilted.support()
     }
 
     /// The point probabilities over the support, in order.
     #[must_use]
     pub fn probabilities(&self) -> &[f64] {
-        &self.probabilities
-    }
-
-    /// The index of the count `x` in the support, if it is one.
-    fn index(&self, x: f64) -> Option<usize> {
-        let (lo, hi) = self.support();
-        let x = support_point(x)?;
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a non-negative whole number within the support"
-        )]
-        (x >= lo && x <= hi).then_some((x - lo) as usize)
+        self.tilted.probabilities()
     }
 
     /// `P(X = x; ψ)`, 0 outside the support or for an `x` that is not an
     /// integer, NaN for a NaN `x`.
     #[must_use]
     pub fn pmf(&self, x: f64) -> f64 {
-        if x.is_nan() {
-            return f64::NAN;
-        }
-        self.index(x).map_or(0.0, |i| self.probabilities[i])
+        self.tilted.pmf(x)
     }
 
     /// `P(X <= x; ψ)`, the point probabilities summed upward from the
@@ -586,50 +542,19 @@ impl Noncentral {
     /// `floor(x + 1e-7)`.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
-        if x.is_nan() {
-            return f64::NAN;
-        }
-        let x = floor_count(x);
-        let mut at = self.lo;
-        let mut total = 0.0;
-        for &p in &self.probabilities {
-            if at > x {
-                break;
-            }
-            total += p;
-            at += 1.0;
-        }
-        total
+        self.tilted.cdf(x)
     }
 
     /// `P(X > x; ψ)`, the point probabilities above `x` summed upward,
     /// formed directly rather than as `1 - cdf`.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
-        if x.is_nan() {
-            return f64::NAN;
-        }
-        let x = floor_count(x);
-        let mut at = self.lo;
-        let mut total = 0.0;
-        for &p in &self.probabilities {
-            if at > x {
-                total += p;
-            }
-            at += 1.0;
-        }
-        total
+        self.tilted.sf(x)
     }
 
     /// The mean, `Σ x P(X = x; ψ)`.
     #[must_use]
     pub fn mean(&self) -> f64 {
-        let mut at = self.lo;
-        let mut total = 0.0;
-        for &p in &self.probabilities {
-            total += at * p;
-            at += 1.0;
-        }
-        total
+        self.tilted.mean()
     }
 }

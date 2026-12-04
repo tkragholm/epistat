@@ -2,12 +2,14 @@
 
 Epidemiological measures and sensitivity analyses: rates, rate ratios and
 standardised rates with intervals, Mantel-Haenszel estimators, Fisher's exact
-test with the conditional odds ratio and its exact interval, standardised
-incidence ratios, the Kitagawa decomposition, E-values, quantitative bias
-analysis, Rosenbaum bounds, covariate balance statistics, prescription
-sequence symmetry analysis and Fisher's exact test. Results are
-checked against R and packages including `popEpi`, `metafor`, `EValue`,
-`episensr` and `rbounds`.
+test with the conditional odds ratio and its exact interval, exact
+conditional logistic regression, standardised incidence ratios, the
+Kitagawa decomposition, E-values, quantitative bias analysis, Rosenbaum
+bounds, covariate balance statistics and prescription sequence symmetry
+analysis. Results are checked against R and packages including `popEpi`,
+`metafor`, `EValue`, `episensr` and `rbounds`, and exact logistic
+regression against enumeration in R and the examples of Stata's
+`exlogistic`.
 
 ```rust
 use epistat_epi::prelude::*;

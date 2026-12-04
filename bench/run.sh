@@ -203,6 +203,7 @@ stays:epistat-register:tier3_register:st:10000000:tier3/register.R:120
 asof:epistat-register:tier3_register:st:10000000:tier3/register.R:120
 apportion:epistat-register:tier3_register:st:10000000:-:120
 ssa:epistat-epi:tier3_epi:ssa:10000000:-:120
+exact_logistic:epistat-epi:tier3_exact_logistic:exl:100000:-:300
 apc:epistat-survival:tier3_apc:apc:1000000:tier3/apc.R:600
 "
 TABLE="$(echo "$TABLE" | sed '/^$/d')"
