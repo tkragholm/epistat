@@ -108,4 +108,8 @@ effects, as `step`, and eliminates terms backward by p-value; the
 `selection_bootstrap` module reruns any selection procedure on bootstrap
 resamples and reports how often each term is selected and the draws of a
 named coefficient. Selection is meant for prediction and description, not
-for choosing confounders. Each is checked against R.
+for choosing confounders. The `design` module builds a design from numeric
+columns, factors or set ids coded by indicators with a reference level, and
+interactions, with the column names and term labels of `model.matrix`, so
+that `drop1`, `add1` and `step` treat a factor as one term. Each is checked
+against R.

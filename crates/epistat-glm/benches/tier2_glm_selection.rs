@@ -10,7 +10,9 @@
 //! groups at the quantiles of the fitted risks), `calibration_line` (of
 //! the fitted risks), `add1` (each term added to the model of x1 alone),
 //! `step` (both ways by AIC from every term), `eliminate` (backward by the
-//! chi-square test at 0.05) and `bootstrap` (`eliminate` on 20 resamples).
+//! chi-square test at 0.05), `bootstrap` (`eliminate` on 20 resamples) and
+//! `design` (the design of x1, the factor and their interaction, built from
+//! the columns).
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -25,6 +27,7 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::{Bootstrap, Level, Seed};
 use epistat_glm::calibration::{Grouping, calibration_line};
+use epistat_glm::design::{Baseline, Design};
 use epistat_glm::nested::NestedTest;
 use epistat_glm::selection_bootstrap::bootstrap_selection;
 use epistat_glm::stepwise::{Elimination, Step, eliminate, step};
@@ -136,6 +139,20 @@ fn main() {
                 .expect("bootstrap")
             });
             lines.push_opt("inclusion_x2", b.inclusion[2].frequency);
+            times
+        }
+        "design" => {
+            let codes: Vec<u32> = f.iter().map(|&v| v as u32).collect();
+            let (times, d) = common::timed(reps, || {
+                Design::builder(t.len())
+                    .intercept()
+                    .numeric("x1", columns[0])
+                    .factor("f", &codes, Baseline::First)
+                    .interaction(&["x1", "f"])
+                    .build()
+                    .expect("design")
+            });
+            lines.push("columns", d.x().ncols() as f64);
             times
         }
         other => panic!("unknown method {other}"),

@@ -199,6 +199,25 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         _ => f64::NAN,
     }));
     out.push(("selection_bootstrap/eliminate".to_owned(), values));
+
+    // A design of a numeric column, a factor with a chosen reference level
+    // and their interaction.
+    let level: Vec<u32> = (0..x.nrows())
+        .map(|i| u32::from(x[(i, 4)] > 0.5) + 2 * u32::from(x[(i, 5)] > 0.5))
+        .collect();
+    let column: Vec<f64> = (0..x.nrows()).map(|i| x[(i, 1)]).collect();
+    let design = epistat_glm::design::Design::builder(x.nrows())
+        .intercept()
+        .numeric("x1", &column)
+        .factor("f", &level, epistat_glm::design::Baseline::Level(2))
+        .interaction(&["x1", "f"])
+        .build()
+        .unwrap();
+    let d = design.x();
+    let values: Vec<f64> = (0..d.ncols())
+        .flat_map(|j| (0..d.nrows()).map(move |i| d[(i, j)]))
+        .collect();
+    out.push(("design/interaction".to_owned(), values));
     out
 }
 

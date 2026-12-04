@@ -250,3 +250,59 @@ fn a_selection_bootstrap_reports_failed_replicates_and_absent_terms() {
     assert_eq!(result.when_selected().defined().count(), 0);
     assert_eq!(result.absent_as_zero().defined().count(), 8);
 }
+
+#[test]
+fn a_design_refuses_bad_factors_columns_and_labels() {
+    use epistat_glm::design::{Baseline, Design, indicators};
+    let empty: [u32; 0] = [];
+    assert_eq!(
+        code(&indicators(&empty, Baseline::First).unwrap_err()),
+        "input.empty"
+    );
+    assert_eq!(
+        code(&indicators(&[1, 2, 1], Baseline::Level(3)).unwrap_err()),
+        "glm.invalid"
+    );
+    assert_eq!(
+        code(&indicators(&[4, 4], Baseline::First).unwrap_err()),
+        "glm.invalid"
+    );
+    assert!(indicators(&[4, 4], Baseline::None).is_ok());
+    let build = |b: epistat_glm::design::DesignBuilder| code(&b.build().unwrap_err());
+    let a = [1.0, 2.0, 3.0];
+    assert_eq!(
+        build(Design::builder(3).numeric("a", &[1.0, 2.0])),
+        "input.length"
+    );
+    assert_eq!(
+        build(Design::builder(3).numeric("a", &[1.0, f64::NAN, 2.0])),
+        "input.not_finite"
+    );
+    assert_eq!(
+        build(Design::builder(3).factor("f", &["x", "y"], Baseline::First)),
+        "input.length"
+    );
+    assert_eq!(
+        build(Design::builder(3).numeric("a", &a).numeric("a", &a)),
+        "glm.invalid"
+    );
+    assert_eq!(
+        build(Design::builder(3).numeric("a", &a).interaction(&["a", "b"])),
+        "glm.invalid"
+    );
+    assert_eq!(
+        build(Design::builder(3).numeric("a", &a).interaction(&["a"])),
+        "glm.invalid"
+    );
+    assert_eq!(build(Design::builder(3)), "input.empty");
+    assert_eq!(build(Design::builder(0).intercept()), "input.empty");
+    // The first error is the one reported.
+    assert_eq!(
+        build(
+            Design::builder(3)
+                .numeric("a", &[1.0])
+                .factor("f", &[1, 1, 1], Baseline::First)
+        ),
+        "input.length"
+    );
+}

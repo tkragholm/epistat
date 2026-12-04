@@ -67,7 +67,9 @@
 //! risks of a binary outcome. [`stepwise`] has `add1`, stepwise selection by
 //! AIC or BIC and backward elimination by p-value, for prediction and
 //! description, and [`selection_bootstrap`] the bootstrap of a whole
-//! selection procedure.
+//! selection procedure. [`design`] builds a design from numeric columns,
+//! factors and interactions, with the column names and term labels these
+//! take.
 //!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
@@ -111,6 +113,7 @@
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`Fit::wald_test`] with [`Variance::Sandwich`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
+//! | `model.matrix(~ age + relevel(f, "b") + age:f)` | [`design::Design::builder`] with `numeric`, `factor` and `interaction` |
 //! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`Fit::add1`], [`stepwise::step`] with [`stepwise::Step`] |
 //! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
@@ -122,6 +125,7 @@ mod between;
 pub mod calibration;
 mod columns;
 mod data;
+pub mod design;
 pub mod diagnostics;
 pub mod elastic_net;
 mod error;
