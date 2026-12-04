@@ -71,7 +71,9 @@
 //! the tests are those of `apc.fit`: the drift given age, the cohort effect
 //! given the drift, the period effect given the cohort, the cohort effect
 //! given the period and the period effect given the drift, as likelihood
-//! ratio tests against the chi-square distribution.
+//! ratio tests against the chi-square distribution. The five fits run at
+//! once on the rayon pool and are read in a fixed order; a fit's numbers do
+//! not depend on the threads it runs on.
 //!
 //! # Not covered
 //!
@@ -374,11 +376,24 @@ pub fn apc_fit(
     } else {
         &period_trend
     };
-    let full = model(Some(drift_column), true, true)?;
-    let age_alone = model(None, false, false)?;
-    let age_drift = model(Some(&period_trend), false, false)?;
-    let age_cohort = model(Some(&period_trend), false, true)?;
-    let age_period = model(Some(&period_trend), true, false)?;
+    let specs: [(Option<&[f64]>, bool, bool); 5] = [
+        (Some(drift_column), true, true),
+        (None, false, false),
+        (Some(&period_trend), false, false),
+        (Some(&period_trend), false, true),
+        (Some(&period_trend), true, false),
+    ];
+    let mut fits: [Option<Result<Rates>>; 5] = Default::default();
+    rayon::scope(|scope| {
+        for (slot, &(drift, per, coh)) in fits.iter_mut().zip(&specs) {
+            let model = &model;
+            scope.spawn(move |_| *slot = Some(model(drift, per, coh)));
+        }
+    });
+    let [full, age_alone, age_drift, age_cohort, age_period] =
+        fits.map(|fit| fit.unwrap_or_else(|| Err(Error::internal("a fit did not run"))));
+    let (full, age_alone, age_drift, age_cohort, age_period) =
+        (full?, age_alone?, age_drift?, age_cohort?, age_period?);
 
     let width = full.fit.coefficients.len();
     let drift_at = 1 + age_columns.len();
