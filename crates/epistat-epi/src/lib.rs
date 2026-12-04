@@ -90,6 +90,7 @@ struct ReadmeDoctests;
 pub mod agreement;
 pub mod balance;
 pub mod bias;
+mod conditional;
 pub mod decomposition;
 mod error;
 pub mod evalue;

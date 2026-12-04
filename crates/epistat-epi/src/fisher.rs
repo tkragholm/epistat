@@ -66,18 +66,14 @@
 use core::fmt;
 
 use epistat_core::{Extensible, InputError, Interval, Level, Reference, Test};
-use epistat_optim::root::{Itp, itp};
 use epistat_stats::dist::Hypergeometric;
-use epistat_stats::dist::hypergeometric::Noncentral;
 
+use crate::conditional::Conditional;
 use crate::{Counts2x2, Error};
 
 /// R's relative tolerance on the point probability of the observed table
 /// when the two-sided p-value collects the outcomes no more likely.
 const REL_ERR: f64 = 1.0 + 1e-7;
-
-/// The tolerance on `θ = ln ψ` to which an estimate or a limit is found.
-const THETA_TOLERANCE: f64 = 1e-12;
 
 /// The alternative hypothesis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -184,19 +180,6 @@ fn whole(what: &'static str, value: f64) -> Result<u64, Error> {
     Ok(value as u64)
 }
 
-/// The noncentral distribution of the exposed cases and the observed count.
-struct Conditional {
-    central: Noncentral,
-    x: f64,
-    lo: f64,
-    hi: f64,
-}
-
-/// The largest `|θ|` a bracket may reach before the search gives up; the
-/// weights `exp(θ x)` of a support of whole numbers have put all their mass
-/// on one end of it long before.
-const THETA_LIMIT: f64 = 1_048_576.0;
-
 /// The error of a search that found no root, which the monotone tails of a
 /// support with at least two points always have.
 const NO_ROOT: Error = Error::Invalid {
@@ -210,66 +193,6 @@ fn from_stats(error: epistat_stats::Error) -> Error {
     match error {
         epistat_stats::Error::Input(error) => Error::Input(error),
         _ => NO_ROOT,
-    }
-}
-
-impl Conditional {
-    /// `value` of the distribution at log odds ratio `theta`, NaN for a NaN
-    /// `theta`.
-    fn at(&self, theta: f64, value: impl Fn(&Noncentral) -> f64) -> f64 {
-        self.central
-            .with_log_odds_ratio(theta)
-            .map_or(f64::NAN, |d| value(&d))
-    }
-
-    /// The root in `θ` of `f`, increasing in `θ`, by ITP after doubling a
-    /// bracket from `[-1, 1]` until `f` changes sign.
-    fn root(f: impl Fn(f64) -> f64) -> Result<f64, Error> {
-        let (mut lower, mut upper) = (-1.0, 1.0);
-        while f(lower) > 0.0 {
-            lower *= 2.0;
-            if lower < -THETA_LIMIT {
-                return Err(NO_ROOT);
-            }
-        }
-        while f(upper) < 0.0 {
-            upper *= 2.0;
-            if upper > THETA_LIMIT {
-                return Err(NO_ROOT);
-            }
-        }
-        let options = Itp {
-            tolerance: THETA_TOLERANCE,
-            ..Itp::default()
-        };
-        itp(f, lower, upper, &options)
-            .map(|root| root.x)
-            .map_err(|_| NO_ROOT)
-    }
-
-    /// The conditional maximum likelihood estimate of `θ`, `None` at an end
-    /// of the support.
-    fn estimate(&self) -> Result<Option<f64>, Error> {
-        if self.x == self.lo || self.x == self.hi {
-            return Ok(None);
-        }
-        Self::root(|theta| self.at(theta, Noncentral::mean) - self.x).map(Some)
-    }
-
-    /// The lower limit of `ψ` at tail probability `alpha`.
-    fn lower(&self, alpha: f64) -> Result<f64, Error> {
-        if self.x == self.lo {
-            return Ok(0.0);
-        }
-        Self::root(|theta| self.at(theta, |d| d.sf(self.x - 1.0)) - alpha).map(f64::exp)
-    }
-
-    /// The upper limit of `ψ` at tail probability `alpha`.
-    fn upper(&self, alpha: f64) -> Result<f64, Error> {
-        if self.x == self.hi {
-            return Ok(f64::INFINITY);
-        }
-        Self::root(|theta| alpha - self.at(theta, |d| d.cdf(self.x))).map(f64::exp)
     }
 }
 
@@ -346,25 +269,25 @@ pub fn fisher_test(table: &Counts2x2, options: &FisherOptions) -> Result<FisherT
         }
     }
     .clamp(0.0, 1.0);
-    let conditional = Conditional {
-        central: urn.noncentral(1.0).map_err(from_stats)?,
-        x,
-        lo,
-        hi,
-    };
+    let central = urn.noncentral(1.0).map_err(from_stats)?;
+    let conditional = Conditional::new(central.tilted().clone(), x);
     let alpha = options.level.alpha_value();
+    let lower = |alpha| conditional.lower(alpha).map(f64::exp);
+    let upper = |alpha| conditional.upper(alpha).map(f64::exp);
     let (lower, upper) = match options.alternative {
-        Alternative::TwoSided => (
-            conditional.lower(alpha / 2.0)?,
-            conditional.upper(alpha / 2.0)?,
-        ),
-        Alternative::Less => (0.0, conditional.upper(alpha)?),
-        Alternative::Greater => (conditional.lower(alpha)?, f64::INFINITY),
+        Alternative::TwoSided => (lower(alpha / 2.0), upper(alpha / 2.0)),
+        Alternative::Less => (Ok(0.0), upper(alpha)),
+        Alternative::Greater => (lower(alpha), Ok(f64::INFINITY)),
     };
+    let estimate = conditional.estimate().map_err(|_| NO_ROOT)?;
     Ok(FisherTest {
         p_value,
-        odds_ratio: conditional.estimate()?.map(f64::exp),
-        interval: Interval::new(Some(lower), Some(upper), options.level),
+        odds_ratio: estimate.map(f64::exp),
+        interval: Interval::new(
+            Some(lower.map_err(|_| NO_ROOT)?),
+            Some(upper.map_err(|_| NO_ROOT)?),
+            options.level,
+        ),
         alternative: options.alternative,
         null_odds_ratio: psi0,
     })
