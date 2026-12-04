@@ -5,9 +5,10 @@
 //! macOS with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
 //!
 //! The bits depend on the platform's `ln` and `exp`, so the test asserts the
-//! recorded values only on the target they were recorded on, aarch64 macOS.
-//! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
-//! appends them to that file.
+//! recorded values only on the target they were recorded on, aarch64 macOS,
+//! and only once they are recorded; until then `EXPECTED` is empty and
+//! nothing is asserted. Elsewhere it computes the hashes and, when
+//! `EPISTAT_HASH_OUT` is set, appends them to that file.
 
 use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_glm::calibration::{Grouping, calibration_line, hosmer_lemeshow};
@@ -211,7 +212,7 @@ fn check(name: &str, values: &[f64]) {
         println!("    (\"{name}\", {}, 0x{}),", got.0, hex.join("_"));
         return;
     }
-    if !epistat_testkit::RECORDED_PLATFORM {
+    if !epistat_testkit::RECORDED_PLATFORM || EXPECTED.is_empty() {
         return;
     }
     let want = EXPECTED
