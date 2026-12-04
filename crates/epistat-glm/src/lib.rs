@@ -38,6 +38,10 @@
 //! maximum on the boundary of the parameter space found by a log barrier, as
 //! `glm(family = binomial(link = "log"))` and `logbin::logbin` do.
 //!
+//! [`quantreg`] fits linear quantile regression by the Frisch-Newton
+//! interior point method, several quantiles in one call, with the standard
+//! errors of `quantreg::summary.rq`.
+//!
 //! [`gee`] fits generalised estimating equations for clustered outcomes as
 //! `geepack::geeglm` and `gee::gee` do, and [`ordinal`] fits cumulative link
 //! models for ordered outcomes as `MASS::polr` and `ordinal::clm` do, with the
@@ -113,6 +117,7 @@
 //! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
 //! | `pscl::hurdle(y ~ x \| z, dist = "negbin")`, `pscl::zeroinfl(y ~ x \| z)` | [`Hurdle::new`]`(`[`CountDist::NegBin`]`).fit(&count, &zero)`, [`ZeroInfl::new`]`(`[`CountDist::Poisson`]`).fit(&count, &zero)` with a [`GlmData`] for each part |
 //! | `glm(y ~ x, family = binomial(link = "log"))`, `logbin::logbin(y ~ x)` | [`LogBinomial::new`]`().fit(&data)` |
+//! | `quantreg::rq(y ~ x, tau = c(0.1, 0.5, 0.9))`, `summary(fit, se = "nid")` | [`QuantReg::new`]`().fit_quantiles(&data, &[0.1, 0.5, 0.9])` with [`QrVariance::Nid`] |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
@@ -138,6 +143,7 @@ pub mod ordinal;
 pub mod overdispersion;
 pub mod park;
 pub mod prediction;
+pub mod quantreg;
 pub mod robust;
 pub mod rows;
 #[cfg(test)]
@@ -170,6 +176,7 @@ pub use nested::{Comparison, Deletion, Drop1, NestedTest, compare};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use overdispersion::{Alternative, DispersionTest, Trafo, dispersion_test};
 pub use prediction::Predictions;
+pub use quantreg::{Bandwidth, QrVariance, QuantReg, QuantRegFit};
 #[doc(hidden)]
 #[expect(deprecated, reason = "the 0.2 path stays reachable for one release")]
 pub use robust::robust_covariance;

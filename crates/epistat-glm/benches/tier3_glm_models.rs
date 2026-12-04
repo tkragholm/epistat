@@ -6,8 +6,10 @@
 //! a count `y` with structural zeros and log-normal heterogeneity. Methods:
 //! `hurdle_poisson`, `hurdle_negbin`, `zeroinfl_poisson` and
 //! `zeroinfl_negbin`, each fitting the model with the log exposure as the
-//! count offset and both covariates in both parts, and `logbinomial`, the
-//! log-binomial model of `y > 0` on both covariates.
+//! count offset and both covariates in both parts, `logbinomial`, the
+//! log-binomial model of `y > 0` on both covariates, and `quantreg`, the
+//! quantile regression of `ln t + x1` plus noise at `τ = 0.1, 0.5, 0.9` with
+//! the `nid` standard errors.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -20,7 +22,7 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_glm::{CountDist, GlmData, Hurdle, LogBinomial, ZeroInfl};
+use epistat_glm::{CountDist, GlmData, Hurdle, LogBinomial, QuantReg, ZeroInfl};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_204;
@@ -97,6 +99,25 @@ fn main() {
             lines.push_all("beta", &fit.coefficients);
             lines.push("loglik", fit.log_likelihood);
             lines.push("active", fit.n_active_constraints as f64);
+            times
+        }
+        "quantreg" => {
+            let tt = t.col("t");
+            let outcome: Vec<f64> = (0..t.len())
+                .map(|i| tt[i].ln() + x1[i] + (1.0 + x2[i]) * (y[i] - 1.0))
+                .collect();
+            let data = GlmData::builder(x.as_ref(), &outcome)
+                .build()
+                .expect("data");
+            let (times, fits) = common::timed(reps, || {
+                QuantReg::new()
+                    .fit_quantiles(&data, &[0.1, 0.5, 0.9])
+                    .expect("quantreg")
+            });
+            for fit in &fits {
+                lines.push_all(&format!("beta_{}_", fit.tau), &fit.coefficients);
+                lines.push(&format!("iterations_{}", fit.tau), fit.iterations as f64);
+            }
             times
         }
         other => panic!("unknown method {other}"),

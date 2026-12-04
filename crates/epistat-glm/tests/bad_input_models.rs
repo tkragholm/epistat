@@ -3,7 +3,7 @@
 //! belong together, controls out of range and new rows of the wrong shape.
 
 use epistat_core::{CaseWeights, Classify, ErrorKind};
-use epistat_glm::{CountDist, Error, GlmData, Hurdle, LogBinomial, ZeroInfl};
+use epistat_glm::{CountDist, Error, GlmData, Hurdle, LogBinomial, QuantReg, ZeroInfl};
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_input_error, assert_rejects_bad_input_with_codes};
 
@@ -154,4 +154,44 @@ fn log_binomial_refuses_bad_input() {
         .build()
         .unwrap();
     assert!(LogBinomial::new().fit(&data).is_ok());
+}
+
+#[test]
+fn quantile_regression_refuses_bad_input() {
+    let x = design();
+    let y: Vec<f64> = (0..N)
+        .map(|i| (i % 7) as f64 * 0.3 + (i % 3) as f64)
+        .collect();
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    for tau in [0.0, 1.0, -0.2, f64::NAN] {
+        assert_input_error("tau", || QuantReg::new().fit(&data, tau));
+    }
+    assert_input_error("one bad tau", || {
+        QuantReg::new().fit_quantiles(&data, &[0.5, 1.5])
+    });
+    for (tolerance, iterations) in [(0.0, 100), (f64::NAN, 100), (1e-12, 0)] {
+        assert_input_error("controls", || {
+            QuantReg {
+                tolerance,
+                max_iterations: iterations,
+                ..QuantReg::new()
+            }
+            .fit(&data, 0.5)
+        });
+    }
+    let offset = vec![0.1; N];
+    let with_offset = GlmData::builder(x.as_ref(), &y)
+        .offset(&offset)
+        .build()
+        .unwrap();
+    assert!(matches!(
+        QuantReg::new().fit(&with_offset, 0.5),
+        Err(Error::Unsupported { .. })
+    ));
+    let few = Mat::from_fn(2, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+    let few_data = GlmData::builder(few.as_ref(), &[1.0, 2.0]).build().unwrap();
+    assert!(matches!(
+        QuantReg::new().fit(&few_data, 0.5),
+        Err(Error::Undefined(_))
+    ));
 }

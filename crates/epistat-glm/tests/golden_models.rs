@@ -8,7 +8,10 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
-use epistat_glm::{CountDist, GlmData, Hurdle, LogBinomial, ZeroCountFit, ZeroInfl};
+use epistat_glm::{
+    Bandwidth, CountDist, GlmData, Hurdle, LogBinomial, QrVariance, QuantReg, ZeroCountFit,
+    ZeroInfl,
+};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
@@ -38,6 +41,7 @@ struct Rows {
     x: Mat<f64>,
     offset: Vec<f64>,
     counts: Vec<f64>,
+    continuous: Vec<f64>,
 }
 
 fn rows(n: usize) -> Rows {
@@ -58,7 +62,17 @@ fn rows(n: usize) -> Rows {
             poisson(&mut rng, eta.exp())
         })
         .collect();
-    Rows { x, offset, counts }
+    let continuous = (0..n)
+        .map(|i| {
+            1.0 + 0.5 * x[(i, 1)] - 0.3 * x[(i, 2)] + (1.0 + 0.4 * x[(i, 2)]) * normal(&mut rng)
+        })
+        .collect();
+    Rows {
+        x,
+        offset,
+        counts,
+        continuous,
+    }
 }
 
 fn zero_count(label: &str, fit: &ZeroCountFit, out: &mut Vec<(String, Vec<f64>)>) {
@@ -110,6 +124,33 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
                 .map(|v| v.unwrap_or(f64::NAN)),
         );
         out.push((format!("logbinomial/{label}"), values));
+    }
+    let data = GlmData::builder(r.x.as_ref(), &r.continuous)
+        .build()
+        .unwrap();
+    for variance in [
+        QrVariance::Nid(Bandwidth::HallSheather),
+        QrVariance::Iid(Bandwidth::Bofinger),
+        QrVariance::Kernel(Bandwidth::HallSheather),
+    ] {
+        let fits = QuantReg {
+            variance,
+            ..QuantReg::new()
+        }
+        .fit_quantiles(&data, &[0.1, 0.5, 0.9])
+        .unwrap();
+        for fit in fits {
+            let mut values = fit.coefficients.clone();
+            values.push(fit.objective);
+            values.push(f64::from(u8::from(fit.unique)));
+            values.extend(
+                fit.covariance
+                    .as_slice()
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN)),
+            );
+            out.push((format!("quantreg/{variance:?}/{}", fit.tau), values));
+        }
     }
     out
 }

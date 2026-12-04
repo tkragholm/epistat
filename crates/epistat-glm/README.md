@@ -111,3 +111,10 @@ where fitted risks reach 1 and R's `glm` fails; an interior maximum is then
 polished by `glm`'s Fisher scoring and has its covariance, and a maximum on
 the boundary reports its active constraints and no covariance. It is checked
 against `glm(family = binomial(link = "log"))` and `logbin::logbin`.
+
+The `quantreg` module fits linear quantile regression by the Frisch-Newton
+interior point method of Portnoy and Koenker, `O(n p^2)` per iteration, and
+moves the solution to the optimal vertex that `rq(method = "br")` returns,
+with a flag where the solution is not unique. Several quantiles fit in one
+call, and the `iid`, `nid` and `ker` standard errors are those of
+`summary.rq`. It is checked against `quantreg::rq`.
