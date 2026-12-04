@@ -37,8 +37,8 @@
 //!
 //! with `α` in place of `α / 2` for the single limit of a one-sided
 //! alternative \[2\]. Each side is monotone in `θ = ln ψ`, and its root is
-//! found by ITP (`epistat_optim::root::itp`) on `θ` to within `1e-12`,
-//! after doubling a bracket from `[-1, 1]`. R's `fisher.test` finds the
+//! found on `θ` to within `1e-12` by Newton's method inside a bracket doubled
+//! from `[-1, 1]`, halving the bracket where a Newton step would leave it. R's `fisher.test` finds the
 //! same roots by `uniroot` at its default tolerance, about `1.2e-4` in `ψ`
 //! when `ψ < 1` and in `1 / ψ` otherwise, so its estimates and limits differ
 //! from these in about the fourth significant digit.

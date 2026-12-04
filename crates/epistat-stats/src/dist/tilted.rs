@@ -32,7 +32,14 @@
 //! the upper one formed directly rather than as a complement.
 //! [`Tilted::at_slope`] forms the probabilities at another slope in a buffer
 //! the caller keeps, with the same bits, for a search that reads only a few
-//! sums at each slope.
+//! sums at each slope. The derivatives of the mean and the tails in `θ`, by
+//! which such a search can take Newton steps, are covariances with `X`:
+//!
+//! ```text
+//! d/dθ E(X; θ)       = Var(X; θ)
+//! d/dθ P(X > x; θ)   = Σ_{u > x}  (u - μ) P(X = u; θ)
+//! d/dθ P(X <= x; θ)  = Σ_{u <= x} (u - μ) P(X = u; θ)
+//! ```
 //!
 //! # References
 //!
@@ -365,6 +372,54 @@ impl Probabilities<'_> {
             at += 1.0;
         }
         total
+    }
+
+    /// `P(X <= x; θ)` as [`cdf`](Self::cdf) gives it, and its derivative in
+    /// `θ`, `Σ_{u <= x} (u - μ) P(X = u; θ)`, which is never positive.
+    #[must_use]
+    pub fn cdf_with_derivative(&self, x: f64) -> (f64, f64) {
+        if x.is_nan() {
+            return (f64::NAN, f64::NAN);
+        }
+        let (mean, x) = (self.mean(), floor_count(x));
+        let mut at = self.lo;
+        let (mut total, mut slope) = (0.0, 0.0);
+        for &p in self.probabilities {
+            if at > x {
+                break;
+            }
+            total += p;
+            slope += (at - mean) * p;
+            at += 1.0;
+        }
+        (total, slope)
+    }
+
+    /// `P(X > x; θ)` as [`sf`](Self::sf) gives it, and its derivative in
+    /// `θ`, `Σ_{u > x} (u - μ) P(X = u; θ)`, which is never negative.
+    #[must_use]
+    pub fn sf_with_derivative(&self, x: f64) -> (f64, f64) {
+        if x.is_nan() {
+            return (f64::NAN, f64::NAN);
+        }
+        let (mean, x) = (self.mean(), floor_count(x));
+        let mut at = self.lo;
+        let (mut total, mut slope) = (0.0, 0.0);
+        for &p in self.probabilities {
+            if at > x {
+                total += p;
+                slope += (at - mean) * p;
+            }
+            at += 1.0;
+        }
+        (total, slope)
+    }
+
+    /// The [mean](Self::mean) and its derivative in `θ`, the
+    /// [variance](Self::variance).
+    #[must_use]
+    pub fn mean_with_derivative(&self) -> (f64, f64) {
+        (self.mean(), self.variance())
     }
 }
 
