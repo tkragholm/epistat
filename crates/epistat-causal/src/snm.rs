@@ -93,7 +93,7 @@ use crate::shared::{
     case_weights, check_design, check_finite, check_intercept, check_len, check_separation,
     clusters, coefficient_table, compensated, fit_glm, glm_data, is_binary,
 };
-use crate::stack::{corrected_influence, fit_influence, root_glm, row_influence};
+use crate::stack::{Columns, corrected_influence, fit_influence, root_glm, row_influence};
 
 /// One stage of [`g_estimation`], each design with one row per person.
 #[derive(Debug, Clone, Copy)]
@@ -265,7 +265,13 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
     let k_stages = input.stages.len();
     let mut stages: Vec<GestStageFit> = Vec::with_capacity(k_stages);
     let mut blips: Vec<Vec<f64>> = vec![Vec::new(); k_stages];
-    let mut blip_influence: Vec<Mat<f64>> = vec![Mat::zeros(0, 0); k_stages];
+    let mut blip_influence: Vec<Columns> = vec![
+        Columns {
+            values: Vec::new(),
+            n
+        };
+        k_stages
+    ];
     for k in (0..k_stages).rev() {
         let stage = &input.stages[k];
         // The outcome with the later stages' effects blipped down.
@@ -327,14 +333,12 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
         let resid: Vec<f64> = (0..n)
             .map(|i| y[i] - (0..m).map(|c| d_row(i, c) * theta[c]).sum::<f64>())
             .collect();
-        let scores: Vec<Vec<f64>> = (0..m)
-            .map(|r| (0..n).map(|i| s[i] * w_row(i, r) * resid[i]).collect())
-            .collect();
-        let mut corrections: Vec<(Mat<f64>, Mat<f64>)> = Vec::new();
+        let scores = Mat::from_fn(n, m, |i, r| s[i] * w_row(i, r) * resid[i]);
+        let alpha_if;
+        let mut corrections: Vec<(Mat<f64>, MatRef<'_, f64>)> = Vec::new();
         if estimated {
             let q = z.ncols();
-            let alpha_if = fit_influence(&pfit, &propensity_data, Model::Propensity)?;
-            let phi = Mat::from_fn(n, q, |i, e| alpha_if[e][i]);
+            alpha_if = fit_influence(&pfit, &propensity_data, Model::Propensity)?;
             let b = Mat::from_fn(m, q, |r, e| {
                 if r < pt {
                     0.0
@@ -344,21 +348,23 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
                     }))
                 }
             });
-            corrections.push((b, phi));
+            corrections.push((b, alpha_if.as_ref()));
             for j in k + 1..k_stages {
                 let (aj, hj) = (input.stages[j].treatment, input.stages[j].blip);
                 let b = Mat::from_fn(m, hj.ncols(), |r, e| {
                     -compensated((0..n).map(|i| s[i] * w_row(i, r) * aj[i] * hj[(i, e)]))
                 });
-                corrections.push((b, blip_influence[j].clone()));
+                corrections.push((b, blip_influence[j].as_ref()));
             }
         }
         let refs: Vec<(MatRef<'_, f64>, MatRef<'_, f64>)> = corrections
             .iter()
-            .map(|(b, phi)| (b.as_ref(), phi.as_ref()))
+            .map(|(b, phi)| (b.as_ref(), *phi))
             .collect();
-        let influence = corrected_influence(minv.as_ref(), &scores, &refs);
-        blip_influence[k] = Mat::from_fn(n, ph, |i, e| influence[pt + e][i]);
+        let mut influence = corrected_influence(minv.as_ref(), scores.as_ref(), &refs);
+        drop(corrections);
+        influence.values.drain(..pt * n);
+        blip_influence[k] = influence;
         blips[k] = theta[pt..].to_vec();
         stages.push(GestStageFit {
             blip: theta[pt..].to_vec(),
@@ -367,12 +373,8 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
         });
     }
     stages.reverse();
-    let columns: Vec<Vec<f64>> = blip_influence
-        .iter()
-        .flat_map(|b| (0..b.ncols()).map(move |e| (0..n).map(|i| b[(i, e)]).collect()))
-        .collect();
-    let refs: Vec<&[f64]> = columns.iter().map(Vec::as_slice).collect();
-    let influence = row_influence(&refs, n, input.cluster.is_some())?;
+    let values: Vec<f64> = blip_influence.into_iter().flat_map(|b| b.values).collect();
+    let influence = row_influence(values, n, input.cluster.is_some())?;
     let covariance = influence.variance(clusters.as_ref()).map_err(Error::from)?;
     Ok(Gest {
         stages,

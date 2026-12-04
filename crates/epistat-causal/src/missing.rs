@@ -67,8 +67,8 @@ use epistat_linalg::MatRef;
 
 use crate::balance::{GroupSummary, WeightVariance, WeightedRegression, summarise};
 use crate::error::{Error, Model, Result, empty};
-use crate::shared::{case_weights, check_design, check_intercept};
-use crate::stack::{Nuisance, weighted_glm, weighted_regression};
+use crate::shared::{check_design, check_intercept, check_len};
+use crate::stack::{NuisanceRef, weighted_glm, weighted_regression};
 
 /// The data of [`response_weights`].
 #[derive(Debug, Clone, Copy)]
@@ -97,12 +97,8 @@ pub struct ResponseOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct ResponseWeights {
-    weights: Vec<f64>,
-    sample_weight: Vec<f64>,
-    probability: Vec<f64>,
-    coefficients: Vec<f64>,
+    model: ResponseModel,
     complete: GroupSummary,
-    nuisance: Nuisance,
 }
 
 impl ResponseWeights {
@@ -110,31 +106,40 @@ impl ResponseWeights {
     /// with the sample weight.
     #[must_use]
     pub fn weights(&self) -> &[f64] {
-        &self.weights
+        self.model.weights()
     }
 
     /// The sample weight of each person, 1 when none was given.
     #[must_use]
     pub fn sample_weight(&self) -> &[f64] {
-        &self.sample_weight
+        self.model.sample_weight()
     }
 
     /// The fitted probability of being complete of each person.
     #[must_use]
     pub fn probability(&self) -> &[f64] {
-        &self.probability
+        self.model.probability()
     }
 
     /// The coefficients of the response model.
     #[must_use]
     pub fn coefficients(&self) -> &[f64] {
-        &self.coefficients
+        self.model.coefficients()
     }
 
     /// The summary of the weights of the complete persons.
     #[must_use]
     pub const fn complete(&self) -> GroupSummary {
         self.complete
+    }
+
+    /// The influence of the parameters of the weights and the derivative of
+    /// the log weights, as the response model holds them.
+    fn nuisance(&self) -> NuisanceRef<'_> {
+        NuisanceRef {
+            influence: self.model.influence(),
+            dlog: self.model.log_weight_gradient(),
+        }
     }
 
     /// A weighted least squares regression of `outcome` on `design` over the
@@ -155,9 +160,9 @@ impl ResponseWeights {
         variance: WeightVariance,
     ) -> Result<WeightedRegression> {
         weighted_regression(
-            &self.sample_weight,
-            &self.weights,
-            &self.nuisance,
+            self.sample_weight(),
+            self.weights(),
+            self.nuisance(),
             outcome,
             design,
             cluster,
@@ -183,9 +188,9 @@ impl ResponseWeights {
         variance: WeightVariance,
     ) -> Result<WeightedRegression> {
         weighted_glm(
-            &self.sample_weight,
-            &self.weights,
-            &self.nuisance,
+            self.sample_weight(),
+            self.weights(),
+            self.nuisance(),
             outcome,
             design,
             family,
@@ -235,7 +240,9 @@ pub fn response_weights(
     }
     check_design("design", input.design, n)?;
     check_intercept("design", input.design)?;
-    case_weights("weight", input.weight, n)?;
+    if let Some(w) = input.weight {
+        check_len("weight", w.len(), n)?;
+    }
     let model = Model::Response;
     let options = epistat_glm::response::ResponseOptions {
         stabilise: opts.stabilise,
@@ -256,17 +263,15 @@ pub fn response_weights(
                 e => Error::fit(model, e),
             }
         })?;
-    let (s, w) = (fitted.sample_weight().to_vec(), fitted.weights().to_vec());
-    let complete = summarise(true, true, input.complete, &s, &w);
+    let complete = summarise(
+        true,
+        true,
+        input.complete,
+        fitted.sample_weight(),
+        fitted.weights(),
+    );
     Ok(ResponseWeights {
-        nuisance: Nuisance {
-            influence: fitted.influence().to_owned(),
-            dlog: fitted.log_weight_gradient().to_owned(),
-        },
-        weights: w,
-        sample_weight: s,
-        probability: fitted.probability().to_vec(),
-        coefficients: fitted.coefficients().to_vec(),
+        model: fitted,
         complete,
     })
 }

@@ -91,7 +91,7 @@
 use epistat_core::{
     CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Tidy, VarianceKind,
 };
-use epistat_glm::{Family, Fit, Glm, Link};
+use epistat_glm::{Family, Fit, Glm, GlmData, Link};
 use epistat_inference::Influence;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::ProbabilityBounds;
@@ -448,7 +448,13 @@ fn fit_and_predict(
     weights: &[f64],
     model: Model,
 ) -> Result<(Fit, Vec<f64>)> {
-    let (fit, coefficients) = fit_glm(glm, &glm_data(x, y, Some(weights), None, model)?, model)?;
+    fit_and_predict_data(glm, &glm_data(x, y, Some(weights), None, model)?, model)
+}
+
+/// [`fit_and_predict`] on data already checked.
+fn fit_and_predict_data(glm: &Glm, data: &GlmData<'_>, model: Model) -> Result<(Fit, Vec<f64>)> {
+    let x = data.x();
+    let (fit, coefficients) = fit_glm(glm, data, model)?;
     let mean = (0..x.nrows())
         .map(|i| {
             let eta: f64 = (0..x.ncols()).map(|j| x[(i, j)] * coefficients[j]).sum();
@@ -458,23 +464,22 @@ fn fit_and_predict(
     Ok((fit, mean))
 }
 
-/// For one model fitted to `x`, `y` and `weights`: the derivative of the two
-/// summed estimating equations of the means with respect to its
-/// coefficients, `sum_i rhs_m[i] x_i'` in row `m`, and the influence
-/// functions of the coefficients, one row per person.
+/// For one model fitted to `data`: the derivative of the two summed
+/// estimating equations of the means with respect to its coefficients, `sum_i
+/// rhs_m[i] x_i'` in row `m`, and the influence functions of the
+/// coefficients, one row per person.
 fn correction(
     fit: &Fit,
-    (x, y, weights): (MatRef<'_, f64>, &[f64], &[f64]),
+    data: &GlmData<'_>,
     rhs: [&[f64]; 2],
     model: Model,
 ) -> Result<(Mat<f64>, Mat<f64>)> {
+    let x = data.x();
     let (n, p) = (x.nrows(), x.ncols());
     let derivative = Mat::from_fn(2, p, |m, j| {
         compensated((0..n).map(|i| x[(i, j)] * rhs[m][i]))
     });
-    let columns = fit_influence(fit, &glm_data(x, y, Some(weights), None, model)?, model)?;
-    let influence = Mat::from_fn(n, p, |i, j| columns[j][i]);
-    Ok((derivative, influence))
+    Ok((derivative, fit_influence(fit, data, model)?))
 }
 
 /// The augmented estimator with generalised linear models for the outcome and a
@@ -526,18 +531,19 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
             .collect()
     };
     let (x, z) = (input.outcome_design, input.propensity_design);
-    let (propensity_fit, propensity) = fit_and_predict(
+    let propensity_data = glm_data(z, &a, Some(&omega), None, Model::Propensity)?;
+    let (propensity_fit, propensity) = fit_and_predict_data(
         &Glm::new(Family::Binomial, Link::Logit),
-        z,
-        &a,
-        &omega,
+        &propensity_data,
         Model::Propensity,
     )?;
     check_separation(&propensity)?;
     let glm = Glm::new(family, link);
     let (treated, controls) = (arm(true), arm(false));
-    let (fit1, m1) = fit_and_predict(&glm, x, input.outcome, &treated, Model::Outcome)?;
-    let (fit0, m0) = fit_and_predict(&glm, x, input.outcome, &controls, Model::Outcome)?;
+    let data1 = glm_data(x, input.outcome, Some(&treated), None, Model::Outcome)?;
+    let data0 = glm_data(x, input.outcome, Some(&controls), None, Model::Outcome)?;
+    let (fit1, m1) = fit_and_predict_data(&glm, &data1, Model::Outcome)?;
+    let (fit0, m0) = fit_and_predict_data(&glm, &data0, Model::Outcome)?;
     let data = AipwInput {
         outcome: input.outcome,
         treatment: input.treatment,
@@ -589,31 +595,26 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
     // the identity.
     let zeros = vec![0.0; n];
     let outcome = Model::Outcome;
-    let (b1, outcome1) = correction(&fit1, (x, input.outcome, &treated), [&d1b, &zeros], outcome)?;
-    let (b0, outcome0) = correction(
-        &fit0,
-        (x, input.outcome, &controls),
-        [&zeros, &d0b],
-        outcome,
-    )?;
+    let (b1, outcome1) = correction(&fit1, &data1, [&d1b, &zeros], outcome)?;
+    let (b0, outcome0) = correction(&fit0, &data0, [&zeros, &d0b], outcome)?;
     let (be, treatment) = correction(
         &propensity_fit,
-        (z, &a, &omega),
+        &propensity_data,
         [&d1e, &d0e],
         Model::Propensity,
     )?;
-    let mut stacked = corrected_influence(
+    let scores = Mat::from_fn(n, 2, |i, j| c.influence[j][i]);
+    let stacked = corrected_influence(
         Mat::<f64>::identity(2, 2).as_ref(),
-        &c.influence,
+        scores.as_ref(),
         &[
             (b1.as_ref(), outcome1.as_ref()),
             (b0.as_ref(), outcome0.as_ref()),
             (be.as_ref(), treatment.as_ref()),
         ],
     );
-    let influence = [
-        std::mem::take(&mut stacked[0]),
-        std::mem::take(&mut stacked[1]),
-    ];
+    let mut mean1 = stacked.values;
+    let mean0 = mean1.split_off(n);
+    let influence = [mean1, mean0];
     finish(&c, &influence, input.cluster, Variance::Stacked, opts)
 }

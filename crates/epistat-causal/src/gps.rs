@@ -99,7 +99,7 @@ use crate::shared::{
     case_weights, check_design, check_finite, check_intercept, check_len, compensated, fit_glm,
     glm_data,
 };
-use crate::stack::{Nuisance, fit_influence, weighted_glm, weighted_regression};
+use crate::stack::{Nuisance, fit_influence_into, weighted_glm, weighted_regression};
 
 /// The treatment of [`gps_weights`].
 #[non_exhaustive]
@@ -234,7 +234,7 @@ impl GpsWeights {
         weighted_regression(
             &self.sample_weight,
             &self.weights,
-            &self.nuisance,
+            self.nuisance.view(),
             outcome,
             design,
             cluster,
@@ -261,7 +261,7 @@ impl GpsWeights {
         weighted_glm(
             &self.sample_weight,
             &self.weights,
-            &self.nuisance,
+            self.nuisance.view(),
             outcome,
             design,
             family,
@@ -553,11 +553,10 @@ fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> 
     let d = p + 3;
     let mut influence = Mat::<f64>::zeros(n, d);
     let mut dlog = Mat::<f64>::zeros(n, d);
-    let beta_influence = fit_influence(&fit, &data, model)?;
+    fit_influence_into(&fit, &data, model, influence.as_mut().subcols_mut(0, p))?;
     for i in 0..n {
         let c = a[i] - m;
         for j in 0..p {
-            influence[(i, j)] = beta_influence[j][i];
             dlog[(i, j)] = -r[i] * x[(i, j)] / sigma2;
         }
         influence[(i, p)] = s[i] * (r[i] * r[i] - sigma2) / total;

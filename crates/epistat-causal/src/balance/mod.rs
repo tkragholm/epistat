@@ -370,7 +370,7 @@ impl BalanceWeights {
         least_squares(
             &self.sample_weight,
             &self.weights,
-            &self.nuisance,
+            self.nuisance.view(),
             outcome,
             design,
             variance,
@@ -378,7 +378,7 @@ impl BalanceWeights {
     }
 
     fn influence(&self, columns: &[&[f64]], clustered: bool) -> Result<Influence> {
-        row_influence(columns, self.n(), clustered)
+        row_influence(columns.concat(), self.n(), clustered)
     }
 
     /// A weighted least squares regression of `outcome` on `design`, with the
@@ -399,7 +399,7 @@ impl BalanceWeights {
         weighted_regression(
             &self.sample_weight,
             &self.weights,
-            &self.nuisance,
+            self.nuisance.view(),
             outcome,
             design,
             cluster,
@@ -428,7 +428,10 @@ impl BalanceWeights {
             f64::from(u8::from(self.treatment[i] == (j == 1)))
         });
         let st = self.stage(outcome, z.as_ref(), options.variance)?;
-        let influence = self.influence(&[&st.influence[1], &st.influence[0]], cluster.is_some())?;
+        let influence = self.influence(
+            &[st.influence.column(1), st.influence.column(0)],
+            cluster.is_some(),
+        )?;
         let (contrast, covariance) = contrast_and_covariance(
             [st.theta[1], st.theta[0]],
             &influence,
