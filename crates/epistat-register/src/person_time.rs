@@ -62,6 +62,7 @@
 //!   years outside them are listed with an overlap of zero.
 //!
 
+use epistat_core::day::is_leap_year;
 use epistat_core::{Day, Extensible};
 
 pub use epistat_core::day::year_of as year_from_days;
@@ -252,17 +253,30 @@ pub fn calendar_year_overlaps_with(
     let keep_empty = options.keep_empty;
     let lower = options.floor.map_or(start, |floor| start.max(floor));
     let upper = options.cap.map_or(end, |cap| end.min(cap));
-    for year in year_from_days(start)..=year_from_days(end) {
-        let calendar_start = days_from_civil(year, 1, 1);
-        let calendar_end = days_from_civil(year, 12, 31);
+    // Only the years of `lower` to `upper` can have overlap, and they lie
+    // within those of `start` to `end`, so without empty years the walk
+    // covers them alone. The first day of each year is stepped from the
+    // one before.
+    let years = if keep_empty {
+        year_from_days(start)..=year_from_days(end)
+    } else if lower <= upper {
+        year_from_days(lower)..=year_from_days(upper)
+    } else {
+        return;
+    };
+    let mut calendar_start = days_from_civil(*years.start(), 1, 1);
+    for year in years {
+        let calendar_days = if is_leap_year(year) { 366 } else { 365 };
+        let calendar_end = calendar_start + calendar_days - 1;
         let overlap_days = (upper.min(calendar_end) - lower.max(calendar_start) + 1).max(0);
         if overlap_days > 0 || keep_empty {
             out.push(YearOverlap {
                 calendar_year: year,
                 overlap_days,
-                calendar_days: calendar_end - calendar_start + 1,
+                calendar_days,
             });
         }
+        calendar_start = calendar_end + 1;
     }
 }
 
@@ -331,6 +345,62 @@ mod tests {
     }
 
     use super::*;
+
+    /// The walk over every year of the interval with both calendar bounds
+    /// converted per year.
+    fn overlaps_by_every_year(
+        start: i64,
+        end: i64,
+        options: &YearOverlapOptions,
+    ) -> Vec<YearOverlap> {
+        let lower = options.floor.map_or(start, |floor| start.max(floor));
+        let upper = options.cap.map_or(end, |cap| end.min(cap));
+        let mut out = Vec::new();
+        for year in year_from_days(start)..=year_from_days(end) {
+            let calendar_start = days_from_civil(year, 1, 1);
+            let calendar_end = days_from_civil(year, 12, 31);
+            let overlap_days = (upper.min(calendar_end) - lower.max(calendar_start) + 1).max(0);
+            if overlap_days > 0 || options.keep_empty {
+                out.push(YearOverlap {
+                    calendar_year: year,
+                    overlap_days,
+                    calendar_days: calendar_end - calendar_start + 1,
+                });
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_walk_over_the_capped_years_gives_the_walk_over_every_year() {
+        let mut state = 41_u64;
+        let mut below = |m: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) % m).cast_signed()
+        };
+        let mut out = Vec::new();
+        for _ in 0..50_000 {
+            let start = -40_000 + below(80_000);
+            let end = start - 400 + below(4_000);
+            let (fb, fj, cb, cj) = (below(6), below(400), below(8), below(400));
+            let bound = |b: i64, jitter: i64| (b != 0).then_some(start - 800 + b * 400 + jitter);
+            let options = YearOverlapOptions {
+                floor: bound(fb, fj),
+                cap: bound(cb, cj),
+                keep_empty: below(2) == 0,
+                ..YearOverlapOptions::default()
+            };
+            out.clear();
+            calendar_year_overlaps_with(start, end, &options, &mut out);
+            assert_eq!(
+                out,
+                overlaps_by_every_year(start, end, &options),
+                "{start} {end} {options:?}"
+            );
+        }
+    }
 
     fn split(start: i64, end: i64, floor: Option<i64>, keep_empty: bool) -> Vec<YearOverlap> {
         let mut out = Vec::new();
