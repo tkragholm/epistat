@@ -80,6 +80,20 @@ fn zero_count_models_refuse_bad_input() {
             fit(&freq, &freq, 1e-10, 100),
             Err(Error::Unsupported { .. })
         ));
+        // A zero design column that is 1 exactly on the zero counts
+        // separates them from the positive counts.
+        let separating = Mat::from_fn(N, 2, |i, j| {
+            if j == 0 {
+                1.0
+            } else {
+                f64::from(u8::from(y[i] == 0.0))
+            }
+        });
+        let zero_part = GlmData::builder(separating.as_ref(), &y).build().unwrap();
+        assert!(matches!(
+            fit(&data, &zero_part, 1e-10, 100),
+            Err(Error::Separation { .. })
+        ));
         let positive = vec![2.0; N];
         let all_positive = GlmData::builder(x.as_ref(), &positive).build().unwrap();
         let error = fit(&all_positive, &all_positive, 1e-10, 100).unwrap_err();

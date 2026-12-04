@@ -37,6 +37,12 @@
 //! `pscl::zeroinfl`: the Poisson fit of every row, the logit of `1{y = 0}` on
 //! `z` and `θ = 1`.
 //!
+//! Before either fit, [`separation::check`](crate::separation::check) on the
+//! zero part's design and the indicator of a zero refuses data where some
+//! direction of `z` separates the zero from the positive counts: then a
+//! coefficient of the zero part is infinite in both models, since the
+//! likelihood rises as `p` goes to 0 or 1 on either side.
+//!
 //! Newton's method uses the analytic Hessian. With `a = ln f0`,
 //! `r = expit(ζ - a)` the posterior probability that a zero is structural and
 //! `q = f0 / (1 - f0)`, the derivatives of a row's log likelihood with
@@ -653,6 +659,20 @@ fn check_views<'a>(count: &GlmData<'a>, zero: &GlmData<'a>) -> Result<Checked<'a
     })
 }
 
+/// [`Error::Separation`] when the zero part's design separates the zero
+/// from the positive counts, so that a coefficient of the zero part is
+/// infinite in either model.
+fn refuse_separation(zero: &GlmData<'_>) -> Result<(), Error> {
+    let found = crate::separation::check(zero)?;
+    if found.separated() {
+        Err(Error::Separation {
+            columns: found.infinite(),
+        })
+    } else {
+        Ok(())
+    }
+}
+
 /// Every coefficient of `fit`, or [`Error::Aliased`] at the first aliased one.
 fn full(fit: &Fit) -> Result<Vec<f64>, Error> {
     fit.coefficients
@@ -681,6 +701,8 @@ impl Hurdle {
     /// [`Error::Invalid`] when the two views differ in response or weights,
     /// [`Error::Unsupported`] for weights that are not prior weights,
     /// [`Error::Undefined`] without both zero and positive counts,
+    /// [`Error::Separation`] when the zero part's design separates the zero
+    /// from the positive counts ([`separation`](crate::separation)),
     /// [`Error::Aliased`] for an aliased column of either design, and the
     /// errors of [`Glm::fit`] and of the Newton steps ([`Error::Singular`]).
     pub fn fit(&self, count: &GlmData<'_>, zero: &GlmData<'_>) -> Result<ZeroCountFit, Error> {
@@ -691,6 +713,7 @@ impl Hurdle {
         let n = y.len();
         let positive: Vec<f64> = y.iter().map(|&v| f64::from(u8::from(v > 0.0))).collect();
         let zero_data = GlmData::from_parts(zero.x(), &positive, weights, zero.offset(), None)?;
+        refuse_separation(&zero_data)?;
         // The covariance of glm's fit is formed at the working weights of the
         // iterate before the last. At R's tolerance of 1e-8 that iterate can
         // be 1e-3 standard errors from the maximum, which moves the standard
@@ -806,6 +829,7 @@ impl ZeroInfl {
         let (y, weights) = (checked.y, checked.weights);
         let is_zero: Vec<f64> = y.iter().map(|&v| f64::from(u8::from(v == 0.0))).collect();
         let zero_data = GlmData::from_parts(zero.x(), &is_zero, weights, zero.offset(), None)?;
+        refuse_separation(&zero_data)?;
         let logit = Glm::new(Family::Binomial, Link::Logit).fit(&zero_data)?;
         let poisson = Glm::new(Family::Poisson, Link::Log).fit(&GlmData::from_parts(
             count.x(),
