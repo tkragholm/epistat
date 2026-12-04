@@ -149,3 +149,129 @@ fn income_uses_the_three_years_before_the_index_and_rank_groups() {
     assert_eq!(income_group(6, 6, 5), None);
     assert_eq!(income_group(0, 0, 5), None);
 }
+
+#[test]
+fn the_leave_variant_moves_220_and_410() {
+    fn by(code: &str, rule: LabourMarketRule) -> LabourMarket {
+        LabourMarket::from_socio13_by(Some(code), rule)
+    }
+    assert_eq!(
+        by("220", LabourMarketRule::Sepline),
+        LabourMarket::OutsideWorkforce
+    );
+    assert_eq!(
+        by("220", LabourMarketRule::LeaveAsTemporary),
+        LabourMarket::TemporarilyOut
+    );
+    assert_eq!(
+        by("410", LabourMarketRule::LeaveAsTemporary),
+        LabourMarket::MissingOther
+    );
+    assert_eq!(
+        LabourMarket::from_socio13_by(None, LabourMarketRule::LeaveAsTemporary),
+        LabourMarket::MissingOther
+    );
+    // Every code outside 410 and 220 has the same category under both rules.
+    for code in 0..1000 {
+        let code = code.to_string();
+        if code == "220" || code == "410" {
+            continue;
+        }
+        assert_eq!(
+            by(&code, LabourMarketRule::Sepline),
+            by(&code, LabourMarketRule::LeaveAsTemporary),
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn the_code_sets_of_a_rule_are_disjoint() {
+    for &rule in LabourMarketRule::ALL {
+        let mut seen: Vec<&str> = LabourMarket::ALL
+            .iter()
+            .flat_map(|&c| rule.codes(c).iter().copied())
+            .collect();
+        let n = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), n, "{rule}");
+    }
+    let mut seen: Vec<&str> = Socio13Group::ALL
+        .iter()
+        .flat_map(|g| g.codes().iter().copied())
+        .collect();
+    let n = seen.len();
+    seen.sort_unstable();
+    seen.dedup();
+    assert_eq!(seen.len(), n);
+}
+
+#[test]
+fn socio13_groups_split_the_occupations() {
+    assert_eq!(Socio13Group::ALL.len(), 14);
+    assert_eq!(
+        Socio13Group::from_socio13(Some("131")),
+        Socio13Group::TopManagement
+    );
+    assert_eq!(
+        Socio13Group::from_socio13(Some("420")),
+        Socio13Group::Missing
+    );
+    assert_eq!(Socio13Group::from_socio13(None), Socio13Group::Missing);
+    // Every code of an occupation group is in one SOCIO13 group, and the
+    // employee groups are those of the three employee occupations.
+    for code in 0..1000 {
+        let code = code.to_string();
+        let group = Socio13Group::from_socio13(Some(&code));
+        let occupation = Occupation::from_socio13(Some(&code));
+        assert_eq!(
+            group == Socio13Group::Missing,
+            occupation == Occupation::MissingOther,
+            "{code}"
+        );
+        assert_eq!(
+            group.is_employee(),
+            matches!(
+                occupation,
+                Occupation::HighLevelEmployee
+                    | Occupation::MediumLevelEmployee
+                    | Occupation::BasicLevelEmployee
+            ) && code != "131"
+                || group == Socio13Group::TopManagement,
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn any_family_type_decides_under_the_family_type_first_rule() {
+    let first = |f, s| Cohabitation::from_codes_by(f, s, CohabitationRule::FamilyTypeFirst);
+    assert_eq!(first(Some("6"), Some("G")), Cohabitation::Single);
+    assert_eq!(first(Some("8"), None), Cohabitation::Cohabiting);
+    assert_eq!(first(None, Some("p")), Cohabitation::Cohabiting);
+    // Not trimmed, and M is not married here.
+    assert_eq!(first(None, Some(" G")), Cohabitation::Single);
+    assert_eq!(first(None, Some("M")), Cohabitation::Single);
+    assert_eq!(first(None, None), Cohabitation::Single);
+    assert_eq!(
+        Cohabitation::from_codes_by(Some("6"), Some("D"), CohabitationRule::Sepline),
+        Cohabitation::Unknown
+    );
+}
+
+#[test]
+fn own_origin_needs_the_ancestry_type_for_a_foreign_country() {
+    let own = |o, a, m| Ethnicity::from_codes_by(o, a, m, None, EthnicityRule::OwnOrigin);
+    assert_eq!(own(Some("5100"), Some(2), None), Ethnicity::Danish);
+    assert_eq!(own(Some("5100"), None, Some("5999")), Ethnicity::Danish);
+    assert_eq!(own(Some("5104"), Some(3), None), Ethnicity::Western);
+    assert_eq!(own(Some("5999"), Some(2), None), Ethnicity::NonWestern);
+    assert_eq!(own(Some("5104"), Some(1), None), Ethnicity::Unknown);
+    assert_eq!(own(Some(""), Some(2), None), Ethnicity::Unknown);
+    assert_eq!(own(None, Some(1), None), Ethnicity::Unknown);
+    assert_eq!(
+        Ethnicity::from_codes_by(Some("5104"), Some(1), None, None, EthnicityRule::Sepline),
+        Ethnicity::Western
+    );
+}

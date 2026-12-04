@@ -38,14 +38,21 @@
 //! [`LabourMarket::from_socio13`] gives the four categories of SEPLINE Table 6
 //! from `SOCIO13`, and [`Occupation::from_socio13`] a finer grouping of eight.
 //! Code 410 is temporarily unemployed in the first and outside the labour
-//! market in the second.
+//! market in the second. [`LabourMarketRule`] names the code sets of the
+//! categories: SEPLINE's, and a variant that counts sickness benefit and leave
+//! (220) as temporarily out and 410 as missing or other
+//! ([`LabourMarket::from_socio13_by`]). [`Socio13Group`] keeps the codes apart
+//! in thirteen groups of the classification's own and a missing category.
 //!
 //! # Cohabitation and ethnic background
 //!
 //! [`Cohabitation::from_codes`] follows SEPLINE Table 12 from the family type
 //! and, where that does not decide, the civil status. [`Ethnicity::from_codes`]
 //! follows the categories of SEPLINE Table 14 from the country of origin, the
-//! ancestry type and the parents' countries of origin.
+//! ancestry type and the parents' countries of origin. [`CohabitationRule`] and
+//! [`EthnicityRule`] name these and one variant of each: any recorded family
+//! type decides cohabitation, and ethnic background is read from the person's
+//! own country of origin alone.
 //!
 //! # Income
 //!
@@ -203,14 +210,88 @@ labelled! {
     LabourMarket {
         /// Retired (322, 323).
         Retired => "retired", 4;
-        /// Outside the workforce (220, 321, 330).
+        /// Outside the workforce (220, 321 and 330 under SEPLINE).
         OutsideWorkforce => "outside_workforce", 3;
-        /// Temporarily unemployed (210, 410).
+        /// Temporarily unemployed (210 and 410 under SEPLINE).
         TemporarilyOut => "temporarily_out", 2;
         /// Working or studying (110 to 114, 120, 131 to 135, 139, 310).
         WorkingStudying => "working_studying", 1;
         /// Any other code, including 420 (children under 15).
         MissingOther => "missing_other", 0;
+    }
+}
+
+labelled! {
+    /// A set of `SOCIO13` codes for each [`LabourMarket`] category.
+    LabourMarketRule {
+        /// SEPLINE Table 6: 210 and 410 temporarily out, 220, 321 and 330
+        /// outside the workforce.
+        Sepline => "sepline";
+        /// Sickness benefit and leave (220) with unemployment (210) as
+        /// temporarily out, since a person on leave keeps an employment
+        /// relationship; disability pension and cash benefit (321, 330)
+        /// outside the workforce; 410 (other) missing or other.
+        LeaveAsTemporary => "leave_as_temporary";
+    }
+}
+
+labelled! {
+    /// `SOCIO13` in thirteen groups that keep the codes of the classification's
+    /// own groups apart, and a missing category.
+    Socio13Group {
+        /// Self-employed and assisting spouses (110 to 114, 120).
+        SelfEmployed => "self_employed";
+        /// Top management (131).
+        TopManagement => "top_management";
+        /// Employees at the highest level (132).
+        HighLevel => "high_level";
+        /// Employees at the medium level (133).
+        MediumLevel => "medium_level";
+        /// Employees at the basic level (134).
+        BasicLevel => "basic_level";
+        /// Other employees and employees not further stated (135, 139).
+        OtherEmployee => "other_employee";
+        /// Unemployed for at least half the year (210).
+        Unemployed => "unemployed";
+        /// Sickness benefit, education benefit and leave (220).
+        SicknessOrLeave => "sickness_or_leave";
+        /// Students (310).
+        Student => "student";
+        /// Disability pension (321).
+        DisabilityPension => "disability_pension";
+        /// Old-age pension and early retirement (322, 323).
+        Retired => "retired";
+        /// Cash benefit (330).
+        SocialAssistance => "social_assistance";
+        /// Others (410).
+        Other => "other";
+        /// Any other code, including 420 (children under 15), or none.
+        Missing => "missing";
+    }
+}
+
+labelled! {
+    /// A rule for reading [`Cohabitation`] from the family type and the civil
+    /// status.
+    CohabitationRule {
+        /// SEPLINE Table 12, as [`Cohabitation::from_codes`] gives it.
+        Sepline => "sepline";
+        /// Any recorded family type decides, and the civil status is read only
+        /// without one; never [`Cohabitation::Unknown`].
+        FamilyTypeFirst => "family_type_first";
+    }
+}
+
+labelled! {
+    /// A rule for reading [`Ethnicity`] from the countries of origin and the
+    /// ancestry type.
+    EthnicityRule {
+        /// SEPLINE Table 14, as [`Ethnicity::from_codes`] gives it.
+        Sepline => "sepline";
+        /// The person's own country of origin alone, with the ancestry type
+        /// confirming a foreign origin; never
+        /// [`Ethnicity::CombinationBackground`].
+        OwnOrigin => "own_origin";
     }
 }
 
@@ -304,6 +385,40 @@ pub const MIDDLE_SCHOOL_CODES: [&str; 12] = [
 /// The education sources (`HF_KILDE`) that mark a value imputed by Statistics
 /// Denmark.
 pub const IMPUTED_SOURCES: [&str; 3] = ["9", "10", "18"];
+
+/// The `SOCIO13` codes of working or studying, the same under every
+/// [`LabourMarketRule`].
+pub const WORKING_STUDYING_SOCIO13: [&str; 13] = [
+    "110", "111", "112", "113", "114", "120", "131", "132", "133", "134", "135", "139", "310",
+];
+
+/// The `SOCIO13` codes of the retired, the same under every
+/// [`LabourMarketRule`].
+pub const RETIRED_SOCIO13: [&str; 2] = ["322", "323"];
+
+/// The family types (`FAMILIE_TYPE`) of a couple sharing a household, married,
+/// in a registered partnership or cohabiting, across both of the register's
+/// codings.
+pub const COHABITING_FAMILY_TYPES: [&str; 6] = ["1", "2", "3", "4", "7", "8"];
+
+/// The family types of a person living without a partner, under
+/// [`CohabitationRule::Sepline`].
+pub const SINGLE_FAMILY_TYPES: [&str; 3] = ["5", "9", "10"];
+
+/// The civil statuses (`CIVST`) read as cohabiting under
+/// [`CohabitationRule::Sepline`].
+pub const COHABITING_CIVIL_STATUSES: [&str; 3] = ["G", "M", "P"];
+
+/// The civil statuses read as single under [`CohabitationRule::Sepline`].
+pub const SINGLE_CIVIL_STATUSES: [&str; 6] = ["U", "S", "F", "E", "O", "L"];
+
+/// The civil statuses read as cohabiting under
+/// [`CohabitationRule::FamilyTypeFirst`]: married (`G`) and registered
+/// partnership (`P`).
+pub const MARRIED_CIVIL_STATUSES: [&str; 2] = ["G", "P"];
+
+/// The ancestry types (`IE_TYPE`) of an immigrant (2) and a descendant (3).
+pub const FOREIGN_ANCESTRY_TYPES: [i64; 2] = [2, 3];
 
 /// The Statistics Denmark country codes read as Danish origin, meant to cover
 /// Denmark, Greenland and the Faroe Islands as in SEPLINE Table 14. The
@@ -459,20 +574,44 @@ impl EducationLevel {
     }
 }
 
+impl LabourMarketRule {
+    /// The `SOCIO13` codes of a category under the rule, its digits as text.
+    /// [`LabourMarket::MissingOther`] has none: it takes every code the others
+    /// do not.
+    #[must_use]
+    pub const fn codes(self, category: LabourMarket) -> &'static [&'static str] {
+        match (self, category) {
+            (_, LabourMarket::WorkingStudying) => &WORKING_STUDYING_SOCIO13,
+            (_, LabourMarket::Retired) => &RETIRED_SOCIO13,
+            (Self::Sepline, LabourMarket::TemporarilyOut) => &["210", "410"],
+            (Self::Sepline, LabourMarket::OutsideWorkforce) => &["220", "321", "330"],
+            (Self::LeaveAsTemporary, LabourMarket::TemporarilyOut) => &["210", "220"],
+            (Self::LeaveAsTemporary, LabourMarket::OutsideWorkforce) => &["321", "330"],
+            (_, LabourMarket::MissingOther) => &[],
+        }
+    }
+}
+
 impl LabourMarket {
-    /// The category of a `SOCIO13` code, its digits as text.
+    /// The category of a `SOCIO13` code, its digits as text, under
+    /// [`LabourMarketRule::Sepline`].
     #[must_use]
     pub fn from_socio13(code: Option<&str>) -> Self {
-        match code {
-            Some(
-                "110" | "111" | "112" | "113" | "114" | "120" | "131" | "132" | "133" | "134"
-                | "135" | "139" | "310",
-            ) => Self::WorkingStudying,
-            Some("210" | "410") => Self::TemporarilyOut,
-            Some("220" | "321" | "330") => Self::OutsideWorkforce,
-            Some("322" | "323") => Self::Retired,
-            _ => Self::MissingOther,
-        }
+        Self::from_socio13_by(code, LabourMarketRule::Sepline)
+    }
+
+    /// The category of a `SOCIO13` code, its digits as text, under a rule: the
+    /// category whose [`LabourMarketRule::codes`] hold the code, and
+    /// [`LabourMarket::MissingOther`] for any other code or none.
+    #[must_use]
+    pub fn from_socio13_by(code: Option<&str>, rule: LabourMarketRule) -> Self {
+        code.and_then(|code| {
+            Self::ALL
+                .iter()
+                .copied()
+                .find(|&category| rule.codes(category).contains(&code))
+        })
+        .unwrap_or(Self::MissingOther)
     }
 
     /// The family's category: the first of retired, outside the workforce,
@@ -502,27 +641,115 @@ impl Occupation {
     }
 }
 
+impl Socio13Group {
+    /// The `SOCIO13` codes of the group, its digits as text.
+    /// [`Socio13Group::Missing`] has none: it takes every code the others do
+    /// not.
+    #[must_use]
+    pub const fn codes(self) -> &'static [&'static str] {
+        match self {
+            Self::SelfEmployed => &["110", "111", "112", "113", "114", "120"],
+            Self::TopManagement => &["131"],
+            Self::HighLevel => &["132"],
+            Self::MediumLevel => &["133"],
+            Self::BasicLevel => &["134"],
+            Self::OtherEmployee => &["135", "139"],
+            Self::Unemployed => &["210"],
+            Self::SicknessOrLeave => &["220"],
+            Self::Student => &["310"],
+            Self::DisabilityPension => &["321"],
+            Self::Retired => &RETIRED_SOCIO13,
+            Self::SocialAssistance => &["330"],
+            Self::Other => &["410"],
+            Self::Missing => &[],
+        }
+    }
+
+    /// The group of a `SOCIO13` code, its digits as text:
+    /// [`Socio13Group::Missing`] for any code no group holds, or none.
+    #[must_use]
+    pub fn from_socio13(code: Option<&str>) -> Self {
+        code.and_then(|code| {
+            Self::ALL
+                .iter()
+                .copied()
+                .find(|group| group.codes().contains(&code))
+        })
+        .unwrap_or(Self::Missing)
+    }
+
+    /// Whether the group is one of employees (131 to 135, 139).
+    #[must_use]
+    pub const fn is_employee(self) -> bool {
+        matches!(
+            self,
+            Self::TopManagement
+                | Self::HighLevel
+                | Self::MediumLevel
+                | Self::BasicLevel
+                | Self::OtherEmployee
+        )
+    }
+}
+
 impl Cohabitation {
     /// Cohabitation from the family type (`FAMILIE_TYPE`, its digits as text)
-    /// and the civil status (`CIVST`, compared trimmed and upper-cased).
+    /// and the civil status (`CIVST`, compared trimmed and upper-cased), under
+    /// [`CohabitationRule::Sepline`].
     ///
-    /// The family type decides when it is 1 to 4, 7 or 8 (cohabiting) or 5, 9
-    /// or 10 (single). Otherwise civil status `G`, `M` or `P` is cohabiting and
-    /// `U`, `S`, `F`, `E`, `O` or `L` single. `M` and `S` are not among the
-    /// civil status codes of SEPLINE Table 12. Status `G` includes separated
+    /// The family type decides when it is one of [`COHABITING_FAMILY_TYPES`]
+    /// (cohabiting) or [`SINGLE_FAMILY_TYPES`] (single). Otherwise a civil
+    /// status in [`COHABITING_CIVIL_STATUSES`] is cohabiting and one in
+    /// [`SINGLE_CIVIL_STATUSES`] single. `M` and `S` are not among the civil
+    /// status codes of SEPLINE Table 12. Status `G` includes separated
     /// persons. Anything else, including `D` (deceased) and `9` (not stated),
     /// is unknown.
     #[must_use]
     pub fn from_codes(family_type: Option<&str>, civil_status: Option<&str>) -> Self {
-        match family_type {
-            Some("1" | "2" | "3" | "4" | "7" | "8") => return Self::Cohabiting,
-            Some("5" | "9" | "10") => return Self::Single,
-            _ => {}
+        if let Some(family) = family_type {
+            if COHABITING_FAMILY_TYPES.contains(&family) {
+                return Self::Cohabiting;
+            }
+            if SINGLE_FAMILY_TYPES.contains(&family) {
+                return Self::Single;
+            }
         }
         match civil_status.map(|s| s.trim().to_uppercase()).as_deref() {
-            Some("G" | "M" | "P") => Self::Cohabiting,
-            Some("U" | "S" | "F" | "E" | "O" | "L") => Self::Single,
+            Some(s) if COHABITING_CIVIL_STATUSES.contains(&s) => Self::Cohabiting,
+            Some(s) if SINGLE_CIVIL_STATUSES.contains(&s) => Self::Single,
             _ => Self::Unknown,
+        }
+    }
+
+    /// Cohabitation from the family type and the civil status under a rule.
+    ///
+    /// Under [`CohabitationRule::FamilyTypeFirst`] any recorded family type
+    /// decides: one of [`COHABITING_FAMILY_TYPES`] is cohabiting and any other
+    /// single. Without a family type, a civil status in
+    /// [`MARRIED_CIVIL_STATUSES`], compared upper-cased and not trimmed, is
+    /// cohabiting, and anything else, no status included, single. Civil status
+    /// `G` includes separated persons, who therefore count as cohabiting.
+    #[must_use]
+    pub fn from_codes_by(
+        family_type: Option<&str>,
+        civil_status: Option<&str>,
+        rule: CohabitationRule,
+    ) -> Self {
+        match rule {
+            CohabitationRule::Sepline => Self::from_codes(family_type, civil_status),
+            CohabitationRule::FamilyTypeFirst => {
+                let cohabiting = match family_type {
+                    Some(family) => COHABITING_FAMILY_TYPES.contains(&family),
+                    None => civil_status.is_some_and(|s| {
+                        MARRIED_CIVIL_STATUSES.contains(&s.to_uppercase().as_str())
+                    }),
+                };
+                if cohabiting {
+                    Self::Cohabiting
+                } else {
+                    Self::Single
+                }
+            }
         }
     }
 }
@@ -578,6 +805,46 @@ impl Ethnicity {
             (true, true) => Self::CombinationBackground,
             (true, false) => Self::Danish,
             (false, _) => Self::Unknown,
+        }
+    }
+
+    /// Ethnic background under a rule, from the same codes as
+    /// [`Ethnicity::from_codes`].
+    ///
+    /// Under [`EthnicityRule::OwnOrigin`] the parents' countries are not read.
+    /// The first rule that matches decides:
+    ///
+    /// - Danish: an origin country in [`DANISH_COUNTRY_CODES`], whatever the
+    ///   ancestry type;
+    /// - western or non-western: a known origin country for an immigrant or a
+    ///   descendant ([`FOREIGN_ANCESTRY_TYPES`]), by [`WESTERN_COUNTRY_CODES`];
+    /// - unknown: everything else, including a foreign origin country with any
+    ///   other ancestry type, and no origin country.
+    ///
+    /// A person of Danish origin with a parent of foreign origin is Danish.
+    #[must_use]
+    pub fn from_codes_by(
+        origin: Option<&str>,
+        ancestry: Option<i64>,
+        mother_origin: Option<&str>,
+        father_origin: Option<&str>,
+        rule: EthnicityRule,
+    ) -> Self {
+        match rule {
+            EthnicityRule::Sepline => {
+                Self::from_codes(origin, ancestry, mother_origin, father_origin)
+            }
+            EthnicityRule::OwnOrigin => match known(origin) {
+                Some(country) if danish(country) => Self::Danish,
+                Some(country) if ancestry.is_some_and(|a| FOREIGN_ANCESTRY_TYPES.contains(&a)) => {
+                    if WESTERN_COUNTRY_CODES.contains(&country) {
+                        Self::Western
+                    } else {
+                        Self::NonWestern
+                    }
+                }
+                _ => Self::Unknown,
+            },
         }
     }
 }

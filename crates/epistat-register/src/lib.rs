@@ -73,8 +73,9 @@
 //! - `income`, behind the cargo feature `denmark`, holds facts of the
 //!   Danish income registers that a study corrects for.
 //! - `lpr`, behind the cargo feature `denmark`, holds the rules of the Danish
-//!   National Patient Register for diagnosis positions, contact classes and
-//!   admission modes, as data and as one function per rule.
+//!   National Patient Register for diagnosis positions, contact classes,
+//!   admission modes and broad diagnosis classes, as data and as one function
+//!   per rule.
 //! - `participation`, behind the cargo feature `denmark`, reads a year's or a
 //!   week's participation in education and work, and NEET, from `SOCIO13` and
 //!   DREAM.
@@ -83,7 +84,8 @@
 //!   spell them, and gives the grade a pupil is counted in.
 //! - `sep`, behind the cargo feature `denmark`, classifies Danish register
 //!   codes for education, labour market, cohabitation and ethnic background
-//!   by the SEPLINE guideline, and combines two parents' values.
+//!   by the SEPLINE guideline and named variants of it, and combines two
+//!   parents' values.
 //! - [`snapshots`] picks the yearly snapshot that describes a person on an
 //!   index date, keeps a repeated value only when the repeats agree, and picks
 //!   the spell of a register delivered as spells that was in force in a year.

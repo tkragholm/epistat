@@ -38,6 +38,15 @@
 //! length ([`inpatient_by_stay`]). The contact classes follow the encounter
 //! types of the EpiCore common data model \[4\].
 //!
+//! # Diagnosis classes
+//!
+//! [`diagnosis_class`] places a diagnosis code, as the register writes it, in
+//! one of five broad classes: psychiatric, pregnancy, injury, other Z codes and
+//! somatic. An ICD-10 code carries the register's `D` prefix and is classed by
+//! the letter after it; an ICD-8 code is digits and is classed by its
+//! three-digit category. The code sets are the constants named `*_ICD10_*` and
+//! `*_ICD8`.
+//!
 //! # Hospitals and departments
 //!
 //! [`shak`] reads the SHAK hospital and department codes of LPR2 and
@@ -52,6 +61,8 @@
 //! 3. Lynge E, Sandegaard JL, Rebolj M. The Danish National Patient Register.
 //!    Scand J Public Health. 2011;39(7 Suppl):30-3.
 //! 4. EpiCore common data model, encounter types.
+
+use std::ops::RangeInclusive;
 
 use crate::labels::labelled_enum;
 
@@ -175,6 +186,90 @@ labelled_enum! {
         /// No admission mode recorded.
         Unrecorded => "unrecorded";
     }
+}
+
+labelled_enum! {
+    /// A broad class of a diagnosis code.
+    DiagnosisClass {
+        /// Any code of no other class.
+        Somatic => "somatic";
+        /// Mental and behavioural disorders.
+        Psychiatric => "psychiatric";
+        /// Injury and poisoning.
+        Injury => "injury";
+        /// Pregnancy, childbirth and contraception.
+        Pregnancy => "pregnancy";
+        /// ICD-10 Z codes outside pregnancy and contraception.
+        OtherZ => "other_z";
+    }
+}
+
+/// The ICD-10 chapter letters of [`DiagnosisClass::Psychiatric`].
+pub const PSYCHIATRIC_ICD10_LETTERS: [char; 1] = ['F'];
+/// The ICD-10 chapter letters of [`DiagnosisClass::Pregnancy`].
+pub const PREGNANCY_ICD10_LETTERS: [char; 1] = ['O'];
+/// The ICD-10 Z categories of [`DiagnosisClass::Pregnancy`]: contraception,
+/// pregnancy and reproduction (Z30 to Z39).
+pub const PREGNANCY_ICD10_Z: RangeInclusive<i32> = 30..=39;
+/// The ICD-10 chapter letters of [`DiagnosisClass::Injury`].
+pub const INJURY_ICD10_LETTERS: [char; 2] = ['S', 'T'];
+/// The ICD-10 chapter letter of [`DiagnosisClass::OtherZ`].
+pub const OTHER_Z_ICD10_LETTER: char = 'Z';
+/// The ICD-8 categories of [`DiagnosisClass::Psychiatric`].
+pub const PSYCHIATRIC_ICD8: RangeInclusive<i32> = 290..=315;
+/// The ICD-8 categories of [`DiagnosisClass::Pregnancy`].
+pub const PREGNANCY_ICD8: RangeInclusive<i32> = 630..=678;
+/// The ICD-8 categories of [`DiagnosisClass::Injury`].
+pub const INJURY_ICD8: RangeInclusive<i32> = 800..=999;
+
+/// A whole number written in `text`, as an optional sign and ASCII digits.
+fn number(text: &str) -> Option<i32> {
+    text.parse().ok()
+}
+
+/// The class of a diagnosis code as the register writes it, trimmed and
+/// upper-cased, or `None` for a code of neither revision.
+///
+/// A code of two characters or more that starts with `D` is ICD-10, read from
+/// its second character, the chapter letter: psychiatric for `F`; pregnancy
+/// for `O`, and for `Z` when the two characters after it are a number in
+/// [`PREGNANCY_ICD10_Z`]; injury for `S` and `T`; other Z for any other `Z`;
+/// and somatic for any other character. Any other code whose first three
+/// characters (or fewer) are a whole number is ICD-8, read from that number:
+/// psychiatric in [`PSYCHIATRIC_ICD8`], pregnancy in [`PREGNANCY_ICD8`],
+/// injury in [`INJURY_ICD8`] and somatic otherwise. Numbers are read with an
+/// optional sign, as text-to-integer casts in data-frame libraries read them.
+#[must_use]
+pub fn diagnosis_class(code: Option<&str>) -> Option<DiagnosisClass> {
+    let text = code?.trim().to_uppercase();
+    let chars: Vec<char> = text.chars().collect();
+    let slice = |from: usize, len: usize| -> String { chars.iter().skip(from).take(len).collect() };
+    if chars.len() >= 2 && chars[0] == 'D' {
+        let letter = chars[1];
+        let pregnancy_z = letter == OTHER_Z_ICD10_LETTER
+            && number(&slice(2, 2)).is_some_and(|z| PREGNANCY_ICD10_Z.contains(&z));
+        return Some(if PSYCHIATRIC_ICD10_LETTERS.contains(&letter) {
+            DiagnosisClass::Psychiatric
+        } else if PREGNANCY_ICD10_LETTERS.contains(&letter) || pregnancy_z {
+            DiagnosisClass::Pregnancy
+        } else if INJURY_ICD10_LETTERS.contains(&letter) {
+            DiagnosisClass::Injury
+        } else if letter == OTHER_Z_ICD10_LETTER {
+            DiagnosisClass::OtherZ
+        } else {
+            DiagnosisClass::Somatic
+        });
+    }
+    let category = number(&slice(0, 3))?;
+    Some(if PSYCHIATRIC_ICD8.contains(&category) {
+        DiagnosisClass::Psychiatric
+    } else if PREGNANCY_ICD8.contains(&category) {
+        DiagnosisClass::Pregnancy
+    } else if INJURY_ICD8.contains(&category) {
+        DiagnosisClass::Injury
+    } else {
+        DiagnosisClass::Somatic
+    })
 }
 
 fn trimmed(value: Option<&str>) -> Option<&str> {
@@ -388,6 +483,30 @@ pub mod lpr3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnosis_classes_read_the_revision_from_the_prefix() {
+        let class = |code| diagnosis_class(Some(code));
+        assert_eq!(class("DF32"), Some(DiagnosisClass::Psychiatric));
+        assert_eq!(class(" do800 "), Some(DiagnosisClass::Pregnancy));
+        assert_eq!(class("DZ309"), Some(DiagnosisClass::Pregnancy));
+        assert_eq!(class("DZ3"), Some(DiagnosisClass::OtherZ));
+        assert_eq!(class("DZ00"), Some(DiagnosisClass::OtherZ));
+        assert_eq!(class("DT51"), Some(DiagnosisClass::Injury));
+        assert_eq!(class("DJ45"), Some(DiagnosisClass::Somatic));
+        // A D code read as ICD-10 by its prefix, with a digit as its letter.
+        assert_eq!(class("D55"), Some(DiagnosisClass::Somatic));
+        assert_eq!(class("29509"), Some(DiagnosisClass::Psychiatric));
+        assert_eq!(class("650"), Some(DiagnosisClass::Pregnancy));
+        assert_eq!(class("99"), Some(DiagnosisClass::Somatic));
+        assert_eq!(class("85"), Some(DiagnosisClass::Somatic));
+        assert_eq!(class("800"), Some(DiagnosisClass::Injury));
+        assert_eq!(class("+29"), Some(DiagnosisClass::Somatic));
+        assert_eq!(class("D"), None);
+        assert_eq!(class("J45"), None);
+        assert_eq!(class(""), None);
+        assert_eq!(diagnosis_class(None), None);
+    }
 
     #[test]
     fn position_rules_keep_their_positions() {
