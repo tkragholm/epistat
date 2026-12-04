@@ -146,6 +146,10 @@ crossover:epistat-survival:tier2_designs:cxo:10000000:tier2/designs.R:300
 af_cox:epistat-survival:tier2_designs:afc:1000000:tier2/designs.R:300
 af_cross:epistat-glm:tier2_af:afd:10000000:tier2/af_bench.R:300
 af_case_control:epistat-glm:tier2_af:afd:10000000:tier2/af_bench.R:300
+separation:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
+profile_confint:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
+firth:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
+fisher:epistat-epi:tier2_fisher:fish:100000:tier2/sparse_bench.R:300
 ebal_att:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 ebal_ate_m2:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 cbps_exact:epistat-causal:tier3_balance:bal:1000000:tier3/balance.R:120
@@ -181,6 +185,9 @@ gf_boot:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
 iv_2sls:epistat-causal:tier3_iv:ivd:10000000:tier3/iv.R:600
 iv_tsri:epistat-causal:tier3_iv:ivd:10000000:tier3/iv.R:600
 med_linear_logistic:epistat-causal:tier3_mediation:med:10000000:tier3/mediation.R:600
+gps_levels:epistat-causal:tier3_gps:gpsd:10000000:tier3/gps.R:600
+ipw_missing:epistat-causal:tier3_missing:ipwd:10000000:tier3/missing.R:600
+gest:epistat-causal:tier3_snm:snmd:10000000:tier3/snm.R:600
 pmm:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600
 norm:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600
 logreg:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600

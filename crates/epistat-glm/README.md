@@ -97,6 +97,29 @@ name against the model-based or a sandwich covariance, as
 `car::linearHypothesis`, `lmtest::waldtest` and `multcomp::glht`. Each is
 checked against R.
 
+The `separation` module finds complete and quasi-complete separation of a
+binomial outcome from the data, before any fit, by Konis's linear programme on
+the crate's own simplex method, and names the coefficients whose estimates go
+to plus or minus infinity, as `detectseparation` does; `Glm` with
+`separation: OnSeparation::Refuse` returns that as an error instead of
+fitting. It is checked against `detectseparation` 0.4.0.
+
+`Fit::profile_interval` and `Fit::profile_intervals` give profile likelihood
+intervals for the coefficients of a fit, as `confint()` on a `glm`: each limit
+is the root of the signed square root of the deviance difference, found by
+ITP from warm-started constrained fits rather than by R's spline through a
+grid. Where separation, or a group of zero counts under the log link, lets a
+coefficient move without bound, that limit is infinite. They are checked
+against `confint()` and against the same roots found precisely in R.
+
+The `firth` module fits Firth's penalised logistic regression, whose estimates
+stay finite under separation, with prior or frequency weights and an offset, as
+`logistf` does: the penalised estimates and their covariance, Wald and profile
+penalised likelihood intervals, penalised likelihood ratio tests of a set of
+coefficients, and the FLIC and FLAC estimates with the intercept corrected. It
+is checked against `logistf` 1.26.1. Where `logistf` refits the FLIC intercept
+without the weights, this module refits it with them.
+
 The `zeroinfl` module fits hurdle and zero-inflated count models with Poisson
 or negative binomial counts and a logit zero part, as `pscl::hurdle` and
 `pscl::zeroinfl`, by Newton's method with the analytic Hessian, and predicts

@@ -15,6 +15,12 @@
 //!   threshold and dynamic strategies, and gives the risk by each period (with
 //!   a competing event) or the mean at the end of follow-up, with Monte Carlo
 //!   errors and a bootstrap over persons.
+//! - [`gps`]: weights from the generalised propensity score of a treatment with
+//!   several levels (a multinomial logistic model) or of a continuous treatment
+//!   (a normal linear model, stabilised by the marginal density), for the ATE
+//!   or the ATT of a focal level, with outcome models whose variance accounts
+//!   for the estimation of the weights and balance diagnostics
+//!   ([`gps::gps_weights`]).
 //! - [`iv`]: instrumental variable estimators: the Wald estimator for a binary
 //!   instrument ([`iv::wald_iv`]), two-stage least squares with its model-based,
 //!   robust and clustered covariances and the weak-instrument, Wu-Hausman and
@@ -25,6 +31,14 @@
 //!   linear or logistic mediator and outcome with an exposure-mediator
 //!   interaction, with the delta-method (model-based or robust) or bootstrap
 //!   variance ([`mediation::mediate_regression`]).
+//! - [`missing`]: inverse probability weighting for missing covariates, the
+//!   complete cases weighted by the inverse of their fitted probability of
+//!   being complete, with outcome models whose variance accounts for the
+//!   estimation of that probability ([`missing::response_weights`]).
+//! - [`snm`]: structural nested mean models by g-estimation, the effect of a
+//!   binary treatment at one or more stages modified by the history before
+//!   it, with a variance that stacks every stage and treatment model
+//!   ([`snm::g_estimation`]).
 //! - [`tmle`]: targeted maximum likelihood estimation for a binary or bounded
 //!   continuous outcome, as the R package `tmle` does it, on given predictions
 //!   ([`tmle::tmle`]) or with fitted generalised linear models
@@ -73,10 +87,13 @@
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |
 //! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`](fn@balance::cbps) with [`Identification`](balance::Identification) |
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
+//! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`gps::gps_weights`], then [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) |
 //! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`iv::two_sls`] on [`IvInput`](iv::IvInput) |
 //! | `ivreg(y ~ a \| z)` with a binary `z` | [`iv::wald_iv`] |
 //! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`iv::tsri`], with the covariance of both stages |
 //! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`mediation::mediate_regression`] with [`MediationOptions`](mediation::MediationOptions) |
+//! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing::response_weights`], then [`weighted_glm`](missing::ResponseWeights::weighted_glm) |
+//! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`snm::g_estimation`], with [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) for `DTRreg`'s variance |
 //! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |
 //!
 //! # Results
@@ -124,11 +141,16 @@
 
 pub mod aipw;
 pub mod balance;
+mod dual;
 mod error;
 pub mod gformula;
+pub mod gps;
 pub mod iv;
 pub mod mediation;
+pub mod missing;
 mod shared;
+pub mod snm;
+mod stack;
 pub mod tmle;
 
 pub use epistat_core::{Bootstrap, CaseWeights, Contrast, Estimand, Estimate, Level, Panel, Seed};

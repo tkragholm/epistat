@@ -1,7 +1,7 @@
 //! The fits of the logit and gamma log-link parts.
 
 use epistat_core::CaseWeights;
-use epistat_glm::{ElasticNet, Family, Link, PenaltyFactors, ResponseScaling};
+use epistat_glm::{ElasticNet, Family, GlmData, Link, PenaltyFactors, ResponseScaling};
 use epistat_linalg::{Mat, MatRef};
 
 use super::elastic_net::elastic_net_wls;
@@ -58,11 +58,16 @@ impl PartEstimate {
     }
 }
 
-/// Why the indicator `y` of a positive outcome has no finite logit, if it has
-/// none: it is constant, or its smaller class has no more rows than the design
-/// has columns, so that a separating hyperplane always exists. Rows with
-/// weight 0 do not count.
-pub(crate) fn separation(y: &[f64], weights: &[f64], columns: usize) -> Option<InterceptOnly> {
+/// Why the indicator `y` of a positive outcome has no finite logit on the
+/// design `x`, if it has none: it is constant, or the covariates separate its
+/// classes completely or quasi-completely, as
+/// [`epistat_glm::separation::check`] decides. Rows with weight 0 do not
+/// count.
+pub(crate) fn separation(
+    x: MatRef<'_, f64>,
+    y: &[f64],
+    weights: &[f64],
+) -> Result<Option<InterceptOnly>, Error> {
     let (mut positive, mut used) = (0usize, 0usize);
     for (&yi, &wi) in y.iter().zip(weights) {
         if wi > 0.0 {
@@ -70,16 +75,20 @@ pub(crate) fn separation(y: &[f64], weights: &[f64], columns: usize) -> Option<I
             positive += usize::from(yi > 0.0);
         }
     }
-    let minority = positive.min(used - positive);
     if positive == 0 {
-        Some(InterceptOnly::AllZero)
-    } else if positive == used {
-        Some(InterceptOnly::AllPositive)
-    } else if minority <= columns {
-        Some(InterceptOnly::Separable { minority, columns })
-    } else {
-        None
+        return Ok(Some(InterceptOnly::AllZero));
     }
+    if positive == used {
+        return Ok(Some(InterceptOnly::AllPositive));
+    }
+    let data = GlmData::builder(x, y)
+        .case_weights(CaseWeights::new(weights)?)
+        .build()?;
+    let separated = epistat_glm::separation::check(&data)?.separated();
+    Ok(separated.then_some(InterceptOnly::Separable {
+        minority: positive.min(used - positive),
+        columns: x.ncols(),
+    }))
 }
 
 /// The intercept `logit(p)` of the weighted share `p` of positive outcomes,
@@ -121,7 +130,7 @@ pub(super) fn fit_logit(
     warm: Option<&[f64]>,
 ) -> Result<PartEstimate, Error> {
     let p = x.ncols();
-    if let Some(reason) = separation(y, weights.as_slice(), p) {
+    if let Some(reason) = separation(x, y, weights.as_slice())? {
         return Ok(PartEstimate::InterceptOnly {
             coefficients: prevalence_coefficients(y, weights.as_slice(), p, options.min_prevalence),
             reason,

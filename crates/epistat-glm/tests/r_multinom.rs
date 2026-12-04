@@ -115,7 +115,10 @@ fn separation_does_not_converge_and_a_collinear_design_is_an_error() {
     let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 - 3.5 });
     let y: Vec<usize> = (0..8).map(|i| usize::from(i >= 4)).collect();
     let separated = Multinom::default().fit4(x.as_ref(), &y, 2, None);
-    assert!(matches!(separated, Err(Error::Separation)), "{separated:?}");
+    assert!(
+        matches!(separated, Err(Error::Separation { .. })),
+        "{separated:?}"
+    );
 
     let x = Mat::from_fn(8, 3, |i, j| match j {
         0 => 1.0,

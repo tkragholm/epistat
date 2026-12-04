@@ -105,11 +105,20 @@ pub enum Error {
     /// `glm.singular`: the information matrix is singular.
     #[error("the information matrix is singular")]
     Singular,
-    /// `glm.separation`: the information matrix became singular with fitted
-    /// probabilities at 0 or 1: the covariates separate the classes and the
-    /// likelihood has no maximum.
-    #[error("the classes are separated by the covariates")]
-    Separation,
+    /// `glm.separation`: the covariates separate the classes and the
+    /// likelihood has no maximum. `columns` are the columns whose estimates
+    /// go to infinity, as [`separation::check`](crate::separation::check)
+    /// finds them before a binomial fit; it is empty where a multinomial or
+    /// ordinal fit finds the separation from a singular information matrix
+    /// with fitted probabilities at 0 or 1.
+    #[error(
+        "the classes are separated by the covariates{}",
+        separated_columns(columns)
+    )]
+    Separation {
+        /// The columns whose estimates are infinite, in order.
+        columns: Vec<usize>,
+    },
     /// `glm.not_positive_definite`: the estimated unstructured correlation
     /// matrix of a GEE is not positive definite.
     #[error("the estimated unstructured correlation matrix is not positive definite")]
@@ -138,6 +147,9 @@ pub enum Error {
     /// fitted to, as their linear predictor or deviance shows.
     #[error("the data are not those the fit was made from")]
     OtherData,
+    /// A linear programme of the separation check could not be solved.
+    #[error(transparent)]
+    Programme(epistat_optim::Error),
     /// A coefficient table could not be formed.
     #[error(transparent)]
     Table(epistat_stats::Error),
@@ -153,6 +165,7 @@ impl Classify for Error {
             Self::Design(error) | Self::Solve(error) => error.kind(),
             Self::Inference(error) => error.kind(),
             Self::Table(error) | Self::Sum(error) => error.kind(),
+            Self::Programme(error) => error.kind(),
             Self::Response { .. }
             | Self::OtherData
             | Self::Invalid(_)
@@ -167,7 +180,7 @@ impl Classify for Error {
             | Self::NotConverged { .. }
             | Self::Aliased { .. }
             | Self::Singular
-            | Self::Separation
+            | Self::Separation { .. }
             | Self::NotPositiveDefinite
             | Self::CorrelationRange(_)
             | Self::Undefined(_) => ErrorKind::Numerical,
@@ -180,6 +193,7 @@ impl Classify for Error {
             Self::Design(error) | Self::Solve(error) => error.code(),
             Self::Inference(error) => error.code(),
             Self::Table(error) | Self::Sum(error) => error.code(),
+            Self::Programme(error) => error.code(),
             Self::OtherData => "glm.other_data",
             Self::Response { .. } => "glm.response",
             Self::Invalid(_) => "glm.invalid",
@@ -194,11 +208,25 @@ impl Classify for Error {
             Self::NotConverged { .. } => "glm.not_converged",
             Self::Aliased { .. } => "glm.aliased",
             Self::Singular => "glm.singular",
-            Self::Separation => "glm.separation",
+            Self::Separation { .. } => "glm.separation",
             Self::NotPositiveDefinite => "glm.not_positive_definite",
             Self::CorrelationRange(_) => "glm.correlation_range",
             Self::Undefined(_) => "glm.undefined",
         }
+    }
+}
+
+/// The columns of a separation error for its message, empty when there are
+/// none.
+fn separated_columns(columns: &[usize]) -> String {
+    if columns.is_empty() {
+        String::new()
+    } else {
+        let list: Vec<String> = columns.iter().map(ToString::to_string).collect();
+        format!(
+            "; the estimates of columns {} are infinite",
+            list.join(", ")
+        )
     }
 }
 
@@ -325,7 +353,7 @@ mod tests {
             },
             Error::Aliased { column: 2 },
             Error::Singular,
-            Error::Separation,
+            Error::Separation { columns: vec![1] },
             Error::NotPositiveDefinite,
             Error::CorrelationRange(1.5),
             Error::Undefined("the dispersion"),

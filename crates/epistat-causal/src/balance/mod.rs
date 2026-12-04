@@ -81,17 +81,14 @@ pub mod entropy;
 use epistat_core::{
     Coefficients, Contrast, Covariance, EffectScale, Estimand, Glance, Level, Tidy, VarianceKind,
 };
-use epistat_inference::{Influence, InfluenceScale, Keys};
-use epistat_linalg::design::independent_columns;
-use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram, weighted_xtz};
+use epistat_inference::Influence;
+use epistat_linalg::{Mat, MatRef};
 
-use epistat_core::check;
-
-use crate::error::{Error, Model, Result};
-pub(crate) use crate::shared::{case_weights as resolve_weights, check_len, compensated};
-use crate::shared::{
-    check_finite, clusters, contrast_and_covariance, finite_design, means_table, row_keys, rule,
-};
+use crate::error::{Error, Result};
+pub(crate) use crate::shared::{case_weights as resolve_weights, compensated};
+use crate::shared::{clusters, contrast_and_covariance, means_table};
+pub(crate) use crate::stack::{Nuisance, Stage};
+use crate::stack::{least_squares, row_influence, weighted_regression};
 
 pub use cbps::{Cbps, CbpsInput, CbpsOptions, Identification, TwoStepStart, cbps};
 pub use entropy::{EntropyInput, EntropyOptions, balance_columns, entropy_balance};
@@ -157,14 +154,6 @@ pub struct BalanceWeights {
     treated: GroupSummary,
     iterations: usize,
     nuisance: Nuisance,
-}
-
-/// The influence of the parameters of the weights and the derivative of the
-/// log weights with respect to them, one row per person.
-#[derive(Debug, Clone)]
-pub(crate) struct Nuisance {
-    pub influence: Mat<f64>,
-    pub dlog: Mat<f64>,
 }
 
 /// A weighted linear regression and its variance.
@@ -296,13 +285,6 @@ pub(crate) fn summarise(
     }
 }
 
-struct Stage {
-    theta: Vec<f64>,
-    /// `influence[j][i]`: influence of coefficient `j` on person `i`, on the
-    /// dfbeta scale.
-    influence: Vec<Vec<f64>>,
-}
-
 impl BalanceWeights {
     #[expect(
         clippy::too_many_arguments,
@@ -385,81 +367,18 @@ impl BalanceWeights {
         design: MatRef<'_, f64>,
         variance: WeightVariance,
     ) -> Result<Stage> {
-        let n = self.n();
-        check_len("outcome", outcome.len(), n)?;
-        check_len("design", design.nrows(), n)?;
-        check_finite("outcome", outcome)?;
-        let k = design.ncols();
-        check::non_empty("design", k)?;
-        finite_design("design", design)?;
-        let total: Vec<f64> = (0..n)
-            .map(|i| self.sample_weight[i] * self.weights[i])
-            .collect();
-        let model = Model::Regression;
-        let keep =
-            independent_columns(design, &total, None, 1e-8).map_err(|e| Error::linalg(model, e))?;
-        if let Some(column) = keep.iter().position(|&x| !x) {
-            return Err(Error::Aliased { model, column });
-        }
-        let h = weighted_gram(design, &total).map_err(|e| Error::linalg(model, e))?;
-        let rhs = weighted_xtz(design, &total, outcome).map_err(|e| Error::linalg(model, e))?;
-        let hinv = inverse(h.as_ref(), &Attempt::SYMMETRIC)
-            .map_err(|_| Error::Singular { model })?
-            .x;
-        let theta: Vec<f64> = (0..k)
-            .map(|a| compensated((0..k).map(|b| hinv[(a, b)] * rhs[(b, 0)])))
-            .collect();
-        let resid: Vec<f64> = (0..n)
-            .map(|i| outcome[i] - (0..k).map(|j| design[(i, j)] * theta[j]).sum::<f64>())
-            .collect();
-        let d = self.nuisance.influence.ncols();
-        // B = sum_j total_j r_j z_j dlog_j', k x d
-        let mut b = Mat::<f64>::zeros(k, d);
-        if variance == WeightVariance::Estimated {
-            for i in 0..n {
-                let c = total[i] * resid[i];
-                if c == 0.0 {
-                    continue;
-                }
-                for a in 0..k {
-                    let za = c * design[(i, a)];
-                    for e in 0..d {
-                        b[(a, e)] += za * self.nuisance.dlog[(i, e)];
-                    }
-                }
-            }
-        }
-        let mut influence = vec![vec![0.0; n]; k];
-        let mut v = vec![0.0; k];
-        for i in 0..n {
-            for (a, va) in v.iter_mut().enumerate() {
-                let mut x = total[i] * resid[i] * design[(i, a)];
-                if variance == WeightVariance::Estimated {
-                    for e in 0..d {
-                        x += b[(a, e)] * self.nuisance.influence[(i, e)];
-                    }
-                }
-                *va = x;
-            }
-            for a in 0..k {
-                influence[a][i] = (0..k).map(|c| hinv[(a, c)] * v[c]).sum();
-            }
-        }
-        Ok(Stage { theta, influence })
+        least_squares(
+            &self.sample_weight,
+            &self.weights,
+            &self.nuisance,
+            outcome,
+            design,
+            variance,
+        )
     }
 
-    /// The influence function of the columns `columns` of a stage, on the
-    /// per-unit scale, with the rule of the module documentation.
     fn influence(&self, columns: &[&[f64]], clustered: bool) -> Result<Influence> {
-        let values: Vec<f64> = columns.iter().flat_map(|c| c.iter().copied()).collect();
-        Influence::from_values(
-            values,
-            Keys::Rows(row_keys(0..self.n())?),
-            columns.len(),
-            InfluenceScale::Dfbeta,
-            rule(clustered),
-        )
-        .map_err(Error::from)
+        row_influence(columns, self.n(), clustered)
     }
 
     /// A weighted least squares regression of `outcome` on `design`, with the
@@ -477,17 +396,15 @@ impl BalanceWeights {
         cluster: Option<&[u32]>,
         variance: WeightVariance,
     ) -> Result<WeightedRegression> {
-        let clusters = clusters(cluster, self.n())?;
-        let st = self.stage(outcome, design, variance)?;
-        let columns: Vec<&[f64]> = st.influence.iter().map(Vec::as_slice).collect();
-        let influence = self.influence(&columns, cluster.is_some())?;
-        let covariance = influence.variance(clusters.as_ref()).map_err(Error::from)?;
-        Ok(WeightedRegression {
-            coefficients: st.theta,
-            covariance,
-            influence,
+        weighted_regression(
+            &self.sample_weight,
+            &self.weights,
+            &self.nuisance,
+            outcome,
+            design,
+            cluster,
             variance,
-        })
+        )
     }
 
     /// The mean outcome of the treated and of the controls with the weights,

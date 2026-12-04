@@ -16,6 +16,7 @@
 //! | [`Beta`] | two shapes | `dbeta`, `pbeta`, `qbeta` |
 //! | [`Poisson`] | mean | `dpois`, `ppois`, `qpois` |
 //! | [`Binomial`] | trials, probability | `dbinom`, `pbinom`, `qbinom` |
+//! | [`Hypergeometric`](super::Hypergeometric) | successes, failures, draws | `dhyper`, `phyper`, `qhyper` |
 //!
 //! The methods are the same on every type: `pdf` (`pmf` for the two
 //! discrete ones) and `ln_pdf`, `cdf` and `sf` for the lower and upper tail,

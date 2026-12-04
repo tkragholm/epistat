@@ -59,6 +59,13 @@
 //! [`Error::NoValidStart`]. [`Fit::boundary`] is true when the last iteration
 //! halved. R's `glm.fit` also halves on an invalid `η`, which is not checked here.
 //!
+//! With [`Glm::halve_rising_deviance`], a step is also halved while it raises
+//! the deviance by a relative `(D - D_old) / (0.1 + |D|)` of at least the
+//! tolerance, from the second iteration on or from the first when starting
+//! coefficients are given, the rule of R's `glm2` (Marschner IC. glm2:
+//! fitting generalized linear models with convergence problems. R J.
+//! 2011;3(2):12-15).
+//!
 //! # Convergence
 //!
 //! The iteration stops, converged, when
@@ -314,8 +321,35 @@ pub struct Glm {
     /// [module documentation](self#convergence). `None`, the default, is R's
     /// rule on the deviance alone.
     pub coefficient_tolerance: Option<f64>,
+    /// What a binomial fit does with separated classes, whose maximum
+    /// likelihood estimate does not exist. [`OnSeparation::Ignore`], the
+    /// default, fits them as R's `glm` does; [`OnSeparation::Refuse`] checks
+    /// the data first.
+    pub separation: OnSeparation,
+    /// When set, a step that raises the deviance is halved as well, as
+    /// [module documentation](self#step-halving) describes, which keeps the
+    /// iteration from overshooting from a start far from the estimate. Off,
+    /// the default, halves only invalid steps, as R's `glm.fit` does.
+    pub halve_rising_deviance: bool,
     #[doc(hidden)]
     pub _extensible: Extensible,
+}
+
+/// What [`Glm::fit`] does with a binomial outcome whose classes the
+/// covariates separate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OnSeparation {
+    /// Fit as R's `glm` does. The iteration then stops when the deviance has
+    /// stopped falling, with the coefficients of the separating columns large
+    /// and their standard errors larger, and no error.
+    #[default]
+    Ignore,
+    /// Run [`separation::check`](crate::separation::check) before the fit,
+    /// for the binomial and quasi-binomial families with the logit, probit
+    /// and complementary log-log links, and return [`Error::Separation`]
+    /// with the columns whose estimates are infinite when it finds
+    /// separation. Other families and links are fitted as with `Ignore`.
+    Refuse,
 }
 
 impl Glm {
@@ -329,6 +363,8 @@ impl Glm {
             max_iterations: 25,
             ridge: 0.0,
             coefficient_tolerance: None,
+            separation: OnSeparation::Ignore,
+            halve_rising_deviance: false,
             _extensible: Extensible::NEW,
         }
     }
@@ -643,7 +679,9 @@ impl Glm {
     /// # Errors
     ///
     /// [`Error::Input`] for a tolerance that is not positive and finite or a
-    /// family parameter outside its range, [`Error::Unsupported`] for a link
+    /// family parameter outside its range, [`Error::Separation`] for
+    /// separated classes under [`OnSeparation::Refuse`],
+    /// [`Error::Unsupported`] for a link
     /// the family does not take (see [`Family::supports`]),
     /// [`Error::NotIntercept`] for a ridge with a first column that is not
     /// constant, [`Error::Response`] for a response
@@ -670,6 +708,17 @@ impl Glm {
             .find(|&(_, &v)| !self.family.valid_response(v))
         {
             return Err(Error::Response { row, value });
+        }
+        if self.separation == OnSeparation::Refuse
+            && matches!(self.family, Family::Binomial | Family::QuasiBinomial)
+            && matches!(self.link, Link::Logit | Link::Probit | Link::Cloglog)
+        {
+            let check = crate::separation::check(data)?;
+            if check.separated() {
+                return Err(Error::Separation {
+                    columns: check.infinite(),
+                });
+            }
         }
         let (family, link) = (self.family, self.link);
         let weight = |i: usize| weights.map_or(1.0, |w| w[i]);
@@ -773,12 +822,17 @@ impl Glm {
             predict(&beta, &mut eta, &mut mu, &mut derivative);
             current_deviance = deviance(&mu, &mut z);
             boundary = false;
-            if !current_deviance.is_finite() || !valid(&mu) {
+            let rising = |current: f64| {
+                self.halve_rising_deviance
+                    && previous.is_some()
+                    && (current - old_deviance) / (0.1 + current.abs()) >= self.tolerance
+            };
+            if !current_deviance.is_finite() || !valid(&mu) || rising(current_deviance) {
                 let Some(old) = previous.as_ref() else {
                     return Err(Error::NoValidStart);
                 };
                 let mut halvings = 0;
-                while !current_deviance.is_finite() || !valid(&mu) {
+                while !current_deviance.is_finite() || !valid(&mu) || rising(current_deviance) {
                     halvings += 1;
                     if halvings > self.max_iterations {
                         return Err(Error::StepHalving);
@@ -1229,7 +1283,7 @@ impl Screen {
 /// projection is made in the same pass over the rows as the sum of the next,
 /// which reads the updated value, so every value has the bits of the plain
 /// sequence.
-fn exact_independent_columns(columns: &[&[f64]], w2: &[f64], epsilon: f64) -> Vec<bool> {
+pub(crate) fn exact_independent_columns(columns: &[&[f64]], w2: &[f64], epsilon: f64) -> Vec<bool> {
     let tol = 1e-7_f64.min(epsilon / 1000.0);
     let p = columns.len();
     // Each column scaled, its norm, and the projection last summed on it

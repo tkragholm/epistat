@@ -413,7 +413,7 @@ fn errors_and_separation() {
     let y: Vec<u32> = (0..12).map(|i| i / 4).collect();
     let got = model.fit5(x.as_ref(), &y, None, None, None);
     assert!(
-        matches!(got, Err(Error::Separation))
+        matches!(got, Err(Error::Separation { .. }))
             || got
                 .as_ref()
                 .is_ok_and(|f| !f.converged && f.fitted_at_boundary),
