@@ -6,7 +6,7 @@
 //! formulas are in the module documentation of [`crate::frailty`] and of
 //! [`crate::frailty::lognormal`].
 
-use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::log_det_from_cholesky;
 
 use crate::cox::moments;
@@ -335,6 +335,20 @@ impl State {
     }
 }
 
+/// Buffers of the sweep over the event times in
+/// [`Layout::subtract_quadratic`], kept across the iterations of a solve.
+struct Sweep {
+    /// Changes of the cluster-weighted risk total at each prefix position.
+    q: Vec<f64>,
+    /// The cluster-weighted total over the events at each event time.
+    qe: Vec<f64>,
+    /// Prefix sums over each stratum's event times of the coefficient of a
+    /// row's risk-set term.
+    phi: Vec<f64>,
+    /// The coefficient of a row's event term at each event time.
+    psi: Vec<f64>,
+}
+
 /// The factorised preconditioner, the information with its frailty block
 /// replaced by the diagonal.
 pub(super) struct Preconditioner {
@@ -632,9 +646,19 @@ impl Layout {
         }
     }
 
+    /// The buffers of [`Layout::subtract_quadratic`] for this layout.
+    fn sweep(&self) -> Sweep {
+        Sweep {
+            q: vec![0.0; self.n_prefix()],
+            qe: vec![0.0; self.n_times],
+            phi: vec![0.0; self.n_prefix()],
+            psi: vec![0.0; self.n_times],
+        }
+    }
+
     /// `out = H v` for the whole information `H` at `ev`, `v` and `out` of
     /// length `p + g`.
-    pub(super) fn multiply(&self, ev: &Eval, v: &[f64], out: &mut [f64]) {
+    fn multiply(&self, ev: &Eval, v: &[f64], out: &mut [f64], sweep: &mut Sweep) {
         let (p, g) = (self.p, self.g);
         let (vb, vw) = v.split_at(p);
         let (ob, ow) = out.split_at_mut(p);
@@ -654,15 +678,16 @@ impl Layout {
             }
             ow[i] = s + (ev.hdiag[i] + ev.fdiag[i]) * vw[i];
         }
-        self.subtract_quadratic(ev, vw, ow);
+        self.subtract_quadratic(ev, vw, ow, sweep);
     }
 
     /// `out -= F v` for the quadratic part `F` of the frailty block at `ev`,
     /// by a sweep over the event times; `v` and `out` of length `g`.
-    fn subtract_quadratic(&self, ev: &Eval, vw: &[f64], ow: &mut [f64]) {
+    fn subtract_quadratic(&self, ev: &Eval, vw: &[f64], ow: &mut [f64], sweep: &mut Sweep) {
         let n = self.n();
-        let mut q = vec![0.0; self.n_prefix()];
-        let mut qe = vec![0.0; self.n_times];
+        let Sweep { q, qe, phi, psi } = sweep;
+        q.fill(0.0);
+        qe.fill(0.0);
         for j in 0..n {
             let y = ev.risk[j] * vw[self.cluster[j] as usize];
             q[self.pe[j] as usize] += y;
@@ -671,8 +696,7 @@ impl Layout {
                 qe[self.te[j] as usize] += y;
             }
         }
-        let mut phi = vec![0.0; self.n_prefix()];
-        let mut psi = vec![0.0; self.n_times];
+        // phi[base] stays 0 for every stratum and psi is written in full.
         for stratum in &self.strata {
             let base = stratum.base;
             let mut running = 0.0;
@@ -767,8 +791,9 @@ impl Layout {
             return (x, true);
         }
         let mut q = vec![0.0; dim];
+        let mut sweep = self.sweep();
         for _ in 0..CG_MAX_ITERATIONS.min(2 * dim + 10) {
-            self.multiply(ev, &dir, &mut q);
+            self.multiply(ev, &dir, &mut q, &mut sweep);
             let dq: f64 = dir.iter().zip(&q).map(|(a, b)| a * b).sum();
             if !(dq.is_finite() && dq > 0.0) {
                 return (x, false);
@@ -1170,30 +1195,28 @@ impl Layout {
                 let mut m = vec![0.0; g * g];
                 let mut unit = vec![0.0; g];
                 let mut column = vec![0.0; g];
+                let mut sweep = self.sweep();
                 for i in 0..g {
                     unit[i] = 1.0;
                     column.fill(0.0);
-                    self.subtract_quadratic(ev, &unit, &mut column);
+                    self.subtract_quadratic(ev, &unit, &mut column, &mut sweep);
                     unit[i] = 0.0;
                     for (r, &v) in column.iter().enumerate() {
                         m[r * g + i] = variance * v;
                     }
                     m[i * g + i] += 1.0 + variance * (ev.idiag[i] + ev.fdiag[i]);
                 }
-                let lower = cholesky_lower(&m, g, Pivot::Strict)?;
-                log_det_from_cholesky(&lower, g).ok()
+                cholesky_lower_in_place(&mut m, g, Pivot::Strict)?;
+                log_det_from_cholesky(&m, g).ok()
             }
             Determinant::LowRank | Determinant::Exact => self.low_rank_log_det(ev, variance),
         }
     }
 
-    /// `ln det(D - variance A A')` with `D = I + variance diag(I_ww + F)` and
-    /// `F = A A'`, as `ln det D + ln det(I - variance A' D^-1 A)`.
-    fn low_rank_log_det(&self, ev: &Eval, variance: f64) -> Option<f64> {
-        let (n, g) = (self.n(), self.g);
-        let columns = self.low_rank_columns(ev);
-        let m = columns.len();
-        let mut diagonal = vec![0.0; g];
+    /// `D = I + variance diag(I_ww + F)` of [`Layout::low_rank_log_det`] and
+    /// `ln det D`, or `None` when a diagonal entry is not above 0.
+    fn low_rank_diagonal(&self, ev: &Eval, variance: f64) -> Option<(Vec<f64>, f64)> {
+        let mut diagonal = vec![0.0; self.g];
         let mut total = 0.0;
         for (i, d) in diagonal.iter_mut().enumerate() {
             let y = variance * (ev.idiag[i] + ev.fdiag[i]);
@@ -1203,7 +1226,197 @@ impl Layout {
             total += y.ln_1p();
             *d = 1.0 + y;
         }
-        // Prefix position of each event time.
+        Some((diagonal, total))
+    }
+
+    /// `ln det(D - variance A A')` with `D = I + variance diag(I_ww + F)` and
+    /// `F = A A'`, as `ln det D + ln det(I - variance A' D^-1 A)`.
+    fn low_rank_log_det(&self, ev: &Eval, variance: f64) -> Option<f64> {
+        let (diagonal, total) = self.low_rank_diagonal(ev, variance)?;
+        let columns = self.low_rank_columns(ev);
+        let m = columns.len();
+        let mut k_matrix = self.low_rank_matrix(ev, &columns, &diagonal, variance);
+        cholesky_lower_in_place(&mut k_matrix, m, Pivot::Strict)?;
+        Some(total + log_det_from_cholesky(&k_matrix, m).ok()?)
+    }
+
+    /// The lower triangle of `I - variance A' D^-1 A`, row-major, for the
+    /// columns `alpha R(t) + beta E(t)` of `A`.
+    ///
+    /// Entry `(r, c)` is formed from three sums over the clusters at the
+    /// event times `t` and `u` of the two columns,
+    ///
+    /// ```text
+    /// RR(t, u) = sum_i R_i(t) R_i(u) / D_i,  RE(t, u) = sum_i R_i(t) E_i(u) / D_i,
+    /// EE(t, u) = sum_i E_i(t) E_i(u) / D_i,
+    /// ```
+    ///
+    /// the last two only at the times with a column with `beta != 0`. A
+    /// cluster's risk total `R_i` is a step function of the event times,
+    /// held as its changes at its rows' exits and entries, so `RR` is the
+    /// two-dimensional prefix sum, within each pair of strata, of the
+    /// products of the cluster's changes at pairs of times, and `RE` the
+    /// prefix sum in `t` of the products of its changes and its event
+    /// totals. A cluster with `c` changes adds `c^2` products, at most the
+    /// square of the number of event times, so the matrix costs
+    /// `O(sum_i c_i^2 + T^2)` and does not grow with the rows beyond that.
+    fn low_rank_matrix(
+        &self,
+        ev: &Eval,
+        columns: &[(usize, f64, f64)],
+        diagonal: &[f64],
+        variance: f64,
+    ) -> Vec<f64> {
+        let t = self.n_times;
+        let none = usize::MAX;
+        // Position among the times with an event column of each event time.
+        let mut at_event = vec![none; t];
+        let mut ne = 0;
+        for &(tt, _, beta) in columns {
+            if beta != 0.0 && at_event[tt] == none {
+                at_event[tt] = ne;
+                ne += 1;
+            }
+        }
+        // The groups of change points, cluster by cluster.
+        let groups = self.group_stratum.len();
+        let cluster_of =
+            |group: usize| self.cluster[self.points[self.group_offset[group]].1 as usize] as usize;
+        let mut order: Vec<usize> = (0..groups).collect();
+        order.sort_by_key(|&group| (cluster_of(group), group));
+        // Each cluster's changes of its risk total, (event time, change),
+        // and its event totals, (position among event columns, total).
+        let mut changes: Vec<(usize, f64)> = Vec::new();
+        let mut totals: Vec<(usize, f64)> = Vec::new();
+        let mut clusters: Vec<(usize, usize, usize)> = Vec::new();
+        let mut start = 0;
+        while start < order.len() {
+            let cluster = cluster_of(order[start]);
+            let mut end = start;
+            while end < order.len() && cluster_of(order[end]) == cluster {
+                let group = order[end];
+                let time0 = self.strata[self.group_stratum[group] as usize].time0;
+                let points = &self.points[self.group_offset[group]..self.group_offset[group + 1]];
+                let mut i = 0;
+                while i < points.len() {
+                    let index = points[i].0 as usize;
+                    let tt = time0 + index;
+                    let mut change = 0.0;
+                    let mut dying = 0.0;
+                    while i < points.len() && points[i].0 as usize == index {
+                        let (_, pos, adds) = points[i];
+                        let r = ev.risk[pos as usize];
+                        if adds {
+                            change += r;
+                            if self.event[pos as usize] {
+                                dying += r;
+                            }
+                        } else {
+                            change -= r;
+                        }
+                        i += 1;
+                    }
+                    changes.push((tt, change));
+                    if at_event[tt] != none && dying != 0.0 {
+                        totals.push((at_event[tt], dying));
+                    }
+                }
+                end += 1;
+            }
+            clusters.push((cluster, changes.len(), totals.len()));
+            start = end;
+        }
+        // The products of each cluster, at the changes of RR and RE and at
+        // the entries of EE.
+        let mut rr = vec![0.0; t * t];
+        let mut re = vec![0.0; t * ne];
+        let mut ee = vec![0.0; ne * ne];
+        let (mut c0, mut e0) = (0, 0);
+        for &(cluster, c1, e1) in &clusters {
+            let d = diagonal[cluster];
+            let (own, events) = (&changes[c0..c1], &totals[e0..e1]);
+            for &(a, x) in own {
+                let xd = x / d;
+                let row = &mut rr[a * t..(a + 1) * t];
+                for &(b, y) in own {
+                    row[b] += xd * y;
+                }
+                let row = &mut re[a * ne..(a + 1) * ne];
+                for &(b, y) in events {
+                    row[b] += xd * y;
+                }
+            }
+            for &(a, x) in events {
+                let xd = x / d;
+                let row = &mut ee[a * ne..(a + 1) * ne];
+                for &(b, y) in events {
+                    row[b] += xd * y;
+                }
+            }
+            (c0, e0) = (c1, e1);
+        }
+        // Prefix sums within each stratum: over u along a row of RR, then
+        // over t down the rows of RR and RE.
+        for stratum in &self.strata {
+            let rows = stratum.time0..stratum.time0 + stratum.times;
+            for a in rows.clone() {
+                for other in &self.strata {
+                    let mut running = 0.0;
+                    for b in other.time0..other.time0 + other.times {
+                        running += rr[a * t + b];
+                        rr[a * t + b] = running;
+                    }
+                }
+                if a > rows.start {
+                    for b in 0..t {
+                        rr[a * t + b] += rr[(a - 1) * t + b];
+                    }
+                    for b in 0..ne {
+                        re[a * ne + b] += re[(a - 1) * ne + b];
+                    }
+                }
+            }
+        }
+        let m = columns.len();
+        let mut k_matrix = vec![0.0; m * m];
+        for (r, &(tr, ar, br)) in columns.iter().enumerate() {
+            for (c, &(tc, ac, bc)) in columns[..=r].iter().enumerate() {
+                let mut value = 0.0;
+                if ar != 0.0 {
+                    let mut s = ac * rr[tr * t + tc];
+                    if bc != 0.0 {
+                        s += bc * re[tr * ne + at_event[tc]];
+                    }
+                    value += ar * s;
+                }
+                if br != 0.0 {
+                    let mut s = 0.0;
+                    if ac != 0.0 {
+                        s += ac * re[tc * ne + at_event[tr]];
+                    }
+                    if bc != 0.0 {
+                        s += bc * ee[at_event[tr] * ne + at_event[tc]];
+                    }
+                    value += br * s;
+                }
+                k_matrix[r * m + c] = -variance * value;
+            }
+            k_matrix[r * m + r] += 1.0;
+        }
+        k_matrix
+    }
+
+    /// The matrix of [`Layout::low_rank_matrix`] in full, formed one column
+    /// at a time by a sweep over the rows and the event times, and the
+    /// matrix of [`Layout::low_rank_matrix`] itself, for the tests.
+    #[cfg(test)]
+    pub(super) fn low_rank_matrices(&self, ev: &Eval, variance: f64) -> (Vec<f64>, Vec<f64>) {
+        let n = self.n();
+        let (diagonal, _) = self
+            .low_rank_diagonal(ev, variance)
+            .expect("a positive diagonal");
+        let columns = self.low_rank_columns(ev);
+        let m = columns.len();
         let mut position = vec![0usize; self.n_times];
         for stratum in &self.strata {
             for k in 0..stratum.times {
@@ -1211,12 +1424,11 @@ impl Layout {
             }
         }
         let mut k_matrix = vec![0.0; m * m];
-        let mut v = vec![0.0; g];
+        let mut v = vec![0.0; self.g];
         let mut q = vec![0.0; self.n_prefix()];
         let mut qe = vec![0.0; self.n_times];
         let mut at_risk = vec![0.0; self.n_times];
         for (c, &(tt, alpha, beta)) in columns.iter().enumerate() {
-            // v = D^-1 (alpha R(t) + beta E(t)).
             v.fill(0.0);
             let pos = position[tt];
             for j in 0..n {
@@ -1232,7 +1444,6 @@ impl Layout {
             for (vi, &d) in v.iter_mut().zip(&diagonal) {
                 *vi /= d;
             }
-            // R(t)' v and E(t)' v at every event time.
             q.fill(0.0);
             qe.fill(0.0);
             for j in 0..n {
@@ -1255,7 +1466,47 @@ impl Layout {
             }
             k_matrix[c * m + c] += 1.0;
         }
-        let lower = cholesky_lower(&k_matrix, m, Pivot::Strict)?;
-        Some(total + log_det_from_cholesky(&lower, m).ok()?)
+        let formed = self.low_rank_matrix(ev, &columns, &diagonal, variance);
+        (k_matrix, formed)
+    }
+
+    /// The bound on the rounding error of entry `(r, c)` of either form in
+    /// [`Layout::low_rank_matrices`]: `variance` times the sum of the
+    /// absolute values of the products the entry adds, each product of two
+    /// rows of a cluster counted at most four times, at the corners of its
+    /// rectangle, times `eps` and the longest chain of additions, the
+    /// products of pairs of rows and two passes over the event times.
+    #[cfg(test)]
+    pub(super) fn low_rank_bounds(&self, ev: &Eval, variance: f64) -> Vec<f64> {
+        let (diagonal, _) = self
+            .low_rank_diagonal(ev, variance)
+            .expect("a positive diagonal");
+        let columns = self.low_rank_columns(ev);
+        let mut cluster_risk = vec![0.0; self.g];
+        let mut cluster_rows = vec![0usize; self.g];
+        for j in 0..self.n() {
+            cluster_risk[self.cluster[j] as usize] += ev.risk[j];
+            cluster_rows[self.cluster[j] as usize] += 1;
+        }
+        let pairs: usize = cluster_rows.iter().map(|k| k * k).sum();
+        let products: f64 = cluster_risk
+            .iter()
+            .zip(&diagonal)
+            .map(|(r, d)| r * r / d)
+            .sum();
+        let chain = (pairs + self.n() + 2 * self.n_times) as f64 * f64::EPSILON;
+        let m = columns.len();
+        let mut bounds = vec![0.0; m * m];
+        for (r, &(_, ar, br)) in columns.iter().enumerate() {
+            for (c, &(_, ac, bc)) in columns.iter().enumerate() {
+                bounds[r * m + c] = variance
+                    * 2.0
+                    * products
+                    * (ar.abs() + br.abs())
+                    * (ac.abs() + bc.abs())
+                    * chain;
+            }
+        }
+        bounds
     }
 }

@@ -70,11 +70,20 @@
 //! G >  T':  ln det D + ln det(I - sigma^2 A' D^-1 A),   D = I + sigma^2 Delta,
 //! ```
 //!
-//! the second by the matrix determinant lemma \[6\]. A column of either
-//! matrix is one sweep over the rows and the event times, so with
-//! `m = min(G, T')` the cost is `O(m (n + T) + m^3)` and the memory `m^2`. It
-//! is not linear in `n`: with many clusters and many distinct event times
-//! the exact determinant is the cost of the fit.
+//! the second by the matrix determinant lemma \[6\]. The `G` by `G` matrix
+//! is formed one column at a time, each column a sweep over the rows and the
+//! event times, at `O(G (n + T))`. In the `T'` by `T'` matrix, entry `(r, c)`
+//! is a sum over the clusters of products of their risk and event totals at
+//! the event times of the two columns. A cluster's risk total changes only
+//! where one of its rows leaves or enters the risk sets, so each pair of its
+//! changes adds its product over a rectangle of pairs of event times, and
+//! the matrix is the two-dimensional prefix sums of those products, at
+//! `O(sum_i c_i^2 + T^2)` with `c_i` the number of event times at which the
+//! risk total of cluster `i` changes, at most twice its rows and at most
+//! `T`. Either matrix, of side `m = min(G, T')`, is factorised in place by
+//! a Cholesky factorisation in tiles at `m^3 / 3` multiplications, with
+//! memory `m^2`. With many clusters and many distinct event times the
+//! exact determinant is the cost of the fit.
 //! [`LogDeterminant::Diagonal`] keeps only the diagonal of `I_bb`, at `O(G)`.
 //! This is `coxme`'s sparse approximation, which it uses for a grouping with
 //! at least 50 levels, for the levels holding less than 2% of the rows; with
@@ -149,8 +158,11 @@
 //!
 //! A fit at one `sigma^2` costs what the gamma frailty's does, `O(n p^2)` per
 //! Newton iteration and `O(n + G p)` per conjugate gradient iteration, plus
-//! the log determinant above. The work is serial and in a fixed order, so the
-//! result does not depend on the number of threads.
+//! the log determinant above. The work is serial and in a fixed order but
+//! for the Cholesky factorisation of the exact log determinant, which runs
+//! on the rayon pool in fixed tiles, each entry of the factor computed by
+//! one thread in a fixed order, so the result does not depend on the number
+//! of threads.
 //!
 //! # Agreement with R
 //!
@@ -232,9 +244,10 @@ pub enum Criterion {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogDeterminant {
-    /// The whole frailty block of the information, at `O(m (n + T) + m^3)`
-    /// with `m` the smaller of the number of clusters and of the columns of
-    /// its low-rank part.
+    /// The whole frailty block of the information, at `O(m^3)` with `m` the
+    /// smaller of the number of clusters and of the columns of its low-rank
+    /// part, plus the forming of the matrix described in the module
+    /// documentation.
     Exact,
     /// Its diagonal only, at `O(G)`: `coxme`'s sparse approximation.
     Diagonal,
@@ -605,6 +618,75 @@ mod tests {
             .build()
             .unwrap();
         (buf, x)
+    }
+
+    /// Clusters whose rows fall in two strata, entry times for a third of
+    /// the rows, case weights and tied times.
+    fn strata_and_entry() -> (SurvBuf, Mat<f64>) {
+        let n = 400;
+        let mut time = Vec::new();
+        let mut start = Vec::new();
+        let mut status = Vec::new();
+        let mut cluster = Vec::new();
+        let mut stratum = Vec::new();
+        let mut weight = Vec::new();
+        let mut x = Mat::<f64>::zeros(n, 1);
+        for i in 0..n {
+            let c = i / 4;
+            let u = ((i * 37 + 11) % 41) as f64 / 41.0;
+            let stop = ((1.0 + 6.0 * u + 0.3 * (c % 5) as f64) * 10.0).round() / 10.0;
+            time.push(stop);
+            start.push(if i % 3 == 0 {
+                (0.4 * stop * 10.0).floor() / 10.0
+            } else {
+                0.0
+            });
+            status.push(i32::from((i * 7) % 5 != 0));
+            cluster.push(u32::try_from(c).unwrap());
+            stratum.push(u32::try_from(i % 2).unwrap());
+            weight.push(0.5 + ((i * 11) % 4) as f64 / 2.0);
+            x[(i, 0)] = ((i * 13) % 7) as f64 / 7.0 - 0.5;
+        }
+        let buf = SurvBuf::builder(time, status)
+            .start(start)
+            .cluster(cluster)
+            .stratum(stratum)
+            .weight(weight)
+            .build()
+            .unwrap();
+        (buf, x)
+    }
+
+    /// The matrix of the low-rank form built from the clusters' changes at
+    /// pairs of event times equals the one built a column at a time by
+    /// sweeps over the rows, to within the rounding of the two orders of
+    /// summation, with strata, entry times, case weights and both ties.
+    #[test]
+    fn the_low_rank_matrix_by_rectangles_is_the_one_by_columns() {
+        let (buf, x) = strata_and_entry();
+        let data = buf.as_data();
+        for ties in [Ties::Breslow, Ties::Efron] {
+            let prepared = prepare(&data, x.as_ref(), ties, TimeFix::default(), None).unwrap();
+            let layout = prepared.layout;
+            let penalty = Penalty::Gaussian { precision: 2.0 };
+            let inner = layout
+                .maximise(&State::zero(layout.p, layout.g), penalty, 1e-10, 50)
+                .unwrap();
+            let (by_columns, by_rectangles) = layout.low_rank_matrices(&inner.eval, 0.5);
+            let bounds = layout.low_rank_bounds(&inner.eval, 0.5);
+            let m = bounds.len().isqrt();
+            assert!(m > 40, "{ties:?}: {m} columns");
+            for r in 0..m {
+                for c in 0..=r {
+                    let (a, b) = (by_columns[r * m + c], by_rectangles[r * m + c]);
+                    assert!(
+                        (a - b).abs() <= bounds[r * m + c],
+                        "{ties:?} ({r}, {c}): {a} {b} {}",
+                        bounds[r * m + c]
+                    );
+                }
+            }
+        }
     }
 
     /// The two dense forms of the exact log determinant agree, for Breslow

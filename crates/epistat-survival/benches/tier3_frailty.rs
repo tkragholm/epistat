@@ -37,9 +37,10 @@
 //!   integrated log likelihood.
 //! * `lognormal_exact`: the same with the exact log determinant and standard
 //!   errors, against `coxme` with its sparse form turned off, whose
-//!   information is dense in the clusters; run up to 10^4 rows, where the
-//!   exact determinant of either side is of the order of the cube of the
-//!   number of clusters or of event times.
+//!   information is dense in the clusters. The exact determinant costs
+//!   about the cube of the number of event times, which on this grid of
+//!   times grows slowly with the rows; R's dense form, which costs the cube
+//!   of the number of clusters, does not finish at 10^4 rows.
 //! * `lognormal_ml`: the variance by maximum likelihood with the diagonal
 //!   form, compared on the integrated log likelihood (`coxme`'s own search
 //!   stops at a relative tolerance of `1e-5`, so its variance is written as

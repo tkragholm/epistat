@@ -56,7 +56,7 @@
 //! - `blocks` holds the products over the rows of a design matrix, computed
 //!   in blocks of [`ROW_BLOCK`] rows and added in block order.
 //! - [`cholesky`] holds the lower Cholesky factor with a caller-chosen pivot
-//!   rule.
+//!   rule, entry by entry or in place by tiles, with the same bits.
 //! - [`design`] builds a design from columns, finds linearly independent
 //!   columns and selects rows and columns.
 //! - [`small`] holds the triangular solves, inverse, log determinant and
@@ -85,14 +85,18 @@
 //! | many systems of one size in a hot loop | [`CholeskySolver::solve_into`] | the arithmetic of the Cholesky route without allocating |
 //! | a factor that must exist, with pivots regularised | [`cholesky_factor`] with a [`Regularisation`] | faer's dynamic regularisation |
 //! | a small matrix whose bits must not depend on faer's kernels | [`cholesky::cholesky_lower`] and [`small`] | fixed loops on row-major slices |
+//! | the same for a large matrix | [`cholesky::cholesky_lower_in_place`] | the same bits, by tiles in place and on the rayon pool |
 //! | a square system that needs faer's LU or Cholesky itself | [`solve::lu_partial`], [`solve::llt`] | the faer call, on one thread |
 //! | the same, refusing an ill-conditioned matrix | [`solve_with`] with a [`SolveOptions`] `max_condition` | [`Error::IllConditioned`] below the reciprocal condition asked for |
 //! | least squares | [`solve::least_squares`], or [`solve::least_squares_rank`] for the rank too | column-pivoted QR |
 //!
 //! # Threads
 //!
-//! Every factorisation runs on one thread, so no result depends on the
-//! number of threads of the calling program. faer's routines without a
+//! Every factorisation through faer runs on one thread, so no result depends
+//! on the number of threads of the calling program.
+//! [`cholesky::cholesky_lower_in_place`] runs on the calling program's rayon
+//! pool, with each entry of the factor computed by one thread in a fixed
+//! order, so its bits do not depend on the number of threads either. faer's routines without a
 //! parallelism argument run inside a rayon pool of one thread that the crate
 //! builds on first use; a binding sees it as an extra thread named
 //! `epistat-linalg`. The products over the rows of a design run in parallel in
