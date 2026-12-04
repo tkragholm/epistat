@@ -51,5 +51,9 @@ harness = false
 name = "tier2_fisher"
 harness = false
 
+[[bench]]
+name = "tier3_exact_logistic"
+harness = false
+
 [lints]
 workspace = true
