@@ -59,7 +59,7 @@
 //! Each term `β_k` is inferred from the distribution of `T_k` given `S`,
 //! `M` and the other terms' statistics at their observed values, the slice
 //! of the joint distribution through the observed point, as `exlogistic`
-//! does. It is a [`Tilted`](epistat_stats::dist::tilted::Tilted)
+//! does. It is a [`Tilted`]
 //! distribution on the lattice of `T_k`'s values. With `t` observed, `lo`
 //! and `hi` the ends of the support and `P_0` the distribution at
 //! `β_k = 0`:
