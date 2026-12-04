@@ -88,6 +88,9 @@
 //!   parents' values.
 //! - [`stays`] joins hospital contacts into stays under a transfer gap and
 //!   returns the contacts of each stay.
+//! - [`asof`] finds, per key, the dated record in force at a date by a named
+//!   policy: the last before, the last on or before, the nearest, with a
+//!   maximum gap, a rule for ties and a reading of undated records.
 //! - [`snapshots`] picks the yearly snapshot that describes a person on an
 //!   index date, keeps a repeated value only when the repeats agree, and picks
 //!   the spell of a register delivered as spells that was in force in a year.
@@ -149,6 +152,7 @@
 struct ReadmeDoctests;
 
 pub mod age;
+pub mod asof;
 pub mod codes;
 pub mod comorbidity;
 pub mod costs;

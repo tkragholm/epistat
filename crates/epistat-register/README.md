@@ -83,6 +83,11 @@ Small methods for register data on plain slices.
   of whole pedigrees, and the coefficient of relationship from the mother and
   father of each person, checked against `kinship2`. Parents of unknown
   paternity are a kind of their own.
+- `asof`: the record in force at a date per key, by a named policy (before,
+  on or before, after, on or after, nearest, on or before else after), with a
+  maximum gap, a tie rule, undated records skipped or read as earliest, and
+  days or calendar years compared, checked against rolling joins of
+  `data.table`.
 - `residence`: residence spells from dated emigrations and immigrations, with
   the reading of a same-day pair named by the caller, residence on a day, the
   first departure after a day and the end of observation.
