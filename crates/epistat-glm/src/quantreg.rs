@@ -64,8 +64,9 @@
 //! rounds, or when a subsample or reduced problem cannot be solved, `m` is
 //! doubled, and from `m >= n` on the full problem is solved. The fits at
 //! `τ ± h` of the `nid` standard errors set their fixed rows from the fit at
-//! `τ` in place of a subsample. The vertex step then runs on all rows, so a
-//! unique solution has the same bits whether or not the problem was reduced.
+//! `τ` in place of a subsample, and the two run in parallel. The vertex step
+//! then runs on all rows, so a unique solution has the same bits whether or
+//! not the problem was reduced.
 //!
 //! # Standard errors
 //!
@@ -980,8 +981,11 @@ impl QuantReg {
             QrVariance::None => Ok(undefined()?),
             QrVariance::Nid(rule) => {
                 let h = halved(rule);
-                let hi = self.solve_scaled(x, y, tau + h, Some(beta))?.beta;
-                let lo = self.solve_scaled(x, y, tau - h, Some(beta))?.beta;
+                let (hi, lo) = rayon::join(
+                    || self.solve_scaled(x, y, tau + h, Some(beta)),
+                    || self.solve_scaled(x, y, tau - h, Some(beta)),
+                );
+                let (hi, lo) = (hi?.beta, lo?.beta);
                 let diff: Vec<f64> = hi.iter().zip(&lo).map(|(a, b)| a - b).collect();
                 let dyhat = predict(x, &diff);
                 let eps = f64::EPSILON.sqrt();
