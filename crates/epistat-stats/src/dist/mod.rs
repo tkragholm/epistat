@@ -11,9 +11,11 @@
 //! | [`gamma`] | `pdf`, `ln_pdf`, `cdf`, `sf`, `quantile`, `isf`, `ln_gamma`, `digamma`, `trigamma` | `dgamma`, `pgamma`, `qgamma`, `lgamma`, `digamma`, `trigamma` |
 //! | [`poisson`] | `pmf`, `ln_pmf`, `cdf`, `sf`, `quantile`, `isf`, `cipoisson` | `dpois`, `ppois`, `qpois`, `survival::cipoisson` |
 //! | [`binomial`] | `pmf`, `ln_pmf`, `cdf`, `sf`, `quantile`, `isf` | `dbinom`, `pbinom`, `qbinom` |
+//! | [`hypergeometric`] | `pmf`, `ln_pmf`, `cdf`, `sf`, `quantile`, `isf`, and Fisher's noncentral distribution | `dhyper`, `phyper`, `qhyper` |
 //!
 //! [`Normal`], [`StudentT`], [`ChiSquared`], [`FisherF`], [`Gamma`] (with a
-//! rate or a scale), [`Beta`], [`Poisson`] and [`Binomial`] check their
+//! rate or a scale), [`Beta`], [`Poisson`], [`Binomial`] and
+//! [`Hypergeometric`] check their
 //! parameters once and refuse a value outside the domain with an error,
 //! where the free functions return NaN; their methods call the free
 //! functions, so they give the same bits. Use them for parameters that come
@@ -58,10 +60,12 @@ pub mod chi_square;
 pub(crate) mod discrete;
 pub mod f;
 pub mod gamma;
+pub mod hypergeometric;
 pub mod normal;
 mod objects;
 pub mod poisson;
 pub(crate) mod stirling;
 pub mod t;
 
+pub use hypergeometric::Hypergeometric;
 pub use objects::{Beta, Binomial, ChiSquared, FisherF, Gamma, Normal, Poisson, StudentT};

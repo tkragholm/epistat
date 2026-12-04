@@ -1,7 +1,8 @@
 # epistat-stats
 
-Distribution functions (normal, t, chi-square, F, beta, gamma, Poisson and
-binomial, with R's names and NaN outside the domain), sample quantiles (R's
+Distribution functions (normal, t, chi-square, F, beta, gamma, Poisson,
+binomial and hypergeometric, with Fisher's noncentral hypergeometric
+distribution, with R's names and NaN outside the domain), sample quantiles (R's
 types 1 and 7, and a weighted type 1), floating-point sums in the order
 Python and polars compute them and over eight fixed lanes, weighted means and
 variances with reliability weights, Kish's effective sample size and weight
