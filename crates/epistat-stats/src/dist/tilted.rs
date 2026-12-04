@@ -316,12 +316,23 @@ mod tests {
         assert!(Tilted::new(0.0, &[f64::NEG_INFINITY]).is_err());
         assert!(Tilted::new(0.0, &[0.0, f64::NAN]).is_err());
         assert!(Tilted::new(0.0, &[f64::INFINITY]).is_err());
-        assert!(Tilted::new(0.0, &[0.0]).unwrap().with_slope(f64::NAN).is_err());
+        assert!(
+            Tilted::new(0.0, &[0.0])
+                .unwrap()
+                .with_slope(f64::NAN)
+                .is_err()
+        );
     }
 
     #[test]
     fn trims_zero_weights_at_the_ends() {
-        let w = [f64::NEG_INFINITY, 0.0, f64::NEG_INFINITY, 0.0, f64::NEG_INFINITY];
+        let w = [
+            f64::NEG_INFINITY,
+            0.0,
+            f64::NEG_INFINITY,
+            0.0,
+            f64::NEG_INFINITY,
+        ];
         let d = Tilted::new(-3.0, &w).unwrap();
         assert_eq!(d.support(), (-2.0, 0.0));
         assert_eq!(d.probabilities(), &[0.5, 0.0, 0.5]);

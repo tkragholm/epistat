@@ -127,4 +127,20 @@ impl Conditional {
         }
         Self::root(|theta| alpha - self.at(theta, |d| d.cdf(self.x)))
     }
+
+    /// The median unbiased estimate of `θ`, `None` when the support has one
+    /// point.
+    pub(crate) fn median_unbiased(&self) -> Result<Option<f64>, NoRoot> {
+        if self.lo == self.hi {
+            return Ok(None);
+        }
+        let estimate = if self.x == self.lo {
+            self.upper(0.5)?
+        } else if self.x == self.hi {
+            self.lower(0.5)?
+        } else {
+            f64::midpoint(self.lower(0.5)?, self.upper(0.5)?)
+        };
+        Ok(Some(estimate))
+    }
 }

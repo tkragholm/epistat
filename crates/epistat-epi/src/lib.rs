@@ -14,6 +14,7 @@
 //! | [`sequence_symmetry`] | prescription sequence symmetry analysis: crude, null-effect and adjusted sequence ratios with exact intervals | |
 //! | [`signed_rank`] | the signed rank statistic, its exact and normal tails | `stats::wilcox.test` |
 //! | [`fisher`] | Fisher's exact test of a 2 x 2 table, the conditional maximum likelihood odds ratio and its exact interval | `stats::fisher.test` |
+//! | [`exact_logistic`] | exact conditional logistic regression: conditional and median unbiased estimates, exact intervals, sufficient statistic, probability and score tests | Stata `exlogistic`, `survival::clogit(method = "exact")` |
 //! | [`tables`] | the 2 x 2 table and the person-time table every measure starts from | |
 //! | [`balance`] | standardised mean differences, variance ratios, eCDF and eQQ distances, Cramér's V | `cobalt`, `MatchIt` |
 //!
@@ -95,6 +96,7 @@ pub mod decomposition;
 mod error;
 pub mod evalue;
 mod exact;
+pub mod exact_logistic;
 pub mod fisher;
 mod limits;
 pub mod mantel_haenszel;
