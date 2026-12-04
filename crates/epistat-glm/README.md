@@ -96,3 +96,11 @@ Wald tests of named coefficients and linear combinations of coefficients by
 name against the model-based or a sandwich covariance, as
 `car::linearHypothesis`, `lmtest::waldtest` and `multcomp::glht`. Each is
 checked against R.
+
+The `zeroinfl` module fits hurdle and zero-inflated count models with Poisson
+or negative binomial counts and a logit zero part, as `pscl::hurdle` and
+`pscl::zeroinfl`, by Newton's method with the analytic Hessian, and predicts
+the mean, the count mean, the zero part's probability and `P(Y = 0)` on new
+rows. Its summary carries the log likelihood with AIC and BIC counting `θ`, so
+Poisson, negative binomial, hurdle and zero-inflated fits of the same counts
+compare on one scale. It is checked against pscl.

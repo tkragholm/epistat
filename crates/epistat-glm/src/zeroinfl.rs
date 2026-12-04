@@ -1,0 +1,982 @@
+//! Hurdle and zero-inflated count models with a logit zero part, as
+//! `pscl::hurdle` and `pscl::zeroinfl` fit them.
+//!
+//! # Models
+//!
+//! Both models have a count part, a Poisson or negative binomial (type 2)
+//! distribution `f(y; μ, θ)` with `ln μ = x'β + o`, and a zero part with
+//! `logit p = z'γ + o_z`. Write `f0 = f(0; μ, θ)`, which is `exp(-μ)` for the
+//! Poisson and `(θ / (θ + μ))^θ` for the negative binomial.
+//!
+//! The hurdle model takes `p` as the probability of a positive count and the
+//! positive counts from the count distribution truncated at zero:
+//!
+//! ```text
+//! P(Y = 0) = 1 - p,      P(Y = y) = p f(y) / (1 - f0)      for y > 0
+//! E[Y]     = p μ / (1 - f0)
+//! ```
+//!
+//! The zero-inflated model takes `p = π` as the probability of a structural
+//! zero, mixed with the count distribution:
+//!
+//! ```text
+//! P(Y = 0) = π + (1 - π) f0,      P(Y = y) = (1 - π) f(y)      for y > 0
+//! E[Y]     = (1 - π) μ
+//! ```
+//!
+//! With prior weights `w` as frequencies the log likelihood is
+//! `Σ w ln P(Y = y)`.
+//!
+//! # Algorithm
+//!
+//! The hurdle likelihood separates into the logit of `1{y > 0}` on `z`, fitted
+//! by [`Glm::fit`], and the truncated count likelihood of the positive rows,
+//! maximised over `(β, ln θ)` by Newton's method from the Poisson fit of the
+//! positive rows and `θ = 1`. The zero-inflated likelihood is maximised over
+//! `(β, γ, ln θ)` jointly by Newton's method from the starting values of
+//! `pscl::zeroinfl`: the Poisson fit of every row, the logit of `1{y = 0}` on
+//! `z` and `θ = 1`.
+//!
+//! Newton's method uses the analytic Hessian. With `a = ln f0`,
+//! `r = expit(ζ - a)` the posterior probability that a zero is structural and
+//! `q = f0 / (1 - f0)`, the derivatives of a row's log likelihood with
+//! respect to the linear predictors `η = ln μ`, `ζ` and `α = ln θ` follow from
+//! those of `a` and of `b = ln f(y)`:
+//!
+//! ```text
+//! zero-inflated, y = 0:  l = ln(e^ζ + e^a) - ln(1 + e^ζ)
+//!                        l_ζ = r - π,  l_a = 1 - r
+//!                        l_ζζ = r(1 - r) - π(1 - π),  l_aa = r(1 - r),  l_ζa = -r(1 - r)
+//! zero-inflated, y > 0:  l = b - ln(1 + e^ζ),  l_ζ = -π,  l_ζζ = -π(1 - π)
+//! hurdle, y > 0:         l = b - ln(1 - e^a),  l_a = q,  l_aa = q(1 + q)
+//! ```
+//!
+//! and the chain rule through `a(η, α)`. For the negative binomial with
+//! `θ = e^α`:
+//!
+//! ```text
+//! a_η  = -θ μ / (θ + μ)                 a_ηη = -θ² μ / (θ + μ)²
+//! a_θ  = -ln(1 + μ/θ) + μ / (θ + μ)     a_θθ = μ² / (θ (θ + μ)²)
+//! a_ηθ = -μ² / (θ + μ)²
+//! b_η  = θ (y - μ) / (θ + μ)            b_ηη = -θ μ (θ + y) / (θ + μ)²
+//! b_θ  = ψ(θ + y) - ψ(θ) - ln(1 + μ/θ) + (μ - y) / (θ + μ)
+//! b_θθ = ψ'(θ + y) - ψ'(θ) + μ / (θ (θ + μ)) + (y - μ) / (θ + μ)²
+//! b_ηθ = μ (y - μ) / (θ + μ)²
+//! ```
+//!
+//! with `X_α = θ X_θ`, `X_αα = θ X_θ + θ² X_θθ` and `X_ηα = θ X_ηθ`; for the
+//! Poisson `a = -μ` and `b = y η - μ - ln y!`. Each Newton step solves the
+//! information against the gradient, damped where the information is not
+//! positive definite and halved until the likelihood does not fall, and the
+//! iteration stops when the Newton decrement `g' A^-1 g` is below the
+//! tolerance. The covariance of `(β, γ)` is the inverse of the information at
+//! the estimate, with `ln θ` among the parameters; for the hurdle it is block
+//! diagonal, the logit's from [`Glm::fit`]. The standard error of `ln θ` is
+//! from the same inverse, as `pscl` reports `SE.logtheta`.
+//!
+//! `pscl` maximises with BFGS and takes the Hessian by finite differences of
+//! the gradient, so its estimates agree with these to its `reltol` and its
+//! standard errors to the error of the differences.
+//!
+//! # Comparison of models
+//!
+//! [`Tidy::glance`] gives the log likelihood with AIC and BIC counting `θ` as
+//! a parameter, so Poisson, negative binomial, hurdle and zero-inflated fits
+//! of the same counts compare on one scale. The Vuong test that `pscl` prints
+//! is not offered: the models it compares are not strictly non-nested
+//! (Wilson 2015).
+//!
+//! # References
+//!
+//! 1. Lambert D. Zero-inflated Poisson regression, with an application to
+//!    defects in manufacturing. Technometrics. 1992;34(1):1-14.
+//! 2. Mullahy J. Specification and testing of some modified count data models.
+//!    J Econom. 1986;33(3):341-65.
+//! 3. Zeileis A, Kleiber C, Jackman S. Regression models for count data in R.
+//!    J Stat Softw. 2008;27(8):1-25.
+//! 4. Wilson P. The misuse of the Vuong test for non-nested models to test for
+//!    zero-inflation. Econ Lett. 2015;127:51-3.
+
+use epistat_core::{
+    Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
+};
+use epistat_linalg::MatRef;
+use epistat_stats::dist::gamma::ln_gamma;
+use epistat_stats::logistic::{expit, log1p_exp};
+
+use crate::maximise::{Derivatives, newton};
+use crate::negbin::{ln_gamma_difference, psi_difference, trigamma_difference};
+use crate::{Error, Family, Fit, Glm, GlmData, Link};
+
+/// The distribution of the counts.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CountDist {
+    /// Poisson.
+    Poisson,
+    /// Negative binomial of type 2, variance `μ + μ²/θ`, with `θ` estimated.
+    NegBin,
+}
+
+/// Which of the two models a fit is.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZeroModel {
+    /// A hurdle: the zero part is the probability of a positive count.
+    Hurdle,
+    /// Zero inflation: the zero part is the probability of a structural zero.
+    ZeroInflated,
+}
+
+/// The controls of a hurdle model, `pscl::hurdle(y ~ x | z, dist,
+/// zero.dist = "binomial")`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hurdle {
+    /// The distribution of the counts.
+    pub dist: CountDist,
+    /// The Newton decrement below which the count part has converged.
+    pub tolerance: f64,
+    /// The most Newton steps.
+    pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
+}
+
+/// The controls of a zero-inflated model, `pscl::zeroinfl(y ~ x | z, dist)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ZeroInfl {
+    /// The distribution of the counts.
+    pub dist: CountDist,
+    /// The Newton decrement below which the fit has converged.
+    pub tolerance: f64,
+    /// The most Newton steps.
+    pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
+}
+
+impl Hurdle {
+    /// A hurdle model of `dist` counts, tolerance `1e-10` and 100 steps.
+    #[must_use]
+    pub const fn new(dist: CountDist) -> Self {
+        Self {
+            dist,
+            tolerance: 1e-10,
+            max_iterations: 100,
+            _extensible: Extensible::NEW,
+        }
+    }
+}
+
+impl ZeroInfl {
+    /// A zero-inflated model of `dist` counts, tolerance `1e-10` and 100 steps.
+    #[must_use]
+    pub const fn new(dist: CountDist) -> Self {
+        Self {
+            dist,
+            tolerance: 1e-10,
+            max_iterations: 100,
+            _extensible: Extensible::NEW,
+        }
+    }
+}
+
+/// A fitted hurdle or zero-inflated model.
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
+pub struct ZeroCountFit {
+    /// The model.
+    pub model: ZeroModel,
+    /// The distribution of the counts.
+    pub dist: CountDist,
+    /// The coefficients `β` of the count part.
+    pub count: Vec<f64>,
+    /// The coefficients `γ` of the zero part.
+    pub zero: Vec<f64>,
+    /// `θ` of the negative binomial, `None` for the Poisson.
+    pub theta: Option<f64>,
+    /// The standard error of `ln θ`.
+    pub log_theta_se: Option<f64>,
+    /// The covariance of `(β, γ)`, count part first.
+    pub covariance: Covariance,
+    /// The log likelihood at the estimate.
+    pub log_likelihood: f64,
+    /// The fitted means `E[Y]` of the rows.
+    pub fitted: Vec<f64>,
+    /// The Newton steps taken.
+    pub iterations: usize,
+    /// Whether every part converged.
+    pub converged: bool,
+    n_used: usize,
+    count_names: Vec<String>,
+    zero_names: Vec<String>,
+}
+
+/// Predictions of a [`ZeroCountFit`] on new rows.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ZeroCountPrediction {
+    /// `E[Y]`, `pscl`'s `type = "response"`.
+    pub mean: Vec<f64>,
+    /// `μ`, the mean of the count distribution, `type = "count"`.
+    pub count_mean: Vec<f64>,
+    /// The zero part's probability: of a structural zero for the
+    /// zero-inflated model (`type = "zero"`), of a positive count for the
+    /// hurdle.
+    pub zero_part: Vec<f64>,
+    /// `P(Y = 0)`.
+    pub probability_zero: Vec<f64>,
+}
+
+impl ZeroCountFit {
+    /// The fit, if it converged.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the steps taken.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+
+    /// The number of parameters, `θ` included.
+    #[must_use]
+    pub fn n_parameters(&self) -> usize {
+        self.count.len() + self.zero.len() + usize::from(self.theta.is_some())
+    }
+
+    /// Predictions on the count design `x` and zero design `z` of new rows,
+    /// with their offsets.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when a design does not have the columns of the fit,
+    /// the two have different rows, an offset is not one per row, or a value
+    /// is not finite.
+    pub fn predict(
+        &self,
+        x: MatRef<'_, f64>,
+        z: MatRef<'_, f64>,
+        count_offset: Option<&[f64]>,
+        zero_offset: Option<&[f64]>,
+    ) -> Result<ZeroCountPrediction, Error> {
+        let n = x.nrows();
+        crate::error::length("columns of x", self.count.len(), x.ncols())?;
+        crate::error::length("columns of z", self.zero.len(), z.ncols())?;
+        crate::error::length("rows of z", n, z.nrows())?;
+        crate::error::finite_matrix("x", x)?;
+        crate::error::finite_matrix("z", z)?;
+        for (what, offset) in [("count_offset", count_offset), ("zero_offset", zero_offset)] {
+            if let Some(o) = offset {
+                crate::error::length(what, n, o.len())?;
+                crate::error::finite(what, o)?;
+            }
+        }
+        let eta = linear(x, &self.count, count_offset);
+        let zeta = linear(z, &self.zero, zero_offset);
+        let mut out = ZeroCountPrediction {
+            mean: Vec::with_capacity(n),
+            count_mean: Vec::with_capacity(n),
+            zero_part: Vec::with_capacity(n),
+            probability_zero: Vec::with_capacity(n),
+        };
+        for i in 0..n {
+            let mu = eta[i].exp();
+            let a = log_f0(self.theta, mu);
+            let p = expit(zeta[i]);
+            let (mean, p0) = match self.model {
+                ZeroModel::Hurdle => (p * mu / -a.exp_m1(), 1.0 - p),
+                ZeroModel::ZeroInflated => ((1.0 - p) * mu, p + (1.0 - p) * a.exp()),
+            };
+            out.mean.push(mean);
+            out.count_mean.push(mu);
+            out.zero_part.push(p);
+            out.probability_zero.push(p0);
+        }
+        Ok(out)
+    }
+}
+
+/// `x β + o`, added in column order for each row.
+fn linear(x: MatRef<'_, f64>, beta: &[f64], offset: Option<&[f64]>) -> Vec<f64> {
+    (0..x.nrows())
+        .map(|i| {
+            let mut s = offset.map_or(0.0, |o| o[i]);
+            for (j, b) in beta.iter().enumerate() {
+                s += x[(i, j)] * b;
+            }
+            s
+        })
+        .collect()
+}
+
+/// `ln f(0; μ, θ)`: `-μ` for the Poisson, `-θ ln(1 + μ/θ)` for the negative
+/// binomial.
+fn log_f0(theta: Option<f64>, mu: f64) -> f64 {
+    theta.map_or(-mu, |t| -t * (mu / t).ln_1p())
+}
+
+/// The derivatives of `a = ln f0` and `b = ln f(y)` with respect to `η` and
+/// `α = ln θ`.
+#[derive(Clone, Copy, Default)]
+struct CountTerms {
+    a: f64,
+    a_e: f64,
+    a_ee: f64,
+    a_a: f64,
+    a_aa: f64,
+    a_ea: f64,
+    b: f64,
+    b_e: f64,
+    b_ee: f64,
+    b_a: f64,
+    b_aa: f64,
+    b_ea: f64,
+}
+
+/// The count terms at `y`, `η` and `θ` (`None` for the Poisson). The `b`
+/// terms are those of `y > 0` only when `positive`.
+fn count_terms(y: f64, eta: f64, theta: Option<f64>, positive: bool) -> CountTerms {
+    let mu = eta.exp();
+    let Some(t) = theta else {
+        return CountTerms {
+            a: -mu,
+            a_e: -mu,
+            a_ee: -mu,
+            b: if positive {
+                y * eta - mu - ln_gamma(y + 1.0)
+            } else {
+                0.0
+            },
+            b_e: y - mu,
+            b_ee: -mu,
+            ..CountTerms::default()
+        };
+    };
+    let s = t + mu;
+    let l1p = (mu / t).ln_1p();
+    let a_t = -l1p + mu / s;
+    let a_tt = mu * mu / (t * s * s);
+    let a_cross = -mu * mu / (s * s);
+    let mut terms = CountTerms {
+        a: -t * l1p,
+        a_e: -t * mu / s,
+        a_ee: -t * t * mu / (s * s),
+        a_a: t * a_t,
+        a_aa: t * a_t + t * t * a_tt,
+        a_ea: t * a_cross,
+        ..CountTerms::default()
+    };
+    if positive {
+        let b_t = psi_difference(t, y) - l1p + (mu - y) / s;
+        let b_tt = -trigamma_difference(t, y) + mu / (t * s) + (y - mu) / (s * s);
+        let b_cross = mu * (y - mu) / (s * s);
+        terms.b = ln_gamma_difference(t, y) - ln_gamma(y + 1.0) - t * l1p + y * (eta - s.ln());
+        terms.b_e = t * (y - mu) / s;
+        terms.b_ee = -t * mu * (t + y) / (s * s);
+        terms.b_a = t * b_t;
+        terms.b_aa = t * b_t + t * t * b_tt;
+        terms.b_ea = t * b_cross;
+    }
+    terms
+}
+
+/// A row's log likelihood with its gradient and Hessian in `(η, ζ, α)`; the
+/// Hessian as `(ηη, ηζ, ηα, ζζ, ζα, αα)`.
+#[derive(Clone, Copy, Default)]
+struct RowTerms {
+    value: f64,
+    gradient: [f64; 3],
+    hessian: [f64; 6],
+}
+
+/// The terms of a row of the truncated count part of a hurdle model, `y > 0`.
+fn truncated_row(y: f64, eta: f64, theta: Option<f64>) -> RowTerms {
+    let c = count_terms(y, eta, theta, true);
+    // q = f0 / (1 - f0) = 1 / expm1(-a); ln(1 - f0) = ln(-expm1(a)).
+    let q = 1.0 / (-c.a).exp_m1();
+    let q2 = q * (1.0 + q);
+    RowTerms {
+        value: c.b - (-c.a.exp_m1()).ln(),
+        gradient: [c.b_e + q * c.a_e, 0.0, c.b_a + q * c.a_a],
+        hessian: [
+            c.b_ee + q2 * c.a_e * c.a_e + q * c.a_ee,
+            0.0,
+            c.b_ea + q2 * c.a_e * c.a_a + q * c.a_ea,
+            0.0,
+            0.0,
+            c.b_aa + q2 * c.a_a * c.a_a + q * c.a_aa,
+        ],
+    }
+}
+
+/// The terms of a row of the zero-inflated model.
+fn inflated_row(y: f64, eta: f64, zeta: f64, theta: Option<f64>) -> RowTerms {
+    let pi = expit(zeta);
+    let softplus = log1p_exp(zeta);
+    if y > 0.0 {
+        let c = count_terms(y, eta, theta, true);
+        return RowTerms {
+            value: c.b - softplus,
+            gradient: [c.b_e, -pi, c.b_a],
+            hessian: [c.b_ee, 0.0, c.b_ea, -pi * (1.0 - pi), 0.0, c.b_aa],
+        };
+    }
+    let c = count_terms(0.0, eta, theta, false);
+    let (m, other) = if zeta > c.a { (zeta, c.a) } else { (c.a, zeta) };
+    let value = m + (other - m).exp().ln_1p() - softplus;
+    let r = expit(zeta - c.a);
+    let v = r * (1.0 - r);
+    let s = 1.0 - r;
+    RowTerms {
+        value,
+        gradient: [s * c.a_e, r - pi, s * c.a_a],
+        hessian: [
+            v * c.a_e * c.a_e + s * c.a_ee,
+            -v * c.a_e,
+            v * c.a_e * c.a_a + s * c.a_ea,
+            v - pi * (1.0 - pi),
+            -v * c.a_a,
+            v * c.a_a * c.a_a + s * c.a_aa,
+        ],
+    }
+}
+
+/// The data and parameter layout of one likelihood: `(β, γ, α)` with `γ` and
+/// `α` present or not.
+struct Problem<'a> {
+    x: MatRef<'a, f64>,
+    x_offset: Option<&'a [f64]>,
+    z: Option<(MatRef<'a, f64>, Option<&'a [f64]>)>,
+    y: &'a [f64],
+    weights: Option<&'a [f64]>,
+    negbin: bool,
+    row: fn(f64, f64, f64, Option<f64>) -> Option<RowTerms>,
+}
+
+fn hurdle_row(y: f64, eta: f64, _zeta: f64, theta: Option<f64>) -> Option<RowTerms> {
+    (y > 0.0).then(|| truncated_row(y, eta, theta))
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the row function of a problem, which skips rows where it returns None"
+)]
+fn inflated(y: f64, eta: f64, zeta: f64, theta: Option<f64>) -> Option<RowTerms> {
+    Some(inflated_row(y, eta, zeta, theta))
+}
+
+impl Problem<'_> {
+    fn p(&self) -> usize {
+        self.x.ncols()
+    }
+
+    fn q(&self) -> usize {
+        self.z.map_or(0, |(z, _)| z.ncols())
+    }
+
+    fn dimension(&self) -> usize {
+        self.p() + self.q() + usize::from(self.negbin)
+    }
+
+    /// The component, 0 for `η`, 1 for `ζ`, 2 for `α`, of each parameter.
+    fn components(&self) -> Vec<usize> {
+        let mut c = vec![0; self.p()];
+        c.extend(std::iter::repeat_n(1, self.q()));
+        if self.negbin {
+            c.push(2);
+        }
+        c
+    }
+
+    /// The linear predictors and `θ` at `params`, or `None` when `θ` is not
+    /// finite and positive.
+    fn predictors(&self, params: &[f64]) -> Option<(Vec<f64>, Vec<f64>, Option<f64>)> {
+        let (p, q) = (self.p(), self.q());
+        let eta = linear(self.x, &params[..p], self.x_offset);
+        let zeta = self
+            .z
+            .map_or_else(Vec::new, |(z, o)| linear(z, &params[p..p + q], o));
+        let theta = if self.negbin {
+            let t = params[p + q].exp();
+            if !(t.is_finite() && t > 0.0) {
+                return None;
+            }
+            Some(t)
+        } else {
+            None
+        };
+        Some((eta, zeta, theta))
+    }
+
+    fn weight(&self, i: usize) -> f64 {
+        self.weights.map_or(1.0, |w| w[i])
+    }
+
+    fn value(&self, params: &[f64]) -> Option<f64> {
+        let (eta, zeta, theta) = self.predictors(params)?;
+        let mut total = 0.0;
+        for i in 0..self.y.len() {
+            let w = self.weight(i);
+            if w == 0.0 {
+                continue;
+            }
+            if let Some(row) = (self.row)(
+                self.y[i],
+                eta[i],
+                zeta.get(i).copied().unwrap_or(0.0),
+                theta,
+            ) {
+                total += w * row.value;
+            }
+        }
+        total.is_finite().then_some(total)
+    }
+
+    fn derivatives(&self, params: &[f64]) -> Option<Derivatives> {
+        let (eta, zeta, theta) = self.predictors(params)?;
+        let (p, q, k) = (self.p(), self.q(), self.dimension());
+        let comp = self.components();
+        let index = |a: usize, b: usize| match (a.min(b), a.max(b)) {
+            (0, 0) => 0,
+            (0, 1) => 1,
+            (0, 2) => 2,
+            (1, 1) => 3,
+            (1, 2) => 4,
+            _ => 5,
+        };
+        let mut value = 0.0;
+        let mut gradient = vec![0.0; k];
+        let mut information = vec![0.0; k * k];
+        let mut load = vec![0.0; k];
+        for i in 0..self.y.len() {
+            let w = self.weight(i);
+            if w == 0.0 {
+                continue;
+            }
+            let Some(row) = (self.row)(
+                self.y[i],
+                eta[i],
+                zeta.get(i).copied().unwrap_or(0.0),
+                theta,
+            ) else {
+                continue;
+            };
+            value += w * row.value;
+            for j in 0..p {
+                load[j] = self.x[(i, j)];
+            }
+            if let Some((z, _)) = self.z {
+                for j in 0..q {
+                    load[p + j] = z[(i, j)];
+                }
+            }
+            if self.negbin {
+                load[k - 1] = 1.0;
+            }
+            for a in 0..k {
+                gradient[a] += w * row.gradient[comp[a]] * load[a];
+                for b in a..k {
+                    information[a * k + b] -=
+                        w * row.hessian[index(comp[a], comp[b])] * load[a] * load[b];
+                }
+            }
+        }
+        for a in 0..k {
+            for b in 0..a {
+                information[a * k + b] = information[b * k + a];
+            }
+        }
+        (value.is_finite() && information.iter().all(|v| v.is_finite())).then_some(Derivatives {
+            value,
+            gradient,
+            information,
+        })
+    }
+}
+
+/// The checked common parts of the two data views.
+struct Checked<'a> {
+    y: &'a [f64],
+    weights: Option<&'a [f64]>,
+    n_used: usize,
+}
+
+fn check_views<'a>(count: &GlmData<'a>, zero: &GlmData<'a>) -> Result<Checked<'a>, Error> {
+    count.prior_weights_only("frequency or sampling weights for a zero-count model")?;
+    zero.prior_weights_only("frequency or sampling weights for a zero-count model")?;
+    let (y, n) = (count.y(), count.n_rows());
+    crate::error::length("rows of the zero part", n, zero.n_rows())?;
+    if zero
+        .y()
+        .iter()
+        .zip(y)
+        .any(|(a, b)| a.to_bits() != b.to_bits())
+    {
+        return Err(Error::Invalid("the two parts have different responses"));
+    }
+    let same_weights = match (count.weights(), zero.weights()) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.iter().zip(b).all(|(u, v)| u.to_bits() == v.to_bits()),
+        _ => false,
+    };
+    if !same_weights {
+        return Err(Error::Invalid("the two parts have different weights"));
+    }
+    if let Some((row, &value)) = y
+        .iter()
+        .enumerate()
+        .find(|&(_, &v)| !(v >= 0.0 && v.fract() == 0.0))
+    {
+        return Err(Error::Response { row, value });
+    }
+    let weights = count.weights();
+    let used = |i: usize| weights.is_none_or(|w| w[i] > 0.0);
+    let zeros = (0..n).any(|i| used(i) && y[i] == 0.0);
+    let positives = (0..n).any(|i| used(i) && y[i] > 0.0);
+    if !(zeros && positives) {
+        return Err(Error::Undefined(
+            "a zero part without both zero and positive counts",
+        ));
+    }
+    Ok(Checked {
+        y,
+        weights,
+        n_used: (0..n).filter(|&i| used(i)).count(),
+    })
+}
+
+/// Every coefficient of `fit`, or [`Error::Aliased`] at the first aliased one.
+fn full(fit: &Fit) -> Result<Vec<f64>, Error> {
+    fit.coefficients
+        .iter()
+        .enumerate()
+        .map(|(column, c)| c.ok_or(Error::Aliased { column }))
+        .collect()
+}
+
+fn names(data: &GlmData<'_>, prefix: &str) -> Vec<String> {
+    crate::tidy::names_of(data.names(), data.n_columns())
+        .into_iter()
+        .map(|n| format!("{prefix}_{n}"))
+        .collect()
+}
+
+impl Hurdle {
+    /// Fits the hurdle model: the count part on `count` (design, response,
+    /// weights and offset), the zero part on the design and offset of `zero`,
+    /// which has the same response and weights.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a tolerance or iteration limit out of range,
+    /// [`Error::Response`] for a count that is not a whole number at least 0,
+    /// [`Error::Invalid`] when the two views differ in response or weights,
+    /// [`Error::Unsupported`] for weights that are not prior weights,
+    /// [`Error::Undefined`] without both zero and positive counts,
+    /// [`Error::Aliased`] for an aliased column of either design, and the
+    /// errors of [`Glm::fit`] and of the Newton steps ([`Error::Singular`]).
+    pub fn fit(&self, count: &GlmData<'_>, zero: &GlmData<'_>) -> Result<ZeroCountFit, Error> {
+        crate::error::tolerance("tolerance", self.tolerance)?;
+        crate::error::iterations("max_iterations", self.max_iterations)?;
+        let checked = check_views(count, zero)?;
+        let (y, weights) = (checked.y, checked.weights);
+        let n = y.len();
+        let positive: Vec<f64> = y.iter().map(|&v| f64::from(u8::from(v > 0.0))).collect();
+        let zero_data = GlmData::from_parts(zero.x(), &positive, weights, zero.offset(), None)?;
+        // The covariance of glm's fit is formed at the working weights of the
+        // iterate before the last. At R's tolerance of 1e-8 that iterate can
+        // be 1e-3 standard errors from the maximum, which moves the standard
+        // errors by about 1e-5; at 1e-12 it is within 1e-5 standard errors,
+        // and the logit, fitted by Newton's method, reaches it in a few more
+        // steps.
+        let logit = Glm {
+            tolerance: 1e-12,
+            max_iterations: 100,
+            ..Glm::new(Family::Binomial, Link::Logit)
+        }
+        .fit(&zero_data)?;
+        let gamma = full(&logit)?;
+        let positive_weights: Vec<f64> = (0..n)
+            .map(|i| {
+                if y[i] > 0.0 {
+                    weights.map_or(1.0, |w| w[i])
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let start_data =
+            GlmData::from_parts(count.x(), y, Some(&positive_weights), count.offset(), None)?;
+        let poisson = Glm::new(Family::Poisson, Link::Log).fit(&start_data)?;
+        let mut start = full(&poisson)?;
+        let negbin = self.dist == CountDist::NegBin;
+        if negbin {
+            start.push(0.0);
+        }
+        let problem = Problem {
+            x: count.x(),
+            x_offset: count.offset(),
+            z: None,
+            y,
+            weights,
+            negbin,
+            row: hurdle_row,
+        };
+        let max = newton(
+            |t| problem.value(t),
+            |t| problem.derivatives(t),
+            start,
+            self.tolerance,
+            self.max_iterations,
+        )?;
+        let (p, q) = (count.n_columns(), zero.n_columns());
+        let k = p + q;
+        let mut cov = vec![None; k * k];
+        let count_cov = max.covariance.as_ref();
+        let d = problem.dimension();
+        for a in 0..p {
+            for b in 0..p {
+                cov[a * k + b] = count_cov.map(|c| c[a * d + b]);
+            }
+        }
+        let logit_cov = logit.covariance.as_slice();
+        for a in 0..q {
+            for b in 0..q {
+                cov[(p + a) * k + p + b] = logit_cov[a * q + b];
+            }
+        }
+        for a in 0..p {
+            for b in 0..q {
+                cov[a * k + p + b] = Some(0.0);
+                cov[(p + b) * k + a] = Some(0.0);
+            }
+        }
+        let theta = negbin.then(|| max.parameters[p].exp());
+        let log_theta_se = if negbin {
+            count_cov
+                .map(|c| c[d * d - 1])
+                .filter(|v| *v > 0.0)
+                .map(f64::sqrt)
+        } else {
+            None
+        };
+        let mut fit = ZeroCountFit {
+            model: ZeroModel::Hurdle,
+            dist: self.dist,
+            count: max.parameters[..p].to_vec(),
+            zero: gamma,
+            theta,
+            log_theta_se,
+            covariance: crate::fit::covariance(k, cov)?,
+            log_likelihood: max.value - logit.deviance / 2.0,
+            fitted: Vec::new(),
+            iterations: max.iterations,
+            converged: max.converged && logit.converged,
+            n_used: checked.n_used,
+            count_names: names(count, "count"),
+            zero_names: names(zero, "zero"),
+        };
+        fit.fitted = fit
+            .predict(count.x(), zero.x(), count.offset(), zero.offset())?
+            .mean;
+        Ok(fit)
+    }
+}
+
+impl ZeroInfl {
+    /// Fits the zero-inflated model: the count part on `count` (design,
+    /// response, weights and offset), the zero part on the design and offset
+    /// of `zero`, which has the same response and weights.
+    ///
+    /// # Errors
+    ///
+    /// As [`Hurdle::fit`].
+    pub fn fit(&self, count: &GlmData<'_>, zero: &GlmData<'_>) -> Result<ZeroCountFit, Error> {
+        crate::error::tolerance("tolerance", self.tolerance)?;
+        crate::error::iterations("max_iterations", self.max_iterations)?;
+        let checked = check_views(count, zero)?;
+        let (y, weights) = (checked.y, checked.weights);
+        let is_zero: Vec<f64> = y.iter().map(|&v| f64::from(u8::from(v == 0.0))).collect();
+        let zero_data = GlmData::from_parts(zero.x(), &is_zero, weights, zero.offset(), None)?;
+        let logit = Glm::new(Family::Binomial, Link::Logit).fit(&zero_data)?;
+        let poisson = Glm::new(Family::Poisson, Link::Log).fit(&GlmData::from_parts(
+            count.x(),
+            y,
+            weights,
+            count.offset(),
+            None,
+        )?)?;
+        let mut start = full(&poisson)?;
+        start.extend(full(&logit)?);
+        let negbin = self.dist == CountDist::NegBin;
+        if negbin {
+            start.push(0.0);
+        }
+        let problem = Problem {
+            x: count.x(),
+            x_offset: count.offset(),
+            z: Some((zero.x(), zero.offset())),
+            y,
+            weights,
+            negbin,
+            row: inflated,
+        };
+        let max = newton(
+            |t| problem.value(t),
+            |t| problem.derivatives(t),
+            start,
+            self.tolerance,
+            self.max_iterations,
+        )?;
+        let (p, q) = (count.n_columns(), zero.n_columns());
+        let (k, d) = (p + q, problem.dimension());
+        let cov: Vec<Option<f64>> = (0..k * k)
+            .map(|e| {
+                let (a, b) = (e / k, e % k);
+                max.covariance.as_ref().map(|c| c[a * d + b])
+            })
+            .collect();
+        let theta = negbin.then(|| max.parameters[k].exp());
+        let log_theta_se = if negbin {
+            max.covariance
+                .as_ref()
+                .map(|c| c[d * d - 1])
+                .filter(|v| *v > 0.0)
+                .map(f64::sqrt)
+        } else {
+            None
+        };
+        let mut fit = ZeroCountFit {
+            model: ZeroModel::ZeroInflated,
+            dist: self.dist,
+            count: max.parameters[..p].to_vec(),
+            zero: max.parameters[p..k].to_vec(),
+            theta,
+            log_theta_se,
+            covariance: crate::fit::covariance(k, cov)?,
+            log_likelihood: max.value,
+            fitted: Vec::new(),
+            iterations: max.iterations,
+            converged: max.converged,
+            n_used: checked.n_used,
+            count_names: names(count, "count"),
+            zero_names: names(zero, "zero"),
+        };
+        fit.fitted = fit
+            .predict(count.x(), zero.x(), count.offset(), zero.offset())?
+            .mean;
+        Ok(fit)
+    }
+}
+
+/// The count coefficients `count_<name>` and the zero coefficients
+/// `zero_<name>`, as `pscl` names them, on the identity scale since the two
+/// parts are a log rate and a log odds. The model-based covariance only.
+impl Tidy for ZeroCountFit {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        if variance != VarianceKind::ModelBased {
+            return Err(Error::Unsupported {
+                what: "a robust covariance, which this fit does not have",
+            });
+        }
+        let mut names = self.count_names.clone();
+        names.extend(self.zero_names.iter().cloned());
+        let estimates: Vec<Option<f64>> = self
+            .count
+            .iter()
+            .chain(&self.zero)
+            .map(|&b| Some(b))
+            .collect();
+        epistat_stats::coefficients(
+            names,
+            &estimates,
+            self.covariance.clone(),
+            level,
+            variance,
+            EffectScale::Identity,
+            None,
+        )
+        .map_err(Error::Table)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    /// The log likelihood with `AIC = -2 l + 2 k` and `BIC = -2 l + k ln n`,
+    /// `k` the parameters with `θ` and `n` the rows with positive weight.
+    fn glance(&self) -> Glance {
+        let k = self.n_parameters() as f64;
+        let ll = self.log_likelihood;
+        Glance::new(self.fitted.len(), self.n_used, self.converged)
+            .with_log_likelihood(Some(ll), None)
+            .with_information(
+                Some(2.0 * k - 2.0 * ll),
+                Some(k * (self.n_used as f64).ln() - 2.0 * ll),
+            )
+            .with_iterations(Some(self.iterations))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Central differences of `f` at `x` with step `h`.
+    fn numeric(f: impl Fn(f64) -> f64, x: f64, h: f64) -> f64 {
+        (f(x + h) - f(x - h)) / (2.0 * h)
+    }
+
+    #[test]
+    #[expect(clippy::similar_names, reason = "h_ab is the derivative in a and b")]
+    fn row_derivatives_are_those_of_the_row_likelihood() {
+        let h = 1e-5;
+        for theta in [None, Some(0.7), Some(4.0)] {
+            for (model, y) in [(0, 0.0), (0, 3.0), (1, 2.0), (1, 7.0)] {
+                let row = |eta: f64, zeta: f64, alpha: f64| {
+                    let t = theta.map(|_| alpha.exp());
+                    if model == 0 {
+                        inflated_row(y, eta, zeta, t)
+                    } else {
+                        truncated_row(y, eta, t)
+                    }
+                };
+                let (e, z, a) = (0.4, -0.3, theta.map_or(0.0, f64::ln));
+                let base = row(e, z, a);
+                let d_e = numeric(|v| row(v, z, a).value, e, h);
+                let d_z = numeric(|v| row(e, v, a).value, z, h);
+                assert!(
+                    (d_e - base.gradient[0]).abs() < 1e-8,
+                    "{model} {y} {theta:?}"
+                );
+                assert!((d_z - base.gradient[1]).abs() < 1e-8);
+                let h_ee = numeric(|v| row(v, z, a).gradient[0], e, h);
+                let h_ez = numeric(|v| row(e, v, a).gradient[0], z, h);
+                let h_zz = numeric(|v| row(e, v, a).gradient[1], z, h);
+                assert!((h_ee - base.hessian[0]).abs() < 1e-7);
+                assert!((h_ez - base.hessian[1]).abs() < 1e-7);
+                assert!((h_zz - base.hessian[3]).abs() < 1e-7);
+                if theta.is_some() {
+                    let d_a = numeric(|v| row(e, z, v).value, a, h);
+                    assert!((d_a - base.gradient[2]).abs() < 1e-8);
+                    let h_ea = numeric(|v| row(e, z, v).gradient[0], a, h);
+                    let h_za = numeric(|v| row(e, z, v).gradient[1], a, h);
+                    let h_aa = numeric(|v| row(e, z, v).gradient[2], a, h);
+                    assert!((h_ea - base.hessian[2]).abs() < 1e-7);
+                    assert!((h_za - base.hessian[4]).abs() < 1e-7);
+                    assert!((h_aa - base.hessian[5]).abs() < 1e-7);
+                }
+            }
+        }
+    }
+}

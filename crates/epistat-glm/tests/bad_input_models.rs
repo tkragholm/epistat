@@ -1,0 +1,110 @@
+//! The count, risk-ratio and quantile models refuse bad input with an error,
+//! not a panic: responses outside the model's support, parts that do not
+//! belong together, controls out of range and new rows of the wrong shape.
+
+use epistat_core::{CaseWeights, Classify, ErrorKind};
+use epistat_glm::{CountDist, Error, GlmData, Hurdle, ZeroInfl};
+use epistat_linalg::Mat;
+use epistat_testkit::{BadInput, assert_input_error, assert_rejects_bad_input_with_codes};
+
+const N: usize = 40;
+
+fn design() -> Mat<f64> {
+    Mat::from_fn(N, 2, |i, j| if j == 0 { 1.0 } else { (i % 7) as f64 / 3.0 })
+}
+
+fn counts() -> Vec<f64> {
+    (0..N)
+        .map(|i| [0.0, 0.0, 1.0, 3.0, 0.0, 2.0][i % 6])
+        .collect()
+}
+
+#[test]
+fn zero_count_models_refuse_bad_input() {
+    let x = design();
+    let y = counts();
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    for model in [0, 1] {
+        let fit = |count: &GlmData<'_>, zero: &GlmData<'_>, tolerance: f64, iterations: usize| {
+            if model == 0 {
+                Hurdle {
+                    tolerance,
+                    max_iterations: iterations,
+                    ..Hurdle::new(CountDist::NegBin)
+                }
+                .fit(count, zero)
+            } else {
+                ZeroInfl {
+                    tolerance,
+                    max_iterations: iterations,
+                    ..ZeroInfl::new(CountDist::NegBin)
+                }
+                .fit(count, zero)
+            }
+        };
+        for (label, bad) in [("negative", -1.0), ("fraction", 1.5)] {
+            let mut y_bad = y.clone();
+            y_bad[3] = bad;
+            let d = GlmData::builder(x.as_ref(), &y_bad).build().unwrap();
+            assert_input_error(label, || fit(&d, &d, 1e-10, 100));
+            assert!(matches!(
+                fit(&d, &d, 1e-10, 100),
+                Err(Error::Response { row: 3, .. })
+            ));
+        }
+        let other_y: Vec<f64> = y.iter().map(|v| v + 1.0).collect();
+        let other = GlmData::builder(x.as_ref(), &other_y).build().unwrap();
+        assert_input_error("different responses", || fit(&data, &other, 1e-10, 100));
+        let w = vec![2.0; N];
+        let weighted = GlmData::builder(x.as_ref(), &y)
+            .case_weights(CaseWeights::new(&w).unwrap())
+            .build()
+            .unwrap();
+        assert_input_error("different weights", || fit(&data, &weighted, 1e-10, 100));
+        let short = Mat::from_fn(N - 1, 2, |i, j| x[(i, j)]);
+        let short_data = GlmData::builder(short.as_ref(), &y[..N - 1])
+            .build()
+            .unwrap();
+        assert_input_error("different rows", || fit(&data, &short_data, 1e-10, 100));
+        for (tolerance, iterations) in [(0.0, 100), (f64::NAN, 100), (1e-10, 0)] {
+            assert_input_error("controls", || fit(&data, &data, tolerance, iterations));
+        }
+        let freq = GlmData::builder(x.as_ref(), &y)
+            .case_weights(CaseWeights::frequency(&w).unwrap())
+            .build()
+            .unwrap();
+        assert!(matches!(
+            fit(&freq, &freq, 1e-10, 100),
+            Err(Error::Unsupported { .. })
+        ));
+        let positive = vec![2.0; N];
+        let all_positive = GlmData::builder(x.as_ref(), &positive).build().unwrap();
+        let error = fit(&all_positive, &all_positive, 1e-10, 100).unwrap_err();
+        assert!(matches!(error, Error::Undefined(_)), "{error:?}");
+        assert_eq!(error.kind(), ErrorKind::Numerical);
+    }
+}
+
+#[test]
+fn zero_count_predictions_refuse_bad_rows() {
+    let x = design();
+    let y = counts();
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    let fit = ZeroInfl::new(CountDist::Poisson).fit(&data, &data).unwrap();
+    assert_rejects_bad_input_with_codes("zero-count predictions", BadInput::code, |bad| {
+        if matches!(bad, BadInput::Unsorted | BadInput::Empty) {
+            return None;
+        }
+        let good: Vec<f64> = (0..N).map(|i| x[(i, 1)]).collect();
+        let column = bad.column(&good);
+        let new = Mat::from_fn(column.len(), 2, |i, j| if j == 0 { 1.0 } else { column[i] });
+        Some(fit.predict(new.as_ref(), x.as_ref(), None, None))
+    });
+    let three = Mat::from_fn(N, 3, |_, _| 1.0);
+    assert_input_error("columns", || {
+        fit.predict(three.as_ref(), x.as_ref(), None, None)
+    });
+    assert_input_error("offset", || {
+        fit.predict(x.as_ref(), x.as_ref(), Some(&[0.0; 3]), None)
+    });
+}

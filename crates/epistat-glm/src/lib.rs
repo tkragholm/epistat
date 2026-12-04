@@ -63,6 +63,9 @@
 //! [`hypotheses`] joint Wald tests and linear combinations of coefficients
 //! by name against a chosen covariance.
 //!
+//! [`zeroinfl`] fits hurdle and zero-inflated Poisson and negative binomial
+//! models with a logit zero part, as `pscl::hurdle` and `pscl::zeroinfl` do.
+//!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
 //! [`Fit::sandwich`], the robust covariance from the fit and its data.
@@ -104,6 +107,7 @@
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`Fit::wald_test`] with [`Variance::Sandwich`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
+//! | `pscl::hurdle(y ~ x \| z, dist = "negbin")`, `pscl::zeroinfl(y ~ x \| z)` | [`Hurdle::new`]`(`[`CountDist::NegBin`]`).fit(&count, &zero)`, [`ZeroInfl::new`]`(`[`CountDist::Poisson`]`).fit(&count, &zero)` with a [`GlmData`] for each part |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
@@ -120,6 +124,7 @@ pub mod feols;
 pub mod fit;
 pub mod gee;
 pub mod hypotheses;
+mod maximise;
 pub mod multinom;
 pub mod negbin;
 pub mod nested;
@@ -133,6 +138,7 @@ pub mod rows;
 mod test_support;
 pub mod tidy;
 pub mod within;
+pub mod zeroinfl;
 
 pub use absorb::{Absorb, AbsorbMethod, Demeaned, FixedEffectValues, FixedEffects, Singletons};
 pub use between::between_within;
@@ -162,6 +168,7 @@ pub use prediction::Predictions;
 pub use robust::robust_covariance;
 pub use robust::{RiskFit, RiskScale, SandwichType, risk_regression};
 pub use within::{Centre, Within, WithinFit};
+pub use zeroinfl::{CountDist, Hurdle, ZeroCountFit, ZeroCountPrediction, ZeroInfl, ZeroModel};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.

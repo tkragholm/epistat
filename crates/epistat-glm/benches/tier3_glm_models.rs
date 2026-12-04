@@ -1,0 +1,93 @@
+//! Wall time of the count, risk-ratio and quantile models. The driver and the
+//! environment are those of `bench/tier1/common.rs`; the program runs on its
+//! own, with `SCRATCH`, `N` and `METHOD` set, up to `10^5` rows.
+//!
+//! Data kind: `zcount` has a normal and a binary covariate, an exposure time,
+//! a count `y` with structural zeros and log-normal heterogeneity. Methods:
+//! `hurdle_poisson`, `hurdle_negbin`, `zeroinfl_poisson` and
+//! `zeroinfl_negbin`, each fitting the model with the log exposure as the
+//! count offset and both covariates in both parts.
+
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "a benchmark program: sizes and codes are small whole numbers"
+)]
+
+#[path = "../../../bench/tier1/common.rs"]
+mod common;
+
+use common::{Lines, Rng, Table, Writer};
+use epistat_glm::{CountDist, GlmData, Hurdle, ZeroInfl};
+use epistat_linalg::Mat;
+
+const SEED: u64 = 20_261_204;
+
+fn generate(n: usize) {
+    let mut rng = Rng(SEED);
+    let mut out = Writer::create(&common::data_path("zcount", n), "x1,x2,t,y");
+    for _ in 0..n {
+        let x1 = rng.normal();
+        let x2 = f64::from(u8::from(rng.bernoulli(0.4)));
+        let t = 0.5 + 2.0 * rng.uniform();
+        let pi = 1.0 / (1.0 + (0.8 - 0.6 * x1).exp());
+        let y = if rng.bernoulli(pi) {
+            0.0
+        } else {
+            let eta = 0.4 + 0.3 * x1 - 0.5 * x2 + 0.5 * rng.normal();
+            rng.poisson(t * eta.exp())
+        };
+        out.row(&[x1, x2, t, y]);
+    }
+}
+
+fn main() {
+    let (method, n) = (common::method(), common::size());
+    if method == "gen_zcount" {
+        return generate(n);
+    }
+    let t = Table::read(&common::data_path("zcount", n));
+    let (x1, x2) = (t.col("x1"), t.col("x2"));
+    let x = Mat::from_fn(t.len(), 3, |i, j| match j {
+        0 => 1.0,
+        1 => x1[i],
+        _ => x2[i],
+    });
+    let offset: Vec<f64> = t.col("t").iter().map(|v| v.ln()).collect();
+    let y = t.col("y");
+    let count = GlmData::builder(x.as_ref(), y)
+        .offset(&offset)
+        .build()
+        .expect("data");
+    let zero = GlmData::builder(x.as_ref(), y).build().expect("data");
+    let mut lines = Lines::default();
+    let reps = common::reps();
+    let dist = if method.ends_with("negbin") {
+        CountDist::NegBin
+    } else {
+        CountDist::Poisson
+    };
+    let times = match method.as_str() {
+        "hurdle_poisson" | "hurdle_negbin" => {
+            let (times, fit) = common::timed(reps, || {
+                Hurdle::new(dist).fit(&count, &zero).expect("hurdle")
+            });
+            lines.push_all("count", &fit.count);
+            lines.push_all("zero", &fit.zero);
+            lines.push("loglik", fit.log_likelihood);
+            times
+        }
+        "zeroinfl_poisson" | "zeroinfl_negbin" => {
+            let (times, fit) = common::timed(reps, || {
+                ZeroInfl::new(dist).fit(&count, &zero).expect("zeroinfl")
+            });
+            lines.push_all("count", &fit.count);
+            lines.push_all("zero", &fit.zero);
+            lines.push("loglik", fit.log_likelihood);
+            times
+        }
+        other => panic!("unknown method {other}"),
+    };
+    common::finish(&method, n, &times, &lines);
+}

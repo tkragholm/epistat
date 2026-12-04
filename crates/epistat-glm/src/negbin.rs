@@ -213,7 +213,7 @@ fn small_integer(y: f64) -> Option<usize> {
 }
 
 /// `ψ(θ+y) - ψ(θ)`.
-fn psi_difference(theta: f64, y: f64) -> f64 {
+pub(crate) fn psi_difference(theta: f64, y: f64) -> f64 {
     match small_integer(y) {
         Some(count) => (0..count).map(|j| 1.0 / (theta + j as f64)).sum(),
         None => digamma(theta + y) - digamma(theta),
@@ -221,7 +221,7 @@ fn psi_difference(theta: f64, y: f64) -> f64 {
 }
 
 /// `ψ'(θ) - ψ'(θ+y)`.
-fn trigamma_difference(theta: f64, y: f64) -> f64 {
+pub(crate) fn trigamma_difference(theta: f64, y: f64) -> f64 {
     match small_integer(y) {
         Some(count) => (0..count)
             .map(|j| {
@@ -234,7 +234,7 @@ fn trigamma_difference(theta: f64, y: f64) -> f64 {
 }
 
 /// `lnΓ(θ+y) - lnΓ(θ)`.
-fn ln_gamma_difference(theta: f64, y: f64) -> f64 {
+pub(crate) fn ln_gamma_difference(theta: f64, y: f64) -> f64 {
     match small_integer(y) {
         Some(count) => (0..count).map(|j| (theta + j as f64).ln()).sum(),
         None => ln_gamma(theta + y) - ln_gamma(theta),
