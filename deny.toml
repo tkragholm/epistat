@@ -7,6 +7,13 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = """
+chrono is unmaintained, with no vulnerability reported and no fixed version.
+arrow-array depends on it, and epistat-matching reads dates from Arrow columns
+as chrono types. Revisit when arrow moves off chrono.
+""" },
+]
 
 [licenses]
 version = 2
