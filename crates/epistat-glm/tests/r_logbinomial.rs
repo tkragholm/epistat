@@ -113,7 +113,7 @@ fn log_binomial_matches_glm_and_logbin() {
             }
             continue;
         }
-        // glm runs at epsilon = 1e-14 in the script, this fit's polish at
+        // glm runs at epsilon = 1e-14 in the script, this fit's glm at
         // 1e-10, which leaves Fisher scoring within about sqrt(1e-10 D)
         // standard errors of the maximum, 1e-6 here at a deviance of 1300.
         let se = fit.covariance.standard_errors();

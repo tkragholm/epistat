@@ -20,7 +20,17 @@
 //!
 //! # Algorithm
 //!
-//! A log-barrier method finds the constrained maximum: Newton's method on
+//! The start is the Poisson fit with log link, its intercept lowered until
+//! every `η` is below 0, or the data's starting coefficients if they are
+//! inside. From it [`Glm::fit`] with the binomial family and log link, R's
+//! Fisher scoring, fits the model. If it converges without halving a step
+//! in its last iteration and every fitted probability is below `1 - 1e-6`,
+//! the maximum is interior: the
+//! estimate and the covariance, the inverse of the expected information
+//! `X' diag(w p / (1 - p)) X`, are those of `glm`.
+//!
+//! Otherwise a log-barrier method finds the constrained maximum: Newton's
+//! method on
 //!
 //! ```text
 //! φ_μ(β) = l(β) + μ Σ w ln(-η)
@@ -36,21 +46,15 @@
 //!
 //! and steps halved to stay inside. At a maximum of `φ_μ` the log likelihood
 //! is within `μ Σ w` of the constrained maximum (the duality gap of the
-//! barrier), so `μ` falls until `μ Σ w <= 1e-10 (|l| + 1)`. The start is the
-//! Poisson fit with log link, its intercept lowered until every `η` is below
-//! 0, or the data's starting coefficients if they are inside.
-//!
-//! From the barrier maximum [`Glm::fit`] with the binomial family and log
-//! link, R's Fisher scoring, polishes the estimate. If it converges without
-//! halving a step and every fitted probability is below `1 - 1e-6`, the
-//! maximum is interior: the estimate and the covariance, the inverse of the
-//! expected information `X' diag(w p / (1 - p)) X`, are those of `glm`. Else
-//! the maximum is on the boundary: the estimate is the barrier's, the number
-//! of rows with a fitted probability within `1e-6` of 1 is reported as the
-//! active constraints, and the covariance is undefined, since the asymptotic
-//! normal covariance does not hold with active constraints. A modified
-//! Poisson fit ([`risk_regression`](crate::risk_regression)) or a bootstrap
-//! gives a variance there.
+//! barrier), so `μ` falls until `μ Σ w <= 1e-10 (|l| + 1)`. From the barrier
+//! maximum `glm`'s fit, by the same test, decides whether the maximum is
+//! interior after all, and then gives the estimate and covariance as above.
+//! Else the maximum is on the boundary: the estimate is the barrier's, the
+//! number of rows with a fitted probability within `1e-6` of 1 is reported
+//! as the active constraints, and the covariance is undefined, since the
+//! asymptotic normal covariance does not hold with active constraints. A
+//! modified Poisson fit ([`risk_regression`](crate::risk_regression)) or a
+//! bootstrap gives a variance there.
 //!
 //! # References
 //!
@@ -81,10 +85,11 @@ const ACTIVE: f64 = 1e-6;
 /// The controls of a log-binomial fit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LogBinomial {
-    /// The tolerance of each barrier stage (the Newton decrement) and of the
-    /// polishing fit (`glm`'s `epsilon`).
+    /// The tolerance of `glm`'s fits (`epsilon`) and of each barrier stage
+    /// (the Newton decrement).
     pub tolerance: f64,
-    /// The most Newton steps of each stage and iterations of the polish.
+    /// The most iterations of each of `glm`'s fits and Newton steps of each
+    /// stage.
     pub max_iterations: usize,
     #[doc(hidden)]
     pub _extensible: Extensible,
@@ -128,9 +133,11 @@ pub struct LogBinomialFit {
     pub n_active_constraints: usize,
     /// Whether the maximum is on the boundary of the parameter space.
     pub on_boundary: bool,
-    /// The Newton steps of the barrier stages.
+    /// The iterations of `glm`'s fit when it is interior from the start,
+    /// else the Newton steps of the barrier stages.
     pub iterations: usize,
-    /// Whether every stage converged.
+    /// Whether `glm`'s fit from the start, or else every barrier stage,
+    /// converged.
     pub converged: bool,
     names: Vec<String>,
     n_used: usize,
@@ -153,6 +160,10 @@ impl LogBinomialFit {
         }
     }
 }
+
+/// The estimate, covariance, fitted probabilities and iterations of `glm`'s
+/// fit at an interior maximum.
+type Interior = (Vec<f64>, Covariance, Vec<f64>, usize);
 
 /// The barrier problem of one stage.
 struct Barrier<'a> {
@@ -236,6 +247,30 @@ impl Barrier<'_> {
     }
 }
 
+/// The fit at an interior maximum.
+fn interior_fit(
+    barrier: &Barrier<'_>,
+    (coefficients, covariance, fitted, iterations): Interior,
+    converged: bool,
+    names: Vec<String>,
+    n_used: usize,
+) -> Result<LogBinomialFit, Error> {
+    let eta = barrier.eta(&coefficients).ok_or(Error::StepHalving)?;
+    Ok(LogBinomialFit {
+        log_likelihood: barrier.log_likelihood(&eta),
+        max_fitted: fitted.iter().copied().fold(0.0, f64::max),
+        coefficients,
+        covariance,
+        fitted,
+        n_active_constraints: 0,
+        on_boundary: false,
+        iterations,
+        converged,
+        names,
+        n_used,
+    })
+}
+
 /// `y η + (1 - y) ln(1 - e^η)`, the second term only where `y < 1`.
 fn row_log_likelihood(y: f64, eta: f64) -> f64 {
     let mut term = y * eta;
@@ -290,6 +325,11 @@ impl LogBinomial {
             mu: 1.0,
         };
         let start = self.start(data, &barrier)?;
+        let names = crate::tidy::names_of(data.names(), p);
+        let n_used = (0..n).filter(|&i| barrier.w[i] > 0.0).count();
+        if let Some(interior) = self.glm_interior(data, &start)? {
+            return interior_fit(&barrier, interior, true, names, n_used);
+        }
         let mut beta = start;
         let mut iterations = 0;
         let mut converged = true;
@@ -311,24 +351,9 @@ impl LogBinomial {
             }
             barrier.mu /= 10.0;
         }
-        let names = crate::tidy::names_of(data.names(), p);
-        let n_used = (0..n).filter(|&i| barrier.w[i] > 0.0).count();
-        let interior = self.polish(data, &beta)?;
-        if let Some((coefficients, covariance, fitted)) = interior {
-            let eta = barrier.eta(&coefficients).ok_or(Error::StepHalving)?;
-            return Ok(LogBinomialFit {
-                log_likelihood: barrier.log_likelihood(&eta),
-                max_fitted: fitted.iter().copied().fold(0.0, f64::max),
-                coefficients,
-                covariance,
-                fitted,
-                n_active_constraints: 0,
-                on_boundary: false,
-                iterations,
-                converged,
-                names,
-                n_used,
-            });
+        if let Some((coefficients, covariance, fitted, _)) = self.glm_interior(data, &beta)? {
+            let interior = (coefficients, covariance, fitted, iterations);
+            return interior_fit(&barrier, interior, converged, names, n_used);
         }
         let eta = barrier.eta(&beta).ok_or(Error::StepHalving)?;
         let fitted: Vec<f64> = eta.iter().map(|e| e.exp()).collect();
@@ -385,12 +410,7 @@ impl LogBinomial {
     }
 
     /// `glm`'s fit from `beta`, when it converges to an interior maximum.
-    #[expect(clippy::type_complexity, reason = "a private triple")]
-    fn polish(
-        &self,
-        data: &GlmData<'_>,
-        beta: &[f64],
-    ) -> Result<Option<(Vec<f64>, Covariance, Vec<f64>)>, Error> {
+    fn glm_interior(&self, data: &GlmData<'_>, beta: &[f64]) -> Result<Option<Interior>, Error> {
         let glm = Glm {
             tolerance: self.tolerance,
             max_iterations: self.max_iterations,
@@ -408,6 +428,7 @@ impl LogBinomial {
                 fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect(),
                 fit.covariance,
                 fit.fitted,
+                fit.iterations,
             )
         }))
     }
