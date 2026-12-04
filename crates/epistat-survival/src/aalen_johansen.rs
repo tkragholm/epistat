@@ -1425,19 +1425,38 @@ pub struct CellRiskDifference {
     pub draws: Vec<Vec<f64>>,
 }
 
-/// The Aalen-Johansen risk difference of `cause`, exposed arm minus
-/// comparator, of each cell at each of `ages`, with its [`bootstrap`] draws.
+/// Each arm's cumulative incidence of one cell at each age, with its
+/// horizon and bootstrap draws, from [`cell_incidences`].
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+pub struct CellIncidence {
+    /// The exposed and the comparator arm's cumulative incidence of the cause
+    /// at each age in the order given: the last step at or before the age, 0
+    /// before the first. `None` at every age when an arm has no row or no row
+    /// of the cell has the cause as its status. The horizon is not applied.
+    pub arms: Vec<Option<[f64; 2]>>,
+    /// The last time both arms are observed, as in [`CellRiskDifference`].
+    pub horizon: Option<f64>,
+    /// The bootstrap incidence of the exposed arm and of the comparator arm
+    /// at each age in the order given, one per replicate. Empty when the cell
+    /// is not estimable in the bootstrap, see [`bootstrap`].
+    pub draws: [Vec<Vec<f64>>; 2],
+}
+
+/// The Aalen-Johansen cumulative incidence of `cause` in each arm of each
+/// cell at each of `ages`, with the cell's horizon and the [`bootstrap`]
+/// draws of both arms.
 ///
 /// The point estimate of a cell uses its rows, the weights of `data` and the
 /// tie rule of `opts`; the horizon reads the times and statuses as given, all
 /// rows of the cell included. The draws are those of [`bootstrap`] with
-/// `data`, `exposed`, `cells`, `bootstrap` and `opts`, exposed minus
-/// comparator. `ages` may come in any order.
+/// `data`, `exposed`, `cells`, `bootstrap` and `opts`. `ages` may come in any
+/// order. [`cell_risk_differences`] is the difference of the two arms.
 ///
 /// # Errors
 ///
 /// As [`bootstrap`] and [`estimate`].
-pub fn cell_risk_differences(
+pub fn cell_incidences(
     data: &SurvData<'_>,
     exposed: &[bool],
     cells: &RowWindows,
@@ -1445,7 +1464,7 @@ pub fn cell_risk_differences(
     ages: &[f64],
     cause: u32,
     opts: &BootstrapOptions,
-) -> Result<Vec<CellRiskDifference>> {
+) -> Result<Vec<CellIncidence>> {
     let mut sorted = ages.to_vec();
     sorted.sort_by(f64::total_cmp);
     let (on, off, estimable) =
@@ -1462,38 +1481,84 @@ pub fn cell_risk_differences(
     (0..cells.len())
         .map(|cell| {
             let rows = cells.get(cell)?;
-            let draws = if estimable[cell] {
+            let arm_draws = |arm: &[f64]| -> Vec<Vec<f64>> {
+                if !estimable[cell] {
+                    return Vec::new();
+                }
                 at.iter()
                     .map(|&a| {
                         let start = (cell * sorted.len() + a) * n;
-                        on[start..start + n]
-                            .iter()
-                            .zip(&off[start..start + n])
-                            .map(|(e, c)| e - c)
-                            .collect()
+                        arm[start..start + n].to_vec()
                     })
                     .collect()
-            } else {
-                Vec::new()
             };
             let horizon = arm_horizon(data, exposed, rows, true)
                 .zip(arm_horizon(data, exposed, rows, false))
                 .map(|(a, b)| a.min(b));
-            let estimates = match horizon {
-                Some(horizon) => cell_estimates(data, exposed, rows, ages, cause, &curve_opts)?
-                    .into_iter()
-                    .zip(ages)
-                    .map(|(value, &age)| value.filter(|_| age <= horizon))
-                    .collect(),
+            let arms = match horizon {
+                Some(_) => cell_arms(data, exposed, rows, ages, cause, &curve_opts)?,
                 None => vec![None; ages.len()],
             };
-            Ok(CellRiskDifference {
-                estimates,
+            Ok(CellIncidence {
+                arms,
                 horizon,
-                draws,
+                draws: [arm_draws(&on), arm_draws(&off)],
             })
         })
         .collect()
+}
+
+/// The Aalen-Johansen risk difference of `cause`, exposed arm minus
+/// comparator, of each cell at each of `ages`, with its [`bootstrap`] draws.
+///
+/// The point estimate of a cell uses its rows, the weights of `data` and the
+/// tie rule of `opts`; the horizon reads the times and statuses as given, all
+/// rows of the cell included. The draws are those of [`bootstrap`] with
+/// `data`, `exposed`, `cells`, `bootstrap` and `opts`, exposed minus
+/// comparator. `ages` may come in any order. The arms are those of
+/// [`cell_incidences`].
+///
+/// # Errors
+///
+/// As [`bootstrap`] and [`estimate`].
+pub fn cell_risk_differences(
+    data: &SurvData<'_>,
+    exposed: &[bool],
+    cells: &RowWindows,
+    bootstrap: Bootstrap,
+    ages: &[f64],
+    cause: u32,
+    opts: &BootstrapOptions,
+) -> Result<Vec<CellRiskDifference>> {
+    Ok(
+        cell_incidences(data, exposed, cells, bootstrap, ages, cause, opts)?
+            .into_iter()
+            .map(|cell| {
+                let [on, off] = &cell.draws;
+                let draws = on
+                    .iter()
+                    .zip(off)
+                    .map(|(on, off)| on.iter().zip(off).map(|(e, c)| e - c).collect())
+                    .collect();
+                let estimates = cell
+                    .arms
+                    .iter()
+                    .zip(ages)
+                    .map(|(arms, &age)| {
+                        let [e, c] = (*arms)?;
+                        cell.horizon
+                            .filter(|&horizon| age <= horizon)
+                            .map(|_| e - c)
+                    })
+                    .collect();
+                CellRiskDifference {
+                    estimates,
+                    horizon: cell.horizon,
+                    draws,
+                }
+            })
+            .collect(),
+    )
 }
 
 /// The horizon of one arm of a cell: `None` without rows, its last exit when
@@ -1519,15 +1584,16 @@ fn arm_horizon(data: &SurvData<'_>, exposed: &[bool], rows: &[u32], arm: bool) -
     })
 }
 
-/// The risk differences of one cell at `ages`, before the horizon is applied.
-fn cell_estimates(
+/// The exposed and the comparator incidence of one cell at `ages`, before the
+/// horizon is applied.
+fn cell_arms(
     data: &SurvData<'_>,
     exposed: &[bool],
     rows: &[u32],
     ages: &[f64],
     cause: u32,
     opts: &AalenJohansenOptions,
-) -> Result<Vec<Option<f64>>> {
+) -> Result<Vec<Option<[f64; 2]>>> {
     let code = i32::try_from(cause)
         .map_err(|_| Error::out_of_range("the cause must fit an i32 status"))?;
     let status = data.followup().status();
@@ -1554,7 +1620,12 @@ fn cell_estimates(
     let cif = &curves.cif[column];
     Ok(ages
         .iter()
-        .map(|&age| Some(incidence_at(&curves, cif, 1, age)? - incidence_at(&curves, cif, 0, age)?))
+        .map(|&age| {
+            Some([
+                incidence_at(&curves, cif, 1, age)?,
+                incidence_at(&curves, cif, 0, age)?,
+            ])
+        })
         .collect())
 }
 
@@ -2444,8 +2515,8 @@ mod variance_tests {
 #[cfg(test)]
 mod risk_difference_tests {
     use super::{
-        AalenJohansenOptions, BootstrapOptions, Draw, RowWindows, bootstrap, cell_risk_differences,
-        estimate,
+        AalenJohansenOptions, BootstrapOptions, Draw, RowWindows, bootstrap, cell_incidences,
+        cell_risk_differences, estimate,
     };
     use crate::surv::SurvData;
     use epistat_core::{Bootstrap, CaseWeights, Seed};
@@ -2547,5 +2618,49 @@ mod risk_difference_tests {
         assert_eq!(got[1].horizon, Some(f64::INFINITY));
         assert_eq!(got[1].estimates[0], Some(0.0));
         assert!(got[1].estimates[1].is_some_and(|v| v > 0.0));
+    }
+
+    #[test]
+    fn the_incidences_are_the_arms_of_the_differences() {
+        let cells = RowWindows::new(
+            vec![
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7, 4, 5,
+            ],
+            vec![0, 12, 20, 22],
+            12,
+            "cells",
+        )
+        .unwrap();
+        let ages = [6.0, 2.0, 4.5, 8.5];
+        for draw in [Draw::Shared, Draw::PerCell] {
+            let opts = BootstrapOptions::new(draw);
+            let boot = Bootstrap::new(25, Seed(11));
+            let arms = cell_incidences(&data(), &EXPOSED, &cells, boot, &ages, 1, &opts).unwrap();
+            let differences =
+                cell_risk_differences(&data(), &EXPOSED, &cells, boot, &ages, 1, &opts).unwrap();
+            for (cell, difference) in arms.iter().zip(&differences) {
+                assert_eq!(cell.horizon, difference.horizon);
+                for (a, &age) in ages.iter().enumerate() {
+                    let within = cell.horizon.is_some_and(|horizon| age <= horizon);
+                    let expected = cell.arms[a].filter(|_| within).map(|[e, c]| e - c);
+                    assert_eq!(
+                        expected.map(f64::to_bits),
+                        difference.estimates[a].map(f64::to_bits)
+                    );
+                }
+                let [on, off] = &cell.draws;
+                assert_eq!(on.len(), difference.draws.len());
+                for ((on, off), draws) in on.iter().zip(off).zip(&difference.draws) {
+                    let expected: Vec<u64> =
+                        on.iter().zip(off).map(|(e, c)| (e - c).to_bits()).collect();
+                    let got: Vec<u64> = draws.iter().map(|d| d.to_bits()).collect();
+                    assert_eq!(expected, got);
+                }
+            }
+            // Cell 2 holds one exposed row censored at 1 and a comparator
+            // with the cause at 6: the arms are read before the horizon.
+            assert_eq!(arms[2].horizon, Some(1.0));
+            assert_eq!(arms[2].arms[0], Some([0.0, 1.0]));
+        }
     }
 }
