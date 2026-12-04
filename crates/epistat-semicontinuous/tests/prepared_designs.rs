@@ -261,7 +261,7 @@ fn a_two_part_fit_agrees_with_the_dense_fit() {
 #[test]
 fn a_rare_outcome_class_gives_the_intercept_only_logit_of_the_dense_fit() {
     let (x, mut y) = design(6_000, 0.0, 4);
-    // Fewer zeros than columns, so the logit is separable.
+    // Five zeros on sixteen columns, which the covariates separate.
     for i in 0..5 {
         y[i * 100] = 0.0;
     }

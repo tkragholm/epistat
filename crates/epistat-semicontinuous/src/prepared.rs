@@ -219,6 +219,24 @@ impl CompactRows {
         })
     }
 
+    /// The shifted design as a dense matrix. Its columns are the design's
+    /// less multiples of column 0, the constant 1, so it separates the same
+    /// classes as the design.
+    fn shifted_design(&self) -> Mat<f64> {
+        let d = self.dense_cols.len();
+        let mut x = Mat::zeros(self.n, self.p);
+        for i in 0..self.n {
+            x[(i, 0)] = 1.0;
+            for &j in self.row_ones(i) {
+                x[(i, usize::from(j))] = 1.0;
+            }
+            for (k, &j) in self.dense_cols.iter().enumerate() {
+                x[(i, j)] = self.dense[i * d + k];
+            }
+        }
+        x
+    }
+
     #[inline]
     fn row_ones(&self, i: usize) -> &[u8] {
         &self.ones[self.offsets[i] as usize..self.offsets[i + 1] as usize]
@@ -592,6 +610,10 @@ pub struct PreparedTwoPartDesign {
     positive_rows: Vec<usize>,
     is_positive: Vec<f64>,
     y_positive: Vec<f64>,
+    /// Why the logit has no finite estimate when every weight is positive,
+    /// if it has none. Separation depends on the weights only through which
+    /// rows have weight 0.
+    full_support: Option<InterceptOnly>,
 }
 
 impl PreparedTwoPartDesign {
@@ -612,12 +634,15 @@ impl PreparedTwoPartDesign {
         if (1..x.ncols()).any(|j| column_is_constant(gathered.as_ref(), j)) {
             return None;
         }
+        let is_positive: Vec<f64> = y.iter().map(|&value| f64::from(value > 0.0)).collect();
+        let full_support = separation(x, &is_positive, &vec![1.0; y.len()]).ok()?;
         Some(Self {
             all: CompactRows::new(x)?,
             positive: CompactRows::new(gathered.as_ref())?,
-            is_positive: y.iter().map(|&value| f64::from(value > 0.0)).collect(),
+            is_positive,
             y_positive: positive_rows.iter().map(|&i| y[i]).collect(),
             positive_rows,
+            full_support,
         })
     }
 
@@ -698,9 +723,14 @@ impl PreparedTwoPartDesign {
         let (n, p) = (design.n, design.p);
         let y = &self.is_positive;
 
-        // Without enough of the smaller class the model is the intercept-only
-        // prevalence, as in the dense fit.
-        if let Some(reason) = separation(y, weights, p) {
+        // Under separation the model is the intercept-only prevalence, as in
+        // the dense fit.
+        let reason = if weights.iter().all(|&w| w > 0.0) {
+            self.full_support
+        } else {
+            separation(design.shifted_design().as_ref(), y, weights)?
+        };
+        if let Some(reason) = reason {
             let beta = prevalence_coefficients(y, weights, p, options.min_prevalence);
             return Ok((beta, 0, Some(reason)));
         }

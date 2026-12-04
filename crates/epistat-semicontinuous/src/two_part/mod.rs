@@ -30,9 +30,9 @@
 //! logit is fitted on every row, the gamma part with log link on the positive
 //! ones. Both are fitted on a design whose non-intercept columns are centred
 //! on their weighted means, and the coefficients are mapped back to the design
-//! as given. A logit whose smaller class has no more rows than the design has
-//! columns is separable, and so is a constant indicator; the fit refuses both
-//! unless [`Separation::InterceptOnly`] asks for the intercept-only prevalence
+//! as given. A logit whose classes the covariates separate
+//! ([`epistat_glm::separation`]) has no finite estimate, and neither has a
+//! constant indicator; the fit refuses both unless [`Separation::InterceptOnly`] asks for the intercept-only prevalence
 //! model. Without a warm start the gamma part starts from the intercept-only
 //! model, `ln` of the weighted mean of the positive outcomes, rather than at
 //! `mu = y`, from which a heavy-tailed outcome can send the linear predictor
@@ -166,9 +166,9 @@ impl Regularization {
 /// What [`fit`] does with a logit part that has no finite estimate.
 ///
 /// A constant indicator has no logit to fit, and neither has one whose
-/// smaller class has no more rows than the design has columns: a separating
-/// hyperplane then always exists and the maximum-likelihood estimate is at
-/// infinity ([`InterceptOnly`]).
+/// classes the covariates separate: the maximum-likelihood estimate is then
+/// at infinity ([`InterceptOnly`]). Separation is decided by
+/// [`epistat_glm::separation::check`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Separation {
@@ -250,9 +250,9 @@ impl TwoPartOptions {
 /// Why the logit part has no finite estimate.
 ///
 /// A constant indicator has no logit to fit, and neither has one whose
-/// smaller class has no more rows than the design has columns: a separating
-/// hyperplane then always exists and the maximum-likelihood estimate is at
-/// infinity. Rows with a weight of 0 are not counted.
+/// classes the covariates separate completely or quasi-completely: the
+/// maximum-likelihood estimate is then at infinity. Rows with a weight of 0
+/// are not counted.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InterceptOnly {
@@ -260,8 +260,9 @@ pub enum InterceptOnly {
     AllPositive,
     /// No outcome is positive.
     AllZero,
-    /// The smaller class has `minority` rows, no more than the `columns` of
-    /// the design.
+    /// The covariates separate the classes, as
+    /// [`epistat_glm::separation::check`] decides. The smaller class has
+    /// `minority` rows and the design `columns` columns.
     Separable {
         /// The rows of the smaller class.
         minority: usize,
