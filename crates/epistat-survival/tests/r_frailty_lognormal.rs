@@ -35,7 +35,7 @@ use epistat_survival::SurvBuf;
 use epistat_survival::cox::Ties;
 use epistat_survival::frailty::ThetaStatus;
 use epistat_survival::frailty::lognormal::{
-    LogDeterminant, LogNormalFit, LogNormalOptions, Variance, fit,
+    Criterion, LogDeterminant, LogNormalFit, LogNormalOptions, Variance, fit,
 };
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -90,6 +90,7 @@ struct REstimate {
     dataset: String,
     ties: String,
     sparse: bool,
+    restricted: bool,
     variance: f64,
     integrated: f64,
 }
@@ -127,7 +128,13 @@ fn ties(name: &str) -> Ties {
     clippy::cast_sign_loss,
     reason = "statuses, clusters and strata are small whole numbers written by R as doubles"
 )]
-fn run(d: &Dataset, ties: Ties, variance: Variance, sparse: bool) -> LogNormalFit {
+fn run(
+    d: &Dataset,
+    ties: Ties,
+    variance: Variance,
+    criterion: Criterion,
+    sparse: bool,
+) -> LogNormalFit {
     let n = d.time.len();
     let status: Vec<i32> = d.status.iter().map(|&s| s as i32).collect();
     let mut b = SurvBuf::builder(d.time.clone(), status)
@@ -149,6 +156,7 @@ fn run(d: &Dataset, ties: Ties, variance: Variance, sparse: bool) -> LogNormalFi
     let opts = LogNormalOptions {
         ties,
         variance,
+        criterion,
         log_determinant: if sparse {
             LogDeterminant::Diagonal
         } else {
@@ -262,7 +270,13 @@ fn fits_equal_coxme_and_coxph() {
     );
     for f in r.fits.iter().chain(&r.seconds) {
         let d = &datasets[&f.dataset];
-        let got = run(d, ties(&f.ties), Variance::Fixed(f.variance), f.sparse);
+        let got = run(
+            d,
+            ties(&f.ties),
+            Variance::Fixed(f.variance),
+            Criterion::MaximumLikelihood,
+            f.sparse,
+        );
         assert!(got.converged, "{}", f.name);
         assert_eq!(got.variance_status, ThetaStatus::Fixed);
         let worst = compare_fit(f, &got);
@@ -270,8 +284,8 @@ fn fits_equal_coxme_and_coxph() {
     }
 }
 
-/// The maximum of the integrated likelihood agrees with `optimize` run on
-/// `coxme`'s to `1e-9` on `log sigma^2`. Near the maximum the integrated
+/// The maximum of the integrated likelihood, and of the restricted criterion,
+/// agrees with `optimize` run on `coxme`'s to `1e-9` on `log sigma^2`. Near the maximum the integrated
 /// likelihood `f` is quadratic in `t = log sigma^2`, so the two maxima agree
 /// in `f` to the error of R's fits, and in `t` to the square root of twice
 /// that over the curvature `-f''`, which is estimated from fits at
@@ -284,7 +298,12 @@ fn estimates_equal_optimize() {
     let (r, datasets) = reference();
     for e in &r.estimates {
         let d = &datasets[&e.dataset];
-        let got = run(d, ties(&e.ties), Variance::MaximumLikelihood, e.sparse);
+        let criterion = if e.restricted {
+            Criterion::Restricted
+        } else {
+            Criterion::MaximumLikelihood
+        };
+        let got = run(d, ties(&e.ties), Variance::Estimated, criterion, e.sparse);
         assert_eq!(got.variance_status, ThetaStatus::Interior, "{}", e.name);
         let m = got.integrated_log_likelihood;
         let mut noise = 2e-12 * (1.0 + m.abs());
@@ -301,7 +320,14 @@ fn estimates_equal_optimize() {
         );
         let h = 0.05;
         let at = |t: f64| {
-            run(d, ties(&e.ties), Variance::Fixed(t.exp()), e.sparse).integrated_log_likelihood
+            run(
+                d,
+                ties(&e.ties),
+                Variance::Fixed(t.exp()),
+                criterion,
+                e.sparse,
+            )
+            .integrated_log_likelihood
         };
         let t = got.variance.ln();
         let curvature = -(at(t + h) - 2.0 * m + at(t - h)) / (h * h);

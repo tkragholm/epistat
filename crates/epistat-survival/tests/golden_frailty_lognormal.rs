@@ -10,7 +10,7 @@ use epistat_rng::Stream;
 use epistat_survival::SurvBuf;
 use epistat_survival::cox::Ties;
 use epistat_survival::frailty::lognormal::{
-    LogDeterminant, LogNormalFit, LogNormalOptions, Variance, fit,
+    Criterion, LogDeterminant, LogNormalFit, LogNormalOptions, Variance, fit,
 };
 use epistat_testkit::Fingerprint;
 
@@ -135,6 +135,18 @@ fn bits_are_pinned() {
                 &LogNormalOptions {
                     ties: Ties::Breslow,
                     log_determinant: LogDeterminant::Diagonal,
+                    ..LogNormalOptions::default()
+                },
+            ),
+        ),
+        (
+            "reml efron weights",
+            run(
+                false,
+                true,
+                false,
+                &LogNormalOptions {
+                    criterion: Criterion::Restricted,
                     ..LogNormalOptions::default()
                 },
             ),

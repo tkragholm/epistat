@@ -643,11 +643,15 @@ struct AtTheta {
 }
 
 /// The frailty distribution of a fit, and for the log-normal how the log
-/// determinant of its Laplace approximation is computed.
+/// determinant of its Laplace approximation is computed and whether the
+/// coefficients are integrated out as well.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Distribution {
     Gamma,
-    LogNormal(Determinant),
+    LogNormal {
+        determinant: Determinant,
+        restricted: bool,
+    },
 }
 
 struct Problem<'a> {
@@ -676,7 +680,7 @@ impl Problem<'_> {
     fn penalty(&self, theta: f64) -> Penalty {
         if theta == 0.0 {
             Penalty::None
-        } else if let Distribution::LogNormal(_) = self.distribution {
+        } else if let Distribution::LogNormal { .. } = self.distribution {
             Penalty::Gaussian {
                 precision: 1.0 / theta,
             }
@@ -715,15 +719,25 @@ impl Problem<'_> {
                 )
             }
         };
-        let marginal = if let Distribution::LogNormal(how) = self.distribution {
-            if theta == 0.0 {
-                Some(eval.loglik)
-            } else {
+        let marginal = if let Distribution::LogNormal {
+            determinant,
+            restricted,
+        } = self.distribution
+        {
+            let mut value = eval.ppl;
+            if theta > 0.0 {
                 let log_det = layout
-                    .frailty_log_det(&eval, theta, how)
+                    .frailty_log_det(&eval, theta, determinant)
                     .ok_or_else(|| failure(Failure::Information))?;
-                Some(eval.ppl - 0.5 * log_det)
+                value -= 0.5 * log_det;
             }
+            if restricted {
+                let log_det = layout
+                    .coefficient_log_det(&eval, penalty, determinant)
+                    .ok_or_else(|| failure(Failure::Information))?;
+                value -= 0.5 * log_det;
+            }
+            Some(value)
         } else if !layout.unit_weights {
             None
         } else if let Some(m) = em_marginal {

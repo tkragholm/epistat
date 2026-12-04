@@ -1048,6 +1048,11 @@ impl Layout {
     }
 }
 
+/// The sum of the logarithms of the pivots of an `L D L'` factor of side `p`.
+fn pivot_log_sum(factor: &[f64], p: usize) -> f64 {
+    (0..p).map(|j| factor[j * p + j].ln()).sum()
+}
+
 fn symmetrise(m: &mut [f64], p: usize) {
     for r in 0..p {
         for c in 0..r {
@@ -1088,6 +1093,36 @@ pub(super) enum Determinant {
 }
 
 impl Layout {
+    /// `ln det S` for the Schur complement `S = A - B' H_ww^-1 B` of the
+    /// frailty block in the information at `ev`, the information of the
+    /// coefficients with the log frailties integrated out: the coefficient
+    /// block `A` itself without frailty, from the preconditioner with the
+    /// diagonal form of `H_ww`, and as `-ln det V` from the coefficient block
+    /// `V` of the inverse of the whole information otherwise. `None` when a
+    /// matrix is not positive definite or a conjugate gradient solve does not
+    /// meet its tolerance.
+    pub(super) fn coefficient_log_det(
+        &self,
+        ev: &Eval,
+        penalty: Penalty,
+        how: Determinant,
+    ) -> Option<f64> {
+        let p = self.p;
+        let (mut matrix, sign) = if matches!(penalty, Penalty::None) {
+            (ev.a.clone(), 1.0)
+        } else if how == Determinant::Diagonal {
+            let m = self.preconditioner(ev)?;
+            return Some(pivot_log_sum(&m.schur, p));
+        } else {
+            (self.covariances(ev, penalty)?.exact?, -1.0)
+        };
+        let pivots = ldl::factorise(&mut matrix, p, TOLER_CHOL);
+        if !pivots.clean || pivots.rank < p {
+            return None;
+        }
+        Some(sign * pivot_log_sum(&matrix, p))
+    }
+
     /// The columns `alpha R(t) + beta E(t)` of a factor `A` with `F = A A'`,
     /// one or two per event time: `(time, alpha, beta)`.
     fn low_rank_columns(&self, ev: &Eval) -> Vec<(usize, f64, f64)> {

@@ -14,7 +14,8 @@
 # likelihood (Penalized plus the penalty).
 #
 # Estimates: the variance that maximises coxme's Integrated log likelihood,
-# by optimize() on log variance with the fits at fixed variances. coxme's own
+# or the restricted criterion below, by optimize() on log variance with the
+# fits at fixed variances. coxme's own
 # search, BFGS with a relative tolerance of 1e-5, is not precise enough to be
 # a reference.
 #
@@ -75,17 +76,29 @@ second <- function(name, dname, ties, variance) {
        frail = unname(coef(fit))[-(1:p)], partial = fit$loglik[2])
 }
 
-estimate <- function(name, dname, ties, sparse = FALSE, lower = 1e-3, upper = 10) {
+# The restricted criterion integrates the coefficients out as well: with the
+# whole information H = L D L' that coxme factorises (hmat), its log
+# determinant replaces that of the frailty block alone,
+# Penalized - (q / 2) log(variance) - (1 / 2) sum(log(diag(D))).
+criterion <- function(fit, variance, restricted) {
+  if (!restricted) return(unname(fit$loglik["Integrated"]))
+  q <- length(ranef(fit)[[1]])
+  unname(fit$loglik["Penalized"]) - 0.5 * q * log(variance) -
+    0.5 * sum(log(diag(fit$hmat)))
+}
+
+estimate <- function(name, dname, ties, sparse = FALSE, restricted = FALSE,
+                     lower = 1e-3, upper = 10) {
   d <- datasets[[dname]]
   ipl <- function(lv) {
     fit <- coxme(formula_for(d, "(1 | cluster)"), data = d, ties = ties,
                  weights = weight, vfixed = list(cluster = exp(lv)),
                  control = tight(sparse))
-    unname(fit$loglik["Integrated"])
+    criterion(fit, exp(lv), restricted)
   }
   o <- optimize(function(lv) -ipl(lv), c(log(lower), log(upper)), tol = 1e-9)
   list(name = name, dataset = dname, ties = ties, sparse = sparse,
-       variance = exp(o$minimum), integrated = -o$objective)
+       restricted = restricted, variance = exp(o$minimum), integrated = -o$objective)
 }
 
 fits <- list(
@@ -108,7 +121,10 @@ estimates <- list(
   estimate("kidney efron estimate", "kidney", "efron"),
   estimate("sim50 breslow estimate", "sim50", "breslow"),
   estimate("sim50_entry efron estimate", "sim50_entry", "efron"),
-  estimate("sim500 efron sparse estimate", "sim500", "efron", TRUE)
+  estimate("sim500 efron sparse estimate", "sim500", "efron", TRUE),
+  estimate("kidney efron restricted", "kidney", "efron", restricted = TRUE),
+  estimate("sim50_entry breslow restricted", "sim50_entry", "breslow", restricted = TRUE),
+  estimate("sim500 efron sparse restricted", "sim500", "efron", TRUE, restricted = TRUE)
 )
 
 out <- list(

@@ -84,8 +84,8 @@
 //!
 //! # The variance of the frailty
 //!
-//! [`Variance::MaximumLikelihood`] maximises `IPL` over `ln sigma^2` by
-//! Brent's method ([`epistat_optim::brent`]), as the gamma frailty with Efron
+//! [`Variance::Estimated`] maximises the criterion, `IPL` unless
+//! [`Criterion::Restricted`] is asked for, over `ln sigma^2` by Brent's method ([`epistat_optim::brent`]), as the gamma frailty with Efron
 //! ties does: from `sigma^2 = 0`, 1 and 1/4, by steps of factors of 4 until
 //! the maximum is bracketed, down to about `4e-6`, where the estimate is 0
 //! (`ThetaStatus::Boundary`), and up to `1e4` (`ThetaStatus::Unbounded`).
@@ -94,12 +94,32 @@
 //! `IPL(sigma^2) - IPL(sigma_hat^2) + q / 2`, `q` the chi-square quantile on
 //! one degree of freedom, and the likelihood ratio test of `sigma^2 = 0` uses
 //! the 50:50 mixture of 0 and chi-square on one degree of freedom of Self and
-//! Liang \[7\]. `coxme` stops its own search (BFGS with a relative tolerance
-//! of `1e-5`) earlier; to reproduce a `coxme` fit, pass its variance as
+//! Liang \[7\]. `coxme`'s own search, BFGS with a relative tolerance of
+//! `1e-5`, is less precise; to reproduce a `coxme` fit, pass its variance as
 //! [`Variance::Fixed`].
 //!
 //! When every cluster has one row, an estimate other than the boundary is an
 //! error, as for the gamma frailty.
+//!
+//! # Restricted maximum likelihood
+//!
+//! [`Criterion::Restricted`] integrates the coefficients out
+//! as well, with a flat prior, which takes the loss of degrees of freedom to
+//! their estimation into account as REML does in the linear mixed model
+//! \[8\]. The Laplace approximation is then taken in `(beta, b)` together,
+//!
+//! ```text
+//! IPL_R(sigma^2) = PPL(beta_hat, b_hat) - (G/2) ln sigma^2 - (1/2) ln det H
+//!                = IPL(sigma^2) - (1/2) ln det(A - B' H_bb^-1 B),
+//! ```
+//!
+//! with `H` the whole information, `A` its coefficient block and `B` the
+//! cross block. The Schur complement is the inverse of `covariance`, from
+//! `p` conjugate gradient solves at each variance, or with the diagonal form
+//! the factorised preconditioner. At a variance of 0 it is the information
+//! of the Cox model. `coxme` has no such criterion; the tests compute it from
+//! the factor of `H` that `coxme` returns. The search, the interval and the
+//! test of a variance of 0 are those above, on `IPL_R`.
 //!
 //! # Covariance matrices
 //!
@@ -122,7 +142,7 @@
 //! and its covariances, and a cluster whose rows all have weight zero has no
 //! frailty. A missing cluster column, exact ties, a variance that is negative
 //! or not finite, no event, and an information that is not positive definite
-//! at a trial point are errors; under [`Variance::MaximumLikelihood`] a
+//! at a trial point are errors; under [`Variance::Estimated`] a
 //! failure at a trial variance is [`Error::Frailty`], which names it.
 //!
 //! # Scale
@@ -139,11 +159,13 @@
 //! and up to 500 clusters, in its dense and its sparse form, with
 //! `survival::coxph` with `frailty(cluster, distribution = "gaussian")` at a
 //! fixed variance as a second reference for the penalised fit, and with
-//! `optimize` on `coxme`'s integrated likelihood for the estimate.
+//! `optimize` on `coxme`'s integrated likelihood, and on the restricted
+//! criterion computed from `coxme`'s factor of the information, for the
+//! estimates.
 //!
 //! # Not built
 //!
-//! Restricted maximum likelihood, the Monte Carlo refinement of `coxme`'s
+//! The Monte Carlo refinement of `coxme`'s
 //! `refine.n`, its mixed rule that keeps the frequent levels of a grouping
 //! dense, and more than one grouping or random slopes.
 //!
@@ -164,6 +186,8 @@
 //! 7. Self SG, Liang KY. Asymptotic properties of maximum likelihood
 //!    estimators and likelihood ratio tests under nonstandard conditions. J
 //!    Am Stat Assoc. 1987;82(398):605-10.
+//! 8. Harville DA. Bayesian inference for variance components using only
+//!    error contrasts. Biometrika. 1974;61(2):383-5.
 
 use epistat_core::{Covariance, Interval, Level};
 use epistat_linalg::MatRef;
@@ -188,10 +212,20 @@ use crate::timefix::TimeFix;
 pub enum Variance {
     /// A given variance, finite and not negative. Zero is the Cox model.
     Fixed(f64),
-    /// The maximum of the integrated partial likelihood on `ln sigma^2`, to
-    /// within [`LogNormalOptions::variance_tolerance`], `coxme`'s default
-    /// criterion.
+    /// The maximum of the criterion on `ln sigma^2`, to within
+    /// [`LogNormalOptions::variance_tolerance`].
+    Estimated,
+}
+
+/// The likelihood whose maximum estimates the variance.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Criterion {
+    /// The integrated partial likelihood, `coxme`'s criterion.
     MaximumLikelihood,
+    /// The integrated partial likelihood with the coefficients integrated out
+    /// as well, REML.
+    Restricted,
 }
 
 /// How the log determinant of the Laplace approximation is computed.
@@ -215,8 +249,11 @@ pub struct LogNormalOptions {
     pub timefix: TimeFix,
     /// The event code to model, as in [`crate::cox::CoxOptions`].
     pub cause: Option<u32>,
-    /// How the variance is chosen. [`Variance::MaximumLikelihood`] by default.
+    /// How the variance is chosen. [`Variance::Estimated`] by default.
     pub variance: Variance,
+    /// The criterion that is reported and, for [`Variance::Estimated`],
+    /// maximised. [`Criterion::MaximumLikelihood`] by default.
+    pub criterion: Criterion,
     /// How the log determinant is computed. [`LogDeterminant::Exact`] by
     /// default.
     pub log_determinant: LogDeterminant,
@@ -241,7 +278,8 @@ impl Default for LogNormalOptions {
             ties: Ties::Efron,
             timefix: TimeFix::default(),
             cause: None,
-            variance: Variance::MaximumLikelihood,
+            variance: Variance::Estimated,
+            criterion: Criterion::MaximumLikelihood,
             log_determinant: LogDeterminant::Exact,
             tolerance: 1e-10,
             max_iterations: 50,
@@ -300,12 +338,15 @@ pub struct LogNormalFit {
     /// `Penalized`.
     pub penalised_log_likelihood: f64,
     /// The integrated partial log likelihood at `variance`, `coxme`'s
-    /// `Integrated`.
+    /// `Integrated`; with [`Criterion::Restricted`] the restricted criterion
+    /// `IPL_R`, which does not compare models with other coefficients.
     pub integrated_log_likelihood: f64,
-    /// The partial log likelihood of the Cox model without frailty, which is
-    /// the integrated log likelihood at a variance of 0.
+    /// The same criterion at a variance of 0: the partial log likelihood of
+    /// the Cox model without frailty, less `(1/2) ln det` of its information
+    /// for the restricted criterion.
     pub cox_log_likelihood: f64,
-    /// The test of a variance of 0, given when the variance is estimated.
+    /// The test of a variance of 0 on the criterion maximised, given when the
+    /// variance is estimated.
     pub likelihood_ratio: Option<BoundaryTest>,
     /// The profile-likelihood interval of the variance at
     /// [`LogNormalOptions::level`]. The lower limit is 0 when the integrated
@@ -355,7 +396,7 @@ fn check_options(opts: &LogNormalOptions, data: &SurvData<'_>) -> Result<()> {
 /// value that is not finite, when the data has no cluster column, when the
 /// ties are exact, when an option is out of its range, and when a fit meets
 /// a risk score that is not finite or an information that is not positive
-/// definite. Under [`Variance::MaximumLikelihood`] such a failure at a trial
+/// definite. Under [`Variance::Estimated`] such a failure at a trial
 /// variance is [`Error::Frailty`], which names it.
 ///
 /// # Panics
@@ -389,13 +430,17 @@ pub fn fit(
             "status: there is no event among the rows used",
         ));
     }
-    let how = match opts.log_determinant {
+    let determinant = match opts.log_determinant {
         LogDeterminant::Exact => Determinant::Exact,
         LogDeterminant::Diagonal => Determinant::Diagonal,
     };
+    let restricted = opts.criterion == Criterion::Restricted;
     let problem = Problem {
         layout,
-        distribution: Distribution::LogNormal(how),
+        distribution: Distribution::LogNormal {
+            determinant,
+            restricted,
+        },
         tolerance: opts.tolerance,
         max_iterations: opts.max_iterations,
         method: FrailtyMethod::Penalised,
@@ -405,7 +450,7 @@ pub fn fit(
         problem: &problem,
         fits: Vec::new(),
     };
-    let estimated = matches!(opts.variance, Variance::MaximumLikelihood);
+    let estimated = !matches!(opts.variance, Variance::Fixed(_));
     let (chosen, status) = match opts.variance {
         Variance::Fixed(v) => {
             search.run(0.0)?;
@@ -414,7 +459,7 @@ pub fn fit(
             }
             (search.fits.len() - 1, ThetaStatus::Fixed)
         }
-        Variance::MaximumLikelihood => profile(&mut search, opts.variance_tolerance)?,
+        Variance::Estimated => profile(&mut search, opts.variance_tolerance)?,
     };
     if estimated && status != ThetaStatus::Boundary && singletons(&cluster, g as usize) {
         return Err(Error::not_identified(
