@@ -178,18 +178,17 @@ impl ResponseModel {
             .collect();
         let q = design.ncols();
         let d = q + usize::from(options.stabilise);
-        let alpha = fit.influence_functions(&data)?;
         let mut influence = Mat::<f64>::zeros(n, d);
+        fit.checked(&data)?
+            .influence_into(influence.as_mut().subcols_mut(0, q))?;
         let mut log_weight_gradient = Mat::<f64>::zeros(n, d);
-        for i in 0..n {
-            let row = alpha.row(i).unwrap_or(&[]);
-            for j in 0..q {
-                influence[(i, j)] = row[j];
-                if complete[i] {
-                    log_weight_gradient[(i, j)] = -(1.0 - p[i]) * design[(i, j)];
-                }
+        for j in 0..q {
+            for i in (0..n).filter(|&i| complete[i]) {
+                log_weight_gradient[(i, j)] = -(1.0 - p[i]) * design[(i, j)];
             }
-            if options.stabilise {
+        }
+        if options.stabilise {
+            for i in 0..n {
                 influence[(i, q)] = s[i] * (r[i] - pi) / total;
                 if complete[i] {
                     log_weight_gradient[(i, q)] = 1.0 / pi;
