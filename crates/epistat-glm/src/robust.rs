@@ -75,6 +75,7 @@ use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_invers
 use epistat_linalg::design::select_columns;
 use epistat_linalg::{Mat, MatRef};
 
+use crate::diagnostics::leverages_of;
 use crate::fit::covariance;
 use crate::{Error, Family, Glm, GlmData, Link, fit::Fit};
 
@@ -169,7 +170,7 @@ pub(crate) fn place(
 
 /// The inverse of `X'WX` over the columns that are not aliased, from the
 /// covariance of a fit and its dispersion.
-fn bread(fit: &Fit, columns: &[usize]) -> Result<Mat<f64>, Error> {
+pub(crate) fn bread(fit: &Fit, columns: &[usize]) -> Result<Mat<f64>, Error> {
     let dispersion = fit
         .dispersion
         .filter(|&d| d > 0.0)
@@ -273,19 +274,8 @@ pub(crate) fn sandwich_of(
             }
         })
         .collect();
-    let leverage: Option<Vec<f64>> = (kind == SandwichType::Hc3).then(|| {
-        (0..n)
-            .map(|i| {
-                let mut quad = 0.0;
-                for a in 0..columns.len() {
-                    for b in 0..columns.len() {
-                        quad += reduced[(i, a)] * inverse[(a, b)] * reduced[(i, b)];
-                    }
-                }
-                fit.working_weights[i] * quad
-            })
-            .collect()
-    });
+    let leverage: Option<Vec<f64>> = (kind == SandwichType::Hc3)
+        .then(|| leverages_of(reduced.as_ref(), &inverse, &fit.working_weights));
     let factor = kind.factor(n, fit.rank, clusters.map(Clusters::count));
     let middle = meat_of(reduced.as_ref(), &scores, leverage.as_deref(), clusters)?;
     let v = sandwich_with_inverse(inverse.as_ref(), middle.as_ref());

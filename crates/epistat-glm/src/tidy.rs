@@ -60,7 +60,7 @@ impl Fit {
     /// predictor of the fit's coefficients on the design and the deviance of
     /// its means on the response, each to the bit, which a fit reproduces on
     /// its own data.
-    fn check_data(&self, data: &GlmData<'_>) -> Result<(), Error> {
+    pub(crate) fn check_data(&self, data: &GlmData<'_>) -> Result<(), Error> {
         let (x, y) = (data.x(), data.y());
         crate::error::length("rows of the data", self.fitted.len(), x.nrows())?;
         crate::error::length("columns of the data", self.coefficients.len(), x.ncols())?;

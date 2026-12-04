@@ -1,0 +1,172 @@
+//! The diagnostics, predictions, tests and contrasts of a fit refuse bad
+//! input with an error, not a panic: new rows with a NaN or an infinity, an
+//! offset of the wrong length, data other than the fit's, and requests the
+//! fit cannot answer.
+
+use epistat_core::{CaseWeights, Classify, Level};
+use epistat_glm::diagnostics::{GoodnessOfFit, Residual};
+use epistat_glm::{Error, Family, Fit, Glm, GlmData, Link};
+use epistat_linalg::Mat;
+use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
+
+const N: usize = 30;
+
+fn design() -> Mat<f64> {
+    Mat::from_fn(N, 3, |i, j| match j {
+        0 => 1.0,
+        1 => (i % 7) as f64 / 3.0,
+        _ => f64::from(u8::from(i % 3 == 0)),
+    })
+}
+
+fn counts() -> Vec<f64> {
+    (0..N)
+        .map(|i| f64::from(u8::try_from((i * 7) % 5).unwrap()))
+        .collect()
+}
+
+fn poisson(data: &GlmData<'_>) -> Fit {
+    Glm::new(Family::Poisson, Link::Log).fit(data).unwrap()
+}
+
+fn code(error: &Error) -> &'static str {
+    error.code()
+}
+
+#[test]
+fn predictions_refuse_bad_rows_and_offsets() {
+    let x = design();
+    let y = counts();
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    let fit = poisson(&data);
+    assert_rejects_bad_input_with_codes("predictions x", BadInput::code, |bad| {
+        // No rows, or one row fewer, is a smaller set of new rows.
+        if matches!(
+            bad,
+            BadInput::Empty | BadInput::Mismatched | BadInput::Unsorted
+        ) {
+            return None;
+        }
+        let column = bad.column(&(0..N).map(|i| x[(i, 1)]).collect::<Vec<_>>());
+        let new = Mat::from_fn(N, 3, |i, j| if j == 1 { column[i] } else { x[(i, j)] });
+        Some(fit.predictions(new.as_ref(), None, Level::P95))
+    });
+    let offset = vec![0.5; N];
+    assert_rejects_bad_input_with_codes(
+        "predictions offset",
+        |bad| match bad {
+            BadInput::Empty => "input.length",
+            other => other.code(),
+        },
+        |bad| {
+            if bad == BadInput::Unsorted {
+                return None;
+            }
+            Some(fit.predictions(x.as_ref(), Some(&bad.column(&offset)), Level::P95))
+        },
+    );
+    let narrow = Mat::from_fn(4, 2, |_, _| 1.0);
+    assert_eq!(
+        code(
+            &fit.predictions(narrow.as_ref(), None, Level::P95)
+                .unwrap_err()
+        ),
+        "input.length"
+    );
+    let small = epistat_core::Covariance::from_values(2, &[1.0, 0.0, 0.0, 1.0]).unwrap();
+    assert_eq!(
+        code(
+            &fit.predictions_with(x.as_ref(), None, &small, Level::P95)
+                .unwrap_err()
+        ),
+        "input.length"
+    );
+}
+
+#[test]
+fn diagnostics_refuse_other_data_and_requests_they_cannot_answer() {
+    let x = design();
+    let y = counts();
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    let fit = poisson(&data);
+    let mut other_y = y.clone();
+    other_y[3] += 1.0;
+    let other = GlmData::builder(x.as_ref(), &other_y).build().unwrap();
+    assert!(matches!(
+        fit.residuals(&other, Residual::Pearson),
+        Err(Error::OtherData)
+    ));
+    assert!(matches!(fit.leverages(&other), Err(Error::OtherData)));
+    assert!(matches!(fit.influence(&other), Err(Error::OtherData)));
+    assert!(matches!(
+        fit.goodness_of_fit(&other, GoodnessOfFit::Pearson),
+        Err(Error::OtherData)
+    ));
+    let short = Mat::from_fn(N - 1, 3, |i, j| x[(i, j)]);
+    let short = GlmData::builder(short.as_ref(), &y[..N - 1])
+        .build()
+        .unwrap();
+    assert_eq!(
+        code(&fit.pearson_chi_square(&short).unwrap_err()),
+        "input.length"
+    );
+
+    // A quasi family has no chi-square reference; the negative binomial no
+    // closed-form Anscombe residual.
+    let quasi = Glm::new(Family::QuasiPoisson, Link::Log)
+        .fit(&data)
+        .unwrap();
+    assert!(matches!(
+        quasi.goodness_of_fit(&data, GoodnessOfFit::Deviance),
+        Err(Error::Unsupported { .. })
+    ));
+    let nb = Glm::new(Family::NegativeBinomial { theta: 2.0 }, Link::Log)
+        .fit(&data)
+        .unwrap();
+    assert!(matches!(
+        nb.residuals(&data, Residual::Anscombe),
+        Err(Error::Unsupported { .. })
+    ));
+
+    // R's influence measures treat weights as prior weights.
+    let count = vec![2.0; N];
+    let frequency = GlmData::builder(x.as_ref(), &y)
+        .case_weights(CaseWeights::frequency(&count).unwrap())
+        .build()
+        .unwrap();
+    let fit = poisson(&frequency);
+    assert!(matches!(
+        fit.influence(&frequency),
+        Err(Error::Unsupported { .. })
+    ));
+    assert!(fit.leverages(&frequency).is_ok());
+}
+
+#[test]
+fn a_row_of_weight_zero_has_no_leverage_and_an_exact_fit_no_influence() {
+    let x = design();
+    let y = counts();
+    let mut w = vec![1.0; N];
+    w[4] = 0.0;
+    let data = GlmData::builder(x.as_ref(), &y)
+        .case_weights(CaseWeights::new(&w).unwrap())
+        .build()
+        .unwrap();
+    let fit = poisson(&data);
+    let influence = fit.influence(&data).unwrap();
+    assert_eq!(influence.leverage[4], None);
+    assert_eq!(influence.cooks_distance[4], None);
+    assert_eq!(fit.residuals(&data, Residual::Deviance).unwrap()[4], 0.0);
+    let sum: f64 = influence.leverage.iter().flatten().sum();
+    assert!((sum - 3.0).abs() < 1e-12, "the leverages add to the rank");
+
+    // A Gaussian model with as many rows as columns fits exactly: no
+    // dispersion, so no leverage can be formed from the covariance.
+    let x = Mat::from_fn(3, 3, |i, j| if i == j { 1.0 } else { 0.0 });
+    let y = [1.0, 2.0, 3.0];
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    let fit = Glm::new(Family::Gaussian, Link::Identity)
+        .fit(&data)
+        .unwrap();
+    assert!(matches!(fit.influence(&data), Err(Error::Undefined(_))));
+}

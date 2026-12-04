@@ -99,6 +99,7 @@ pub mod attributable;
 mod between;
 mod columns;
 mod data;
+pub mod diagnostics;
 pub mod elastic_net;
 mod error;
 mod family;
@@ -109,6 +110,7 @@ pub mod multinom;
 pub mod negbin;
 pub mod ordinal;
 pub mod park;
+pub mod prediction;
 pub mod robust;
 pub mod rows;
 #[cfg(test)]
@@ -122,6 +124,7 @@ pub use data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,
 };
+pub use diagnostics::{GoodnessOfFit, Influence, Residual};
 pub use elastic_net::{ElasticNet, ElasticNetFit, PenaltyFactors, ResponseScaling};
 pub use epistat_linalg::design::from_columns;
 pub use epistat_linalg::{Mat, MatRef};
@@ -134,6 +137,7 @@ pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
+pub use prediction::Predictions;
 #[doc(hidden)]
 #[expect(deprecated, reason = "the 0.2 path stays reachable for one release")]
 pub use robust::robust_covariance;

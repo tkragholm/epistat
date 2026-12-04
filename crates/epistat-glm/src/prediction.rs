@@ -1,0 +1,183 @@
+//! Predictions of a fitted generalised linear model on new rows with their
+//! standard errors and confidence intervals, as R's
+//! `predict(fit, newdata, type = "link", se.fit = TRUE)` gives them.
+//!
+//! # Method
+//!
+//! For a new row `x` with offset `o`, the linear predictor is
+//! `η = x'β + o`, formed as [`Glm::linear_predictor`](crate::Glm::linear_predictor)
+//! forms it, so that on the rows of the fit it is the fit's own. With `V` a
+//! covariance of the coefficients, by default the fit's
+//! `φ (X'WX)^-1`, the standard error of `η` is
+//!
+//! ```text
+//! se(η) = sqrt(x' V x)
+//! ```
+//!
+//! over the columns that are not aliased; an aliased coefficient enters `η`
+//! as 0 and its column is left out of the form, as R's `predict.lm` does for
+//! a fit that is not of full rank. The interval is formed on the scale of
+//! the link and carried to the scale of the response by the inverse link,
+//!
+//! ```text
+//! [g⁻¹(η - q se(η)),  g⁻¹(η + q se(η))]
+//! ```
+//!
+//! which keeps it inside the range of the mean (a probability inside
+//! `(0, 1)`, a rate above 0), where an interval formed on the scale of the
+//! mean need not stay. Every link of the crate is increasing, so the limits
+//! keep their order. `q` is the quantile of Student's t on the residual
+//! degrees of freedom when the dispersion is estimated and the covariance is
+//! the fit's, as the coefficient table refers its statistics, and of the
+//! standard normal otherwise. The standard error of the mean is that of the
+//! delta method, `|μ'(η)| se(η)`, R's `se.fit` for `type = "response"`.
+//!
+//! A covariance that is undefined, as the model-based one of a fit under
+//! sampling weights, gives standard errors and intervals of `None`.
+//!
+//! # References
+//!
+//! 1. McCullagh P, Nelder JA. Generalized Linear Models. 2nd ed. London:
+//!    Chapman and Hall; 1989.
+//! 2. R Core Team. Predict method for GLM fits: `predict.glm`. Help page of
+//!    the stats package of R.
+
+use epistat_core::{Covariance, Interval, Level};
+use epistat_linalg::MatRef;
+use epistat_stats::dist::{normal, t};
+
+use crate::{Error, Fit};
+
+/// The predictions of a fit on new rows, one value per row; see the
+/// [module](self).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Predictions {
+    /// The linear predictor `η = x'β + o`.
+    pub link: Vec<f64>,
+    /// The standard error of `η`, `None` where the covariance is undefined.
+    pub link_se: Vec<Option<f64>>,
+    /// The mean `μ = g⁻¹(η)`.
+    pub mean: Vec<f64>,
+    /// The standard error of `μ` by the delta method, `|μ'(η)| se(η)`.
+    pub mean_se: Vec<Option<f64>>,
+    /// The interval of the mean, the interval of `η` carried through the
+    /// inverse link.
+    pub interval: Vec<Option<Interval>>,
+}
+
+impl Fit {
+    /// The predictions of the fit on the rows of `x`, with the offset
+    /// `offset` (0 when `None`), their standard errors from the fit's
+    /// covariance and intervals at `level`; see the [module](crate::prediction).
+    ///
+    /// ```
+    /// use epistat_core::Level;
+    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    ///
+    /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
+    /// let x = from_columns(&[&age], true)?;
+    /// let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+    /// let new = from_columns(&[&[35.0, 55.0]], true)?;
+    /// let p = fit.predictions(new.as_ref(), None, Level::P95)?;
+    /// let interval = p.interval[1].expect("an interval");
+    /// assert!(interval.lower.unwrap() < p.mean[1] && p.mean[1] < interval.upper.unwrap());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when `x` does not have one column per coefficient,
+    /// `offset` not one value per row of `x`, or either holds a value that
+    /// is not finite.
+    pub fn predictions(
+        &self,
+        x: MatRef<'_, f64>,
+        offset: Option<&[f64]>,
+        level: Level,
+    ) -> Result<Predictions, Error> {
+        let family = self.model().family;
+        let df =
+            (!family.fixed_dispersion() && self.residual_df > 0).then_some(self.residual_df as f64);
+        self.predict_with(x, offset, &self.covariance, level, df)
+    }
+
+    /// [`predictions`](Self::predictions) with the standard errors from
+    /// `covariance`, such as a sandwich of [`Fit::sandwich`], and intervals
+    /// from the standard normal.
+    ///
+    /// # Errors
+    ///
+    /// As [`predictions`](Self::predictions), and [`Error::Input`] when
+    /// `covariance` is not one row and column per coefficient.
+    pub fn predictions_with(
+        &self,
+        x: MatRef<'_, f64>,
+        offset: Option<&[f64]>,
+        covariance: &Covariance,
+        level: Level,
+    ) -> Result<Predictions, Error> {
+        crate::error::length(
+            "covariance dimension",
+            self.coefficients.len(),
+            covariance.dim(),
+        )?;
+        self.predict_with(x, offset, covariance, level, None)
+    }
+
+    /// The predictions with `covariance` and a t quantile on `df` degrees of
+    /// freedom, or the normal one without.
+    fn predict_with(
+        &self,
+        x: MatRef<'_, f64>,
+        offset: Option<&[f64]>,
+        covariance: &Covariance,
+        level: Level,
+        df: Option<f64>,
+    ) -> Result<Predictions, Error> {
+        let model = self.model();
+        let link = model.link;
+        let eta = model.linear_predictor(self, x, offset)?;
+        let q = match df {
+            Some(df) => t::quantile(level.upper_probability(), df),
+            None => normal::quantile(level.upper_probability()),
+        };
+        let p = self.coefficients.len();
+        let mut row = vec![0.0; p];
+        let mut out = Predictions {
+            link: eta,
+            link_se: Vec::with_capacity(x.nrows()),
+            mean: Vec::with_capacity(x.nrows()),
+            mean_se: Vec::with_capacity(x.nrows()),
+            interval: Vec::with_capacity(x.nrows()),
+        };
+        for i in 0..x.nrows() {
+            for (j, value) in row.iter_mut().enumerate() {
+                *value = if self.coefficients[j].is_some() {
+                    x[(i, j)]
+                } else {
+                    0.0
+                };
+            }
+            let eta = out.link[i];
+            let (mean, slope) = link.inverse_and_derivative(eta);
+            let se = covariance
+                .quadratic(&row)
+                .filter(|&v| v >= 0.0)
+                .map(f64::sqrt);
+            out.mean.push(mean);
+            out.link_se.push(se);
+            out.mean_se.push(se.map(|se| slope.abs() * se));
+            out.interval.push(se.map(|se| {
+                Interval::new(
+                    Some(link.inverse(eta - q * se)),
+                    Some(link.inverse(eta + q * se)),
+                    level,
+                )
+            }));
+        }
+        Ok(out)
+    }
+}
