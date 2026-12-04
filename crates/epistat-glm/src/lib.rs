@@ -110,6 +110,7 @@ pub mod multinom;
 pub mod negbin;
 pub mod nested;
 pub mod ordinal;
+pub mod overdispersion;
 pub mod park;
 pub mod prediction;
 pub mod robust;
@@ -139,6 +140,7 @@ pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
 pub use nested::{Comparison, Deletion, Drop1, NestedTest, compare};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
+pub use overdispersion::{Alternative, DispersionTest, Trafo, dispersion_test};
 pub use prediction::Predictions;
 #[doc(hidden)]
 #[expect(deprecated, reason = "the 0.2 path stays reachable for one release")]

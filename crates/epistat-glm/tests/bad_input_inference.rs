@@ -252,3 +252,37 @@ fn nested_tests_refuse_fits_that_are_not_nested_or_not_of_the_same_rows() {
         Err(Error::Unsupported { .. })
     ));
 }
+
+#[test]
+fn the_dispersion_test_takes_poisson_fits_of_their_own_data_only() {
+    use epistat_glm::overdispersion::{Alternative, Trafo, dispersion_test};
+    let x = design();
+    let y = counts();
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    let fit = poisson(&data);
+    assert!(dispersion_test(&fit, &data, Trafo::Quadratic, Alternative::Greater).is_ok());
+    let quasi = Glm::new(Family::QuasiPoisson, Link::Log)
+        .fit(&data)
+        .unwrap();
+    assert!(matches!(
+        dispersion_test(&quasi, &data, Trafo::None, Alternative::Greater),
+        Err(Error::Unsupported { .. })
+    ));
+    let mut other_y = y.clone();
+    other_y[0] += 2.0;
+    let other = GlmData::builder(x.as_ref(), &other_y).build().unwrap();
+    assert!(matches!(
+        dispersion_test(&fit, &other, Trafo::Linear, Alternative::TwoSided),
+        Err(Error::OtherData)
+    ));
+    let count = vec![2.0; N];
+    let frequency = GlmData::builder(x.as_ref(), &y)
+        .case_weights(CaseWeights::frequency(&count).unwrap())
+        .build()
+        .unwrap();
+    let fit = poisson(&frequency);
+    assert!(matches!(
+        dispersion_test(&fit, &frequency, Trafo::Linear, Alternative::Less),
+        Err(Error::Unsupported { .. })
+    ));
+}

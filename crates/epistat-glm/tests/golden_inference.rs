@@ -12,6 +12,7 @@
 use epistat_core::{CaseWeights, Level};
 use epistat_glm::diagnostics::{GoodnessOfFit, Residual};
 use epistat_glm::nested::{NestedTest, compare};
+use epistat_glm::overdispersion::{Alternative, Trafo, dispersion_test};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
@@ -113,6 +114,15 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
             values.extend(options(&[interval.lower, interval.upper]));
         }
         out.push((format!("{label}/predictions"), values));
+        if family == Family::Poisson {
+            for trafo in [Trafo::None, Trafo::Linear, Trafo::Quadratic] {
+                let d = dispersion_test(&fit, &data, trafo, Alternative::TwoSided).unwrap();
+                out.push((
+                    format!("{label}/dispersion/{trafo:?}"),
+                    options(&[Some(d.estimate), d.test.statistic, d.test.p_value]),
+                ));
+            }
+        }
 
         let terms = ["(Intercept)", "a", "a", "b"];
         let labelled = GlmData::builder(x.as_ref(), &y)
