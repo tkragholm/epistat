@@ -88,7 +88,7 @@
 use epistat_core::InputError;
 use epistat_core::{Bootstrap, check};
 use epistat_rng::{Stream, rademacher_sum, rademacher_sums, replicate_seed, resample_counts};
-use epistat_stats::sum::{exact_by_group, lanes};
+use epistat_stats::sum::{exact, exact_by_group, lanes};
 use rayon::prelude::*;
 
 use crate::{Error, check_length, empty};
@@ -268,6 +268,86 @@ pub fn cluster_mean_difference(
     })
 }
 
+/// The difference of two weighted group means, the weights fixed, with the
+/// pairs cluster bootstrap of [`cluster_totals`]: [`cluster_mean_difference`]
+/// with a weight for each row.
+///
+/// Each group's mean is `sum w_i y_i / sum w_i` over its rows. Within each
+/// cluster the two sums of each group are correctly rounded sums
+/// ([`epistat_stats::sum::exact_by_group`]), and the point adds the clusters'
+/// sums with [`epistat_stats::sum::exact`], so neither depends on the order of
+/// the rows. A replicate totals the clusters' sums over its draw, each cluster
+/// as often as it is drawn, and its difference is undefined where a group's
+/// total weight is not positive, as the point's is. The weights are not
+/// redrawn: they are those of the full sample. `n` counts the rows of each
+/// group, whatever their weight. Rows with `None` belong to neither group but
+/// their clusters are drawn, numbered in the order of the labels.
+///
+/// # Errors
+///
+/// [`InputError::Length`] when the columns differ in length, and
+/// [`InputError::NotFinite`] for a value or weight of a row in a group that
+/// is not finite.
+pub fn cluster_weighted_mean_difference(
+    cluster: &[u32],
+    value: &[f64],
+    weight: &[f64],
+    group: &[Option<bool>],
+    bootstrap: Bootstrap,
+) -> Result<MeanDifference, Error> {
+    check_length("value", cluster.len(), value.len())?;
+    check_length("weight", cluster.len(), weight.len())?;
+    check_length("group", cluster.len(), group.len())?;
+    let mut labels = cluster.to_vec();
+    labels.sort_unstable();
+    labels.dedup();
+    let mut n = [0_usize; 2];
+    let mut local = Vec::with_capacity(cluster.len());
+    for (((label, &v), &w), &g) in cluster.iter().zip(value).zip(weight).zip(group) {
+        if let Some(first) = g {
+            check::finite("value", &[v])?;
+            check::finite("weight", &[w])?;
+            n[usize::from(!first)] += 1;
+        }
+        let at = labels.binary_search(label).unwrap_or_default();
+        local.push(u32::try_from(at).unwrap_or(u32::MAX));
+    }
+    // Weighted value sum and weight of the first group, then of the second,
+    // per cluster, each correctly rounded.
+    let cells = exact_by_group(&local, labels.len(), 4, |row, out| {
+        out.fill(0.0);
+        if let Some(first) = group[row] {
+            let at = if first { 0 } else { 2 };
+            out[at] = weight[row] * value[row];
+            out[at + 1] = weight[row];
+        }
+    })
+    .map_err(Error::Sum)?;
+    let total = |at: usize| exact(cells[at].iter().copied());
+    let mean = |at: usize| {
+        let denominator = total(at + 1);
+        (denominator > 0.0).then(|| total(at) / denominator)
+    };
+    let means = [mean(0), mean(2)];
+    let draws = if labels.is_empty() {
+        Vec::new()
+    } else {
+        let views: Vec<&[f64]> = cells.iter().map(Vec::as_slice).collect();
+        cluster_totals(&views, bootstrap)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|t| (t[1] > 0.0 && t[3] > 0.0).then(|| t[0] / t[1] - t[2] / t[3]))
+            .collect()
+    };
+    let point = means[0].zip(means[1]).map(|(a, b)| a - b);
+    Ok(MeanDifference {
+        n,
+        means,
+        difference: Replicated::new(point, draws),
+    })
+}
+
 /// How often each of `n` units is drawn, with replacement, in replicate
 /// `replicate` of `bootstrap`: `n` counts summing to `n`, from
 /// `resample_counts(n, replicate_seed(seed, replicate))`.
@@ -413,6 +493,52 @@ mod tests {
         assert!(got.difference.draws().iter().all(Option::is_none));
         assert!(
             cluster_mean_difference(&[0], &[f64::NAN], &[Some(true)], Bootstrap::new(5, Seed(1)))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_weighted_difference_reads_weighted_totals_per_replicate() {
+        let cluster = [3, 3, 8, 8, 1, 1, 5];
+        let value = [1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 9.0];
+        let weight = [1.0, 0.5, 2.0, 0.25, 1.0, 0.0, 7.0];
+        let group = [
+            Some(true),
+            Some(false),
+            Some(true),
+            Some(false),
+            Some(true),
+            Some(false),
+            None,
+        ];
+        let bootstrap = Bootstrap::new(40, Seed(3));
+        let got =
+            cluster_weighted_mean_difference(&cluster, &value, &weight, &group, bootstrap).unwrap();
+        assert_eq!(got.n, [3, 3]);
+        assert_eq!(got.means, [Some(3.0 / 4.0), Some(0.25 / 0.75)]);
+        assert_eq!(got.difference.point(), Some(3.0 / 4.0 - 0.25 / 0.75));
+        // Clusters 1, 3, 5 and 8 in label order.
+        let cells: [&[f64]; 4] = [
+            &[0.0, 1.0, 0.0, 2.0],
+            &[1.0, 1.0, 0.0, 2.0],
+            &[0.0, 0.0, 0.0, 0.25],
+            &[0.0, 0.5, 0.0, 0.25],
+        ];
+        let totals = cluster_totals(&cells, bootstrap).unwrap();
+        let expected: Vec<Option<f64>> = totals
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|t| (t[1] > 0.0 && t[3] > 0.0).then(|| t[0] / t[1] - t[2] / t[3]))
+            .collect();
+        assert_eq!(got.difference.draws(), expected.as_slice());
+        let unweighted =
+            cluster_weighted_mean_difference(&cluster, &value, &[1.0; 7], &group, bootstrap)
+                .unwrap();
+        let reference = cluster_mean_difference(&cluster, &value, &group, bootstrap).unwrap();
+        assert_eq!(unweighted, reference);
+        assert!(
+            cluster_weighted_mean_difference(&[0], &[1.0], &[f64::NAN], &[Some(true)], bootstrap)
                 .is_err()
         );
     }

@@ -38,6 +38,13 @@
 //! The point estimate of each statistic is the same computation with every
 //! cluster weight equal to 1.
 //!
+//! [`mean_contrasts`] gives the same draws with a point that does not depend
+//! on the order of the rows: each arm's mean is `F(sum w_i y_i) / F(sum w_i)`
+//! with `F` a fixed-point sum, every term rounded to a number of decimals and
+//! the terms added exactly, and each arm's counts of rows. A weighted share is
+//! the mean of an indicator, so shares of the levels of a category are the
+//! means of one indicator column per level.
+//!
 //! # Rows that are not used
 //!
 //! A row whose value is NaN, which is how a caller passes a missing value, is
@@ -74,6 +81,7 @@
 
 use epistat_core::{InputError, check};
 use epistat_rng::dirichlet_weights;
+use epistat_stats::sum::decimal::FixedPoint;
 use rayon::prelude::*;
 
 use super::{ClusterSums, Replicated, mean_difference};
@@ -432,6 +440,151 @@ pub fn quantile_differences(
         .collect())
 }
 
+/// One arm of one window of [`mean_contrasts`]: its rows and its weighted
+/// mean at the point.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ArmMean {
+    /// Rows of the arm in the window whose value is not NaN.
+    pub observed: usize,
+    /// Observed rows with a positive weight, the rows the mean reads.
+    pub usable: usize,
+    /// Observed rows whose value is not zero, whatever their weight: for an
+    /// indicator, the rows with the event.
+    pub nonzero: usize,
+    /// The fixed-point sum of `y_i w_i` over the usable rows.
+    pub total: f64,
+    /// The fixed-point sum of `w_i` over the usable rows.
+    pub weight: f64,
+    /// `total / weight`, `None` unless `weight` is positive.
+    pub mean: Option<f64>,
+}
+
+/// One statistic of [`mean_contrasts`]: the two arms at the point and the
+/// difference of their means with its draws.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeanContrast {
+    /// The exposed arm, then the comparator arm.
+    pub arms: [ArmMean; 2],
+    /// The exposed mean minus the comparator mean. The point is that of the
+    /// fixed-point means of `arms`; the draws are those of
+    /// [`mean_differences`] with the same arguments.
+    pub difference: Replicated,
+}
+
+/// The weighted mean of each arm in each window at the point, summed in
+/// fixed point, with the difference of the means and its draws under the
+/// fractional random weight cluster bootstrap.
+///
+/// Value column `k` over window `s` is statistic `k * windows.len() + s`, as
+/// in [`mean_differences`]. A mean at the point is
+///
+/// ```text
+/// F(sum_{i in s, A} y_i w_i) / F(sum_{i in s, A} w_i)
+/// ```
+///
+/// over the arm's usable rows, those with a value that is not NaN and a
+/// positive weight, where `F` is the fixed-point sum `sums`: each term rounded
+/// to its decimals and the terms added exactly. The mean does not depend on
+/// the order of the rows, and with 15 decimals it has the bits of
+/// [`epistat_stats::weighted::try_mean`] over the same rows, without that
+/// function's refusal of sums lost to the rounding. Each arm also counts its
+/// observed rows, its usable rows and the observed rows whose value is not
+/// zero, which for an indicator are the rows with the event.
+///
+/// The draws are those of [`mean_differences`]: each replicate reads the
+/// per-cluster sums under one draw of cluster weights shared by every
+/// statistic. With no seeds there are no draws, and the clusters need not be
+/// meaningful.
+///
+/// # Errors
+///
+/// As [`mean_differences`], and [`Error::Sum`] when a fixed-point term or
+/// total is out of range, as from an infinite value or weight.
+pub fn mean_contrasts(
+    rows: &ArmRows<'_>,
+    values: &[&[f64]],
+    windows: &[&[u32]],
+    sums: FixedPoint,
+    seeds: &[u64],
+) -> Result<Vec<MeanContrast>, Error> {
+    for value in values {
+        check_length("value column", rows.len(), value.len())?;
+    }
+    rows.check_windows(windows)?;
+    let n_windows = windows.len();
+    let points: Vec<[ArmMean; 2]> = (0..values.len() * n_windows)
+        .into_par_iter()
+        .map(|statistic| {
+            arm_means(
+                rows,
+                values[statistic / n_windows],
+                windows[statistic % n_windows],
+                sums,
+            )
+        })
+        .collect::<Result<_, Error>>()?;
+    let draws = if seeds.is_empty() {
+        Vec::new()
+    } else {
+        mean_differences(rows, values, windows, seeds)?
+    };
+    Ok(points
+        .into_iter()
+        .enumerate()
+        .map(|(statistic, arms)| {
+            let point = arms[0].mean.zip(arms[1].mean).map(|(e, c)| e - c);
+            let replicates = draws
+                .get(statistic)
+                .map_or_else(Vec::new, |estimate| estimate.draws().to_vec());
+            MeanContrast {
+                arms,
+                difference: Replicated::new(point, replicates),
+            }
+        })
+        .collect())
+}
+
+/// The two arms of one window of one value column at the point.
+fn arm_means(
+    rows: &ArmRows<'_>,
+    value: &[f64],
+    window: &[u32],
+    sums: FixedPoint,
+) -> Result<[ArmMean; 2], Error> {
+    let mut arms = [ArmMean::default(); 2];
+    // [arm][numerator, denominator], the exposed arm first.
+    let mut totals = [[0_i128; 2]; 2];
+    for &row in window {
+        let i = row as usize;
+        let y = value[i];
+        if y.is_nan() {
+            continue;
+        }
+        let at = usize::from(!rows.exposed[i]);
+        let arm = &mut arms[at];
+        arm.observed += 1;
+        if y != 0.0 {
+            arm.nonzero += 1;
+        }
+        // Written as a positive test, so that a NaN weight is left out.
+        let w = rows.weight[i];
+        if w.is_nan() || w <= 0.0 {
+            continue;
+        }
+        arm.usable += 1;
+        sums.add(&mut totals[at][0], y * w).map_err(Error::Sum)?;
+        sums.add(&mut totals[at][1], w).map_err(Error::Sum)?;
+    }
+    for (arm, [numerator, denominator]) in arms.iter_mut().zip(totals) {
+        arm.total = sums.value(numerator).map_err(Error::Sum)?;
+        arm.weight = sums.value(denominator).map_err(Error::Sum)?;
+        arm.mean = (arm.weight > 0.0).then(|| arm.total / arm.weight);
+    }
+    Ok(arms)
+}
+
 #[cfg(test)]
 #[expect(
     clippy::cast_possible_truncation,
@@ -720,5 +873,107 @@ mod tests {
                 .map(|d| d.unwrap_or(f64::NAN))
                 .collect::<Vec<_>>()
         });
+    }
+
+    /// The point of each arm is `try_mean` over its usable rows, bit for bit,
+    /// the counts are those of the rows, and the draws are those of
+    /// `mean_differences`.
+    #[test]
+    fn contrasts_carry_fixed_point_means_counts_and_the_same_draws() {
+        use epistat_core::CaseWeights;
+        use epistat_stats::weighted::try_mean;
+
+        let n = 3_000_usize;
+        let cluster: Vec<u32> = (0..n).map(|i| (i % 701) as u32).collect();
+        let exposed: Vec<bool> = (0..n).map(|i| i % 3 == 0).collect();
+        let weight: Vec<f64> = (0..n)
+            .map(|i| {
+                if i % 97 == 0 {
+                    0.0
+                } else {
+                    0.25 + (i as f64 * 0.37).cos().abs()
+                }
+            })
+            .collect();
+        let value: Vec<f64> = (0..n)
+            .map(|i| {
+                if i % 11 == 0 {
+                    f64::NAN
+                } else {
+                    (i as f64 * 1.3).sin()
+                }
+            })
+            .collect();
+        let indicator: Vec<f64> = value
+            .iter()
+            .map(|v| {
+                if v.is_nan() {
+                    f64::NAN
+                } else {
+                    f64::from(u8::from(*v > 0.2))
+                }
+            })
+            .collect();
+        let all: Vec<u32> = (0..n as u32).collect();
+        let part: Vec<u32> = (0..n as u32).filter(|i| i % 5 != 1).collect();
+        let windows: [&[u32]; 2] = [&all, &part];
+        let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
+        let seeds = seeds(30, 4);
+        let sums = FixedPoint::new(15).unwrap();
+        let columns: [&[f64]; 2] = [&value, &indicator];
+        let contrasts = mean_contrasts(&rows, &columns, &windows, sums, &seeds).unwrap();
+        let reference = mean_differences(&rows, &columns, &windows, &seeds).unwrap();
+        assert_eq!(contrasts.len(), 4);
+        for (statistic, contrast) in contrasts.iter().enumerate() {
+            let (column, window) = (columns[statistic / 2], windows[statistic % 2]);
+            for (at, arm) in contrast.arms.iter().enumerate() {
+                let picked: Vec<usize> = window
+                    .iter()
+                    .map(|&r| r as usize)
+                    .filter(|&i| exposed[i] == (at == 0) && !column[i].is_nan())
+                    .collect();
+                let usable: Vec<usize> = picked
+                    .iter()
+                    .copied()
+                    .filter(|&i| weight[i] > 0.0)
+                    .collect();
+                let x: Vec<f64> = usable.iter().map(|&i| column[i]).collect();
+                let w: Vec<f64> = usable.iter().map(|&i| weight[i]).collect();
+                let expected = try_mean(&x, Some(CaseWeights::new(&w).unwrap())).unwrap();
+                assert_eq!(arm.mean.map(f64::to_bits), Some(expected.to_bits()));
+                assert_eq!(arm.observed, picked.len());
+                assert_eq!(arm.usable, usable.len());
+                assert_eq!(
+                    arm.nonzero,
+                    picked.iter().filter(|&&i| column[i] != 0.0).count()
+                );
+            }
+            let [e, c] = contrast.arms;
+            assert_eq!(
+                contrast.difference.point(),
+                Some(e.mean.unwrap() - c.mean.unwrap())
+            );
+            assert_eq!(bits(&contrast.difference), bits(&reference[statistic]));
+        }
+        let pointwise = mean_contrasts(&rows, &columns, &windows, sums, &[]).unwrap();
+        assert_eq!(pointwise[0].difference.draws(), &[]);
+        assert_eq!(pointwise[0].arms, contrasts[0].arms);
+    }
+
+    #[test]
+    fn an_arm_without_usable_rows_has_no_mean() {
+        let weight = [1.0, 0.0, 2.0];
+        let cluster = [0, 1, 2];
+        let exposed = [true, false, true];
+        let value = [1.0, 1.0, f64::NAN];
+        let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
+        let window: [&[u32]; 1] = [&[0, 1, 2]];
+        let sums = FixedPoint::new(15).unwrap();
+        let out = mean_contrasts(&rows, &[&value], &window, sums, &[1, 2]).unwrap();
+        let [e, c] = out[0].arms;
+        assert_eq!((e.observed, e.usable, e.mean), (1, 1, Some(1.0)));
+        assert_eq!((c.observed, c.usable, c.nonzero, c.mean), (1, 0, 1, None));
+        assert_eq!(out[0].difference.point(), None);
+        assert_eq!(out[0].difference.draws(), &[None, None]);
     }
 }

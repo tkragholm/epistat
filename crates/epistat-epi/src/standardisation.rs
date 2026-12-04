@@ -60,6 +60,23 @@
 //!   strata, so that every group has the distribution over the mix of all
 //!   the exposed, `P(s) / P_B(s)`.
 //!
+//! # Shares of the reference's levels within a stratum
+//!
+//! [`level_shares`] splits each stratum of the reference by a level, such as
+//! a diagnosis group or an age at onset. With `n_R(s, l)` the weighted count
+//! of the reference at level `l` in stratum `s` and `n_R(s)` that over every
+//! level, the share is
+//!
+//! ```text
+//! p(l | s) = n_R(s, l) / n_R(s),    0 where n_R(s) is not positive.
+//! ```
+//!
+//! A comparator weighted to the exposed of its stratum and multiplied by
+//! `p(l | s)` is weighted to the exposed at level `l`. Over the levels the
+//! factors add to one, so the comparators of the levels add to those of the
+//! whole: the excess of a level is its part of the total excess, and a
+//! comparator repeated once per level carries its weight once.
+//!
 //! # Summation
 //!
 //! Each count is the correctly rounded sum of its weights
@@ -296,6 +313,80 @@ pub fn mix_weights(
             }
         })
         .collect())
+}
+
+/// The shares of [`level_shares`]: the levels present in the reference and,
+/// per stratum and level, the share of the stratum's reference weight at that
+/// level.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelShares {
+    /// The level codes of the reference, sorted.
+    pub levels: Vec<u32>,
+    /// `p(l | s)` at `s * levels.len() + l`, `l` the position of the level in
+    /// `levels`.
+    pub shares: Vec<f64>,
+}
+
+impl LevelShares {
+    /// The share of `level` in stratum `stratum`: 0 for a level the
+    /// reference does not hold, and for a stratum past the last.
+    #[must_use]
+    pub fn share(&self, stratum: u32, level: u32) -> f64 {
+        self.levels
+            .binary_search(&level)
+            .ok()
+            .and_then(|l| self.shares.get(stratum as usize * self.levels.len() + l))
+            .copied()
+            .unwrap_or(0.0)
+    }
+}
+
+/// The share of each stratum's reference weight at each level of the
+/// reference (module documentation, "Shares of the reference's levels within
+/// a stratum").
+///
+/// A person with `Some(level)` is in the reference; `None` leaves the person
+/// out of every count. Level codes need not be contiguous.
+///
+/// # Errors
+///
+/// [`InputError::Empty`] when there are no persons, [`InputError::Length`]
+/// when `level` or the weights differ in length from `stratum`, and
+/// [`InputError::Domain`] at the first stratum code of `n_strata` or more.
+pub fn level_shares(
+    stratum: &[u32],
+    level: &[Option<u32>],
+    weights: Option<CaseWeights<'_>>,
+    n_strata: usize,
+) -> Result<LevelShares, Error> {
+    let in_reference: Vec<bool> = level.iter().map(Option::is_some).collect();
+    let weights = checked(stratum, ("level", &in_reference), weights, n_strata)?;
+    let mut levels: Vec<u32> = level.iter().flatten().copied().collect();
+    levels.sort_unstable();
+    levels.dedup();
+    let width = levels.len();
+    let mut at_level = vec![Exact::new(); n_strata * width];
+    let mut in_stratum = vec![Exact::new(); n_strata];
+    for ((&s, l), &g) in stratum.iter().zip(level).zip(&*weights) {
+        let Some(l) = l else { continue };
+        let l = levels.partition_point(|&c| c < *l);
+        at_level[s as usize * width + l].add(g);
+        in_stratum[s as usize].add(g);
+    }
+    let shares = at_level
+        .iter()
+        .enumerate()
+        .map(|(cell, count)| {
+            let total = in_stratum[cell / width].value();
+            if total > 0.0 {
+                count.value() / total
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    Ok(LevelShares { levels, shares })
 }
 
 #[cfg(test)]
@@ -629,5 +720,32 @@ mod tests {
             mix_weights(&STRATUM, &EXPOSED, &group, None, 2, Mix::Counts),
             Err(Error::Input(InputError::Domain { row: Some(10), .. }))
         ));
+    }
+
+    #[test]
+    fn level_shares_split_each_stratum_and_add_to_one() {
+        // Stratum 0: exposed at levels 4, 4, 7 and a comparator; stratum 1: one
+        // exposed at level 7; stratum 2: comparators only.
+        let stratum = [0, 0, 0, 0, 1, 2];
+        let level = [Some(4), Some(4), Some(7), None, Some(7), None];
+        let shares = level_shares(&stratum, &level, None, 3).unwrap();
+        assert_eq!(shares.levels, [4, 7]);
+        assert_eq!(shares.share(0, 4), 2.0 / 3.0);
+        assert_eq!(shares.share(0, 7), 1.0 / 3.0);
+        assert_eq!(shares.share(1, 4), 0.0);
+        assert_eq!(shares.share(1, 7), 1.0);
+        assert_eq!(shares.share(2, 7), 0.0);
+        assert_eq!(shares.share(0, 5), 0.0);
+        let weights = [1.0, 3.0, 4.0, 9.0, 1.0, 1.0];
+        let weighted = level_shares(
+            &stratum,
+            &level,
+            Some(CaseWeights::new(&weights).unwrap()),
+            3,
+        )
+        .unwrap();
+        assert_eq!(weighted.share(0, 4), 0.5);
+        assert!(level_shares(&[0, 3], &[Some(1), None], None, 3).is_err());
+        assert!(level_shares(&[0], &[Some(1), None], None, 3).is_err());
     }
 }
