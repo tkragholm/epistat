@@ -116,8 +116,6 @@
 //!    analysis with interaction and effect modification terms. R package,
 //!    version 1.0.2.
 
-use core::ops::{Add, Mul, Sub};
-
 use epistat_core::{
     Bootstrap, CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Scale,
     Tidy, VarianceKind,
@@ -126,15 +124,16 @@ use epistat_glm::{Family, Fit, Glm, Link};
 use epistat_inference::bootstrap::unit_counts_of;
 use epistat_inference::interval::{Percentile, percentile};
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
-use epistat_linalg::{Mat, MatRef, congruence};
-use epistat_stats::logistic::expit;
+use epistat_linalg::{Mat, congruence};
 use rayon::prelude::*;
 
+use crate::dual::Dual;
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
     case_weights, check_finite, check_len, clusters, coefficient_table, compensated, finite_design,
     fit_glm, glm_data, is_binary, row_keys, rule, se,
 };
+use crate::stack::fit_influence;
 
 /// The model of the mediator or of the outcome.
 #[non_exhaustive]
@@ -303,110 +302,6 @@ impl Tidy for Mediation {
 
     fn glance(&self) -> Glance {
         Glance::new(self.n.0, self.n.1, true)
-    }
-}
-
-/// A value and its gradient with respect to the parameters, for the exact
-/// derivatives of the effect formulas.
-#[derive(Debug, Clone)]
-struct Dual {
-    value: f64,
-    gradient: Vec<f64>,
-}
-
-impl Dual {
-    fn constant(value: f64, k: usize) -> Self {
-        Self {
-            value,
-            gradient: vec![0.0; k],
-        }
-    }
-
-    fn variable(value: f64, j: usize, k: usize) -> Self {
-        let mut gradient = vec![0.0; k];
-        gradient[j] = 1.0;
-        Self { value, gradient }
-    }
-
-    fn map(&self, value: f64, derivative: f64) -> Self {
-        Self {
-            value,
-            gradient: self.gradient.iter().map(|g| derivative * g).collect(),
-        }
-    }
-
-    fn exp(&self) -> Self {
-        let e = self.value.exp();
-        self.map(e, e)
-    }
-
-    fn expit(&self) -> Self {
-        let p = expit(self.value);
-        self.map(p, p * (1.0 - p))
-    }
-
-    /// `log(1 + exp(x))`, whose derivative is `expit(x)`.
-    fn softplus(&self) -> Self {
-        let x = self.value;
-        let value = if x > 0.0 {
-            x + (-x).exp().ln_1p()
-        } else {
-            x.exp().ln_1p()
-        };
-        self.map(value, expit(x))
-    }
-}
-
-impl Add for Dual {
-    type Output = Self;
-    fn add(self, other: Self) -> Self {
-        Self {
-            value: self.value + other.value,
-            gradient: self
-                .gradient
-                .iter()
-                .zip(&other.gradient)
-                .map(|(a, b)| a + b)
-                .collect(),
-        }
-    }
-}
-
-impl Sub for Dual {
-    type Output = Self;
-    fn sub(self, other: Self) -> Self {
-        Self {
-            value: self.value - other.value,
-            gradient: self
-                .gradient
-                .iter()
-                .zip(&other.gradient)
-                .map(|(a, b)| a - b)
-                .collect(),
-        }
-    }
-}
-
-impl Mul for Dual {
-    type Output = Self;
-    #[expect(clippy::suspicious_arithmetic_impl, reason = "the product rule")]
-    fn mul(self, other: Self) -> Self {
-        Self {
-            value: self.value * other.value,
-            gradient: self
-                .gradient
-                .iter()
-                .zip(&other.gradient)
-                .map(|(a, b)| a * other.value + self.value * b)
-                .collect(),
-        }
-    }
-}
-
-impl Mul<f64> for Dual {
-    type Output = Self;
-    fn mul(self, c: f64) -> Self {
-        self.map(self.value * c, c)
     }
 }
 
@@ -630,29 +525,6 @@ fn effects(
 /// and direct and indirect effects of the same sign.
 fn proportion_defined(pnde: f64, tnie: f64, te: f64) -> bool {
     te != 0.0 && pnde * tnie >= 0.0
-}
-
-/// The influence functions of a fit's coefficients on the dfbeta scale,
-/// `(X' W X)^-1 W_i e_i x_i`, column by column, with the working weights `W_i`
-/// of the last iteration and the working residuals `e_i`, the score of
-/// `Fit::sandwich` and of `sandwich::estfun.glm`.
-fn fit_influence(fit: &Fit, x: MatRef<'_, f64>, y: &[f64]) -> Vec<Vec<f64>> {
-    let (n, p) = (x.nrows(), x.ncols());
-    let dispersion = fit.dispersion.unwrap_or(1.0);
-    let bread = |a: usize, b: usize| fit.covariance.get(a, b).unwrap_or(f64::NAN) / dispersion;
-    let link = fit.model().link;
-    (0..p)
-        .map(|a| {
-            (0..n)
-                .map(|i| {
-                    let score = fit.working_weights[i] * (y[i] - fit.fitted[i])
-                        / link.derivative(fit.linear_predictor[i]);
-                    let dot: f64 = (0..p).map(|b| bread(a, b) * x[(i, b)]).sum();
-                    dot * score
-                })
-                .collect()
-        })
-        .collect()
 }
 
 /// The covariance of the parameters: block diagonal from the model-based

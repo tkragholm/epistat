@@ -42,8 +42,19 @@ Causal effect estimators for cohort data.
   just or over identified, with a fixed or continuously updated weighting
   matrix. Both give an outcome mean in each group, their difference, or a
   weighted regression, with the variance of the stacked estimating equations of
-  the weights and the outcome model, valid with clusters. Continuous and
-  multi-valued treatments and non-parametric CBPS are not implemented.
+  the weights and the outcome model, valid with clusters. Non-parametric CBPS
+  is not implemented.
+
+- Weights from the generalised propensity score, as `WeightIt` with `method =
+  "glm"`: for a treatment with several levels from a multinomial logistic
+  model, for the ATE or the ATT of a focal level, stabilised or not; for a
+  continuous treatment from a normal linear model, stabilised by the marginal
+  normal density. Outcome models, linear or generalised linear, have the
+  variance of the stacked estimating equations of the weights and the outcome,
+  valid with clusters, and the balance of each covariate is given before and
+  after weighting. Checked against `WeightIt`'s weights and its M-estimation
+  covariance. Other densities for a continuous treatment and truncation of
+  the weights are not implemented.
 
 - The parametric g-formula for time-varying treatments and confounders on
   person-period data, as `gfoRmula::gformula`: logistic and linear models for
@@ -86,6 +97,15 @@ Causal effect estimators for cohort data.
   `sandwich`, and the residual inclusion against the stacked sandwich written
   out in R and a bootstrap.
 
+- Inverse probability weighting for missing covariates: a logistic model of
+  being complete on variables observed on everyone, the outcome among them
+  included, and the complete cases weighted by the inverse of the fitted
+  probability, stabilised or not, in a linear or generalised linear outcome
+  model whose variance stacks the estimating equations of both models, valid
+  with clusters. Checked against the analysis and its stacked sandwich
+  written out in R. A Cox outcome model with these weights, and the augmented
+  estimator, are not implemented.
+
 - Mediation by regression, as `regmedint`: the controlled direct effect and
   the pure and total natural direct and indirect effects, the total effect and
   the proportion mediated, for a linear or logistic mediator and outcome with
@@ -99,6 +119,17 @@ Causal effect estimators for cohort data.
   Kitagawa decomposition, which assumes nothing causal, is in
   `epistat-stats::decomposition`. Interventional effects and the Monte Carlo
   form for other models are not implemented.
+
+- Structural nested mean models by g-estimation: the effect of a binary
+  treatment at one or more stages, modified by the history before it, with
+  logistic treatment models and linear treatment-free models, solved stage by
+  stage from the last. The estimates are those of `DTRreg` with `method =
+  "gest"` and `dtr = FALSE`. The variance stacks the estimating equations of
+  every stage and treatment model, or takes them as given as `DTRreg` does,
+  with sample weights and clusters. Checked against `DTRreg` and the stacked
+  sandwich written out in R. Optimal regimes (`dtr = TRUE`), continuous
+  treatments, censoring and structural nested failure time models are not
+  implemented.
 
 The risk by a time with right censoring is in `epistat-survival::aipw`, since it
 needs the Cox and censoring machinery of that crate.
