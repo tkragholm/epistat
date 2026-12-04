@@ -32,7 +32,7 @@ use epistat_inference::Clusters;
 use epistat_stats::dist::{binomial, poisson};
 use epistat_stats::likelihood;
 
-use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
+use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
 use crate::fit::Fit;
 use crate::robust::{SandwichType, sandwich_of};
 use crate::{
@@ -222,13 +222,20 @@ impl Fit {
             used.len() as f64
         };
         let rank = self.rank;
+        // The terms of the rows used, formed in parallel and added in row
+        // order.
+        let sum_over_used = |term: &(dyn Fn(usize) -> f64 + Sync)| -> f64 {
+            let mut terms = vec![0.0; used.len()];
+            rows::each(&mut terms, |k, t| *t = term(used[k]));
+            terms.iter().sum()
+        };
         let (log_likelihood, k) = match self.model().family {
             _ if kind == WeightKind::Sampling => (None, rank),
             Family::Gaussian => {
                 let log_w: f64 = if frequency {
                     0.0
                 } else {
-                    used.iter().map(|&i| w(i).ln()).sum()
+                    sum_over_used(&|i| w(i).ln())
                 };
                 let ll = -nobs / 2.0
                     * ((2.0 * std::f64::consts::PI * self.deviance / nobs).ln() + 1.0)
@@ -236,24 +243,18 @@ impl Fit {
                 (Some(ll), rank + 1)
             }
             Family::Poisson => {
-                let ll: f64 = used
-                    .iter()
-                    .map(|&i| w(i) * poisson::ln_pmf(y[i], self.fitted[i]))
-                    .sum();
+                let ll = sum_over_used(&|i| w(i) * poisson::ln_pmf(y[i], self.fitted[i]));
                 (Some(ll), rank)
             }
             Family::Binomial => {
-                let ll: f64 = used
-                    .iter()
-                    .map(|&i| {
-                        let m = w(i);
-                        if frequency {
-                            m * binomial::ln_pmf(y[i], 1.0, self.fitted[i])
-                        } else {
-                            binomial::ln_pmf((m * y[i]).round(), m.round(), self.fitted[i])
-                        }
-                    })
-                    .sum();
+                let ll = sum_over_used(&|i| {
+                    let m = w(i);
+                    if frequency {
+                        m * binomial::ln_pmf(y[i], 1.0, self.fitted[i])
+                    } else {
+                        binomial::ln_pmf((m * y[i]).round(), m.round(), self.fitted[i])
+                    }
+                });
                 (Some(ll), rank)
             }
             _ => (None, rank),

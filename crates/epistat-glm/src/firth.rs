@@ -58,11 +58,14 @@
 //! `2 (l*(β̂) - l*(β̃))`, with `β̃` the fit under `β_S = 0`, to the
 //! chi-square on `|S|` degrees of freedom. The profile penalised likelihood
 //! interval of `β_j` is the set of `b` at which that statistic for
-//! `β_j = b` is at most the chi-square quantile; its limits are found by the
-//! search the [`profile`](crate::profile) intervals of a GLM use, each
-//! constrained fit starting from the last one inside the interval. Under
-//! separation the penalised likelihood falls without bound as a coefficient
-//! goes to infinity, so every limit is finite.
+//! `β_j = b` is at most the chi-square quantile. Its limits are found as
+//! `logistf` finds them, by the method of Venzon and Moolgavkar \[5\] that
+//! the [`profile`](crate::profile) intervals of a GLM use, with the
+//! augmented information `A` in place of the negative Hessian of `l*`.
+//! Where that does not converge, the limit is found by the search of those
+//! intervals, each constrained fit starting from the last one inside the
+//! interval. Under separation the penalised likelihood falls without bound
+//! as a coefficient goes to infinity, so every limit is finite.
 //!
 //! # FLIC and FLAC
 //!
@@ -75,8 +78,9 @@
 //! `h_i / 2`, with an indicator of the copies as a further covariate, whose
 //! coefficient is not reported.
 //!
-//! The fit runs on one thread, in row order, and its results do not depend
-//! on the number of threads.
+//! The sums of the fit run on one thread, in row order; the hat values are
+//! formed over rows in parallel and the profile limits are found in
+//! parallel. The results do not depend on the number of threads.
 //!
 //! # References
 //!
@@ -89,6 +93,9 @@
 //! 4. Puhr R, Heinze G, Nold M, Lusa L, Geroldinger A. Firth's logistic
 //!    regression with rare events: accurate effect estimates and
 //!    predictions? Stat Med. 2017;36(14):2302-2317.
+//! 5. Venzon DJ, Moolgavkar SH. A method for computing
+//!    profile-likelihood-based confidence intervals. J R Stat Soc Ser C Appl
+//!    Stat. 1988;37(1):87-94.
 
 use epistat_core::{Covariance, Extensible, InputError, Interval, Level, Test, WeightKind};
 use epistat_linalg::Mat;
@@ -543,10 +550,17 @@ impl FirthFit {
         level: Level,
     ) -> Result<Interval, Error> {
         let problem = self.problem(data)?;
-        self.profile_checked(&problem, column, level)
+        let p = problem.p();
+        if column >= p {
+            return Err(column_range(column, p));
+        }
+        let found = self.profile_limits(&problem, &[column], level)?;
+        let [lower, upper] = found[0];
+        Ok(Interval::new(Some(lower), Some(upper), level))
     }
 
-    /// The profile penalised likelihood intervals of every coefficient.
+    /// The profile penalised likelihood intervals of every coefficient, their
+    /// limits found in parallel.
     ///
     /// # Errors
     ///
@@ -557,26 +571,50 @@ impl FirthFit {
         level: Level,
     ) -> Result<Vec<Interval>, Error> {
         let problem = self.problem(data)?;
-        (0..problem.p())
-            .map(|j| self.profile_checked(&problem, j, level))
-            .collect()
+        let columns: Vec<usize> = (0..problem.p()).collect();
+        Ok(self
+            .profile_limits(&problem, &columns, level)?
+            .into_iter()
+            .map(|[lower, upper]| Interval::new(Some(lower), Some(upper), level))
+            .collect())
     }
 
-    fn profile_checked(
+    /// The lower and upper profile limits of each of `columns`, all found
+    /// in parallel, each by the method of Venzon and Moolgavkar with the
+    /// augmented information, and where that fails by stepping out from the
+    /// estimate and ITP over constrained fits.
+    fn profile_limits(
         &self,
         problem: &Problem,
-        column: usize,
+        columns: &[usize],
         level: Level,
-    ) -> Result<Interval, Error> {
+    ) -> Result<Vec<[f64; 2]>, Error> {
         let p = problem.p();
-        if column >= p {
-            return Err(column_range(column, p));
-        }
-        let estimate = self.coefficients[column];
-        let se = self.standard_errors()[column];
+        let se = self.standard_errors();
         let cutoff = Normal::STANDARD.quantile(level.upper_probability());
-        let mut limits = [f64::NAN; 2];
-        for (side, upward) in [(0, false), (1, true)] {
+        let size = crate::nested::refit_size(problem.x.nrows(), 0);
+        crate::profile::limits(columns, size, |&column, upward| {
+            let estimate = self.coefficients[column];
+            let se = se[column];
+            let target = self.loglik - 0.5 * cutoff * cutoff;
+            let newton = crate::profile::venzon_moolgavkar(
+                &self.coefficients,
+                column,
+                target,
+                upward,
+                se,
+                |beta| {
+                    let state = problem.state(beta).ok()?;
+                    Some(crate::profile::Local {
+                        value: state.loglik,
+                        gradient: state.score,
+                        information: state.augmented,
+                    })
+                },
+            );
+            if let Some(found) = newton {
+                return Ok(found);
+            }
             let mut start = self.coefficients.clone();
             let z = |b: f64| {
                 let mut held = vec![None; p];
@@ -589,10 +627,8 @@ impl FirthFit {
                 }
                 Ok(z)
             };
-            limits[side] =
-                crate::profile::limit(estimate, 0.25 * cutoff * se, cutoff, 1e-8 * se, upward, z)?;
-        }
-        Ok(Interval::new(Some(limits[0]), Some(limits[1]), level))
+            crate::profile::limit(estimate, 0.25 * cutoff * se, cutoff, 1e-8 * se, upward, z)
+        })
     }
 
     /// The FLIC estimates: the slopes of the fit, and the intercept refitted

@@ -107,12 +107,12 @@
 //!    and single case deletions. J R Stat Soc Ser C. 1987;36(2):181-91.
 
 use epistat_core::{Test, WeightKind};
-use epistat_linalg::design::select_columns;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::gamma::ln_gamma;
 use epistat_stats::dist::{beta, chi_square};
 use epistat_stats::sum::lanes;
 
+use crate::columns::{column_slices, contiguous_copy, rows};
 use crate::robust::{bread, kept_columns};
 use crate::{Error, Family, Fit, GlmData};
 
@@ -178,18 +178,38 @@ pub(crate) fn leverages_of(
     inverse: &Mat<f64>,
     working_weights: &[f64],
 ) -> Vec<f64> {
-    let k = reduced.ncols();
-    (0..reduced.nrows())
-        .map(|i| {
+    let copy = contiguous_copy(reduced);
+    leverages_of_columns(&column_slices(reduced, &copy), inverse, working_weights)
+}
+
+/// [`leverages_of`] with the design's columns as slices, one value per
+/// weight. Each row's leverage depends on that row alone, so the rows run in
+/// parallel chunks with no change to any bit.
+fn leverages_of_columns(
+    columns: &[&[f64]],
+    inverse: &Mat<f64>,
+    working_weights: &[f64],
+) -> Vec<f64> {
+    let k = columns.len();
+    let entries: Vec<f64> = (0..k * k).map(|e| inverse[(e / k, e % k)]).collect();
+    let mut out = vec![0.0; working_weights.len()];
+    rows::chunks(&mut out, |at, chunk| {
+        let mut x = vec![0.0; k];
+        for (r, h) in chunk.iter_mut().enumerate() {
+            let i = at + r;
+            for (value, column) in x.iter_mut().zip(columns) {
+                *value = column[i];
+            }
             let mut quad = 0.0;
-            for a in 0..k {
-                for b in 0..k {
-                    quad += reduced[(i, a)] * inverse[(a, b)] * reduced[(i, b)];
+            for (&xa, row) in x.iter().zip(entries.chunks_exact(k.max(1))) {
+                for (&a, &xb) in row.iter().zip(&x) {
+                    quad += xa * a * xb;
                 }
             }
-            working_weights[i] * quad
-        })
-        .collect()
+            *h = working_weights[i] * quad;
+        }
+    });
+    out
 }
 
 /// The prior weight of row `i` of `data`.
@@ -328,11 +348,16 @@ impl Fit {
     /// [`residuals`](Self::residuals) of data already checked.
     fn residuals_of(&self, data: &GlmData<'_>, kind: Residual) -> Result<Vec<f64>, Error> {
         let (family, link) = (self.model().family, self.model().link);
+        if kind == Residual::Anscombe && matches!(family, Family::NegativeBinomial { .. }) {
+            return Err(Error::Unsupported {
+                what: "Anscombe residuals of the negative binomial family",
+            });
+        }
         let y = data.y();
         let beta_scale = beta_two_thirds();
-        let one = |i: usize| -> Result<f64, Error> {
+        let one = |i: usize| -> f64 {
             let (yi, mu, w) = (y[i], self.fitted[i], prior(data, i));
-            Ok(match kind {
+            match kind {
                 Residual::Response => yi - mu,
                 Residual::Working => (yi - mu) / link.derivative(self.linear_predictor[i]),
                 Residual::Pearson => (yi - mu) * w.sqrt() / family.variance(mu).sqrt(),
@@ -349,15 +374,13 @@ impl Fit {
                         let a = |t: f64| beta_scale * beta::cdf(t, 2.0 / 3.0, 2.0 / 3.0);
                         w.sqrt() * (a(yi) - a(mu)) / (mu * (1.0 - mu)).powf(1.0 / 6.0)
                     }
-                    Family::NegativeBinomial { .. } => {
-                        return Err(Error::Unsupported {
-                            what: "Anscombe residuals of the negative binomial family",
-                        });
-                    }
+                    Family::NegativeBinomial { .. } => unreachable!("refused above"),
                 },
-            })
+            }
         };
-        (0..y.len()).map(one).collect()
+        let mut out = vec![0.0; y.len()];
+        rows::each(&mut out, |i, r| *r = one(i));
+        Ok(out)
     }
 
     /// The leverage of every row of `data`, the data of the fit, as R's
@@ -379,19 +402,17 @@ impl Fit {
     fn leverages_of(&self, data: &GlmData<'_>) -> Result<Vec<Option<f64>>, Error> {
         let x = data.x();
         let columns = kept_columns(self);
-        let keep: Vec<bool> = (0..x.ncols())
-            .map(|j| self.coefficients[j].is_some())
-            .collect();
-        let reduced = select_columns(x, &keep);
+        let copy = contiguous_copy(x);
+        let all = column_slices(x, &copy);
+        let kept: Vec<&[f64]> = columns.iter().map(|&j| all[j]).collect();
         let inverse = bread(self, &columns)?;
         let threshold = 1.0 - 10.0 * f64::EPSILON;
-        Ok(
-            leverages_of(reduced.as_ref(), &inverse, &self.working_weights)
-                .into_iter()
-                .enumerate()
-                .map(|(i, h)| (prior(data, i) > 0.0).then_some(if h > threshold { 1.0 } else { h }))
-                .collect(),
-        )
+        let h = leverages_of_columns(&kept, &inverse, &self.working_weights);
+        let mut out = vec![None; h.len()];
+        rows::each(&mut out, |i, value| {
+            *value = (prior(data, i) > 0.0).then_some(if h[i] > threshold { 1.0 } else { h[i] });
+        });
+        Ok(out)
     }
 
     /// The leverages, standardised and studentised residuals and Cook's
@@ -435,47 +456,56 @@ impl Fit {
         let n = y.len();
         // The working residuals scaled by the root working weights, whose
         // squares add to the dispersion's numerator.
-        let scaled: Vec<f64> = (0..n)
-            .map(|i| {
-                let w = self.working_weights[i];
-                if prior(data, i) > 0.0 && w > 0.0 {
-                    w.sqrt() * (y[i] - self.fitted[i]) / link.derivative(self.linear_predictor[i])
-                } else {
-                    0.0
-                }
-            })
-            .collect();
+        let mut scaled = vec![0.0; n];
+        rows::each(&mut scaled, |i, e| {
+            let w = self.working_weights[i];
+            *e = if prior(data, i) > 0.0 && w > 0.0 {
+                w.sqrt() * (y[i] - self.fitted[i]) / link.derivative(self.linear_predictor[i])
+            } else {
+                0.0
+            };
+        });
         let total: f64 = scaled.iter().map(|e| e * e).sum();
         let used = self.n_used() as f64;
         let rank = self.rank as f64;
         let deleted_df = used - rank - 1.0;
         let estimated = !self.model().family.fixed_dispersion();
         let mut out = Influence {
-            leverage: Vec::new(),
+            leverage,
             standardised_pearson: vec![None; n],
             standardised_deviance: vec![None; n],
             studentised: vec![None; n],
             cooks_distance: vec![None; n],
         };
-        for i in 0..n {
-            let Some(h) = leverage[i] else { continue };
-            if h >= 1.0 {
-                continue;
-            }
-            let room = 1.0 - h;
-            let scale = (dispersion * room).sqrt();
-            out.standardised_pearson[i] = Some(pearson[i] / scale);
-            out.standardised_deviance[i] = Some(deviance[i] / scale);
-            let ratio = pearson[i] / room;
-            out.cooks_distance[i] = Some(ratio * ratio * h / (dispersion * rank));
-            out.studentised[i] = if estimated {
-                let left = (total - scaled[i] * scaled[i] / room) / deleted_df;
-                (deleted_df > 0.0 && left > 0.0).then(|| pearson[i] / (left.sqrt() * room.sqrt()))
-            } else {
-                Some(pearson[i] / room.sqrt())
-            };
-        }
-        out.leverage = leverage;
+        let leverage = &out.leverage;
+        rows::chunks4(
+            &mut out.standardised_pearson,
+            &mut out.standardised_deviance,
+            &mut out.studentised,
+            &mut out.cooks_distance,
+            |at, sp, sd, st, cd| {
+                for k in 0..sp.len() {
+                    let i = at + k;
+                    let Some(h) = leverage[i] else { continue };
+                    if h >= 1.0 {
+                        continue;
+                    }
+                    let room = 1.0 - h;
+                    let scale = (dispersion * room).sqrt();
+                    sp[k] = Some(pearson[i] / scale);
+                    sd[k] = Some(deviance[i] / scale);
+                    let ratio = pearson[i] / room;
+                    cd[k] = Some(ratio * ratio * h / (dispersion * rank));
+                    st[k] = if estimated {
+                        let left = (total - scaled[i] * scaled[i] / room) / deleted_df;
+                        (deleted_df > 0.0 && left > 0.0)
+                            .then(|| pearson[i] / (left.sqrt() * room.sqrt()))
+                    } else {
+                        Some(pearson[i] / room.sqrt())
+                    };
+                }
+            },
+        );
         Ok(out)
     }
 

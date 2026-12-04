@@ -524,3 +524,63 @@ pub(crate) fn unbounded(
     let g: Vec<f64> = signed.m[a].iter().map(|v| sign * v).collect();
     infeasible(&signed.rows, &g).map(Some)
 }
+
+/// A separating direction and the rows it separates.
+pub(crate) struct Recession {
+    /// The direction over the columns of the design, 0 for an aliased column
+    /// and for a component read as 0.
+    pub(crate) direction: Vec<f64>,
+    /// Whether each row of the data is separated.
+    pub(crate) separated: Vec<bool>,
+}
+
+/// The rows of positive weight of `data` that Konis's separating direction,
+/// with the rows signed by `rows`, sends to a fitted mean at the bound of
+/// its range, and that direction; `None` when the rows are not separated. A
+/// row is separated when its signed margin `x̄_i' d` is
+/// positive by more than [`ZERO`] times `Σ_j |x_ij d_j|`, the size the
+/// rounding of the direction leaves on a margin that is 0; a row of a
+/// proportion strictly between 0 and 1, or of a positive count, enters
+/// with both signs, has a margin of 0 and is never separated.
+pub(crate) fn separated_rows(data: &GlmData<'_>, rows: Rows) -> Result<Option<Recession>, Error> {
+    let signed = Signed::of(data, rows)?;
+    if signed.kept.is_empty() {
+        return Ok(None);
+    }
+    let d = signed.direction()?;
+    let mut direction = vec![0.0; signed.p];
+    for (a, &j) in signed.kept.iter().enumerate() {
+        if d[a].abs() * signed.scales[a] > ZERO {
+            direction[j] = d[a];
+        }
+    }
+    if direction.iter().all(|&v| v == 0.0) {
+        return Ok(None);
+    }
+    let (x, y, weights) = (data.x(), data.y(), data.weights());
+    let copy = contiguous_copy(x);
+    let columns = column_slices(x, &copy);
+    let separated: Vec<bool> = (0..x.nrows())
+        .map(|i| {
+            if weights.is_some_and(|w| w[i] <= 0.0) {
+                return false;
+            }
+            let (mut margin, mut size) = (0.0, 0.0);
+            for (column, &dj) in columns.iter().zip(&direction) {
+                let term = column[i] * dj;
+                margin += term;
+                size += term.abs();
+            }
+            let sign = match rows {
+                Rows::Binomial if y[i] >= 1.0 => 1.0,
+                Rows::Binomial | Rows::Count if y[i] <= 0.0 => -1.0,
+                _ => return false,
+            };
+            sign * margin > ZERO * size
+        })
+        .collect();
+    Ok(separated.contains(&true).then_some(Recession {
+        direction,
+        separated,
+    }))
+}

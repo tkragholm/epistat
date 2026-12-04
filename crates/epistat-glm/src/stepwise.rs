@@ -66,6 +66,10 @@
 //! [`Step::max_steps`] steps. In that second case R keeps the new fit; here
 //! the old one is kept.
 //!
+//! The refits of a step run in parallel, as many at once as a memory budget
+//! allows, and of them only the one the step would take is kept, so that a
+//! step holds the current fit, the refits running and one more.
+//!
 //! # Elimination by p-value
 //!
 //! [`eliminate`] drops, while one exceeds [`Elimination::alpha`], the term
@@ -84,11 +88,13 @@
 //!    2015. Section 4.3.
 
 use epistat_core::{Extensible, Reference, Test, WeightKind};
+use epistat_linalg::MatRef;
 use epistat_linalg::design::select_columns;
-use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::{chi_square, f};
 
-use crate::nested::{NestedTest, factors_of, intercept_term, term_order};
+use crate::nested::{
+    Deletion, Kept, NestedTest, Preference, factors_of, intercept_term, refit_size, term_order,
+};
 use crate::{Error, Fit, Glm, GlmData};
 
 /// The direction of [`step`].
@@ -294,11 +300,20 @@ struct Space<'d, 'a> {
     names: Vec<String>,
 }
 
-/// A model of a [`Space`]: its terms, its design and its fit.
+/// A model of a [`Space`]: its terms and its fit.
 struct Model {
     included: Vec<bool>,
-    x: Mat<f64>,
     fit: Fit,
+}
+
+impl Model {
+    /// The model of `fit`, the refit of this model with term `t` included or
+    /// left out.
+    fn with(&self, t: usize, include: bool, fit: Fit) -> Self {
+        let mut included = self.included.clone();
+        included[t] = include;
+        Self { included, fit }
+    }
 }
 
 impl<'d, 'a> Space<'d, 'a> {
@@ -378,15 +393,15 @@ impl<'d, 'a> Space<'d, 'a> {
             .collect()
     }
 
-    /// The model of `included` terms fitted by `glm`, from `start`, one
-    /// coefficient per column of the data, when given.
-    fn fit(&self, glm: &Glm, included: Vec<bool>, start: Option<&[f64]>) -> Result<Model, Error> {
-        let keep = self.keep(&included);
+    /// The fit by `glm` of the model of `included` terms, from `start`, one
+    /// coefficient per column of the data, when given. The model's design
+    /// is a copy of its columns, dropped after the fit.
+    fn fit(&self, glm: &Glm, included: &[bool], start: Option<&[f64]>) -> Result<Fit, Error> {
+        let keep = self.keep(included);
         let x = select_columns(self.data.x(), &keep);
         let start: Option<Vec<f64>> =
             start.map(|s| (0..keep.len()).filter(|&j| keep[j]).map(|j| s[j]).collect());
-        let fit = self.with_view(&keep, x.as_ref(), start.as_deref(), |data| glm.fit(data))?;
-        Ok(Model { included, x, fit })
+        self.with_view(&keep, x.as_ref(), start.as_deref(), |data| glm.fit(data))
     }
 
     /// `run` on the view of the columns `keep` of the data, as `x`, with
@@ -405,20 +420,30 @@ impl<'d, 'a> Space<'d, 'a> {
         run(&self.data.with_design(x, start).with_names(Some(&names)))
     }
 
-    /// `run` on the view of `model`.
+    /// `run` on the view of `model`, on a copy of its columns.
     fn on_model<T>(&self, model: &Model, run: impl FnOnce(&GlmData<'_>) -> T) -> T {
-        self.with_view(&self.keep(&model.included), model.x.as_ref(), None, run)
+        let keep = self.keep(&model.included);
+        let x = select_columns(self.data.x(), &keep);
+        self.with_view(&keep, x.as_ref(), None, run)
     }
 
-    /// The coefficients of `model` spread over the columns of the data, 0
-    /// for a column it lacks or that is aliased.
-    fn spread(&self, model: &Model) -> Vec<f64> {
-        let keep = self.keep(&model.included);
+    /// The AIC of `fit`, a fit of a model of the space. It reads the
+    /// response, the weights and the fitted means, which the view of any
+    /// model shares with the data, and not the design.
+    fn aic(&self, fit: &Fit) -> Option<f64> {
+        fit.glance_with_unchecked(self.data).aic
+    }
+
+    /// The coefficients of `fit`, of the model of `included` terms, spread
+    /// over the columns of the data, 0 for a column it lacks or that is
+    /// aliased.
+    fn spread(&self, included: &[bool], fit: &Fit) -> Vec<f64> {
+        let keep = self.keep(included);
         let mut out = vec![0.0; keep.len()];
         let mut k = 0;
         for (j, &kept) in keep.iter().enumerate() {
             if kept {
-                out[j] = model.fit.coefficients[k].unwrap_or(0.0);
+                out[j] = fit.coefficients[k].unwrap_or(0.0);
                 k += 1;
             }
         }
@@ -435,16 +460,19 @@ impl<'d, 'a> Space<'d, 'a> {
     }
 }
 
-/// The single-term additions to `current` of the terms `candidates` of
-/// `space`, with the AIC column of penalty `k`, and the model with each.
+/// The single-term additions to the model of `included` terms of `space`,
+/// fitted as `fit`, of the terms `candidates`, with the AIC column of penalty
+/// `k`, and the refit with the term that `prefer` ranks first, as
+/// [`candidates`](crate::nested::candidates) keeps it.
 fn additions(
     space: &Space<'_, '_>,
-    current: &Model,
+    included: &[bool],
+    fit: &Fit,
     candidates: &[usize],
     test: NestedTest,
     k: f64,
-) -> Result<(Add1, Vec<Model>), Error> {
-    let fit = &current.fit;
+    prefer: impl Fn(usize, &Addition) -> Option<Preference> + Sync,
+) -> Result<(Add1, Kept), Error> {
     let glm = *fit.model();
     if space.data.weight_kind() == WeightKind::Sampling {
         return Err(Error::Unsupported {
@@ -464,18 +492,13 @@ fn additions(
     let ll0 = log_likelihood(fit.deviance);
     let rank = fit.rank as f64;
     let residual_df = fit.residual_df as f64;
-    let aic = space
-        .on_model(current, |data| fit.glance_with_unchecked(data))
-        .aic
-        .map(|a| a + (k - 2.0) * rank);
-    let start = space.spread(current);
-    let mut terms = Vec::with_capacity(candidates.len());
-    let mut models = Vec::with_capacity(candidates.len());
-    for &t in candidates {
-        let mut included = current.included.clone();
-        included[t] = true;
-        let model = space.fit(&glm, included, Some(&start))?;
-        let refit = &model.fit;
+    let aic = space.aic(fit).map(|a| a + (k - 2.0) * rank);
+    let start = space.spread(included, fit);
+    let evaluate = |c: usize| -> Result<(Addition, Fit), Error> {
+        let t = candidates[c];
+        let mut with = included.to_vec();
+        with[t] = true;
+        let refit = space.fit(&glm, &with, Some(&start))?;
         let df = refit.rank as f64 - rank;
         let ll = log_likelihood(refit.deviance);
         let df2 = residual_df - df;
@@ -499,50 +522,64 @@ fn additions(
                 }
             }
         };
-        terms.push(Addition {
+        let row = Addition {
             term: space.order[t].to_owned(),
             df,
             deviance: refit.deviance,
             aic: aic.map(|a| a + (ll + k * refit.rank as f64) - (ll0 + k * rank)),
             test,
-        });
-        models.push(model);
-    }
+        };
+        Ok((row, refit))
+    };
+    let size = refit_size(space.data.n_rows(), space.labels.len());
+    let (terms, kept) = crate::nested::candidates(candidates.len(), size, evaluate, prefer)?;
     Ok((
         Add1 {
             deviance: fit.deviance,
             aic,
             terms,
         },
-        models,
+        kept,
     ))
 }
 
 /// The single-term deletions from `current` of the terms `candidates` of
-/// `space`, with the AIC column of penalty `k`, and the model without each.
+/// `space`, with the AIC column of penalty `k`, and the refit without the
+/// term that `prefer` ranks first, as
+/// [`candidates`](crate::nested::candidates) keeps it.
 fn deletions(
     space: &Space<'_, '_>,
     current: &Model,
     candidates: &[usize],
     test: NestedTest,
     k: f64,
-) -> Result<(crate::Drop1, Vec<Model>), Error> {
+    prefer: impl Fn(usize, &Deletion) -> Option<Preference> + Sync,
+) -> Result<(crate::Drop1, Kept), Error> {
     let labels = space.labels_of(current);
     let names: Vec<&str> = candidates.iter().map(|&t| space.order[t]).collect();
-    let (table, refits) = space.on_model(current, |data| {
-        current.fit.deletions(data, &labels, &names, test, k)
-    })?;
-    let models = candidates
-        .iter()
-        .zip(refits)
-        .map(|(&t, fit)| {
-            let mut included = current.included.clone();
-            included[t] = false;
-            let x = select_columns(space.data.x(), &space.keep(&included));
-            Model { included, x, fit }
-        })
-        .collect();
-    Ok((table, models))
+    space.on_model(current, |data| {
+        current
+            .fit
+            .deletions(data, &labels, &names, test, k, prefer)
+    })
+}
+
+/// The rank of a candidate of [`step`]: the deletion of an aliased term
+/// first, the last of them, then the smallest criterion, the first of equal
+/// ones.
+fn step_preference(c: usize, df: f64, aic: Option<f64>) -> Option<Preference> {
+    if df < 0.5 {
+        return Some(Preference {
+            class: 0,
+            value: 0.0,
+            position: usize::MAX - c,
+        });
+    }
+    aic.filter(|a| !a.is_nan()).map(|value| Preference {
+        class: 1,
+        value,
+        position: c,
+    })
 }
 
 impl Fit {
@@ -625,13 +662,8 @@ impl Fit {
                 "the columns of the fit are not in the order of the larger design",
             ));
         }
-        let current = Model {
-            x: select_columns(big, &space.keep(&included)),
-            included,
-            fit: self.clone(),
-        };
-        let candidates = space.addable(&current.included);
-        Ok(additions(&space, &current, &candidates, test, 2.0)?.0)
+        let candidates = space.addable(&included);
+        Ok(additions(&space, &included, self, &candidates, test, 2.0, |_, _| None)?.0)
     }
 }
 
@@ -644,8 +676,7 @@ fn upper_names(data: &GlmData<'_>) -> Vec<String> {
 fn criterion(space: &Space<'_, '_>, model: &Model, k: f64) -> Result<f64, Error> {
     let fit = &model.fit;
     space
-        .on_model(model, |data| fit.glance_with_unchecked(data))
-        .aic
+        .aic(fit)
         .map(|aic| aic + (k - 2.0) * fit.rank as f64)
         .ok_or(Error::Unsupported {
             what: "selection by a criterion for a family without a likelihood",
@@ -791,22 +822,35 @@ pub fn step(glm: &Glm, data: &GlmData<'_>, options: &Step<'_>) -> Result<Selecti
     )?;
     let k = penalty(options.criterion, data)?;
     let start = included.iter().all(|&i| i).then(|| data.start()).flatten();
-    let mut current = space.fit(glm, included, start)?;
+    let fit = space.fit(glm, &included, start)?;
+    let mut current = Model { included, fit };
     let mut best = criterion(&space, &current, k)?;
     let mut path = vec![record(&current, None, None, Some(best), None)];
     for _ in 0..options.max_steps {
-        let mut rows: Vec<(f64, Change, Model)> = Vec::new();
+        // The deletion of an aliased term is taken first. Otherwise the
+        // candidate of the smallest criterion, deletions before additions,
+        // each the first of equal ones.
         let mut aliased = None;
+        let mut drop: Option<(f64, Change, Model)> = None;
         if backward {
             let drops = space.droppable(&current.included, &forced);
             if !drops.is_empty() {
-                let (table, models) =
-                    deletions(&space, &current, &drops, NestedTest::ChiSquare, k)?;
-                for (row, model) in table.terms.into_iter().zip(models) {
-                    if row.df < 0.5 {
-                        aliased = Some((Change::Drop(row.term), model));
-                    } else if let Some(aic) = row.aic {
-                        rows.push((aic, Change::Drop(row.term), model));
+                let (table, kept) = deletions(
+                    &space,
+                    &current,
+                    &drops,
+                    NestedTest::ChiSquare,
+                    k,
+                    |c, row| step_preference(c, row.df, row.aic),
+                )?;
+                if let Some((c, fit)) = kept {
+                    let row = &table.terms[c];
+                    let model = current.with(drops[c], false, fit);
+                    let change = Change::Drop(row.term.clone());
+                    match row.aic {
+                        _ if row.df < 0.5 => aliased = Some((change, model)),
+                        Some(aic) => drop = Some((aic, change, model)),
+                        None => {}
                     }
                 }
             }
@@ -814,25 +858,32 @@ pub fn step(glm: &Glm, data: &GlmData<'_>, options: &Step<'_>) -> Result<Selecti
         let (change, next) = if let Some(change) = aliased {
             change
         } else {
+            let mut add: Option<(f64, Change, Model)> = None;
             if forward {
                 let adds = space.addable(&current.included);
                 if !adds.is_empty() {
-                    let (table, models) =
-                        additions(&space, &current, &adds, NestedTest::ChiSquare, k)?;
-                    for (row, model) in table.terms.into_iter().zip(models) {
-                        if let (true, Some(aic)) = (row.df >= 0.5, row.aic) {
-                            rows.push((aic, Change::Add(row.term), model));
-                        }
+                    let (table, kept) = additions(
+                        &space,
+                        &current.included,
+                        &current.fit,
+                        &adds,
+                        NestedTest::ChiSquare,
+                        k,
+                        |c, row| step_preference(c, row.df, row.aic).filter(|p| p.class == 1),
+                    )?;
+                    if let Some((c, fit)) = kept
+                        && let Some(aic) = table.terms[c].aic
+                    {
+                        let model = current.with(adds[c], true, fit);
+                        add = Some((aic, Change::Add(table.terms[c].term.clone()), model));
                     }
                 }
             }
-            let mut chosen: Option<(f64, Change, Model)> = None;
-            for row in rows {
-                if row.0 < chosen.as_ref().map_or(best, |c| c.0) {
-                    chosen = Some(row);
-                }
-            }
-            match chosen {
+            let chosen = match (drop, add) {
+                (Some(drop), Some(add)) => Some(if add.0 < drop.0 { add } else { drop }),
+                (drop, add) => drop.or(add),
+            };
+            match chosen.filter(|c| c.0 < best) {
                 Some((_, change, model)) => (change, model),
                 None => break,
             }
@@ -895,19 +946,35 @@ pub fn eliminate(
     }
     let (space, forced, included) = starting(data, options.lower, options.start, true)?;
     let start = included.iter().all(|&i| i).then(|| data.start()).flatten();
-    let mut current = space.fit(glm, included, start)?;
-    let aic = |model: &Model| {
-        space
-            .on_model(model, |data| model.fit.glance_with_unchecked(data))
-            .aic
-    };
+    let fit = space.fit(glm, &included, start)?;
+    let mut current = Model { included, fit };
+    let aic = |model: &Model| space.aic(&model.fit);
     let mut path = vec![record(&current, None, None, aic(&current), None)];
     for _ in 0..options.max_steps {
         let drops = space.droppable(&current.included, &forced);
         if drops.is_empty() {
             break;
         }
-        let (table, models) = deletions(&space, &current, &drops, options.test, 2.0)?;
+        // The refit kept is that of the aliased term, the last of them, or of
+        // the largest p-value, the first of equal ones, the term the rule
+        // below drops.
+        let (table, kept) = deletions(&space, &current, &drops, options.test, 2.0, |c, row| {
+            if row.df < 0.5 {
+                return Some(Preference {
+                    class: 0,
+                    value: 0.0,
+                    position: usize::MAX - c,
+                });
+            }
+            row.test
+                .p_value
+                .filter(|p| !p.is_nan())
+                .map(|p| Preference {
+                    class: 1,
+                    value: -p,
+                    position: c,
+                })
+        })?;
         let mut aliased = None;
         let mut worst: Option<(f64, usize)> = None;
         for (i, row) in table.terms.iter().enumerate() {
@@ -925,9 +992,9 @@ pub fn eliminate(
             _ => break,
         };
         let term = table.terms[i].term.clone();
-        let next = models
-            .into_iter()
-            .nth(i)
+        let next = kept
+            .filter(|&(c, _)| c == i)
+            .map(|(c, fit)| current.with(drops[c], false, fit))
             .ok_or(Error::Undefined("a refit"))?;
         path.push(record(
             &next,
