@@ -127,6 +127,7 @@ use epistat_inference::bootstrap::unit_counts_of;
 use epistat_inference::interval::{Percentile, percentile};
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Mat, MatRef, congruence};
+use epistat_stats::logistic::expit;
 use rayon::prelude::*;
 
 use crate::error::{Error, Model, Result, empty};
@@ -354,10 +355,6 @@ impl Dual {
         };
         self.map(value, expit(x))
     }
-}
-
-fn expit(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
 }
 
 impl Add for Dual {
