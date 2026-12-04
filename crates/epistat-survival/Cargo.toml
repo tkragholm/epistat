@@ -82,5 +82,9 @@ harness = false
 name = "tier3_designs"
 harness = false
 
+[[bench]]
+name = "tier3_apc"
+harness = false
+
 [lints]
 workspace = true

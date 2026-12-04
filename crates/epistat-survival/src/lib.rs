@@ -156,6 +156,8 @@
 //! - [`lexis`]: follow-up split on several time scales at once, as `Epi::splitLexis` and
 //!   `popEpi::splitMulti`, summing pieces into cells, and Poisson models for rates on them with
 //!   `ci.lin` and `ci.exp` limits.
+//! - [`apc`]: age-period-cohort models for rates with natural spline effects, the
+//!   drift and a named parametrisation, as `Epi::apc.fit`.
 //! - [`surv2`]: timeline data (one row per observation) turned into counting-process
 //!   intervals, as `Surv2` and `fromtimeline`.
 //! - [`weighting`]: inverse probability of treatment and censoring weights, with
@@ -192,6 +194,7 @@
 //! | `survSplit`, `survcondense`, `survcheck` | [`split::expand`], [`condense::apply`], [`survcheck::check`] |
 //! | `pseudo(survfit(...), times)`, `eventglm` | [`pseudo::estimate`], [`pseudo::regression`] |
 //! | `riskRegression::ate(...)` | [`aipw`], [`standardise::cox`] |
+//! | `Epi::apc.fit(data, parm = "ACP")` | [`apc::apc_fit`] |
 //! | `coxph(... + frailty(id))`, `flexsurvspline`, `relsurv::rs.surv` | [`frailty::fit`], [`flexpar::fit`], [`relsurv::net_survival`] |
 //!
 //! # Ties in time
@@ -237,6 +240,7 @@
 pub mod aalen_johansen;
 pub mod absrisk;
 pub mod aipw;
+pub mod apc;
 #[cfg(feature = "arrow")]
 pub mod arrow;
 pub mod casecohort;
