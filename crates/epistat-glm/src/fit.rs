@@ -59,6 +59,13 @@
 //! [`Error::NoValidStart`]. [`Fit::boundary`] is true when the last iteration
 //! halved. R's `glm.fit` also halves on an invalid `η`, which is not checked here.
 //!
+//! With [`Glm::halve_rising_deviance`], a step is also halved while it raises
+//! the deviance by a relative `(D - D_old) / (0.1 + |D|)` of at least the
+//! tolerance, from the second iteration on or from the first when starting
+//! coefficients are given, the rule of R's `glm2` (Marschner IC. glm2:
+//! fitting generalized linear models with convergence problems. R J.
+//! 2011;3(2):12-15).
+//!
 //! # Convergence
 //!
 //! The iteration stops, converged, when
@@ -319,6 +326,11 @@ pub struct Glm {
     /// default, fits them as R's `glm` does; [`OnSeparation::Refuse`] checks
     /// the data first.
     pub separation: OnSeparation,
+    /// When set, a step that raises the deviance is halved as well, as
+    /// [module documentation](self#step-halving) describes, which keeps the
+    /// iteration from overshooting from a start far from the estimate. Off,
+    /// the default, halves only invalid steps, as R's `glm.fit` does.
+    pub halve_rising_deviance: bool,
     #[doc(hidden)]
     pub _extensible: Extensible,
 }
@@ -352,6 +364,7 @@ impl Glm {
             ridge: 0.0,
             coefficient_tolerance: None,
             separation: OnSeparation::Ignore,
+            halve_rising_deviance: false,
             _extensible: Extensible::NEW,
         }
     }
@@ -809,12 +822,17 @@ impl Glm {
             predict(&beta, &mut eta, &mut mu, &mut derivative);
             current_deviance = deviance(&mu, &mut z);
             boundary = false;
-            if !current_deviance.is_finite() || !valid(&mu) {
+            let rising = |current: f64| {
+                self.halve_rising_deviance
+                    && previous.is_some()
+                    && (current - old_deviance) / (0.1 + current.abs()) >= self.tolerance
+            };
+            if !current_deviance.is_finite() || !valid(&mu) || rising(current_deviance) {
                 let Some(old) = previous.as_ref() else {
                     return Err(Error::NoValidStart);
                 };
                 let mut halvings = 0;
-                while !current_deviance.is_finite() || !valid(&mu) {
+                while !current_deviance.is_finite() || !valid(&mu) || rising(current_deviance) {
                     halvings += 1;
                     if halvings > self.max_iterations {
                         return Err(Error::StepHalving);

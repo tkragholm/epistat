@@ -254,7 +254,6 @@ impl fmt::Display for Separation {
 
 /// How the response gives the signs of the rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "the counts are signed for the profile intervals")]
 pub(crate) enum Rows {
     /// A binomial proportion in `[0, 1]`: 1 with sign `+1`, 0 with `-1`, and
     /// one strictly between with both.
@@ -511,7 +510,6 @@ pub fn check(data: &GlmData<'_>) -> Result<Separation, Error> {
 /// without lowering the likelihood, with the rows signed by `rows`: whether
 /// a direction along which the likelihood never falls moves it that way.
 /// `None` for an aliased column.
-#[expect(dead_code, reason = "used by the profile intervals")]
 pub(crate) fn unbounded(
     data: &GlmData<'_>,
     rows: Rows,

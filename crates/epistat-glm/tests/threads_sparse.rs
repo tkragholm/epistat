@@ -2,8 +2,9 @@
 //! penalised logistic regression give identical bits in rayon pools of 1,
 //! 2, 3, 4 and 8 threads.
 
-use epistat_glm::GlmData;
+use epistat_glm::profile::Profile;
 use epistat_glm::separation;
+use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
@@ -39,5 +40,22 @@ fn separation_does_not_depend_on_the_number_of_threads() {
         let got = separation::check(&data).unwrap();
         assert!(got.separated());
         got.direction.iter().map(|d| d.unwrap()).collect()
+    });
+}
+
+#[test]
+fn profile_intervals_do_not_depend_on_the_number_of_threads() {
+    let (x, y) = sample(2_000);
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+    assert_same_on_pools(&POOLS, || {
+        let got = fit.profile_intervals(&data, &Profile::default()).unwrap();
+        assert_eq!(got[3].unwrap().lower, Some(f64::NEG_INFINITY));
+        got.iter()
+            .flat_map(|ci| {
+                let ci = ci.unwrap();
+                [ci.lower.unwrap(), ci.upper.unwrap()]
+            })
+            .collect()
     });
 }

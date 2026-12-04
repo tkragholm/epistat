@@ -11,8 +11,9 @@
 //! `EPISTAT_HASH_OUT` is set, appended to that file.
 
 use epistat_core::CaseWeights;
-use epistat_glm::GlmData;
+use epistat_glm::profile::Profile;
 use epistat_glm::separation;
+use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
@@ -21,7 +22,10 @@ use serde::Deserialize;
 const RECORDED_HERE: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
 
 /// `(name, length, digest, the same on every platform)` of each output.
-const EXPECTED: &[(&str, usize, u64, bool)] = &[("separation", 26, 0xce42_4c47_3dde_bf68, true)];
+const EXPECTED: &[(&str, usize, u64, bool)] = &[
+    ("separation", 26, 0xce42_4c47_3dde_bf68, true),
+    ("profile", 28, 0xb872_4fbd_53ca_5bad, false),
+];
 
 #[track_caller]
 fn check(name: &str, values: &[f64]) {
@@ -75,4 +79,50 @@ fn separation_bits_are_recorded() {
         values.extend(got.direction.iter().map(|d| d.unwrap_or(f64::NAN)));
     }
     check("separation", &values);
+}
+
+#[derive(Deserialize)]
+struct Profiles {
+    cases: Vec<ProfileCase>,
+}
+
+#[derive(Deserialize)]
+struct ProfileCase {
+    name: String,
+    x: Vec<Vec<f64>>,
+    y: Vec<f64>,
+    weights: Vec<f64>,
+    offset: Vec<f64>,
+}
+
+#[test]
+fn profile_bits_are_recorded() {
+    let reference: Profiles = load_json(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/profile.json"
+    ));
+    let mut values = Vec::new();
+    // The binomial and Poisson cases, of which the separated one has
+    // infinite limits.
+    for case in &reference.cases {
+        let model = match case.name.as_str() {
+            "binomial_logit" | "binomial_logit_offset" | "separated" => {
+                Glm::new(Family::Binomial, Link::Logit)
+            }
+            "poisson_log" => Glm::new(Family::Poisson, Link::Log),
+            _ => continue,
+        };
+        let x = Mat::from_fn(case.x.len(), case.x[0].len(), |i, j| case.x[i][j]);
+        let data = GlmData::builder(x.as_ref(), &case.y)
+            .case_weights(CaseWeights::new(&case.weights).unwrap())
+            .offset(&case.offset)
+            .build()
+            .unwrap();
+        let fit = model.fit(&data).unwrap();
+        for ci in fit.profile_intervals(&data, &Profile::default()).unwrap() {
+            let ci = ci.unwrap();
+            values.extend([ci.lower.unwrap(), ci.upper.unwrap()]);
+        }
+    }
+    check("profile", &values);
 }

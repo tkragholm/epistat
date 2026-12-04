@@ -59,7 +59,9 @@
 //! [`separation`] finds separation of a binomial outcome before any fit, as
 //! `detectseparation::detect_separation` does, and names the coefficients
 //! that go to infinity; [`OnSeparation::Refuse`] makes [`Glm::fit`] refuse
-//! such data.
+//! such data. [`profile`] gives the profile likelihood intervals of a fit's
+//! coefficients, as `confint()` on a `glm`, with an infinite limit where
+//! separation or a group of zero counts lets a coefficient go to infinity.
 //!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
@@ -90,6 +92,7 @@
 //! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`Fit`], then `exp()` on the table |
 //! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`Fit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
 //! | `glm(..., method = "detect_separation")` of detectseparation | [`separation::check`]`(&data)` |
+//! | `confint(fit)` on a `glm` | [`Fit::profile_intervals`]`(&data, &Profile::default())` |
 //! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
 //! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
@@ -115,6 +118,7 @@ pub mod multinom;
 pub mod negbin;
 pub mod ordinal;
 pub mod park;
+pub mod profile;
 pub mod robust;
 pub mod rows;
 pub mod separation;

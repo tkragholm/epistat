@@ -86,3 +86,11 @@ the crate's own simplex method, and names the coefficients whose estimates go
 to plus or minus infinity, as `detectseparation` does; `Glm` with
 `separation: OnSeparation::Refuse` returns that as an error instead of
 fitting. It is checked against `detectseparation` 0.4.0.
+
+`Fit::profile_interval` and `Fit::profile_intervals` give profile likelihood
+intervals for the coefficients of a fit, as `confint()` on a `glm`: each limit
+is the root of the signed square root of the deviance difference, found by
+ITP from warm-started constrained fits rather than by R's spline through a
+grid. Where separation, or a group of zero counts under the log link, lets a
+coefficient move without bound, that limit is infinite. They are checked
+against `confint()` and against the same roots found precisely in R.
