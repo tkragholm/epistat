@@ -149,8 +149,11 @@
 //!
 //! A fit at one `sigma^2` costs what the gamma frailty's does, `O(n p^2)` per
 //! Newton iteration and `O(n + G p)` per conjugate gradient iteration, plus
-//! the log determinant above. The work is serial and in a fixed order, so the
-//! result does not depend on the number of threads.
+//! the log determinant above. The work is serial and in a fixed order but
+//! for the Cholesky factorisation of the exact log determinant, which runs
+//! on the rayon pool in fixed tiles, each entry of the factor computed by
+//! one thread in a fixed order, so the result does not depend on the number
+//! of threads.
 //!
 //! # Agreement with R
 //!

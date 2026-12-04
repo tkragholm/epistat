@@ -6,7 +6,7 @@
 //! formulas are in the module documentation of [`crate::frailty`] and of
 //! [`crate::frailty::lognormal`].
 
-use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::log_det_from_cholesky;
 
 use crate::cox::moments;
@@ -1206,8 +1206,8 @@ impl Layout {
                     }
                     m[i * g + i] += 1.0 + variance * (ev.idiag[i] + ev.fdiag[i]);
                 }
-                let lower = cholesky_lower(&m, g, Pivot::Strict)?;
-                log_det_from_cholesky(&lower, g).ok()
+                cholesky_lower_in_place(&mut m, g, Pivot::Strict)?;
+                log_det_from_cholesky(&m, g).ok()
             }
             Determinant::LowRank | Determinant::Exact => self.low_rank_log_det(ev, variance),
         }
@@ -1281,7 +1281,7 @@ impl Layout {
             }
             k_matrix[c * m + c] += 1.0;
         }
-        let lower = cholesky_lower(&k_matrix, m, Pivot::Strict)?;
-        Some(total + log_det_from_cholesky(&lower, m).ok()?)
+        cholesky_lower_in_place(&mut k_matrix, m, Pivot::Strict)?;
+        Some(total + log_det_from_cholesky(&k_matrix, m).ok()?)
     }
 }
