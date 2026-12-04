@@ -56,6 +56,13 @@
 //! attributable fraction of an exposure from a logistic fit with a sandwich
 //! standard error, as `AFglm` of the R package AF.
 //!
+//! [`diagnostics`] gives the residuals, leverages, influence measures and
+//! goodness-of-fit tests of a fit, [`prediction`] predictions on new rows
+//! with standard errors, [`nested`] the test of two nested fits and `drop1`,
+//! [`overdispersion`] the test of a Poisson fit for overdispersion, and
+//! [`hypotheses`] joint Wald tests and linear combinations of coefficients
+//! by name against a chosen covariance.
+//!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
 //! [`Fit::sandwich`], the robust covariance from the fit and its data.
@@ -91,6 +98,12 @@
 //! | `fixest::feols(y ~ x \| fe)` | [`Feols`]`::default().fit(x, &y, &fixed_effects)` with [`FixedEffects`] |
 //! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).fit(&data)` on an [`OrdinalData`] |
 //! | `nnet::multinom(y ~ x)` | [`Multinom::default`]`().fit(&data)` on a [`MultinomData`] |
+//! | `residuals(fit, type = "pearson")`, `hatvalues(fit)`, `rstudent(fit)`, `cooks.distance(fit)` | [`Fit::residuals`], [`Fit::leverages`], [`Fit::influence`] |
+//! | `predict(fit, newdata, se.fit = TRUE)` | [`Fit::predictions`] |
+//! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`compare`], [`Fit::drop1`] with [`GlmDataBuilder::terms`] |
+//! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
+//! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`Fit::wald_test`] with [`Variance::Sandwich`] |
+//! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
@@ -99,16 +112,21 @@ pub mod attributable;
 mod between;
 mod columns;
 mod data;
+pub mod diagnostics;
 pub mod elastic_net;
 mod error;
 mod family;
 pub mod feols;
 pub mod fit;
 pub mod gee;
+pub mod hypotheses;
 pub mod multinom;
 pub mod negbin;
+pub mod nested;
 pub mod ordinal;
+pub mod overdispersion;
 pub mod park;
+pub mod prediction;
 pub mod robust;
 pub mod rows;
 #[cfg(test)]
@@ -122,6 +140,7 @@ pub use data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,
 };
+pub use diagnostics::{GoodnessOfFit, Influence, Residual, ResidualDf};
 pub use elastic_net::{ElasticNet, ElasticNetFit, PenaltyFactors, ResponseScaling};
 pub use epistat_linalg::design::from_columns;
 pub use epistat_linalg::{Mat, MatRef};
@@ -131,9 +150,13 @@ pub use family::{Family, Link};
 pub use feols::{Feols, FeolsCovariance, FeolsFit, GDf, KFixef, Ssc, Vcov};
 pub use fit::{Fit, Glm};
 pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
+pub use hypotheses::{RobustReference, Variance, WaldReference};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
+pub use nested::{Comparison, Deletion, Drop1, NestedTest, compare};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
+pub use overdispersion::{Alternative, DispersionTest, Trafo, dispersion_test};
+pub use prediction::Predictions;
 #[doc(hidden)]
 #[expect(deprecated, reason = "the 0.2 path stays reachable for one release")]
 pub use robust::robust_covariance;

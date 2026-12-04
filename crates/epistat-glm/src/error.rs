@@ -32,7 +32,8 @@ pub enum Error {
         value: f64,
     },
     /// `glm.invalid`: codes of a factor, of a cluster variable or of a group
-    /// are not usable, or an outcome has too few categories.
+    /// are not usable, an outcome has too few categories, or two fits
+    /// compared are not nested.
     #[error("{0}")]
     Invalid(&'static str),
     /// `glm.duplicate_wave`: a cluster of a GEE has two rows at one wave.

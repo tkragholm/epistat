@@ -1,0 +1,548 @@
+//! Residuals, leverages, influence measures and goodness-of-fit tests of a
+//! fitted generalised linear model, as R's `residuals.glm`, `hatvalues`,
+//! `rstandard`, `rstudent` and `cooks.distance` give them.
+//!
+//! Each takes the fit's own data again, since a fit keeps its means and
+//! linear predictor but not the response or the weights, and checks that
+//! they are the data the fit was made from, as [`Fit::sandwich`] does.
+//!
+//! # Residuals
+//!
+//! For row `i` with response `y`, prior weight `w`, mean `μ`, linear
+//! predictor `η`, variance function `V` and unit deviance `d`
+//! ([`Fit::residuals`]):
+//!
+//! ```text
+//! response    y - μ
+//! working     (y - μ) / μ'(η)
+//! Pearson     (y - μ) sqrt(w) / sqrt(V(μ))
+//! deviance    sign(y - μ) sqrt(w d(y, μ))
+//! Anscombe    sqrt(w) (A(y) - A(μ)) / (A'(μ) sqrt(V(μ))),   A = ∫ V^(-1/3)
+//! ```
+//!
+//! The deviance residual is negative when `y <= μ`, as R's. A row of prior
+//! weight 0 has Pearson and deviance residuals of 0 and the response and
+//! working residuals of its response and mean, as in R, except that R's
+//! binomial family sets the response of such a row to 0 before the fit. The Anscombe residual \[3\] makes
+//! the residual of the transformed response nearly normal. For the variance
+//! `μ^p` of the Gaussian, Poisson, gamma and Tweedie families,
+//! `A(t) = t^(1 - p/3) / (1 - p/3)` (`ln t` at `p = 3`) and the residual is
+//! `sqrt(w) (A(y) - A(μ)) / μ^(p/6)`: `1.5 (y^(2/3) - μ^(2/3)) / μ^(1/6)` for
+//! the Poisson and `3 (y^(1/3) - μ^(1/3)) / μ^(1/3)` for the gamma family.
+//! For the binomial `A(t) = B(2/3, 2/3) I_t(2/3, 2/3)`, with `I` the
+//! regularised incomplete beta function, and the residual is
+//! `sqrt(w) (A(y) - A(μ)) / (μ (1 - μ))^(1/6)`. The quasi families take the
+//! residual of their variance. The negative binomial has no closed form and
+//! is refused.
+//!
+//! # Leverages
+//!
+//! The leverage of row `i` is the diagonal of the hat matrix of the weighted
+//! least-squares problem of the last iteration,
+//!
+//! ```text
+//! h_i = W_i x_i' (X'WX)^-1 x_i,     W_i = w_i μ'(η_i)² / V(μ_i)
+//! ```
+//!
+//! over the columns that are not aliased, with `W` the working weights the
+//! fit reports and `(X'WX)^-1` its covariance divided by its dispersion. The
+//! same function gives the leverages of the HC3 sandwich of
+//! [`Fit::sandwich`], so the two agree to the bit. R forms them from the QR
+//! decomposition of `sqrt(W) X` and agrees to about `κ(X'WX) 1e-16`. As R, a
+//! leverage above `1 - 10 ε` is taken as 1. A row of prior weight 0 has no
+//! leverage, `None`, where R leaves the row out.
+//!
+//! # Standardised and studentised residuals and Cook's distance
+//!
+//! With `φ` the dispersion of the fit (1 for the binomial, Poisson and
+//! negative binomial families, the Pearson estimate otherwise), `p` the rank
+//! and `r_P`, `r_D` the Pearson and deviance residuals ([`Fit::influence`]):
+//!
+//! ```text
+//! standardised      r / sqrt(φ (1 - h))                    r = r_P or r_D
+//! studentised       r_P / sqrt(1 - h)                      φ fixed
+//!                   r_P / (σ_(i) sqrt(1 - h))              φ estimated
+//! Cook's distance   (r_P / (1 - h))² h / (φ p)
+//! σ_(i)²            (Σ_j e_j² - e_i² / (1 - h_i)) / (n - p - 1)
+//! ```
+//!
+//! with `e_j = sqrt(W_j) (y_j - μ_j) / μ'(η_j)` and `n` the rows of positive
+//! prior weight, so that `Σ e_j² = φ (n - p)`. `σ_(i)` is the residual
+//! scale with row `i` left out, by the one-step deletion formula of a
+//! weighted least-squares fit \[1\]. These are R 4.6's `rstandard.glm` (both
+//! types), `rstudent.glm` and `cooks.distance.glm`, and for a Gaussian fit
+//! with the identity link those of `lm`. A value whose leverage is 1, or
+//! whose `σ_(i)` is undefined (`n - p - 1 <= 0`), is `None`.
+//!
+//! R differs in two places. `rstudent` divides by `σ_(i)` for a
+//! `negative.binomial` family, whose dispersion it estimates; here it is 1,
+//! as the fit's. And R sets to zero, before `σ_(i)`, the `e_j` below
+//! `100 ε` times their median; the difference is below the rounding of
+//! `Σ e_j²`.
+//!
+//! # Goodness of fit
+//!
+//! The Pearson statistic is `X² = Σ w (y - μ)² / V(μ) = Σ r_P²` over the
+//! rows of positive weight, at the final means ([`Fit::pearson_chi_square`],
+//! and [`pearson_statistic`] for any model with Pearson residuals). The
+//! residual degrees of freedom are the rows of positive weight less the
+//! rank, or the sum of the weights less the rank under frequency weights
+//! ([`residual_df`]). It differs from the
+//! fit's dispersion times its residual degrees of freedom, which uses the
+//! working weights of the last iteration, by the last step of the
+//! iteration. [`Fit::goodness_of_fit`] refers `X²` or the deviance to the
+//! chi-square on the residual degrees of freedom, for a family whose
+//! dispersion is fixed at 1; the approximation needs fitted means that are
+//! not small \[2\].
+//!
+//! # References
+//!
+//! 1. Belsley DA, Kuh E, Welsch RE. Regression Diagnostics. New York: Wiley;
+//!    1980.
+//! 2. McCullagh P, Nelder JA. Generalized Linear Models. 2nd ed. London:
+//!    Chapman and Hall; 1989. Sections 2.4 and 12.6.
+//! 3. Anscombe FJ. Contribution to the discussion of H. Hotelling's paper.
+//!    J R Stat Soc Ser B. 1953;15(2):229-30.
+//! 4. Williams DA. Generalized linear model diagnostics using the deviance
+//!    and single case deletions. J R Stat Soc Ser C. 1987;36(2):181-91.
+
+use epistat_core::{Test, WeightKind};
+use epistat_linalg::design::select_columns;
+use epistat_linalg::{Mat, MatRef};
+use epistat_stats::dist::gamma::ln_gamma;
+use epistat_stats::dist::{beta, chi_square};
+use epistat_stats::sum::lanes;
+
+use crate::robust::{bread, kept_columns};
+use crate::{Error, Family, Fit, GlmData};
+
+/// A kind of residual of [`Fit::residuals`]; see the
+/// [module](self#residuals) for the formulas.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Residual {
+    /// `y - μ`, R's `type = "response"`.
+    Response,
+    /// `(y - μ) / μ'(η)`, R's `type = "working"`.
+    Working,
+    /// `(y - μ) sqrt(w) / sqrt(V(μ))`, R's `type = "pearson"`.
+    Pearson,
+    /// `sign(y - μ) sqrt(w d(y, μ))`, R's `type = "deviance"`, the default
+    /// of `residuals.glm`.
+    Deviance,
+    /// The Anscombe residual, for the Gaussian, binomial, Poisson, gamma and
+    /// Tweedie families and their quasi forms.
+    Anscombe,
+}
+
+/// The statistic of [`Fit::goodness_of_fit`].
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoodnessOfFit {
+    /// The residual deviance.
+    Deviance,
+    /// The Pearson statistic of [`Fit::pearson_chi_square`].
+    Pearson,
+}
+
+/// The influence measures of each row of a fit, R's `hatvalues`,
+/// `rstandard`, `rstudent` and `cooks.distance`; see the
+/// [module](self#standardised-and-studentised-residuals-and-cooks-distance).
+///
+/// Each has one value per row of the data, `None` for a row of prior weight
+/// 0, which R leaves out, and where the measure is undefined.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Influence {
+    /// The leverage `h_i`, the diagonal of the hat matrix.
+    pub leverage: Vec<Option<f64>>,
+    /// The Pearson residual over `sqrt(φ (1 - h))`, R's
+    /// `rstandard(type = "pearson")`.
+    pub standardised_pearson: Vec<Option<f64>>,
+    /// The deviance residual over `sqrt(φ (1 - h))`, R's
+    /// `rstandard(type = "deviance")`.
+    pub standardised_deviance: Vec<Option<f64>>,
+    /// The Pearson residual over `σ_(i) sqrt(1 - h)`, with the scale of the
+    /// fit without the row, R's `rstudent`.
+    pub studentised: Vec<Option<f64>>,
+    /// Cook's distance, R's `cooks.distance`.
+    pub cooks_distance: Vec<Option<f64>>,
+}
+
+/// The leverages `W_i x_i' A x_i` of the rows of `reduced`, the design
+/// without aliased columns, with `inverse` the inverse of `X'WX` over those
+/// columns and `working_weights` the `W_i`. The terms of each quadratic form
+/// are added in the order of the entries of `inverse`, row by row.
+pub(crate) fn leverages_of(
+    reduced: MatRef<'_, f64>,
+    inverse: &Mat<f64>,
+    working_weights: &[f64],
+) -> Vec<f64> {
+    let k = reduced.ncols();
+    (0..reduced.nrows())
+        .map(|i| {
+            let mut quad = 0.0;
+            for a in 0..k {
+                for b in 0..k {
+                    quad += reduced[(i, a)] * inverse[(a, b)] * reduced[(i, b)];
+                }
+            }
+            working_weights[i] * quad
+        })
+        .collect()
+}
+
+/// The prior weight of row `i` of `data`.
+/// The Pearson statistic `Σ w_i r_i²` of the `n` rows with unweighted
+/// Pearson residuals `r_i = residual(i)` and prior or frequency weights `w_i`
+/// (1 without weights), summed in row order over the rows of positive
+/// weight; `residual` is not called for a row of weight 0. Divided by
+/// [`residual_df`] it is the Pearson estimate of the dispersion.
+///
+/// ```
+/// use epistat_glm::diagnostics::pearson_statistic;
+///
+/// let (y, mu): ([f64; 3], [f64; 3]) = ([2.0, 0.0, 5.0], [1.5, 0.5, 4.0]);
+/// let weights = [1.0, 0.0, 2.0];
+/// let x2 = pearson_statistic(3, Some(&weights), |i| (y[i] - mu[i]) / mu[i].sqrt());
+/// assert!((x2 - (0.25 / 1.5 + 2.0 * 1.0 / 4.0)).abs() < 1e-15);
+/// ```
+///
+/// # Panics
+///
+/// Panics if `weights` has fewer than `n` entries.
+pub fn pearson_statistic(
+    n: usize,
+    weights: Option<&[f64]>,
+    residual: impl Fn(usize) -> f64,
+) -> f64 {
+    let mut sum = 0.0;
+    for i in 0..n {
+        let w = weights.map_or(1.0, |w| w[i]);
+        if w > 0.0 {
+            let r = residual(i);
+            sum += w * r * r;
+        }
+    }
+    sum
+}
+
+/// The rows a fit uses and its residual degrees of freedom.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResidualDf {
+    /// The rows of positive weight.
+    pub used: usize,
+    /// The rows of positive weight less the rank, or the sum of the weights
+    /// less the rank under frequency weights; `None` when not positive.
+    pub df: Option<f64>,
+}
+
+/// The rows of positive weight among `n` rows with weights `weights` (all
+/// of them without weights) and the residual degrees of freedom of a fit of
+/// rank `rank` to them: `used - rank`, or `Σ w - rank` when `kind` is
+/// [`WeightKind::Frequency`], each row counting its weight times. This is
+/// R's `df.residual` of a `glm` with prior weights.
+///
+/// ```
+/// use epistat_core::WeightKind;
+/// use epistat_glm::diagnostics::residual_df;
+///
+/// let weights = [2.0, 0.0, 3.0, 1.0];
+/// let prior = residual_df(4, Some(&weights), WeightKind::Prior, 2);
+/// assert_eq!((prior.used, prior.df), (3, Some(1.0)));
+/// let frequency = residual_df(4, Some(&weights), WeightKind::Frequency, 2);
+/// assert_eq!(frequency.df, Some(4.0));
+/// ```
+///
+/// # Panics
+///
+/// Panics if `weights` has fewer than `n` entries.
+#[must_use]
+pub fn residual_df(n: usize, weights: Option<&[f64]>, kind: WeightKind, rank: usize) -> ResidualDf {
+    let used = (0..n)
+        .filter(|&i| weights.map_or(1.0, |w| w[i]) > 0.0)
+        .count();
+    let rows = match (kind, weights) {
+        (WeightKind::Frequency, Some(w)) => lanes::sum(&w[..n]),
+        _ => used as f64,
+    };
+    let df = rows - rank as f64;
+    ResidualDf {
+        used,
+        df: (df > 0.0).then_some(df),
+    }
+}
+
+fn prior(data: &GlmData<'_>, i: usize) -> f64 {
+    data.weights().map_or(1.0, |w| w[i])
+}
+
+/// `B(2/3, 2/3)`, the scale of the binomial Anscombe transform.
+fn beta_two_thirds() -> f64 {
+    (2.0 * ln_gamma(2.0 / 3.0) - ln_gamma(4.0 / 3.0)).exp()
+}
+
+/// The Anscombe residual of `y` at `mu` with prior weight `w` under the
+/// variance `μ^power`.
+fn anscombe_power(y: f64, mu: f64, w: f64, power: f64) -> f64 {
+    let exponent = 1.0 - power / 3.0;
+    let transform = |t: f64| {
+        if exponent == 0.0 {
+            t.ln()
+        } else {
+            t.powf(exponent) / exponent
+        }
+    };
+    w.sqrt() * (transform(y) - transform(mu)) / mu.powf(power / 6.0)
+}
+
+impl Fit {
+    /// The residuals of every row of `data`, the data of the fit, of the
+    /// `kind` asked for, as R's `residuals(fit, type = ...)`; see the
+    /// [module](crate::diagnostics#residuals).
+    ///
+    /// ```
+    /// use epistat_glm::diagnostics::Residual;
+    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    ///
+    /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]], true)?;
+    /// let y = [1.0, 0.0, 3.0, 2.0, 6.0, 5.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let r = fit.residuals(&data, Residual::Response)?;
+    /// assert!((r[0] - (y[0] - fit.fitted[0])).abs() < 1e-15);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
+    /// of the fit, and [`Error::Unsupported`] for Anscombe residuals of the
+    /// negative binomial family.
+    pub fn residuals(&self, data: &GlmData<'_>, kind: Residual) -> Result<Vec<f64>, Error> {
+        self.check_data(data)?;
+        self.residuals_of(data, kind)
+    }
+
+    /// [`residuals`](Self::residuals) of data already checked.
+    fn residuals_of(&self, data: &GlmData<'_>, kind: Residual) -> Result<Vec<f64>, Error> {
+        let (family, link) = (self.model().family, self.model().link);
+        let y = data.y();
+        let beta_scale = beta_two_thirds();
+        let one = |i: usize| -> Result<f64, Error> {
+            let (yi, mu, w) = (y[i], self.fitted[i], prior(data, i));
+            Ok(match kind {
+                Residual::Response => yi - mu,
+                Residual::Working => (yi - mu) / link.derivative(self.linear_predictor[i]),
+                Residual::Pearson => (yi - mu) * w.sqrt() / family.variance(mu).sqrt(),
+                Residual::Deviance => {
+                    let d = family.deviance(yi, mu, w).max(0.0).sqrt();
+                    if yi > mu { d } else { -d }
+                }
+                Residual::Anscombe => match family {
+                    Family::Gaussian => anscombe_power(yi, mu, w, 0.0),
+                    Family::Poisson | Family::QuasiPoisson => anscombe_power(yi, mu, w, 1.0),
+                    Family::Gamma => anscombe_power(yi, mu, w, 2.0),
+                    Family::Tweedie { power } => anscombe_power(yi, mu, w, power),
+                    Family::Binomial | Family::QuasiBinomial => {
+                        let a = |t: f64| beta_scale * beta::cdf(t, 2.0 / 3.0, 2.0 / 3.0);
+                        w.sqrt() * (a(yi) - a(mu)) / (mu * (1.0 - mu)).powf(1.0 / 6.0)
+                    }
+                    Family::NegativeBinomial { .. } => {
+                        return Err(Error::Unsupported {
+                            what: "Anscombe residuals of the negative binomial family",
+                        });
+                    }
+                },
+            })
+        };
+        (0..y.len()).map(one).collect()
+    }
+
+    /// The leverage of every row of `data`, the data of the fit, as R's
+    /// `hatvalues`: `None` for a row of prior weight 0. See the
+    /// [module](crate::diagnostics#leverages).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
+    /// of the fit, and [`Error::Undefined`] when the fit has no positive
+    /// dispersion to divide its covariance by.
+    pub fn leverages(&self, data: &GlmData<'_>) -> Result<Vec<Option<f64>>, Error> {
+        self.check_data(data)?;
+        self.leverages_of(data)
+    }
+
+    /// [`leverages`](Self::leverages) of data already checked: the inverse
+    /// of `X'WX` and the quadratic forms, formed once.
+    fn leverages_of(&self, data: &GlmData<'_>) -> Result<Vec<Option<f64>>, Error> {
+        let x = data.x();
+        let columns = kept_columns(self);
+        let keep: Vec<bool> = (0..x.ncols())
+            .map(|j| self.coefficients[j].is_some())
+            .collect();
+        let reduced = select_columns(x, &keep);
+        let inverse = bread(self, &columns)?;
+        let threshold = 1.0 - 10.0 * f64::EPSILON;
+        Ok(
+            leverages_of(reduced.as_ref(), &inverse, &self.working_weights)
+                .into_iter()
+                .enumerate()
+                .map(|(i, h)| (prior(data, i) > 0.0).then_some(if h > threshold { 1.0 } else { h }))
+                .collect(),
+        )
+    }
+
+    /// The leverages, standardised and studentised residuals and Cook's
+    /// distances of every row of `data`, the data of the fit. See the
+    /// [module](crate::diagnostics#standardised-and-studentised-residuals-and-cooks-distance).
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    ///
+    /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]], true)?;
+    /// let y = [1.2, 1.9, 3.4, 3.8, 5.3, 5.9, 7.4];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
+    /// let influence = fit.influence(&data)?;
+    /// let total: f64 = influence.leverage.iter().flatten().sum();
+    /// assert!((total - 2.0).abs() < 1e-12);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`leverages`](Self::leverages), and [`Error::Unsupported`] for
+    /// frequency or sampling weights, under which R's measures, which treat
+    /// weights as prior weights, are not those of the expanded rows.
+    pub fn influence(&self, data: &GlmData<'_>) -> Result<Influence, Error> {
+        if data.weight_kind() != WeightKind::Prior {
+            return Err(Error::Unsupported {
+                what: "influence measures under frequency or sampling weights",
+            });
+        }
+        self.check_data(data)?;
+        let leverage = self.leverages_of(data)?;
+        let pearson = self.residuals_of(data, Residual::Pearson)?;
+        let deviance = self.residuals_of(data, Residual::Deviance)?;
+        let dispersion = self
+            .dispersion
+            .filter(|&d| d > 0.0)
+            .ok_or(Error::Undefined("a positive dispersion"))?;
+        let y = data.y();
+        let link = self.model().link;
+        let n = y.len();
+        // The working residuals scaled by the root working weights, whose
+        // squares add to the dispersion's numerator.
+        let scaled: Vec<f64> = (0..n)
+            .map(|i| {
+                let w = self.working_weights[i];
+                if prior(data, i) > 0.0 && w > 0.0 {
+                    w.sqrt() * (y[i] - self.fitted[i]) / link.derivative(self.linear_predictor[i])
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let total: f64 = scaled.iter().map(|e| e * e).sum();
+        let used = self.n_used() as f64;
+        let rank = self.rank as f64;
+        let deleted_df = used - rank - 1.0;
+        let estimated = !self.model().family.fixed_dispersion();
+        let mut out = Influence {
+            leverage: Vec::new(),
+            standardised_pearson: vec![None; n],
+            standardised_deviance: vec![None; n],
+            studentised: vec![None; n],
+            cooks_distance: vec![None; n],
+        };
+        for i in 0..n {
+            let Some(h) = leverage[i] else { continue };
+            if h >= 1.0 {
+                continue;
+            }
+            let room = 1.0 - h;
+            let scale = (dispersion * room).sqrt();
+            out.standardised_pearson[i] = Some(pearson[i] / scale);
+            out.standardised_deviance[i] = Some(deviance[i] / scale);
+            let ratio = pearson[i] / room;
+            out.cooks_distance[i] = Some(ratio * ratio * h / (dispersion * rank));
+            out.studentised[i] = if estimated {
+                let left = (total - scaled[i] * scaled[i] / room) / deleted_df;
+                (deleted_df > 0.0 && left > 0.0).then(|| pearson[i] / (left.sqrt() * room.sqrt()))
+            } else {
+                Some(pearson[i] / room.sqrt())
+            };
+        }
+        out.leverage = leverage;
+        Ok(out)
+    }
+
+    /// The Pearson statistic `Σ w (y - μ)² / V(μ)` over the rows of positive
+    /// prior weight of `data`, the data of the fit, at the final means.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
+    /// of the fit.
+    pub fn pearson_chi_square(&self, data: &GlmData<'_>) -> Result<f64, Error> {
+        self.check_data(data)?;
+        let (y, family) = (data.y(), self.model().family);
+        Ok(pearson_statistic(y.len(), data.weights(), |i| {
+            (y[i] - self.fitted[i]) / family.variance(self.fitted[i]).sqrt()
+        }))
+    }
+
+    /// The goodness-of-fit test of the deviance or the Pearson statistic
+    /// against the chi-square on the residual degrees of freedom, as
+    /// `pchisq(deviance(fit), df.residual(fit), lower.tail = FALSE)` in R.
+    /// The p-value is `None` without residual degrees of freedom.
+    ///
+    /// ```
+    /// use epistat_glm::diagnostics::GoodnessOfFit;
+    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    ///
+    /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]], true)?;
+    /// let y = [1.0, 0.0, 3.0, 2.0, 6.0, 5.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let test = fit.goodness_of_fit(&data, GoodnessOfFit::Deviance)?;
+    /// assert_eq!(test.statistic, Some(fit.deviance));
+    /// assert_eq!(test.df, Some(4.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
+    /// of the fit, and [`Error::Unsupported`] for a family whose dispersion
+    /// is estimated, whose statistics have no chi-square reference, and for
+    /// sampling weights.
+    pub fn goodness_of_fit(
+        &self,
+        data: &GlmData<'_>,
+        statistic: GoodnessOfFit,
+    ) -> Result<Test, Error> {
+        if !self.model().family.fixed_dispersion() {
+            return Err(Error::Unsupported {
+                what: "a goodness-of-fit test for a family whose dispersion is estimated",
+            });
+        }
+        if data.weight_kind() == WeightKind::Sampling {
+            return Err(Error::Unsupported {
+                what: "a goodness-of-fit test under sampling weights",
+            });
+        }
+        let value = match statistic {
+            GoodnessOfFit::Deviance => {
+                self.check_data(data)?;
+                self.deviance
+            }
+            GoodnessOfFit::Pearson => self.pearson_chi_square(data)?,
+        };
+        let df = self.residual_df as f64;
+        let p_value = (df > 0.0).then(|| chi_square::sf(value, df));
+        Ok(Test::chi_square(Some(value), df, p_value))
+    }
+}

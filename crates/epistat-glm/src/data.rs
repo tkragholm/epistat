@@ -113,6 +113,7 @@ pub struct GlmData<'a> {
     common: Common<'a>,
     y: &'a [f64],
     start: Option<&'a [f64]>,
+    terms: Option<&'a [&'a str]>,
 }
 
 /// The builder of [`GlmData`].
@@ -136,8 +137,17 @@ impl<'a> GlmData<'a> {
                 },
                 y,
                 start: None,
+                terms: None,
             },
         }
+    }
+
+    /// The term of each column of the design, if given: the columns with one
+    /// label, such as the indicators of a factor or a spline basis, form one
+    /// term, which [`Fit::drop1`](crate::Fit::drop1) drops as a whole.
+    #[must_use]
+    pub const fn terms(&self) -> Option<&'a [&'a str]> {
+        self.terms
     }
 
     /// The names of the columns of the design, if given.
@@ -213,6 +223,29 @@ impl<'a> GlmData<'a> {
             finite("start", s)?;
         }
         Ok(Self { start, ..self })
+    }
+
+    /// The view with the design `x`, of the same rows, and the starting
+    /// coefficients `start`, one per column of `x`, without names or terms:
+    /// the data of a model with other columns.
+    pub(crate) fn with_design<'b>(
+        &self,
+        x: MatRef<'b, f64>,
+        start: Option<&'b [f64]>,
+    ) -> GlmData<'b>
+    where
+        'a: 'b,
+    {
+        GlmData {
+            common: Common {
+                x,
+                names: None,
+                ..self.common
+            },
+            y: self.y,
+            start,
+            terms: None,
+        }
     }
 
     /// The view of the given parts, each checked as `build` checks it.
@@ -302,7 +335,31 @@ impl<'a> GlmDataBuilder<'a> {
         self
     }
 
-    /// The view, checked as the module documentation describes.
+    /// The term of each column of the design, as R's `assign` attribute of
+    /// a model matrix: columns with the same label form one term, such as
+    /// the indicators of a factor, which
+    /// [`Fit::drop1`](crate::Fit::drop1) drops together. Without labels each
+    /// column is its own term, named as the column.
+    ///
+    /// ```
+    /// use epistat_glm::{GlmData, from_columns};
+    ///
+    /// let (age, b, c) = ([30.0, 41.0, 52.0, 38.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]);
+    /// let x = from_columns(&[&age, &b, &c], true)?;
+    /// let y = [0.0, 1.0, 1.0, 0.0];
+    /// let data = GlmData::builder(x.as_ref(), &y)
+    ///     .terms(&["(Intercept)", "age", "smoking", "smoking"])
+    ///     .build()?;
+    /// assert_eq!(data.terms().map(<[&str]>::len), Some(4));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub const fn terms(mut self, labels: &'a [&'a str]) -> Self {
+        self.data.terms = Some(labels);
+        self
+    }
+
+    /// The view, checked as the module documentation describes, and the
+    /// term labels, when given, one per column.
     ///
     /// # Errors
     ///
@@ -313,6 +370,9 @@ impl<'a> GlmDataBuilder<'a> {
         let n = common.x.nrows();
         length("y", n, data.y.len())?;
         finite("y", data.y)?;
+        if let Some(terms) = data.terms {
+            length("terms", common.x.ncols(), terms.len())?;
+        }
         let data = GlmData { common, ..data };
         data.with_start(data.start)
     }

@@ -812,21 +812,17 @@ impl Glm {
             previous = Some(beta.clone());
         }
 
-        let used = (0..n).filter(|&i| weight(i) > 0.0).count();
-        // The rows the data stand for: under frequency weights each row
-        // counts its weight times, a whole number the weights have checked.
         let kind = data.weight_kind();
-        let represented = match (kind, weights) {
-            (WeightKind::Frequency, Some(w)) => lanes::sum(w),
-            _ => used as f64,
-        };
         let columns: Vec<usize> = active
             .as_ref()
             .map_or_else(|| (0..p).collect(), |(columns, _)| columns.clone());
         let rank = columns.len();
+        // Under frequency weights each row counts its weight times, a whole
+        // number the weights have checked.
+        let rows = crate::diagnostics::residual_df(n, weights, kind, rank);
         let dispersion = if family.fixed_dispersion() {
             Some(1.0)
-        } else if represented > rank as f64 {
+        } else if let Some(df) = rows.df {
             // As summary.glm: the working weights of the last iteration times
             // the working residuals at the final mean, formed in parallel and
             // added in row order over the rows with a positive weight.
@@ -840,7 +836,7 @@ impl Glm {
                 .filter(|&i| last_weights[i] > 0.0)
                 .map(|i| z[i])
                 .sum();
-            Some(pearson / (represented - rank as f64))
+            Some(pearson / df)
         } else {
             None
         };
@@ -869,7 +865,7 @@ impl Glm {
         Ok(Fit {
             coefficients,
             rank,
-            residual_df: whole_rows(represented).saturating_sub(rank),
+            residual_df: rows.df.map_or(0, whole_rows),
             fitted: mu,
             linear_predictor: eta,
             deviance: current_deviance,
@@ -883,7 +879,7 @@ impl Glm {
             names: data
                 .names()
                 .map(|names| names.iter().map(|&n| n.to_owned()).collect()),
-            n_used: used,
+            n_used: rows.used,
             weight_kind: kind,
             bread,
         })

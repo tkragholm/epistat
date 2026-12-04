@@ -1,0 +1,420 @@
+//! Tests of nested generalised linear models: the comparison of two fits, as
+//! R's `anova(m0, m1, test = "Chisq" | "F")`, and the deletion of each term of
+//! one fit in turn, as `drop1(fit, test = "Chisq" | "F")`.
+//!
+//! # Two fits
+//!
+//! [`compare`] takes a smaller and a larger fit with their data. It refuses
+//! fits that are not of the same rows (the same response, weights and offset
+//! to the bit), not of the same family and link, or of which the first does
+//! not have fewer parameters. It also refuses a smaller design whose column
+//! space is not inside the larger one's, which a comparison of deviances
+//! assumes: each column of the smaller design that is not aliased is
+//! projected on the columns of the larger that are not aliased, over the
+//! rows of positive weight, by modified Gram-Schmidt with a second pass, and
+//! must leave a residual below `1e-7` of its norm. That is the tolerance of
+//! R's pivoted QR, under which a fit with both designs side by side would
+//! report the column as aliased; Gram-Schmidt with two passes computes the
+//! residual to about `k ε` of the norm, far below it.
+//!
+//! With deviances `D_0 > D_1`, ranks `p_0 < p_1`, `q = p_1 - p_0` and `φ_1`
+//! the dispersion of the larger fit (1 for the binomial, Poisson and negative
+//! binomial families, the Pearson estimate otherwise), as `anova.glm`:
+//!
+//! ```text
+//! chi-square   X = (D_0 - D_1) / φ_1          on q df
+//! F            F = (D_0 - D_1) / (q φ_1)      on q and n_1 df
+//! ```
+//!
+//! with `n_1` the residual degrees of freedom of the larger fit. For a family
+//! whose dispersion is fixed, `X` is the likelihood ratio statistic of
+//! `lmtest::lrtest`. The F test is for a family whose dispersion is
+//! estimated, and is refused for the others, where R warns that it assumes a
+//! quasi family. A negative difference of deviances, which a fit that did not
+//! converge can give, has no p-value.
+//!
+//! # One term at a time
+//!
+//! [`Fit::drop1`] refits the model without each term in turn: the columns that
+//! share a label of [`GlmDataBuilder::terms`](crate::GlmDataBuilder::terms),
+//! or each column alone when the data have none. A term whose columns are all
+//! constant is the intercept and is not dropped, as R's `drop1` does not
+//! drop it. Each refit starts from the full fit's coefficients of the
+//! columns it keeps, with the full fit's controls. With `D_j` and `p_j` the
+//! deviance and rank without term `j`, `q_j = p - p_j` and `n` the rows of
+//! positive weight, the statistics are those of R's `drop1.glm`:
+//!
+//! ```text
+//! ℓ_j          n ln(D_j / n)        Gaussian
+//!              D_j / φ              other families
+//! chi-square   ℓ_j - ℓ              on q_j df
+//! F            ((D_j - D) / q_j) / (D / n_r)    on q_j and n_r df
+//! AIC_j        AIC + (ℓ_j + 2 p_j) - (ℓ + 2 p)
+//! ```
+//!
+//! with `ℓ`, `D` and `p` those of the full fit and `n_r` its residual degrees
+//! of freedom. The Gaussian chi-square is thus the likelihood ratio with the
+//! variance estimated in each fit, and the F denominator is the deviance
+//! mean square, not the Pearson dispersion of [`compare`]; the two agree for
+//! the Gaussian family. R counts every row in `n`, those of weight 0
+//! included; here only those of positive weight count. The AIC is that of
+//! [`Fit::glance_with`] and `None` where it is. Negative statistics are
+//! taken as 0, as R does.
+//!
+//! # References
+//!
+//! 1. McCullagh P, Nelder JA. Generalized Linear Models. 2nd ed. London:
+//!    Chapman and Hall; 1989. Section 2.3 and chapter 9.
+//! 2. R Core Team. Analysis of deviance for generalized linear model fits:
+//!    `anova.glm`, and `add1` and `drop1`. Help pages of the stats package of R.
+
+use epistat_core::{Reference, Test, WeightKind};
+use epistat_linalg::MatRef;
+use epistat_linalg::design::select_columns;
+use epistat_stats::dist::{chi_square, f};
+
+use crate::{Error, Fit, Glm, GlmData};
+
+/// The reference of a test of nested fits.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NestedTest {
+    /// The chi-square on the difference of the ranks, R's `test = "Chisq"`.
+    ChiSquare,
+    /// The F on the difference of the ranks and the residual degrees of
+    /// freedom, R's `test = "F"`, for a family whose dispersion is estimated.
+    F,
+}
+
+/// The comparison of two nested fits of [`compare`].
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Comparison {
+    /// The difference of the ranks, the parameters the smaller fit leaves out.
+    pub df: f64,
+    /// The deviance of the smaller fit less that of the larger.
+    pub deviance_change: f64,
+    /// The test, with the statistic of the module's table.
+    pub test: Test,
+}
+
+/// The fit without one term, a row of [`Drop1`].
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Deletion {
+    /// The label of the term.
+    pub term: String,
+    /// The parameters the term held: the rank of the full fit less that of
+    /// the fit without it.
+    pub df: f64,
+    /// The deviance of the fit without the term.
+    pub deviance: f64,
+    /// The AIC of the fit without the term, `None` where the full fit has
+    /// none.
+    pub aic: Option<f64>,
+    /// The test of the term, `None` p-value when it held no parameter.
+    pub test: Test,
+}
+
+/// The single-term deletions of [`Fit::drop1`].
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drop1 {
+    /// The deviance of the full fit.
+    pub deviance: f64,
+    /// The AIC of the full fit, `None` for a family without a likelihood.
+    pub aic: Option<f64>,
+    /// One row per term that can be dropped, in the order of their first
+    /// columns.
+    pub terms: Vec<Deletion>,
+}
+
+/// Whether two optional columns hold the same bits, `None` reading as
+/// `fill` in every row.
+fn same_column(a: Option<&[f64]>, b: Option<&[f64]>, n: usize, fill: f64) -> bool {
+    let at = |c: Option<&[f64]>, i: usize| c.map_or(fill, |c| c[i]);
+    (0..n).all(|i| at(a, i).to_bits() == at(b, i).to_bits())
+}
+
+/// The norm of `v`.
+fn norm(v: &[f64]) -> f64 {
+    v.iter().map(|x| x * x).sum::<f64>().sqrt()
+}
+
+/// `v` less its projection on the orthonormal `basis`, by modified
+/// Gram-Schmidt with a second pass.
+fn project_out(v: &mut [f64], basis: &[Vec<f64>]) {
+    for _ in 0..2 {
+        for q in basis {
+            let d: f64 = q.iter().zip(v.iter()).map(|(a, b)| a * b).sum();
+            for (x, &qi) in v.iter_mut().zip(q) {
+                *x -= d * qi;
+            }
+        }
+    }
+}
+
+/// Relative residual below which a column lies in the span of others.
+const NESTED: f64 = 1e-7;
+
+/// Whether every column of `small` that the fit `small_fit` kept lies in the
+/// span of the columns of `large` that `large_fit` kept, over `rows`.
+fn nested(
+    small: MatRef<'_, f64>,
+    small_fit: &Fit,
+    large: MatRef<'_, f64>,
+    large_fit: &Fit,
+    rows: &[usize],
+) -> bool {
+    let mut basis: Vec<Vec<f64>> = Vec::new();
+    for j in (0..large.ncols()).filter(|&j| large_fit.coefficients[j].is_some()) {
+        let mut v: Vec<f64> = rows.iter().map(|&i| large[(i, j)]).collect();
+        let size = norm(&v);
+        project_out(&mut v, &basis);
+        let left = norm(&v);
+        if left > NESTED * size {
+            for x in &mut v {
+                *x /= left;
+            }
+            basis.push(v);
+        }
+    }
+    (0..small.ncols())
+        .filter(|&j| small_fit.coefficients[j].is_some())
+        .all(|j| {
+            let mut v: Vec<f64> = rows.iter().map(|&i| small[(i, j)]).collect();
+            let size = norm(&v);
+            project_out(&mut v, &basis);
+            norm(&v) <= NESTED * size
+        })
+}
+
+/// The test of the smaller fit `smaller`, on `smaller_data`, against the
+/// larger fit `larger`, on `larger_data`, as R's `anova(m0, m1, test = ...)`;
+/// see the [module](self).
+///
+/// ```
+/// use epistat_glm::nested::{NestedTest, compare};
+/// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+///
+/// let (age, sex) = ([30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0], [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
+/// let y = [1.0, 3.0, 4.0, 1.0, 6.0, 2.0, 2.0, 5.0];
+/// let (x0, x1) = (from_columns(&[&age], true)?, from_columns(&[&age, &sex], true)?);
+/// let (d0, d1) = (GlmData::builder(x0.as_ref(), &y).build()?, GlmData::builder(x1.as_ref(), &y).build()?);
+/// let model = Glm::new(Family::Poisson, Link::Log);
+/// let (m0, m1) = (model.fit(&d0)?, model.fit(&d1)?);
+/// let lr = compare(&m0, &d0, &m1, &d1, NestedTest::ChiSquare)?;
+/// assert_eq!(lr.df, 1.0);
+/// assert_eq!(lr.test.statistic, Some(m0.deviance - m1.deviance));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Input`] and [`Error::OtherData`] when the data of either fit are
+/// not its own or the two data are not of the same rows, response, weights
+/// and offset; [`Error::Invalid`] when the families or links differ, the
+/// smaller fit does not have fewer parameters, or its columns are not in the
+/// span of the larger's; [`Error::Unsupported`] for the F test of a family
+/// whose dispersion is fixed; and [`Error::Undefined`] when the larger fit
+/// has no dispersion.
+pub fn compare(
+    smaller: &Fit,
+    smaller_data: &GlmData<'_>,
+    larger: &Fit,
+    larger_data: &GlmData<'_>,
+    test: NestedTest,
+) -> Result<Comparison, Error> {
+    smaller.check_data(smaller_data)?;
+    larger.check_data(larger_data)?;
+    let n = larger_data.n_rows();
+    crate::error::length("rows of the smaller fit", n, smaller_data.n_rows())?;
+    let same_rows = same_column(Some(smaller_data.y()), Some(larger_data.y()), n, 0.0)
+        && smaller_data.weight_kind() == larger_data.weight_kind()
+        && same_column(smaller_data.weights(), larger_data.weights(), n, 1.0)
+        && same_column(smaller_data.offset(), larger_data.offset(), n, 0.0);
+    if !same_rows {
+        return Err(Error::OtherData);
+    }
+    let (m0, m1) = (smaller.model(), larger.model());
+    if m0.family != m1.family || m0.link != m1.link {
+        return Err(Error::Invalid("the two fits differ in family or link"));
+    }
+    if smaller.rank >= larger.rank {
+        return Err(Error::Invalid(
+            "the smaller fit must have fewer parameters than the larger",
+        ));
+    }
+    let rows: Vec<usize> = (0..n)
+        .filter(|&i| larger_data.weights().is_none_or(|w| w[i] > 0.0))
+        .collect();
+    if !nested(smaller_data.x(), smaller, larger_data.x(), larger, &rows) {
+        return Err(Error::Invalid(
+            "the columns of the smaller fit are not in the span of the larger's",
+        ));
+    }
+    let fixed = m1.family.fixed_dispersion();
+    if test == NestedTest::F && fixed {
+        return Err(Error::Unsupported {
+            what: "an F test for a family whose dispersion is fixed",
+        });
+    }
+    let dispersion = larger
+        .dispersion
+        .filter(|&d| d > 0.0)
+        .ok_or(Error::Undefined("a positive dispersion of the larger fit"))?;
+    let df = (larger.rank - smaller.rank) as f64;
+    let change = smaller.deviance - larger.deviance;
+    let test = match test {
+        NestedTest::ChiSquare => {
+            let statistic = change / dispersion;
+            let p = (statistic >= 0.0).then(|| chi_square::sf(statistic, df));
+            Test::chi_square(Some(statistic), df, p)
+        }
+        NestedTest::F => {
+            let df2 = larger.residual_df as f64;
+            let statistic = change / df / dispersion;
+            let p = (statistic >= 0.0 && df2 > 0.0).then(|| f::sf(statistic, df, df2));
+            Test::new(Some(statistic), Some(df), p, Reference::F { df2 })
+        }
+    };
+    Ok(Comparison {
+        df,
+        deviance_change: change,
+        test,
+    })
+}
+
+impl Fit {
+    /// The fit without each of its terms in turn, with the test of each, as
+    /// R's `drop1(fit, test = ...)`; see the [module](crate::nested#one-term-at-a-time).
+    ///
+    /// ```
+    /// use epistat_glm::nested::NestedTest;
+    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    ///
+    /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0];
+    /// let b = [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+    /// let c = [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0];
+    /// let y = [1.0, 3.0, 4.0, 1.0, 6.0, 2.0, 2.0, 5.0, 3.0, 2.0];
+    /// let x = from_columns(&[&age, &b, &c], true)?;
+    /// let data = GlmData::builder(x.as_ref(), &y)
+    ///     .terms(&["(Intercept)", "age", "group", "group"])
+    ///     .build()?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let table = fit.drop1(&data, NestedTest::ChiSquare)?;
+    /// assert_eq!(table.terms.len(), 2);
+    /// assert_eq!((table.terms[1].term.as_str(), table.terms[1].df), ("group", 2.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
+    /// of the fit; [`Error::Unsupported`] for the F test of a family whose
+    /// dispersion is fixed and under sampling weights, which have no
+    /// likelihood; [`Error::Undefined`] when the fit has no dispersion or the
+    /// F test no residual degrees of freedom; and the errors of
+    /// [`Glm::fit`] for a refit.
+    pub fn drop1(&self, data: &GlmData<'_>, test: NestedTest) -> Result<Drop1, Error> {
+        self.check_data(data)?;
+        let model: Glm = *self.model();
+        if data.weight_kind() == WeightKind::Sampling {
+            return Err(Error::Unsupported {
+                what: "drop1 under sampling weights",
+            });
+        }
+        if test == NestedTest::F && model.family.fixed_dispersion() {
+            return Err(Error::Unsupported {
+                what: "an F test for a family whose dispersion is fixed",
+            });
+        }
+        let dispersion = self
+            .dispersion
+            .filter(|&d| d > 0.0)
+            .ok_or(Error::Undefined("a positive dispersion"))?;
+        let x = data.x();
+        let p = x.ncols();
+        let names = self.names();
+        let labels: Vec<&str> = match data.terms() {
+            Some(terms) => terms.to_vec(),
+            None => names.iter().map(String::as_str).collect(),
+        };
+        let mut order: Vec<&str> = Vec::new();
+        for &label in &labels {
+            if !order.contains(&label) {
+                order.push(label);
+            }
+        }
+        let gaussian = model.family == crate::Family::Gaussian;
+        let used = self.n_used() as f64;
+        let log_likelihood = |deviance: f64| {
+            if gaussian {
+                used * (deviance / used).ln()
+            } else {
+                deviance / dispersion
+            }
+        };
+        let full_ll = log_likelihood(self.deviance);
+        let aic = self.glance_with(data)?.aic;
+        let rank = self.rank as f64;
+        let residual_df = self.residual_df as f64;
+        if test == NestedTest::F && residual_df <= 0.0 {
+            return Err(Error::Undefined("residual degrees of freedom"));
+        }
+        let start_all: Vec<f64> = self.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
+        let mut terms = Vec::new();
+        for label in order {
+            let keep: Vec<bool> = labels.iter().map(|&l| l != label).collect();
+            let intercept = (0..p)
+                .filter(|&j| !keep[j])
+                .all(|j| crate::fit::constant(x, j));
+            if intercept {
+                continue;
+            }
+            let reduced = select_columns(x, &keep);
+            let start: Vec<f64> = (0..p).filter(|&j| keep[j]).map(|j| start_all[j]).collect();
+            let refit = model.fit(&data.with_design(reduced.as_ref(), Some(&start)))?;
+            let df = rank - refit.rank as f64;
+            let ll = log_likelihood(refit.deviance);
+            let statistic = match test {
+                NestedTest::ChiSquare => (ll - full_ll).max(0.0),
+                NestedTest::F => {
+                    let mean_square = self.deviance / residual_df;
+                    (refit.deviance - self.deviance).max(0.0) / df / mean_square
+                }
+            };
+            let test = if df < 1e-4 {
+                let reference = match test {
+                    NestedTest::ChiSquare => Reference::ChiSquare,
+                    NestedTest::F => Reference::F { df2: residual_df },
+                };
+                Test::new(None, Some(df), None, reference)
+            } else {
+                match test {
+                    NestedTest::ChiSquare => {
+                        Test::chi_square(Some(statistic), df, Some(chi_square::sf(statistic, df)))
+                    }
+                    NestedTest::F => Test::new(
+                        Some(statistic),
+                        Some(df),
+                        Some(f::sf(statistic, df, residual_df)),
+                        Reference::F { df2: residual_df },
+                    ),
+                }
+            };
+            terms.push(Deletion {
+                term: label.to_owned(),
+                df,
+                deviance: refit.deviance,
+                aic: aic.map(|a| a + (ll + 2.0 * refit.rank as f64) - (full_ll + 2.0 * rank)),
+                test,
+            });
+        }
+        Ok(Drop1 {
+            deviance: self.deviance,
+            aic,
+            terms,
+        })
+    }
+}

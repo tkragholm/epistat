@@ -58,5 +58,9 @@ harness = false
 name = "tier1_feols"
 harness = false
 
+[[bench]]
+name = "tier2_glm_inference"
+harness = false
+
 [lints]
 workspace = true

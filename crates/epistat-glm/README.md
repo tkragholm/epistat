@@ -79,3 +79,20 @@ partial proportional odds model, and has the Brant test of proportional odds.
 The `attributable` module gives the attributable fraction of an
 exposure from a logistic model, cross-sectional or case-control, with a sandwich
 standard error, weights and clusters, as `AFglm` of the R package AF. It is checked against R.
+
+The `diagnostics` module gives the residuals of a fit (response, working,
+Pearson, deviance and Anscombe), its leverages, standardised and studentised
+residuals and Cook's distances, and the deviance and Pearson goodness-of-fit
+tests, as R's `residuals.glm`, `hatvalues`, `rstandard`, `rstudent` and
+`cooks.distance`. The `prediction` module gives predictions on new rows with
+the standard error of the linear predictor and an interval carried through
+the inverse link, as `predict.glm(se.fit = TRUE)`. The `nested` module tests
+two nested fits, after checking that they share their rows and that one
+design lies in the span of the other, and drops each term of a fit in turn,
+with the columns of a factor or spline labelled as one term, as `anova` and
+`drop1`. The `overdispersion` module has Cameron and Trivedi's test of a
+Poisson fit, as `AER::dispersiontest`, and the `hypotheses` module joint
+Wald tests of named coefficients and linear combinations of coefficients by
+name against the model-based or a sandwich covariance, as
+`car::linearHypothesis`, `lmtest::waldtest` and `multcomp::glht`. Each is
+checked against R.

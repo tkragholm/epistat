@@ -2,7 +2,7 @@
 //! to form it.
 
 use epistat_core::{Covariance, VarianceKind, WeightKind};
-use epistat_linalg::{Mat, MatRef};
+use epistat_linalg::Mat;
 
 use crate::Error;
 use crate::data::CostData;
@@ -86,50 +86,20 @@ pub(crate) struct Inference {
 }
 
 impl Inference {
+    /// How the weights count in the residual degrees of freedom of
+    /// [`epistat_glm::diagnostics::residual_df`].
+    pub(crate) const fn weight_kind(self) -> WeightKind {
+        if self.frequency {
+            WeightKind::Frequency
+        } else {
+            WeightKind::Prior
+        }
+    }
+
     /// Whether the covariance is the sandwich.
     pub(crate) fn robust(self) -> bool {
         self.variance == Some(VarianceKind::Robust)
     }
-}
-
-/// The rows that enter a fit, those with a positive weight, and the residual
-/// degrees of freedom `n_used - p`, or `sum(w) - p` for frequency weights;
-/// `None` for the degrees of freedom when they are not positive.
-pub(crate) fn residual_df(
-    weights: MatRef<'_, f64>,
-    frequency: bool,
-    p: usize,
-) -> (usize, Option<f64>) {
-    let used = (0..weights.nrows())
-        .filter(|&i| weights[(i, 0)] > 0.0)
-        .count();
-    let rows = if frequency {
-        epistat_stats::sum::lanes::sum(crate::utils::col_slice(weights, 0))
-    } else {
-        crate::utils::usize_to_f64(used)
-    };
-    let df = rows - crate::utils::usize_to_f64(p);
-    (used, (df > 0.0).then_some(df))
-}
-
-/// The Pearson dispersion `sum_i w_i r_i^2 / df` for the Pearson residuals
-/// `r_i`, R's `summary.glm` estimate; `None` without degrees of freedom.
-pub(crate) fn pearson_dispersion(
-    weights: MatRef<'_, f64>,
-    residual: impl Fn(usize) -> f64,
-    df: Option<f64>,
-) -> Option<f64> {
-    let df = df?;
-    let mut sum = 0.0;
-    for i in 0..weights.nrows() {
-        let w = weights[(i, 0)];
-        if w > 0.0 {
-            let r = residual(i);
-            sum += w * r * r;
-        }
-    }
-    let dispersion = sum / df;
-    dispersion.is_finite().then_some(dispersion)
 }
 
 /// `scale` times the faer matrix `m`, as a [`Covariance`] with a non-finite
