@@ -38,12 +38,16 @@
 //! The point estimate of each statistic is the same computation with every
 //! cluster weight equal to 1.
 //!
-//! [`mean_contrasts`] gives the same draws with a point that does not depend
-//! on the order of the rows: each arm's mean is `F(sum w_i y_i) / F(sum w_i)`
-//! with `F` a fixed-point sum, every term rounded to a number of decimals and
-//! the terms added exactly, and each arm's counts of rows. A weighted share is
-//! the mean of an indicator, so shares of the levels of a category are the
-//! means of one indicator column per level.
+//! [`exact_mean_contrasts`] gives the same draws with a point that does not
+//! depend on the order of the rows: each arm's mean is
+//! `S(w_i y_i) / S(w_i)` with `S` the correctly rounded sum of the terms, and
+//! each arm's counts of rows. [`mean_contrasts`] is the same with `S` a
+//! fixed-point sum, every term rounded to a number of decimals and the terms
+//! added exactly. A weighted share is the mean of an indicator, so shares of
+//! the levels of a category are the means of one indicator column per level.
+//! [`pooled_contrast`] sums the means of one value over several windows, such
+//! as the expected years in a state over the ages of a band, with the draws
+//! of the sum.
 //!
 //! # Rows that are not used
 //!
@@ -81,6 +85,7 @@
 
 use epistat_core::{InputError, check};
 use epistat_rng::dirichlet_weights;
+use epistat_stats::sum::Exact;
 use epistat_stats::sum::decimal::FixedPoint;
 use rayon::prelude::*;
 
@@ -452,9 +457,9 @@ pub struct ArmMean {
     /// Observed rows whose value is not zero, whatever their weight: for an
     /// indicator, the rows with the event.
     pub nonzero: usize,
-    /// The fixed-point sum of `y_i w_i` over the usable rows.
+    /// The sum of `y_i w_i` over the usable rows.
     pub total: f64,
-    /// The fixed-point sum of `w_i` over the usable rows.
+    /// The sum of `w_i` over the usable rows.
     pub weight: f64,
     /// `total / weight`, `None` unless `weight` is positive.
     pub mean: Option<f64>,
@@ -509,6 +514,47 @@ pub fn mean_contrasts(
     sums: FixedPoint,
     seeds: &[u64],
 ) -> Result<Vec<MeanContrast>, Error> {
+    contrasts(rows, values, windows, seeds, |value, window| {
+        arm_means(rows, value, window, sums)
+    })
+}
+
+/// [`mean_contrasts`] with each arm's mean at the point the quotient of two
+/// correctly rounded sums,
+///
+/// ```text
+/// S(y_i w_i) / S(w_i)
+/// ```
+///
+/// over the arm's usable rows, where `S` is
+/// [`epistat_stats::sum::exact`] and each product `y_i w_i` is rounded once.
+/// The mean does not depend on the order of the rows, and `total` and
+/// `weight` of each [`ArmMean`] are the two sums. The counts and the draws
+/// are those of [`mean_contrasts`].
+///
+/// # Errors
+///
+/// As [`mean_differences`], and [`InputError::NotFinite`] for an infinite
+/// value or weight, or a product of the two that overflows, in a usable row.
+pub fn exact_mean_contrasts(
+    rows: &ArmRows<'_>,
+    values: &[&[f64]],
+    windows: &[&[u32]],
+    seeds: &[u64],
+) -> Result<Vec<MeanContrast>, Error> {
+    contrasts(rows, values, windows, seeds, |value, window| {
+        exact_arm_means(rows, value, window)
+    })
+}
+
+/// The statistics of [`mean_contrasts`], each arm's point from `arm_means`.
+fn contrasts(
+    rows: &ArmRows<'_>,
+    values: &[&[f64]],
+    windows: &[&[u32]],
+    seeds: &[u64],
+    arm_means: impl Fn(&[f64], &[u32]) -> Result<[ArmMean; 2], Error> + Sync,
+) -> Result<Vec<MeanContrast>, Error> {
     for value in values {
         check_length("value column", rows.len(), value.len())?;
     }
@@ -518,10 +564,8 @@ pub fn mean_contrasts(
         .into_par_iter()
         .map(|statistic| {
             arm_means(
-                rows,
                 values[statistic / n_windows],
                 windows[statistic % n_windows],
-                sums,
             )
         })
         .collect::<Result<_, Error>>()?;
@@ -544,6 +588,130 @@ pub fn mean_contrasts(
             }
         })
         .collect())
+}
+
+/// The two arms of one window of one value column at the point, each sum
+/// correctly rounded.
+fn exact_arm_means(
+    rows: &ArmRows<'_>,
+    value: &[f64],
+    window: &[u32],
+) -> Result<[ArmMean; 2], Error> {
+    let mut arms = [ArmMean::default(); 2];
+    // [arm][numerator, denominator], the exposed arm first.
+    let mut totals: [[Exact; 2]; 2] = Default::default();
+    for &row in window {
+        let i = row as usize;
+        let y = value[i];
+        if y.is_nan() {
+            continue;
+        }
+        let at = usize::from(!rows.exposed[i]);
+        let arm = &mut arms[at];
+        arm.observed += 1;
+        if y != 0.0 {
+            arm.nonzero += 1;
+        }
+        // Written as a positive test, so that a NaN weight is left out.
+        let w = rows.weight[i];
+        if w.is_nan() || w <= 0.0 {
+            continue;
+        }
+        arm.usable += 1;
+        let term = y * w;
+        if !term.is_finite() || !w.is_finite() {
+            return Err(InputError::NotFinite {
+                what: "a value times its weight",
+                row: i,
+                column: None,
+            }
+            .into());
+        }
+        totals[at][0].add(term);
+        totals[at][1].add(w);
+    }
+    for (arm, [numerator, denominator]) in arms.iter_mut().zip(totals) {
+        arm.total = numerator.value();
+        arm.weight = denominator.value();
+        arm.mean = (arm.weight > 0.0).then(|| arm.total / arm.weight);
+    }
+    Ok(arms)
+}
+
+/// The sum of the means of one value over several windows of
+/// [`exact_mean_contrasts`] or [`mean_contrasts`], such as the expected
+/// years in a state over the ages of a band.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PooledContrast {
+    /// Each arm's sum of its means over the windows, exposed first, `None`
+    /// unless every window has both means.
+    pub sums: [Option<f64>; 2],
+    /// Each arm's smallest number of observed rows among the windows.
+    pub observed: [usize; 2],
+    /// The exposed sum minus the comparator sum, with its draws.
+    pub difference: Replicated,
+}
+
+/// The sum over `windows` of each arm's mean, with the difference of the
+/// sums and its draws.
+///
+/// The sums and the difference are defined only where every window has a
+/// mean in both arms; otherwise the result is undefined and has no draws. A
+/// sum of means is the correctly rounded sum [`epistat_stats::sum::exact`],
+/// and a draw of the difference is the correctly rounded sum of the windows'
+/// draws, undefined where any of them is. The windows must come from one
+/// call, so that their draws share the replicate weights.
+///
+/// # Errors
+///
+/// [`InputError::Length`] when the windows differ in their numbers of draws.
+pub fn pooled_contrast(windows: &[&MeanContrast]) -> Result<PooledContrast, Error> {
+    let defined = windows
+        .iter()
+        .all(|w| w.arms.iter().all(|arm| arm.mean.is_some()));
+    let observed = [0, 1].map(|arm| {
+        windows
+            .iter()
+            .map(|w| w.arms[arm].observed)
+            .min()
+            .unwrap_or(0)
+    });
+    if !defined {
+        return Ok(PooledContrast {
+            sums: [None, None],
+            observed,
+            difference: Replicated::new(None, Vec::new()),
+        });
+    }
+    let n = windows.first().map_or(0, |w| w.difference.draws().len());
+    if let Some(other) = windows.iter().find(|w| w.difference.draws().len() != n) {
+        return Err(InputError::Length {
+            what: "the draws of a window",
+            expected: n,
+            found: other.difference.draws().len(),
+        }
+        .into());
+    }
+    let sums = [0, 1].map(|arm| {
+        Some(epistat_stats::sum::exact(
+            windows.iter().filter_map(|w| w.arms[arm].mean),
+        ))
+    });
+    let draws = (0..n)
+        .map(|r| {
+            let mut total = Exact::new();
+            for w in windows {
+                total.add(w.difference.draws()[r]?);
+            }
+            Some(total.value())
+        })
+        .collect();
+    Ok(PooledContrast {
+        sums,
+        observed,
+        difference: Replicated::new(sums[0].zip(sums[1]).map(|(e, c)| e - c), draws),
+    })
 }
 
 /// The two arms of one window of one value column at the point.
@@ -975,5 +1143,102 @@ mod tests {
         assert_eq!((c.observed, c.usable, c.nonzero, c.mean), (1, 0, 1, None));
         assert_eq!(out[0].difference.point(), None);
         assert_eq!(out[0].difference.draws(), &[None, None]);
+    }
+    /// The exact point of each arm is the quotient of the correctly rounded
+    /// sums of its usable rows, whatever their order, with the counts and
+    /// draws of `mean_contrasts`.
+    #[test]
+    fn exact_contrasts_divide_correctly_rounded_sums() {
+        let n = 2_000_usize;
+        let cluster: Vec<u32> = (0..n).map(|i| (i % 307) as u32).collect();
+        let exposed: Vec<bool> = (0..n).map(|i| i % 4 == 0).collect();
+        let weight: Vec<f64> = (0..n)
+            .map(|i| {
+                if i % 53 == 0 {
+                    0.0
+                } else {
+                    1.0 / (1.0 + (i % 7) as f64)
+                }
+            })
+            .collect();
+        let value: Vec<f64> = (0..n)
+            .map(|i| {
+                if i % 13 == 0 {
+                    f64::NAN
+                } else {
+                    (i as f64 * 0.7).sin()
+                }
+            })
+            .collect();
+        let all: Vec<u32> = (0..n as u32).collect();
+        let reversed: Vec<u32> = all.iter().rev().copied().collect();
+        let windows: [&[u32]; 2] = [&all, &reversed];
+        let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
+        let seeds = seeds(20, 9);
+        let exact = exact_mean_contrasts(&rows, &[&value], &windows, &seeds).unwrap();
+        let fixed = mean_contrasts(
+            &rows,
+            &[&value],
+            &windows,
+            FixedPoint::new(15).unwrap(),
+            &seeds,
+        )
+        .unwrap();
+        for (at, arm) in exact[0].arms.iter().enumerate() {
+            let usable: Vec<usize> = (0..n)
+                .filter(|&i| exposed[i] == (at == 0) && !value[i].is_nan() && weight[i] > 0.0)
+                .collect();
+            let total = epistat_stats::sum::exact(usable.iter().map(|&i| value[i] * weight[i]));
+            let sum = epistat_stats::sum::exact(usable.iter().map(|&i| weight[i]));
+            assert_eq!(arm.mean.map(f64::to_bits), Some((total / sum).to_bits()));
+            assert_eq!(arm.usable, usable.len());
+            assert_eq!(arm.observed, fixed[0].arms[at].observed);
+        }
+        // The order of the rows does not move a bit.
+        assert_eq!(exact[0].arms, exact[1].arms);
+        assert_eq!(bits(&exact[0].difference), bits(&fixed[0].difference));
+    }
+
+    #[test]
+    fn an_infinite_term_is_refused() {
+        let weight = [1.0, f64::INFINITY];
+        let rows = ArmRows::new(&weight, &[0, 1], &[true, false]).unwrap();
+        let window: [&[u32]; 1] = [&[0, 1]];
+        let err = exact_mean_contrasts(&rows, &[&[1.0, 1.0]], &window, &[]).unwrap_err();
+        assert!(matches!(
+            err,
+            Error::Input(InputError::NotFinite { row: 1, .. })
+        ));
+    }
+
+    /// A pool sums each arm's means and the windows' draws, and is undefined
+    /// where any window is.
+    #[test]
+    fn a_pool_sums_the_means_and_the_draws_of_its_windows() {
+        let weight = [1.0, 1.0, 2.0, 1.0, 1.0, 3.0];
+        let cluster = [0, 1, 2, 0, 1, 2];
+        let exposed = [true, false, false, true, false, true];
+        let value = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0];
+        let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
+        let windows: [&[u32]; 3] = [&[0, 1, 2], &[3, 4, 5], &[0, 3]];
+        let seeds = seeds(8, 3);
+        let out = exact_mean_contrasts(&rows, &[&value], &windows, &seeds).unwrap();
+        let pool = pooled_contrast(&[&out[0], &out[1]]).unwrap();
+        for arm in 0..2 {
+            let expected = out[0].arms[arm].mean.unwrap() + out[1].arms[arm].mean.unwrap();
+            assert_eq!(pool.sums[arm], Some(expected));
+        }
+        assert_eq!(pool.observed, [1, 1]);
+        for (r, draw) in pool.difference.draws().iter().enumerate() {
+            let expected = out[0].difference.draws()[r]
+                .zip(out[1].difference.draws()[r])
+                .map(|(a, b)| a + b);
+            assert_eq!(*draw, expected);
+        }
+        // The third window has no comparator, so a pool with it is undefined.
+        let undefined = pooled_contrast(&[&out[0], &out[2]]).unwrap();
+        assert_eq!(undefined.sums, [None, None]);
+        assert_eq!(undefined.difference.point(), None);
+        assert_eq!(undefined.difference.draws(), &[]);
     }
 }
