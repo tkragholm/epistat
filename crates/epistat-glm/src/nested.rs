@@ -70,10 +70,13 @@
 //! 2. R Core Team. Analysis of deviance for generalized linear model fits:
 //!    `anova.glm`, and `add1` and `drop1`. Help pages of the stats package of R.
 
+use std::sync::{Mutex, PoisonError};
+
 use epistat_core::{Reference, Test, WeightKind};
 use epistat_linalg::MatRef;
 use epistat_linalg::design::select_columns;
 use epistat_stats::dist::{chi_square, f};
+use rayon::prelude::*;
 
 use crate::{Error, Fit, Glm, GlmData};
 
@@ -351,14 +354,15 @@ impl Fit {
             })
             .map(|t| terms[t])
             .collect();
-        let (table, _) = self.deletions(data, &labels, &candidates, test, 2.0)?;
+        let (table, _) = self.deletions(data, &labels, &candidates, test, 2.0, |_, _| None)?;
         Ok(table)
     }
 
     /// The deletion of each term of `candidates`, labels of the columns of
     /// `data` by `labels`, with the AIC column of penalty `k` per
-    /// parameter, R's `drop1(fit, scope, k = k)`, and the refit without
-    /// each. `data` are taken to be the data of the fit.
+    /// parameter, R's `drop1(fit, scope, k = k)`, and the refit without the
+    /// term that `prefer` ranks first, as [`candidates`] keeps it. `data`
+    /// are taken to be the data of the fit.
     pub(crate) fn deletions(
         &self,
         data: &GlmData<'_>,
@@ -366,7 +370,8 @@ impl Fit {
         candidates: &[&str],
         test: NestedTest,
         k: f64,
-    ) -> Result<(Drop1, Vec<Fit>), Error> {
+        prefer: impl Fn(usize, &Deletion) -> Option<Preference> + Sync,
+    ) -> Result<(Drop1, Kept), Error> {
         let model: Glm = *self.model();
         if data.weight_kind() == WeightKind::Sampling {
             return Err(Error::Unsupported {
@@ -397,9 +402,8 @@ impl Fit {
         }
         let start_all: Vec<f64> = self.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
         let names = self.names();
-        let mut terms = Vec::new();
-        let mut refits = Vec::new();
-        for &label in candidates {
+        let evaluate = |c: usize| -> Result<(Deletion, Fit), Error> {
+            let label = candidates[c];
             let keep: Vec<bool> = labels.iter().map(|&l| l != label).collect();
             let reduced = select_columns(x, &keep);
             let start: Vec<f64> = (0..p).filter(|&j| keep[j]).map(|j| start_all[j]).collect();
@@ -440,22 +444,24 @@ impl Fit {
                     ),
                 }
             };
-            terms.push(Deletion {
+            let row = Deletion {
                 term: label.to_owned(),
                 df,
                 deviance: refit.deviance,
                 aic: aic.map(|a| a + (ll + k * refit.rank as f64) - (full_ll + k * rank)),
                 test,
-            });
-            refits.push(refit);
-        }
+            };
+            Ok((row, refit))
+        };
+        let size = refit_size(x.nrows(), p);
+        let (terms, kept) = self::candidates(candidates.len(), size, evaluate, prefer)?;
         Ok((
             Drop1 {
                 deviance: self.deviance,
                 aic,
                 terms,
             },
-            refits,
+            kept,
         ))
     }
 
@@ -476,6 +482,89 @@ impl Fit {
     }
 }
 
+/// The refit a selection among candidate refits keeps, with its candidate's
+/// position.
+pub(crate) type Kept = Option<(usize, Fit)>;
+
+/// The rank of a candidate refit in a selection among refits, the smaller
+/// first: by `class`, then `value`, then `position`. `value` is not NaN, and
+/// the candidates of one selection have distinct positions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Preference {
+    pub(crate) class: u8,
+    pub(crate) value: f64,
+    pub(crate) position: usize,
+}
+
+impl Preference {
+    /// Whether `self` ranks before `other`.
+    fn before(self, other: Self) -> bool {
+        (self.class, self.value, self.position) < (other.class, other.value, other.position)
+    }
+}
+
+/// The values that the refits running at once in [`candidates`] may hold
+/// together, 256 MiB.
+const REFIT_BUDGET: usize = 1 << 25;
+
+/// The rows of `count` candidates and the refit of the one that `prefer`
+/// ranks first, `None` when it ranks none. `evaluate` refits candidate `c`
+/// and forms its row, holding about `size` values while it runs. The
+/// candidates run in parallel, in waves of as many as [`REFIT_BUDGET`]
+/// allows, at least one, and a refit is dropped as soon as one that ranks
+/// before it has finished, so that at most one is kept besides those
+/// running. Each refit depends on its candidate alone and the ranks are
+/// distinct, so the result does not depend on the order in which the refits
+/// finish or on the number of threads. An error is that of the first
+/// candidate that fails, in candidate order.
+pub(crate) fn candidates<R: Send>(
+    count: usize,
+    size: usize,
+    evaluate: impl Fn(usize) -> Result<(R, Fit), Error> + Sync,
+    prefer: impl Fn(usize, &R) -> Option<Preference> + Sync,
+) -> Result<(Vec<R>, Kept), Error> {
+    let wave = (REFIT_BUDGET / size.max(1)).max(1);
+    let kept: Mutex<Option<(Preference, usize, Fit)>> = Mutex::new(None);
+    let one = |c: usize| -> Result<R, Error> {
+        let (row, fit) = evaluate(c)?;
+        if let Some(rank) = prefer(c, &row) {
+            let mut slot = kept.lock().unwrap_or_else(PoisonError::into_inner);
+            if slot
+                .as_ref()
+                .is_none_or(|(other, _, _)| rank.before(*other))
+            {
+                *slot = Some((rank, c, fit));
+            }
+        }
+        Ok(row)
+    };
+    let mut rows = Vec::with_capacity(count);
+    for first in (0..count).step_by(wave) {
+        let last = count.min(first + wave);
+        if last - first == 1 {
+            // On the calling thread, whose allocator keeps the memory one
+            // refit frees for the next.
+            rows.push(one(first)?);
+            continue;
+        }
+        let done: Vec<Result<R, Error>> = (first..last).into_par_iter().map(one).collect();
+        for row in done {
+            rows.push(row?);
+        }
+    }
+    let kept = kept
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner)
+        .map(|(_, c, fit)| (c, fit));
+    Ok((rows, kept))
+}
+
+/// The values a refit of `columns` of `rows` rows holds while it runs: its
+/// design and about ten vectors of one value per row.
+pub(crate) const fn refit_size(rows: usize, columns: usize) -> usize {
+    rows.saturating_mul(columns + 10)
+}
+
 /// The distinct labels of `labels`, in the order of their first columns.
 pub(crate) fn term_order<'a>(labels: &[&'a str]) -> Vec<&'a str> {
     let mut order: Vec<&str> = Vec::new();
@@ -493,4 +582,48 @@ pub(crate) fn intercept_term(x: MatRef<'_, f64>, labels: &[&str], label: &str) -
     (0..x.ncols())
         .filter(|&j| labels[j] == label)
         .all(|j| crate::fit::constant(x, j))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Family, Link};
+    use epistat_linalg::Mat;
+
+    /// The rows and the refit kept are the same whether the candidates run
+    /// one at a time, as for a design too large for the budget, or all at
+    /// once.
+    #[test]
+    fn candidates_one_at_a_time_and_at_once_agree() {
+        let n = 400;
+        let x = Mat::from_fn(n, 4, |i, j| match j {
+            0 => 1.0,
+            _ => ((i * (7 + 3 * j)) % 23) as f64 / 23.0 - 0.5,
+        });
+        let y: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64).collect();
+        let glm = Glm::new(Family::Poisson, Link::Log);
+        let evaluate = |c: usize| -> Result<(f64, Fit), Error> {
+            let keep: Vec<bool> = (0..4).map(|j| j != c + 1).collect();
+            let reduced = select_columns(x.as_ref(), &keep);
+            let fit = glm.fit5(reduced.as_ref(), &y, None, None, None)?;
+            Ok((fit.deviance, fit))
+        };
+        let prefer = |c: usize, deviance: &f64| {
+            Some(Preference {
+                class: 1,
+                value: *deviance,
+                position: c,
+            })
+        };
+        let bits = |(rows, kept): (Vec<f64>, Kept)| {
+            let (c, fit) = kept.expect("a refit");
+            let mut out: Vec<u64> = rows.iter().map(|v| v.to_bits()).collect();
+            out.push(c as u64);
+            out.extend(fit.fitted.iter().map(|v| v.to_bits()));
+            out
+        };
+        let one = candidates(3, usize::MAX, evaluate, prefer).unwrap();
+        let all = candidates(3, 1, evaluate, prefer).unwrap();
+        assert_eq!(bits(one), bits(all));
+    }
 }
