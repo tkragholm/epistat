@@ -2,11 +2,13 @@
 //! level, a level without persons, a design without an intercept, the ATT
 //! without a focal level or for a continuous treatment) and of the weights for
 //! missing covariates (no incomplete person, no intercept), and that the
-//! covariates of incomplete persons do not enter.
+//! covariates of incomplete persons do not enter; bad columns and the rules of
+//! g-estimation (a treatment that is not 0 and 1, no intercept, no stages).
 
 use epistat_causal::balance::WeightVariance;
 use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
 use epistat_causal::missing::{ResponseInput, ResponseOptions, response_weights};
+use epistat_causal::snm::{GestInput, GestOptions, GestStage, g_estimation};
 use epistat_causal::{Error, Estimand};
 use epistat_core::Classify;
 use epistat_glm::Family;
@@ -180,4 +182,54 @@ fn response_weights_refuse_and_ignore_incomplete_rows() {
         (r.coefficients, r.covariance)
     };
     assert_eq!(fit(0.0), fit(1e6));
+}
+
+fn treated() -> Vec<f64> {
+    (0..N)
+        .map(|i| f64::from(u8::from((i * 7 + usize::from(x(i) > 0.0) * 3) % 5 < 2)))
+        .collect()
+}
+
+fn gest(
+    outcome: &[f64],
+    treatment: &[f64],
+    propensity: &Mat<f64>,
+    stages: usize,
+) -> Result<(), Error> {
+    let d = design();
+    let stage = GestStage {
+        treatment,
+        propensity: propensity.as_ref(),
+        blip: d.as_ref(),
+        treatment_free: d.as_ref(),
+    };
+    g_estimation(
+        &GestInput {
+            outcome,
+            stages: &[stage; 2][..stages],
+            weight: None,
+            cluster: None,
+        },
+        &GestOptions::default(),
+    )
+    .map(|_| ())
+}
+
+#[test]
+fn g_estimation_refuses_bad_columns_and_rules() {
+    let d = design();
+    let a = treated();
+    let y = dose();
+    assert_rejects_bad_input_with_codes("g-estimation outcome", BadInput::code, |bad| {
+        (bad != BadInput::Unsorted).then(|| gest(&bad.column(&y), &a, &d, 1))
+    });
+    let two: Vec<f64> = a.iter().map(|v| 2.0 * v).collect();
+    let no_intercept = Mat::from_fn(N, 1, |i, _| x(i));
+    for (what, error) in [
+        ("a treatment of 0 and 2", gest(&y, &two, &d, 1)),
+        ("no intercept", gest(&y, &a, &no_intercept, 1)),
+    ] {
+        assert_eq!(error.unwrap_err().code(), "causal.invalid", "{what}");
+    }
+    assert!(gest(&y, &a, &d, 0).is_err(), "no stages");
 }

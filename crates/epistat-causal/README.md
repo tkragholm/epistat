@@ -120,6 +120,17 @@ Causal effect estimators for cohort data.
   `epistat-stats::decomposition`. Interventional effects and the Monte Carlo
   form for other models are not implemented.
 
+- Structural nested mean models by g-estimation: the effect of a binary
+  treatment at one or more stages, modified by the history before it, with
+  logistic treatment models and linear treatment-free models, solved stage by
+  stage from the last. The estimates are those of `DTRreg` with `method =
+  "gest"` and `dtr = FALSE`. The variance stacks the estimating equations of
+  every stage and treatment model, or takes them as given as `DTRreg` does,
+  with sample weights and clusters. Checked against `DTRreg` and the stacked
+  sandwich written out in R. Optimal regimes (`dtr = TRUE`), continuous
+  treatments, censoring and structural nested failure time models are not
+  implemented.
+
 The risk by a time with right censoring is in `epistat-survival::aipw`, since it
 needs the Cox and censoring machinery of that crate.
 

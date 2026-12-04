@@ -1,5 +1,5 @@
-//! The bits of the generalised propensity score weights and the weights for
-//! missing covariates on a simulated data set.
+//! The bits of the generalised propensity score weights, the weights for
+//! missing covariates and g-estimation on a simulated data set.
 //!
 //! The recorded values are an FNV-1a digest of the `to_bits` of each output,
 //! with its length, and they must not change. To record again, run with
@@ -26,6 +26,7 @@ fn bits_are_unchanged() {
     let got: Vec<(&str, usize, u64)> = [
         ("gps", weighting_run::gps(&s)),
         ("missing", weighting_run::missing(&s)),
+        ("snm", weighting_run::snm(&s)),
     ]
     .into_iter()
     .map(|(name, v)| {

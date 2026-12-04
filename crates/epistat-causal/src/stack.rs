@@ -72,14 +72,31 @@ pub(crate) fn estimated_influence(
             }
         }
     }
+    match nuisance {
+        Some(u) => corrected_influence(bread, scores, &[(b.as_ref(), u.influence.as_ref())]),
+        None => corrected_influence(bread, scores, &[]),
+    }
+}
+
+/// The influence functions `H^-1 (U_i + sum_t B_t phi_ti)` from `bread =
+/// H^-1`, the scores `scores[j][i]` and correction terms `(B_t, phi_t)`, each
+/// the derivative of the summed scores with respect to an estimated parameter
+/// and that parameter's influence functions, one row per person.
+pub(crate) fn corrected_influence(
+    bread: MatRef<'_, f64>,
+    scores: &[Vec<f64>],
+    corrections: &[(MatRef<'_, f64>, MatRef<'_, f64>)],
+) -> Vec<Vec<f64>> {
+    let k = scores.len();
+    let n = scores.first().map_or(0, Vec::len);
     let mut influence = vec![vec![0.0; n]; k];
     let mut v = vec![0.0; k];
     for i in 0..n {
         for (a, va) in v.iter_mut().enumerate() {
             let mut x = scores[a][i];
-            if let Some(u) = nuisance {
-                for e in 0..d {
-                    x += b[(a, e)] * u.influence[(i, e)];
+            for (b, phi) in corrections {
+                for e in 0..phi.ncols() {
+                    x += b[(a, e)] * phi[(i, e)];
                 }
             }
             *va = x;

@@ -73,5 +73,9 @@ harness = false
 name = "tier3_missing"
 harness = false
 
+[[bench]]
+name = "tier3_snm"
+harness = false
+
 [lints]
 workspace = true
