@@ -1,5 +1,5 @@
-//! The bits of the generalised propensity score weights on a simulated data
-//! set.
+//! The bits of the generalised propensity score weights and the weights for
+//! missing covariates on a simulated data set.
 //!
 //! The recorded values are an FNV-1a digest of the `to_bits` of each output,
 //! with its length, and they must not change. To record again, run with
@@ -23,13 +23,16 @@ const EXPECTED: &[(&str, usize, u64)] = &[];
 #[test]
 fn bits_are_unchanged() {
     let s = balance_sim::simulate(3000);
-    let got: Vec<(&str, usize, u64)> = [("gps", weighting_run::gps(&s))]
-        .into_iter()
-        .map(|(name, v)| {
-            let digest = Fingerprint::new().u64(v.len() as u64).f64s(&v).finish();
-            (name, v.len(), digest)
-        })
-        .collect();
+    let got: Vec<(&str, usize, u64)> = [
+        ("gps", weighting_run::gps(&s)),
+        ("missing", weighting_run::missing(&s)),
+    ]
+    .into_iter()
+    .map(|(name, v)| {
+        let digest = Fingerprint::new().u64(v.len() as u64).f64s(&v).finish();
+        (name, v.len(), digest)
+    })
+    .collect();
     for (name, _, digest) in &got {
         epistat_testkit::hash_out(name, *digest);
     }

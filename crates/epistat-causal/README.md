@@ -97,6 +97,15 @@ Causal effect estimators for cohort data.
   `sandwich`, and the residual inclusion against the stacked sandwich written
   out in R and a bootstrap.
 
+- Inverse probability weighting for missing covariates: a logistic model of
+  being complete on variables observed on everyone, the outcome among them
+  included, and the complete cases weighted by the inverse of the fitted
+  probability, stabilised or not, in a linear or generalised linear outcome
+  model whose variance stacks the estimating equations of both models, valid
+  with clusters. Checked against the analysis and its stacked sandwich
+  written out in R. A Cox outcome model with these weights, and the augmented
+  estimator, are not implemented.
+
 - Mediation by regression, as `regmedint`: the controlled direct effect and
   the pure and total natural direct and indirect effects, the total effect and
   the proportion mediated, for a linear or logistic mediator and outcome with

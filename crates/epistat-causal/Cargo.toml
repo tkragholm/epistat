@@ -69,5 +69,9 @@ harness = false
 name = "tier3_gps"
 harness = false
 
+[[bench]]
+name = "tier3_missing"
+harness = false
+
 [lints]
 workspace = true

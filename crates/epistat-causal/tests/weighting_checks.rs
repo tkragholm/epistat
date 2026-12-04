@@ -1,10 +1,15 @@
-//! Refusals of the generalised propensity score weights: bad columns, a single
+//! Refusals of the generalised propensity score weights (bad columns, a single
 //! level, a level without persons, a design without an intercept, the ATT
-//! without a focal level or for a continuous treatment.
+//! without a focal level or for a continuous treatment) and of the weights for
+//! missing covariates (no incomplete person, no intercept), and that the
+//! covariates of incomplete persons do not enter.
 
+use epistat_causal::balance::WeightVariance;
 use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
+use epistat_causal::missing::{ResponseInput, ResponseOptions, response_weights};
 use epistat_causal::{Error, Estimand};
 use epistat_core::Classify;
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -120,4 +125,59 @@ fn rules_of_the_method_are_refused() {
         .unwrap_err();
         assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
     }
+}
+
+#[test]
+fn response_weights_refuse_and_ignore_incomplete_rows() {
+    let d = design();
+    let all = vec![true; N];
+    let no_intercept = Mat::from_fn(N, 1, |i, _| x(i));
+    let complete: Vec<bool> = (0..N)
+        .map(|i| (i * 7 + usize::from(x(i) > 0.0)) % 4 != 0)
+        .collect();
+    for (what, c, z) in [
+        ("all complete", &all, &d),
+        ("no intercept", &complete, &no_intercept),
+    ] {
+        let error = response_weights(
+            &ResponseInput {
+                complete: c,
+                design: z.as_ref(),
+                weight: None,
+            },
+            &ResponseOptions::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
+    }
+    let w = response_weights(
+        &ResponseInput {
+            complete: &complete,
+            design: d.as_ref(),
+            weight: None,
+        },
+        &ResponseOptions::default(),
+    )
+    .expect("response_weights");
+    let y: Vec<f64> = (0..N)
+        .map(|i| f64::from(u8::from((i * 3 + 1) % 5 < 2)))
+        .collect();
+    let fit = |filler: f64| {
+        let x = Mat::from_fn(N, 2, |i, j| match j {
+            0 => 1.0,
+            _ if complete[i] => dose()[i],
+            _ => filler,
+        });
+        let r = w
+            .weighted_glm(
+                &y,
+                x.as_ref(),
+                Family::Binomial,
+                None,
+                WeightVariance::Estimated,
+            )
+            .expect("glm");
+        (r.coefficients, r.covariance)
+    };
+    assert_eq!(fit(0.0), fit(1e6));
 }

@@ -15,7 +15,7 @@
 //! adds; a row whose scores are all 0, such as a row of weight 0, adds nothing
 //! and is skipped, so its derivative is never formed.
 
-use epistat_glm::{Family, Fit, Glm};
+use epistat_glm::{Family, Fit, Glm, Link};
 use epistat_inference::{Influence, InfluenceScale, Keys};
 use epistat_linalg::design::independent_columns;
 use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram, weighted_xtz};
@@ -210,7 +210,7 @@ pub(crate) fn weighted_glm(
     let total: Vec<f64> = (0..n).map(|i| sample_weight[i] * weights[i]).collect();
     let model = Model::Regression;
     let (fit, theta) = fit_glm(
-        &Glm::new(family, link),
+        &root_glm(family, link),
         &glm_data(design, outcome, Some(&total), None, model)?,
         model,
     )?;
@@ -230,6 +230,18 @@ pub(crate) fn weighted_glm(
         influence,
         variance,
     })
+}
+
+/// A model fitted by R's rule and on until its coefficients stop moving, a
+/// change below `1e-10` relative to the size of each column's part of the
+/// linear predictor: the variance of stacked estimating equations holds at
+/// their root, which R's rule on the deviance alone leaves about the size of
+/// the last step away.
+pub(crate) fn root_glm(family: Family, link: Link) -> Glm {
+    Glm {
+        coefficient_tolerance: Some(1e-10),
+        ..Glm::new(family, link)
+    }
 }
 
 /// The inverse of `X' W X` of a fit, its covariance divided by its dispersion,

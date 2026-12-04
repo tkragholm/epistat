@@ -31,6 +31,10 @@
 //!   linear or logistic mediator and outcome with an exposure-mediator
 //!   interaction, with the delta-method (model-based or robust) or bootstrap
 //!   variance ([`mediation::mediate_regression`]).
+//! - [`missing`]: inverse probability weighting for missing covariates, the
+//!   complete cases weighted by the inverse of their fitted probability of
+//!   being complete, with outcome models whose variance accounts for the
+//!   estimation of that probability ([`missing::response_weights`]).
 //! - [`tmle`]: targeted maximum likelihood estimation for a binary or bounded
 //!   continuous outcome, as the R package `tmle` does it, on given predictions
 //!   ([`tmle::tmle`]) or with fitted generalised linear models
@@ -84,6 +88,7 @@
 //! | `ivreg(y ~ a \| z)` with a binary `z` | [`iv::wald_iv`] |
 //! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`iv::tsri`], with the covariance of both stages |
 //! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`mediation::mediate_regression`] with [`MediationOptions`](mediation::MediationOptions) |
+//! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing::response_weights`], then [`weighted_glm`](missing::ResponseWeights::weighted_glm) |
 //! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |
 //!
 //! # Results
@@ -137,6 +142,7 @@ pub mod gformula;
 pub mod gps;
 pub mod iv;
 pub mod mediation;
+pub mod missing;
 mod shared;
 mod stack;
 pub mod tmle;

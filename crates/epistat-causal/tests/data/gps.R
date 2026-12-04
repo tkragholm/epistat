@@ -13,7 +13,8 @@
 # From each object's M-estimation parts the script takes the treatment model
 # to the root of its estimating equations (WeightIt's own fit stops about
 # 1e-7 short of it; the script checks that it moves less than 1e-5), then the
-# weights by WeightIt's weight function, the outcome model by glm.fit, and the
+# weights by WeightIt's weight function, the outcome model by glm.fit to a
+# relative change of the deviance of 1e-14, and the
 # covariance of the stacked estimating equations of both, the M-estimation
 # covariance of glm_weightit(vcov = "asympt") with an exact root, its
 # Jacobian by numDeriv at steps 1e-4 and 1e-3 for the tolerance; the script
@@ -71,7 +72,8 @@ stacked <- function(mp, bt, Z, yy, w0, family, sweights, cluster, scale, d) {
     mu <- family$linkinv(drop(Z %*% g))
     cbind(mp$psi_treat(b, mp$Xtreat, mp$A, sweights), Z * (sweights * w * (yy - mu)))
   }
-  fit <- suppressWarnings(glm.fit(Z, yy, weights = sweights * w0, family = family))
+  fit <- suppressWarnings(glm.fit(Z, yy, weights = sweights * w0, family = family,
+                                  control = glm.control(epsilon = 1e-14, maxit = 100)))
   theta <- c(bt, fit$coefficients)
   P <- psi(theta)
   A <- jacobian(function(t) colSums(psi(t)), theta, method.args = list(d = d, r = 6))

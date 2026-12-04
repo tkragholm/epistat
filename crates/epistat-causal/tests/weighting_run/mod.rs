@@ -5,6 +5,8 @@
 use epistat_causal::CaseWeights;
 use epistat_causal::balance::{WeightVariance, WeightedRegression};
 use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
+use epistat_causal::missing::{ResponseInput, ResponseOptions, response_weights};
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 
 use crate::balance_sim::Simulated;
@@ -61,6 +63,63 @@ pub fn gps(s: &Simulated) -> Vec<f64> {
         for b in w.balance(s.c.as_ref()).expect("balance") {
             out.extend([b.before.unwrap_or(f64::NAN), b.after.unwrap_or(f64::NAN)]);
         }
+    }
+    out
+}
+
+/// The weights of complete persons, a linear and a generalised linear model on
+/// them, stabilised and not, with sample weights and clusters. A person is
+/// complete with a probability that depends on the outcome, drawn from the
+/// uniform part of the base weights of the simulation.
+pub fn missing(s: &Simulated) -> Vec<f64> {
+    let n = s.y.len();
+    let complete: Vec<bool> = (0..n)
+        .map(|i| {
+            let eta = 0.8 + 0.5 * s.c[(i, 0)] - 0.4 * s.c[(i, 1)] + 0.2 * s.y[i];
+            s.q[i] - 0.5 < 1.0 / (1.0 + (-eta).exp())
+        })
+        .collect();
+    let z = Mat::from_fn(n, 4, |i, j| if j < 3 { s.x[(i, j)] } else { s.y[i] });
+    let x = Mat::from_fn(n, 3, |i, j| match j {
+        0 => 1.0,
+        1 => f64::from(u8::from(s.a[i])),
+        _ if complete[i] => s.c[(i, 2)],
+        _ => 0.0,
+    });
+    let mut out = Vec::new();
+    for stabilise in [false, true] {
+        let w = response_weights(
+            &ResponseInput {
+                complete: &complete,
+                design: z.as_ref(),
+                weight: Some(CaseWeights::new(&s.s).expect("weights")),
+            },
+            &ResponseOptions {
+                stabilise,
+                ..ResponseOptions::default()
+            },
+        )
+        .expect("response_weights");
+        out.extend(w.weights());
+        let r = w
+            .weighted_regression(
+                &s.y,
+                x.as_ref(),
+                Some(&s.cluster),
+                WeightVariance::Estimated,
+            )
+            .expect("regression");
+        regression(&r, &mut out);
+        let g = w
+            .weighted_glm(
+                &s.y,
+                x.as_ref(),
+                Family::Gaussian,
+                None,
+                WeightVariance::Estimated,
+            )
+            .expect("glm");
+        regression(&g, &mut out);
     }
     out
 }
