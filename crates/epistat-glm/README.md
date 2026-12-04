@@ -136,3 +136,34 @@ columns, factors or set ids coded by indicators with a reference level, and
 interactions, with the column names and term labels of `model.matrix`, so
 that `drop1`, `add1` and `step` treat a factor as one term. Each is checked
 against R.
+
+The `zeroinfl` module fits hurdle and zero-inflated count models with Poisson
+or negative binomial counts and a logit zero part, as `pscl::hurdle` and
+`pscl::zeroinfl`, by Newton's method with the analytic Hessian, and predicts
+the mean, the count mean, the zero part's probability and `P(Y = 0)` on new
+rows. Its summary carries the log likelihood with AIC and BIC counting `θ`, so
+Poisson, negative binomial, hurdle and zero-inflated fits of the same counts
+compare on one scale. It is checked against pscl.
+
+The `logbinomial` module fits the log-binomial model of risk ratios. A log
+barrier finds the maximum inside or on the boundary of the parameter space,
+where fitted risks reach 1 and R's `glm` fails; an interior maximum is then
+polished by `glm`'s Fisher scoring and has its covariance, and a maximum on
+the boundary reports its active constraints and no covariance. It is checked
+against `glm(family = binomial(link = "log"))` and `logbin::logbin`.
+
+The `quantreg` module fits linear quantile regression by the Frisch-Newton
+interior point method of Portnoy and Koenker, `O(n p^2)` per iteration, and
+moves the solution to the optimal vertex that `rq(method = "br")` returns,
+with a flag where the solution is not unique. Several quantiles fit in one
+call, and the `iid`, `nid` and `ker` standard errors are those of
+`summary.rq`. It is checked against `quantreg::rq`.
+
+The `conditional_poisson` module fits the Poisson model with one intercept
+per group conditioned out, the within-family model of counts, by Newton's
+method on the conditional likelihood, without a dummy per group. It leaves
+out groups with no events or one row, reports how many groups inform the
+estimate, gives columns constant within groups no coefficient, and has the
+model-based covariance and the covariance clustered by group with `fixest`'s
+nested correction. It is checked against `gnm(eliminate = )` and
+`fixest::fepois`.

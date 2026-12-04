@@ -131,6 +131,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 The examples are those of the crate page; both run as doctests.
+The `prevalent_new_user` program in `examples/` builds the prevalent
+new-user design of Suissa and colleagues with risk-set matching on the time
+since the start of a prior drug and a time-conditional propensity score.
 The options of both doors are plain structs with serde, so a binding to R
 or Python reads them from a configuration and an unknown key is an error.
 The crate page has the defaults of each door and a table from MatchIt's

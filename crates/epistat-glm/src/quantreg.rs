@@ -1,0 +1,720 @@
+//! Linear quantile regression, as `quantreg::rq`, with the standard errors of
+//! `summary.rq`.
+//!
+//! # Model
+//!
+//! The `τ`-quantile of `y` given `x` is `x'β`, estimated by minimising
+//!
+//! ```text
+//! Σ w ρ_τ(y - x'β),      ρ_τ(u) = u (τ - 1{u < 0})
+//! ```
+//!
+//! with prior weights `w` (Koenker and Bassett). Weights enter as `rq` takes
+//! them, by scaling the rows of `x` and `y`, which gives the same objective;
+//! rows of weight 0 are left out.
+//!
+//! # Algorithm
+//!
+//! The problem is a linear programme whose dual is
+//!
+//! ```text
+//! max  y'a   subject to   X'a = (1 - τ) X'1,   0 <= a <= 1
+//! ```
+//!
+//! and `β` is its vector of multipliers. The Frisch-Newton interior point
+//! method of Portnoy and Koenker solves it: a primal-dual path-following
+//! method with Mehrotra's predictor-corrector step, from `a = (1 - τ) 1` and
+//! the dual start of the least-squares fit. Each iteration solves two systems
+//! in `X' diag(q) X`, `q = 1 / (z/a + v/(1 - a))` for the dual slacks `z`, `v`
+//! of the bounds, formed by the deterministic weighted Gram of
+//! epistat-linalg and solved by Cholesky, so it costs `O(n p^2)` and the
+//! number of iterations grows slowly with `n` (20 to 40 here). Steps go 0.99995
+//! of the way to the boundary. The iteration stops when the duality gap
+//! `z'a + v'(1 - a)` is below the tolerance times `Σ w |y|`.
+//!
+//! An optimum of the linear programme lies at a vertex, where `p` residuals
+//! are 0. From the interior solution the first `p` linearly independent rows
+//! in the order of their absolute residuals are taken as a basis, `β` solving `x_h'β = y_h` on them, and
+//! kept when the subgradient condition below holds there, or when its
+//! objective is no larger than that of the interior solution to the rounding
+//! of the sums, `n ε` relative.
+//! The vertex is optimal, and then the solution `rq(method = "br")` finds,
+//! when the subgradient condition holds: with `g = Σ_{i not in h} x_i ψ(r_i)`,
+//! `ψ(r) = τ - 1{r < 0}`, the solution `d` of `X_h' d = -g` lies in
+//! `[τ - 1, τ]^p`. [`QuantRegFit::unique`] is true when it lies strictly
+//! inside, with no other residual 0; otherwise other solutions with the same
+//! objective may exist (`rq`'s "Solution may be nonunique"), and only the
+//! objective is determined.
+//!
+//! # Standard errors
+//!
+//! With `X` and `y` scaled by the weights, `n` rows and `p` columns, as
+//! `summary.rq` computes them:
+//!
+//! ```text
+//! iid:  V = τ (1 - τ) s² (X'X)^-1
+//! nid:  V = τ (1 - τ) (X'FX)^-1 X'X (X'FX)^-1,   f_i = max(0, 2h / (x_i'(β_{τ+h} - β_{τ-h}) - ε))
+//! ker:  the same sandwich with f_i = φ(u_i / k) / k
+//! ```
+//!
+//! The bandwidth `h` is Hall and Sheather's,
+//! `n^(-1/3) z_{0.975}^(2/3) (1.5 φ(Φ^-1(τ))² / (2 Φ^-1(τ)² + 1))^(1/3)`, or
+//! Bofinger's, `n^(-1/5) (4.5 φ(Φ^-1(τ))⁴ / (2 Φ^-1(τ)² + 1)²)^(1/5)`, halved
+//! until `τ ± h` lies in `(0, 1)`; `ε = sqrt(machine epsilon)`. For `iid` the
+//! sparsity `s` is the slope of the median regression of the sorted residuals
+//! ranked `k + 1` to `k + m + 1` in absolute value on their ranks over
+//! `n - p`, with `k` the residuals that are 0 and `m = max(p + 1, ⌈n h⌉)`.
+//! For `ker` the residuals `u` give the bandwidth
+//! `k = (Φ^-1(τ + h) - Φ^-1(τ - h)) min(sd(u), IQR(u) / 1.34)`. `nid`
+//! refits at `τ ± h`. Rank inversion intervals, the bootstrap and clustered
+//! standard errors are not offered.
+//!
+//! Fitted quantiles of several `τ` can cross; [`QuantReg::fit_quantiles`]
+//! reports the fits as they are.
+//!
+//! # References
+//!
+//! 1. Koenker R, Bassett G. Regression quantiles. Econometrica.
+//!    1978;46(1):33-50.
+//! 2. Koenker R. Quantile Regression. Cambridge: Cambridge University Press;
+//!    2005. Sections 3.4 and 6.4.
+//! 3. Portnoy S, Koenker R. The Gaussian hare and the Laplacian tortoise:
+//!    computability of squared-error versus absolute-error estimators. Stat
+//!    Sci. 1997;12(4):279-300.
+//! 4. Hall P, Sheather SJ. On the distribution of a studentized quantile.
+//!    J R Stat Soc B. 1988;50(3):381-91.
+
+use epistat_core::{
+    Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
+};
+use epistat_linalg::{Attempt, Factor, Mat, MatRef, weighted_gram, xtv};
+use epistat_stats::dist::normal;
+use epistat_stats::moments::{Divisor, mean_sd};
+use epistat_stats::quantile::type7;
+use rayon::prelude::*;
+
+use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
+use crate::{Error, GlmData};
+
+/// The step length toward the boundary of the interior point method.
+const STEP: f64 = 0.99995;
+
+/// The bandwidth rule of the `nid` and `ker` standard errors.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Bandwidth {
+    /// Hall and Sheather, `summary.rq`'s default (`hs = TRUE`).
+    #[default]
+    HallSheather,
+    /// Bofinger (`hs = FALSE`).
+    Bofinger,
+}
+
+/// The standard errors of a quantile regression.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QrVariance {
+    /// None: the fit has no covariance.
+    None,
+    /// Independent, identically distributed errors (`se = "iid"`).
+    Iid(Bandwidth),
+    /// Errors whose density at the quantile varies with `x`, from the
+    /// difference quotient of fits at `τ ± h` (`se = "nid"`).
+    Nid(Bandwidth),
+    /// Powell's kernel estimate of the density (`se = "ker"`).
+    Kernel(Bandwidth),
+}
+
+/// The controls of a quantile regression.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuantReg {
+    /// The duality gap, relative to `Σ w |y|`, at which the interior point
+    /// method stops.
+    pub tolerance: f64,
+    /// The most interior point iterations.
+    pub max_iterations: usize,
+    /// The standard errors to compute.
+    pub variance: QrVariance,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
+}
+
+impl QuantReg {
+    /// Tolerance `1e-12`, 100 iterations and the `nid` standard errors with
+    /// the Hall-Sheather bandwidth, `summary.rq`'s default above 1000 rows.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            tolerance: 1e-12,
+            max_iterations: 100,
+            variance: QrVariance::Nid(Bandwidth::HallSheather),
+            _extensible: Extensible::NEW,
+        }
+    }
+}
+
+impl Default for QuantReg {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A fitted quantile regression.
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
+pub struct QuantRegFit {
+    /// The quantile.
+    pub tau: f64,
+    /// The coefficients.
+    pub coefficients: Vec<f64>,
+    /// `Σ w ρ_τ(y - x'β)` at the coefficients.
+    pub objective: f64,
+    /// Whether the coefficients are a vertex at which the subgradient
+    /// condition holds strictly, so that no other solution exists.
+    pub unique: bool,
+    /// Whether the coefficients are a vertex, as `rq(method = "br")`
+    /// returns, rather than the interior point solution.
+    pub vertex: bool,
+    /// The covariance the options asked for; every entry undefined for
+    /// [`QrVariance::None`] or where a density estimate leaves it singular.
+    pub covariance: Covariance,
+    /// The fitted quantiles `x'β` of the rows.
+    pub fitted: Vec<f64>,
+    /// The interior point iterations.
+    pub iterations: usize,
+    /// Whether the duality gap fell below the tolerance.
+    pub converged: bool,
+    names: Vec<String>,
+    n_used: usize,
+}
+
+impl QuantRegFit {
+    /// The fit, if it converged.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the iterations run.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+}
+
+/// The weighted rows of the problem: `X` and `y` scaled by `w`, rows of
+/// weight 0 dropped.
+struct Scaled {
+    x: Mat<f64>,
+    y: Vec<f64>,
+}
+
+fn scaled(data: &GlmData<'_>) -> Scaled {
+    let (x, y) = (data.x(), data.y());
+    let rows: Vec<(usize, f64)> = (0..y.len())
+        .map(|i| (i, data.weights().map_or(1.0, |w| w[i])))
+        .filter(|&(_, w)| w > 0.0)
+        .collect();
+    Scaled {
+        x: Mat::from_fn(rows.len(), x.ncols(), |k, j| rows[k].1 * x[(rows[k].0, j)]),
+        y: rows.iter().map(|&(i, w)| w * y[i]).collect(),
+    }
+}
+
+/// `X β`, each row added in column order.
+fn predict(x: MatRef<'_, f64>, beta: &[f64]) -> Vec<f64> {
+    let copy = contiguous_copy(x);
+    let columns = column_slices(x, &copy);
+    let mut out = vec![0.0; x.nrows()];
+    linear_predictor_into(&columns, beta, None, &mut out);
+    out
+}
+
+fn rho(u: f64, tau: f64) -> f64 {
+    if u < 0.0 { u * (tau - 1.0) } else { u * tau }
+}
+
+fn objective(x: MatRef<'_, f64>, y: &[f64], beta: &[f64], tau: f64) -> f64 {
+    let fitted = predict(x, beta);
+    y.iter().zip(&fitted).map(|(yi, f)| rho(yi - f, tau)).sum()
+}
+
+/// `M^-1 b` for the symmetric positive definite `M`.
+fn solve(m: &Mat<f64>, b: &Mat<f64>) -> Result<Vec<f64>, Error> {
+    let s = Factor::new(m.as_ref(), &Attempt::SYMMETRIC)?.solve(b.as_ref())?;
+    Ok((0..s.nrows()).map(|i| s[(i, 0)]).collect())
+}
+
+/// The largest step in `[0, 1e20]` that keeps `v + t dv >= 0`.
+fn bound(v: &[f64], dv: &[f64]) -> f64 {
+    v.iter()
+        .zip(dv)
+        .filter(|&(_, &d)| d < 0.0)
+        .map(|(&x, &d)| -x / d)
+        .fold(1e20, f64::min)
+}
+
+/// The Frisch-Newton interior point solution of the scaled problem, with its
+/// iterations and whether the gap met the tolerance.
+fn frisch_newton(
+    x: MatRef<'_, f64>,
+    y: &[f64],
+    tau: f64,
+    tolerance: f64,
+    max_iterations: usize,
+) -> Result<(Vec<f64>, usize, bool), Error> {
+    let n = y.len();
+    let c: Vec<f64> = y.iter().map(|v| -v).collect();
+    let mut a = vec![1.0 - tau; n];
+    let mut s = vec![tau; n];
+    let gram = weighted_gram(x, &vec![1.0; n])?;
+    let mut dual = solve(&gram, &xtv(x, &c))?;
+    let fitted = predict(x, &dual);
+    let r: Vec<f64> = (0..n).map(|i| c[i] - fitted[i]).collect();
+    let mut z: Vec<f64> = r.iter().map(|&v| v.max(0.0)).collect();
+    let mut v: Vec<f64> = (0..n).map(|i| z[i] - r[i]).collect();
+    let dot = |p: &[f64], q: &[f64]| -> f64 { p.iter().zip(q).map(|(a, b)| a * b).sum() };
+    let mut gap = dot(&z, &a) + dot(&v, &s);
+    let scale = y
+        .iter()
+        .map(|v| v.abs())
+        .sum::<f64>()
+        .max(f64::MIN_POSITIVE);
+    let small = tolerance * scale;
+    let mut iterations = 0;
+    while gap > small && iterations < max_iterations {
+        iterations += 1;
+        let q: Vec<f64> = (0..n).map(|i| 1.0 / (z[i] / a[i] + v[i] / s[i])).collect();
+        let r: Vec<f64> = (0..n).map(|i| z[i] - v[i]).collect();
+        let mut rhs: Vec<f64> = (0..n).map(|i| q[i] * r[i]).collect();
+        let m = weighted_gram(x, &q)?;
+        let mut dy = solve(&m, &xtv(x, &rhs))?;
+        let xdy = predict(x, &dy);
+        let mut da: Vec<f64> = (0..n).map(|i| q[i] * (xdy[i] - r[i])).collect();
+        let mut ds: Vec<f64> = da.iter().map(|d| -d).collect();
+        let mut dz: Vec<f64> = (0..n).map(|i| -z[i] * (da[i] / a[i] + 1.0)).collect();
+        let mut dv: Vec<f64> = (0..n).map(|i| -v[i] * (ds[i] / s[i] + 1.0)).collect();
+        let lengths = |da: &[f64], ds: &[f64], dz: &[f64], dv: &[f64]| {
+            let fp = (STEP * bound(&a, da).min(bound(&s, ds))).min(1.0);
+            let fd = (STEP * bound(&v, dv).min(bound(&z, dz))).min(1.0);
+            (fp, fd)
+        };
+        let (mut fp, mut fd) = lengths(&da, &ds, &dz, &dv);
+        if fp.min(fd) < 1.0 {
+            // Mehrotra's corrector, centred at mu (g / mu)^3 / (2n).
+            let mu0 = gap;
+            let mut g = 0.0;
+            for i in 0..n {
+                g += (z[i] + fd * dz[i]) * (a[i] + fp * da[i])
+                    + (v[i] + fd * dv[i]) * (s[i] + fp * ds[i]);
+            }
+            let mu = mu0 * (g / mu0).powi(3) / (2.0 * n as f64);
+            let dadz: Vec<f64> = (0..n).map(|i| da[i] * dz[i]).collect();
+            let dsdv: Vec<f64> = (0..n).map(|i| ds[i] * dv[i]).collect();
+            let xi: Vec<f64> = (0..n).map(|i| mu * (1.0 / a[i] - 1.0 / s[i])).collect();
+            for i in 0..n {
+                rhs[i] += q[i] * (dadz[i] - dsdv[i] - xi[i]);
+            }
+            dy = solve(&m, &xtv(x, &rhs))?;
+            let xdy = predict(x, &dy);
+            for i in 0..n {
+                da[i] = q[i] * (xdy[i] + xi[i] - r[i] - dadz[i] + dsdv[i]);
+                ds[i] = -da[i];
+                dz[i] = mu / a[i] - z[i] - z[i] * da[i] / a[i] - dadz[i];
+                dv[i] = mu / s[i] - v[i] - v[i] * ds[i] / s[i] - dsdv[i];
+            }
+            (fp, fd) = lengths(&da, &ds, &dz, &dv);
+        }
+        for i in 0..n {
+            a[i] += fp * da[i];
+            s[i] += fp * ds[i];
+            z[i] += fd * dz[i];
+            v[i] += fd * dv[i];
+        }
+        for (d, step) in dual.iter_mut().zip(&dy) {
+            *d += fd * step;
+        }
+        gap = dot(&z, &a) + dot(&v, &s);
+        if !gap.is_finite() {
+            return Err(Error::Undefined(
+                "the duality gap of the interior point method",
+            ));
+        }
+    }
+    let beta = dual.iter().map(|d| -d).collect();
+    Ok((beta, iterations, gap <= small))
+}
+
+/// The vertex at the `p` rows with the smallest residuals of `beta`, with
+/// whether the subgradient condition holds strictly there; `None` when the
+/// rows are not a basis.
+fn vertex(x: MatRef<'_, f64>, y: &[f64], beta: &[f64], tau: f64) -> Option<(Vec<f64>, bool)> {
+    let (n, p) = (x.nrows(), x.ncols());
+    let fitted = predict(x, beta);
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&i, &j| {
+        (y[i] - fitted[i])
+            .abs()
+            .total_cmp(&(y[j] - fitted[j]).abs())
+            .then(i.cmp(&j))
+    });
+    let basis = &independent_rows(x, &order)?;
+    let xh = Mat::from_fn(p, p, |k, j| x[(basis[k], j)]);
+    let yh = Mat::from_fn(p, 1, |k, _| y[basis[k]]);
+    let factor = Factor::new(
+        xh.as_ref(),
+        &[Attempt::plain(epistat_linalg::Method::FullPivLu)],
+    )
+    .ok()?;
+    if factor.rcond() < f64::EPSILON {
+        return None;
+    }
+    let solution = factor.solve(yh.as_ref()).ok()?;
+    let b: Vec<f64> = (0..p).map(|j| solution[(j, 0)]).collect();
+    let fitted = predict(x, &b);
+    let in_basis = {
+        let mut flag = vec![false; n];
+        for &i in basis {
+            flag[i] = true;
+        }
+        flag
+    };
+    let zero = 1e-12 * y.iter().map(|v| v.abs()).fold(1.0, f64::max);
+    let mut degenerate = false;
+    let mut g = vec![0.0; p];
+    for i in 0..n {
+        if in_basis[i] {
+            continue;
+        }
+        let r = y[i] - fitted[i];
+        degenerate |= r.abs() <= zero;
+        let psi = if r < 0.0 { tau - 1.0 } else { tau };
+        for (j, gj) in g.iter_mut().enumerate() {
+            *gj += psi * x[(i, j)];
+        }
+    }
+    let xht = Mat::from_fn(p, p, |k, j| xh[(j, k)]);
+    let rhs = Mat::from_fn(p, 1, |k, _| -g[k]);
+    let d = Factor::new(
+        xht.as_ref(),
+        &[Attempt::plain(epistat_linalg::Method::FullPivLu)],
+    )
+    .ok()?
+    .solve(rhs.as_ref())
+    .ok()?;
+    let slack = 1e-9;
+    let strict = (0..p).all(|k| d[(k, 0)] > tau - 1.0 + slack && d[(k, 0)] < tau - slack);
+    Some((b, strict && !degenerate))
+}
+
+/// The first `p` rows in `order` that are linearly independent, by
+/// Gram-Schmidt on the rows; `None` when fewer exist.
+fn independent_rows(x: MatRef<'_, f64>, order: &[usize]) -> Option<Vec<usize>> {
+    let p = x.ncols();
+    let mut basis: Vec<Vec<f64>> = Vec::with_capacity(p);
+    let mut rows = Vec::with_capacity(p);
+    for &i in order {
+        let mut v: Vec<f64> = (0..p).map(|j| x[(i, j)]).collect();
+        let norm0 = v.iter().map(|a| a * a).sum::<f64>().sqrt();
+        for q in &basis {
+            let c: f64 = v.iter().zip(q).map(|(a, b)| a * b).sum();
+            for (a, b) in v.iter_mut().zip(q) {
+                *a -= c * b;
+            }
+        }
+        let norm = v.iter().map(|a| a * a).sum::<f64>().sqrt();
+        if norm > 1e-10 * norm0 && norm0 > 0.0 {
+            basis.push(v.iter().map(|a| a / norm).collect());
+            rows.push(i);
+            if rows.len() == p {
+                return Some(rows);
+            }
+        }
+    }
+    None
+}
+
+/// The solution of the scaled problem at `tau`: coefficients, objective,
+/// uniqueness, whether a vertex, iterations, convergence.
+struct Solution {
+    beta: Vec<f64>,
+    objective: f64,
+    unique: bool,
+    vertex: bool,
+    iterations: usize,
+    converged: bool,
+}
+
+impl QuantReg {
+    fn solve_scaled(&self, x: MatRef<'_, f64>, y: &[f64], tau: f64) -> Result<Solution, Error> {
+        let (beta, iterations, converged) =
+            frisch_newton(x, y, tau, self.tolerance, self.max_iterations)?;
+        let interior = objective(x, y, &beta, tau);
+        if let Some((b, unique)) = vertex(x, y, &beta, tau) {
+            let at_vertex = objective(x, y, &b, tau);
+            // A vertex where the subgradient condition holds is optimal;
+            // another is kept when its objective is no larger, to the
+            // rounding of a sum of n terms, than the interior solution's.
+            let slack = y.len() as f64 * f64::EPSILON;
+            if unique || at_vertex <= interior * (1.0 + slack) {
+                return Ok(Solution {
+                    beta: b,
+                    objective: at_vertex,
+                    unique,
+                    vertex: true,
+                    iterations,
+                    converged,
+                });
+            }
+        }
+        Ok(Solution {
+            beta,
+            objective: interior,
+            unique: false,
+            vertex: false,
+            iterations,
+            converged,
+        })
+    }
+
+    fn check(&self, data: &GlmData<'_>, tau: f64) -> Result<(), Error> {
+        crate::error::tolerance("tolerance", self.tolerance)?;
+        crate::error::iterations("max_iterations", self.max_iterations)?;
+        data.prior_weights_only("frequency or sampling weights for a quantile regression")?;
+        if data.offset().is_some() {
+            return Err(Error::Unsupported {
+                what: "an offset in a quantile regression",
+            });
+        }
+        if !(tau > 0.0 && tau < 1.0) {
+            return Err(epistat_core::InputError::Domain {
+                what: "tau",
+                value: tau,
+                domain: "(0, 1)",
+                row: None,
+            }
+            .into());
+        }
+        Ok(())
+    }
+
+    /// Fits the `tau`-quantile of the response of `data` on its design, with
+    /// its prior weights, and the standard errors the options ask for.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for `tau` outside `(0, 1)` or a control out of range,
+    /// [`Error::Unsupported`] for an offset or weights that are not prior
+    /// weights, [`Error::Undefined`] with fewer rows of positive weight than
+    /// columns, and [`Error::Solve`] for a design without full column rank.
+    pub fn fit(&self, data: &GlmData<'_>, tau: f64) -> Result<QuantRegFit, Error> {
+        self.check(data, tau)?;
+        let sc = scaled(data);
+        let p = data.n_columns();
+        if sc.y.len() <= p {
+            return Err(Error::Undefined(
+                "a quantile regression with no more rows than columns",
+            ));
+        }
+        let solution = self.solve_scaled(sc.x.as_ref(), &sc.y, tau)?;
+        let covariance = self.covariance(&sc, tau, &solution.beta)?;
+        Ok(QuantRegFit {
+            tau,
+            fitted: predict(data.x(), &solution.beta),
+            coefficients: solution.beta,
+            objective: solution.objective,
+            unique: solution.unique,
+            vertex: solution.vertex,
+            covariance,
+            iterations: solution.iterations,
+            converged: solution.converged,
+            names: crate::tidy::names_of(data.names(), p),
+            n_used: sc.y.len(),
+        })
+    }
+
+    /// Fits each of `taus`, in order. The fits run in parallel and do not
+    /// depend on the number of threads.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), for the first `tau` that fails.
+    pub fn fit_quantiles(
+        &self,
+        data: &GlmData<'_>,
+        taus: &[f64],
+    ) -> Result<Vec<QuantRegFit>, Error> {
+        taus.par_iter().map(|&tau| self.fit(data, tau)).collect()
+    }
+
+    /// The covariance of `beta` on the scaled rows.
+    fn covariance(&self, sc: &Scaled, tau: f64, beta: &[f64]) -> Result<Covariance, Error> {
+        let (x, y) = (sc.x.as_ref(), sc.y.as_slice());
+        let (n, p) = (y.len(), x.ncols());
+        let undefined = || Covariance::new(p, vec![None; p * p]);
+        let halved = |rule: Bandwidth| {
+            let mut h = bandwidth(tau, n, rule);
+            while tau - h < 0.0 || tau + h > 1.0 {
+                h /= 2.0;
+            }
+            h
+        };
+        let xx = weighted_gram(x, &vec![1.0; n])?;
+        let identity = Mat::<f64>::identity(p, p);
+        let sandwich = |f: &[f64]| -> Result<Covariance, Error> {
+            let fxx = weighted_gram(x, f)?;
+            let Ok(factor) = Factor::new(fxx.as_ref(), &Attempt::SYMMETRIC) else {
+                return Ok(undefined()?);
+            };
+            let inverse = factor.solve(identity.as_ref())?;
+            let mut values = vec![None; p * p];
+            for a in 0..p {
+                for b in 0..p {
+                    let mut total = 0.0;
+                    for k in 0..p {
+                        for l in 0..p {
+                            total += inverse[(a, k)] * xx[(k, l)] * inverse[(l, b)];
+                        }
+                    }
+                    values[a * p + b] = Some(tau * (1.0 - tau) * total);
+                }
+            }
+            crate::fit::covariance(p, values)
+        };
+        match self.variance {
+            QrVariance::None => Ok(undefined()?),
+            QrVariance::Nid(rule) => {
+                let h = halved(rule);
+                let hi = self.solve_scaled(x, y, tau + h)?.beta;
+                let lo = self.solve_scaled(x, y, tau - h)?.beta;
+                let diff: Vec<f64> = hi.iter().zip(&lo).map(|(a, b)| a - b).collect();
+                let dyhat = predict(x, &diff);
+                let eps = f64::EPSILON.sqrt();
+                let f: Vec<f64> = dyhat
+                    .iter()
+                    .map(|d| (2.0 * h / (d - eps)).max(0.0))
+                    .collect();
+                sandwich(&f)
+            }
+            QrVariance::Kernel(rule) => {
+                let h = halved(rule);
+                let fitted = predict(x, beta);
+                let u: Vec<f64> = (0..n).map(|i| y[i] - fitted[i]).collect();
+                let mut sorted = u.clone();
+                sorted.sort_by(f64::total_cmp);
+                let (_, sd) = mean_sd(&u, Divisor::NMinusOne)
+                    .ok_or(Error::Undefined("the residual standard deviation"))?;
+                let iqr = type7(&sorted, 0.75)
+                    .zip(type7(&sorted, 0.25))
+                    .map(|(a, b)| a - b);
+                let spread = sd.min(iqr.unwrap_or(f64::INFINITY) / 1.34);
+                let k = (normal::quantile(tau + h) - normal::quantile(tau - h)) * spread;
+                let f: Vec<f64> = u.iter().map(|ui| normal::pdf(ui / k) / k).collect();
+                sandwich(&f)
+            }
+            QrVariance::Iid(rule) => {
+                let fitted = predict(x, beta);
+                let resid: Vec<f64> = (0..n).map(|i| y[i] - fitted[i]).collect();
+                let eps = f64::EPSILON.sqrt();
+                let pz = resid.iter().filter(|r| r.abs() < eps).count();
+                let h = ceiling(n as f64 * bandwidth(tau, n, rule)).max(p + 1);
+                let mut order: Vec<usize> = (0..n).collect();
+                order.sort_by(|&i, &j| resid[i].abs().total_cmp(&resid[j].abs()).then(i.cmp(&j)));
+                let last = (h + pz).min(n - 1);
+                let ranks: Vec<usize> = (pz..=last).collect();
+                let mut ordered: Vec<f64> = ranks.iter().map(|&k| resid[order[k]]).collect();
+                ordered.sort_by(f64::total_cmp);
+                let m = ranks.len();
+                let design = Mat::from_fn(m, 2, |k, j| {
+                    if j == 0 {
+                        1.0
+                    } else {
+                        (ranks[k] + 1) as f64 / (n - p) as f64
+                    }
+                });
+                let line = self.solve_scaled(design.as_ref(), &ordered, 0.5)?;
+                let sparsity = line.beta[1];
+                let inverse =
+                    Factor::new(xx.as_ref(), &Attempt::SYMMETRIC)?.solve(identity.as_ref())?;
+                let values = (0..p * p)
+                    .map(|e| {
+                        Some(sparsity * sparsity * inverse[(e / p, e % p)] * tau * (1.0 - tau))
+                    })
+                    .collect();
+                crate::fit::covariance(p, values)
+            }
+        }
+    }
+}
+
+/// `⌈v⌉` of a bandwidth times the rows, a positive number below the rows.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "n h is positive and below n"
+)]
+fn ceiling(v: f64) -> usize {
+    v.ceil() as usize
+}
+
+/// The bandwidth of `summary.rq` before it is halved into `(0, 1)`.
+fn bandwidth(tau: f64, n: usize, rule: Bandwidth) -> f64 {
+    let x0 = normal::quantile(tau);
+    let f0 = normal::pdf(x0);
+    let n = n as f64;
+    match rule {
+        Bandwidth::HallSheather => {
+            let z = normal::quantile(0.975);
+            n.powf(-1.0 / 3.0)
+                * z.powf(2.0 / 3.0)
+                * (1.5 * f0 * f0 / (2.0 * x0 * x0 + 1.0)).powf(1.0 / 3.0)
+        }
+        Bandwidth::Bofinger => {
+            let d = 2.0 * x0 * x0 + 1.0;
+            n.powf(-0.2) * (4.5 * f0.powi(4) / (d * d)).powf(0.2)
+        }
+    }
+}
+
+/// The coefficients with the covariance of the options and `t` statistics
+/// on `n - p` degrees of freedom, as `summary.rq`.
+impl Tidy for QuantRegFit {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        if variance != VarianceKind::ModelBased {
+            return Err(Error::Unsupported {
+                what: "a robust covariance, which this fit does not have",
+            });
+        }
+        let estimates: Vec<Option<f64>> = self.coefficients.iter().map(|&b| Some(b)).collect();
+        let df = self
+            .n_used
+            .checked_sub(self.coefficients.len())
+            .filter(|&d| d > 0);
+        epistat_stats::coefficients(
+            self.names.clone(),
+            &estimates,
+            self.covariance.clone(),
+            level,
+            variance,
+            EffectScale::Identity,
+            df.map(|d| d as f64),
+        )
+        .map_err(Error::Table)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.fitted.len(), self.n_used, self.converged)
+            .with_iterations(Some(self.iterations))
+    }
+}

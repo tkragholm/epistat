@@ -1,0 +1,160 @@
+//! Newton's method for a concave log likelihood with an analytic Hessian,
+//! damped where the Hessian is not negative definite and with step halving.
+//!
+//! At `θ` with gradient `g` and information `A = -H`, the step `d` solves
+//! `(A + λ D) d = g`, `D` the diagonal of `A` floored at 1, with `λ = 0`
+//! where `A` has a Cholesky factor and otherwise the smallest of `1e-8`,
+//! `1e-7`, ... that gives one. The step is halved until the log likelihood
+//! does not decrease. The iteration stops when the Newton decrement
+//! `g' A^-1 g`, the squared distance to the maximum in standard errors of a
+//! quadratic model, is below the tolerance at an undamped step, after taking
+//! that step. The covariance is `A^-1` at the last point.
+
+use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
+
+use crate::Error;
+
+/// The log likelihood, its gradient and the information `-H`, row-major.
+pub(crate) struct Derivatives {
+    pub value: f64,
+    pub gradient: Vec<f64>,
+    pub information: Vec<f64>,
+}
+
+/// The point Newton's method stopped at.
+pub(crate) struct Maximum {
+    pub parameters: Vec<f64>,
+    pub value: f64,
+    /// `A^-1` at `parameters`, row-major, `None` where `A` has no Cholesky
+    /// factor.
+    pub covariance: Option<Vec<f64>>,
+    pub iterations: usize,
+    pub converged: bool,
+}
+
+/// The lower Cholesky factor of `a + λ diag(max(a_jj, 1))` for the smallest
+/// `λ` in `0, 1e-8, 1e-7, ..., 1e8` that has one, with whether `λ` was 0.
+fn damped_factor(a: &[f64], k: usize) -> Option<(Vec<f64>, bool)> {
+    if let Some(l) = cholesky_lower(a, k, Pivot::Strict) {
+        return Some((l, true));
+    }
+    let mut lambda = 1e-8;
+    while lambda <= 1e8 {
+        let mut damped = a.to_vec();
+        for j in 0..k {
+            damped[j * k + j] += lambda * a[j * k + j].max(1.0);
+        }
+        if let Some(l) = cholesky_lower(&damped, k, Pivot::Strict) {
+            return Some((l, false));
+        }
+        lambda *= 10.0;
+    }
+    None
+}
+
+/// Maximises the function whose value `value` and derivatives `derivatives`
+/// give, from `start`. Each returns `None` outside the function's domain.
+pub(crate) fn newton(
+    value: impl Fn(&[f64]) -> Option<f64>,
+    derivatives: impl Fn(&[f64]) -> Option<Derivatives>,
+    start: Vec<f64>,
+    tolerance: f64,
+    max_iterations: usize,
+) -> Result<Maximum, Error> {
+    let k = start.len();
+    let mut theta = start;
+    let mut current = derivatives(&theta).ok_or(Error::NoValidStart)?;
+    let mut converged = false;
+    let mut iterations = 0;
+    while iterations < max_iterations {
+        iterations += 1;
+        let (factor, plain) = damped_factor(&current.information, k).ok_or(Error::Singular)?;
+        let mut step = current.gradient.clone();
+        cholesky_solve(&factor, k, &mut step)?;
+        let decrement: f64 = step.iter().zip(&current.gradient).map(|(d, g)| d * g).sum();
+        let last = plain && decrement <= tolerance;
+        let mut scale = 1.0;
+        let mut accepted = None;
+        for _ in 0..60 {
+            let trial: Vec<f64> = theta
+                .iter()
+                .zip(&step)
+                .map(|(t, d)| t + scale * d)
+                .collect();
+            if value(&trial).is_some_and(|v| v >= current.value) {
+                accepted = Some(trial);
+                break;
+            }
+            scale /= 2.0;
+        }
+        // When no step increases the function, it is at the maximum to
+        // rounding if the decrement is already below the tolerance.
+        let Some(trial) = accepted else {
+            converged = last;
+            break;
+        };
+        theta = trial;
+        current = derivatives(&theta).ok_or(Error::StepHalving)?;
+        if last {
+            converged = true;
+            break;
+        }
+    }
+    let covariance = cholesky_lower(&current.information, k, Pivot::Strict)
+        .map(|l| cholesky_inverse(&l, k))
+        .transpose()?;
+    Ok(Maximum {
+        parameters: theta,
+        value: current.value,
+        covariance,
+        iterations,
+        converged,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quadratic_is_maximised_in_one_step() {
+        // l = -(x - 1)^2 - 2 (y + 3)^2 - (x - 1)(y + 3)
+        let value = |t: &[f64]| {
+            let (a, b) = (t[0] - 1.0, t[1] + 3.0);
+            Some(-a * a - 2.0 * b * b - a * b)
+        };
+        let derivatives = |t: &[f64]| {
+            let (a, b) = (t[0] - 1.0, t[1] + 3.0);
+            Some(Derivatives {
+                value: -a * a - 2.0 * b * b - a * b,
+                gradient: vec![-2.0 * a - b, -4.0 * b - a],
+                information: vec![2.0, 1.0, 1.0, 4.0],
+            })
+        };
+        let max = newton(value, derivatives, vec![5.0, 5.0], 1e-12, 20).unwrap();
+        assert!(max.converged);
+        assert!((max.parameters[0] - 1.0).abs() < 1e-12);
+        assert!((max.parameters[1] + 3.0).abs() < 1e-12);
+        assert!(max.iterations <= 2);
+        let cov = max.covariance.unwrap();
+        assert!((cov[0] - 4.0 / 7.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn a_step_that_overshoots_is_halved() {
+        // l = -cosh(x) - y^2 from a start where the full Newton step in x
+        // lands further from the maximum.
+        let value = |t: &[f64]| Some(-t[0].cosh() - t[1] * t[1]);
+        let derivatives = |t: &[f64]| {
+            Some(Derivatives {
+                value: -t[0].cosh() - t[1] * t[1],
+                gradient: vec![-t[0].sinh(), -2.0 * t[1]],
+                information: vec![t[0].cosh(), 0.0, 0.0, 2.0],
+            })
+        };
+        let max = newton(value, derivatives, vec![4.0, 1.0], 1e-14, 50).unwrap();
+        assert!(max.converged);
+        assert!(max.parameters[0].abs() < 1e-7);
+    }
+}

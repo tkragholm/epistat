@@ -35,6 +35,14 @@
 //! fit, its score contributions and bread, and risk ratios and differences by
 //! modified Poisson regression.
 //!
+//! [`logbinomial`] fits the log-binomial model of risk ratios, with its
+//! maximum on the boundary of the parameter space found by a log barrier, as
+//! `glm(family = binomial(link = "log"))` and `logbin::logbin` do.
+//!
+//! [`quantreg`] fits linear quantile regression by the Frisch-Newton
+//! interior point method, several quantiles in one call, with the standard
+//! errors of `quantreg::summary.rq`.
+//!
 //! [`gee`] fits generalised estimating equations for clustered outcomes as
 //! `geepack::geeglm` and `gee::gee` do, and [`ordinal`] fits cumulative link
 //! models for ordered outcomes as `MASS::polr` and `ordinal::clm` do, with the
@@ -47,6 +55,10 @@
 //! splits columns into family means and deviations. [`within`] fits the same
 //! one-factor model from fixed-point sums, which do not depend on the order of
 //! the rows, with the pairs cluster bootstrap of its coefficients in one call.
+//!
+//! [`conditional_poisson`] fits the Poisson model with one intercept per
+//! group conditioned out, the within-family model of counts, as
+//! `gnm(eliminate = )` and `fixest::fepois` do.
 //!
 //! [`rows`] fits the model of [`Glm::fit`] to rows formed block by block, for
 //! designs too large to hold, with the same bits.
@@ -70,6 +82,9 @@
 //! selection procedure. [`design`] builds a design from numeric columns,
 //! factors and interactions, with the column names and term labels these
 //! take.
+//!
+//! [`zeroinfl`] fits hurdle and zero-inflated Poisson and negative binomial
+//! models with a logit zero part, as `pscl::hurdle` and `pscl::zeroinfl` do.
 //!
 //! [`separation`] finds separation of a binomial outcome before any fit, as
 //! `detectseparation::detect_separation` does, and names the coefficients
@@ -129,6 +144,10 @@
 //! | `model.matrix(~ age + relevel(f, "b") + age:f)` | [`design::Design::builder`] with `numeric`, `factor` and `interaction` |
 //! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`Fit::add1`], [`stepwise::step`] with [`stepwise::Step`] |
 //! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |
+//! | `pscl::hurdle(y ~ x \| z, dist = "negbin")`, `pscl::zeroinfl(y ~ x \| z)` | [`Hurdle::new`]`(`[`CountDist::NegBin`]`).fit(&count, &zero)`, [`ZeroInfl::new`]`(`[`CountDist::Poisson`]`).fit(&count, &zero)` with a [`GlmData`] for each part |
+//! | `glm(y ~ x, family = binomial(link = "log"))`, `logbin::logbin(y ~ x)` | [`LogBinomial::new`]`().fit(&data)` |
+//! | `quantreg::rq(y ~ x, tau = c(0.1, 0.5, 0.9))`, `summary(fit, se = "nid")` | [`QuantReg::new`]`().fit_quantiles(&data, &[0.1, 0.5, 0.9])` with [`QrVariance::Nid`] |
+//! | `fixest::fepois(y ~ x \| family)`, `gnm(y ~ x, eliminate = family, family = poisson)` | [`ConditionalPoisson::new`]`().fit(&data, &groups)` |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
@@ -137,6 +156,7 @@ pub mod attributable;
 mod between;
 pub mod calibration;
 mod columns;
+pub mod conditional_poisson;
 mod data;
 pub mod design;
 pub mod diagnostics;
@@ -148,6 +168,8 @@ pub mod firth;
 pub mod fit;
 pub mod gee;
 pub mod hypotheses;
+pub mod logbinomial;
+mod maximise;
 pub mod multinom;
 pub mod negbin;
 pub mod nested;
@@ -156,6 +178,7 @@ pub mod overdispersion;
 pub mod park;
 pub mod prediction;
 pub mod profile;
+pub mod quantreg;
 pub mod robust;
 pub mod rows;
 pub mod selection_bootstrap;
@@ -165,9 +188,11 @@ pub mod stepwise;
 mod test_support;
 pub mod tidy;
 pub mod within;
+pub mod zeroinfl;
 
 pub use absorb::{Absorb, AbsorbMethod, Demeaned, FixedEffectValues, FixedEffects, Singletons};
 pub use between::between_within;
+pub use conditional_poisson::{ConditionalPoisson, ConditionalPoissonFit};
 pub use data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,
@@ -183,17 +208,20 @@ pub use feols::{Feols, FeolsCovariance, FeolsFit, GDf, KFixef, Ssc, Vcov};
 pub use fit::{Fit, Glm, OnSeparation};
 pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
 pub use hypotheses::{RobustReference, Variance, WaldReference};
+pub use logbinomial::{LogBinomial, LogBinomialFit};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
 pub use nested::{Comparison, Deletion, Drop1, NestedTest, compare};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use overdispersion::{Alternative, DispersionTest, Trafo, dispersion_test};
 pub use prediction::Predictions;
+pub use quantreg::{Bandwidth, QrVariance, QuantReg, QuantRegFit};
 #[doc(hidden)]
 #[expect(deprecated, reason = "the 0.2 path stays reachable for one release")]
 pub use robust::robust_covariance;
 pub use robust::{RiskFit, RiskScale, SandwichType, risk_regression};
 pub use within::{Centre, Within, WithinFit};
+pub use zeroinfl::{CountDist, Hurdle, ZeroCountFit, ZeroCountPrediction, ZeroInfl, ZeroModel};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.

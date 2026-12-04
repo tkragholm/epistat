@@ -71,5 +71,9 @@ harness = false
 name = "tier2_glm_selection"
 harness = false
 
+[[bench]]
+name = "tier3_glm_models"
+harness = false
+
 [lints]
 workspace = true
