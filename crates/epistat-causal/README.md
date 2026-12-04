@@ -86,6 +86,20 @@ Causal effect estimators for cohort data.
   `sandwich`, and the residual inclusion against the stacked sandwich written
   out in R and a bootstrap.
 
+- Mediation by regression, as `regmedint`: the controlled direct effect and
+  the pure and total natural direct and indirect effects, the total effect and
+  the proportion mediated, for a linear or logistic mediator and outcome with
+  or without the exposure-mediator interaction, a binary or continuous
+  exposure and covariates at given values or their means. The variance is the
+  delta method with exact gradients and either each model's covariance or the
+  sandwich of both fits, clustered when asked, or a bootstrap of persons or
+  clusters. Checked against `regmedint`, its effect functions with the
+  sandwich written out in R, and its bootstrap. These are causal effects under
+  assumptions of no unmeasured confounding that the data cannot check; a
+  Kitagawa decomposition, which assumes nothing causal, is in
+  `epistat-stats::decomposition`. Interventional effects and the Monte Carlo
+  form for other models are not implemented.
+
 The risk by a time with right censoring is in `epistat-survival::aipw`, since it
 needs the Cox and censoring machinery of that crate.
 

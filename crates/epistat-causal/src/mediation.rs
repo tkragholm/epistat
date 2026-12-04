@@ -1,0 +1,989 @@
+//! Causal mediation by regression: natural direct and indirect effects and the
+//! controlled direct effect of an exposure through one mediator, from a model
+//! of the mediator and a model of the outcome (Valeri and VanderWeele 2013).
+//!
+//! The effects are causal contrasts of potential outcomes. They are identified
+//! only if, given the covariates, there is no unmeasured confounding of the
+//! exposure and the outcome, of the mediator and the outcome, and of the
+//! exposure and the mediator, and, for the natural effects, no confounder of
+//! the mediator and the outcome that the exposure itself affects. The data
+//! cannot check these conditions. This is not a decomposition of a difference
+//! in rates into parts accounted for by a composition, which is arithmetic and
+//! assumes nothing causal; `epistat_stats::decomposition` gives that.
+//!
+//! # Models
+//!
+//! With exposure `A`, mediator `M`, outcome `Y` and covariates `C`:
+//!
+//! ```text
+//! mediator   linear     M = b0 + b1 A + b2' C + e,  var(e) = s^2
+//!            logistic   logit P(M = 1) = b0 + b1 A + b2' C
+//! outcome    linear     Y = t0 + t1 A + t2 M + t3 A M + t4' C + e
+//!            logistic   logit P(Y = 1) = t0 + t1 A + t2 M + t3 A M + t4' C
+//! ```
+//!
+//! fitted by weighted maximum likelihood with [`epistat_glm`], with `t3 = 0`
+//! when the interaction is left out.
+//!
+//! # Effects
+//!
+//! For the exposure levels `a` (exposed) and `a*` (reference), the covariates
+//! at `c` and the mediator level `m` of the controlled direct effect, with
+//! `bc = b2' c` and `d = a - a*`, the effects of Valeri and VanderWeele (2013)
+//! and VanderWeele (2015, propositions 2.3 to 2.6) are, on the scale of the
+//! outcome model (differences for a linear outcome, log odds ratios for a
+//! logistic one):
+//!
+//! ```text
+//! all          CDE  = (t1 + t3 m) d
+//! linear M,    PNDE = (t1 + t3 (b0 + b1 a* + bc)) d
+//! linear Y     TNIE = (t2 + t3 a) b1 d
+//!              TNDE = (t1 + t3 (b0 + b1 a + bc)) d
+//!              PNIE = (t2 + t3 a*) b1 d
+//! linear M,    PNDE = (t1 + t3 (b0 + b1 a* + bc + t2 s^2)) d + t3^2 s^2 (a^2 - a*^2) / 2
+//! logistic Y   TNIE = (t2 + t3 a) b1 d
+//!              TNDE = (t1 + t3 (b0 + b1 a + bc + t2 s^2)) d + t3^2 s^2 (a^2 - a*^2) / 2
+//!              PNIE = (t2 + t3 a*) b1 d
+//! logistic M,  PNDE = t1 d + t3 d expit(b0 + b1 a* + bc)
+//! linear Y     TNIE = (t2 + t3 a) (expit(b0 + b1 a + bc) - expit(b0 + b1 a* + bc))
+//!              TNDE = t1 d + t3 d expit(b0 + b1 a + bc)
+//!              PNIE = (t2 + t3 a*) (expit(b0 + b1 a + bc) - expit(b0 + b1 a* + bc))
+//! logistic M,  PNDE = t1 d + L(t2 + t3 a + h(a*)) - L(t2 + t3 a* + h(a*))
+//! logistic Y   TNIE = L(h(a*)) - L(h(a)) + L(t2 + t3 a + h(a)) - L(t2 + t3 a + h(a*))
+//!              TNDE = t1 d + L(t2 + t3 a + h(a)) - L(t2 + t3 a* + h(a))
+//!              PNIE = L(h(a*)) - L(h(a)) + L(t2 + t3 a* + h(a)) - L(t2 + t3 a* + h(a*))
+//! ```
+//!
+//! with `h(x) = b0 + b1 x + bc` and `L(x) = log(1 + exp(x))`. The total effect
+//! is `TE = PNDE + TNIE = TNDE + PNIE`. For a logistic outcome the effects are
+//! odds ratios conditional on `C = c` and approximate risk ratios only when the
+//! outcome is rare; with a linear mediator the formulas also rest on that
+//! approximation. The proportion mediated is `TNIE / TE` for a linear outcome
+//! and `exp(PNDE) (exp(TNIE) - 1) / (exp(TE) - 1)` for a logistic one, the
+//! definitions of the R package `regmedint`.
+//!
+//! # Variance
+//!
+//! Every effect is a smooth function `g(phi)` of the parameters `phi = (b, t,
+//! s^2)`. Its gradient is exact, by forward-mode differentiation of the
+//! formulas, and the delta method gives `cov(g) = J cov(phi) J'`, with `cov(phi)`:
+//!
+//! ```text
+//! ModelBased   block diagonal: each model's inverse information times its
+//!              dispersion, and var(s^2) = 2 s^4 / df of the linear mediator,
+//!              as regmedint
+//! Robust       the covariance of the stacked influence functions of the two
+//!              fits, IF_i = (X' Omega V X)^-1 w_i (y_i - mu_i) x_i and
+//!              w_i (r_i^2 - mean_w(r^2)) / sum w for s^2, the influence of
+//!              the residual variance with the n divisor, which has the same
+//!              limit; with the cross-model terms;
+//!              clustered when clusters are given, under the crate's rule
+//!              (the n divisor without clusters, G / (G - 1) with them)
+//! Bootstrap    the models refitted on each replicate's draw of persons, or
+//!              of clusters, from epistat_inference::bootstrap::unit_counts_of;
+//!              the standard deviation of the replicates, percentile limits
+//!              (type 7) and the bootstrap p-value of 0
+//! ```
+//!
+//! The delta-method intervals are Wald intervals on the scale of the outcome
+//! model, exponentiated for odds ratios.
+//!
+//! # Edge cases
+//!
+//! The proportion mediated is `None` when the total effect is 0, or when the
+//! pure direct and total indirect effects have opposite signs, where the share
+//! is not a proportion; whether a total effect near 0 makes it unstable is read
+//! from the total effect's interval. A logistic model needs a mediator or
+//! outcome of 0 and 1. A model that does not converge, has an aliased column
+//! or does not fit is an error; in the bootstrap, a replicate whose models do
+//! not fit is left out and counted in [`Mediation::failed_replicates`].
+//! Clusters need the robust or bootstrap variance.
+//!
+//! # References
+//!
+//! 1. Valeri L, VanderWeele TJ. Mediation analysis allowing for
+//!    exposure-mediator interactions and causal interpretation: theoretical
+//!    assumptions and implementation with SAS and SPSS macros. Psychol Methods.
+//!    2013;18(2):137-50.
+//! 2. VanderWeele TJ. Explanation in Causal Inference: Methods for Mediation
+//!    and Interaction. New York: Oxford University Press; 2015.
+//! 3. Robins JM, Greenland S. Identifiability and exchangeability for direct
+//!    and indirect effects. Epidemiology. 1992;3(2):143-55.
+//! 4. Pearl J. Direct and indirect effects. In: Proceedings of the Seventeenth
+//!    Conference on Uncertainty in Artificial Intelligence. San Francisco:
+//!    Morgan Kaufmann; 2001. p. 411-20.
+//! 5. Yoshida K, Li Y, Mathur MB. regmedint: regression-based causal mediation
+//!    analysis with interaction and effect modification terms. R package,
+//!    version 1.0.2.
+
+use core::ops::{Add, Mul, Sub};
+
+use epistat_core::{
+    Bootstrap, CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Scale,
+    Tidy, VarianceKind,
+};
+use epistat_glm::{Family, Fit, Glm, Link};
+use epistat_inference::bootstrap::unit_counts_of;
+use epistat_inference::interval::{Percentile, percentile};
+use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
+use epistat_linalg::{Mat, MatRef, congruence};
+use rayon::prelude::*;
+
+use crate::error::{Error, Model, Result, empty};
+use crate::shared::{
+    case_weights, check_finite, check_len, clusters, coefficient_table, compensated, finite_design,
+    fit_glm, glm_data, is_binary, row_keys, rule, se,
+};
+
+/// The model of the mediator or of the outcome.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Regression {
+    /// Linear regression, for a continuous variable.
+    Linear,
+    /// Logistic regression, for a variable of 0 and 1.
+    Logistic,
+}
+
+/// The variance of the effects.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediationVariance {
+    /// The delta method with each model's model-based covariance, as
+    /// `regmedint`.
+    ModelBased,
+    /// The delta method with the sandwich of both fits, clustered when
+    /// clusters are given.
+    Robust,
+    /// The nonparametric bootstrap of persons, or of clusters when clusters
+    /// are given.
+    Bootstrap(Bootstrap),
+}
+
+/// The data of [`mediate_regression`].
+#[derive(Debug, Clone, Copy)]
+pub struct MediationInput<'a> {
+    /// The outcome.
+    pub outcome: &'a [f64],
+    /// The exposure, binary or continuous.
+    pub exposure: &'a [f64],
+    /// The mediator.
+    pub mediator: &'a [f64],
+    /// The covariates of both models, one row per person, without an
+    /// intercept column; no columns for none.
+    pub covariates: epistat_linalg::MatRef<'a, f64>,
+    /// The covariate values the effects are evaluated at, one per column of
+    /// `covariates`; their weighted means when `None`.
+    pub covariates_at: Option<&'a [f64]>,
+    /// Case weights, 1 for each person when `None`; a person of weight 0
+    /// leaves the estimate.
+    pub weight: Option<CaseWeights<'a>>,
+    /// The cluster of each person, for the robust or bootstrap variance.
+    pub cluster: Option<&'a [u32]>,
+}
+
+/// What [`mediate_regression`] does besides the data.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MediationOptions {
+    /// The model of the mediator, linear by default.
+    pub mediator_model: Regression,
+    /// The model of the outcome, linear by default.
+    pub outcome_model: Regression,
+    /// Whether the outcome model has the exposure-mediator product, by default
+    /// true.
+    pub interaction: bool,
+    /// The exposure level `a`, by default 1.
+    pub exposed: f64,
+    /// The reference exposure level `a*`, by default 0.
+    pub reference: f64,
+    /// The mediator level of the controlled direct effect, by default 0.
+    pub mediator_level: f64,
+    /// The variance, by default [`MediationVariance::ModelBased`].
+    pub variance: MediationVariance,
+    /// The level of the confidence limits, by default 95%.
+    pub level: Level,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
+}
+
+impl Default for MediationOptions {
+    fn default() -> Self {
+        Self {
+            _extensible: epistat_core::Extensible::NEW,
+            mediator_model: Regression::Linear,
+            outcome_model: Regression::Linear,
+            interaction: true,
+            exposed: 1.0,
+            reference: 0.0,
+            mediator_level: 0.0,
+            variance: MediationVariance::ModelBased,
+            level: Level::default(),
+        }
+    }
+}
+
+/// The effects of [`mediate_regression`].
+#[non_exhaustive]
+#[derive(Debug, Clone)]
+pub struct Mediation {
+    /// The controlled direct effect at the mediator level of the options.
+    pub controlled_direct: Estimate,
+    /// The pure natural direct effect, with the mediator as under `a*`.
+    pub pure_direct: Estimate,
+    /// The total natural indirect effect, with the exposure at `a`.
+    pub total_indirect: Estimate,
+    /// The total natural direct effect, with the mediator as under `a`.
+    pub total_direct: Estimate,
+    /// The pure natural indirect effect, with the exposure at `a*`.
+    pub pure_indirect: Estimate,
+    /// The total effect, `PNDE + TNIE`.
+    pub total: Estimate,
+    /// The proportion mediated, `None` when the total effect is 0 or the
+    /// pure direct and total indirect effects have opposite signs.
+    pub proportion_mediated: Option<Estimate>,
+    /// The scale of the effects: differences for a linear outcome, log odds
+    /// ratios for a logistic one, whose [`Estimate`]s are the odds ratios
+    /// with the standard error on the log scale.
+    pub scale: EffectScale,
+    /// The mediator model's coefficients: intercept, exposure, covariates.
+    pub mediator_coefficients: Vec<f64>,
+    /// The outcome model's coefficients: intercept, exposure, mediator, their
+    /// product when it is in the model, covariates.
+    pub outcome_coefficients: Vec<f64>,
+    /// The residual variance of a linear mediator model.
+    pub mediator_variance: Option<f64>,
+    /// The covariate values the effects are evaluated at.
+    pub covariates_at: Vec<f64>,
+    /// The variance of the effects.
+    pub variance: MediationVariance,
+    /// The bootstrap replicates left out because a model did not fit.
+    pub failed_replicates: usize,
+    /// The six effects on the scale of the outcome model.
+    effects: [f64; 6],
+    covariance: Covariance,
+    n: (usize, usize),
+}
+
+const NAMES: [&str; 6] = ["cde", "pnde", "tnie", "tnde", "pnie", "te"];
+
+/// The table of the six effects, `cde`, `pnde`, `tnie`, `tnde`, `pnie` and
+/// `te`, on the scale of the outcome model, with the covariance of the
+/// variance the effects were estimated with: [`VarianceKind::ModelBased`],
+/// [`VarianceKind::Robust`] or [`VarianceKind::Replicate`] for the bootstrap.
+/// `exp` of the table gives odds ratios for a logistic outcome.
+impl Tidy for Mediation {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
+        if variance != self.default_variance() {
+            return Err(Error::invalid(
+                "variance",
+                "the effects have the covariance of the variance they were estimated with only",
+            ));
+        }
+        coefficient_table(
+            NAMES.iter().map(|&s| s.to_owned()).collect(),
+            &self.effects,
+            self.covariance.clone(),
+            level,
+            variance,
+            self.scale,
+            None,
+        )
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        match self.variance {
+            MediationVariance::ModelBased => VarianceKind::ModelBased,
+            MediationVariance::Robust => VarianceKind::Robust,
+            MediationVariance::Bootstrap(_) => VarianceKind::Replicate,
+        }
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n.0, self.n.1, true)
+    }
+}
+
+/// A value and its gradient with respect to the parameters, for the exact
+/// derivatives of the effect formulas.
+#[derive(Debug, Clone)]
+struct Dual {
+    value: f64,
+    gradient: Vec<f64>,
+}
+
+impl Dual {
+    fn constant(value: f64, k: usize) -> Self {
+        Self {
+            value,
+            gradient: vec![0.0; k],
+        }
+    }
+
+    fn variable(value: f64, j: usize, k: usize) -> Self {
+        let mut gradient = vec![0.0; k];
+        gradient[j] = 1.0;
+        Self { value, gradient }
+    }
+
+    fn map(&self, value: f64, derivative: f64) -> Self {
+        Self {
+            value,
+            gradient: self.gradient.iter().map(|g| derivative * g).collect(),
+        }
+    }
+
+    fn exp(&self) -> Self {
+        let e = self.value.exp();
+        self.map(e, e)
+    }
+
+    fn expit(&self) -> Self {
+        let p = expit(self.value);
+        self.map(p, p * (1.0 - p))
+    }
+
+    /// `log(1 + exp(x))`, whose derivative is `expit(x)`.
+    fn softplus(&self) -> Self {
+        let x = self.value;
+        let value = if x > 0.0 {
+            x + (-x).exp().ln_1p()
+        } else {
+            x.exp().ln_1p()
+        };
+        self.map(value, expit(x))
+    }
+}
+
+fn expit(x: f64) -> f64 {
+    1.0 / (1.0 + (-x).exp())
+}
+
+impl Add for Dual {
+    type Output = Self;
+    fn add(self, other: Self) -> Self {
+        Self {
+            value: self.value + other.value,
+            gradient: self
+                .gradient
+                .iter()
+                .zip(&other.gradient)
+                .map(|(a, b)| a + b)
+                .collect(),
+        }
+    }
+}
+
+impl Sub for Dual {
+    type Output = Self;
+    fn sub(self, other: Self) -> Self {
+        Self {
+            value: self.value - other.value,
+            gradient: self
+                .gradient
+                .iter()
+                .zip(&other.gradient)
+                .map(|(a, b)| a - b)
+                .collect(),
+        }
+    }
+}
+
+impl Mul for Dual {
+    type Output = Self;
+    #[expect(clippy::suspicious_arithmetic_impl, reason = "the product rule")]
+    fn mul(self, other: Self) -> Self {
+        Self {
+            value: self.value * other.value,
+            gradient: self
+                .gradient
+                .iter()
+                .zip(&other.gradient)
+                .map(|(a, b)| a * other.value + self.value * b)
+                .collect(),
+        }
+    }
+}
+
+impl Mul<f64> for Dual {
+    type Output = Self;
+    fn mul(self, c: f64) -> Self {
+        self.map(self.value * c, c)
+    }
+}
+
+/// The fitted models: the parameters `phi = (b, t, s^2)` and what the
+/// variances need.
+struct Fitted {
+    beta: Vec<f64>,
+    theta: Vec<f64>,
+    sigma2: f64,
+    mediator: Fit,
+    outcome: Fit,
+}
+
+/// The parameters as a vector, `s^2` last (0 for a logistic mediator).
+fn parameters(f: &Fitted) -> Vec<f64> {
+    let mut phi = f.beta.clone();
+    phi.extend(&f.theta);
+    phi.push(f.sigma2);
+    phi
+}
+
+struct Designs {
+    mediator: Mat<f64>,
+    outcome: Mat<f64>,
+}
+
+fn designs(input: &MediationInput<'_>, interaction: bool) -> Designs {
+    let n = input.outcome.len();
+    let c = input.covariates;
+    let q = c.ncols();
+    let mediator = Mat::from_fn(n, 2 + q, |i, j| match j {
+        0 => 1.0,
+        1 => input.exposure[i],
+        _ => c[(i, j - 2)],
+    });
+    let extra = usize::from(interaction);
+    let outcome = Mat::from_fn(n, 3 + extra + q, |i, j| match j {
+        0 => 1.0,
+        1 => input.exposure[i],
+        2 => input.mediator[i],
+        3 if interaction => input.exposure[i] * input.mediator[i],
+        _ => c[(i, j - 3 - extra)],
+    });
+    Designs { mediator, outcome }
+}
+
+fn glm_of(model: Regression) -> Glm {
+    match model {
+        Regression::Linear => Glm::new(Family::Gaussian, Link::Identity),
+        Regression::Logistic => Glm::new(Family::Binomial, Link::Logit),
+    }
+}
+
+fn fit_models(
+    input: &MediationInput<'_>,
+    d: &Designs,
+    omega: &[f64],
+    counts: Option<&[u32]>,
+    opts: &MediationOptions,
+) -> Result<Fitted> {
+    let (mediator, beta) = fit_glm(
+        &glm_of(opts.mediator_model),
+        &glm_data(
+            d.mediator.as_ref(),
+            input.mediator,
+            Some(omega),
+            None,
+            Model::Mediator,
+        )?,
+        Model::Mediator,
+    )?;
+    let (outcome, theta) = fit_glm(
+        &glm_of(opts.outcome_model),
+        &glm_data(
+            d.outcome.as_ref(),
+            input.outcome,
+            Some(omega),
+            None,
+            Model::Outcome,
+        )?,
+        Model::Outcome,
+    )?;
+    // s^2 = sum w r^2 / (n - p), with n the persons of positive weight, each
+    // counted as often as a bootstrap replicate draws it.
+    let sigma2 = match opts.mediator_model {
+        Regression::Linear => {
+            let n = omega.len();
+            let used: f64 = (0..n)
+                .filter(|&i| omega[i] > 0.0)
+                .map(|i| counts.map_or(1.0, |c| f64::from(c[i])))
+                .sum();
+            let df = used - beta.len() as f64;
+            if df <= 0.0 {
+                return Err(Error::invalid(
+                    "mediator",
+                    "the linear mediator model has no residual degrees of freedom",
+                ));
+            }
+            let rss = compensated((0..n).map(|i| {
+                let r = input.mediator[i] - mediator.fitted[i];
+                omega[i] * r * r
+            }));
+            rss / df
+        }
+        Regression::Logistic => 0.0,
+    };
+    Ok(Fitted {
+        beta,
+        theta,
+        sigma2,
+        mediator,
+        outcome,
+    })
+}
+
+/// The six effects on the outcome model's scale and the proportion mediated,
+/// as functions of the parameters `phi` with gradients of length `k`.
+fn effects(
+    phi: &[f64],
+    k: usize,
+    q: usize,
+    c: &[f64],
+    opts: &MediationOptions,
+) -> ([Dual; 6], Dual) {
+    let var = |j: usize| {
+        if k == 0 {
+            Dual::constant(phi[j], 0)
+        } else {
+            Dual::variable(phi[j], j, k)
+        }
+    };
+    let constant = |v: f64| Dual::constant(v, k);
+    let pb = 2 + q;
+    let (b0, b1) = (var(0), var(1));
+    let mut bc = constant(0.0);
+    for (j, &cj) in c.iter().enumerate() {
+        bc = bc + var(2 + j) * cj;
+    }
+    let (t1, t2) = (var(pb + 1), var(pb + 2));
+    let t3 = if opts.interaction {
+        var(pb + 3)
+    } else {
+        constant(0.0)
+    };
+    let s2 = var(phi.len() - 1);
+    let (a, a0) = (opts.exposed, opts.reference);
+    let d = a - a0;
+    let h = |x: f64| b0.clone() + b1.clone() * x + bc.clone();
+    let cde = (t1.clone() + t3.clone() * opts.mediator_level) * d;
+    let [pure_direct, total_indirect, total_direct, pure_indirect] =
+        match (opts.mediator_model, opts.outcome_model) {
+            (Regression::Linear, Regression::Linear) => [
+                (t1.clone() + t3.clone() * h(a0)) * d,
+                (t2.clone() + t3.clone() * a) * b1.clone() * d,
+                (t1.clone() + t3.clone() * h(a)) * d,
+                (t2.clone() + t3.clone() * a0) * b1.clone() * d,
+            ],
+            (Regression::Linear, Regression::Logistic) => {
+                let square = t3.clone() * t3.clone() * s2.clone() * ((a * a - a0 * a0) / 2.0);
+                let direct = |x: f64| {
+                    (t1.clone() + t3.clone() * (h(x) + t2.clone() * s2.clone())) * d
+                        + square.clone()
+                };
+                [
+                    direct(a0),
+                    (t2.clone() + t3.clone() * a) * b1.clone() * d,
+                    direct(a),
+                    (t2.clone() + t3.clone() * a0) * b1.clone() * d,
+                ]
+            }
+            (Regression::Logistic, Regression::Linear) => {
+                let shift = h(a).expit() - h(a0).expit();
+                [
+                    t1.clone() * d + t3.clone() * h(a0).expit() * d,
+                    (t2.clone() + t3.clone() * a) * shift.clone(),
+                    t1.clone() * d + t3.clone() * h(a).expit() * d,
+                    (t2.clone() + t3.clone() * a0) * shift,
+                ]
+            }
+            (Regression::Logistic, Regression::Logistic) => {
+                let l = |x: Dual| x.softplus();
+                let with = |e: f64, m: f64| l(t2.clone() + t3.clone() * e + h(m));
+                let base = l(h(a0)) - l(h(a));
+                [
+                    t1.clone() * d + with(a, a0) - with(a0, a0),
+                    base.clone() + with(a, a) - with(a, a0),
+                    t1.clone() * d + with(a, a) - with(a0, a),
+                    base + with(a0, a) - with(a0, a0),
+                ]
+            }
+        };
+    let te = pure_direct.clone() + total_indirect.clone();
+    let pm = match opts.outcome_model {
+        Regression::Linear => {
+            let inverse = te.map(1.0 / te.value, -1.0 / (te.value * te.value));
+            total_indirect.clone() * inverse
+        }
+        Regression::Logistic => {
+            let denominator = te.exp() - constant(1.0);
+            let inverse = denominator.map(
+                1.0 / denominator.value,
+                -1.0 / (denominator.value * denominator.value),
+            );
+            pure_direct.exp() * (total_indirect.exp() - constant(1.0)) * inverse
+        }
+    };
+    (
+        [
+            cde,
+            pure_direct,
+            total_indirect,
+            total_direct,
+            pure_indirect,
+            te,
+        ],
+        pm,
+    )
+}
+
+/// Whether the proportion mediated is defined: a total effect other than 0
+/// and direct and indirect effects of the same sign.
+fn proportion_defined(pnde: f64, tnie: f64, te: f64) -> bool {
+    te != 0.0 && pnde * tnie >= 0.0
+}
+
+/// The influence functions of a fit's coefficients on the dfbeta scale,
+/// `(X' W X)^-1 W_i e_i x_i`, column by column, with the working weights `W_i`
+/// of the last iteration and the working residuals `e_i`, the score of
+/// `Fit::sandwich` and of `sandwich::estfun.glm`.
+fn fit_influence(fit: &Fit, x: MatRef<'_, f64>, y: &[f64]) -> Vec<Vec<f64>> {
+    let (n, p) = (x.nrows(), x.ncols());
+    let dispersion = fit.dispersion.unwrap_or(1.0);
+    let bread = |a: usize, b: usize| fit.covariance.get(a, b).unwrap_or(f64::NAN) / dispersion;
+    let link = fit.model().link;
+    (0..p)
+        .map(|a| {
+            (0..n)
+                .map(|i| {
+                    let score = fit.working_weights[i] * (y[i] - fit.fitted[i])
+                        / link.derivative(fit.linear_predictor[i]);
+                    let dot: f64 = (0..p).map(|b| bread(a, b) * x[(i, b)]).sum();
+                    dot * score
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The covariance of the parameters: block diagonal from the model-based
+/// covariances, or the variance of their stacked influence functions.
+fn parameter_covariance(
+    f: &Fitted,
+    input: &MediationInput<'_>,
+    d: &Designs,
+    omega: &[f64],
+    opts: &MediationOptions,
+) -> Result<Mat<f64>> {
+    let (pb, pt) = (f.beta.len(), f.theta.len());
+    let k = pb + pt + 1;
+    if opts.variance == MediationVariance::ModelBased {
+        let mut sigma = Mat::<f64>::zeros(k, k);
+        for (offset, fit, p) in [(0, &f.mediator, pb), (pb, &f.outcome, pt)] {
+            for a in 0..p {
+                for b in 0..p {
+                    sigma[(offset + a, offset + b)] =
+                        fit.covariance.get(a, b).ok_or(Error::Singular {
+                            model: if offset == 0 {
+                                Model::Mediator
+                            } else {
+                                Model::Outcome
+                            },
+                        })?;
+                }
+            }
+        }
+        if opts.mediator_model == Regression::Linear {
+            let df = f.mediator.residual_df as f64;
+            sigma[(k - 1, k - 1)] = 2.0 * f.sigma2 * f.sigma2 / df;
+        }
+        return Ok(sigma);
+    }
+    let n = omega.len();
+    let mut columns = fit_influence(&f.mediator, d.mediator.as_ref(), input.mediator);
+    columns.extend(fit_influence(&f.outcome, d.outcome.as_ref(), input.outcome));
+    let total = compensated(omega.iter().copied());
+    columns.push(match opts.mediator_model {
+        Regression::Linear => {
+            let squares: Vec<f64> = (0..n)
+                .map(|i| {
+                    let r = input.mediator[i] - f.mediator.fitted[i];
+                    r * r
+                })
+                .collect();
+            let mean = compensated((0..n).map(|i| omega[i] * squares[i])) / total;
+            (0..n)
+                .map(|i| omega[i] * (squares[i] - mean) / total)
+                .collect()
+        }
+        Regression::Logistic => vec![0.0; n],
+    });
+    let influence = Influence::from_values(
+        columns.concat(),
+        Keys::Rows(row_keys(0..n)?),
+        k,
+        InfluenceScale::Dfbeta,
+        rule(input.cluster.is_some()),
+    )?;
+    let v = influence.variance(clusters(input.cluster, n)?.as_ref())?;
+    let values: Option<Vec<f64>> = v.as_slice().iter().copied().collect();
+    let values = values.ok_or(Error::invalid(
+        "cluster",
+        "the robust variance needs at least two clusters",
+    ))?;
+    Ok(Mat::from_fn(k, k, |a, b| values[a * k + b]))
+}
+
+/// An estimate on the outcome model's scale, `value` with its standard error
+/// there, reported as a ratio for a logistic outcome.
+fn delta_estimate(value: f64, variance: f64, level: Level, scale: EffectScale) -> Estimate {
+    let se = se(Some(variance));
+    match scale {
+        EffectScale::LogOddsRatio => epistat_stats::wald(value.exp(), se, level, Scale::Log),
+        _ => epistat_stats::wald(value, se, level, Scale::Identity),
+    }
+}
+
+/// An estimate from bootstrap draws on the outcome model's scale: the
+/// standard deviation, percentile limits and the bootstrap p-value of 0,
+/// reported as a ratio for a logistic outcome.
+fn bootstrap_estimate(value: f64, draws: &[f64], level: Level, log: bool) -> Result<Estimate> {
+    let sd = epistat_stats::moments::mean_sd(draws, epistat_stats::moments::Divisor::NMinusOne)
+        .map(|(_, sd)| sd);
+    let mut sorted = draws.to_vec();
+    let interval = percentile(&mut sorted, level, Percentile::Type7)?;
+    let p = epistat_inference::bootstrap::p_value(draws, 0.0);
+    let (point, interval, scale) = if log {
+        let limit = |x: Option<f64>| x.map(f64::exp);
+        (
+            value.exp(),
+            epistat_core::Interval::new(limit(interval.lower), limit(interval.upper), level),
+            Scale::Log,
+        )
+    } else {
+        (value, interval, Scale::Identity)
+    };
+    Ok(Estimate::point(point)
+        .with_se(sd)
+        .with_interval(Some(interval))
+        .with_p_value(p)
+        .with_scale(scale))
+}
+
+/// Natural and controlled direct and indirect effects by the regression
+/// formulas of Valeri and VanderWeele, with the delta-method or bootstrap
+/// variance.
+///
+/// ```
+/// use epistat_causal::mediation::{MediationInput, MediationOptions, mediate_regression};
+/// use epistat_linalg::Mat;
+///
+/// let n = 200;
+/// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from(i % 3 == 0))).collect();
+/// let c = Mat::from_fn(n, 1, |i, _| ((i * 7) % 10) as f64 / 10.0);
+/// let m: Vec<f64> = (0..n).map(|i| 0.5 * a[i] + c[(i, 0)] + ((i * 13) % 7) as f64 / 7.0).collect();
+/// let y: Vec<f64> = (0..n).map(|i| a[i] + 2.0 * m[i] + ((i * 5) % 11) as f64 / 11.0).collect();
+/// let input = MediationInput {
+///     outcome: &y,
+///     exposure: &a,
+///     mediator: &m,
+///     covariates: c.as_ref(),
+///     covariates_at: None,
+///     weight: None,
+///     cluster: None,
+/// };
+/// let fit = mediate_regression(&input, &MediationOptions::default())?;
+/// let indirect = fit.total_indirect.estimate;
+/// assert!((indirect - 1.0).abs() < 0.2);
+/// # Ok::<(), epistat_causal::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Input`] for inputs of different lengths, no persons, a value
+/// that is not finite and covariate values of another length than the
+/// covariates; [`Error::Invalid`] for a logistic model of a variable that is
+/// not 0 and 1, the reference and exposed levels equal, clusters with the
+/// model-based variance and too few clusters for the robust one, and no
+/// bootstrap replicate whose models fit; [`Error::Aliased`],
+/// [`Error::NotConverged`] and [`Error::Fit`] for a model that has an aliased
+/// column, does not converge or does not fit.
+pub fn mediate_regression(
+    input: &MediationInput<'_>,
+    opts: &MediationOptions,
+) -> Result<Mediation> {
+    let n = input.outcome.len();
+    if n == 0 {
+        return Err(empty("outcome"));
+    }
+    check_len("exposure", input.exposure.len(), n)?;
+    check_len("mediator", input.mediator.len(), n)?;
+    check_len("covariates", input.covariates.nrows(), n)?;
+    check_finite("outcome", input.outcome)?;
+    check_finite("exposure", input.exposure)?;
+    check_finite("mediator", input.mediator)?;
+    finite_design("covariates", input.covariates)?;
+    if let Some(cl) = input.cluster {
+        check_len("cluster", cl.len(), n)?;
+    }
+    let omega = case_weights("weight", input.weight, n)?;
+    let q = input.covariates.ncols();
+    if !(opts.exposed.is_finite() && opts.reference.is_finite() && opts.mediator_level.is_finite())
+    {
+        return Err(Error::invalid(
+            "options",
+            "the exposure and mediator levels must be finite",
+        ));
+    }
+    #[expect(clippy::float_cmp, reason = "two equal levels give no contrast")]
+    if opts.exposed == opts.reference {
+        return Err(Error::invalid(
+            "options",
+            "the exposed and reference levels are equal",
+        ));
+    }
+    for (what, model, values) in [
+        ("mediator", opts.mediator_model, input.mediator),
+        ("outcome", opts.outcome_model, input.outcome),
+    ] {
+        if model == Regression::Logistic && !is_binary(values) {
+            return Err(Error::invalid(
+                what,
+                "a logistic model needs values of 0 and 1",
+            ));
+        }
+    }
+    if input.cluster.is_some() && opts.variance == MediationVariance::ModelBased {
+        return Err(Error::invalid(
+            "cluster",
+            "clusters need the robust or bootstrap variance",
+        ));
+    }
+    let c: Vec<f64> = if let Some(at) = input.covariates_at {
+        check_len("covariates_at", at.len(), q)?;
+        check_finite("covariates_at", at)?;
+        at.to_vec()
+    } else {
+        let total = compensated(omega.iter().copied());
+        (0..q)
+            .map(|j| compensated((0..n).map(|i| omega[i] * input.covariates[(i, j)])) / total)
+            .collect()
+    };
+    let d = designs(input, opts.interaction);
+    let fitted = fit_models(input, &d, &omega, None, opts)?;
+    let phi = parameters(&fitted);
+    let k = phi.len();
+    let (six, pm) = effects(&phi, k, q, &c, opts);
+    let values: [f64; 6] = core::array::from_fn(|j| six[j].value);
+    let scale = match opts.outcome_model {
+        Regression::Linear => EffectScale::Identity,
+        Regression::Logistic => EffectScale::LogOddsRatio,
+    };
+    let defined = proportion_defined(values[1], values[2], values[5]);
+    let (estimates, proportion, covariance, failed) =
+        if let MediationVariance::Bootstrap(bootstrap) = opts.variance {
+            let (draws, failed) = replicates(input, &d, &omega, &c, opts, bootstrap)?;
+            let column = |j: usize| -> Vec<f64> { draws.iter().map(|r| r.0[j]).collect() };
+            let mut estimates = [Estimate::point(0.0); 6];
+            for (j, estimate) in estimates.iter_mut().enumerate() {
+                *estimate = bootstrap_estimate(values[j], &column(j), opts.level, scale.is_log())?;
+            }
+            let pm_draws: Vec<f64> = draws.iter().filter_map(|r| r.1).collect();
+            let proportion = if defined && !pm_draws.is_empty() {
+                Some(bootstrap_estimate(pm.value, &pm_draws, opts.level, false)?)
+            } else {
+                None
+            };
+            let columns: Vec<Vec<f64>> = (0..6).map(column).collect();
+            let covariance = Covariance::new(
+                6,
+                (0..36)
+                    .map(|e| sample_covariance(&columns[e / 6], &columns[e % 6]))
+                    .collect(),
+            )?;
+            (estimates, proportion, covariance, failed)
+        } else {
+            let sigma = parameter_covariance(&fitted, input, &d, &omega, opts)?;
+            let mut rows = six.iter().map(|e| &e.gradient).collect::<Vec<_>>();
+            rows.push(&pm.gradient);
+            let j = Mat::from_fn(7, k, |r, s| rows[r][s]);
+            let v = congruence(j.as_ref(), sigma.as_ref())
+                .map_err(|e| Error::linalg(Model::Outcome, e))?;
+            let estimates: [Estimate; 6] =
+                core::array::from_fn(|e| delta_estimate(values[e], v[(e, e)], opts.level, scale));
+            let proportion = defined
+                .then(|| delta_estimate(pm.value, v[(6, 6)], opts.level, EffectScale::Identity));
+            let covariance =
+                Covariance::new(6, (0..36).map(|e| Some(v[(e / 6, e % 6)])).collect())?;
+            (estimates, proportion, covariance, 0)
+        };
+    Ok(Mediation {
+        controlled_direct: estimates[0],
+        pure_direct: estimates[1],
+        total_indirect: estimates[2],
+        total_direct: estimates[3],
+        pure_indirect: estimates[4],
+        total: estimates[5],
+        proportion_mediated: proportion,
+        scale,
+        mediator_variance: (opts.mediator_model == Regression::Linear).then_some(fitted.sigma2),
+        mediator_coefficients: fitted.beta,
+        outcome_coefficients: fitted.theta,
+        covariates_at: c,
+        variance: opts.variance,
+        failed_replicates: failed,
+        effects: values,
+        covariance,
+        n: (n, omega.iter().filter(|&&w| w > 0.0).count()),
+    })
+}
+
+/// The sample covariance of two columns with the `n - 1` divisor, `None` for
+/// fewer than two values.
+fn sample_covariance(x: &[f64], y: &[f64]) -> Option<f64> {
+    let n = x.len();
+    if n < 2 {
+        return None;
+    }
+    let (mx, my) = (
+        compensated(x.iter().copied()) / n as f64,
+        compensated(y.iter().copied()) / n as f64,
+    );
+    Some(compensated(x.iter().zip(y).map(|(a, b)| (a - mx) * (b - my))) / (n - 1) as f64)
+}
+
+/// The six effects and the proportion mediated of each bootstrap replicate
+/// whose models fit, and the number that did not.
+#[expect(
+    clippy::type_complexity,
+    reason = "the replicates and the count of failures, used once"
+)]
+fn replicates(
+    input: &MediationInput<'_>,
+    d: &Designs,
+    omega: &[f64],
+    c: &[f64],
+    opts: &MediationOptions,
+    bootstrap: Bootstrap,
+) -> Result<(Vec<([f64; 6], Option<f64>)>, usize)> {
+    let n = omega.len();
+    let units = input.cluster.map(Clusters::from_codes);
+    let count = units.as_ref().map_or(n, Clusters::count);
+    let q = c.len();
+    let results: Vec<Option<([f64; 6], Option<f64>)>> = (0..bootstrap.replicates)
+        .into_par_iter()
+        .map(|r| {
+            let draws = unit_counts_of(count, bootstrap, r);
+            let per_row: Vec<u32> = (0..n)
+                .map(|i| draws[units.as_ref().map_or(i, |u| u.of()[i] as usize)])
+                .collect();
+            let w: Vec<f64> = (0..n).map(|i| omega[i] * f64::from(per_row[i])).collect();
+            let f = fit_models(input, d, &w, Some(&per_row), opts).ok()?;
+            let (six, pm) = effects(&parameters(&f), 0, q, c, opts);
+            let values: [f64; 6] = core::array::from_fn(|j| six[j].value);
+            let pm = proportion_defined(values[1], values[2], values[5]).then_some(pm.value);
+            Some((values, pm))
+        })
+        .collect();
+    let failed = results.iter().filter(|r| r.is_none()).count();
+    let draws: Vec<_> = results.into_iter().flatten().collect();
+    if draws.len() < 2 {
+        return Err(Error::invalid(
+            "bootstrap",
+            "fewer than two replicates whose models fit",
+        ));
+    }
+    Ok((draws, failed))
+}
