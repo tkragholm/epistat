@@ -165,6 +165,9 @@ frailty_fixed:epistat-survival:tier3_frailty:frailty:1000000:tier3/frailty.R:600
 frailty_dense:epistat-survival:tier3_frailty:frailty:1000000:tier3/frailty.R:600
 frailty_profile:epistat-survival:tier3_frailty:frailty:1000000:tier3/frailty.R:600
 frailty_entry:epistat-survival:tier3_frailty:frailty:1000000:tier3/frailty.R:600
+lognormal_fixed:epistat-survival:tier3_frailty:frailty:100000:tier3/frailty.R:600
+lognormal_exact:epistat-survival:tier3_frailty:frailty:10000:tier3/frailty.R:600
+lognormal_ml:epistat-survival:tier3_frailty:frailty:100000:tier3/frailty.R:600
 flexpar_hazard:epistat-survival:tier3_survival:flex:1000000:tier3/survival.R:600
 flexpar_odds:epistat-survival:tier3_survival:flex:1000000:tier3/survival.R:600
 flexpar_probit:epistat-survival:tier3_survival:flex:1000000:tier3/survival.R:600
