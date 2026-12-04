@@ -16,16 +16,16 @@
 //!
 //! With `m1` cases, `m2` non-cases and `n` treated units in a stratum, `X`
 //! takes the values `max(0, n - m2) ..= min(n, m1)` with probabilities
-//! proportional to `C(m1, x) C(m2, n - x) w^x`. The ratio of successive
-//! weights is `(m1 - x) (n - x) w / ((x + 1) (m2 - n + x + 1))`, and the
-//! weights are formed on the log scale from these ratios and normalised. A
-//! stratum with one treated unit, or one case, is a Bernoulli variable; the
-//! strata that share their margins are added up as one binomial, whose
-//! probabilities come from the ratio `(N - k) p / ((k + 1) (1 - p))` outwards
-//! from the mode. The distributions are then convolved, and the tail is summed
-//! from its smallest terms. [`BinaryDistribution::Normal`] uses the sum of the
-//! means and variances of the strata instead, without a continuity
-//! correction, as `sensitivity2x2xk::mhLS`.
+//! proportional to `C(m1, x) C(m2, n - x) w^x`, the noncentral
+//! hypergeometric distribution of `epistat_stats::dist::hypergeometric`,
+//! which forms them as a distribution tilted by `exp(x ln w)`
+//! (`epistat_stats::dist::tilted`). A stratum with one treated unit, or one
+//! case, is a Bernoulli variable; the strata that share their margins are
+//! added up as one binomial, whose probabilities are R's `dbinom`. The
+//! distributions are then convolved, and the tail is summed from its
+//! smallest terms. [`BinaryDistribution::Normal`] uses the sum of the means
+//! and variances of the strata instead, without a continuity correction, as
+//! `sensitivity2x2xk::mhLS`.
 //!
 //! In matched pairs only the discordant pairs carry information, and the
 //! bound is the binomial tail of the pairs in which the treated unit is the
@@ -49,7 +49,8 @@ use std::collections::BTreeMap;
 
 use super::{SensitivityError, check_gamma, sensitivity_value};
 use epistat_core::Level;
-use epistat_stats::dist::normal;
+use epistat_stats::dist::hypergeometric::Noncentral;
+use epistat_stats::dist::{Hypergeometric, binomial, normal};
 
 /// The largest number of multiplications the exact convolution may take.
 pub const MAX_CONVOLUTION_WORK: f64 = 2.0e9;
@@ -122,74 +123,25 @@ impl Margins {
         self.treated.min(self.cases)
     }
 
-    /// The distribution of the number of treated cases minus `low`, with odds
-    /// ratio `w`.
-    fn distribution(&self, w: f64) -> Vec<f64> {
-        let (low, high) = (self.low(), self.high());
-        let (m1, m2, n) = (self.cases as f64, self.noncases as f64, self.treated as f64);
-        let ln_w = w.ln();
-        let mut log_weights = Vec::with_capacity(usize::try_from(high - low + 1).unwrap_or(0));
-        let mut current = 0.0;
-        log_weights.push(current);
-        for x in low..high {
-            let x = x as f64;
-            current += ((m1 - x) * (n - x) / ((x + 1.0) * (m2 - n + x + 1.0))).ln() + ln_w;
-            log_weights.push(current);
-        }
-        normalise_logs(&log_weights)
+    /// The distribution of the number of treated cases with odds ratio `w`,
+    /// over `low ..= high`.
+    fn distribution(&self, w: f64) -> Result<Noncentral, Error> {
+        Hypergeometric::new(self.cases, self.noncases, self.treated)
+            .and_then(|urn| urn.noncentral(w))
+            .map_err(|e| match e {
+                epistat_stats::Error::Input(e) => Error::Input(e),
+                _ => SensitivityError::Parameter("a stratum has no distribution").into(),
+            })
     }
 }
 
-fn normalise_logs(log_weights: &[f64]) -> Vec<f64> {
-    let top = log_weights
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
-    let mut out: Vec<f64> = log_weights.iter().map(|l| (l - top).exp()).collect();
-    let total: f64 = out.iter().sum();
-    for v in &mut out {
-        *v /= total;
-    }
-    out
-}
-
-/// The binomial distribution of `trials` with probability `p`, from the
-/// ratio of successive probabilities outwards from the mode.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the mode lies between 0 and the number of trials"
-)]
-fn binomial(trials: u64, p: f64) -> Vec<f64> {
-    let len = trials as usize + 1;
-    if p <= 0.0 {
-        let mut out = vec![0.0; len];
-        out[0] = 1.0;
-        return out;
-    }
-    if p >= 1.0 {
-        let mut out = vec![0.0; len];
-        out[len - 1] = 1.0;
-        return out;
-    }
+/// The binomial distribution of `trials` with probability `p`, R's
+/// `dbinom` over `0 ..= trials`.
+fn binomial_points(trials: u64, p: f64) -> Vec<f64> {
     let n = trials as f64;
-    let odds = p / (1.0 - p);
-    let mode = (((n + 1.0) * p).floor() as usize).min(len - 1);
-    let mut out = vec![0.0; len];
-    out[mode] = 1.0;
-    for k in mode..len - 1 {
-        let kf = k as f64;
-        out[k + 1] = out[k] * (n - kf) / (kf + 1.0) * odds;
-    }
-    for k in (0..mode).rev() {
-        let kf = k as f64;
-        out[k] = out[k + 1] * (kf + 1.0) / ((n - kf) * odds);
-    }
-    let total: f64 = out.iter().sum();
-    for v in &mut out {
-        *v /= total;
-    }
-    out
+    (0..=trials)
+        .map(|k| binomial::pmf(k as f64, n, p))
+        .collect()
 }
 
 fn convolve(a: &[f64], b: &[f64]) -> Vec<f64> {
@@ -246,22 +198,16 @@ fn prepare(strata: &[BinaryStratum]) -> Result<Prepared, Error> {
 
 impl Prepared {
     /// The mean and variance of the shifted statistic with odds ratio `w`.
-    fn moments(&self, w: f64) -> (f64, f64) {
+    fn moments(&self, w: f64) -> Result<(f64, f64), Error> {
         let mut mean = 0.0;
         let mut variance = 0.0;
         for (m, count) in &self.groups {
-            let d = m.distribution(w);
-            let mu: f64 = d.iter().enumerate().map(|(k, p)| k as f64 * p).sum();
-            let var: f64 = d
-                .iter()
-                .enumerate()
-                .map(|(k, p)| (k as f64 - mu).powi(2) * p)
-                .sum();
+            let d = m.distribution(w)?;
             let c = *count as f64;
-            mean += c * mu;
-            variance += c * var;
+            mean += c * (d.mean() - m.low() as f64);
+            variance += c * d.tilted().variance();
         }
-        (mean, variance)
+        Ok((mean, variance))
     }
 
     fn work(&self) -> f64 {
@@ -282,32 +228,32 @@ impl Prepared {
         work
     }
 
-    fn exact_upper_tail(&self, w: f64) -> f64 {
+    fn exact_upper_tail(&self, w: f64) -> Result<f64, Error> {
         let mut total = vec![1.0];
         for (m, count) in &self.groups {
+            let d = m.distribution(w)?;
+            let d = d.probabilities();
             if m.high() - m.low() == 1 {
-                let d = m.distribution(w);
-                total = convolve(&total, &binomial(*count, d[1]));
+                total = convolve(&total, &binomial_points(*count, d[1]));
             } else {
-                let d = m.distribution(w);
                 for _ in 0..*count {
-                    total = convolve(&total, &d);
+                    total = convolve(&total, d);
                 }
             }
         }
         let from = usize::try_from(self.shifted_statistic).unwrap_or(usize::MAX);
         if from >= total.len() {
-            return 0.0;
+            return Ok(0.0);
         }
         let mut sum = 0.0;
         for v in total[from..].iter().rev() {
             sum += v;
         }
-        sum.min(1.0)
+        Ok(sum.min(1.0))
     }
 
     fn normal_upper_tail(&self, w: f64) -> Result<f64, Error> {
-        let (mean, variance) = self.moments(w);
+        let (mean, variance) = self.moments(w)?;
         if !(variance > 0.0 && variance.is_finite()) {
             return Err(SensitivityError::ZeroVariance.into());
         }
@@ -318,7 +264,7 @@ impl Prepared {
 
     fn bounds(&self, gamma: f64, distribution: BinaryDistribution) -> Result<BinaryBounds, Error> {
         check_gamma(gamma)?;
-        let (mean, variance) = self.moments(gamma);
+        let (mean, variance) = self.moments(gamma)?;
         let floor = (self.statistic - self.shifted_statistic) as f64;
         let (p_lower, p_upper) = match distribution {
             BinaryDistribution::Exact => {
@@ -329,8 +275,8 @@ impl Prepared {
                     .into());
                 }
                 (
-                    self.exact_upper_tail(1.0 / gamma),
-                    self.exact_upper_tail(gamma),
+                    self.exact_upper_tail(1.0 / gamma)?,
+                    self.exact_upper_tail(gamma)?,
                 )
             }
             BinaryDistribution::Normal => (
