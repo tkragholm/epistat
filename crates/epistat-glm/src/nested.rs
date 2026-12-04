@@ -503,9 +503,16 @@ impl Preference {
     }
 }
 
-/// The values that the refits running at once in [`candidates`] may hold
-/// together, 256 MiB.
+/// The values that the refits running at once in [`candidates`] and in the
+/// profile limits may hold together, 256 MiB.
 const REFIT_BUDGET: usize = 1 << 25;
+
+/// How many refits that each hold `size` values may run at once: as many as
+/// [`REFIT_BUDGET`] allows, at least one.
+pub(crate) const fn wave(size: usize) -> usize {
+    let wave = REFIT_BUDGET / if size == 0 { 1 } else { size };
+    if wave == 0 { 1 } else { wave }
+}
 
 /// The rows of `count` candidates and the refit of the one that `prefer`
 /// ranks first, `None` when it ranks none. `evaluate` refits candidate `c`
@@ -523,7 +530,7 @@ pub(crate) fn candidates<R: Send>(
     evaluate: impl Fn(usize) -> Result<(R, Fit), Error> + Sync,
     prefer: impl Fn(usize, &R) -> Option<Preference> + Sync,
 ) -> Result<(Vec<R>, Kept), Error> {
-    let wave = (REFIT_BUDGET / size.max(1)).max(1);
+    let wave = wave(size);
     let kept: Mutex<Option<(Preference, usize, Fit)>> = Mutex::new(None);
     let one = |c: usize| -> Result<R, Error> {
         let (row, fit) = evaluate(c)?;

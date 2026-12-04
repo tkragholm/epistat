@@ -62,8 +62,9 @@
 //! `h_i / 2`, with an indicator of the copies as a further covariate, whose
 //! coefficient is not reported.
 //!
-//! The fit runs on one thread, in row order, and its results do not depend
-//! on the number of threads.
+//! The sums of the fit run on one thread, in row order; the hat values are
+//! formed over rows in parallel and the profile limits are found in
+//! parallel. The results do not depend on the number of threads.
 //!
 //! # References
 //!
@@ -501,10 +502,17 @@ impl FirthFit {
         level: Level,
     ) -> Result<Interval, Error> {
         let problem = self.problem(data)?;
-        self.profile_checked(&problem, column, level)
+        let p = problem.p();
+        if column >= p {
+            return Err(column_range(column, p));
+        }
+        let found = self.profile_limits(&problem, &[column], level)?;
+        let [lower, upper] = found[0];
+        Ok(Interval::new(Some(lower), Some(upper), level))
     }
 
-    /// The profile penalised likelihood intervals of every coefficient.
+    /// The profile penalised likelihood intervals of every coefficient, their
+    /// limits found in parallel.
     ///
     /// # Errors
     ///
@@ -515,26 +523,28 @@ impl FirthFit {
         level: Level,
     ) -> Result<Vec<Interval>, Error> {
         let problem = self.problem(data)?;
-        (0..problem.p())
-            .map(|j| self.profile_checked(&problem, j, level))
-            .collect()
+        let columns: Vec<usize> = (0..problem.p()).collect();
+        Ok(self
+            .profile_limits(&problem, &columns, level)?
+            .into_iter()
+            .map(|[lower, upper]| Interval::new(Some(lower), Some(upper), level))
+            .collect())
     }
 
-    fn profile_checked(
+    /// The lower and upper profile limits of each of `columns`, all found
+    /// in parallel.
+    fn profile_limits(
         &self,
         problem: &Problem,
-        column: usize,
+        columns: &[usize],
         level: Level,
-    ) -> Result<Interval, Error> {
+    ) -> Result<Vec<[f64; 2]>, Error> {
         let p = problem.p();
-        if column >= p {
-            return Err(column_range(column, p));
-        }
-        let estimate = self.coefficients[column];
-        let se = self.standard_errors()[column];
+        let se = self.standard_errors();
         let cutoff = Normal::STANDARD.quantile(level.upper_probability());
-        let mut limits = [f64::NAN; 2];
-        for (side, upward) in [(0, false), (1, true)] {
+        let size = crate::nested::refit_size(problem.x.nrows(), 0);
+        crate::profile::limits(columns, size, |&column, upward| {
+            let estimate = self.coefficients[column];
             let mut start = self.coefficients.clone();
             let z = |b: f64| {
                 let mut held = vec![None; p];
@@ -547,10 +557,9 @@ impl FirthFit {
                 }
                 Ok(z)
             };
-            limits[side] =
-                crate::profile::limit(estimate, 0.25 * cutoff * se, cutoff, 1e-8 * se, upward, z)?;
-        }
-        Ok(Interval::new(Some(limits[0]), Some(limits[1]), level))
+            let se = se[column];
+            crate::profile::limit(estimate, 0.25 * cutoff * se, cutoff, 1e-8 * se, upward, z)
+        })
     }
 
     /// The FLIC estimates: the slopes of the fit, and the intercept refitted

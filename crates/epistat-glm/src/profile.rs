@@ -67,7 +67,9 @@ use epistat_core::{CaseWeights, Extensible, Interval, Level};
 use epistat_linalg::Mat;
 use epistat_optim::root::{Itp, itp};
 use epistat_stats::dist::Normal;
+use rayon::prelude::*;
 
+use crate::nested::refit_size;
 use crate::separation::{self, Rows};
 use crate::{Error, Family, Fit, Glm, GlmData, Link, OnSeparation, WeightKind};
 
@@ -168,6 +170,38 @@ pub(crate) fn limit(
     root.map(|root| root.x).map_err(Error::Programme)
 }
 
+/// The lower and upper limits of each of `columns`, with `limit(column,
+/// upward)` the limit of one side, which holds about `size` values while it
+/// runs. The limits run in parallel, in waves of as many as the memory budget
+/// of [`candidates`](crate::nested::candidates) allows; each depends on its
+/// column and side alone. An error is the first in the order of the columns,
+/// the lower side first, the one a search of one limit after another stops
+/// at. Shared by every profile in the crate.
+pub(crate) fn limits<C: Sync>(
+    columns: &[C],
+    size: usize,
+    limit: impl Fn(&C, bool) -> Result<f64, Error> + Sync,
+) -> Result<Vec<[f64; 2]>, Error> {
+    let count = 2 * columns.len();
+    let wave = crate::nested::wave(size);
+    let one = |k: usize| limit(&columns[k / 2], k % 2 == 1);
+    let mut found = Vec::with_capacity(count);
+    for first in (0..count).step_by(wave) {
+        let last = count.min(first + wave);
+        if last - first == 1 {
+            found.push(one(first));
+        } else {
+            found.par_extend((first..last).into_par_iter().map(one));
+        }
+    }
+    let mut found = found.into_iter();
+    let mut out = Vec::with_capacity(columns.len());
+    while let (Some(lower), Some(upper)) = (found.next(), found.next()) {
+        out.push([lower?, upper?]);
+    }
+    Ok(out)
+}
+
 /// Which signs the rows take when deciding whether a coefficient of
 /// `model` can go to infinity, if it can at all.
 fn unbounded_rows(model: &Glm) -> Option<Rows> {
@@ -221,11 +255,19 @@ impl Fit {
         options: &Profile,
     ) -> Result<Interval, Error> {
         self.check_data(data)?;
-        self.profile_checked(data, column, options)
+        let prepared = self.prepare(data, column, options)?;
+        let full = prepared.refit_full(self, data)?;
+        let size = refit_size(data.n_rows(), self.coefficients.len());
+        let found = limits(&[prepared], size, |c, upward| {
+            c.limit(self, data, &full, upward)
+        })?;
+        let [lower, upper] = found[0];
+        Ok(Interval::new(Some(lower), Some(upper), options.level))
     }
 
     /// The profile likelihood intervals of every coefficient, `None` for an
-    /// aliased one, as [`Fit::profile_interval`] gives each.
+    /// aliased one, as [`Fit::profile_interval`] gives each. The limits of
+    /// all columns and sides are found in parallel.
     ///
     /// # Errors
     ///
@@ -236,21 +278,48 @@ impl Fit {
         options: &Profile,
     ) -> Result<Vec<Option<Interval>>, Error> {
         self.check_data(data)?;
-        (0..self.coefficients.len())
-            .map(|j| {
-                self.coefficients[j]
-                    .map(|_| self.profile_checked(data, j, options))
-                    .transpose()
-            })
-            .collect()
+        // The checks of each column in turn, up to the first that fails,
+        // whose error follows those of the limits of the columns before it.
+        let mut ready = Vec::new();
+        let mut failed = None;
+        for j in (0..self.coefficients.len()).filter(|&j| self.coefficients[j].is_some()) {
+            match self.prepare(data, j, options) {
+                Ok(prepared) => ready.push(prepared),
+                Err(error) => {
+                    failed = Some(error);
+                    break;
+                }
+            }
+        }
+        let found = match ready.first() {
+            Some(first) => {
+                let full = first.refit_full(self, data)?;
+                let size = refit_size(data.n_rows(), self.coefficients.len());
+                limits(&ready, size, |c, upward| c.limit(self, data, &full, upward))?
+            }
+            None => Vec::new(),
+        };
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        let mut out = vec![None; self.coefficients.len()];
+        for (c, limits) in ready.iter().zip(found) {
+            out[c.column] = Some(Interval::new(
+                Some(limits[0]),
+                Some(limits[1]),
+                options.level,
+            ));
+        }
+        Ok(out)
     }
 
-    fn profile_checked(
+    /// The checks of a profile of `column` and what its limits share.
+    fn prepare(
         &self,
         data: &GlmData<'_>,
         column: usize,
         options: &Profile,
-    ) -> Result<Interval, Error> {
+    ) -> Result<Prepared, Error> {
         let model = *self.model();
         if model.ridge != 0.0 {
             return Err(Error::Unsupported {
@@ -287,7 +356,6 @@ impl Fit {
             }
             .into());
         }
-        let cutoff = Normal::STANDARD.quantile(options.level.upper_probability());
         let refit = Glm {
             tolerance: options.tolerance,
             max_iterations: model.max_iterations.max(100),
@@ -295,94 +363,115 @@ impl Fit {
             halve_rising_deviance: true,
             ..model
         };
+        Ok(Prepared {
+            column,
+            se,
+            dispersion,
+            cutoff: Normal::STANDARD.quantile(options.level.upper_probability()),
+            refit,
+        })
+    }
+}
 
-        // The fit to the tolerance of the profile, from the fit's own
-        // coefficients.
-        let start: Vec<f64> = self.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
-        let full = refit.fit(&data.with_start(Some(&start))?)?;
+/// A profile of one column, checked: what its two limits share.
+struct Prepared {
+    column: usize,
+    se: f64,
+    dispersion: f64,
+    cutoff: f64,
+    /// The model of the constrained fits.
+    refit: Glm,
+}
+
+impl Prepared {
+    /// The fit to the tolerance of the profile, from the fit's own
+    /// coefficients. It is the same for every column.
+    fn refit_full(&self, fit: &Fit, data: &GlmData<'_>) -> Result<Fit, Error> {
+        let start: Vec<f64> = fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
+        self.refit.fit(&data.with_start(Some(&start))?)
+    }
+
+    /// The lower or upper limit, of `fit` on `data` with `full` its refit.
+    fn limit(&self, fit: &Fit, data: &GlmData<'_>, full: &Fit, upward: bool) -> Result<f64, Error> {
+        let (column, cutoff, dispersion) = (self.column, self.cutoff, self.dispersion);
+        let model = *fit.model();
+        let p = fit.coefficients.len();
         let estimate = full.coefficients[column].unwrap_or(0.0);
-        let mut constrained = Constrained::new(data, column);
+        let unbounded = match unbounded_rows(&model) {
+            Some(rows) => separation::unbounded(data, rows, column, upward)?.unwrap_or(false),
+            None => false,
+        };
+        if unbounded {
+            return Ok(if upward {
+                f64::INFINITY
+            } else {
+                f64::NEG_INFINITY
+            });
+        }
+        let constrained = Constrained::new(data, column);
         let warm: Vec<f64> = (0..p)
             .filter(|&j| j != column)
             .map(|j| full.coefficients[j].unwrap_or(0.0))
             .collect();
-
         // The scale of the search: the standard error, or for a fit that
         // has drifted along a separating direction, whose standard error
         // has grown without bound, the size of the estimate.
-        let scale = se.min(1.0 + estimate.abs());
-        let mut limits = [f64::NAN; 2];
-        for (side, upward) in [(0, false), (1, true)] {
-            let unbounded = match unbounded_rows(&model) {
-                Some(rows) => separation::unbounded(data, rows, column, upward)?.unwrap_or(false),
-                None => false,
-            };
-            if unbounded {
-                limits[side] = if upward {
-                    f64::INFINITY
-                } else {
-                    f64::NEG_INFINITY
-                };
-                continue;
-            }
-            let mut start = warm.clone();
-            let z = |b: f64| {
-                let signed = |fit: &Fit| -> Result<f64, Error> {
-                    let scaled = (fit.deviance - full.deviance) / dispersion;
-                    if scaled < -BETTER_FIT {
-                        return Err(Error::NotConverged {
-                            iterations: self.iterations,
-                            column: Some(column),
-                        });
-                    }
-                    Ok((b - estimate).signum() * scaled.max(0.0).sqrt())
-                };
-                // From the last constrained fit inside the interval, or from
-                // the fit's own coefficients when that start does not
-                // converge.
-                let mut fit = constrained.fit(&refit, b, Some(&start))?;
-                if !fit.converged {
-                    fit = constrained.fit(&refit, b, Some(&warm))?;
-                }
-                // A start far from the constrained optimum can have fitted
-                // probabilities of 0 or 1, from which the iteration does not
-                // move, and a deviance too large. A fit that places `b`
-                // beyond the limit is checked from the family's own start,
-                // and the smaller deviance kept; one inside it cannot be
-                // wrong that way, since its deviance is at least the
-                // profile's.
-                if fit.converged && signed(&fit)?.abs() >= cutoff {
-                    let fresh = constrained.fit(&refit, b, None)?;
-                    if fresh.converged && fresh.deviance < fit.deviance {
-                        fit = fresh;
-                    }
-                }
-                if !fit.converged {
+        let scale = self.se.min(1.0 + estimate.abs());
+        let refit = &self.refit;
+        let mut start = warm.clone();
+        let z = |b: f64| {
+            let signed = |constrained_fit: &Fit| -> Result<f64, Error> {
+                let scaled = (constrained_fit.deviance - full.deviance) / dispersion;
+                if scaled < -BETTER_FIT {
                     return Err(Error::NotConverged {
                         iterations: fit.iterations,
                         column: Some(column),
                     });
                 }
-                let z = signed(&fit)?;
-                if z.abs() < cutoff {
-                    start = fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
-                }
-                Ok(z)
+                Ok((b - estimate).signum() * scaled.max(0.0).sqrt())
             };
-            limits[side] = limit(
-                estimate,
-                0.25 * cutoff * scale,
-                cutoff,
-                1e-8 * scale,
-                upward,
-                z,
-            )?;
-        }
-        Ok(Interval::new(
-            Some(limits[0]),
-            Some(limits[1]),
-            options.level,
-        ))
+            // From the last constrained fit inside the interval, or from the
+            // fit's own coefficients when that start does not converge.
+            let mut found = constrained.fit(refit, b, Some(&start))?;
+            if !found.converged {
+                found = constrained.fit(refit, b, Some(&warm))?;
+            }
+            // A start far from the constrained optimum can have fitted
+            // probabilities of 0 or 1, from which the iteration does not
+            // move, and a deviance too large. A fit that places `b` beyond
+            // the limit is checked from the family's own start, and the
+            // smaller deviance kept; one inside it cannot be wrong that way,
+            // since its deviance is at least the profile's.
+            if found.converged && signed(&found)?.abs() >= cutoff {
+                let fresh = constrained.fit(refit, b, None)?;
+                if fresh.converged && fresh.deviance < found.deviance {
+                    found = fresh;
+                }
+            }
+            if !found.converged {
+                return Err(Error::NotConverged {
+                    iterations: found.iterations,
+                    column: Some(column),
+                });
+            }
+            let z = signed(&found)?;
+            if z.abs() < cutoff {
+                start = found
+                    .coefficients
+                    .iter()
+                    .map(|c| c.unwrap_or(0.0))
+                    .collect();
+            }
+            Ok(z)
+        };
+        limit(
+            estimate,
+            0.25 * cutoff * scale,
+            cutoff,
+            1e-8 * scale,
+            upward,
+            z,
+        )
     }
 }
 
@@ -416,7 +505,7 @@ impl<'a> Constrained<'a> {
 
     /// The fit with the held coefficient at `b`, from `start`, or from the
     /// family's own start without one.
-    fn fit(&mut self, model: &Glm, b: f64, start: Option<&[f64]>) -> Result<Fit, Error> {
+    fn fit(&self, model: &Glm, b: f64, start: Option<&[f64]>) -> Result<Fit, Error> {
         let offset: Vec<f64> = self
             .offset
             .iter()
