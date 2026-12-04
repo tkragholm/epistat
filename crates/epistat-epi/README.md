@@ -3,7 +3,8 @@
 Epidemiological measures and sensitivity analyses: rates, rate ratios and
 standardised rates with intervals, Mantel-Haenszel estimators, standardised
 incidence ratios, the Kitagawa decomposition, E-values, quantitative bias
-analysis, Rosenbaum bounds and covariate balance statistics. Results are
+analysis, Rosenbaum bounds, covariate balance statistics and prescription
+sequence symmetry analysis. Results are
 checked against R packages including `popEpi`, `metafor`, `EValue`, `episensr`
 and `rbounds`.
 

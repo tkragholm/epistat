@@ -6,6 +6,7 @@ First release. The crate holds the epidemiological measures and sensitivity anal
 
 ### Added
 
+- `sequence_symmetry`: prescription sequence symmetry analysis of an index drug and a marker from each person's first use of each in a study period. The crude sequence ratio with the exact interval and test of `rates::rate_ratio_exact`, the null-effect ratio of Hallas (1996) with the window of Tsiropoulos et al. (2009) from exact integer sums, and the adjusted ratio with the crude interval divided by it and the exact binomial test of the null-effect probability.
 - `bias::missed_exposure`, the correction of a risk difference for exposure recorded with a known sensitivity and no false positives, `(1 - p) / (1 - p / Se)`, as `MissedExposure` with the implied true prevalence and an inflation that is `None` where that prevalence reaches 1.
 - `agreement::cluster_bootstrap`, the tables of several classifications against one reference at the point and in each replicate of a pairs cluster bootstrap that they share, as `ReplicatedTable`. The crate depends on `epistat-inference` for the resampling.
 - A `prelude` module, a compiled example and a `From R` table (`popEpi`, `epitools`, `metafor`, `EValue`, `episensr`) in the crate root docs, and a README example that is compiled as a doctest.

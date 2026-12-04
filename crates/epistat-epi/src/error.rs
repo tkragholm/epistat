@@ -93,7 +93,7 @@ impl Classify for Error {
     }
 }
 
-const fn invalid(what: &'static str, rule: &'static str) -> Error {
+pub(crate) const fn invalid(what: &'static str, rule: &'static str) -> Error {
     Error::Invalid { what, rule }
 }
 
