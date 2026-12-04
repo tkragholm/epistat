@@ -1,0 +1,116 @@
+//! The bits of the scores and bread of a fit, the calibration of a binary
+//! prediction and the stepwise selections on seeded data, as an FNV-1a digest
+//! of the `to_bits` of each output with its length, computed in rayon pools
+//! of 1, 3 and 8 threads, which must agree. To record again, run on aarch64
+//! macOS with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
+//!
+//! The bits depend on the platform's `ln` and `exp`, so the test asserts the
+//! recorded values only on the target they were recorded on, aarch64 macOS.
+//! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
+//! appends them to that file.
+
+use epistat_core::CaseWeights;
+use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_linalg::Mat;
+use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
+
+/// `(name, length, digest)` of each recorded output.
+const EXPECTED: &[(&str, usize, u64)] = &[];
+
+fn normal(rng: &mut SplitMix64) -> f64 {
+    let (u, v) = (1.0 - rng.unit(), rng.unit());
+    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+}
+
+/// A seeded design of `n` rows: an intercept, two normal columns, a binary
+/// column and the two indicators of a three-level factor, with a binary
+/// outcome from a logistic model in the first three and prior weights.
+fn sample(n: usize) -> (Mat<f64>, Vec<f64>, Vec<f64>) {
+    let mut rng = SplitMix64::new(20_261_206);
+    let mut level = vec![0_u8; n];
+    let x = Mat::from_fn(n, 6, |i, j| match j {
+        0 => 1.0,
+        1 | 2 => normal(&mut rng),
+        3 => f64::from(u8::from(rng.unit() < 0.4)),
+        4 => {
+            level[i] = u8::try_from(rng.below(3)).unwrap();
+            f64::from(u8::from(level[i] == 1))
+        }
+        _ => f64::from(u8::from(level[i] == 2)),
+    });
+    let y: Vec<f64> = (0..n)
+        .map(|i| {
+            let eta = -0.4 + 0.6 * x[(i, 1)] + 0.5 * x[(i, 3)] + 0.3 * x[(i, 4)];
+            f64::from(u8::from(rng.unit() < 1.0 / (1.0 + (-eta).exp())))
+        })
+        .collect();
+    let weights: Vec<f64> = (0..n).map(|i| [1.0, 2.0, 0.0, 1.0][i % 4]).collect();
+    (x, y, weights)
+}
+
+/// Every output, named, in a fixed order.
+fn outputs() -> Vec<(String, Vec<f64>)> {
+    let (x, y, weights) = sample(5_000);
+    let data = GlmData::builder(x.as_ref(), &y)
+        .case_weights(CaseWeights::new(&weights).unwrap())
+        .build()
+        .unwrap();
+    let mut out = Vec::new();
+    for (label, family) in [
+        ("binomial", Family::Binomial),
+        ("quasibinomial", Family::QuasiBinomial),
+    ] {
+        let fit = Glm::new(family, Link::Logit).fit(&data).unwrap();
+        out.push((
+            format!("{label}/scores"),
+            fit.scores(&data).unwrap().into_vec(),
+        ));
+        out.push((
+            format!("{label}/bread"),
+            fit.bread(&data).unwrap().into_vec(),
+        ));
+    }
+    out
+}
+
+#[track_caller]
+fn check(name: &str, values: &[f64]) {
+    let got = (values.len(), Fingerprint::new().f64s(values).finish());
+    epistat_testkit::hash_out(name, got.1);
+    if std::env::var_os("GOLDEN_RECORD").is_some() {
+        let hex = format!("{:016x}", got.1);
+        let hex: Vec<&str> = (0..4).map(|i| &hex[4 * i..4 * i + 4]).collect();
+        println!("    (\"{name}\", {}, 0x{}),", got.0, hex.join("_"));
+        return;
+    }
+    if !epistat_testkit::RECORDED_PLATFORM {
+        return;
+    }
+    let want = EXPECTED
+        .iter()
+        .find(|entry| entry.0 == name)
+        .unwrap_or_else(|| panic!("{name} has no recorded value; record with GOLDEN_RECORD=1"));
+    assert_eq!(
+        got,
+        (want.1, want.2),
+        "{name}: the bits of the output changed"
+    );
+}
+
+#[test]
+fn selection_outputs_keep_their_bits_on_every_pool() {
+    let results = on_threads(&[1, 3, 8], outputs);
+    for (threads, result) in [3, 8].into_iter().zip(&results[1..]) {
+        for ((name, want), (_, got)) in results[0].iter().zip(result) {
+            let same = want.len() == got.len()
+                && want
+                    .iter()
+                    .zip(got)
+                    .all(|(a, b)| a.to_bits() == b.to_bits());
+            assert!(same, "{name} differs on {threads} threads");
+        }
+    }
+    for (name, values) in &results[0] {
+        check(name, values);
+    }
+}

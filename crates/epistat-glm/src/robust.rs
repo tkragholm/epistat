@@ -38,6 +38,26 @@
 //! `None` for an aliased coefficient. A dispersion in the fit is divided out,
 //! so the sandwich is the same for a family with an estimated dispersion.
 //!
+//! # Scores and bread
+//!
+//! [`Fit::scores`] and [`Fit::bread`] hand out the two pieces as
+//! `sandwich::estfun` and `sandwich::bread` give them for a `glm`, so that a
+//! caller can stack the influence functions of several fits or form its own
+//! meat. With `N` the rank and the residual degrees of freedom together (the
+//! rows of positive weight, or the sum of frequency weights) and `φ_s = 1`
+//! for the binomial, Poisson and negative binomial families and
+//! `φ_s = Σ r_i² / Σ W_i` otherwise:
+//!
+//! ```text
+//! scores   ψ_i = r_i x_i / φ_s          one row per row of the data
+//! bread    B   = N A^-1 φ_s
+//! ```
+//!
+//! over the columns that are not aliased. `φ_s` cancels in `B M B / N²` with
+//! `M = Σ ψ_i ψ_i'`, which is the `Unadjusted` sandwich, and `B ψ_i / N =
+//! A^-1 r_i x_i` is the influence function of the coefficients on their own
+//! scale, whose sum of outer products is the same sandwich.
+//!
 //! # Modified Poisson regression
 //!
 //! [`risk_regression`] fits the Poisson family with a log link to a 0/1
@@ -69,7 +89,7 @@
 //! 4. Wacholder S. Binomial regression in GLIM: estimating risk ratios and
 //!    risk differences. Am J Epidemiol. 1986;123(1):174-84.
 
-use epistat_core::Covariance;
+use epistat_core::{Covariance, Matrix};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_inverse};
 use epistat_linalg::design::select_columns;
@@ -189,6 +209,21 @@ pub(crate) fn kept_columns(fit: &Fit) -> Vec<usize> {
         .collect()
 }
 
+/// The score factor `r_i = W_i e_i` of every row, 0 where the working weight
+/// is not positive.
+fn row_scores(link: Link, fit: &Fit, y: &[f64]) -> Vec<f64> {
+    (0..y.len())
+        .map(|i| {
+            let w = fit.working_weights[i];
+            if w > 0.0 {
+                w * (y[i] - fit.fitted[i]) / link.derivative(fit.linear_predictor[i])
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
 /// The meat `M` from the pieces: the design without aliased columns, the row
 /// scores `r_i` and the leverages, for `Hc3`.
 fn meat_of(
@@ -264,22 +299,89 @@ pub(crate) fn sandwich_of(
     let keep: Vec<bool> = (0..p).map(|j| fit.coefficients[j].is_some()).collect();
     let reduced = select_columns(x, &keep);
     let inverse = bread(fit, &columns)?;
-    let scores: Vec<f64> = (0..n)
-        .map(|i| {
-            let w = fit.working_weights[i];
-            if w > 0.0 {
-                w * (y[i] - fit.fitted[i]) / link.derivative(fit.linear_predictor[i])
-            } else {
-                0.0
-            }
-        })
-        .collect();
+    let scores = row_scores(link, fit, y);
     let leverage: Option<Vec<f64>> = (kind == SandwichType::Hc3)
         .then(|| leverages_of(reduced.as_ref(), &inverse, &fit.working_weights));
     let factor = kind.factor(n, fit.rank, clusters.map(Clusters::count));
     let middle = meat_of(reduced.as_ref(), &scores, leverage.as_deref(), clusters)?;
     let v = sandwich_with_inverse(inverse.as_ref(), middle.as_ref());
     place(&v, factor, &columns, p)
+}
+
+impl Fit {
+    /// The score contributions of the rows, `n x k` over the `k` columns that
+    /// are not aliased, in their order, as `sandwich::estfun` gives them for
+    /// a `glm`: row `i` is `r_i x_i / φ_s`; see the
+    /// [module](crate::robust#scores-and-bread).
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link};
+    /// use epistat_linalg::Mat;
+    ///
+    /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+    /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+    /// let scores = fit.scores(&data)?;
+    /// // One row per row of the data, one column per coefficient. At the
+    /// // maximum the columns sum to zero.
+    /// assert_eq!((scores.rows().len(), scores.row(0).map(<[f64]>::len)), (8, Some(2)));
+    /// assert!(scores.column(1).sum::<f64>().abs() < 1e-4);
+    /// # Ok::<(), epistat_glm::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
+    /// of the fit, and [`Error::Undefined`] for a family whose dispersion is
+    /// estimated when every score is 0, where `φ_s` is.
+    pub fn scores(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
+        self.check_data(data)?;
+        let (x, y) = (data.x(), data.y());
+        let r = row_scores(self.model().link, self, y);
+        let scale = self.score_scale(&r)?;
+        let columns = kept_columns(self);
+        Ok(Matrix::from_fn(x.nrows(), columns.len(), |i, a| {
+            r[i] * x[(i, columns[a])] / scale
+        })?)
+    }
+
+    /// The bread of the sandwich, `k x k` over the columns that are not
+    /// aliased, as `sandwich::bread` gives it for a `glm`: `N A^-1 φ_s`, with
+    /// `N` the rank and the residual degrees of freedom together; see the
+    /// [module](crate::robust#scores-and-bread).
+    ///
+    /// # Errors
+    ///
+    /// As [`scores`](Self::scores), and [`Error::Undefined`] when the fit has
+    /// no positive dispersion.
+    pub fn bread(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
+        self.check_data(data)?;
+        let r = row_scores(self.model().link, self, data.y());
+        let scale = self.score_scale(&r)?;
+        let columns = kept_columns(self);
+        let inverse = bread(self, &columns)?;
+        let total = (self.rank + self.residual_df) as f64;
+        Ok(Matrix::from_fn(columns.len(), columns.len(), |a, b| {
+            inverse[(a, b)] * total * scale
+        })?)
+    }
+
+    /// `φ_s`: 1 for a family whose dispersion is fixed, `Σ r_i² / Σ W_i`
+    /// otherwise.
+    fn score_scale(&self, r: &[f64]) -> Result<f64, Error> {
+        if self.model().family.fixed_dispersion() {
+            return Ok(1.0);
+        }
+        let squares: f64 = r.iter().map(|v| v * v).sum();
+        let weights: f64 = self.working_weights.iter().sum();
+        let scale = squares / weights;
+        if scale > 0.0 && scale.is_finite() {
+            Ok(scale)
+        } else {
+            Err(Error::Undefined("the dispersion of the scores"))
+        }
+    }
 }
 
 /// The scale on which a risk is compared.

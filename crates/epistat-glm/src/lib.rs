@@ -32,7 +32,8 @@
 //!
 //! [`negbin`] fits the negative binomial model with `θ` estimated by maximum
 //! likelihood as `MASS::glm.nb` does. [`robust`] gives sandwich covariances of a
-//! fit and risk ratios and differences by modified Poisson regression.
+//! fit, its score contributions and bread, and risk ratios and differences by
+//! modified Poisson regression.
 //!
 //! [`gee`] fits generalised estimating equations for clustered outcomes as
 //! `geepack::geeglm` and `gee::gee` do, and [`ordinal`] fits cumulative link
@@ -91,6 +92,7 @@
 //! | `glm(..., weights = w)` for frequency or sampling weights, `offset = o`, `start = s` | [`GlmDataBuilder::case_weights`] with [`CaseWeights`](epistat_core::CaseWeights), [`GlmDataBuilder::offset`], [`GlmDataBuilder::start`] |
 //! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`Fit`], then `exp()` on the table |
 //! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`Fit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
+//! | `sandwich::estfun(fit)`, `sandwich::bread(fit)` | [`Fit::scores`], [`Fit::bread`] |
 //! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
 //! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
