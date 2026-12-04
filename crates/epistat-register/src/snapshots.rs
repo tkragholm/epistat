@@ -15,7 +15,7 @@
 //! against them. [`at_index`] and [`in_force`] are two rules of the keyed
 //! lookup [`crate::asof::as_of`] applied to one person's rows in any order.
 
-use crate::asof::{AsOf, Granularity, Policy, Ties, Undated, choose_sorted};
+use crate::asof::{AsOf, Granularity, Policy, Ties, Undated, choose_unsorted};
 
 /// The position of the snapshot that describes a person on `index`: the
 /// latest snapshot dated on or before it, or, when there is none, the
@@ -63,14 +63,11 @@ pub fn in_force(valid_from: &[Option<i64>], reference_year: i64) -> Option<usize
 }
 
 /// The position in `days`, in any order, that [`crate::asof`] chooses by
-/// `rule` for the query in the unit of its granularity. The rows are sorted
-/// stably with the undated first, so a tie between rows keeps their input
-/// order.
+/// `rule` for the query in the unit of its granularity, as if the rows were
+/// sorted stably with the undated first, so that a tie between rows keeps
+/// their input order. One scan, with nothing allocated.
 fn chosen(days: &[Option<i64>], query_unit: i64, rule: &AsOf) -> Option<usize> {
-    let mut order: Vec<usize> = (0..days.len()).collect();
-    order.sort_by_key(|&row| (days[row].is_some(), days[row]));
-    let sorted: Vec<Option<i64>> = order.iter().map(|&row| days[row]).collect();
-    choose_sorted(&sorted, query_unit, rule).map(|position| order[position])
+    choose_unsorted(days, query_unit, rule)
 }
 
 /// The value the non-missing values agree on, or `None` when they disagree

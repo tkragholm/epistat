@@ -74,7 +74,9 @@
 //! boundary of the candidates and one for the edge of the chosen day's run of
 //! ties: `O((n + q) log n)` with `n` records and `q` queries, nothing
 //! allocated but the output. The output is in query order and depends only on
-//! the input.
+//! the input. [`crate::snapshots`] applies the same rules to one key's rows in
+//! any order by a scan per side, which picks the row a stable sort followed by
+//! these searches would pick.
 //!
 //! # Edge cases
 //!
@@ -252,7 +254,7 @@ pub fn as_of(
                 rule,
             };
             Ok(day
-                .and_then(|q| lookup.find(lookup.unit(q)))
+                .and_then(|q| pick(&lookup, rule, unit(rule, q)))
                 .map(|row| row as u32))
         })
         .collect()
@@ -265,15 +267,142 @@ type Candidate = (usize, Option<i128>);
 /// sorted with the undated first, for a query given in the unit of the
 /// granularity: a day, or a calendar year. The order is not checked.
 pub(crate) fn choose_sorted(day: &[Option<i64>], query_unit: i64, rule: &AsOf) -> Option<usize> {
-    Lookup {
+    let lookup = Lookup {
         day,
         lo: 0,
         hi: day.len(),
         rule,
-    }
-    .find(query_unit)
+    };
+    pick(&lookup, rule, query_unit)
 }
 
+/// The position chosen by `rule` among dates in any order, for a query
+/// given in the unit of the granularity: a day, or a calendar year. It is the
+/// choice [`as_of`] makes on the same dates sorted stably with the undated
+/// first, found in one scan per side with nothing allocated.
+pub(crate) fn choose_unsorted(day: &[Option<i64>], query_unit: i64, rule: &AsOf) -> Option<usize> {
+    pick(&Scan { day, rule }, rule, query_unit)
+}
+
+/// The two sides of a choice: the candidate before the query unit and the
+/// candidate after it.
+trait Sides {
+    /// The latest candidate dated before the query unit `uq`, or on or
+    /// before it when not `strict`, with the undated as the last resort.
+    fn before(&self, uq: i64, strict: bool) -> Option<Candidate>;
+    /// The earliest candidate dated after the query unit `uq`, or on or
+    /// after it when not `strict`.
+    fn after(&self, uq: i64, strict: bool) -> Option<Candidate>;
+}
+
+fn unit(rule: &AsOf, day: i64) -> i64 {
+    match rule.granularity {
+        Granularity::Day => day,
+        Granularity::Year => year_from_days(day),
+    }
+}
+
+fn distance(rule: &AsOf, uq: i64, day: i64) -> i128 {
+    (i128::from(uq) - i128::from(unit(rule, day))).abs()
+}
+
+fn within(rule: &AsOf, candidate: Option<Candidate>) -> Option<Candidate> {
+    candidate.filter(|&(_, distance)| match (rule.max_gap, distance) {
+        (None, _) => true,
+        (Some(gap), Some(d)) => d <= i128::from(gap),
+        (Some(_), None) => false,
+    })
+}
+
+/// The chosen row for the query unit `q`.
+fn pick(sides: &impl Sides, rule: &AsOf, q: i64) -> Option<usize> {
+    let chosen = match rule.policy {
+        Policy::Before => within(rule, sides.before(q, true)),
+        Policy::OnOrBefore => within(rule, sides.before(q, false)),
+        Policy::After => within(rule, sides.after(q, true)),
+        Policy::OnOrAfter => within(rule, sides.after(q, false)),
+        Policy::Nearest => {
+            match (
+                within(rule, sides.before(q, false)),
+                within(rule, sides.after(q, true)),
+            ) {
+                (Some(b), Some(a)) => {
+                    let b_nearer = match (b.1, a.1) {
+                        (Some(db), Some(da)) => db <= da,
+                        (None, _) => false,
+                        (Some(_), None) => true,
+                    };
+                    Some(if b_nearer { b } else { a })
+                }
+                (b, a) => b.or(a),
+            }
+        }
+        Policy::OnOrBeforeElseAfter => {
+            within(rule, sides.before(q, false)).or_else(|| within(rule, sides.after(q, true)))
+        }
+    };
+    chosen.map(|(row, _)| row)
+}
+
+/// The sides of one key's dates in any order, each found in one scan. Among
+/// rows of one day, or among the undated, the first and the last in row
+/// order are those a stable sort keeps first and last.
+struct Scan<'a> {
+    day: &'a [Option<i64>],
+    rule: &'a AsOf,
+}
+
+impl Scan<'_> {
+    /// The row of the best day among the dated rows whose unit passes
+    /// `candidate`, where `better(d, best)` says day `d` beats the best day
+    /// so far; a tie goes to the later row under [`Ties::Last`].
+    fn best(
+        &self,
+        candidate: impl Fn(i64) -> bool,
+        better: impl Fn(i64, i64) -> bool,
+    ) -> Option<(usize, i64)> {
+        let last = self.rule.ties == Ties::Last;
+        let mut best: Option<(usize, i64)> = None;
+        for (row, day) in self.day.iter().enumerate() {
+            let Some(d) = *day else { continue };
+            if !candidate(unit(self.rule, d)) {
+                continue;
+            }
+            let wins = best.is_none_or(|(_, b)| better(d, b) || (last && d == b));
+            if wins {
+                best = Some((row, d));
+            }
+        }
+        best
+    }
+}
+
+impl Sides for Scan<'_> {
+    fn before(&self, uq: i64, strict: bool) -> Option<Candidate> {
+        let found = self.best(|u| u < uq || (!strict && u == uq), |d, b| d > b);
+        if let Some((row, d)) = found {
+            return Some((row, Some(distance(self.rule, uq, d))));
+        }
+        if self.rule.undated != Undated::Earliest {
+            return None;
+        }
+        let undated = |row: &usize| self.day[*row].is_none();
+        let rows = 0..self.day.len();
+        let row = match self.rule.ties {
+            Ties::Last => rows.rev().find(undated),
+            Ties::First => rows.into_iter().find(undated),
+        }?;
+        Some((row, None))
+    }
+
+    fn after(&self, uq: i64, strict: bool) -> Option<Candidate> {
+        let (row, d) = self.best(|u| u > uq || (!strict && u == uq), |d, b| d < b)?;
+        Some((row, Some(distance(self.rule, uq, d))))
+    }
+}
+
+/// The sides of one key's dates in the records, sorted with the undated
+/// first, each found by binary search.
 struct Lookup<'a> {
     day: &'a [Option<i64>],
     lo: usize,
@@ -282,13 +411,6 @@ struct Lookup<'a> {
 }
 
 impl Lookup<'_> {
-    fn unit(&self, day: i64) -> i64 {
-        match self.rule.granularity {
-            Granularity::Day => day,
-            Granularity::Year => year_from_days(day),
-        }
-    }
-
     fn day(&self, row: usize) -> i64 {
         self.day[row].expect("a dated row")
     }
@@ -302,17 +424,13 @@ impl Lookup<'_> {
     fn boundary(&self, from: usize, before: impl Fn(i64) -> bool) -> usize {
         from + self.day[from..self.hi].partition_point(|d| before(d.expect("a dated row")))
     }
+}
 
-    fn distance(&self, uq: i64, row: usize) -> i128 {
-        (i128::from(uq) - i128::from(self.unit(self.day(row)))).abs()
-    }
-
-    /// The latest candidate dated before the query unit `uq`, or on or
-    /// before it when not `strict`, with the undated as the last resort.
+impl Sides for Lookup<'_> {
     fn before(&self, uq: i64, strict: bool) -> Option<Candidate> {
         let dated = self.dated();
         let end = self.boundary(dated, |d| {
-            let u = self.unit(d);
+            let u = unit(self.rule, d);
             u < uq || (!strict && u == uq)
         });
         if end > dated {
@@ -324,7 +442,7 @@ impl Lookup<'_> {
                     self.boundary(dated, |d| d < chosen)
                 }
             };
-            return Some((row, Some(self.distance(uq, row))));
+            return Some((row, Some(distance(self.rule, uq, self.day(row)))));
         }
         match (self.rule.undated, dated > self.lo) {
             (Undated::Earliest, true) => {
@@ -338,12 +456,10 @@ impl Lookup<'_> {
         }
     }
 
-    /// The earliest candidate dated after the query unit `uq`, or on or
-    /// after it when not `strict`.
     fn after(&self, uq: i64, strict: bool) -> Option<Candidate> {
         let dated = self.dated();
         let first = self.boundary(dated, |d| {
-            let u = self.unit(d);
+            let u = unit(self.rule, d);
             u < uq || (strict && u == uq)
         });
         if first == self.hi {
@@ -356,45 +472,7 @@ impl Lookup<'_> {
                 self.boundary(first, |d| d <= chosen) - 1
             }
         };
-        Some((row, Some(self.distance(uq, row))))
-    }
-
-    fn within(&self, candidate: Option<Candidate>) -> Option<Candidate> {
-        candidate.filter(|&(_, distance)| match (self.rule.max_gap, distance) {
-            (None, _) => true,
-            (Some(gap), Some(d)) => d <= i128::from(gap),
-            (Some(_), None) => false,
-        })
-    }
-
-    /// The chosen row for the query unit `q`.
-    fn find(&self, q: i64) -> Option<usize> {
-        let pick = match self.rule.policy {
-            Policy::Before => self.within(self.before(q, true)),
-            Policy::OnOrBefore => self.within(self.before(q, false)),
-            Policy::After => self.within(self.after(q, true)),
-            Policy::OnOrAfter => self.within(self.after(q, false)),
-            Policy::Nearest => {
-                match (
-                    self.within(self.before(q, false)),
-                    self.within(self.after(q, true)),
-                ) {
-                    (Some(b), Some(a)) => {
-                        let b_nearer = match (b.1, a.1) {
-                            (Some(db), Some(da)) => db <= da,
-                            (None, _) => false,
-                            (Some(_), None) => true,
-                        };
-                        Some(if b_nearer { b } else { a })
-                    }
-                    (b, a) => b.or(a),
-                }
-            }
-            Policy::OnOrBeforeElseAfter => self
-                .within(self.before(q, false))
-                .or_else(|| self.within(self.after(q, true))),
-        };
-        pick.map(|(row, _)| row)
+        Some((row, Some(distance(self.rule, uq, self.day(row)))))
     }
 }
 
@@ -403,6 +481,61 @@ mod tests {
     use super::*;
     use crate::person_time::days_from_civil;
     use epistat_core::Classify;
+
+    #[test]
+    fn a_scan_of_unsorted_rows_picks_what_a_stable_sort_and_the_search_pick() {
+        let mut state = 29_u64;
+        let mut below = |m: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) % m).cast_signed()
+        };
+        let policies = [
+            Policy::Before,
+            Policy::OnOrBefore,
+            Policy::After,
+            Policy::OnOrAfter,
+            Policy::Nearest,
+            Policy::OnOrBeforeElseAfter,
+        ];
+        for _ in 0..5_000 {
+            let n = below(9);
+            // Few distinct days, so that ties and years with several records
+            // are common.
+            let days: Vec<Option<i64>> = (0..n)
+                .map(|_| (below(4) != 0).then(|| 14_000 + 200 * below(8)))
+                .collect();
+            let mut order: Vec<usize> = (0..days.len()).collect();
+            order.sort_by_key(|&row| (days[row].is_some(), days[row]));
+            let sorted: Vec<Option<i64>> = order.iter().map(|&row| days[row]).collect();
+            for &policy in &policies {
+                for ties in [Ties::First, Ties::Last] {
+                    for undated in [Undated::Skip, Undated::Earliest] {
+                        for granularity in [Granularity::Day, Granularity::Year] {
+                            let max_gap = [None, Some(0), Some(1), Some(300)]
+                                [below(4).unsigned_abs() as usize];
+                            let rule = AsOf {
+                                policy,
+                                max_gap,
+                                ties,
+                                undated,
+                                granularity,
+                                ..AsOf::default()
+                            };
+                            let q = 13_900 + below(1_900);
+                            let q = unit(&rule, q);
+                            assert_eq!(
+                                choose_unsorted(&days, q, &rule),
+                                choose_sorted(&sorted, q, &rule).map(|p| order[p]),
+                                "{days:?} {q} {rule:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fn one_key(day: &[Option<i64>], q: Option<i64>, rule: &AsOf) -> Option<u32> {
         let offsets = [0, day.len()];
