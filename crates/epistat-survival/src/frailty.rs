@@ -1,5 +1,6 @@
 //! Shared gamma frailty Cox models, as `survival::coxph` with
-//! `frailty(cluster, distribution = "gamma")`.
+//! `frailty(cluster, distribution = "gamma")`. The shared log-normal frailty
+//! of `coxme` is in [`lognormal`], on the same penalised fit.
 //!
 //! # The model
 //!
@@ -246,8 +247,7 @@
 //!
 //! # Not built
 //!
-//! The log-normal frailty of `coxme`, the standard error and the profile
-//! interval of theta for Efron ties, the observed information of theta of
+//! The standard error and the profile interval of theta for Efron ties, the observed information of theta of
 //! Andersen et al. \[9\], the exact variances of the frailties, and the correction
 //! for late entry.
 //!

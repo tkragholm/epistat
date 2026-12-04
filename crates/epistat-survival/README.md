@@ -85,6 +85,11 @@ Survival analysis for follow-up data in R's vocabulary, checked against `surviva
   whole information and from its diagonal form, and EM as a second route, for
   hundreds of thousands of clusters without a dense information matrix, checked
   against `coxph` with `frailty()`.
+- Shared log-normal frailty Cox models on the same penalised fit, with the variance
+  by maximum likelihood on the Laplace approximation of the integrated partial
+  likelihood, its exact log determinant from the low-rank structure of the frailty
+  block or `coxme`'s diagonal approximation, and a profile-likelihood interval,
+  checked against `coxme` and against `coxph` with a Gaussian frailty.
 - The Titman-Putter test of the Markov property.
 - The self-controlled case series (conditional Poisson likelihood, robust
   variance, relative incidences with intervals) with the cutting of follow-up

@@ -78,7 +78,9 @@
 //! - [`frailty`]: shared gamma frailty Cox models by penalised partial likelihood, with
 //!   theta from the profile marginal likelihood or by `coxph`'s own search, the variance
 //!   from the whole information and from its diagonal form, and the EM algorithm as an
-//!   alternative fit, as `coxph` with `frailty()`.
+//!   alternative fit, as `coxph` with `frailty()`; and in [`frailty::lognormal`]
+//!   the shared log-normal frailty by the Laplace approximation of the integrated
+//!   partial likelihood, as `coxme` with `(1 | id)`.
 //! - [`aalen_johansen`]: cumulative incidence under competing risks with
 //!   groups, weights and delayed entry, its infinitesimal jackknife standard
 //!   errors, and a clustered bootstrap of the incidence in two arms over many
@@ -196,6 +198,7 @@
 //! | `riskRegression::ate(...)` | [`aipw`], [`standardise::cox`] |
 //! | `Epi::apc.fit(data, parm = "ACP")` | [`apc::apc_fit`] |
 //! | `coxph(... + frailty(id))`, `flexsurvspline`, `relsurv::rs.surv` | [`frailty::fit`], [`flexpar::fit`], [`relsurv::net_survival`] |
+//! | `coxme::coxme(Surv(t, d) ~ x + (1 \| id))` | [`frailty::lognormal::fit`] |
 //!
 //! # Ties in time
 //!
