@@ -56,6 +56,13 @@
 //! attributable fraction of an exposure from a logistic fit with a sandwich
 //! standard error, as `AFglm` of the R package AF.
 //!
+//! [`diagnostics`] gives the residuals, leverages, influence measures and
+//! goodness-of-fit tests of a fit, [`prediction`] predictions on new rows
+//! with standard errors, [`nested`] the test of two nested fits and `drop1`,
+//! [`overdispersion`] the test of a Poisson fit for overdispersion, and
+//! [`hypotheses`] joint Wald tests and linear combinations of coefficients
+//! by name against a chosen covariance.
+//!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
 //! [`Fit::sandwich`], the robust covariance from the fit and its data.
@@ -91,6 +98,12 @@
 //! | `fixest::feols(y ~ x \| fe)` | [`Feols`]`::default().fit(x, &y, &fixed_effects)` with [`FixedEffects`] |
 //! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).fit(&data)` on an [`OrdinalData`] |
 //! | `nnet::multinom(y ~ x)` | [`Multinom::default`]`().fit(&data)` on a [`MultinomData`] |
+//! | `residuals(fit, type = "pearson")`, `hatvalues(fit)`, `rstudent(fit)`, `cooks.distance(fit)` | [`Fit::residuals`], [`Fit::leverages`], [`Fit::influence`] |
+//! | `predict(fit, newdata, se.fit = TRUE)` | [`Fit::predictions`] |
+//! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`compare`], [`Fit::drop1`] with [`GlmDataBuilder::terms`] |
+//! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
+//! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`Fit::wald_test`] with [`Variance::Sandwich`] |
+//! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
