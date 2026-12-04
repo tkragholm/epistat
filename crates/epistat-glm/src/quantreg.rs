@@ -47,6 +47,26 @@
 //! objective may exist (`rq`'s "Solution may be nonunique"), and only the
 //! objective is determined.
 //!
+//! # Preprocessing
+//!
+//! Above 5,000 rows the interior point method runs on a reduced problem, by
+//! the preprocessing of Portnoy and Koenker (`rq.fit.pfn`). A fit to
+//! `m = round(sqrt(p) n^(2/3))` rows, every `n / m`-th, gives residuals `r_i`,
+//! scaled by `sqrt(x_i' (X'X)^-1 x_i)`. The rows whose scaled residuals lie
+//! below their quantile at `τ - 0.4 m / n` are fixed below the fit, those
+//! above their quantile at `τ + 0.4 m / n` above it, and each set of fixed
+//! rows enters the reduced problem as one row, the sum of its rows of `x` and
+//! `y`. As `ρ_τ` is subadditive the reduced objective is no larger than the
+//! full one, and equal to it where every fixed row lies on its side, so a
+//! reduced solution that leaves them there solves the full problem. Fixed
+//! rows on the wrong side return to the middle and the reduced problem is
+//! solved again. When they number more than a tenth of `0.8 m`, after 8
+//! rounds, or when a subsample or reduced problem cannot be solved, `m` is
+//! doubled, and from `m >= n` on the full problem is solved. The fits at
+//! `τ ± h` of the `nid` standard errors set their fixed rows from the fit at
+//! `τ` in place of a subsample. The vertex step then runs on all rows, so a
+//! unique solution has the same bits whether or not the problem was reduced.
+//!
 //! # Standard errors
 //!
 //! With `X` and `y` scaled by the weights, `n` rows and `p` columns, as
@@ -94,7 +114,7 @@ use epistat_stats::moments::{Divisor, mean_sd};
 use epistat_stats::quantile::type7;
 use rayon::prelude::*;
 
-use crate::columns::rows::CHUNK;
+use crate::columns::rows::{self, CHUNK};
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
 use crate::{Error, GlmData};
 
@@ -183,7 +203,8 @@ pub struct QuantRegFit {
     pub covariance: Covariance,
     /// The fitted quantiles `x'β` of the rows.
     pub fitted: Vec<f64>,
-    /// The interior point iterations.
+    /// The interior point iterations, summed over the subsample and reduced
+    /// problems when the preprocessing solved the fit.
     pub iterations: usize,
     /// Whether the duality gap fell below the tolerance.
     pub converged: bool,
@@ -483,6 +504,206 @@ fn frisch_newton(
     Ok((beta, iterations, gap <= small))
 }
 
+/// Rows above which a problem is solved with the preprocessing of Portnoy
+/// and Koenker. On benchmark data of three columns it takes a quarter to
+/// two thirds of the time of the full solve from 5,000 rows on; below, a fit
+/// takes a few milliseconds.
+const PREPROCESS_ABOVE: usize = 5_000;
+
+/// The share of the subsample size kept between the fixed rows, and the
+/// share of it that rows fixed on the wrong side may reach before the
+/// subsample is doubled (`Mm.factor` and the fixup limit of `rq.fit.pfn`).
+const KEEP: f64 = 0.8;
+const MOST_WRONG: f64 = 0.1;
+
+/// The reduced problems solved with one subsample size before it is doubled.
+const MOST_FIXUPS: usize = 8;
+
+/// Where a row lies against the current fit of the preprocessing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Below,
+    Middle,
+    Above,
+}
+
+/// `round(sqrt(p) n^(2/3))`, the subsample size of `rq.fit.pfn`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a positive size below the rows"
+)]
+fn subsample_size(n: usize, p: usize) -> usize {
+    ((p as f64).sqrt() * (n as f64).powf(2.0 / 3.0)).round() as usize
+}
+
+/// The scaled problem on the rows `middle`, in order, with each nonempty
+/// set of fixed rows added as one row: the sum of their rows of `x` and of
+/// their `y`.
+fn reduced(columns: &[&[f64]], y: &[f64], side: &[Side], middle: &[usize]) -> (Mat<f64>, Vec<f64>) {
+    let p = columns.len();
+    let mut globs = [(vec![0.0; p], 0.0, false), (vec![0.0; p], 0.0, false)];
+    for (i, s) in side.iter().enumerate() {
+        let glob = match s {
+            Side::Below => &mut globs[0],
+            Side::Above => &mut globs[1],
+            Side::Middle => continue,
+        };
+        for (g, column) in glob.0.iter_mut().zip(columns) {
+            *g += column[i];
+        }
+        glob.1 += y[i];
+        glob.2 = true;
+    }
+    let globs: Vec<_> = globs.into_iter().filter(|g| g.2).collect();
+    let k = middle.len();
+    let x = Mat::from_fn(k + globs.len(), p, |r, j| {
+        if r < k {
+            columns[j][middle[r]]
+        } else {
+            globs[r - k].0[j]
+        }
+    });
+    let y = middle
+        .iter()
+        .map(|&i| y[i])
+        .chain(globs.iter().map(|g| g.1))
+        .collect();
+    (x, y)
+}
+
+/// The interior point solution of `x`, `y` on the `m` rows `⌊k n / m⌋`.
+fn subsample_fit(
+    columns: &[&[f64]],
+    y: &[f64],
+    m: usize,
+    tau: f64,
+    tolerance: f64,
+    max_iterations: usize,
+) -> Result<(Vec<f64>, usize, bool), Error> {
+    let n = y.len();
+    let rows: Vec<usize> = (0..m).map(|k| k * n / m).collect();
+    let xs = Mat::from_fn(m, columns.len(), |r, j| columns[j][rows[r]]);
+    let ys: Vec<f64> = rows.iter().map(|&i| y[i]).collect();
+    frisch_newton(xs.as_ref(), &ys, tau, tolerance, max_iterations)
+}
+
+/// The interior point solution of the scaled problem by the preprocessing
+/// of Portnoy and Koenker, with the iterations of every solve and whether
+/// the last met the tolerance. The first fit that sets the fixed rows is
+/// `start` when it is given. See the module documentation.
+fn preprocessed(
+    x: MatRef<'_, f64>,
+    y: &[f64],
+    tau: f64,
+    start: Option<&[f64]>,
+    tolerance: f64,
+    max_iterations: usize,
+) -> Result<(Vec<f64>, usize, bool), Error> {
+    let (n, p) = (x.nrows(), x.ncols());
+    let copy = contiguous_copy(x);
+    let columns = column_slices(x, &copy);
+    // The spread of x_i'b, sqrt(x_i' (X'X)^-1 x_i), up to a factor that the
+    // quantiles of the scaled residuals absorb.
+    let inverse = Factor::new(
+        weighted_gram(x, &vec![1.0; n])?.as_ref(),
+        &Attempt::SYMMETRIC,
+    )?
+    .solve(Mat::<f64>::identity(p, p).as_ref())?;
+    let mut band = vec![0.0; n];
+    rows::each(&mut band, |i, b| {
+        let mut total = 0.0;
+        for (j, cj) in columns.iter().enumerate() {
+            for (k, ck) in columns.iter().enumerate() {
+                total += cj[i] * inverse[(j, k)] * ck[i];
+            }
+        }
+        *b = total.max(0.0).sqrt().max(f64::MIN_POSITIVE);
+    });
+    let mut fitted = vec![0.0; n];
+    let mut scores = vec![0.0; n];
+    let mut order = vec![0.0; n];
+    let mut side = vec![Side::Middle; n];
+    let nf = n as f64;
+    let mut start = start.map(<[f64]>::to_vec);
+    let mut m = subsample_size(n, p);
+    let mut iterations = 0;
+    // A subsample or reduced problem that cannot be solved, such as one
+    // whose rows miss a rare category, doubles the subsample, and at the
+    // full size the interior point method solves the whole problem.
+    'sizes: while m < n {
+        let beta = if let Some(beta) = start.take() {
+            beta
+        } else {
+            let Ok((beta, used, _)) = subsample_fit(&columns, y, m, tau, tolerance, max_iterations)
+            else {
+                m *= 2;
+                continue;
+            };
+            iterations += used;
+            beta
+        };
+        // The rows whose scaled residuals at beta lie outside their
+        // quantiles at tau -+ kept / 2n are fixed below and above the fit.
+        linear_predictor_into(&columns, &beta, None, &mut fitted);
+        rows::each(&mut scores, |i, u| *u = (y[i] - fitted[i]) / band[i]);
+        let kept = KEEP * m as f64;
+        let lo = (tau - kept / (2.0 * nf)).max(1.0 / nf);
+        let hi = (tau + kept / (2.0 * nf)).min((nf - 1.0) / nf);
+        let (k_lo, k_hi) = (floor((nf - 1.0) * lo), ceiling((nf - 1.0) * hi));
+        order.copy_from_slice(&scores);
+        let upper = *order.select_nth_unstable_by(k_hi, f64::total_cmp).1;
+        let lower = *order[..=k_hi]
+            .select_nth_unstable_by(k_lo, f64::total_cmp)
+            .1;
+        for (s, &u) in side.iter_mut().zip(&scores) {
+            *s = if u < lower {
+                Side::Below
+            } else if u > upper {
+                Side::Above
+            } else {
+                Side::Middle
+            };
+        }
+        for _ in 0..MOST_FIXUPS {
+            let middle: Vec<usize> = (0..n).filter(|&i| side[i] == Side::Middle).collect();
+            if middle.len() <= p {
+                break;
+            }
+            let (xr, yr) = reduced(&columns, y, &side, &middle);
+            let Ok((beta, used, converged)) =
+                frisch_newton(xr.as_ref(), &yr, tau, tolerance, max_iterations)
+            else {
+                break;
+            };
+            iterations += used;
+            // The reduced objective is no larger than the full one and equal
+            // to it where every fixed row lies on its side, so a solution
+            // that leaves them there solves the full problem. Rows on the
+            // wrong side return to the middle.
+            linear_predictor_into(&columns, &beta, None, &mut fitted);
+            let mut wrong = 0_usize;
+            for (s, (yi, f)) in side.iter_mut().zip(y.iter().zip(&fitted)) {
+                let r = yi - f;
+                if (*s == Side::Below && r > 0.0) || (*s == Side::Above && r < 0.0) {
+                    *s = Side::Middle;
+                    wrong += 1;
+                }
+            }
+            if wrong == 0 {
+                return Ok((beta, iterations, converged));
+            }
+            if wrong as f64 > MOST_WRONG * kept {
+                m *= 2;
+                continue 'sizes;
+            }
+        }
+        m *= 2;
+    }
+    let (beta, used, converged) = frisch_newton(x, y, tau, tolerance, max_iterations)?;
+    Ok((beta, iterations + used, converged))
+}
+
 /// The vertex at the `p` rows with the smallest residuals of `beta`, with
 /// whether the subgradient condition holds strictly there; `None` when the
 /// rows are not a basis.
@@ -597,36 +818,58 @@ struct Solution {
     converged: bool,
 }
 
-impl QuantReg {
-    fn solve_scaled(&self, x: MatRef<'_, f64>, y: &[f64], tau: f64) -> Result<Solution, Error> {
-        let (beta, iterations, converged) =
-            frisch_newton(x, y, tau, self.tolerance, self.max_iterations)?;
-        let interior = objective(x, y, &beta, tau);
-        if let Some((b, unique)) = vertex(x, y, &beta, tau) {
-            let at_vertex = objective(x, y, &b, tau);
-            // A vertex where the subgradient condition holds is optimal;
-            // another is kept when its objective is no larger, to the
-            // rounding of a sum of n terms, than the interior solution's.
-            let slack = y.len() as f64 * f64::EPSILON;
-            if unique || at_vertex <= interior * (1.0 + slack) {
-                return Ok(Solution {
-                    beta: b,
-                    objective: at_vertex,
-                    unique,
-                    vertex: true,
-                    iterations,
-                    converged,
-                });
-            }
+/// The solution from the interior point `(beta, iterations, converged)`:
+/// the vertex it leads to when that is optimal, or else the interior point.
+fn at_vertex(
+    x: MatRef<'_, f64>,
+    y: &[f64],
+    tau: f64,
+    (beta, iterations, converged): (Vec<f64>, usize, bool),
+) -> Solution {
+    let interior = objective(x, y, &beta, tau);
+    if let Some((b, unique)) = vertex(x, y, &beta, tau) {
+        let objective_b = objective(x, y, &b, tau);
+        // A vertex where the subgradient condition holds is optimal;
+        // another is kept when its objective is no larger, to the
+        // rounding of a sum of n terms, than the interior solution's.
+        let slack = y.len() as f64 * f64::EPSILON;
+        if unique || objective_b <= interior * (1.0 + slack) {
+            return Solution {
+                beta: b,
+                objective: objective_b,
+                unique,
+                vertex: true,
+                iterations,
+                converged,
+            };
         }
-        Ok(Solution {
-            beta,
-            objective: interior,
-            unique: false,
-            vertex: false,
-            iterations,
-            converged,
-        })
+    }
+    Solution {
+        beta,
+        objective: interior,
+        unique: false,
+        vertex: false,
+        iterations,
+        converged,
+    }
+}
+
+impl QuantReg {
+    /// The solution at `tau`, with the preprocessing above
+    /// [`PREPROCESS_ABOVE`] rows started from `start` when it is given.
+    fn solve_scaled(
+        &self,
+        x: MatRef<'_, f64>,
+        y: &[f64],
+        tau: f64,
+        start: Option<&[f64]>,
+    ) -> Result<Solution, Error> {
+        let interior = if y.len() > PREPROCESS_ABOVE {
+            preprocessed(x, y, tau, start, self.tolerance, self.max_iterations)?
+        } else {
+            frisch_newton(x, y, tau, self.tolerance, self.max_iterations)?
+        };
+        Ok(at_vertex(x, y, tau, interior))
     }
 
     fn check(&self, data: &GlmData<'_>, tau: f64) -> Result<(), Error> {
@@ -668,7 +911,7 @@ impl QuantReg {
                 "a quantile regression with no more rows than columns",
             ));
         }
-        let solution = self.solve_scaled(sc.x.as_ref(), &sc.y, tau)?;
+        let solution = self.solve_scaled(sc.x.as_ref(), &sc.y, tau, None)?;
         let covariance = self.covariance(&sc, tau, &solution.beta)?;
         Ok(QuantRegFit {
             tau,
@@ -737,8 +980,8 @@ impl QuantReg {
             QrVariance::None => Ok(undefined()?),
             QrVariance::Nid(rule) => {
                 let h = halved(rule);
-                let hi = self.solve_scaled(x, y, tau + h)?.beta;
-                let lo = self.solve_scaled(x, y, tau - h)?.beta;
+                let hi = self.solve_scaled(x, y, tau + h, Some(beta))?.beta;
+                let lo = self.solve_scaled(x, y, tau - h, Some(beta))?.beta;
                 let diff: Vec<f64> = hi.iter().zip(&lo).map(|(a, b)| a - b).collect();
                 let dyhat = predict(x, &diff);
                 let eps = f64::EPSILON.sqrt();
@@ -784,7 +1027,7 @@ impl QuantReg {
                         (ranks[k] + 1) as f64 / (n - p) as f64
                     }
                 });
-                let line = self.solve_scaled(design.as_ref(), &ordered, 0.5)?;
+                let line = self.solve_scaled(design.as_ref(), &ordered, 0.5, None)?;
                 let sparsity = line.beta[1];
                 let inverse =
                     Factor::new(xx.as_ref(), &Attempt::SYMMETRIC)?.solve(identity.as_ref())?;
@@ -799,14 +1042,26 @@ impl QuantReg {
     }
 }
 
-/// `⌈v⌉` of a bandwidth times the rows, a positive number below the rows.
+/// `⌈v⌉` of a bandwidth or a quantile level times the rows, a nonnegative
+/// number below the rows.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "n h is positive and below n"
+    reason = "the product is nonnegative and below the rows"
 )]
 fn ceiling(v: f64) -> usize {
     v.ceil() as usize
+}
+
+/// `⌊v⌋` of a quantile level times the rows, a nonnegative number below the
+/// rows.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the level times the rows is nonnegative and below the rows"
+)]
+fn floor(v: f64) -> usize {
+    v.floor() as usize
 }
 
 /// The bandwidth of `summary.rq` before it is halved into `(0, 1)`.
@@ -863,5 +1118,82 @@ impl Tidy for QuantRegFit {
     fn glance(&self) -> Glance {
         Glance::new(self.fitted.len(), self.n_used, self.converged)
             .with_iterations(Some(self.iterations))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
+
+    /// `n` rows of an intercept, a uniform covariate and a dummy, which is 1
+    /// on the rows `rare` when they are given and on two rows in five
+    /// otherwise, and an outcome whose spread grows with the covariate,
+    /// rounded to `digits` decimals.
+    fn sample(n: usize, rare: Option<&[usize]>, digits: i32) -> (Mat<f64>, Vec<f64>) {
+        let mut rng = SplitMix64::new(1997);
+        let mut x = Mat::from_fn(n, 3, |_, j| if j == 0 { 1.0 } else { 0.0 });
+        let mut y = vec![0.0; n];
+        let scale = 10_f64.powi(digits);
+        for i in 0..n {
+            let u = 4.0 * rng.unit();
+            let d = match rare {
+                Some(rows) => f64::from(u8::from(rows.contains(&i))),
+                None => f64::from(u8::from(rng.unit() < 0.4)),
+            };
+            let (a, b) = (1.0 - rng.unit(), rng.unit());
+            let z = (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos();
+            x[(i, 1)] = u;
+            x[(i, 2)] = d;
+            y[i] = ((1.0 + 0.5 * u - 0.3 * d + (0.5 + 0.4 * u) * z) * scale).round() / scale;
+        }
+        (x, y)
+    }
+
+    fn solution(x: &Mat<f64>, y: &[f64], tau: f64, reduce: bool) -> Solution {
+        let control = QuantReg::new();
+        let (tolerance, most) = (control.tolerance, control.max_iterations);
+        let interior = if reduce {
+            preprocessed(x.as_ref(), y, tau, None, tolerance, most)
+        } else {
+            frisch_newton(x.as_ref(), y, tau, tolerance, most)
+        };
+        at_vertex(x.as_ref(), y, tau, interior.unwrap())
+    }
+
+    /// The preprocessing finds the solution of the full problem: with the
+    /// same bits where it is unique, and otherwise the same objective to the
+    /// rounding of a sum of n terms, the tolerance of the comparison with
+    /// `rq`. The dummy on three rows makes every subsample miss them until
+    /// it is doubled three times; the outcome rounded to one decimal has
+    /// ties.
+    #[test]
+    fn preprocessing_finds_the_solution_of_the_full_problem() {
+        let n = 30_000;
+        let rare = [1, 2, 3];
+        for (rows, digits) in [(None, 12), (Some(&rare[..]), 12), (None, 1)] {
+            let (x, y) = sample(n, rows, digits);
+            for tau in [0.1, 0.5, 0.9] {
+                let full = solution(&x, &y, tau, false);
+                let reduced = solution(&x, &y, tau, true);
+                let d = (full.objective - reduced.objective).abs() / full.objective;
+                assert!(d < 1e-12, "tau {tau}, digits {digits}: objective {d:e}");
+                assert_eq!(full.unique, reduced.unique, "tau {tau}, digits {digits}");
+                if full.unique {
+                    let bits = |b: &[f64]| b.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+                    assert_eq!(bits(&full.beta), bits(&reduced.beta), "tau {tau}");
+                }
+            }
+        }
+    }
+
+    /// The interior point method, whose row passes run in chunks in
+    /// parallel, gives the same bits on every pool.
+    #[test]
+    fn interior_point_does_not_depend_on_the_number_of_threads() {
+        let (x, y) = sample(3 * CHUNK + 100, None, 12);
+        assert_same_on_pools(&POOLS, || {
+            frisch_newton(x.as_ref(), &y, 0.3, 1e-12, 100).unwrap().0
+        });
     }
 }
