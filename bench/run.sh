@@ -150,6 +150,10 @@ separation:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
 profile_confint:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
 firth:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
 fisher:epistat-epi:tier2_fisher:fish:100000:tier2/sparse_bench.R:300
+one_sample:epistat-stats:tier2_stats_ttest:tpair:10000000:-:120
+paired:epistat-stats:tier2_stats_ttest:tpair:10000000:-:120
+welch:epistat-stats:tier2_stats_ttest:tpair:10000000:-:120
+pooled:epistat-stats:tier2_stats_ttest:tpair:10000000:-:120
 ebal_att:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 ebal_ate_m2:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 cbps_exact:epistat-causal:tier3_balance:bal:1000000:tier3/balance.R:120
@@ -205,6 +209,9 @@ pairs_agq:epistat-mixed:tier3_mixed:pair:1000000:tier3/mixed.R:600
 stays:epistat-register:tier3_register:st:10000000:tier3/register.R:120
 asof:epistat-register:tier3_register:st:10000000:tier3/register.R:120
 apportion:epistat-register:tier3_register:st:10000000:-:120
+merge_spans:epistat-register:tier3_register:st:10000000:-:120
+at_index:epistat-register:tier3_register:st:10000000:-:120
+in_force:epistat-register:tier3_register:st:10000000:-:120
 ssa:epistat-epi:tier3_epi:ssa:10000000:-:120
 exact_logistic:epistat-epi:tier3_exact_logistic:exl:100000:-:300
 apc:epistat-survival:tier3_apc:apc:1000000:tier3/apc.R:600

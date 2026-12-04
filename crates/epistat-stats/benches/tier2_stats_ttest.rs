@@ -1,6 +1,6 @@
 //! Wall time of the t-tests. The driver and the environment are those of
-//! `bench/tier1/common.rs`; the program runs on its own, with `SCRATCH`, `N`
-//! and `METHOD` set, up to `10^5` rows.
+//! `bench/tier1/common.rs`; `bench/run.sh` is the driver, and the program
+//! runs alone, up to `10^7` rows.
 //!
 //! Data kind: `tpair` has a normal `x`, `y = x - 0.1` plus normal noise, and
 //! a group `g` of 0 or 1. The methods time one call each: `one_sample` (of
