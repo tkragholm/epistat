@@ -393,17 +393,17 @@ impl Fit {
     /// of the fit, and [`Error::Undefined`] when the fit has no positive
     /// dispersion to divide its covariance by.
     pub fn leverages(&self, data: &GlmData<'_>) -> Result<Vec<Option<f64>>, Error> {
-        self.check_data(data)?;
-        self.leverages_of(data)
+        let copy = self.check_data(data)?;
+        self.leverages_of(data, &copy)
     }
 
-    /// [`leverages`](Self::leverages) of data already checked: the inverse
-    /// of `X'WX` and the quadratic forms, formed once.
-    fn leverages_of(&self, data: &GlmData<'_>) -> Result<Vec<Option<f64>>, Error> {
+    /// [`leverages`](Self::leverages) of data already checked, with `copy`
+    /// the design's column-major copy that the check made: the inverse of
+    /// `X'WX` and the quadratic forms, formed once.
+    fn leverages_of(&self, data: &GlmData<'_>, copy: &[f64]) -> Result<Vec<Option<f64>>, Error> {
         let x = data.x();
         let columns = kept_columns(self);
-        let copy = contiguous_copy(x);
-        let all = column_slices(x, &copy);
+        let all = column_slices(x, copy);
         let kept: Vec<&[f64]> = columns.iter().map(|&j| all[j]).collect();
         let inverse = bread(self, &columns)?;
         let threshold = 1.0 - 10.0 * f64::EPSILON;
@@ -443,8 +443,8 @@ impl Fit {
                 what: "influence measures under frequency or sampling weights",
             });
         }
-        self.check_data(data)?;
-        let leverage = self.leverages_of(data)?;
+        let copy = self.check_data(data)?;
+        let leverage = self.leverages_of(data, &copy)?;
         let pearson = self.residuals_of(data, Residual::Pearson)?;
         let deviance = self.residuals_of(data, Residual::Deviance)?;
         let dispersion = self

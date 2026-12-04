@@ -97,7 +97,7 @@ use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_invers
 use epistat_linalg::design::select_columns;
 use epistat_linalg::{Mat, MatMut, MatRef};
 
-use crate::columns::{column_slices, contiguous_copy};
+use crate::columns::{column_slices, contiguous_copy, rows};
 use crate::diagnostics::leverages_of;
 use crate::fit::covariance;
 use crate::{Error, Family, Glm, GlmData, Link, fit::Fit};
@@ -215,16 +215,16 @@ pub(crate) fn kept_columns(fit: &Fit) -> Vec<usize> {
 /// The score factor `r_i = W_i e_i` of every row, 0 where the working weight
 /// is not positive.
 fn row_scores(link: Link, fit: &Fit, y: &[f64]) -> Vec<f64> {
-    (0..y.len())
-        .map(|i| {
-            let w = fit.working_weights[i];
-            if w > 0.0 {
-                w * (y[i] - fit.fitted[i]) / link.derivative(fit.linear_predictor[i])
-            } else {
-                0.0
-            }
-        })
-        .collect()
+    let mut out = vec![0.0; y.len()];
+    rows::each(&mut out, |i, r| {
+        let w = fit.working_weights[i];
+        *r = if w > 0.0 {
+            w * (y[i] - fit.fitted[i]) / link.derivative(fit.linear_predictor[i])
+        } else {
+            0.0
+        };
+    });
+    out
 }
 
 /// The meat `M` from the pieces: the design without aliased columns, the row
@@ -293,20 +293,41 @@ pub(crate) fn sandwich_of(
     }
     crate::error::finite("y", y)?;
     crate::error::finite_matrix("x", x)?;
+    sandwich_of_finite(link, fit, x, y, clusters, kind)
+}
+
+/// [`sandwich_of`] of a design and response of the fit's shape whose values
+/// are finite, as those of a [`GlmData`] are. The design is read in place
+/// when it is column-major and no column is aliased.
+pub(crate) fn sandwich_of_finite(
+    link: Link,
+    fit: &Fit,
+    x: MatRef<'_, f64>,
+    y: &[f64],
+    clusters: Option<&Clusters>,
+    kind: SandwichType,
+) -> Result<Covariance, Error> {
+    let (n, p) = (x.nrows(), x.ncols());
     if kind == SandwichType::Hc3 && clusters.is_some() {
         return Err(Error::Unsupported {
             what: "HC3 with clusters",
         });
     }
     let columns = kept_columns(fit);
-    let keep: Vec<bool> = (0..p).map(|j| fit.coefficients[j].is_some()).collect();
-    let reduced = select_columns(x, &keep);
+    let copy;
+    let reduced = if columns.len() == p && x.try_as_col_major().is_some() {
+        x
+    } else {
+        let keep: Vec<bool> = (0..p).map(|j| fit.coefficients[j].is_some()).collect();
+        copy = select_columns(x, &keep);
+        copy.as_ref()
+    };
     let inverse = bread(fit, &columns)?;
     let scores = row_scores(link, fit, y);
-    let leverage: Option<Vec<f64>> = (kind == SandwichType::Hc3)
-        .then(|| leverages_of(reduced.as_ref(), &inverse, &fit.working_weights));
+    let leverage: Option<Vec<f64>> =
+        (kind == SandwichType::Hc3).then(|| leverages_of(reduced, &inverse, &fit.working_weights));
     let factor = kind.factor(n, fit.rank, clusters.map(Clusters::count));
-    let middle = meat_of(reduced.as_ref(), &scores, leverage.as_deref(), clusters)?;
+    let middle = meat_of(reduced, &scores, leverage.as_deref(), clusters)?;
     let v = sandwich_with_inverse(inverse.as_ref(), middle.as_ref());
     place(&v, factor, &columns, p)
 }
