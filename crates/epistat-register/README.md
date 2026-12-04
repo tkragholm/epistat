@@ -20,7 +20,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Small methods for register data on plain slices.
 
 - `person_time`: day counts to and from civil dates, and the split of an
-  interval of days across the calendar years it spans.
+  interval of days across the calendar years it spans, with a floor and a cap
+  on the days that count, checked against days counted by year in base R.
 - `spans`: merging of overlapping intervals, with a grace, in one sweep.
 - `stays`: hospital stays from contacts under a transfer gap, with the
   contacts of each stay and aggregates over them, contacts with no discharge

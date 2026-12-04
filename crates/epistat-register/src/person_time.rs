@@ -12,17 +12,21 @@
 //! # Algorithm
 //!
 //! The interval `[start, end]` has both days included. Its share of calendar
-//! year `y`, optionally clipped below at a floor day, is
+//! year `y`, optionally clipped below at a floor day and above at a cap day,
+//! is
 //!
 //! ```text
-//! overlap(y) = max(0, min(end, 31 Dec y) - max(start, 1 Jan y, floor) + 1)
+//! overlap(y) = max(0, min(end, 31 Dec y, cap) - max(start, 1 Jan y, floor) + 1)
 //! length(y)  = 366 if y is a leap year, else 365
 //! ```
 //!
 //! for every year from the year of `start` to the year of `end`. The ratio
 //! `overlap / length` prorates an annual value to the part of the year the
 //! interval covers. The overlaps of one interval sum to its inclusive length
-//! when there is no floor.
+//! when there is no floor and no cap, and to the number of its days from the
+//! floor to the cap otherwise. A floor and a cap together apportion a window
+//! of fixed length, such as the first year after an index date, over the
+//! calendar years it spans ([`calendar_year_overlaps_with`]).
 //!
 //! # SAS epoch
 //!
@@ -52,10 +56,13 @@
 //! - An `end` in an earlier year than `start` spans no year and gives nothing.
 //! - An `end` earlier than `start` in the same year gives that year with an
 //!   overlap of zero, which is kept only when `keep_empty` is set.
-//! - A floor after the end clips every overlap to zero.
+//! - A floor after the end, a cap before the start, or a cap before the
+//!   floor clips every overlap to zero. The years listed are those of
+//!   `start` to `end` whatever the floor and cap, so with `keep_empty` the
+//!   years outside them are listed with an overlap of zero.
 //!
 
-use epistat_core::Day;
+use epistat_core::{Day, Extensible};
 
 pub use epistat_core::day::year_of as year_from_days;
 pub use epistat_core::day::{add_months, add_years};
@@ -183,11 +190,72 @@ pub fn calendar_year_overlaps(
     keep_empty: bool,
     out: &mut Vec<YearOverlap>,
 ) {
-    let lower = floor.map_or(start, |floor| start.max(floor));
+    calendar_year_overlaps_with(
+        start,
+        end,
+        &YearOverlapOptions {
+            floor,
+            keep_empty,
+            ..YearOverlapOptions::default()
+        },
+        out,
+    );
+}
+
+/// Which days of an interval count in [`calendar_year_overlaps_with`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct YearOverlapOptions {
+    /// The first day that counts, or `None` for no bound below.
+    pub floor: Option<i64>,
+    /// The last day that counts, or `None` for no bound above.
+    pub cap: Option<i64>,
+    /// Whether years with no overlap are appended.
+    pub keep_empty: bool,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
+}
+
+/// Append to `out` the calendar years `[start, end]` spans, with its overlap in
+/// each, counting only days from the floor to the cap of `options`.
+///
+/// The overlap with year `y` is
+/// `min(end, 31 Dec y, cap) - max(start, 1 Jan y, floor) + 1`, clipped at
+/// zero, with a missing bound setting no limit. The years are those of
+/// `start` to `end`; years with no overlap, outside the floor and the cap
+/// included, are appended only when `keep_empty` is set. A floor after the
+/// cap counts no day.
+///
+/// ```
+/// use epistat_register::person_time::{
+///     YearOverlapOptions, calendar_year_overlaps_with, days_from_civil,
+/// };
+///
+/// // The first 365 days after an index date of 1 July 2020, within
+/// // follow-up to the end of 2022.
+/// let index = days_from_civil(2020, 7, 1);
+/// let options = YearOverlapOptions {
+///     floor: Some(index),
+///     cap: Some(index + 364),
+///     ..YearOverlapOptions::default()
+/// };
+/// let mut out = Vec::new();
+/// calendar_year_overlaps_with(index, days_from_civil(2022, 12, 31), &options, &mut out);
+/// let days: Vec<_> = out.iter().map(|y| (y.calendar_year, y.overlap_days)).collect();
+/// assert_eq!(days, [(2020, 184), (2021, 181)]);
+/// ```
+pub fn calendar_year_overlaps_with(
+    start: i64,
+    end: i64,
+    options: &YearOverlapOptions,
+    out: &mut Vec<YearOverlap>,
+) {
+    let keep_empty = options.keep_empty;
+    let lower = options.floor.map_or(start, |floor| start.max(floor));
+    let upper = options.cap.map_or(end, |cap| end.min(cap));
     for year in year_from_days(start)..=year_from_days(end) {
         let calendar_start = days_from_civil(year, 1, 1);
         let calendar_end = days_from_civil(year, 12, 31);
-        let overlap_days = (end.min(calendar_end) - lower.max(calendar_start) + 1).max(0);
+        let overlap_days = (upper.min(calendar_end) - lower.max(calendar_start) + 1).max(0);
         if overlap_days > 0 || keep_empty {
             out.push(YearOverlap {
                 calendar_year: year,
@@ -343,6 +411,60 @@ mod tests {
         let kept = split(start, end, floor, true);
         assert_eq!(kept.len(), 3);
         assert_eq!((kept[0].calendar_year, kept[0].overlap_days), (2019, 0));
+    }
+
+    fn capped(start: i64, end: i64, floor: Option<i64>, cap: Option<i64>) -> Vec<(i64, i64)> {
+        let mut out = Vec::new();
+        let options = YearOverlapOptions {
+            floor,
+            cap,
+            keep_empty: true,
+            ..YearOverlapOptions::default()
+        };
+        calendar_year_overlaps_with(start, end, &options, &mut out);
+        out.iter()
+            .map(|y| (y.calendar_year, y.overlap_days))
+            .collect()
+    }
+
+    #[test]
+    fn the_cap_clips_late_days_as_the_floor_clips_early_ones() {
+        let start = days_from_civil(2019, 6, 1);
+        let end = days_from_civil(2021, 6, 1);
+        // 31 May 2020 caps 2020 at 152 days of a leap year and empties 2021.
+        let cap = Some(days_from_civil(2020, 5, 31));
+        assert_eq!(
+            capped(start, end, None, cap),
+            [(2019, 214), (2020, 152), (2021, 0)]
+        );
+        let floor = Some(days_from_civil(2020, 3, 1));
+        assert_eq!(
+            capped(start, end, floor, cap),
+            [(2019, 0), (2020, 92), (2021, 0)]
+        );
+        // A cap on the floor day counts that day; a cap before it none.
+        assert_eq!(
+            capped(start, end, floor, floor),
+            [(2019, 0), (2020, 1), (2021, 0)]
+        );
+        let before = floor.map(|f| f - 1);
+        assert_eq!(
+            capped(start, end, floor, before),
+            [(2019, 0), (2020, 0), (2021, 0)]
+        );
+        // A cap after the end changes nothing.
+        let late = Some(end + 1000);
+        assert_eq!(
+            capped(start, end, None, late),
+            capped(start, end, None, None)
+        );
+        let mut dropped = Vec::new();
+        let options = YearOverlapOptions {
+            cap,
+            ..YearOverlapOptions::default()
+        };
+        calendar_year_overlaps_with(start, end, &options, &mut dropped);
+        assert_eq!(dropped.len(), 2);
     }
 
     #[test]

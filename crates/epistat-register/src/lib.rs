@@ -127,7 +127,7 @@
 //! | [`CpiTable`], `DENMARK_ANNUAL_CPI` | [`cpi`] |
 //! | [`AgeRule`], [`LeapBirthday`], [`age_at`], [`age_in_years`], [`birthday_on_age`] | [`age`] |
 //! | [`Icd10Chapter`], [`NormalizedDiagnosis`], [`UnknownChapter`], [`icd10_chapter_label`], [`normalize_diagnosis_code`] | [`icd10`] |
-//! | [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
+//! | [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`YearOverlapOptions`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`calendar_year_overlaps_with`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
 //! | [`connected_components`] | [`relations`] |
 //! | [`MergedSpans`], [`merge_sorted_spans`] | [`spans`] |
 //!
@@ -211,9 +211,10 @@ pub use icd10::{
     normalize_diagnosis_code, strip_register_prefix,
 };
 pub use person_time::{
-    SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, add_months, add_years,
-    calendar_year_overlaps, civil_from_days, day_from_sas_seconds, days_from_civil, dominant_year,
-    overlap_weighted_mean, sas_seconds_to_unix, unix_seconds_to_sas, year_from_days,
+    SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, YearOverlapOptions, add_months,
+    add_years, calendar_year_overlaps, calendar_year_overlaps_with, civil_from_days,
+    day_from_sas_seconds, days_from_civil, dominant_year, overlap_weighted_mean,
+    sas_seconds_to_unix, unix_seconds_to_sas, year_from_days,
 };
 #[expect(
     deprecated,

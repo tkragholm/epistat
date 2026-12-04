@@ -189,6 +189,9 @@ glmm_laplace:epistat-mixed:tier3_mixed:mix:1000000:tier3/mixed.R:600
 glmm_agq:epistat-mixed:tier3_mixed:mix:1000000:tier3/mixed.R:600
 poisson_laplace:epistat-mixed:tier3_mixed:mix:1000000:tier3/mixed.R:600
 pairs_agq:epistat-mixed:tier3_mixed:pair:1000000:tier3/mixed.R:600
+stays:epistat-register:tier3_register:st:10000000:tier3/register.R:120
+asof:epistat-register:tier3_register:st:10000000:tier3/register.R:120
+apportion:epistat-register:tier3_register:st:10000000:-:120
 "
 TABLE="$(echo "$TABLE" | sed '/^$/d')"
 ALL="$(echo "$TABLE" | cut -d: -f1 | tr '\n' ' ')"

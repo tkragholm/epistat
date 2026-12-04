@@ -4,6 +4,7 @@
 
 ### Added
 
+- `person_time::calendar_year_overlaps_with` and `YearOverlapOptions`: the split of an interval over calendar years with a cap on the last day that counts beside the floor, for a window of fixed length after an index date. `calendar_year_overlaps` calls it with no cap.
 - `stays`: hospital stays from contacts sorted by person and start, joined when a contact starts within a transfer gap of the latest discharge of the stay in progress, with each stay's member contacts as consecutive rows, the stay of each contact, and `any`, `min`, `max`, `size` and `length` over the members. A contact with no discharge holds its stay open, and the stay's end is `None`. `merge_sorted_spans` runs the same sweep, with its results unchanged.
 - `asof::as_of`: the row of the record in force for each query of a key and a date, by the policy `Before`, `OnOrBefore`, `After`, `OnOrAfter`, `Nearest` or `OnOrBeforeElseAfter`, with a maximum gap, the first or last record of a day, undated records skipped or in force from before every date, and comparison by day or by calendar year. `snapshots::at_index` and `snapshots::in_force` call it with two of its rules, with their results unchanged.
 - `lpr::attendance`, behind the feature `denmark`: `attended_inpatient`, whether each LPR3 contact belongs to a stay of attended contacts joined within 4 hours that lasts at least 12 hours.
