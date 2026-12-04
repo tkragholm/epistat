@@ -3,7 +3,7 @@
 Distribution functions (normal, t, chi-square, F, beta, gamma, Poisson,
 binomial and hypergeometric, with Fisher's noncentral hypergeometric
 distribution, with R's names and NaN outside the domain), sample quantiles (R's
-types 1 and 7, and a weighted type 1), the plotting positions, points and
+types 1 and 7, type 7 with whole-number counts, and a weighted type 1), the plotting positions, points and
 line of a normal quantile plot (R's `ppoints`, `qqnorm` and `qqline`),
 floating-point sums in the order
 Python and polars compute them and over eight fixed lanes, weighted means and

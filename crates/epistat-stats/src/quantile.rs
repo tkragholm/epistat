@@ -105,6 +105,12 @@
 //!   and `h = remainder / denominator`. The probability is never rounded. The
 //!   result can differ from [`type7`] in the last bits, because `h` is formed
 //!   differently.
+//! - [`type7_counts`] is [`type7`] of the sample in which each value appears a
+//!   whole number of times, R's `quantile(rep(x, counts), p)`, without
+//!   forming that sample. With `N` the total count the index is
+//!   `1 + (N - 1) p` as above, and the order statistic of rank `r` is the
+//!   first value whose running count reaches `r`. With counts of 1 it gives
+//!   the doubles of [`type7`].
 //! - [`type7_unsorted`] needs no sorted input. It selects the element at `lo` and
 //!   then the element at `hi` among the larger ones, using `f64::total_cmp`, and
 //!   reorders the slice. It returns the same doubles as [`type7`] on the sorted
@@ -180,6 +186,56 @@ pub fn type7_ratio(sorted: &[f64], numerator: usize, denominator: usize) -> Opti
     }
     let h = remainder as f64 / denominator as f64;
     Some(interpolate(sorted[lo], sorted[lo + 1], h))
+}
+
+/// [`type7`] at each of `probabilities` of the sample in which `sorted[i]`
+/// appears `counts[i]` times, R's `quantile(rep(sorted, counts),
+/// probabilities, type = 7)`. A value with count 0 is not in the sample.
+/// `None` for a sample that is not sorted, counts of another length than the
+/// sample, a count that is not a whole number at least 0, a total count of 0
+/// or above `2^53`, and a probability outside `[0, 1]`.
+///
+/// ```
+/// use epistat_stats::quantile::{type7, type7_counts};
+///
+/// let got = type7_counts(&[1.0, 2.0, 3.0], &[1.0, 3.0, 0.0], &[0.5, 0.9]);
+/// let repeated = [1.0, 2.0, 2.0, 2.0];
+/// assert_eq!(got, Some(vec![2.0, type7(&repeated, 0.9).unwrap()]));
+/// ```
+#[must_use]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the total is a whole number checked against 2^53"
+)]
+pub fn type7_counts(sorted: &[f64], counts: &[f64], probabilities: &[f64]) -> Option<Vec<f64>> {
+    if sorted.len() != counts.len()
+        || !sorted_without_nan(sorted)
+        || counts
+            .iter()
+            .any(|c| !(c.is_finite() && *c >= 0.0 && c.fract() == 0.0))
+    {
+        return None;
+    }
+    let mut cumulative = Vec::with_capacity(counts.len());
+    let mut total = 0.0;
+    for &c in counts {
+        total += c;
+        cumulative.push(total);
+    }
+    if total > 9_007_199_254_740_992.0 {
+        return None;
+    }
+    // The value of zero-based rank `r`: the first whose running count passes
+    // `r`, which has a positive count.
+    let ranked = |r: usize| sorted[cumulative.partition_point(|&c| c <= r as f64)];
+    probabilities
+        .iter()
+        .map(|&p| {
+            let (lo, hi, h) = type7_position(total as usize, p)?;
+            Some(interpolate(ranked(lo), ranked(hi), h))
+        })
+        .collect()
 }
 
 /// R's type 1, the inverse of the empirical distribution function: the
@@ -486,6 +542,31 @@ fn interpolate(a: f64, b: f64, h: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counted_type7_is_type7_of_the_repeated_sample() {
+        let values = [-1.5, 0.0, 0.25, 2.0, 7.0];
+        let probabilities: Vec<f64> = (0..=20).map(|i| f64::from(i) / 20.0).collect();
+        let ones = type7_counts(&values, &[1.0; 5], &probabilities).unwrap();
+        let counts = [2_u32, 0, 3, 1, 4];
+        let counted = type7_counts(&values, &counts.map(f64::from), &probabilities).unwrap();
+        let mut repeated = Vec::new();
+        for (v, c) in values.iter().zip(counts) {
+            repeated.extend(std::iter::repeat_n(*v, c as usize));
+        }
+        for (k, &p) in probabilities.iter().enumerate() {
+            assert_eq!(ones[k].to_bits(), type7(&values, p).unwrap().to_bits());
+            assert_eq!(counted[k].to_bits(), type7(&repeated, p).unwrap().to_bits());
+        }
+        assert_eq!(type7_counts(&values, &[0.0; 5], &[0.5]), None);
+        assert_eq!(
+            type7_counts(&values, &[1.0, 1.0, 0.5, 1.0, 1.0], &[0.5]),
+            None
+        );
+        assert_eq!(type7_counts(&values, &[1.0; 4], &[0.5]), None);
+        assert_eq!(type7_counts(&[2.0, 1.0], &[1.0; 2], &[0.5]), None);
+        assert_eq!(type7_counts(&values, &[1.0; 5], &[1.5]), None);
+    }
 
     #[test]
     fn empty_samples_and_bad_probabilities_give_none() {
