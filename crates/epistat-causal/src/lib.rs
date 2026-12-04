@@ -124,11 +124,13 @@
 
 pub mod aipw;
 pub mod balance;
+mod dual;
 mod error;
 pub mod gformula;
 pub mod iv;
 pub mod mediation;
 mod shared;
+mod stack;
 pub mod tmle;
 
 pub use epistat_core::{Bootstrap, CaseWeights, Contrast, Estimand, Estimate, Level, Panel, Seed};
