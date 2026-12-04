@@ -47,6 +47,11 @@
 //! three-digit category. The code sets are the constants named `*_ICD10_*` and
 //! `*_ICD8`.
 //!
+//! # Stays
+//!
+//! [`attendance`] builds LPR3 stays from attended contacts and tells which
+//! contacts belong to a stay long enough to be an admission.
+//!
 //! # Hospitals and departments
 //!
 //! [`shak`] reads the SHAK hospital and department codes of LPR2 and
@@ -66,6 +71,7 @@ use std::ops::RangeInclusive;
 
 use crate::labels::labelled_enum;
 
+pub mod attendance;
 pub mod shak;
 
 /// The action diagnosis position.

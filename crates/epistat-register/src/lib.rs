@@ -86,6 +86,11 @@
 //!   codes for education, labour market, cohabitation and ethnic background
 //!   by the SEPLINE guideline and named variants of it, and combines two
 //!   parents' values.
+//! - [`stays`] joins hospital contacts into stays under a transfer gap and
+//!   returns the contacts of each stay.
+//! - [`asof`] finds, per key, the dated record in force at a date by a named
+//!   policy: the last before, the last on or before, the nearest, with a
+//!   maximum gap, a rule for ties and a reading of undated records.
 //! - [`snapshots`] picks the yearly snapshot that describes a person on an
 //!   index date, keeps a repeated value only when the repeats agree, and picks
 //!   the spell of a register delivered as spells that was in force in a year.
@@ -122,7 +127,7 @@
 //! | [`CpiTable`], `DENMARK_ANNUAL_CPI` | [`cpi`] |
 //! | [`AgeRule`], [`LeapBirthday`], [`age_at`], [`age_in_years`], [`birthday_on_age`] | [`age`] |
 //! | [`Icd10Chapter`], [`NormalizedDiagnosis`], [`UnknownChapter`], [`icd10_chapter_label`], [`normalize_diagnosis_code`] | [`icd10`] |
-//! | [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
+//! | [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`YearOverlapOptions`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`calendar_year_overlaps_with`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
 //! | [`connected_components`] | [`relations`] |
 //! | [`MergedSpans`], [`merge_sorted_spans`] | [`spans`] |
 //!
@@ -147,6 +152,7 @@
 struct ReadmeDoctests;
 
 pub mod age;
+pub mod asof;
 pub mod codes;
 pub mod comorbidity;
 pub mod costs;
@@ -181,6 +187,7 @@ pub mod school;
 pub mod sep;
 pub mod snapshots;
 pub mod spans;
+pub mod stays;
 pub mod wtd;
 pub mod years_of_life;
 
@@ -204,9 +211,10 @@ pub use icd10::{
     normalize_diagnosis_code, strip_register_prefix,
 };
 pub use person_time::{
-    SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, add_months, add_years,
-    calendar_year_overlaps, civil_from_days, day_from_sas_seconds, days_from_civil, dominant_year,
-    overlap_weighted_mean, sas_seconds_to_unix, unix_seconds_to_sas, year_from_days,
+    SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, YearOverlapOptions, add_months,
+    add_years, calendar_year_overlaps, calendar_year_overlaps_with, civil_from_days,
+    day_from_sas_seconds, days_from_civil, dominant_year, overlap_weighted_mean,
+    sas_seconds_to_unix, unix_seconds_to_sas, year_from_days,
 };
 #[expect(
     deprecated,

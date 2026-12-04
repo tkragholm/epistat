@@ -49,5 +49,9 @@ harness = false
 name = "tier2_register"
 harness = false
 
+[[bench]]
+name = "tier3_register"
+harness = false
+
 [lints]
 workspace = true

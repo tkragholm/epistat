@@ -20,8 +20,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Small methods for register data on plain slices.
 
 - `person_time`: day counts to and from civil dates, and the split of an
-  interval of days across the calendar years it spans.
+  interval of days across the calendar years it spans, with a floor and a cap
+  on the days that count, checked against days counted by year in base R.
 - `spans`: merging of overlapping intervals, with a grace, in one sweep.
+- `stays`: hospital stays from contacts under a transfer gap, with the
+  contacts of each stay and aggregates over them, contacts with no discharge
+  holding their stay open, checked against the components of an overlap graph
+  from `data.table::foverlaps` and igraph. Behind the cargo feature `denmark`,
+  `lpr::attendance` applies the LPR3 rule of attended contacts joined within 4
+  hours and admitted from 12 hours.
 - `relations`: connected components of rows that share a code in any of several
   key columns, numbered by first row, and sibling groups from parent links,
   labelled as bootstrap clusters.
@@ -77,6 +84,11 @@ Small methods for register data on plain slices.
   of whole pedigrees, and the coefficient of relationship from the mother and
   father of each person, checked against `kinship2`. Parents of unknown
   paternity are a kind of their own.
+- `asof`: the record in force at a date per key, by a named policy (before,
+  on or before, after, on or after, nearest, on or before else after), with a
+  maximum gap, a tie rule, undated records skipped or read as earliest, and
+  days or calendar years compared, checked against rolling joins of
+  `data.table`.
 - `residence`: residence spells from dated emigrations and immigrations, with
   the reading of a same-day pair named by the caller, residence on a day, the
   first departure after a day and the end of observation.
