@@ -4,6 +4,8 @@
 
 ### Added
 
+- `stays`: hospital stays from contacts sorted by person and start, joined when a contact starts within a transfer gap of the latest discharge of the stay in progress, with each stay's member contacts as consecutive rows, the stay of each contact, and `any`, `min`, `max`, `size` and `length` over the members. A contact with no discharge holds its stay open, and the stay's end is `None`.
+- `lpr::attendance`, behind the feature `denmark`: `attended_inpatient`, whether each LPR3 contact belongs to a stay of attended contacts joined within 4 hours that lasts at least 12 hours.
 - `lookback::first_visible_day`: the first day of a person's history that a twin born in an older cohort would see, for emulating a truncated history in a cohort with a complete one; `lpr::ICD10_FIRST_YEAR`, 1994.
 - `years_of_life`: follow-up from a birthday split into years of life, with observed days, death and emigration as exits (death wins a tie, a death after emigration is not an event), censoring at a register's coverage end and a flag for a second, earlier coverage end.
 - `CodeSet::to_spec`, the set as a specification that `CodeSet::parse` reads back to an equal set, for showing or storing a code list.

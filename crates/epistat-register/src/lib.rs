@@ -86,6 +86,8 @@
 //!   codes for education, labour market, cohabitation and ethnic background
 //!   by the SEPLINE guideline and named variants of it, and combines two
 //!   parents' values.
+//! - [`stays`] joins hospital contacts into stays under a transfer gap and
+//!   returns the contacts of each stay.
 //! - [`snapshots`] picks the yearly snapshot that describes a person on an
 //!   index date, keeps a repeated value only when the repeats agree, and picks
 //!   the spell of a register delivered as spells that was in force in a year.
@@ -181,6 +183,7 @@ pub mod school;
 pub mod sep;
 pub mod snapshots;
 pub mod spans;
+pub mod stays;
 pub mod wtd;
 pub mod years_of_life;
 

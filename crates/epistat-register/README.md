@@ -22,6 +22,12 @@ Small methods for register data on plain slices.
 - `person_time`: day counts to and from civil dates, and the split of an
   interval of days across the calendar years it spans.
 - `spans`: merging of overlapping intervals, with a grace, in one sweep.
+- `stays`: hospital stays from contacts under a transfer gap, with the
+  contacts of each stay and aggregates over them, contacts with no discharge
+  holding their stay open, checked against the components of an overlap graph
+  from `data.table::foverlaps` and igraph. Behind the cargo feature `denmark`,
+  `lpr::attendance` applies the LPR3 rule of attended contacts joined within 4
+  hours and admitted from 12 hours.
 - `relations`: connected components of rows that share a code in any of several
   key columns, numbered by first row, and sibling groups from parent links,
   labelled as bootstrap clusters.
