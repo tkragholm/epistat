@@ -1,9 +1,10 @@
 //! The scores and bread of a fit, the calibration of a binary prediction and
 //! the stepwise selections refuse bad input with an error, not a panic.
 
-use epistat_core::{Classify, Level};
+use epistat_core::{Bootstrap, Classify, Level, Seed};
 use epistat_glm::calibration::{Grouping, calibration_line, hosmer_lemeshow};
 use epistat_glm::nested::NestedTest;
+use epistat_glm::selection_bootstrap::{Draw, bootstrap_selection};
 use epistat_glm::stepwise::{Criterion, Elimination, Step, eliminate, step};
 use epistat_glm::{Error, Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
@@ -210,4 +211,42 @@ fn add1_refuses_a_larger_design_of_other_rows_or_columns() {
         code(&fit.add1(&data, &upper, NestedTest::F).unwrap_err()),
         "glm.unsupported"
     );
+}
+
+#[test]
+fn a_selection_bootstrap_reports_failed_replicates_and_absent_terms() {
+    let x = design();
+    let y = binary();
+    let names = ["(Intercept)", "a", "b"];
+    let data = GlmData::builder(x.as_ref(), &y)
+        .names(&names)
+        .build()
+        .unwrap();
+    let glm = Glm::new(Family::Binomial, Link::Logit);
+    let bootstrap = Bootstrap::new(8, Seed(3));
+    // A procedure that fails on the data is an error.
+    let failing = bootstrap_selection(&data, bootstrap, "a", |_| {
+        Err(Error::Undefined("a selection"))
+    });
+    assert_eq!(code(&failing.unwrap_err()), "glm.undefined");
+    // One that fails on every resample, but not on the data, counts them.
+    let result = bootstrap_selection(&data, bootstrap, "a", |d| {
+        if d.y() == data.y() {
+            Ok(step(&glm, d, &Step::default())?.into())
+        } else {
+            Err(Error::Undefined("a selection"))
+        }
+    })
+    .unwrap();
+    assert_eq!(result.failed, 8);
+    assert!(result.draws.iter().all(|d| *d == Draw::Undefined));
+    assert!(result.inclusion.iter().all(|i| i.frequency.is_none()));
+    // A coefficient no model has is never selected.
+    let result = bootstrap_selection(&data, bootstrap, "c", |d| {
+        Ok(step(&glm, d, &Step::default())?.into())
+    })
+    .unwrap();
+    assert!(result.draws.iter().all(|d| *d == Draw::NotSelected));
+    assert_eq!(result.when_selected().defined().count(), 0);
+    assert_eq!(result.absent_as_zero().defined().count(), 8);
 }

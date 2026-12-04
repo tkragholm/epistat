@@ -9,9 +9,10 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
-use epistat_core::{CaseWeights, Level};
+use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_glm::calibration::{Grouping, calibration_line, hosmer_lemeshow};
 use epistat_glm::nested::NestedTest;
+use epistat_glm::selection_bootstrap::{Draw, bootstrap_selection};
 use epistat_glm::stepwise::{Criterion, Direction, Elimination, Selection, Step, eliminate, step};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
@@ -177,6 +178,26 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         ]);
     }
     out.push(("stepwise/add1".to_owned(), values));
+
+    // The bootstrap of the backward elimination on the first 600 rows.
+    let rows = 600;
+    let head = Mat::from_fn(rows, 7, |i, j| xi[(i, j)]);
+    let head_data = GlmData::builder(head.as_ref(), &y[..rows])
+        .names(&names)
+        .terms(&terms)
+        .build()
+        .unwrap();
+    let result = bootstrap_selection(&head_data, Bootstrap::new(20, Seed(7)), "x2", |d| {
+        Ok(eliminate(&glm, d, &Elimination::new(0.1))?.into())
+    })
+    .unwrap();
+    let mut values: Vec<f64> = result.inclusion.iter().map(|i| i.count as f64).collect();
+    values.extend(result.draws.iter().map(|d| match d {
+        Draw::Estimate(b) => *b,
+        Draw::NotSelected => f64::INFINITY,
+        _ => f64::NAN,
+    }));
+    out.push(("selection_bootstrap/eliminate".to_owned(), values));
     out
 }
 

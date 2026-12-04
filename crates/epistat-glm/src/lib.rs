@@ -66,7 +66,8 @@
 //! Hosmer-Lemeshow test and the calibration intercept and slope of predicted
 //! risks of a binary outcome. [`stepwise`] has `add1`, stepwise selection by
 //! AIC or BIC and backward elimination by p-value, for prediction and
-//! description.
+//! description, and [`selection_bootstrap`] the bootstrap of a whole
+//! selection procedure.
 //!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
@@ -138,6 +139,7 @@ pub mod park;
 pub mod prediction;
 pub mod robust;
 pub mod rows;
+pub mod selection_bootstrap;
 pub mod stepwise;
 #[cfg(test)]
 mod test_support;

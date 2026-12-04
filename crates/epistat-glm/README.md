@@ -104,6 +104,8 @@ risk, as `ResourceSelection::hoslem.test`, and the calibration intercept and
 slope of `rms::val.prob`. The `stepwise` module adds each term of a larger
 design in turn, as `add1`, selects terms by AIC or BIC backward, forward or
 both ways with terms forced in and interactions kept with their main
-effects, as `step`, and eliminates terms backward by p-value. Selection is
-meant for prediction and description, not for choosing confounders. Both are
-checked against R.
+effects, as `step`, and eliminates terms backward by p-value; the
+`selection_bootstrap` module reruns any selection procedure on bootstrap
+resamples and reports how often each term is selected and the draws of a
+named coefficient. Selection is meant for prediction and description, not
+for choosing confounders. Each is checked against R.

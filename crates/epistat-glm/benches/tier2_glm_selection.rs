@@ -9,8 +9,8 @@
 //! timing and times one call: `scores`, `bread`, `hosmer_lemeshow` (ten
 //! groups at the quantiles of the fitted risks), `calibration_line` (of
 //! the fitted risks), `add1` (each term added to the model of x1 alone),
-//! `step` (both ways by AIC from every term) and `eliminate` (backward by
-//! the chi-square test at 0.05).
+//! `step` (both ways by AIC from every term), `eliminate` (backward by the
+//! chi-square test at 0.05) and `bootstrap` (`eliminate` on 20 resamples).
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -23,9 +23,10 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_core::Level;
+use epistat_core::{Bootstrap, Level, Seed};
 use epistat_glm::calibration::{Grouping, calibration_line};
 use epistat_glm::nested::NestedTest;
+use epistat_glm::selection_bootstrap::bootstrap_selection;
 use epistat_glm::stepwise::{Elimination, Step, eliminate, step};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
@@ -125,6 +126,16 @@ fn main() {
                 eliminate(&model, &data, &Elimination::new(0.05)).expect("eliminate")
             });
             lines.push("selected_columns", s.columns.len() as f64);
+            times
+        }
+        "bootstrap" => {
+            let (times, b) = common::timed(reps, || {
+                bootstrap_selection(&data, Bootstrap::new(20, Seed(SEED)), "x2", |d| {
+                    Ok(eliminate(&model, d, &Elimination::new(0.05))?.into())
+                })
+                .expect("bootstrap")
+            });
+            lines.push_opt("inclusion_x2", b.inclusion[2].frequency);
             times
         }
         other => panic!("unknown method {other}"),

@@ -8,8 +8,9 @@
 //! follows from the causal question and the assumed causal structure, and a
 //! data-driven choice can remove a confounder or add a collider or a
 //! mediator. The standard errors, intervals and p-values of the selected
-//! fit take the selection as given and are too small \[3\]; a bootstrap of
-//! the whole selection shows how unstable it is.
+//! fit take the selection as given and are too small \[3\];
+//! [`selection_bootstrap`](crate::selection_bootstrap) reruns the whole
+//! selection on resamples and shows how unstable it is.
 //!
 //! # Terms
 //!
