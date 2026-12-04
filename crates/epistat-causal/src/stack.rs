@@ -280,8 +280,12 @@ fn scores_and_bread(
 /// The influence functions of a fit's coefficients on the dfbeta scale,
 /// `influence[j][i]` for coefficient `j` and row `i`: `H^-1 U_i` of
 /// [`estimated_influence`] with the scores and bread of `sandwich` for a
-/// `glm`. `data` are the data of the fit.
+/// `glm`, [`Fit::influence_functions`]. `data` are the data of the fit.
 pub(crate) fn fit_influence(fit: &Fit, data: &GlmData<'_>, model: Model) -> Result<Vec<Vec<f64>>> {
-    let (scores, bread) = scores_and_bread(fit, data, model)?;
-    Ok(estimated_influence(bread.as_ref(), &scores, None))
+    let influence = fit
+        .influence_functions(data)
+        .map_err(|e| Error::fit(model, e))?;
+    Ok((0..influence.n_columns())
+        .map(|j| influence.column(j).collect())
+        .collect())
 }

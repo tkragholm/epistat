@@ -41,10 +41,14 @@ maximum likelihood, either by the loops of `MASS::glm.nb` or to the maximum, and
 reports a Poisson limit where the data are not overdispersed, with a log or an
 identity link. The `robust` module
 gives sandwich covariances of a fit (HC0, HC1, HC3, clustered) as
-`sandwich::vcovHC` and `vcovCL`, the score contributions and the bread of a fit
-as `sandwich::estfun` and `sandwich::bread`, and risk ratios and risk differences
-of a binary outcome by modified Poisson and binomial identity regression. Each
-is checked against R.
+`sandwich::vcovHC` and `vcovCL`, the score contributions, the bread and the
+influence functions of a fit as `sandwich::estfun`, `sandwich::bread` and their
+product, and risk ratios and risk differences of a binary outcome by modified
+Poisson and binomial identity regression. Each is checked against R. The
+`response` module fits a logistic model of being complete and gives the inverse
+probability of response weights for missing data, with what a stacked variance
+of a weighted outcome model needs; `epistat-causal` and `epistat-survival` fit
+their outcome models on it.
 
 The `absorb` module removes any number of fixed-effect factors (unit, time,
 firm and more) from columns, with prior weights, the repeated removal of

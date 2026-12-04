@@ -32,8 +32,10 @@
 //!
 //! [`negbin`] fits the negative binomial model with `θ` estimated by maximum
 //! likelihood as `MASS::glm.nb` does. [`robust`] gives sandwich covariances of a
-//! fit, its score contributions and bread, and risk ratios and differences by
-//! modified Poisson regression.
+//! fit, its score contributions, bread and influence functions, and risk ratios
+//! and differences by modified Poisson regression. [`response`] gives inverse
+//! probability of response weights for missing data from a logistic model of
+//! being complete, with the influence functions of their parameters.
 //!
 //! [`gee`] fits generalised estimating equations for clustered outcomes as
 //! `geepack::geeglm` and `gee::gee` do, and [`ordinal`] fits cumulative link
@@ -156,6 +158,7 @@ pub mod overdispersion;
 pub mod park;
 pub mod prediction;
 pub mod profile;
+pub mod response;
 pub mod robust;
 pub mod rows;
 pub mod selection_bootstrap;

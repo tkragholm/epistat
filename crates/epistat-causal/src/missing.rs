@@ -12,8 +12,11 @@
 //!
 //! # Algorithm
 //!
-//! With `R_i = 1` for a complete person, the response model is a logistic
-//! regression of `R` on the design `z`, fitted to everyone with the sample
+//! The response model and its weights are those of
+//! `epistat_glm::response`, which the weighted Cox model of
+//! `epistat-survival` uses too. With `R_i = 1` for a complete person, the
+//! response model is a logistic regression of `R` on the design `z`, fitted
+//! to everyone with the sample
 //! weights `s`, and
 //!
 //! ```text
@@ -57,14 +60,15 @@
 //! 4. Newey WK, McFadden D. Large sample estimation and hypothesis testing. In:
 //!    Handbook of Econometrics, vol. 4. 1994. p. 2111-245.
 
-use epistat_core::CaseWeights;
-use epistat_glm::{Family, Link};
-use epistat_linalg::{Mat, MatRef};
+use epistat_core::{CaseWeights, InputError};
+use epistat_glm::Family;
+use epistat_glm::response::{POSITIVITY, ResponseModel};
+use epistat_linalg::MatRef;
 
 use crate::balance::{GroupSummary, WeightVariance, WeightedRegression, summarise};
 use crate::error::{Error, Model, Result, empty};
-use crate::shared::{case_weights, check_design, check_intercept, compensated, fit_glm, glm_data};
-use crate::stack::{Nuisance, fit_influence, root_glm, weighted_glm, weighted_regression};
+use crate::shared::{case_weights, check_design, check_intercept};
+use crate::stack::{Nuisance, weighted_glm, weighted_regression};
 
 /// The data of [`response_weights`].
 #[derive(Debug, Clone, Copy)]
@@ -231,59 +235,38 @@ pub fn response_weights(
     }
     check_design("design", input.design, n)?;
     check_intercept("design", input.design)?;
-    let s = case_weights("weight", input.weight, n)?;
-    let r: Vec<f64> = input
-        .complete
-        .iter()
-        .map(|&c| f64::from(u8::from(c)))
-        .collect();
-    let total = compensated(s.iter().copied());
-    let pi = compensated((0..n).map(|i| s[i] * r[i])) / total;
-    if pi <= 0.0 || pi >= 1.0 {
-        return Err(Error::invalid(
-            "complete",
-            "needs complete and incomplete persons of positive weight",
-        ));
-    }
+    case_weights("weight", input.weight, n)?;
     let model = Model::Response;
-    let z = input.design;
-    let data = glm_data(z, &r, Some(&s), None, model)?;
-    let (fit, alpha) = fit_glm(&root_glm(Family::Binomial, Link::Logit), &data, model)?;
-    let p = fit.fitted.clone();
-    let eps10 = 10.0 * f64::EPSILON;
-    if let Some(row) = (0..n).find(|&i| input.complete[i] && p[i] < eps10) {
-        return Err(Error::Separation { model, row });
-    }
-    let scale = if opts.stabilise { pi } else { 1.0 };
-    let w: Vec<f64> = (0..n)
-        .map(|i| if input.complete[i] { scale / p[i] } else { 0.0 })
-        .collect();
-    let q = z.ncols();
-    let d = q + usize::from(opts.stabilise);
-    let alpha_influence = fit_influence(&fit, &data, model)?;
-    let mut influence = Mat::<f64>::zeros(n, d);
-    let mut dlog = Mat::<f64>::zeros(n, d);
-    for i in 0..n {
-        for j in 0..q {
-            influence[(i, j)] = alpha_influence[j][i];
-            if input.complete[i] {
-                dlog[(i, j)] = -(1.0 - p[i]) * z[(i, j)];
+    let options = epistat_glm::response::ResponseOptions {
+        stabilise: opts.stabilise,
+        ..Default::default()
+    };
+    let fitted =
+        ResponseModel::fit(input.complete, input.design, input.weight, &options).map_err(|e| {
+            match e {
+                epistat_glm::Error::Input(InputError::Domain {
+                    what: POSITIVITY,
+                    row: Some(row),
+                    ..
+                }) => Error::Separation { model, row },
+                epistat_glm::Error::Invalid(_) => Error::invalid(
+                    "complete",
+                    "needs complete and incomplete persons of positive weight",
+                ),
+                e => Error::fit(model, e),
             }
-        }
-        if opts.stabilise {
-            influence[(i, q)] = s[i] * (r[i] - pi) / total;
-            if input.complete[i] {
-                dlog[(i, q)] = 1.0 / pi;
-            }
-        }
-    }
+        })?;
+    let (s, w) = (fitted.sample_weight().to_vec(), fitted.weights().to_vec());
     let complete = summarise(true, true, input.complete, &s, &w);
     Ok(ResponseWeights {
+        nuisance: Nuisance {
+            influence: fitted.influence().to_owned(),
+            dlog: fitted.log_weight_gradient().to_owned(),
+        },
         weights: w,
         sample_weight: s,
-        probability: p,
-        coefficients: alpha,
+        probability: fitted.probability().to_vec(),
+        coefficients: fitted.coefficients().to_vec(),
         complete,
-        nuisance: Nuisance { influence, dlog },
     })
 }

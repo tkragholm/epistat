@@ -151,3 +151,38 @@ fn scores_and_bread_rebuild_the_sandwich() {
         }
     }
 }
+
+/// The influence functions are `B ψ_i / N` of the scores and bread to the
+/// bit, for every family, prior weights of 0 and an aliased column.
+#[test]
+fn the_influence_is_the_bread_times_the_scores() {
+    let reference: Reference = load_json(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/diagnostics.json"
+    ));
+    for case in &reference.cases {
+        let x = Mat::from_fn(case.x.len(), case.x[0].len(), |i, j| case.x[i][j]);
+        let mut builder = GlmData::builder(x.as_ref(), &case.y);
+        if let Some(w) = &case.weights {
+            builder = builder.case_weights(CaseWeights::new(w).unwrap());
+        }
+        if let Some(o) = &case.offset {
+            builder = builder.offset(o);
+        }
+        let data = builder.build().unwrap();
+        let fit = model(&case.name).fit(&data).unwrap();
+        let (s, b) = (fit.scores(&data).unwrap(), fit.bread(&data).unwrap());
+        let influence = fit.influence_functions(&data).unwrap();
+        let n = (fit.rank + fit.residual_df) as f64;
+        assert_eq!(influence.shape(), s.shape(), "{}", case.name);
+        for (i, row) in s.rows().enumerate() {
+            for a in 0..row.len() {
+                let want: f64 = (0..row.len())
+                    .map(|c| b.get(a, c).unwrap() / n * row[c])
+                    .sum();
+                let got = influence.get(i, a).unwrap();
+                assert_eq!(got.to_bits(), want.to_bits(), "{} [{i}, {a}]", case.name);
+            }
+        }
+    }
+}

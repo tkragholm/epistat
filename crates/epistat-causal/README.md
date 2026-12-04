@@ -103,8 +103,9 @@ Causal effect estimators for cohort data.
   probability, stabilised or not, in a linear or generalised linear outcome
   model whose variance stacks the estimating equations of both models, valid
   with clusters. Checked against the analysis and its stacked sandwich
-  written out in R. A Cox outcome model with these weights, and the augmented
-  estimator, are not implemented.
+  written out in R. The response model is `epistat-glm`'s, which
+  `epistat-survival` also uses for a Cox outcome model with these weights. The
+  augmented estimator is not implemented.
 
 - Mediation by regression, as `regmedint`: the controlled direct effect and
   the pure and total natural direct and indirect effects, the total effect and
