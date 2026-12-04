@@ -17,9 +17,23 @@
 //! normal quantile for every family, the estimated dispersions included,
 //! and so does this module.
 //!
-//! Each limit is found by stepping outward from `β̂_j` by a quarter of
-//! `z_{1-α/2}` times a scale `s`, the step doubling each time `|z|` stays
-//! below the cutoff, until `|z|` passes it; then ITP
+//! Each limit is first found by the method of Venzon and Moolgavkar \[1\]:
+//! Newton's method from `β̂` on the equations `l(β) = l̂ - z²_{1-α/2} / 2`
+//! and `∂l/∂β_k = 0` for every `k` other than `j`, with `l = -D / (2φ)`,
+//! its gradient `X'(w (y - μ) μ'(η) / V(μ)) / φ` and the expected
+//! information `X'WX / φ`. Each step solves the second equations to first
+//! order for the other coefficients, as linear in the step of `β_j`, and
+//! the first to second order, a quadratic in that step whose root on the
+//! side searched is taken. A solution of the equations is the limit, with
+//! the expected information as with the observed one. The terms of the
+//! rows are formed in parallel; the deviance is added in row order and the
+//! gradient and the information in fixed blocks of rows. The iteration is
+//! left when a step has no real root or crosses `β̂_j`, or after 30 steps.
+//!
+//! When that fails, and on rows whose fit has drifted along a separating
+//! direction, the limit is found by stepping outward from `β̂_j` by a
+//! quarter of `z_{1-α/2}` times a scale `s`, the step doubling each time
+//! `|z|` stays below the cutoff, until `|z|` passes it; then ITP
 //! (`epistat_optim::root::itp`) finds the root of `z(b) ∓ z_{1-α/2}` in the
 //! last step to within `1e-8 s`. The scale is the standard error, or
 //! `1 + |β̂_j|` when that is smaller, as it is for a fit that has drifted
@@ -75,11 +89,14 @@
 //!    `confint()` computes.
 
 use epistat_core::{CaseWeights, Extensible, Interval, Level};
-use epistat_linalg::Mat;
+use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::small::cholesky_solve;
+use epistat_linalg::{Mat, weighted_gram, xtv};
 use epistat_optim::root::{Itp, itp};
 use epistat_stats::dist::Normal;
 use rayon::prelude::*;
 
+use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
 use crate::nested::refit_size;
 use crate::separation::{self, Rows};
 use crate::{Error, Family, Fit, Glm, GlmData, Link, OnSeparation, WeightKind};
@@ -213,6 +230,173 @@ pub(crate) fn limits<C: Sync>(
     Ok(out)
 }
 
+/// The log-likelihood, its gradient and an information matrix at one point,
+/// over the free coefficients of a profile: what a step of
+/// [`venzon_moolgavkar`] needs.
+pub(crate) struct Local {
+    /// The log-likelihood, or the penalised one.
+    pub(crate) value: f64,
+    /// Its gradient.
+    pub(crate) gradient: Vec<f64>,
+    /// The information, row-major, the negative of the Hessian or its
+    /// expectation.
+    pub(crate) information: Vec<f64>,
+}
+
+/// The most Newton steps of one limit before it is left to the search.
+const MAX_NEWTON_STEPS: usize = 30;
+
+/// One limit by the method of Venzon and Moolgavkar: Newton's method on the
+/// equations `l(β) = target` and `∂l/∂β_k = 0` for every free `k` other
+/// than `j`, from the maximum `start`, the limit being `β_j` at the
+/// solution. Each step solves the second equations to first order for the
+/// other coefficients as linear in the step `δ` of `β_j`, and the first to
+/// second order, a quadratic in `δ` whose root on the side searched is
+/// taken, at most `8 scale`. The iteration has converged when `|δ|` is at
+/// most `1e-9 scale`, or at most `1e-6 scale` and no smaller than the step
+/// before it, where the rounding of `l` stops its progress. `None` when an
+/// evaluation fails, a step has no real root, the iteration crosses to the
+/// other side of the estimate or does not converge in
+/// [`MAX_NEWTON_STEPS`], for the caller's search to take over.
+pub(crate) fn venzon_moolgavkar(
+    start: &[f64],
+    j: usize,
+    target: f64,
+    upward: bool,
+    scale: f64,
+    mut local: impl FnMut(&[f64]) -> Option<Local>,
+) -> Option<f64> {
+    let k = start.len();
+    let rest: Vec<usize> = (0..k).filter(|&a| a != j).collect();
+    let m = rest.len();
+    let estimate = start[j];
+    let mut x = start.to_vec();
+    let mut previous = f64::INFINITY;
+    for _ in 0..MAX_NEWTON_STEPS {
+        let Local {
+            value,
+            gradient: u,
+            information: i,
+        } = local(&x)?;
+        // I_rr v = U_r and I_rr w = -I_rj.
+        let mut sub = vec![0.0; m * m];
+        for (a, &ra) in rest.iter().enumerate() {
+            for (b, &rb) in rest.iter().enumerate() {
+                sub[a * m + b] = i[ra * k + rb];
+            }
+        }
+        let (v, w) = if m == 0 {
+            (Vec::new(), Vec::new())
+        } else {
+            let lower = cholesky_lower(&sub, m, Pivot::Strict)?;
+            let mut v: Vec<f64> = rest.iter().map(|&r| u[r]).collect();
+            cholesky_solve(&lower, m, &mut v).ok()?;
+            let mut w: Vec<f64> = rest.iter().map(|&r| -i[r * k + j]).collect();
+            cholesky_solve(&lower, m, &mut w).ok()?;
+            (v, w)
+        };
+        let mut a = -i[j * k + j];
+        let mut b = u[j];
+        let mut c = value - target;
+        for (t, &r) in rest.iter().enumerate() {
+            a -= i[j * k + r] * w[t];
+            b -= i[j * k + r] * v[t];
+            c += 0.5 * u[r] * v[t];
+        }
+        let discriminant = b * b - 2.0 * a * c;
+        if !(a < 0.0 && discriminant >= 0.0) {
+            return None;
+        }
+        let root = discriminant.sqrt();
+        let step = if upward {
+            (-b - root) / a
+        } else {
+            (-b + root) / a
+        }
+        .clamp(-8.0 * scale, 8.0 * scale);
+        x[j] += step;
+        for (t, &r) in rest.iter().enumerate() {
+            x[r] += v[t] + w[t] * step;
+        }
+        if !x.iter().all(|v| v.is_finite()) || (x[j] > estimate) != upward {
+            return None;
+        }
+        let size = step.abs();
+        if size <= 1e-9 * scale || (size <= 1e-6 * scale && size >= previous) {
+            return Some(x[j]);
+        }
+        previous = size;
+    }
+    None
+}
+
+/// The scaled log-likelihood `-D(β) / (2φ)` of `data` under `model`, its
+/// gradient and its expected information, over the columns `kept`, the
+/// others held at 0. The terms of each row are formed in parallel; the
+/// deviance is added in row order and the gradient and information in
+/// fixed blocks of rows, so the result does not depend on the number of
+/// threads.
+fn glm_local(
+    model: &Glm,
+    data: &GlmData<'_>,
+    columns: &[&[f64]],
+    kept: &[usize],
+    dispersion: f64,
+    beta: &[f64],
+) -> Option<Local> {
+    let (family, link) = (model.family, model.link);
+    let (x, y) = (data.x(), data.y());
+    let (n, p) = (x.nrows(), x.ncols());
+    let mut full = vec![0.0; p];
+    for (&j, &b) in kept.iter().zip(beta) {
+        full[j] = b;
+    }
+    let mut eta = vec![0.0; n];
+    linear_predictor_into(columns, &full, data.offset(), &mut eta);
+    let prior = |i: usize| data.weights().map_or(1.0, |w| w[i]);
+    // Per row: the score factor, then the working weight, then the
+    // deviance term, written over the linear predictor.
+    let mut score = vec![0.0; n];
+    let mut weight = vec![0.0; n];
+    rows::each2(&mut score, &mut weight, |i, r, w2| {
+        let (mu, slope) = link.inverse_and_derivative(eta[i]);
+        let w = prior(i);
+        (*r, *w2) = if w > 0.0 && slope != 0.0 {
+            let variance = family.variance(mu);
+            (
+                w * (y[i] - mu) * slope / variance,
+                w * slope * slope / variance,
+            )
+        } else {
+            (0.0, 0.0)
+        };
+    });
+    rows::each(&mut eta, |i, e| {
+        let mu = link.inverse(*e);
+        *e = family.deviance(y[i], mu, prior(i));
+    });
+    let deviance: f64 = eta.iter().copied().sum();
+    let gram = weighted_gram(x, &weight).ok()?;
+    let gradient = xtv(x, &score);
+    let k = kept.len();
+    let mut information = vec![0.0; k * k];
+    for (a, &ja) in kept.iter().enumerate() {
+        for (b, &jb) in kept.iter().enumerate() {
+            information[a * k + b] = gram[(ja, jb)] / dispersion;
+        }
+    }
+    let value = -deviance / (2.0 * dispersion);
+    let local = Local {
+        value,
+        gradient: kept
+            .iter()
+            .map(|&j| gradient[(j, 0)] / dispersion)
+            .collect(),
+        information,
+    };
+    (value.is_finite() && local.gradient.iter().all(|g| g.is_finite())).then_some(local)
+}
+
 /// Which signs the rows take when deciding whether a coefficient of
 /// `model` can go to infinity, if it can at all.
 fn unbounded_rows(model: &Glm) -> Option<Rows> {
@@ -338,15 +522,17 @@ impl Fit {
         });
         let size = refit_size(data.n_rows(), self.coefficients.len());
         limits(ready, size, |c, upward| {
-            let (base, base_fit) = match (&reduced, &recession) {
+            // The search starts from a maximum, so Newton's method is tried
+            // first, except on rows whose fit has drifted.
+            let (base, base_fit, newton) = match (&reduced, &recession) {
                 (Some((reduced, fit)), Some(r))
                     if r.direction[c.column] == 0.0 && fit.coefficients[c.column].is_some() =>
                 {
-                    (reduced, fit)
+                    (reduced, fit, true)
                 }
-                _ => (data, &full),
+                _ => (data, &full, recession.is_none()),
             };
-            c.limit(self, data, base, base_fit, upward)
+            c.limit(self, data, base, base_fit, newton, upward)
         })
     }
 
@@ -430,13 +616,16 @@ impl Prepared {
     }
 
     /// The lower or upper limit, of `fit` on `data`, searched on `base`,
-    /// the data or their unseparated rows, with `full` the refit to it.
+    /// the data or their unseparated rows, with `full` the refit to it: by
+    /// Newton's method when `newton` and it converges, and otherwise by
+    /// stepping out and ITP.
     fn limit(
         &self,
         fit: &Fit,
         data: &GlmData<'_>,
         base: &GlmData<'_>,
         full: &Fit,
+        newton: bool,
         upward: bool,
     ) -> Result<f64, Error> {
         let (column, cutoff, dispersion) = (self.column, self.cutoff, self.dispersion);
@@ -463,6 +652,9 @@ impl Prepared {
         // has drifted along a separating direction, whose standard error
         // has grown without bound, the size of the estimate.
         let scale = self.se.min(1.0 + estimate.abs());
+        if newton && let Some(found) = self.newton(base, full, scale, upward) {
+            return Ok(found);
+        }
         let refit = &self.refit;
         let mut start = warm.clone();
         let z = |b: f64| {
@@ -518,6 +710,30 @@ impl Prepared {
             upward,
             z,
         )
+    }
+}
+
+impl Prepared {
+    /// The limit by [`venzon_moolgavkar`] on `base`, from `full`, the fit to
+    /// it, over the columns `full` does not alias. `None` where the method
+    /// does not converge.
+    fn newton(&self, base: &GlmData<'_>, full: &Fit, scale: f64, upward: bool) -> Option<f64> {
+        let kept: Vec<usize> = (0..full.coefficients.len())
+            .filter(|&j| full.coefficients[j].is_some())
+            .collect();
+        let j = kept.iter().position(|&k| k == self.column)?;
+        let start: Vec<f64> = kept
+            .iter()
+            .map(|&k| full.coefficients[k].unwrap_or(0.0))
+            .collect();
+        let x = base.x();
+        let copy = contiguous_copy(x);
+        let columns = column_slices(x, &copy);
+        let local =
+            |beta: &[f64]| glm_local(&self.refit, base, &columns, &kept, self.dispersion, beta);
+        let maximum = local(&start)?.value;
+        let target = maximum - 0.5 * self.cutoff * self.cutoff;
+        venzon_moolgavkar(&start, j, target, upward, scale, local)
     }
 }
 
