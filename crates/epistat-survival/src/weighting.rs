@@ -32,6 +32,10 @@
 //!   weighted logistic outcome model with its person-clustered covariance and the
 //!   cumulative incidence it implies, as `TrialEmulation::initiators(estimand_type =
 //!   "PP")`.
+//! - [`response`] fits a Cox model of the complete cases weighted by the
+//!   inverse of their probability of being complete, from the response model
+//!   of `epistat_glm::response`, for a covariate missing at random, with the
+//!   variance that accounts for the response model.
 //! - [`estimated`] names the weights of an outcome model, known or estimated by
 //!   models of treatment, of censoring or both, and [`cox::fit`] and
 //!   [`km::estimate`] give the variance that accounts for every model being
@@ -158,6 +162,7 @@ pub mod ipcw;
 pub mod iptw;
 pub mod km;
 pub mod pooled;
+pub mod response;
 mod stack;
 mod summary;
 pub mod trials;
