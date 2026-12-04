@@ -42,6 +42,12 @@
 //! `β = 0` is below `1e-10` of its uncentred second moment, that is when its
 //! within-group spread is below about `1e-5` of its size.
 //!
+//! The sums over groups are taken over blocks of consecutive groups in
+//! parallel, a block closed once it holds 4096 rows or more, each block's
+//! groups in order, and the block sums are added in block order, so the
+//! results do not depend on the number of threads. The step halving reads
+//! the log likelihood alone.
+//!
 //! # Covariances
 //!
 //! The model-based covariance is the inverse information, as `gnm`'s. The
@@ -71,9 +77,13 @@ use epistat_core::{
     Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
 };
 use epistat_inference::Clusters;
-use epistat_linalg::MatRef;
+use std::ops::Range;
 
-use crate::maximise::{Derivatives, newton};
+use epistat_linalg::{MatRef, ROW_BLOCK};
+use rayon::prelude::*;
+
+use crate::columns::{column_slices, contiguous_copy};
+use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::{Error, GlmData};
 
 /// The pivot, relative to a column's uncentred second moment, below which
@@ -160,88 +170,205 @@ impl ConditionalPoissonFit {
 /// The rows of the used groups, grouped, with the kept columns.
 struct Problem<'a> {
     x: MatRef<'a, f64>,
+    x_columns: Vec<&'a [f64]>,
     y: &'a [f64],
     w: Vec<f64>,
     offset: Option<&'a [f64]>,
     groups: Vec<Vec<usize>>,
+    /// Consecutive groups of about [`ROW_BLOCK`] rows, whose sums are
+    /// formed in parallel and added in block order.
+    blocks: Vec<Range<usize>>,
     columns: Vec<usize>,
 }
 
+/// The sums of a block of groups.
+struct Sums {
+    value: f64,
+    size: f64,
+    terms: usize,
+    gradient: Vec<f64>,
+    /// The upper triangle, row-major.
+    information: Vec<f64>,
+    scores: Vec<Vec<f64>>,
+}
+
+/// The totals of one group's softmax: `Σ w e^{η - top}`, with `top` the
+/// largest `η`, and `Y_g`.
+struct Softmax {
+    total_mu: f64,
+    total_y: f64,
+}
+
 impl Problem<'_> {
-    /// The value, gradient, information and group scores at `beta` over the
-    /// kept columns.
-    fn evaluate(&self, beta: &[f64], scores: bool) -> Option<(Derivatives, Vec<Vec<f64>>)> {
-        let k = self.columns.len();
-        let mut value = 0.0;
-        let mut gradient = vec![0.0; k];
-        let mut information = vec![0.0; k * k];
-        let mut group_scores = Vec::new();
-        let mut eta = Vec::new();
-        let mut pi = Vec::new();
-        let mut centre = vec![0.0; k];
-        for rows in &self.groups {
-            eta.clear();
-            for &i in rows {
-                let mut e = self.offset.map_or(0.0, |o| o[i]);
-                for (b, &j) in beta.iter().zip(&self.columns) {
-                    e += self.x[(i, j)] * b;
+    /// Fills `eta` and `pi`, unnormalised, for the rows of a group, adds the
+    /// group's terms `w y η` and `-Y_g (top + ln Σ w e^{η - top})` to
+    /// `value` and their absolute values to `size`, and returns the softmax.
+    fn softmax(
+        &self,
+        beta: &[f64],
+        rows: &[usize],
+        eta: &mut Vec<f64>,
+        pi: &mut Vec<f64>,
+        value: &mut f64,
+        size: &mut f64,
+    ) -> Softmax {
+        eta.clear();
+        for &i in rows {
+            let mut e = self.offset.map_or(0.0, |o| o[i]);
+            for (b, &j) in beta.iter().zip(&self.columns) {
+                e += self.x_columns[j][i] * b;
+            }
+            eta.push(e);
+        }
+        let top = eta.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        pi.clear();
+        let mut total_mu = 0.0;
+        let mut total_y = 0.0;
+        for (r, &i) in rows.iter().enumerate() {
+            let m = self.w[i] * (eta[r] - top).exp();
+            pi.push(m);
+            total_mu += m;
+            total_y += self.w[i] * self.y[i];
+            *value += self.w[i] * self.y[i] * eta[r];
+            *size += (self.w[i] * self.y[i] * eta[r]).abs();
+        }
+        *value -= total_y * (top + total_mu.ln());
+        *size += (total_y * (top + total_mu.ln())).abs();
+        Softmax { total_mu, total_y }
+    }
+
+    /// The conditional log likelihood at `beta`, block by block as
+    /// [`Problem::evaluate`] forms it, so with its bits.
+    fn value(&self, beta: &[f64]) -> Option<f64> {
+        let sums: Vec<f64> = self
+            .blocks
+            .par_iter()
+            .map(|block| {
+                let (mut eta, mut pi) = (Vec::new(), Vec::new());
+                let (mut value, mut size) = (0.0, 0.0);
+                for rows in &self.groups[block.clone()] {
+                    self.softmax(beta, rows, &mut eta, &mut pi, &mut value, &mut size);
                 }
-                eta.push(e);
-            }
-            let top = eta.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            pi.clear();
-            let mut total_mu = 0.0;
-            let mut total_y = 0.0;
-            for (r, &i) in rows.iter().enumerate() {
-                let m = self.w[i] * (eta[r] - top).exp();
-                pi.push(m);
-                total_mu += m;
-                total_y += self.w[i] * self.y[i];
-                value += self.w[i] * self.y[i] * eta[r];
-            }
-            value -= total_y * (top + total_mu.ln());
+                value
+            })
+            .collect();
+        let value = sums.into_iter().reduce(|a, b| a + b)?;
+        value.is_finite().then_some(value)
+    }
+
+    /// The sums of the groups of one block.
+    fn block(&self, beta: &[f64], groups: &[Vec<usize>], scores: bool) -> Sums {
+        let k = self.columns.len();
+        let mut sums = Sums {
+            value: 0.0,
+            size: 0.0,
+            terms: 0,
+            gradient: vec![0.0; k],
+            information: vec![0.0; k * k],
+            scores: Vec::new(),
+        };
+        let (mut eta, mut pi) = (Vec::new(), Vec::new());
+        let mut centre = vec![0.0; k];
+        let mut score = vec![0.0; k];
+        for rows in groups {
+            let group = self.softmax(
+                beta,
+                rows,
+                &mut eta,
+                &mut pi,
+                &mut sums.value,
+                &mut sums.size,
+            );
+            sums.terms += rows.len() + 1;
             for p in &mut pi {
-                *p /= total_mu;
+                *p /= group.total_mu;
             }
             centre.fill(0.0);
             for (r, &i) in rows.iter().enumerate() {
                 for (c, &j) in centre.iter_mut().zip(&self.columns) {
-                    *c += pi[r] * self.x[(i, j)];
+                    *c += pi[r] * self.x_columns[j][i];
                 }
             }
-            let mut score = vec![0.0; k];
+            score.fill(0.0);
             for (r, &i) in rows.iter().enumerate() {
-                let residual = self.w[i] * self.y[i] - total_y * pi[r];
+                let residual = self.w[i] * self.y[i] - group.total_y * pi[r];
                 for a in 0..k {
-                    let da = self.x[(i, self.columns[a])] - centre[a];
-                    score[a] += residual * self.x[(i, self.columns[a])];
+                    let xa = self.x_columns[self.columns[a]][i];
+                    let da = xa - centre[a];
+                    score[a] += residual * xa;
                     for b in a..k {
-                        let db = self.x[(i, self.columns[b])] - centre[b];
-                        information[a * k + b] += total_y * pi[r] * da * db;
+                        let db = self.x_columns[self.columns[b]][i] - centre[b];
+                        sums.information[a * k + b] += group.total_y * pi[r] * da * db;
                     }
                 }
             }
-            for (g, s) in gradient.iter_mut().zip(&score) {
+            for (g, s) in sums.gradient.iter_mut().zip(&score) {
                 *g += s;
             }
             if scores {
-                group_scores.push(score);
+                sums.scores.push(score.clone());
             }
         }
+        sums
+    }
+
+    /// The value, gradient, information and group scores at `beta` over the
+    /// kept columns.
+    fn evaluate(&self, beta: &[f64], scores: bool) -> Option<(Derivatives, Vec<Vec<f64>>)> {
+        let k = self.columns.len();
+        let blocks: Vec<Sums> = self
+            .blocks
+            .par_iter()
+            .map(|block| self.block(beta, &self.groups[block.clone()], scores))
+            .collect();
+        let mut blocks = blocks.into_iter();
+        let mut total = blocks.next()?;
+        for block in blocks {
+            total.value += block.value;
+            total.size += block.size;
+            total.terms += block.terms;
+            for (a, b) in total.gradient.iter_mut().zip(&block.gradient) {
+                *a += b;
+            }
+            for (a, b) in total.information.iter_mut().zip(&block.information) {
+                *a += b;
+            }
+            total.scores.extend(block.scores);
+        }
+        let mut information = total.information;
         for a in 0..k {
             for b in 0..a {
                 information[a * k + b] = information[b * k + a];
             }
         }
-        value.is_finite().then_some((
+        total.value.is_finite().then_some((
             Derivatives {
-                value,
-                gradient,
+                value: total.value,
+                rounding: sum_rounding(total.terms, total.size),
+                gradient: total.gradient,
                 information,
             },
-            group_scores,
+            total.scores,
         ))
     }
+}
+
+/// Consecutive runs of `groups`, each closed once it holds [`ROW_BLOCK`]
+/// rows or more.
+fn group_blocks(groups: &[Vec<usize>]) -> Vec<Range<usize>> {
+    let mut blocks = Vec::new();
+    let (mut start, mut rows) = (0, 0);
+    for (g, members) in groups.iter().enumerate() {
+        rows += members.len();
+        if rows >= ROW_BLOCK {
+            blocks.push(start..g + 1);
+            (start, rows) = (g + 1, 0);
+        }
+    }
+    if start < groups.len() {
+        blocks.push(start..groups.len());
+    }
+    blocks
 }
 
 impl ConditionalPoisson {
@@ -285,18 +412,21 @@ impl ConditionalPoisson {
                 "a conditional Poisson fit without a group of two rows and a positive total",
             ));
         }
+        let copy = contiguous_copy(x);
         let mut problem = Problem {
             x,
+            x_columns: column_slices(x, &copy),
             y,
             w,
             offset: data.offset(),
+            blocks: group_blocks(&used),
             groups: used,
             columns: (0..p).collect(),
         };
         problem.columns = kept_columns(&problem)?;
         let k = problem.columns.len();
         let max = newton(
-            |b| problem.evaluate(b, false).map(|(d, _)| d.value),
+            |b| problem.value(b),
             |b| problem.evaluate(b, false).map(|(d, _)| d),
             vec![0.0; k],
             self.tolerance,

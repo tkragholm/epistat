@@ -149,6 +149,7 @@ af_case_control:epistat-glm:tier2_af:afd:10000000:tier2/af_bench.R:300
 separation:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
 profile_confint:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
 firth:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
+firth_fit:epistat-glm:tier2_sparse:sbin:1000000:tier2/sparse_bench.R:300
 fisher:epistat-epi:tier2_fisher:fish:100000:tier2/sparse_bench.R:300
 ebal_att:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 ebal_ate_m2:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
@@ -207,6 +208,12 @@ asof:epistat-register:tier3_register:st:10000000:tier3/register.R:120
 apportion:epistat-register:tier3_register:st:10000000:-:120
 ssa:epistat-epi:tier3_epi:ssa:10000000:-:120
 exact_logistic:epistat-epi:tier3_exact_logistic:exl:100000:-:300
+hurdle_poisson:epistat-glm:tier3_glm_models:zcount:10000000:-:600
+hurdle_negbin:epistat-glm:tier3_glm_models:zcount:1000000:-:600
+zeroinfl_poisson:epistat-glm:tier3_glm_models:zcount:10000000:-:600
+zeroinfl_negbin:epistat-glm:tier3_glm_models:zcount:1000000:-:600
+logbinomial:epistat-glm:tier3_glm_models:zcount:1000000:-:600
+conditional_poisson:epistat-glm:tier3_glm_models:zcount:10000000:-:600
 apc:epistat-survival:tier3_apc:apc:1000000:tier3/apc.R:600
 ipw_missing_cox:epistat-survival:tier3_response:ipwc:100000:-:600
 "

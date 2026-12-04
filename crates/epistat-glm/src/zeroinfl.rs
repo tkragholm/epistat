@@ -80,6 +80,11 @@
 //! diagonal, the logit's from [`Glm::fit`]. The standard error of `ln θ` is
 //! from the same inverse, as `pscl` reports `SE.logtheta`.
 //!
+//! The sums over rows that form the log likelihood and its derivatives are
+//! taken over blocks of 4096 rows in parallel, each block's rows in order,
+//! and the block sums are added in block order, so the results do not depend
+//! on the number of threads.
+//!
 //! `pscl` maximises with BFGS and takes the Hessian by finite differences of
 //! the gradient, so its estimates agree with these to its `reltol` and its
 //! standard errors to the error of the differences.
@@ -106,11 +111,15 @@
 use epistat_core::{
     Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
 };
-use epistat_linalg::MatRef;
+use std::ops::Range;
+
+use epistat_linalg::{MatRef, ROW_BLOCK};
 use epistat_stats::dist::gamma::ln_gamma;
 use epistat_stats::logistic::{expit, log1p_exp};
+use rayon::prelude::*;
 
-use crate::maximise::{Derivatives, newton};
+use crate::columns::{column_slices, contiguous_copy};
+use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::negbin::{ln_gamma_difference, psi_difference, trigamma_difference};
 use crate::{Error, Family, Fit, Glm, GlmData, Link};
 
@@ -459,8 +468,10 @@ fn inflated_row(y: f64, eta: f64, zeta: f64, theta: Option<f64>) -> RowTerms {
 /// `α` present or not.
 struct Problem<'a> {
     x: MatRef<'a, f64>,
+    x_columns: Vec<&'a [f64]>,
     x_offset: Option<&'a [f64]>,
     z: Option<(MatRef<'a, f64>, Option<&'a [f64]>)>,
+    z_columns: Vec<&'a [f64]>,
     y: &'a [f64],
     weights: Option<&'a [f64]>,
     negbin: bool,
@@ -502,52 +513,79 @@ impl Problem<'_> {
         c
     }
 
-    /// The linear predictors and `θ` at `params`, or `None` when `θ` is not
-    /// finite and positive.
-    fn predictors(&self, params: &[f64]) -> Option<(Vec<f64>, Vec<f64>, Option<f64>)> {
+    /// `θ` at `params`, `None` for the Poisson, or `None` outright when `θ`
+    /// is not finite and positive.
+    #[expect(
+        clippy::option_option,
+        reason = "outside the domain is None, the Poisson's θ Some(None)"
+    )]
+    fn theta(&self, params: &[f64]) -> Option<Option<f64>> {
+        if !self.negbin {
+            return Some(None);
+        }
+        let t = params[self.p() + self.q()].exp();
+        (t.is_finite() && t > 0.0).then_some(Some(t))
+    }
+
+    /// The linear predictors `η` and `ζ` of row `i`, each `x'β + o` added in
+    /// column order from the offset; `ζ` is 0 without a zero part.
+    fn predictors(&self, params: &[f64], i: usize) -> (f64, f64) {
         let (p, q) = (self.p(), self.q());
-        let eta = linear(self.x, &params[..p], self.x_offset);
-        let zeta = self
-            .z
-            .map_or_else(Vec::new, |(z, o)| linear(z, &params[p..p + q], o));
-        let theta = if self.negbin {
-            let t = params[p + q].exp();
-            if !(t.is_finite() && t > 0.0) {
-                return None;
+        let mut eta = self.x_offset.map_or(0.0, |o| o[i]);
+        for (column, b) in self.x_columns.iter().zip(&params[..p]) {
+            eta += column[i] * b;
+        }
+        let zeta = self.z.map_or(0.0, |(_, offset)| {
+            let mut zeta = offset.map_or(0.0, |o| o[i]);
+            for (column, b) in self.z_columns.iter().zip(&params[p..p + q]) {
+                zeta += column[i] * b;
             }
-            Some(t)
-        } else {
-            None
-        };
-        Some((eta, zeta, theta))
+            zeta
+        });
+        (eta, zeta)
     }
 
     fn weight(&self, i: usize) -> f64 {
         self.weights.map_or(1.0, |w| w[i])
     }
 
+    /// The blocks of [`ROW_BLOCK`] rows over which the sums are formed, in
+    /// parallel, and then added in block order.
+    fn blocks(&self) -> Vec<Range<usize>> {
+        let n = self.y.len();
+        (0..n.div_ceil(ROW_BLOCK))
+            .map(|b| b * ROW_BLOCK..n.min((b + 1) * ROW_BLOCK))
+            .collect()
+    }
+
     fn value(&self, params: &[f64]) -> Option<f64> {
-        let (eta, zeta, theta) = self.predictors(params)?;
-        let mut total = 0.0;
-        for i in 0..self.y.len() {
-            let w = self.weight(i);
-            if w == 0.0 {
-                continue;
-            }
-            if let Some(row) = (self.row)(
-                self.y[i],
-                eta[i],
-                zeta.get(i).copied().unwrap_or(0.0),
-                theta,
-            ) {
-                total += w * row.value;
-            }
-        }
+        let theta = self.theta(params)?;
+        let sums: Vec<f64> = self
+            .blocks()
+            .into_par_iter()
+            .map(|rows| {
+                let mut total = 0.0;
+                for i in rows {
+                    let w = self.weight(i);
+                    if w == 0.0 {
+                        continue;
+                    }
+                    let (eta, zeta) = self.predictors(params, i);
+                    if let Some(row) = (self.row)(self.y[i], eta, zeta, theta) {
+                        total += w * row.value;
+                    }
+                }
+                total
+            })
+            .collect();
+        let total = sums.into_iter().reduce(|a, b| a + b)?;
         total.is_finite().then_some(total)
     }
 
-    fn derivatives(&self, params: &[f64]) -> Option<Derivatives> {
-        let (eta, zeta, theta) = self.predictors(params)?;
+    /// The sums of one block of rows: the value with the absolute values
+    /// and number of its terms, the gradient and the upper triangle of the
+    /// information.
+    fn block_derivatives(&self, params: &[f64], theta: Option<f64>, rows: Range<usize>) -> Sums {
         let (p, q, k) = (self.p(), self.q(), self.dimension());
         let comp = self.components();
         let index = |a: usize, b: usize| match (a.min(b), a.max(b)) {
@@ -558,53 +596,97 @@ impl Problem<'_> {
             (1, 2) => 4,
             _ => 5,
         };
-        let mut value = 0.0;
-        let mut gradient = vec![0.0; k];
-        let mut information = vec![0.0; k * k];
+        let mut sums = Sums {
+            value: 0.0,
+            size: 0.0,
+            terms: 0,
+            gradient: vec![0.0; k],
+            information: vec![0.0; k * k],
+        };
         let mut load = vec![0.0; k];
-        for i in 0..self.y.len() {
+        for i in rows {
             let w = self.weight(i);
             if w == 0.0 {
                 continue;
             }
-            let Some(row) = (self.row)(
-                self.y[i],
-                eta[i],
-                zeta.get(i).copied().unwrap_or(0.0),
-                theta,
-            ) else {
+            let (eta, zeta) = self.predictors(params, i);
+            let Some(row) = (self.row)(self.y[i], eta, zeta, theta) else {
                 continue;
             };
-            value += w * row.value;
-            for j in 0..p {
-                load[j] = self.x[(i, j)];
+            sums.value += w * row.value;
+            sums.size += (w * row.value).abs();
+            sums.terms += 1;
+            for (l, column) in load.iter_mut().zip(&self.x_columns) {
+                *l = column[i];
             }
-            if let Some((z, _)) = self.z {
-                for j in 0..q {
-                    load[p + j] = z[(i, j)];
-                }
+            for (l, column) in load[p..p + q].iter_mut().zip(&self.z_columns) {
+                *l = column[i];
             }
             if self.negbin {
                 load[k - 1] = 1.0;
             }
             for a in 0..k {
-                gradient[a] += w * row.gradient[comp[a]] * load[a];
+                sums.gradient[a] += w * row.gradient[comp[a]] * load[a];
                 for b in a..k {
-                    information[a * k + b] -=
+                    sums.information[a * k + b] -=
                         w * row.hessian[index(comp[a], comp[b])] * load[a] * load[b];
                 }
             }
         }
+        sums
+    }
+
+    fn derivatives(&self, params: &[f64]) -> Option<Derivatives> {
+        let theta = self.theta(params)?;
+        let k = self.dimension();
+        let blocks: Vec<Sums> = self
+            .blocks()
+            .into_par_iter()
+            .map(|rows| self.block_derivatives(params, theta, rows))
+            .collect();
+        let mut blocks = blocks.into_iter();
+        let mut total = blocks.next()?;
+        for block in blocks {
+            total.add(&block);
+        }
+        let mut information = total.information;
         for a in 0..k {
             for b in 0..a {
                 information[a * k + b] = information[b * k + a];
             }
         }
-        (value.is_finite() && information.iter().all(|v| v.is_finite())).then_some(Derivatives {
-            value,
-            gradient,
-            information,
-        })
+        (total.value.is_finite() && information.iter().all(|v| v.is_finite())).then_some(
+            Derivatives {
+                value: total.value,
+                rounding: sum_rounding(total.terms, total.size),
+                gradient: total.gradient,
+                information,
+            },
+        )
+    }
+}
+
+/// The sums over the rows of a block that [`Problem::derivatives`] adds in
+/// block order.
+struct Sums {
+    value: f64,
+    size: f64,
+    terms: usize,
+    gradient: Vec<f64>,
+    information: Vec<f64>,
+}
+
+impl Sums {
+    fn add(&mut self, other: &Self) {
+        self.value += other.value;
+        self.size += other.size;
+        self.terms += other.terms;
+        for (a, b) in self.gradient.iter_mut().zip(&other.gradient) {
+            *a += b;
+        }
+        for (a, b) in self.information.iter_mut().zip(&other.information) {
+            *a += b;
+        }
     }
 }
 
@@ -744,10 +826,13 @@ impl Hurdle {
         if negbin {
             start.push(0.0);
         }
+        let x_copy = contiguous_copy(count.x());
         let problem = Problem {
             x: count.x(),
+            x_columns: column_slices(count.x(), &x_copy),
             x_offset: count.offset(),
             z: None,
+            z_columns: Vec::new(),
             y,
             weights,
             negbin,
@@ -844,10 +929,13 @@ impl ZeroInfl {
         if negbin {
             start.push(0.0);
         }
+        let (x_copy, z_copy) = (contiguous_copy(count.x()), contiguous_copy(zero.x()));
         let problem = Problem {
             x: count.x(),
+            x_columns: column_slices(count.x(), &x_copy),
             x_offset: count.offset(),
             z: Some((zero.x(), zero.offset())),
+            z_columns: column_slices(zero.x(), &z_copy),
             y,
             weights,
             negbin,
