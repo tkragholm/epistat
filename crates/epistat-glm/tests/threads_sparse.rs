@@ -2,6 +2,8 @@
 //! penalised logistic regression give identical bits in rayon pools of 1,
 //! 2, 3, 4 and 8 threads.
 
+use epistat_core::Level;
+use epistat_glm::firth::Firth;
 use epistat_glm::profile::Profile;
 use epistat_glm::separation;
 use epistat_glm::{Family, Glm, GlmData, Link};
@@ -57,5 +59,20 @@ fn profile_intervals_do_not_depend_on_the_number_of_threads() {
                 [ci.lower.unwrap(), ci.upper.unwrap()]
             })
             .collect()
+    });
+}
+
+#[test]
+fn firth_does_not_depend_on_the_number_of_threads() {
+    let (x, y) = sample(1_000);
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    assert_same_on_pools(&POOLS, || {
+        let fit = Firth::default().fit(&data).unwrap();
+        // The dummy without events, whose estimate is finite only through
+        // the penalty.
+        let ci = fit.profile_interval(&data, 3, Level::P95).unwrap();
+        let mut out = fit.coefficients.clone();
+        out.extend([ci.lower.unwrap(), ci.upper.unwrap()]);
+        out
     });
 }

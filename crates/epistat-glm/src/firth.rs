@@ -1,0 +1,699 @@
+//! Firth's penalised logistic regression, as the R package `logistf`.
+//!
+//! # Method
+//!
+//! Firth's estimate maximises the log-likelihood of a logistic model with
+//! the penalty of Jeffreys's prior \[1\] \[2\],
+//!
+//! ```text
+//! l*(β) = Σ_i w_i (y_i ln π_i + (1 - y_i) ln(1 - π_i)) + ½ ln det I(β),
+//! I(β)  = X' W X,   W = diag(w_i π_i (1 - π_i)),   π_i = expit(x_i'β + o_i),
+//! ```
+//!
+//! with prior weights `w_i` and offset `o_i`. The penalty removes the
+//! first-order bias of the maximum likelihood estimate and keeps the estimate
+//! finite under separation. Its score is the modified score
+//!
+//! ```text
+//! U*(β) = Σ_i (w_i (y_i - π_i) + h_i (½ - π_i)) x_i,
+//! ```
+//!
+//! with `h_i` the diagonal of the hat matrix `W^(1/2) X I^-1 X' W^(1/2)`.
+//! Firth's estimate is the maximum likelihood estimate on data augmented by
+//! two copies of each row, one with `y = 1` and one with `y = 0`, each of
+//! weight `h_i / 2` \[2\], whose information is
+//!
+//! ```text
+//! A(β) = X' diag((w_i + h_i) π_i (1 - π_i)) X.
+//! ```
+//!
+//! The estimate is found by the scoring steps `β_F <- β_F + (A_FF)^-1 U*_F`
+//! on the free coefficients `F`, with the step scaled down to at most
+//! [`Firth::max_step`] in every coefficient and halved while it lowers
+//! `l*` by more than rounding, until the largest step, the change of `l*`
+//! and the largest modified score are below [`Firth::tolerance`]. The
+//! covariance is `A(β̂)^-1`, as `logistf` reports it; `I(β̂)^-1` omits the
+//! pseudo-observations and is larger by about the share of the hat values.
+//!
+//! # Constrained fits
+//!
+//! A test or a profile holds some coefficients at given values and fits the
+//! others. The penalty stays that of the full information matrix, its
+//! determinant over every column, as `logistf` computes it \[3\]: Newton's
+//! method above with the held coefficients outside `F`. The penalised
+//! likelihood ratio test of `β_S = 0` for a set `S` refers
+//! `2 (l*(β̂) - l*(β̃))`, with `β̃` the fit under `β_S = 0`, to the
+//! chi-square on `|S|` degrees of freedom. The profile penalised likelihood
+//! interval of `β_j` is the set of `b` at which that statistic for
+//! `β_j = b` is at most the chi-square quantile; its limits are found by the
+//! search the [`profile`](crate::profile) intervals of a GLM use, each
+//! constrained fit starting from the last one inside the interval. Under
+//! separation the penalised likelihood falls without bound as a coefficient
+//! goes to infinity, so every limit is finite.
+//!
+//! # FLIC and FLAC
+//!
+//! Firth's estimate shrinks the predicted probabilities toward ½, so their
+//! mean differs from the observed proportion. Puhr et al. \[4\] correct this
+//! in two ways. FLIC keeps the slopes and refits the intercept by maximum
+//! likelihood with the linear predictor of the slopes as an offset. FLAC
+//! fits the model by maximum likelihood on the data augmented by two copies
+//! of each row, one with `y = 1` and one with `y = 0`, each of weight
+//! `h_i / 2`, with an indicator of the copies as a further covariate, whose
+//! coefficient is not reported.
+//!
+//! The fit runs on one thread, in row order, and its results do not depend
+//! on the number of threads.
+//!
+//! # References
+//!
+//! 1. Firth D. Bias reduction of maximum likelihood estimates. Biometrika.
+//!    1993;80(1):27-38.
+//! 2. Heinze G, Schemper M. A solution to the problem of separation in
+//!    logistic regression. Stat Med. 2002;21(16):2409-2419.
+//! 3. Heinze G, Ploner M, Jiricka L, Steiner G. logistf: Firth's bias-reduced
+//!    logistic regression. R package version 1.26; 2023.
+//! 4. Puhr R, Heinze G, Nold M, Lusa L, Geroldinger A. Firth's logistic
+//!    regression with rare events: accurate effect estimates and
+//!    predictions? Stat Med. 2017;36(14):2302-2317.
+
+use epistat_core::{Covariance, Extensible, InputError, Interval, Level, Test, WeightKind};
+use epistat_linalg::Mat;
+use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::small::{cholesky_inverse, cholesky_solve, log_det_from_cholesky};
+use epistat_stats::dist::{ChiSquared, Normal};
+use epistat_stats::logistic::{expit, log_expit};
+
+use crate::robust::leverages_of;
+use crate::{Error, Family, Glm, GlmData, Link};
+
+/// The settings of Firth's penalised logistic regression.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Firth {
+    /// The most Newton iterations of each fit; 100 by default.
+    pub max_iterations: usize,
+    /// The largest step of any coefficient, the change of the penalised
+    /// log-likelihood and the largest modified score below which a fit has
+    /// converged; `1e-10` by default.
+    pub tolerance: f64,
+    /// The largest change of any coefficient in one step, `logistf`'s
+    /// `maxstep`; 5 by default.
+    pub max_step: f64,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
+}
+
+impl Default for Firth {
+    fn default() -> Self {
+        Self {
+            max_iterations: 100,
+            tolerance: 1e-10,
+            max_step: 5.0,
+            _extensible: Extensible::NEW,
+        }
+    }
+}
+
+/// The most halvings of one Newton step.
+const MAX_HALVINGS: usize = 60;
+
+/// A fitted Firth regression.
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+pub struct FirthFit {
+    /// The penalised estimates.
+    pub coefficients: Vec<f64>,
+    /// `A(β̂)^-1`, the covariance of the estimates.
+    pub covariance: Covariance,
+    /// The penalised log-likelihood `l*(β̂)`, `logistf`'s `loglik["full"]`.
+    pub loglik: f64,
+    /// The penalised log-likelihood with every coefficient but the
+    /// intercept held at 0, or every coefficient when column 0 is not
+    /// constant, `logistf`'s `loglik["null"]`.
+    pub null_loglik: f64,
+    /// The diagonal `h_i` of the hat matrix at the estimate.
+    pub hat: Vec<f64>,
+    /// The Newton iterations of the fit.
+    pub iterations: usize,
+    settings: Firth,
+}
+
+/// The data of a fit, copied once.
+struct Problem {
+    x: Mat<f64>,
+    /// The design row by row, `rows[i * p + j]`.
+    rows: Vec<f64>,
+    y: Vec<f64>,
+    weights: Vec<f64>,
+    offset: Vec<f64>,
+}
+
+/// The penalised likelihood and its derivatives at one `β`.
+struct State {
+    loglik: f64,
+    /// The information of the augmented data,
+    /// `X' diag((w_i + h_i) π_i (1 - π_i)) X`, row-major.
+    augmented: Vec<f64>,
+    hat: Vec<f64>,
+    score: Vec<f64>,
+}
+
+impl Problem {
+    fn of(data: &GlmData<'_>) -> Result<Self, Error> {
+        if data.weight_kind() == WeightKind::Sampling {
+            return Err(Error::Unsupported {
+                what: "Firth's regression under sampling weights",
+            });
+        }
+        let (x, y) = (data.x(), data.y());
+        let n = x.nrows();
+        if let Some((row, &value)) = y
+            .iter()
+            .enumerate()
+            .find(|&(_, &v)| !(0.0..=1.0).contains(&v))
+        {
+            return Err(Error::Response { row, value });
+        }
+        if x.ncols() == 0 || n == 0 {
+            return Err(InputError::Empty { what: "design" }.into());
+        }
+        let p = x.ncols();
+        Ok(Self {
+            x: x.to_owned(),
+            rows: (0..n * p).map(|k| x[(k / p, k % p)]).collect(),
+            y: y.to_vec(),
+            weights: data.weights().map_or_else(|| vec![1.0; n], <[f64]>::to_vec),
+            offset: data.offset().map_or_else(|| vec![0.0; n], <[f64]>::to_vec),
+        })
+    }
+
+    fn p(&self) -> usize {
+        self.x.ncols()
+    }
+
+    /// The penalised log-likelihood, the information and its inverse, the
+    /// hat values and the modified score at `beta`.
+    fn state(&self, beta: &[f64]) -> Result<State, Error> {
+        let (n, p) = (self.x.nrows(), self.p());
+        let mut loglik = 0.0;
+        let mut pi = vec![0.0; n];
+        let mut working = vec![0.0; n];
+        let mut information = vec![0.0; p * p];
+        for i in 0..n {
+            let row = &self.rows[i * p..(i + 1) * p];
+            let mut eta = self.offset[i];
+            for (x, b) in row.iter().zip(beta) {
+                eta += x * b;
+            }
+            let (w, y) = (self.weights[i], self.y[i]);
+            pi[i] = expit(eta);
+            working[i] = w * pi[i] * (1.0 - pi[i]);
+            if w > 0.0 {
+                loglik += w * (y * log_expit(eta) + (1.0 - y) * log_expit(-eta));
+            }
+            for a in 0..p {
+                let xa = working[i] * row[a];
+                for b in 0..=a {
+                    information[a * p + b] += xa * row[b];
+                }
+            }
+        }
+        for a in 0..p {
+            for b in 0..a {
+                information[b * p + a] = information[a * p + b];
+            }
+        }
+        let lower = cholesky_lower(&information, p, Pivot::Strict).ok_or(Error::Singular)?;
+        loglik += 0.5 * log_det_from_cholesky(&lower, p)?;
+        let inverse = cholesky_inverse(&lower, p)?;
+        let inverse = Mat::from_fn(p, p, |a, b| inverse[a * p + b]);
+        let hat = leverages_of(self.x.as_ref(), &inverse, &working);
+        let mut score = vec![0.0; p];
+        let mut augmented = vec![0.0; p * p];
+        for i in 0..n {
+            let row = &self.rows[i * p..(i + 1) * p];
+            let r = self.weights[i] * (self.y[i] - pi[i]) + hat[i] * (0.5 - pi[i]);
+            let weight = (self.weights[i] + hat[i]) * pi[i] * (1.0 - pi[i]);
+            for a in 0..p {
+                score[a] += r * row[a];
+                let xa = weight * row[a];
+                for b in 0..=a {
+                    augmented[a * p + b] += xa * row[b];
+                }
+            }
+        }
+        for a in 0..p {
+            for b in 0..a {
+                augmented[b * p + a] = augmented[a * p + b];
+            }
+        }
+        Ok(State {
+            loglik,
+            augmented,
+            hat,
+            score,
+        })
+    }
+
+    /// Whether column 0 is a constant other than 0 over the rows with a
+    /// positive weight: an intercept.
+    #[expect(
+        clippy::float_cmp,
+        reason = "a column is constant when its entries are exactly equal"
+    )]
+    fn has_intercept(&self) -> bool {
+        let mut used = (0..self.x.nrows()).filter(|&i| self.weights[i] > 0.0);
+        let Some(first) = used.next() else {
+            return false;
+        };
+        let c = self.x[(first, 0)];
+        c != 0.0 && used.all(|i| self.x[(i, 0)] == c)
+    }
+}
+
+impl Firth {
+    /// Firth's penalised logistic regression of the proportions `y` of
+    /// `data`, with their prior or frequency weights and offset.
+    ///
+    /// ```
+    /// use epistat_glm::firth::Firth;
+    /// use epistat_glm::{GlmData, from_columns};
+    ///
+    /// // No event among the unexposed: the maximum likelihood estimate is
+    /// // infinite, Firth's is not.
+    /// let exposed = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    /// let y = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0];
+    /// let x = from_columns(&[&exposed], true)?;
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Firth::default().fit(&data)?;
+    /// assert!(fit.coefficients[1].is_finite() && fit.coefficients[1] > 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Response`] for a response outside `[0, 1]`,
+    /// [`Error::Unsupported`] under sampling weights, [`Error::Input`] for
+    /// settings out of range or an empty design, [`Error::Singular`] when the
+    /// information matrix is singular, as it is for aliased columns, and
+    /// [`Error::NotConverged`] when the iteration does not converge.
+    pub fn fit(&self, data: &GlmData<'_>) -> Result<FirthFit, Error> {
+        self.check()?;
+        let problem = Problem::of(data)?;
+        let p = problem.p();
+        let start = data.start().map_or_else(|| vec![0.0; p], <[f64]>::to_vec);
+        let (beta, state, iterations) = self.constrained(&problem, &vec![None; p], &start)?;
+        let null = if problem.has_intercept() {
+            let mut held = vec![Some(0.0); p];
+            held[0] = None;
+            held
+        } else {
+            vec![Some(0.0); p]
+        };
+        let null_start: Vec<f64> = null
+            .iter()
+            .zip(&beta)
+            .map(|(h, b)| h.unwrap_or(*b))
+            .collect();
+        let (_, null_state, _) = self.constrained(&problem, &null, &null_start)?;
+        let lower = cholesky_lower(&state.augmented, p, Pivot::Strict).ok_or(Error::Singular)?;
+        Ok(FirthFit {
+            covariance: Covariance::from_values(p, &cholesky_inverse(&lower, p)?)?,
+            coefficients: beta,
+            loglik: state.loglik,
+            null_loglik: null_state.loglik,
+            hat: state.hat,
+            iterations,
+            settings: *self,
+        })
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        for (what, value) in [("tolerance", self.tolerance), ("max_step", self.max_step)] {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(InputError::Domain {
+                    what,
+                    value,
+                    domain: "a finite number above 0",
+                    row: None,
+                }
+                .into());
+            }
+        }
+        Ok(())
+    }
+
+    /// The fit with the coefficients `held` where they are `Some`, the
+    /// others free and starting from `start`: the estimates, the state at
+    /// them and the iterations. Shared by the fit, its tests and its
+    /// profiles.
+    fn constrained(
+        &self,
+        problem: &Problem,
+        held: &[Option<f64>],
+        start: &[f64],
+    ) -> Result<(Vec<f64>, State, usize), Error> {
+        let p = problem.p();
+        let free: Vec<usize> = (0..p).filter(|&j| held[j].is_none()).collect();
+        let k = free.len();
+        let mut beta: Vec<f64> = (0..p).map(|j| held[j].unwrap_or(start[j])).collect();
+        let mut state = problem.state(&beta)?;
+        for iteration in 1..=self.max_iterations {
+            if k == 0 {
+                return Ok((beta, state, 0));
+            }
+            let mut sub = vec![0.0; k * k];
+            for (a, &ja) in free.iter().enumerate() {
+                for (b, &jb) in free.iter().enumerate() {
+                    sub[a * k + b] = state.augmented[ja * p + jb];
+                }
+            }
+            let lower = cholesky_lower(&sub, k, Pivot::Strict).ok_or(Error::Singular)?;
+            let mut step: Vec<f64> = free.iter().map(|&j| state.score[j]).collect();
+            cholesky_solve(&lower, k, &mut step)?;
+            let largest = step.iter().fold(0.0_f64, |m, s| m.max(s.abs()));
+            if largest > self.max_step {
+                let shrink = self.max_step / largest;
+                for s in &mut step {
+                    *s *= shrink;
+                }
+            }
+            let mut halvings = 0;
+            let (next, next_state) = loop {
+                let mut next = beta.clone();
+                for (&j, s) in free.iter().zip(&step) {
+                    next[j] += s;
+                }
+                let next_state = problem.state(&next)?;
+                let floor = state.loglik - 64.0 * f64::EPSILON * state.loglik.abs();
+                if next_state.loglik >= floor || halvings == MAX_HALVINGS {
+                    break (next, next_state);
+                }
+                halvings += 1;
+                for s in &mut step {
+                    *s *= 0.5;
+                }
+            };
+            let moved = step.iter().fold(0.0_f64, |m, s| m.max(s.abs()));
+            let change = (next_state.loglik - state.loglik).abs();
+            (beta, state) = (next, next_state);
+            let score = free
+                .iter()
+                .fold(0.0_f64, |m, &j| m.max(state.score[j].abs()));
+            if moved <= self.tolerance && change <= self.tolerance && score <= self.tolerance {
+                return Ok((beta, state, iteration));
+            }
+        }
+        Err(Error::NotConverged {
+            iterations: self.max_iterations,
+            column: None,
+        })
+    }
+}
+
+impl FirthFit {
+    /// The standard errors, the square roots of the diagonal of
+    /// [`FirthFit::covariance`].
+    #[must_use]
+    pub fn standard_errors(&self) -> Vec<f64> {
+        self.covariance
+            .standard_errors()
+            .into_iter()
+            .map(|se| se.unwrap_or(f64::NAN))
+            .collect()
+    }
+
+    /// The Wald intervals `β̂_j ± z_{1-α/2} se_j`.
+    #[must_use]
+    pub fn wald_intervals(&self, level: Level) -> Vec<Interval> {
+        let z = Normal::STANDARD.quantile(level.upper_probability());
+        self.coefficients
+            .iter()
+            .zip(self.standard_errors())
+            .map(|(b, se)| Interval::new(Some(b - z * se), Some(b + z * se), level))
+            .collect()
+    }
+
+    /// The Wald tests of each `β_j = 0`, `(β̂_j / se_j)^2` on the chi-square
+    /// with 1 degree of freedom, as `logistf` with `pl = FALSE`.
+    #[must_use]
+    pub fn wald_tests(&self) -> Vec<Test> {
+        let chi = ChiSquared::new(1.0).ok();
+        self.coefficients
+            .iter()
+            .zip(self.standard_errors())
+            .map(|(b, se)| {
+                let statistic = (b / se) * (b / se);
+                Test::chi_square(Some(statistic), 1.0, chi.as_ref().map(|c| c.sf(statistic)))
+            })
+            .collect()
+    }
+
+    /// The penalised likelihood ratio test of `β_j = 0` for every `j` in
+    /// `columns`, as `logistftest`. `data` are the data of the fit.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::OtherData`] when `data` are not the data of the fit,
+    /// [`Error::Input`] for a column out of range or no column, and the
+    /// errors of the constrained fit.
+    pub fn likelihood_ratio_test(
+        &self,
+        data: &GlmData<'_>,
+        columns: &[usize],
+    ) -> Result<Test, Error> {
+        let problem = self.problem(data)?;
+        let p = problem.p();
+        if columns.is_empty() {
+            return Err(InputError::Empty { what: "columns" }.into());
+        }
+        let mut held = vec![None; p];
+        for &j in columns {
+            if j >= p {
+                return Err(column_range(j, p));
+            }
+            held[j] = Some(0.0);
+        }
+        let start: Vec<f64> = held
+            .iter()
+            .zip(&self.coefficients)
+            .map(|(h, b)| h.unwrap_or(*b))
+            .collect();
+        let (_, state, _) = self.settings.constrained(&problem, &held, &start)?;
+        let statistic = (2.0 * (self.loglik - state.loglik)).max(0.0);
+        let df = columns.len() as f64;
+        let p_value = ChiSquared::new(df).ok().map(|c| c.sf(statistic));
+        Ok(Test::chi_square(Some(statistic), df, p_value))
+    }
+
+    /// The profile penalised likelihood interval of coefficient `column`,
+    /// as `logistf`'s default interval. `data` are the data of the fit.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::OtherData`] when `data` are not the data of the fit,
+    /// [`Error::Input`] for a column out of range, and the errors of the
+    /// constrained fits and of the search.
+    pub fn profile_interval(
+        &self,
+        data: &GlmData<'_>,
+        column: usize,
+        level: Level,
+    ) -> Result<Interval, Error> {
+        let problem = self.problem(data)?;
+        self.profile_checked(&problem, column, level)
+    }
+
+    /// The profile penalised likelihood intervals of every coefficient.
+    ///
+    /// # Errors
+    ///
+    /// As [`FirthFit::profile_interval`].
+    pub fn profile_intervals(
+        &self,
+        data: &GlmData<'_>,
+        level: Level,
+    ) -> Result<Vec<Interval>, Error> {
+        let problem = self.problem(data)?;
+        (0..problem.p())
+            .map(|j| self.profile_checked(&problem, j, level))
+            .collect()
+    }
+
+    fn profile_checked(
+        &self,
+        problem: &Problem,
+        column: usize,
+        level: Level,
+    ) -> Result<Interval, Error> {
+        let p = problem.p();
+        if column >= p {
+            return Err(column_range(column, p));
+        }
+        let estimate = self.coefficients[column];
+        let se = self.standard_errors()[column];
+        let cutoff = Normal::STANDARD.quantile(level.upper_probability());
+        let mut limits = [f64::NAN; 2];
+        for (side, upward) in [(0, false), (1, true)] {
+            let mut start = self.coefficients.clone();
+            let z = |b: f64| {
+                let mut held = vec![None; p];
+                held[column] = Some(b);
+                let (beta, state, _) = self.settings.constrained(problem, &held, &start)?;
+                let statistic = (2.0 * (self.loglik - state.loglik)).max(0.0);
+                let z = (b - estimate).signum() * statistic.sqrt();
+                if z.abs() < cutoff {
+                    start = beta;
+                }
+                Ok(z)
+            };
+            limits[side] =
+                crate::profile::limit(estimate, 0.25 * cutoff * se, cutoff, 1e-8 * se, upward, z)?;
+        }
+        Ok(Interval::new(Some(limits[0]), Some(limits[1]), level))
+    }
+
+    /// The FLIC estimates: the slopes of the fit, and the intercept refitted
+    /// by maximum likelihood with their linear predictor as an offset.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::OtherData`] when `data` are not the data of the fit,
+    /// [`Error::Unsupported`] when column 0 is not an intercept, and the
+    /// errors of the refit.
+    pub fn flic(&self, data: &GlmData<'_>) -> Result<Vec<f64>, Error> {
+        let problem = self.problem(data)?;
+        if !problem.has_intercept() {
+            return Err(Error::Unsupported {
+                what: "FLIC without an intercept in column 0",
+            });
+        }
+        let n = problem.x.nrows();
+        let offset: Vec<f64> = (0..n)
+            .map(|i| {
+                let mut eta = problem.offset[i];
+                for j in 1..problem.p() {
+                    eta += problem.x[(i, j)] * self.coefficients[j];
+                }
+                eta
+            })
+            .collect();
+        let intercept = Mat::from_fn(n, 1, |i, _| problem.x[(i, 0)]);
+        let refit = maximum_likelihood(
+            intercept.as_ref(),
+            &problem.y,
+            &problem.weights,
+            &offset,
+            &self.coefficients[..1],
+            self.settings.tolerance,
+        )?;
+        let mut out = self.coefficients.clone();
+        out[0] = refit[0];
+        Ok(out)
+    }
+
+    /// The FLAC estimates: maximum likelihood on the data augmented by a
+    /// copy of each row with `y = 1` and one with `y = 0`, each weighted by
+    /// half its hat value, with an indicator of the copies as a covariate.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::OtherData`] when `data` are not the data of the fit, and the
+    /// errors of the refit, which fails under separation that the
+    /// augmentation leaves in place.
+    pub fn flac(&self, data: &GlmData<'_>) -> Result<Vec<f64>, Error> {
+        let problem = self.problem(data)?;
+        let (n, p) = (problem.x.nrows(), problem.p());
+        let rows = 3 * n;
+        let source = |r: usize| r % n;
+        let x = Mat::from_fn(rows, p + 1, |r, j| {
+            if j < p {
+                problem.x[(source(r), j)]
+            } else {
+                f64::from(u8::from(r >= n))
+            }
+        });
+        let y: Vec<f64> = (0..rows)
+            .map(|r| match r / n {
+                0 => problem.y[r],
+                1 => 1.0,
+                _ => 0.0,
+            })
+            .collect();
+        let weights: Vec<f64> = (0..rows)
+            .map(|r| {
+                if r < n {
+                    problem.weights[r]
+                } else {
+                    0.5 * self.hat[source(r)]
+                }
+            })
+            .collect();
+        let offset: Vec<f64> = (0..rows).map(|r| problem.offset[source(r)]).collect();
+        let mut start = self.coefficients.clone();
+        start.push(0.0);
+        let mut out = maximum_likelihood(
+            x.as_ref(),
+            &y,
+            &weights,
+            &offset,
+            &start,
+            self.settings.tolerance,
+        )?;
+        out.truncate(p);
+        Ok(out)
+    }
+
+    /// The data of the fit, checked to be those it was made from: the same
+    /// shape and the same penalised log-likelihood at the estimates, to the
+    /// bit.
+    fn problem(&self, data: &GlmData<'_>) -> Result<Problem, Error> {
+        let problem = Problem::of(data)?;
+        crate::error::length("rows of the data", self.hat.len(), problem.x.nrows())?;
+        crate::error::length("columns of the data", self.coefficients.len(), problem.p())?;
+        let state = problem.state(&self.coefficients)?;
+        if state.loglik.to_bits() == self.loglik.to_bits() {
+            Ok(problem)
+        } else {
+            Err(Error::OtherData)
+        }
+    }
+}
+
+fn column_range(column: usize, p: usize) -> Error {
+    InputError::NotBelow {
+        what: "column",
+        value: column as f64,
+        limit: p as f64,
+    }
+    .into()
+}
+
+/// The maximum likelihood logistic fit of `y` on `x` with prior `weights`
+/// and `offset`, from `start`, with the step halving of
+/// [`Glm::halve_rising_deviance`].
+fn maximum_likelihood(
+    x: epistat_linalg::MatRef<'_, f64>,
+    y: &[f64],
+    weights: &[f64],
+    offset: &[f64],
+    start: &[f64],
+    tolerance: f64,
+) -> Result<Vec<f64>, Error> {
+    let data = GlmData::builder(x, y)
+        .case_weights(epistat_core::CaseWeights::new(weights)?)
+        .offset(offset)
+        .start(start)
+        .build()?;
+    let model = Glm {
+        tolerance,
+        max_iterations: 100,
+        halve_rising_deviance: true,
+        ..Glm::new(Family::Binomial, Link::Logit)
+    };
+    let fit = model.fit(&data)?.require_converged()?;
+    fit.coefficients
+        .iter()
+        .map(|c| c.ok_or(Error::Singular))
+        .collect()
+}

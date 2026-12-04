@@ -94,3 +94,11 @@ ITP from warm-started constrained fits rather than by R's spline through a
 grid. Where separation, or a group of zero counts under the log link, lets a
 coefficient move without bound, that limit is infinite. They are checked
 against `confint()` and against the same roots found precisely in R.
+
+The `firth` module fits Firth's penalised logistic regression, whose estimates
+stay finite under separation, with prior or frequency weights and an offset, as
+`logistf` does: the penalised estimates and their covariance, Wald and profile
+penalised likelihood intervals, penalised likelihood ratio tests of a set of
+coefficients, and the FLIC and FLAC estimates with the intercept corrected. It
+is checked against `logistf` 1.26.1. Where `logistf` refits the FLIC intercept
+without the weights, this module refits it with them.

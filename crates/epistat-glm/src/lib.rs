@@ -62,6 +62,9 @@
 //! such data. [`profile`] gives the profile likelihood intervals of a fit's
 //! coefficients, as `confint()` on a `glm`, with an infinite limit where
 //! separation or a group of zero counts lets a coefficient go to infinity.
+//! [`firth`] fits Firth's penalised logistic regression, as `logistf`, with
+//! Wald and profile penalised likelihood intervals, penalised likelihood
+//! ratio tests, and the FLIC and FLAC corrections of the intercept.
 //!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
@@ -93,6 +96,7 @@
 //! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`Fit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
 //! | `glm(..., method = "detect_separation")` of detectseparation | [`separation::check`]`(&data)` |
 //! | `confint(fit)` on a `glm` | [`Fit::profile_intervals`]`(&data, &Profile::default())` |
+//! | `logistf(y ~ x)` of logistf | [`Firth::fit`](firth::Firth::fit)`(&data)` |
 //! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
 //! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
@@ -112,6 +116,7 @@ pub mod elastic_net;
 mod error;
 mod family;
 pub mod feols;
+pub mod firth;
 pub mod fit;
 pub mod gee;
 pub mod multinom;
