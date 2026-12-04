@@ -59,5 +59,9 @@ harness = false
 name = "tier1_feols"
 harness = false
 
+[[bench]]
+name = "tier2_sparse"
+harness = false
+
 [lints]
 workspace = true
