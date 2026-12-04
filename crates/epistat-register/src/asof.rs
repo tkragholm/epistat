@@ -251,13 +251,28 @@ pub fn as_of(
                 hi: records.key_offsets[k + 1],
                 rule,
             };
-            Ok(day.and_then(|q| lookup.find(q)).map(|row| row as u32))
+            Ok(day
+                .and_then(|q| lookup.find(lookup.unit(q)))
+                .map(|row| row as u32))
         })
         .collect()
 }
 
 /// A chosen row and its distance from the query, `None` for unknown.
 type Candidate = (usize, Option<i128>);
+
+/// The position chosen by `rule` among the dates of one key, which are
+/// sorted with the undated first, for a query given in the unit of the
+/// granularity: a day, or a calendar year. The order is not checked.
+pub(crate) fn choose_sorted(day: &[Option<i64>], query_unit: i64, rule: &AsOf) -> Option<usize> {
+    Lookup {
+        day,
+        lo: 0,
+        hi: day.len(),
+        rule,
+    }
+    .find(query_unit)
+}
 
 struct Lookup<'a> {
     day: &'a [Option<i64>],
@@ -288,15 +303,14 @@ impl Lookup<'_> {
         from + self.day[from..self.hi].partition_point(|d| before(d.expect("a dated row")))
     }
 
-    fn distance(&self, q: i64, row: usize) -> i128 {
-        (i128::from(self.unit(q)) - i128::from(self.unit(self.day(row)))).abs()
+    fn distance(&self, uq: i64, row: usize) -> i128 {
+        (i128::from(uq) - i128::from(self.unit(self.day(row)))).abs()
     }
 
-    /// The latest candidate dated before `q`, or on or before it when not
-    /// `strict`, with the undated as the last resort.
-    fn before(&self, q: i64, strict: bool) -> Option<Candidate> {
+    /// The latest candidate dated before the query unit `uq`, or on or
+    /// before it when not `strict`, with the undated as the last resort.
+    fn before(&self, uq: i64, strict: bool) -> Option<Candidate> {
         let dated = self.dated();
-        let uq = self.unit(q);
         let end = self.boundary(dated, |d| {
             let u = self.unit(d);
             u < uq || (!strict && u == uq)
@@ -310,7 +324,7 @@ impl Lookup<'_> {
                     self.boundary(dated, |d| d < chosen)
                 }
             };
-            return Some((row, Some(self.distance(q, row))));
+            return Some((row, Some(self.distance(uq, row))));
         }
         match (self.rule.undated, dated > self.lo) {
             (Undated::Earliest, true) => {
@@ -324,11 +338,10 @@ impl Lookup<'_> {
         }
     }
 
-    /// The earliest candidate dated after `q`, or on or after it when not
-    /// `strict`.
-    fn after(&self, q: i64, strict: bool) -> Option<Candidate> {
+    /// The earliest candidate dated after the query unit `uq`, or on or
+    /// after it when not `strict`.
+    fn after(&self, uq: i64, strict: bool) -> Option<Candidate> {
         let dated = self.dated();
-        let uq = self.unit(q);
         let first = self.boundary(dated, |d| {
             let u = self.unit(d);
             u < uq || (strict && u == uq)
@@ -343,7 +356,7 @@ impl Lookup<'_> {
                 self.boundary(first, |d| d <= chosen) - 1
             }
         };
-        Some((row, Some(self.distance(q, row))))
+        Some((row, Some(self.distance(uq, row))))
     }
 
     fn within(&self, candidate: Option<Candidate>) -> Option<Candidate> {
@@ -354,6 +367,7 @@ impl Lookup<'_> {
         })
     }
 
+    /// The chosen row for the query unit `q`.
     fn find(&self, q: i64) -> Option<usize> {
         let pick = match self.rule.policy {
             Policy::Before => self.within(self.before(q, true)),
@@ -388,7 +402,6 @@ impl Lookup<'_> {
 mod tests {
     use super::*;
     use crate::person_time::days_from_civil;
-    use crate::snapshots::{at_index, in_force};
     use epistat_core::Classify;
 
     fn one_key(day: &[Option<i64>], q: Option<i64>, rule: &AsOf) -> Option<u32> {
@@ -537,65 +550,6 @@ mod tests {
             one_key(&day, d(2018, 1, 1), &year(Policy::Nearest)),
             Some(3)
         );
-    }
-
-    struct Lcg(u64);
-
-    impl Lcg {
-        fn below(&mut self, m: u64) -> u64 {
-            self.0 = self
-                .0
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            (self.0 >> 33) % m
-        }
-    }
-
-    /// Rows of one key in random order, and the same rows sorted with the
-    /// undated first, with the map from sorted to original position.
-    fn random_key(rng: &mut Lcg, origin: i64, span: u64) -> (Vec<Option<i64>>, Vec<usize>) {
-        let n = rng.below(7) as usize;
-        let raw: Vec<Option<i64>> = (0..n)
-            .map(|_| (rng.below(5) != 0).then(|| origin + rng.below(span).cast_signed()))
-            .collect();
-        let mut order: Vec<usize> = (0..n).collect();
-        order.sort_by_key(|&i| (raw[i].is_some(), raw[i]));
-        (raw, order)
-    }
-
-    #[test]
-    fn the_snapshot_at_an_index_is_on_or_before_else_after() {
-        let mut rng = Lcg(11);
-        let at = AsOf {
-            policy: Policy::OnOrBeforeElseAfter,
-            ..AsOf::default()
-        };
-        for _ in 0..3000 {
-            let (raw, order) = random_key(&mut rng, 0, 40);
-            let sorted: Vec<_> = order.iter().map(|&i| raw[i]).collect();
-            let q = (rng.below(10) != 0).then(|| rng.below(50).cast_signed() - 5);
-            let got = one_key(&sorted, q, &at).map(|r| order[r as usize]);
-            assert_eq!(got, at_index(&raw, q), "{raw:?} at {q:?}");
-        }
-    }
-
-    #[test]
-    fn the_spell_in_force_is_on_or_before_by_year_with_undated_earliest() {
-        let mut rng = Lcg(12);
-        let rule = AsOf {
-            undated: Undated::Earliest,
-            granularity: Granularity::Year,
-            ..AsOf::default()
-        };
-        let origin = days_from_civil(2008, 1, 1);
-        for _ in 0..3000 {
-            let (raw, order) = random_key(&mut rng, origin, 3000);
-            let sorted: Vec<_> = order.iter().map(|&i| raw[i]).collect();
-            let year = 2007 + rng.below(12).cast_signed();
-            let q = days_from_civil(year, 1 + rng.below(12).cast_signed(), 1);
-            let got = one_key(&sorted, Some(q), &rule).map(|r| order[r as usize]);
-            assert_eq!(got, in_force(&raw, year), "{raw:?} in {year}");
-        }
     }
 
     #[test]

@@ -12,9 +12,10 @@
 //!
 //! All three are rules over one person's rows, so a pipeline that aggregates
 //! in its own engine, over columns of any type, can test its aggregation
-//! against them.
+//! against them. [`at_index`] and [`in_force`] are two rules of the keyed
+//! lookup [`crate::asof::as_of`] applied to one person's rows in any order.
 
-use crate::person_time::year_from_days;
+use crate::asof::{AsOf, Granularity, Policy, Ties, Undated, choose_sorted};
 
 /// The position of the snapshot that describes a person on `index`: the
 /// latest snapshot dated on or before it, or, when there is none, the
@@ -23,20 +24,14 @@ use crate::person_time::year_from_days;
 /// index day there is no snapshot.
 #[must_use]
 pub fn at_index(days: &[Option<i64>], index: Option<i64>) -> Option<usize> {
-    let index = index?;
-    // Snapshots on or before the index rank above every later one; within
-    // each side the one nearest the index ranks highest. On a tie the later
-    // position wins.
-    days.iter()
-        .enumerate()
-        .filter_map(|(row, day)| {
-            let day = (*day)?;
-            let before = day <= index;
-            let nearness = if before { day } else { -day };
-            Some(((before, nearness), row))
-        })
-        .max()
-        .map(|(_, row)| row)
+    let rule = AsOf {
+        policy: Policy::OnOrBeforeElseAfter,
+        ties: Ties::Last,
+        undated: Undated::Skip,
+        granularity: Granularity::Day,
+        ..AsOf::default()
+    };
+    chosen(days, index?, &rule)
 }
 
 /// The position of the spell in force in `reference_year`, from the day each
@@ -57,18 +52,25 @@ pub fn at_index(days: &[Option<i64>], index: Option<i64>) -> Option<usize> {
 /// attains before its recency is a different rule.
 #[must_use]
 pub fn in_force(valid_from: &[Option<i64>], reference_year: i64) -> Option<usize> {
-    // Dated spells rank above undated ones and, among themselves, by first
-    // day. On a tie the later position wins.
-    valid_from
-        .iter()
-        .enumerate()
-        .filter_map(|(row, day)| match *day {
-            None => Some(((false, 0), row)),
-            Some(day) if year_from_days(day) <= reference_year => Some(((true, day), row)),
-            Some(_) => None,
-        })
-        .max()
-        .map(|(_, row)| row)
+    let rule = AsOf {
+        policy: Policy::OnOrBefore,
+        ties: Ties::Last,
+        undated: Undated::Earliest,
+        granularity: Granularity::Year,
+        ..AsOf::default()
+    };
+    chosen(valid_from, reference_year, &rule)
+}
+
+/// The position in `days`, in any order, that [`crate::asof`] chooses by
+/// `rule` for the query in the unit of its granularity. The rows are sorted
+/// stably with the undated first, so a tie between rows keeps their input
+/// order.
+fn chosen(days: &[Option<i64>], query_unit: i64, rule: &AsOf) -> Option<usize> {
+    let mut order: Vec<usize> = (0..days.len()).collect();
+    order.sort_by_key(|&row| (days[row].is_some(), days[row]));
+    let sorted: Vec<Option<i64>> = order.iter().map(|&row| days[row]).collect();
+    choose_sorted(&sorted, query_unit, rule).map(|position| order[position])
 }
 
 /// The value the non-missing values agree on, or `None` when they disagree
@@ -89,6 +91,69 @@ pub fn agreed<T: PartialEq>(values: impl IntoIterator<Item = Option<T>>) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::person_time::year_from_days;
+
+    /// The selection loop `at_index` had before it called `asof`.
+    fn at_index_by_scan(days: &[Option<i64>], index: Option<i64>) -> Option<usize> {
+        let index = index?;
+        days.iter()
+            .enumerate()
+            .filter_map(|(row, day)| {
+                let day = (*day)?;
+                let before = day <= index;
+                let nearness = if before { day } else { -day };
+                Some(((before, nearness), row))
+            })
+            .max()
+            .map(|(_, row)| row)
+    }
+
+    /// The selection loop `in_force` had before it called `asof`.
+    fn in_force_by_scan(valid_from: &[Option<i64>], reference_year: i64) -> Option<usize> {
+        valid_from
+            .iter()
+            .enumerate()
+            .filter_map(|(row, day)| match *day {
+                None => Some(((false, 0), row)),
+                Some(day) if year_from_days(day) <= reference_year => Some(((true, day), row)),
+                Some(_) => None,
+            })
+            .max()
+            .map(|(_, row)| row)
+    }
+
+    #[test]
+    fn the_lookups_agree_with_the_scans_they_replace() {
+        let mut state = 13_u64;
+        let mut below = |m: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) % m).cast_signed()
+        };
+        for _ in 0..20_000 {
+            let n = below(8);
+            let days: Vec<Option<i64>> = (0..n)
+                .map(|_| (below(5) != 0).then(|| 14_000 + below(3_000)))
+                .collect();
+            let index = (below(10) != 0).then(|| 13_950 + below(3_100));
+            assert_eq!(
+                at_index(&days, index),
+                at_index_by_scan(&days, index),
+                "{days:?}"
+            );
+            let year = 2006 + below(12);
+            assert_eq!(
+                in_force(&days, year),
+                in_force_by_scan(&days, year),
+                "{days:?}"
+            );
+        }
+        for year in [i64::MIN, -1, i64::MAX] {
+            let days = [None, Some(0), Some(-5)];
+            assert_eq!(in_force(&days, year), in_force_by_scan(&days, year));
+        }
+    }
 
     #[test]
     fn the_snapshot_at_the_index_is_the_latest_before_it() {

@@ -27,8 +27,8 @@
 //! the columns. The members of a stay are consecutive rows, since a contact
 //! that does not begin a stay belongs to the one in progress.
 //!
-//! The ends are closed, as in [`crate::spans::merge_sorted_spans`], whose
-//! spans the stays are when every discharge is known. With `g = 0`, contacts
+//! The ends are closed, as in [`crate::spans::merge_sorted_spans`], which
+//! is this sweep with every discharge known and without the members. With `g = 0`, contacts
 //! that overlap or share a day join, and contacts that touch with no day
 //! between them, such as days 1 to 5 and 6 to 7, do not. Registers that date
 //! contacts by day usually record a transfer as a discharge on one day and an
@@ -239,6 +239,18 @@ pub fn stays(contacts: &Contacts<'_>, transfer_gap: i64) -> Result<Stays, Error>
         .into());
     }
 
+    sweep(contacts, transfer_gap, true)
+}
+
+/// The sweep of [`stays`] on checked columns, which
+/// [`crate::spans::merge_sorted_spans`] shares. The start order within a key
+/// is checked only when `check_order` is set; the gap is not checked.
+pub(crate) fn sweep(
+    contacts: &Contacts<'_>,
+    transfer_gap: i64,
+    check_order: bool,
+) -> Result<Stays, Error> {
+    let n = contacts.start.len();
     let mut out = Stays {
         key_offsets: Vec::with_capacity(contacts.key_offsets.len()),
         stay_of_row: Vec::with_capacity(n),
@@ -257,7 +269,7 @@ pub fn stays(contacts: &Contacts<'_>, transfer_gap: i64) -> Result<Stays, Error>
                 return Err(Error::EndBeforeStart { what: "end", row });
             }
             let first = row == w[0];
-            if !first && start < contacts.start[row - 1] {
+            if check_order && !first && start < contacts.start[row - 1] {
                 return Err(InputError::Unsorted { what: "start", row }.into());
             }
             let begins = first || reach.is_some_and(|r| start > r.saturating_add(transfer_gap));
@@ -291,7 +303,6 @@ pub fn stays(contacts: &Contacts<'_>, transfer_gap: i64) -> Result<Stays, Error>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spans::merge_sorted_spans;
     use epistat_core::Classify;
 
     fn run(start: &[i64], end: &[Option<i64>], gap: i64) -> Stays {
@@ -376,58 +387,6 @@ mod tests {
         assert_eq!(s.max(&department).unwrap(), [7, 9, 1]);
         assert_eq!(s.max(&end).unwrap(), s.end);
         assert!(s.any(&acute[..4]).is_err());
-    }
-
-    #[test]
-    fn closed_stays_are_the_spans_of_the_merge() {
-        // A small exhaustive check over sorted contacts of three persons.
-        let mut state = 7_u64;
-        let mut next = |m: u64| {
-            state = state
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            (state >> 33) % m
-        };
-        for gap in [0, 1, 3] {
-            for _ in 0..200 {
-                let mut offsets = vec![0];
-                let (mut start, mut end, mut new_key) = (vec![], vec![], vec![]);
-                for _ in 0..3 {
-                    let k = next(6) as usize;
-                    let mut s = next(5).cast_signed();
-                    for i in 0..k {
-                        s += next(6).cast_signed();
-                        start.push(s);
-                        end.push(s + next(7).cast_signed());
-                        new_key.push(i == 0);
-                    }
-                    offsets.push(start.len());
-                }
-                let open: Vec<_> = end.iter().copied().map(Some).collect();
-                let got = stays(
-                    &Contacts {
-                        key_offsets: &offsets,
-                        start: &start,
-                        end: &open,
-                    },
-                    gap,
-                )
-                .unwrap();
-                let merged = merge_sorted_spans(&new_key, &start, &end, gap).unwrap();
-                let (s, e) = merged.bounds(&start, &end).unwrap();
-                assert_eq!(got.start, s);
-                assert_eq!(got.end, e.into_iter().map(Some).collect::<Vec<_>>());
-                assert_eq!(
-                    got.member_offsets[..got.len()],
-                    merged
-                        .first_row
-                        .iter()
-                        .map(|&r| r as usize)
-                        .collect::<Vec<_>>()
-                );
-                assert_eq!(got.last_row, merged.last_row);
-            }
-        }
     }
 
     #[test]

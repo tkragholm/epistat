@@ -24,7 +24,9 @@
 //! days between them.
 //!
 //! The sweep is one pass and takes no sorting. It relies on the sort order,
-//! which is not checked beyond the first row beginning a key.
+//! which is not checked beyond the first row beginning a key. It is the sweep
+//! of [`crate::stays::stays`], which also returns the rows of each span and
+//! takes ends that are not known.
 //!
 //! # Edge cases
 //!
@@ -43,6 +45,7 @@
 
 use crate::Error;
 use crate::error::{length, row_count};
+use crate::stays::{Contacts, sweep};
 
 /// The merged spans of a sorted set of intervals.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -119,32 +122,82 @@ pub fn merge_sorted_spans(
         return Err(Error::EndBeforeStart { what: "end", row });
     }
 
-    let mut merged = MergedSpans::default();
-    let mut reach = i64::MIN;
-    let mut latest = 0_u32;
-    for row in 0..n {
-        let i = row as u32;
-        let begins = new_key[row] || start[row] > reach.saturating_add(grace);
-        if begins {
-            if row > 0 {
-                merged.last_row.push(latest);
-            }
-            merged.first_row.push(i);
-            reach = end[row];
-            latest = i;
-        } else if end[row] > reach {
-            reach = end[row];
-            latest = i;
-        }
-    }
-    merged.last_row.push(latest);
-    Ok(merged)
+    let mut key_offsets: Vec<usize> = (0..n).filter(|&row| new_key[row]).collect();
+    key_offsets.push(n);
+    let end: Vec<Option<i64>> = end.iter().copied().map(Some).collect();
+    let stays = sweep(
+        &Contacts {
+            key_offsets: &key_offsets,
+            start,
+            end: &end,
+        },
+        grace,
+        false,
+    )?;
+    let spans = stays.len();
+    Ok(MergedSpans {
+        first_row: stays.member_offsets[..spans]
+            .iter()
+            .map(|&row| row as u32)
+            .collect(),
+        last_row: stays.last_row,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use epistat_core::Classify;
+
+    /// The sweep `merge_sorted_spans` had before it shared that of `stays`.
+    fn merge_by_own_sweep(new_key: &[bool], start: &[i64], end: &[i64], grace: i64) -> MergedSpans {
+        let mut merged = MergedSpans::default();
+        let mut reach = i64::MIN;
+        let mut latest = 0_u32;
+        for row in 0..start.len() {
+            let i = row as u32;
+            if new_key[row] || start[row] > reach.saturating_add(grace) {
+                if row > 0 {
+                    merged.last_row.push(latest);
+                }
+                merged.first_row.push(i);
+                reach = end[row];
+                latest = i;
+            } else if end[row] > reach {
+                reach = end[row];
+                latest = i;
+            }
+        }
+        if !start.is_empty() {
+            merged.last_row.push(latest);
+        }
+        merged
+    }
+
+    #[test]
+    fn the_shared_sweep_gives_the_spans_of_the_own_sweep() {
+        let mut state = 7_u64;
+        let mut next = |m: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) % m).cast_signed()
+        };
+        // Unsorted starts and negative graces included, which the merge
+        // takes without a check.
+        for _ in 0..20_000 {
+            let n = next(9).unsigned_abs() as usize;
+            let start: Vec<i64> = (0..n).map(|_| next(30)).collect();
+            let end: Vec<i64> = start.iter().map(|&s| s + next(8)).collect();
+            let new_key: Vec<bool> = (0..n).map(|row| row == 0 || next(4) == 0).collect();
+            let grace = next(6) - 2;
+            assert_eq!(
+                merge_sorted_spans(&new_key, &start, &end, grace).unwrap(),
+                merge_by_own_sweep(&new_key, &start, &end, grace),
+                "{start:?} {end:?} {new_key:?} {grace}"
+            );
+        }
+    }
 
     #[test]
     fn bounds_refuse_a_span_beyond_the_rows() {
