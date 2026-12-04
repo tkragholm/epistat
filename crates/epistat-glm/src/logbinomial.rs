@@ -184,20 +184,24 @@ impl Barrier<'_> {
     }
 
     fn value(&self, beta: &[f64]) -> Option<f64> {
-        let eta = self.eta(beta)?;
+        self.value_at(&self.eta(beta)?)
+    }
+
+    /// `φ_μ` at the linear predictors `eta`.
+    fn value_at(&self, eta: &[f64]) -> Option<f64> {
         let mut barrier = 0.0;
         for i in 0..eta.len() {
             if self.w[i] > 0.0 {
                 barrier += self.w[i] * (-eta[i]).ln();
             }
         }
-        let v = self.log_likelihood(&eta) + self.mu * barrier;
+        let v = self.log_likelihood(eta) + self.mu * barrier;
         v.is_finite().then_some(v)
     }
 
     fn derivatives(&self, beta: &[f64]) -> Option<Derivatives> {
-        let value = self.value(beta)?;
         let eta = self.eta(beta)?;
+        let value = self.value_at(&eta)?;
         let n = eta.len();
         let (mut g, mut h) = (vec![0.0; n], vec![0.0; n]);
         for i in 0..n {

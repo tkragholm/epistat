@@ -54,7 +54,13 @@ fn damped_factor(a: &[f64], k: usize) -> Option<(Vec<f64>, bool)> {
 }
 
 /// Maximises the function whose value `value` and derivatives `derivatives`
-/// give, from `start`. Each returns `None` outside the function's domain.
+/// give, from `start`. Each returns `None` outside the function's domain, and
+/// the value of `derivatives` is that of `value` to the bit.
+///
+/// Each step forms the derivatives at the full step and takes it on their
+/// value, so an accepted full step costs one evaluation of `derivatives`;
+/// `value` is called only for the halved steps, and `derivatives` again at
+/// the one accepted.
 pub(crate) fn newton(
     value: impl Fn(&[f64]) -> Option<f64>,
     derivatives: impl Fn(&[f64]) -> Option<Derivatives>,
@@ -76,26 +82,38 @@ pub(crate) fn newton(
         let last = plain && decrement <= tolerance;
         let mut scale = 1.0;
         let mut accepted = None;
-        for _ in 0..60 {
+        for halving in 0..60 {
             let trial: Vec<f64> = theta
                 .iter()
                 .zip(&step)
                 .map(|(t, d)| t + scale * d)
                 .collect();
-            if value(&trial).is_some_and(|v| v >= current.value) {
-                accepted = Some(trial);
+            if halving == 0 {
+                // The full step is usually taken, so its derivatives are
+                // formed at once and its value read from them.
+                if let Some(d) = derivatives(&trial) {
+                    if d.value >= current.value {
+                        accepted = Some((trial, d));
+                        break;
+                    }
+                } else if value(&trial).is_some_and(|v| v >= current.value) {
+                    return Err(Error::StepHalving);
+                }
+            } else if value(&trial).is_some_and(|v| v >= current.value) {
+                let d = derivatives(&trial).ok_or(Error::StepHalving)?;
+                accepted = Some((trial, d));
                 break;
             }
             scale /= 2.0;
         }
         // When no step increases the function, it is at the maximum to
         // rounding if the decrement is already below the tolerance.
-        let Some(trial) = accepted else {
+        let Some((trial, next)) = accepted else {
             converged = last;
             break;
         };
         theta = trial;
-        current = derivatives(&theta).ok_or(Error::StepHalving)?;
+        current = next;
         if last {
             converged = true;
             break;
@@ -156,5 +174,21 @@ mod tests {
         let max = newton(value, derivatives, vec![4.0, 1.0], 1e-14, 50).unwrap();
         assert!(max.converged);
         assert!(max.parameters[0].abs() < 1e-7);
+    }
+
+    #[test]
+    fn a_step_whose_derivatives_fail_is_an_error() {
+        // l = -(x - 1)^2, whose derivatives are refused beyond x = 0.5 while
+        // its value is not: the full step from 0 reaches 1.
+        let value = |t: &[f64]| Some(-(t[0] - 1.0) * (t[0] - 1.0));
+        let derivatives = |t: &[f64]| {
+            (t[0] <= 0.5).then(|| Derivatives {
+                value: -(t[0] - 1.0) * (t[0] - 1.0),
+                gradient: vec![-2.0 * (t[0] - 1.0)],
+                information: vec![2.0],
+            })
+        };
+        let result = newton(value, derivatives, vec![0.0], 1e-12, 20);
+        assert!(matches!(result, Err(Error::StepHalving)));
     }
 }
