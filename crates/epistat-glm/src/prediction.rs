@@ -46,6 +46,7 @@ use epistat_core::{Covariance, Interval, Level};
 use epistat_linalg::MatRef;
 use epistat_stats::dist::{normal, t};
 
+use crate::columns::{column_slices, contiguous_copy, rows};
 use crate::{Error, Fit};
 
 /// The predictions of a fit on new rows, one value per row; see the
@@ -145,39 +146,52 @@ impl Fit {
             None => normal::quantile(level.upper_probability()),
         };
         let p = self.coefficients.len();
-        let mut row = vec![0.0; p];
+        let copy = contiguous_copy(x);
+        let columns = column_slices(x, &copy);
+        let n = x.nrows();
         let mut out = Predictions {
-            link: eta,
-            link_se: Vec::with_capacity(x.nrows()),
-            mean: Vec::with_capacity(x.nrows()),
-            mean_se: Vec::with_capacity(x.nrows()),
-            interval: Vec::with_capacity(x.nrows()),
+            link: Vec::new(),
+            link_se: vec![None; n],
+            mean: vec![0.0; n],
+            mean_se: vec![None; n],
+            interval: vec![None; n],
         };
-        for i in 0..x.nrows() {
-            for (j, value) in row.iter_mut().enumerate() {
-                *value = if self.coefficients[j].is_some() {
-                    x[(i, j)]
-                } else {
-                    0.0
-                };
-            }
-            let eta = out.link[i];
-            let (mean, slope) = link.inverse_and_derivative(eta);
-            let se = covariance
-                .quadratic(&row)
-                .filter(|&v| v >= 0.0)
-                .map(f64::sqrt);
-            out.mean.push(mean);
-            out.link_se.push(se);
-            out.mean_se.push(se.map(|se| slope.abs() * se));
-            out.interval.push(se.map(|se| {
-                Interval::new(
-                    Some(link.inverse(eta - q * se)),
-                    Some(link.inverse(eta + q * se)),
-                    level,
-                )
-            }));
-        }
+        rows::chunks4(
+            &mut out.mean,
+            &mut out.link_se,
+            &mut out.mean_se,
+            &mut out.interval,
+            |at, mean, link_se, mean_se, interval| {
+                let mut row = vec![0.0; p];
+                for k in 0..mean.len() {
+                    let i = at + k;
+                    for (j, value) in row.iter_mut().enumerate() {
+                        *value = if self.coefficients[j].is_some() {
+                            columns[j][i]
+                        } else {
+                            0.0
+                        };
+                    }
+                    let eta = eta[i];
+                    let (m, slope) = link.inverse_and_derivative(eta);
+                    let se = covariance
+                        .quadratic(&row)
+                        .filter(|&v| v >= 0.0)
+                        .map(f64::sqrt);
+                    mean[k] = m;
+                    link_se[k] = se;
+                    mean_se[k] = se.map(|se| slope.abs() * se);
+                    interval[k] = se.map(|se| {
+                        Interval::new(
+                            Some(link.inverse(eta - q * se)),
+                            Some(link.inverse(eta + q * se)),
+                            level,
+                        )
+                    });
+                }
+            },
+        );
+        out.link = eta;
         Ok(out)
     }
 }

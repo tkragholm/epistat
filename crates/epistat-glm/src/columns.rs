@@ -91,7 +91,7 @@ pub(crate) mod rows {
     pub(crate) const CHUNK: usize = 16 * super::TILE;
 
     /// Calls `f(first row, chunk)` on consecutive chunks of `out`.
-    pub(crate) fn chunks(out: &mut [f64], f: impl Fn(usize, &mut [f64]) + Sync) {
+    pub(crate) fn chunks<T: Send>(out: &mut [T], f: impl Fn(usize, &mut [T]) + Sync) {
         if out.len() <= CHUNK {
             f(0, out);
             return;
@@ -102,7 +102,7 @@ pub(crate) mod rows {
     }
 
     /// Calls `f(row, value)` on every value of `out`.
-    pub(crate) fn each(out: &mut [f64], f: impl Fn(usize, &mut f64) + Sync) {
+    pub(crate) fn each<T: Send>(out: &mut [T], f: impl Fn(usize, &mut T) + Sync) {
         chunks(out, |at, chunk| {
             for (k, value) in chunk.iter_mut().enumerate() {
                 f(at + k, value);
@@ -131,6 +131,32 @@ pub(crate) mod rows {
             .zip(b.par_chunks_mut(CHUNK))
             .enumerate()
             .for_each(|(c, (a, b))| run(c * CHUNK, a, b));
+    }
+
+    /// Calls `f(first row, a, b, c, d)` on consecutive chunks of four
+    /// vectors with one value per row, which have the same length.
+    pub(crate) fn chunks4<A: Send, B: Send, C: Send, D: Send>(
+        a: &mut [A],
+        b: &mut [B],
+        c: &mut [C],
+        d: &mut [D],
+        f: impl Fn(usize, &mut [A], &mut [B], &mut [C], &mut [D]) + Sync,
+    ) {
+        let n = a.len();
+        assert!(
+            b.len() == n && c.len() == n && d.len() == n,
+            "one value per row"
+        );
+        if n <= CHUNK {
+            f(0, a, b, c, d);
+            return;
+        }
+        a.par_chunks_mut(CHUNK)
+            .zip(b.par_chunks_mut(CHUNK))
+            .zip(c.par_chunks_mut(CHUNK))
+            .zip(d.par_chunks_mut(CHUNK))
+            .enumerate()
+            .for_each(|(k, (((a, b), c), d))| f(k * CHUNK, a, b, c, d));
     }
 
     /// Whether `f` holds for every value of `values`.
