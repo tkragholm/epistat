@@ -62,7 +62,7 @@
 //! order of the terms' first columns. The new fit is the refit of that row,
 //! which started from the coefficients of the fit before it. The search
 //! stops when no row improves on the current fit, when the new fit's own
-//! criterion is not below the old by more than `1e-7`, or after
+//! criterion is `1e-7` or more above the old, or after
 //! [`Step::max_steps`] steps. In that second case R keeps the new fit; here
 //! the old one is kept.
 //!
