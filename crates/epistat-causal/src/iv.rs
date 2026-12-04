@@ -122,7 +122,9 @@
 //!
 //! where `V(mu)` is the variance function and `e_(k + j)` the unit vector of
 //! the coefficient of `v_j`; `M_j` is the derivative of the second-stage
-//! equations with respect to `Pi_j`. The influences `IF_i` are on the dfbeta
+//! equations with respect to `Pi_j`. With `A^-1` and `C_j = A^-1 M_j (W'
+//! Omega W)^-1` formed once, `IF_i = A^-1 psi_2i + sum_j w_i v_ij C_j W_i` is
+//! formed row by row. The influences `IF_i` are on the dfbeta
 //! scale, `theta_hat - theta ~ sum_i IF_i`, so the covariance is `sum_i IF_i
 //! IF_i'` without clusters and `G / (G - 1) sum_g S_g S_g'` of the cluster sums
 //! with them, the rule of [`ClusterRule`](epistat_inference::ClusterRule) that
@@ -179,7 +181,7 @@ use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_invers
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{
     Attempt, BlockSum, Factor, Mat, MatRef, Method, ROW_BLOCK, block_scaled_gram, weighted_gram,
-    xtv,
+    weighted_xtz, xtv,
 };
 use epistat_stats::sum::Compensated;
 use rayon::prelude::*;
@@ -438,11 +440,6 @@ fn project(
         .solve(weighted_cross(d, omega, y).as_ref())
         .map_err(|e| Error::linalg(model, e))?;
     Ok(residuals(d, coefficients.as_ref(), y))
-}
-
-/// One column as an `n x 1` matrix.
-fn column(v: &[f64]) -> Mat<f64> {
-    Mat::from_fn(v.len(), 1, |i, _| v[i])
 }
 
 /// The F test of `(a - b) / df1` against `b / df2`, with its statistic `None`
@@ -1163,18 +1160,26 @@ impl Tidy for Tsri {
 /// outcome outside the family's support.
 pub fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<Tsri> {
     let c = check(input)?;
-    let (cw, cx) = (
-        hcat(input.exogenous, input.instruments),
-        hcat(input.endogenous, input.exogenous),
-    );
+    let cw = hcat(input.exogenous, input.instruments);
     let (link, variance_function) = crate::aipw::canonical(opts.family)?;
     let (n, omega) = (input.outcome.len(), &c.omega);
-    let (k1, k) = (input.endogenous.ncols(), cx.ncols());
+    let (k1, k) = (
+        input.endogenous.ncols(),
+        input.endogenous.ncols() + input.exogenous.ncols(),
+    );
     let l = cw.ncols();
     let p = k + k1;
-    let first = project(cw.as_ref(), omega, input.endogenous, Model::FirstStage)?;
-    let v = first.as_ref();
-    let d = hcat(cx.as_ref(), v);
+    let v = project(cw.as_ref(), omega, input.endogenous, Model::FirstStage)?;
+    // D = [X_1, X_0, V].
+    let d = Mat::from_fn(n, p, |i, j| {
+        if j < k1 {
+            input.endogenous[(i, j)]
+        } else if j < k {
+            input.exogenous[(i, j - k1)]
+        } else {
+            v[(i, j - k)]
+        }
+    });
     let glm = Glm::new(opts.family, link);
     let (fit, theta) = fit_glm(
         &glm,
@@ -1182,46 +1187,64 @@ pub fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<Tsri> {
         Model::Outcome,
     )?;
     let mu = &fit.fitted;
-    let var: Vec<f64> = mu.iter().map(|&m| variance_function(m)).collect();
     let resid: Vec<f64> = (0..n).map(|i| input.outcome[i] - mu[i]).collect();
 
     // A = D' Omega V D; C = D' Omega V W; s = W' Omega (y - mu).
-    let ov: Vec<f64> = (0..n).map(|i| omega[i] * var[i]).collect();
+    let ov: Vec<f64> = (0..n)
+        .map(|i| omega[i] * variance_function(mu[i]))
+        .collect();
     let a = weighted_gram(d.as_ref(), &ov).map_err(|e| Error::linalg(Model::Outcome, e))?;
     let (a_factor, _) = gram_factor(a.as_ref(), Model::Outcome)?;
     let cross = weighted_cross(d.as_ref(), &ov, cw.as_ref());
-    let s_vec = weighted_cross(cw.as_ref(), omega, column(&resid).as_ref());
+    let s_vec = weighted_xtz(cw.as_ref(), omega, &resid)
+        .map_err(|e| Error::linalg(Model::FirstStage, e))?;
     let gww = weighted_gram(cw.as_ref(), omega).map_err(|e| Error::linalg(Model::FirstStage, e))?;
     let (g_factor, _) = gram_factor(gww.as_ref(), Model::FirstStage)?;
-    // N_j = M_j (W' Omega W)^-1, from M_j' solved against W' Omega W.
-    let n_blocks: Vec<Mat<f64>> = (0..k1)
+    let solve_a = |m: MatRef<'_, f64>| {
+        a_factor
+            .solve(m)
+            .map_err(|e| Error::linalg(Model::Outcome, e))
+    };
+    // C_j = A^-1 N_j with N_j = M_j (W' Omega W)^-1, from M_j' solved
+    // against W' Omega W; each row-major for the pass below.
+    let c_blocks: Vec<Vec<f64>> = (0..k1)
         .map(|j| {
             let r = k + j;
             let m_t = Mat::from_fn(l, p, |s, q| {
                 let own = theta[r] * cross[(q, s)];
                 if q == r { own - s_vec[(s, 0)] } else { own }
             });
-            g_factor
+            let n_j = g_factor
                 .solve(m_t.as_ref())
-                .map(|x| x.transpose().to_owned())
-                .map_err(|e| Error::linalg(Model::FirstStage, e))
+                .map_err(|e| Error::linalg(Model::FirstStage, e))?;
+            let c_j = solve_a(n_j.transpose())?;
+            Ok((0..p * l).map(|e| c_j[(e / l, e % l)]).collect())
         })
         .collect::<Result<_>>()?;
-    // The terms q_i, one column per person.
-    let q = Mat::from_fn(p, n, |r, i| {
-        let mut value = omega[i] * resid[i] * d[(i, r)];
-        for (j, nj) in n_blocks.iter().enumerate() {
-            let dot: f64 = (0..l).map(|s| nj[(r, s)] * cw[(i, s)]).sum();
-            value += omega[i] * v[(i, j)] * dot;
+    let a_inverse = solve_a(Mat::<f64>::identity(p, p).as_ref())?;
+    let a_inverse: Vec<f64> = (0..p * p).map(|e| a_inverse[(e / p, e % p)]).collect();
+    // The influence of person i, written once in its final place:
+    // A^-1 (omega_i r_i d_i) + sum_j omega_i v_ij C_j w_i.
+    let mut values = vec![0.0; p * n];
+    let (mut di, mut wi) = (vec![0.0; p], vec![0.0; l]);
+    for i in 0..n {
+        for (j, x) in di.iter_mut().enumerate() {
+            *x = d[(i, j)];
         }
-        value
-    });
-    let dfbeta = a_factor
-        .solve(q.as_ref())
-        .map_err(|e| Error::linalg(Model::Outcome, e))?;
-    let mut values = Vec::with_capacity(p * n);
-    for r in 0..p {
-        values.extend((0..n).map(|i| dfbeta[(r, i)]));
+        for (s, x) in wi.iter_mut().enumerate() {
+            *x = cw[(i, s)];
+        }
+        let own = omega[i] * resid[i];
+        for r in 0..p {
+            let row = &a_inverse[r * p..(r + 1) * p];
+            let mut value = own * row.iter().zip(&di).map(|(a, x)| a * x).sum::<f64>();
+            for (j, c_j) in c_blocks.iter().enumerate() {
+                let row = &c_j[r * l..(r + 1) * l];
+                let dot: f64 = row.iter().zip(&wi).map(|(c, x)| c * x).sum();
+                value += omega[i] * v[(i, j)] * dot;
+            }
+            values[r * n + i] = value;
+        }
     }
     let influence = Influence::from_values(
         values,
