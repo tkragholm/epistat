@@ -12,6 +12,8 @@
 use epistat_glm::design::{Baseline, Design};
 use epistat_glm::nested::NestedTest;
 use epistat_glm::{Family, Glm, GlmData, Link};
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -51,12 +53,23 @@ fn reference() -> Reference {
     ))
 }
 
+/// The largest relative deviation from R met so far, as the bits of a
+/// non-negative double, whose order is that of the doubles.
+static LARGEST: AtomicU64 = AtomicU64::new(0);
+
+fn note(deviation: f64) {
+    LARGEST.fetch_max(deviation.to_bits(), Ordering::Relaxed);
+}
+
+fn largest() -> f64 {
+    f64::from_bits(LARGEST.load(Ordering::Relaxed))
+}
+
 #[track_caller]
 fn close(got: f64, want: f64, label: &str) {
-    assert!(
-        (got - want).abs() <= 1e-9 * want.abs().max(1e-300),
-        "{label}: {got} against {want}"
-    );
+    let deviation = (got - want).abs() / want.abs().max(1e-300);
+    assert!(deviation <= 1e-9, "{label}: {got} against {want}");
+    note(deviation);
 }
 
 #[test]
@@ -108,6 +121,7 @@ fn a_design_matches_model_matrix_and_drop1() {
         close(row.test.statistic.unwrap(), r.drop1.statistic[k], label);
         close(row.test.p_value.unwrap(), r.drop1.p[k], label);
     }
+    println!("largest relative deviation from drop1: {:e}", largest());
 }
 
 #[test]

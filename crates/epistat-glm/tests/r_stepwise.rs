@@ -18,6 +18,7 @@
 //! selected and the order of the steps are exact.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use epistat_core::CaseWeights;
 use epistat_glm::nested::NestedTest;
@@ -112,10 +113,23 @@ fn test_of(name: &str) -> NestedTest {
     }
 }
 
+/// The largest relative deviation from R met so far, as the bits of a
+/// non-negative double, whose order is that of the doubles.
+static LARGEST: AtomicU64 = AtomicU64::new(0);
+
+fn note(deviation: f64) {
+    LARGEST.fetch_max(deviation.to_bits(), Ordering::Relaxed);
+}
+
+fn largest() -> f64 {
+    f64::from_bits(LARGEST.load(Ordering::Relaxed))
+}
+
 #[track_caller]
 fn close(got: f64, want: f64, label: &str) {
     let deviation = (got - want).abs() / want.abs().max(1.0);
     assert!(deviation < 1e-9, "{label}: {got} against {want}");
+    note(deviation);
 }
 
 #[track_caller]
@@ -202,10 +216,12 @@ fn add1_matches_r() {
             }
         }
     }
+    println!("largest relative deviation from R so far: {:e}", largest());
 }
 
 #[test]
 fn step_matches_r() {
+    let mut coefficients = 0.0_f64;
     for case in &reference().cases {
         let data = Data::new(case);
         let names: Vec<&str> = data.names.iter().map(String::as_str).collect();
@@ -271,9 +287,12 @@ fn step_matches_r() {
                     (b - value).abs() < 1e-5,
                     "{label} {name}: {b} against {value}"
                 );
+                coefficients = coefficients.max((b - value).abs());
             }
         }
     }
+    println!("largest absolute deviation of a coefficient from step(): {coefficients:e}");
+    println!("largest relative deviation from R so far: {:e}", largest());
 }
 
 #[test]
@@ -312,4 +331,5 @@ fn elimination_matches_the_drop1_loop() {
             close(selected.fit.deviance, want.deviance, &label);
         }
     }
+    println!("largest relative deviation from R so far: {:e}", largest());
 }
