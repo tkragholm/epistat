@@ -15,6 +15,16 @@
 //!   threshold and dynamic strategies, and gives the risk by each period (with
 //!   a competing event) or the mean at the end of follow-up, with Monte Carlo
 //!   errors and a bootstrap over persons.
+//! - [`iv`]: instrumental variable estimators: the Wald estimator for a binary
+//!   instrument ([`iv::wald_iv`]), two-stage least squares with its model-based,
+//!   robust and clustered covariances and the weak-instrument, Wu-Hausman and
+//!   Sargan diagnostics ([`iv::two_sls`]), and two-stage residual inclusion
+//!   with the covariance of both stages ([`iv::tsri`]).
+//! - [`mediation`]: natural direct and indirect effects and the controlled
+//!   direct effect by the regression formulas of Valeri and VanderWeele, for a
+//!   linear or logistic mediator and outcome with an exposure-mediator
+//!   interaction, with the delta-method (model-based or robust) or bootstrap
+//!   variance ([`mediation::mediate_regression`]).
 //! - [`tmle`]: targeted maximum likelihood estimation for a binary or bounded
 //!   continuous outcome, as the R package `tmle` does it, on given predictions
 //!   ([`tmle::tmle`]) or with fitted generalised linear models
@@ -63,6 +73,10 @@
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |
 //! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`](fn@balance::cbps) with [`Identification`](balance::Identification) |
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
+//! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`iv::two_sls`] on [`IvInput`](iv::IvInput) |
+//! | `ivreg(y ~ a \| z)` with a binary `z` | [`iv::wald_iv`] |
+//! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`iv::tsri`], with the covariance of both stages |
+//! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`mediation::mediate_regression`] with [`MediationOptions`](mediation::MediationOptions) |
 //! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |
 //!
 //! # Results
@@ -112,6 +126,8 @@ pub mod aipw;
 pub mod balance;
 mod error;
 pub mod gformula;
+pub mod iv;
+pub mod mediation;
 mod shared;
 pub mod tmle;
 

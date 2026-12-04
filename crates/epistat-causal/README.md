@@ -74,6 +74,32 @@ Causal effect estimators for cohort data.
   logistic fluctuation of the hazards of each arm, from given predictions of the
   hazards and the propensity or with the logistic models fitted to the data.
 
+- Instrumental variables: the Wald estimator for a binary instrument with its
+  delta-method variance; two-stage least squares with several endogenous
+  regressors and instruments, case weights, the model-based covariance and the
+  sandwich, robust or clustered, with the small-sample factors of `sandwich`
+  and Stata, and the diagnostics of `AER`: the first-stage F and partial R^2
+  of each endogenous regressor, Wu-Hausman and Sargan; and two-stage residual
+  inclusion with a logistic, Poisson or Gaussian second stage, whose
+  covariance is that of the stacked estimating equations of both stages. A
+  weak instrument is reported, not refused. Checked against `AER::ivreg` with
+  `sandwich`, and the residual inclusion against the stacked sandwich written
+  out in R and a bootstrap.
+
+- Mediation by regression, as `regmedint`: the controlled direct effect and
+  the pure and total natural direct and indirect effects, the total effect and
+  the proportion mediated, for a linear or logistic mediator and outcome with
+  or without the exposure-mediator interaction, a binary or continuous
+  exposure and covariates at given values or their means. The variance is the
+  delta method with exact gradients and either each model's covariance or the
+  sandwich of both fits, clustered when asked, or a bootstrap of persons or
+  clusters. Checked against `regmedint`, its effect functions with the
+  sandwich written out in R, and its bootstrap. These are causal effects under
+  assumptions of no unmeasured confounding that the data cannot check; a
+  Kitagawa decomposition, which assumes nothing causal, is in
+  `epistat-stats::decomposition`. Interventional effects and the Monte Carlo
+  form for other models are not implemented.
+
 The risk by a time with right censoring is in `epistat-survival::aipw`, since it
 needs the Cox and censoring machinery of that crate.
 

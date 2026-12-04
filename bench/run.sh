@@ -178,6 +178,9 @@ tmle_survival:epistat-causal:tier3_tmle:tml:10000000:-:600
 gf_static:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
 gf_dynamic:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
 gf_boot:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
+iv_2sls:epistat-causal:tier3_iv:ivd:10000000:tier3/iv.R:600
+iv_tsri:epistat-causal:tier3_iv:ivd:10000000:tier3/iv.R:600
+med_linear_logistic:epistat-causal:tier3_mediation:med:10000000:tier3/mediation.R:600
 pmm:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600
 norm:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600
 logreg:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600
