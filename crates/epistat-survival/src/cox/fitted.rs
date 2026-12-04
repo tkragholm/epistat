@@ -27,6 +27,10 @@ pub enum CoxModel {
         /// The cause of interest.
         cause: u32,
     },
+    /// The conditional logistic regression of
+    /// [`clogit::fit`](crate::clogit::fit): a Cox fit of the matched sets as
+    /// strata, whose coefficients are log odds ratios.
+    ConditionalLogit,
 }
 
 /// What a fit records of its input, so that a later call that takes the fit
@@ -511,14 +515,16 @@ fn no_robust() -> Error {
 impl Tidy for CoxModelFit {
     type Error = Error;
 
-    /// The table of log hazard ratios, or log subdistribution hazard ratios
-    /// for a Fine-Gray fit, with Wald intervals and p-values from the
-    /// covariance of `variance`, as `summary(coxph(..))$coefficients` and
-    /// `$conf.int` on the log scale. [`Coefficients::exp`] gives the ratios.
+    /// The table of log hazard ratios, log subdistribution hazard ratios for
+    /// a Fine-Gray fit or log odds ratios for a conditional logistic fit,
+    /// with Wald intervals and p-values from the covariance of `variance`, as
+    /// `summary(coxph(..))$coefficients` and `$conf.int` on the log scale.
+    /// [`Coefficients::exp`] gives the ratios.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let effect = match self.record.model {
             CoxModel::FineGray { .. } => EffectScale::LogSubdistributionHazardRatio,
             CoxModel::Cox => EffectScale::LogHazardRatio,
+            CoxModel::ConditionalLogit => EffectScale::LogOddsRatio,
         };
         Ok(epistat_stats::coefficients(
             self.names(),

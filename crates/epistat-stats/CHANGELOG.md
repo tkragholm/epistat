@@ -15,6 +15,8 @@ The distribution functions move into a `dist` module, the epidemiological method
 
 ### Added
 
+- `ttest`, with `one_sample`, `paired` and `two_sample` (pooled or Welch's variance), the t-tests of R's `t.test`, each returning the estimate with its standard error and interval under the alternative and the `Test`; `ttest::Alternative`, which `epistat_glm::overdispersion` now re-exports; and `Error::Constant` (code `stats.constant`) for essentially constant data.
+- `cut::Cut`, values grouped by cut points or at their quantiles, as R's `cut` with `include.lowest`.
 - `sum::exact_by_group`, the correctly rounded sum of each of several terms within each group of rows, as `math.fsum()` over the group's terms gives it, whatever the order of the rows and the number of threads; for the per-cluster totals of a cluster bootstrap. `sum::Exact` is the running exact sum that `sum::exact` uses, and skips terms of 0.
 - `sum::kahan` and the running `sum::Kahan`, Kahan's compensated sum in the order polars 1.41 adds the rows of one group of a Float64 `group_by` sum.
 - `quantile::weighted_quantiles`, several weighted quantiles of an unsorted column with missing values in one call, under `quantile::WeightedRule::InverseCdf` or `WeightedRule::Interpolated`, the latter equal to type 7 under equal weights. `quantile::QuantileSearch` is the search of the inverse CDF, exact or with a tolerance of 1e-12, and `QuantileSearch::position` finds the first cumulative weight that reaches a target.

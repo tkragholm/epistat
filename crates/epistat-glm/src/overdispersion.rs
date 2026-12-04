@@ -55,17 +55,10 @@ pub enum Trafo {
     Quadratic,
 }
 
-/// The alternative hypothesis of a one-parameter test.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Alternative {
-    /// The parameter is above its null value: overdispersion.
-    Greater,
-    /// The parameter differs from its null value.
-    TwoSided,
-    /// The parameter is below its null value: underdispersion.
-    Less,
-}
+/// The alternative hypothesis of a one-parameter test: for
+/// [`dispersion_test`], `Greater` is overdispersion and `Less`
+/// underdispersion.
+pub use epistat_stats::ttest::Alternative;
 
 /// The result of [`dispersion_test`].
 #[non_exhaustive]

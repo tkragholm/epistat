@@ -41,9 +41,10 @@ maximum likelihood, either by the loops of `MASS::glm.nb` or to the maximum, and
 reports a Poisson limit where the data are not overdispersed, with a log or an
 identity link. The `robust` module
 gives sandwich covariances of a fit (HC0, HC1, HC3, clustered) as
-`sandwich::vcovHC` and `vcovCL`, and risk ratios and risk differences of a binary
-outcome by modified Poisson and binomial identity regression. Each is checked
-against R.
+`sandwich::vcovHC` and `vcovCL`, the score contributions and the bread of a fit
+as `sandwich::estfun` and `sandwich::bread`, and risk ratios and risk differences
+of a binary outcome by modified Poisson and binomial identity regression. Each
+is checked against R.
 
 The `absorb` module removes any number of fixed-effect factors (unit, time,
 firm and more) from columns, with prior weights, the repeated removal of
@@ -119,3 +120,19 @@ penalised likelihood intervals, penalised likelihood ratio tests of a set of
 coefficients, and the FLIC and FLAC estimates with the intercept corrected. It
 is checked against `logistf` 1.26.1. Where `logistf` refits the FLIC intercept
 without the weights, this module refits it with them.
+
+The `calibration` module gives the Hosmer-Lemeshow test of predicted risks of
+a binary outcome with its table of observed and expected events by group of
+risk, as `ResourceSelection::hoslem.test`, and the calibration intercept and
+slope of `rms::val.prob`. The `stepwise` module adds each term of a larger
+design in turn, as `add1`, selects terms by AIC or BIC backward, forward or
+both ways with terms forced in and interactions kept with their main
+effects, as `step`, and eliminates terms backward by p-value; the
+`selection_bootstrap` module reruns any selection procedure on bootstrap
+resamples and reports how often each term is selected and the draws of a
+named coefficient. Selection is meant for prediction and description, not
+for choosing confounders. The `design` module builds a design from numeric
+columns, factors or set ids coded by indicators with a reference level, and
+interactions, with the column names and term labels of `model.matrix`, so
+that `drop1`, `add1` and `step` treat a factor as one term. Each is checked
+against R.

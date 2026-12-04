@@ -1,12 +1,14 @@
-# Reference values for epistat_glm::diagnostics and epistat_glm::prediction:
-# residuals of every type, hat values, rstandard, rstudent, cooks.distance,
+# Reference values for epistat_glm::diagnostics, epistat_glm::prediction and
+# the scores and bread of epistat_glm::robust: residuals of every type, hat values, rstandard, rstudent, cooks.distance,
 # the Pearson statistic and the goodness-of-fit p-values, and
-# predict(type = "link" and "response", se.fit = TRUE) on new rows, for each
-# family and link with prior weights (some 0) and offsets.
+# predict(type = "link" and "response", se.fit = TRUE) on new rows, and
+# sandwich::estfun and sandwich::bread, for each family and link with prior
+# weights (some 0) and offsets.
 # Run: Rscript diagnostics.R > diagnostics.json
 suppressMessages({
   library(MASS)
   library(statmod)
+  library(sandwich)
   library(jsonlite)
 })
 set.seed(20261204)
@@ -100,7 +102,8 @@ one <- function(name, family, X, y, weights = NULL, offset = NULL, kind, fixed =
        link = unname(link), se_link = unname(se_link),
        mean = unname(linv(link)), se_mean = unname(family$mu.eta(link) * se_link),
        lower = unname(linv(link - q * se_link)), upper = unname(linv(link + q * se_link)),
-       own_se_link = unname(own$se.fit))
+       own_se_link = unname(own$se.fit),
+       estfun = unname(estfun(fit)), bread = unname(bread(fit)))
 }
 
 y_pois <- rpois(n, expo * exp(eta))
@@ -142,5 +145,6 @@ stopifnot(isTRUE(all.equal(unname(rstandard(l)), unname(rstandard(g, type = "dev
 stopifnot(isTRUE(all.equal(unname(cooks.distance(l)), unname(cooks.distance(g)))))
 
 cat(toJSON(list(r = R.version.string, mass = as.character(packageVersion("MASS")),
-                statmod = as.character(packageVersion("statmod")), cases = cases),
+                statmod = as.character(packageVersion("statmod")),
+                sandwich = as.character(packageVersion("sandwich")), cases = cases),
            digits = NA, auto_unbox = TRUE, null = "null", na = "null"))
