@@ -104,3 +104,10 @@ the mean, the count mean, the zero part's probability and `P(Y = 0)` on new
 rows. Its summary carries the log likelihood with AIC and BIC counting `θ`, so
 Poisson, negative binomial, hurdle and zero-inflated fits of the same counts
 compare on one scale. It is checked against pscl.
+
+The `logbinomial` module fits the log-binomial model of risk ratios. A log
+barrier finds the maximum inside or on the boundary of the parameter space,
+where fitted risks reach 1 and R's `glm` fails; an interior maximum is then
+polished by `glm`'s Fisher scoring and has its covariance, and a maximum on
+the boundary reports its active constraints and no covariance. It is checked
+against `glm(family = binomial(link = "log"))` and `logbin::logbin`.

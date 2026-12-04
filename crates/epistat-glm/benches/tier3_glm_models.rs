@@ -6,7 +6,8 @@
 //! a count `y` with structural zeros and log-normal heterogeneity. Methods:
 //! `hurdle_poisson`, `hurdle_negbin`, `zeroinfl_poisson` and
 //! `zeroinfl_negbin`, each fitting the model with the log exposure as the
-//! count offset and both covariates in both parts.
+//! count offset and both covariates in both parts, and `logbinomial`, the
+//! log-binomial model of `y > 0` on both covariates.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -19,7 +20,7 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_glm::{CountDist, GlmData, Hurdle, ZeroInfl};
+use epistat_glm::{CountDist, GlmData, Hurdle, LogBinomial, ZeroInfl};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_204;
@@ -85,6 +86,17 @@ fn main() {
             lines.push_all("count", &fit.count);
             lines.push_all("zero", &fit.zero);
             lines.push("loglik", fit.log_likelihood);
+            times
+        }
+        "logbinomial" => {
+            let any: Vec<f64> = y.iter().map(|&c| f64::from(u8::from(c > 0.0))).collect();
+            let data = GlmData::builder(x.as_ref(), &any).build().expect("data");
+            let (times, fit) = common::timed(reps, || {
+                LogBinomial::new().fit(&data).expect("log-binomial")
+            });
+            lines.push_all("beta", &fit.coefficients);
+            lines.push("loglik", fit.log_likelihood);
+            lines.push("active", fit.n_active_constraints as f64);
             times
         }
         other => panic!("unknown method {other}"),

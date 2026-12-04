@@ -8,7 +8,7 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
-use epistat_glm::{CountDist, GlmData, Hurdle, ZeroCountFit, ZeroInfl};
+use epistat_glm::{CountDist, GlmData, Hurdle, LogBinomial, ZeroCountFit, ZeroInfl};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
@@ -90,6 +90,26 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         zero_count(&format!("hurdle/{dist:?}"), &fit, &mut out);
         let fit = ZeroInfl::new(dist).fit(&count, &zero).unwrap();
         zero_count(&format!("zeroinfl/{dist:?}"), &fit, &mut out);
+    }
+    for (label, threshold) in [("any", 1.0), ("three", 3.0)] {
+        let y: Vec<f64> = r
+            .counts
+            .iter()
+            .map(|&c| f64::from(u8::from(c >= threshold)))
+            .collect();
+        let data = GlmData::builder(r.x.as_ref(), &y).build().unwrap();
+        let fit = LogBinomial::new().fit(&data).unwrap();
+        let mut values = fit.coefficients.clone();
+        values.push(fit.log_likelihood);
+        values.push(f64::from(u8::from(fit.on_boundary)));
+        values.push(fit.n_active_constraints as f64);
+        values.extend(
+            fit.covariance
+                .as_slice()
+                .iter()
+                .map(|v| v.unwrap_or(f64::NAN)),
+        );
+        out.push((format!("logbinomial/{label}"), values));
     }
     out
 }

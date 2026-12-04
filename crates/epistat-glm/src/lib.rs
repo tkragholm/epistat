@@ -34,6 +34,10 @@
 //! likelihood as `MASS::glm.nb` does. [`robust`] gives sandwich covariances of a
 //! fit and risk ratios and differences by modified Poisson regression.
 //!
+//! [`logbinomial`] fits the log-binomial model of risk ratios, with its
+//! maximum on the boundary of the parameter space found by a log barrier, as
+//! `glm(family = binomial(link = "log"))` and `logbin::logbin` do.
+//!
 //! [`gee`] fits generalised estimating equations for clustered outcomes as
 //! `geepack::geeglm` and `gee::gee` do, and [`ordinal`] fits cumulative link
 //! models for ordered outcomes as `MASS::polr` and `ordinal::clm` do, with the
@@ -108,6 +112,7 @@
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`Fit::wald_test`] with [`Variance::Sandwich`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
 //! | `pscl::hurdle(y ~ x \| z, dist = "negbin")`, `pscl::zeroinfl(y ~ x \| z)` | [`Hurdle::new`]`(`[`CountDist::NegBin`]`).fit(&count, &zero)`, [`ZeroInfl::new`]`(`[`CountDist::Poisson`]`).fit(&count, &zero)` with a [`GlmData`] for each part |
+//! | `glm(y ~ x, family = binomial(link = "log"))`, `logbin::logbin(y ~ x)` | [`LogBinomial::new`]`().fit(&data)` |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
@@ -124,6 +129,7 @@ pub mod feols;
 pub mod fit;
 pub mod gee;
 pub mod hypotheses;
+pub mod logbinomial;
 mod maximise;
 pub mod multinom;
 pub mod negbin;
@@ -157,6 +163,7 @@ pub use feols::{Feols, FeolsCovariance, FeolsFit, GDf, KFixef, Ssc, Vcov};
 pub use fit::{Fit, Glm};
 pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
 pub use hypotheses::{RobustReference, Variance, WaldReference};
+pub use logbinomial::{LogBinomial, LogBinomialFit};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
 pub use nested::{Comparison, Deletion, Drop1, NestedTest, compare};

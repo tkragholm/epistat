@@ -1,0 +1,440 @@
+//! The log-binomial model of risk ratios, with the maximum on the boundary of
+//! the parameter space handled, as `glm(family = binomial(link = "log"))` at
+//! an interior maximum and `logbin::logbin(method = "ab")` on the boundary.
+//!
+//! # Model
+//!
+//! A binary or proportion response `y` with prior weight `w` has
+//! `ln P(y = 1 | x) = η = x'β + o`, so `exp(β_j)` is a risk ratio. The
+//! probabilities must stay at most 1, so the parameter space is
+//! `{β : η_i <= 0 for every row}`. The log likelihood
+//!
+//! ```text
+//! l(β) = Σ w [ y η + (1 - y) ln(1 - e^η) ]
+//! ```
+//!
+//! is concave there, since `ln(1 - e^η)` is concave in `η`, and its maximum
+//! can lie on the boundary, with fitted probabilities equal to 1. There R's
+//! `glm` fails to find starting values or stops at its iteration limit, and
+//! the usual covariance is not valid.
+//!
+//! # Algorithm
+//!
+//! A log-barrier method finds the constrained maximum: Newton's method on
+//!
+//! ```text
+//! φ_μ(β) = l(β) + μ Σ w ln(-η)
+//! ```
+//!
+//! for `μ = 1, 0.1, 0.01, ...`, each from the previous maximum, with the
+//! gradient `X' g` and information `X' diag(h) X`,
+//!
+//! ```text
+//! g = w [ y - (1 - y) p / (1 - p) + μ / η ]
+//! h = w [ (1 - y) p / (1 - p)² + μ / η² ]          p = e^η
+//! ```
+//!
+//! and steps halved to stay inside. At a maximum of `φ_μ` the log likelihood
+//! is within `μ Σ w` of the constrained maximum (the duality gap of the
+//! barrier), so `μ` falls until `μ Σ w <= 1e-10 (|l| + 1)`. The start is the
+//! Poisson fit with log link, its intercept lowered until every `η` is below
+//! 0, or the data's starting coefficients if they are inside.
+//!
+//! From the barrier maximum [`Glm::fit`] with the binomial family and log
+//! link, R's Fisher scoring, polishes the estimate. If it converges without
+//! halving a step and every fitted probability is below `1 - 1e-6`, the
+//! maximum is interior: the estimate and the covariance, the inverse of the
+//! expected information `X' diag(w p / (1 - p)) X`, are those of `glm`. Else
+//! the maximum is on the boundary: the estimate is the barrier's, the number
+//! of rows with a fitted probability within `1e-6` of 1 is reported as the
+//! active constraints, and the covariance is undefined, since the asymptotic
+//! normal covariance does not hold with active constraints. A modified
+//! Poisson fit ([`risk_regression`](crate::risk_regression)) or a bootstrap
+//! gives a variance there.
+//!
+//! # References
+//!
+//! 1. Wacholder S. Binomial regression in GLIM: estimating risk ratios and
+//!    risk differences. Am J Epidemiol. 1986;123(1):174-84.
+//! 2. Marschner IC, Gillett AC. Relative risk regression: reliable and
+//!    flexible methods for log-binomial models. Biostatistics.
+//!    2012;13(1):179-92.
+//! 3. Donoghoe MW, Marschner IC. logbin: an R package for relative risk
+//!    regression using the log-binomial model. J Stat Softw. 2018;86(9):1-22.
+//! 4. Boyd S, Vandenberghe L. Convex Optimization. Cambridge: Cambridge
+//!    University Press; 2004. Section 11.2, the barrier method.
+
+use epistat_core::{
+    Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
+};
+use epistat_linalg::{weighted_gram, xtv};
+
+use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
+use crate::fit::constant;
+use crate::maximise::{Derivatives, newton};
+use crate::{Error, Family, Glm, GlmData, Link};
+
+/// The fitted probability within this of 1 at which a row's constraint is
+/// active.
+const ACTIVE: f64 = 1e-6;
+
+/// The controls of a log-binomial fit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LogBinomial {
+    /// The tolerance of each barrier stage (the Newton decrement) and of the
+    /// polishing fit (`glm`'s `epsilon`).
+    pub tolerance: f64,
+    /// The most Newton steps of each stage and iterations of the polish.
+    pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
+}
+
+impl LogBinomial {
+    /// Tolerance `1e-10` and 100 steps.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            tolerance: 1e-10,
+            max_iterations: 100,
+            _extensible: Extensible::NEW,
+        }
+    }
+}
+
+impl Default for LogBinomial {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A fitted log-binomial model.
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
+pub struct LogBinomialFit {
+    /// The coefficients, log risk ratios.
+    pub coefficients: Vec<f64>,
+    /// The log likelihood at the estimate.
+    pub log_likelihood: f64,
+    /// The inverse expected information at an interior maximum; every entry
+    /// undefined on the boundary.
+    pub covariance: Covariance,
+    /// The fitted probabilities.
+    pub fitted: Vec<f64>,
+    /// The largest fitted probability.
+    pub max_fitted: f64,
+    /// The rows whose fitted probability is within `1e-6` of 1.
+    pub n_active_constraints: usize,
+    /// Whether the maximum is on the boundary of the parameter space.
+    pub on_boundary: bool,
+    /// The Newton steps of the barrier stages.
+    pub iterations: usize,
+    /// Whether every stage converged.
+    pub converged: bool,
+    names: Vec<String>,
+    n_used: usize,
+}
+
+impl LogBinomialFit {
+    /// The fit, if it converged.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the steps taken.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+}
+
+/// The barrier problem of one stage.
+struct Barrier<'a> {
+    x: epistat_linalg::MatRef<'a, f64>,
+    columns: Vec<&'a [f64]>,
+    y: &'a [f64],
+    w: Vec<f64>,
+    offset: Option<&'a [f64]>,
+    mu: f64,
+}
+
+impl Barrier<'_> {
+    fn eta(&self, beta: &[f64]) -> Option<Vec<f64>> {
+        let mut eta = vec![0.0; self.y.len()];
+        linear_predictor_into(&self.columns, beta, self.offset, &mut eta);
+        (0..eta.len())
+            .all(|i| self.w[i] == 0.0 || eta[i] < 0.0)
+            .then_some(eta)
+    }
+
+    fn log_likelihood(&self, eta: &[f64]) -> f64 {
+        let mut total = 0.0;
+        for i in 0..eta.len() {
+            if self.w[i] > 0.0 {
+                total += self.w[i] * row_log_likelihood(self.y[i], eta[i]);
+            }
+        }
+        total
+    }
+
+    fn value(&self, beta: &[f64]) -> Option<f64> {
+        let eta = self.eta(beta)?;
+        let mut barrier = 0.0;
+        for i in 0..eta.len() {
+            if self.w[i] > 0.0 {
+                barrier += self.w[i] * (-eta[i]).ln();
+            }
+        }
+        let v = self.log_likelihood(&eta) + self.mu * barrier;
+        v.is_finite().then_some(v)
+    }
+
+    fn derivatives(&self, beta: &[f64]) -> Option<Derivatives> {
+        let value = self.value(beta)?;
+        let eta = self.eta(beta)?;
+        let n = eta.len();
+        let (mut g, mut h) = (vec![0.0; n], vec![0.0; n]);
+        for i in 0..n {
+            let w = self.w[i];
+            if w == 0.0 {
+                continue;
+            }
+            let (y, e) = (self.y[i], eta[i]);
+            // p / (1 - p) = 1 / expm1(-η).
+            let odds = 1.0 / (-e).exp_m1();
+            g[i] = w * (y - (1.0 - y) * odds + self.mu / e);
+            h[i] = w * ((1.0 - y) * odds * (1.0 + odds) + self.mu / (e * e));
+        }
+        let p = self.x.ncols();
+        let gradient = xtv(self.x, &g);
+        let information = weighted_gram(self.x, &h).ok()?;
+        Some(Derivatives {
+            value,
+            gradient: (0..p).map(|j| gradient[(j, 0)]).collect(),
+            information: (0..p * p).map(|e| information[(e / p, e % p)]).collect(),
+        })
+    }
+}
+
+/// `y η + (1 - y) ln(1 - e^η)`, the second term only where `y < 1`.
+fn row_log_likelihood(y: f64, eta: f64) -> f64 {
+    let mut term = y * eta;
+    if y < 1.0 {
+        term += (1.0 - y) * (-eta.exp_m1()).ln();
+    }
+    term
+}
+
+impl LogBinomial {
+    /// Fits the model to the binary or proportion response of `data`, with
+    /// its prior weights as numbers of trials, its offset and, when they are
+    /// inside the parameter space, its starting coefficients.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a tolerance or iteration limit out of range,
+    /// [`Error::Unsupported`] for weights that are not prior weights,
+    /// [`Error::Response`] for a response outside `[0, 1]`,
+    /// [`Error::Undefined`] for a response that is 0 on every row or 1 on
+    /// every row, [`Error::NoValidStart`] without starting coefficients inside
+    /// the space and without a constant column to lower, and
+    /// [`Error::Singular`] for a design whose information is singular.
+    pub fn fit(&self, data: &GlmData<'_>) -> Result<LogBinomialFit, Error> {
+        crate::error::tolerance("tolerance", self.tolerance)?;
+        crate::error::iterations("max_iterations", self.max_iterations)?;
+        data.prior_weights_only("frequency or sampling weights for a log-binomial fit")?;
+        let (x, y) = (data.x(), data.y());
+        let (n, p) = (x.nrows(), x.ncols());
+        if let Some((row, &value)) = y
+            .iter()
+            .enumerate()
+            .find(|&(_, &v)| !(0.0..=1.0).contains(&v))
+        {
+            return Err(Error::Response { row, value });
+        }
+        let w: Vec<f64> = data.weights().map_or_else(|| vec![1.0; n], <[f64]>::to_vec);
+        let total: f64 = w.iter().sum();
+        let events: f64 = (0..n).map(|i| w[i] * y[i]).sum();
+        if !(events > 0.0 && events < total) {
+            return Err(Error::Undefined(
+                "a log-binomial model of a response that does not vary",
+            ));
+        }
+        let copy = contiguous_copy(x);
+        let mut barrier = Barrier {
+            x,
+            columns: column_slices(x, &copy),
+            y,
+            w,
+            offset: data.offset(),
+            mu: 1.0,
+        };
+        let start = self.start(data, &barrier)?;
+        let mut beta = start;
+        let mut iterations = 0;
+        let mut converged = true;
+        loop {
+            let max = newton(
+                |b| barrier.value(b),
+                |b| barrier.derivatives(b),
+                beta,
+                self.tolerance,
+                self.max_iterations,
+            )?;
+            iterations += max.iterations;
+            converged &= max.converged;
+            beta = max.parameters;
+            let eta = barrier.eta(&beta).ok_or(Error::StepHalving)?;
+            let l = barrier.log_likelihood(&eta);
+            if barrier.mu * total <= 1e-10 * (l.abs() + 1.0) {
+                break;
+            }
+            barrier.mu /= 10.0;
+        }
+        let names = crate::tidy::names_of(data.names(), p);
+        let n_used = (0..n).filter(|&i| barrier.w[i] > 0.0).count();
+        let interior = self.polish(data, &beta)?;
+        if let Some((coefficients, covariance, fitted)) = interior {
+            let eta = barrier.eta(&coefficients).ok_or(Error::StepHalving)?;
+            return Ok(LogBinomialFit {
+                log_likelihood: barrier.log_likelihood(&eta),
+                max_fitted: fitted.iter().copied().fold(0.0, f64::max),
+                coefficients,
+                covariance,
+                fitted,
+                n_active_constraints: 0,
+                on_boundary: false,
+                iterations,
+                converged,
+                names,
+                n_used,
+            });
+        }
+        let eta = barrier.eta(&beta).ok_or(Error::StepHalving)?;
+        let fitted: Vec<f64> = eta.iter().map(|e| e.exp()).collect();
+        let n_active = (0..n)
+            .filter(|&i| barrier.w[i] > 0.0 && fitted[i] >= 1.0 - ACTIVE)
+            .count();
+        Ok(LogBinomialFit {
+            log_likelihood: barrier.log_likelihood(&eta),
+            max_fitted: fitted.iter().copied().fold(0.0, f64::max),
+            coefficients: beta,
+            covariance: Covariance::new(p, vec![None; p * p])?,
+            fitted,
+            n_active_constraints: n_active,
+            on_boundary: true,
+            iterations,
+            converged,
+            names,
+            n_used,
+        })
+    }
+
+    /// A start inside the space: the data's, or the Poisson fit with the
+    /// intercept, the first constant column, lowered until every `η < 0`.
+    fn start(&self, data: &GlmData<'_>, barrier: &Barrier<'_>) -> Result<Vec<f64>, Error> {
+        if let Some(start) = data.start()
+            && barrier.eta(start).is_some()
+        {
+            return Ok(start.to_vec());
+        }
+        let x = data.x();
+        let intercept = (0..x.ncols())
+            .find(|&j| constant(x, j) && x[(0, j)] != 0.0)
+            .ok_or(Error::NoValidStart)?;
+        let poisson = Glm {
+            tolerance: self.tolerance.max(1e-8),
+            max_iterations: self.max_iterations,
+            ..Glm::new(Family::Poisson, Link::Log)
+        }
+        .fit(&data.with_start(None)?)?;
+        let mut beta: Vec<f64> = poisson
+            .coefficients
+            .iter()
+            .map(|c| c.unwrap_or(0.0))
+            .collect();
+        let mut eta = vec![0.0; x.nrows()];
+        linear_predictor_into(&barrier.columns, &beta, barrier.offset, &mut eta);
+        let largest = (0..eta.len())
+            .filter(|&i| barrier.w[i] > 0.0)
+            .map(|i| eta[i])
+            .fold(f64::NEG_INFINITY, f64::max);
+        // Shift the intercept so that the largest η is at most -0.1.
+        beta[intercept] -= (largest + 0.1).max(0.0) / x[(0, intercept)];
+        barrier.eta(&beta).map(|_| beta).ok_or(Error::NoValidStart)
+    }
+
+    /// `glm`'s fit from `beta`, when it converges to an interior maximum.
+    #[expect(clippy::type_complexity, reason = "a private triple")]
+    fn polish(
+        &self,
+        data: &GlmData<'_>,
+        beta: &[f64],
+    ) -> Result<Option<(Vec<f64>, Covariance, Vec<f64>)>, Error> {
+        let glm = Glm {
+            tolerance: self.tolerance,
+            max_iterations: self.max_iterations,
+            ..Glm::new(Family::Binomial, Link::Log)
+        };
+        let Ok(fit) = glm.fit(&data.with_start(Some(beta))?) else {
+            return Ok(None);
+        };
+        let interior = fit.converged
+            && !fit.boundary
+            && fit.coefficients.iter().all(Option::is_some)
+            && fit.fitted.iter().all(|&m| m < 1.0 - ACTIVE);
+        Ok(interior.then(|| {
+            (
+                fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect(),
+                fit.covariance,
+                fit.fitted,
+            )
+        }))
+    }
+}
+
+/// Log risk ratios, with the model-based covariance at an interior maximum.
+impl Tidy for LogBinomialFit {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        if variance != VarianceKind::ModelBased {
+            return Err(Error::Unsupported {
+                what: "a robust covariance, which this fit does not have",
+            });
+        }
+        let estimates: Vec<Option<f64>> = self.coefficients.iter().map(|&b| Some(b)).collect();
+        epistat_stats::coefficients(
+            self.names.clone(),
+            &estimates,
+            self.covariance.clone(),
+            level,
+            variance,
+            EffectScale::LogRiskRatio,
+            None,
+        )
+        .map_err(Error::Table)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> Glance {
+        let k = self.coefficients.len() as f64;
+        let ll = self.log_likelihood;
+        Glance::new(self.fitted.len(), self.n_used, self.converged)
+            .with_log_likelihood(Some(ll), None)
+            .with_information(
+                Some(2.0 * k - 2.0 * ll),
+                Some(k * (self.n_used as f64).ln() - 2.0 * ll),
+            )
+            .with_iterations(Some(self.iterations))
+    }
+}

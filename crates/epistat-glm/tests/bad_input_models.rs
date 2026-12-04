@@ -3,7 +3,7 @@
 //! belong together, controls out of range and new rows of the wrong shape.
 
 use epistat_core::{CaseWeights, Classify, ErrorKind};
-use epistat_glm::{CountDist, Error, GlmData, Hurdle, ZeroInfl};
+use epistat_glm::{CountDist, Error, GlmData, Hurdle, LogBinomial, ZeroInfl};
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_input_error, assert_rejects_bad_input_with_codes};
 
@@ -107,4 +107,51 @@ fn zero_count_predictions_refuse_bad_rows() {
     assert_input_error("offset", || {
         fit.predict(x.as_ref(), x.as_ref(), Some(&[0.0; 3]), None)
     });
+}
+
+#[test]
+fn log_binomial_refuses_bad_input() {
+    let x = design();
+    let y: Vec<f64> = (0..N).map(|i| f64::from(u8::from(i % 3 == 0))).collect();
+    for bad in [-0.5, 1.5] {
+        let mut y_bad = y.clone();
+        y_bad[2] = bad;
+        let data = GlmData::builder(x.as_ref(), &y_bad).build().unwrap();
+        assert!(matches!(
+            LogBinomial::new().fit(&data),
+            Err(Error::Response { row: 2, .. })
+        ));
+    }
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    for (tolerance, iterations) in [(0.0, 100), (f64::INFINITY, 100), (1e-10, 0)] {
+        assert_input_error("controls", || {
+            LogBinomial {
+                tolerance,
+                max_iterations: iterations,
+                ..LogBinomial::new()
+            }
+            .fit(&data)
+        });
+    }
+    for value in [0.0, 1.0] {
+        let constant = vec![value; N];
+        let data = GlmData::builder(x.as_ref(), &constant).build().unwrap();
+        assert!(matches!(
+            LogBinomial::new().fit(&data),
+            Err(Error::Undefined(_))
+        ));
+    }
+    // No constant column to place a start inside the space, and none given.
+    let slope = Mat::from_fn(N, 1, |i, _| 1.0 + (i % 7) as f64);
+    let data = GlmData::builder(slope.as_ref(), &y).build().unwrap();
+    assert!(matches!(
+        LogBinomial::new().fit(&data),
+        Err(Error::NoValidStart)
+    ));
+    let start = [-0.5];
+    let data = GlmData::builder(slope.as_ref(), &y)
+        .start(&start)
+        .build()
+        .unwrap();
+    assert!(LogBinomial::new().fit(&data).is_ok());
 }
