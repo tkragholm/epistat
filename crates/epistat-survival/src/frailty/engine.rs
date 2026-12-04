@@ -335,6 +335,20 @@ impl State {
     }
 }
 
+/// Buffers of the sweep over the event times in
+/// [`Layout::subtract_quadratic`], kept across the iterations of a solve.
+struct Sweep {
+    /// Changes of the cluster-weighted risk total at each prefix position.
+    q: Vec<f64>,
+    /// The cluster-weighted total over the events at each event time.
+    qe: Vec<f64>,
+    /// Prefix sums over each stratum's event times of the coefficient of a
+    /// row's risk-set term.
+    phi: Vec<f64>,
+    /// The coefficient of a row's event term at each event time.
+    psi: Vec<f64>,
+}
+
 /// The factorised preconditioner, the information with its frailty block
 /// replaced by the diagonal.
 pub(super) struct Preconditioner {
@@ -632,9 +646,19 @@ impl Layout {
         }
     }
 
+    /// The buffers of [`Layout::subtract_quadratic`] for this layout.
+    fn sweep(&self) -> Sweep {
+        Sweep {
+            q: vec![0.0; self.n_prefix()],
+            qe: vec![0.0; self.n_times],
+            phi: vec![0.0; self.n_prefix()],
+            psi: vec![0.0; self.n_times],
+        }
+    }
+
     /// `out = H v` for the whole information `H` at `ev`, `v` and `out` of
     /// length `p + g`.
-    pub(super) fn multiply(&self, ev: &Eval, v: &[f64], out: &mut [f64]) {
+    fn multiply(&self, ev: &Eval, v: &[f64], out: &mut [f64], sweep: &mut Sweep) {
         let (p, g) = (self.p, self.g);
         let (vb, vw) = v.split_at(p);
         let (ob, ow) = out.split_at_mut(p);
@@ -654,15 +678,16 @@ impl Layout {
             }
             ow[i] = s + (ev.hdiag[i] + ev.fdiag[i]) * vw[i];
         }
-        self.subtract_quadratic(ev, vw, ow);
+        self.subtract_quadratic(ev, vw, ow, sweep);
     }
 
     /// `out -= F v` for the quadratic part `F` of the frailty block at `ev`,
     /// by a sweep over the event times; `v` and `out` of length `g`.
-    fn subtract_quadratic(&self, ev: &Eval, vw: &[f64], ow: &mut [f64]) {
+    fn subtract_quadratic(&self, ev: &Eval, vw: &[f64], ow: &mut [f64], sweep: &mut Sweep) {
         let n = self.n();
-        let mut q = vec![0.0; self.n_prefix()];
-        let mut qe = vec![0.0; self.n_times];
+        let Sweep { q, qe, phi, psi } = sweep;
+        q.fill(0.0);
+        qe.fill(0.0);
         for j in 0..n {
             let y = ev.risk[j] * vw[self.cluster[j] as usize];
             q[self.pe[j] as usize] += y;
@@ -671,8 +696,7 @@ impl Layout {
                 qe[self.te[j] as usize] += y;
             }
         }
-        let mut phi = vec![0.0; self.n_prefix()];
-        let mut psi = vec![0.0; self.n_times];
+        // phi[base] stays 0 for every stratum and psi is written in full.
         for stratum in &self.strata {
             let base = stratum.base;
             let mut running = 0.0;
@@ -767,8 +791,9 @@ impl Layout {
             return (x, true);
         }
         let mut q = vec![0.0; dim];
+        let mut sweep = self.sweep();
         for _ in 0..CG_MAX_ITERATIONS.min(2 * dim + 10) {
-            self.multiply(ev, &dir, &mut q);
+            self.multiply(ev, &dir, &mut q, &mut sweep);
             let dq: f64 = dir.iter().zip(&q).map(|(a, b)| a * b).sum();
             if !(dq.is_finite() && dq > 0.0) {
                 return (x, false);
@@ -1170,10 +1195,11 @@ impl Layout {
                 let mut m = vec![0.0; g * g];
                 let mut unit = vec![0.0; g];
                 let mut column = vec![0.0; g];
+                let mut sweep = self.sweep();
                 for i in 0..g {
                     unit[i] = 1.0;
                     column.fill(0.0);
-                    self.subtract_quadratic(ev, &unit, &mut column);
+                    self.subtract_quadratic(ev, &unit, &mut column, &mut sweep);
                     unit[i] = 0.0;
                     for (r, &v) in column.iter().enumerate() {
                         m[r * g + i] = variance * v;
