@@ -92,8 +92,11 @@
 use epistat_core::{CaseWeights, Estimand};
 use epistat_glm::{Family, Glm, Link, Multinom, MultinomData};
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::Compensated;
 
-use crate::balance::{GroupSummary, WeightVariance, WeightedRegression, summarise};
+use crate::balance::{
+    GroupSummary, WeightVariance, WeightedRegression, summarise, summarise_levels,
+};
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
     case_weights, check_design, check_finite, check_intercept, check_len, compensated, fit_glm,
@@ -423,9 +426,11 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
         return Err(Error::invalid("treatment", "needs at least two levels"));
     }
     let total = compensated(s.iter().copied());
-    let pi: Vec<f64> = (0..k)
-        .map(|level| compensated((0..n).filter(|&i| a[i] == level).map(|i| s[i])) / total)
-        .collect();
+    let mut level_totals = vec![Compensated::new(); k];
+    for (&level, &si) in a.iter().zip(&s) {
+        level_totals[level].add(si);
+    }
+    let pi: Vec<f64> = level_totals.iter().map(|t| t.value() / total).collect();
     if let Some(level) = pi.iter().position(|&q| q <= 0.0) {
         return Err(Error::Invalid {
             what: "treatment",
@@ -475,7 +480,9 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
     let extra = if opts.stabilise { k } else { 0 };
     let d = q + extra;
     let indicator = |c: bool| f64::from(u8::from(c));
-    let cov = |r: usize, c: usize| fit.covariance.get(r, c).unwrap_or(f64::NAN);
+    let cov: Vec<f64> = (0..q * q)
+        .map(|e| fit.covariance.get(e / q, e % q).unwrap_or(f64::NAN))
+        .collect();
     let mut influence = Mat::<f64>::zeros(n, d);
     let mut dlog = Mat::<f64>::zeros(n, d);
     let mut u = vec![0.0; q];
@@ -486,8 +493,8 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
                 u[(level - 1) * p + j] = r * x[(i, j)];
             }
         }
-        for row in 0..q {
-            influence[(i, row)] = (0..q).map(|c| cov(row, c) * u[c]).sum();
+        for (row, cov_row) in cov.chunks_exact(q).enumerate() {
+            influence[(i, row)] = cov_row.iter().zip(&u).map(|(c, u)| c * u).sum();
         }
         for level in 1..k {
             let factor = match focal {
@@ -506,12 +513,7 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
             }
         }
     }
-    let groups = (0..k)
-        .map(|level| {
-            let in_level: Vec<bool> = a.iter().map(|&l| l == level).collect();
-            summarise(focal != Some(level), true, &in_level, &s, &w)
-        })
-        .collect();
+    let groups = summarise_levels(|level| focal != Some(level), a, k, &s, &w);
     Ok(GpsWeights {
         weights: w,
         sample_weight: s,

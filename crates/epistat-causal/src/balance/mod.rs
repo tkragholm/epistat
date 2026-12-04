@@ -83,6 +83,7 @@ use epistat_core::{
 };
 use epistat_inference::Influence;
 use epistat_linalg::{Mat, MatRef};
+use epistat_stats::sum::Compensated;
 
 use crate::error::{Error, Result};
 pub(crate) use crate::shared::{case_weights as resolve_weights, compensated};
@@ -265,6 +266,48 @@ impl Tidy for MeanDifference {
     }
 }
 
+/// The totals of a [`GroupSummary`], added one person at a time.
+#[derive(Clone, Copy)]
+struct SummaryTotals {
+    n: usize,
+    sum: Compensated,
+    squares: Compensated,
+    min: f64,
+    max: f64,
+}
+
+impl SummaryTotals {
+    const EMPTY: Self = Self {
+        n: 0,
+        sum: Compensated::new(),
+        squares: Compensated::new(),
+        min: f64::INFINITY,
+        max: f64::NEG_INFINITY,
+    };
+
+    fn add(&mut self, s: f64, w: f64) {
+        self.n += 1;
+        self.sum.add(s * w);
+        self.squares.add(s * w * w);
+        self.min = self.min.min(w);
+        self.max = self.max.max(w);
+    }
+
+    fn finish(self, weighted: bool) -> GroupSummary {
+        let (sum, sq) = (self.sum.value(), self.squares.value());
+        GroupSummary {
+            weighted,
+            n: self.n,
+            sum,
+            min: self.min,
+            max: self.max,
+            effective_sample_size: (sq > 0.0).then(|| sum * sum / sq),
+        }
+    }
+}
+
+/// The summary of the weights `w` of the persons in `arm` with positive
+/// sample weight `s`.
 pub(crate) fn summarise(
     weighted: bool,
     arm: bool,
@@ -272,17 +315,31 @@ pub(crate) fn summarise(
     s: &[f64],
     w: &[f64],
 ) -> GroupSummary {
-    let idx = || (0..s.len()).filter(|&i| treatment[i] == arm && s[i] > 0.0);
-    let sum = compensated(idx().map(|i| s[i] * w[i]));
-    let sq = compensated(idx().map(|i| s[i] * w[i] * w[i]));
-    GroupSummary {
-        weighted,
-        n: idx().count(),
-        sum,
-        min: idx().map(|i| w[i]).fold(f64::INFINITY, f64::min),
-        max: idx().map(|i| w[i]).fold(f64::NEG_INFINITY, f64::max),
-        effective_sample_size: (sq > 0.0).then(|| sum * sum / sq),
+    let mut totals = SummaryTotals::EMPTY;
+    for i in (0..s.len()).filter(|&i| treatment[i] == arm && s[i] > 0.0) {
+        totals.add(s[i], w[i]);
     }
+    totals.finish(weighted)
+}
+
+/// [`summarise`] for each of the `k` levels of `levels` in one pass, level
+/// `l` marked as weighted when `weighted(l)`.
+pub(crate) fn summarise_levels(
+    weighted: impl Fn(usize) -> bool,
+    levels: &[usize],
+    k: usize,
+    s: &[f64],
+    w: &[f64],
+) -> Vec<GroupSummary> {
+    let mut totals = vec![SummaryTotals::EMPTY; k];
+    for i in (0..s.len()).filter(|&i| s[i] > 0.0) {
+        totals[levels[i]].add(s[i], w[i]);
+    }
+    totals
+        .into_iter()
+        .enumerate()
+        .map(|(level, t)| t.finish(weighted(level)))
+        .collect()
 }
 
 impl BalanceWeights {
