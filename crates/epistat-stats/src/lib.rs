@@ -7,6 +7,7 @@
 //! |---|---|
 //! | [`dist`] | the normal, t, chi-square, F, beta, gamma, Poisson and binomial distributions |
 //! | [`quantile`] | R's sample quantiles of types 1 and 7, and a weighted type 1 |
+//! | [`cut`] | values grouped by cut points or at their quantiles, as R's `cut` |
 //! | [`quantile_plot`] | the plotting positions, points and line of a normal quantile plot |
 //! | [`sum`] | sums in the order Python and polars compute them, and over eight fixed lanes |
 //! | [`weighted`] | weighted means and variances with reliability weights, effective sample size, weight limits |
@@ -67,6 +68,7 @@
 
 pub mod cluster;
 pub mod compat;
+pub mod cut;
 pub mod dist;
 mod error;
 pub mod gamma;

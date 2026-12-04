@@ -21,7 +21,9 @@
 //! the group `(b_{k-1}, b_k]`, the first group also containing `b_0`, as
 //! `cut(include.lowest = TRUE)` does. [`Groups::Breaks`] takes the cut points
 //! from the caller. When the predictions take no more distinct values than
-//! there are cut points, each distinct value is a group of its own.
+//! there are cut points, each distinct value is a group of its own. The
+//! groups are those of [`epistat_stats::cut::Cut`], which the calibration of
+//! a binary outcome in `epistat_glm::calibration` shares.
 //!
 //! # What is left out
 //!
@@ -72,6 +74,7 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 use epistat_core::InputError;
+use epistat_stats::cut::Cut;
 
 /// How the rows are divided into groups.
 #[derive(Debug, Clone, PartialEq)]
@@ -203,19 +206,12 @@ pub fn estimate(
     let n = sorted.n();
     let p: Vec<f64> = sorted.row.iter().map(|&r| risk[r as usize]).collect();
 
-    let mut values = p.clone();
-    values.sort_by(f64::total_cmp);
-    let mut distinct = values.clone();
-    distinct.dedup();
-
-    let mut breaks: Vec<f64> = match &opts.groups {
+    let cut = match &opts.groups {
         &Groups::Quantiles(q) => {
             if q == 0 {
                 return Err(Error::options("the number of groups must be at least 1"));
             }
-            (0..=q)
-                .map(|k| epistat_stats::quantile::type7_ratio(&values, k, q))
-                .collect::<Option<Vec<f64>>>()
+            Cut::at_quantiles(&p, q)
                 .ok_or_else(|| Error::no_information("no predicted risk to cut into groups"))?
         }
         Groups::Breaks(b) => {
@@ -226,39 +222,19 @@ pub fn estimate(
                     column: None,
                 }));
             }
-            b.clone()
+            let cut = Cut::at_points(&p, b);
+            if !cut.covers() || cut.points().is_empty() {
+                return Err(Error::options(
+                    "the breaks must cover every predicted risk, from the smallest to the largest",
+                ));
+            }
+            cut
         }
     };
-    breaks.sort_by(f64::total_cmp);
-    breaks.dedup();
-    if let Groups::Breaks(_) = opts.groups
-        && (breaks.first().is_none_or(|&b| b > values[0])
-            || breaks.last().is_none_or(|&b| b < values[n - 1]))
-    {
-        return Err(Error::options(
-            "the breaks must cover every predicted risk, from the smallest to the largest",
-        ));
-    }
-
-    let by_value = distinct.len() <= breaks.len();
-    let n_groups = if by_value {
-        distinct.len()
-    } else {
-        breaks.len() - 1
-    };
-    let group_of = |value: f64| -> usize {
-        if by_value {
-            distinct.partition_point(|&d| d < value)
-        } else {
-            // The first group holds its lower cut point; the others are open
-            // below and closed above.
-            let above = breaks.partition_point(|&b| b < value);
-            above.saturating_sub(1)
-        }
-    };
+    let n_groups = cut.len();
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); n_groups];
     for (pos, &value) in p.iter().enumerate() {
-        members[group_of(value)].push(pos);
+        members[cut.group(value)].push(pos);
     }
     let mut groups = Vec::new();
     for (g, rows) in members.iter().enumerate() {
@@ -271,11 +247,7 @@ pub fn estimate(
         let kind_g: Vec<_> = rows.iter().map(|&pos| sorted.kind[pos]).collect();
         let observed =
             (time <= time_g[time_g.len() - 1]).then(|| marginal_risk(&time_g, &kind_g, &[time])[0]);
-        let (lower, upper) = if by_value {
-            (distinct[g], distinct[g])
-        } else {
-            (breaks[g], breaks[g + 1])
-        };
+        let (lower, upper) = cut.bounds(g);
         groups.push(RiskGroup {
             lower,
             upper,
@@ -286,7 +258,11 @@ pub fn estimate(
     }
     Ok(Calibration {
         time,
-        breaks: if by_value { Vec::new() } else { breaks },
+        breaks: if cut.by_value() {
+            Vec::new()
+        } else {
+            cut.points().to_vec()
+        },
         groups,
         n_rows: sorted.n_rows,
         n_used: n,
