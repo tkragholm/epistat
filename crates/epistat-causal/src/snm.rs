@@ -86,6 +86,7 @@ use epistat_core::{
 };
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Attempt, Mat, MatRef, Method, inverse};
+use epistat_stats::sum::Compensated;
 
 use crate::balance::WeightVariance;
 use crate::error::{Error, Model, Result, empty};
@@ -93,7 +94,9 @@ use crate::shared::{
     case_weights, check_design, check_finite, check_intercept, check_len, check_separation,
     clusters, coefficient_table, compensated, fit_glm, glm_data, is_binary,
 };
-use crate::stack::{corrected_influence, fit_influence, root_glm, row_influence};
+use crate::stack::{
+    Columns, Correction, corrected_influence, fit_influence, root_glm, row_influence,
+};
 
 /// One stage of [`g_estimation`], each design with one row per person.
 #[derive(Debug, Clone, Copy)]
@@ -265,7 +268,13 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
     let k_stages = input.stages.len();
     let mut stages: Vec<GestStageFit> = Vec::with_capacity(k_stages);
     let mut blips: Vec<Vec<f64>> = vec![Vec::new(); k_stages];
-    let mut blip_influence: Vec<Mat<f64>> = vec![Mat::zeros(0, 0); k_stages];
+    let mut blip_influence: Vec<Columns> = vec![
+        Columns {
+            values: Vec::new(),
+            n
+        };
+        k_stages
+    ];
     for k in (0..k_stages).rev() {
         let stage = &input.stages[k];
         // The outcome with the later stages' effects blipped down.
@@ -289,31 +298,59 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
             &propensity_data,
             model,
         )?;
-        let ahat = pfit.fitted.clone();
-        check_separation(&ahat)?;
+        let ahat = &pfit.fitted;
+        check_separation(ahat)?;
         let (x, h, a) = (stage.treatment_free, stage.blip, stage.treatment);
         let (pt, ph) = (x.ncols(), h.ncols());
         let m = pt + ph;
-        let d_row = |i: usize, c: usize| {
-            if c < pt {
-                x[(i, c)]
-            } else {
-                a[i] * h[(i, c - pt)]
+        // Row i of `D = (x, A h)` and of `W = (x, (A - A^) h)`.
+        let rows = |i: usize, d: &mut [f64], w: &mut [f64]| {
+            for c in 0..pt {
+                d[c] = x[(i, c)];
+                w[c] = x[(i, c)];
+            }
+            for c in 0..ph {
+                d[pt + c] = a[i] * h[(i, c)];
+                w[pt + c] = (a[i] - ahat[i]) * h[(i, c)];
             }
         };
-        let w_row = |i: usize, c: usize| {
-            if c < pt {
-                x[(i, c)]
-            } else {
-                (a[i] - ahat[i]) * h[(i, c - pt)]
-            }
+        let (mut d, mut w) = (vec![0.0; m], vec![0.0; m]);
+        // One pass over the rows in order for `M = W' S D`, `W' S Y~` and,
+        // with the estimated variance, every later stage's `B_j`, each entry
+        // a streaming compensated sum over the same terms in the same order
+        // as a sum over the rows for that entry alone.
+        let later: Vec<(&[f64], MatRef<'_, f64>)> = if estimated {
+            (k + 1..k_stages)
+                .map(|j| (input.stages[j].treatment, input.stages[j].blip))
+                .collect()
+        } else {
+            Vec::new()
         };
-        let big_m = Mat::from_fn(m, m, |r, c| {
-            compensated((0..n).map(|i| s[i] * w_row(i, r) * d_row(i, c)))
-        });
-        let rhs: Vec<f64> = (0..m)
-            .map(|r| compensated((0..n).map(|i| s[i] * w_row(i, r) * y[i])))
+        let mut big_m = vec![Compensated::new(); m * m];
+        let mut rhs = vec![Compensated::new(); m];
+        let mut later_b: Vec<Vec<Compensated>> = later
+            .iter()
+            .map(|(_, hj)| vec![Compensated::new(); m * hj.ncols()])
             .collect();
+        for i in 0..n {
+            rows(i, &mut d, &mut w);
+            for r in 0..m {
+                let sw = s[i] * w[r];
+                for (entry, dc) in big_m[r * m..(r + 1) * m].iter_mut().zip(&d) {
+                    entry.add(sw * dc);
+                }
+                rhs[r].add(sw * y[i]);
+                for ((aj, hj), b) in later.iter().zip(&mut later_b) {
+                    let q = hj.ncols();
+                    let swa = sw * aj[i];
+                    for (e, entry) in b[r * q..(r + 1) * q].iter_mut().enumerate() {
+                        entry.add(swa * hj[(i, e)]);
+                    }
+                }
+            }
+        }
+        let big_m = Mat::from_fn(m, m, |r, c| big_m[r * m + c].value());
+        let rhs: Vec<f64> = rhs.iter().map(Compensated::value).collect();
         let model = Model::Outcome;
         let solution = inverse(big_m.as_ref(), &[Attempt::plain(Method::PartialPivLu)])
             .map_err(|_| Error::Singular { model })?;
@@ -324,41 +361,54 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
         let theta: Vec<f64> = (0..m)
             .map(|r| compensated((0..m).map(|c| minv[(r, c)] * rhs[c])))
             .collect();
-        let resid: Vec<f64> = (0..n)
-            .map(|i| y[i] - (0..m).map(|c| d_row(i, c) * theta[c]).sum::<f64>())
-            .collect();
-        let scores: Vec<Vec<f64>> = (0..m)
-            .map(|r| (0..n).map(|i| s[i] * w_row(i, r) * resid[i]).collect())
-            .collect();
-        let mut corrections: Vec<(Mat<f64>, Mat<f64>)> = Vec::new();
+        // A second pass for the residuals, the scores, row by row, and the
+        // propensity model's `B_alpha`.
+        let q = z.ncols();
+        let mut scores = vec![0.0; n * m];
+        let mut b_alpha = vec![Compensated::new(); if estimated { ph * q } else { 0 }];
+        for (i, row) in scores.chunks_exact_mut(m.max(1)).take(n).enumerate() {
+            rows(i, &mut d, &mut w);
+            let resid = y[i] - (0..m).map(|c| d[c] * theta[c]).sum::<f64>();
+            for (score, wr) in row.iter_mut().zip(&w) {
+                *score = s[i] * wr * resid;
+            }
+            if estimated {
+                let shared = s[i] * resid;
+                for (r, b) in b_alpha.chunks_exact_mut(q.max(1)).take(ph).enumerate() {
+                    let t = shared * h[(i, r)] * ahat[i] * (1.0 - ahat[i]);
+                    for (e, entry) in b.iter_mut().enumerate() {
+                        entry.add(t * z[(i, e)]);
+                    }
+                }
+            }
+        }
+        let scores = MatRef::from_row_major_slice(&scores, n, m);
+        let alpha_if;
+        let mut corrections: Vec<(Mat<f64>, MatRef<'_, f64>)> = Vec::new();
         if estimated {
-            let q = z.ncols();
-            let alpha_if = fit_influence(&pfit, &propensity_data, Model::Propensity)?;
-            let phi = Mat::from_fn(n, q, |i, e| alpha_if[e][i]);
+            alpha_if = fit_influence(&pfit, &propensity_data, Model::Propensity)?;
             let b = Mat::from_fn(m, q, |r, e| {
                 if r < pt {
                     0.0
                 } else {
-                    -compensated((0..n).map(|i| {
-                        s[i] * resid[i] * h[(i, r - pt)] * ahat[i] * (1.0 - ahat[i]) * z[(i, e)]
-                    }))
+                    -b_alpha[(r - pt) * q + e].value()
                 }
             });
-            corrections.push((b, phi));
-            for j in k + 1..k_stages {
-                let (aj, hj) = (input.stages[j].treatment, input.stages[j].blip);
-                let b = Mat::from_fn(m, hj.ncols(), |r, e| {
-                    -compensated((0..n).map(|i| s[i] * w_row(i, r) * aj[i] * hj[(i, e)]))
-                });
-                corrections.push((b, blip_influence[j].clone()));
+            corrections.push((b, alpha_if.as_ref()));
+            for (j, b) in (k + 1..k_stages).zip(&later_b) {
+                let q = input.stages[j].blip.ncols();
+                let b = Mat::from_fn(m, q, |r, e| -b[r * q + e].value());
+                corrections.push((b, blip_influence[j].as_ref()));
             }
         }
-        let refs: Vec<(MatRef<'_, f64>, MatRef<'_, f64>)> = corrections
+        let refs: Vec<Correction<'_>> = corrections
             .iter()
-            .map(|(b, phi)| (b.as_ref(), phi.as_ref()))
+            .map(|(b, phi)| Correction::new(b.as_ref(), *phi))
             .collect();
-        let influence = corrected_influence(minv.as_ref(), &scores, &refs);
-        blip_influence[k] = Mat::from_fn(n, ph, |i, e| influence[pt + e][i]);
+        let mut influence = corrected_influence(minv.as_ref(), scores, &refs);
+        drop(corrections);
+        influence.values.drain(..pt * n);
+        blip_influence[k] = influence;
         blips[k] = theta[pt..].to_vec();
         stages.push(GestStageFit {
             blip: theta[pt..].to_vec(),
@@ -367,12 +417,8 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
         });
     }
     stages.reverse();
-    let columns: Vec<Vec<f64>> = blip_influence
-        .iter()
-        .flat_map(|b| (0..b.ncols()).map(move |e| (0..n).map(|i| b[(i, e)]).collect()))
-        .collect();
-    let refs: Vec<&[f64]> = columns.iter().map(Vec::as_slice).collect();
-    let influence = row_influence(&refs, n, input.cluster.is_some())?;
+    let values: Vec<f64> = blip_influence.into_iter().flat_map(|b| b.values).collect();
+    let influence = row_influence(values, n, input.cluster.is_some())?;
     let covariance = influence.variance(clusters.as_ref()).map_err(Error::from)?;
     Ok(Gest {
         stages,

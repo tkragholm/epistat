@@ -85,6 +85,22 @@
 //! when the instruments include an intercept, since the residuals then have
 //! weighted mean 0, and without an intercept `AER`'s can be negative.
 //!
+//! Every coefficient comes from one cross-product matrix, as in `ivreg2`
+//! (Baum, Schaffer and Stillman 2003). With `Z = [W, X_1, y]`, `S = Z' Omega
+//! Z` is summed in fixed blocks of rows, and
+//!
+//! ```text
+//! Pi    = S_WW^-1 S_WX1,          Pi_full = [Pi, E_0],  X_hat = W Pi_full
+//! beta  = (Pi_full' S_WW Pi_full)^-1 Pi_full' S_Wy
+//! ```
+//!
+//! with `E_0` the columns of `W` that are `X_0`. The regressions of the
+//! diagnostics take their coefficients from blocks of `S` too, the one on
+//! `[X, V]` in the basis `[X, X_hat_1]`, which spans the same columns. A
+//! second pass over the rows forms `u`, the meat and every residual sum of
+//! squares directly, not as a difference of cross products, so none loses
+//! digits when an `R^2` is near 1.
+//!
 //! # Two-stage residual inclusion
 //!
 //! [`tsri`] (Terza, Basu and Rathouz 2008) regresses each endogenous regressor
@@ -106,7 +122,9 @@
 //!
 //! where `V(mu)` is the variance function and `e_(k + j)` the unit vector of
 //! the coefficient of `v_j`; `M_j` is the derivative of the second-stage
-//! equations with respect to `Pi_j`. The influences `IF_i` are on the dfbeta
+//! equations with respect to `Pi_j`. With `A^-1` and `C_j = A^-1 M_j (W'
+//! Omega W)^-1` formed once, `IF_i = A^-1 psi_2i + sum_j w_i v_ij C_j W_i` is
+//! formed row by row. The influences `IF_i` are on the dfbeta
 //! scale, `theta_hat - theta ~ sum_i IF_i`, so the covariance is `sum_i IF_i
 //! IF_i'` without clusters and `G / (G - 1) sum_g S_g S_g'` of the cluster sums
 //! with them, the rule of [`ClusterRule`](epistat_inference::ClusterRule) that
@@ -151,6 +169,8 @@
 //!    80-108.
 //! 7. Kleiber C, Zeileis A. Applied Econometrics with R. New York: Springer;
 //!    2008. (The `AER` package.)
+//! 8. Baum CF, Schaffer ME, Stillman S. Instrumental variables and GMM:
+//!    estimation and testing. Stata J. 2003;3(1):1-31.
 
 use epistat_core::{
     CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Reference, Test,
@@ -159,7 +179,12 @@ use epistat_core::{
 use epistat_glm::{Family, Glm};
 use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_inverse};
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
-use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method, weighted_gram, xtv};
+use epistat_linalg::{
+    Attempt, BlockSum, Factor, Mat, MatRef, Method, ROW_BLOCK, block_scaled_gram, weighted_gram,
+    weighted_xtz, xtv,
+};
+use epistat_stats::sum::Compensated;
+use rayon::prelude::*;
 
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
@@ -321,10 +346,6 @@ impl Tidy for TwoSls {
 struct Checked {
     omega: Vec<f64>,
     n_used: usize,
-    /// `[exogenous, instruments]`.
-    w: Mat<f64>,
-    /// `[endogenous, exogenous]`.
-    x: Mat<f64>,
 }
 
 fn check(input: &IvInput<'_>) -> Result<Checked> {
@@ -355,14 +376,7 @@ fn check(input: &IvInput<'_>) -> Result<Checked> {
             "needs more persons of positive weight than regressors",
         ));
     }
-    let w = hcat(input.exogenous, input.instruments);
-    let x = hcat(input.endogenous, input.exogenous);
-    Ok(Checked {
-        omega,
-        n_used,
-        w,
-        x,
-    })
+    Ok(Checked { omega, n_used })
 }
 
 /// The columns of `a` followed by those of `b`.
@@ -371,14 +385,6 @@ fn hcat(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
     Mat::from_fn(a.nrows(), ka + b.ncols(), |i, j| {
         if j < ka { a[(i, j)] } else { b[(i, j - ka)] }
     })
-}
-
-/// A weighted least squares fit of the columns of `y` on `d`.
-struct Projection {
-    /// `p x m`.
-    coefficients: Mat<f64>,
-    /// `n x m`, `y - d coefficients`.
-    residuals: Mat<f64>,
 }
 
 /// The Cholesky factor of a Gram matrix, refused as singular when it does not
@@ -417,38 +423,23 @@ fn residuals(d: MatRef<'_, f64>, b: MatRef<'_, f64>, y: MatRef<'_, f64>) -> Mat<
     })
 }
 
+/// The residuals `y - d b`, `n x m`, of the weighted least squares fit of
+/// the columns of `y` on `d`.
 fn project(
     d: MatRef<'_, f64>,
     omega: &[f64],
     y: MatRef<'_, f64>,
     model: Model,
-) -> Result<Projection> {
+) -> Result<Mat<f64>> {
     if d.ncols() == 0 {
-        return Ok(Projection {
-            coefficients: Mat::zeros(0, y.ncols()),
-            residuals: y.to_owned(),
-        });
+        return Ok(y.to_owned());
     }
     let g = weighted_gram(d, omega).map_err(|e| Error::linalg(model, e))?;
     let (factor, _) = gram_factor(g.as_ref(), model)?;
     let coefficients = factor
         .solve(weighted_cross(d, omega, y).as_ref())
         .map_err(|e| Error::linalg(model, e))?;
-    let residuals = residuals(d, coefficients.as_ref(), y);
-    Ok(Projection {
-        coefficients,
-        residuals,
-    })
-}
-
-/// `sum_i omega_i r_ij^2` of column `j`.
-fn rss(omega: &[f64], r: MatRef<'_, f64>, j: usize) -> f64 {
-    compensated((0..r.nrows()).map(|i| omega[i] * r[(i, j)] * r[(i, j)]))
-}
-
-/// One column as an `n x 1` matrix.
-fn column(v: &[f64]) -> Mat<f64> {
-    Mat::from_fn(v.len(), 1, |i, _| v[i])
+    Ok(residuals(d, coefficients.as_ref(), y))
 }
 
 /// The F test of `(a - b) / df1` against `b / df2`, with its statistic `None`
@@ -538,89 +529,159 @@ pub fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSls> {
         input.instruments.ncols(),
     );
     let (k, l) = (k1 + k0, k0 + l1);
-    let first = project(c.w.as_ref(), omega, input.endogenous, Model::FirstStage)?;
-    let v = first.residuals.as_ref();
-    let xhat = Mat::from_fn(n, k, |i, j| {
+    // Columns of the cross-product matrix S = Z' Omega Z, Z = [W, X_1, y]
+    // with W = [X_0, Z_1].
+    let w_cols: Vec<usize> = (0..l).collect();
+    let x0_cols: Vec<usize> = (0..k0).collect();
+    let x1_cols: Vec<usize> = (l..l + k1).collect();
+    let regressor_cols: Vec<usize> = x1_cols.iter().chain(&x0_cols).copied().collect();
+    let y_col = [l + k1];
+    let s = cross_products(input, omega);
+    let block = |rows: &[usize], cols: &[usize]| {
+        Mat::from_fn(rows.len(), cols.len(), |a, b| s[(rows[a], cols[b])])
+    };
+
+    // The first stage, Pi = S_WW^-1 S_WX1, and the second, beta = A^-1
+    // Pi_full' S_Wy with A = Pi_full' S_WW Pi_full and Pi_full = [Pi, E_0],
+    // E_0 the columns of W that are X_0, so that X_hat = W Pi_full.
+    let s_ww = block(&w_cols, &w_cols);
+    let (g_factor, _) = gram_factor(s_ww.as_ref(), Model::FirstStage)?;
+    let solve_w = |rhs: Mat<f64>| {
+        g_factor
+            .solve(rhs.as_ref())
+            .map_err(|e| Error::linalg(Model::FirstStage, e))
+    };
+    let pi = solve_w(block(&w_cols, &x1_cols))?;
+    let pi_full = Mat::from_fn(l, k, |r, j| {
         if j < k1 {
-            input.endogenous[(i, j)] - v[(i, j)]
+            pi[(r, j)]
         } else {
-            input.exogenous[(i, j - k1)]
+            f64::from(u8::from(r == j - k1))
         }
     });
-    let a = weighted_gram(xhat.as_ref(), omega).map_err(|e| Error::linalg(Model::Outcome, e))?;
+    let ww_pi = product(s_ww.as_ref(), pi_full.as_ref());
+    let a = symmetric(&product(pi_full.transpose(), ww_pi.as_ref()));
     let (factor, rcond) = gram_factor(a.as_ref(), Model::Outcome)?;
-    let y = column(input.outcome);
+    let rhs = product(pi_full.transpose(), block(&w_cols, &y_col).as_ref());
     let beta = factor
-        .solve(weighted_cross(xhat.as_ref(), omega, y.as_ref()).as_ref())
+        .solve(rhs.as_ref())
         .map_err(|e| Error::linalg(Model::Outcome, e))?;
-    let u = residuals(c.x.as_ref(), beta.as_ref(), y.as_ref());
-    let u: Vec<f64> = (0..n).map(|i| u[(i, 0)]).collect();
+    let beta: Vec<f64> = (0..k).map(|j| beta[(j, 0)]).collect();
+
+    // The auxiliary regressions of the diagnostics: X_1 on X_0 alone, y on
+    // X, y on [X, X_hat_1], which spans [X, V], and the residuals u on W,
+    // whose cross products with W are S_Wy - S_WX beta.
+    let restricted = if k0 == 0 {
+        Mat::zeros(0, k1)
+    } else {
+        let (f, _) = gram_factor(block(&x0_cols, &x0_cols).as_ref(), Model::FirstStage)?;
+        f.solve(block(&x0_cols, &x1_cols).as_ref())
+            .map_err(|e| Error::linalg(Model::FirstStage, e))?
+    };
+    let on_x = solve_gram(
+        &block(&regressor_cols, &regressor_cols),
+        &block(&regressor_cols, &y_col),
+    );
+    let on_xv = {
+        // [X, W Pi]' Omega [X, W Pi] and [X, W Pi]' Omega y.
+        let x_w_pi = product(block(&regressor_cols, &w_cols).as_ref(), pi.as_ref());
+        let pi_ww_pi = product(pi.transpose(), ww_pi.subcols(0, k1));
+        let g = symmetric(&Mat::from_fn(k + k1, k + k1, |a, b| match (a < k, b < k) {
+            (true, true) => s[(regressor_cols[a], regressor_cols[b])],
+            (true, false) => x_w_pi[(a, b - k)],
+            (false, true) => x_w_pi[(b, a - k)],
+            (false, false) => pi_ww_pi[(a - k, b - k)],
+        }));
+        let y_w_pi = product(pi.transpose(), block(&w_cols, &y_col).as_ref());
+        let rhs = Mat::from_fn(k + k1, 1, |a, _| {
+            if a < k {
+                s[(regressor_cols[a], y_col[0])]
+            } else {
+                y_w_pi[(a - k, 0)]
+            }
+        });
+        solve_gram(&g, &rhs)
+    };
+    let sargan_coefficients = (l1 > k1)
+        .then(|| {
+            let w_x = block(&w_cols, &regressor_cols);
+            let w_u = Mat::from_fn(l, 1, |r, _| {
+                s[(r, y_col[0])] - (0..k).map(|j| w_x[(r, j)] * beta[j]).sum::<f64>()
+            });
+            solve_w(w_u)
+        })
+        .transpose()?;
+
+    // The second pass: residuals, the meat and the residual sums of squares,
+    // each summed directly.
+    let models = Models {
+        pi: &pi,
+        beta: &beta,
+        restricted: &restricted,
+        on_x: on_x.as_ref(),
+        on_xv: on_xv.as_ref(),
+        sargan: sargan_coefficients.as_ref(),
+    };
+    let clustered = input.cluster.is_some();
+    let pass = second_pass(input, omega, &models, !clustered);
+    let u = pass.residuals;
     let df_residual = n_used - k;
-    let sigma2 = (df_residual > 0)
-        .then(|| compensated((0..n).map(|i| omega[i] * u[i] * u[i])) / df_residual as f64);
+    let sigma2 = (df_residual > 0).then(|| pass.uu / df_residual as f64);
     let bread = symmetric_inverse(&factor, k, Model::Outcome)?;
     let model_covariance = scaled_covariance(bread.as_ref(), sigma2)?;
-    let cluster_codes = input.cluster.map(Clusters::from_codes);
-    let m = meat(xhat.as_ref(), |i| omega[i] * u[i], cluster_codes.as_ref())?;
+    let m = match input.cluster {
+        Some(cluster) => {
+            let xhat = Mat::from_fn(n, k, |i, j| {
+                if j < k1 {
+                    (0..l).map(|r| w_entry(input, i, r) * pi[(r, j)]).sum()
+                } else {
+                    input.exogenous[(i, j - k1)]
+                }
+            });
+            meat(
+                xhat.as_ref(),
+                |i| omega[i] * u[i],
+                Some(&Clusters::from_codes(cluster)),
+            )?
+        }
+        None => pass.meat,
+    };
     let core = sandwich_with_inverse(bread.as_ref(), m.as_ref());
     let groups = input.cluster.map(|cl| used_clusters(cl, omega));
     let robust_covariance =
         scaled_covariance(core.as_ref(), opts.adjustment.factor(n_used, k, groups))?;
 
-    // The first stage of each endogenous regressor, against the exogenous
-    // regressors alone.
-    let restricted = project(input.exogenous, omega, input.endogenous, Model::FirstStage)?;
     let first_stage = (0..k1)
         .map(|j| {
-            let (full, reduced) = (
-                rss(omega, v, j),
-                rss(omega, restricted.residuals.as_ref(), j),
-            );
+            let (full, reduced) = (pass.first[j], pass.restricted[j]);
             FirstStage {
                 f: f_test(reduced, full, l1, n_used - l),
                 partial_r2: (reduced > 0.0).then(|| (reduced - full) / reduced),
-                coefficients: (0..l).map(|r| first.coefficients[(r, j)]).collect(),
+                coefficients: (0..l).map(|r| pi[(r, j)]).collect(),
             }
         })
         .collect();
-
-    // Wu-Hausman: y on X, and on X with the first-stage residuals.
-    let xv = hcat(c.x.as_ref(), v);
-    let wu_hausman = match (
-        project(c.x.as_ref(), omega, y.as_ref(), Model::Outcome),
-        project(xv.as_ref(), omega, y.as_ref(), Model::Outcome),
-    ) {
-        (Ok(o), Ok(e)) if n_used > k + k1 => Some(f_test(
-            rss(omega, o.residuals.as_ref(), 0),
-            rss(omega, e.residuals.as_ref(), 0),
-            k1,
-            n_used - k - k1,
-        )),
+    let wu_hausman = match (pass.on_x, pass.on_xv) {
+        (Some(o), Some(e)) if n_used > k + k1 => Some(f_test(o, e, k1, n_used - k - k1)),
         _ => None,
     };
-
-    // Sargan: n R^2 of the residuals on the instruments.
-    let sargan = if l1 > k1 {
-        let r = project(c.w.as_ref(), omega, column(&u).as_ref(), Model::FirstStage)?;
-        let tss = compensated((0..n).map(|i| omega[i] * u[i] * u[i]));
+    let sargan = pass.sargan.map(|rss| {
+        let tss = pass.uu;
         let df = (l1 - k1) as f64;
-        let statistic =
-            (tss > 0.0).then(|| n_used as f64 * (1.0 - rss(omega, r.residuals.as_ref(), 0) / tss));
-        Some(Test::chi_square(
+        let statistic = (tss > 0.0).then(|| n_used as f64 * (1.0 - rss / tss));
+        Test::chi_square(
             statistic,
             df,
             statistic.map(|s| epistat_stats::dist::chi_square::sf(s, df)),
-        ))
-    } else {
-        None
-    };
+        )
+    });
 
     let names = (0..k1)
         .map(|j| format!("endogenous{j}"))
         .chain((0..k0).map(|j| format!("exogenous{j}")))
         .collect();
     Ok(TwoSls {
-        coefficients: (0..k).map(|j| beta[(j, 0)]).collect(),
+        coefficients: beta,
         model_covariance,
         robust_covariance,
         sigma: sigma2.map(f64::sqrt),
@@ -632,9 +693,206 @@ pub fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSls> {
         rcond,
         adjustment: opts.adjustment,
         names,
-        clustered: input.cluster.is_some(),
+        clustered,
         n: (n, n_used),
     })
+}
+
+/// Entry `(i, r)` of `W = [X_0, Z_1]`.
+fn w_entry(input: &IvInput<'_>, i: usize, r: usize) -> f64 {
+    let k0 = input.exogenous.ncols();
+    if r < k0 {
+        input.exogenous[(i, r)]
+    } else {
+        input.instruments[(i, r - k0)]
+    }
+}
+
+/// `S = Z' Omega Z` for `Z = [X_0, Z_1, X_1, y]`, from blocks of
+/// [`ROW_BLOCK`] rows formed one at a time, in parallel, and added in block
+/// order, so the result does not depend on the number of threads.
+fn cross_products(input: &IvInput<'_>, omega: &[f64]) -> Mat<f64> {
+    let n = omega.len();
+    let (k0, l1, k1) = (
+        input.exogenous.ncols(),
+        input.instruments.ncols(),
+        input.endogenous.ncols(),
+    );
+    let l = k0 + l1;
+    let q = l + k1 + 1;
+    let term = |b: usize| {
+        let rows = b * ROW_BLOCK..((b + 1) * ROW_BLOCK).min(n);
+        let z = Mat::from_fn(rows.len(), q, |t, j| {
+            let i = rows.start + t;
+            if j < l {
+                w_entry(input, i, j)
+            } else if j < l + k1 {
+                input.endogenous[(i, j - l)]
+            } else {
+                input.outcome[i]
+            }
+        });
+        let factors: Vec<f64> = rows.map(|i| omega[i].sqrt()).collect();
+        block_scaled_gram(z.as_ref(), &factors)
+    };
+    let terms: Vec<Mat<f64>> = (0..n.div_ceil(ROW_BLOCK))
+        .into_par_iter()
+        .map(term)
+        .collect();
+    let mut sum = BlockSum::new(n, q, q);
+    for t in &terms {
+        sum.add(t);
+    }
+    sum.finish_symmetric()
+}
+
+/// `A B`, each entry a sum over the inner index in increasing order.
+fn product(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
+    Mat::from_fn(a.nrows(), b.ncols(), |i, j| {
+        (0..a.ncols()).map(|t| a[(i, t)] * b[(t, j)]).sum()
+    })
+}
+
+/// `(m + m') / 2`, exactly symmetric.
+fn symmetric(m: &Mat<f64>) -> Mat<f64> {
+    Mat::from_fn(m.nrows(), m.ncols(), |a, b| m[(a, b)].midpoint(m[(b, a)]))
+}
+
+/// The solution of the normal equations `g c = rhs`, or `None` when `g` is
+/// singular, as for a diagnostic whose regression is singular.
+fn solve_gram(g: &Mat<f64>, rhs: &Mat<f64>) -> Option<Mat<f64>> {
+    let (factor, _) = gram_factor(g.as_ref(), Model::Outcome).ok()?;
+    factor.solve(rhs.as_ref()).ok()
+}
+
+/// The coefficients of the regressions the second pass forms residuals of.
+struct Models<'a> {
+    /// The first stage, `l x k_1`.
+    pi: &'a Mat<f64>,
+    /// The second stage.
+    beta: &'a [f64],
+    /// `X_1` on `X_0`, `k_0 x k_1`.
+    restricted: &'a Mat<f64>,
+    /// `y` on `X`.
+    on_x: Option<&'a Mat<f64>>,
+    /// `y` on `[X, X_hat_1]`.
+    on_xv: Option<&'a Mat<f64>>,
+    /// `u` on `W`.
+    sargan: Option<&'a Mat<f64>>,
+}
+
+/// What [`second_pass`] sums.
+struct Pass {
+    residuals: Vec<f64>,
+    /// `sum w u^2`.
+    uu: f64,
+    meat: Mat<f64>,
+    /// The residual sums of squares of the first stage, of `X_1` on `X_0`
+    /// alone, of `y` on `X` and on `[X, X_hat_1]`, and of `u` on `W`.
+    first: Vec<f64>,
+    restricted: Vec<f64>,
+    on_x: Option<f64>,
+    on_xv: Option<f64>,
+    sargan: Option<f64>,
+}
+
+/// One pass over the rows in blocks of [`ROW_BLOCK`], in parallel: the
+/// residuals `u_i = y_i - x_i' beta`, the meat `sum (w_i u_i)^2 x_hat_i
+/// x_hat_i'` when `meat` is set, and each residual sum of squares as a
+/// compensated sum within a block, the blocks added in order.
+fn second_pass(input: &IvInput<'_>, omega: &[f64], m: &Models<'_>, meat: bool) -> Pass {
+    let n = omega.len();
+    let (k0, l1, k1) = (
+        input.exogenous.ncols(),
+        input.instruments.ncols(),
+        input.endogenous.ncols(),
+    );
+    let (k, l) = (k0 + k1, k0 + l1);
+    // The sums of one block: u'u, the first stage and restricted sums of
+    // each endogenous regressor, then y on X, on [X, X_hat_1], u on W.
+    let width = 1 + 2 * k1 + 3;
+    let mut residuals = vec![0.0; n];
+    let block = |(b, u): (usize, &mut [f64])| {
+        let start = b * ROW_BLOCK;
+        let mut sums = vec![Compensated::new(); width];
+        let mut xhat = Mat::<f64>::zeros(if meat { u.len() } else { 0 }, k);
+        let mut factors = vec![0.0; if meat { u.len() } else { 0 }];
+        let (mut wi, mut x1i, mut fit1) = (vec![0.0; l], vec![0.0; k1], vec![0.0; k1]);
+        for (t, ui) in u.iter_mut().enumerate() {
+            let i = start + t;
+            for (r, v) in wi.iter_mut().enumerate() {
+                *v = w_entry(input, i, r);
+            }
+            for (j, v) in x1i.iter_mut().enumerate() {
+                *v = input.endogenous[(i, j)];
+            }
+            let (y, w) = (input.outcome[i], omega[i]);
+            for (j, f) in fit1.iter_mut().enumerate() {
+                *f = (0..l).map(|r| wi[r] * m.pi[(r, j)]).sum();
+            }
+            // x_i = [x_1i, x_0i], x_0i the first k_0 entries of w_i.
+            let x = |j: usize| if j < k1 { x1i[j] } else { wi[j - k1] };
+            *ui = y - (0..k).map(|j| x(j) * m.beta[j]).sum::<f64>();
+            sums[0].add(w * *ui * *ui);
+            for j in 0..k1 {
+                let v = x1i[j] - fit1[j];
+                sums[1 + j].add(w * v * v);
+                let r0 = x1i[j] - (0..k0).map(|r| wi[r] * m.restricted[(r, j)]).sum::<f64>();
+                sums[1 + k1 + j].add(w * r0 * r0);
+            }
+            if let Some(c) = m.on_x {
+                let e = y - (0..k).map(|j| x(j) * c[(j, 0)]).sum::<f64>();
+                sums[1 + 2 * k1].add(w * e * e);
+            }
+            if let Some(c) = m.on_xv {
+                let e = y
+                    - (0..k).map(|j| x(j) * c[(j, 0)]).sum::<f64>()
+                    - (0..k1).map(|j| fit1[j] * c[(k + j, 0)]).sum::<f64>();
+                sums[2 + 2 * k1].add(w * e * e);
+            }
+            if let Some(c) = m.sargan {
+                let e = *ui - (0..l).map(|r| wi[r] * c[(r, 0)]).sum::<f64>();
+                sums[3 + 2 * k1].add(w * e * e);
+            }
+            if meat {
+                for j in 0..k {
+                    xhat[(t, j)] = if j < k1 { fit1[j] } else { wi[j - k1] };
+                }
+                factors[t] = w * *ui;
+            }
+        }
+        let gram = meat.then(|| block_scaled_gram(xhat.as_ref(), &factors));
+        (
+            sums.iter().map(Compensated::value).collect::<Vec<f64>>(),
+            gram,
+        )
+    };
+    let parts: Vec<(Vec<f64>, Option<Mat<f64>>)> = residuals
+        .par_chunks_mut(ROW_BLOCK)
+        .enumerate()
+        .map(block)
+        .collect();
+    let mut totals = vec![Compensated::new(); width];
+    let mut gram = BlockSum::new(n, k, k);
+    for (sums, g) in &parts {
+        for (total, &v) in totals.iter_mut().zip(sums) {
+            total.add(v);
+        }
+        if let Some(g) = g {
+            gram.add(g);
+        }
+    }
+    let totals: Vec<f64> = totals.iter().map(Compensated::value).collect();
+    Pass {
+        residuals,
+        uu: totals[0],
+        meat: gram.finish_symmetric(),
+        first: totals[1..=k1].to_vec(),
+        restricted: totals[1 + k1..=2 * k1].to_vec(),
+        on_x: m.on_x.map(|_| totals[1 + 2 * k1]),
+        on_xv: m.on_xv.map(|_| totals[2 + 2 * k1]),
+        sargan: m.sargan.map(|_| totals[3 + 2 * k1]),
+    }
 }
 
 /// The data of [`wald_iv`].
@@ -902,14 +1160,26 @@ impl Tidy for Tsri {
 /// outcome outside the family's support.
 pub fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<Tsri> {
     let c = check(input)?;
+    let cw = hcat(input.exogenous, input.instruments);
     let (link, variance_function) = crate::aipw::canonical(opts.family)?;
     let (n, omega) = (input.outcome.len(), &c.omega);
-    let (k1, k) = (input.endogenous.ncols(), c.x.ncols());
-    let l = c.w.ncols();
+    let (k1, k) = (
+        input.endogenous.ncols(),
+        input.endogenous.ncols() + input.exogenous.ncols(),
+    );
+    let l = cw.ncols();
     let p = k + k1;
-    let first = project(c.w.as_ref(), omega, input.endogenous, Model::FirstStage)?;
-    let v = first.residuals.as_ref();
-    let d = hcat(c.x.as_ref(), v);
+    let v = project(cw.as_ref(), omega, input.endogenous, Model::FirstStage)?;
+    // D = [X_1, X_0, V].
+    let d = Mat::from_fn(n, p, |i, j| {
+        if j < k1 {
+            input.endogenous[(i, j)]
+        } else if j < k {
+            input.exogenous[(i, j - k1)]
+        } else {
+            v[(i, j - k)]
+        }
+    });
     let glm = Glm::new(opts.family, link);
     let (fit, theta) = fit_glm(
         &glm,
@@ -917,47 +1187,64 @@ pub fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<Tsri> {
         Model::Outcome,
     )?;
     let mu = &fit.fitted;
-    let var: Vec<f64> = mu.iter().map(|&m| variance_function(m)).collect();
     let resid: Vec<f64> = (0..n).map(|i| input.outcome[i] - mu[i]).collect();
 
     // A = D' Omega V D; C = D' Omega V W; s = W' Omega (y - mu).
-    let ov: Vec<f64> = (0..n).map(|i| omega[i] * var[i]).collect();
+    let ov: Vec<f64> = (0..n)
+        .map(|i| omega[i] * variance_function(mu[i]))
+        .collect();
     let a = weighted_gram(d.as_ref(), &ov).map_err(|e| Error::linalg(Model::Outcome, e))?;
     let (a_factor, _) = gram_factor(a.as_ref(), Model::Outcome)?;
-    let cross = weighted_cross(d.as_ref(), &ov, c.w.as_ref());
-    let s_vec = weighted_cross(c.w.as_ref(), omega, column(&resid).as_ref());
-    let gww =
-        weighted_gram(c.w.as_ref(), omega).map_err(|e| Error::linalg(Model::FirstStage, e))?;
+    let cross = weighted_cross(d.as_ref(), &ov, cw.as_ref());
+    let s_vec = weighted_xtz(cw.as_ref(), omega, &resid)
+        .map_err(|e| Error::linalg(Model::FirstStage, e))?;
+    let gww = weighted_gram(cw.as_ref(), omega).map_err(|e| Error::linalg(Model::FirstStage, e))?;
     let (g_factor, _) = gram_factor(gww.as_ref(), Model::FirstStage)?;
-    // N_j = M_j (W' Omega W)^-1, from M_j' solved against W' Omega W.
-    let n_blocks: Vec<Mat<f64>> = (0..k1)
+    let solve_a = |m: MatRef<'_, f64>| {
+        a_factor
+            .solve(m)
+            .map_err(|e| Error::linalg(Model::Outcome, e))
+    };
+    // C_j = A^-1 N_j with N_j = M_j (W' Omega W)^-1, from M_j' solved
+    // against W' Omega W; each row-major for the pass below.
+    let c_blocks: Vec<Vec<f64>> = (0..k1)
         .map(|j| {
             let r = k + j;
             let m_t = Mat::from_fn(l, p, |s, q| {
                 let own = theta[r] * cross[(q, s)];
                 if q == r { own - s_vec[(s, 0)] } else { own }
             });
-            g_factor
+            let n_j = g_factor
                 .solve(m_t.as_ref())
-                .map(|x| x.transpose().to_owned())
-                .map_err(|e| Error::linalg(Model::FirstStage, e))
+                .map_err(|e| Error::linalg(Model::FirstStage, e))?;
+            let c_j = solve_a(n_j.transpose())?;
+            Ok((0..p * l).map(|e| c_j[(e / l, e % l)]).collect())
         })
         .collect::<Result<_>>()?;
-    // The terms q_i, one column per person.
-    let q = Mat::from_fn(p, n, |r, i| {
-        let mut value = omega[i] * resid[i] * d[(i, r)];
-        for (j, nj) in n_blocks.iter().enumerate() {
-            let dot: f64 = (0..l).map(|s| nj[(r, s)] * c.w[(i, s)]).sum();
-            value += omega[i] * v[(i, j)] * dot;
+    let a_inverse = solve_a(Mat::<f64>::identity(p, p).as_ref())?;
+    let a_inverse: Vec<f64> = (0..p * p).map(|e| a_inverse[(e / p, e % p)]).collect();
+    // The influence of person i, written once in its final place:
+    // A^-1 (omega_i r_i d_i) + sum_j omega_i v_ij C_j w_i.
+    let mut values = vec![0.0; p * n];
+    let (mut di, mut wi) = (vec![0.0; p], vec![0.0; l]);
+    for i in 0..n {
+        for (j, x) in di.iter_mut().enumerate() {
+            *x = d[(i, j)];
         }
-        value
-    });
-    let dfbeta = a_factor
-        .solve(q.as_ref())
-        .map_err(|e| Error::linalg(Model::Outcome, e))?;
-    let mut values = Vec::with_capacity(p * n);
-    for r in 0..p {
-        values.extend((0..n).map(|i| dfbeta[(r, i)]));
+        for (s, x) in wi.iter_mut().enumerate() {
+            *x = cw[(i, s)];
+        }
+        let own = omega[i] * resid[i];
+        for r in 0..p {
+            let row = &a_inverse[r * p..(r + 1) * p];
+            let mut value = own * row.iter().zip(&di).map(|(a, x)| a * x).sum::<f64>();
+            for (j, c_j) in c_blocks.iter().enumerate() {
+                let row = &c_j[r * l..(r + 1) * l];
+                let dot: f64 = row.iter().zip(&wi).map(|(c, x)| c * x).sum();
+                value += omega[i] * v[(i, j)] * dot;
+            }
+            values[r * n + i] = value;
+        }
     }
     let influence = Influence::from_values(
         values,

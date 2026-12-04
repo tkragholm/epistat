@@ -95,8 +95,9 @@ use epistat_core::{Covariance, Matrix};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_inverse};
 use epistat_linalg::design::select_columns;
-use epistat_linalg::{Mat, MatRef};
+use epistat_linalg::{Mat, MatMut, MatRef};
 
+use crate::columns::{column_slices, contiguous_copy};
 use crate::diagnostics::leverages_of;
 use crate::fit::covariance;
 use crate::{Error, Family, Glm, GlmData, Link, fit::Fit};
@@ -311,6 +312,42 @@ pub(crate) fn sandwich_of(
 }
 
 impl Fit {
+    /// The fit with its data, checked once to be the data of the fit, for
+    /// [`scores`](CheckedFit::scores), [`bread`](CheckedFit::bread) and
+    /// [`influence_functions`](CheckedFit::influence_functions) of the same
+    /// fit without a check for each.
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link};
+    /// use epistat_linalg::Mat;
+    ///
+    /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+    /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+    /// let checked = fit.checked(&data)?;
+    /// assert_eq!(checked.scores()?, fit.scores(&data)?);
+    /// assert_eq!(checked.bread()?, fit.bread(&data)?);
+    /// # Ok::<(), epistat_glm::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
+    /// of the fit.
+    pub fn checked<'a>(&'a self, data: &GlmData<'a>) -> Result<CheckedFit<'a>, Error> {
+        self.check_data(data)?;
+        let r = row_scores(self.model().link, self, data.y());
+        let scale = self.score_scale(&r);
+        Ok(CheckedFit {
+            fit: self,
+            x: data.x(),
+            r,
+            scale,
+            columns: kept_columns(self),
+        })
+    }
+
     /// The score contributions of the rows, `n x k` over the `k` columns that
     /// are not aliased, in their order, as `sandwich::estfun` gives them for
     /// a `glm`: row `i` is `r_i x_i / φ_s`; see the
@@ -338,14 +375,7 @@ impl Fit {
     /// of the fit, and [`Error::Undefined`] for a family whose dispersion is
     /// estimated when every score is 0, where `φ_s` is.
     pub fn scores(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
-        self.check_data(data)?;
-        let (x, y) = (data.x(), data.y());
-        let r = row_scores(self.model().link, self, y);
-        let scale = self.score_scale(&r)?;
-        let columns = kept_columns(self);
-        Ok(Matrix::from_fn(x.nrows(), columns.len(), |i, a| {
-            r[i] * x[(i, columns[a])] / scale
-        })?)
+        self.checked(data)?.scores()
     }
 
     /// The bread of the sandwich, `k x k` over the columns that are not
@@ -358,15 +388,7 @@ impl Fit {
     /// As [`scores`](Self::scores), and [`Error::Undefined`] when the fit has
     /// no positive dispersion.
     pub fn bread(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
-        self.check_data(data)?;
-        let r = row_scores(self.model().link, self, data.y());
-        let scale = self.score_scale(&r)?;
-        let columns = kept_columns(self);
-        let inverse = bread(self, &columns)?;
-        let total = (self.rank + self.residual_df) as f64;
-        Ok(Matrix::from_fn(columns.len(), columns.len(), |a, b| {
-            inverse[(a, b)] * total * scale
-        })?)
+        self.checked(data)?.bread()
     }
 
     /// The influence functions of the coefficients on their own scale, `n x
@@ -394,42 +416,121 @@ impl Fit {
     ///
     /// As [`bread`](Self::bread).
     pub fn influence_functions(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
-        self.check_data(data)?;
-        let x = data.x();
-        let r = row_scores(self.model().link, self, data.y());
-        let scale = self.score_scale(&r)?;
-        let columns = kept_columns(self);
-        let inverse = bread(self, &columns)?;
-        let total = (self.rank + self.residual_df) as f64;
-        let k = columns.len();
-        // The entries of `B / N` and of `ψ_i` as `bread` and `scores` give
-        // them, so that the result is their product to the bit.
-        let b = Mat::from_fn(k, k, |a, c| inverse[(a, c)] * total * scale / total);
-        let mut psi = vec![0.0; k];
-        let mut values = Vec::with_capacity(x.nrows() * k);
-        for (i, &ri) in r.iter().enumerate() {
-            for (c, value) in psi.iter_mut().enumerate() {
-                *value = ri * x[(i, columns[c])] / scale;
-            }
-            values.extend((0..k).map(|a| (0..k).map(|c| b[(a, c)] * psi[c]).sum::<f64>()));
-        }
-        Ok(Matrix::new(x.nrows(), k, values)?)
+        self.checked(data)?.influence_functions()
     }
 
     /// `φ_s`: 1 for a family whose dispersion is fixed, `Σ r_i² / Σ W_i`
-    /// otherwise.
-    fn score_scale(&self, r: &[f64]) -> Result<f64, Error> {
+    /// otherwise, `None` where that is not positive and finite.
+    fn score_scale(&self, r: &[f64]) -> Option<f64> {
         if self.model().family.fixed_dispersion() {
-            return Ok(1.0);
+            return Some(1.0);
         }
         let squares: f64 = r.iter().map(|v| v * v).sum();
         let weights: f64 = self.working_weights.iter().sum();
         let scale = squares / weights;
-        if scale > 0.0 && scale.is_finite() {
-            Ok(scale)
-        } else {
-            Err(Error::Undefined("the dispersion of the scores"))
+        (scale > 0.0 && scale.is_finite()).then_some(scale)
+    }
+}
+
+/// A fit and its data, checked by [`Fit::checked`] to be the data of the fit,
+/// with the row scores `r_i` and `φ_s` of the
+/// [module](crate::robust#scores-and-bread) formed once.
+#[derive(Clone, Debug)]
+pub struct CheckedFit<'a> {
+    fit: &'a Fit,
+    x: MatRef<'a, f64>,
+    r: Vec<f64>,
+    scale: Option<f64>,
+    columns: Vec<usize>,
+}
+
+impl CheckedFit<'_> {
+    /// The scores of [`Fit::scores`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Undefined`] for a family whose dispersion is estimated when
+    /// every score is 0, where `φ_s` is.
+    pub fn scores(&self) -> Result<Matrix, Error> {
+        let (x, r, columns) = (self.x, &self.r, &self.columns);
+        let scale = self.scale()?;
+        Ok(Matrix::from_fn(x.nrows(), columns.len(), |i, a| {
+            r[i] * x[(i, columns[a])] / scale
+        })?)
+    }
+
+    /// The bread of [`Fit::bread`].
+    ///
+    /// # Errors
+    ///
+    /// As [`scores`](Self::scores), and [`Error::Undefined`] when the fit has
+    /// no positive dispersion.
+    pub fn bread(&self) -> Result<Matrix, Error> {
+        let scale = self.scale()?;
+        let inverse = bread(self.fit, &self.columns)?;
+        let total = self.total();
+        Ok(Matrix::from_fn(
+            self.columns.len(),
+            self.columns.len(),
+            |a, b| inverse[(a, b)] * total * scale,
+        )?)
+    }
+
+    /// The influence functions of [`Fit::influence_functions`].
+    ///
+    /// # Errors
+    ///
+    /// As [`bread`](Self::bread).
+    pub fn influence_functions(&self) -> Result<Matrix, Error> {
+        let (n, k) = (self.x.nrows(), self.columns.len());
+        let mut values = vec![0.0; n * k];
+        self.influence_into(MatMut::from_row_major_slice_mut(&mut values, n, k))?;
+        Ok(Matrix::new(n, k, values)?)
+    }
+
+    /// The influence functions of [`Fit::influence_functions`] written into
+    /// `out`, `n x k` and of any layout, such as columns of a larger matrix.
+    ///
+    /// # Errors
+    ///
+    /// As [`bread`](Self::bread), and [`Error::Input`] when `out` is not `n x
+    /// k`.
+    pub fn influence_into(&self, mut out: MatMut<'_, f64>) -> Result<(), Error> {
+        crate::error::length("rows of the output", self.x.nrows(), out.nrows())?;
+        crate::error::length("columns of the output", self.columns.len(), out.ncols())?;
+        let scale = self.scale()?;
+        let inverse = bread(self.fit, &self.columns)?;
+        let total = self.total();
+        let k = self.columns.len();
+        // The entries of `B / N` and of `ψ_i` as `bread` and `scores` give
+        // them, so that the result is their product to the bit.
+        let b: Vec<f64> = (0..k * k)
+            .map(|e| inverse[(e / k, e % k)] * total * scale / total)
+            .collect();
+        let copy = contiguous_copy(self.x);
+        let x = column_slices(self.x, &copy);
+        let x: Vec<&[f64]> = self.columns.iter().map(|&j| x[j]).collect();
+        let mut psi = vec![0.0; k];
+        for (i, &ri) in self.r.iter().enumerate() {
+            for (value, column) in psi.iter_mut().zip(&x) {
+                *value = ri * column[i] / scale;
+            }
+            for (a, row) in b.chunks_exact(k.max(1)).take(k).enumerate() {
+                out[(i, a)] = row.iter().zip(&psi).map(|(b, p)| b * p).sum::<f64>();
+            }
         }
+        Ok(())
+    }
+
+    /// `N`, the rank and the residual degrees of freedom together.
+    fn total(&self) -> f64 {
+        (self.fit.rank + self.fit.residual_df) as f64
+    }
+
+    /// `φ_s`, or [`Error::Undefined`] where it is not.
+    fn scale(&self) -> Result<f64, Error> {
+        self.scale
+            .ok_or(Error::Undefined("the dispersion of the scores"))
     }
 }
 

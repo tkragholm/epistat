@@ -58,47 +58,34 @@ impl Dual {
 
 impl Add for Dual {
     type Output = Self;
-    fn add(self, other: Self) -> Self {
-        Self {
-            value: self.value + other.value,
-            gradient: self
-                .gradient
-                .iter()
-                .zip(&other.gradient)
-                .map(|(a, b)| a + b)
-                .collect(),
+    fn add(mut self, other: Self) -> Self {
+        self.value += other.value;
+        for (a, b) in self.gradient.iter_mut().zip(&other.gradient) {
+            *a += b;
         }
+        self
     }
 }
 
 impl Sub for Dual {
     type Output = Self;
-    fn sub(self, other: Self) -> Self {
-        Self {
-            value: self.value - other.value,
-            gradient: self
-                .gradient
-                .iter()
-                .zip(&other.gradient)
-                .map(|(a, b)| a - b)
-                .collect(),
+    fn sub(mut self, other: Self) -> Self {
+        self.value -= other.value;
+        for (a, b) in self.gradient.iter_mut().zip(&other.gradient) {
+            *a -= b;
         }
+        self
     }
 }
 
 impl Mul for Dual {
     type Output = Self;
-    #[expect(clippy::suspicious_arithmetic_impl, reason = "the product rule")]
-    fn mul(self, other: Self) -> Self {
-        Self {
-            value: self.value * other.value,
-            gradient: self
-                .gradient
-                .iter()
-                .zip(&other.gradient)
-                .map(|(a, b)| a * other.value + self.value * b)
-                .collect(),
+    fn mul(mut self, other: Self) -> Self {
+        for (a, b) in self.gradient.iter_mut().zip(&other.gradient) {
+            *a = *a * other.value + self.value * b;
         }
+        self.value *= other.value;
+        self
     }
 }
 

@@ -7,13 +7,17 @@
 //! model and a logistic outcome model with the exposure-mediator product, the
 //! covariates at their means, the model-based delta-method variance. The
 //! numbers compared are the six effects on the log odds ratio scale and their
-//! standard errors.
+//! standard errors. Method `med_bootstrap`, Rust alone: the same models with
+//! the bootstrap variance of 200 replicates of persons.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_causal::mediation::{MediationInput, MediationOptions, Regression, mediate_regression};
+use epistat_causal::mediation::{
+    MediationInput, MediationOptions, MediationVariance, Regression, mediate_regression,
+};
+use epistat_causal::{Bootstrap, Seed};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_205;
@@ -42,7 +46,11 @@ fn main() {
         generate(n);
         return;
     }
-    assert_eq!(method, "med_linear_logistic", "unknown method {method}");
+    let variance = match method.as_str() {
+        "med_linear_logistic" => MediationVariance::ModelBased,
+        "med_bootstrap" => MediationVariance::Bootstrap(Bootstrap::new(200, Seed(1))),
+        _ => panic!("unknown method {method}"),
+    };
     let t = Table::read(&common::data_path("med", n));
     let (x, g) = (t.col("x"), t.col("g"));
     let c = Mat::from_fn(n, 2, |i, j| if j == 0 { x[i] } else { g[i] });
@@ -57,6 +65,7 @@ fn main() {
     };
     let opts = MediationOptions {
         outcome_model: Regression::Logistic,
+        variance,
         ..MediationOptions::default()
     };
     let (times, fit) = common::timed(common::reps(), || {

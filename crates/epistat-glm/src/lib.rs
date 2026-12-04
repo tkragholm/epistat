@@ -222,7 +222,7 @@ pub use quantreg::{Bandwidth, QrVariance, QuantReg, QuantRegFit};
 #[doc(hidden)]
 #[expect(deprecated, reason = "the 0.2 path stays reachable for one release")]
 pub use robust::robust_covariance;
-pub use robust::{RiskFit, RiskScale, SandwichType, risk_regression};
+pub use robust::{CheckedFit, RiskFit, RiskScale, SandwichType, risk_regression};
 pub use within::{Centre, Within, WithinFit};
 pub use zeroinfl::{CountDist, Hurdle, ZeroCountFit, ZeroCountPrediction, ZeroInfl, ZeroModel};
 

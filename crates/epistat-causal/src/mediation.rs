@@ -80,7 +80,8 @@
 //!              clustered when clusters are given, under the crate's rule
 //!              (the n divisor without clusters, G / (G - 1) with them)
 //! Bootstrap    the models refitted on each replicate's draw of persons, or
-//!              of clusters, from epistat_inference::bootstrap::unit_counts_of;
+//!              of clusters, from epistat_inference::bootstrap::unit_counts_of,
+//!              to the rows drawn and from the coefficients of the full fits;
 //!              the standard deviation of the replicates, percentile limits
 //!              (type 7) and the bootstrap p-value of 0
 //! ```
@@ -120,11 +121,11 @@ use epistat_core::{
     Bootstrap, CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Scale,
     Tidy, VarianceKind,
 };
-use epistat_glm::{Family, Fit, Glm, Link};
+use epistat_glm::{Family, Fit, Glm, GlmData, Link};
 use epistat_inference::bootstrap::unit_counts_of;
 use epistat_inference::interval::{Percentile, percentile};
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
-use epistat_linalg::{Mat, congruence};
+use epistat_linalg::{Mat, MatMut, congruence};
 use rayon::prelude::*;
 
 use crate::dual::Dual;
@@ -133,7 +134,7 @@ use crate::shared::{
     case_weights, check_finite, check_len, clusters, coefficient_table, compensated, finite_design,
     fit_glm, glm_data, is_binary, row_keys, rule, se,
 };
-use crate::stack::fit_influence;
+use crate::stack::fit_influence_into;
 
 /// The model of the mediator or of the outcome.
 #[non_exhaustive]
@@ -355,40 +356,53 @@ fn glm_of(model: Regression) -> Glm {
     }
 }
 
-fn fit_models(
-    input: &MediationInput<'_>,
-    d: &Designs,
-    omega: &[f64],
-    counts: Option<&[u32]>,
-    opts: &MediationOptions,
-) -> Result<Fitted> {
-    let (mediator, beta) = fit_glm(
-        &glm_of(opts.mediator_model),
-        &glm_data(
+/// The checked data of the two models with the weights `omega`.
+struct ModelData<'a> {
+    mediator: GlmData<'a>,
+    outcome: GlmData<'a>,
+}
+
+fn model_data<'a>(
+    input: &MediationInput<'a>,
+    d: &'a Designs,
+    omega: &'a [f64],
+) -> Result<ModelData<'a>> {
+    Ok(ModelData {
+        mediator: glm_data(
             d.mediator.as_ref(),
             input.mediator,
             Some(omega),
             None,
             Model::Mediator,
         )?,
-        Model::Mediator,
-    )?;
-    let (outcome, theta) = fit_glm(
-        &glm_of(opts.outcome_model),
-        &glm_data(
+        outcome: glm_data(
             d.outcome.as_ref(),
             input.outcome,
             Some(omega),
             None,
             Model::Outcome,
         )?,
-        Model::Outcome,
+    })
+}
+
+fn fit_models(
+    data: &ModelData<'_>,
+    counts: Option<&[u32]>,
+    opts: &MediationOptions,
+) -> Result<Fitted> {
+    let (mediator, beta) = fit_glm(
+        &glm_of(opts.mediator_model),
+        &data.mediator,
+        Model::Mediator,
     )?;
+    let (outcome, theta) = fit_glm(&glm_of(opts.outcome_model), &data.outcome, Model::Outcome)?;
     // s^2 = sum w r^2 / (n - p), with n the persons of positive weight, each
     // counted as often as a bootstrap replicate draws it.
     let sigma2 = match opts.mediator_model {
         Regression::Linear => {
-            let n = omega.len();
+            let y = data.mediator.y();
+            let omega = data.mediator.weights().unwrap_or(&[]);
+            let n = y.len();
             let used: f64 = (0..n)
                 .filter(|&i| omega[i] > 0.0)
                 .map(|i| counts.map_or(1.0, |c| f64::from(c[i])))
@@ -401,7 +415,7 @@ fn fit_models(
                 ));
             }
             let rss = compensated((0..n).map(|i| {
-                let r = input.mediator[i] - mediator.fitted[i];
+                let r = y[i] - mediator.fitted[i];
                 omega[i] * r * r
             }));
             rss / df
@@ -532,7 +546,7 @@ fn proportion_defined(pnde: f64, tnie: f64, te: f64) -> bool {
 fn parameter_covariance(
     f: &Fitted,
     input: &MediationInput<'_>,
-    d: &Designs,
+    data: &ModelData<'_>,
     omega: &[f64],
     opts: &MediationOptions,
 ) -> Result<Mat<f64>> {
@@ -562,40 +576,38 @@ fn parameter_covariance(
     }
     let n = omega.len();
     let (mediator, outcome) = (Model::Mediator, Model::Outcome);
-    let mediator_data = glm_data(
-        d.mediator.as_ref(),
-        input.mediator,
-        Some(omega),
-        None,
+    // The influence of every parameter, column-major: the mediator model's,
+    // the outcome model's, then that of s^2.
+    let mut values = vec![0.0; n * k];
+    let (models, last) = values.split_at_mut(n * (pb + pt));
+    let (first, second) = models.split_at_mut(n * pb);
+    fit_influence_into(
+        &f.mediator,
+        &data.mediator,
         mediator,
+        MatMut::from_column_major_slice_mut(first, n, pb),
     )?;
-    let outcome_data = glm_data(
-        d.outcome.as_ref(),
-        input.outcome,
-        Some(omega),
-        None,
+    fit_influence_into(
+        &f.outcome,
+        &data.outcome,
         outcome,
+        MatMut::from_column_major_slice_mut(second, n, pt),
     )?;
-    let mut columns = fit_influence(&f.mediator, &mediator_data, mediator)?;
-    columns.extend(fit_influence(&f.outcome, &outcome_data, outcome)?);
-    let total = compensated(omega.iter().copied());
-    columns.push(match opts.mediator_model {
-        Regression::Linear => {
-            let squares: Vec<f64> = (0..n)
-                .map(|i| {
-                    let r = input.mediator[i] - f.mediator.fitted[i];
-                    r * r
-                })
-                .collect();
-            let mean = compensated((0..n).map(|i| omega[i] * squares[i])) / total;
-            (0..n)
-                .map(|i| omega[i] * (squares[i] - mean) / total)
-                .collect()
+    if opts.mediator_model == Regression::Linear {
+        let total = compensated(omega.iter().copied());
+        let squares: Vec<f64> = (0..n)
+            .map(|i| {
+                let r = input.mediator[i] - f.mediator.fitted[i];
+                r * r
+            })
+            .collect();
+        let mean = compensated((0..n).map(|i| omega[i] * squares[i])) / total;
+        for (i, value) in last.iter_mut().enumerate() {
+            *value = omega[i] * (squares[i] - mean) / total;
         }
-        Regression::Logistic => vec![0.0; n],
-    });
+    }
     let influence = Influence::from_values(
-        columns.concat(),
+        values,
         Keys::Rows(row_keys(0..n)?),
         k,
         InfluenceScale::Dfbeta,
@@ -746,7 +758,8 @@ pub fn mediate_regression(
             .collect()
     };
     let d = designs(input, opts.interaction);
-    let fitted = fit_models(input, &d, &omega, None, opts)?;
+    let data = model_data(input, &d, &omega)?;
+    let fitted = fit_models(&data, None, opts)?;
     let phi = parameters(&fitted);
     let k = phi.len();
     let (six, pm) = effects(&phi, k, q, &c, opts);
@@ -758,7 +771,7 @@ pub fn mediate_regression(
     let defined = proportion_defined(values[1], values[2], values[5]);
     let (estimates, proportion, covariance, failed) =
         if let MediationVariance::Bootstrap(bootstrap) = opts.variance {
-            let (draws, failed) = replicates(input, &d, &omega, &c, opts, bootstrap)?;
+            let (draws, failed) = replicates(input, &d, &omega, &fitted, &c, opts, bootstrap)?;
             let column = |j: usize| -> Vec<f64> { draws.iter().map(|r| r.0[j]).collect() };
             let mut estimates = [Estimate::point(0.0); 6];
             for (j, estimate) in estimates.iter_mut().enumerate() {
@@ -779,7 +792,7 @@ pub fn mediate_regression(
             )?;
             (estimates, proportion, covariance, failed)
         } else {
-            let sigma = parameter_covariance(&fitted, input, &d, &omega, opts)?;
+            let sigma = parameter_covariance(&fitted, input, &data, &omega, opts)?;
             let mut rows = six.iter().map(|e| &e.gradient).collect::<Vec<_>>();
             rows.push(&pm.gradient);
             let j = Mat::from_fn(7, k, |r, s| rows[r][s]);
@@ -830,6 +843,12 @@ fn sample_covariance(x: &[f64], y: &[f64]) -> Option<f64> {
 
 /// The six effects and the proportion mediated of each bootstrap replicate
 /// whose models fit, and the number that did not.
+///
+/// Each replicate fits the two models to the persons it draws, a copy of
+/// their rows with the weights `omega` times the number of draws, from the
+/// coefficients of the fits to all persons `full`. A person drawn no times
+/// adds nothing to a fit, so leaving it out changes only the order of the
+/// sums, and the replicate's fits stop at the same rule.
 #[expect(
     clippy::type_complexity,
     reason = "the replicates and the count of failures, used once"
@@ -838,6 +857,7 @@ fn replicates(
     input: &MediationInput<'_>,
     d: &Designs,
     omega: &[f64],
+    full: &Fitted,
     c: &[f64],
     opts: &MediationOptions,
     bootstrap: Bootstrap,
@@ -850,11 +870,34 @@ fn replicates(
         .into_par_iter()
         .map(|r| {
             let draws = unit_counts_of(count, bootstrap, r);
-            let per_row: Vec<u32> = (0..n)
-                .map(|i| draws[units.as_ref().map_or(i, |u| u.of()[i] as usize)])
+            let times_drawn = |i: usize| draws[units.as_ref().map_or(i, |u| u.of()[i] as usize)];
+            let rows: Vec<usize> = (0..n)
+                .filter(|&i| omega[i] > 0.0 && times_drawn(i) > 0)
                 .collect();
-            let w: Vec<f64> = (0..n).map(|i| omega[i] * f64::from(per_row[i])).collect();
-            let f = fit_models(input, d, &w, Some(&per_row), opts).ok()?;
+            let counts: Vec<u32> = rows.iter().map(|&i| times_drawn(i)).collect();
+            let w: Vec<f64> = rows
+                .iter()
+                .zip(&counts)
+                .map(|(&i, &k)| omega[i] * f64::from(k))
+                .collect();
+            let select = |m: &Mat<f64>| Mat::from_fn(rows.len(), m.ncols(), |t, j| m[(rows[t], j)]);
+            let (xm, xo) = (select(&d.mediator), select(&d.outcome));
+            let ym: Vec<f64> = rows.iter().map(|&i| input.mediator[i]).collect();
+            let yo: Vec<f64> = rows.iter().map(|&i| input.outcome[i]).collect();
+            let weights = CaseWeights::new(&w).ok()?;
+            let data = ModelData {
+                mediator: GlmData::builder(xm.as_ref(), &ym)
+                    .case_weights(weights)
+                    .start(&full.beta)
+                    .build()
+                    .ok()?,
+                outcome: GlmData::builder(xo.as_ref(), &yo)
+                    .case_weights(weights)
+                    .start(&full.theta)
+                    .build()
+                    .ok()?,
+            };
+            let f = fit_models(&data, Some(&counts), opts).ok()?;
             let (six, pm) = effects(&parameters(&f), 0, q, c, opts);
             let values: [f64; 6] = core::array::from_fn(|j| six[j].value);
             let pm = proportion_defined(values[1], values[2], values[5]).then_some(pm.value);
