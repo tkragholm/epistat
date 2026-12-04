@@ -2,7 +2,9 @@
 
 Distribution functions (normal, t, chi-square, F, beta, gamma, Poisson and
 binomial, with R's names and NaN outside the domain), sample quantiles (R's
-types 1 and 7, and a weighted type 1), floating-point sums in the order
+types 1 and 7, and a weighted type 1), the plotting positions, points and
+line of a normal quantile plot (R's `ppoints`, `qqnorm` and `qqline`),
+floating-point sums in the order
 Python and polars compute them and over eight fixed lanes, weighted means and
 variances with reliability weights, Kish's effective sample size and weight
 limits, plain moments, the logistic function, Wald estimates, log-sum-exp,

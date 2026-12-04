@@ -7,6 +7,7 @@
 //! |---|---|
 //! | [`dist`] | the normal, t, chi-square, F, beta, gamma, Poisson and binomial distributions |
 //! | [`quantile`] | R's sample quantiles of types 1 and 7, and a weighted type 1 |
+//! | [`quantile_plot`] | the plotting positions, points and line of a normal quantile plot |
 //! | [`sum`] | sums in the order Python and polars compute them, and over eight fixed lanes |
 //! | [`weighted`] | weighted means and variances with reliability weights, effective sample size, weight limits |
 //! | [`moments`] | the mean, variance and standard deviation over fixed lanes |
@@ -51,6 +52,7 @@
 //! | `ppois(x, lambda)` | `dist::poisson::cdf(x, lambda)` |
 //! | `qbinom(p, n, prob)` | `dist::binomial::quantile(p, n, prob)` |
 //! | `quantile(x, p, type = 7)` | `quantile::type7(&sorted, p)`, with `x` sorted |
+//! | `ppoints(n)`, `qqnorm(y)`, `qqline(y)` | `quantile_plot::ppoints(n)`, `qqnorm(&y)`, `qqline(&y)` |
 //! | `mean(x)`, `sd(x)` | `moments::mean_sd(&x, moments::Divisor::NMinusOne)` |
 //!
 //! The distribution functions return NaN for a parameter outside the domain,
@@ -75,6 +77,7 @@ pub mod moments;
 pub mod normal;
 pub mod poisson;
 pub mod quantile;
+pub mod quantile_plot;
 pub mod student;
 pub mod sum;
 mod wald;
