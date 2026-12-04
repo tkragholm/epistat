@@ -15,6 +15,7 @@ The distribution functions move into a `dist` module, the epidemiological method
 
 ### Added
 
+- `sum::exact_by_group`, the correctly rounded sum of each of several terms within each group of rows, as `math.fsum()` over the group's terms gives it, whatever the order of the rows and the number of threads; for the per-cluster totals of a cluster bootstrap. `sum::Exact` is the running exact sum that `sum::exact` uses, and skips terms of 0.
 - `sum::kahan` and the running `sum::Kahan`, Kahan's compensated sum in the order polars 1.41 adds the rows of one group of a Float64 `group_by` sum.
 - `quantile::weighted_quantiles`, several weighted quantiles of an unsorted column with missing values in one call, under `quantile::WeightedRule::InverseCdf` or `WeightedRule::Interpolated`, the latter equal to type 7 under equal weights. `quantile::QuantileSearch` is the search of the inverse CDF, exact or with a tolerance of 1e-12, and `QuantileSearch::position` finds the first cumulative weight that reaches a target.
 - `dist`, one module per distribution: `normal`, `t`, `chi_square`, `f`, `beta`, `gamma`, `poisson` and `binomial`, with density or mass, cumulative and upper tail probabilities and quantiles, `gamma::digamma` and `gamma::trigamma`, `beta::regularised` and `poisson::cipoisson`, which takes a `Level` and returns an `epistat_core::Interval`. These functions return NaN for a parameter outside the domain, as R does.

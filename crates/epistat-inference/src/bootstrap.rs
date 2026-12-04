@@ -88,7 +88,7 @@
 use epistat_core::InputError;
 use epistat_core::{Bootstrap, check};
 use epistat_rng::{Stream, rademacher_sum, rademacher_sums, replicate_seed, resample_counts};
-use epistat_stats::sum::lanes;
+use epistat_stats::sum::{exact_by_group, lanes};
 use rayon::prelude::*;
 
 use crate::{Error, check_length, empty};
@@ -201,8 +201,10 @@ pub struct MeanDifference {
 /// to neither group but their clusters are drawn: the clusters are every
 /// label of `cluster`, numbered in the order of the labels.
 ///
-/// Each mean is the sum of the per-cluster sums, taken in cluster order,
-/// over the number of rows.
+/// The value sum and the row count of each group within each cluster are
+/// correctly rounded sums ([`epistat_stats::sum::exact_by_group`]), so they
+/// do not depend on the order of the rows. Each mean is the sum of the
+/// per-cluster sums, taken in cluster order, over the number of rows.
 ///
 /// # Errors
 ///
@@ -220,18 +222,29 @@ pub fn cluster_mean_difference(
     let mut labels = cluster.to_vec();
     labels.sort_unstable();
     labels.dedup();
-    // Value sum and row count of the first group, then of the second.
-    let mut cells = vec![vec![0.0_f64; labels.len()]; 4];
     let mut n = [0_usize; 2];
+    let mut local = Vec::with_capacity(cluster.len());
     for ((label, &v), &g) in cluster.iter().zip(value).zip(group) {
-        let Some(first) = g else { continue };
-        check::finite("value", &[v])?;
-        let local = labels.binary_search(label).unwrap_or_default();
-        let at = if first { 0 } else { 2 };
-        cells[at][local] += v;
-        cells[at + 1][local] += 1.0;
-        n[usize::from(!first)] += 1;
+        if let Some(first) = g {
+            check::finite("value", &[v])?;
+            n[usize::from(!first)] += 1;
+        }
+        // Every label is among the distinct ones, of which there are at most
+        // `u32::MAX + 1`, so its position is a `u32`.
+        let at = labels.binary_search(label).unwrap_or_default();
+        local.push(u32::try_from(at).unwrap_or(u32::MAX));
     }
+    // Value sum and row count of the first group, then of the second, per
+    // cluster, each correctly rounded.
+    let cells = exact_by_group(&local, labels.len(), 4, |row, out| {
+        out.fill(0.0);
+        if let Some(first) = group[row] {
+            let at = if first { 0 } else { 2 };
+            out[at] = value[row];
+            out[at + 1] = 1.0;
+        }
+    })
+    .map_err(Error::Sum)?;
     #[expect(clippy::cast_precision_loss, reason = "row counts are far below 2^53")]
     let mean =
         |at: usize, rows: usize| (rows > 0).then(|| cells[at].iter().sum::<f64>() / rows as f64);

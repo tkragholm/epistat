@@ -24,9 +24,8 @@
 //!    `G` of the `G` clusters with replacement,
 //!    `epistat_rng::resample_counts(G, replicate_seed(seed, r))`, and each
 //!    `W_A(t)` of the replicate is `sum_g k_g T_g(A, t)`, with `k_g` the times
-//!    cluster `g` is drawn and `T_g` the sum of the weights of its people in
-//!    the cell, added in the people's order by Kahan's compensated sum
-//!    ([`epistat_stats::sum::kahan`]), a person outside the cell adding 0.
+//!    cluster `g` is drawn and `T_g` the correctly rounded sum of the weights
+//!    of its people in the cell ([`epistat_stats::sum::exact_by_group`]).
 //!    The sum over clusters is that of [`epistat_stats::sum::lanes::sum_map2`].
 //!    The arm total is the pairwise sum of its cells in type order, the first
 //!    half of the types and then the second, recursively. The typology stays
@@ -72,7 +71,7 @@ use std::collections::HashMap;
 use epistat_core::{Bootstrap, Extensible, InputError, Seed};
 use epistat_rng::{dirichlet_weights, replicate_seed, resample_counts};
 use epistat_stats::sum::decimal::FixedPoint;
-use epistat_stats::sum::{Kahan, compensated, lanes};
+use epistat_stats::sum::{compensated, exact_by_group, lanes};
 use rayon::prelude::*;
 
 use crate::Error;
@@ -250,7 +249,7 @@ pub fn typology_report(
 
     let mut shares = point_shares(people, &types, k, sums)?;
     if validation.shares.replicates > 0 {
-        let draws = share_draws(people, &types, k, validation.shares);
+        let draws = share_draws(people, &types, k, validation.shares)?;
         for (t, share) in shares.iter_mut().enumerate() {
             share.draws = draws.iter().map(|replicate| replicate[t]).collect();
         }
@@ -375,22 +374,17 @@ fn share_draws(
     types: &[u32],
     k: usize,
     bootstrap: Bootstrap,
-) -> Vec<Vec<Option<f64>>> {
+) -> Result<Vec<Vec<Option<f64>>>, Error> {
     let g = people.clusters;
-    // Column `2 t + a` holds the Kahan sums of cell (t, a) per cluster.
-    let mut per_cluster = vec![vec![Kahan::new(); g]; 2 * k];
-    for (i, (&weight, &t)) in people.weight.iter().zip(types).enumerate() {
-        let cluster = people.cluster[i] as usize;
-        let own = 2 * t as usize + arm(people.exposed[i]);
-        for (column, sums) in per_cluster.iter_mut().enumerate() {
-            sums[cluster].add(if column == own { weight } else { 0.0 });
+    // Column `2 t + a` holds the sums of cell (t, a) per cluster.
+    let columns = exact_by_group(people.cluster, g, 2 * k, |i, out| {
+        let own = 2 * types[i] as usize + arm(people.exposed[i]);
+        for (column, slot) in out.iter_mut().enumerate() {
+            *slot = if column == own { people.weight[i] } else { 0.0 };
         }
-    }
-    let columns: Vec<Vec<f64>> = per_cluster
-        .iter()
-        .map(|sums| sums.iter().map(Kahan::value).collect())
-        .collect();
-    (0..bootstrap.replicates)
+    })
+    .map_err(Error::Sum)?;
+    Ok((0..bootstrap.replicates)
         .into_par_iter()
         .map(|r| {
             let counts = resample_counts(g, replicate_seed(bootstrap.seed.value(), r as u64));
@@ -408,7 +402,7 @@ fn share_draws(
                 })
                 .collect()
         })
-        .collect()
+        .collect())
 }
 
 /// The pairwise sum: the first half, of `len / 2` terms, plus the second,

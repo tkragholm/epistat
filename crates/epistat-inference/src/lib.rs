@@ -166,7 +166,8 @@ pub enum Error {
     /// `inference.solve`: a linear system could not be solved.
     #[error(transparent)]
     Solve(#[from] epistat_linalg::Error),
-    /// A fixed-point sum met a term or reached a total it cannot hold.
+    /// A fixed-point sum met a term or reached a total it cannot hold, or a
+    /// sum by cluster met a term that is not finite.
     #[error(transparent)]
     Sum(epistat_stats::Error),
 }

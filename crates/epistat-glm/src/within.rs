@@ -60,18 +60,17 @@
 //! A*_ab = sum_g k_g T_g(a, b),
 //! ```
 //!
-//! with `k_g` the times cluster `g` is drawn and `T_g` the sum of the terms of
-//! its rows, added in row order by Kahan's compensated sum
-//! ([`epistat_stats::sum::kahan`]). The replicate solves the same system with
-//! the same rule for aliased regressors. The point and a replicate that draws
-//! every cluster once can therefore differ in the last bits, since their sums
-//! are taken differently.
+//! with `k_g` the times cluster `g` is drawn and `T_g` the correctly rounded
+//! sum of the terms of its rows ([`epistat_stats::sum::exact_by_group`]). The
+//! replicate solves the same system with the same rule for aliased
+//! regressors. The point and a replicate that draws every cluster once can
+//! differ in the last bits, since the point's terms are rounded to fixed
+//! point first.
 //!
 //! # Determinism
 //!
-//! The point is independent of row order and threads. A replicate depends on
-//! the row order within clusters through its Kahan sums, and on the seed and
-//! its number; it does not depend on the number of threads.
+//! The point and every replicate are independent of row order and threads;
+//! a replicate depends on the seed and its number.
 //!
 //! # Edge cases
 //!
@@ -97,8 +96,8 @@ use epistat_core::{Bootstrap, Extensible, check};
 use epistat_inference::Clusters;
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
 use epistat_linalg::small::solve_dropping_aliased;
-use epistat_stats::sum::Kahan;
 use epistat_stats::sum::decimal::FixedPoint;
+use epistat_stats::sum::exact_by_group;
 use rayon::prelude::*;
 
 use crate::Error;
@@ -262,8 +261,8 @@ impl Within {
             .collect()
     }
 
-    /// The point's fixed-point totals of every term, and the Kahan sums of
-    /// every term within each cluster, term by term.
+    /// The point's fixed-point totals of every term, and the correctly
+    /// rounded sums of every term within each cluster, term by term.
     fn totals(
         &self,
         centred: &[Vec<f64>],
@@ -272,22 +271,22 @@ impl Within {
         terms: &Terms,
     ) -> Result<(Vec<f64>, Vec<Vec<f64>>), Error> {
         let width = terms.len();
-        let count = clusters.count();
-        let mut fixed = vec![0_i128; width];
-        let mut kahan = vec![vec![Kahan::new(); count]; width];
         let y = &centred[terms.k];
-        for (i, &w) in weight.iter().enumerate() {
-            let g = clusters.of()[i] as usize;
+        let row_terms = |i: usize, out: &mut [f64]| {
+            let w = weight[i];
             for (t, (a, b)) in terms.pairs().enumerate() {
-                let value = w * centred[a][i] * centred[b][i];
-                self.sums.add(&mut fixed[t], value).map_err(Error::Sum)?;
-                kahan[t][g].add(value);
+                out[t] = w * centred[a][i] * centred[b][i];
             }
             for (a, column) in centred[..terms.k].iter().enumerate() {
-                let t = terms.rhs(a);
-                let value = w * column[i] * y[i];
-                self.sums.add(&mut fixed[t], value).map_err(Error::Sum)?;
-                kahan[t][g].add(value);
+                out[terms.rhs(a)] = w * column[i] * y[i];
+            }
+        };
+        let mut fixed = vec![0_i128; width];
+        let mut row = vec![0.0; width];
+        for i in 0..weight.len() {
+            row_terms(i, &mut row);
+            for (total, &value) in fixed.iter_mut().zip(&row) {
+                self.sums.add(total, value).map_err(Error::Sum)?;
             }
         }
         let point = fixed
@@ -295,10 +294,8 @@ impl Within {
             .map(|&total| self.sums.value(total))
             .collect::<Result<_, _>>()
             .map_err(Error::Sum)?;
-        let per_cluster = kahan
-            .iter()
-            .map(|sums| sums.iter().map(Kahan::value).collect())
-            .collect();
+        let per_cluster = exact_by_group(clusters.of(), clusters.count(), width, row_terms)
+            .map_err(Error::Sum)?;
         Ok((point, per_cluster))
     }
 
