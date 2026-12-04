@@ -12,6 +12,7 @@
 //! | [`poisson`] | `pmf`, `ln_pmf`, `cdf`, `sf`, `quantile`, `isf`, `cipoisson` | `dpois`, `ppois`, `qpois`, `survival::cipoisson` |
 //! | [`binomial`] | `pmf`, `ln_pmf`, `cdf`, `sf`, `quantile`, `isf` | `dbinom`, `pbinom`, `qbinom` |
 //! | [`hypergeometric`] | `pmf`, `ln_pmf`, `cdf`, `sf`, `quantile`, `isf`, and Fisher's noncentral distribution | `dhyper`, `phyper`, `qhyper` |
+//! | [`tilted`] | a distribution on consecutive integers tilted by `exp(θ x)`: `pmf`, `cdf`, `sf`, `mean`, `variance` | |
 //!
 //! [`Normal`], [`StudentT`], [`ChiSquared`], [`FisherF`], [`Gamma`] (with a
 //! rate or a scale), [`Beta`], [`Poisson`], [`Binomial`] and
@@ -66,6 +67,7 @@ mod objects;
 pub mod poisson;
 pub(crate) mod stirling;
 pub mod t;
+pub mod tilted;
 
 pub use hypergeometric::Hypergeometric;
 pub use objects::{Beta, Binomial, ChiSquared, FisherF, Gamma, Normal, Poisson, StudentT};

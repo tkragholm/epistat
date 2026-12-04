@@ -44,8 +44,14 @@ const TWO_PI: f64 = std::f64::consts::TAU;
 /// when it is within `1e-7 max(1, |x|)` of a non-negative integer, `None`
 /// otherwise.
 pub(crate) fn support_point(x: f64) -> Option<f64> {
+    integer_point(x).filter(|&k| k >= 0.0)
+}
+
+/// The integer `x` stands for: `x` rounded when it is within
+/// `1e-7 max(1, |x|)` of an integer, `None` otherwise.
+pub(crate) fn integer_point(x: f64) -> Option<f64> {
     let k = x.round();
-    ((x - k).abs() <= 1e-7 * x.abs().max(1.0) && k >= 0.0).then_some(k)
+    ((x - k).abs() <= 1e-7 * x.abs().max(1.0)).then_some(k)
 }
 
 /// The count up to `x`, R's rule for a distribution function:
