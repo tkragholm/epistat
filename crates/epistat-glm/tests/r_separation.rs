@@ -176,3 +176,24 @@ fn display_lists_each_column() {
         "Separation: quasi-complete\n(Intercept)  -Inf\nexposed      Inf\n"
     );
 }
+
+#[test]
+fn a_column_far_from_zero_beside_the_intercept_is_checked() {
+    // A calendar year beside the intercept and an age: without centring the
+    // year is nearly parallel to the intercept.
+    let n = 400;
+    let x = Mat::from_fn(n, 3, |i, j| match j {
+        0 => 1.0,
+        1 => 2000.0 + (i % 19) as f64,
+        _ => ((i * 37) % 90) as f64,
+    });
+    let mixed: Vec<f64> = (0..n).map(|i| f64::from((i * 7) % 5 == 0)).collect();
+    let data = GlmData::builder(x.as_ref(), &mixed).build().unwrap();
+    assert_eq!(separation::check(&data).unwrap().kind, Kind::NotSeparated);
+    let late: Vec<f64> = (0..n).map(|i| f64::from(i % 19 >= 10)).collect();
+    let data = GlmData::builder(x.as_ref(), &late).build().unwrap();
+    let got = separation::check(&data).unwrap();
+    assert_eq!(got.kind, Kind::Complete);
+    assert_eq!(got.limits[1], Some(Limit::PlusInfinity));
+    assert_eq!(got.limits[2], Some(Limit::Finite));
+}

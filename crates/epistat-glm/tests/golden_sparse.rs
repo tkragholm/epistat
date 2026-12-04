@@ -21,7 +21,7 @@ use serde::Deserialize;
 const RECORDED_HERE: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
 
 /// `(name, length, digest, the same on every platform)` of each output.
-const EXPECTED: &[(&str, usize, u64, bool)] = &[("separation", 26, 0x6bca_a454_2b3c_a975, true)];
+const EXPECTED: &[(&str, usize, u64, bool)] = &[("separation", 26, 0xce42_4c47_3dde_bf68, true)];
 
 #[track_caller]
 fn check(name: &str, values: &[f64]) {

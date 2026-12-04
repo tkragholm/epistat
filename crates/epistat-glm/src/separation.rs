@@ -65,19 +65,37 @@
 //! orders of magnitude for it. `detect_separation` reads `|d_j| <= 1e-4` as
 //! 0 without the scale `s_j`, which misses a separating column measured in
 //! large units, whose `d_j` is about `1 / s_j`. The programme itself is
-//! Konis's, on the design in its own units, so that its solution is the one
-//! `detect_separation` finds.
+//! Konis's, with the box on `d` in the design's own units, so that its
+//! solution is the one `detect_separation` finds.
+//!
+//! The programmes are solved on a design whose columns are centred and
+//! scaled, `x̃_j = (x_j - c_j) / h_j` with `c_j` the midpoint and `h_j` the
+//! half-range of column `j` over the rows used, when the design has a
+//! constant column `v` to absorb the centres, and `x̃_j = x_j / s_j`
+//! otherwise; the constant column becomes `sign(v)`. This is the change of
+//! variables `d = M d̃` with
+//!
+//! ```text
+//! d_j = d̃_j / h_j,    d_0 = (d̃_0 - sign(v) Σ_{j≠0} c_j d̃_j / h_j) / |v|,
+//! ```
+//!
+//! for the constant column 0, so `x̄_i' d = x̃_i' d̃` and every programme
+//! below has the same solutions in `d`, the box rows becoming `|(M d̃)_j| <=
+//! 1`. A column such as a calendar year, about 2000 with a range of 20, is
+//! otherwise nearly parallel to the constant column, and the bases of the
+//! simplex method nearly singular.
 //!
 //! Separation is complete exactly when no `μ >= 0` other than 0 has
 //! `Σ_i μ_i x̄_i = 0` (Gordan's theorem of the alternative \[3\]). This is
-//! decided by phase one of the simplex method on `Σ_i μ_i x̄_i / s = 0`,
-//! `Σ_i μ_i = 1`, `μ >= 0`, with each column of the design divided by its
-//! scale `s_j`, which is infeasible exactly when the separation is complete.
+//! decided by phase one of the simplex method on `Σ_i μ_i x̃_i = 0`,
+//! `Σ_i μ_i = 1`, `μ >= 0`, which is infeasible exactly when the separation
+//! is complete.
 //!
 //! The same theorem decides whether one coefficient can go to infinity in
 //! one direction without lowering the likelihood, which a profile
 //! likelihood interval needs: some separating `d` has `d_j > 0` exactly when
-//! `Σ_i μ_i x̄_i = -e_j` has no solution `μ >= 0` (Farkas's lemma \[3\]).
+//! `Σ_i μ_i x̄_i = -e_j` has no solution `μ >= 0` (Farkas's lemma \[3\]),
+//! solved as `Σ_i μ_i x̃_i = -M'e_j`.
 //! [`Separation::limits`] gives the signs of one solution of Konis's
 //! programme; the profile likelihood intervals ask
 //! this question for each coefficient and direction. For a Poisson or
@@ -247,11 +265,15 @@ pub(crate) enum Rows {
 
 /// The rows of a response as the linear programmes see them.
 struct Signed {
-    /// One signed row `x̄_i` per entry, over the kept columns.
+    /// One signed row `x̃_i` per entry, over the kept columns, on the
+    /// centred and scaled design of the module documentation.
     rows: Vec<Vec<f64>>,
     /// The largest `|x_ij|` of each kept column over the rows used, 1 for a
     /// column of zeros.
     scales: Vec<f64>,
+    /// The rows of the change of variables `d = M d̃`, over the kept
+    /// columns.
+    m: Vec<Vec<f64>>,
     /// The columns of the design that are not aliased, in order.
     kept: Vec<usize>,
     /// The number of columns of the design.
@@ -284,18 +306,57 @@ impl Signed {
         let columns = column_slices(x, &copy);
         let keep = exact_independent_columns(&columns, &used, ALIAS_EPSILON);
         let kept: Vec<usize> = (0..p).filter(|&j| keep[j]).collect();
-        let scales = kept
+        let rows_used: Vec<usize> = (0..n).filter(|&i| used[i] > 0.0).collect();
+        let range = |j: usize| {
+            rows_used
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &i| {
+                    (lo.min(columns[j][i]), hi.max(columns[j][i]))
+                })
+        };
+        let scales: Vec<f64> = kept
             .iter()
             .map(|&j| {
-                let largest = (0..n)
-                    .filter(|&i| used[i] > 0.0)
-                    .fold(0.0_f64, |m, i| m.max(columns[j][i].abs()));
+                let (lo, hi) = range(j);
+                let largest = lo.abs().max(hi.abs());
                 if largest > 0.0 { largest } else { 1.0 }
             })
             .collect();
+        let k = kept.len();
+        #[expect(
+            clippy::float_cmp,
+            reason = "a column is constant when its entries are exactly equal"
+        )]
+        let constant = kept.iter().position(|&j| {
+            let (lo, hi) = range(j);
+            lo == hi && lo != 0.0
+        });
+        // The centre `c` and scale `h` of each kept column.
+        let (centres, halves): (Vec<f64>, Vec<f64>) = (0..k)
+            .map(|a| match constant {
+                Some(a0) if a0 != a => {
+                    let (lo, hi) = range(kept[a]);
+                    let half = 0.5 * (hi - lo);
+                    (f64::midpoint(lo, hi), if half > 0.0 { half } else { 1.0 })
+                }
+                _ => (0.0, scales[a]),
+            })
+            .unzip();
+        let mut m = vec![vec![0.0; k]; k];
+        for a in 0..k {
+            m[a][a] = 1.0 / halves[a];
+        }
+        if let Some(a0) = constant {
+            let v = columns[kept[a0]][rows_used[0]];
+            for a in (0..k).filter(|&a| a != a0) {
+                m[a0][a] = -v.signum() * centres[a] / (halves[a] * v.abs());
+            }
+        }
         let mut signed = Vec::new();
-        for i in (0..n).filter(|&i| used[i] > 0.0) {
-            let row: Vec<f64> = kept.iter().map(|&j| columns[j][i]).collect();
+        for &i in &rows_used {
+            let row: Vec<f64> = (0..k)
+                .map(|a| (columns[kept[a]][i] - centres[a]) / halves[a])
+                .collect();
             let negative = match rows {
                 Rows::Binomial => y[i] < 1.0,
                 Rows::Count => true,
@@ -310,17 +371,10 @@ impl Signed {
         Ok(Self {
             rows: signed,
             scales,
+            m,
             kept,
             p,
         })
-    }
-
-    /// The signed rows with each column divided by its scale.
-    fn scaled(&self) -> Vec<Vec<f64>> {
-        self.rows
-            .iter()
-            .map(|row| row.iter().zip(&self.scales).map(|(v, s)| v / s).collect())
-            .collect()
     }
 
     /// Konis's separating direction over the kept columns, from the duals of
@@ -335,18 +389,21 @@ impl Signed {
             }
         }
         let mut cost = vec![0.0; self.rows.len()];
-        for j in 0..k {
+        for row in &self.m {
             for sign in [-1.0, 1.0] {
-                let mut slack = vec![0.0; k];
-                slack[j] = sign;
-                columns.push(slack);
+                columns.push(row.iter().map(|v| sign * v).collect());
                 cost.push(-1.0);
             }
         }
         let mut lp = DenseSimplex::new(&columns, &g).map_err(Error::Programme)?;
         lp.set_cost(&cost);
         lp.solve().map_err(Error::Programme)?;
-        Ok(lp.duals().to_vec())
+        let shifted = lp.duals();
+        Ok(self
+            .m
+            .iter()
+            .map(|row| row.iter().zip(shifted).map(|(m, d)| m * d).sum())
+            .collect())
     }
 
     /// Whether no `μ >= 0` with `Σ μ_i = 1` has `Σ μ_i x̄_i = 0`: whether
@@ -354,8 +411,9 @@ impl Signed {
     fn complete(&self) -> Result<bool, Error> {
         let k = self.kept.len();
         let columns: Vec<Vec<f64>> = self
-            .scaled()
-            .into_iter()
+            .rows
+            .iter()
+            .cloned()
             .map(|mut row| {
                 row.push(1.0);
                 row
@@ -464,7 +522,7 @@ pub(crate) fn unbounded(
     let Some(a) = signed.kept.iter().position(|&j| j == column) else {
         return Ok(None);
     };
-    let mut g = vec![0.0; signed.kept.len()];
-    g[a] = if upward { -1.0 } else { 1.0 };
-    infeasible(&signed.scaled(), &g).map(Some)
+    let sign = if upward { -1.0 } else { 1.0 };
+    let g: Vec<f64> = signed.m[a].iter().map(|v| sign * v).collect();
+    infeasible(&signed.rows, &g).map(Some)
 }
