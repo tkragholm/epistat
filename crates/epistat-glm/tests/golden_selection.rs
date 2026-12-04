@@ -11,6 +11,8 @@
 
 use epistat_core::{CaseWeights, Level};
 use epistat_glm::calibration::{Grouping, calibration_line, hosmer_lemeshow};
+use epistat_glm::nested::NestedTest;
+use epistat_glm::stepwise::{Criterion, Direction, Elimination, Selection, Step, eliminate, step};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
@@ -103,6 +105,78 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     }
     values.push(line.unreliability.statistic.unwrap_or(f64::NAN));
     out.push(("calibration/line".to_owned(), values));
+
+    // Stepwise selection among an interaction and five other terms, with
+    // the prior weights.
+    let xi = Mat::from_fn(x.nrows(), 7, |i, j| {
+        if j < 6 {
+            x[(i, j)]
+        } else {
+            x[(i, 1)] * x[(i, 2)]
+        }
+    });
+    let terms = ["(Intercept)", "x1", "x2", "x3", "f", "f", "x1:x2"];
+    let names = ["(Intercept)", "x1", "x2", "x3", "fb", "fc", "x1:x2"];
+    let data = GlmData::builder(xi.as_ref(), &y)
+        .case_weights(CaseWeights::new(&weights).unwrap())
+        .names(&names)
+        .terms(&terms)
+        .build()
+        .unwrap();
+    let glm = Glm::new(Family::Binomial, Link::Logit);
+    let path = |s: &Selection| {
+        let mut values: Vec<f64> = s.columns.iter().map(|&c| c as f64).collect();
+        for r in &s.path {
+            values.extend([
+                r.residual_deviance,
+                r.criterion.unwrap_or(f64::NAN),
+                r.p_value.unwrap_or(f64::NAN),
+            ]);
+        }
+        values.extend(s.fit.coefficients.iter().map(|c| c.unwrap_or(f64::NAN)));
+        values
+    };
+    for (label, options) in [
+        ("both_aic", Step::default()),
+        (
+            "forward_bic",
+            Step {
+                direction: Direction::Forward,
+                criterion: Criterion::Bic,
+                ..Step::default()
+            },
+        ),
+    ] {
+        out.push((
+            format!("stepwise/{label}"),
+            path(&step(&glm, &data, &options).unwrap()),
+        ));
+    }
+    let options = Elimination {
+        test: NestedTest::ChiSquare,
+        ..Elimination::new(0.05)
+    };
+    out.push((
+        "stepwise/eliminate".to_owned(),
+        path(&eliminate(&glm, &data, &options).unwrap()),
+    ));
+    let small = Mat::from_fn(x.nrows(), 2, |i, j| x[(i, j)]);
+    let small_data = GlmData::builder(small.as_ref(), &y)
+        .case_weights(CaseWeights::new(&weights).unwrap())
+        .terms(&terms[..2])
+        .build()
+        .unwrap();
+    let fit = glm.fit(&small_data).unwrap();
+    let table = fit.add1(&small_data, &data, NestedTest::ChiSquare).unwrap();
+    let mut values = Vec::new();
+    for row in &table.terms {
+        values.extend([
+            row.deviance,
+            row.aic.unwrap_or(f64::NAN),
+            row.test.statistic.unwrap_or(f64::NAN),
+        ]);
+    }
+    out.push(("stepwise/add1".to_owned(), values));
     out
 }
 

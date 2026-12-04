@@ -3,6 +3,8 @@
 
 use epistat_core::{Classify, Level};
 use epistat_glm::calibration::{Grouping, calibration_line, hosmer_lemeshow};
+use epistat_glm::nested::NestedTest;
+use epistat_glm::stepwise::{Criterion, Elimination, Step, eliminate, step};
 use epistat_glm::{Error, Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 
@@ -111,4 +113,101 @@ fn hosmer_lemeshow_of_a_fit_takes_a_binomial_fit_without_weights() {
     let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
     let own = fit.hosmer_lemeshow(&data, g).unwrap();
     assert_eq!(own, hosmer_lemeshow(&y, &fit.fitted, g).unwrap());
+}
+
+#[test]
+fn selection_refuses_unknown_terms_bad_penalties_and_quasi_families() {
+    let x = design();
+    let y = binary();
+    let names = ["(Intercept)", "a", "b"];
+    let data = GlmData::builder(x.as_ref(), &y)
+        .names(&names)
+        .build()
+        .unwrap();
+    let glm = Glm::new(Family::Binomial, Link::Logit);
+    let run = |options: &Step<'_>| code(&step(&glm, &data, options).unwrap_err());
+    assert_eq!(
+        run(&Step {
+            lower: &["c"],
+            ..Step::default()
+        }),
+        "glm.invalid"
+    );
+    assert_eq!(
+        run(&Step {
+            lower: &["a"],
+            start: Some(&["b"]),
+            ..Step::default()
+        }),
+        "glm.invalid"
+    );
+    for k in [-1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            run(&Step {
+                criterion: Criterion::Penalty(k),
+                ..Step::default()
+            }),
+            "input.domain"
+        );
+    }
+    let quasi = Glm::new(Family::QuasiBinomial, Link::Logit);
+    assert_eq!(
+        code(&step(&quasi, &data, &Step::default()).unwrap_err()),
+        "glm.unsupported"
+    );
+    for alpha in [0.0, 1.0, f64::NAN] {
+        assert_eq!(
+            code(&eliminate(&glm, &data, &Elimination::new(alpha)).unwrap_err()),
+            "input.domain"
+        );
+    }
+    let sampled = vec![1.5; N];
+    let sampled = GlmData::builder(x.as_ref(), &y)
+        .case_weights(epistat_core::CaseWeights::sampling(&sampled).unwrap())
+        .build()
+        .unwrap();
+    assert_eq!(
+        code(&step(&glm, &sampled, &Step::default()).unwrap_err()),
+        "glm.unsupported"
+    );
+}
+
+#[test]
+fn add1_refuses_a_larger_design_of_other_rows_or_columns() {
+    let x = design();
+    let y = binary();
+    let upper = GlmData::builder(x.as_ref(), &y)
+        .terms(&["(Intercept)", "a", "b"])
+        .build()
+        .unwrap();
+    let small = Mat::from_fn(N, 2, |i, j| x[(i, j)]);
+    let data = GlmData::builder(small.as_ref(), &y)
+        .terms(&["(Intercept)", "a"])
+        .build()
+        .unwrap();
+    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+    let mut other = y.clone();
+    other[1] = 1.0 - other[1];
+    let other = GlmData::builder(x.as_ref(), &other)
+        .terms(&["(Intercept)", "a", "b"])
+        .build()
+        .unwrap();
+    let test = NestedTest::ChiSquare;
+    assert_eq!(
+        code(&fit.add1(&data, &other, test).unwrap_err()),
+        "glm.other_data"
+    );
+    // The fit's column `a` is the larger design's `b`.
+    let renamed = GlmData::builder(x.as_ref(), &y)
+        .terms(&["(Intercept)", "b", "a"])
+        .build()
+        .unwrap();
+    assert_eq!(
+        code(&fit.add1(&data, &renamed, test).unwrap_err()),
+        "glm.invalid"
+    );
+    assert_eq!(
+        code(&fit.add1(&data, &upper, NestedTest::F).unwrap_err()),
+        "glm.unsupported"
+    );
 }

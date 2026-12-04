@@ -7,8 +7,10 @@
 //! a binary `y` from a logistic model in two of the covariates and the
 //! factor. Every method fits the logistic model of all five terms outside the
 //! timing and times one call: `scores`, `bread`, `hosmer_lemeshow` (ten
-//! groups at the quantiles of the fitted risks) and `calibration_line` (of
-//! the fitted risks).
+//! groups at the quantiles of the fitted risks), `calibration_line` (of
+//! the fitted risks), `add1` (each term added to the model of x1 alone),
+//! `step` (both ways by AIC from every term) and `eliminate` (backward by
+//! the chi-square test at 0.05).
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -23,6 +25,8 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::Level;
 use epistat_glm::calibration::{Grouping, calibration_line};
+use epistat_glm::nested::NestedTest;
+use epistat_glm::stepwise::{Elimination, Step, eliminate, step};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 
@@ -90,6 +94,37 @@ fn main() {
                 calibration_line(y, &fit.fitted, Level::P95).expect("calibration_line")
             });
             lines.push("slope", c.slope.estimate);
+            times
+        }
+        "add1" => {
+            let small = Mat::from_fn(t.len(), 2, |i, j| x[(i, j)]);
+            let small_data = GlmData::builder(small.as_ref(), y)
+                .terms(&TERMS[..2])
+                .build()
+                .expect("data");
+            let small_fit = model.fit(&small_data).expect("fit");
+            let (times, a) = common::timed(reps, || {
+                small_fit
+                    .add1(&small_data, &data, NestedTest::ChiSquare)
+                    .expect("add1")
+            });
+            for row in &a.terms {
+                lines.push_opt(&format!("lrt_{}", row.term), row.test.statistic);
+            }
+            times
+        }
+        "step" => {
+            let (times, s) = common::timed(reps, || {
+                step(&model, &data, &Step::default()).expect("step")
+            });
+            lines.push("selected_columns", s.columns.len() as f64);
+            times
+        }
+        "eliminate" => {
+            let (times, s) = common::timed(reps, || {
+                eliminate(&model, &data, &Elimination::new(0.05)).expect("eliminate")
+            });
+            lines.push("selected_columns", s.columns.len() as f64);
             times
         }
         other => panic!("unknown method {other}"),

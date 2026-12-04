@@ -97,3 +97,13 @@ Wald tests of named coefficients and linear combinations of coefficients by
 name against the model-based or a sandwich covariance, as
 `car::linearHypothesis`, `lmtest::waldtest` and `multcomp::glht`. Each is
 checked against R.
+
+The `calibration` module gives the Hosmer-Lemeshow test of predicted risks of
+a binary outcome with its table of observed and expected events by group of
+risk, as `ResourceSelection::hoslem.test`, and the calibration intercept and
+slope of `rms::val.prob`. The `stepwise` module adds each term of a larger
+design in turn, as `add1`, selects terms by AIC or BIC backward, forward or
+both ways with terms forced in and interactions kept with their main
+effects, as `step`, and eliminates terms backward by p-value. Selection is
+meant for prediction and description, not for choosing confounders. Both are
+checked against R.

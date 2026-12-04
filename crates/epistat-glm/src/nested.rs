@@ -136,6 +136,18 @@ fn same_column(a: Option<&[f64]>, b: Option<&[f64]>, n: usize, fill: f64) -> boo
     (0..n).all(|i| at(a, i).to_bits() == at(b, i).to_bits())
 }
 
+/// The two data are of the same rows: the same response, weight kind,
+/// weights and offset, to the bit.
+pub(crate) fn same_rows(a: &GlmData<'_>, b: &GlmData<'_>) -> Result<(), Error> {
+    let n = b.n_rows();
+    crate::error::length("rows of the smaller fit", n, a.n_rows())?;
+    let same = same_column(Some(a.y()), Some(b.y()), n, 0.0)
+        && a.weight_kind() == b.weight_kind()
+        && same_column(a.weights(), b.weights(), n, 1.0)
+        && same_column(a.offset(), b.offset(), n, 0.0);
+    if same { Ok(()) } else { Err(Error::OtherData) }
+}
+
 /// The norm of `v`.
 fn norm(v: &[f64]) -> f64 {
     v.iter().map(|x| x * x).sum::<f64>().sqrt()
@@ -228,14 +240,7 @@ pub fn compare(
     smaller.check_data(smaller_data)?;
     larger.check_data(larger_data)?;
     let n = larger_data.n_rows();
-    crate::error::length("rows of the smaller fit", n, smaller_data.n_rows())?;
-    let same_rows = same_column(Some(smaller_data.y()), Some(larger_data.y()), n, 0.0)
-        && smaller_data.weight_kind() == larger_data.weight_kind()
-        && same_column(smaller_data.weights(), larger_data.weights(), n, 1.0)
-        && same_column(smaller_data.offset(), larger_data.offset(), n, 0.0);
-    if !same_rows {
-        return Err(Error::OtherData);
-    }
+    same_rows(smaller_data, larger_data)?;
     let (m0, m1) = (smaller.model(), larger.model());
     if m0.family != m1.family || m0.link != m1.link {
         return Err(Error::Invalid("the two fits differ in family or link"));

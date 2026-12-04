@@ -64,7 +64,9 @@
 //! [`hypotheses`] joint Wald tests and linear combinations of coefficients
 //! by name against a chosen covariance. [`calibration`] gives the
 //! Hosmer-Lemeshow test and the calibration intercept and slope of predicted
-//! risks of a binary outcome.
+//! risks of a binary outcome. [`stepwise`] has `add1`, stepwise selection by
+//! AIC or BIC and backward elimination by p-value, for prediction and
+//! description.
 //!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
@@ -108,6 +110,7 @@
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`Fit::wald_test`] with [`Variance::Sandwich`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
+//! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`Fit::add1`], [`stepwise::step`] with [`stepwise::Step`] |
 //! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
@@ -135,6 +138,7 @@ pub mod park;
 pub mod prediction;
 pub mod robust;
 pub mod rows;
+pub mod stepwise;
 #[cfg(test)]
 mod test_support;
 pub mod tidy;
