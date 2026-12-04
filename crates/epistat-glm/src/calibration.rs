@@ -175,7 +175,10 @@ type Assignment = (Vec<usize>, Vec<(f64, f64)>);
 fn check_binary(y: &[f64], risk: &[f64]) -> Result<(), Error> {
     check::non_empty("y", y.len())?;
     crate::error::length("risk", y.len(), risk.len())?;
-    if let Some(row) = y.iter().position(|&v| !matches!(v.to_bits(), ZERO | NEGATIVE_ZERO | ONE)) {
+    if let Some(row) = y
+        .iter()
+        .position(|&v| !matches!(v.to_bits(), ZERO | NEGATIVE_ZERO | ONE))
+    {
         return Err(Error::Response { row, value: y[row] });
     }
     crate::error::finite("risk", risk)?;
