@@ -37,3 +37,12 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Advisories, licences, duplicate versions and sources, as deny.toml sets them.
+      - uses: EmbarkStudios/cargo-deny-action@v2
+      # Dependencies declared in a Cargo.toml but never used.
+      - uses: bnjbvr/cargo-machete@main
