@@ -52,8 +52,19 @@
 //!
 //! The fit itself is then not at a maximum but has drifted along a
 //! separating direction until its deviance changed by less than its
-//! tolerance, so `D̂` is the supremum of the likelihood to within that
-//! tolerance, and the finite limits are measured from it.
+//! tolerance. Along Konis's separating direction `d` of the
+//! [`separation`] module, the rows whose signed margin `x̄_i' d` is positive
+//! have fitted means that go to their bounds, and their deviance to 0, while
+//! the margins of the other rows are 0. For a coefficient `j` with
+//! `d_j = 0`, moving the other coefficients along `d` leaves `β_j` and the
+//! other rows' likelihood as they are, so the profile deviance at every `b`
+//! is that of the rows that `d` does not separate, and so is `D̂`. Such a
+//! coefficient is profiled on those rows alone, whose fits converge without
+//! drifting; the column of a dummy whose rows are all separated is aliased
+//! there. A coefficient that `d` moves is profiled on all rows, with `D̂`
+//! the deviance of the drifted fit, the supremum to within its tolerance.
+//! When the fit to the unseparated rows does not converge, every
+//! coefficient is profiled on all rows.
 //!
 //! # References
 //!
@@ -256,11 +267,7 @@ impl Fit {
     ) -> Result<Interval, Error> {
         self.check_data(data)?;
         let prepared = self.prepare(data, column, options)?;
-        let full = prepared.refit_full(self, data)?;
-        let size = refit_size(data.n_rows(), self.coefficients.len());
-        let found = limits(&[prepared], size, |c, upward| {
-            c.limit(self, data, &full, upward)
-        })?;
+        let found = self.profile_limits(data, &[prepared])?;
         let [lower, upper] = found[0];
         Ok(Interval::new(Some(lower), Some(upper), options.level))
     }
@@ -291,14 +298,7 @@ impl Fit {
                 }
             }
         }
-        let found = match ready.first() {
-            Some(first) => {
-                let full = first.refit_full(self, data)?;
-                let size = refit_size(data.n_rows(), self.coefficients.len());
-                limits(&ready, size, |c, upward| c.limit(self, data, &full, upward))?
-            }
-            None => Vec::new(),
-        };
+        let found = self.profile_limits(data, &ready)?;
         if let Some(error) = failed {
             return Err(error);
         }
@@ -311,6 +311,43 @@ impl Fit {
             ));
         }
         Ok(out)
+    }
+
+    /// The lower and upper limits of each column of `ready`, all found in
+    /// parallel. A column that a separating direction does not move is
+    /// profiled on the rows it does not separate, as the module
+    /// documentation describes, unless their fit does not converge.
+    fn profile_limits(
+        &self,
+        data: &GlmData<'_>,
+        ready: &[Prepared],
+    ) -> Result<Vec<[f64; 2]>, Error> {
+        let Some(first) = ready.first() else {
+            return Ok(Vec::new());
+        };
+        let full = first.refit_full(self, data)?;
+        let recession = unbounded_rows(self.model())
+            .and_then(|rows| separation::separated_rows(data, rows).ok().flatten());
+        let unseparated = recession
+            .as_ref()
+            .map(|r| Unseparated::of(data, &r.separated));
+        let reduced_data = unseparated.as_ref().and_then(|u| u.data(data).ok());
+        let reduced = reduced_data.and_then(|reduced| {
+            let fit = first.refit_full(self, &reduced).ok()?;
+            fit.converged.then_some((reduced, fit))
+        });
+        let size = refit_size(data.n_rows(), self.coefficients.len());
+        limits(ready, size, |c, upward| {
+            let (base, base_fit) = match (&reduced, &recession) {
+                (Some((reduced, fit)), Some(r))
+                    if r.direction[c.column] == 0.0 && fit.coefficients[c.column].is_some() =>
+                {
+                    (reduced, fit)
+                }
+                _ => (data, &full),
+            };
+            c.limit(self, data, base, base_fit, upward)
+        })
     }
 
     /// The checks of a profile of `column` and what its limits share.
@@ -384,15 +421,24 @@ struct Prepared {
 }
 
 impl Prepared {
-    /// The fit to the tolerance of the profile, from the fit's own
-    /// coefficients. It is the same for every column.
+    /// The fit to `data`, the fit's data or its unseparated rows, to the
+    /// tolerance of the profile, from the fit's own coefficients. It is the
+    /// same for every column.
     fn refit_full(&self, fit: &Fit, data: &GlmData<'_>) -> Result<Fit, Error> {
         let start: Vec<f64> = fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
         self.refit.fit(&data.with_start(Some(&start))?)
     }
 
-    /// The lower or upper limit, of `fit` on `data` with `full` its refit.
-    fn limit(&self, fit: &Fit, data: &GlmData<'_>, full: &Fit, upward: bool) -> Result<f64, Error> {
+    /// The lower or upper limit, of `fit` on `data`, searched on `base`,
+    /// the data or their unseparated rows, with `full` the refit to it.
+    fn limit(
+        &self,
+        fit: &Fit,
+        data: &GlmData<'_>,
+        base: &GlmData<'_>,
+        full: &Fit,
+        upward: bool,
+    ) -> Result<f64, Error> {
         let (column, cutoff, dispersion) = (self.column, self.cutoff, self.dispersion);
         let model = *fit.model();
         let p = fit.coefficients.len();
@@ -408,7 +454,7 @@ impl Prepared {
                 f64::NEG_INFINITY
             });
         }
-        let constrained = Constrained::new(data, column);
+        let constrained = Constrained::new(base, column);
         let warm: Vec<f64> = (0..p)
             .filter(|&j| j != column)
             .map(|j| full.coefficients[j].unwrap_or(0.0))
@@ -472,6 +518,41 @@ impl Prepared {
             upward,
             z,
         )
+    }
+}
+
+/// The rows of the data that a separating direction does not separate.
+struct Unseparated {
+    x: Mat<f64>,
+    y: Vec<f64>,
+    weights: Option<Vec<f64>>,
+    offset: Option<Vec<f64>>,
+}
+
+impl Unseparated {
+    /// The rows of `data` that `separated` does not mark, in order.
+    fn of(data: &GlmData<'_>, separated: &[bool]) -> Self {
+        let x = data.x();
+        let rows: Vec<usize> = (0..x.nrows()).filter(|&i| !separated[i]).collect();
+        let pick = |v: &[f64]| rows.iter().map(|&i| v[i]).collect::<Vec<f64>>();
+        Self {
+            x: Mat::from_fn(rows.len(), x.ncols(), |i, j| x[(rows[i], j)]),
+            y: pick(data.y()),
+            weights: data.weights().map(pick),
+            offset: data.offset().map(pick),
+        }
+    }
+
+    /// The view of these rows, with the weights of the kind of `data`.
+    fn data(&self, data: &GlmData<'_>) -> Result<GlmData<'_>, Error> {
+        let mut builder = GlmData::builder(self.x.as_ref(), &self.y);
+        if let Some(offset) = &self.offset {
+            builder = builder.offset(offset);
+        }
+        if let Some(w) = &self.weights {
+            builder = builder.case_weights(CaseWeights::of_kind(w, data.weight_kind())?);
+        }
+        builder.build()
     }
 }
 

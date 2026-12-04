@@ -1,6 +1,6 @@
 //! Profile likelihood intervals against R 4.6.1's `confint()` on a `glm`,
 //! and against the same limits found precisely in R, from
-//! `tests/data/profile.json`.
+//! `tests/data/profile.json` and `tests/data/profile_separated.json`.
 
 #![expect(clippy::float_cmp, reason = "infinite limits are compared exactly")]
 
@@ -61,6 +61,17 @@ fn cases() -> Vec<Case> {
     reference.cases
 }
 
+/// The cases of `profile.json` and of `profile_separated.json`, a dummy
+/// without events whose other columns are profiled on the rows it does not
+/// mark.
+fn all_cases() -> Vec<Case> {
+    let separated: Reference = load_json(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/profile_separated.json"
+    ));
+    cases().into_iter().chain(separated.cases).collect()
+}
+
 fn model(case: &Case) -> Glm {
     let family = match case.family.as_str() {
         "binomial" => Family::Binomial,
@@ -116,7 +127,7 @@ fn tolerance(se: f64, deviance: f64, dispersion: f64, cutoff: f64) -> f64 {
 #[test]
 fn profile_intervals_match_r() {
     let (mut worst_precise, mut worst_confint) = (0.0_f64, 0.0_f64);
-    for case in &cases() {
+    for case in &all_cases() {
         let x = design(case);
         let data = data(case, &x);
         let fit = model(case).fit(&data).unwrap();
