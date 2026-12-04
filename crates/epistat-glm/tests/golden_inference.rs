@@ -11,9 +11,10 @@
 
 use epistat_core::{CaseWeights, Level};
 use epistat_glm::diagnostics::{GoodnessOfFit, Residual};
+use epistat_glm::hypotheses::{Variance, WaldReference};
 use epistat_glm::nested::{NestedTest, compare};
 use epistat_glm::overdispersion::{Alternative, Trafo, dispersion_test};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
@@ -122,6 +123,40 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
                     options(&[Some(d.estimate), d.test.statistic, d.test.p_value]),
                 ));
             }
+        }
+
+        let named = GlmData::builder(x.as_ref(), &y)
+            .case_weights(CaseWeights::new(&weights).unwrap())
+            .offset(&offset)
+            .names(&["(Intercept)", "x1", "x2", "x3"])
+            .build()
+            .unwrap();
+        for (key, variance) in [
+            ("model", Variance::Model),
+            ("hc3", Variance::Sandwich(SandwichType::Hc3)),
+        ] {
+            let combos: [&[(&str, f64)]; 2] = [&[("x1", 1.0), ("x3", 1.0)], &[("x2", 2.0)]];
+            let mut values = Vec::new();
+            for e in fit
+                .linear_combinations(&named, &combos, variance, Level::P95)
+                .unwrap()
+            {
+                let interval = e.interval.unwrap();
+                values.extend(options(&[
+                    Some(e.estimate),
+                    e.se,
+                    e.p_value,
+                    interval.lower,
+                    interval.upper,
+                ]));
+            }
+            for reference in [WaldReference::ChiSquare, WaldReference::F] {
+                let test = fit
+                    .wald_test(&named, &["x1", "x2"], variance, reference)
+                    .unwrap();
+                values.extend(options(&[test.statistic, test.p_value]));
+            }
+            out.push((format!("{label}/hypotheses/{key}"), values));
         }
 
         let terms = ["(Intercept)", "a", "a", "b"];

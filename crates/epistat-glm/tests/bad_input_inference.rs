@@ -286,3 +286,63 @@ fn the_dispersion_test_takes_poisson_fits_of_their_own_data_only() {
         Err(Error::Unsupported { .. })
     ));
 }
+
+#[test]
+fn tests_and_combinations_refuse_unknown_repeated_and_aliased_names() {
+    use epistat_glm::hypotheses::{Variance, WaldReference};
+    let x = Mat::from_fn(N, 4, |i, j| match j {
+        3 => 2.0 * ((i % 7) as f64 / 3.0),
+        _ => design()[(i, j)],
+    });
+    let y = counts();
+    let names = ["(Intercept)", "a", "b", "twice a"];
+    let data = GlmData::builder(x.as_ref(), &y)
+        .names(&names)
+        .build()
+        .unwrap();
+    let fit = poisson(&data);
+    assert_eq!(fit.coefficients[3], None);
+    let model = Variance::Model;
+    let chi = WaldReference::ChiSquare;
+    assert!(fit.wald_test(&data, &["a", "b"], model, chi).is_ok());
+    assert_eq!(
+        code(&fit.wald_test(&data, &["a", "c"], model, chi).unwrap_err()),
+        "input.domain"
+    );
+    assert_eq!(
+        code(&fit.wald_test(&data, &["a", "a"], model, chi).unwrap_err()),
+        "input.duplicate"
+    );
+    assert!(matches!(
+        fit.wald_test(&data, &["twice a"], model, chi),
+        Err(Error::Aliased { column: 3 })
+    ));
+    assert_eq!(
+        code(&fit.linear_hypothesis(&data, &[], model, chi).unwrap_err()),
+        "input.empty"
+    );
+    let combination: [&[(&str, f64)]; 1] = [&[("a", f64::NAN)]];
+    assert_eq!(
+        code(
+            &fit.linear_combinations(&data, &combination, model, Level::P95)
+                .unwrap_err()
+        ),
+        "input.not_finite"
+    );
+    let mut other_y = y.clone();
+    other_y[1] += 1.0;
+    let other = GlmData::builder(x.as_ref(), &other_y)
+        .names(&names)
+        .build()
+        .unwrap();
+    assert!(matches!(
+        fit.wald_test(&other, &["a"], model, chi),
+        Err(Error::OtherData)
+    ));
+    // Two combinations that are the same make L V L' singular.
+    let same: [&[(&str, f64)]; 2] = [&[("a", 1.0)], &[("a", 2.0)]];
+    assert!(matches!(
+        fit.linear_hypothesis(&data, &same, model, chi),
+        Err(Error::Inference(_))
+    ));
+}
