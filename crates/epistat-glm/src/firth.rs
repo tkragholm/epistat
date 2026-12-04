@@ -592,8 +592,8 @@ impl FirthFit {
         let p = problem.p();
         let se = self.standard_errors();
         let cutoff = Normal::STANDARD.quantile(level.upper_probability());
-        let size = crate::nested::refit_size(problem.x.nrows(), 0);
-        crate::profile::limits(columns, size, |&column, upward| {
+        let wave = crate::nested::wave(crate::nested::refit_size(problem.x.nrows(), 0));
+        crate::profile::limits(columns, wave, |&column, upward| {
             let estimate = self.coefficients[column];
             let se = se[column];
             let target = self.loglik - 0.5 * cutoff * cutoff;

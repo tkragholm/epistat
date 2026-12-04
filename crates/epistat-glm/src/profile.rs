@@ -97,8 +97,8 @@ use epistat_stats::dist::Normal;
 use rayon::prelude::*;
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
-use crate::nested::refit_size;
-use crate::separation::{self, Rows};
+use crate::nested::glm_wave;
+use crate::separation::{self, Rows, Signed};
 use crate::{Error, Family, Fit, Glm, GlmData, Link, OnSeparation, WeightKind};
 
 /// The settings of [`Fit::profile_interval`].
@@ -199,19 +199,19 @@ pub(crate) fn limit(
 }
 
 /// The lower and upper limits of each of `columns`, with `limit(column,
-/// upward)` the limit of one side, which holds about `size` values while it
-/// runs. The limits run in parallel, in waves of as many as the memory budget
-/// of [`candidates`](crate::nested::candidates) allows; each depends on its
+/// upward)` the limit of one side. The limits run in parallel, `wave` at a
+/// time, as [`wave`](crate::nested::wave) or
+/// [`glm_wave`](crate::nested::glm_wave) gives it; each depends on its
 /// column and side alone. An error is the first in the order of the columns,
 /// the lower side first, the one a search of one limit after another stops
 /// at. Shared by every profile in the crate.
 pub(crate) fn limits<C: Sync>(
     columns: &[C],
-    size: usize,
+    wave: usize,
     limit: impl Fn(&C, bool) -> Result<f64, Error> + Sync,
 ) -> Result<Vec<[f64; 2]>, Error> {
     let count = 2 * columns.len();
-    let wave = crate::nested::wave(size);
+    let wave = wave.max(1);
     let one = |k: usize| limit(&columns[k / 2], k % 2 == 1);
     let mut found = Vec::with_capacity(count);
     for first in (0..count).step_by(wave) {
@@ -458,7 +458,9 @@ impl Fit {
 
     /// The profile likelihood intervals of every coefficient, `None` for an
     /// aliased one, as [`Fit::profile_interval`] gives each. The limits of
-    /// all columns and sides are found in parallel.
+    /// all columns and sides are found in parallel, one at a time when the
+    /// rows alone give every thread work, and the signed rows that decide
+    /// whether a limit is infinite are formed once for all of them.
     ///
     /// # Errors
     ///
@@ -510,8 +512,15 @@ impl Fit {
             return Ok(Vec::new());
         };
         let full = first.refit_full(self, data)?;
-        let recession = unbounded_rows(self.model())
-            .and_then(|rows| separation::separated_rows(data, rows).ok().flatten());
+        // The signed rows of every limit's question whether it is infinite.
+        let signed = unbounded_rows(self.model())
+            .map(|rows| Signed::of(data, rows).map(|signed| (rows, signed)))
+            .transpose()?;
+        let recession = signed.as_ref().and_then(|(rows, signed)| {
+            separation::separated_rows(data, *rows, signed)
+                .ok()
+                .flatten()
+        });
         let unseparated = recession
             .as_ref()
             .map(|r| Unseparated::of(data, &r.separated));
@@ -520,8 +529,8 @@ impl Fit {
             let fit = first.refit_full(self, &reduced).ok()?;
             fit.converged.then_some((reduced, fit))
         });
-        let size = refit_size(data.n_rows(), self.coefficients.len());
-        limits(ready, size, |c, upward| {
+        let wave = glm_wave(data.n_rows(), self.coefficients.len());
+        limits(ready, wave, |c, upward| {
             // The search starts from a maximum, so Newton's method is tried
             // first, except on rows whose fit has drifted.
             let (base, base_fit, newton) = match (&reduced, &recession) {
@@ -532,7 +541,8 @@ impl Fit {
                 }
                 _ => (data, &full, recession.is_none()),
             };
-            c.limit(self, data, base, base_fit, newton, upward)
+            let signed = signed.as_ref().map(|(_, signed)| signed);
+            c.limit(self, signed, base, base_fit, newton, upward)
         })
     }
 
@@ -615,25 +625,25 @@ impl Prepared {
         self.refit.fit(&data.with_start(Some(&start))?)
     }
 
-    /// The lower or upper limit, of `fit` on `data`, searched on `base`,
-    /// the data or their unseparated rows, with `full` the refit to it: by
-    /// Newton's method when `newton` and it converges, and otherwise by
+    /// The lower or upper limit of `fit`, searched on `base`, the data or
+    /// their unseparated rows, with `full` the refit to it: infinite when
+    /// the data's signed rows `signed` let the coefficient go to infinity,
+    /// by Newton's method when `newton` and it converges, and otherwise by
     /// stepping out and ITP.
     fn limit(
         &self,
         fit: &Fit,
-        data: &GlmData<'_>,
+        signed: Option<&Signed>,
         base: &GlmData<'_>,
         full: &Fit,
         newton: bool,
         upward: bool,
     ) -> Result<f64, Error> {
         let (column, cutoff, dispersion) = (self.column, self.cutoff, self.dispersion);
-        let model = *fit.model();
         let p = fit.coefficients.len();
         let estimate = full.coefficients[column].unwrap_or(0.0);
-        let unbounded = match unbounded_rows(&model) {
-            Some(rows) => separation::unbounded(data, rows, column, upward)?.unwrap_or(false),
+        let unbounded = match signed {
+            Some(signed) => separation::unbounded(signed, column, upward)?.unwrap_or(false),
             None => false,
         };
         if unbounded {

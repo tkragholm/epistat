@@ -453,8 +453,8 @@ impl Fit {
             };
             Ok((row, refit))
         };
-        let size = refit_size(x.nrows(), p);
-        let (terms, kept) = self::candidates(candidates.len(), size, evaluate, prefer)?;
+        let wave = glm_wave(x.nrows(), p);
+        let (terms, kept) = self::candidates(candidates.len(), wave, evaluate, prefer)?;
         Ok((
             Drop1 {
                 deviance: self.deviance,
@@ -514,11 +514,26 @@ pub(crate) const fn wave(size: usize) -> usize {
     if wave == 0 { 1 } else { wave }
 }
 
+/// How many GLM refits of `rows` rows and `columns` columns may run at once:
+/// one when the rows give every thread at least [`rows::CHUNK`] of them,
+/// and [`wave`] of [`refit_size`] otherwise. The row loops of one such refit
+/// keep every thread busy by themselves, so a second refit in flight saves
+/// little time and adds its memory, which the allocator then keeps in the
+/// arena of the thread it ran on.
+///
+/// [`rows::CHUNK`]: crate::columns::rows::CHUNK
+pub(crate) fn glm_wave(rows: usize, columns: usize) -> usize {
+    if rows / rayon::current_num_threads().max(1) >= crate::columns::rows::CHUNK {
+        1
+    } else {
+        wave(refit_size(rows, columns))
+    }
+}
+
 /// The rows of `count` candidates and the refit of the one that `prefer`
 /// ranks first, `None` when it ranks none. `evaluate` refits candidate `c`
-/// and forms its row, holding about `size` values while it runs. The
-/// candidates run in parallel, in waves of as many as [`REFIT_BUDGET`]
-/// allows, at least one, and a refit is dropped as soon as one that ranks
+/// and forms its row. The candidates run in parallel, in waves of `wave`,
+/// as [`glm_wave`] gives it, and a refit is dropped as soon as one that ranks
 /// before it has finished, so that at most one is kept besides those
 /// running. Each refit depends on its candidate alone and the ranks are
 /// distinct, so the result does not depend on the order in which the refits
@@ -526,11 +541,11 @@ pub(crate) const fn wave(size: usize) -> usize {
 /// candidate that fails, in candidate order.
 pub(crate) fn candidates<R: Send>(
     count: usize,
-    size: usize,
+    wave: usize,
     evaluate: impl Fn(usize) -> Result<(R, Fit), Error> + Sync,
     prefer: impl Fn(usize, &R) -> Option<Preference> + Sync,
 ) -> Result<(Vec<R>, Kept), Error> {
-    let wave = wave(size);
+    let wave = wave.max(1);
     let kept: Mutex<Option<(Preference, usize, Fit)>> = Mutex::new(None);
     let one = |c: usize| -> Result<R, Error> {
         let (row, fit) = evaluate(c)?;
@@ -598,7 +613,7 @@ mod tests {
     use epistat_linalg::Mat;
 
     /// The rows and the refit kept are the same whether the candidates run
-    /// one at a time, as for a design too large for the budget, or all at
+    /// one at a time, as for a design of many rows, or all at
     /// once.
     #[test]
     fn candidates_one_at_a_time_and_at_once_agree() {
@@ -629,8 +644,8 @@ mod tests {
             out.extend(fit.fitted.iter().map(|v| v.to_bits()));
             out
         };
-        let one = candidates(3, usize::MAX, evaluate, prefer).unwrap();
-        let all = candidates(3, 1, evaluate, prefer).unwrap();
+        let one = candidates(3, 1, evaluate, prefer).unwrap();
+        let all = candidates(3, 3, evaluate, prefer).unwrap();
         assert_eq!(bits(one), bits(all));
     }
 }

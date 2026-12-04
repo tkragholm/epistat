@@ -268,8 +268,9 @@ pub(crate) enum Rows {
     Count,
 }
 
-/// The rows of a response as the linear programmes see them.
-struct Signed {
+/// The rows of a response as the linear programmes see them, formed once
+/// for all the questions a profile asks of them.
+pub(crate) struct Signed {
     /// The distinct signed rows `x̃_i` over the kept columns, on the centred
     /// and scaled design of the module documentation, one after another in
     /// the order of their first occurrence: the columns of the programmes,
@@ -381,7 +382,12 @@ impl Hasher for Spread {
 impl Signed {
     /// The signed rows of `data`: the rows of positive weight, with the
     /// signs `rows` gives, repeats left out.
-    fn of(data: &GlmData<'_>, rows: Rows) -> Result<Self, Error> {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Response`] for a response outside the range of `rows` and
+    /// [`Error::Input`] when no row has a positive weight.
+    pub(crate) fn of(data: &GlmData<'_>, rows: Rows) -> Result<Self, Error> {
         Self::collapsed(data, rows, true)
     }
 
@@ -618,16 +624,14 @@ pub fn check(data: &GlmData<'_>) -> Result<Separation, Error> {
 }
 
 /// Whether coefficient `column` can go to `+∞` (with `upward`) or `-∞`
-/// without lowering the likelihood, with the rows signed by `rows`: whether
+/// without lowering the likelihood, with the signed rows `signed`: whether
 /// a direction along which the likelihood never falls moves it that way.
 /// `None` for an aliased column.
 pub(crate) fn unbounded(
-    data: &GlmData<'_>,
-    rows: Rows,
+    signed: &Signed,
     column: usize,
     upward: bool,
 ) -> Result<Option<bool>, Error> {
-    let signed = Signed::of(data, rows)?;
     let Some(a) = signed.kept.iter().position(|&j| j == column) else {
         return Ok(None);
     };
@@ -646,15 +650,18 @@ pub(crate) struct Recession {
 }
 
 /// The rows of positive weight of `data` that Konis's separating direction,
-/// with the rows signed by `rows`, sends to a fitted mean at the bound of
+/// with `signed` its rows signed by `rows`, sends to a fitted mean at the bound of
 /// its range, and that direction; `None` when the rows are not separated. A
 /// row is separated when its signed margin `x̄_i' d` is
 /// positive by more than [`ZERO`] times `Σ_j |x_ij d_j|`, the size the
 /// rounding of the direction leaves on a margin that is 0; a row of a
 /// proportion strictly between 0 and 1, or of a positive count, enters
 /// with both signs, has a margin of 0 and is never separated.
-pub(crate) fn separated_rows(data: &GlmData<'_>, rows: Rows) -> Result<Option<Recession>, Error> {
-    let signed = Signed::of(data, rows)?;
+pub(crate) fn separated_rows(
+    data: &GlmData<'_>,
+    rows: Rows,
+    signed: &Signed,
+) -> Result<Option<Recession>, Error> {
     if signed.kept.is_empty() {
         return Ok(None);
     }
