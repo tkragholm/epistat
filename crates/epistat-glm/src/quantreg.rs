@@ -93,6 +93,7 @@ use epistat_stats::moments::{Divisor, mean_sd};
 use epistat_stats::quantile::type7;
 use rayon::prelude::*;
 
+use crate::columns::rows::CHUNK;
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
 use crate::{Error, GlmData};
 
@@ -250,17 +251,130 @@ fn solve(m: &Mat<f64>, b: &Mat<f64>) -> Result<Vec<f64>, Error> {
     Ok((0..s.nrows()).map(|i| s[(i, 0)]).collect())
 }
 
-/// The largest step in `[0, 1e20]` that keeps `v + t dv >= 0`.
-fn bound(v: &[f64], dv: &[f64]) -> f64 {
-    v.iter()
-        .zip(dv)
-        .filter(|&(_, &d)| d < 0.0)
-        .map(|(&x, &d)| -x / d)
-        .fold(1e20, f64::min)
+/// The values of one row in the interior point method: the dual variable
+/// `a`, its slack `s` from the upper bound, the dual slacks `z` and `v` of
+/// the bounds, and the Newton directions of `a`, `z` and `v`. The direction
+/// of `s` is `-da`.
+#[derive(Clone, Copy, Debug)]
+struct Point {
+    a: f64,
+    s: f64,
+    z: f64,
+    v: f64,
+    da: f64,
+    dz: f64,
+    dv: f64,
+}
+
+/// The largest steps in `[0, 1e20]` that keep the primal values `a`, `s`
+/// and the dual values `z`, `v` nonnegative along their directions.
+#[derive(Clone, Copy, Debug)]
+struct Lengths {
+    primal: f64,
+    dual: f64,
+}
+
+impl Lengths {
+    const NONE: Self = Self {
+        primal: 1e20,
+        dual: 1e20,
+    };
+
+    fn min(self, other: Self) -> Self {
+        Self {
+            primal: self.primal.min(other.primal),
+            dual: self.dual.min(other.dual),
+        }
+    }
+
+    /// Takes in the limits of one row's directions.
+    fn row(&mut self, p: &Point) {
+        let limit = |value: f64, d: f64, length: &mut f64| {
+            if d < 0.0 {
+                *length = length.min(-value / d);
+            }
+        };
+        limit(p.a, p.da, &mut self.primal);
+        limit(p.s, -p.da, &mut self.primal);
+        limit(p.v, p.dv, &mut self.dual);
+        limit(p.z, p.dz, &mut self.dual);
+    }
+
+    /// The step lengths, 0.99995 of the way to the boundary and at most 1.
+    fn steps(self) -> (f64, f64) {
+        ((STEP * self.primal).min(1.0), (STEP * self.dual).min(1.0))
+    }
+}
+
+/// The values of the rows in the interior point method: each row's
+/// [`Point`], its weight `q` and right-hand side in the Newton system, `X dy`,
+/// and the step lengths each chunk of rows found.
+struct Rows {
+    points: Vec<Point>,
+    q: Vec<f64>,
+    rhs: Vec<f64>,
+    xdy: Vec<f64>,
+    chunks: Vec<Lengths>,
+}
+
+impl Rows {
+    /// Calls `f(point, q, rhs, xdy, lengths)` on every row, in chunks of
+    /// [`CHUNK`] rows that run in parallel when there are several, and
+    /// returns the smallest lengths, taken over the chunks in order.
+    fn pass(
+        &mut self,
+        f: impl Fn(&mut Point, &mut f64, &mut f64, f64, &mut Lengths) + Sync,
+    ) -> Lengths {
+        let run = |points: &mut [Point], q: &mut [f64], rhs: &mut [f64], xdy: &[f64]| {
+            let mut lengths = Lengths::NONE;
+            for (((p, q), rhs), &xdy) in points.iter_mut().zip(q).zip(rhs).zip(xdy) {
+                f(p, q, rhs, xdy, &mut lengths);
+            }
+            lengths
+        };
+        if self.points.len() <= CHUNK {
+            return run(&mut self.points, &mut self.q, &mut self.rhs, &self.xdy);
+        }
+        (
+            self.points.par_chunks_mut(CHUNK),
+            self.q.par_chunks_mut(CHUNK),
+            self.rhs.par_chunks_mut(CHUNK),
+            self.xdy.par_chunks(CHUNK),
+            self.chunks.par_iter_mut(),
+        )
+            .into_par_iter()
+            .for_each(|(points, q, rhs, xdy, out)| *out = run(points, q, rhs, xdy));
+        self.chunks.iter().fold(Lengths::NONE, |a, &b| a.min(b))
+    }
+}
+
+/// `q = 1 / (z/a + v/s)` and `q (z - v)`, the weight and the right-hand
+/// side of a row in the Newton system.
+fn weight(p: &Point, q: &mut f64, rhs: &mut f64) {
+    *q = 1.0 / (p.z / p.a + p.v / p.s);
+    *rhs = *q * (p.z - p.v);
+}
+
+/// The duality gap `z'a + v'(1 - a)`, each inner product summed in row
+/// order.
+fn duality_gap(points: &[Point]) -> f64 {
+    let (mut za, mut vs) = (-0.0, -0.0);
+    for p in points {
+        za += p.z * p.a;
+        vs += p.v * p.s;
+    }
+    za + vs
 }
 
 /// The Frisch-Newton interior point solution of the scaled problem, with its
 /// iterations and whether the gap met the tolerance.
+///
+/// Each iteration makes three passes over the rows besides the products
+/// with `X`: the directions with their step lengths, the update together
+/// with the next iteration's weights, and the gap; the corrector adds the
+/// centring sum, the corrected right-hand side and the corrected directions.
+/// The passes that compute row by row run in parallel chunks; the sums run
+/// in row order. Every buffer is allocated once per call.
 fn frisch_newton(
     x: MatRef<'_, f64>,
     y: &[f64],
@@ -269,17 +383,38 @@ fn frisch_newton(
     max_iterations: usize,
 ) -> Result<(Vec<f64>, usize, bool), Error> {
     let n = y.len();
+    let copy = contiguous_copy(x);
+    let columns = column_slices(x, &copy);
     let c: Vec<f64> = y.iter().map(|v| -v).collect();
-    let mut a = vec![1.0 - tau; n];
-    let mut s = vec![tau; n];
     let gram = weighted_gram(x, &vec![1.0; n])?;
     let mut dual = solve(&gram, &xtv(x, &c))?;
-    let fitted = predict(x, &dual);
-    let r: Vec<f64> = (0..n).map(|i| c[i] - fitted[i]).collect();
-    let mut z: Vec<f64> = r.iter().map(|&v| v.max(0.0)).collect();
-    let mut v: Vec<f64> = (0..n).map(|i| z[i] - r[i]).collect();
-    let dot = |p: &[f64], q: &[f64]| -> f64 { p.iter().zip(q).map(|(a, b)| a * b).sum() };
-    let mut gap = dot(&z, &a) + dot(&v, &s);
+    let mut xdy = vec![0.0; n];
+    linear_predictor_into(&columns, &dual, None, &mut xdy);
+    let points: Vec<Point> = (0..n)
+        .map(|i| {
+            let r = c[i] - xdy[i];
+            let z = r.max(0.0);
+            Point {
+                a: 1.0 - tau,
+                s: tau,
+                z,
+                v: z - r,
+                da: 0.0,
+                dz: 0.0,
+                dv: 0.0,
+            }
+        })
+        .collect();
+    drop(c);
+    let mut rows = Rows {
+        points,
+        q: vec![0.0; n],
+        rhs: vec![0.0; n],
+        xdy,
+        chunks: vec![Lengths::NONE; n.div_ceil(CHUNK)],
+    };
+    rows.pass(|p, q, rhs, _, _| weight(p, q, rhs));
+    let mut gap = duality_gap(&rows.points);
     let scale = y
         .iter()
         .map(|v| v.abs())
@@ -289,57 +424,54 @@ fn frisch_newton(
     let mut iterations = 0;
     while gap > small && iterations < max_iterations {
         iterations += 1;
-        let q: Vec<f64> = (0..n).map(|i| 1.0 / (z[i] / a[i] + v[i] / s[i])).collect();
-        let r: Vec<f64> = (0..n).map(|i| z[i] - v[i]).collect();
-        let mut rhs: Vec<f64> = (0..n).map(|i| q[i] * r[i]).collect();
-        let m = weighted_gram(x, &q)?;
-        let mut dy = solve(&m, &xtv(x, &rhs))?;
-        let xdy = predict(x, &dy);
-        let mut da: Vec<f64> = (0..n).map(|i| q[i] * (xdy[i] - r[i])).collect();
-        let mut ds: Vec<f64> = da.iter().map(|d| -d).collect();
-        let mut dz: Vec<f64> = (0..n).map(|i| -z[i] * (da[i] / a[i] + 1.0)).collect();
-        let mut dv: Vec<f64> = (0..n).map(|i| -v[i] * (ds[i] / s[i] + 1.0)).collect();
-        let lengths = |da: &[f64], ds: &[f64], dz: &[f64], dv: &[f64]| {
-            let fp = (STEP * bound(&a, da).min(bound(&s, ds))).min(1.0);
-            let fd = (STEP * bound(&v, dv).min(bound(&z, dz))).min(1.0);
-            (fp, fd)
-        };
-        let (mut fp, mut fd) = lengths(&da, &ds, &dz, &dv);
+        let m = weighted_gram(x, &rows.q)?;
+        let mut dy = solve(&m, &xtv(x, &rows.rhs))?;
+        linear_predictor_into(&columns, &dy, None, &mut rows.xdy);
+        let lengths = rows.pass(|p, q, _, xdy, l| {
+            p.da = *q * (xdy - (p.z - p.v));
+            let ds = -p.da;
+            p.dz = -p.z * (p.da / p.a + 1.0);
+            p.dv = -p.v * (ds / p.s + 1.0);
+            l.row(p);
+        });
+        let (mut fp, mut fd) = lengths.steps();
         if fp.min(fd) < 1.0 {
             // Mehrotra's corrector, centred at mu (g / mu)^3 / (2n).
             let mu0 = gap;
             let mut g = 0.0;
-            for i in 0..n {
-                g += (z[i] + fd * dz[i]) * (a[i] + fp * da[i])
-                    + (v[i] + fd * dv[i]) * (s[i] + fp * ds[i]);
+            for p in &rows.points {
+                let ds = -p.da;
+                g += (p.z + fd * p.dz) * (p.a + fp * p.da) + (p.v + fd * p.dv) * (p.s + fp * ds);
             }
             let mu = mu0 * (g / mu0).powi(3) / (2.0 * n as f64);
-            let dadz: Vec<f64> = (0..n).map(|i| da[i] * dz[i]).collect();
-            let dsdv: Vec<f64> = (0..n).map(|i| ds[i] * dv[i]).collect();
-            let xi: Vec<f64> = (0..n).map(|i| mu * (1.0 / a[i] - 1.0 / s[i])).collect();
-            for i in 0..n {
-                rhs[i] += q[i] * (dadz[i] - dsdv[i] - xi[i]);
-            }
-            dy = solve(&m, &xtv(x, &rhs))?;
-            let xdy = predict(x, &dy);
-            for i in 0..n {
-                da[i] = q[i] * (xdy[i] + xi[i] - r[i] - dadz[i] + dsdv[i]);
-                ds[i] = -da[i];
-                dz[i] = mu / a[i] - z[i] - z[i] * da[i] / a[i] - dadz[i];
-                dv[i] = mu / s[i] - v[i] - v[i] * ds[i] / s[i] - dsdv[i];
-            }
-            (fp, fd) = lengths(&da, &ds, &dz, &dv);
+            let xi = |p: &Point| mu * (1.0 / p.a - 1.0 / p.s);
+            rows.pass(|p, q, rhs, _, _| {
+                let (dadz, dsdv) = (p.da * p.dz, -p.da * p.dv);
+                *rhs += *q * (dadz - dsdv - xi(p));
+            });
+            dy = solve(&m, &xtv(x, &rows.rhs))?;
+            linear_predictor_into(&columns, &dy, None, &mut rows.xdy);
+            let lengths = rows.pass(|p, q, _, xdy, l| {
+                let (dadz, dsdv) = (p.da * p.dz, -p.da * p.dv);
+                p.da = *q * (xdy + xi(p) - (p.z - p.v) - dadz + dsdv);
+                let ds = -p.da;
+                p.dz = mu / p.a - p.z - p.z * p.da / p.a - dadz;
+                p.dv = mu / p.s - p.v - p.v * ds / p.s - dsdv;
+                l.row(p);
+            });
+            (fp, fd) = lengths.steps();
         }
-        for i in 0..n {
-            a[i] += fp * da[i];
-            s[i] += fp * ds[i];
-            z[i] += fd * dz[i];
-            v[i] += fd * dv[i];
-        }
+        rows.pass(|p, q, rhs, _, _| {
+            p.a += fp * p.da;
+            p.s += fp * -p.da;
+            p.z += fd * p.dz;
+            p.v += fd * p.dv;
+            weight(p, q, rhs);
+        });
         for (d, step) in dual.iter_mut().zip(&dy) {
             *d += fd * step;
         }
-        gap = dot(&z, &a) + dot(&v, &s);
+        gap = duality_gap(&rows.points);
         if !gap.is_finite() {
             return Err(Error::Undefined(
                 "the duality gap of the interior point method",
