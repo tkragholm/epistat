@@ -39,7 +39,9 @@
 //! share a label of [`GlmDataBuilder::terms`](crate::GlmDataBuilder::terms),
 //! or each column alone when the data have none. A term whose columns are all
 //! constant is the intercept and is not dropped, as R's `drop1` does not
-//! drop it. Each refit starts from the full fit's coefficients of the
+//! drop it. Nor is a term contained in another term of the model, such as
+//! `a` in the presence of `a:b`, the parts of a label between colons being
+//! its factors, as R's `drop.scope` leaves it out. Each refit starts from the full fit's coefficients of the
 //! columns it keeps, with the full fit's controls. With `D_j` and `p_j` the
 //! deviance and rank without term `j`, `q_j = p - p_j` and `n` the rows of
 //! positive weight, the statistics are those of R's `drop1.glm`:
@@ -134,6 +136,14 @@ pub struct Drop1 {
 fn same_column(a: Option<&[f64]>, b: Option<&[f64]>, n: usize, fill: f64) -> bool {
     let at = |c: Option<&[f64]>, i: usize| c.map_or(fill, |c| c[i]);
     (0..n).all(|i| at(a, i).to_bits() == at(b, i).to_bits())
+}
+
+/// The factors of a term label: its parts between colons, sorted, so that
+/// `a:b` and `b:a` are one term and `a:b` contains `a`.
+pub(crate) fn factors_of(label: &str) -> Vec<&str> {
+    let mut parts: Vec<&str> = label.split(':').collect();
+    parts.sort_unstable();
+    parts
 }
 
 /// The two data are of the same rows: the same response, weight kind,
@@ -329,9 +339,17 @@ impl Fit {
             Some(terms) => terms.to_vec(),
             None => names.iter().map(String::as_str).collect(),
         };
-        let candidates: Vec<&str> = term_order(&labels)
+        let terms: Vec<&str> = term_order(&labels)
             .into_iter()
             .filter(|&label| !intercept_term(x, &labels, label))
+            .collect();
+        let factors: Vec<Vec<&str>> = terms.iter().map(|t| factors_of(t)).collect();
+        let candidates: Vec<&str> = (0..terms.len())
+            .filter(|&t| {
+                !(0..terms.len())
+                    .any(|u| u != t && factors[t].iter().all(|f| factors[u].contains(f)))
+            })
+            .map(|t| terms[t])
             .collect();
         let (table, _) = self.deletions(data, &labels, &candidates, test, 2.0)?;
         Ok(table)

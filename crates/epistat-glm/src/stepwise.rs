@@ -88,7 +88,7 @@ use epistat_linalg::design::select_columns;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::{chi_square, f};
 
-use crate::nested::{NestedTest, intercept_term, term_order};
+use crate::nested::{NestedTest, factors_of, intercept_term, term_order};
 use crate::{Error, Fit, Glm, GlmData};
 
 /// The direction of [`step`].
@@ -433,13 +433,6 @@ impl<'d, 'a> Space<'d, 'a> {
             .map(|j| self.labels[j])
             .collect()
     }
-}
-
-/// The factors of a term label: its parts between colons, sorted.
-fn factors_of(label: &str) -> Vec<&str> {
-    let mut parts: Vec<&str> = label.split(':').collect();
-    parts.sort_unstable();
-    parts
 }
 
 /// The single-term additions to `current` of the terms `candidates` of
