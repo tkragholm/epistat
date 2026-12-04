@@ -9,6 +9,22 @@
 //! `g' A^-1 g`, the squared distance to the maximum in standard errors of a
 //! quadratic model, is below the tolerance at an undamped step, after taking
 //! that step. The covariance is `A^-1` at the last point.
+//!
+//! # Rounding
+//!
+//! The log likelihood is a sum over rows, and its computed value is within
+//! `ρ = m ε Σ|t_i|` of the exact one for `m` terms `t_i` (see
+//! [`sum_rounding`]). Two computed values can therefore differ by up to
+//! `2 ρ` through rounding alone, which at `10^7` rows is far above the rise
+//! `g' A^-1 g / 2` that a step near the maximum makes. Comparing values there
+//! would halve good steps on noise and stall the iteration short of a
+//! decrement the gradient, whose rounding is far smaller, can still reach.
+//! So an undamped full step whose predicted rise is within `2 ρ` and whose
+//! value falls by no more than `2 ρ` is taken on the quadratic model rather
+//! than halved; when the decrement is already below the tolerance, the
+//! iteration stops at the point before that step, as it does when no halved
+//! step rises either. The comparison decides only where it can, and the
+//! stopping rule is unchanged.
 
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
@@ -18,6 +34,8 @@ use crate::Error;
 /// The log likelihood, its gradient and the information `-H`, row-major.
 pub(crate) struct Derivatives {
     pub value: f64,
+    /// A bound on the rounding error of `value`, from [`sum_rounding`].
+    pub rounding: f64,
     pub gradient: Vec<f64>,
     pub information: Vec<f64>,
 }
@@ -31,6 +49,29 @@ pub(crate) struct Maximum {
     pub covariance: Option<Vec<f64>>,
     pub iterations: usize,
     pub converged: bool,
+}
+
+/// A bound on the rounding error of a computed sum of `terms` terms whose
+/// absolute values add to `magnitude`: `terms ε magnitude`.
+///
+/// Added in any order, one by one or in blocks, a sum of `m` computed terms
+/// is within `(m - 1) u Σ|t_i|` of their exact sum to first order, with
+/// `u = ε / 2` the unit roundoff, since each term passes through at most
+/// `m - 1` additions (Higham, Accuracy and Stability of Numerical
+/// Algorithms, 2nd ed., 2002, section 4.2). The bound `m ε Σ|t_i|` leaves a
+/// further `(m + 1) u |t_i|` for the error of each term's own computation.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a count of terms, exact below 2^53"
+)]
+pub(crate) fn sum_rounding(terms: usize, magnitude: f64) -> f64 {
+    terms as f64 * f64::EPSILON * magnitude
+}
+
+/// Whether two computed values, each within `rounding` of its exact value,
+/// can differ by `change` through rounding alone.
+pub(crate) fn within_rounding(change: f64, rounding: f64) -> bool {
+    change.abs() <= 2.0 * rounding
 }
 
 /// The lower Cholesky factor of `a + λ diag(max(a_jj, 1))` for the smallest
@@ -80,6 +121,8 @@ pub(crate) fn newton(
         cholesky_solve(&factor, k, &mut step)?;
         let decrement: f64 = step.iter().zip(&current.gradient).map(|(d, g)| d * g).sum();
         let last = plain && decrement <= tolerance;
+        // The rise the quadratic model predicts for the full step.
+        let trusted = plain && within_rounding(decrement / 2.0, current.rounding);
         let mut scale = 1.0;
         let mut accepted = None;
         for halving in 0..60 {
@@ -92,8 +135,17 @@ pub(crate) fn newton(
                 // The full step is usually taken, so its derivatives are
                 // formed at once and its value read from them.
                 if let Some(d) = derivatives(&trial) {
+                    let rounding = current.rounding.max(d.rounding);
                     if d.value >= current.value {
                         accepted = Some((trial, d));
+                        break;
+                    }
+                    if trusted && within_rounding(d.value - current.value, rounding) {
+                        // Short of the tolerance the step is taken; at it the
+                        // point is kept.
+                        if !last {
+                            accepted = Some((trial, d));
+                        }
                         break;
                     }
                 } else if value(&trial).is_some_and(|v| v >= current.value) {
@@ -146,6 +198,7 @@ mod tests {
             let (a, b) = (t[0] - 1.0, t[1] + 3.0);
             Some(Derivatives {
                 value: -a * a - 2.0 * b * b - a * b,
+                rounding: 0.0,
                 gradient: vec![-2.0 * a - b, -4.0 * b - a],
                 information: vec![2.0, 1.0, 1.0, 4.0],
             })
@@ -167,6 +220,7 @@ mod tests {
         let derivatives = |t: &[f64]| {
             Some(Derivatives {
                 value: -t[0].cosh() - t[1] * t[1],
+                rounding: 0.0,
                 gradient: vec![-t[0].sinh(), -2.0 * t[1]],
                 information: vec![t[0].cosh(), 0.0, 0.0, 2.0],
             })
@@ -177,6 +231,33 @@ mod tests {
     }
 
     #[test]
+    fn steps_within_the_rounding_of_the_value_are_taken() {
+        // l = -(x - 1)^2 - (y - 2)^2 computed with an error of up to 1e-6,
+        // as a sum of many rows has, here +1e-6 at the start and -1e-6
+        // elsewhere, and exact derivatives. Every step from the start lowers
+        // the computed value, but by no more than the error explains, so the
+        // full step is taken on the quadratic model.
+        let start = [1.0001, 2.0001];
+        let computed = |t: &[f64]| {
+            let error = if t == start { 1e-6 } else { -1e-6 };
+            -(t[0] - 1.0) * (t[0] - 1.0) - (t[1] - 2.0) * (t[1] - 2.0) + error
+        };
+        let value = |t: &[f64]| Some(computed(t));
+        let derivatives = |t: &[f64]| {
+            Some(Derivatives {
+                value: computed(t),
+                rounding: 1e-6,
+                gradient: vec![-2.0 * (t[0] - 1.0), -2.0 * (t[1] - 2.0)],
+                information: vec![2.0, 0.0, 0.0, 2.0],
+            })
+        };
+        let max = newton(value, derivatives, start.to_vec(), 1e-20, 10).unwrap();
+        assert!(max.converged);
+        assert!((max.parameters[0] - 1.0).abs() < 1e-12);
+        assert!((max.parameters[1] - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn a_step_whose_derivatives_fail_is_an_error() {
         // l = -(x - 1)^2, whose derivatives are refused beyond x = 0.5 while
         // its value is not: the full step from 0 reaches 1.
@@ -184,6 +265,7 @@ mod tests {
         let derivatives = |t: &[f64]| {
             (t[0] <= 0.5).then(|| Derivatives {
                 value: -(t[0] - 1.0) * (t[0] - 1.0),
+                rounding: 0.0,
                 gradient: vec![-2.0 * (t[0] - 1.0)],
                 information: vec![2.0],
             })

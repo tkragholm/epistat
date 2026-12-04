@@ -71,7 +71,7 @@ use epistat_linalg::{weighted_gram, xtv};
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
 use crate::fit::constant;
-use crate::maximise::{Derivatives, newton};
+use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::{Error, Family, Glm, GlmData, Link};
 
 /// The fitted probability within this of 1 at which a row's constraint is
@@ -184,24 +184,33 @@ impl Barrier<'_> {
     }
 
     fn value(&self, beta: &[f64]) -> Option<f64> {
-        self.value_at(&self.eta(beta)?)
+        self.value_at(&self.eta(beta)?).map(|(v, _)| v)
     }
 
-    /// `φ_μ` at the linear predictors `eta`.
-    fn value_at(&self, eta: &[f64]) -> Option<f64> {
+    /// `φ_μ` at the linear predictors `eta`, with a bound on its rounding.
+    /// The terms of the log likelihood are negative, so their absolute
+    /// values add to `|l|`.
+    fn value_at(&self, eta: &[f64]) -> Option<(f64, f64)> {
         let mut barrier = 0.0;
+        let mut size = 0.0;
+        let mut terms = 0;
         for i in 0..eta.len() {
             if self.w[i] > 0.0 {
-                barrier += self.w[i] * (-eta[i]).ln();
+                let term = self.w[i] * (-eta[i]).ln();
+                barrier += term;
+                size += term.abs();
+                terms += 2;
             }
         }
-        let v = self.log_likelihood(eta) + self.mu * barrier;
-        v.is_finite().then_some(v)
+        let l = self.log_likelihood(eta);
+        let v = l + self.mu * barrier;
+        v.is_finite()
+            .then(|| (v, sum_rounding(terms, l.abs() + self.mu * size)))
     }
 
     fn derivatives(&self, beta: &[f64]) -> Option<Derivatives> {
         let eta = self.eta(beta)?;
-        let value = self.value_at(&eta)?;
+        let (value, rounding) = self.value_at(&eta)?;
         let n = eta.len();
         let (mut g, mut h) = (vec![0.0; n], vec![0.0; n]);
         for i in 0..n {
@@ -220,6 +229,7 @@ impl Barrier<'_> {
         let information = weighted_gram(self.x, &h).ok()?;
         Some(Derivatives {
             value,
+            rounding,
             gradient: (0..p).map(|j| gradient[(j, 0)]).collect(),
             information: (0..p * p).map(|e| information[(e / p, e % p)]).collect(),
         })

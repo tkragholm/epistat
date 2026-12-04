@@ -73,7 +73,7 @@ use epistat_core::{
 use epistat_inference::Clusters;
 use epistat_linalg::MatRef;
 
-use crate::maximise::{Derivatives, newton};
+use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::{Error, GlmData};
 
 /// The pivot, relative to a column's uncentred second moment, below which
@@ -173,6 +173,8 @@ impl Problem<'_> {
     fn evaluate(&self, beta: &[f64], scores: bool) -> Option<(Derivatives, Vec<Vec<f64>>)> {
         let k = self.columns.len();
         let mut value = 0.0;
+        let mut size = 0.0;
+        let mut terms = 0;
         let mut gradient = vec![0.0; k];
         let mut information = vec![0.0; k * k];
         let mut group_scores = Vec::new();
@@ -198,8 +200,11 @@ impl Problem<'_> {
                 total_mu += m;
                 total_y += self.w[i] * self.y[i];
                 value += self.w[i] * self.y[i] * eta[r];
+                size += (self.w[i] * self.y[i] * eta[r]).abs();
             }
             value -= total_y * (top + total_mu.ln());
+            size += (total_y * (top + total_mu.ln())).abs();
+            terms += rows.len() + 1;
             for p in &mut pi {
                 *p /= total_mu;
             }
@@ -236,6 +241,7 @@ impl Problem<'_> {
         value.is_finite().then_some((
             Derivatives {
                 value,
+                rounding: sum_rounding(terms, size),
                 gradient,
                 information,
             },

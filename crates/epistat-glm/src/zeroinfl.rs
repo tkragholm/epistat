@@ -110,7 +110,7 @@ use epistat_linalg::MatRef;
 use epistat_stats::dist::gamma::ln_gamma;
 use epistat_stats::logistic::{expit, log1p_exp};
 
-use crate::maximise::{Derivatives, newton};
+use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::negbin::{ln_gamma_difference, psi_difference, trigamma_difference};
 use crate::{Error, Family, Fit, Glm, GlmData, Link};
 
@@ -559,6 +559,8 @@ impl Problem<'_> {
             _ => 5,
         };
         let mut value = 0.0;
+        let mut size = 0.0;
+        let mut terms = 0;
         let mut gradient = vec![0.0; k];
         let mut information = vec![0.0; k * k];
         let mut load = vec![0.0; k];
@@ -576,6 +578,8 @@ impl Problem<'_> {
                 continue;
             };
             value += w * row.value;
+            size += (w * row.value).abs();
+            terms += 1;
             for j in 0..p {
                 load[j] = self.x[(i, j)];
             }
@@ -602,6 +606,7 @@ impl Problem<'_> {
         }
         (value.is_finite() && information.iter().all(|v| v.is_finite())).then_some(Derivatives {
             value,
+            rounding: sum_rounding(terms, size),
             gradient,
             information,
         })
