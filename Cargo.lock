@@ -643,6 +643,7 @@ version = "0.1.0"
 dependencies = [
  "epistat-core",
  "epistat-inference",
+ "epistat-optim",
  "epistat-rng",
  "epistat-stats",
  "epistat-testkit",
