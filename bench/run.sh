@@ -146,6 +146,10 @@ crossover:epistat-survival:tier2_designs:cxo:10000000:tier2/designs.R:300
 af_cox:epistat-survival:tier2_designs:afc:1000000:tier2/designs.R:300
 af_cross:epistat-glm:tier2_af:afd:10000000:tier2/af_bench.R:300
 af_case_control:epistat-glm:tier2_af:afd:10000000:tier2/af_bench.R:300
+separation:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
+profile_confint:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
+firth:epistat-glm:tier2_sparse:sbin:100000:tier2/sparse_bench.R:300
+fisher:epistat-epi:tier2_fisher:fish:100000:tier2/sparse_bench.R:300
 ebal_att:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 ebal_ate_m2:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 cbps_exact:epistat-causal:tier3_balance:bal:1000000:tier3/balance.R:120

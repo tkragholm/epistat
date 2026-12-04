@@ -13,6 +13,7 @@
 //! | [`rosenbaum`] | Rosenbaum bounds for matched designs | `rbounds`, `sensitivitymv`, `sensitivitymw`, `sensitivity2x2xk` |
 //! | [`sequence_symmetry`] | prescription sequence symmetry analysis: crude, null-effect and adjusted sequence ratios with exact intervals | |
 //! | [`signed_rank`] | the signed rank statistic, its exact and normal tails | `stats::wilcox.test` |
+//! | [`fisher`] | Fisher's exact test of a 2 x 2 table, the conditional maximum likelihood odds ratio and its exact interval | `stats::fisher.test` |
 //! | [`tables`] | the 2 x 2 table and the person-time table every measure starts from | |
 //! | [`balance`] | standardised mean differences, variance ratios, eCDF and eQQ distances, Cramér's V | `cobalt`, `MatchIt` |
 //!
@@ -70,6 +71,7 @@
 //! | `popEpi::sir(...)` for one stratum | [`sir::sir`] with [`sir::SirInterval`] |
 //! | `popEpi::sir(...)` homogeneity and trend tests | [`sir::sir_homogeneity`], [`sir::sir_trend`] |
 //! | `stats::poisson.test(O, E)` p-value | the p-value of [`sir::sir`] |
+//! | `stats::fisher.test(matrix(c(a, c, b, d), 2))` | [`fisher::fisher_test`] |
 //! | `epitools::ageadjust.direct(count, pop, stdpop = w)` | [`rates::direct_standardised`] |
 //! | `popEpi::rate(...)` standardised rate | [`rates::direct_standardised`] |
 //! | `metafor::rma.mh(measure = "OR")` | [`mantel_haenszel::odds_ratio`] |
@@ -92,6 +94,7 @@ pub mod decomposition;
 mod error;
 pub mod evalue;
 mod exact;
+pub mod fisher;
 mod limits;
 pub mod mantel_haenszel;
 pub mod rates;

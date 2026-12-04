@@ -202,7 +202,7 @@ impl<'a> StaggeredPanel<'a> {
 
     /// The unit codes of a panel, or [`Error::Unsupported`] as
     /// [`panel_key`](Self::panel_key).
-    pub(crate) const fn panel_unit(&self) -> Result<&'a [u32], Error> {
+    pub(crate) fn panel_unit(&self) -> Result<&'a [u32], Error> {
         match self.panel_key() {
             Ok(key) => Ok(key.unit()),
             Err(error) => Err(error),

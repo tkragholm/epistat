@@ -778,7 +778,9 @@ impl Ordinal {
         let t = spec.dimension();
         let inverse = inverse_of(&information, t).map_err(|e| {
             if boundary(&spec, &theta) {
-                Error::Separation
+                Error::Separation {
+                    columns: Vec::new(),
+                }
             } else {
                 e
             }
@@ -876,7 +878,9 @@ impl Ordinal {
             let factor =
                 Factor::new(a.as_ref(), &[Attempt::plain(Method::Cholesky)]).map_err(|_| {
                     if boundary(spec, &theta) {
-                        Error::Separation
+                        Error::Separation {
+                            columns: Vec::new(),
+                        }
                     } else {
                         Error::Singular
                     }

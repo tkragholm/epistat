@@ -63,6 +63,16 @@
 //! [`hypotheses`] joint Wald tests and linear combinations of coefficients
 //! by name against a chosen covariance.
 //!
+//! [`separation`] finds separation of a binomial outcome before any fit, as
+//! `detectseparation::detect_separation` does, and names the coefficients
+//! that go to infinity; [`OnSeparation::Refuse`] makes [`Glm::fit`] refuse
+//! such data. [`profile`] gives the profile likelihood intervals of a fit's
+//! coefficients, as `confint()` on a `glm`, with an infinite limit where
+//! separation or a group of zero counts lets a coefficient go to infinity.
+//! [`firth`] fits Firth's penalised logistic regression, as `logistf`, with
+//! Wald and profile penalised likelihood intervals, penalised likelihood
+//! ratio tests, and the FLIC and FLAC corrections of the intercept.
+//!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
 //! [`Fit::sandwich`], the robust covariance from the fit and its data.
@@ -91,6 +101,9 @@
 //! | `glm(..., weights = w)` for frequency or sampling weights, `offset = o`, `start = s` | [`GlmDataBuilder::case_weights`] with [`CaseWeights`](epistat_core::CaseWeights), [`GlmDataBuilder::offset`], [`GlmDataBuilder::start`] |
 //! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`Fit`], then `exp()` on the table |
 //! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`Fit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
+//! | `glm(..., method = "detect_separation")` of detectseparation | [`separation::check`]`(&data)` |
+//! | `confint(fit)` on a `glm` | [`Fit::profile_intervals`]`(&data, &Profile::default())` |
+//! | `logistf(y ~ x)` of logistf | [`Firth::fit`](firth::Firth::fit)`(&data)` |
 //! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
 //! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
@@ -117,6 +130,7 @@ pub mod elastic_net;
 mod error;
 mod family;
 pub mod feols;
+pub mod firth;
 pub mod fit;
 pub mod gee;
 pub mod hypotheses;
@@ -127,8 +141,10 @@ pub mod ordinal;
 pub mod overdispersion;
 pub mod park;
 pub mod prediction;
+pub mod profile;
 pub mod robust;
 pub mod rows;
+pub mod separation;
 #[cfg(test)]
 mod test_support;
 pub mod tidy;
@@ -148,7 +164,7 @@ pub use epistat_stats::logistic::expit;
 pub use error::Error;
 pub use family::{Family, Link};
 pub use feols::{Feols, FeolsCovariance, FeolsFit, GDf, KFixef, Ssc, Vcov};
-pub use fit::{Fit, Glm};
+pub use fit::{Fit, Glm, OnSeparation};
 pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
 pub use hypotheses::{RobustReference, Variance, WaldReference};
 pub use multinom::{Multinom, MultinomFit};
@@ -205,9 +221,9 @@ pub mod prelude {
         Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
         FeolsFit, Fit, FixedEffects, Gee, GeeData, GeeDataBuilder, GeeFit, Glm, GlmData,
         GlmDataBuilder, Link, Mat, MatRef, Multinom, MultinomData, MultinomDataBuilder,
-        MultinomFit, NegBin, NegBinFit, Ordinal, OrdinalData, OrdinalDataBuilder, OrdinalFit,
-        OrdinalLink, PenaltyFactors, ResponseScaling, RiskFit, RiskScale, SandwichType, ThetaRule,
-        Vcov, between_within, brant, expit, from_columns, risk_regression,
+        MultinomFit, NegBin, NegBinFit, OnSeparation, Ordinal, OrdinalData, OrdinalDataBuilder,
+        OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling, RiskFit, RiskScale, SandwichType,
+        ThetaRule, Vcov, between_within, brant, expit, from_columns, risk_regression,
     };
     pub use epistat_core::{CaseWeights, Coefficients, Covariance, Level, Tidy, VarianceKind};
 }
