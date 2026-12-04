@@ -1,0 +1,599 @@
+//! Shared log-normal frailty Cox models, as `coxme::coxme` with one random
+//! intercept, `Surv(t, d) ~ x + (1 | cluster)`.
+//!
+//! # The model
+//!
+//! Row `j` of cluster `i` has the hazard `h_0(t) exp(x_j' beta + o_j + b_i)`,
+//! where the log frailties `b_i` are independent normal with mean 0 and
+//! variance `sigma^2`, shared by the rows of the cluster \[1\] \[2\]. The
+//! coefficients are conditional on the cluster. Clusters are the cluster
+//! column of the [`SurvData`], which is required. Strata give each stratum
+//! its own `h_0` with the log frailties shared across strata, entry times make
+//! rows (start, stop] intervals of a counting process, and case weights and an
+//! offset enter as in [`crate::cox::fit`].
+//!
+//! # Penalised partial likelihood
+//!
+//! At a given `sigma^2` the fit maximises
+//!
+//! ```text
+//! PPL(beta, b) = l(beta, b) - b'b / (2 sigma^2),
+//! ```
+//!
+//! with `l` the Cox partial log likelihood (Breslow or Efron) with linear
+//! predictor `x_j' beta + o_j + b_{i(j)}` \[2\] \[3\]. `l` does not change when
+//! the same constant is added to every `b_i`, and the penalty is smallest when
+//! the `b_i` have mean 0, so after every step they are shifted to mean 0,
+//! where the maximum lies. The score, the information and the Newton
+//! iteration are those of the gamma frailty in [`crate::frailty`], with the
+//! penalty's gradient `-b_i / sigma^2` and curvature `1 / sigma^2` in place of
+//! the gamma's: Newton's method on all `p + G` parameters, its step solved by
+//! conjugate gradients preconditioned by the information with its frailty
+//! block replaced by the diagonal, so that no `G` by `G` matrix is formed.
+//!
+//! # The Laplace approximation
+//!
+//! The likelihood of `beta` and `sigma^2` integrates the partial likelihood
+//! over the normal density of `b`. Replacing `PPL` by its second-order Taylor
+//! series in `b` about the maximum `(beta_hat, b_hat)` gives the integrated
+//! partial log likelihood of `coxme` \[4\] \[5\],
+//!
+//! ```text
+//! IPL(sigma^2) = PPL(beta_hat, b_hat) - (G/2) ln sigma^2 - (1/2) ln det H_bb
+//!              = PPL(beta_hat, b_hat) - (1/2) ln det(I + sigma^2 I_bb),
+//! ```
+//!
+//! with `H_bb = I_bb + I / sigma^2` the frailty block of the information of
+//! `PPL` and `I_bb` that of `l`. The second form has no cancellation as
+//! `sigma^2` goes to 0, where `IPL` is the Cox partial log likelihood. It is
+//! `coxme`'s `Integrated` log likelihood; `PPL` is its `Penalized` one and
+//! `l` its `Fitted` one.
+//!
+//! # The log determinant
+//!
+//! With the notation of [`crate::frailty`], the frailty block of `l` is
+//!
+//! ```text
+//! I_bb = Delta - F,     F = sum_t ( k1 R R' - k2 (R E' + E R') + k3 E E' ),
+//! ```
+//!
+//! `Delta` diagonal and `R = R(t)`, `E = E(t)` the vectors of the clusters'
+//! risk-set totals and event totals at event time `t`. The 2 by 2 matrix
+//! `[[k1, -k2], [-k2, k3]]` is positive semidefinite, so `F = A A'` with one
+//! column `sqrt(k1) R - (k2 / sqrt(k1)) E` per event time and a second,
+//! `sqrt(k3 - k2^2 / k1) E`, at a time of tied events with Efron's
+//! approximation; with `T'` columns in all, `F` has rank at most `T'`. Of
+//! the two dense forms the smaller is factorised by Cholesky:
+//!
+//! ```text
+//! G <= T':  ln det(I + sigma^2 I_bb), the G by G matrix formed one column at a time
+//! G >  T':  ln det D + ln det(I - sigma^2 A' D^-1 A),   D = I + sigma^2 Delta,
+//! ```
+//!
+//! the second by the matrix determinant lemma \[6\]. A column of either
+//! matrix is one sweep over the rows and the event times, so with
+//! `m = min(G, T')` the cost is `O(m (n + T) + m^3)` and the memory `m^2`. It
+//! is not linear in `n`: with many clusters and many distinct event times
+//! the exact determinant is the cost of the fit.
+//! [`LogDeterminant::Diagonal`] keeps only the diagonal of `I_bb`, at `O(G)`.
+//! This is `coxme`'s sparse approximation, which it uses for a grouping with
+//! at least 50 levels, for the levels holding less than 2% of the rows; with
+//! no level that large, the diagonal form reproduces `coxme`'s default fit.
+//! The two forms differ little when clusters are small against the risk
+//! sets.
+//!
+//! # The variance of the frailty
+//!
+//! [`Variance::MaximumLikelihood`] maximises `IPL` over `ln sigma^2` by
+//! Brent's method ([`epistat_optim::brent`]), as the gamma frailty with Efron
+//! ties does: from `sigma^2 = 0`, 1 and 1/4, by steps of factors of 4 until
+//! the maximum is bracketed, down to about `4e-6`, where the estimate is 0
+//! (`ThetaStatus::Boundary`), and up to `1e4` (`ThetaStatus::Unbounded`).
+//! Each fit starts from the fit at the nearest `sigma^2` already fitted. The
+//! profile-likelihood interval of `sigma^2` is the two roots of
+//! `IPL(sigma^2) - IPL(sigma_hat^2) + q / 2`, `q` the chi-square quantile on
+//! one degree of freedom, and the likelihood ratio test of `sigma^2 = 0` uses
+//! the 50:50 mixture of 0 and chi-square on one degree of freedom of Self and
+//! Liang \[7\]. `coxme` stops its own search (BFGS with a relative tolerance
+//! of `1e-5`) earlier; to reproduce a `coxme` fit, pass its variance as
+//! [`Variance::Fixed`].
+//!
+//! When every cluster has one row, an estimate other than the boundary is an
+//! error, as for the gamma frailty.
+//!
+//! # Covariance matrices
+//!
+//! `covariance` is the coefficient block of the inverse of the whole
+//! information of `PPL`, by `p` conjugate gradient solves, `vcov` of `coxme`
+//! when it does not use its sparse approximation, and `diagonal_covariance`
+//! that with the frailty block replaced by its diagonal, `vcov` of `coxme`'s
+//! default fit for many clusters. `frailty_variances` are the diagonal of the
+//! frailty block of the inverse of the information in its diagonal form. All
+//! condition on `sigma^2` and ignore its uncertainty.
+//!
+//! # Case weights
+//!
+//! With case weights `l` is the weighted partial log likelihood, as in
+//! `coxme`, and `IPL` is then a criterion rather than a likelihood.
+//!
+//! # Results that are not numbers, and invalid input
+//!
+//! As for the gamma frailty: an aliased column has `None` for its coefficient
+//! and its covariances, and a cluster whose rows all have weight zero has no
+//! frailty. A missing cluster column, exact ties, a variance that is negative
+//! or not finite, no event, and an information that is not positive definite
+//! at a trial point are errors; under [`Variance::MaximumLikelihood`] a
+//! failure at a trial variance is [`Error::Frailty`], which names it.
+//!
+//! # Scale
+//!
+//! A fit at one `sigma^2` costs what the gamma frailty's does, `O(n p^2)` per
+//! Newton iteration and `O(n + G p)` per conjugate gradient iteration, plus
+//! the log determinant above. The work is serial and in a fixed order, so the
+//! result does not depend on the number of threads.
+//!
+//! # Agreement with R
+//!
+//! The tests compare with `coxme` 2.2.22 at fixed variances, with Breslow and
+//! Efron ties, strata, entry times, offsets, case weights, a variance near 0
+//! and up to 500 clusters, in its dense and its sparse form, with
+//! `survival::coxph` with `frailty(cluster, distribution = "gaussian")` at a
+//! fixed variance as a second reference for the penalised fit, and with
+//! `optimize` on `coxme`'s integrated likelihood for the estimate.
+//!
+//! # Not built
+//!
+//! Restricted maximum likelihood, the Monte Carlo refinement of `coxme`'s
+//! `refine.n`, its mixed rule that keeps the frequent levels of a grouping
+//! dense, and more than one grouping or random slopes.
+//!
+//! # References
+//!
+//! 1. Hougaard P. Analysis of Multivariate Survival Data. New York: Springer;
+//!    2000.
+//! 2. Ripatti S, Palmgren J. Estimation of multivariate frailty models using
+//!    penalized partial likelihood. Biometrics. 2000;56(4):1016-22.
+//! 3. Therneau TM, Grambsch PM, Pankratz VS. Penalized survival models and
+//!    frailty. J Comput Graph Stat. 2003;12(1):156-75.
+//! 4. Tierney L, Kadane JB. Accurate approximations for posterior moments and
+//!    marginal densities. J Am Stat Assoc. 1986;81(393):82-6.
+//! 5. Therneau TM. Coxme and the Laplace approximation. Vignette of the R
+//!    package coxme, version 2.2.
+//! 6. Harville DA. Matrix Algebra From a Statistician's Perspective. New
+//!    York: Springer; 1997. Section 18.1.
+//! 7. Self SG, Liang KY. Asymptotic properties of maximum likelihood
+//!    estimators and likelihood ratio tests under nonstandard conditions. J
+//!    Am Stat Assoc. 1987;82(398):605-10.
+
+use epistat_core::{Covariance, Interval, Level};
+use epistat_linalg::MatRef;
+use epistat_stats::dist::chi_square::sf as chi_square_sf;
+
+use super::engine::{Determinant, Failure};
+use super::{
+    BoundaryTest, Distribution, FrailtyMethod, Prepared, Problem, Search, ThetaStatus,
+    check_iteration, check_offset, expand, failure, prepare, profile, profile_interval, singletons,
+    standard_errors,
+};
+use crate::check::{check_lengths, refuse_non_finite_matrix};
+use crate::covariance;
+use crate::cox::Ties;
+use crate::error::{Error, Result};
+use crate::surv::SurvData;
+use crate::timefix::TimeFix;
+
+/// How the variance of the log frailty is chosen.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Variance {
+    /// A given variance, finite and not negative. Zero is the Cox model.
+    Fixed(f64),
+    /// The maximum of the integrated partial likelihood on `ln sigma^2`, to
+    /// within [`LogNormalOptions::variance_tolerance`], `coxme`'s default
+    /// criterion.
+    MaximumLikelihood,
+}
+
+/// How the log determinant of the Laplace approximation is computed.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogDeterminant {
+    /// The whole frailty block of the information, at `O(m (n + T) + m^3)`
+    /// with `m` the smaller of the number of clusters and of the columns of
+    /// its low-rank part.
+    Exact,
+    /// Its diagonal only, at `O(G)`: `coxme`'s sparse approximation.
+    Diagonal,
+}
+
+/// What [`fit`] takes besides the data and the design.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LogNormalOptions {
+    /// Breslow or Efron. Exact ties are refused. `Efron`, as in `coxme`.
+    pub ties: Ties,
+    /// The rule that makes nearly equal times equal, as in [`crate::cox::fit`].
+    pub timefix: TimeFix,
+    /// The event code to model, as in [`crate::cox::CoxOptions`].
+    pub cause: Option<u32>,
+    /// How the variance is chosen. [`Variance::MaximumLikelihood`] by default.
+    pub variance: Variance,
+    /// How the log determinant is computed. [`LogDeterminant::Exact`] by
+    /// default.
+    pub log_determinant: LogDeterminant,
+    /// The Newton iteration has converged when the decrement `U' H^-1 U` is
+    /// at most this. It must be positive; `1e-10` by default.
+    pub tolerance: f64,
+    /// Most Newton trial points at one variance, 50 by default.
+    pub max_iterations: usize,
+    /// The tolerance on `ln sigma^2` of Brent's method, `1e-6` by default.
+    pub variance_tolerance: f64,
+    /// The level of the profile-likelihood interval of the variance, given
+    /// when it is estimated; `None` leaves the interval out and saves its
+    /// fits. A 95% level by default.
+    pub level: Option<Level>,
+    #[doc(hidden)]
+    pub _extensible: epistat_core::Extensible,
+}
+
+impl Default for LogNormalOptions {
+    fn default() -> Self {
+        Self {
+            ties: Ties::Efron,
+            timefix: TimeFix::default(),
+            cause: None,
+            variance: Variance::MaximumLikelihood,
+            log_determinant: LogDeterminant::Exact,
+            tolerance: 1e-10,
+            max_iterations: 50,
+            variance_tolerance: 1e-6,
+            level: Some(Level::default()),
+            _extensible: epistat_core::Extensible::NEW,
+        }
+    }
+}
+
+/// One variance of a search.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct VarianceStep {
+    /// The variance of the log frailty.
+    pub variance: f64,
+    /// The partial log likelihood at the solution for this variance.
+    pub log_partial_likelihood: f64,
+    /// The integrated partial log likelihood.
+    pub integrated_log_likelihood: f64,
+    /// Whether the fit at this variance converged.
+    pub converged: bool,
+}
+
+/// A shared log-normal frailty Cox model. See the module documentation.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogNormalFit {
+    /// One coefficient per column of the design, `None` for an aliased column.
+    pub coefficients: Vec<Option<f64>>,
+    /// Standard errors from `covariance`.
+    pub se: Vec<Option<f64>>,
+    /// The coefficient block of the inverse of the whole penalised
+    /// information, `p` by `p`. `None` in an entry of an aliased column, and
+    /// everywhere when the iterative solve did not meet its tolerance.
+    pub covariance: Covariance,
+    /// Standard errors from `diagonal_covariance`.
+    pub diagonal_se: Vec<Option<f64>>,
+    /// The covariance with the frailty block of the information replaced by
+    /// its diagonal, as `coxme`'s sparse approximation.
+    pub diagonal_covariance: Covariance,
+    /// The log frailty `b_i` of each cluster of the data, `ranef` of
+    /// `coxme`, with mean 0. `None` for a cluster whose rows all have weight
+    /// zero.
+    pub frailties: Vec<Option<f64>>,
+    /// The variance of each log frailty from the diagonal form of the
+    /// information.
+    pub frailty_variances: Vec<Option<f64>>,
+    /// The variance `sigma^2` of the log frailty.
+    pub variance: f64,
+    /// How `variance` was reached.
+    pub variance_status: ThetaStatus,
+    /// The partial log likelihood at the estimate, `coxme`'s `Fitted`.
+    pub log_partial_likelihood: f64,
+    /// The penalised log likelihood that the fit maximises, `coxme`'s
+    /// `Penalized`.
+    pub penalised_log_likelihood: f64,
+    /// The integrated partial log likelihood at `variance`, `coxme`'s
+    /// `Integrated`.
+    pub integrated_log_likelihood: f64,
+    /// The partial log likelihood of the Cox model without frailty, which is
+    /// the integrated log likelihood at a variance of 0.
+    pub cox_log_likelihood: f64,
+    /// The test of a variance of 0, given when the variance is estimated.
+    pub likelihood_ratio: Option<BoundaryTest>,
+    /// The profile-likelihood interval of the variance at
+    /// [`LogNormalOptions::level`]. The lower limit is 0 when the integrated
+    /// likelihood at 0 is above the cut, and the upper limit `None` when it is
+    /// still above it at `1e4`. Given when the variance is estimated, inside
+    /// the range searched or on the boundary.
+    pub variance_interval: Option<Interval>,
+    /// Every variance fitted, in order, when the variance is estimated.
+    pub history: Vec<VarianceStep>,
+    /// Newton trial points of the final fit.
+    pub iterations: usize,
+    /// Whether the final fit converged.
+    pub converged: bool,
+    /// The summed weight of the events.
+    pub n_events: f64,
+    /// Every row of the data.
+    pub n_rows: usize,
+    /// The rows with a weight above zero.
+    pub n_used: usize,
+    /// Clusters with a row of positive weight.
+    pub n_clusters: usize,
+}
+
+fn check_options(opts: &LogNormalOptions, data: &SurvData<'_>) -> Result<()> {
+    check_iteration(opts.ties, opts.tolerance, opts.max_iterations)?;
+    if !(opts.variance_tolerance.is_finite() && opts.variance_tolerance > 0.0) {
+        return Err(Error::options(
+            "variance_tolerance: must be finite and positive",
+        ));
+    }
+    if let Variance::Fixed(v) = opts.variance
+        && !(v.is_finite() && v >= 0.0)
+    {
+        return Err(Error::options(
+            "variance: a fixed variance must be finite and not negative",
+        ));
+    }
+    check_offset(data)
+}
+
+/// Fit a shared log-normal frailty Cox model. See the module documentation
+/// for the model, the algorithm and what each field means.
+///
+/// # Errors
+///
+/// An input error when `x` has another number of rows than `data` or a
+/// value that is not finite, when the data has no cluster column, when the
+/// ties are exact, when an option is out of its range, and when a fit meets
+/// a risk score that is not finite or an information that is not positive
+/// definite. Under [`Variance::MaximumLikelihood`] such a failure at a trial
+/// variance is [`Error::Frailty`], which names it.
+///
+/// # Panics
+///
+/// Only on a broken internal invariant.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the checks, the search and the assembly of the result in order"
+)]
+pub fn fit(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    opts: &LogNormalOptions,
+) -> Result<LogNormalFit> {
+    check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
+    refuse_non_finite_matrix(x, "x")?;
+    check_options(opts, data)?;
+    let Prepared {
+        layout,
+        kept,
+        cluster,
+        dense,
+        g,
+        n_used,
+        n_events,
+        rows,
+        ..
+    } = prepare(data, x, opts.ties, opts.timefix, opts.cause)?;
+    if n_events == 0.0 {
+        return Err(Error::no_information(
+            "status: there is no event among the rows used",
+        ));
+    }
+    let how = match opts.log_determinant {
+        LogDeterminant::Exact => Determinant::Exact,
+        LogDeterminant::Diagonal => Determinant::Diagonal,
+    };
+    let problem = Problem {
+        layout,
+        distribution: Distribution::LogNormal(how),
+        tolerance: opts.tolerance,
+        max_iterations: opts.max_iterations,
+        method: FrailtyMethod::Penalised,
+        em: None,
+    };
+    let mut search = Search {
+        problem: &problem,
+        fits: Vec::new(),
+    };
+    let estimated = matches!(opts.variance, Variance::MaximumLikelihood);
+    let (chosen, status) = match opts.variance {
+        Variance::Fixed(v) => {
+            search.run(0.0)?;
+            if v > 0.0 {
+                search.run(v)?;
+            }
+            (search.fits.len() - 1, ThetaStatus::Fixed)
+        }
+        Variance::MaximumLikelihood => profile(&mut search, opts.variance_tolerance)?,
+    };
+    if estimated && status != ThetaStatus::Boundary && singletons(&cluster, g as usize) {
+        return Err(Error::not_identified(
+            "variance",
+            "variance: every cluster has one row, so the data do not identify the variance, \
+             and the profile is not on the boundary",
+        ));
+    }
+    let cox_log_likelihood = search
+        .fits
+        .iter()
+        .find(|f| f.theta == 0.0)
+        .and_then(|f| f.marginal)
+        .expect("every fit starts with the Cox model");
+    let variance_interval = match (estimated, opts.level, status) {
+        (true, Some(level), ThetaStatus::Interior | ThetaStatus::Boundary) => {
+            let theta_hat = (status == ThetaStatus::Interior).then(|| search.fits[chosen].theta);
+            let smallest = search
+                .fits
+                .iter()
+                .map(|f| f.theta)
+                .filter(|&t| t > 0.0)
+                .fold(f64::INFINITY, f64::min);
+            Some(profile_interval(
+                &mut search,
+                theta_hat,
+                smallest,
+                cox_log_likelihood,
+                level,
+                opts.variance_tolerance,
+            )?)
+        }
+        _ => None,
+    };
+    let history = if estimated {
+        search
+            .fits
+            .iter()
+            .map(|f| VarianceStep {
+                variance: f.theta,
+                log_partial_likelihood: f.eval.loglik,
+                integrated_log_likelihood: f.marginal.unwrap_or(f64::NAN),
+                converged: f.converged,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let fits = std::mem::take(&mut search.fits);
+    let chosen = fits.into_iter().nth(chosen).expect("a chosen fit");
+    let integrated = chosen.marginal.expect("the log-normal fit has a marginal");
+    let penalty = problem.penalty(chosen.theta);
+    let covariances = problem
+        .layout
+        .covariances(&chosen.eval, penalty)
+        .ok_or_else(|| failure(Failure::Information))?;
+    let width = x.ncols();
+    let covariance = expand(&kept, width, covariances.exact.as_deref());
+    let diagonal_covariance = expand(&kept, width, Some(&covariances.diagonal));
+    let mut coefficients = vec![None; width];
+    for (a, &c) in kept.iter().enumerate() {
+        coefficients[c] = Some(chosen.state.beta[a]);
+    }
+    let frail = chosen.theta > 0.0;
+    let frailties = dense
+        .iter()
+        .map(|&d| {
+            (d != u32::MAX).then(|| {
+                if frail {
+                    chosen.state.w[d as usize]
+                } else {
+                    0.0
+                }
+            })
+        })
+        .collect();
+    let frailty_variances = dense
+        .iter()
+        .map(|&d| (d != u32::MAX).then(|| covariances.frailty_diagonal[d as usize]))
+        .collect();
+    let likelihood_ratio = estimated.then(|| {
+        let statistic = (2.0 * (integrated - cox_log_likelihood)).max(0.0);
+        BoundaryTest {
+            statistic,
+            p_value: if statistic > 0.0 {
+                0.5 * chi_square_sf(statistic, 1.0)
+            } else {
+                1.0
+            },
+        }
+    });
+    Ok(LogNormalFit {
+        se: standard_errors(&covariance, width),
+        diagonal_se: standard_errors(&diagonal_covariance, width),
+        coefficients,
+        covariance: covariance::from_options(width, covariance)?,
+        diagonal_covariance: covariance::from_options(width, diagonal_covariance)?,
+        frailties,
+        frailty_variances,
+        variance: chosen.theta,
+        variance_status: status,
+        log_partial_likelihood: chosen.eval.loglik,
+        penalised_log_likelihood: chosen.eval.ppl,
+        integrated_log_likelihood: integrated,
+        cox_log_likelihood,
+        likelihood_ratio,
+        variance_interval,
+        history,
+        iterations: chosen.iterations,
+        converged: chosen.converged,
+        n_events,
+        n_rows: rows,
+        n_used,
+        n_clusters: g as usize,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::engine::{Penalty, State};
+    use super::*;
+    use crate::SurvBuf;
+    use epistat_linalg::Mat;
+
+    /// A small clustered data set with tied times, so that Efron's
+    /// approximation has a second column at some event times.
+    fn data() -> (SurvBuf, Mat<f64>) {
+        let n = 60;
+        let mut time = Vec::new();
+        let mut status = Vec::new();
+        let mut cluster = Vec::new();
+        let mut x = Mat::<f64>::zeros(n, 1);
+        for i in 0..n {
+            let c = i / 3;
+            let u = ((i * 37 + 11) % 23) as f64 / 23.0;
+            time.push(((1.0 + 3.0 * u + 0.2 * (c % 4) as f64) * 2.0).round() / 2.0);
+            status.push(i32::from((i * 7) % 5 != 0));
+            cluster.push(u32::try_from(c).unwrap());
+            x[(i, 0)] = ((i * 13) % 7) as f64 / 7.0 - 0.5;
+        }
+        let buf = SurvBuf::builder(time, status)
+            .cluster(cluster)
+            .build()
+            .unwrap();
+        (buf, x)
+    }
+
+    /// The two dense forms of the exact log determinant agree, for Breslow
+    /// and Efron ties: both are Cholesky factorisations of matrices of side
+    /// at most 40 with entries of order 1, so they agree to a small multiple
+    /// of `40 eps` relative.
+    #[test]
+    fn the_two_exact_determinants_agree() {
+        let (buf, x) = data();
+        let data = buf.as_data();
+        for ties in [Ties::Breslow, Ties::Efron] {
+            let prepared = prepare(&data, x.as_ref(), ties, TimeFix::default(), None).unwrap();
+            let layout = prepared.layout;
+            let penalty = Penalty::Gaussian { precision: 2.0 };
+            let inner = layout
+                .maximise(&State::zero(layout.p, layout.g), penalty, 1e-10, 50)
+                .unwrap();
+            let a = layout
+                .frailty_log_det(&inner.eval, 0.5, Determinant::Clusters)
+                .unwrap();
+            let b = layout
+                .frailty_log_det(&inner.eval, 0.5, Determinant::LowRank)
+                .unwrap();
+            assert!(
+                (a - b).abs() <= 1e-12 * (1.0 + a.abs()),
+                "{ties:?}: {a} {b}"
+            );
+            let d = layout
+                .frailty_log_det(&inner.eval, 0.5, Determinant::Diagonal)
+                .unwrap();
+            // F is positive semidefinite, so dropping it from the diagonal
+            // form's off-diagonal part does not lower the determinant below
+            // the exact one by Hadamard's inequality.
+            assert!(d >= a, "{ties:?}: {d} {a}");
+        }
+    }
+}

@@ -1,9 +1,13 @@
-//! The penalised partial likelihood of the shared gamma frailty model: the
-//! layout of the rows, one evaluation with its score and the pieces of its
-//! information, the product of the whole information with a vector, the
-//! preconditioned conjugate gradient solve, the Newton iteration and the
-//! covariance matrices. The formulas are in the module documentation of
-//! [`crate::frailty`].
+//! The penalised partial likelihood of the shared frailty models, gamma and
+//! log-normal: the layout of the rows, one evaluation with its score and the
+//! pieces of its information, the product of the whole information with a
+//! vector, the preconditioned conjugate gradient solve, the Newton iteration,
+//! the covariance matrices and the log determinant of the frailty block. The
+//! formulas are in the module documentation of [`crate::frailty`] and of
+//! [`crate::frailty::lognormal`].
+
+use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::small::log_det_from_cholesky;
 
 use crate::cox::moments;
 use crate::ldl;
@@ -265,6 +269,9 @@ pub(super) enum Penalty {
     None,
     /// Gamma frailty with variance `theta = 1 / nu`.
     Gamma { nu: f64 },
+    /// Normal log frailties with variance `1 / precision`, the penalty
+    /// `precision w'w / 2`.
+    Gaussian { precision: f64 },
 }
 
 /// One evaluation of the penalised partial likelihood.
@@ -284,6 +291,8 @@ pub(super) struct Eval {
     hdiag: Vec<f64>,
     /// The diagonal of the quadratic part of the frailty block.
     fdiag: Vec<f64>,
+    /// The diagonal of the frailty block without the penalty.
+    idiag: Vec<f64>,
     /// The second derivative of the penalty in each log frailty.
     pub(super) curvature: Vec<f64>,
     risk: Vec<f64>,
@@ -307,14 +316,19 @@ impl State {
         }
     }
 
-    /// Shift the log frailties so that the mean frailty is 1, which raises
-    /// the gamma penalty and leaves the partial likelihood as it is.
-    fn recenter(&mut self) {
+    /// Shift the log frailties so that the penalty is smallest over shifts,
+    /// which leaves the partial likelihood as it is: the mean frailty is 1
+    /// for the gamma penalty and the mean log frailty 0 for the Gaussian.
+    fn recenter(&mut self, penalty: Penalty) {
         if self.w.is_empty() {
             return;
         }
-        let mean = self.w.iter().map(|w| w.exp()).sum::<f64>() / self.w.len() as f64;
-        let shift = mean.ln();
+        let shift = if let Penalty::Gaussian { .. } = penalty {
+            self.w.iter().sum::<f64>() / self.w.len() as f64
+        } else {
+            let mean = self.w.iter().map(|w| w.exp()).sum::<f64>() / self.w.len() as f64;
+            mean.ln()
+        };
         for w in &mut self.w {
             *w -= shift;
         }
@@ -472,7 +486,8 @@ impl Layout {
         let mut fdiag = vec![0.0; g];
         let mut curvature = vec![0.0; g];
         let mut ppl = loglik;
-        if let Penalty::Gamma { nu } = penalty {
+        let mut idiag = Vec::new();
+        if frail {
             let hp = self.prefix(&h, 1);
             let k1p = self.prefix(&k1, 1);
             let m1p = self.prefix(&m1, p);
@@ -510,15 +525,31 @@ impl Layout {
             for i in 0..g {
                 hdiag[i] -= fdiag[i];
             }
-            let mut pen = 0.0;
-            for (i, &w) in state.w.iter().enumerate() {
-                let z = w.exp();
-                pen += z - w;
-                grad[p + i] -= nu * (z - 1.0);
-                curvature[i] = nu * z;
-                hdiag[i] += nu * z;
+            idiag.clone_from(&hdiag);
+            match penalty {
+                Penalty::Gamma { nu } => {
+                    let mut pen = 0.0;
+                    for (i, &w) in state.w.iter().enumerate() {
+                        let z = w.exp();
+                        pen += z - w;
+                        grad[p + i] -= nu * (z - 1.0);
+                        curvature[i] = nu * z;
+                        hdiag[i] += nu * z;
+                    }
+                    ppl -= nu * pen;
+                }
+                Penalty::Gaussian { precision } => {
+                    let mut pen = 0.0;
+                    for (i, &w) in state.w.iter().enumerate() {
+                        pen += w * w;
+                        grad[p + i] -= precision * w;
+                        curvature[i] = precision;
+                        hdiag[i] += precision;
+                    }
+                    ppl -= 0.5 * precision * pen;
+                }
+                Penalty::None => unreachable!("frail excludes no penalty"),
             }
-            ppl -= nu * pen;
         }
         if !(ppl.is_finite() && grad.iter().all(|v| v.is_finite())) {
             return None;
@@ -531,6 +562,7 @@ impl Layout {
             b,
             hdiag,
             fdiag,
+            idiag,
             curvature,
             risk,
             k1,
@@ -622,7 +654,12 @@ impl Layout {
             }
             ow[i] = s + (ev.hdiag[i] + ev.fdiag[i]) * vw[i];
         }
-        // The quadratic part F vw by a sweep over the event times.
+        self.subtract_quadratic(ev, vw, ow);
+    }
+
+    /// `out -= F v` for the quadratic part `F` of the frailty block at `ev`,
+    /// by a sweep over the event times; `v` and `out` of length `g`.
+    fn subtract_quadratic(&self, ev: &Eval, vw: &[f64], ow: &mut [f64]) {
         let n = self.n();
         let mut q = vec![0.0; self.n_prefix()];
         let mut qe = vec![0.0; self.n_times];
@@ -865,7 +902,7 @@ impl Layout {
         let frail = !matches!(penalty, Penalty::None);
         let mut state = start.clone();
         if frail {
-            state.recenter();
+            state.recenter(penalty);
         } else {
             state.w.fill(0.0);
         }
@@ -890,7 +927,7 @@ impl Layout {
                     for (w, d) in trial.w.iter_mut().zip(&step[self.p..]) {
                         *w += scale * d;
                     }
-                    trial.recenter();
+                    trial.recenter(penalty);
                 }
                 if let Some(next) = self.evaluate(&trial, penalty) {
                     let noise = 1e-12 * (1.0 + ev.ppl.abs());
@@ -1035,4 +1072,155 @@ fn sandwich(v: &[f64], y: &[f64], curvature: &[f64], p: usize, g: usize) -> Vec<
     }
     symmetrise(&mut out, p);
     out
+}
+
+/// How the log determinant of the frailty block is computed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Determinant {
+    /// The whole block, by the smaller of its two dense forms.
+    Exact,
+    /// The diagonal of the block only.
+    Diagonal,
+    /// The whole block as a dense `g` by `g` matrix.
+    Clusters,
+    /// The whole block through the `T'` by `T'` matrix of its low-rank part.
+    LowRank,
+}
+
+impl Layout {
+    /// The columns `alpha R(t) + beta E(t)` of a factor `A` with `F = A A'`,
+    /// one or two per event time: `(time, alpha, beta)`.
+    fn low_rank_columns(&self, ev: &Eval) -> Vec<(usize, f64, f64)> {
+        let mut columns = Vec::with_capacity(self.n_times);
+        for tt in 0..self.n_times {
+            let s = ev.k1[tt].sqrt();
+            columns.push((tt, s, -ev.k2[tt] / s));
+            let rest = ev.k3[tt] - ev.k2[tt] * ev.k2[tt] / ev.k1[tt];
+            if rest > 0.0 {
+                columns.push((tt, 0.0, rest.sqrt()));
+            }
+        }
+        columns
+    }
+
+    /// `ln det(variance H_ww)` for the frailty block `H_ww` of the information
+    /// at `ev` with the Gaussian penalty of this variance, that is
+    /// `ln det(I + variance I_ww)` with `I_ww` the block without the penalty.
+    /// `None` when the matrix is not positive definite.
+    pub(super) fn frailty_log_det(
+        &self,
+        ev: &Eval,
+        variance: f64,
+        how: Determinant,
+    ) -> Option<f64> {
+        let g = self.g;
+        let how = match how {
+            Determinant::Exact if g <= self.low_rank_columns(ev).len() => Determinant::Clusters,
+            Determinant::Exact => Determinant::LowRank,
+            other => other,
+        };
+        match how {
+            Determinant::Diagonal => {
+                let mut total = 0.0;
+                for &d in &ev.idiag {
+                    let y = variance * d;
+                    if !(y.is_finite() && y > -1.0) {
+                        return None;
+                    }
+                    total += y.ln_1p();
+                }
+                Some(total)
+            }
+            Determinant::Clusters => {
+                let mut m = vec![0.0; g * g];
+                let mut unit = vec![0.0; g];
+                let mut column = vec![0.0; g];
+                for i in 0..g {
+                    unit[i] = 1.0;
+                    column.fill(0.0);
+                    self.subtract_quadratic(ev, &unit, &mut column);
+                    unit[i] = 0.0;
+                    for (r, &v) in column.iter().enumerate() {
+                        m[r * g + i] = variance * v;
+                    }
+                    m[i * g + i] += 1.0 + variance * (ev.idiag[i] + ev.fdiag[i]);
+                }
+                let lower = cholesky_lower(&m, g, Pivot::Strict)?;
+                log_det_from_cholesky(&lower, g).ok()
+            }
+            Determinant::LowRank | Determinant::Exact => self.low_rank_log_det(ev, variance),
+        }
+    }
+
+    /// `ln det(D - variance A A')` with `D = I + variance diag(I_ww + F)` and
+    /// `F = A A'`, as `ln det D + ln det(I - variance A' D^-1 A)`.
+    fn low_rank_log_det(&self, ev: &Eval, variance: f64) -> Option<f64> {
+        let (n, g) = (self.n(), self.g);
+        let columns = self.low_rank_columns(ev);
+        let m = columns.len();
+        let mut diagonal = vec![0.0; g];
+        let mut total = 0.0;
+        for (i, d) in diagonal.iter_mut().enumerate() {
+            let y = variance * (ev.idiag[i] + ev.fdiag[i]);
+            if !(y.is_finite() && y > -1.0) {
+                return None;
+            }
+            total += y.ln_1p();
+            *d = 1.0 + y;
+        }
+        // Prefix position of each event time.
+        let mut position = vec![0usize; self.n_times];
+        for stratum in &self.strata {
+            for k in 0..stratum.times {
+                position[stratum.time0 + k] = stratum.base + k;
+            }
+        }
+        let mut k_matrix = vec![0.0; m * m];
+        let mut v = vec![0.0; g];
+        let mut q = vec![0.0; self.n_prefix()];
+        let mut qe = vec![0.0; self.n_times];
+        let mut at_risk = vec![0.0; self.n_times];
+        for (c, &(tt, alpha, beta)) in columns.iter().enumerate() {
+            // v = D^-1 (alpha R(t) + beta E(t)).
+            v.fill(0.0);
+            let pos = position[tt];
+            for j in 0..n {
+                let (pe, ps) = (self.pe[j] as usize, self.ps[j] as usize);
+                if pe <= pos && pos < ps {
+                    let mut weight = alpha;
+                    if self.event[j] && self.te[j] as usize == tt {
+                        weight += beta;
+                    }
+                    v[self.cluster[j] as usize] += weight * ev.risk[j];
+                }
+            }
+            for (vi, &d) in v.iter_mut().zip(&diagonal) {
+                *vi /= d;
+            }
+            // R(t)' v and E(t)' v at every event time.
+            q.fill(0.0);
+            qe.fill(0.0);
+            for j in 0..n {
+                let y = ev.risk[j] * v[self.cluster[j] as usize];
+                q[self.pe[j] as usize] += y;
+                q[self.ps[j] as usize] -= y;
+                if self.event[j] {
+                    qe[self.te[j] as usize] += y;
+                }
+            }
+            for stratum in &self.strata {
+                let mut running = 0.0;
+                for k in 0..stratum.times {
+                    running += q[stratum.base + k];
+                    at_risk[stratum.time0 + k] = running;
+                }
+            }
+            for (r, &(t2, a2, b2)) in columns.iter().enumerate() {
+                k_matrix[r * m + c] = -variance * (a2 * at_risk[t2] + b2 * qe[t2]);
+            }
+            k_matrix[c * m + c] += 1.0;
+        }
+        let lower = cholesky_lower(&k_matrix, m, Pivot::Strict)?;
+        Some(total + log_det_from_cholesky(&lower, m).ok()?)
+    }
 }
