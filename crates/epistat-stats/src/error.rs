@@ -57,6 +57,13 @@ pub enum Error {
         /// The divisor.
         what: &'static str,
     },
+    /// `stats.constant`: the values of `what` are essentially constant, so
+    /// that a statistic would divide by a rounding error.
+    #[error("{what} are essentially constant")]
+    Constant {
+        /// The values.
+        what: &'static str,
+    },
 }
 
 impl Classify for Error {
@@ -67,7 +74,8 @@ impl Classify for Error {
             | Self::FixedPointRounding { .. }
             | Self::FixedPointOverflow { .. }
             | Self::FixedPointNotFinite { .. }
-            | Self::NonPositiveDivisor { .. } => ErrorKind::Numerical,
+            | Self::NonPositiveDivisor { .. }
+            | Self::Constant { .. } => ErrorKind::Numerical,
         }
     }
 
@@ -79,6 +87,7 @@ impl Classify for Error {
             Self::FixedPointOverflow { .. } => "stats.fixed_point_overflow",
             Self::FixedPointNotFinite { .. } => "stats.fixed_point_not_finite",
             Self::NonPositiveDivisor { .. } => "stats.non_positive_divisor",
+            Self::Constant { .. } => "stats.constant",
         }
     }
 }
@@ -110,7 +119,9 @@ mod tests {
         };
         assert_eq!(divisor.code(), "stats.non_positive_divisor");
         assert_eq!(divisor.to_string(), "the divisor is not positive");
-        let all = [empty, rounding, overflow, divisor];
+        let constant = Error::Constant { what: "x" };
+        assert_eq!(constant.code(), "stats.constant");
+        let all = [empty, rounding, overflow, divisor, constant];
         epistat_testkit::assert_codes_unique("stats", &all);
         epistat_testkit::assert_codes_documented(include_str!("error.rs"), &all);
     }

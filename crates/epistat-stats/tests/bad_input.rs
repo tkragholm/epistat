@@ -9,8 +9,10 @@
 //! with a domain error.
 
 use epistat_core::CaseWeights;
+use epistat_core::Classify;
 use epistat_stats::cluster::{KMeansAlgorithm, kmeans};
 use epistat_stats::dist::{Beta, ChiSquared, FisherF, Gamma, Normal, Poisson, StudentT};
+use epistat_stats::ttest::{TTestOptions, Variance, one_sample, paired, two_sample};
 use epistat_stats::weighted::{
     ProbabilityBounds, WeightLimits, effective_sample_size, try_mean, try_variance,
 };
@@ -132,4 +134,49 @@ fn distribution_objects_refuse_parameters_that_are_not_finite() {
     assert_rejects_bad_input_with_codes("Poisson::new", domain, |bad| {
         spoiled(bad).map(Poisson::new)
     });
+}
+
+#[test]
+fn t_tests_refuse_short_or_non_finite_samples_and_constant_data() {
+    const X: [f64; 6] = [5.1, 4.9, 5.6, 5.8, 6.0, 5.3];
+    const Y: [f64; 5] = [4.2, 4.8, 4.4, 5.0, 4.1];
+    let options = TTestOptions::default();
+    // An empty sample is shorter than the two values a variance needs.
+    assert_rejects_bad_input_with_codes("one_sample", several, |bad| {
+        one(bad).then(|| one_sample(&bad.column(&X), options))
+    });
+    assert_rejects_bad_input_with_codes("paired", several, |bad| {
+        columns(bad).then(|| paired(&bad.column(&X), &X, options))
+    });
+    // The two samples may differ in length.
+    for variance in [Variance::Welch, Variance::Pooled] {
+        assert_rejects_bad_input_with_codes("two_sample", several, |bad| {
+            one(bad).then(|| two_sample(&X, &bad.column(&Y), variance, options))
+        });
+    }
+    let code = |r: Result<_, epistat_stats::Error>| r.unwrap_err().code();
+    assert_eq!(code(one_sample(&[1.0], options)), "input.length");
+    assert_eq!(
+        code(two_sample(&X, &[1.0], Variance::Welch, options)),
+        "input.length"
+    );
+    assert!(two_sample(&X, &[1.0], Variance::Pooled, options).is_ok());
+    assert_eq!(
+        code(two_sample(&[1.0], &[2.0], Variance::Pooled, options)),
+        "input.length"
+    );
+    assert_eq!(code(one_sample(&[3.0; 4], options)), "stats.constant");
+    assert_eq!(code(paired(&X, &X, options)), "stats.constant");
+    assert_eq!(
+        code(two_sample(&[2.0; 3], &[1.0; 4], Variance::Welch, options)),
+        "stats.constant"
+    );
+    for null in [f64::NAN, f64::INFINITY] {
+        let options = TTestOptions { null, ..options };
+        assert_eq!(code(one_sample(&X, options)), "input.domain");
+        assert_eq!(
+            code(two_sample(&X, &Y, Variance::Pooled, options)),
+            "input.domain"
+        );
+    }
 }
