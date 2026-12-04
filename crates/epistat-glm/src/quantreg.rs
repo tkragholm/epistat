@@ -488,14 +488,24 @@ fn frisch_newton(
 fn vertex(x: MatRef<'_, f64>, y: &[f64], beta: &[f64], tau: f64) -> Option<(Vec<f64>, bool)> {
     let (n, p) = (x.nrows(), x.ncols());
     let fitted = predict(x, beta);
+    let size: Vec<f64> = y
+        .iter()
+        .zip(&fitted)
+        .map(|(yi, f)| (yi - f).abs())
+        .collect();
+    let by_size = |i: &usize, j: &usize| size[*i].total_cmp(&size[*j]).then(i.cmp(j));
+    // The rows in the order of their absolute residuals: the first 4p by a
+    // selection, all of them only when those hold no basis.
     let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|&i, &j| {
-        (y[i] - fitted[i])
-            .abs()
-            .total_cmp(&(y[j] - fitted[j]).abs())
-            .then(i.cmp(&j))
-    });
-    let basis = &independent_rows(x, &order)?;
+    let first = (4 * p).min(n);
+    if first < n {
+        order.select_nth_unstable_by(first, by_size);
+    }
+    order[..first].sort_unstable_by(by_size);
+    let basis = &independent_rows(x, &order[..first]).or_else(|| {
+        order.sort_unstable_by(by_size);
+        independent_rows(x, &order)
+    })?;
     let xh = Mat::from_fn(p, p, |k, j| x[(basis[k], j)]);
     let yh = Mat::from_fn(p, 1, |k, _| y[basis[k]]);
     let factor = Factor::new(
