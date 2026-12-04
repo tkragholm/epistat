@@ -31,8 +31,8 @@
 //! with `B_i` the sum of `I_ij(s)` over the risk set at `b_i`, `B2_i` the sum of
 //! its squares, which is `B_i` since an indicator equals its square, and
 //! `m_i = B_i / Y_i`. The normalised trace is `z_j(s) = Z_j(s) / sqrt(V_j(s))`,
-//! or 0 when `V_j(s)` is not positive. The statistic of state `j` is the mean
-//! over the `K` landmarks of `|z_j(s)|`.
+//! undefined when `V_j(s)` is not positive. The statistic of state `j` is the
+//! mean over the `K` landmarks of `|z_j(s)|`, an undefined one counted as 0.
 //!
 //! The p-value comes from a wild bootstrap \[1\]. Each replicate draws one
 //! standard normal multiplier `G_i` per episode, shared by every landmark and
@@ -101,7 +101,8 @@
 //! # Edge cases
 //!
 //! With no replicates the p-values are `None`. A slot whose variance is not
-//! positive has a normalised trace of 0 and contributes 0 to every replicate.
+//! positive has no normalised trace (`None` in [`MarkovTest`]); it counts as
+//! 0 in the statistic and contributes 0 to every replicate.
 //! That amounts to dropping the slot from the sum, while the mean is still
 //! taken over every landmark. A qualifying state for which every slot is of
 //! that kind has no test: [`fn@test`] gives it no statistic and no p-value,
@@ -302,6 +303,8 @@ struct Computed {
     trace: Vec<f64>,
     /// The variance estimate `V_j(s)`, `grid * qualifying` values.
     variance: Vec<f64>,
+    /// The normalised trace `z_j(s)`, 0 where the variance is not positive.
+    normalised: Vec<f64>,
     /// Stays at risk whose individual occupied the state at the landmark,
     /// `grid * qualifying` values.
     n_occupied: Vec<f64>,
@@ -468,6 +471,7 @@ fn titman_putter(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[u64
     Computed {
         trace: traces,
         variance: variances,
+        normalised,
         n_occupied,
         n_events_after,
         statistic,
@@ -504,12 +508,17 @@ pub type Options = MarkovOptions;
 /// The result of [`fn@test`]. Per-landmark-and-state values are flattened
 /// `landmark * qualifying + state`, where state `j` is the status code
 /// `qualifying[j]`.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarkovTest {
     /// The trace `Z_j(s)`, `grid * qualifying` values.
     pub trace: Vec<f64>,
     /// The variance estimate `V_j(s)`, `grid * qualifying` values.
     pub variance: Vec<f64>,
+    /// The normalised trace `Z_j(s) / sqrt(V_j(s))`, `grid * qualifying`
+    /// values; `None` where the variance is not positive, a slot the
+    /// statistic counts as 0.
+    pub normalised_trace: Vec<Option<f64>>,
     /// Stays at risk whose individual occupied the state at the landmark,
     /// `grid * qualifying` values.
     pub n_occupied: Vec<f64>,
@@ -669,9 +678,16 @@ pub fn test(
         .zip(&defined)
         .map(|(&value, &ok)| if ok { value } else { None })
         .collect();
+    let normalised_trace = done
+        .normalised
+        .iter()
+        .zip(&done.variance)
+        .map(|(&z, &v)| (v > 0.0).then_some(z))
+        .collect();
     Ok(MarkovTest {
         trace: done.trace,
         variance: done.variance,
+        normalised_trace,
         n_occupied: done.n_occupied,
         n_events_after: done.n_events_after,
         statistic,
@@ -743,12 +759,7 @@ mod tests {
             for (state, &z) in expected.iter().enumerate() {
                 let slot = landmark * 2 + state;
                 let v = out.variance[slot];
-                let normalised = if v > 0.0 {
-                    out.trace[slot] / v.sqrt()
-                } else {
-                    0.0
-                };
-                assert!((normalised - z).abs() < 1e-12);
+                assert!((out.normalised[slot] - z).abs() < 1e-12);
                 assert!((v - expected_variance).abs() < 1e-12);
             }
         }

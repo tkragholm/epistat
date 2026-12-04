@@ -35,6 +35,12 @@
 //! the sensitivity. `Se + Sp - 1` must be positive, or the classification is
 //! no better than chance, and [`SeSp::new`] refuses a pair that is not.
 //!
+//! When exposure is recorded with sensitivity `Se` and no false positives and
+//! the comparators are everyone not recorded as exposed, [`missed_exposure`]
+//! corrects a risk difference without the table: with `p` the share recorded
+//! as exposed, the true difference is the observed one times
+//! `(1 - p) / (1 - p / Se)`, defined while `p / Se < 1`.
+//!
 //! Selection with the probability `s` of being in the table by cell: the
 //! corrected cells are `a / s_a`, `b / s_b`, `c / s_c` and `d / s_d`, and the
 //! odds ratio is multiplied by `(s_b s_c) / (s_a s_d)`.
@@ -454,6 +460,67 @@ pub fn confounding_bias_factor(p1: f64, p0: f64, rr_cd: f64) -> Result<f64, Erro
         );
     }
     Ok((p1 * (rr_cd - 1.0) + 1.0) / (p0 * (rr_cd - 1.0) + 1.0))
+}
+
+/// The correction of a risk difference for exposure that is missed, from
+/// [`missed_exposure`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MissedExposure {
+    /// The true share exposed that the recorded share implies, `p / Se`.
+    pub implied_prevalence: f64,
+    /// The factor `(1 - p) / (1 - p / Se)` that the observed risk difference
+    /// is multiplied by; `None` where the implied share is 1 or more, which
+    /// no correction fits.
+    pub inflation: Option<f64>,
+}
+
+impl MissedExposure {
+    /// The corrected risk difference, `observed` times the inflation; `None`
+    /// where there is no inflation.
+    #[must_use]
+    pub fn correct(&self, observed: f64) -> Option<f64> {
+        self.inflation.map(|inflation| observed * inflation)
+    }
+}
+
+/// The correction of a risk difference for exposure recorded with
+/// sensitivity `sensitivity` and no false positives, where the comparators
+/// are everyone not recorded as exposed and so hold the exposed that were
+/// missed.
+///
+/// With `p` the share recorded as exposed and `Se` the sensitivity, the true
+/// share is `p / Se`. The comparators' risk is a mixture pulled toward that
+/// of the exposed, and the true difference is the observed one times
+///
+/// ```text
+/// (1 - p) / (1 - p / Se),
+/// ```
+///
+/// which is 1 at `Se = 1`. A true share of 1 or more fits no correction, and
+/// [`MissedExposure::inflation`] is then `None`. This is the correction of
+/// [`correct_exposure`] with perfect specificity, read off the risk
+/// difference alone \[1\].
+///
+/// # Errors
+///
+/// [`crate::Error`] when `sensitivity` is outside `(0, 1]` or
+/// `observed_prevalence` outside `[0, 1)`, NaN included.
+pub fn missed_exposure(
+    observed_prevalence: f64,
+    sensitivity: f64,
+) -> Result<MissedExposure, Error> {
+    if !(sensitivity > 0.0 && sensitivity <= 1.0) {
+        return Err(BiasError::Parameter("the sensitivity must be in (0, 1]").into());
+    }
+    if !(0.0..1.0).contains(&observed_prevalence) {
+        return Err(BiasError::Parameter("the observed prevalence must be in [0, 1)").into());
+    }
+    let implied = observed_prevalence / sensitivity;
+    Ok(MissedExposure {
+        implied_prevalence: implied,
+        inflation: (implied < 1.0).then(|| (1.0 - observed_prevalence) / (1.0 - implied)),
+    })
 }
 
 /// The measure of a confounding analysis.
@@ -1840,9 +1907,31 @@ mod tests {
                 + observed.unexposed_noncases);
         let rd_observed = observed.risk_difference().unwrap();
         let corrected = correct_exposure(&observed, &m.exposure()).unwrap();
-        let factor = (1.0 - p) / (1.0 - p / se);
-        assert!(CLOSE.accepts(corrected.risk_difference.unwrap(), rd_observed * factor));
-        assert!(CLOSE.accepts(corrected.risk_difference.unwrap(), r1 - r0));
+        let missed = missed_exposure(p, se).unwrap();
+        assert!(CLOSE.accepts(missed.implied_prevalence, pi));
+        let by_factor = missed.correct(rd_observed).unwrap();
+        assert!(CLOSE.accepts(corrected.risk_difference.unwrap(), by_factor));
+        assert!(CLOSE.accepts(by_factor, r1 - r0));
+    }
+
+    #[test]
+    fn missed_exposure_has_no_inflation_where_the_implied_share_reaches_one() {
+        let full = missed_exposure(0.3, 1.0).unwrap();
+        assert_eq!(full.inflation, Some(1.0));
+        assert_eq!(full.correct(-0.05), Some(-0.05));
+        let none = missed_exposure(0.5, 0.5).unwrap();
+        assert_eq!(none.implied_prevalence, 1.0);
+        assert_eq!(none.inflation, None);
+        assert_eq!(none.correct(0.1), None);
+        for (p, se) in [
+            (0.2, 0.0),
+            (0.2, 1.5),
+            (0.2, f64::NAN),
+            (1.0, 0.9),
+            (-0.1, 0.9),
+        ] {
+            assert!(missed_exposure(p, se).is_err(), "{p} {se}");
+        }
     }
 
     #[test]

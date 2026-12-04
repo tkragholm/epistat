@@ -39,7 +39,7 @@
 //! | `WeightedCluster::wcKMedoids(diss, k, weights = w)` | [`fit_typology`]`(&set, &w, &`[`FitSettings`]`::new(distance, k), seed)`, or [`CondensedMatrix::kmedoids`] on a matrix |
 //! | `wcAggregateCases(s)` | done inside [`fit_typology`] under optimal matching |
 //! | `wcClusterQuality(diss, cl, weights = w)$stats[["ASWw"]]` | [`Typology::silhouette`], or [`CondensedMatrix::silhouette`] on a matrix |
-//! | `seqdist` with simulated sequences for a null comparison | [`null_sequences`] with a [`NullModel`], and [`null_silhouettes`] |
+//! | `seqdist` with simulated sequences for a null comparison | [`null_sequences`] with a [`NullModel`], [`null_silhouettes`] and [`null_summary`] |
 //!
 //! # Two families of distance
 //!
@@ -173,8 +173,9 @@ pub use positionwise::SequenceSet;
 pub use restarts::Restarts;
 pub use typology::{People, TypologyReport, typology_report};
 pub use validation::{
-    Agreement, AgreementPair, Distance, FitSettings, Typology, fit_typology, indel_for,
-    null_silhouettes, partition_agreement, refit_agreements, substitution_costs, transition_costs,
+    Agreement, AgreementPair, Distance, FitSettings, NullSummary, Typology, fit_typology,
+    indel_for, null_silhouettes, null_summary, partition_agreement, refit_agreements,
+    substitution_costs, transition_costs,
 };
 
 // Types of other crates that the public signatures name, so that a caller

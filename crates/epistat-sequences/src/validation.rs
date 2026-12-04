@@ -968,6 +968,82 @@ pub fn null_silhouettes(
     })
 }
 
+/// The summary of the silhouettes of a typology's null replicates against
+/// the observed silhouette, from [`null_summary`].
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct NullSummary {
+    /// The replicates with a silhouette.
+    pub replicates: usize,
+    /// Their mean, [`None`] without a replicate.
+    pub mean: Option<f64>,
+    /// Their standard deviation with divisor `n - 1`, [`None`] with fewer
+    /// than two replicates.
+    pub sd: Option<f64>,
+    /// The largest, [`None`] without a replicate.
+    pub max: Option<f64>,
+    /// `(1 + c) / (1 + n)`, with `c` the replicates at or above the observed
+    /// silhouette and `n` the replicates; [`None`] without a replicate or an
+    /// observed silhouette.
+    pub p_value: Option<f64>,
+    /// Whether the observed silhouette is above every replicate; [`None`]
+    /// without a replicate or an observed silhouette.
+    pub exceeds: Option<bool>,
+}
+
+/// The summary of null silhouettes, such as those [`null_silhouettes`]
+/// returns, against `observed`. A replicate of [`None`] is left out.
+///
+/// # Algorithm
+///
+/// With the `n` silhouettes `s_r` that are defined,
+///
+/// ```text
+/// mean = sum_r s_r / n
+/// sd   = sqrt( sum_r (s_r - mean)^2 / (n - 1) )
+/// p    = (1 + #{r : s_r >= observed}) / (1 + n)
+/// ```
+///
+/// The p-value counts the observed fit as one more draw from the null, so it
+/// is never 0, as for a Monte Carlo test \[1\]. Both sums are
+/// [`epistat_stats::sum::compensated`] in replicate order, and each square
+/// is the product of the deviation with itself.
+///
+/// # References
+///
+/// 1. Davison AC, Hinkley DV. Bootstrap methods and their application.
+///    Cambridge: Cambridge University Press; 1997. Section 4.2.
+#[must_use]
+pub fn null_summary(drawn: &[Option<f64>], observed: Option<f64>) -> NullSummary {
+    let values: Vec<f64> = drawn.iter().flatten().copied().collect();
+    let n = values.len();
+    if n == 0 {
+        return NullSummary {
+            replicates: 0,
+            mean: None,
+            sd: None,
+            max: None,
+            p_value: None,
+            exceeds: None,
+        };
+    }
+    let mean = compensated(values.iter().copied()) / n as f64;
+    let sd = (n > 1).then(|| {
+        let squares = compensated(values.iter().map(|&v| (v - mean) * (v - mean)));
+        (squares / (n - 1) as f64).sqrt()
+    });
+    let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let at_least = |observed: f64| values.iter().filter(|&&v| v >= observed).count();
+    NullSummary {
+        replicates: n,
+        mean: Some(mean),
+        sd,
+        max: Some(max),
+        p_value: observed.map(|o| (1 + at_least(o)) as f64 / (1 + n) as f64),
+        exceeds: observed.map(|o| o > max),
+    }
+}
+
 /// One replicate of [`refit_agreements`]: the adjusted Rand index and the share
 /// agreeing, or [`None`] when the replicate was not refitted.
 pub type AgreementPair = Option<(Option<f64>, Option<f64>)>;
@@ -1053,12 +1129,40 @@ pub fn refit_agreements(
 mod tests {
     use super::{
         Costs, Distance, FitSettings, NullModel, OmCosts, Restarts, SequenceSet, collapse,
-        fit_typology, indel_for, null_silhouettes, partition_agreement, refit_agreements,
-        substitution_costs, transition_costs,
+        fit_typology, indel_for, null_silhouettes, null_summary, partition_agreement,
+        refit_agreements, substitution_costs, transition_costs,
     };
     use crate::{nulls, positionwise};
     use epistat_core::{Bootstrap, Seed};
     use epistat_rng::replicate_seed;
+
+    #[test]
+    fn the_null_summary_counts_the_observed_fit_as_a_draw() {
+        let drawn = [Some(0.1), None, Some(0.3), Some(0.2), Some(0.3)];
+        let summary = null_summary(&drawn, Some(0.3));
+        assert_eq!(summary.replicates, 4);
+        assert_eq!(summary.mean, Some(0.225));
+        // The squared deviations sum to 0.0275 and the variance is a third.
+        let sd = summary.sd.unwrap();
+        assert!((sd - (0.0275_f64 / 3.0).sqrt()).abs() < 1e-15, "{sd}");
+        assert_eq!(summary.max, Some(0.3));
+        // Two replicates reach 0.3, so (1 + 2) / (1 + 4).
+        assert_eq!(summary.p_value, Some(0.6));
+        assert_eq!(summary.exceeds, Some(false));
+        assert_eq!(null_summary(&drawn, Some(0.31)).exceeds, Some(true));
+        assert_eq!(null_summary(&drawn, Some(0.31)).p_value, Some(0.2));
+    }
+
+    #[test]
+    fn a_null_summary_without_replicates_is_undefined() {
+        let none = null_summary(&[None, None], Some(0.5));
+        assert_eq!(none.replicates, 0);
+        assert_eq!((none.mean, none.sd, none.max), (None, None, None));
+        assert_eq!((none.p_value, none.exceeds), (None, None));
+        let one = null_summary(&[Some(0.4)], None);
+        assert_eq!((one.mean, one.sd, one.max), (Some(0.4), None, Some(0.4)));
+        assert_eq!((one.p_value, one.exceeds), (None, None));
+    }
 
     #[test]
     fn identical_partitions_agree_fully() {

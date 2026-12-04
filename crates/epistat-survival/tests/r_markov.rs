@@ -219,11 +219,12 @@ fn markov_test_matches_mstate() {
                         + 2.0 * (n + 2.0) * case.h_max * occupied);
                 let z_r = by_code(&case.zbar, landmark, code);
                 if v_r == 0.0 {
-                    // R reports the trace itself; Rust reports 0.
+                    // R reports the trace itself; Rust reports none.
                     assert!(
                         v.to_bits() == 0,
                         "{name}: variance at landmark {landmark}, state {code}"
                     );
+                    assert_eq!(out.normalised_trace[slot], None, "{name}");
                     assert!(
                         z_r.abs() <= trace_bound,
                         "{name}: residue {z_r} beyond {trace_bound}"
@@ -234,7 +235,7 @@ fn markov_test_matches_mstate() {
                 let v_tol = variance_bound * v_r;
                 worst[0] = worst[0].max((v - v_r).abs() / v_tol);
                 assert!((v - v_r).abs() <= v_tol, "{name}: variance {v} vs {v_r}");
-                let z = out.trace[slot] / v.sqrt();
+                let z = out.normalised_trace[slot].expect("the variance is positive");
                 let z_tol = trace_bound / v_r.sqrt() + z_r.abs() * (n + 4.0) * U * 2.0;
                 worst[1] = worst[1].max((z - z_r).abs() / z_tol);
                 assert!(
