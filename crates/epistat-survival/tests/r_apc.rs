@@ -219,3 +219,38 @@ fn agrees_with_apc_fit() {
         assert_eq!(hash, EXPECTED[0], "golden hash {hash:#018x}");
     }
 }
+
+/// The five Poisson fits run at once; their numbers do not depend on the
+/// threads of the pool.
+#[test]
+fn the_fits_do_not_depend_on_the_threads() {
+    let r: Reference = load_json(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/apc.json"));
+    let cells = &r.data[&r.cases[0].data];
+    epistat_testkit::assert_same_on_threads(|| {
+        let fit = apc_fit(
+            &cells.a,
+            &cells.p,
+            &cells.d,
+            &cells.y,
+            &ApcOptions::default(),
+            Level::P95,
+        )
+        .unwrap();
+        let d = &fit.deviances;
+        let mut out: Vec<f64> = [
+            d.age,
+            d.age_drift,
+            d.age_cohort,
+            d.age_period,
+            d.age_period_cohort,
+        ]
+        .iter()
+        .map(|m| m.deviance)
+        .collect();
+        for curve in [&fit.age, &fit.period, &fit.cohort] {
+            out.extend(curve.values.iter().flatten().map(|e| e.estimate));
+        }
+        out.extend(fit.drift.map(|e| e.estimate));
+        out
+    });
+}

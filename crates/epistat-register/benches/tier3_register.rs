@@ -9,7 +9,11 @@
 //! by person in `data.table`), `asof` (the nearest record within 365 days for
 //! one query a person among about five dated records, against a rolling join)
 //! and `apportion` (each person's first 365 days after entry split over
-//! calendar years).
+//! calendar years). Three more run alone on the same contacts:
+//! `merge_spans` (the contacts merged into spans with a grace of one day),
+//! and `at_index` and `in_force` (one person's contact starts read as
+//! snapshots out of date order, about one in twenty undated, at day 11 500
+//! and in its calendar year).
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -23,7 +27,11 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_register::asof::{AsOf, Policy, Records, as_of};
-use epistat_register::person_time::{YearOverlapOptions, calendar_year_overlaps_with};
+use epistat_register::merge_sorted_spans;
+use epistat_register::person_time::{
+    YearOverlapOptions, calendar_year_overlaps_with, year_from_days,
+};
+use epistat_register::snapshots::{at_index, in_force};
 use epistat_register::stays::{Contacts, stays};
 
 const SEED: u64 = 20_261_204;
@@ -52,6 +60,21 @@ fn offsets(person: &[usize], n: usize) -> Vec<usize> {
         offsets[p + 1] += offsets[p];
     }
     offsets
+}
+
+/// Each person's contact starts as snapshots, rotated within the person so
+/// that they are out of date order, with about one in twenty undated.
+fn snapshot_days(key_offsets: &[usize], start: &[i64], end: &[i64]) -> Vec<Option<i64>> {
+    let mut days = Vec::with_capacity(start.len());
+    for w in key_offsets.windows(2) {
+        let k = w[1] - w[0];
+        for i in 0..k {
+            let row = w[0] + (i + k / 2) % k;
+            let undated = (start[row] + end[row]) % 20 == 0;
+            days.push((!undated).then_some(start[row]));
+        }
+    }
+    days
 }
 
 fn main() {
@@ -131,6 +154,45 @@ fn main() {
                 total
             });
             lines.push("days", total as f64);
+            times
+        }
+        "merge_spans" => {
+            let new_key: Vec<bool> = (0..person.len())
+                .map(|row| row == 0 || person[row] != person[row - 1])
+                .collect();
+            let (times, m) = common::timed(common::reps(), || {
+                merge_sorted_spans(&new_key, &start, &end, 1).expect("spans")
+            });
+            let (first, last) = m.bounds(&start, &end).expect("bounds");
+            lines.push("spans", m.first_row.len() as f64);
+            lines.push(
+                "days",
+                first.iter().zip(&last).map(|(s, e)| (e - s) as f64).sum(),
+            );
+            times
+        }
+        "at_index" | "in_force" => {
+            let days = snapshot_days(&key_offsets, &start, &end);
+            let index = 11_500_i64;
+            let year = year_from_days(index);
+            let (times, (found, row_sum)) = common::timed(common::reps(), || {
+                let (mut found, mut row_sum) = (0_usize, 0_usize);
+                for w in key_offsets.windows(2) {
+                    let person = &days[w[0]..w[1]];
+                    let chosen = if method == "at_index" {
+                        at_index(person, Some(index))
+                    } else {
+                        in_force(person, year)
+                    };
+                    if let Some(row) = chosen {
+                        found += 1;
+                        row_sum += row;
+                    }
+                }
+                (found, row_sum)
+            });
+            lines.push("found", found as f64);
+            lines.push("row_sum", row_sum as f64);
             times
         }
         other => panic!("unknown method {other}"),

@@ -71,7 +71,9 @@
 //! the tests are those of `apc.fit`: the drift given age, the cohort effect
 //! given the drift, the period effect given the cohort, the cohort effect
 //! given the period and the period effect given the drift, as likelihood
-//! ratio tests against the chi-square distribution.
+//! ratio tests against the chi-square distribution. The five fits run at
+//! once on the rayon pool and are read in a fixed order; a fit's numbers do
+//! not depend on the threads it runs on.
 //!
 //! # Not covered
 //!
@@ -300,13 +302,15 @@ pub fn apc_fit(
         return Err(Error::options("each spline needs at least 2 knots"));
     }
     let cohort: Vec<f64> = period.iter().zip(age).map(|(p, a)| p - a).collect();
+    let (age_order, period_order, cohort_order) =
+        (ascending(age), ascending(period), ascending(&cohort));
     let p0 = match options.reference_period {
         Some(v) => v,
-        None => event_median(period, events)?,
+        None => event_median(period, events, &period_order)?,
     };
     let c0 = match options.reference_cohort {
         Some(v) => v,
-        None => event_median(&cohort, events)?,
+        None => event_median(&cohort, events, &cohort_order)?,
     };
     let weights: Vec<f64> = match options.drift_weights {
         DriftWeights::PersonTime => time.to_vec(),
@@ -323,9 +327,9 @@ pub fn apc_fit(
     };
 
     let [ka, kp, kc] = options.knots;
-    let age_knots = event_knots(age, events, ka)?;
-    let period_knots = event_knots(period, events, kp)?;
-    let cohort_knots = event_knots(&cohort, events, kc)?;
+    let age_knots = event_knots(age, events, &age_order, ka)?;
+    let period_knots = event_knots(period, events, &period_order, kp)?;
+    let cohort_knots = event_knots(&cohort, events, &cohort_order, kc)?;
     let age_basis = spline(&age_knots)?;
     let period_basis = spline(&period_knots)?;
     let cohort_basis = spline(&cohort_knots)?;
@@ -372,11 +376,24 @@ pub fn apc_fit(
     } else {
         &period_trend
     };
-    let full = model(Some(drift_column), true, true)?;
-    let age_alone = model(None, false, false)?;
-    let age_drift = model(Some(&period_trend), false, false)?;
-    let age_cohort = model(Some(&period_trend), false, true)?;
-    let age_period = model(Some(&period_trend), true, false)?;
+    let specs: [(Option<&[f64]>, bool, bool); 5] = [
+        (Some(drift_column), true, true),
+        (None, false, false),
+        (Some(&period_trend), false, false),
+        (Some(&period_trend), false, true),
+        (Some(&period_trend), true, false),
+    ];
+    let mut fits: [Option<Result<Rates>>; 5] = Default::default();
+    rayon::scope(|scope| {
+        for (slot, &(drift, per, coh)) in fits.iter_mut().zip(&specs) {
+            let model = &model;
+            scope.spawn(move |_| *slot = Some(model(drift, per, coh)));
+        }
+    });
+    let [full, age_alone, age_drift, age_cohort, age_period] =
+        fits.map(|fit| fit.unwrap_or_else(|| Err(Error::internal("a fit did not run"))));
+    let (full, age_alone, age_drift, age_cohort, age_period) =
+        (full?, age_alone?, age_drift?, age_cohort?, age_period?);
 
     let width = full.fit.coefficients.len();
     let drift_at = 1 + age_columns.len();
@@ -395,7 +412,7 @@ pub fn apc_fit(
     )?
     .remove(0);
 
-    let (age_at, age_rows) = distinct_rows(age, |i| {
+    let (age_at, age_rows) = distinct_rows(age, age_order, |i| {
         let mut row = vec![0.0; width];
         row[0] = 1.0;
         for (j, column) in age_columns.iter().enumerate() {
@@ -404,7 +421,7 @@ pub fn apc_fit(
         row
     });
     let carries = |own: Parametrisation| options.parametrisation == own;
-    let (period_at_values, period_rows) = distinct_rows(period, |i| {
+    let (period_at_values, period_rows) = distinct_rows(period, period_order, |i| {
         let mut row = vec![0.0; width];
         if carries(Parametrisation::Apc) {
             row[drift_at] = period_trend[i];
@@ -414,7 +431,7 @@ pub fn apc_fit(
         }
         row
     });
-    let (cohort_at_values, cohort_rows) = distinct_rows(&cohort, |i| {
+    let (cohort_at_values, cohort_rows) = distinct_rows(&cohort, cohort_order, |i| {
         let mut row = vec![0.0; width];
         if carries(Parametrisation::Acp) {
             row[drift_at] = cohort_trend[i];
@@ -500,11 +517,22 @@ fn estimates(fit: &Rates, rows: &[Vec<f64>], level: Level) -> Result<Vec<Option<
         .collect())
 }
 
-/// The distinct values of `x`, ascending, and the contrast row of the first
-/// cell with each.
-fn distinct_rows(x: &[f64], row: impl Fn(usize) -> Vec<f64>) -> (Vec<f64>, Vec<Vec<f64>>) {
+/// The cells in ascending order of `x`, cells of equal `x` in cell order.
+/// The medians, the knots and the distinct values of a scale all read this
+/// one order.
+fn ascending(x: &[f64]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..x.len()).collect();
     order.sort_by(|&i, &j| x[i].total_cmp(&x[j]));
+    order
+}
+
+/// The distinct values of `x`, ascending, and the contrast row of the first
+/// cell with each; `order` is [`ascending`] of `x`.
+fn distinct_rows(
+    x: &[f64],
+    mut order: Vec<usize>,
+    row: impl Fn(usize) -> Vec<f64>,
+) -> (Vec<f64>, Vec<Vec<f64>>) {
     order.dedup_by(|j, i| x[*i].total_cmp(&x[*j]).is_eq());
     (
         order.iter().map(|&i| x[i]).collect(),
@@ -513,18 +541,16 @@ fn distinct_rows(x: &[f64], row: impl Fn(usize) -> Vec<f64>) -> (Vec<f64>, Vec<V
 }
 
 /// The first value of `x`, in ascending order, at which the share of the
-/// events at or below it exceeds one half.
-fn event_median(x: &[f64], events: &[f64]) -> Result<f64> {
+/// events at or below it exceeds one half; `order` is [`ascending`] of `x`.
+fn event_median(x: &[f64], events: &[f64], order: &[usize]) -> Result<f64> {
     let total: f64 = events.iter().sum();
     if total == 0.0 {
         return Err(Error::no_information(
             "no cell has an event, so no rate has an estimate",
         ));
     }
-    let mut order: Vec<usize> = (0..x.len()).collect();
-    order.sort_by(|&i, &j| x[i].total_cmp(&x[j]));
     let mut sum = 0.0;
-    for i in order {
+    for &i in order {
         sum += events[i];
         if sum / total > 0.5 {
             return Ok(x[i]);
@@ -534,10 +560,9 @@ fn event_median(x: &[f64], events: &[f64]) -> Result<f64> {
 }
 
 /// The sorted distinct quantiles `(1:k - 0.5) / k` of `x` repeated `events`
-/// times, of type 7.
-fn event_knots(x: &[f64], events: &[f64], k: usize) -> Result<Vec<f64>> {
-    let mut order: Vec<usize> = (0..x.len()).filter(|&i| events[i] > 0.0).collect();
-    order.sort_by(|&i, &j| x[i].total_cmp(&x[j]));
+/// times, of type 7; `order` is [`ascending`] of `x`.
+fn event_knots(x: &[f64], events: &[f64], order: &[usize], k: usize) -> Result<Vec<f64>> {
+    let order: Vec<usize> = order.iter().copied().filter(|&i| events[i] > 0.0).collect();
     let sorted: Vec<f64> = order.iter().map(|&i| x[i]).collect();
     let counts: Vec<f64> = order.iter().map(|&i| events[i]).collect();
     #[expect(
@@ -645,10 +670,11 @@ mod tests {
         // x repeated by events: 1, 2, 2, 3, 3, 3, 4.
         let x = [1.0, 2.0, 3.0, 4.0, 5.0];
         let d = [1.0, 2.0, 3.0, 1.0, 0.0];
-        assert_eq!(event_median(&x, &d).unwrap(), 3.0);
+        let order = ascending(&x);
+        assert_eq!(event_median(&x, &d, &order).unwrap(), 3.0);
         // Type 7 at 0.25 and 0.75 of 7 values: ranks 2.5 and 5.5.
-        assert_eq!(event_knots(&x, &d, 2).unwrap(), vec![2.0, 3.0]);
-        assert!(event_knots(&[1.0, 2.0], &[3.0, 0.0], 3).is_err());
+        assert_eq!(event_knots(&x, &d, &order, 2).unwrap(), vec![2.0, 3.0]);
+        assert!(event_knots(&[1.0, 2.0], &[3.0, 0.0], &[0, 1], 3).is_err());
     }
 
     #[test]

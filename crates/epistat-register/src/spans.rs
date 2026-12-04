@@ -26,7 +26,8 @@
 //! The sweep is one pass and takes no sorting. It relies on the sort order,
 //! which is not checked beyond the first row beginning a key. It is the sweep
 //! of [`crate::stays::stays`], which also returns the rows of each span and
-//! takes ends that are not known.
+//! takes ends that are not known; here it records only the two rows of each
+//! span, with nothing allocated but the output.
 //!
 //! # Edge cases
 //!
@@ -45,7 +46,7 @@
 
 use crate::Error;
 use crate::error::{length, row_count};
-use crate::stays::{Contacts, sweep};
+use crate::stays::{Recorder, sweep_rows};
 
 /// The merged spans of a sorted set of intervals.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -118,30 +119,37 @@ pub fn merge_sorted_spans(
     if !new_key[0] {
         return Err(Error::FirstRowBeginsNoKey { what: "new_key" });
     }
-    if let Some(row) = (0..n).find(|&row| end[row] < start[row]) {
-        return Err(Error::EndBeforeStart { what: "end", row });
-    }
-
-    let mut key_offsets: Vec<usize> = (0..n).filter(|&row| new_key[row]).collect();
-    key_offsets.push(n);
-    let end: Vec<Option<i64>> = end.iter().copied().map(Some).collect();
-    let stays = sweep(
-        &Contacts {
-            key_offsets: &key_offsets,
-            start,
-            end: &end,
-        },
+    let mut spans = MergedSpans::default();
+    sweep_rows(
+        0..n,
+        |row| new_key[row],
+        start,
+        |row| Some(end[row]),
         grace,
         false,
+        &mut spans,
     )?;
-    let spans = stays.len();
-    Ok(MergedSpans {
-        first_row: stays.member_offsets[..spans]
-            .iter()
-            .map(|&row| row as u32)
-            .collect(),
-        last_row: stays.last_row,
-    })
+    Ok(spans)
+}
+
+/// The spans keep only the row that begins each and the row of its latest
+/// end.
+impl Recorder for MergedSpans {
+    #[inline]
+    fn begin(&mut self, row: usize, _start: i64, _end: Option<i64>, _first: bool) {
+        self.first_row.push(row as u32);
+        self.last_row.push(row as u32);
+    }
+
+    #[inline]
+    fn extend(&mut self, row: usize, _end: Option<i64>) {
+        if let Some(last) = self.last_row.last_mut() {
+            *last = row as u32;
+        }
+    }
+
+    #[inline]
+    fn member(&mut self, _row: usize) {}
 }
 
 #[cfg(test)]

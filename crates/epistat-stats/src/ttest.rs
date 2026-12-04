@@ -42,7 +42,9 @@
 //! [`Interval`].
 //!
 //! The means and variances are those of [`crate::moments`], summed over
-//! fixed lanes, so the result has the same bits on every target.
+//! fixed lanes, so the result has the same bits on every target. They take
+//! two passes over the values, the second for the squared deviations from
+//! the mean, and the paired test forms the differences as it sums them.
 //!
 //! # Edge cases
 //!
@@ -64,7 +66,7 @@ use epistat_core::{Estimate, Extensible, InputError, Interval, Level, Reference,
 
 use crate::Error;
 use crate::dist::t;
-use crate::moments::{self, Divisor};
+use crate::sum::lanes;
 
 /// The alternative hypothesis of a test of one parameter. The three are all
 /// there are, so the enum is exhaustive.
@@ -152,7 +154,12 @@ pub struct TTest {
 pub fn one_sample(x: &[f64], options: TTestOptions) -> Result<TTest, Error> {
     check_null(options.null)?;
     let (m, v) = sample("x", x, 2)?;
-    let n = x.len() as f64;
+    one_sample_of(m, v, x.len(), options)
+}
+
+/// The one-sample test of `n` values with mean `m` and variance `v`.
+fn one_sample_of(m: f64, v: f64, n: usize, options: TTestOptions) -> Result<TTest, Error> {
+    let n = n as f64;
     let se = (v / n).sqrt();
     constant(se, m.abs())?;
     Ok(finish(m, se, n - 1.0, None, options))
@@ -184,10 +191,32 @@ pub fn paired(x: &[f64], y: &[f64], options: TTestOptions) -> Result<TTest, Erro
         }
         .into());
     }
-    finite("x", x)?;
-    finite("y", y)?;
-    let differences: Vec<f64> = x.iter().zip(y).map(|(a, b)| a - b).collect();
-    one_sample(&differences, options)
+    // The differences are formed where they are summed. A sum that is not
+    // finite sends the columns, then the differences, through the checks of
+    // the values in the order the errors are reported.
+    let total = lanes::sum_map2(x, y, |a, b| a - b);
+    let checked = total.is_finite();
+    if !checked {
+        finite("x", x)?;
+        finite("y", y)?;
+    }
+    check_null(options.null)?;
+    if !checked && let Some(row) = x.iter().zip(y).position(|(a, b)| !(a - b).is_finite()) {
+        return Err(InputError::NotFinite {
+            what: "x",
+            row,
+            column: None,
+        }
+        .into());
+    }
+    least("x", x.len(), 2)?;
+    let (m, v) = mean_variance(total, x.len(), |m| {
+        lanes::sum_map2(x, y, |a, b| {
+            let d = a - b;
+            (d - m) * (d - m)
+        })
+    });
+    one_sample_of(m, v, x.len(), options)
 }
 
 /// The two-sample t-test of the difference of the means of `x` and `y`, as
@@ -259,21 +288,47 @@ pub fn two_sample(
     Ok(finish(mx - my, se, df, Some((mx, my)), options))
 }
 
-/// The mean and variance of `values`, with at least `least` of them; the
+/// The mean and variance of `values`, with at least `at_least` of them; the
 /// variance is 0 for a single value, which only a pooled test allows.
-fn sample(what: &'static str, values: &[f64], least: usize) -> Result<(f64, f64), Error> {
-    finite(what, values)?;
-    if values.len() < least.max(1) {
+///
+/// They are those of [`crate::moments`] in two passes: the lane sum, which
+/// is finite when every value is unless it overflows, so the values are
+/// checked one by one only when it is not, and the centred squares.
+fn sample(what: &'static str, values: &[f64], at_least: usize) -> Result<(f64, f64), Error> {
+    let total = lanes::sum(values);
+    if !total.is_finite() {
+        finite(what, values)?;
+    }
+    least(what, values.len(), at_least)?;
+    Ok(mean_variance(total, values.len(), |m| {
+        lanes::centred_squares(values, m)
+    }))
+}
+
+/// The mean of `n` values, at least one, from their lane sum `total`, and
+/// their variance with divisor `n - 1` from `centred(mean)`, the lane sum of
+/// their squared deviations from the mean; the variance is 0 for one value.
+fn mean_variance(total: f64, n: usize, centred: impl Fn(f64) -> f64) -> (f64, f64) {
+    let mean = total / n as f64;
+    let variance = if n > 1 {
+        centred(mean) / (n - 1) as f64
+    } else {
+        0.0
+    };
+    (mean, variance)
+}
+
+/// Refuses fewer than `at_least` values, and none.
+fn least(what: &'static str, n: usize, at_least: usize) -> Result<(), Error> {
+    if n < at_least.max(1) {
         return Err(InputError::Length {
             what,
-            expected: least.max(1),
-            found: values.len(),
+            expected: at_least.max(1),
+            found: n,
         }
         .into());
     }
-    let mean = moments::mean(values).ok_or(InputError::Empty { what })?;
-    let variance = moments::variance(values, Divisor::NMinusOne).unwrap_or(0.0);
-    Ok((mean, variance))
+    Ok(())
 }
 
 fn finite(what: &'static str, values: &[f64]) -> Result<(), Error> {
@@ -349,5 +404,33 @@ fn finish(d: f64, se: f64, df: f64, means: Option<(f64, f64)>, options: TTestOpt
         ),
         test: Test::new(Some(statistic), Some(df), Some(p), Reference::StudentT),
         means,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_paired_test_is_the_one_sample_test_of_the_differences() {
+        let x: Vec<f64> = (0..37).map(|i| f64::from(i).sin() * 3.0 + 10.0).collect();
+        let y: Vec<f64> = (0..37).map(|i| f64::from(i).cos() + 9.5).collect();
+        let differences: Vec<f64> = x.iter().zip(&y).map(|(a, b)| a - b).collect();
+        let options = TTestOptions::default();
+        assert_eq!(
+            paired(&x, &y, options).unwrap(),
+            one_sample(&differences, options).unwrap()
+        );
+        // A difference that overflows is refused as the difference column.
+        let error = paired(&[1.0, f64::MAX], &[0.0, -f64::MAX], options).unwrap_err();
+        assert_eq!(
+            error,
+            Error::from(InputError::NotFinite {
+                what: "x",
+                row: 1,
+                column: None,
+            })
+        );
+        assert!(paired(&[1.0, f64::NAN], &[0.0, 1.0], options).is_err());
     }
 }

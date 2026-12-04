@@ -242,8 +242,7 @@ pub fn stays(contacts: &Contacts<'_>, transfer_gap: i64) -> Result<Stays, Error>
     sweep(contacts, transfer_gap, true)
 }
 
-/// The sweep of [`stays`] on checked columns, which
-/// [`crate::spans::merge_sorted_spans`] shares. The start order within a key
+/// The sweep of [`stays`] on checked columns. The start order within a key
 /// is checked only when `check_order` is set; the gap is not checked.
 pub(crate) fn sweep(
     contacts: &Contacts<'_>,
@@ -259,45 +258,103 @@ pub(crate) fn sweep(
     out.key_offsets.push(0);
     out.member_offsets.push(0);
     for w in contacts.key_offsets.windows(2) {
-        // `None` is a reach that is open to every later time.
-        let mut reach: Option<i64> = Some(i64::MIN);
-        for row in w[0]..w[1] {
-            let (start, end) = (contacts.start[row], contacts.end[row]);
-            if let Some(end) = end
-                && end < start
-            {
-                return Err(Error::EndBeforeStart { what: "end", row });
-            }
-            let first = row == w[0];
-            if check_order && !first && start < contacts.start[row - 1] {
-                return Err(InputError::Unsorted { what: "start", row }.into());
-            }
-            let begins = first || reach.is_some_and(|r| start > r.saturating_add(transfer_gap));
-            if begins {
-                if !first {
-                    out.member_offsets.push(row);
-                }
-                out.start.push(start);
-                out.end.push(end);
-                out.last_row.push(row as u32);
-                reach = end;
-            } else if let Some(r) = reach {
-                let later = end.is_none_or(|end| end > r);
-                if later {
-                    let j = out.end.len() - 1;
-                    out.end[j] = end;
-                    out.last_row[j] = row as u32;
-                    reach = end;
-                }
-            }
-            out.stay_of_row.push((out.start.len() - 1) as u32);
-        }
+        sweep_rows(
+            w[0]..w[1],
+            |row| row == w[0],
+            contacts.start,
+            |row| contacts.end[row],
+            transfer_gap,
+            check_order,
+            &mut out,
+        )?;
         if w[1] > w[0] {
             out.member_offsets.push(w[1]);
         }
         out.key_offsets.push(out.start.len());
     }
     Ok(out)
+}
+
+/// What a sweep keeps of the stays it finds.
+pub(crate) trait Recorder {
+    /// Row `row` begins a stay from `start` to `end`; `first` says it is
+    /// the first row of its key.
+    fn begin(&mut self, row: usize, start: i64, end: Option<i64>, first: bool);
+    /// Row `row` holds the latest discharge so far of the stay in progress.
+    fn extend(&mut self, row: usize, end: Option<i64>);
+    /// Row `row` belongs to the stay in progress, whether it began it or
+    /// not.
+    fn member(&mut self, row: usize);
+}
+
+impl Recorder for Stays {
+    #[inline]
+    fn begin(&mut self, row: usize, start: i64, end: Option<i64>, first: bool) {
+        if !first {
+            self.member_offsets.push(row);
+        }
+        self.start.push(start);
+        self.end.push(end);
+        self.last_row.push(row as u32);
+    }
+
+    #[inline]
+    fn extend(&mut self, row: usize, end: Option<i64>) {
+        let j = self.end.len() - 1;
+        self.end[j] = end;
+        self.last_row[j] = row as u32;
+    }
+
+    #[inline]
+    fn member(&mut self, _row: usize) {
+        self.stay_of_row.push((self.start.len() - 1) as u32);
+    }
+}
+
+/// The one implementation of the rule of the [module documentation](self),
+/// over the rows `rows`, which [`stays`] and
+/// [`crate::spans::merge_sorted_spans`] share. `begins_key(row)` says that
+/// `row` is the first of its key, and must hold for the first of `rows`;
+/// `end(row)` is the discharge of `row`. The start order within a key is
+/// checked only when `check_order` is set. Inlined into each caller, so a
+/// caller whose discharges are all known and whose recorder keeps little
+/// pays for nothing else.
+#[inline]
+pub(crate) fn sweep_rows<R: Recorder>(
+    rows: Range<usize>,
+    begins_key: impl Fn(usize) -> bool,
+    start: &[i64],
+    end: impl Fn(usize) -> Option<i64>,
+    transfer_gap: i64,
+    check_order: bool,
+    out: &mut R,
+) -> Result<(), Error> {
+    // `None` is a reach that is open to every later time.
+    let mut reach: Option<i64> = Some(i64::MIN);
+    for row in rows {
+        let (start_row, end_row) = (start[row], end(row));
+        if let Some(e) = end_row
+            && e < start_row
+        {
+            return Err(Error::EndBeforeStart { what: "end", row });
+        }
+        let first = begins_key(row);
+        if check_order && !first && start_row < start[row - 1] {
+            return Err(InputError::Unsorted { what: "start", row }.into());
+        }
+        let begins = first || reach.is_some_and(|r| start_row > r.saturating_add(transfer_gap));
+        if begins {
+            out.begin(row, start_row, end_row, first);
+            reach = end_row;
+        } else if let Some(r) = reach
+            && end_row.is_none_or(|e| e > r)
+        {
+            out.extend(row, end_row);
+            reach = end_row;
+        }
+        out.member(row);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
