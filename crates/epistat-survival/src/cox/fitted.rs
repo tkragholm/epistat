@@ -7,6 +7,7 @@ use epistat_core::{
     Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind, WeightKind,
 };
 use epistat_linalg::MatRef;
+use epistat_stats::likelihood;
 
 use super::Ties;
 use super::design::{CoxModelFit, CoxOptions, CoxTests};
@@ -557,7 +558,7 @@ impl Tidy for CoxModelFit {
             )
             .with_information(
                 self.log_partial_likelihood
-                    .map(|ll| 2.0 * self.rank as f64 - 2.0 * ll),
+                    .map(|ll| likelihood::aic(ll, self.rank)),
                 None,
             )
             .with_iterations(Some(self.iterations))
