@@ -9,7 +9,8 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
-use epistat_core::CaseWeights;
+use epistat_core::{CaseWeights, Level};
+use epistat_glm::calibration::{Grouping, calibration_line, hosmer_lemeshow};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
@@ -70,6 +71,38 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
             fit.bread(&data).unwrap().into_vec(),
         ));
     }
+
+    let used: Vec<usize> = (0..y.len()).filter(|&i| weights[i] > 0.0).collect();
+    let unweighted = Mat::from_fn(used.len(), 6, |i, j| x[(used[i], j)]);
+    let y_used: Vec<f64> = used.iter().map(|&i| y[i]).collect();
+    let data = GlmData::builder(unweighted.as_ref(), &y_used)
+        .build()
+        .unwrap();
+    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+    // A miscalibrated risk: the fitted log odds stretched and shifted.
+    let risk: Vec<f64> = fit
+        .linear_predictor
+        .iter()
+        .map(|eta| 1.0 / (1.0 + (-(0.2 + 1.3 * eta)).exp()))
+        .collect();
+    for grouping in [Grouping::Quantiles(10), Grouping::EqualSize(10)] {
+        let hl = hosmer_lemeshow(&y_used, &risk, grouping).unwrap();
+        let mut values = vec![
+            hl.test.statistic.unwrap_or(f64::NAN),
+            hl.test.p_value.unwrap_or(f64::NAN),
+        ];
+        for g in &hl.groups {
+            values.extend([g.lower, g.upper, g.n as f64, g.observed, g.expected]);
+        }
+        out.push((format!("calibration/hosmer_lemeshow/{grouping:?}"), values));
+    }
+    let line = calibration_line(&y_used, &risk, Level::P95).unwrap();
+    let mut values = Vec::new();
+    for e in [line.intercept, line.slope, line.in_the_large] {
+        values.extend([e.estimate, e.se.unwrap_or(f64::NAN)]);
+    }
+    values.push(line.unreliability.statistic.unwrap_or(f64::NAN));
+    out.push(("calibration/line".to_owned(), values));
     out
 }
 

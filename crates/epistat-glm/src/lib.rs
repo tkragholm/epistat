@@ -62,7 +62,9 @@
 //! with standard errors, [`nested`] the test of two nested fits and `drop1`,
 //! [`overdispersion`] the test of a Poisson fit for overdispersion, and
 //! [`hypotheses`] joint Wald tests and linear combinations of coefficients
-//! by name against a chosen covariance.
+//! by name against a chosen covariance. [`calibration`] gives the
+//! Hosmer-Lemeshow test and the calibration intercept and slope of predicted
+//! risks of a binary outcome.
 //!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
@@ -106,12 +108,14 @@
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`Fit::wald_test`] with [`Variance::Sandwich`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
+//! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
 pub mod absorb;
 pub mod attributable;
 mod between;
+pub mod calibration;
 mod columns;
 mod data;
 pub mod diagnostics;

@@ -6,7 +6,9 @@
 //! Data kind: `gbinary` has four normal covariates, a three-level factor and
 //! a binary `y` from a logistic model in two of the covariates and the
 //! factor. Every method fits the logistic model of all five terms outside the
-//! timing and times one call: `scores` and `bread`.
+//! timing and times one call: `scores`, `bread`, `hosmer_lemeshow` (ten
+//! groups at the quantiles of the fitted risks) and `calibration_line` (of
+//! the fitted risks).
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -19,6 +21,8 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_core::Level;
+use epistat_glm::calibration::{Grouping, calibration_line};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 
@@ -71,6 +75,21 @@ fn main() {
         "bread" => {
             let (times, b) = common::timed(reps, || fit.bread(&data).expect("bread"));
             lines.push("bread0", b.as_slice()[0]);
+            times
+        }
+        "hosmer_lemeshow" => {
+            let (times, h) = common::timed(reps, || {
+                fit.hosmer_lemeshow(&data, Grouping::Quantiles(10))
+                    .expect("hosmer_lemeshow")
+            });
+            lines.push_opt("statistic", h.test.statistic);
+            times
+        }
+        "calibration_line" => {
+            let (times, c) = common::timed(reps, || {
+                calibration_line(y, &fit.fitted, Level::P95).expect("calibration_line")
+            });
+            lines.push("slope", c.slope.estimate);
             times
         }
         other => panic!("unknown method {other}"),

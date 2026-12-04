@@ -1,7 +1,8 @@
 //! The scores and bread of a fit, the calibration of a binary prediction and
 //! the stepwise selections refuse bad input with an error, not a panic.
 
-use epistat_core::Classify;
+use epistat_core::{Classify, Level};
+use epistat_glm::calibration::{Grouping, calibration_line, hosmer_lemeshow};
 use epistat_glm::{Error, Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 
@@ -36,4 +37,78 @@ fn scores_and_bread_refuse_other_data() {
     let other = GlmData::builder(x.as_ref(), &other).build().unwrap();
     assert_eq!(code(&fit.scores(&other).unwrap_err()), "glm.other_data");
     assert_eq!(code(&fit.bread(&other).unwrap_err()), "glm.other_data");
+}
+
+#[test]
+fn calibration_refuses_bad_outcomes_risks_and_groups() {
+    let y = binary();
+    let risk: Vec<f64> = (0..N).map(|i| 0.1 + 0.8 * (i % 9) as f64 / 8.0).collect();
+    let g = Grouping::default();
+    let mut bad_y = y.clone();
+    bad_y[3] = 0.5;
+    assert_eq!(
+        code(&hosmer_lemeshow(&bad_y, &risk, g).unwrap_err()),
+        "glm.response"
+    );
+    let mut bad = risk.clone();
+    bad[4] = 1.5;
+    assert_eq!(
+        code(&hosmer_lemeshow(&y, &bad, g).unwrap_err()),
+        "input.domain"
+    );
+    bad[4] = f64::NAN;
+    assert_eq!(
+        code(&hosmer_lemeshow(&y, &bad, g).unwrap_err()),
+        "input.not_finite"
+    );
+    assert_eq!(
+        code(&hosmer_lemeshow(&y, &risk[1..], g).unwrap_err()),
+        "input.length"
+    );
+    assert_eq!(
+        code(&hosmer_lemeshow(&[], &[], g).unwrap_err()),
+        "input.empty"
+    );
+    for g in [Grouping::Quantiles(0), Grouping::EqualSize(0)] {
+        assert_eq!(
+            code(&hosmer_lemeshow(&y, &risk, g).unwrap_err()),
+            "input.domain"
+        );
+    }
+    // A risk of exactly 0 or 1 has no logit.
+    let mut edge = risk.clone();
+    edge[0] = 0.0;
+    assert_eq!(
+        code(&calibration_line(&y, &edge, Level::P95).unwrap_err()),
+        "input.domain"
+    );
+    assert!(hosmer_lemeshow(&y, &edge, g).is_ok());
+}
+
+#[test]
+fn hosmer_lemeshow_of_a_fit_takes_a_binomial_fit_without_weights() {
+    let x = design();
+    let y = binary();
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    let poisson = Glm::new(Family::Poisson, Link::Log).fit(&data).unwrap();
+    let g = Grouping::default();
+    assert_eq!(
+        code(&poisson.hosmer_lemeshow(&data, g).unwrap_err()),
+        "glm.unsupported"
+    );
+    let w = vec![2.0; N];
+    let weighted = GlmData::builder(x.as_ref(), &y)
+        .case_weights(epistat_core::CaseWeights::new(&w).unwrap())
+        .build()
+        .unwrap();
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .fit(&weighted)
+        .unwrap();
+    assert_eq!(
+        code(&fit.hosmer_lemeshow(&weighted, g).unwrap_err()),
+        "glm.unsupported"
+    );
+    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+    let own = fit.hosmer_lemeshow(&data, g).unwrap();
+    assert_eq!(own, hosmer_lemeshow(&y, &fit.fitted, g).unwrap());
 }
