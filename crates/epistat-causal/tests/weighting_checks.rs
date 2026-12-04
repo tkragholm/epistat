@@ -1,0 +1,123 @@
+//! Refusals of the generalised propensity score weights: bad columns, a single
+//! level, a level without persons, a design without an intercept, the ATT
+//! without a focal level or for a continuous treatment.
+
+use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
+use epistat_causal::{Error, Estimand};
+use epistat_core::Classify;
+use epistat_linalg::Mat;
+use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
+
+const N: usize = 80;
+
+fn x(i: usize) -> f64 {
+    ((i * 7 % 13) as f64 - 6.0) / 6.5
+}
+
+fn design() -> Mat<f64> {
+    Mat::from_fn(N, 2, |i, j| if j == 0 { 1.0 } else { x(i) })
+}
+
+fn levels() -> Vec<usize> {
+    (0..N)
+        .map(|i| (i * 5 + usize::from(x(i) > 0.0)) % 3)
+        .collect()
+}
+
+fn dose() -> Vec<f64> {
+    (0..N)
+        .map(|i| 0.5 * x(i) + ((i * 11 % 9) as f64 - 4.0) / 9.0)
+        .collect()
+}
+
+fn beside(bad: BadInput) -> &'static str {
+    match bad {
+        BadInput::Empty => "input.length",
+        other => other.code(),
+    }
+}
+
+#[test]
+fn bad_columns_are_refused() {
+    let d = design();
+    let good = dose();
+    assert_rejects_bad_input_with_codes("gps continuous", beside, |bad| {
+        (bad != BadInput::Unsorted).then(|| {
+            let c = bad.column(&good);
+            gps_weights(
+                &GpsInput {
+                    treatment: GpsTreatment::Continuous(&c),
+                    design: d.as_ref(),
+                    weight: None,
+                },
+                &GpsOptions::default(),
+            )
+            .map(|_| ())
+        })
+    });
+}
+
+#[test]
+fn rules_of_the_method_are_refused() {
+    let d = design();
+    let a = levels();
+    let dose = dose();
+    let one = vec![0; N];
+    let gap: Vec<usize> = a.iter().map(|&l| if l == 1 { 2 } else { l }).collect();
+    let no_intercept = Mat::from_fn(N, 1, |i, _| x(i));
+    let att = |focal| GpsOptions {
+        estimand: Estimand::Att,
+        focal,
+        ..GpsOptions::default()
+    };
+    let cases: [(&str, GpsTreatment<'_>, &Mat<f64>, GpsOptions); 6] = [
+        (
+            "one level",
+            GpsTreatment::Levels(&one),
+            &d,
+            GpsOptions::default(),
+        ),
+        (
+            "a level without persons",
+            GpsTreatment::Levels(&gap),
+            &d,
+            GpsOptions::default(),
+        ),
+        (
+            "no intercept",
+            GpsTreatment::Levels(&a),
+            &no_intercept,
+            GpsOptions::default(),
+        ),
+        (
+            "ATT without a focal level",
+            GpsTreatment::Levels(&a),
+            &d,
+            att(None),
+        ),
+        (
+            "a focal level outside",
+            GpsTreatment::Levels(&a),
+            &d,
+            att(Some(3)),
+        ),
+        (
+            "ATT of a continuous treatment",
+            GpsTreatment::Continuous(&dose),
+            &d,
+            att(Some(0)),
+        ),
+    ];
+    for (what, treatment, design, opts) in cases {
+        let error: Error = gps_weights(
+            &GpsInput {
+                treatment,
+                design: design.as_ref(),
+                weight: None,
+            },
+            &opts,
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
+    }
+}

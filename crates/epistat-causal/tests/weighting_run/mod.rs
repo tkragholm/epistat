@@ -1,0 +1,66 @@
+//! The outputs of the thread and golden tests of the generalised propensity
+//! score, the weights for missing covariates and g-estimation, on the
+//! simulated data of the balance tests.
+
+use epistat_causal::CaseWeights;
+use epistat_causal::balance::{WeightVariance, WeightedRegression};
+use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
+use epistat_linalg::Mat;
+
+use crate::balance_sim::Simulated;
+
+fn regression(r: &WeightedRegression, out: &mut Vec<f64>) {
+    out.extend(&r.coefficients);
+    out.extend(
+        r.covariance
+            .as_slice()
+            .iter()
+            .map(|v| v.unwrap_or(f64::NAN)),
+    );
+}
+
+/// The weights, the means of the levels and a marginal structural model of a
+/// continuous treatment, with sample weights and clusters.
+pub fn gps(s: &Simulated) -> Vec<f64> {
+    let n = s.y.len();
+    let levels: Vec<usize> = (0..n)
+        .map(|i| usize::from(s.a[i]) + usize::from(s.c[(i, 0)] > 0.8))
+        .collect();
+    let design = Mat::from_fn(n, 3, |i, j| s.x[(i, j)]);
+    let dose: Vec<f64> = (0..n).map(|i| s.c[(i, 2)]).collect();
+    let mut out = Vec::new();
+    for treatment in [
+        GpsTreatment::Levels(&levels),
+        GpsTreatment::Continuous(&dose),
+    ] {
+        let w = gps_weights(
+            &GpsInput {
+                treatment,
+                design: design.as_ref(),
+                weight: Some(CaseWeights::new(&s.s).expect("weights")),
+            },
+            &GpsOptions::default(),
+        )
+        .expect("gps_weights");
+        out.extend(w.weights());
+        let z = match treatment {
+            GpsTreatment::Levels(_) => {
+                Mat::from_fn(n, 3, |i, j| f64::from(u8::from(levels[i] == j)))
+            }
+            _ => Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { dose[i] }),
+        };
+        let r = w
+            .weighted_regression(
+                &s.y,
+                z.as_ref(),
+                Some(&s.cluster),
+                WeightVariance::Estimated,
+            )
+            .expect("regression");
+        regression(&r, &mut out);
+        for b in w.balance(s.c.as_ref()).expect("balance") {
+            out.extend([b.before.unwrap_or(f64::NAN), b.after.unwrap_or(f64::NAN)]);
+        }
+    }
+    out
+}

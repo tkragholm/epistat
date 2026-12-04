@@ -42,8 +42,19 @@ Causal effect estimators for cohort data.
   just or over identified, with a fixed or continuously updated weighting
   matrix. Both give an outcome mean in each group, their difference, or a
   weighted regression, with the variance of the stacked estimating equations of
-  the weights and the outcome model, valid with clusters. Continuous and
-  multi-valued treatments and non-parametric CBPS are not implemented.
+  the weights and the outcome model, valid with clusters. Non-parametric CBPS
+  is not implemented.
+
+- Weights from the generalised propensity score, as `WeightIt` with `method =
+  "glm"`: for a treatment with several levels from a multinomial logistic
+  model, for the ATE or the ATT of a focal level, stabilised or not; for a
+  continuous treatment from a normal linear model, stabilised by the marginal
+  normal density. Outcome models, linear or generalised linear, have the
+  variance of the stacked estimating equations of the weights and the outcome,
+  valid with clusters, and the balance of each covariate is given before and
+  after weighting. Checked against `WeightIt`'s weights and its M-estimation
+  covariance. Other densities for a continuous treatment and truncation of
+  the weights are not implemented.
 
 - The parametric g-formula for time-varying treatments and confounders on
   person-period data, as `gfoRmula::gformula`: logistic and linear models for

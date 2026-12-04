@@ -65,5 +65,9 @@ harness = false
 name = "tier3_mediation"
 harness = false
 
+[[bench]]
+name = "tier3_gps"
+harness = false
+
 [lints]
 workspace = true

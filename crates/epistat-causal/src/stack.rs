@@ -15,17 +15,19 @@
 //! adds; a row whose scores are all 0, such as a row of weight 0, adds nothing
 //! and is skipped, so its derivative is never formed.
 
-use epistat_glm::Fit;
+use epistat_glm::{Family, Fit, Glm};
 use epistat_inference::{Influence, InfluenceScale, Keys};
 use epistat_linalg::design::independent_columns;
 use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram, weighted_xtz};
 
 use epistat_core::check;
 
+use crate::aipw::canonical;
 use crate::balance::{WeightVariance, WeightedRegression};
 use crate::error::{Error, Model, Result};
 use crate::shared::{
-    check_finite, check_len, clusters, compensated, finite_design, row_keys, rule,
+    check_finite, check_len, clusters, compensated, finite_design, fit_glm, glm_data, row_keys,
+    rule,
 };
 
 /// The influence of the parameters of the weights and the derivative of the
@@ -171,6 +173,59 @@ pub(crate) fn weighted_regression(
     let covariance = influence.variance(clusters.as_ref()).map_err(Error::from)?;
     Ok(WeightedRegression {
         coefficients: st.theta,
+        covariance,
+        influence,
+        variance,
+    })
+}
+
+/// A generalised linear model of `outcome` on `design`, `family` with its
+/// canonical link, fitted with the weights `s w`, and the covariance of the
+/// influence functions of its coefficients, with the term of the estimated
+/// weights for [`WeightVariance::Estimated`]; clustered when clusters are
+/// given.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the weights, the model and the variance"
+)]
+pub(crate) fn weighted_glm(
+    sample_weight: &[f64],
+    weights: &[f64],
+    nuisance: &Nuisance,
+    outcome: &[f64],
+    design: MatRef<'_, f64>,
+    family: Family,
+    cluster: Option<&[u32]>,
+    variance: WeightVariance,
+) -> Result<WeightedRegression> {
+    let n = weights.len();
+    check_len("outcome", outcome.len(), n)?;
+    check_len("design", design.nrows(), n)?;
+    check_finite("outcome", outcome)?;
+    let k = design.ncols();
+    check::non_empty("design", k)?;
+    finite_design("design", design)?;
+    let clusters = clusters(cluster, n)?;
+    let (link, _) = canonical(family)?;
+    let total: Vec<f64> = (0..n).map(|i| sample_weight[i] * weights[i]).collect();
+    let model = Model::Regression;
+    let (fit, theta) = fit_glm(
+        &Glm::new(family, link),
+        &glm_data(design, outcome, Some(&total), None, model)?,
+        model,
+    )?;
+    let score = glm_score(&fit, outcome);
+    let scores: Vec<Vec<f64>> = (0..k)
+        .map(|a| (0..n).map(|i| score[i] * design[(i, a)]).collect())
+        .collect();
+    let bread = Mat::from_fn(k, k, |a, b| bread(&fit, a, b));
+    let estimated = (variance == WeightVariance::Estimated).then_some(nuisance);
+    let st = estimated_influence(bread.as_ref(), &scores, estimated);
+    let columns: Vec<&[f64]> = st.iter().map(Vec::as_slice).collect();
+    let influence = row_influence(&columns, n, cluster.is_some())?;
+    let covariance = influence.variance(clusters.as_ref()).map_err(Error::from)?;
+    Ok(WeightedRegression {
+        coefficients: theta,
         covariance,
         influence,
         variance,

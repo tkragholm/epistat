@@ -15,6 +15,12 @@
 //!   threshold and dynamic strategies, and gives the risk by each period (with
 //!   a competing event) or the mean at the end of follow-up, with Monte Carlo
 //!   errors and a bootstrap over persons.
+//! - [`gps`]: weights from the generalised propensity score of a treatment with
+//!   several levels (a multinomial logistic model) or of a continuous treatment
+//!   (a normal linear model, stabilised by the marginal density), for the ATE
+//!   or the ATT of a focal level, with outcome models whose variance accounts
+//!   for the estimation of the weights and balance diagnostics
+//!   ([`gps::gps_weights`]).
 //! - [`iv`]: instrumental variable estimators: the Wald estimator for a binary
 //!   instrument ([`iv::wald_iv`]), two-stage least squares with its model-based,
 //!   robust and clustered covariances and the weak-instrument, Wu-Hausman and
@@ -73,6 +79,7 @@
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |
 //! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`](fn@balance::cbps) with [`Identification`](balance::Identification) |
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
+//! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`gps::gps_weights`], then [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) |
 //! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`iv::two_sls`] on [`IvInput`](iv::IvInput) |
 //! | `ivreg(y ~ a \| z)` with a binary `z` | [`iv::wald_iv`] |
 //! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`iv::tsri`], with the covariance of both stages |
@@ -127,6 +134,7 @@ pub mod balance;
 mod dual;
 mod error;
 pub mod gformula;
+pub mod gps;
 pub mod iv;
 pub mod mediation;
 mod shared;
