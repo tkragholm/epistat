@@ -48,7 +48,7 @@ use epistat_glm::{Family, Link};
 use epistat_linalg::MatRef;
 use epistat_stats::sum::lanes;
 
-use crate::data::{CostData, column};
+use crate::data::CostData;
 use crate::fit::{
     AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
 };
@@ -56,8 +56,9 @@ use crate::glm_part::{self, Control, GLM_MAX_ITERATIONS, GLM_TOLERANCE, Rows};
 use crate::matrix_ops::select_rows_ref;
 use crate::tidy::{TableParts, table};
 use crate::utils::{column_mat, linear_predictor};
-use crate::variance::{Inference, Variance, residual_df, standard_errors};
+use crate::variance::{Inference, Variance, standard_errors};
 use crate::{Error, check_columns};
+use epistat_glm::diagnostics::residual_df;
 
 /// The options of [`fit`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -410,7 +411,13 @@ fn fit_lognormal_with_lambda(
     };
 
     let p = x_pos.ncols();
-    let (n_used, df_residual) = residual_df(column(w_pos.as_slice()), inference.frequency, p);
+    let used_rows = residual_df(
+        w_pos.as_slice().len(),
+        Some(w_pos.as_slice()),
+        inference.weight_kind(),
+        p,
+    );
+    let (n_used, df_residual) = (used_rows.used, used_rows.df);
     let (covariance, cluster_count) = match inference.variance {
         Some(kind) => fitted.covariance(rows, kind, cluster_ids_pos.as_deref())?,
         None => (None, None),

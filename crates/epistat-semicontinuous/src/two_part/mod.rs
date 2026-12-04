@@ -83,7 +83,6 @@ pub use bootstrap::{BootstrapDraws, BootstrapSummary, bootstrap, percentile_inte
 use irls::{GAMMA_LOG_LINK_ETA_CLAMP, PartEstimate, fit_gamma, fit_logit};
 
 use crate::data::CostData;
-use crate::data::column;
 use crate::fit::{
     AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
 };
@@ -93,11 +92,12 @@ use crate::tidy::{TableParts, table};
 #[cfg(feature = "bench-internals")]
 use crate::utils::weighted_xtz;
 use crate::utils::{column_mat, linear_predictor};
-use crate::variance::{Inference, Variance, pearson_dispersion, residual_df, standard_errors};
+use crate::variance::{Inference, Variance, standard_errors};
 use crate::{Error, check_columns};
 use epistat_core::{
     CaseWeights, Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind, check,
 };
+use epistat_glm::diagnostics::{pearson_statistic, residual_df};
 #[cfg(any(test, feature = "bench-internals"))]
 use epistat_linalg::Mat;
 use epistat_linalg::MatRef;
@@ -630,20 +630,23 @@ pub(crate) fn fit_two_part_weighted(
         warm.map(|w| w.gamma.as_slice()),
     )?;
 
-    let (n_used_logit, df_logit) = residual_df(column(w), inference.frequency, p);
-    let (n_used_gamma, df_gamma) = residual_df(column(&w_pos_values), inference.frequency, p);
+    let kind = inference.weight_kind();
+    let logit_rows = residual_df(w.len(), Some(w), kind, p);
+    let gamma_rows = residual_df(w_pos_values.len(), Some(&w_pos_values), kind, p);
+    let (n_used_logit, df_logit) = (logit_rows.used, logit_rows.df);
+    let (n_used_gamma, df_gamma) = (gamma_rows.used, gamma_rows.df);
     let dispersion_gamma = if let PartEstimate::Glm(fitted) = &gamma {
         fitted.dispersion
     } else {
         let eta = linear_predictor(x_pos.as_ref(), &column_mat(gamma.coefficients()));
-        pearson_dispersion(
-            column(&w_pos_values),
-            |i| {
-                let mu = eta[(i, 0)].exp();
-                (y_pos[i] - mu) / mu
-            },
-            df_gamma,
-        )
+        df_gamma
+            .map(|df| {
+                pearson_statistic(w_pos_values.len(), Some(&w_pos_values), |i| {
+                    let mu = eta[(i, 0)].exp();
+                    (y_pos[i] - mu) / mu
+                }) / df
+            })
+            .filter(|dispersion| dispersion.is_finite())
     };
 
     let robust = inference.robust();

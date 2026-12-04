@@ -104,6 +104,7 @@
 //!    Softw. 2006;16(9):1-16.
 
 use epistat_core::CaseWeights;
+use epistat_glm::diagnostics::{pearson_statistic, residual_df};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
 
@@ -117,9 +118,7 @@ use crate::matrix_ops::map_mat;
 use crate::tidy::{TableParts, table};
 use crate::utils::{add_ridge_to_diagonal, col_slice, linear_predictor, weighted_xtx_ref};
 use crate::utils::{column_mat, column_values, solve_linear_system};
-use crate::variance::{
-    Inference, Variance, pearson_dispersion, residual_df, standard_errors, to_covariance,
-};
+use crate::variance::{Inference, Variance, standard_errors, to_covariance};
 use crate::{Error, check_columns};
 use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
 use epistat_linalg::{Attempt, Method, Ridge};
@@ -481,7 +480,14 @@ fn finalize_fit(
     let p = x.ncols();
     let ones = Mat::from_fn(x.nrows(), 1, |_, _| 1.0);
     let prior = sample_weights.unwrap_or(ones.as_ref());
-    let (n_used, df_residual) = residual_df(prior, inference.frequency, p);
+    let prior_weights = col_slice(prior, 0);
+    let rows = residual_df(
+        prior.nrows(),
+        Some(prior_weights),
+        inference.weight_kind(),
+        p,
+    );
+    let (n_used, df_residual) = (rows.used, rows.df);
     // The information matrix and fitted means feed only the covariance, so a
     // fit that does not ask for one skips both.
     let (covariance, dispersion, cluster_count) = match inference.variance {
@@ -495,11 +501,13 @@ fn finalize_fit(
             if lambda > 0.0 {
                 add_ridge_to_diagonal(&mut xtwx, lambda, true);
             }
-            let dispersion = pearson_dispersion(
-                prior,
-                |i| (y[(i, 0)] - mu[(i, 0)]) / mu[(i, 0)].powf(0.5 * power),
-                df_residual,
-            );
+            let dispersion = df_residual
+                .map(|df| {
+                    pearson_statistic(prior.nrows(), Some(prior_weights), |i| {
+                        (y[(i, 0)] - mu[(i, 0)]) / mu[(i, 0)].powf(0.5 * power)
+                    }) / df
+                })
+                .filter(|dispersion| dispersion.is_finite());
             if kind == VarianceKind::Robust {
                 let (cov, cluster_count) =
                     robust_covariance(x, y, &mu, prior, power, clusters, &xtwx)?;
