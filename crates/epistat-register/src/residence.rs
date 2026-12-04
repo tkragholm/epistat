@@ -41,8 +41,9 @@
 //!
 //! # Algorithm
 //!
-//! One pass per person over the events: `O(events)`. [`resident_on`] is a
-//! binary search per query in the person's spells.
+//! One pass per person over the events: `O(events)`. [`resident_on`] and
+//! [`first_departure_on_or_after`] are lookups of [`crate::asof`] in the
+//! person's spells and departures, a binary search per query.
 //!
 //! # References
 //!
@@ -52,9 +53,30 @@
 //!    as a tool in epidemiology. Eur J Epidemiol. 2014;29(8):541-9.
 
 use crate::Error;
+use crate::asof::{AsOf, Granularity, Policy, Ties, Undated, choose_sorted};
 use crate::error::{csr, length};
+
+/// The spell that started last by a day, an unknown start first.
+const LATEST_STARTED: AsOf = AsOf {
+    policy: Policy::OnOrBefore,
+    max_gap: None,
+    ties: Ties::Last,
+    undated: Undated::Earliest,
+    granularity: Granularity::Day,
+    _extensible: Extensible::NEW,
+};
+
+/// The first departure on or after a day.
+const FIRST_ON_OR_AFTER: AsOf = AsOf {
+    policy: Policy::OnOrAfter,
+    max_gap: None,
+    ties: Ties::First,
+    undated: Undated::Skip,
+    granularity: Granularity::Day,
+    _extensible: Extensible::NEW,
+};
 use crate::intervals::SpanSet;
-use epistat_core::{InputError, check};
+use epistat_core::{Extensible, InputError, check};
 
 /// The direction of a move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -305,11 +327,11 @@ pub fn resident_on(spells: &Spells, person: &[u32], day: &[i64]) -> Result<Vec<b
             if range.is_empty() {
                 return Ok(true);
             }
-            let from = &spells.from[range.clone()];
             // Spells are sorted and disjoint, so only the last one that has
-            // started by `d` can hold it.
-            let started = from.partition_point(|f| f.is_none_or(|f| f <= d));
-            Ok(started > 0 && spells.to[range.start + started - 1].is_none_or(|to| d <= to))
+            // started by `d`, an unknown start counting as started, can hold
+            // it.
+            let started = choose_sorted(&spells.from[range.clone()], d, &LATEST_STARTED);
+            Ok(started.is_some_and(|i| spells.to[range.start + i].is_none_or(|to| d <= to)))
         })
         .collect()
 }
@@ -347,6 +369,7 @@ pub fn first_departure_on_or_after(
     e.check()?;
     length("day", person.len(), day.len())?;
     let mut events = Vec::new();
+    let mut departures = Vec::new();
     person
         .iter()
         .zip(day)
@@ -354,10 +377,14 @@ pub fn first_departure_on_or_after(
         .map(|(row, (&p, &d))| {
             let p = person_in_range(row, p, e.persons())?;
             alternating(e, p, same_day, &mut events);
-            Ok(events
-                .iter()
-                .find(|&&(day, direction)| direction == Direction::Out && day >= d)
-                .map(|&(day, _)| day))
+            departures.clear();
+            departures.extend(
+                events
+                    .iter()
+                    .filter(|&&(_, direction)| direction == Direction::Out)
+                    .map(|&(day, _)| Some(day)),
+            );
+            Ok(choose_sorted(&departures, d, &FIRST_ON_OR_AFTER).and_then(|i| departures[i]))
         })
         .collect()
 }
@@ -427,6 +454,64 @@ pub fn observation_end(
 mod tests {
     use super::*;
     use Direction::{In, Out};
+
+    /// The search `resident_on` had before it called `asof`.
+    fn resident_by_partition(spells: &Spells, p: usize, d: i64) -> bool {
+        let range = spells.person_offsets[p]..spells.person_offsets[p + 1];
+        if range.is_empty() {
+            return true;
+        }
+        let from = &spells.from[range.clone()];
+        let started = from.partition_point(|f| f.is_none_or(|f| f <= d));
+        started > 0 && spells.to[range.start + started - 1].is_none_or(|to| d <= to)
+    }
+
+    /// The scan `first_departure_on_or_after` had before it called `asof`.
+    fn departure_by_scan(e: &Events<'_>, same_day: SameDay, p: usize, d: i64) -> Option<i64> {
+        let mut events = Vec::new();
+        alternating(e, p, same_day, &mut events);
+        events
+            .iter()
+            .find(|&&(day, direction)| direction == Out && day >= d)
+            .map(|&(day, _)| day)
+    }
+
+    #[test]
+    fn the_lookups_agree_with_the_searches_they_replace() {
+        let mut state = 17_u64;
+        let mut below = |m: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) % m).cast_signed()
+        };
+        let (mut day, mut direction, mut offsets) = (vec![], vec![], vec![0]);
+        for _ in 0..3_000 {
+            let mut d = below(10);
+            for _ in 0..below(7) {
+                d += below(6);
+                day.push(d);
+                direction.push(if below(2) == 0 { Out } else { In });
+            }
+            offsets.push(day.len());
+        }
+        let e = Events {
+            person_offsets: &offsets,
+            day: &day,
+            direction: &direction,
+        };
+        for same_day in [SameDay::Cancel, SameDay::KeepOut, SameDay::KeepIn] {
+            let spells = residence_spells(&e, same_day).unwrap();
+            let person: Vec<u32> = (0..3_000_u32).flat_map(|p| [p; 4]).collect();
+            let query: Vec<i64> = person.iter().map(|_| below(45) - 2).collect();
+            let resident = resident_on(&spells, &person, &query).unwrap();
+            let departure = first_departure_on_or_after(&e, same_day, &person, &query).unwrap();
+            for (i, (&p, &d)) in person.iter().zip(&query).enumerate() {
+                assert_eq!(resident[i], resident_by_partition(&spells, p as usize, d));
+                assert_eq!(departure[i], departure_by_scan(&e, same_day, p as usize, d));
+            }
+        }
+    }
 
     type Spell = (Option<i64>, Option<i64>);
 

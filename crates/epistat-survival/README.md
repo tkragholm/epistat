@@ -70,6 +70,9 @@ Survival analysis for follow-up data in R's vocabulary, checked against `surviva
   age-standardised net survival with the ICSS weights, the crude probabilities
   of death from the disease and from other causes (`relsurv::cmp.rel`) and the
   test of equal net survival of Grafféo et al. (`relsurv::rs.diff`).
+- Age-period-cohort models for rates with natural spline effects, the drift
+  and a named parametrisation, and the analysis of deviance of the
+  sub-models, checked against `Epi::apc.fit`.
 - Case-cohort analysis by the five methods of `survival::cch` (Prentice, Self-Prentice,
   Lin-Ying with Barlow's robust variance, and Borgan's two methods for a stratified
   subcohort), with the variance of the sampling of the subcohort.

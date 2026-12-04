@@ -11,6 +11,7 @@
 //! | [`evalue`] | E-values for risk, odds and hazard ratios and differences, and for selection | `EValue` |
 //! | [`bias`] | quantitative bias analysis, simple and probabilistic, of misclassification, selection and confounding | `episensr` |
 //! | [`rosenbaum`] | Rosenbaum bounds for matched designs | `rbounds`, `sensitivitymv`, `sensitivitymw`, `sensitivity2x2xk` |
+//! | [`sequence_symmetry`] | prescription sequence symmetry analysis: crude, null-effect and adjusted sequence ratios with exact intervals | |
 //! | [`signed_rank`] | the signed rank statistic, its exact and normal tails | `stats::wilcox.test` |
 //! | [`tables`] | the 2 x 2 table and the person-time table every measure starts from | |
 //! | [`balance`] | standardised mean differences, variance ratios, eCDF and eQQ distances, Cramér's V | `cobalt`, `MatchIt` |
@@ -95,6 +96,7 @@ mod limits;
 pub mod mantel_haenszel;
 pub mod rates;
 pub mod rosenbaum;
+pub mod sequence_symmetry;
 pub mod signed_rank;
 pub mod sir;
 pub mod standardisation;

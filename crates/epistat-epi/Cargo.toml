@@ -41,5 +41,9 @@ harness = false
 name = "tier2_bias"
 harness = false
 
+[[bench]]
+name = "tier3_epi"
+harness = false
+
 [lints]
 workspace = true
