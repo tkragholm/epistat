@@ -399,17 +399,33 @@ pub(crate) fn means_table(
             "the estimate has the influence-function (robust) covariance only",
         ));
     }
-    epistat_stats::coefficients(
+    coefficient_table(
         vec!["mean1".into(), "mean0".into()],
-        &[Some(theta[0]), Some(theta[1])],
+        &theta,
         covariance.clone(),
         level,
         VarianceKind::Robust,
         EffectScale::Identity,
         None,
     )
-    .map_err(|e| match e {
-        epistat_stats::Error::Input(e) => Error::Input(e),
-        _ => Error::invalid("coefficients", "the table could not be formed"),
-    })
+}
+
+/// The coefficient table of `epistat_stats::coefficients` for estimates that
+/// are all defined, with its errors as this crate's.
+pub(crate) fn coefficient_table(
+    names: Vec<String>,
+    estimates: &[f64],
+    covariance: Covariance,
+    level: Level,
+    variance: VarianceKind,
+    effect: EffectScale,
+    df: Option<f64>,
+) -> Result<Coefficients> {
+    let estimates: Vec<Option<f64>> = estimates.iter().copied().map(Some).collect();
+    epistat_stats::coefficients(names, &estimates, covariance, level, variance, effect, df).map_err(
+        |e| match e {
+            epistat_stats::Error::Input(e) => Error::Input(e),
+            _ => Error::invalid("coefficients", "the table could not be formed"),
+        },
+    )
 }

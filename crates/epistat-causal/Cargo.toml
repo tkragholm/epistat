@@ -57,5 +57,9 @@ harness = false
 name = "tier3_tmle"
 harness = false
 
+[[bench]]
+name = "tier3_iv"
+harness = false
+
 [lints]
 workspace = true

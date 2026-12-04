@@ -408,9 +408,11 @@ pub struct GlmInput<'a> {
 }
 
 /// The variance function of a family, `V(mu)`.
-type VarianceFunction = fn(f64) -> f64;
+pub(crate) type VarianceFunction = fn(f64) -> f64;
 
-fn canonical(family: Family) -> Result<(Link, VarianceFunction)> {
+/// The canonical link and variance function of an outcome family: Gaussian,
+/// binomial or Poisson.
+pub(crate) fn canonical(family: Family) -> Result<(Link, VarianceFunction)> {
     match family {
         Family::Gaussian => Ok((Link::Identity, |_| 1.0)),
         Family::Binomial => Ok((Link::Logit, |m| m * (1.0 - m))),

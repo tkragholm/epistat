@@ -74,6 +74,18 @@ Causal effect estimators for cohort data.
   logistic fluctuation of the hazards of each arm, from given predictions of the
   hazards and the propensity or with the logistic models fitted to the data.
 
+- Instrumental variables: the Wald estimator for a binary instrument with its
+  delta-method variance; two-stage least squares with several endogenous
+  regressors and instruments, case weights, the model-based covariance and the
+  sandwich, robust or clustered, with the small-sample factors of `sandwich`
+  and Stata, and the diagnostics of `AER`: the first-stage F and partial R^2
+  of each endogenous regressor, Wu-Hausman and Sargan; and two-stage residual
+  inclusion with a logistic, Poisson or Gaussian second stage, whose
+  covariance is that of the stacked estimating equations of both stages. A
+  weak instrument is reported, not refused. Checked against `AER::ivreg` with
+  `sandwich`, and the residual inclusion against the stacked sandwich written
+  out in R and a bootstrap.
+
 The risk by a time with right censoring is in `epistat-survival::aipw`, since it
 needs the Cox and censoring machinery of that crate.
 

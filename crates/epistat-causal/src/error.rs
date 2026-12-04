@@ -37,6 +37,10 @@ pub enum Model {
     Balance,
     /// The weighted regression of the outcome on the treatment.
     Regression,
+    /// The first-stage regression of an instrumental variable estimator.
+    FirstStage,
+    /// The model of the mediator.
+    Mediator,
 }
 
 impl fmt::Display for Model {
@@ -52,6 +56,8 @@ impl fmt::Display for Model {
             Self::Variable(j) => write!(f, "the model of variable {j}"),
             Self::Balance => f.write_str("the balancing weights"),
             Self::Regression => f.write_str("the weighted regression"),
+            Self::FirstStage => f.write_str("the first stage"),
+            Self::Mediator => f.write_str("the mediator model"),
         }
     }
 }
