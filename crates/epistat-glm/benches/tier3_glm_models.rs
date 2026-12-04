@@ -1,6 +1,6 @@
 //! Wall time of the count, risk-ratio and quantile models. The driver and the
-//! environment are those of `bench/tier1/common.rs`; the program runs on its
-//! own, with `SCRATCH`, `N` and `METHOD` set, up to `10^5` rows.
+//! environment are those of `bench/tier1/common.rs`, run by `bench/run.sh`
+//! without an R side, or on its own with `SCRATCH`, `N` and `METHOD` set.
 //!
 //! Data kind: `zcount` has a normal and a binary covariate, an exposure time,
 //! a count `y` with structural zeros and log-normal heterogeneity. Methods:

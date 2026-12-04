@@ -2,7 +2,7 @@
 # (crates/epistat-glm/benches/tier2_sparse.rs and
 # crates/epistat-epi/benches/tier2_fisher.rs): detect_separation of
 # detectseparation, confint() on a logistic glm, logistf with its profile
-# penalised likelihood intervals, and fisher.test over many tables. The
+# penalised likelihood intervals and without them, and fisher.test over many tables. The
 # files are written by the Rust programs (METHOD=gen_sbin and gen_fish). One
 # process runs one method on one size and writes the numbers the Rust side
 # writes.
@@ -68,5 +68,8 @@ if (method == "fisher") {
     v <- c(setNames(coef(r$value), sprintf("coef%d", 0:3)),
            limits(cbind(r$value$ci.lower, r$value$ci.upper)))
     finish(r$times, v)
+  } else if (method == "firth_fit") {
+    r <- timed(function() logistf(y ~ e + z + d, data = d, pl = FALSE))
+    finish(r$times, setNames(coef(r$value), sprintf("coef%d", 0:3)))
   } else stop("unknown method ", method)
 }

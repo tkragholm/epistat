@@ -8,7 +8,8 @@
 //! `detectseparation`, `confint()` and `logistf`). The fit that the profile
 //! starts from is not timed.
 //!
-//! Methods: `separation`, `profile_confint` and `firth`, `N` rows.
+//! Methods: `separation`, `profile_confint`, `firth` (the fit and its profile
+//! intervals) and `firth_fit` (the fit alone), `N` rows.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -86,6 +87,13 @@ fn main() {
                 lines.push_opt(&format!("lower{j}"), ci.lower);
                 lines.push_opt(&format!("upper{j}"), ci.upper);
             }
+            times
+        }
+        "firth_fit" => {
+            let (times, fit) = common::timed(common::reps(), || {
+                Firth::default().fit(&data).expect("firth")
+            });
+            lines.push_all("coef", &fit.coefficients);
             times
         }
         other => panic!("unknown method {other}"),
