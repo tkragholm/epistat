@@ -1,5 +1,6 @@
 //! Wall time of the shared gamma frailty Cox model of `epistat_survival::frailty`
-//! set against `survival::coxph` with `frailty()` (`bench/tier3/frailty.R`). The
+//! set against `survival::coxph` with `frailty()`, and of the shared log-normal
+//! frailty of `frailty::lognormal` against `coxme::coxme` (`bench/tier3/frailty.R`). The
 //! driver environment is described in `bench/tier1/common.rs`: one process times
 //! one method on one size. `bench/run.sh` drives it.
 //!
@@ -29,6 +30,20 @@
 //!   compared on the corrected log likelihood only (`coxph` has no such search,
 //!   and its own stops short of the maximum, so its theta is written as `info_`).
 //! * `frailty_entry`: theta fixed at 0.5 with the entry times.
+//! * `lognormal_fixed`: the log-normal frailty with its variance fixed at 0.5
+//!   and the diagonal form of the log determinant, against `coxme` with
+//!   `vfixed = 0.5` and its default sparse form. The numbers compared are the
+//!   coefficients, the diagonal-form standard errors, the partial and the
+//!   integrated log likelihood.
+//! * `lognormal_exact`: the same with the exact log determinant and standard
+//!   errors, against `coxme` with its sparse form turned off, whose
+//!   information is dense in the clusters; run up to 10^4 rows, where the
+//!   exact determinant of either side is of the order of the cube of the
+//!   number of clusters or of event times.
+//! * `lognormal_ml`: the variance by maximum likelihood with the diagonal
+//!   form, compared on the integrated log likelihood (`coxme`'s own search
+//!   stops at a relative tolerance of `1e-5`, so its variance is written as
+//!   `info_`).
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
@@ -37,6 +52,7 @@ use common::{Lines, Rng, Table, Writer};
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
 use epistat_survival::cox::Ties;
+use epistat_survival::frailty::lognormal::{self, LogDeterminant, LogNormalOptions, Variance};
 use epistat_survival::frailty::{FrailtyOptions, Theta, fit};
 
 const SEED: u64 = 20_261_123;
@@ -94,6 +110,9 @@ fn main() {
         builder = builder.start(t.col("start"));
     }
     let data = builder.build().expect("data");
+    if method.starts_with("lognormal_") {
+        return lognormal_main(&method, n, &data, x.as_ref());
+    }
     let theta = match method.as_str() {
         "frailty_fixed" | "frailty_dense" | "frailty_entry" => Theta::Fixed(THETA),
         "frailty_profile" => Theta::Profile,
@@ -132,4 +151,43 @@ fn main() {
         lines.push_opt("c_loglik", f.marginal_log_likelihood);
     }
     common::finish(&method, n, &times, &lines);
+}
+
+fn lognormal_main(method: &str, n: usize, data: &SurvData<'_>, x: epistat_linalg::MatRef<'_, f64>) {
+    let (variance, log_determinant) = match method {
+        "lognormal_fixed" => (Variance::Fixed(THETA), LogDeterminant::Diagonal),
+        "lognormal_exact" => (Variance::Fixed(THETA), LogDeterminant::Exact),
+        "lognormal_ml" => (Variance::Estimated, LogDeterminant::Diagonal),
+        other => panic!("unknown method {other}"),
+    };
+    let options = LogNormalOptions {
+        ties: Ties::Efron,
+        variance,
+        log_determinant,
+        level: None,
+        ..LogNormalOptions::default()
+    };
+    let (times, f) = common::timed(common::reps(), || {
+        lognormal::fit(data, x, &options).expect("log-normal frailty")
+    });
+    let value = |v: Option<f64>| v.unwrap_or(f64::NAN);
+    let mut lines = Lines::default();
+    if method == "lognormal_ml" {
+        lines.push("integrated", f.integrated_log_likelihood);
+        lines.push("info_variance", f.variance);
+    } else {
+        lines.push_all(
+            "beta",
+            &f.coefficients.iter().map(|&b| value(b)).collect::<Vec<_>>(),
+        );
+        let se = if method == "lognormal_exact" {
+            &f.se
+        } else {
+            &f.diagonal_se
+        };
+        lines.push_all("se", &se.iter().map(|&s| value(s)).collect::<Vec<_>>());
+        lines.push("loglik", f.log_partial_likelihood);
+        lines.push("integrated", f.integrated_log_likelihood);
+    }
+    common::finish(method, n, &times, &lines);
 }

@@ -1,5 +1,6 @@
 //! Shared gamma frailty Cox models, as `survival::coxph` with
-//! `frailty(cluster, distribution = "gamma")`.
+//! `frailty(cluster, distribution = "gamma")`. The shared log-normal frailty
+//! of `coxme` is in [`lognormal`], on the same penalised fit.
 //!
 //! # The model
 //!
@@ -246,8 +247,7 @@
 //!
 //! # Not built
 //!
-//! The log-normal frailty of `coxme`, the standard error and the profile
-//! interval of theta for Efron ties, the observed information of theta of
+//! The standard error and the profile interval of theta for Efron ties, the observed information of theta of
 //! Andersen et al. \[9\], the exact variances of the frailties, and the correction
 //! for late entry.
 //!
@@ -279,6 +279,7 @@
 
 mod em;
 mod engine;
+pub mod lognormal;
 
 use std::borrow::Cow;
 
@@ -288,7 +289,7 @@ use epistat_optim::{brent, root};
 use epistat_stats::dist::chi_square::{quantile as chi_square_quantile, sf as chi_square_sf};
 
 use self::em::{EmInput, fit_em};
-use self::engine::{Eval, Failure, Layout, Penalty, Rows, State};
+use self::engine::{Determinant, Eval, Failure, Layout, Penalty, Rows, State};
 use crate::check::{check_lengths, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::cox::Ties;
@@ -608,6 +609,29 @@ fn gamma_correction(events: &[u32], nu: f64) -> f64 {
     total
 }
 
+/// The `p` by `p` matrix `values` of the fitted columns `kept` placed in a
+/// `width` by `width` matrix, `None` in the rows and columns of the aliased
+/// columns and everywhere when `values` is `None`.
+fn expand(kept: &[usize], width: usize, values: Option<&[f64]>) -> Vec<Option<f64>> {
+    let p = kept.len();
+    let mut out = vec![None; width * width];
+    if let Some(values) = values {
+        for (a, &ra) in kept.iter().enumerate() {
+            for (b, &rb) in kept.iter().enumerate() {
+                out[ra * width + rb] = Some(values[a * p + b]);
+            }
+        }
+    }
+    out
+}
+
+/// The square roots of the diagonal of a `width` by `width` matrix.
+fn standard_errors(m: &[Option<f64>], width: usize) -> Vec<Option<f64>> {
+    (0..width)
+        .map(|c| m[c * width + c].map(f64::sqrt))
+        .collect()
+}
+
 /// The fit at one theta.
 struct AtTheta {
     theta: f64,
@@ -618,8 +642,21 @@ struct AtTheta {
     converged: bool,
 }
 
+/// The frailty distribution of a fit, and for the log-normal how the log
+/// determinant of its Laplace approximation is computed and whether the
+/// coefficients are integrated out as well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Distribution {
+    Gamma,
+    LogNormal {
+        determinant: Determinant,
+        restricted: bool,
+    },
+}
+
 struct Problem<'a> {
     layout: Layout,
+    distribution: Distribution,
     tolerance: f64,
     max_iterations: usize,
     method: FrailtyMethod,
@@ -640,9 +677,13 @@ fn failure(f: Failure) -> Error {
 }
 
 impl Problem<'_> {
-    fn penalty(theta: f64) -> Penalty {
+    fn penalty(&self, theta: f64) -> Penalty {
         if theta == 0.0 {
             Penalty::None
+        } else if let Distribution::LogNormal { .. } = self.distribution {
+            Penalty::Gaussian {
+                precision: 1.0 / theta,
+            }
         } else {
             Penalty::Gamma { nu: 1.0 / theta }
         }
@@ -650,7 +691,7 @@ impl Problem<'_> {
 
     fn at(&self, theta: f64, start: &State) -> Result<AtTheta> {
         let layout = &self.layout;
-        let penalty = Self::penalty(theta);
+        let penalty = self.penalty(theta);
         let (state, eval, iterations, converged, em_marginal) = match (self.method, &self.em) {
             (FrailtyMethod::Em { .. }, Some(input)) if theta > 0.0 => {
                 let em = fit_em(layout, input, theta, start)?;
@@ -678,7 +719,26 @@ impl Problem<'_> {
                 )
             }
         };
-        let marginal = if !layout.unit_weights {
+        let marginal = if let Distribution::LogNormal {
+            determinant,
+            restricted,
+        } = self.distribution
+        {
+            let mut value = eval.ppl;
+            if theta > 0.0 {
+                let log_det = layout
+                    .frailty_log_det(&eval, theta, determinant)
+                    .ok_or_else(|| failure(Failure::Information))?;
+                value -= 0.5 * log_det;
+            }
+            if restricted {
+                let log_det = layout
+                    .coefficient_log_det(&eval, penalty, determinant)
+                    .ok_or_else(|| failure(Failure::Information))?;
+                value -= 0.5 * log_det;
+            }
+            Some(value)
+        } else if !layout.unit_weights {
             None
         } else if let Some(m) = em_marginal {
             Some(m)
@@ -1118,19 +1178,39 @@ fn profile(search: &mut Search<'_, '_>, tolerance: f64) -> Result<(usize, ThetaS
     Ok((best, ThetaStatus::Interior))
 }
 
-fn check_options(opts: &FrailtyOptions, data: &SurvData<'_>) -> Result<()> {
-    if opts.ties == Ties::Exact {
+/// The checks of the options that both frailty fits share, before their own.
+fn check_iteration(ties: Ties, tolerance: f64, max_iterations: usize) -> Result<()> {
+    if ties == Ties::Exact {
         return Err(Error::unsupported(
             "ties",
             "ties: the frailty model supports Breslow and Efron ties only",
         ));
     }
-    if !(opts.tolerance.is_finite() && opts.tolerance > 0.0) {
+    if !(tolerance.is_finite() && tolerance > 0.0) {
         return Err(Error::options("tolerance: must be finite and positive"));
     }
-    if opts.max_iterations == 0 {
+    if max_iterations == 0 {
         return Err(Error::options("max_iterations: must be at least 1"));
     }
+    Ok(())
+}
+
+/// The check of the offset that both frailty fits share, after their own.
+fn check_offset(data: &SurvData<'_>) -> Result<()> {
+    if let Some(offset) = data.offset()
+        && offset
+            .iter()
+            .any(|o| !o.is_finite() || !o.exp().is_finite())
+    {
+        return Err(Error::value(
+            "offset: a value is not finite or gives a risk score that is not finite",
+        ));
+    }
+    Ok(())
+}
+
+fn check_options(opts: &FrailtyOptions, data: &SurvData<'_>) -> Result<()> {
+    check_iteration(opts.ties, opts.tolerance, opts.max_iterations)?;
     if !(opts.theta_tolerance.is_finite() && opts.theta_tolerance > 0.0) {
         return Err(Error::options(
             "theta_tolerance: must be finite and positive",
@@ -1160,51 +1240,46 @@ fn check_options(opts: &FrailtyOptions, data: &SurvData<'_>) -> Result<()> {
             ));
         }
     }
-    if let Some(offset) = data.offset()
-        && offset
-            .iter()
-            .any(|o| !o.is_finite() || !o.exp().is_finite())
-    {
-        return Err(Error::value(
-            "offset: a value is not finite or gives a risk score that is not finite",
-        ));
-    }
-    Ok(())
+    check_offset(data)
 }
 
-/// Fit a shared gamma frailty Cox model. See the module documentation for
-/// the model, the algorithm and what each field means.
-///
-/// # Errors
-///
-/// An input error when `x` has another number of rows than `data` or a
-/// value that is not finite, when the data has no cluster column, when the
-/// ties are exact, when an option is out of its range, when theta is
-/// estimated or EM is asked for and a case weight is not 1, when EM is asked
-/// for with Efron ties, and when a fit meets a risk score that is not finite
-/// or an information that is not positive definite. Under [`Theta::Profile`]
-/// such a failure at a trial theta is [`Error::Frailty`], which names the
-/// theta.
-///
-/// # Panics
-///
-/// Only on a broken internal invariant.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the checks, the search and the assembly of the result in order"
-)]
-pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Result<FrailtyFit> {
-    check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
-    refuse_non_finite_matrix(x, "x")?;
-    check_options(opts, data)?;
+/// What both frailty fits build from the data before fitting.
+struct Prepared<'a> {
+    /// The data with the rule for the times applied.
+    data: SurvData<'a>,
+    layout: Layout,
+    /// The columns of the design that are fitted.
+    kept: Vec<usize>,
+    /// The fitted columns, `kept.len()` per row of the data.
+    xk: Vec<f64>,
+    /// Dense cluster index of each row, `u32::MAX` for a row of weight zero.
+    cluster: Vec<u32>,
+    /// Dense index of each cluster code, `u32::MAX` for a cluster without a
+    /// row of positive weight.
+    dense: Vec<u32>,
+    g: u32,
+    n_used: usize,
+    n_events: f64,
+    rows: usize,
+}
+
+/// The checks that the cluster column exists and the event code is known,
+/// the dense cluster index, the columns that are not aliased and the layout.
+fn prepare<'a>(
+    data: &SurvData<'a>,
+    x: MatRef<'_, f64>,
+    ties: Ties,
+    timefix: TimeFix,
+    cause: Option<u32>,
+) -> Result<Prepared<'a>> {
     if data.cluster().is_none() {
         return Err(Error::missing(
             "cluster: the frailty model needs a cluster column",
         ));
     }
-    let data = data.clone().with_timefix(opts.timefix)?;
+    let data = data.clone().with_timefix(timefix)?;
     let surv = data.followup();
-    let code = match (opts.cause, surv.n_codes()) {
+    let code = match (cause, surv.n_codes()) {
         (None, 1) => 1,
         (Some(code), _) => code,
         (None, _) => {
@@ -1270,8 +1345,67 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
         cluster: &cluster,
         g: g as usize,
         offset: data.offset(),
-        efron: opts.ties == Ties::Efron,
+        efron: ties == Ties::Efron,
     });
+    let n_events: f64 = used
+        .iter()
+        .filter(|&&i| is_event[i])
+        .map(|&i| weight[i])
+        .sum();
+    drop((start, weight, stratum));
+    Ok(Prepared {
+        data,
+        layout,
+        kept,
+        xk,
+        cluster,
+        dense,
+        g,
+        n_used: used.len(),
+        n_events,
+        rows,
+    })
+}
+
+/// Fit a shared gamma frailty Cox model. See the module documentation for
+/// the model, the algorithm and what each field means.
+///
+/// # Errors
+///
+/// An input error when `x` has another number of rows than `data` or a
+/// value that is not finite, when the data has no cluster column, when the
+/// ties are exact, when an option is out of its range, when theta is
+/// estimated or EM is asked for and a case weight is not 1, when EM is asked
+/// for with Efron ties, and when a fit meets a risk score that is not finite
+/// or an information that is not positive definite. Under [`Theta::Profile`]
+/// such a failure at a trial theta is [`Error::Frailty`], which names the
+/// theta.
+///
+/// # Panics
+///
+/// Only on a broken internal invariant.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the checks, the search and the assembly of the result in order"
+)]
+pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Result<FrailtyFit> {
+    check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
+    refuse_non_finite_matrix(x, "x")?;
+    check_options(opts, data)?;
+    let prepared = prepare(data, x, opts.ties, opts.timefix, opts.cause)?;
+    let Prepared {
+        data,
+        layout,
+        kept,
+        xk,
+        cluster,
+        dense,
+        g,
+        n_used,
+        n_events,
+        rows,
+    } = prepared;
+    let p = kept.len();
     let estimated = !matches!(opts.theta, Theta::Fixed(_));
     let em = matches!(opts.method, FrailtyMethod::Em { .. });
     if (estimated || em) && !layout.unit_weights {
@@ -1280,11 +1414,6 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
              likelihood is defined",
         ));
     }
-    let n_events: f64 = used
-        .iter()
-        .filter(|&&i| is_event[i])
-        .map(|&i| weight[i])
-        .sum();
     if n_events == 0.0 {
         return Err(Error::no_information(
             "status: there is no event among the rows used",
@@ -1309,6 +1438,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
     };
     let problem = Problem {
         layout,
+        distribution: Distribution::Gamma,
         tolerance: opts.tolerance,
         max_iterations: opts.max_iterations,
         method: opts.method,
@@ -1375,29 +1505,13 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
         .and_then(|f| f.marginal);
     let fits = std::mem::take(&mut search.fits);
     let chosen = fits.into_iter().nth(chosen).expect("a chosen fit");
-    let penalty = Problem::penalty(chosen.theta);
+    let penalty = problem.penalty(chosen.theta);
     let layout = &problem.layout;
     let covariances = layout
         .covariances(&chosen.eval, penalty)
         .ok_or_else(|| failure(Failure::Information))?;
-    let full = |values: Option<&[f64]>| -> Vec<Option<f64>> {
-        let width = x.ncols();
-        let mut out = vec![None; width * width];
-        if let Some(values) = values {
-            for (a, &ra) in kept.iter().enumerate() {
-                for (b, &rb) in kept.iter().enumerate() {
-                    out[ra * width + rb] = Some(values[a * p + b]);
-                }
-            }
-        }
-        out
-    };
-    let diagonal = |m: &[Option<f64>]| -> Vec<Option<f64>> {
-        let width = x.ncols();
-        (0..width)
-            .map(|c| m[c * width + c].map(f64::sqrt))
-            .collect()
-    };
+    let full = |values: Option<&[f64]>| expand(&kept, x.ncols(), values);
+    let diagonal = |m: &[Option<f64>]| standard_errors(m, x.ncols());
     let mut coefficients = vec![None; x.ncols()];
     for (a, &c) in kept.iter().enumerate() {
         coefficients[c] = Some(chosen.state.beta[a]);
@@ -1472,7 +1586,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
         converged: chosen.converged,
         n_events,
         n_rows: rows,
-        n_used: used.len(),
+        n_used,
         n_clusters: g as usize,
     })
 }

@@ -8,6 +8,7 @@
 //! | [`SurvregFit`] | log time ratio | robust when computed, as `summary.survreg` |
 //! | [`CoxTtFit`], [`MsModel`] | log hazard ratio | as the Cox fit |
 //! | [`FrailtyFit`] | log hazard ratio | model-based, `coxph`'s `se(coef)` |
+//! | [`LogNormalFit`] | log hazard ratio | model-based, `coxme`'s `vcov` |
 //! | [`CaseCohortFit`] | log hazard ratio | robust, `cch`'s variance |
 //! | [`EstimatedCox`] | log hazard ratio | robust: the variance with the weights estimated |
 //! | [`SccsFit`], [`EventDependentFit`] | log rate ratio | robust when computed |
@@ -28,6 +29,7 @@ use crate::cox::CoxTtFit;
 use crate::error::{Error, Result};
 use crate::flexpar::{FlexParFit, FlexparScale};
 use crate::frailty::FrailtyFit;
+use crate::frailty::lognormal::LogNormalFit;
 use crate::msreg::MsModel;
 use crate::pseudo::regression::PseudoRegression;
 use crate::relsurv::ExcessFit;
@@ -176,6 +178,32 @@ impl Tidy for FrailtyFit {
     fn glance(&self) -> Glance {
         Glance::new(self.n_rows, self.n_used, self.converged)
             .with_log_likelihood(Some(self.log_partial_likelihood), None)
+            .with_iterations(Some(self.iterations))
+    }
+}
+
+impl Tidy for LogNormalFit {
+    type Error = Error;
+
+    /// The fixed effects, with the coefficient block of the inverse of the
+    /// whole penalised information as the only covariance.
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
+        table(
+            &self.coefficients,
+            self.covariance.clone(),
+            level,
+            variance,
+            EffectScale::LogHazardRatio,
+        )
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used, self.converged)
+            .with_log_likelihood(Some(self.integrated_log_likelihood), None)
             .with_iterations(Some(self.iterations))
     }
 }

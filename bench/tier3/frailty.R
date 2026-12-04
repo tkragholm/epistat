@@ -12,6 +12,9 @@
 # frailty_dense: the same with sparse = FALSE, whose information is dense in the
 #   clusters; expect it to run out of time or memory above 10^4 rows.
 # frailty_profile: coxph(... + frailty(cluster)), method "em".
+# lognormal_fixed: coxme(... + (1 | cluster), vfixed = 0.5), its default sparse
+#   form; lognormal_exact: the same with the sparse form off;
+#   lognormal_ml: coxme's own search for the variance, sparse.
 # Every fit runs with ties = "efron" and coxph.control(eps = 1e-12, iter.max = 500,
 # outer.max = 30), so that both sides solve the score equations to far below the
 # standard errors.
@@ -19,6 +22,8 @@ suppressMessages({
   library(data.table)
   library(survival)
 })
+lognormal <- startsWith(commandArgs(TRUE)[2], "lognormal_")
+if (lognormal) suppressMessages(library(coxme))
 args <- commandArgs(TRUE)
 n <- as.integer(args[1]); method <- args[2]; scratch <- args[3]
 out <- Sys.getenv("OUT", file.path(scratch, "out"))
@@ -43,6 +48,25 @@ finish <- function(label, times, values) {
 }
 
 d <- as.data.frame(fread(file.path(scratch, sprintf("frailty_%d.csv", n))))
+if (lognormal) {
+  sparse <- if (method == "lognormal_exact") c(1e9, 0.02) else c(50, 0.02)
+  ctl <- coxme.control(eps = 1e-12, iter.max = 200, sparse = sparse)
+  fm <- Surv(time, status) ~ x1 + x2 + (1 | cluster)
+  vfixed <- if (method == "lognormal_ml") NULL else list(cluster = 0.5)
+  r <- timed(function() coxme(fm, data = d, ties = "efron", vfixed = vfixed, control = ctl))
+  f <- r$value
+  if (method == "lognormal_ml") {
+    v <- c(integrated = unname(f$loglik["Integrated"]),
+           info_variance = unname(VarCorr(f)[[1]][1]))
+  } else {
+    v <- c(beta0 = unname(fixef(f)[1]), beta1 = unname(fixef(f)[2]),
+           se0 = sqrt(vcov(f)[1, 1]), se1 = sqrt(vcov(f)[2, 2]),
+           loglik = unname(f$loglik["Penalized"] + f$penalty),
+           integrated = unname(f$loglik["Integrated"]))
+  }
+  finish(method, r$times, v)
+  quit(save = "no")
+}
 ctl <- coxph.control(eps = 1e-12, iter.max = 500, outer.max = 30)
 lhs <- if (method == "frailty_entry") "Surv(start, time, status)" else "Surv(time, status)"
 frail <- switch(method,
