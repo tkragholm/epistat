@@ -35,6 +35,14 @@
 //! | age limit | none | none |
 //! | controls | drawn once across the passes | independent per risk set |
 //! | pass seeds | `replicate_seed(seed, k)` for pass `k` | |
+//!
+//! The dates need not be calendar dates. Measured from each person's start
+//! of a prior drug, with that start as the birth date, a risk set is an
+//! exposure set of the prevalent new-user design of Suissa, Moodie and
+//! Dell'Aniello: a patient who moves to a second drug is matched to patients
+//! on the prior drug alone for as long. The `prevalent_new_user` example
+//! builds that design, with a time-conditional propensity score as a
+//! caliper and the calendar start of the prior drug as another.
 
 mod run;
 
