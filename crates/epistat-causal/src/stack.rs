@@ -120,33 +120,62 @@ pub(crate) fn estimated_influence(
         }
     }
     let b = MatRef::from_row_major_slice(&b, k, d);
-    corrected_influence(bread, scores, &[(b, u.influence)])
+    corrected_influence(bread, scores, &[Correction::new(b, u.influence)])
+}
+
+/// A correction term `B phi_i` of [`corrected_influence`]: the derivative
+/// `b` of the summed scores with respect to an estimated parameter, and that
+/// parameter's influence functions `phi`, one row per person, or one row per
+/// person of `rows`, in increasing order, with `phi_i` 0 for the others.
+#[derive(Clone, Copy)]
+pub(crate) struct Correction<'a> {
+    pub b: MatRef<'a, f64>,
+    pub phi: MatRef<'a, f64>,
+    pub rows: Option<&'a [usize]>,
+}
+
+impl<'a> Correction<'a> {
+    /// The correction with a row of `phi` per person.
+    pub fn new(b: MatRef<'a, f64>, phi: MatRef<'a, f64>) -> Self {
+        Self { b, phi, rows: None }
+    }
 }
 
 /// The influence functions `H^-1 (U_i + sum_t B_t phi_ti)` from `bread =
-/// H^-1`, the scores, `n x k`, and correction terms `(B_t, phi_t)`, each the
-/// derivative of the summed scores with respect to an estimated parameter
-/// and that parameter's influence functions, one row per person.
+/// H^-1`, the scores, `n x k`, and the correction terms.
 pub(crate) fn corrected_influence(
     bread: MatRef<'_, f64>,
     scores: MatRef<'_, f64>,
-    corrections: &[(MatRef<'_, f64>, MatRef<'_, f64>)],
+    corrections: &[Correction<'_>],
 ) -> Columns {
     let (n, k) = (scores.nrows(), scores.ncols());
     let bread = row_major(bread);
-    let terms: Vec<(Vec<f64>, MatRef<'_, f64>)> = corrections
-        .iter()
-        .map(|&(b, phi)| (row_major(b), phi))
-        .collect();
+    let terms: Vec<(Vec<f64>, Correction<'_>)> =
+        corrections.iter().map(|&c| (row_major(c.b), c)).collect();
+    // The row of each correction's `phi` that the next person of its rows
+    // has.
+    let mut next = vec![0; terms.len()];
+    let mut phi_row: Vec<Option<usize>> = vec![None; terms.len()];
     let mut values = vec![0.0; n * k];
     let mut v = vec![0.0; k];
     for i in 0..n {
+        for ((_, c), (next, at)) in terms.iter().zip(next.iter_mut().zip(&mut phi_row)) {
+            *at = match c.rows {
+                None => Some(i),
+                Some(rows) if rows.get(*next) == Some(&i) => {
+                    *next += 1;
+                    Some(*next - 1)
+                }
+                Some(_) => None,
+            };
+        }
         for (a, va) in v.iter_mut().enumerate() {
             let mut x = scores[(i, a)];
-            for (b, phi) in &terms {
-                let d = phi.ncols();
+            for ((b, c), at) in terms.iter().zip(&phi_row) {
+                let Some(t) = *at else { continue };
+                let d = c.phi.ncols();
                 for (e, be) in b[a * d..(a + 1) * d].iter().enumerate() {
-                    x += be * phi[(i, e)];
+                    x += be * c.phi[(t, e)];
                 }
             }
             *va = x;

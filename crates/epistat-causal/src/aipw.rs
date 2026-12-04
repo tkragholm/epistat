@@ -102,7 +102,7 @@ use crate::shared::{
     check_intercept, check_len, check_separation, clusters, compensated, contrast_and_covariance,
     fit_glm, glm_data, influence, means_table, row_keys, rule,
 };
-use crate::stack::{corrected_influence, fit_influence};
+use crate::stack::{Correction, corrected_influence, fit_influence};
 
 /// Which variance an estimate carries.
 #[non_exhaustive]
@@ -453,7 +453,17 @@ fn fit_and_predict(
 
 /// [`fit_and_predict`] on data already checked.
 fn fit_and_predict_data(glm: &Glm, data: &GlmData<'_>, model: Model) -> Result<(Fit, Vec<f64>)> {
-    let x = data.x();
+    fit_and_predict_rows(glm, data, data.x(), model)
+}
+
+/// A strict fit of `glm` to `data` and its predictions for every row of
+/// `x`, which may hold more rows than the data.
+fn fit_and_predict_rows(
+    glm: &Glm,
+    data: &GlmData<'_>,
+    x: MatRef<'_, f64>,
+    model: Model,
+) -> Result<(Fit, Vec<f64>)> {
     let (fit, coefficients) = fit_glm(glm, data, model)?;
     let mean = (0..x.nrows())
         .map(|i| {
@@ -464,22 +474,54 @@ fn fit_and_predict_data(glm: &Glm, data: &GlmData<'_>, model: Model) -> Result<(
     Ok((fit, mean))
 }
 
-/// For one model fitted to `data`: the derivative of the two summed
-/// estimating equations of the means with respect to its coefficients, `sum_i
-/// rhs_m[i] x_i'` in row `m`, and the influence functions of the
-/// coefficients, one row per person.
+/// For one model fitted to `data`, the rows of `x` or some of them: the
+/// derivative of the two summed estimating equations of the means with
+/// respect to its coefficients, `sum_i rhs_m[i] x_i'` in row `m` over every
+/// row of `x`, and the influence functions of the coefficients, one row per
+/// row of the data.
 fn correction(
     fit: &Fit,
+    x: MatRef<'_, f64>,
     data: &GlmData<'_>,
     rhs: [&[f64]; 2],
     model: Model,
 ) -> Result<(Mat<f64>, Mat<f64>)> {
-    let x = data.x();
     let (n, p) = (x.nrows(), x.ncols());
     let derivative = Mat::from_fn(2, p, |m, j| {
         compensated((0..n).map(|i| x[(i, j)] * rhs[m][i]))
     });
     Ok((derivative, fit_influence(fit, data, model)?))
+}
+
+/// The persons of one arm, in row order, and their rows of the outcome
+/// model's design, outcome and weights.
+struct Arm {
+    rows: Vec<usize>,
+    x: Mat<f64>,
+    y: Vec<f64>,
+    w: Vec<f64>,
+}
+
+impl Arm {
+    fn new(x: MatRef<'_, f64>, y: &[f64], omega: &[f64], treatment: &[bool], arm: bool) -> Self {
+        let rows: Vec<usize> = (0..y.len()).filter(|&i| treatment[i] == arm).collect();
+        Self {
+            x: Mat::from_fn(rows.len(), x.ncols(), |t, j| x[(rows[t], j)]),
+            y: rows.iter().map(|&i| y[i]).collect(),
+            w: rows.iter().map(|&i| omega[i]).collect(),
+            rows,
+        }
+    }
+
+    fn data(&self) -> Result<GlmData<'_>> {
+        glm_data(
+            self.x.as_ref(),
+            &self.y,
+            Some(&self.w),
+            None,
+            Model::Outcome,
+        )
+    }
 }
 
 /// The augmented estimator with generalised linear models for the outcome and a
@@ -519,17 +561,6 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
         .iter()
         .map(|&t| f64::from(u8::from(t)))
         .collect();
-    let arm = |treated: bool| -> Vec<f64> {
-        (0..n)
-            .map(|i| {
-                if input.treatment[i] == treated {
-                    omega[i]
-                } else {
-                    0.0
-                }
-            })
-            .collect()
-    };
     let (x, z) = (input.outcome_design, input.propensity_design);
     let propensity_data = glm_data(z, &a, Some(&omega), None, Model::Propensity)?;
     let (propensity_fit, propensity) = fit_and_predict_data(
@@ -539,11 +570,14 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
     )?;
     check_separation(&propensity)?;
     let glm = Glm::new(family, link);
-    let (treated, controls) = (arm(true), arm(false));
-    let data1 = glm_data(x, input.outcome, Some(&treated), None, Model::Outcome)?;
-    let data0 = glm_data(x, input.outcome, Some(&controls), None, Model::Outcome)?;
-    let (fit1, m1) = fit_and_predict_data(&glm, &data1, Model::Outcome)?;
-    let (fit0, m0) = fit_and_predict_data(&glm, &data0, Model::Outcome)?;
+    let (treated, controls) = (
+        Arm::new(x, input.outcome, &omega, input.treatment, true),
+        Arm::new(x, input.outcome, &omega, input.treatment, false),
+    );
+    let data1 = treated.data()?;
+    let data0 = controls.data()?;
+    let (fit1, m1) = fit_and_predict_rows(&glm, &data1, x, Model::Outcome)?;
+    let (fit0, m0) = fit_and_predict_rows(&glm, &data0, x, Model::Outcome)?;
     let data = AipwInput {
         outcome: input.outcome,
         treatment: input.treatment,
@@ -595,10 +629,11 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
     // the identity.
     let zeros = vec![0.0; n];
     let outcome = Model::Outcome;
-    let (b1, outcome1) = correction(&fit1, &data1, [&d1b, &zeros], outcome)?;
-    let (b0, outcome0) = correction(&fit0, &data0, [&zeros, &d0b], outcome)?;
+    let (b1, outcome1) = correction(&fit1, x, &data1, [&d1b, &zeros], outcome)?;
+    let (b0, outcome0) = correction(&fit0, x, &data0, [&zeros, &d0b], outcome)?;
     let (be, treatment) = correction(
         &propensity_fit,
+        z,
         &propensity_data,
         [&d1e, &d0e],
         Model::Propensity,
@@ -608,9 +643,15 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
         Mat::<f64>::identity(2, 2).as_ref(),
         scores.as_ref(),
         &[
-            (b1.as_ref(), outcome1.as_ref()),
-            (b0.as_ref(), outcome0.as_ref()),
-            (be.as_ref(), treatment.as_ref()),
+            Correction {
+                rows: Some(&treated.rows),
+                ..Correction::new(b1.as_ref(), outcome1.as_ref())
+            },
+            Correction {
+                rows: Some(&controls.rows),
+                ..Correction::new(b0.as_ref(), outcome0.as_ref())
+            },
+            Correction::new(be.as_ref(), treatment.as_ref()),
         ],
     );
     let mut mean1 = stacked.values;

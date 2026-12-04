@@ -94,7 +94,9 @@ use crate::shared::{
     case_weights, check_design, check_finite, check_intercept, check_len, check_separation,
     clusters, coefficient_table, compensated, fit_glm, glm_data, is_binary,
 };
-use crate::stack::{Columns, corrected_influence, fit_influence, root_glm, row_influence};
+use crate::stack::{
+    Columns, Correction, corrected_influence, fit_influence, root_glm, row_influence,
+};
 
 /// One stage of [`g_estimation`], each design with one row per person.
 #[derive(Debug, Clone, Copy)]
@@ -399,9 +401,9 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
                 corrections.push((b, blip_influence[j].as_ref()));
             }
         }
-        let refs: Vec<(MatRef<'_, f64>, MatRef<'_, f64>)> = corrections
+        let refs: Vec<Correction<'_>> = corrections
             .iter()
-            .map(|(b, phi)| (b.as_ref(), *phi))
+            .map(|(b, phi)| Correction::new(b.as_ref(), *phi))
             .collect();
         let mut influence = corrected_influence(minv.as_ref(), scores, &refs);
         drop(corrections);
