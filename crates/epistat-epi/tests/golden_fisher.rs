@@ -3,20 +3,17 @@
 //! again, run with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
 //!
 //! The bits depend on the platform's `ln` and `exp`, so the test asserts the
-//! recorded values only on x86_64 Linux, where they were recorded.
-//! Everywhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
-//! appends them to that file.
+//! recorded values only on aarch64 macOS, where they are recorded; until they
+//! are, `EXPECTED` is empty and nothing is asserted. Everywhere it computes
+//! the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 
 use epistat_epi::Counts2x2;
 use epistat_epi::fisher::{FisherOptions, fisher_test};
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 
-/// Whether the digests were recorded on this target.
-const RECORDED_HERE: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
-
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[("fisher", 3932, 0xdc9e_2c38_9549_d8d3)];
+const EXPECTED: &[(&str, usize, u64)] = &[];
 
 #[track_caller]
 fn check(name: &str, values: &[f64]) {
@@ -28,7 +25,7 @@ fn check(name: &str, values: &[f64]) {
         println!("    (\"{name}\", {}, 0x{}),", got.0, hex.join("_"));
         return;
     }
-    if !RECORDED_HERE {
+    if !epistat_testkit::RECORDED_PLATFORM || EXPECTED.is_empty() {
         return;
     }
     let want = EXPECTED

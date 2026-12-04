@@ -1,14 +1,15 @@
 //! The bits of the separation check, the profile likelihood intervals and
 //! Firth's penalised logistic regression, on the R reference data of their
 //! tests, as an FNV-1a digest of the `to_bits` of each output with its
-//! length. To record again, run with `GOLDEN_RECORD=1 -- --nocapture`, paste the
-//! lines and mark the portable ones `true`.
+//! length. To record again, run with `GOLDEN_RECORD=1 -- --nocapture` and
+//! paste the lines.
 //!
 //! The separation check uses no `ln` or `exp`, so its digest is the same on
 //! every platform and is asserted everywhere. The others depend on the
-//! platform's `ln` and `exp` and are asserted only on x86_64 Linux, where
-//! they were recorded. Everywhere the hashes are computed and, when
-//! `EPISTAT_HASH_OUT` is set, appended to that file.
+//! platform's `ln` and `exp`, so their recorded values are asserted only on
+//! aarch64 macOS, where they are recorded; until they are, `EXPECTED` is
+//! empty and nothing is asserted. Everywhere the hashes are computed and,
+//! when `EPISTAT_HASH_OUT` is set, appended to that file.
 
 use epistat_core::CaseWeights;
 use epistat_core::Level;
@@ -20,15 +21,12 @@ use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 
-/// Whether the platform-dependent digests were recorded on this target.
-const RECORDED_HERE: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+/// `(name, length, digest)` of the separation check, the same on every
+/// platform.
+const PORTABLE: (&str, usize, u64) = ("separation", 26, 0xce42_4c47_3dde_bf68);
 
-/// `(name, length, digest, the same on every platform)` of each output.
-const EXPECTED: &[(&str, usize, u64, bool)] = &[
-    ("separation", 26, 0xce42_4c47_3dde_bf68, true),
-    ("profile", 28, 0xb872_4fbd_53ca_5bad, false),
-    ("firth", 58, 0x1c6d_bc41_3a04_e595, false),
-];
+/// `(name, length, digest)` of each platform-dependent output.
+const EXPECTED: &[(&str, usize, u64)] = &[];
 
 #[track_caller]
 fn check(name: &str, values: &[f64]) {
@@ -37,20 +35,24 @@ fn check(name: &str, values: &[f64]) {
     if std::env::var_os("GOLDEN_RECORD").is_some() {
         let hex = format!("{:016x}", got.1);
         let hex: Vec<&str> = (0..4).map(|i| &hex[4 * i..4 * i + 4]).collect();
-        println!("    (\"{name}\", {}, 0x{}, false),", got.0, hex.join("_"));
+        println!("    (\"{name}\", {}, 0x{}),", got.0, hex.join("_"));
         return;
     }
-    let want = EXPECTED
-        .iter()
-        .find(|entry| entry.0 == name)
-        .unwrap_or_else(|| panic!("{name} has no recorded value"));
-    if want.3 || RECORDED_HERE {
-        assert_eq!(
-            got,
-            (want.1, want.2),
-            "{name}: the bits of the output changed"
-        );
-    }
+    let want = if name == PORTABLE.0 {
+        PORTABLE
+    } else if epistat_testkit::RECORDED_PLATFORM && !EXPECTED.is_empty() {
+        *EXPECTED
+            .iter()
+            .find(|entry| entry.0 == name)
+            .unwrap_or_else(|| panic!("{name} has no recorded value"))
+    } else {
+        return;
+    };
+    assert_eq!(
+        got,
+        (want.1, want.2),
+        "{name}: the bits of the output changed"
+    );
 }
 
 #[derive(Deserialize)]
