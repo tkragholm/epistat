@@ -1,8 +1,10 @@
 //! The hurdle, zero-inflated and conditional Poisson models, whose sums run
-//! over blocks of rows or groups in parallel, give identical bits in rayon
-//! pools of 1, 2, 3, 4 and 8 threads on data of several blocks.
+//! over blocks of rows or groups in parallel, and the quantile regression,
+//! whose preprocessing and standard errors run over chunks of rows and fits
+//! in parallel, give identical bits in rayon pools of 1, 2, 3, 4 and 8
+//! threads on data of several blocks.
 
-use epistat_glm::{Clusters, ConditionalPoisson, CountDist, GlmData, Hurdle, ZeroInfl};
+use epistat_glm::{Clusters, ConditionalPoisson, CountDist, GlmData, Hurdle, QuantReg, ZeroInfl};
 use epistat_linalg::Mat;
 use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
@@ -101,6 +103,23 @@ fn conditional_poisson_does_not_depend_on_the_number_of_threads() {
         out.push(fit.log_likelihood);
         for cov in [&fit.covariance, &fit.robust_covariance] {
             out.extend(cov.as_slice().iter().map(|v| v.unwrap_or(f64::NAN)));
+        }
+        out
+    });
+}
+
+#[test]
+fn quantile_regression_does_not_depend_on_the_number_of_threads() {
+    let (x, offset, y) = sample(40_000);
+    let outcome: Vec<f64> = y.iter().zip(&offset).map(|(c, o)| c + o).collect();
+    let data = GlmData::builder(x.as_ref(), &outcome).build().unwrap();
+    assert_same_on_pools(&POOLS, || {
+        let fits = QuantReg::new().fit_quantiles(&data, &[0.25, 0.75]).unwrap();
+        let mut out = Vec::new();
+        for fit in fits {
+            out.extend(&fit.coefficients);
+            out.push(fit.objective);
+            out.extend(fit.covariance.as_slice().iter().map(|v| v.unwrap()));
         }
         out
     });
