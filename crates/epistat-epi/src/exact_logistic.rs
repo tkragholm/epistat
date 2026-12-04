@@ -51,12 +51,31 @@
 //! whole numbers, which a covariate on a lattice becomes by scaling: the
 //! coefficient of `x / h` is `h` times that of `x`.
 //!
+//! With one term and no nuisance covariate the distribution is that of a
+//! single sum, and nothing is pruned, so the strata are collapsed instead
+//! \[5, 6\]: strata of the same composition, the same events and the same
+//! trials at each value of the term, have the same polynomial, and `k` of
+//! them contribute its `k`th power, by the binomial expansion when it has
+//! two points and by repeated squaring otherwise. The powers are multiplied
+//! in the order of the compositions, as dense arrays over the lattice of the
+//! sum, in extended-range arithmetic: each coefficient a mantissa with an
+//! exponent of its own, so the far tails neither underflow, as the linear
+//! arithmetic of R's `mantelhaen.test(exact = TRUE)` does on many strata,
+//! nor lose the accuracy of a sum of logarithms. Every coefficient is a sum
+//! of positive products, so its relative error is at most `u = 2^-53` times
+//! the number of terms of each product it went through, a few thousand `u`
+//! at most for thousands of strata, where each `ln(e^a + e^b)` of the log
+//! scale rounds at about `|a| u` with `|a|` growing with the strata. A
+//! support whose lattice holds more points than
+//! [`ExactLogistic::max_states`] takes the log-scale path.
+//!
 //! The cost grows with the number of states, which is at most the product
 //! of the ranges of the statistics: exponential in the number of terms and
 //! nuisance covariates and polynomial in the number of rows. It suits tens
-//! to a few thousand rows with a few binary or small integer covariates;
-//! one binary term in 20,000 matched sets of five, 100,000 rows, takes
-//! `2.7e8` transitions and about 2.5 seconds.
+//! to a few thousand rows with a few binary or small integer covariates.
+//! One binary term in 20,000 matched sets of five, 100,000 rows, takes
+//! about 0.15 seconds collapsed; with a nuisance covariate as well, on the
+//! log scale, about `2.7e8` transitions and a few seconds.
 //! [`ExactLogistic::max_states`] and [`ExactLogistic::max_work`] bound the
 //! states held and the transitions taken, and a problem past either is
 //! refused with [`Error::TooLarge`] rather than left to run.
@@ -112,7 +131,10 @@
 //! 5. Vollset SE, Hirji KF, Elashoff RM. Fast computation of exact confidence
 //!    limits for the common odds ratio in a series of 2 x 2 tables. J Am Stat
 //!    Assoc. 1991;86(414):404-9.
+//! 6. Hirji KF. Exact Analysis of Discrete Data. Boca Raton: Chapman and
+//!    Hall/CRC; 2006.
 
+mod extended;
 mod network;
 
 use core::fmt;

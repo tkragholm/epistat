@@ -9,9 +9,11 @@
 //! addition and the states sort in one fixed order.
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use epistat_stats::dist::binomial;
+
+use super::extended::Polynomial;
 
 use crate::Error;
 
@@ -366,6 +368,19 @@ pub(super) fn joint(
     terms: usize,
     limits: Limits,
 ) -> Result<Joint, Error> {
+    joint_by(groups, stratum_events, terms, limits, true)
+}
+
+/// [`joint`], by collapsed strata in extended-range arithmetic when
+/// `collapse` is set and the design allows it, and on the log scale
+/// otherwise.
+fn joint_by(
+    groups: &[Group],
+    stratum_events: &[u64],
+    terms: usize,
+    limits: Limits,
+    collapse: bool,
+) -> Result<Joint, Error> {
     let width = groups.first().map_or(0, |g| g.x.len());
     let overflow = || Error::TooLarge;
 
@@ -492,6 +507,29 @@ pub(super) fn joint(
         largest: 1,
         work: 0,
     };
+    if collapse && terms == 1 && width == 1 {
+        let stratum_groups: Vec<&[Group]> =
+            strata.iter().map(|&(from, to)| &groups[from..to]).collect();
+        let stratum_deltas: Vec<&[i128]> =
+            strata.iter().map(|&(from, to)| &deltas[from..to]).collect();
+        if let Some((points, ln_weights)) = collapsed(
+            &layout,
+            &stratum_groups,
+            &stratum_deltas,
+            stratum_events,
+            &mut spent,
+        )? {
+            observed.truncate(terms);
+            return Ok(Joint {
+                terms,
+                points: points.iter().map(|&t| t + fixed[0]).collect(),
+                ln_weights,
+                observed,
+                largest: spent.largest,
+                work: spent.work,
+            });
+        }
+    }
     let mut states: Vec<(i128, f64)> = vec![(layout.zero, 0.0)];
     let mut next = Vec::new();
     for (s, &(from, to)) in strata.iter().enumerate() {
@@ -559,6 +597,134 @@ pub(super) fn joint(
         largest: spent.largest,
         work: spent.work,
     })
+}
+
+/// The points of a support and `ln` of their weights.
+type Support = (Vec<i64>, Vec<f64>);
+
+/// A stratum's events and the trials at each of its covariate values.
+type Composition = (u64, Vec<(i64, u64)>);
+
+/// A polynomial as its smallest sum, the offsets of its points from it with
+/// `ln` of their coefficients, and the power it is raised to.
+type Factor = (i64, Vec<(i64, f64)>, u64);
+
+/// The distribution of the one statistic of a design without nuisance
+/// covariates, by collapsing the informative strata of one composition and
+/// multiplying their polynomials in extended-range arithmetic: the support
+/// and `ln` of the weights, the sums of the strata given, or `None` when the
+/// support's lattice holds more points than the states allowed, for the
+/// log-scale path to take.
+///
+/// Strata of the same composition, the same events and the same trials at
+/// each covariate value, have the same polynomial, formed once on the log
+/// scale over the stratum's groups. Its `k`th power is a binomial expansion
+/// for a polynomial of two points and repeated squaring otherwise, and the
+/// powers are multiplied in the order of the compositions. The relative
+/// error of every weight is then at most `u` times the sum, over the
+/// products taken, of their numbers of terms, plus `3 k + 2 ⌈log2 k⌉ + 2` for
+/// each binomial expansion, plus that of each stratum's polynomial on the
+/// log scale, about `(|l| + 2) u` for a log weight `l` of one stratum; see
+/// [`super::extended`]. The log-scale path instead adds a rounding of about
+/// `|l| u`, with `l` the log weight of the whole product so far, at each
+/// stratum.
+fn collapsed(
+    layout: &Layout,
+    strata: &[&[Group]],
+    deltas: &[&[i128]],
+    stratum_events: &[u64],
+    spent: &mut Spent,
+) -> Result<Option<Support>, Error> {
+    let overflow = || Error::TooLarge;
+    // The compositions, in their order, with the first stratum of each and
+    // its count.
+    let mut compositions: BTreeMap<Composition, (usize, u64)> = BTreeMap::new();
+    for (s, groups) in strata.iter().enumerate() {
+        let key = (
+            stratum_events[groups[0].stratum],
+            groups.iter().map(|g| (g.x[0], g.trials)).collect(),
+        );
+        compositions.entry(key).or_insert((s, 0)).1 += 1;
+    }
+    // Each composition's polynomial, as offsets from its smallest sum.
+    let mut factors: Vec<Factor> = Vec::with_capacity(compositions.len());
+    for &(s, count) in compositions.values() {
+        let groups = strata[s];
+        let events = i64::try_from(stratum_events[groups[0].stratum]).map_err(|_| overflow())?;
+        let polynomial = stratum_polynomial(layout, groups, deltas[s], events, 1, &[], spent)?;
+        // With one component in the lowest field, a displacement is the sum.
+        let points: Vec<(i64, f64)> = polynomial
+            .iter()
+            .map(|&(d, l)| i64::try_from(d).map(|d| (d, l)).map_err(|_| overflow()))
+            .collect::<Result<_, _>>()?;
+        let lowest = points[0].0;
+        factors.push((
+            lowest,
+            points.iter().map(|&(d, l)| (d - lowest, l)).collect(),
+            count,
+        ));
+    }
+    // The lattice of the sums: steps of the greatest common divisor of the
+    // offsets.
+    let step = factors
+        .iter()
+        .flat_map(|(_, points, _)| points.iter().map(|p| p.0))
+        .fold(0, super::gcd)
+        .max(1);
+    let mut size = 1_u64;
+    let mut lowest = 0_i64;
+    for (low, points, count) in &factors {
+        let span = u64::try_from(points[points.len() - 1].0 / step).map_err(|_| overflow())?;
+        size = span
+            .checked_mul(*count)
+            .and_then(|v| v.checked_add(size))
+            .ok_or_else(overflow)?;
+        let shift = i64::try_from(*count)
+            .ok()
+            .and_then(|c| c.checked_mul(*low))
+            .ok_or_else(overflow)?;
+        lowest = lowest.checked_add(shift).ok_or_else(overflow)?;
+    }
+    if usize::try_from(size).map_or(true, |v| v > spent.limits.states) {
+        return Ok(None);
+    }
+
+    let mut product = Polynomial::one();
+    for (_, points, count) in &factors {
+        let span = usize::try_from(points[points.len() - 1].0 / step).map_err(|_| overflow())?;
+        let mut ln = vec![f64::NEG_INFINITY; span + 1];
+        for &(d, l) in points {
+            ln[usize::try_from(d / step).map_err(|_| overflow())?] = l;
+        }
+        let factor = Polynomial::from_logs(&ln);
+        let power = if span == 1 {
+            spent.work(*count)?;
+            factor.binomial_power(*count)
+        } else {
+            let (power, terms) = factor.power(*count);
+            spent.work(
+                u64::try_from(terms)
+                    .unwrap_or(u64::MAX)
+                    .saturating_mul(power.len() as u64),
+            )?;
+            power
+        };
+        let work = (product.len() as u64).saturating_mul(power.len() as u64);
+        spent.work(work)?;
+        product = product.times(&power).0;
+        spent.held(product.len())?;
+    }
+
+    let mut points = Vec::new();
+    let mut ln_weights = Vec::new();
+    for (i, l) in product.ln_coefficients().into_iter().enumerate() {
+        if l > f64::NEG_INFINITY {
+            let i = i64::try_from(i).map_err(|_| overflow())?;
+            points.push(lowest + i * step);
+            ln_weights.push(l);
+        }
+    }
+    Ok(Some((points, ln_weights)))
 }
 
 #[cfg(test)]
@@ -652,6 +818,169 @@ mod tests {
         for (a, b) in probabilities(&shifted).iter().zip(probabilities(&base)) {
             assert!((a - b).abs() < 1e-15);
         }
+    }
+
+    /// Matched sets with one case and a binary covariate, and pairs of
+    /// cases among a covariate of 0, 1 or 2, from a fixed stream: the groups
+    /// of each set and the events of each set.
+    fn matched(binary: usize, ternary: usize, size: u64, seed: u64) -> (Vec<Group>, Vec<u64>) {
+        let mut state = seed;
+        let mut below = |m: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % m
+        };
+        let mut groups = Vec::new();
+        let mut events = Vec::new();
+        for s in 0..binary + ternary {
+            let (levels, cases) = if s < binary { (2, 1) } else { (3, 2) };
+            let mut trials = vec![0_u64; levels];
+            for _ in 0..size {
+                trials[usize::try_from(below(levels as u64)).unwrap()] += 1;
+            }
+            let mut left = cases;
+            for (x, &n) in trials.iter().enumerate() {
+                if n > 0 {
+                    let e = left.min(n);
+                    left -= e;
+                    groups.push(Group {
+                        stratum: s,
+                        trials: n,
+                        events: e,
+                        x: vec![i64::try_from(x).unwrap()],
+                    });
+                }
+            }
+            events.push(cases);
+        }
+        (groups, events)
+    }
+
+    /// `ln` of the probabilities of a support from `ln` of its weights.
+    fn normalised(ln_weights: &[f64]) -> Vec<f64> {
+        let top = ln_weights.iter().copied().fold(f64::MIN, f64::max);
+        let total: f64 = ln_weights.iter().map(|l| (l - top).exp()).sum();
+        ln_weights.iter().map(|l| l - top - total.ln()).collect()
+    }
+
+    /// The collapsed path in extended-range arithmetic against the exact
+    /// counts: within its error bound, and no less accurate than the
+    /// log-scale path.
+    #[test]
+    fn collapsed_strata_are_within_their_bound_of_the_exact_counts() {
+        let (groups, events) = matched(30, 25, 4, 11);
+        let collapsed = joint_by(&groups, &events, 1, LIMITS, true).unwrap();
+        let logs = joint_by(&groups, &events, 1, LIMITS, false).unwrap();
+        assert_eq!(collapsed.points, logs.points);
+        // The exact counts, with C(n, j) for the weights of a group: the
+        // product of the sets' polynomials in whole numbers, below 4^30 6^25.
+        let choose =
+            |n: u64, k: u64| (0..k).fold(1_u128, |c, i| c * u128::from(n - i) / u128::from(i + 1));
+        let mut exact: BTreeMap<i64, u128> = BTreeMap::from([(0, 1)]);
+        let mut from = 0;
+        while from < groups.len() {
+            let stratum = groups[from].stratum;
+            let to = from
+                + groups[from..]
+                    .iter()
+                    .take_while(|g| g.stratum == stratum)
+                    .count();
+            let mut own: BTreeMap<(i64, u64), u128> = BTreeMap::from([((0, 0), 1)]);
+            for g in &groups[from..to] {
+                let mut next = BTreeMap::new();
+                for (&(t, e), &c) in &own {
+                    for j in 0..=g.trials.min(events[stratum] - e) {
+                        let j_i = i64::try_from(j).unwrap();
+                        *next.entry((t + j_i * g.x[0], e + j)).or_insert(0) +=
+                            c * choose(g.trials, j);
+                    }
+                }
+                own = next;
+            }
+            let mut next = BTreeMap::new();
+            for (&t, &c) in &exact {
+                for (&(u, e), &d) in &own {
+                    if e == events[stratum] {
+                        *next.entry(t + u).or_insert(0) += c * d;
+                    }
+                }
+            }
+            exact = next;
+            from = to;
+        }
+        assert_eq!(
+            exact.keys().copied().collect::<Vec<i64>>(),
+            collapsed.points
+        );
+        #[expect(clippy::cast_precision_loss, reason = "the reference, rounded once")]
+        let reference = normalised(
+            &exact
+                .values()
+                .map(|&c| (c as f64).ln())
+                .collect::<Vec<f64>>(),
+        );
+        let (got, log_scale) = (
+            normalised(&collapsed.ln_weights),
+            normalised(&logs.ln_weights),
+        );
+        let deviation = |p: &[f64]| {
+            p.iter()
+                .zip(&reference)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max)
+        };
+        let largest = reference.iter().fold(0.0_f64, |m, l| m.max(l.abs()));
+        let u = f64::EPSILON / 2.0;
+        // The bound of `collapsed` on these 55 sets of 7 compositions with a
+        // support of at most 81 points and per-set log weights below 10: the
+        // products' terms, below 7 x 81 x (1 + 2 x 6), the binomial
+        // expansions, the sets' polynomials, and the conversion and
+        // normalisation of each log weight, with the reference's rounding.
+        let bound =
+            u * (7.0 * 81.0 * 13.0 + 3.0 * 55.0 + 7.0 * 14.0 + 12.0 * 55.0 + 6.0 * (largest + 2.0));
+        let (ours, theirs) = (deviation(&got), deviation(&log_scale));
+        println!("collapsed {ours:e}, log scale {theirs:e}, bound {bound:e}");
+        assert!(ours <= bound, "{ours:e} above the bound {bound:e}");
+        assert!(
+            ours <= theirs + 4.0 * u * (largest + 2.0),
+            "{ours:e} against {theirs:e}"
+        );
+    }
+
+    /// The two paths agree on matched sets of five with one case, the
+    /// benchmark's design, over the whole support, far tails included,
+    /// within the sum of their bounds.
+    #[test]
+    fn the_two_paths_agree_over_the_whole_support_of_matched_sets() {
+        let (groups, events) = matched(2_000, 0, 5, 5);
+        let collapsed = joint_by(&groups, &events, 1, LIMITS, true).unwrap();
+        let logs = joint_by(&groups, &events, 1, LIMITS, false).unwrap();
+        assert_eq!(collapsed.points, logs.points);
+        let (a, b) = (
+            normalised(&collapsed.ln_weights),
+            normalised(&logs.ln_weights),
+        );
+        let u = f64::EPSILON / 2.0;
+        // The log-scale path rounds each stratum's addition and its sum of
+        // logarithms at about |l| + 3 ulps of the largest log weight l; the
+        // collapsed path stays far below that.
+        let largest = logs.ln_weights.iter().fold(0.0_f64, |m, l| m.max(l.abs()));
+        let strata = 2_000.0;
+        let bound = 2.0 * strata * u * (largest + 3.0);
+        let deviation = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f64::max);
+        println!("paths apart by {deviation:e}, bound {bound:e}");
+        assert!(deviation <= bound, "{deviation:e} above {bound:e}");
+        assert!(
+            a[0] < -1_000.0 && a[a.len() - 1] < -1_000.0,
+            "tails {} {}",
+            a[0],
+            a[a.len() - 1]
+        );
     }
 
     #[test]
