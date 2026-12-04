@@ -82,8 +82,12 @@
 //!
 //! # Goodness of fit
 //!
-//! The Pearson statistic is `X² = Σ r_P²` over the rows of positive weight,
-//! at the final means ([`Fit::pearson_chi_square`]). It differs from the
+//! The Pearson statistic is `X² = Σ w (y - μ)² / V(μ) = Σ r_P²` over the
+//! rows of positive weight, at the final means ([`Fit::pearson_chi_square`],
+//! and [`pearson_statistic`] for any model with Pearson residuals). The
+//! residual degrees of freedom are the rows of positive weight less the
+//! rank, or the sum of the weights less the rank under frequency weights
+//! ([`residual_df`]). It differs from the
 //! fit's dispersion times its residual degrees of freedom, which uses the
 //! working weights of the last iteration, by the last step of the
 //! iteration. [`Fit::goodness_of_fit`] refers `X²` or the deviance to the
@@ -107,6 +111,7 @@ use epistat_linalg::design::select_columns;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::gamma::ln_gamma;
 use epistat_stats::dist::{beta, chi_square};
+use epistat_stats::sum::lanes;
 
 use crate::robust::{bread, kept_columns};
 use crate::{Error, Family, Fit, GlmData};
@@ -188,6 +193,87 @@ pub(crate) fn leverages_of(
 }
 
 /// The prior weight of row `i` of `data`.
+/// The Pearson statistic `Σ w_i r_i²` of the `n` rows with unweighted
+/// Pearson residuals `r_i = residual(i)` and prior or frequency weights `w_i`
+/// (1 without weights), summed in row order over the rows of positive
+/// weight; `residual` is not called for a row of weight 0. Divided by
+/// [`residual_df`] it is the Pearson estimate of the dispersion.
+///
+/// ```
+/// use epistat_glm::diagnostics::pearson_statistic;
+///
+/// let (y, mu): ([f64; 3], [f64; 3]) = ([2.0, 0.0, 5.0], [1.5, 0.5, 4.0]);
+/// let weights = [1.0, 0.0, 2.0];
+/// let x2 = pearson_statistic(3, Some(&weights), |i| (y[i] - mu[i]) / mu[i].sqrt());
+/// assert!((x2 - (0.25 / 1.5 + 2.0 * 1.0 / 4.0)).abs() < 1e-15);
+/// ```
+///
+/// # Panics
+///
+/// Panics if `weights` has fewer than `n` entries.
+pub fn pearson_statistic(
+    n: usize,
+    weights: Option<&[f64]>,
+    residual: impl Fn(usize) -> f64,
+) -> f64 {
+    let mut sum = 0.0;
+    for i in 0..n {
+        let w = weights.map_or(1.0, |w| w[i]);
+        if w > 0.0 {
+            let r = residual(i);
+            sum += w * r * r;
+        }
+    }
+    sum
+}
+
+/// The rows a fit uses and its residual degrees of freedom.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResidualDf {
+    /// The rows of positive weight.
+    pub used: usize,
+    /// The rows of positive weight less the rank, or the sum of the weights
+    /// less the rank under frequency weights; `None` when not positive.
+    pub df: Option<f64>,
+}
+
+/// The rows of positive weight among `n` rows with weights `weights` (all
+/// of them without weights) and the residual degrees of freedom of a fit of
+/// rank `rank` to them: `used - rank`, or `Σ w - rank` when `kind` is
+/// [`WeightKind::Frequency`], each row counting its weight times. This is
+/// R's `df.residual` of a `glm` with prior weights.
+///
+/// ```
+/// use epistat_core::WeightKind;
+/// use epistat_glm::diagnostics::residual_df;
+///
+/// let weights = [2.0, 0.0, 3.0, 1.0];
+/// let prior = residual_df(4, Some(&weights), WeightKind::Prior, 2);
+/// assert_eq!((prior.used, prior.df), (3, Some(1.0)));
+/// let frequency = residual_df(4, Some(&weights), WeightKind::Frequency, 2);
+/// assert_eq!(frequency.df, Some(4.0));
+/// ```
+///
+/// # Panics
+///
+/// Panics if `weights` has fewer than `n` entries.
+#[must_use]
+pub fn residual_df(n: usize, weights: Option<&[f64]>, kind: WeightKind, rank: usize) -> ResidualDf {
+    let used = (0..n)
+        .filter(|&i| weights.map_or(1.0, |w| w[i]) > 0.0)
+        .count();
+    let rows = match (kind, weights) {
+        (WeightKind::Frequency, Some(w)) => lanes::sum(&w[..n]),
+        _ => used as f64,
+    };
+    let df = rows - rank as f64;
+    ResidualDf {
+        used,
+        df: (df > 0.0).then_some(df),
+    }
+}
+
 fn prior(data: &GlmData<'_>, i: usize) -> f64 {
     data.weights().map_or(1.0, |w| w[i])
 }
@@ -401,11 +487,11 @@ impl Fit {
     /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
     /// of the fit.
     pub fn pearson_chi_square(&self, data: &GlmData<'_>) -> Result<f64, Error> {
-        let pearson = self.residuals(data, Residual::Pearson)?;
-        Ok((0..pearson.len())
-            .filter(|&i| prior(data, i) > 0.0)
-            .map(|i| pearson[i] * pearson[i])
-            .sum())
+        self.check_data(data)?;
+        let (y, family) = (data.y(), self.model().family);
+        Ok(pearson_statistic(y.len(), data.weights(), |i| {
+            (y[i] - self.fitted[i]) / family.variance(self.fitted[i]).sqrt()
+        }))
     }
 
     /// The goodness-of-fit test of the deviance or the Pearson statistic

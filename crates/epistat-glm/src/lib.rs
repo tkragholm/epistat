@@ -140,7 +140,7 @@ pub use data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,
 };
-pub use diagnostics::{GoodnessOfFit, Influence, Residual};
+pub use diagnostics::{GoodnessOfFit, Influence, Residual, ResidualDf};
 pub use elastic_net::{ElasticNet, ElasticNetFit, PenaltyFactors, ResponseScaling};
 pub use epistat_linalg::design::from_columns;
 pub use epistat_linalg::{Mat, MatRef};
