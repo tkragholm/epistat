@@ -247,11 +247,8 @@ pub fn response_weights(
     }
     let model = Model::Response;
     let z = input.design;
-    let (fit, alpha) = fit_glm(
-        &root_glm(Family::Binomial, Link::Logit),
-        &glm_data(z, &r, Some(&s), None, model)?,
-        model,
-    )?;
+    let data = glm_data(z, &r, Some(&s), None, model)?;
+    let (fit, alpha) = fit_glm(&root_glm(Family::Binomial, Link::Logit), &data, model)?;
     let p = fit.fitted.clone();
     let eps10 = 10.0 * f64::EPSILON;
     if let Some(row) = (0..n).find(|&i| input.complete[i] && p[i] < eps10) {
@@ -263,7 +260,7 @@ pub fn response_weights(
         .collect();
     let q = z.ncols();
     let d = q + usize::from(opts.stabilise);
-    let alpha_influence = fit_influence(&fit, z, &r);
+    let alpha_influence = fit_influence(&fit, &data, model)?;
     let mut influence = Mat::<f64>::zeros(n, d);
     let mut dlog = Mat::<f64>::zeros(n, d);
     for i in 0..n {

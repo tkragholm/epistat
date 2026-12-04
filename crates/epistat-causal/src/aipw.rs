@@ -458,18 +458,23 @@ fn fit_and_predict(
     Ok((fit, mean))
 }
 
-/// For one fitted model: the derivative of the two summed estimating
-/// equations of the means with respect to its coefficients, `sum_i rhs_m[i]
-/// x_i'` in row `m`, and the influence functions of the coefficients, one row
-/// per person.
-fn correction(fit: &Fit, x: MatRef<'_, f64>, y: &[f64], rhs: [&[f64]; 2]) -> (Mat<f64>, Mat<f64>) {
+/// For one model fitted to `x`, `y` and `weights`: the derivative of the two
+/// summed estimating equations of the means with respect to its
+/// coefficients, `sum_i rhs_m[i] x_i'` in row `m`, and the influence
+/// functions of the coefficients, one row per person.
+fn correction(
+    fit: &Fit,
+    (x, y, weights): (MatRef<'_, f64>, &[f64], &[f64]),
+    rhs: [&[f64]; 2],
+    model: Model,
+) -> Result<(Mat<f64>, Mat<f64>)> {
     let (n, p) = (x.nrows(), x.ncols());
     let derivative = Mat::from_fn(2, p, |m, j| {
         compensated((0..n).map(|i| x[(i, j)] * rhs[m][i]))
     });
-    let columns = fit_influence(fit, x, y);
+    let columns = fit_influence(fit, &glm_data(x, y, Some(weights), None, model)?, model)?;
     let influence = Mat::from_fn(n, p, |i, j| columns[j][i]);
-    (derivative, influence)
+    Ok((derivative, influence))
 }
 
 /// The augmented estimator with generalised linear models for the outcome and a
@@ -530,8 +535,9 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
     )?;
     check_separation(&propensity)?;
     let glm = Glm::new(family, link);
-    let (fit1, m1) = fit_and_predict(&glm, x, input.outcome, &arm(true), Model::Outcome)?;
-    let (fit0, m0) = fit_and_predict(&glm, x, input.outcome, &arm(false), Model::Outcome)?;
+    let (treated, controls) = (arm(true), arm(false));
+    let (fit1, m1) = fit_and_predict(&glm, x, input.outcome, &treated, Model::Outcome)?;
+    let (fit0, m0) = fit_and_predict(&glm, x, input.outcome, &controls, Model::Outcome)?;
     let data = AipwInput {
         outcome: input.outcome,
         treatment: input.treatment,
@@ -582,9 +588,20 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
     // added. They are on the dfbeta scale already, so the means' own bread is
     // the identity.
     let zeros = vec![0.0; n];
-    let (b1, outcome1) = correction(&fit1, x, input.outcome, [&d1b, &zeros]);
-    let (b0, outcome0) = correction(&fit0, x, input.outcome, [&zeros, &d0b]);
-    let (be, treatment) = correction(&propensity_fit, z, &a, [&d1e, &d0e]);
+    let outcome = Model::Outcome;
+    let (b1, outcome1) = correction(&fit1, (x, input.outcome, &treated), [&d1b, &zeros], outcome)?;
+    let (b0, outcome0) = correction(
+        &fit0,
+        (x, input.outcome, &controls),
+        [&zeros, &d0b],
+        outcome,
+    )?;
+    let (be, treatment) = correction(
+        &propensity_fit,
+        (z, &a, &omega),
+        [&d1e, &d0e],
+        Model::Propensity,
+    )?;
     let mut stacked = corrected_influence(
         Mat::<f64>::identity(2, 2).as_ref(),
         &c.influence,
