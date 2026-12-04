@@ -34,7 +34,8 @@
 //!
 //! An optimum of the linear programme lies at a vertex, where `p` residuals
 //! are 0. From the interior solution the first `p` linearly independent rows
-//! in the order of their absolute residuals are taken as a basis, `β` solving `x_h'β = y_h` on them, and
+//! in the order of their absolute residuals are taken as a basis, `β` solving
+//! `x_h'β = y_h` on them with the rows in row order, and
 //! kept when the subgradient condition below holds there, or when its
 //! objective is no larger than that of the interior solution to the rounding
 //! of the sums, `n ε` relative.
@@ -502,10 +503,14 @@ fn vertex(x: MatRef<'_, f64>, y: &[f64], beta: &[f64], tau: f64) -> Option<(Vec<
         order.select_nth_unstable_by(first, by_size);
     }
     order[..first].sort_unstable_by(by_size);
-    let basis = &independent_rows(x, &order[..first]).or_else(|| {
+    let mut basis = independent_rows(x, &order[..first]).or_else(|| {
         order.sort_unstable_by(by_size);
         independent_rows(x, &order)
     })?;
+    // The system is solved on the basis rows in row order, so that the
+    // vertex does not depend on the interior point that led to it.
+    basis.sort_unstable();
+    let basis = &basis;
     let xh = Mat::from_fn(p, p, |k, j| x[(basis[k], j)]);
     let yh = Mat::from_fn(p, 1, |k, _| y[basis[k]]);
     let factor = Factor::new(
