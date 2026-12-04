@@ -71,10 +71,13 @@
 //!
 //! # Algorithm
 //!
-//! The days of the incident B starts are sorted once, and `after(m)` and
-//! `before(m)` are counts between two binary searches, so the cost is
-//! `O((a + b) log b)` for `a` and `b` incident users, whatever the length of
-//! the period.
+//! With `D` days in the period, the incident B starts are counted by day and
+//! the counts cumulated, so that `after(m)` and `before(m)` are each the
+//! difference of two of them, and the cost is `O(n + D)` for `n` persons. The
+//! integer sums do not depend on how the counts are found. When the period is
+//! longer than four days a person, the days of the B starts are sorted
+//! instead and each count is between two binary searches, `O((a + b) log b)`
+//! for `a` and `b` incident users, whatever the length of the period.
 //!
 //! # References
 //!
@@ -178,20 +181,11 @@ pub fn sequence_symmetry(
         }
     }
 
-    let mut markers: Vec<i64> = marker.iter().filter_map(in_period).collect();
-    markers.sort_unstable();
-    let count = |lo: i64, hi: i64| -> u128 {
-        if hi < lo {
-            return 0;
-        }
-        let from = markers.partition_point(|&d| d < lo);
-        let to = markers.partition_point(|&d| d <= hi);
-        (to - from) as u128
-    };
+    let markers = MarkerDays::new(marker, design, index.len());
     let (mut after_sum, mut both_sum) = (0_u128, 0_u128);
     for m in index.iter().filter_map(in_period) {
-        let after = count(m + 1, m.saturating_add(design.window).min(design.last_day));
-        let before = count(m.saturating_sub(design.window).max(design.first_day), m - 1);
+        let after = markers.count(m + 1, m.saturating_add(design.window).min(design.last_day));
+        let before = markers.count(m.saturating_sub(design.window).max(design.first_day), m - 1);
         after_sum += after;
         both_sum += before + after;
     }
@@ -245,6 +239,87 @@ pub fn sequence_symmetry(
     })
 }
 
+/// The days of the incident marker starts, for counts of the starts in a
+/// range of days of the period.
+enum MarkerDays {
+    /// `cumulative[k]` is the number of starts before day `first_day + k`.
+    Cumulative {
+        first_day: i64,
+        cumulative: Vec<u64>,
+    },
+    /// The days of the starts, sorted.
+    Sorted(Vec<i64>),
+}
+
+impl MarkerDays {
+    /// Cumulative counts by day when the period is at most [`DAYS_PER_PERSON`]
+    /// days a person long, the sorted days otherwise.
+    fn new(marker: &[Option<i64>], design: &Design, persons: usize) -> Self {
+        let in_period =
+            |day: &Option<i64>| day.filter(|&d| design.first_day <= d && d <= design.last_day);
+        let days = i128::from(design.last_day) - i128::from(design.first_day) + 1;
+        let persons = i128::try_from(persons).unwrap_or(i128::MAX);
+        if days <= DAYS_PER_PERSON.saturating_mul(persons) {
+            #[expect(
+                clippy::cast_sign_loss,
+                reason = "the number of days is bounded by a multiple of the persons"
+            )]
+            let mut cumulative = vec![0_u64; days as usize + 1];
+            for d in marker.iter().filter_map(in_period) {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "a day of the period, so an offset below the number of days"
+                )]
+                let k = (d - design.first_day) as usize;
+                cumulative[k + 1] += 1;
+            }
+            for k in 1..cumulative.len() {
+                cumulative[k] += cumulative[k - 1];
+            }
+            Self::Cumulative {
+                first_day: design.first_day,
+                cumulative,
+            }
+        } else {
+            let mut sorted: Vec<i64> = marker.iter().filter_map(in_period).collect();
+            sorted.sort_unstable();
+            Self::Sorted(sorted)
+        }
+    }
+
+    /// The number of starts on the days `lo` to `hi`, both in the period,
+    /// or 0 when `hi < lo`.
+    fn count(&self, lo: i64, hi: i64) -> u128 {
+        if hi < lo {
+            return 0;
+        }
+        match self {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "days of the period, so offsets within the counts"
+            )]
+            Self::Cumulative {
+                first_day,
+                cumulative,
+            } => u128::from(
+                cumulative[(hi - first_day) as usize + 1] - cumulative[(lo - first_day) as usize],
+            ),
+            Self::Sorted(days) => {
+                let from = days.partition_point(|&d| d < lo);
+                let to = days.partition_point(|&d| d <= hi);
+                (to - from) as u128
+            }
+        }
+    }
+}
+
+/// The longest period, in days a person, for which the marker starts are
+/// counted by day rather than sorted: the counts then take at most this many
+/// eight-byte words a person.
+const DAYS_PER_PERSON: i128 = 4;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,6 +330,37 @@ mod tests {
         last_day: 99,
         window: 10,
     };
+
+    #[test]
+    fn counts_by_day_agree_with_the_sorted_days() {
+        let mut state = 3_u64;
+        let mut below = |m: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) % m).cast_signed()
+        };
+        for _ in 0..200 {
+            let n = usize::try_from(below(40)).expect("a small count");
+            let marker: Vec<Option<i64>> = (0..n)
+                .map(|_| (below(4) != 0).then(|| below(120) - 10))
+                .collect();
+            let design = Design {
+                first_day: below(20),
+                last_day: 60 + below(40),
+                window: 1 + below(30),
+            };
+            let by_day = MarkerDays::new(&marker, &design, usize::MAX);
+            let sorted = MarkerDays::new(&marker, &design, 0);
+            assert!(matches!(by_day, MarkerDays::Cumulative { .. }));
+            assert!(matches!(sorted, MarkerDays::Sorted(_)));
+            for lo in design.first_day..=design.last_day {
+                for hi in lo - 1..=design.last_day {
+                    assert_eq!(by_day.count(lo, hi), sorted.count(lo, hi));
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_hand_worked_population() {
