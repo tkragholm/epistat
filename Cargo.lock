@@ -658,6 +658,7 @@ dependencies = [
  "epistat-core",
  "epistat-inference",
  "epistat-linalg",
+ "epistat-optim",
  "epistat-stats",
  "epistat-testkit",
  "rayon",

@@ -273,23 +273,35 @@ pub(crate) fn sandwich_of(
             }
         })
         .collect();
-    let leverage: Option<Vec<f64>> = (kind == SandwichType::Hc3).then(|| {
-        (0..n)
-            .map(|i| {
-                let mut quad = 0.0;
-                for a in 0..columns.len() {
-                    for b in 0..columns.len() {
-                        quad += reduced[(i, a)] * inverse[(a, b)] * reduced[(i, b)];
-                    }
-                }
-                fit.working_weights[i] * quad
-            })
-            .collect()
-    });
+    let leverage: Option<Vec<f64>> = (kind == SandwichType::Hc3)
+        .then(|| leverages_of(reduced.as_ref(), &inverse, &fit.working_weights));
     let factor = kind.factor(n, fit.rank, clusters.map(Clusters::count));
     let middle = meat_of(reduced.as_ref(), &scores, leverage.as_deref(), clusters)?;
     let v = sandwich_with_inverse(inverse.as_ref(), middle.as_ref());
     place(&v, factor, &columns, p)
+}
+
+/// The leverages `h_i = w_i x_i' A x_i` of the rows of `reduced`, with `A`
+/// the `inverse` and `w` the `working_weights`: the diagonal of the hat
+/// matrix `W^(1/2) X A X' W^(1/2)` when `A` is `(X'WX)^-1`. Each quadratic
+/// form is summed over the pairs of columns in order.
+pub(crate) fn leverages_of(
+    reduced: MatRef<'_, f64>,
+    inverse: &Mat<f64>,
+    working_weights: &[f64],
+) -> Vec<f64> {
+    let k = reduced.ncols();
+    (0..reduced.nrows())
+        .map(|i| {
+            let mut quad = 0.0;
+            for a in 0..k {
+                for b in 0..k {
+                    quad += reduced[(i, a)] * inverse[(a, b)] * reduced[(i, b)];
+                }
+            }
+            working_weights[i] * quad
+        })
+        .collect()
 }
 
 /// The scale on which a risk is compared.

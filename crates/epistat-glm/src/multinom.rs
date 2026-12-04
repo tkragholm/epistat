@@ -296,7 +296,9 @@ fn at_boundary(probs: &[f64]) -> bool {
 
 fn singular(probs: &[f64]) -> Error {
     if at_boundary(probs) {
-        Error::Separation
+        Error::Separation {
+            columns: Vec::new(),
+        }
     } else {
         Error::Singular
     }

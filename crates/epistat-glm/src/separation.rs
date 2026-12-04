@@ -1,0 +1,470 @@
+//! Separation in binomial models: whether the maximum likelihood estimate
+//! exists, and which coefficients go to infinity when it does not.
+//!
+//! [`check`] decides it from the data alone, before any fit, as R's
+//! `detectseparation::detect_separation` does. [`Glm::fit`](crate::Glm::fit)
+//! runs it first when [`Glm::separation`](crate::Glm::separation) is
+//! [`OnSeparation::Refuse`](crate::OnSeparation::Refuse) and returns [`Error::Separation`] with the
+//! columns whose estimates are infinite.
+//!
+//! # Definitions
+//!
+//! Write `x_i` for row `i` of the design and give each row of positive
+//! weight the sign `s_i = +1` when its response is 1 and `-1` when it is 0.
+//! A row with a response strictly between 0 and 1, a proportion of several
+//! trials, has both outcomes and enters twice, once with each sign. The
+//! signed rows are `x̄_i = s_i x_i`. Albert and Anderson \[1\] showed that
+//! the maximum likelihood estimate of a binomial model with the logit link
+//! (and the probit and complementary log-log links) is finite if and only if
+//! no direction `d` other than 0 has
+//!
+//! ```text
+//! x̄_i' d >= 0   for every signed row i,
+//! ```
+//!
+//! for along such a `d` the log-likelihood never decreases. The data are
+//! then *separated*: *completely* when some `d` has every `x̄_i' d > 0`, so
+//! that every fitted probability goes to 0 or 1, and *quasi-completely*
+//! otherwise. Columns that are combinations of earlier ones are aliased and
+//! taken out first, as a fit takes them out, so that a direction of the null
+//! space of the design does not count.
+//!
+//! # Algorithm
+//!
+//! Konis \[2\] finds a separating direction as the solution of the linear
+//! programme
+//!
+//! ```text
+//! max  Σ_i x̄_i' d    subject to    x̄_i' d >= 0 for every i,   -1 <= d_j <= 1,
+//! ```
+//!
+//! whose optimum is 0, at `d = 0`, exactly when the data are not separated.
+//! It is solved here through its dual, which has one row per column of the
+//! design and one column per signed row, the shape of
+//! [`epistat_optim::simplex::DenseSimplex`]: with `λ_i = μ_i - 1`,
+//!
+//! ```text
+//! min  Σ_j |(Σ_i μ_i x̄_i)_j|    subject to    μ_i >= 1,
+//! ```
+//!
+//! written with slacks `σ⁺, σ⁻ >= 0` as `Σ_i λ_i x̄_i - σ⁺ + σ⁻ = -Σ_i x̄_i`.
+//! The optimal `d` is the vector of duals of its equality rows. A
+//! coefficient whose `d_j` is positive goes to `+∞` and one whose `d_j` is
+//! negative to `-∞`; the others stay finite. This is the rule of
+//! `detect_separation`, on the same programme, so the signs agree with it
+//! wherever the programme has one solution. Under complete separation the
+//! separating directions form an open cone, and the signs of coefficients
+//! that it does not fix, such as the intercept, are those of the solution
+//! the simplex method reaches.
+//!
+//! `d_j` is read as 0 when `|d_j| s_j <= 1e-6`, with `s_j` the largest
+//! `|x_ij|` of column `j`, the most that column `j` adds to a margin
+//! `x̄_i' d`. The simplex method stops when no reduced cost exceeds `1e-9`
+//! of the largest cost, which is 1, so the duals are optimal to about
+//! `1e-9` times the conditioning of the final basis; `1e-6` leaves three
+//! orders of magnitude for it. `detect_separation` reads `|d_j| <= 1e-4` as
+//! 0 without the scale `s_j`, which misses a separating column measured in
+//! large units, whose `d_j` is about `1 / s_j`. The programme itself is
+//! Konis's, on the design in its own units, so that its solution is the one
+//! `detect_separation` finds.
+//!
+//! Separation is complete exactly when no `μ >= 0` other than 0 has
+//! `Σ_i μ_i x̄_i = 0` (Gordan's theorem of the alternative \[3\]). This is
+//! decided by phase one of the simplex method on `Σ_i μ_i x̄_i / s = 0`,
+//! `Σ_i μ_i = 1`, `μ >= 0`, with each column of the design divided by its
+//! scale `s_j`, which is infeasible exactly when the separation is complete.
+//!
+//! The same theorem decides whether one coefficient can go to infinity in
+//! one direction without lowering the likelihood, which a profile
+//! likelihood interval needs: some separating `d` has `d_j > 0` exactly when
+//! `Σ_i μ_i x̄_i = -e_j` has no solution `μ >= 0` (Farkas's lemma \[3\]).
+//! [`Separation::limits`] gives the signs of one solution of Konis's
+//! programme; the profile likelihood intervals ask
+//! this question for each coefficient and direction. For a Poisson or
+//! negative binomial outcome with the log link the same holds with a count
+//! of 0 entering with sign `-1` and a positive count with both signs
+//! (Haberman \[5\]), so a coefficient of a group without events has its limit
+//! at `-∞`.
+//!
+//! With the log link a separated binomial outcome need not have an infinite
+//! estimate, since the fitted probabilities are bounded by 1; [`check`]
+//! describes the data, and [`Glm::fit`](crate::Glm::fit) does not refuse a
+//! log-binomial fit for it.
+//!
+//! The programme has as many columns as signed rows and is solved by the
+//! dense simplex method, whose pricing costs `p` operations per signed row
+//! and pivot. It does not depend on the number of threads.
+//!
+//! # References
+//!
+//! 1. Albert A, Anderson JA. On the existence of maximum likelihood
+//!    estimates in logistic regression models. Biometrika. 1984;71(1):1-10.
+//! 2. Konis K. Linear programming algorithms for detecting separated data
+//!    in binary logistic regression models. DPhil thesis, University of
+//!    Oxford; 2007.
+//! 3. Schrijver A. Theory of Linear and Integer Programming. Chichester:
+//!    Wiley; 1986. Section 7.3, Farkas's lemma and its variants.
+//! 4. Kosmidis I, Schumacher D. detectseparation: detect and check for
+//!    separation and infinite maximum likelihood estimates. R package
+//!    version 0.3; 2022.
+//! 5. Haberman SJ. The Analysis of Frequency Data. Chicago: University of
+//!    Chicago Press; 1974. Theorem 2.3, the existence of maximum likelihood
+//!    estimates in log-linear models.
+
+use core::fmt;
+
+use epistat_core::InputError;
+use epistat_optim::simplex::DenseSimplex;
+
+use crate::columns::{column_slices, contiguous_copy};
+use crate::fit::exact_independent_columns;
+use crate::{Error, GlmData};
+
+/// A component of a separating direction at or below this, times its
+/// column's scale, is read as 0, as the module documentation derives.
+const ZERO: f64 = 1e-6;
+
+/// The deviance tolerance of a fit at R's default, whose aliasing rule the
+/// check applies.
+const ALIAS_EPSILON: f64 = 1e-8;
+
+/// Where the maximum likelihood estimate of one coefficient lies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// The estimate is finite.
+    Finite,
+    /// The estimate goes to `+∞`.
+    PlusInfinity,
+    /// The estimate goes to `-∞`.
+    MinusInfinity,
+}
+
+impl fmt::Display for Limit {
+    /// `finite`, `Inf` or `-Inf`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Finite => "finite",
+            Self::PlusInfinity => "Inf",
+            Self::MinusInfinity => "-Inf",
+        })
+    }
+}
+
+/// Whether, and how, the classes are separated.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// No direction separates the classes: the maximum likelihood estimate
+    /// exists.
+    NotSeparated,
+    /// Some direction separates the classes, with some rows on its boundary.
+    QuasiComplete,
+    /// Some direction separates every row strictly.
+    Complete,
+}
+
+impl fmt::Display for Kind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotSeparated => "none",
+            Self::QuasiComplete => "quasi-complete",
+            Self::Complete => "complete",
+        })
+    }
+}
+
+/// The result of [`check`].
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Separation {
+    /// Whether the classes are separated, and how.
+    pub kind: Kind,
+    /// Where each coefficient's estimate lies, `None` for an aliased column.
+    pub limits: Vec<Option<Limit>>,
+    /// The separating direction found by Konis's programme, in the units of
+    /// the design, `None` for an aliased column. It is 0 when the classes
+    /// are not separated.
+    pub direction: Vec<Option<f64>>,
+    /// The names of the columns, when the data had them.
+    names: Option<Vec<String>>,
+}
+
+impl Separation {
+    /// Whether the classes are separated, completely or quasi-completely.
+    #[must_use]
+    pub fn separated(&self) -> bool {
+        self.kind != Kind::NotSeparated
+    }
+
+    /// The columns whose estimates are infinite, in order.
+    #[must_use]
+    pub fn infinite(&self) -> Vec<usize> {
+        self.limits
+            .iter()
+            .enumerate()
+            .filter(|(_, limit)| matches!(limit, Some(Limit::PlusInfinity | Limit::MinusInfinity)))
+            .map(|(j, _)| j)
+            .collect()
+    }
+
+    /// The name of each column: the data's column names, or `x0`, `x1`, ...
+    /// when the data had none.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        self.names
+            .clone()
+            .unwrap_or_else(|| epistat_core::Coefficients::positional_names(self.limits.len()))
+    }
+}
+
+impl fmt::Display for Separation {
+    /// The kind of separation, then one line per column with where its
+    /// estimate lies, as `detectseparation` prints it.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "Separation: {}", self.kind)?;
+        let names = self.names();
+        let width = names.iter().map(String::len).max().unwrap_or(0);
+        for (name, limit) in names.iter().zip(&self.limits) {
+            match limit {
+                Some(limit) => writeln!(f, "{name:<width$}  {limit}")?,
+                None => writeln!(f, "{name:<width$}  aliased")?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// How the response gives the signs of the rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(dead_code, reason = "the counts are signed for the profile intervals")]
+pub(crate) enum Rows {
+    /// A binomial proportion in `[0, 1]`: 1 with sign `+1`, 0 with `-1`, and
+    /// one strictly between with both.
+    Binomial,
+    /// A count: 0 with sign `-1`, a positive count with both.
+    Count,
+}
+
+/// The rows of a response as the linear programmes see them.
+struct Signed {
+    /// One signed row `x̄_i` per entry, over the kept columns.
+    rows: Vec<Vec<f64>>,
+    /// The largest `|x_ij|` of each kept column over the rows used, 1 for a
+    /// column of zeros.
+    scales: Vec<f64>,
+    /// The columns of the design that are not aliased, in order.
+    kept: Vec<usize>,
+    /// The number of columns of the design.
+    p: usize,
+}
+
+impl Signed {
+    /// The signed rows of `data`: the rows of positive weight, with the
+    /// signs `rows` gives.
+    fn of(data: &GlmData<'_>, rows: Rows) -> Result<Self, Error> {
+        let (x, y, weights) = (data.x(), data.y(), data.weights());
+        let (n, p) = (x.nrows(), x.ncols());
+        let valid = |v: f64| match rows {
+            Rows::Binomial => (0.0..=1.0).contains(&v),
+            Rows::Count => v >= 0.0,
+        };
+        if let Some((row, &value)) = y.iter().enumerate().find(|&(_, &v)| !valid(v)) {
+            return Err(Error::Response { row, value });
+        }
+        let used: Vec<f64> = (0..n)
+            .map(|i| f64::from(u8::from(weights.is_none_or(|w| w[i] > 0.0))))
+            .collect();
+        if !used.iter().any(|&u| u > 0.0) {
+            return Err(InputError::Empty {
+                what: "rows with positive weight",
+            }
+            .into());
+        }
+        let copy = contiguous_copy(x);
+        let columns = column_slices(x, &copy);
+        let keep = exact_independent_columns(&columns, &used, ALIAS_EPSILON);
+        let kept: Vec<usize> = (0..p).filter(|&j| keep[j]).collect();
+        let scales = kept
+            .iter()
+            .map(|&j| {
+                let largest = (0..n)
+                    .filter(|&i| used[i] > 0.0)
+                    .fold(0.0_f64, |m, i| m.max(columns[j][i].abs()));
+                if largest > 0.0 { largest } else { 1.0 }
+            })
+            .collect();
+        let mut signed = Vec::new();
+        for i in (0..n).filter(|&i| used[i] > 0.0) {
+            let row: Vec<f64> = kept.iter().map(|&j| columns[j][i]).collect();
+            let negative = match rows {
+                Rows::Binomial => y[i] < 1.0,
+                Rows::Count => true,
+            };
+            if y[i] > 0.0 {
+                signed.push(row.clone());
+            }
+            if negative {
+                signed.push(row.iter().map(|v| -v).collect());
+            }
+        }
+        Ok(Self {
+            rows: signed,
+            scales,
+            kept,
+            p,
+        })
+    }
+
+    /// The signed rows with each column divided by its scale.
+    fn scaled(&self) -> Vec<Vec<f64>> {
+        self.rows
+            .iter()
+            .map(|row| row.iter().zip(&self.scales).map(|(v, s)| v / s).collect())
+            .collect()
+    }
+
+    /// Konis's separating direction over the kept columns, from the duals of
+    /// the programme of the module documentation.
+    fn direction(&self) -> Result<Vec<f64>, Error> {
+        let k = self.kept.len();
+        let mut columns = self.rows.clone();
+        let mut g = vec![0.0; k];
+        for row in &self.rows {
+            for (gj, v) in g.iter_mut().zip(row) {
+                *gj -= v;
+            }
+        }
+        let mut cost = vec![0.0; self.rows.len()];
+        for j in 0..k {
+            for sign in [-1.0, 1.0] {
+                let mut slack = vec![0.0; k];
+                slack[j] = sign;
+                columns.push(slack);
+                cost.push(-1.0);
+            }
+        }
+        let mut lp = DenseSimplex::new(&columns, &g).map_err(Error::Programme)?;
+        lp.set_cost(&cost);
+        lp.solve().map_err(Error::Programme)?;
+        Ok(lp.duals().to_vec())
+    }
+
+    /// Whether no `μ >= 0` with `Σ μ_i = 1` has `Σ μ_i x̄_i = 0`: whether
+    /// some direction separates every row strictly.
+    fn complete(&self) -> Result<bool, Error> {
+        let k = self.kept.len();
+        let columns: Vec<Vec<f64>> = self
+            .scaled()
+            .into_iter()
+            .map(|mut row| {
+                row.push(1.0);
+                row
+            })
+            .collect();
+        let mut g = vec![0.0; k + 1];
+        g[k] = 1.0;
+        infeasible(&columns, &g)
+    }
+}
+
+/// Whether phase one of the simplex method finds `Σ λ_i a_i = g` with
+/// `λ >= 0` infeasible.
+fn infeasible(columns: &[Vec<f64>], g: &[f64]) -> Result<bool, Error> {
+    let mut lp = DenseSimplex::new(columns, g).map_err(Error::Programme)?;
+    match lp.prepare() {
+        Ok(()) => Ok(false),
+        Err(epistat_optim::Error::Infeasible) => Ok(true),
+        Err(e) => Err(Error::Programme(e)),
+    }
+}
+
+/// Whether the classes of the binomial response of `data` are separated,
+/// and where each coefficient's estimate lies, as the
+/// [module documentation](self) describes. The offset, the starting values
+/// and the size of the weights do not matter: only the rows of positive
+/// weight and their outcomes do.
+///
+/// ```
+/// use epistat_glm::separation::{self, Kind, Limit};
+/// use epistat_glm::{GlmData, from_columns};
+///
+/// // No event among the unexposed.
+/// let exposed = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+/// let y = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0];
+/// let x = from_columns(&[&exposed], true)?;
+/// let data = GlmData::builder(x.as_ref(), &y).build()?;
+/// let check = separation::check(&data)?;
+/// assert_eq!(check.kind, Kind::QuasiComplete);
+/// assert_eq!(check.limits, [Some(Limit::MinusInfinity), Some(Limit::PlusInfinity)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Response`] for a response outside `[0, 1]`, [`Error::Input`]
+/// when no row has a positive weight, and [`Error::Programme`] when the
+/// simplex method fails.
+pub fn check(data: &GlmData<'_>) -> Result<Separation, Error> {
+    let signed = Signed::of(data, Rows::Binomial)?;
+    let p = signed.p;
+    let mut limits = vec![None; p];
+    let mut direction = vec![None; p];
+    let names = data
+        .names()
+        .map(|names| names.iter().map(|&n| n.to_owned()).collect());
+    if signed.kept.is_empty() {
+        return Ok(Separation {
+            kind: Kind::NotSeparated,
+            limits,
+            direction,
+            names,
+        });
+    }
+    let d = signed.direction()?;
+    let mut separated = false;
+    for (a, &j) in signed.kept.iter().enumerate() {
+        let zero = d[a].abs() * signed.scales[a] <= ZERO;
+        separated |= !zero;
+        limits[j] = Some(if zero {
+            Limit::Finite
+        } else if d[a] > 0.0 {
+            Limit::PlusInfinity
+        } else {
+            Limit::MinusInfinity
+        });
+        direction[j] = Some(if zero { 0.0 } else { d[a] });
+    }
+    let kind = if !separated {
+        Kind::NotSeparated
+    } else if signed.complete()? {
+        Kind::Complete
+    } else {
+        Kind::QuasiComplete
+    };
+    Ok(Separation {
+        kind,
+        limits,
+        direction,
+        names,
+    })
+}
+
+/// Whether coefficient `column` can go to `+∞` (with `upward`) or `-∞`
+/// without lowering the likelihood, with the rows signed by `rows`: whether
+/// a direction along which the likelihood never falls moves it that way.
+/// `None` for an aliased column.
+#[expect(dead_code, reason = "used by the profile intervals")]
+pub(crate) fn unbounded(
+    data: &GlmData<'_>,
+    rows: Rows,
+    column: usize,
+    upward: bool,
+) -> Result<Option<bool>, Error> {
+    let signed = Signed::of(data, rows)?;
+    let Some(a) = signed.kept.iter().position(|&j| j == column) else {
+        return Ok(None);
+    };
+    let mut g = vec![0.0; signed.kept.len()];
+    g[a] = if upward { -1.0 } else { 1.0 };
+    infeasible(&signed.scaled(), &g).map(Some)
+}

@@ -79,3 +79,10 @@ partial proportional odds model, and has the Brant test of proportional odds.
 The `attributable` module gives the attributable fraction of an
 exposure from a logistic model, cross-sectional or case-control, with a sandwich
 standard error, weights and clusters, as `AFglm` of the R package AF. It is checked against R.
+
+The `separation` module finds complete and quasi-complete separation of a
+binomial outcome from the data, before any fit, by Konis's linear programme on
+the crate's own simplex method, and names the coefficients whose estimates go
+to plus or minus infinity, as `detectseparation` does; `Glm` with
+`separation: OnSeparation::Refuse` returns that as an error instead of
+fitting. It is checked against `detectseparation` 0.4.0.

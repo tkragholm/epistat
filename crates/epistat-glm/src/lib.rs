@@ -56,6 +56,11 @@
 //! attributable fraction of an exposure from a logistic fit with a sandwich
 //! standard error, as `AFglm` of the R package AF.
 //!
+//! [`separation`] finds separation of a binomial outcome before any fit, as
+//! `detectseparation::detect_separation` does, and names the coefficients
+//! that go to infinity; [`OnSeparation::Refuse`] makes [`Glm::fit`] refuse
+//! such data.
+//!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
 //! [`Fit::sandwich`], the robust covariance from the fit and its data.
@@ -84,6 +89,7 @@
 //! | `glm(..., weights = w)` for frequency or sampling weights, `offset = o`, `start = s` | [`GlmDataBuilder::case_weights`] with [`CaseWeights`](epistat_core::CaseWeights), [`GlmDataBuilder::offset`], [`GlmDataBuilder::start`] |
 //! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`Fit`], then `exp()` on the table |
 //! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`Fit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
+//! | `glm(..., method = "detect_separation")` of detectseparation | [`separation::check`]`(&data)` |
 //! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
 //! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
@@ -111,6 +117,7 @@ pub mod ordinal;
 pub mod park;
 pub mod robust;
 pub mod rows;
+pub mod separation;
 #[cfg(test)]
 mod test_support;
 pub mod tidy;
@@ -129,7 +136,7 @@ pub use epistat_stats::logistic::expit;
 pub use error::Error;
 pub use family::{Family, Link};
 pub use feols::{Feols, FeolsCovariance, FeolsFit, GDf, KFixef, Ssc, Vcov};
-pub use fit::{Fit, Glm};
+pub use fit::{Fit, Glm, OnSeparation};
 pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
@@ -182,9 +189,9 @@ pub mod prelude {
         Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
         FeolsFit, Fit, FixedEffects, Gee, GeeData, GeeDataBuilder, GeeFit, Glm, GlmData,
         GlmDataBuilder, Link, Mat, MatRef, Multinom, MultinomData, MultinomDataBuilder,
-        MultinomFit, NegBin, NegBinFit, Ordinal, OrdinalData, OrdinalDataBuilder, OrdinalFit,
-        OrdinalLink, PenaltyFactors, ResponseScaling, RiskFit, RiskScale, SandwichType, ThetaRule,
-        Vcov, between_within, brant, expit, from_columns, risk_regression,
+        MultinomFit, NegBin, NegBinFit, OnSeparation, Ordinal, OrdinalData, OrdinalDataBuilder,
+        OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling, RiskFit, RiskScale, SandwichType,
+        ThetaRule, Vcov, between_within, brant, expit, from_columns, risk_regression,
     };
     pub use epistat_core::{CaseWeights, Coefficients, Covariance, Level, Tidy, VarianceKind};
 }
