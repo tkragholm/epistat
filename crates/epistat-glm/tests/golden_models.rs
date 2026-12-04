@@ -9,8 +9,8 @@
 //! appends them to that file.
 
 use epistat_glm::{
-    Bandwidth, CountDist, GlmData, Hurdle, LogBinomial, QrVariance, QuantReg, ZeroCountFit,
-    ZeroInfl,
+    Bandwidth, Clusters, ConditionalPoisson, CountDist, GlmData, Hurdle, LogBinomial, QrVariance,
+    QuantReg, ZeroCountFit, ZeroInfl,
 };
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
@@ -125,6 +125,22 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         );
         out.push((format!("logbinomial/{label}"), values));
     }
+    let families: Vec<u32> = (0..r.counts.len())
+        .map(|i| u32::try_from(i / 3).unwrap())
+        .collect();
+    let fit = ConditionalPoisson::new()
+        .fit(&count, &Clusters::from_codes(&families))
+        .unwrap();
+    let mut values: Vec<f64> = fit
+        .coefficients
+        .iter()
+        .map(|c| c.unwrap_or(f64::NAN))
+        .collect();
+    values.push(fit.log_likelihood);
+    for cov in [&fit.covariance, &fit.robust_covariance] {
+        values.extend(cov.as_slice().iter().map(|v| v.unwrap_or(f64::NAN)));
+    }
+    out.push(("conditional_poisson".to_owned(), values));
     let data = GlmData::builder(r.x.as_ref(), &r.continuous)
         .build()
         .unwrap();

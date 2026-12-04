@@ -3,7 +3,10 @@
 //! belong together, controls out of range and new rows of the wrong shape.
 
 use epistat_core::{CaseWeights, Classify, ErrorKind};
-use epistat_glm::{CountDist, Error, GlmData, Hurdle, LogBinomial, QuantReg, ZeroInfl};
+use epistat_glm::{
+    Clusters, ConditionalPoisson, CountDist, Error, GlmData, Hurdle, LogBinomial, QuantReg,
+    ZeroInfl,
+};
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_input_error, assert_rejects_bad_input_with_codes};
 
@@ -192,6 +195,41 @@ fn quantile_regression_refuses_bad_input() {
     let few_data = GlmData::builder(few.as_ref(), &[1.0, 2.0]).build().unwrap();
     assert!(matches!(
         QuantReg::new().fit(&few_data, 0.5),
+        Err(Error::Undefined(_))
+    ));
+}
+
+#[test]
+fn conditional_poisson_refuses_bad_input() {
+    let x = design();
+    let y = counts();
+    let codes: Vec<u32> = (0..u32::try_from(N).unwrap()).map(|i| i / 4).collect();
+    let groups = Clusters::from_codes(&codes);
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    assert!(ConditionalPoisson::new().fit(&data, &groups).is_ok());
+    let short = Clusters::from_codes(&codes[..N - 1]);
+    assert_input_error("groups", || ConditionalPoisson::new().fit(&data, &short));
+    let mut y_bad = y.clone();
+    y_bad[5] = -1.0;
+    let bad = GlmData::builder(x.as_ref(), &y_bad).build().unwrap();
+    assert!(matches!(
+        ConditionalPoisson::new().fit(&bad, &groups),
+        Err(Error::Response { row: 5, .. })
+    ));
+    for (tolerance, iterations) in [(0.0, 100), (f64::NAN, 100), (1e-10, 0)] {
+        assert_input_error("controls", || {
+            ConditionalPoisson {
+                tolerance,
+                max_iterations: iterations,
+                ..ConditionalPoisson::new()
+            }
+            .fit(&data, &groups)
+        });
+    }
+    // Every group a single row: nothing is left to condition on.
+    let singletons = Clusters::from_codes(&(0..u32::try_from(N).unwrap()).collect::<Vec<_>>());
+    assert!(matches!(
+        ConditionalPoisson::new().fit(&data, &singletons),
         Err(Error::Undefined(_))
     ));
 }

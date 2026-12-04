@@ -9,7 +9,9 @@
 //! count offset and both covariates in both parts, `logbinomial`, the
 //! log-binomial model of `y > 0` on both covariates, and `quantreg`, the
 //! quantile regression of `ln t + x1` plus noise at `τ = 0.1, 0.5, 0.9` with
-//! the `nid` standard errors.
+//! the `nid` standard errors, and `conditional_poisson`, the count on both
+//! covariates with the log exposure as offset within families of three
+//! consecutive rows.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -22,7 +24,9 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_glm::{CountDist, GlmData, Hurdle, LogBinomial, QuantReg, ZeroInfl};
+use epistat_glm::{
+    Clusters, ConditionalPoisson, CountDist, GlmData, Hurdle, LogBinomial, QuantReg, ZeroInfl,
+};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_204;
@@ -118,6 +122,20 @@ fn main() {
                 lines.push_all(&format!("beta_{}_", fit.tau), &fit.coefficients);
                 lines.push(&format!("iterations_{}", fit.tau), fit.iterations as f64);
             }
+            times
+        }
+        "conditional_poisson" => {
+            let codes: Vec<u32> = (0..t.len()).map(|i| (i / 3) as u32).collect();
+            let groups = Clusters::from_codes(&codes);
+            let (times, fit) = common::timed(reps, || {
+                ConditionalPoisson::new()
+                    .fit(&count, &groups)
+                    .expect("conditional Poisson")
+            });
+            for (j, c) in fit.coefficients.iter().enumerate() {
+                lines.push_opt(&format!("beta{j}"), *c);
+            }
+            lines.push("loglik", fit.log_likelihood);
             times
         }
         other => panic!("unknown method {other}"),

@@ -55,6 +55,10 @@
 //! one-factor model from fixed-point sums, which do not depend on the order of
 //! the rows, with the pairs cluster bootstrap of its coefficients in one call.
 //!
+//! [`conditional_poisson`] fits the Poisson model with one intercept per
+//! group conditioned out, the within-family model of counts, as
+//! `gnm(eliminate = )` and `fixest::fepois` do.
+//!
 //! [`rows`] fits the model of [`Glm::fit`] to rows formed block by block, for
 //! designs too large to hold, with the same bits.
 //!
@@ -118,6 +122,7 @@
 //! | `pscl::hurdle(y ~ x \| z, dist = "negbin")`, `pscl::zeroinfl(y ~ x \| z)` | [`Hurdle::new`]`(`[`CountDist::NegBin`]`).fit(&count, &zero)`, [`ZeroInfl::new`]`(`[`CountDist::Poisson`]`).fit(&count, &zero)` with a [`GlmData`] for each part |
 //! | `glm(y ~ x, family = binomial(link = "log"))`, `logbin::logbin(y ~ x)` | [`LogBinomial::new`]`().fit(&data)` |
 //! | `quantreg::rq(y ~ x, tau = c(0.1, 0.5, 0.9))`, `summary(fit, se = "nid")` | [`QuantReg::new`]`().fit_quantiles(&data, &[0.1, 0.5, 0.9])` with [`QrVariance::Nid`] |
+//! | `fixest::fepois(y ~ x \| family)`, `gnm(y ~ x, eliminate = family, family = poisson)` | [`ConditionalPoisson::new`]`().fit(&data, &groups)` |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
@@ -125,6 +130,7 @@ pub mod absorb;
 pub mod attributable;
 mod between;
 mod columns;
+pub mod conditional_poisson;
 mod data;
 pub mod diagnostics;
 pub mod elastic_net;
@@ -154,6 +160,7 @@ pub mod zeroinfl;
 
 pub use absorb::{Absorb, AbsorbMethod, Demeaned, FixedEffectValues, FixedEffects, Singletons};
 pub use between::between_within;
+pub use conditional_poisson::{ConditionalPoisson, ConditionalPoissonFit};
 pub use data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,

@@ -1,0 +1,439 @@
+//! The conditional Poisson model: a Poisson regression with one intercept per
+//! group (a family, a person) conditioned out, as `gnm(eliminate = )` and
+//! `fixest::fepois` fit it.
+//!
+//! # Model
+//!
+//! Row `i` of group `g` has a count `y_i`, prior weight `w_i`, offset `o_i` and
+//! mean `μ_i = exp(α_g + x_i'β + o_i)`. Conditioning on the group totals
+//! `Y_g = Σ_{i in g} w_i y_i` removes `α_g`: the counts of a group are then
+//! multinomial with probabilities
+//!
+//! ```text
+//! π_i = w_i e^{η_i} / Σ_{j in g} w_j e^{η_j},      η_i = x_i'β + o_i
+//! ```
+//!
+//! and the conditional log likelihood, up to a constant, is
+//!
+//! ```text
+//! l(β) = Σ_g [ Σ_{i in g} w_i y_i η_i - Y_g ln Σ_{i in g} w_j e^{η_j} ]
+//! ```
+//!
+//! It is also the profile likelihood of the Poisson model with a free
+//! intercept per group, whose intercepts solve `e^{α_g} = Y_g / Σ w e^η`, so
+//! `β` and its covariance are those of the unconditional fit with group
+//! dummies, without the dummies. The estimate is consistent under the mean
+//! model alone, whatever the distribution of the counts within a group.
+//!
+//! # Algorithm
+//!
+//! Newton's method on `l`, from `β = 0`, with
+//!
+//! ```text
+//! gradient     Σ_g Σ_{i in g} (w_i y_i - Y_g π_i) x_i
+//! information  Σ_g Y_g Σ_{i in g} π_i (x_i - x̄_g)(x_i - x̄_g)',   x̄_g = Σ_{i in g} π_i x_i
+//! ```
+//!
+//! halved where a step lowers `l`, until the Newton decrement is below the
+//! tolerance. Groups with `Y_g = 0`, or a single row of positive weight, add
+//! nothing to either and are not used, as `fixest` removes them. A column
+//! with no variation within the groups that are used is aliased: it is left
+//! out, with a coefficient of `None`, when its pivot in the information at
+//! `β = 0` is below `1e-10` of its uncentred second moment, that is when its
+//! within-group spread is below about `1e-5` of its size.
+//!
+//! # Covariances
+//!
+//! The model-based covariance is the inverse information, as `gnm`'s. The
+//! cluster-robust covariance takes the groups as clusters, with group scores
+//! `s_g = Σ_{i in g} (w_i y_i - Y_g π_i) x_i`, and is
+//!
+//! ```text
+//! V = c A^-1 (Σ_g s_g s_g') A^-1,      c = G/(G - 1) (N - 1)/(N - K - 1)
+//! ```
+//!
+//! with `N` and `G` the rows and groups used and `K` the coefficients not
+//! aliased, the nested rule of `fixest` for a fixed effect nested in the
+//! cluster.
+//!
+//! # References
+//!
+//! 1. Hausman J, Hall BH, Griliches Z. Econometric models for count data with
+//!    an application to the patents-R&D relationship. Econometrica.
+//!    1984;52(4):909-38.
+//! 2. Wooldridge JM. Distribution-free estimation of some nonlinear panel data
+//!    models. J Econom. 1999;90(1):77-97.
+//! 3. Armstrong BG, Gasparrini A, Tobias A. Conditional Poisson models: a
+//!    flexible alternative to conditional logistic case cross-over analysis.
+//!    BMC Med Res Methodol. 2014;14:122.
+
+use epistat_core::{
+    Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
+};
+use epistat_inference::Clusters;
+use epistat_linalg::MatRef;
+
+use crate::maximise::{Derivatives, newton};
+use crate::{Error, GlmData};
+
+/// The pivot, relative to a column's uncentred second moment, below which
+/// it is aliased.
+const ALIASED: f64 = 1e-10;
+
+/// The controls of a conditional Poisson fit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConditionalPoisson {
+    /// The Newton decrement below which the fit has converged.
+    pub tolerance: f64,
+    /// The most Newton steps.
+    pub max_iterations: usize,
+    #[doc(hidden)]
+    pub _extensible: Extensible,
+}
+
+impl ConditionalPoisson {
+    /// Tolerance `1e-10` and 100 steps.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            tolerance: 1e-10,
+            max_iterations: 100,
+            _extensible: Extensible::NEW,
+        }
+    }
+}
+
+impl Default for ConditionalPoisson {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A fitted conditional Poisson model.
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
+pub struct ConditionalPoissonFit {
+    /// The coefficients, log rate ratios within a group; `None` for an
+    /// aliased column.
+    pub coefficients: Vec<Option<f64>>,
+    /// The inverse information.
+    pub covariance: Covariance,
+    /// The covariance clustered by group, with `fixest`'s nested correction;
+    /// every entry undefined with fewer than two groups or `N <= K + 1`.
+    pub robust_covariance: Covariance,
+    /// The conditional log likelihood at the estimate, without the constant
+    /// of the multinomial coefficients.
+    pub log_likelihood: f64,
+    /// The groups.
+    pub n_groups: usize,
+    /// The groups used: a positive total and two rows or more.
+    pub n_informative_groups: usize,
+    /// The rows of the groups used.
+    pub n_used: usize,
+    /// The Newton steps.
+    pub iterations: usize,
+    /// Whether the Newton decrement fell below the tolerance.
+    pub converged: bool,
+    n_rows: usize,
+    names: Vec<String>,
+}
+
+impl ConditionalPoissonFit {
+    /// The fit, if it converged.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotConverged`] with the steps taken.
+    pub fn require_converged(self) -> Result<Self, Error> {
+        if self.converged {
+            Ok(self)
+        } else {
+            Err(Error::NotConverged {
+                iterations: self.iterations,
+                column: None,
+            })
+        }
+    }
+}
+
+/// The rows of the used groups, grouped, with the kept columns.
+struct Problem<'a> {
+    x: MatRef<'a, f64>,
+    y: &'a [f64],
+    w: Vec<f64>,
+    offset: Option<&'a [f64]>,
+    groups: Vec<Vec<usize>>,
+    columns: Vec<usize>,
+}
+
+impl Problem<'_> {
+    /// The value, gradient, information and group scores at `beta` over the
+    /// kept columns.
+    fn evaluate(&self, beta: &[f64], scores: bool) -> Option<(Derivatives, Vec<Vec<f64>>)> {
+        let k = self.columns.len();
+        let mut value = 0.0;
+        let mut gradient = vec![0.0; k];
+        let mut information = vec![0.0; k * k];
+        let mut group_scores = Vec::new();
+        let mut eta = Vec::new();
+        let mut pi = Vec::new();
+        let mut centre = vec![0.0; k];
+        for rows in &self.groups {
+            eta.clear();
+            for &i in rows {
+                let mut e = self.offset.map_or(0.0, |o| o[i]);
+                for (b, &j) in beta.iter().zip(&self.columns) {
+                    e += self.x[(i, j)] * b;
+                }
+                eta.push(e);
+            }
+            let top = eta.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            pi.clear();
+            let mut total_mu = 0.0;
+            let mut total_y = 0.0;
+            for (r, &i) in rows.iter().enumerate() {
+                let m = self.w[i] * (eta[r] - top).exp();
+                pi.push(m);
+                total_mu += m;
+                total_y += self.w[i] * self.y[i];
+                value += self.w[i] * self.y[i] * eta[r];
+            }
+            value -= total_y * (top + total_mu.ln());
+            for p in &mut pi {
+                *p /= total_mu;
+            }
+            centre.fill(0.0);
+            for (r, &i) in rows.iter().enumerate() {
+                for (c, &j) in centre.iter_mut().zip(&self.columns) {
+                    *c += pi[r] * self.x[(i, j)];
+                }
+            }
+            let mut score = vec![0.0; k];
+            for (r, &i) in rows.iter().enumerate() {
+                let residual = self.w[i] * self.y[i] - total_y * pi[r];
+                for a in 0..k {
+                    let da = self.x[(i, self.columns[a])] - centre[a];
+                    score[a] += residual * self.x[(i, self.columns[a])];
+                    for b in a..k {
+                        let db = self.x[(i, self.columns[b])] - centre[b];
+                        information[a * k + b] += total_y * pi[r] * da * db;
+                    }
+                }
+            }
+            for (g, s) in gradient.iter_mut().zip(&score) {
+                *g += s;
+            }
+            if scores {
+                group_scores.push(score);
+            }
+        }
+        for a in 0..k {
+            for b in 0..a {
+                information[a * k + b] = information[b * k + a];
+            }
+        }
+        value.is_finite().then_some((
+            Derivatives {
+                value,
+                gradient,
+                information,
+            },
+            group_scores,
+        ))
+    }
+}
+
+impl ConditionalPoisson {
+    /// Fits the model to the counts of `data` on its design, with its prior
+    /// weights and offset, within the groups of `groups`, one label per row.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a control out of range or groups not one per row,
+    /// [`Error::Unsupported`] for weights that are not prior weights,
+    /// [`Error::Response`] for a negative count, [`Error::Undefined`] when no
+    /// group has a positive total and two rows, and [`Error::Singular`] when
+    /// the information cannot be factored.
+    pub fn fit(
+        &self,
+        data: &GlmData<'_>,
+        groups: &Clusters,
+    ) -> Result<ConditionalPoissonFit, Error> {
+        crate::error::tolerance("tolerance", self.tolerance)?;
+        crate::error::iterations("max_iterations", self.max_iterations)?;
+        data.prior_weights_only("frequency or sampling weights for a conditional Poisson fit")?;
+        let (x, y) = (data.x(), data.y());
+        let (n, p) = (x.nrows(), x.ncols());
+        crate::error::length("groups", n, groups.len())?;
+        if let Some((row, &value)) = y.iter().enumerate().find(|&(_, &v)| v < 0.0) {
+            return Err(Error::Response { row, value });
+        }
+        let w: Vec<f64> = data.weights().map_or_else(|| vec![1.0; n], <[f64]>::to_vec);
+        let mut members = vec![Vec::new(); groups.count()];
+        for (i, &g) in groups.of().iter().enumerate() {
+            if w[i] > 0.0 {
+                members[g as usize].push(i);
+            }
+        }
+        let used: Vec<Vec<usize>> = members
+            .into_iter()
+            .filter(|rows| rows.len() >= 2 && rows.iter().any(|&i| y[i] > 0.0))
+            .collect();
+        if used.is_empty() {
+            return Err(Error::Undefined(
+                "a conditional Poisson fit without a group of two rows and a positive total",
+            ));
+        }
+        let mut problem = Problem {
+            x,
+            y,
+            w,
+            offset: data.offset(),
+            groups: used,
+            columns: (0..p).collect(),
+        };
+        problem.columns = kept_columns(&problem)?;
+        let k = problem.columns.len();
+        let max = newton(
+            |b| problem.evaluate(b, false).map(|(d, _)| d.value),
+            |b| problem.evaluate(b, false).map(|(d, _)| d),
+            vec![0.0; k],
+            self.tolerance,
+            self.max_iterations,
+        )?;
+        let (_, scores) = problem
+            .evaluate(&max.parameters, true)
+            .ok_or(Error::Undefined("the scores at the estimate"))?;
+        let inverse = max.covariance.ok_or(Error::Singular)?;
+        let n_used: usize = problem.groups.iter().map(Vec::len).sum();
+        let g = problem.groups.len();
+        let full = |values: &dyn Fn(usize, usize) -> f64| -> Result<Covariance, Error> {
+            let mut out = vec![None; p * p];
+            for (a, &i) in problem.columns.iter().enumerate() {
+                for (b, &j) in problem.columns.iter().enumerate() {
+                    out[i * p + j] = Some(values(a, b));
+                }
+            }
+            crate::fit::covariance(p, out)
+        };
+        let covariance = full(&|a, b| inverse[a * k + b])?;
+        let robust_covariance = if g >= 2 && n_used > k + 1 {
+            let mut meat = vec![0.0; k * k];
+            for s in &scores {
+                for a in 0..k {
+                    for b in 0..k {
+                        meat[a * k + b] += s[a] * s[b];
+                    }
+                }
+            }
+            let (gf, nf, kf) = (g as f64, n_used as f64, k as f64);
+            let c = gf / (gf - 1.0) * (nf - 1.0) / (nf - kf - 1.0);
+            full(&|a, b| {
+                let mut total = 0.0;
+                for l in 0..k {
+                    for m in 0..k {
+                        total += inverse[a * k + l] * meat[l * k + m] * inverse[m * k + b];
+                    }
+                }
+                c * total
+            })?
+        } else {
+            Covariance::new(p, vec![None; p * p])?
+        };
+        let mut coefficients = vec![None; p];
+        for (&j, &b) in problem.columns.iter().zip(&max.parameters) {
+            coefficients[j] = Some(b);
+        }
+        Ok(ConditionalPoissonFit {
+            coefficients,
+            covariance,
+            robust_covariance,
+            log_likelihood: max.value,
+            n_groups: groups.count(),
+            n_informative_groups: g,
+            n_used,
+            iterations: max.iterations,
+            converged: max.converged,
+            n_rows: n,
+            names: crate::tidy::names_of(data.names(), p),
+        })
+    }
+}
+
+/// The columns with variation within the used groups, by a Cholesky of the
+/// information at `β = 0` that leaves out a column whose pivot is below
+/// [`ALIASED`] of its uncentred second moment.
+fn kept_columns(problem: &Problem<'_>) -> Result<Vec<usize>, Error> {
+    let p = problem.x.ncols();
+    let (start, _) = problem
+        .evaluate(&vec![0.0; p], false)
+        .ok_or(Error::Undefined("the information at zero"))?;
+    let a = &start.information;
+    let mut moment = vec![0.0; p];
+    for rows in &problem.groups {
+        let total_w: f64 = rows.iter().map(|&i| problem.w[i]).sum();
+        let total_y: f64 = rows.iter().map(|&i| problem.w[i] * problem.y[i]).sum();
+        for &i in rows {
+            for (j, m) in moment.iter_mut().enumerate() {
+                let v = problem.x[(i, j)];
+                *m += total_y * problem.w[i] / total_w * v * v;
+            }
+        }
+    }
+    let mut kept: Vec<usize> = Vec::new();
+    let mut rows: Vec<Vec<f64>> = Vec::new();
+    for i in 0..p {
+        let mut row = Vec::with_capacity(kept.len() + 1);
+        for (m, &j) in kept.iter().enumerate() {
+            let mut s = a[i * p + j];
+            for (n, value) in row.iter().enumerate() {
+                s -= value * rows[m][n];
+            }
+            row.push(s / rows[m][m]);
+        }
+        let mut pivot = a[i * p + i];
+        for value in &row {
+            pivot -= value * value;
+        }
+        if pivot > ALIASED * moment[i] && moment[i] > 0.0 {
+            row.push(pivot.sqrt());
+            rows.push(row);
+            kept.push(i);
+        }
+    }
+    Ok(kept)
+}
+
+/// Log rate ratios within groups, with the model-based or the clustered
+/// covariance; the model-based by default, as `gnm`'s summary.
+impl Tidy for ConditionalPoissonFit {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        let covariance = match variance {
+            VarianceKind::ModelBased => self.covariance.clone(),
+            _ => self.robust_covariance.clone(),
+        };
+        epistat_stats::coefficients(
+            self.names.clone(),
+            &self.coefficients,
+            covariance,
+            level,
+            variance,
+            EffectScale::LogRateRatio,
+            None,
+        )
+        .map_err(Error::Table)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used, self.converged)
+            .with_log_likelihood(Some(self.log_likelihood), None)
+            .with_iterations(Some(self.iterations))
+    }
+}

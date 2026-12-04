@@ -118,3 +118,12 @@ moves the solution to the optimal vertex that `rq(method = "br")` returns,
 with a flag where the solution is not unique. Several quantiles fit in one
 call, and the `iid`, `nid` and `ker` standard errors are those of
 `summary.rq`. It is checked against `quantreg::rq`.
+
+The `conditional_poisson` module fits the Poisson model with one intercept
+per group conditioned out, the within-family model of counts, by Newton's
+method on the conditional likelihood, without a dummy per group. It leaves
+out groups with no events or one row, reports how many groups inform the
+estimate, gives columns constant within groups no coefficient, and has the
+model-based covariance and the covariance clustered by group with `fixest`'s
+nested correction. It is checked against `gnm(eliminate = )` and
+`fixest::fepois`.
