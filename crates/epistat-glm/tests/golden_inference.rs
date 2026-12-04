@@ -11,6 +11,7 @@
 
 use epistat_core::{CaseWeights, Level};
 use epistat_glm::diagnostics::{GoodnessOfFit, Residual};
+use epistat_glm::nested::{NestedTest, compare};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
@@ -112,6 +113,45 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
             values.extend(options(&[interval.lower, interval.upper]));
         }
         out.push((format!("{label}/predictions"), values));
+
+        let terms = ["(Intercept)", "a", "a", "b"];
+        let labelled = GlmData::builder(x.as_ref(), &y)
+            .case_weights(CaseWeights::new(&weights).unwrap())
+            .offset(&offset)
+            .terms(&terms)
+            .build()
+            .unwrap();
+        let small = Mat::from_fn(n, 2, |i, j| x[(i, 3 * j)]);
+        let small_data = GlmData::builder(small.as_ref(), &y)
+            .case_weights(CaseWeights::new(&weights).unwrap())
+            .offset(&offset)
+            .build()
+            .unwrap();
+        let small_fit = Glm::new(family, Link::Log).fit(&small_data).unwrap();
+        let tests: &[NestedTest] = if family == Family::Poisson {
+            &[NestedTest::ChiSquare]
+        } else {
+            &[NestedTest::ChiSquare, NestedTest::F]
+        };
+        for &test in tests {
+            let c = compare(&small_fit, &small_data, &fit, &data, test).unwrap();
+            out.push((
+                format!("{label}/compare/{test:?}"),
+                options(&[Some(c.deviance_change), c.test.statistic, c.test.p_value]),
+            ));
+            let table = fit.drop1(&labelled, test).unwrap();
+            let mut values = options(&[Some(table.deviance), table.aic]);
+            for row in &table.terms {
+                values.extend(options(&[
+                    Some(row.df),
+                    Some(row.deviance),
+                    row.aic,
+                    row.test.statistic,
+                    row.test.p_value,
+                ]));
+            }
+            out.push((format!("{label}/drop1/{test:?}"), values));
+        }
     }
     out
 }

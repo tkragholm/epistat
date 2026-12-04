@@ -170,3 +170,85 @@ fn a_row_of_weight_zero_has_no_leverage_and_an_exact_fit_no_influence() {
         .unwrap();
     assert!(matches!(fit.influence(&data), Err(Error::Undefined(_))));
 }
+
+#[test]
+fn nested_tests_refuse_fits_that_are_not_nested_or_not_of_the_same_rows() {
+    use epistat_glm::nested::{NestedTest, compare};
+    let x = design();
+    let y = counts();
+    let x0 = Mat::from_fn(N, 2, |i, j| x[(i, j)]);
+    let d0 = GlmData::builder(x0.as_ref(), &y).build().unwrap();
+    let d1 = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    let (m0, m1) = (poisson(&d0), poisson(&d1));
+    assert!(compare(&m0, &d0, &m1, &d1, NestedTest::ChiSquare).is_ok());
+    // The wrong order, and a family the other fit does not have.
+    assert!(matches!(
+        compare(&m1, &d1, &m0, &d0, NestedTest::ChiSquare),
+        Err(Error::Invalid(_))
+    ));
+    let quasi = Glm::new(Family::QuasiPoisson, Link::Log).fit(&d1).unwrap();
+    assert!(matches!(
+        compare(&m0, &d0, &quasi, &d1, NestedTest::ChiSquare),
+        Err(Error::Invalid(_))
+    ));
+    // A smaller column that is not in the larger design.
+    let other = Mat::from_fn(N, 2, |i, j| if j == 0 { 1.0 } else { (i % 4) as f64 });
+    let d_other = GlmData::builder(other.as_ref(), &y).build().unwrap();
+    let m_other = poisson(&d_other);
+    assert!(matches!(
+        compare(&m_other, &d_other, &m1, &d1, NestedTest::ChiSquare),
+        Err(Error::Invalid(_))
+    ));
+    // Another response, and other weights.
+    let mut y2 = y.clone();
+    y2[0] += 1.0;
+    let d2 = GlmData::builder(x0.as_ref(), &y2).build().unwrap();
+    let m2 = poisson(&d2);
+    assert!(matches!(
+        compare(&m2, &d2, &m1, &d1, NestedTest::ChiSquare),
+        Err(Error::OtherData)
+    ));
+    let w = vec![2.0; N];
+    let dw = GlmData::builder(x0.as_ref(), &y)
+        .case_weights(CaseWeights::new(&w).unwrap())
+        .build()
+        .unwrap();
+    let mw = poisson(&dw);
+    assert!(matches!(
+        compare(&mw, &dw, &m1, &d1, NestedTest::ChiSquare),
+        Err(Error::OtherData)
+    ));
+    // A fit with its data swapped, and F with a fixed dispersion.
+    assert!(matches!(
+        compare(&m0, &d1, &m1, &d1, NestedTest::ChiSquare),
+        Err(Error::Input(_))
+    ));
+    assert!(matches!(
+        compare(&m0, &d0, &m1, &d1, NestedTest::F),
+        Err(Error::Unsupported { .. })
+    ));
+    assert!(matches!(
+        m1.drop1(&d1, NestedTest::F),
+        Err(Error::Unsupported { .. })
+    ));
+
+    // Term labels, one per column.
+    assert_eq!(
+        code(
+            &GlmData::builder(x.as_ref(), &y)
+                .terms(&["(Intercept)", "a"])
+                .build()
+                .unwrap_err()
+        ),
+        "input.length"
+    );
+    let sampling = GlmData::builder(x.as_ref(), &y)
+        .case_weights(CaseWeights::sampling(&w).unwrap())
+        .build()
+        .unwrap();
+    let ms = poisson(&sampling);
+    assert!(matches!(
+        ms.drop1(&sampling, NestedTest::ChiSquare),
+        Err(Error::Unsupported { .. })
+    ));
+}

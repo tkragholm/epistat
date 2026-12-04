@@ -108,6 +108,7 @@ pub mod fit;
 pub mod gee;
 pub mod multinom;
 pub mod negbin;
+pub mod nested;
 pub mod ordinal;
 pub mod park;
 pub mod prediction;
@@ -136,6 +137,7 @@ pub use fit::{Fit, Glm};
 pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
+pub use nested::{Comparison, Deletion, Drop1, NestedTest, compare};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use prediction::Predictions;
 #[doc(hidden)]
