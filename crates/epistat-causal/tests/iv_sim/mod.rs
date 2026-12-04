@@ -22,7 +22,11 @@ pub struct Simulated {
 }
 
 pub fn simulate() -> Simulated {
-    let n = 3000;
+    simulate_n(3000)
+}
+
+/// The simulated data with `n` persons, clusters of `n / 300` and more.
+pub fn simulate_n(n: usize) -> Simulated {
     let mut rng = Stream::seeded(41);
     let (mut y, mut yb, mut weight, mut cluster, mut zb) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
