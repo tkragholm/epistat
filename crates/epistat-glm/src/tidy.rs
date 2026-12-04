@@ -30,6 +30,7 @@
 use epistat_core::{Coefficients, EffectScale, Glance, Level, Tidy, VarianceKind, WeightKind};
 use epistat_inference::Clusters;
 use epistat_stats::dist::{binomial, poisson};
+use epistat_stats::likelihood;
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
 use crate::fit::Fit;
@@ -202,6 +203,11 @@ impl Fit {
     /// of the fit.
     pub fn glance_with(&self, data: &GlmData<'_>) -> Result<Glance, Error> {
         self.check_data(data)?;
+        Ok(self.glance_with_unchecked(data))
+    }
+
+    /// [`glance_with`](Self::glance_with) for data known to be the fit's.
+    pub(crate) fn glance_with_unchecked(&self, data: &GlmData<'_>) -> Glance {
         let y = data.y();
         let w = |i: usize| data.weights().map_or(1.0, |w| w[i]);
         let used: Vec<usize> = (0..y.len()).filter(|&i| w(i) > 0.0).collect();
@@ -215,7 +221,7 @@ impl Fit {
         } else {
             used.len() as f64
         };
-        let rank = self.rank as f64;
+        let rank = self.rank;
         let (log_likelihood, k) = match self.model().family {
             _ if kind == WeightKind::Sampling => (None, rank),
             Family::Gaussian => {
@@ -227,7 +233,7 @@ impl Fit {
                 let ll = -nobs / 2.0
                     * ((2.0 * std::f64::consts::PI * self.deviance / nobs).ln() + 1.0)
                     + log_w / 2.0;
-                (Some(ll), rank + 1.0)
+                (Some(ll), rank + 1)
             }
             Family::Poisson => {
                 let ll: f64 = used
@@ -253,13 +259,12 @@ impl Fit {
             _ => (None, rank),
         };
         let log_likelihood = log_likelihood.filter(|ll| ll.is_finite());
-        Ok(self
-            .glance()
+        self.glance()
             .with_log_likelihood(log_likelihood, None)
             .with_information(
-                log_likelihood.map(|ll| 2.0 * k - 2.0 * ll),
-                log_likelihood.map(|ll| k * nobs.ln() - 2.0 * ll),
-            ))
+                log_likelihood.map(|ll| likelihood::aic(ll, k)),
+                log_likelihood.map(|ll| likelihood::bic(ll, k, whole(nobs))),
+            )
     }
 }
 
@@ -323,6 +328,16 @@ impl Tidy for Fit {
             .with_deviance(Some(self.deviance), Some(self.residual_df as f64))
             .with_iterations(Some(self.iterations))
     }
+}
+
+/// A count of rows or a sum of whole frequency weights as a count.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a count of rows or a sum of whole frequency weights"
+)]
+const fn whole(rows: f64) -> usize {
+    rows as usize
 }
 
 /// The names of `p` columns: those given, or `x0`, `x1`, ...
@@ -397,13 +412,16 @@ impl Tidy for NegBinFit {
     }
 
     fn glance(&self) -> Glance {
-        let k = self.glm.rank as f64 + 1.0;
+        let k = self.glm.rank + 1;
         let ll = self.log_likelihood;
-        let nobs = self.glm.n_used() as f64;
+        let nobs = self.glm.n_used();
         self.glm
             .glance()
             .with_log_likelihood(Some(ll), None)
-            .with_information(Some(2.0 * k - 2.0 * ll), Some(k * nobs.ln() - 2.0 * ll))
+            .with_information(
+                Some(likelihood::aic(ll, k)),
+                Some(likelihood::bic(ll, k, nobs)),
+            )
             .with_iterations(Some(self.alternations))
     }
 }
@@ -441,14 +459,14 @@ impl Tidy for OrdinalFit {
 
     fn glance(&self) -> Glance {
         let ll = self.log_likelihood;
-        let k = (self.thresholds.len()
+        let k = self.thresholds.len()
             + self.coefficients.iter().filter(|c| c.is_some()).count()
-            + self.nominal.len()) as f64;
+            + self.nominal.len();
         Glance::new(self.n_rows, self.n_rows, self.converged)
             .with_log_likelihood(Some(ll), Some(self.null_log_likelihood))
             .with_information(
-                Some(2.0 * k - 2.0 * ll),
-                Some(k * (self.n_rows as f64).ln() - 2.0 * ll),
+                Some(likelihood::aic(ll, k)),
+                Some(likelihood::bic(ll, k, self.n_rows)),
             )
             .with_iterations(Some(self.iterations))
     }

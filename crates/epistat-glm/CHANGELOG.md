@@ -60,6 +60,11 @@ Models take their data as one checked value instead of five loose arguments, err
 - `Family::Tweedie { power: 2.0 }` accepts a response of 0, as `statmod::tweedie(var.power = 2)` does, with the unit deviance `2 ln(10 mu)` for a zero; `Family::Gamma` still refuses it. Above 2 a zero is still refused.
 - `within::Within`, the weighted linear model with a fixed effect per cluster, or one common intercept, solved from the normal equations of the within-centred columns with aliased columns dropped, and the pairs cluster bootstrap of its coefficients from per-cluster sums of the normal equations' terms. Centring and point totals use fixed-point sums and the per-cluster sums are correctly rounded (`epistat_stats::sum::exact_by_group`), so neither the fit nor its replicates depend on row order.
 - `Error::Sum`, a fixed-point sum that met a term or reached a total it cannot hold.
+- `Fit::scores` and `Fit::bread`, the per-observation score contributions and the bread of a fit, as `sandwich::estfun` and `sandwich::bread`.
+- `calibration`, with `hosmer_lemeshow`, `Fit::hosmer_lemeshow` and `calibration_line`: the Hosmer-Lemeshow test with its table of observed and expected events by group of risk, as `ResourceSelection::hoslem.test`, and the calibration intercept and slope of `rms::val.prob`.
+- `Fit::add1` and `stepwise`, with `step` and `eliminate`: single-term additions as R's `add1`, selection by AIC, BIC or another penalty backward, forward or both ways as `step`, and backward elimination by p-value, for prediction and description.
+- `selection_bootstrap::bootstrap_selection`, a caller's selection procedure rerun on bootstrap resamples, with how often each term is selected and the draws of a named coefficient.
+- `design`, with `Design`, `indicators` and `Baseline`: a design of numeric columns, factors or set ids coded by indicators with a reference level, and interactions, with the column names and term labels of `model.matrix`.
 
 ### Deprecated
 

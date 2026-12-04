@@ -67,5 +67,9 @@ harness = false
 name = "tier2_sparse"
 harness = false
 
+[[bench]]
+name = "tier2_glm_selection"
+harness = false
+
 [lints]
 workspace = true

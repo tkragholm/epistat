@@ -34,7 +34,10 @@
 //! weight), `log_partial_likelihood` is the conditional log likelihood at the
 //! estimate and `null_log_partial_likelihood` the same at zero, which are the
 //! two numbers of `loglik` of the fit. The tests, aliased columns and the
-//! meaning of `None` are those of [`cox::fit`](crate::cox::fit).
+//! meaning of `None` are those of [`cox::fit`](crate::cox::fit). Its
+//! [`model`](CoxModelFit::model) is [`CoxModel::ConditionalLogit`], so that
+//! its coefficient table is of log odds ratios and labels their exponents
+//! OR.
 //!
 //! # Where it differs from clogit
 //!
@@ -53,7 +56,7 @@
 use epistat_linalg::MatRef;
 
 use crate::check::check_lengths;
-use crate::cox::{CoxModelFit, CoxOptions, Ties, fit as cox_fit};
+use crate::cox::{CoxModel, CoxModelFit, CoxOptions, Ties, fit as cox_fit};
 use crate::error::Result;
 use crate::surv::SurvData;
 
@@ -206,7 +209,9 @@ pub fn fit(
         tolerance: opts.tolerance,
         ..CoxOptions::default()
     };
-    cox_fit(&data, x, &cox)
+    let mut fit = cox_fit(&data, x, &cox)?;
+    fit.record.model = CoxModel::ConditionalLogit;
+    Ok(fit)
 }
 
 /// The 0.3 name of [`fit`].

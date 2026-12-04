@@ -7,10 +7,12 @@
 //! |---|---|
 //! | [`dist`] | the normal, t, chi-square, F, beta, gamma, Poisson and binomial distributions |
 //! | [`quantile`] | R's sample quantiles of types 1 and 7, and a weighted type 1 |
+//! | [`cut`] | values grouped by cut points or at their quantiles, as R's `cut` |
 //! | [`quantile_plot`] | the plotting positions, points and line of a normal quantile plot |
 //! | [`sum`] | sums in the order Python and polars compute them, and over eight fixed lanes |
 //! | [`weighted`] | weighted means and variances with reliability weights, effective sample size, weight limits |
 //! | [`moments`] | the mean, variance and standard deviation over fixed lanes |
+//! | [`ttest`] | one-sample, paired and two-sample t-tests, pooled or Welch |
 //! | [`logistic`] | the logistic function, the logit and their logs |
 //! | [`wald`], [`coefficients`] | an estimate with its Wald interval and p-value, and a fit's coefficient table |
 //! | [`likelihood`] | log-sum-exp, softmax and information criteria |
@@ -54,6 +56,8 @@
 //! | `quantile(x, p, type = 7)` | `quantile::type7(&sorted, p)`, with `x` sorted |
 //! | `ppoints(n)`, `qqnorm(y)`, `qqline(y)` | `quantile_plot::ppoints(n)`, `qqnorm(&y)`, `qqline(&y)` |
 //! | `mean(x)`, `sd(x)` | `moments::mean_sd(&x, moments::Divisor::NMinusOne)` |
+//! | `t.test(x, y)`, `t.test(x, y, var.equal = TRUE)` | `ttest::two_sample(&x, &y, Variance::Welch, ...)`, `Variance::Pooled` |
+//! | `t.test(x, y, paired = TRUE)`, `t.test(x, mu = 5)` | `ttest::paired(&x, &y, ...)`, `ttest::one_sample(&x, ...)` |
 //!
 //! The distribution functions return NaN for a parameter outside the domain,
 //! as R's do; every other function reports an undefined result as `None` and
@@ -67,6 +71,7 @@
 
 pub mod cluster;
 pub mod compat;
+pub mod cut;
 pub mod dist;
 mod error;
 pub mod gamma;
@@ -80,6 +85,7 @@ pub mod quantile;
 pub mod quantile_plot;
 pub mod student;
 pub mod sum;
+pub mod ttest;
 mod wald;
 pub mod weighted;
 

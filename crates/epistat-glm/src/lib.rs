@@ -32,7 +32,8 @@
 //!
 //! [`negbin`] fits the negative binomial model with `θ` estimated by maximum
 //! likelihood as `MASS::glm.nb` does. [`robust`] gives sandwich covariances of a
-//! fit and risk ratios and differences by modified Poisson regression.
+//! fit, its score contributions and bread, and risk ratios and differences by
+//! modified Poisson regression.
 //!
 //! [`gee`] fits generalised estimating equations for clustered outcomes as
 //! `geepack::geeglm` and `gee::gee` do, and [`ordinal`] fits cumulative link
@@ -61,7 +62,14 @@
 //! with standard errors, [`nested`] the test of two nested fits and `drop1`,
 //! [`overdispersion`] the test of a Poisson fit for overdispersion, and
 //! [`hypotheses`] joint Wald tests and linear combinations of coefficients
-//! by name against a chosen covariance.
+//! by name against a chosen covariance. [`calibration`] gives the
+//! Hosmer-Lemeshow test and the calibration intercept and slope of predicted
+//! risks of a binary outcome. [`stepwise`] has `add1`, stepwise selection by
+//! AIC or BIC and backward elimination by p-value, for prediction and
+//! description, and [`selection_bootstrap`] the bootstrap of a whole
+//! selection procedure. [`design`] builds a design from numeric columns,
+//! factors and interactions, with the column names and term labels these
+//! take.
 //!
 //! [`separation`] finds separation of a binomial outcome before any fit, as
 //! `detectseparation::detect_separation` does, and names the coefficients
@@ -104,6 +112,7 @@
 //! | `glm(..., method = "detect_separation")` of detectseparation | [`separation::check`]`(&data)` |
 //! | `confint(fit)` on a `glm` | [`Fit::profile_intervals`]`(&data, &Profile::default())` |
 //! | `logistf(y ~ x)` of logistf | [`Firth::fit`](firth::Firth::fit)`(&data)` |
+//! | `sandwich::estfun(fit)`, `sandwich::bread(fit)` | [`Fit::scores`], [`Fit::bread`] |
 //! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
 //! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
@@ -117,14 +126,19 @@
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`Fit::wald_test`] with [`Variance::Sandwich`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
+//! | `model.matrix(~ age + relevel(f, "b") + age:f)` | [`design::Design::builder`] with `numeric`, `factor` and `interaction` |
+//! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`Fit::add1`], [`stepwise::step`] with [`stepwise::Step`] |
+//! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |
 //! | `geepack::geeglm(y ~ x, id = g, corstr = "exchangeable")` | [`Gee::new`]`(family, link, `[`Correlation::Exchangeable`]`).fit(&data)` on a [`GeeData`] |
 #![warn(missing_docs)]
 
 pub mod absorb;
 pub mod attributable;
 mod between;
+pub mod calibration;
 mod columns;
 mod data;
+pub mod design;
 pub mod diagnostics;
 pub mod elastic_net;
 mod error;
@@ -144,7 +158,9 @@ pub mod prediction;
 pub mod profile;
 pub mod robust;
 pub mod rows;
+pub mod selection_bootstrap;
 pub mod separation;
+pub mod stepwise;
 #[cfg(test)]
 mod test_support;
 pub mod tidy;

@@ -8,7 +8,8 @@ line of a normal quantile plot (R's `ppoints`, `qqnorm` and `qqline`),
 floating-point sums in the order
 Python and polars compute them and over eight fixed lanes, weighted means and
 variances with reliability weights, Kish's effective sample size and weight
-limits, plain moments, the logistic function, Wald estimates, log-sum-exp,
+limits, plain moments, one-sample, paired and two-sample t-tests (pooled
+or Welch, as R's `t.test`), the logistic function, Wald estimates, log-sum-exp,
 softmax and information criteria, MCMC diagnostics (autocorrelation,
 effective sample size, split R-hat) and k-means clustering from given
 centres. The approximations that published analyses reproduce are in
@@ -24,7 +25,7 @@ The quantiles and the normal distribution function give the same doubles as
 R; the normal quantile is within two units in the last place of R's `qnorm`.
 Nothing uses fused multiply-add, so results are the same on every platform.
 
-A 95% interval for a mean:
+A 95% interval for a mean, by hand:
 
 ```rust
 use epistat_stats::dist::StudentT;
@@ -36,6 +37,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mean, sd) = moments::mean_sd(&x, Divisor::NMinusOne).ok_or("no finite sample")?;
     let half = StudentT::new(n - 1.0)?.quantile(0.975) * sd / n.sqrt();
     println!("{mean:.2} ({:.2} to {:.2})", mean - half, mean + half);
+    Ok(())
+}
+```
+
+The same interval from the one-sample t-test, with its test of the mean 5:
+
+```rust
+use epistat_stats::ttest::{TTestOptions, one_sample};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let x = [4.1, 5.0, 5.6, 4.8, 5.3, 6.0, 4.4, 5.1];
+    let result = one_sample(&x, TTestOptions { null: 5.0, ..TTestOptions::default() })?;
+    println!("{}, {}", result.estimate, result.test);
     Ok(())
 }
 ```

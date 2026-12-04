@@ -39,7 +39,9 @@
 //! share a label of [`GlmDataBuilder::terms`](crate::GlmDataBuilder::terms),
 //! or each column alone when the data have none. A term whose columns are all
 //! constant is the intercept and is not dropped, as R's `drop1` does not
-//! drop it. Each refit starts from the full fit's coefficients of the
+//! drop it. Nor is a term contained in another term of the model, such as
+//! `a` in the presence of `a:b`, the parts of a label between colons being
+//! its factors, as R's `drop.scope` leaves it out. Each refit starts from the full fit's coefficients of the
 //! columns it keeps, with the full fit's controls. With `D_j` and `p_j` the
 //! deviance and rank without term `j`, `q_j = p - p_j` and `n` the rows of
 //! positive weight, the statistics are those of R's `drop1.glm`:
@@ -136,6 +138,26 @@ fn same_column(a: Option<&[f64]>, b: Option<&[f64]>, n: usize, fill: f64) -> boo
     (0..n).all(|i| at(a, i).to_bits() == at(b, i).to_bits())
 }
 
+/// The factors of a term label: its parts between colons, sorted, so that
+/// `a:b` and `b:a` are one term and `a:b` contains `a`.
+pub(crate) fn factors_of(label: &str) -> Vec<&str> {
+    let mut parts: Vec<&str> = label.split(':').collect();
+    parts.sort_unstable();
+    parts
+}
+
+/// The two data are of the same rows: the same response, weight kind,
+/// weights and offset, to the bit.
+pub(crate) fn same_rows(a: &GlmData<'_>, b: &GlmData<'_>) -> Result<(), Error> {
+    let n = b.n_rows();
+    crate::error::length("rows of the smaller fit", n, a.n_rows())?;
+    let same = same_column(Some(a.y()), Some(b.y()), n, 0.0)
+        && a.weight_kind() == b.weight_kind()
+        && same_column(a.weights(), b.weights(), n, 1.0)
+        && same_column(a.offset(), b.offset(), n, 0.0);
+    if same { Ok(()) } else { Err(Error::OtherData) }
+}
+
 /// The norm of `v`.
 fn norm(v: &[f64]) -> f64 {
     v.iter().map(|x| x * x).sum::<f64>().sqrt()
@@ -228,14 +250,7 @@ pub fn compare(
     smaller.check_data(smaller_data)?;
     larger.check_data(larger_data)?;
     let n = larger_data.n_rows();
-    crate::error::length("rows of the smaller fit", n, smaller_data.n_rows())?;
-    let same_rows = same_column(Some(smaller_data.y()), Some(larger_data.y()), n, 0.0)
-        && smaller_data.weight_kind() == larger_data.weight_kind()
-        && same_column(smaller_data.weights(), larger_data.weights(), n, 1.0)
-        && same_column(smaller_data.offset(), larger_data.offset(), n, 0.0);
-    if !same_rows {
-        return Err(Error::OtherData);
-    }
+    same_rows(smaller_data, larger_data)?;
     let (m0, m1) = (smaller.model(), larger.model());
     if m0.family != m1.family || m0.link != m1.link {
         return Err(Error::Invalid("the two fits differ in family or link"));
@@ -318,6 +333,40 @@ impl Fit {
     /// [`Glm::fit`] for a refit.
     pub fn drop1(&self, data: &GlmData<'_>, test: NestedTest) -> Result<Drop1, Error> {
         self.check_data(data)?;
+        let x = data.x();
+        let names = self.names();
+        let labels: Vec<&str> = match data.terms() {
+            Some(terms) => terms.to_vec(),
+            None => names.iter().map(String::as_str).collect(),
+        };
+        let terms: Vec<&str> = term_order(&labels)
+            .into_iter()
+            .filter(|&label| !intercept_term(x, &labels, label))
+            .collect();
+        let factors: Vec<Vec<&str>> = terms.iter().map(|t| factors_of(t)).collect();
+        let candidates: Vec<&str> = (0..terms.len())
+            .filter(|&t| {
+                !(0..terms.len())
+                    .any(|u| u != t && factors[t].iter().all(|f| factors[u].contains(f)))
+            })
+            .map(|t| terms[t])
+            .collect();
+        let (table, _) = self.deletions(data, &labels, &candidates, test, 2.0)?;
+        Ok(table)
+    }
+
+    /// The deletion of each term of `candidates`, labels of the columns of
+    /// `data` by `labels`, with the AIC column of penalty `k` per
+    /// parameter, R's `drop1(fit, scope, k = k)`, and the refit without
+    /// each. `data` are taken to be the data of the fit.
+    pub(crate) fn deletions(
+        &self,
+        data: &GlmData<'_>,
+        labels: &[&str],
+        candidates: &[&str],
+        test: NestedTest,
+        k: f64,
+    ) -> Result<(Drop1, Vec<Fit>), Error> {
         let model: Glm = *self.model();
         if data.weight_kind() == WeightKind::Sampling {
             return Err(Error::Unsupported {
@@ -335,46 +384,34 @@ impl Fit {
             .ok_or(Error::Undefined("a positive dispersion"))?;
         let x = data.x();
         let p = x.ncols();
-        let names = self.names();
-        let labels: Vec<&str> = match data.terms() {
-            Some(terms) => terms.to_vec(),
-            None => names.iter().map(String::as_str).collect(),
-        };
-        let mut order: Vec<&str> = Vec::new();
-        for &label in &labels {
-            if !order.contains(&label) {
-                order.push(label);
-            }
-        }
-        let gaussian = model.family == crate::Family::Gaussian;
-        let used = self.n_used() as f64;
-        let log_likelihood = |deviance: f64| {
-            if gaussian {
-                used * (deviance / used).ln()
-            } else {
-                deviance / dispersion
-            }
-        };
+        let log_likelihood = self.deviance_scale(dispersion);
         let full_ll = log_likelihood(self.deviance);
-        let aic = self.glance_with(data)?.aic;
+        let aic = self
+            .glance_with_unchecked(data)
+            .aic
+            .map(|a| a + (k - 2.0) * self.rank as f64);
         let rank = self.rank as f64;
         let residual_df = self.residual_df as f64;
         if test == NestedTest::F && residual_df <= 0.0 {
             return Err(Error::Undefined("residual degrees of freedom"));
         }
         let start_all: Vec<f64> = self.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
+        let names = self.names();
         let mut terms = Vec::new();
-        for label in order {
+        let mut refits = Vec::new();
+        for &label in candidates {
             let keep: Vec<bool> = labels.iter().map(|&l| l != label).collect();
-            let intercept = (0..p)
-                .filter(|&j| !keep[j])
-                .all(|j| crate::fit::constant(x, j));
-            if intercept {
-                continue;
-            }
             let reduced = select_columns(x, &keep);
             let start: Vec<f64> = (0..p).filter(|&j| keep[j]).map(|j| start_all[j]).collect();
-            let refit = model.fit(&data.with_design(reduced.as_ref(), Some(&start)))?;
+            let kept: Vec<&str> = (0..p)
+                .filter(|&j| keep[j])
+                .map(|j| names[j].as_str())
+                .collect();
+            let refit = model.fit(
+                &data
+                    .with_design(reduced.as_ref(), Some(&start))
+                    .with_names(Some(&kept)),
+            )?;
             let df = rank - refit.rank as f64;
             let ll = log_likelihood(refit.deviance);
             let statistic = match test {
@@ -407,14 +444,53 @@ impl Fit {
                 term: label.to_owned(),
                 df,
                 deviance: refit.deviance,
-                aic: aic.map(|a| a + (ll + 2.0 * refit.rank as f64) - (full_ll + 2.0 * rank)),
+                aic: aic.map(|a| a + (ll + k * refit.rank as f64) - (full_ll + k * rank)),
                 test,
             });
+            refits.push(refit);
         }
-        Ok(Drop1 {
-            deviance: self.deviance,
-            aic,
-            terms,
-        })
+        Ok((
+            Drop1 {
+                deviance: self.deviance,
+                aic,
+                terms,
+            },
+            refits,
+        ))
     }
+
+    /// The `-2 ln L` of a fit of this family by its deviance, up to a
+    /// constant, as R's `drop1` and `add1` take it: `n ln(D / n)` for the
+    /// Gaussian family with `n` the rows of positive weight, `D / φ`
+    /// otherwise.
+    pub(crate) fn deviance_scale(&self, dispersion: f64) -> impl Fn(f64) -> f64 {
+        let gaussian = self.model().family == crate::Family::Gaussian;
+        let used = self.n_used() as f64;
+        move |deviance: f64| {
+            if gaussian {
+                used * (deviance / used).ln()
+            } else {
+                deviance / dispersion
+            }
+        }
+    }
+}
+
+/// The distinct labels of `labels`, in the order of their first columns.
+pub(crate) fn term_order<'a>(labels: &[&'a str]) -> Vec<&'a str> {
+    let mut order: Vec<&str> = Vec::new();
+    for &label in labels {
+        if !order.contains(&label) {
+            order.push(label);
+        }
+    }
+    order
+}
+
+/// Whether every column of the term `label` is constant, the intercept,
+/// which `drop1` does not drop.
+pub(crate) fn intercept_term(x: MatRef<'_, f64>, labels: &[&str], label: &str) -> bool {
+    (0..x.ncols())
+        .filter(|&j| labels[j] == label)
+        .all(|j| crate::fit::constant(x, j))
 }

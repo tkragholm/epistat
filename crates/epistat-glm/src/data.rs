@@ -248,6 +248,13 @@ impl<'a> GlmData<'a> {
         }
     }
 
+    /// The view with the column names `names`, one per column and distinct,
+    /// unchecked.
+    pub(crate) const fn with_names(mut self, names: Option<&'a [&'a str]>) -> Self {
+        self.common.names = names;
+        self
+    }
+
     /// The view of the given parts, each checked as `build` checks it.
     pub(crate) fn from_parts(
         x: MatRef<'a, f64>,
