@@ -32,7 +32,9 @@
 )]
 
 use epistat_optim::root::{Itp, itp};
-use epistat_stats::dist::tilted::Tilted;
+use std::cell::RefCell;
+
+use epistat_stats::dist::tilted::{Probabilities, Tilted};
 
 /// The tolerance on `θ` to which an estimate or a limit is found.
 const THETA_TOLERANCE: f64 = 1e-12;
@@ -54,6 +56,8 @@ pub(crate) struct Conditional {
     x: f64,
     lo: f64,
     hi: f64,
+    /// The probabilities at the slope of the latest evaluation.
+    buffer: RefCell<Vec<f64>>,
 }
 
 impl Conditional {
@@ -66,13 +70,15 @@ impl Conditional {
             x,
             lo,
             hi,
+            buffer: RefCell::new(Vec::new()),
         }
     }
 
     /// `value` of the distribution at `theta`, NaN for a NaN `theta`.
-    fn at(&self, theta: f64, value: impl Fn(&Tilted) -> f64) -> f64 {
+    fn at(&self, theta: f64, value: impl Fn(&Probabilities<'_>) -> f64) -> f64 {
+        let mut buffer = self.buffer.borrow_mut();
         self.distribution
-            .with_slope(theta)
+            .at_slope(theta, &mut buffer)
             .map_or(f64::NAN, |d| value(&d))
     }
 
@@ -107,7 +113,11 @@ impl Conditional {
         if self.x == self.lo || self.x == self.hi {
             return Ok(None);
         }
-        Self::root(|theta| self.at(theta, Tilted::mean) - self.x).map(Some)
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "the method's path fixes the lifetime of the view, which the bound of `at` leaves free"
+        )]
+        Self::root(|theta| self.at(theta, |d| d.mean()) - self.x).map(Some)
     }
 
     /// The `θ` at which `P(T >= t; θ) = alpha`, `-inf` when `t` is the

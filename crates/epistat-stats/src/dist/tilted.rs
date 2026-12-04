@@ -30,6 +30,9 @@
 //! `θ = -inf` all the mass is on the smallest point of the support and at
 //! `θ = inf` on the largest. The tails are sums of the point probabilities,
 //! the upper one formed directly rather than as a complement.
+//! [`Tilted::at_slope`] forms the probabilities at another slope in a buffer
+//! the caller keeps, with the same bits, for a search that reads only a few
+//! sums at each slope.
 //!
 //! # References
 //!
@@ -154,34 +157,51 @@ impl Tilted {
     /// at `lo` whose base weights have the logarithms `ln_weights`, the
     /// first and the last of them finite.
     pub(crate) fn from_logs(lo: f64, ln_weights: Vec<f64>, slope: f64) -> Self {
-        let size = ln_weights.len();
-        let mut probabilities = vec![0.0; size];
-        if slope == f64::NEG_INFINITY {
-            probabilities[0] = 1.0;
-        } else if slope == f64::INFINITY {
-            probabilities[size - 1] = 1.0;
-        } else {
-            let mut x = 0.0;
-            for (p, &l) in probabilities.iter_mut().zip(&ln_weights) {
-                *p = l + slope * (lo + x);
-                x += 1.0;
-            }
-            let top = probabilities
-                .iter()
-                .fold(f64::NEG_INFINITY, |a, &b| a.max(b));
-            for p in &mut probabilities {
-                *p = (*p - top).exp();
-            }
-            let total: f64 = probabilities.iter().sum();
-            for p in &mut probabilities {
-                *p /= total;
-            }
-        }
+        let mut probabilities = Vec::new();
+        fill(lo, &ln_weights, slope, &mut probabilities);
         Self {
             lo,
             slope,
             ln_weights,
             probabilities,
+        }
+    }
+
+    /// The point probabilities of the distribution on the same base weights
+    /// at slope `slope`, which may be infinite, formed in `buffer` without
+    /// building a new distribution. A search over the slope that reads a few
+    /// sums at each step takes them from this, with one buffer for every
+    /// step. The probabilities have the bits of those of
+    /// [`with_slope`](Self::with_slope) at the same slope.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a NaN `slope`.
+    pub fn at_slope<'a>(
+        &self,
+        slope: f64,
+        buffer: &'a mut Vec<f64>,
+    ) -> Result<Probabilities<'a>, Error> {
+        if slope.is_nan() {
+            return Err(InputError::NotFinite {
+                what: "slope",
+                row: 0,
+                column: None,
+            }
+            .into());
+        }
+        fill(self.lo, &self.ln_weights, slope, buffer);
+        Ok(Probabilities {
+            lo: self.lo,
+            probabilities: buffer,
+        })
+    }
+
+    /// The point probabilities and the sums of this distribution.
+    fn view(&self) -> Probabilities<'_> {
+        Probabilities {
+            lo: self.lo,
+            probabilities: &self.probabilities,
         }
     }
 
@@ -243,13 +263,56 @@ impl Tilted {
     /// `floor(x + 1e-7)`.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
+        self.view().cdf(x)
+    }
+
+    /// `P(X > x; θ)`, the point probabilities above `x` summed upward,
+    /// formed directly rather than as `1 - cdf`.
+    #[must_use]
+    pub fn sf(&self, x: f64) -> f64 {
+        self.view().sf(x)
+    }
+
+    /// The mean, `Σ x P(X = x; θ)`.
+    #[must_use]
+    pub fn mean(&self) -> f64 {
+        self.view().mean()
+    }
+
+    /// The variance, `Σ (x - μ)^2 P(X = x; θ)` about the [mean](Self::mean).
+    #[must_use]
+    pub fn variance(&self) -> f64 {
+        self.view().variance()
+    }
+}
+
+/// The point probabilities of a [`Tilted`] distribution at one slope, from
+/// [`Tilted::at_slope`], with its tails and moments.
+#[derive(Clone, Copy, Debug)]
+pub struct Probabilities<'a> {
+    lo: f64,
+    probabilities: &'a [f64],
+}
+
+impl Probabilities<'_> {
+    /// The point probabilities over the support, in order.
+    #[must_use]
+    pub const fn probabilities(&self) -> &[f64] {
+        self.probabilities
+    }
+
+    /// `P(X <= x; θ)`, the point probabilities summed upward from the
+    /// bottom of the support, with `x` taken down to an integer as
+    /// `floor(x + 1e-7)`.
+    #[must_use]
+    pub fn cdf(&self, x: f64) -> f64 {
         if x.is_nan() {
             return f64::NAN;
         }
         let x = floor_count(x);
         let mut at = self.lo;
         let mut total = 0.0;
-        for &p in &self.probabilities {
+        for &p in self.probabilities {
             if at > x {
                 break;
             }
@@ -269,7 +332,7 @@ impl Tilted {
         let x = floor_count(x);
         let mut at = self.lo;
         let mut total = 0.0;
-        for &p in &self.probabilities {
+        for &p in self.probabilities {
             if at > x {
                 total += p;
             }
@@ -283,7 +346,7 @@ impl Tilted {
     pub fn mean(&self) -> f64 {
         let mut at = self.lo;
         let mut total = 0.0;
-        for &p in &self.probabilities {
+        for &p in self.probabilities {
             total += at * p;
             at += 1.0;
         }
@@ -296,12 +359,40 @@ impl Tilted {
         let mean = self.mean();
         let mut at = self.lo;
         let mut total = 0.0;
-        for &p in &self.probabilities {
+        for &p in self.probabilities {
             let d = at - mean;
             total += d * d * p;
             at += 1.0;
         }
         total
+    }
+}
+
+/// Fill `out` with the probabilities at slope `slope`, not NaN, of the base
+/// weights with logarithms `ln_weights`, the first and the last finite, on
+/// the support from `lo`.
+fn fill(lo: f64, ln_weights: &[f64], slope: f64, out: &mut Vec<f64>) {
+    let size = ln_weights.len();
+    out.clear();
+    out.resize(size, 0.0);
+    if slope == f64::NEG_INFINITY {
+        out[0] = 1.0;
+    } else if slope == f64::INFINITY {
+        out[size - 1] = 1.0;
+    } else {
+        let mut x = 0.0;
+        for (p, &l) in out.iter_mut().zip(ln_weights) {
+            *p = l + slope * (lo + x);
+            x += 1.0;
+        }
+        let top = out.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
+        for p in out.iter_mut() {
+            *p = (*p - top).exp();
+        }
+        let total: f64 = out.iter().sum();
+        for p in out.iter_mut() {
+            *p /= total;
+        }
     }
 }
 
@@ -343,6 +434,24 @@ mod tests {
         assert_eq!(d.sf(-2.0), 0.5);
         assert_eq!(d.mean(), -1.0);
         assert_eq!(d.variance(), 1.0);
+    }
+
+    #[test]
+    fn a_slope_in_a_buffer_has_the_bits_of_a_new_distribution() {
+        let d = Tilted::new(-2.0, &[0.3, f64::NEG_INFINITY, 1.0, -0.5, 2.0]).unwrap();
+        let mut buffer = vec![9.0; 11];
+        for slope in [f64::NEG_INFINITY, -3.5, 0.0, 0.25, 40.0, f64::INFINITY] {
+            let new = d.with_slope(slope).unwrap();
+            let at = d.at_slope(slope, &mut buffer).unwrap();
+            assert_eq!(at.probabilities(), new.probabilities());
+            for x in [-2.0, -0.5, 1.0, 2.0] {
+                assert_eq!(at.cdf(x).to_bits(), new.cdf(x).to_bits());
+                assert_eq!(at.sf(x).to_bits(), new.sf(x).to_bits());
+            }
+            assert_eq!(at.mean().to_bits(), new.mean().to_bits());
+            assert_eq!(at.variance().to_bits(), new.variance().to_bits());
+        }
+        assert!(d.at_slope(f64::NAN, &mut buffer).is_err());
     }
 
     #[test]
