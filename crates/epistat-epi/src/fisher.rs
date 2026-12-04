@@ -246,8 +246,14 @@ pub fn fisher_test(table: &Counts2x2, options: &FisherOptions) -> Result<FisherT
     let urn = Hypergeometric::new(sum(a, c)?, sum(b, d)?, sum(a, b)?).map_err(from_stats)?;
     let (lo, hi) = urn.support();
     let x = table.exposed_cases;
-    let null = urn.noncentral(psi0).map_err(from_stats)?;
+    // The central weights are formed once and tilted to the null.
+    let central = urn.noncentral(1.0).map_err(from_stats)?;
     let central_one = psi0 == 1.0;
+    let null = if central_one {
+        central.clone()
+    } else {
+        central.with_log_odds_ratio(psi0.ln()).map_err(from_stats)?
+    };
     let p_value = match options.alternative {
         Alternative::Less if central_one => urn.cdf(x),
         Alternative::Less => null.cdf(x),
@@ -269,7 +275,6 @@ pub fn fisher_test(table: &Counts2x2, options: &FisherOptions) -> Result<FisherT
         }
     }
     .clamp(0.0, 1.0);
-    let central = urn.noncentral(1.0).map_err(from_stats)?;
     let conditional = Conditional::new(central.tilted().clone(), x);
     let alpha = options.level.alpha_value();
     let lower = |alpha| conditional.lower(alpha).map(f64::exp);
