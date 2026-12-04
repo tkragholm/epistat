@@ -44,6 +44,7 @@ This release moves the crate onto the shared types of the epistat crates (`Level
 
 ### Added
 
+- `CoxModel::ConditionalLogit`, the model of a `clogit::fit` result, whose coefficient table is on the log odds ratio scale, so that `tidy()` and `exp()` label the ratios OR where they said HR. No number changes.
 - `MarkovTest::normalised_trace`, the trace over the square root of its variance at each landmark and state, `None` where the variance is not positive.
 - `aalen_johansen::stratum_weight_bootstrap`, the Aalen-Johansen risk difference between two arms under the fractional random weight cluster bootstrap, with the design weights held fixed and with stratum weights recomputed from each replicate's draw, the stratum sums added exactly in fixed point.
 - `multistate::Stays` and `Stays::data`, the named step from stays recorded one row per person and stay to the data of `multistate::estimate`, `multistate::bootstrap` and `markov::test`: a stay of zero length is joined to the stay before it, and a return in another state after a gap is bridged by a row of weight 0, so neither changes an estimate.

@@ -1,6 +1,7 @@
-//! What a Cox and a Fine-Gray fit hand out: the covariance of either kind,
-//! the coefficient table with its effect scale and default variance, and the
-//! refusal of a fit passed back with data or a design it was not made on.
+//! What a Cox, a Fine-Gray and a conditional logistic fit hand out: the
+//! covariance of either kind, the coefficient table with its effect scale
+//! and default variance, and the refusal of a fit passed back with data or a
+//! design it was not made on.
 
 use epistat_core::{EffectScale, Level, Scale, Tidy, VarianceKind};
 use epistat_linalg::Mat;
@@ -145,4 +146,51 @@ fn sampling_weights_have_only_the_robust_variance() {
         .unwrap();
     let same = fit(&prior, x.as_ref(), &CoxOptions::default()).unwrap();
     assert_eq!(model.coefficients(), same.coefficients());
+}
+
+#[test]
+fn a_conditional_logistic_fit_reports_odds_ratios_with_the_numbers_of_its_cox_fit() {
+    use epistat_survival::clogit::{self, ClogitOptions, MatchedSets};
+    let case: Vec<bool> = STATUS.iter().map(|&s| s == 1).collect();
+    let set: Vec<u32> = (0..12).map(|i| i / 3).collect();
+    let x = design();
+    let model = clogit::fit(
+        &MatchedSets::new(&case, &set),
+        x.as_ref(),
+        &ClogitOptions::default(),
+    )
+    .unwrap()
+    .with_names(["dose"])
+    .unwrap();
+    assert_eq!(model.model(), CoxModel::ConditionalLogit);
+    let table = model.tidy().unwrap();
+    assert_eq!(table.effect(), EffectScale::LogOddsRatio);
+    let ratios = table.exp().unwrap();
+    assert!(ratios.to_string().contains("OR"));
+    assert!(!ratios.to_string().contains("HR"));
+    // The same stratified Cox fit, labelled as hazard ratios, has the same
+    // numbers to the bit.
+    let time = [1.0; 12];
+    let status: Vec<i32> = case.iter().map(|&c| i32::from(c)).collect();
+    let data = SurvData::builder(&time, &status)
+        .stratum(&set)
+        .build()
+        .unwrap();
+    let options = CoxOptions {
+        ties: epistat_survival::cox::Ties::Exact,
+        ..CoxOptions::default()
+    };
+    let cox = fit(&data, x.as_ref(), &options)
+        .unwrap()
+        .with_names(["dose"])
+        .unwrap();
+    assert_eq!(cox.model(), CoxModel::Cox);
+    let hazard = cox.tidy().unwrap();
+    assert_eq!(hazard.effect(), EffectScale::LogHazardRatio);
+    let (a, b) = (
+        table.get("dose").and_then(|t| t.estimate).unwrap(),
+        hazard.get("dose").and_then(|t| t.estimate).unwrap(),
+    );
+    assert_eq!(a, b);
+    assert_eq!(model, cox);
 }
