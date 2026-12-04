@@ -30,8 +30,21 @@
 //! The estimate is found by the scoring steps `β_F <- β_F + (A_FF)^-1 U*_F`
 //! on the free coefficients `F`, with the step scaled down to at most
 //! [`Firth::max_step`] in every coefficient and halved while it lowers
-//! `l*` by more than rounding, until the largest step, the change of `l*`
-//! and the largest modified score are below [`Firth::tolerance`]. The
+//! `l*` by more than `64 ε |l*|`, until the largest step, the change of `l*`
+//! and the largest modified score are below [`Firth::tolerance`].
+//!
+//! `l*` is a sum over the rows, and its computed value is within
+//! `ρ = (n + 1) ε (|l| + |½ ln det I|)` of the exact one, the bound on a
+//! sum of `n + 1` terms of Higham (Accuracy and Stability of Numerical
+//! Algorithms, 2nd ed., 2002, section 4.2) with room for each term's own
+//! error. At `10^5` rows `ρ` is about `5e-7`, and computed values of `l*` a
+//! step of `1e-6` apart were seen to differ from the quadratic model by
+//! `5e-8`. Two values that differ by no more than `2 ρ` cannot be told apart,
+//! so a change of `l*` within `2 ρ` counts as below the tolerance, and a step
+//! is also taken, rather than halved, when both the rise that the quadratic
+//! model with curvature `A_FF` predicts for it and its fall are within
+//! `2 ρ`. The step and the score rules keep the precision: the score, formed
+//! from the gradient, has a rounding far below the tolerance. The
 //! covariance is `A(β̂)^-1`, as `logistf` reports it; `I(β̂)^-1` omits the
 //! pseudo-observations and is larger by about the share of the hat values.
 //!
@@ -85,6 +98,7 @@ use epistat_stats::dist::{ChiSquared, Normal};
 use epistat_stats::logistic::{expit, log_expit};
 
 use crate::diagnostics::leverages_of;
+use crate::maximise::{step_taken, sum_rounding, within_rounding};
 use crate::{Error, Family, Glm, GlmData, Link};
 
 /// The settings of Firth's penalised logistic regression.
@@ -94,7 +108,8 @@ pub struct Firth {
     pub max_iterations: usize,
     /// The largest step of any coefficient, the change of the penalised
     /// log-likelihood and the largest modified score below which a fit has
-    /// converged; `1e-10` by default.
+    /// converged, a change within the rounding of the penalised
+    /// log-likelihood counting as below it; `1e-10` by default.
     pub tolerance: f64,
     /// The largest change of any coefficient in one step, `logistf`'s
     /// `maxstep`; 5 by default.
@@ -151,6 +166,8 @@ struct Problem {
 /// The penalised likelihood and its derivatives at one `β`.
 struct State {
     loglik: f64,
+    /// A bound on the rounding error of `loglik`.
+    rounding: f64,
     /// The information of the augmented data,
     /// `X' diag((w_i + h_i) π_i (1 - π_i)) X`, row-major.
     augmented: Vec<f64>,
@@ -196,6 +213,7 @@ impl Problem {
     fn state(&self, beta: &[f64]) -> Result<State, Error> {
         let (n, p) = (self.x.nrows(), self.p());
         let mut loglik = 0.0;
+        let mut terms = 1;
         let mut pi = vec![0.0; n];
         let mut working = vec![0.0; n];
         let mut information = vec![0.0; p * p];
@@ -210,6 +228,7 @@ impl Problem {
             working[i] = w * pi[i] * (1.0 - pi[i]);
             if w > 0.0 {
                 loglik += w * (y * log_expit(eta) + (1.0 - y) * log_expit(-eta));
+                terms += 1;
             }
             for a in 0..p {
                 let xa = working[i] * row[a];
@@ -224,7 +243,11 @@ impl Problem {
             }
         }
         let lower = cholesky_lower(&information, p, Pivot::Strict).ok_or(Error::Singular)?;
-        loglik += 0.5 * log_det_from_cholesky(&lower, p)?;
+        let penalty = 0.5 * log_det_from_cholesky(&lower, p)?;
+        // The terms of the log-likelihood are negative, so their absolute
+        // values add to its own.
+        let rounding = sum_rounding(terms, loglik.abs() + penalty.abs());
+        loglik += penalty;
         let inverse = cholesky_inverse(&lower, p)?;
         let inverse = Mat::from_fn(p, p, |a, b| inverse[a * p + b]);
         let hat = leverages_of(self.x.as_ref(), &inverse, &working);
@@ -249,6 +272,7 @@ impl Problem {
         }
         Ok(State {
             loglik,
+            rounding,
             augmented,
             hat,
             score,
@@ -371,9 +395,19 @@ impl Firth {
             let lower = cholesky_lower(&sub, k, Pivot::Strict).ok_or(Error::Singular)?;
             let mut step: Vec<f64> = free.iter().map(|&j| state.score[j]).collect();
             cholesky_solve(&lower, k, &mut step)?;
+            // The scoring step's decrement `U' A^-1 U`: a fraction `c` of the
+            // step raises `l*` by `c (1 - c / 2)` times it on the quadratic
+            // model of `l*` with `A` as its curvature.
+            let decrement: f64 = free
+                .iter()
+                .zip(&step)
+                .map(|(&j, s)| s * state.score[j])
+                .sum();
+            let mut fraction = 1.0;
             let largest = step.iter().fold(0.0_f64, |m, s| m.max(s.abs()));
             if largest > self.max_step {
                 let shrink = self.max_step / largest;
+                fraction = shrink;
                 for s in &mut step {
                     *s *= shrink;
                 }
@@ -386,21 +420,29 @@ impl Firth {
                 }
                 let next_state = problem.state(&next)?;
                 let floor = state.loglik - 64.0 * f64::EPSILON * state.loglik.abs();
-                if next_state.loglik >= floor || halvings == MAX_HALVINGS {
+                let rise = decrement * fraction * (1.0 - fraction / 2.0);
+                let rounding = state.rounding.max(next_state.rounding);
+                if next_state.loglik >= floor
+                    || step_taken(next_state.loglik - state.loglik, rise, rounding)
+                    || halvings == MAX_HALVINGS
+                {
                     break (next, next_state);
                 }
                 halvings += 1;
+                fraction *= 0.5;
                 for s in &mut step {
                     *s *= 0.5;
                 }
             };
             let moved = step.iter().fold(0.0_f64, |m, s| m.max(s.abs()));
-            let change = (next_state.loglik - state.loglik).abs();
+            let rounding = state.rounding.max(next_state.rounding);
+            let change = next_state.loglik - state.loglik;
+            let still = change.abs() <= self.tolerance || within_rounding(change, rounding);
             (beta, state) = (next, next_state);
             let score = free
                 .iter()
                 .fold(0.0_f64, |m, &j| m.max(state.score[j].abs()));
-            if moved <= self.tolerance && change <= self.tolerance && score <= self.tolerance {
+            if moved <= self.tolerance && still && score <= self.tolerance {
                 return Ok((beta, state, iteration));
             }
         }

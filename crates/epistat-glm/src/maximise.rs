@@ -74,6 +74,14 @@ pub(crate) fn within_rounding(change: f64, rounding: f64) -> bool {
     change.abs() <= 2.0 * rounding
 }
 
+/// Whether a step that changes the computed value by `change`, where the
+/// quadratic model predicts a rise of `rise`, is taken: when the value does
+/// not fall, or when the predicted rise and the fall are both within what
+/// rounding explains, so that comparing the values cannot judge the step.
+pub(crate) fn step_taken(change: f64, rise: f64, rounding: f64) -> bool {
+    change >= 0.0 || (within_rounding(rise, rounding) && within_rounding(change, rounding))
+}
+
 /// The lower Cholesky factor of `a + λ diag(max(a_jj, 1))` for the smallest
 /// `λ` in `0, 1e-8, 1e-7, ..., 1e8` that has one, with whether `λ` was 0.
 fn damped_factor(a: &[f64], k: usize) -> Option<(Vec<f64>, bool)> {
@@ -121,8 +129,13 @@ pub(crate) fn newton(
         cholesky_solve(&factor, k, &mut step)?;
         let decrement: f64 = step.iter().zip(&current.gradient).map(|(d, g)| d * g).sum();
         let last = plain && decrement <= tolerance;
-        // The rise the quadratic model predicts for the full step.
-        let trusted = plain && within_rounding(decrement / 2.0, current.rounding);
+        // The rise the quadratic model predicts for the full step, which a
+        // damped step does not have.
+        let rise = if plain {
+            decrement / 2.0
+        } else {
+            f64::INFINITY
+        };
         let mut scale = 1.0;
         let mut accepted = None;
         for halving in 0..60 {
@@ -135,15 +148,11 @@ pub(crate) fn newton(
                 // The full step is usually taken, so its derivatives are
                 // formed at once and its value read from them.
                 if let Some(d) = derivatives(&trial) {
-                    let rounding = current.rounding.max(d.rounding);
-                    if d.value >= current.value {
-                        accepted = Some((trial, d));
-                        break;
-                    }
-                    if trusted && within_rounding(d.value - current.value, rounding) {
-                        // Short of the tolerance the step is taken; at it the
-                        // point is kept.
-                        if !last {
+                    let change = d.value - current.value;
+                    if step_taken(change, rise, current.rounding.max(d.rounding)) {
+                        // A step that falls within rounding is taken short of
+                        // the tolerance; at it the point is kept.
+                        if change >= 0.0 || !last {
                             accepted = Some((trial, d));
                         }
                         break;
