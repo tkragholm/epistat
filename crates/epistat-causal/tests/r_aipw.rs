@@ -27,6 +27,14 @@
 //! rounding of its refits, `3 * 1e-13 / h` per influence, times `sqrt(n_units V)`
 //! twice.
 //!
+//! The influences of each fitted model are those of `sandwich::estfun` and
+//! `bread`, with the working weights of the last iteration, while the
+//! jackknife differentiates at the estimate, one step later. R's rule ends on
+//! a step that changes the deviance by less than `1e-8` relative, and on these
+//! data the two evaluations give standard errors that differ by at most
+//! `2e-7` relative, a third of the truncation term of the binary ATE and less
+//! of the others; no separate term is added for it.
+//!
 //! # The variance rule
 //!
 //! The references give the variances `sum IF^2` of the influences on the

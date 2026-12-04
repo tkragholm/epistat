@@ -283,9 +283,10 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
             .collect();
         let z = stage.propensity;
         let model = Model::Propensity;
+        let propensity_data = glm_data(z, stage.treatment, Some(&s), None, model)?;
         let (pfit, alpha) = fit_glm(
             &root_glm(Family::Binomial, Link::Logit),
-            &glm_data(z, stage.treatment, Some(&s), None, model)?,
+            &propensity_data,
             model,
         )?;
         let ahat = pfit.fitted.clone();
@@ -332,7 +333,7 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
         let mut corrections: Vec<(Mat<f64>, Mat<f64>)> = Vec::new();
         if estimated {
             let q = z.ncols();
-            let alpha_if = fit_influence(&pfit, z, a);
+            let alpha_if = fit_influence(&pfit, &propensity_data, Model::Propensity)?;
             let phi = Mat::from_fn(n, q, |i, e| alpha_if[e][i]);
             let b = Mat::from_fn(m, q, |r, e| {
                 if r < pt {

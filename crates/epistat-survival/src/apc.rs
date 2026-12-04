@@ -93,6 +93,7 @@ use epistat_linalg::Mat;
 use epistat_linalg::basis::{Basis, NaturalSpline};
 use epistat_linalg::design::independent_columns;
 use epistat_stats::dist::chi_square;
+use epistat_stats::quantile::type7_counts;
 
 use crate::error::{Error, Result};
 use crate::lexis::rates::{RateOptions, Rates, fit_rates};
@@ -537,32 +538,15 @@ fn event_median(x: &[f64], events: &[f64]) -> Result<f64> {
 fn event_knots(x: &[f64], events: &[f64], k: usize) -> Result<Vec<f64>> {
     let mut order: Vec<usize> = (0..x.len()).filter(|&i| events[i] > 0.0).collect();
     order.sort_by(|&i, &j| x[i].total_cmp(&x[j]));
-    let mut cumulative = Vec::with_capacity(order.len());
-    let mut sum = 0.0;
-    for &i in &order {
-        sum += events[i];
-        cumulative.push(sum);
-    }
-    // The order statistic of rank `r`, counted from 1.
-    let ranked = |r: f64| x[order[cumulative.partition_point(|&c| c < r)]];
+    let sorted: Vec<f64> = order.iter().map(|&i| x[i]).collect();
+    let counts: Vec<f64> = order.iter().map(|&i| events[i]).collect();
     #[expect(
         clippy::cast_precision_loss,
         reason = "a count of knots, far below 2^53"
     )]
-    let mut knots: Vec<f64> = (1..=k)
-        .map(|j| {
-            let probability = (j as f64 - 0.5) / k as f64;
-            let index = 1.0 + (sum - 1.0) * probability;
-            let (lo, hi) = (index.floor(), index.ceil());
-            let (low, high) = (ranked(lo), ranked(hi));
-            if index > lo && high.total_cmp(&low).is_ne() {
-                let h = index - lo;
-                (1.0 - h) * low + h * high
-            } else {
-                low
-            }
-        })
-        .collect();
+    let probabilities: Vec<f64> = (1..=k).map(|j| (j as f64 - 0.5) / k as f64).collect();
+    let mut knots = type7_counts(&sorted, &counts, &probabilities)
+        .ok_or_else(|| Error::value("the events give no sample to place the knots in"))?;
     knots.sort_by(f64::total_cmp);
     knots.dedup();
     if knots.len() < 2 {

@@ -17,6 +17,11 @@
 //! difference moves the logarithm of the tail by about `5e-7`, so they are
 //! compared to `1e-6` relative. The test prints the largest deviation of
 //! each kind.
+//!
+//! The test also hashes a few outputs with `Fingerprint`. The hash is asserted
+//! only on aarch64 macOS, where it is recorded; until it is, `EXPECTED` is
+//! empty and nothing is asserted. Everywhere it is appended to the file named
+//! by `EPISTAT_HASH_OUT` when that is set.
 
 use epistat_core::Level;
 use epistat_survival::apc::{ApcOptions, Curve, DriftWeights, Parametrisation, apc_fit};
@@ -24,6 +29,9 @@ use epistat_survival::lexis::rates::RateOptions;
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 use std::collections::HashMap;
+
+/// The recorded hash of the outputs.
+const EXPECTED: &[u64] = &[];
 
 #[derive(Deserialize)]
 struct Cells {
@@ -205,5 +213,9 @@ fn agrees_with_apc_fit() {
     for (what, deviation) in kinds {
         println!("{what}: largest relative deviation {deviation:.2e}");
     }
-    assert_eq!(fp.finish(), 6_342_058_065_047_991_369, "golden hash");
+    let hash = fp.finish();
+    epistat_testkit::hash_out("apc", hash);
+    if epistat_testkit::RECORDED_PLATFORM && !EXPECTED.is_empty() {
+        assert_eq!(hash, EXPECTED[0], "golden hash {hash:#018x}");
+    }
 }

@@ -37,7 +37,10 @@ Survival analysis for follow-up data in R's vocabulary, checked against `surviva
 - Inverse probability weights for treatment (average effect, on the treated or
   the controls, overlap, matching and optimal-subset weights), for censoring and
   for time-varying treatment, with weighted Cox and Kaplan-Meier fits whose
-  variance accounts for the estimated weights.
+  variance accounts for the estimated weights. A Cox model of the complete
+  cases weighted by the inverse of their probability of being complete, for a
+  covariate missing at random, with the stacked variance of both models,
+  checked against `coxph` with the sandwich written out in R and a bootstrap.
 - The risk by a time with right censoring under each treatment by augmented
   inverse probability weighting, with a Cox model of the event, a logistic model
   of the treatment and a Kaplan-Meier or Cox model of the censoring, as

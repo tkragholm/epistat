@@ -108,7 +108,8 @@ pub enum Error {
         model: Model,
     },
     /// `causal.separation`: a fitted probability of person `row` is numerically
-    /// 0 or 1, as a logistic fit reaches only under separation.
+    /// 0 or 1, as under separation, or in a finite fit with an extreme linear
+    /// predictor.
     #[error("{model}: person {row} has a fitted probability numerically 0 or 1")]
     Separation {
         /// The model.

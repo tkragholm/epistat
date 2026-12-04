@@ -32,8 +32,10 @@
 //!
 //! [`negbin`] fits the negative binomial model with `θ` estimated by maximum
 //! likelihood as `MASS::glm.nb` does. [`robust`] gives sandwich covariances of a
-//! fit, its score contributions and bread, and risk ratios and differences by
-//! modified Poisson regression.
+//! fit, its score contributions, bread and influence functions, and risk ratios
+//! and differences by modified Poisson regression. [`response`] gives inverse
+//! probability of response weights for missing data from a logistic model of
+//! being complete, with the influence functions of their parameters.
 //!
 //! [`logbinomial`] fits the log-binomial model of risk ratios, with its
 //! maximum on the boundary of the parameter space found by a log barrier, as
@@ -179,6 +181,7 @@ pub mod park;
 pub mod prediction;
 pub mod profile;
 pub mod quantreg;
+pub mod response;
 pub mod robust;
 pub mod rows;
 pub mod selection_bootstrap;

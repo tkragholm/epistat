@@ -54,9 +54,11 @@
 //! propensity) are stacked with the equation of the estimator. With parameters
 //! `beta` solving `sum s_i(beta) = 0`, and `G = - sum d s_i / d beta`, the
 //! influence of a row gains `(sum_j w_j dU_j / d beta / sum w D)' G^-1 s_i` for
-//! each model, and the variance is that of the sum. For the canonical links used
-//! here the derivative of the score is the same observed and expected, so the
-//! stacked variance is exact. It is valid when only one of the two models is
+//! each model, and the variance is that of the sum. `G^-1 s_i` is taken with
+//! the working weights of the model's last iteration, as `sandwich::estfun`
+//! and `bread` take it. For the canonical links used here the derivative of
+//! the score is the same observed and expected, so the stacked variance is
+//! exact. It is valid when only one of the two models is
 //! right (`known.nuisance = FALSE` of `riskRegression::ate`).
 //!
 //! # Edge cases
@@ -89,9 +91,9 @@
 use epistat_core::{
     CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Tidy, VarianceKind,
 };
-use epistat_glm::{Family, Glm, Link};
+use epistat_glm::{Family, Fit, Glm, Link};
 use epistat_inference::Influence;
-use epistat_linalg::{Attempt, Factor, Mat, MatRef, weighted_gram};
+use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::error::{Error, Model, Result, domain_at, empty};
@@ -100,6 +102,7 @@ use crate::shared::{
     check_intercept, check_len, check_separation, clusters, compensated, contrast_and_covariance,
     fit_glm, glm_data, influence, means_table, row_keys, rule,
 };
+use crate::stack::{corrected_influence, fit_influence};
 
 /// Which variance an estimate carries.
 #[non_exhaustive]
@@ -433,44 +436,45 @@ pub(crate) fn fitted_mean(
     weights: &[f64],
     model: Model,
 ) -> Result<Vec<f64>> {
-    let (_, coefficients) = fit_glm(glm, &glm_data(x, y, Some(weights), None, model)?, model)?;
-    Ok((0..x.nrows())
+    Ok(fit_and_predict(glm, x, y, weights, model)?.1)
+}
+
+/// A strict fit of `glm` and its predictions for every row of `x`, from its
+/// coefficients.
+fn fit_and_predict(
+    glm: &Glm,
+    x: MatRef<'_, f64>,
+    y: &[f64],
+    weights: &[f64],
+    model: Model,
+) -> Result<(Fit, Vec<f64>)> {
+    let (fit, coefficients) = fit_glm(glm, &glm_data(x, y, Some(weights), None, model)?, model)?;
+    let mean = (0..x.nrows())
         .map(|i| {
             let eta: f64 = (0..x.ncols()).map(|j| x[(i, j)] * coefficients[j]).sum();
             glm.link.inverse(eta)
         })
-        .collect())
+        .collect();
+    Ok((fit, mean))
 }
 
-/// For one model: with `G = X' diag(gram) X`, the contribution to the influence of
-/// each person of the estimating equations of the model, `score_i (v_m' x_i)` with
-/// `v_m = G^-1 X' rhs_m`, for the two means `m`.
-fn block(
-    x: MatRef<'_, f64>,
-    gram: &[f64],
+/// For one model fitted to `x`, `y` and `weights`: the derivative of the two
+/// summed estimating equations of the means with respect to its
+/// coefficients, `sum_i rhs_m[i] x_i'` in row `m`, and the influence
+/// functions of the coefficients, one row per person.
+fn correction(
+    fit: &Fit,
+    (x, y, weights): (MatRef<'_, f64>, &[f64], &[f64]),
     rhs: [&[f64]; 2],
-    score: &[f64],
     model: Model,
-) -> Result<[Vec<f64>; 2]> {
+) -> Result<(Mat<f64>, Mat<f64>)> {
     let (n, p) = (x.nrows(), x.ncols());
-    let g = weighted_gram(x, gram).map_err(|e| Error::linalg(model, e))?;
-    let factor =
-        Factor::new(g.as_ref(), &Attempt::SYMMETRIC).map_err(|e| Error::linalg(model, e))?;
-    let b = Mat::from_fn(p, 2, |j, m| {
+    let derivative = Mat::from_fn(2, p, |m, j| {
         compensated((0..n).map(|i| x[(i, j)] * rhs[m][i]))
     });
-    let v = factor
-        .solve(b.as_ref())
-        .map_err(|e| Error::linalg(model, e))?;
-    let out = |m: usize| -> Vec<f64> {
-        (0..n)
-            .map(|i| {
-                let dot: f64 = (0..p).map(|j| v[(j, m)] * x[(i, j)]).sum();
-                score[i] * dot
-            })
-            .collect()
-    };
-    Ok([out(0), out(1)])
+    let columns = fit_influence(fit, &glm_data(x, y, Some(weights), None, model)?, model)?;
+    let influence = Mat::from_fn(n, p, |i, j| columns[j][i]);
+    Ok((derivative, influence))
 }
 
 /// The augmented estimator with generalised linear models for the outcome and a
@@ -522,7 +526,7 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
             .collect()
     };
     let (x, z) = (input.outcome_design, input.propensity_design);
-    let propensity = fitted_mean(
+    let (propensity_fit, propensity) = fit_and_predict(
         &Glm::new(Family::Binomial, Link::Logit),
         z,
         &a,
@@ -531,8 +535,9 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
     )?;
     check_separation(&propensity)?;
     let glm = Glm::new(family, link);
-    let m1 = fitted_mean(&glm, x, input.outcome, &arm(true), Model::Outcome)?;
-    let m0 = fitted_mean(&glm, x, input.outcome, &arm(false), Model::Outcome)?;
+    let (treated, controls) = (arm(true), arm(false));
+    let (fit1, m1) = fit_and_predict(&glm, x, input.outcome, &treated, Model::Outcome)?;
+    let (fit0, m0) = fit_and_predict(&glm, x, input.outcome, &controls, Model::Outcome)?;
     let data = AipwInput {
         outcome: input.outcome,
         treatment: input.treatment,
@@ -579,56 +584,36 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
             }
         }
     }
-    let score = |treated: bool, mu: &[f64]| -> Vec<f64> {
-        (0..n)
-            .map(|i| {
-                if input.treatment[i] == treated {
-                    c.omega[i] * (input.outcome[i] - mu[i])
-                } else {
-                    0.0
-                }
-            })
-            .collect()
-    };
-    let gram = |treated: bool, mu: &[f64]| -> Vec<f64> {
-        (0..n)
-            .map(|i| {
-                if input.treatment[i] == treated {
-                    c.omega[i] * variance_function(mu[i])
-                } else {
-                    0.0
-                }
-            })
-            .collect()
-    };
+    // The means' influences with the term of each fitted model's estimation
+    // added. They are on the dfbeta scale already, so the means' own bread is
+    // the identity.
     let zeros = vec![0.0; n];
-    // The propensity model's own equations, on the fitted probabilities.
-    let ps_score: Vec<f64> = (0..n)
-        .map(|i| c.omega[i] * (a[i] - propensity[i]))
-        .collect();
-    let ps_gram: Vec<f64> = (0..n)
-        .map(|i| c.omega[i] * propensity[i] * (1.0 - propensity[i]))
-        .collect();
-    let b1 = block(
-        x,
-        &gram(true, &m1),
-        [&d1b, &zeros],
-        &score(true, &m1),
-        Model::Outcome,
-    )?;
-    let b0 = block(
-        x,
-        &gram(false, &m0),
+    let outcome = Model::Outcome;
+    let (b1, outcome1) = correction(&fit1, (x, input.outcome, &treated), [&d1b, &zeros], outcome)?;
+    let (b0, outcome0) = correction(
+        &fit0,
+        (x, input.outcome, &controls),
         [&zeros, &d0b],
-        &score(false, &m0),
-        Model::Outcome,
+        outcome,
     )?;
-    let be = block(z, &ps_gram, [&d1e, &d0e], &ps_score, Model::Propensity)?;
-    let [e1, e0] = be;
-    let mut influence = c.influence.clone();
-    for i in 0..n {
-        influence[0][i] += b1[0][i] + e1[i];
-        influence[1][i] += b0[1][i] + e0[i];
-    }
+    let (be, treatment) = correction(
+        &propensity_fit,
+        (z, &a, &omega),
+        [&d1e, &d0e],
+        Model::Propensity,
+    )?;
+    let mut stacked = corrected_influence(
+        Mat::<f64>::identity(2, 2).as_ref(),
+        &c.influence,
+        &[
+            (b1.as_ref(), outcome1.as_ref()),
+            (b0.as_ref(), outcome0.as_ref()),
+            (be.as_ref(), treatment.as_ref()),
+        ],
+    );
+    let influence = [
+        std::mem::take(&mut stacked[0]),
+        std::mem::take(&mut stacked[1]),
+    ];
     finish(&c, &influence, input.cluster, Variance::Stacked, opts)
 }

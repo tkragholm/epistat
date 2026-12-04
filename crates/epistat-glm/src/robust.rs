@@ -56,7 +56,9 @@
 //! over the columns that are not aliased. `φ_s` cancels in `B M B / N²` with
 //! `M = Σ ψ_i ψ_i'`, which is the `Unadjusted` sandwich, and `B ψ_i / N =
 //! A^-1 r_i x_i` is the influence function of the coefficients on their own
-//! scale, whose sum of outer products is the same sandwich.
+//! scale, whose sum of outer products is the same sandwich. [`Fit::influence_functions`]
+//! gives it, formed from `ψ_i` and `B` as written, the `sandwich` product
+//! `estfun(fit) %*% bread(fit) / N`.
 //!
 //! # Modified Poisson regression
 //!
@@ -365,6 +367,53 @@ impl Fit {
         Ok(Matrix::from_fn(columns.len(), columns.len(), |a, b| {
             inverse[(a, b)] * total * scale
         })?)
+    }
+
+    /// The influence functions of the coefficients on their own scale, `n x
+    /// k` over the `k` columns that are not aliased: row `i` is `B ψ_i / N`
+    /// with the scores of [`scores`](Self::scores) and the bread of
+    /// [`bread`](Self::bread), R's `estfun(fit) %*% bread(fit) / N`. The sum
+    /// of their outer products is the `Unadjusted` sandwich; see the
+    /// [module](crate::robust#scores-and-bread).
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link};
+    /// use epistat_linalg::Mat;
+    ///
+    /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+    /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+    /// let influence = fit.influence_functions(&data)?;
+    /// // At the maximum the influences of a coefficient sum to zero.
+    /// assert!(influence.column(1).sum::<f64>().abs() < 1e-6);
+    /// # Ok::<(), epistat_glm::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`bread`](Self::bread).
+    pub fn influence_functions(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
+        self.check_data(data)?;
+        let x = data.x();
+        let r = row_scores(self.model().link, self, data.y());
+        let scale = self.score_scale(&r)?;
+        let columns = kept_columns(self);
+        let inverse = bread(self, &columns)?;
+        let total = (self.rank + self.residual_df) as f64;
+        let k = columns.len();
+        // The entries of `B / N` and of `ψ_i` as `bread` and `scores` give
+        // them, so that the result is their product to the bit.
+        let b = Mat::from_fn(k, k, |a, c| inverse[(a, c)] * total * scale / total);
+        let mut psi = vec![0.0; k];
+        let mut values = Vec::with_capacity(x.nrows() * k);
+        for (i, &ri) in r.iter().enumerate() {
+            for (c, value) in psi.iter_mut().enumerate() {
+                *value = ri * x[(i, columns[c])] / scale;
+            }
+            values.extend((0..k).map(|a| (0..k).map(|c| b[(a, c)] * psi[c]).sum::<f64>()));
+        }
+        Ok(Matrix::new(x.nrows(), k, values)?)
     }
 
     /// `φ_s`: 1 for a family whose dispersion is fixed, `Σ r_i² / Σ W_i`

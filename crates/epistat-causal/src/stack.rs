@@ -15,7 +15,7 @@
 //! adds; a row whose scores are all 0, such as a row of weight 0, adds nothing
 //! and is skipped, so its derivative is never formed.
 
-use epistat_glm::{Family, Fit, Glm, Link};
+use epistat_glm::{Family, Fit, Glm, GlmData, Link};
 use epistat_inference::{Influence, InfluenceScale, Keys};
 use epistat_linalg::design::independent_columns;
 use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram, weighted_xtz};
@@ -226,16 +226,9 @@ pub(crate) fn weighted_glm(
     let (link, _) = canonical(family)?;
     let total: Vec<f64> = (0..n).map(|i| sample_weight[i] * weights[i]).collect();
     let model = Model::Regression;
-    let (fit, theta) = fit_glm(
-        &root_glm(family, link),
-        &glm_data(design, outcome, Some(&total), None, model)?,
-        model,
-    )?;
-    let score = glm_score(&fit, outcome);
-    let scores: Vec<Vec<f64>> = (0..k)
-        .map(|a| (0..n).map(|i| score[i] * design[(i, a)]).collect())
-        .collect();
-    let bread = Mat::from_fn(k, k, |a, b| bread(&fit, a, b));
+    let data = glm_data(design, outcome, Some(&total), None, model)?;
+    let (fit, theta) = fit_glm(&root_glm(family, link), &data, model)?;
+    let (scores, bread) = scores_and_bread(&fit, &data, model)?;
     let estimated = (variance == WeightVariance::Estimated).then_some(nuisance);
     let st = estimated_influence(bread.as_ref(), &scores, estimated);
     let columns: Vec<&[f64]> = st.iter().map(Vec::as_slice).collect();
@@ -261,39 +254,38 @@ pub(crate) fn root_glm(family: Family, link: Link) -> Glm {
     }
 }
 
-/// The inverse of `X' W X` of a fit, its covariance divided by its dispersion,
-/// at `(a, b)`.
-fn bread(fit: &Fit, a: usize, b: usize) -> f64 {
-    fit.covariance.get(a, b).unwrap_or(f64::NAN) / fit.dispersion.unwrap_or(1.0)
-}
-
-/// The score of each row of a fit without its design row, `W_i e_i / (d mu /
-/// d eta)_i`, with the working weights `W_i` of the last iteration and the
-/// working residuals `e_i`: the score of `Fit::sandwich` and of
-/// `sandwich::estfun.glm` is this times `x_i`.
-pub(crate) fn glm_score(fit: &Fit, y: &[f64]) -> Vec<f64> {
-    let link = fit.model().link;
-    (0..y.len())
-        .map(|i| {
-            fit.working_weights[i] * (y[i] - fit.fitted[i])
-                / link.derivative(fit.linear_predictor[i])
-        })
-        .collect()
+/// The scores of a fit's coefficients, `scores[j][i]` for coefficient `j`
+/// and row `i`, and the inverse of the derivative of their sum, `H^-1`:
+/// `sandwich::estfun` and `sandwich::bread / N` of a `glm`, from
+/// [`Fit::scores`] and [`Fit::bread`]. Both take the working weights of the
+/// last iteration.
+fn scores_and_bread(
+    fit: &Fit,
+    data: &GlmData<'_>,
+    model: Model,
+) -> Result<(Vec<Vec<f64>>, Mat<f64>)> {
+    let scores = fit.scores(data).map_err(|e| Error::fit(model, e))?;
+    let bread = fit.bread(data).map_err(|e| Error::fit(model, e))?;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a count of rows, far below 2^53"
+    )]
+    let total = (fit.rank + fit.residual_df) as f64;
+    let k = bread.n_rows();
+    let columns = (0..k).map(|j| scores.column(j).collect()).collect();
+    let inverse = Mat::from_fn(k, k, |a, b| bread.get(a, b).unwrap_or(f64::NAN) / total);
+    Ok((columns, inverse))
 }
 
 /// The influence functions of a fit's coefficients on the dfbeta scale,
-/// `(X' W X)^-1 x_i` times the score of [`glm_score`], column by column.
-pub(crate) fn fit_influence(fit: &Fit, x: MatRef<'_, f64>, y: &[f64]) -> Vec<Vec<f64>> {
-    let (n, p) = (x.nrows(), x.ncols());
-    let score = glm_score(fit, y);
-    (0..p)
-        .map(|a| {
-            (0..n)
-                .map(|i| {
-                    let dot: f64 = (0..p).map(|b| bread(fit, a, b) * x[(i, b)]).sum();
-                    dot * score[i]
-                })
-                .collect()
-        })
-        .collect()
+/// `influence[j][i]` for coefficient `j` and row `i`: `H^-1 U_i` of
+/// [`estimated_influence`] with the scores and bread of `sandwich` for a
+/// `glm`, [`Fit::influence_functions`]. `data` are the data of the fit.
+pub(crate) fn fit_influence(fit: &Fit, data: &GlmData<'_>, model: Model) -> Result<Vec<Vec<f64>>> {
+    let influence = fit
+        .influence_functions(data)
+        .map_err(|e| Error::fit(model, e))?;
+    Ok((0..influence.n_columns())
+        .map(|j| influence.column(j).collect())
+        .collect())
 }

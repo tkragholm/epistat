@@ -240,8 +240,13 @@ pub(crate) fn glm_data<'a>(
     builder.build().map_err(|e| Error::fit(model, e))
 }
 
-/// A fitted propensity of exactly 0 or 1 to within ten ulps of 1, which a
-/// logistic fit reaches only under separation.
+/// Refuses a fitted propensity below `10 * f64::EPSILON` or above `1 - 10 *
+/// f64::EPSILON`.
+///
+/// Separation drives a logistic fit's propensities there, but a finite fit
+/// reaches them too when a linear predictor is beyond about 33.7 in absolute
+/// value, as an extreme covariate or a large coefficient can make it. Both
+/// are refused, under the one error.
 pub(crate) fn check_separation(propensity: &[f64]) -> Result<()> {
     let eps10 = 10.0 * f64::EPSILON;
     match propensity

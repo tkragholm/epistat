@@ -33,6 +33,7 @@
 //! ```
 
 use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_stats::likelihood;
 
 use crate::{Error, GlmmFit, LmmFit};
 
@@ -76,12 +77,11 @@ fn summary(
     k: usize,
     convergence: Option<crate::Convergence>,
 ) -> Glance {
-    let k = k as f64;
     Glance::new(n, n, convergence.is_some_and(|c| c.converged))
         .with_log_likelihood(Some(log_likelihood), None)
         .with_information(
-            Some(2.0 * k - 2.0 * log_likelihood),
-            Some(k * (n as f64).ln() - 2.0 * log_likelihood),
+            Some(likelihood::aic(log_likelihood, k)),
+            Some(likelihood::bic(log_likelihood, k, n)),
         )
         .with_iterations(convergence.map(|c| c.iterations))
 }

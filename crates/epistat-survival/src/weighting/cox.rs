@@ -69,7 +69,7 @@ use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich};
 use epistat_linalg::{Attempt, Mat, MatRef, inverse};
 
-use super::estimated::{OutcomeWeights, prepare};
+use super::estimated::{OutcomeWeights, Prepared, prepare};
 use super::iptw::Iptw;
 use super::stack::{GENERAL, check_subjects, units, with_weights};
 use crate::covariance;
@@ -304,8 +304,18 @@ fn fit_general(
     opts: &CoxOptions,
     estimated: &OutcomeWeights<'_>,
 ) -> Result<EstimatedCox> {
+    fit_prepared(data, x, opts, &prepare(data, estimated)?)
+}
+
+/// The fit weighted by the weights of `prepared`, with the term of each of
+/// its models of the weights.
+pub(super) fn fit_prepared(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    opts: &CoxOptions,
+    prepared: &Prepared<'_>,
+) -> Result<EstimatedCox> {
     let n = data.n_rows();
-    let prepared = prepare(data, estimated)?;
     let buf = with_weights(data, prepared.weight.clone())?;
     let weighted = buf.as_data();
     let model = cox_fit(&weighted, x, opts)?;

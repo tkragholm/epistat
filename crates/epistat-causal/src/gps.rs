@@ -530,11 +530,8 @@ fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> 
     check_len("treatment", a.len(), n)?;
     check_finite("treatment", a)?;
     let model = Model::Propensity;
-    let (fit, beta) = fit_glm(
-        &Glm::new(Family::Gaussian, Link::Identity),
-        &glm_data(x, a, Some(&s), None, model)?,
-        model,
-    )?;
+    let data = glm_data(x, a, Some(&s), None, model)?;
+    let (fit, beta) = fit_glm(&Glm::new(Family::Gaussian, Link::Identity), &data, model)?;
     let total = compensated(s.iter().copied());
     let r: Vec<f64> = (0..n).map(|i| a[i] - fit.fitted[i]).collect();
     let sigma2 = compensated((0..n).map(|i| s[i] * r[i] * r[i])) / total;
@@ -556,7 +553,7 @@ fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> 
     let d = p + 3;
     let mut influence = Mat::<f64>::zeros(n, d);
     let mut dlog = Mat::<f64>::zeros(n, d);
-    let beta_influence = fit_influence(&fit, x, a);
+    let beta_influence = fit_influence(&fit, &data, model)?;
     for i in 0..n {
         let c = a[i] - m;
         for j in 0..p {

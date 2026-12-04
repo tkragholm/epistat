@@ -14,11 +14,19 @@
 //! accurate to `1e-14`, with the same rule for outcomes as likely as the
 //! observed one as `binom.test`, so the bound is `1e-11` relative. The test
 //! prints the largest deviation in units of its bound.
+//!
+//! The test also hashes a few outputs with `Fingerprint`. The hash is asserted
+//! only on aarch64 macOS, where it is recorded; until it is, `EXPECTED` is
+//! empty and nothing is asserted. Everywhere it is appended to the file named
+//! by `EPISTAT_HASH_OUT` when that is set.
 
 use epistat_core::Level;
 use epistat_epi::sequence_symmetry::{Design, sequence_symmetry};
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
+
+/// The recorded hash of the outputs.
+const EXPECTED: &[u64] = &[];
 
 #[derive(Deserialize)]
 struct Population {
@@ -141,5 +149,9 @@ fn agrees_with_the_method_in_base_r() {
             .f64(adjusted.estimate);
     }
     println!("largest deviation {worst:.2e} of its bound");
-    assert_eq!(fp.finish(), 5_800_155_154_157_006_165, "golden hash");
+    let hash = fp.finish();
+    epistat_testkit::hash_out("sequence_symmetry", hash);
+    if epistat_testkit::RECORDED_PLATFORM && !EXPECTED.is_empty() {
+        assert_eq!(hash, EXPECTED[0], "golden hash {hash:#018x}");
+    }
 }

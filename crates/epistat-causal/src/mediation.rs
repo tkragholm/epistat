@@ -561,8 +561,23 @@ fn parameter_covariance(
         return Ok(sigma);
     }
     let n = omega.len();
-    let mut columns = fit_influence(&f.mediator, d.mediator.as_ref(), input.mediator);
-    columns.extend(fit_influence(&f.outcome, d.outcome.as_ref(), input.outcome));
+    let (mediator, outcome) = (Model::Mediator, Model::Outcome);
+    let mediator_data = glm_data(
+        d.mediator.as_ref(),
+        input.mediator,
+        Some(omega),
+        None,
+        mediator,
+    )?;
+    let outcome_data = glm_data(
+        d.outcome.as_ref(),
+        input.outcome,
+        Some(omega),
+        None,
+        outcome,
+    )?;
+    let mut columns = fit_influence(&f.mediator, &mediator_data, mediator)?;
+    columns.extend(fit_influence(&f.outcome, &outcome_data, outcome)?);
     let total = compensated(omega.iter().copied());
     columns.push(match opts.mediator_model {
         Regression::Linear => {
