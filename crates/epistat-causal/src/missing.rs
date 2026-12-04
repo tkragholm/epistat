@@ -136,7 +136,7 @@ impl ResponseWeights {
     /// The influence of the parameters of the weights and the derivative of
     /// the log weights, as the response model holds them.
     fn nuisance(&self) -> NuisanceRef<'_> {
-        NuisanceRef {
+        NuisanceRef::Matrices {
             influence: self.model.influence(),
             dlog: self.model.log_weight_gradient(),
         }

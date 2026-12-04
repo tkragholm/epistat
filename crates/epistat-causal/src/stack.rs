@@ -13,7 +13,9 @@
 //! with `H^-1` the inverse of the derivative of `sum U_i` (Newey and McFadden
 //! 1994, section 6). The term `B phi_i` is what the estimation of the weights
 //! adds; a row whose scores are all 0, such as a row of weight 0, adds nothing
-//! and is skipped, so its derivative is never formed.
+//! and is skipped, so its derivative is never formed. Where `phi_i = G t_i`
+//! is formed from terms `t_i` of each person, `B phi_i` is formed as
+//! `(B G) t_i`.
 
 use epistat_glm::{Family, Fit, Glm, GlmData, Link};
 use epistat_inference::{Influence, InfluenceScale, Keys};
@@ -40,18 +42,38 @@ pub(crate) struct Nuisance {
 
 impl Nuisance {
     pub fn view(&self) -> NuisanceRef<'_> {
-        NuisanceRef {
+        NuisanceRef::Matrices {
             influence: self.influence.as_ref(),
             dlog: self.dlog.as_ref(),
         }
     }
 }
 
-/// [`Nuisance`] borrowed, of either layout.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct NuisanceRef<'a> {
-    pub influence: MatRef<'a, f64>,
-    pub dlog: MatRef<'a, f64>,
+/// The influence of the `d` parameters of the weights, `phi_i = G t_i`, and
+/// the derivative of the log weights, formed for one person at a time from
+/// what the weights' model keeps, so that no `n x d` matrix is formed.
+pub(crate) trait NuisanceRows {
+    /// `d`.
+    fn n_params(&self) -> usize;
+    /// The derivative of the log weight of person `i`, `d` values.
+    fn dlog(&self, i: usize, out: &mut [f64]);
+    /// The width of `t_i`.
+    fn n_terms(&self) -> usize;
+    /// `t_i`.
+    fn terms(&self, i: usize, out: &mut [f64]);
+    /// `B G` for `B` of `k` rows and `d` columns, both row by row.
+    fn premultiply(&self, b: &[f64], k: usize) -> Vec<f64>;
+}
+
+/// The nuisance of the weights, borrowed: matrices of either layout with a
+/// row per person, or formed row by row.
+#[derive(Clone, Copy)]
+pub(crate) enum NuisanceRef<'a> {
+    Matrices {
+        influence: MatRef<'a, f64>,
+        dlog: MatRef<'a, f64>,
+    },
+    Rows(&'a dyn NuisanceRows),
 }
 
 /// Influence functions of `k` parameters over `n` persons on the dfbeta
@@ -93,7 +115,8 @@ fn row_major(m: MatRef<'_, f64>) -> Vec<f64> {
 /// The influence functions `H^-1 (U_i + B phi_i)` of the module documentation,
 /// from `bread = H^-1` and the scores, `n x k` with the score of parameter `j`
 /// and person `i` at `(i, j)`; `H^-1 U_i` when `nuisance` is `None`, the
-/// weights taken as given.
+/// weights taken as given. For a nuisance formed row by row, `B phi_i` is
+/// formed as `(B G) t_i`.
 pub(crate) fn estimated_influence(
     bread: MatRef<'_, f64>,
     scores: MatRef<'_, f64>,
@@ -103,9 +126,13 @@ pub(crate) fn estimated_influence(
     let Some(u) = nuisance else {
         return corrected_influence(bread, scores, &[]);
     };
-    let d = u.influence.ncols();
+    let d = match u {
+        NuisanceRef::Matrices { influence, .. } => influence.ncols(),
+        NuisanceRef::Rows(rows) => rows.n_params(),
+    };
     let mut b = vec![0.0; k * d];
     let mut z = vec![0.0; k];
+    let mut dlog = vec![0.0; d];
     for i in 0..n {
         for (a, za) in z.iter_mut().enumerate() {
             *za = scores[(i, a)];
@@ -113,14 +140,63 @@ pub(crate) fn estimated_influence(
         if z.iter().all(|&s| s == 0.0) {
             continue;
         }
+        match u {
+            NuisanceRef::Matrices { dlog: m, .. } => {
+                for (e, value) in dlog.iter_mut().enumerate() {
+                    *value = m[(i, e)];
+                }
+            }
+            NuisanceRef::Rows(rows) => rows.dlog(i, &mut dlog),
+        }
         for (za, row) in z.iter().zip(b.chunks_exact_mut(d.max(1))) {
-            for (e, value) in row.iter_mut().enumerate().take(d) {
-                *value += za * u.dlog[(i, e)];
+            for (value, de) in row.iter_mut().zip(&dlog) {
+                *value += za * de;
             }
         }
     }
-    let b = MatRef::from_row_major_slice(&b, k, d);
-    corrected_influence(bread, scores, &[Correction::new(b, u.influence)])
+    match u {
+        NuisanceRef::Matrices { influence, .. } => {
+            let b = MatRef::from_row_major_slice(&b, k, d);
+            corrected_influence(bread, scores, &[Correction::new(b, influence)])
+        }
+        NuisanceRef::Rows(rows) => {
+            let bg = rows.premultiply(&b, k);
+            let correction = Correction {
+                b: MatRef::from_row_major_slice(&bg, k, rows.n_terms()),
+                phi: Phi::Rows(rows),
+                rows: None,
+            };
+            corrected_influence(bread, scores, &[correction])
+        }
+    }
+}
+
+/// The influence functions of a correction term, a matrix with a row per
+/// person, or formed row by row.
+#[derive(Clone, Copy)]
+pub(crate) enum Phi<'a> {
+    Matrix(MatRef<'a, f64>),
+    Rows(&'a dyn NuisanceRows),
+}
+
+impl Phi<'_> {
+    fn width(&self) -> usize {
+        match self {
+            Self::Matrix(m) => m.ncols(),
+            Self::Rows(rows) => rows.n_terms(),
+        }
+    }
+
+    fn row(&self, t: usize, out: &mut [f64]) {
+        match self {
+            Self::Matrix(m) => {
+                for (e, value) in out.iter_mut().enumerate() {
+                    *value = m[(t, e)];
+                }
+            }
+            Self::Rows(rows) => rows.terms(t, out),
+        }
+    }
 }
 
 /// A correction term `B phi_i` of [`corrected_influence`]: the derivative
@@ -130,14 +206,18 @@ pub(crate) fn estimated_influence(
 #[derive(Clone, Copy)]
 pub(crate) struct Correction<'a> {
     pub b: MatRef<'a, f64>,
-    pub phi: MatRef<'a, f64>,
+    pub phi: Phi<'a>,
     pub rows: Option<&'a [usize]>,
 }
 
 impl<'a> Correction<'a> {
     /// The correction with a row of `phi` per person.
     pub fn new(b: MatRef<'a, f64>, phi: MatRef<'a, f64>) -> Self {
-        Self { b, phi, rows: None }
+        Self {
+            b,
+            phi: Phi::Matrix(phi),
+            rows: None,
+        }
     }
 }
 
@@ -153,14 +233,22 @@ pub(crate) fn corrected_influence(
     let terms: Vec<(Vec<f64>, Correction<'_>)> =
         corrections.iter().map(|&c| (row_major(c.b), c)).collect();
     // The row of each correction's `phi` that the next person of its rows
-    // has.
+    // has, the current person's row of `phi`, and whether it has one.
     let mut next = vec![0; terms.len()];
-    let mut phi_row: Vec<Option<usize>> = vec![None; terms.len()];
+    let mut phi: Vec<Vec<f64>> = terms
+        .iter()
+        .map(|(_, c)| vec![0.0; c.phi.width()])
+        .collect();
+    let mut active = vec![false; terms.len()];
     let mut values = vec![0.0; n * k];
     let mut v = vec![0.0; k];
     for i in 0..n {
-        for ((_, c), (next, at)) in terms.iter().zip(next.iter_mut().zip(&mut phi_row)) {
-            *at = match c.rows {
+        for (((_, c), next), (row, active)) in terms
+            .iter()
+            .zip(&mut next)
+            .zip(phi.iter_mut().zip(&mut active))
+        {
+            let at = match c.rows {
                 None => Some(i),
                 Some(rows) if rows.get(*next) == Some(&i) => {
                     *next += 1;
@@ -168,14 +256,17 @@ pub(crate) fn corrected_influence(
                 }
                 Some(_) => None,
             };
+            *active = at.is_some();
+            if let Some(t) = at {
+                c.phi.row(t, row);
+            }
         }
         for (a, va) in v.iter_mut().enumerate() {
             let mut x = scores[(i, a)];
-            for ((b, c), at) in terms.iter().zip(&phi_row) {
-                let Some(t) = *at else { continue };
-                let d = c.phi.ncols();
-                for (e, be) in b[a * d..(a + 1) * d].iter().enumerate() {
-                    x += be * c.phi[(t, e)];
+            for (((b, _), row), _) in terms.iter().zip(&phi).zip(&active).filter(|(_, a)| **a) {
+                let d = row.len();
+                for (be, value) in b[a * d..(a + 1) * d].iter().zip(row) {
+                    x += be * value;
                 }
             }
             *va = x;

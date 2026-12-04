@@ -52,7 +52,11 @@
 //! ```
 //!
 //! with the influence functions of maximum likelihood for `b` and those of
-//! weighted means for `pi`, `s^2`, `m` and `t^2`. The variance and its rule
+//! weighted means for `pi`, `s^2`, `m` and `t^2`. For the multinomial model
+//! these are formed one person at a time from the design and the fitted
+//! probabilities, `phi_i = G t_i` with `t_i` the person's scores and level
+//! terms and `G = diag(Cov b, I)`, so that `B phi_i = (B G) t_i` and no
+//! matrix with a row per person is kept. The variance and its rule
 //! are those of [`crate::balance`]: `WeightIt`'s `glm_weightit` with `vcov =
 //! "asympt"`, clustered with the factor `G / (G - 1)`.
 //!
@@ -102,7 +106,9 @@ use crate::shared::{
     case_weights, check_design, check_finite, check_intercept, check_len, compensated, fit_glm,
     glm_data,
 };
-use crate::stack::{Nuisance, fit_influence_into, weighted_glm, weighted_regression};
+use crate::stack::{
+    Nuisance, NuisanceRef, NuisanceRows, fit_influence_into, weighted_glm, weighted_regression,
+};
 
 /// The treatment of [`gps_weights`].
 #[non_exhaustive]
@@ -180,7 +186,7 @@ pub struct GpsWeights {
     groups: Vec<GroupSummary>,
     coefficients: Vec<f64>,
     sigma: Option<f64>,
-    nuisance: Nuisance,
+    nuisance: GpsNuisance,
 }
 
 impl GpsWeights {
@@ -234,15 +240,17 @@ impl GpsWeights {
         cluster: Option<&[u32]>,
         variance: WeightVariance,
     ) -> Result<WeightedRegression> {
-        weighted_regression(
-            &self.sample_weight,
-            &self.weights,
-            self.nuisance.view(),
-            outcome,
-            design,
-            cluster,
-            variance,
-        )
+        self.with_nuisance(|nuisance| {
+            weighted_regression(
+                &self.sample_weight,
+                &self.weights,
+                nuisance,
+                outcome,
+                design,
+                cluster,
+                variance,
+            )
+        })
     }
 
     /// A generalised linear model of `outcome` on `design`, `family`
@@ -261,16 +269,18 @@ impl GpsWeights {
         cluster: Option<&[u32]>,
         variance: WeightVariance,
     ) -> Result<WeightedRegression> {
-        weighted_glm(
-            &self.sample_weight,
-            &self.weights,
-            self.nuisance.view(),
-            outcome,
-            design,
-            family,
-            cluster,
-            variance,
-        )
+        self.with_nuisance(|nuisance| {
+            weighted_glm(
+                &self.sample_weight,
+                &self.weights,
+                nuisance,
+                outcome,
+                design,
+                family,
+                cluster,
+                variance,
+            )
+        })
     }
 
     /// The balance of each column of `covariates` before and after weighting,
@@ -474,45 +484,10 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
             Some(f) => stabilise(i, prob(i, f) / prob(i, a[i])),
         })
         .collect();
-    // The influence of the coefficients, Cov u_i with u_i the score of person
-    // i, and the derivatives of the log weights.
     let q = (k - 1) * p;
-    let extra = if opts.stabilise { k } else { 0 };
-    let d = q + extra;
-    let indicator = |c: bool| f64::from(u8::from(c));
     let cov: Vec<f64> = (0..q * q)
         .map(|e| fit.covariance.get(e / q, e % q).unwrap_or(f64::NAN))
         .collect();
-    let mut influence = Mat::<f64>::zeros(n, d);
-    let mut dlog = Mat::<f64>::zeros(n, d);
-    let mut u = vec![0.0; q];
-    for i in 0..n {
-        for level in 1..k {
-            let r = s[i] * (indicator(a[i] == level) - prob(i, level));
-            for j in 0..p {
-                u[(level - 1) * p + j] = r * x[(i, j)];
-            }
-        }
-        for (row, cov_row) in cov.chunks_exact(q).enumerate() {
-            influence[(i, row)] = cov_row.iter().zip(&u).map(|(c, u)| c * u).sum();
-        }
-        for level in 1..k {
-            let factor = match focal {
-                None => -(indicator(a[i] == level) - prob(i, level)),
-                Some(f) if a[i] == f => 0.0,
-                Some(f) => indicator(f == level) - indicator(a[i] == level),
-            };
-            for j in 0..p {
-                dlog[(i, (level - 1) * p + j)] = factor * x[(i, j)];
-            }
-        }
-        if opts.stabilise {
-            for level in 0..k {
-                influence[(i, q + level)] = s[i] * (indicator(a[i] == level) - pi[level]) / total;
-                dlog[(i, q + level)] = indicator(a[i] == level) / pi[level];
-            }
-        }
-    }
     let groups = summarise_levels(|level| focal != Some(level), a, k, &s, &w);
     Ok(GpsWeights {
         weights: w,
@@ -522,8 +497,151 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
         groups,
         coefficients: fit.coefficients,
         sigma: None,
-        nuisance: Nuisance { influence, dlog },
+        nuisance: GpsNuisance::Levels(LevelsNuisance {
+            x: x.to_owned(),
+            probabilities: fit.probabilities,
+            covariance: cov,
+            pi,
+            total,
+            focal,
+            stabilise: opts.stabilise,
+        }),
     })
+}
+
+/// What the variance needs of a multinomial treatment model, from which
+/// the influence of its parameters and the derivatives of the log weights
+/// are formed one person at a time.
+#[derive(Debug, Clone)]
+struct LevelsNuisance {
+    /// The design of the treatment model.
+    x: Mat<f64>,
+    /// The fitted probability of each level, person by person.
+    probabilities: Vec<f64>,
+    /// The covariance of the coefficients, `q x q` row by row.
+    covariance: Vec<f64>,
+    /// The weighted share of each level.
+    pi: Vec<f64>,
+    /// The sum of the sample weights.
+    total: f64,
+    focal: Option<usize>,
+    stabilise: bool,
+}
+
+/// The nuisance of the weights: matrices, or that of a multinomial model.
+#[derive(Debug, Clone)]
+enum GpsNuisance {
+    Matrices(Nuisance),
+    Levels(LevelsNuisance),
+}
+
+/// A [`LevelsNuisance`] with the levels and sample weights of its persons.
+///
+/// The parameters are the coefficients of the levels after the first and,
+/// with stabilised weights, the share of each level. Person `i` has
+///
+/// ```text
+/// t_i  = (s_i (1[a_i = l] - p_il) x_i  for l = 1..K-1,  s_i (1[a_i = l] - pi_l) / sum s  for l = 0..K-1)
+/// G    = diag(Cov, I)            phi_i = G t_i
+/// dlog = (c_il x_i               for l = 1..K-1,  1[a_i = l] / pi_l                  for l = 0..K-1)
+/// ```
+///
+/// with `c_il = -(1[a_i = l] - p_il)` for the ATE, and for the ATT with
+/// focal level `f` 0 for a person of level `f` and `1[f = l] - 1[a_i = l]`
+/// otherwise.
+struct LevelRows<'a> {
+    nuisance: &'a LevelsNuisance,
+    levels: &'a [usize],
+    sample_weight: &'a [f64],
+}
+
+impl LevelRows<'_> {
+    fn k(&self) -> usize {
+        self.nuisance.pi.len()
+    }
+
+    fn q(&self) -> usize {
+        (self.k() - 1) * self.nuisance.x.ncols()
+    }
+}
+
+fn indicator(c: bool) -> f64 {
+    f64::from(u8::from(c))
+}
+
+impl NuisanceRows for LevelRows<'_> {
+    fn n_params(&self) -> usize {
+        self.q() + if self.nuisance.stabilise { self.k() } else { 0 }
+    }
+
+    fn dlog(&self, i: usize, out: &mut [f64]) {
+        let (k, q, u) = (self.k(), self.q(), self.nuisance);
+        let (x, a) = (&u.x, self.levels[i]);
+        let p = x.ncols();
+        for level in 1..k {
+            let factor = match u.focal {
+                None => -(indicator(a == level) - u.probabilities[i * k + level]),
+                Some(f) if a == f => 0.0,
+                Some(f) => indicator(f == level) - indicator(a == level),
+            };
+            for j in 0..p {
+                out[(level - 1) * p + j] = factor * x[(i, j)];
+            }
+        }
+        if u.stabilise {
+            for level in 0..k {
+                out[q + level] = indicator(a == level) / u.pi[level];
+            }
+        }
+    }
+
+    fn n_terms(&self) -> usize {
+        self.n_params()
+    }
+
+    fn terms(&self, i: usize, out: &mut [f64]) {
+        let (k, q, u) = (self.k(), self.q(), self.nuisance);
+        let (x, a, s) = (&u.x, self.levels[i], self.sample_weight[i]);
+        let p = x.ncols();
+        for level in 1..k {
+            let r = s * (indicator(a == level) - u.probabilities[i * k + level]);
+            for j in 0..p {
+                out[(level - 1) * p + j] = r * x[(i, j)];
+            }
+        }
+        if u.stabilise {
+            for level in 0..k {
+                out[q + level] = s * (indicator(a == level) - u.pi[level]) / u.total;
+            }
+        }
+    }
+
+    fn premultiply(&self, b: &[f64], k: usize) -> Vec<f64> {
+        let (d, q) = (self.n_params(), self.q());
+        let cov = &self.nuisance.covariance;
+        let mut out = vec![0.0; k * d];
+        for (b, out) in b.chunks_exact(d).zip(out.chunks_exact_mut(d)) {
+            for c in 0..q {
+                out[c] = (0..q).map(|e| b[e] * cov[e * q + c]).sum();
+            }
+            out[q..].copy_from_slice(&b[q..]);
+        }
+        out
+    }
+}
+
+impl GpsWeights {
+    /// Calls `f` with the nuisance of the weights.
+    fn with_nuisance<R>(&self, f: impl FnOnce(NuisanceRef<'_>) -> R) -> R {
+        match &self.nuisance {
+            GpsNuisance::Matrices(m) => f(m.view()),
+            GpsNuisance::Levels(nuisance) => f(NuisanceRef::Rows(&LevelRows {
+                nuisance,
+                levels: self.levels.as_deref().unwrap_or(&[]),
+                sample_weight: &self.sample_weight,
+            })),
+        }
+    }
 }
 
 fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> {
@@ -578,6 +696,6 @@ fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> 
         groups,
         coefficients: beta,
         sigma: Some(sigma2.sqrt()),
-        nuisance: Nuisance { influence, dlog },
+        nuisance: GpsNuisance::Matrices(Nuisance { influence, dlog }),
     })
 }
