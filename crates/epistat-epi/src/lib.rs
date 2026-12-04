@@ -5,7 +5,7 @@
 //! | [`rates`] | rates with exact intervals, rate ratios and differences, directly standardised rates and their ratio and difference | `epitools`, `epiR`, `dsr` |
 //! | [`mantel_haenszel`] | Mantel-Haenszel odds ratio, risk ratio, risk difference, rate ratio and rate difference, Breslow-Day and homogeneity tests | `epiR`, `metafor` |
 //! | [`sir`] | standardised incidence ratios with exact, Byar, Wald and profile intervals, tests of homogeneity and trend | `popEpi`, `epitools` |
-//! | [`standardisation`] | the weights of direct standardisation onto the exposed | `MatchIt` |
+//! | [`standardisation`] | the weights of direct standardisation onto the exposed, or of any group onto the mix of another | `MatchIt` |
 //! | [`agreement`] | sensitivity, specificity, predictive values and Cohen's kappa of a classification against a reference | `epiR`, `irr` |
 //! | [`decomposition`] | the Kitagawa decomposition of a difference in rates, with the variances of its parts | `DasGuptR` |
 //! | [`evalue`] | E-values for risk, odds and hazard ratios and differences, and for selection | `EValue` |
