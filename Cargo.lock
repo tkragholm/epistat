@@ -647,6 +647,7 @@ dependencies = [
  "epistat-rng",
  "epistat-stats",
  "epistat-testkit",
+ "rayon",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
