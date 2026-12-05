@@ -118,7 +118,7 @@
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
 //! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`gps::gps_weights`], then [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) |
 //! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`iv::two_sls`] on [`IvInput`](iv::IvInput) |
-//! | `ivreg(y ~ a \| z)` with a binary `z` | [`iv::wald_iv`] |
+//! | `ivreg(y ~ a \| z)` with a binary `z` | [`iv::wald_iv`], with the Fieller set |
 //! | `ivmodel::AR.test(ivmodel(y, a, z, x))`, `ivmodel::CLR` | [`weak_iv::anderson_rubin`], [`weak_iv::conditional_lr`] |
 //! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`iv::tsri`], with the covariance of both stages |
 //! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`mediation::mediate_regression`] with [`MediationOptions`](mediation::MediationOptions) |

@@ -143,7 +143,8 @@ fn test_numbers(t: &Test) -> [f64; 2] {
 /// Every number of the weak-instrument tests on the simulated data with the
 /// first endogenous regressor, weighted: Anderson-Rubin homoskedastic and
 /// robust with clusters, with three instruments and with one, the
-/// conditional likelihood ratio test.
+/// conditional likelihood ratio test, and the Fieller set of the Wald
+/// estimator.
 pub fn run_weak(s: &Simulated) -> Vec<f64> {
     let n = s.y.len();
     let a = Mat::from_fn(n, 1, |i, _| s.endogenous[(i, 0)]);
@@ -192,5 +193,18 @@ pub fn run_weak(s: &Simulated) -> Vec<f64> {
         out.push(clr.qt.unwrap_or(f64::NAN));
         out.extend(set_numbers(clr.set));
     }
+    let exposure: Vec<f64> = (0..n).map(|i| s.endogenous[(i, 0)]).collect();
+    let wald = wald_iv(
+        &WaldInput {
+            outcome: &s.y,
+            exposure: &exposure,
+            instrument: &s.zb,
+            weight,
+            cluster: Some(&s.cluster),
+        },
+        &WaldOptions::default(),
+    )
+    .expect("wald_iv");
+    out.extend(set_numbers(wald.fieller));
     out
 }

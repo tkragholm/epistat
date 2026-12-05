@@ -25,6 +25,15 @@
 # reduced form coefficients and the sandwich as a quadratic in beta are
 # written for the tolerances.
 #
+# The Fieller set of the Wald estimator is the set of beta for which
+# (dy - beta da)^2 <= z^2 var(dy - beta da), with the covariance of the two
+# differences from the per-arm sums written out here, with and without
+# weights and clusters, on the data of iv.json's Wald estimator with the
+# weights and clusters of its scenario "over weighted clustered"; its ends are
+# found by uniroot as well. A weak binary instrument, the sign of the
+# continuous one of the weak scenario, gives the two rays at 95% and the whole
+# line at 99.9%.
+#
 # The 2-norm condition numbers of the Gram matrices of the covariates and of
 # the covariates with the instruments, and the sums of squares of y and a
 # after the covariates, and the cross products Psi and R of the Rust
@@ -210,10 +219,55 @@ scenarios <- list(
   weak("no covariates", "no intercept", noint$y[[1]], first(noint), matrix(0, length(noint$y[[1]]), 0),
        noint$instruments[[1]]))
 
+# The Fieller set of the Wald estimator.
+fieller <- function(y, a, z, w = NULL, cl = NULL, level = 0.95) {
+  n <- length(y)
+  ww <- if (is.null(w)) rep(1, n) else w
+  arm <- function(v, k) sum(ww[z == k] * v[z == k]) / sum(ww[z == k])
+  dy <- arm(y, 1) - arm(y, 0)
+  da <- arm(a, 1) - arm(a, 0)
+  # The influence of each difference, per person.
+  infl <- function(v) {
+    m1 <- arm(v, 1); m0 <- arm(v, 0)
+    s1 <- sum(ww[z == 1]); s0 <- sum(ww[z == 0])
+    ifelse(z == 1, ww * (v - m1) / s1, -ww * (v - m0) / s0)
+  }
+  P <- cbind(infl(y), infl(a))
+  V <- if (is.null(cl)) crossprod(P) else {
+    g <- rowsum(P, cl)
+    nrow(g) / (nrow(g) - 1) * crossprod(g)
+  }
+  crit <- qnorm(1 - (1 - level) / 2)^2
+  h <- function(b) (dy - b * da)^2 - crit * (V[1, 1] - 2 * b * V[1, 2] + b^2 * V[2, 2])
+  centre <- dy / da
+  big <- 1e8
+  lead <- da^2 - crit * V[2, 2]
+  set <- if (lead > 0) {
+    list(shape = "interval", lower = uniroot(h, c(-big, centre), tol = 1e-13)$root,
+         upper = uniroot(h, c(centre, big), tol = 1e-13)$root)
+  } else {
+    # The set holds every beta far from the ratio; it is two rays when some
+    # beta is outside it, which is where h has its largest value.
+    b0 <- (dy * da - crit * V[1, 2]) / lead
+    if (h(b0) <= 0) list(shape = "whole line") else
+      list(shape = "two rays", lower = uniroot(h, c(-big, b0), tol = 1e-13)$root,
+           upper = uniroot(h, c(b0, big), tol = 1e-13)$root)
+  }
+  list(weighted = !is.null(w), clustered = !is.null(cl), level = level, dy = dy, da = da, v = unname(V), set = set)
+}
+wd <- iv$wald
+zw <- as.integer(col(weakest$instruments[[1]], 1) > 0)
+fieller_out <- list(
+  cases = list(fieller(wd$y, wd$a, wd$z), fieller(wd$y, wd$a, wd$z, w = over$weights[[1]]),
+               fieller(wd$y, wd$a, wd$z, cl = over$cluster[[1]]),
+               fieller(wd$y, wd$a, wd$z, w = over$weights[[1]], cl = over$cluster[[1]])),
+  weak = list(cases = list(fieller(weakest$y[[1]], first(weakest), zw),
+                           fieller(weakest$y[[1]], first(weakest), zw, level = 0.999))))
+
 out <- list(
   versions = list(r = R.version.string, ivmodel = as.character(packageVersion("ivmodel")),
                   sandwich = as.character(packageVersion("sandwich")),
                   jsonlite = as.character(packageVersion("jsonlite"))),
-  scenarios = scenarios)
+  scenarios = scenarios, fieller = fieller_out)
 cat(toJSON(out, digits = I(17), auto_unbox = TRUE, null = "null", na = "null",
            matrix = "rowmajor"))

@@ -1,8 +1,9 @@
 //! The instrumental variable estimators' refusals and properties: bad columns,
 //! an unidentified model, collinear instruments, an instrument with one value,
 //! persons of weight 0, and an exposure the instrument does not move; and
-//! those of the weak-instrument tests: their refusals, and sets whose ends the
-//! tests reject at their level exactly.
+//! those of the weak-instrument tests: their refusals, sets whose ends the
+//! tests reject at their level exactly, and the Fieller set as the robust
+//! Anderson-Rubin set.
 
 use epistat_causal::iv::{
     IvInput, IvOptions, TsriOptions, WaldInput, WaldOptions, tsri, two_sls, wald_iv,
@@ -189,6 +190,12 @@ fn the_wald_estimator_refuses_bad_columns() {
     .expect("wald_iv");
     assert!(r.effect.is_none());
     assert_eq!(r.exposure_difference.estimate, 0.0);
+    // Its Fieller set holds every effect or none, as the instrument's effect
+    // on the outcome is or is not significant.
+    assert!(matches!(
+        r.fieller,
+        Some(ConfidenceSet::WholeLine | ConfidenceSet::Empty)
+    ));
 }
 
 #[test]
@@ -435,4 +442,58 @@ fn the_tests_reject_the_ends_of_their_sets_at_their_level() {
     )
     .unwrap();
     assert!(clr.test.statistic.unwrap() < 1e-10, "{:?}", clr.test);
+}
+
+#[test]
+fn the_fieller_set_is_the_robust_anderson_rubin_set() {
+    let (y, e) = (outcome(), (0..N).map(a).collect::<Vec<f64>>());
+    let instrument: Vec<bool> = (0..N).map(|i| z(i) > 0.0).collect();
+    let w: Vec<f64> = (0..N).map(|i| 0.5 + (i % 4) as f64 / 3.0).collect();
+    let cluster: Vec<u32> = (0..N).map(|i| u32::try_from(i % 15).unwrap()).collect();
+    let endogenous = Mat::from_fn(N, 1, |i, _| e[i]);
+    let intercept = Mat::from_fn(N, 1, |_, _| 1.0);
+    let z1 = Mat::from_fn(N, 1, |i, _| f64::from(u8::from(instrument[i])));
+    for clustered in [false, true] {
+        let cluster = clustered.then_some(cluster.as_slice());
+        let weight = Some(CaseWeights::new(&w).unwrap());
+        let wald = wald_iv(
+            &WaldInput {
+                outcome: &y,
+                exposure: &e,
+                instrument: &instrument,
+                weight,
+                cluster,
+            },
+            &WaldOptions::default(),
+        )
+        .unwrap();
+        let ar = anderson_rubin(
+            &IvInput {
+                outcome: &y,
+                endogenous: endogenous.as_ref(),
+                exogenous: intercept.as_ref(),
+                instruments: z1.as_ref(),
+                weight,
+                cluster,
+            },
+            &AndersonRubinOptions {
+                variance: VarianceKind::Robust,
+                // wald_iv's clustered variance has the factor G / (G - 1).
+                adjustment: if clustered {
+                    SandwichAdjustment::ClusterCount
+                } else {
+                    SandwichAdjustment::None
+                },
+                ..AndersonRubinOptions::default()
+            },
+        )
+        .unwrap();
+        let (f, r) = (wald.fieller.unwrap(), ar.set.unwrap());
+        assert!(f.contains(wald.effect.unwrap().estimate));
+        let (fe, re) = (ends(&f), ends(&r));
+        assert_eq!(std::mem::discriminant(&f), std::mem::discriminant(&r));
+        for (p, q) in fe.iter().zip(&re) {
+            assert!((p - q).abs() <= 1e-12 * q.abs().max(1.0), "{p} against {q}");
+        }
+    }
 }

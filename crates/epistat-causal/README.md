@@ -141,10 +141,10 @@ Causal effect estimators for cohort data.
   Anderson-Rubin test of a null value and its set, homoskedastic or with the
   robust or clustered sandwich (the set with one instrument), and the
   conditional likelihood ratio test of Moreira and its set, homoskedastic.
-  A set is an interval, a ray,
+  The Wald estimator also gives its Fieller set. A set is an interval, a ray,
   the union of two rays, the whole line or empty, and says which. Checked
-  against `ivmodel`'s `AR.test` and `CLR` and the Wald test with
-  `sandwich`.
+  against `ivmodel`'s `AR.test` and `CLR`, the Wald test with `sandwich`, and
+  the Fieller set written out in R.
 
 - Inverse probability weighting for missing covariates: a logistic model of
   being complete on variables observed on everyone, the outcome among them

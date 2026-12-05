@@ -28,6 +28,22 @@
 //! small-sample factor (`sandwich::vcovHC(type = "HC0")`), or with clusters
 //! `G / (G - 1)` times the clustered one (`sandwich::vcovCL(type = "HC0")`).
 //!
+//! The Fieller set (Fieller 1954) of the effect is the set of the `beta` that
+//! the Wald test of `ybar_1 - ybar_0 - beta (abar_1 - abar_0) = 0` does not
+//! reject. With `V` the covariance of the two differences `dy` and `da` and
+//! `z` the normal quantile of the level, it is the quadratic inequality
+//!
+//! ```text
+//! (dy - beta da)^2 <= z^2 (V_yy - 2 beta V_ya + beta^2 V_aa)
+//! ```
+//!
+//! an interval when `da^2 > z^2 V_aa`, the exposure difference significant,
+//! and otherwise the union of two rays or the whole line, as
+//! [`ConfidenceSet`] has them. Unlike the delta-method interval its level
+//! does not depend on the strength of the instrument; it is the robust
+//! Anderson-Rubin set of [`crate::weak_iv`] with a binary instrument and no
+//! covariates.
+//!
 //! # Two-stage least squares
 //!
 //! [`two_sls`] takes the endogenous regressors `X_1` (`k_1` columns), the
@@ -171,6 +187,8 @@
 //!    2008. (The `AER` package.)
 //! 8. Baum CF, Schaffer ME, Stillman S. Instrumental variables and GMM:
 //!    estimation and testing. Stata J. 2003;3(1):1-31.
+//! 9. Fieller EC. Some problems in interval estimation. J R Stat Soc Series B.
+//!    1954;16(2):175-85.
 
 use epistat_core::{
     CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Reference, Test,
@@ -191,6 +209,7 @@ use crate::shared::{
     case_weights, check_design, check_finite, check_len, clusters, coefficient_table,
     combined_variance, compensated, fit_glm, glm_data, row_keys, rule, wald,
 };
+use crate::weak_iv::ConfidenceSet;
 
 /// The data of [`two_sls`] and [`tsri`].
 #[derive(Debug, Clone, Copy)]
@@ -972,10 +991,14 @@ pub struct WaldIv {
     /// by row, with the rule of the standard errors: `NoSmallSample` without
     /// clusters, `SmallSample` with them.
     pub influence: Influence,
+    /// The Fieller set of the effect at the level of the options, from the
+    /// covariance of the two differences; `None` where that covariance is
+    /// undefined.
+    pub fieller: Option<ConfidenceSet>,
 }
 
 /// The Wald estimator of the effect of an exposure with a binary instrument,
-/// with the delta-method variance.
+/// with the delta-method variance and the Fieller set.
 ///
 /// # Errors
 ///
@@ -1069,12 +1092,35 @@ pub fn wald_iv(input: &WaldInput<'_>, opts: &WaldOptions) -> Result<WaldIv> {
             opts.level,
         ))
     };
+    let fieller = fieller(&influence, groups.as_ref(), dy, da, opts.level)?;
     Ok(WaldIv {
         effect,
         outcome_difference,
         exposure_difference,
         influence,
+        fieller,
     })
+}
+
+/// The Fieller set of `dy / da` at `level` from the influence of the two
+/// differences.
+fn fieller(
+    influence: &Influence,
+    groups: Option<&Clusters>,
+    dy: f64,
+    da: f64,
+    level: Level,
+) -> Result<Option<ConfidenceSet>> {
+    let v = influence.variance(groups)?;
+    let (Some(vyy), Some(vya), Some(vaa)) = (v.get(0, 0), v.get(0, 1), v.get(1, 1)) else {
+        return Ok(None);
+    };
+    let c = epistat_stats::dist::normal::two_sided_z(level).powi(2);
+    Ok(Some(ConfidenceSet::quadratic(
+        da * da - c * vaa,
+        -2.0 * (dy * da - c * vya),
+        dy * dy - c * vyy,
+    )))
 }
 
 /// What [`tsri`] does besides the data.

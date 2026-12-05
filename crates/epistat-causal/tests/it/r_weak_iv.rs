@@ -3,7 +3,8 @@
 //! Anderson-Rubin test and set, homoskedastic against `ivmodel::AR.test` and
 //! robust against the Wald test with `sandwich::vcovHC` and `vcovCL`; the
 //! conditional likelihood ratio test and set against `ivmodel::CLR` and the
-//! same with tight tolerances.
+//! same with tight tolerances; and the Fieller set of the Wald estimator
+//! against its ends found by root finding in R.
 //!
 //! # The tolerances
 //!
@@ -39,15 +40,16 @@
 //! `1.2e-4`, within that. `ivmodel`'s CLR set is compared within the spread
 //! of R's tight set at `C -/+ 1.2e-4`, its `uniroot` tolerance.
 //!
-//! The robust set has the error of its quadratic, and R's ends that of
-//! `uniroot` at `1e-13`.
+//! The Fieller set and the robust set have the error of their quadratic, the
+//! covariance a sum of `n` products, `16 n eps` relative, and R's ends that
+//! of `uniroot` at `1e-13`.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::iv::IvInput;
+use epistat_causal::iv::{IvInput, WaldInput, WaldOptions, wald_iv};
 use epistat_causal::weak_iv::{
     AndersonRubinOptions, ClrOptions, ConfidenceSet, anderson_rubin, conditional_lr,
 };
-use epistat_core::VarianceKind;
+use epistat_core::{Level, VarianceKind};
 use epistat_inference::sandwich::SandwichAdjustment;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -67,8 +69,16 @@ struct Tsls {
 }
 
 #[derive(Deserialize)]
+struct Wald {
+    y: Vec<f64>,
+    a: Vec<f64>,
+    z: Vec<u8>,
+}
+
+#[derive(Deserialize)]
 struct IvData {
     tsls: Vec<Tsls>,
+    wald: Wald,
 }
 
 #[derive(Deserialize, Debug)]
@@ -126,6 +136,27 @@ struct Scenario {
 }
 
 #[derive(Deserialize)]
+struct FiellerCase {
+    weighted: bool,
+    clustered: bool,
+    level: f64,
+    dy: f64,
+    da: f64,
+    set: Set,
+}
+
+#[derive(Deserialize)]
+struct Fieller {
+    cases: Vec<FiellerCase>,
+    weak: FiellerWeak,
+}
+
+#[derive(Deserialize)]
+struct FiellerWeak {
+    cases: Vec<FiellerCase>,
+}
+
+#[derive(Deserialize)]
 struct Versions {
     r: String,
     ivmodel: String,
@@ -135,6 +166,7 @@ struct Versions {
 struct Reference {
     versions: Versions,
     scenarios: Vec<Scenario>,
+    fieller: Fieller,
 }
 
 fn data() -> (IvData, Reference) {
@@ -439,5 +471,56 @@ fn conditional_lr_matches_ivmodel() {
             &s.clr_set,
             |w| spread(w) + rel * w.abs().max(1.0),
         );
+    }
+}
+
+#[test]
+fn fieller_matches_r() {
+    let (iv, r) = data();
+    let over = iv
+        .tsls
+        .iter()
+        .find(|t| t.name == "over weighted clustered")
+        .expect("weights and clusters");
+    let weak = iv.tsls.iter().find(|t| t.name == "weak").expect("weak");
+    let n = iv.wald.y.len();
+    let z: Vec<bool> = iv.wald.z.iter().map(|&v| v == 1).collect();
+    let zw: Vec<bool> = weak.instruments.iter().map(|row| row[0] > 0.0).collect();
+    let aw: Vec<f64> = weak.endogenous.iter().map(|row| row[0]).collect();
+    let tolerance = 16.0 * n as f64 * EPS;
+    let cases = r
+        .fieller
+        .cases
+        .iter()
+        .map(|c| (c, &iv.wald.y, &iv.wald.a, &z))
+        .chain(r.fieller.weak.cases.iter().map(|c| (c, &weak.y, &aw, &zw)));
+    for (case, y, a, z) in cases {
+        let fit = wald_iv(
+            &WaldInput {
+                outcome: y,
+                exposure: a,
+                instrument: z,
+                weight: case.weighted.then(|| {
+                    CaseWeights::new(over.weights.as_deref().expect("weights")).expect("weights")
+                }),
+                cluster: case
+                    .clustered
+                    .then(|| over.cluster.as_deref().expect("cluster")),
+            },
+            &WaldOptions {
+                level: Level::confidence(case.level).expect("level"),
+                ..WaldOptions::default()
+            },
+        )
+        .expect("wald_iv");
+        assert!((fit.outcome_difference.estimate - case.dy).abs() <= tolerance * case.dy.abs());
+        assert!((fit.exposure_difference.estimate - case.da).abs() <= tolerance * case.da.abs());
+        let what = format!(
+            "Fieller {} {} {}",
+            case.weighted, case.clustered, case.level
+        );
+        assert_set(&what, &fit.fieller.expect("a set"), &case.set, |w| {
+            4.0 * tolerance * w.abs().max(1.0) + 2e-13
+        });
     }
 }

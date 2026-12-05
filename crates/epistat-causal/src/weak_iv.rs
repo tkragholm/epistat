@@ -1,7 +1,8 @@
 //! Inference on the coefficient of one endogenous regressor that keeps its
 //! level however weak the instruments are: the Anderson-Rubin test and set,
 //! the conditional likelihood ratio test of Moreira and its set, and the
-//! [`ConfidenceSet`] they return.
+//! [`ConfidenceSet`] they and the Fieller set of
+//! [`WaldIv`](crate::iv::WaldIv) return.
 //!
 //! The Wald interval of two-stage least squares, `beta -/+ z se`, covers the
 //! coefficient far less often than its level says when the instruments are
@@ -129,7 +130,9 @@
 //!    instruments. J Econom. 2010;157(2):236-47.
 //! 5. Chernozhukov V, Hansen C. The reduced form: a simple approach to
 //!    inference with weak instruments. Econ Lett. 2008;100(1):68-71.
-//! 6. Kang H, Jiang Y, Zhao Q, Small DS. ivmodel: an R package for inference
+//! 6. Fieller EC. Some problems in interval estimation. J R Stat Soc Series B.
+//!    1954;16(2):175-85.
+//! 7. Kang H, Jiang Y, Zhao Q, Small DS. ivmodel: an R package for inference
 //!    and sensitivity analysis of instrumental variables models with one
 //!    endogenous variable. Obs Stud. 2021;7(2):1-24.
 
