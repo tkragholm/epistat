@@ -20,6 +20,12 @@
 //!   intervals with censoring, on hazards and a propensity given by the formulas
 //!   of the simulation. R has no package for it (survtmle is not on CRAN), so
 //!   only the Rust side runs.
+//! * `sl_binary`: the super learner of the binary outcome on the covariates
+//!   and the treatment, with the mean, a main-terms glm, natural splines and
+//!   the lasso in its library and 5 folds, Rust only;
+//! * `cvtmle_sl`: CV-TMLE of the effect in the population on the binary
+//!   outcome, with the outcome and the propensity cross-fitted in 5 folds by
+//!   that super learner, Rust only. Both run up to 10^5 rows.
 //!
 //! The numbers compared are the estimates. The standard errors follow another
 //! convention in `tmle` (see `epistat_causal::tmle`) and are reported apart.
@@ -30,10 +36,16 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::Estimand;
 use epistat_causal::aipw::{GlmInput, Variance};
+use epistat_causal::crossfit::{CrossFitInput, CrossFitOptions, cross_fit};
+use epistat_causal::superlearner::{
+    ElasticNetLearner, Folds, GlmLearner, Learner, LearnerData, MeanLearner, SplineLearner,
+    SuperLearner,
+};
 use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
 use epistat_causal::tmle::{
-    Fluctuation, OutcomeModel, PropensityBound, TmleGlmOptions, TmleOptions, tmle_glm,
+    Fluctuation, OutcomeModel, PropensityBound, TmleGlmOptions, TmleOptions, cv_tmle, tmle_glm,
 };
+use epistat_causal::{Model, Seed};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 
@@ -97,6 +109,10 @@ fn main() {
     let design = Mat::from_fn(n, 4, |i, j| [1.0, x1[i], x2[i], x3[i]][j]);
     if method == "tmle_survival" {
         survival(&t, &treated);
+        return;
+    }
+    if method == "sl_binary" || method == "cvtmle_sl" {
+        super_learner(&t, &treated, &method);
         return;
     }
     let (outcome, family, targets): (&[f64], Family, &[Estimand]) = match method.as_str() {
@@ -195,4 +211,64 @@ fn survival(t: &Table, treated: &[bool]) {
     lines.push("risk0", r.contrast.mean0.estimate);
     lines.push("info_se_difference", r.contrast.difference.se.unwrap());
     common::finish("tmle_survival", n, &times, &lines);
+}
+
+/// `sl_binary` and `cvtmle_sl`.
+fn super_learner(t: &Table, treated: &[bool], method: &str) {
+    let n = t.len();
+    let (x1, x2, x3, yb) = (t.col("x1"), t.col("x2"), t.col("x3"), t.col("yb"));
+    let library = || -> Vec<Box<dyn Learner>> {
+        vec![
+            Box::new(MeanLearner),
+            Box::new(GlmLearner::default()),
+            Box::new(SplineLearner::default()),
+            Box::new(ElasticNetLearner::default()),
+        ]
+    };
+    let learner = SuperLearner {
+        folds: Folds::drawn(5, Seed(SEED)),
+        ..SuperLearner::new(library(), Seed(SEED))
+    };
+    let mut lines = Lines::default();
+    if method == "sl_binary" {
+        let x = Mat::from_fn(n, 4, |i, j| {
+            [x1[i], x2[i], x3[i], f64::from(u8::from(treated[i]))][j]
+        });
+        let data = LearnerData {
+            x: x.as_ref(),
+            y: yb,
+            weight: None,
+            cluster: None,
+            family: Family::Binomial,
+            model: Model::Outcome,
+        };
+        let (times, fit) = common::timed(common::reps(), || {
+            learner.train(&data).expect("super learner")
+        });
+        lines.push_all("coefficient", &fit.coefficients);
+        lines.push_all("risk", &fit.risk);
+        common::finish(method, n, &times, &lines);
+        return;
+    }
+    let x = Mat::from_fn(n, 3, |i, j| [x1[i], x2[i], x3[i]][j]);
+    let data = CrossFitInput {
+        outcome: yb,
+        treatment: treated,
+        covariates: x.as_ref(),
+        weight: None,
+        cluster: None,
+    };
+    let (times, r) = common::timed(common::reps(), || {
+        let fitted = cross_fit(
+            &data,
+            &learner,
+            &learner,
+            &CrossFitOptions::new(Folds::drawn(5, Seed(SEED + 1))),
+        )
+        .expect("cross_fit");
+        cv_tmle(&fitted.input(&data), &fitted.fold, &TmleOptions::default()).expect("cv_tmle")
+    });
+    lines.push("ate", r.contrast.difference.estimate);
+    lines.push("info_se_ate", r.contrast.difference.se.unwrap());
+    common::finish(method, n, &times, &lines);
 }
