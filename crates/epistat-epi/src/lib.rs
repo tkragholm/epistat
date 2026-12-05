@@ -11,6 +11,7 @@
 //! | [`evalue`] | E-values for risk, odds and hazard ratios and differences, and for selection | `EValue` |
 //! | [`bias`] | quantitative bias analysis, simple and probabilistic, of misclassification, selection and confounding | `episensr` |
 //! | [`rosenbaum`] | Rosenbaum bounds for matched designs | `rbounds`, `sensitivitymv`, `sensitivitymw`, `sensitivity2x2xk` |
+//! | [`bounds`] | bounds on the average effect of a binary treatment without point identification: Manski's, under monotone treatment response and selection, within strata, with a binary instrument, and under a limited departure from exchangeability with its tipping point; the Imbens-Manski interval | `bpbounds` |
 //! | [`sequence_symmetry`] | prescription sequence symmetry analysis: crude, null-effect and adjusted sequence ratios with exact intervals | |
 //! | [`signed_rank`] | the signed rank statistic, its exact and normal tails | `stats::wilcox.test` |
 //! | [`fisher`] | Fisher's exact test of a 2 x 2 table, the conditional maximum likelihood odds ratio and its exact interval | `stats::fisher.test` |
@@ -84,6 +85,7 @@
 //! | `EValue::evalues.HR(est, lo, hi, rare)` | [`evalue::evalues`] with [`evalue::EffectMeasure::HazardRatio`] |
 //! | `EValue::svalues.RR(est, lo, hi)` | [`evalue::selection_evalues_rr`] |
 //! | `episensr::confounders(...)` | [`bias::adjust_confounding`] |
+//! | `bpbounds::bpbounds(p, fmt = "trivariate")` | [`bounds::instrument::iv_bounds`] |
 #![warn(missing_docs)]
 
 #[cfg(doctest)]
@@ -93,6 +95,7 @@ struct ReadmeDoctests;
 pub mod agreement;
 pub mod balance;
 pub mod bias;
+pub mod bounds;
 mod conditional;
 pub mod crude;
 pub mod decomposition;
@@ -147,7 +150,7 @@ pub mod prelude {
     pub use crate::rosenbaum::{WilcoxonBounds, WilcoxonDistribution};
     pub use crate::sir::SirInterval;
     pub use crate::{
-        Counts2x2, PersonTime, PersonTime2, balance, bias, crude, decomposition, evalue,
+        Counts2x2, PersonTime, PersonTime2, balance, bias, bounds, crude, decomposition, evalue,
         mantel_haenszel, rates, rosenbaum, signed_rank, sir, standardisation, tables,
     };
     pub use epistat_core::{Bootstrap, CaseWeights, Estimate, Interval, Level, Scale, Seed, Test};
