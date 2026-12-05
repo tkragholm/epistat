@@ -11,6 +11,7 @@
 //! |---|---|
 //! | [`lanes`] | sums, sums of a map and dot products over eight fixed lanes |
 //! | [`finite`] | the position of the first value that is not finite, or fails a test |
+//! | [`signs`] | sums of values with signs from random bits, one lane per replicate |
 //!
 //! # The same bits at every level
 //!
@@ -48,6 +49,7 @@
 
 pub mod finite;
 pub mod lanes;
+pub mod signs;
 
 pub use fearless_simd::Level;
 

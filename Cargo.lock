@@ -816,6 +816,7 @@ name = "epistat-rng"
 version = "0.2.0"
 dependencies = [
  "epistat-core",
+ "epistat-simd",
  "epistat-testkit",
  "rand_core 0.10.1",
 ]
