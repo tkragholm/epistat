@@ -53,11 +53,16 @@
 //!
 //! # Exact sum
 //!
-//! [`exact`] is Shewchuk's method of exact partials \[2\], the algorithm of
-//! `math.fsum()`. It keeps a list of non-overlapping partial sums whose exact
-//! total equals the exact sum of the terms so far. Adding a term `x` runs through
-//! the partials `y`. For each, with `big` the larger and `small` the smaller in
-//! absolute value:
+//! [`exact`] is the correctly rounded sum of its terms, rounded half to even,
+//! the result of `math.fsum()`. Being correctly rounded, it does not depend
+//! on the order of the terms or on how the exact sum is held. A running
+//! [`Exact`] holds it in one of two ways.
+//!
+//! For its first 32 non-zero finite terms it keeps Shewchuk's exact
+//! partials \[2\], the algorithm of `math.fsum()`: a list of
+//! non-overlapping partial sums whose exact total equals the exact sum of
+//! the terms so far. Adding a term `x` runs through the partials `y`. For
+//! each, with `big` the larger and `small` the smaller in absolute value:
 //!
 //! ```text
 //! hi = big + small,    lo = small - (hi - big)
@@ -66,19 +71,31 @@
 //! Here `hi + lo = big + small` exactly. A non-zero `lo` is kept as a partial, and
 //! `hi` carries on as `x`. A non-zero last `x` becomes a new partial. The partials
 //! are then summed from the largest down until a remainder `lo` is non-zero.
+//! If the remainder `lo` and the next partial have the same sign, the exact
+//! sum lies on the far side of a tie or beyond it, so the code doubles `lo`,
+//! adds it to `hi`, and uses that sum if the addition was exact. This is the
+//! correction that makes the sum correctly rounded in the tie case.
 //!
-//! The result is rounded half to even. If the remainder `lo` and the next
-//! partial have the same sign, the exact sum lies on the far side of a tie or
-//! beyond it, so the code doubles `lo`, adds it to `hi`, and uses that sum if the
-//! addition was exact. This is the correction that makes the sum correctly
-//! rounded in the tie case, where the partial sum alone would round the wrong way.
-//! The result does not depend on the order of the terms. Terms must be finite. A
-//! sum beyond the range of `f64` is infinite, and an empty sum is 0.
+//! From the 33rd term on it holds the sum in a fixed-point accumulator in the
+//! manner of Neal's superaccumulator \[4\]. Every finite double is an integer
+//! multiple of `2^-1074`, so the exact sum is an integer in those units, held
+//! as 70 signed 64-bit chunks of 32 bits each with 32 bits of room for
+//! carries. A term adds its 53-bit significand, shifted to its exponent, into
+//! the two or three chunks it covers, with no branch on the values and no
+//! rounding; the carries are propagated every 2^30 terms and before the sum
+//! is read. Reading it finds the highest non-zero chunk and rounds the bits
+//! below the 53rd, half to even, as one rounding of the exact value. The
+//! partials are moved into the accumulator, which holds their exact sum, so
+//! the switch does not change the result. Short sums, such as the groups of
+//! [`exact_by_group`], stay in the partials, which are fast for a few terms.
 //!
-//! The running [`Exact`] keeps its partials between terms, so [`exact`] is
-//! the sum of an iterator by it. A term of 0 is skipped: it leaves the exact
-//! sum unchanged, so the correctly rounded result is the same either way, and
-//! skipping it saves a pass over the partials.
+//! A term of `2^1000` or more in absolute value moves the sum to the
+//! accumulator at once, so no partial sum overflows, and a sum beyond the
+//! range of `f64` is infinite only when its exact value is. Terms that are
+//! not finite are kept apart in an IEEE sum of their own, which is the
+//! result when there are any: infinite for infinities of one sign, NaN for
+//! both signs or a NaN. An empty sum is 0. A term of 0 is skipped: it leaves
+//! the exact sum unchanged.
 //!
 //! # Exact sums by group
 //!
@@ -124,6 +141,8 @@
 //!    geometric predicates. Discrete and Computational Geometry 1997;18:305-363.
 //! 3. Kahan W. Further remarks on reducing truncation errors. Communications of
 //!    the ACM 1965;8(1):40.
+//! 4. Neal RM. Fast exact summation using small and large superaccumulators.
+//!    arXiv:1505.05571; 2015.
 
 pub mod decimal;
 pub mod lanes;
@@ -187,6 +206,73 @@ pub fn compensated(values: impl IntoIterator<Item = f64>) -> f64 {
     sum.value()
 }
 
+/// Lanes of [`compensated_lanes`].
+const COMPENSATED_LANES: usize = 4;
+
+/// Adds `v` to the running Neumaier sum `s` with compensation `c`.
+#[expect(
+    clippy::inline_always,
+    reason = "a function that a dispatched body calls is compiled for the baseline unless it is inlined into the body"
+)]
+#[inline(always)]
+fn neumaier(s: &mut f64, c: &mut f64, v: f64) {
+    let t = *s + v;
+    *c += if s.abs() >= v.abs() {
+        (*s - t) + v
+    } else {
+        (v - t) + *s
+    };
+    *s = t;
+}
+
+#[expect(
+    clippy::inline_always,
+    reason = "a function that a dispatched body calls is compiled for the baseline unless it is inlined into the body"
+)]
+#[inline(always)]
+fn compensated_body(values: &[f64]) -> f64 {
+    let (chunks, rest) = values.as_chunks::<COMPENSATED_LANES>();
+    let mut sums = [0.0_f64; COMPENSATED_LANES];
+    let mut compensations = [0.0_f64; COMPENSATED_LANES];
+    for chunk in chunks {
+        for ((s, c), &v) in sums.iter_mut().zip(&mut compensations).zip(chunk) {
+            neumaier(s, c, v);
+        }
+    }
+    let (mut s, mut c) = (0.0_f64, 0.0_f64);
+    for (&lane, &lane_compensation) in sums.iter().zip(&compensations) {
+        neumaier(&mut s, &mut c, lane);
+        c += lane_compensation;
+    }
+    for &v in rest {
+        neumaier(&mut s, &mut c, v);
+    }
+    if c != 0.0 && c.is_finite() { s + c } else { s }
+}
+
+/// A compensated sum in four lanes: a different sum from [`compensated`],
+/// with a different rounding, that is about four times as fast on long
+/// inputs.
+///
+/// Lane `j` is Neumaier's sum, as [`Compensated`] adds it, of the terms at
+/// positions `j`, `j + 4`, `j + 8` and so on, up to the last multiple of 4.
+/// The four lane totals are then added in order to a fifth Neumaier sum,
+/// each with its lane's compensation added to the fifth sum's compensation,
+/// and the last `len mod 4` terms after them. The compensation is added
+/// once at the end, only when it is finite and non-zero, as [`compensated`]
+/// adds it. The error bound is that of Neumaier's sum, but the bits differ
+/// from those of [`compensated`] over the same terms; with fewer than 4 terms
+/// the two agree. The order is fixed in the source, so the bits do not
+/// depend on the CPU.
+#[must_use]
+pub fn compensated_lanes(values: &[f64]) -> f64 {
+    epistat_simd::run(
+        epistat_simd::level(),
+        #[inline(always)]
+        || compensated_body(values),
+    )
+}
+
 /// A running Kahan sum, for terms that arrive one at a time, as polars adds
 /// the rows of one group of a `group_by` sum.
 ///
@@ -234,15 +320,27 @@ pub fn kahan(values: impl IntoIterator<Item = f64>) -> f64 {
     sum.value()
 }
 
-/// A running exact sum, for terms that arrive one at a time: Shewchuk's
-/// partials, read off correctly rounded by [`value`](Self::value).
+/// A running exact sum, for terms that arrive one at a time, read off
+/// correctly rounded by [`value`](Self::value).
 ///
 /// [`exact`] is the sum of an iterator by this accumulator, so the two give
 /// the same bits over the same terms. [`clear`](Self::clear) empties it and
-/// keeps its allocation.
+/// keeps its allocations. The first 32 non-zero finite terms are kept as
+/// Shewchuk's partials; after them, or at once for a term of `2^1000` or
+/// more in absolute value, the sum moves to a fixed-point accumulator. See
+/// the [module](self).
 #[derive(Clone, Debug, Default)]
 pub struct Exact {
     partials: Vec<f64>,
+    /// Non-zero finite terms added since the last clear, while in the
+    /// partials.
+    terms: usize,
+    /// The fixed-point accumulator, kept between clears for its allocation.
+    wide: Option<Box<Wide>>,
+    /// Whether the sum is in `wide` rather than in `partials`.
+    in_wide: bool,
+    /// The IEEE sum of the terms that are not finite, 0 when there are none.
+    special: f64,
 }
 
 impl Exact {
@@ -251,14 +349,38 @@ impl Exact {
     pub const fn new() -> Self {
         Self {
             partials: Vec::new(),
+            terms: 0,
+            wide: None,
+            in_wide: false,
+            special: 0.0,
         }
     }
 
-    /// Adds `value`, which must be finite. A value of 0 is skipped.
+    /// Adds `value`. A value of 0 is skipped. A value that is not finite is
+    /// added to a separate IEEE sum, which is the result once there is one.
     pub fn add(&mut self, value: f64) {
         if value == 0.0 {
             return;
         }
+        if !value.is_finite() {
+            self.special += value;
+            return;
+        }
+        if !self.in_wide {
+            if value.abs() < HUGE && self.terms < PARTIAL_TERMS {
+                self.add_partial(value);
+                self.terms += 1;
+                return;
+            }
+            self.enter_wide();
+        }
+        if let Some(wide) = &mut self.wide {
+            wide.add(value);
+        }
+    }
+
+    /// Shewchuk's step: `value` through the partials.
+    fn add_partial(&mut self, value: f64) {
         let partials = &mut self.partials;
         let mut x = value;
         let mut kept = 0;
@@ -279,13 +401,35 @@ impl Exact {
         }
     }
 
+    /// Moves the partials into the fixed-point accumulator, which holds
+    /// their exact sum.
+    fn enter_wide(&mut self) {
+        let wide = self.wide.get_or_insert_with(|| Box::new(Wide::new()));
+        wide.clear();
+        for &p in &self.partials {
+            wide.add(p);
+        }
+        self.partials.clear();
+        self.in_wide = true;
+    }
+
     /// The correctly rounded sum so far, rounded half to even; never `-0.0`.
+    /// With a term that is not finite it is the IEEE sum of those terms, an
+    /// infinity or NaN.
     #[must_use]
     #[expect(
         clippy::float_cmp,
         reason = "the algorithm tests whether a rounding was exact"
     )]
     pub fn value(&self) -> f64 {
+        if self.special != 0.0 {
+            return self.special;
+        }
+        if self.in_wide
+            && let Some(wide) = &self.wide
+        {
+            return wide.value();
+        }
         let partials = &self.partials;
         let Some(mut n) = partials.len().checked_sub(1) else {
             return 0.0;
@@ -313,14 +457,171 @@ impl Exact {
         hi
     }
 
-    /// Empties the sum, keeping the allocation of its partials.
+    /// Empties the sum, keeping its allocations.
     pub fn clear(&mut self) {
         self.partials.clear();
+        self.terms = 0;
+        self.in_wide = false;
+        self.special = 0.0;
     }
 }
 
-/// The correctly rounded sum of finite `values`, whatever their order, by
-/// Shewchuk's exact partials, as Python's `math.fsum()` computes it.
+/// Terms a running exact sum keeps as Shewchuk's partials before it moves to
+/// the fixed-point accumulator.
+const PARTIAL_TERMS: usize = 32;
+
+/// The size from which a term goes straight to the fixed-point accumulator:
+/// 32 terms below it cannot overflow the partials.
+const HUGE: f64 = 1.071_508_607_186_267_3e301;
+
+/// 32-bit chunks of the fixed-point accumulator: positions 0 to 2,098 of a
+/// finite double's bits, plus room for the carries of 2^64 terms.
+const CHUNKS: usize = 70;
+
+/// Additions after which the chunks' carries are propagated: each addition
+/// changes a chunk by less than 2^32, so a chunk stays within `i64` for 2^30
+/// of them.
+const CARRY_EVERY: u32 = 1 << 30;
+
+/// The exact sum of finite doubles as a fixed-point number in units of
+/// 2^-1074, the smallest subnormal, held as signed 32-bit chunks with room
+/// to carry: chunk `k` has weight `2^(32 k)` units.
+#[derive(Clone, Debug)]
+struct Wide {
+    chunks: [i64; CHUNKS],
+    pending: u32,
+}
+
+impl Wide {
+    const fn new() -> Self {
+        Self {
+            chunks: [0; CHUNKS],
+            pending: 0,
+        }
+    }
+
+    const fn clear(&mut self) {
+        self.chunks = [0; CHUNKS];
+        self.pending = 0;
+    }
+
+    /// Adds the finite `value` exactly.
+    #[inline]
+    fn add(&mut self, value: f64) {
+        let bits = value.to_bits();
+        let biased = ((bits >> 52) & 0x7ff) as usize;
+        let fraction = bits & ((1 << 52) - 1);
+        // value = mantissa * 2^(position - 1074), for subnormals too.
+        let (mantissa, position) = if biased == 0 {
+            (fraction, 0)
+        } else {
+            (fraction | (1 << 52), biased - 1)
+        };
+        let shifted = u128::from(mantissa) << (position % 32);
+        let at = position / 32;
+        let parts = [
+            (shifted & 0xffff_ffff) as i64,
+            ((shifted >> 32) & 0xffff_ffff) as i64,
+            (shifted >> 64) as i64,
+        ];
+        // All ones for a negative value, so `(part ^ sign) - sign` is `-part`.
+        let sign = -(bits >> 63).cast_signed();
+        for (chunk, part) in self.chunks[at..at + 3].iter_mut().zip(parts) {
+            *chunk += (part ^ sign) - sign;
+        }
+        self.pending += 1;
+        if self.pending == CARRY_EVERY {
+            self.carry();
+        }
+    }
+
+    /// Propagates the carries, leaving every chunk but the last in
+    /// `[0, 2^32)` and the sign in the last.
+    fn carry(&mut self) {
+        for k in 0..CHUNKS - 1 {
+            let carry = self.chunks[k] >> 32;
+            self.chunks[k] -= carry << 32;
+            self.chunks[k + 1] += carry;
+        }
+        self.pending = 0;
+    }
+
+    /// The sum rounded to the nearest double, ties to even; `+0.0` for an
+    /// exact zero and an infinity beyond the range of `f64`.
+    fn value(&self) -> f64 {
+        let mut chunks = self.chunks;
+        carry_chunks(&mut chunks);
+        let negative = chunks[CHUNKS - 1] < 0;
+        if negative {
+            for chunk in &mut chunks {
+                *chunk = -*chunk;
+            }
+            carry_chunks(&mut chunks);
+        }
+        let Some(top) = chunks.iter().rposition(|&c| c != 0) else {
+            return 0.0;
+        };
+        let magnitude = if top == CHUNKS - 1 && chunks[top] >= 1 << 32 {
+            f64::INFINITY
+        } else {
+            round_chunks(&chunks, top)
+        };
+        if negative { -magnitude } else { magnitude }
+    }
+}
+
+/// [`Wide::carry`] on a copy of the chunks.
+fn carry_chunks(chunks: &mut [i64; CHUNKS]) {
+    for k in 0..CHUNKS - 1 {
+        let carry = chunks[k] >> 32;
+        chunks[k] -= carry << 32;
+        chunks[k + 1] += carry;
+    }
+}
+
+/// The non-negative number in `chunks`, each in `[0, 2^32)` with the highest
+/// non-zero at `top`, rounded to the nearest double, ties to even.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the window's bits above the 53 kept are shifted out before the cast"
+)]
+fn round_chunks(chunks: &[i64; CHUNKS], top: usize) -> f64 {
+    let low = top.saturating_sub(2);
+    let mut window = 0_u128;
+    for k in (low..=top).rev() {
+        window = (window << 32) | u128::from(chunks[k].cast_unsigned());
+    }
+    let below = chunks[..low].iter().any(|&c| c != 0);
+    let lead = 127 - window.leading_zeros() as usize;
+    let position = 32 * low + lead;
+    if position < 52 {
+        // A subnormal, exact: the window holds the whole number.
+        return f64::from_bits(window as u64);
+    }
+    // The 53 bits from `position` down, and the rounding of the rest.
+    let shift = position - 52;
+    let cut = lead - 52;
+    let mut mantissa = (window >> cut) as u64;
+    if cut > 0 {
+        let half = (window >> (cut - 1)) & 1 == 1;
+        let rest = window & ((1 << (cut - 1)) - 1) != 0 || below;
+        if half && (rest || mantissa & 1 == 1) {
+            mantissa += 1;
+        }
+    }
+    let mut biased = shift + 1;
+    if mantissa == 1 << 53 {
+        mantissa >>= 1;
+        biased += 1;
+    }
+    if biased >= 0x7ff {
+        return f64::INFINITY;
+    }
+    f64::from_bits(((biased as u64) << 52) | (mantissa & ((1 << 52) - 1)))
+}
+
+/// The correctly rounded sum of finite `values`, whatever their order, as
+/// Python's `math.fsum()` computes it, by [`Exact`].
 ///
 /// A sum beyond the range of `f64` is infinite.
 pub fn exact(values: impl IntoIterator<Item = f64>) -> f64 {
@@ -671,5 +972,217 @@ mod tests {
             f64::to_bits(exact([4_503_599_627_370_496.5, 1e-300])),
             f64::to_bits(4_503_599_627_370_496.0)
         );
+    }
+
+    /// Shewchuk's partials over every term, the exact sum the crate kept
+    /// for all terms before the fixed-point accumulator.
+    #[expect(clippy::float_cmp, reason = "a reference copy of the partials")]
+    fn shewchuk(values: &[f64]) -> f64 {
+        let mut partials: Vec<f64> = Vec::new();
+        for &value in values {
+            if value == 0.0 {
+                continue;
+            }
+            let mut x = value;
+            let mut kept = 0;
+            for j in 0..partials.len() {
+                let y = partials[j];
+                let (big, small) = if x.abs() < y.abs() { (y, x) } else { (x, y) };
+                let hi = big + small;
+                let lo = small - (hi - big);
+                if lo != 0.0 {
+                    partials[kept] = lo;
+                    kept += 1;
+                }
+                x = hi;
+            }
+            partials.truncate(kept);
+            if x != 0.0 {
+                partials.push(x);
+            }
+        }
+        let Some(mut n) = partials.len().checked_sub(1) else {
+            return 0.0;
+        };
+        let mut hi = partials[n];
+        let mut lo = 0.0;
+        while n > 0 {
+            let x = hi;
+            n -= 1;
+            let y = partials[n];
+            hi = x + y;
+            lo = y - (hi - x);
+            if lo != 0.0 {
+                break;
+            }
+        }
+        if n > 0 && ((lo < 0.0 && partials[n - 1] < 0.0) || (lo > 0.0 && partials[n - 1] > 0.0)) {
+            let y = lo * 2.0;
+            let x = hi + y;
+            if y == x - hi {
+                hi = x;
+            }
+        }
+        hi
+    }
+
+    /// Finite terms whose partial sums stay within range: exponents across
+    /// the whole range including subnormals, exact cancellations, and ties
+    /// that the low terms break.
+    fn hard_terms(n: usize, seed: u64) -> Vec<f64> {
+        let mut next = stream(seed);
+        let mut terms = Vec::with_capacity(n);
+        while terms.len() < n {
+            let r = next();
+            let kind = r % 8;
+            let mantissa = (next() >> 11) as f64 / (1_u64 << 53) as f64 + 0.5;
+            let sign = if r & 8 == 0 { 1.0 } else { -1.0 };
+            let v = match kind {
+                0 => sign * mantissa * 2.0_f64.powi(((r >> 8) % 2_000) as i32 - 1_000),
+                1 => sign * f64::from_bits((r >> 12) % (1 << 52)),
+                2 => sign * mantissa * 2.0_f64.powi(((r >> 8) % 120) as i32 - 60),
+                3 => terms.last().map_or(1.0, |&last: &f64| -last),
+                4 => sign * 2.0_f64.powi(53),
+                5 => sign * 2.0_f64.powi(((r >> 8) % 1_074) as i32 - 1_074),
+                6 => sign * (1.0 + f64::EPSILON * ((r >> 8) % 4) as f64),
+                _ => 0.0,
+            };
+            terms.push(v);
+        }
+        terms
+    }
+
+    #[test]
+    fn exact_sums_have_the_bits_of_shewchuks_partials() {
+        let mut lengths: Vec<usize> = (0..=80).collect();
+        lengths.extend([127, 1_000, 4_099, 100_003]);
+        for (case, &n) in lengths.iter().enumerate() {
+            for seed in 0..4 {
+                let terms = hard_terms(n, 1_000 * case as u64 + seed);
+                let want = shewchuk(&terms).to_bits();
+                assert_eq!(
+                    exact(terms.iter().copied()).to_bits(),
+                    want,
+                    "n = {n}, seed {seed}"
+                );
+                let mut reversed = terms.clone();
+                reversed.reverse();
+                assert_eq!(
+                    exact(reversed).to_bits(),
+                    want,
+                    "n = {n}, seed {seed} reversed"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn exact_sums_round_ties_to_even_after_many_terms() {
+        let ulp_half = 2.0_f64.powi(-53);
+        for (pad, tie, want) in [
+            (0.0, ulp_half, 1.0),
+            (0.0, 3.0 * ulp_half, 1.0 + 2.0 * f64::EPSILON),
+            (2.0_f64.powi(-1_074), ulp_half, 1.0 + f64::EPSILON),
+            (-(2.0_f64.powi(-1_074)), 3.0 * ulp_half, 1.0 + f64::EPSILON),
+        ] {
+            for filler in [0, 31, 32, 33, 500] {
+                let mut terms = vec![1.0, tie, pad];
+                for i in 0..filler {
+                    let v = 2.0_f64.powi(i % 600 - 300);
+                    terms.push(v);
+                    terms.push(-v);
+                }
+                assert_eq!(exact(terms.iter().copied()).to_bits(), want.to_bits());
+                terms.reverse();
+                assert_eq!(exact(terms).to_bits(), want.to_bits());
+            }
+        }
+    }
+
+    #[test]
+    fn long_exact_sums_stay_exact_beyond_the_range_of_f64() {
+        let mut terms = vec![f64::MAX; 40];
+        terms.extend([f64::MIN; 40]);
+        terms.push(0.75);
+        assert_eq!(exact(terms.iter().copied()).to_bits(), 0.75_f64.to_bits());
+        let mut over = vec![f64::MAX; 40];
+        over.extend([f64::MIN; 39]);
+        over.push(f64::MAX);
+        assert_eq!(exact(over.iter().copied()), f64::INFINITY);
+        let under: Vec<f64> = over.iter().map(|v| -v).collect();
+        assert_eq!(exact(under), f64::NEG_INFINITY);
+        let mut cancel = vec![1e300; 100];
+        cancel.extend([-1e300; 100]);
+        assert_eq!(exact(cancel).to_bits(), 0.0_f64.to_bits());
+    }
+
+    #[test]
+    fn a_non_finite_term_after_many_gives_the_ieee_sum() {
+        let mut terms = vec![1.5; 50];
+        terms.push(f64::INFINITY);
+        terms.push(2.0);
+        assert_eq!(exact(terms.iter().copied()), f64::INFINITY);
+        terms.push(f64::NEG_INFINITY);
+        assert!(exact(terms.iter().copied()).is_nan());
+    }
+
+    #[test]
+    fn a_cleared_exact_sum_starts_again_from_zero() {
+        let terms = hard_terms(300, 9);
+        let mut sum = Exact::new();
+        for &t in &terms {
+            sum.add(t);
+        }
+        sum.clear();
+        for &t in &terms[..10] {
+            sum.add(t);
+        }
+        assert_eq!(sum.value().to_bits(), shewchuk(&terms[..10]).to_bits());
+        for &t in &terms[10..] {
+            sum.add(t);
+        }
+        assert_eq!(sum.value().to_bits(), shewchuk(&terms).to_bits());
+    }
+
+    /// The four-lane order written out term by term with [`Compensated`].
+    fn lanes_reference(values: &[f64]) -> f64 {
+        let body = values.len() - values.len() % 4;
+        let mut lanes = [Compensated::new(); 4];
+        for (i, &v) in values[..body].iter().enumerate() {
+            lanes[i % 4].add(v);
+        }
+        let mut sum = Compensated::new();
+        for lane in &lanes {
+            sum.add(lane.total);
+            sum.compensation += lane.compensation;
+        }
+        for &v in &values[body..] {
+            sum.add(v);
+        }
+        sum.value()
+    }
+
+    #[test]
+    fn the_four_lane_compensated_sum_is_four_neumaier_sums() {
+        for n in [0, 1, 3, 4, 5, 7, 127, 128, 131, 1_000, 65_539] {
+            let mut terms: Vec<f64> = hard_terms(n, 77)
+                .iter()
+                .map(|v| v.clamp(-1e300, 1e300))
+                .collect();
+            if n > 10 {
+                terms[3] = -0.0;
+                terms[n - 1] = f64::INFINITY;
+            }
+            let want = lanes_reference(&terms).to_bits();
+            let got = epistat_simd::same_at_every_level(|level| {
+                epistat_simd::run(level, || compensated_body(&terms)).to_bits()
+            });
+            assert_eq!(got, want, "n = {n}");
+            assert_eq!(compensated_lanes(&terms).to_bits(), want);
+            if n < 4 {
+                assert_eq!(want, compensated(terms.iter().copied()).to_bits());
+            }
+        }
+        assert_eq!(compensated_lanes(&[1e100, 1.0, -1e100, 0.0, 2.0]), 3.0);
     }
 }

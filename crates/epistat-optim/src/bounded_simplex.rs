@@ -314,16 +314,24 @@ fn interleave(a: &[f64], m: usize, n: usize) -> Vec<f64> {
     out
 }
 
-/// `sum_i x[i] column[i]` of four columns at once, each sum in the order of
-/// `i`, which is the sum of one column on its own.
-fn block_dots(block: &[f64], x: &[f64]) -> [f64; 4] {
-    let mut sum = [0.0_f64; 4];
-    for (&xi, row) in x.iter().zip(block.as_chunks::<4>().0) {
+/// `sum_i x[i] column[i]` and `sum_i y[i] column[i]` of four columns at once,
+/// from one pass over their block; each sum is in the order of `i`, which is
+/// the sum of one column on its own.
+#[expect(
+    clippy::inline_always,
+    reason = "compiled for the level of its caller only when inlined into it"
+)]
+#[inline(always)]
+fn block_dots(block: &[f64], x: &[f64], y: &[f64]) -> ([f64; 4], [f64; 4]) {
+    let mut sum_x = [0.0_f64; 4];
+    let mut sum_y = [0.0_f64; 4];
+    for ((&xi, &yi), row) in x.iter().zip(y).zip(block.as_chunks::<4>().0) {
         for lane in 0..4 {
-            sum[lane] += xi * row[lane];
+            sum_x[lane] += xi * row[lane];
+            sum_y[lane] += yi * row[lane];
         }
     }
-    sum
+    (sum_x, sum_y)
 }
 
 fn finite_or(value: f64, otherwise: f64) -> f64 {
@@ -1219,46 +1227,52 @@ impl BoundedSimplex {
             })
         };
         let blocked = n / 4 * 4;
+        let level = epistat_simd::level();
         let mut out = chunked(n, |start, end| {
-            let mut v = Vec::new();
-            let mut j = start;
-            while j < end {
-                if j % 4 == 0 && j + 4 <= end.min(blocked) {
-                    // `start` is a multiple of `CHUNK`, so a block never
-                    // straddles two chunks.
-                    if self.status[j..j + 4].iter().any(|&s| s != Status::Basic) {
-                        let block = &self.a_blocks[j * m..(j + 4) * m];
-                        let alpha = block_dots(block, rho);
-                        let ay = block_dots(block, y);
-                        for lane in 0..4 {
-                            if self.status[j + lane] == Status::Basic {
-                                continue;
+            epistat_simd::run(
+                level,
+                #[inline(always)]
+                || {
+                    let mut v = Vec::new();
+                    let mut j = start;
+                    while j < end {
+                        if j % 4 == 0 && j + 4 <= end.min(blocked) {
+                            // `start` is a multiple of `CHUNK`, so a block never
+                            // straddles two chunks.
+                            if self.status[j..j + 4].iter().any(|&s| s != Status::Basic) {
+                                let block = &self.a_blocks[j * m..(j + 4) * m];
+                                let (alpha, ay) = block_dots(block, rho, y);
+                                for lane in 0..4 {
+                                    if self.status[j + lane] == Status::Basic {
+                                        continue;
+                                    }
+                                    if let Some(c) =
+                                        consider(j + lane, alpha[lane], self.q[j + lane] - ay[lane])
+                                    {
+                                        v.push(c);
+                                    }
+                                }
                             }
-                            if let Some(c) =
-                                consider(j + lane, alpha[lane], self.q[j + lane] - ay[lane])
-                            {
+                            j += 4;
+                            continue;
+                        }
+                        if self.status[j] != Status::Basic {
+                            let column = &self.a[j * m..(j + 1) * m];
+                            let mut alpha = 0.0;
+                            let mut ay = 0.0;
+                            for i in 0..m {
+                                alpha += rho[i] * column[i];
+                                ay += y[i] * column[i];
+                            }
+                            if let Some(c) = consider(j, alpha, self.q[j] - ay) {
                                 v.push(c);
                             }
                         }
+                        j += 1;
                     }
-                    j += 4;
-                    continue;
-                }
-                if self.status[j] != Status::Basic {
-                    let column = &self.a[j * m..(j + 1) * m];
-                    let mut alpha = 0.0;
-                    let mut ay = 0.0;
-                    for i in 0..m {
-                        alpha += rho[i] * column[i];
-                        ay += y[i] * column[i];
-                    }
-                    if let Some(c) = consider(j, alpha, self.q[j] - ay) {
-                        v.push(c);
-                    }
-                }
-                j += 1;
-            }
-            v
+                    v
+                },
+            )
         });
         for i in 0..m {
             let j = n + i;
@@ -1564,6 +1578,34 @@ mod tests {
     use epistat_testkit::SplitMix64 as Rng;
 
     const INF: f64 = f64::INFINITY;
+
+    /// The block's two sums from one pass, at every level, have the bits of
+    /// one pass per vector, each sum in the order of the rows.
+    #[test]
+    fn the_paired_block_dots_are_two_single_passes_at_every_level() {
+        fn one(block: &[f64], x: &[f64]) -> [f64; 4] {
+            let mut sum = [0.0_f64; 4];
+            for (&xi, row) in x.iter().zip(block.as_chunks::<4>().0) {
+                for lane in 0..4 {
+                    sum[lane] += xi * row[lane];
+                }
+            }
+            sum
+        }
+        for m in [0, 1, 3, 9, 130] {
+            let value =
+                |i: usize, k: u64| ((i as u64 * 2_654_435_761 + k) % 1_009) as f64 / 7.0 - 70.0;
+            let block: Vec<f64> = (0..4 * m).map(|i| value(i, 1)).collect();
+            let x: Vec<f64> = (0..m).map(|i| value(i, 2)).collect();
+            let y: Vec<f64> = (0..m).map(|i| value(i, 3)).collect();
+            let want = (one(&block, &x), one(&block, &y));
+            let got = epistat_simd::same_at_every_level(|level| {
+                epistat_simd::run(level, || block_dots(&block, &x, &y))
+            });
+            assert_eq!(got.0.map(f64::to_bits), want.0.map(f64::to_bits));
+            assert_eq!(got.1.map(f64::to_bits), want.1.map(f64::to_bits));
+        }
+    }
 
     /// The pivot-row scan one column at a time.
     fn candidates_by_column(

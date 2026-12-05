@@ -23,6 +23,10 @@ The draws that take parameters now return one error type that carries a stable c
 - A `prelude` module, an example at the crate root, and the README example compiled as a doctest.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
 
+### Changed
+
+- `rademacher_sum` and `rademacher_sums` apply each sign by flipping the value's sign bit, without a branch, and run with AVX2 where the CPU has it, through `epistat-simd`, on which the crate now depends. The sums and the streams are unchanged.
+
 ### Deprecated
 
 - `DrawError`, use `Error`. Deprecated items are removed in 0.3.0.

@@ -1,0 +1,15 @@
+# Changelog
+
+## [0.1.0] - unreleased
+
+The first release: vector kernels compiled for each instruction set and chosen at run time, with the same bits at every one.
+
+### Added
+
+- `lanes`: `sum`, `dot`, `sum_map`, `sum_map2`, `sum_map3` and `sum_indexed` over eight fixed lanes, in the order of `epistat_stats::sum::lanes`.
+- `finite`: `first_non_finite` and `first_failing`, the first position that fails a test, sixteen values at a time.
+- `signs`: `lane_sums`, signed sums of several replicates side by side, and `signed_dot`, a dot product with signs read from random bits.
+- `tiles`: `solve_panel` and `update_trailing`, the inner steps of a tiled Cholesky factorisation.
+- `rank_one`: `add_rows` and `add_listed_rows`, `sum c_i x_i` and the lower triangle of `sum c_i x_i x_i'` over a run of rows.
+- `level`, the CPU's level, and `run`, a closure compiled for a level.
+- With the `test-levels` feature, `levels` and `same_at_every_level`, for tests that run a kernel at every level the CPU has.

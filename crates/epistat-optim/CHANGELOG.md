@@ -31,6 +31,10 @@ Every solver now returns one error type with stable codes and refuses non-finite
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
 - Each error variant's documentation starts with its code, and a test checks that every code is named.
 
+### Changed
+
+- The bounded simplex reads each block of four columns of the pivot row once for both of its sums, and runs the scan with AVX2 where the CPU has it, through `epistat-simd`, on which the crate now depends. Results are unchanged.
+
 ### Deprecated
 
 - `BfgsError`, `NelderMeadError`, `LpError`, `BoundedLpError`, `MipError` and `FlowError`, all aliases of `Error`, use `Error`. Deprecated items are removed in 0.3.0.

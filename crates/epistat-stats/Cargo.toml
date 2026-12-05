@@ -22,10 +22,12 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
+epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 rayon = "1.10"
 thiserror = "2"
 
 [dev-dependencies]
+epistat-simd = { path = "../epistat-simd", features = ["test-levels"] }
 epistat-testkit = { path = "../epistat-testkit" }
 serde = { version = "1.0.200", features = ["derive"] }
 # Parses floats to the nearest double, so the R references are compared to the bit.

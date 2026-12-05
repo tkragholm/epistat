@@ -266,7 +266,7 @@ pub const fn non_empty(what: &'static str, len: usize) -> Result<(), InputError>
 ///
 /// [`InputError::NotFinite`] at the first NaN or infinity.
 pub fn finite(what: &'static str, values: &[f64]) -> Result<(), InputError> {
-    match values.iter().position(|value| !value.is_finite()) {
+    match epistat_simd::finite::first_non_finite(values) {
         Some(row) => Err(InputError::NotFinite {
             what,
             row,
@@ -282,7 +282,7 @@ pub fn finite(what: &'static str, values: &[f64]) -> Result<(), InputError> {
 ///
 /// [`InputError::NotFinite`] at the first NaN or infinity, naming the column.
 pub fn finite_column(what: &'static str, column: usize, values: &[f64]) -> Result<(), InputError> {
-    match values.iter().position(|value| !value.is_finite()) {
+    match epistat_simd::finite::first_non_finite(values) {
         Some(row) => Err(InputError::NotFinite {
             what,
             row,
@@ -321,7 +321,14 @@ fn weights_in(
     allowed: impl Fn(f64) -> bool,
     domain: &'static str,
 ) -> Result<(), InputError> {
-    let Some(row) = values.iter().position(|&w| !(w.is_finite() && allowed(w))) else {
+    // `w * 0.0` is 0 for a finite `w` and NaN otherwise: the finite test as
+    // float arithmetic, which the compiler keeps in vector registers.
+    #[expect(
+        clippy::needless_bitwise_bool,
+        reason = "both tests are evaluated, so a chunk of values is tested without a branch"
+    )]
+    let Some(row) = epistat_simd::finite::first_failing(values, |w| allowed(w) & (w * 0.0 == 0.0))
+    else {
         return Ok(());
     };
     let value = values[row];
@@ -595,6 +602,47 @@ mod tests {
         assert_eq!(zero.code(), "input.domain");
         assert_eq!(zero.to_string(), "w is 0 at row 1, outside (0, inf)");
         assert_eq!(positive_weights("w", &[1e-300]), Ok(()));
+    }
+
+    /// Long columns are searched in chunks; the row is still the first one
+    /// refused, wherever it falls in a chunk.
+    #[test]
+    fn long_columns_report_the_first_refused_row() {
+        for n in [127, 128, 1_000, 4_099] {
+            let mut x: Vec<f64> = (0..n).map(|i| i as f64 * 0.5).collect();
+            assert_eq!(finite("x", &x), Ok(()));
+            assert_eq!(weights("x", &x), Ok(()));
+            for at in [0, 15, 16, n / 2, n - 1] {
+                let mut y = x.clone();
+                y[at] = f64::NAN;
+                y[n - 1] = f64::INFINITY;
+                let row = at.min(n - 1);
+                let refused = finite_column("x", 0, &y).unwrap_err();
+                assert_eq!(
+                    refused,
+                    InputError::NotFinite {
+                        what: "x",
+                        row,
+                        column: Some(0)
+                    }
+                );
+                let mut w = x.clone();
+                w[at] = -0.25;
+                w[n - 1] = f64::NAN;
+                let error = weights("w", &w).unwrap_err();
+                let want = if at == n - 1 {
+                    "input.not_finite"
+                } else {
+                    "input.domain"
+                };
+                assert_eq!(error.code(), want, "n = {n}, at = {at}");
+            }
+            x[n - 1] = 0.0;
+            assert_eq!(
+                positive_weights("w", &x).unwrap_err().code(),
+                "input.domain"
+            );
+        }
     }
 
     #[test]

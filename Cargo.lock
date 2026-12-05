@@ -609,6 +609,7 @@ dependencies = [
 name = "epistat-core"
 version = "0.1.0"
 dependencies = [
+ "epistat-simd",
  "epistat-testkit",
  "serde",
  "serde_json",
@@ -715,6 +716,7 @@ dependencies = [
  "epistat-epi",
  "epistat-linalg",
  "epistat-rng",
+ "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
@@ -729,6 +731,7 @@ version = "0.4.0"
 dependencies = [
  "dyn-stack",
  "epistat-core",
+ "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "faer",
@@ -791,6 +794,7 @@ version = "0.2.0"
 dependencies = [
  "epistat-core",
  "epistat-rng",
+ "epistat-simd",
  "epistat-testkit",
  "rayon",
 ]
@@ -813,6 +817,7 @@ name = "epistat-rng"
 version = "0.2.0"
 dependencies = [
  "epistat-core",
+ "epistat-simd",
  "epistat-testkit",
  "rand_core 0.10.1",
 ]
@@ -851,10 +856,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "epistat-simd"
+version = "0.1.0"
+dependencies = [
+ "fearless_simd",
+]
+
+[[package]]
 name = "epistat-stats"
 version = "0.3.0"
 dependencies = [
  "epistat-core",
+ "epistat-simd",
  "epistat-testkit",
  "rayon",
  "serde",
@@ -874,6 +887,7 @@ dependencies = [
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
+ "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
@@ -1007,6 +1021,12 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "fearless_simd"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "629c9d6b6f30b5604089e0980f4d924a013aacb1654a6cdf5d3d852224f68651"
 
 [[package]]
 name = "find-msvc-tools"

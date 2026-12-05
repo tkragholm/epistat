@@ -426,14 +426,7 @@ fn weight_scale(n: usize, sum: f64) -> f64 {
 /// Each output of `stream` gives the signs of 64 values, from the lowest bit
 /// up; a set bit is `+1`.
 pub fn rademacher_sum(values: &[f64], stream: &mut Stream) -> f64 {
-    let mut sum = 0.0;
-    for chunk in values.chunks(64) {
-        let mut bits = stream.next_u64();
-        for &value in chunk {
-            sum += if bits & 1 == 1 { value } else { -value };
-            bits >>= 1;
-        }
-    }
+    let [sum] = rademacher_sums(values, std::array::from_mut(stream));
     sum
 }
 
@@ -441,21 +434,14 @@ pub fn rademacher_sum(values: &[f64], stream: &mut Stream) -> f64 {
 /// returns what `rademacher_sum(values, &mut streams[l])` returns and leaves
 /// `streams[l]` where it leaves it, bit for bit: each lane adds the same
 /// values in the same order, and a clear sign bit flips the sign of the value,
-/// which is what negation does.
+/// which is what negation does. The lanes are those of
+/// `epistat_simd::signs::lane_sums`, run with the CPU's vector instructions.
 pub fn rademacher_sums<const L: usize>(values: &[f64], streams: &mut [Stream; L]) -> [f64; L] {
-    let mut sum = [0.0_f64; L];
-    for chunk in values.chunks(64) {
-        let mut bits: [u64; L] = std::array::from_fn(|lane| streams[lane].next_u64());
-        for &value in chunk {
-            let magnitude = value.to_bits();
-            for lane in 0..L {
-                let flip = (!bits[lane] & 1) << 63;
-                sum[lane] += f64::from_bits(magnitude ^ flip);
-                bits[lane] >>= 1;
-            }
-        }
-    }
-    sum
+    epistat_simd::signs::lane_sums(
+        values,
+        #[inline(always)]
+        || std::array::from_fn(|lane| streams[lane].next_u64()),
+    )
 }
 
 #[cfg(test)]
@@ -609,6 +595,19 @@ mod tests {
         a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
     }
 
+    /// The sum with a branch on each bit, negating the value for a clear bit.
+    fn reference_sum(values: &[f64], stream: &mut Stream) -> f64 {
+        let mut sum = 0.0;
+        for chunk in values.chunks(64) {
+            let mut bits = stream.next_u64();
+            for &value in chunk {
+                sum += if bits & 1 == 1 { value } else { -value };
+                bits >>= 1;
+            }
+        }
+        sum
+    }
+
     #[test]
     fn lanes_equal_the_single_stream_draw() {
         let specials = [f64::NAN, -0.0, 0.0, f64::INFINITY, -f64::INFINITY, 1e308];
@@ -625,17 +624,20 @@ mod tests {
             let mut lanes: [Stream; 8] =
                 std::array::from_fn(|l| Stream::seeded(replicate_seed(9, l as u64)));
             let mut singles = lanes.clone();
+            let mut references = lanes.clone();
             let got = rademacher_sums(&values, &mut lanes);
             for l in 0..8 {
-                let want = rademacher_sum(&values, &mut singles[l]);
+                let want = reference_sum(&values, &mut references[l]);
                 assert!(same(got[l], want), "n = {n}, lane {l}");
-                assert_eq!(lanes[l], singles[l]);
+                assert!(same(rademacher_sum(&values, &mut singles[l]), want));
+                assert_eq!(lanes[l], references[l]);
+                assert_eq!(singles[l], references[l]);
             }
             let mut four: [Stream; 4] = std::array::from_fn(|l| Stream::seeded(l as u64 + 100));
             let mut ref_four = four.clone();
             let got = rademacher_sums(&values, &mut four);
             for l in 0..4 {
-                let want = rademacher_sum(&values, &mut ref_four[l]);
+                let want = reference_sum(&values, &mut ref_four[l]);
                 assert!(same(got[l], want));
             }
         }

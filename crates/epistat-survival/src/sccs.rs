@@ -332,7 +332,8 @@ fn sums_at(
     let mut sums = Sums::zero(p, meat);
     let mut eta: Vec<f64> = Vec::new();
     let mut xbar = vec![0.0; p];
-    let mut centred = vec![0.0; p];
+    let mut centred: Vec<f64> = Vec::new();
+    let mut weight: Vec<f64> = Vec::new();
     let mut person_score = vec![0.0; p];
     for &(a, b) in persons {
         let n_i: f64 = data.events[a..b].iter().sum();
@@ -369,17 +370,20 @@ fn sums_at(
                 xbar[j] += w * x[(r, c)];
             }
         }
-        person_score.fill(0.0);
+        // The person's rows centred at xbar, one after another, and each
+        // row's weight in the information, n_i w_r, the lower triangle of
+        // sum_r (n_i w_r) d_r d_r' added in row order.
+        centred.clear();
+        weight.clear();
         for r in a..b {
-            let w = eta[r - a] / total;
-            for (j, &c) in cols.iter().enumerate() {
-                centred[j] = x[(r, c)] - xbar[j];
-            }
-            for j in 0..p {
-                person_score[j] += data.events[r] * centred[j];
-                for l in 0..=j {
-                    sums.info[j * p + l] += n_i * w * centred[j] * centred[l];
-                }
+            weight.push(n_i * (eta[r - a] / total));
+            centred.extend(cols.iter().zip(&xbar).map(|(&c, &m)| x[(r, c)] - m));
+        }
+        epistat_simd::rank_one::add_rows(p, &centred, &weight, &mut [], &mut sums.info);
+        person_score.fill(0.0);
+        for (r, row) in (a..b).zip(centred.chunks_exact(p.max(1))) {
+            for (score, &d) in person_score.iter_mut().zip(row) {
+                *score += data.events[r] * d;
             }
         }
         for j in 0..p {

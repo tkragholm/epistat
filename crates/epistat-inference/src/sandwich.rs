@@ -127,14 +127,41 @@ pub fn meat(
     };
     check_length("clusters", x.nrows(), clusters.len())?;
     let p = x.ncols();
+    let of = clusters.of();
     let mut sums = Mat::<f64>::zeros(clusters.count(), p);
-    for (row, &cluster) in clusters.of().iter().enumerate() {
-        let r = residual(row);
+    // A block of rows at a time: its residuals once, then each column of x
+    // read down in order into its column of sums. Each sum gains its rows'
+    // terms in row order, as a walk along the rows adds them.
+    let mut r = Vec::with_capacity(MEAT_BLOCK.min(x.nrows()));
+    for start in (0..x.nrows()).step_by(MEAT_BLOCK) {
+        let rows = start..(start + MEAT_BLOCK).min(x.nrows());
+        r.clear();
+        r.extend(rows.clone().map(&residual));
+        let of = &of[rows.clone()];
         for j in 0..p {
-            sums[(cluster as usize, j)] += r * x[(row, j)];
+            let column = x.col(j).subrows(start, rows.len());
+            let sums = sums.col_as_slice_mut(j);
+            if let Some(column) = column.try_as_col_major() {
+                add_scaled(sums, of, &r, column.as_slice());
+            } else {
+                for ((&cluster, &r), &v) in of.iter().zip(&r).zip(column.iter()) {
+                    sums[cluster as usize] += r * v;
+                }
+            }
         }
     }
     Ok(row_scaled_gram(sums.as_ref(), |_| 1.0))
+}
+
+/// Rows of the blocks of [`meat`]: their residuals and cluster codes stay in
+/// cache while the columns are read.
+const MEAT_BLOCK: usize = 4096;
+
+/// `sums[of[i]] += r[i] * column[i]` for each row `i` in order.
+fn add_scaled(sums: &mut [f64], of: &[u32], r: &[f64], column: &[f64]) {
+    for ((&cluster, &r), &v) in of.iter().zip(r).zip(column) {
+        sums[cluster as usize] += r * v;
+    }
 }
 
 /// [`meat`] with the residuals as a column, or every residual 1 for `None`,
@@ -450,6 +477,51 @@ mod tests {
             for j in 0..3 {
                 assert_eq!(new[(i, j)].to_bits(), old[(i, j)].to_bits());
             }
+        }
+    }
+
+    /// The clustered meat's score sums walked along the rows, one row's
+    /// columns after another.
+    fn meat_by_rows(x: MatRef<'_, f64>, r: &[f64], clusters: &Clusters) -> Mat<f64> {
+        let mut sums = Mat::<f64>::zeros(clusters.count(), x.ncols());
+        for (row, &cluster) in clusters.of().iter().enumerate() {
+            for j in 0..x.ncols() {
+                sums[(cluster as usize, j)] += r[row] * x[(row, j)];
+            }
+        }
+        row_scaled_gram(sums.as_ref(), |_| 1.0)
+    }
+
+    #[test]
+    fn the_clustered_meat_has_the_bits_of_the_walk_along_the_rows() {
+        for (n, p, g) in [
+            (1, 1, 1),
+            (7, 3, 2),
+            (4_095, 4, 30),
+            (4_097, 2, 4_097),
+            (10_001, 5, 77),
+        ] {
+            let x = Mat::from_fn(n, p, |i, j| {
+                ((i * 7_919 + j * 104_729) % 1_013) as f64 / 101.0 - 5.0
+            });
+            let r: Vec<f64> = (0..n).map(|i| ((i * 31) % 17) as f64 / 3.0 - 2.5).collect();
+            let codes: Vec<u32> = (0..n)
+                .map(|i| u32::try_from((i * 13) % g).unwrap())
+                .collect();
+            let clusters = Clusters::from_codes(&codes);
+            let want = meat_by_rows(x.as_ref(), &r, &clusters);
+            let bits = |m: &Mat<f64>| -> Vec<u64> {
+                (0..p)
+                    .flat_map(|a| (0..p).map(move |b| (a, b)))
+                    .map(|(a, b)| m[(a, b)].to_bits())
+                    .collect()
+            };
+            let got = meat(x.as_ref(), |i| r[i], Some(&clusters)).unwrap();
+            assert_eq!(bits(&got), bits(&want), "n = {n}, p = {p}");
+            // A view whose columns are not contiguous.
+            let wide = Mat::from_fn(p, n, |j, i| x[(i, j)]);
+            let got = meat(wide.as_ref().transpose(), |i| r[i], Some(&clusters)).unwrap();
+            assert_eq!(bits(&got), bits(&want), "n = {n}, p = {p}, transposed");
         }
     }
 

@@ -8,6 +8,12 @@
 #
 # Iteration over a hash map or set follows the hasher's seed, which is random
 # per process, and is warned by `clippy::iter_over_hash_type` in Cargo.toml.
+#
+# fearless_simd's operations whose result depends on the instruction set its
+# dispatch chooses. A kernel gives the same bits at every level, so it uses
+# the precise forms. Kernels live in epistat-simd and use vector types of a
+# fixed width, such as f64x8, never the native width `S::f64s`, which clippy
+# cannot name; the tests at every level catch a native width.
 disallowed-methods = [
     { path = "rayon::iter::ParallelIterator::sum", reason = "the result depends on the thread count: add fixed blocks in block order" },
     { path = "rayon::iter::ParallelIterator::product", reason = "the result depends on the thread count: multiply fixed blocks in block order" },
@@ -19,4 +25,25 @@ disallowed-methods = [
     { path = "rayon::iter::ParallelIterator::try_fold_with", reason = "the split into folds depends on the thread count: fold fixed blocks instead" },
     { path = "rayon::iter::ParallelIterator::try_reduce", reason = "the combination order depends on the thread count: collect and reduce in order" },
     { path = "rayon::iter::ParallelIterator::try_reduce_with", reason = "the combination order depends on the thread count: collect and reduce in order" },
+    { path = "fearless_simd::SimdFloat::mul_add", reason = "fused at AVX2, AVX-512 and NEON and rounded twice at SSE2, SSE4.2 and the fallback, so the bits depend on the CPU: use mul_add_precise" },
+    { path = "fearless_simd::SimdFloat::mul_sub", reason = "as SimdFloat::mul_add: use mul_sub_precise" },
+    { path = "fearless_simd::Simd::mul_add_f32x4", reason = "as SimdFloat::mul_add: use mul_add_precise" },
+    { path = "fearless_simd::Simd::mul_add_f32x8", reason = "as SimdFloat::mul_add: use mul_add_precise" },
+    { path = "fearless_simd::Simd::mul_add_f32x16", reason = "as SimdFloat::mul_add: use mul_add_precise" },
+    { path = "fearless_simd::Simd::mul_add_f64x2", reason = "as SimdFloat::mul_add: use mul_add_precise" },
+    { path = "fearless_simd::Simd::mul_add_f64x4", reason = "as SimdFloat::mul_add: use mul_add_precise" },
+    { path = "fearless_simd::Simd::mul_add_f64x8", reason = "as SimdFloat::mul_add: use mul_add_precise" },
+    { path = "fearless_simd::Simd::mul_sub_f32x4", reason = "as SimdFloat::mul_sub: use mul_sub_precise" },
+    { path = "fearless_simd::Simd::mul_sub_f32x8", reason = "as SimdFloat::mul_sub: use mul_sub_precise" },
+    { path = "fearless_simd::Simd::mul_sub_f32x16", reason = "as SimdFloat::mul_sub: use mul_sub_precise" },
+    { path = "fearless_simd::Simd::mul_sub_f64x2", reason = "as SimdFloat::mul_sub: use mul_sub_precise" },
+    { path = "fearless_simd::Simd::mul_sub_f64x4", reason = "as SimdFloat::mul_sub: use mul_sub_precise" },
+    { path = "fearless_simd::Simd::mul_sub_f64x8", reason = "as SimdFloat::mul_sub: use mul_sub_precise" },
+    { path = "fearless_simd::SimdFloat::approximate_recip", reason = "its precision differs by level" },
+    { path = "fearless_simd::SimdBase::max", reason = "NaN and signed zero are implementation-defined: use max_precise" },
+    { path = "fearless_simd::SimdBase::min", reason = "NaN and signed zero are implementation-defined: use min_precise" },
+    { path = "fearless_simd::SimdBase::reduce_max", reason = "NaN and signed zero are implementation-defined: use reduce_max_precise" },
+    { path = "fearless_simd::SimdBase::reduce_min", reason = "NaN and signed zero are implementation-defined: use reduce_min_precise" },
+    { path = "fearless_simd::SimdBase::swizzle_dyn", reason = "out-of-range indices are implementation-defined: use swizzle_dyn_precise" },
+    { path = "fearless_simd::SimdNarrow::relaxed_narrow", reason = "out-of-range values are implementation-defined: use narrow" },
 ]
