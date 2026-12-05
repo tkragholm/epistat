@@ -40,6 +40,7 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 ### Changed
 
 - `cholesky_lower_in_place` solves its panels four rows at a time and updates the trailing matrix in register blocks of 4 by 8 entries where the CPU has AVX2, through `epistat-simd`, on which the crate now depends. The factor keeps its bits.
+- `basis::basis_matrix` writes each block of rows into the matrix's columns as it is computed, rather than filling a row-major copy and copying it over on one thread, which halves its peak memory. Results are unchanged.
 
 ### Deprecated
 

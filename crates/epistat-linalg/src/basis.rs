@@ -95,7 +95,7 @@ use std::cmp::Ordering;
 
 use epistat_core::check;
 
-use crate::{Error, Mat};
+use crate::{Error, Mat, MatMut};
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
@@ -408,37 +408,75 @@ impl Basis for BSpline {
 }
 
 /// The design matrix of `basis` at `x`: row `i` holds the functions at
-/// `x[i]`. Rows are computed independently, in blocks (over the rayon pool with the `parallel` feature),
-/// so the result does not depend on the number of threads.
+/// `x[i]`. Rows are computed independently in blocks, over the rayon pool
+/// with the `parallel` feature, and each block is written into the matrix's
+/// columns, so the result does not depend on the number of threads.
 #[must_use]
 pub fn basis_matrix<B: Basis + Sync + ?Sized>(basis: &B, x: &[f64]) -> Mat<f64> {
     const BLOCK: usize = 4096;
     let k = basis.len();
-    let mut buffer = vec![0.0; x.len() * k];
-    if k > 0 {
-        let fill = |(out, values): (&mut [f64], &[f64])| {
-            for (row, &v) in out.chunks_exact_mut(k).zip(values) {
-                basis.values_into(v, row);
-            }
-        };
-        #[cfg(feature = "parallel")]
-        buffer
-            .par_chunks_mut(BLOCK * k)
-            .zip(x.par_chunks(BLOCK))
-            .for_each(fill);
-        #[cfg(not(feature = "parallel"))]
-        buffer
-            .chunks_mut(BLOCK * k)
-            .zip(x.chunks(BLOCK))
-            .for_each(fill);
+    let mut out = Mat::<f64>::zeros(x.len(), k);
+    if k == 0 || x.is_empty() {
+        return out;
     }
-    Mat::from_fn(x.len(), k, |i, j| buffer[i * k + j])
+    // The block's rows side by side in `rows`, then copied down each column.
+    let fill = |rows: &mut Vec<f64>, mut block: MatMut<'_, f64>, values: &[f64]| {
+        rows.clear();
+        rows.resize(values.len() * k, 0.0);
+        for (row, &v) in rows.chunks_exact_mut(k).zip(values) {
+            basis.values_into(v, row);
+        }
+        for j in 0..k {
+            for (i, row) in rows.chunks_exact(k).enumerate() {
+                block[(i, j)] = row[j];
+            }
+        }
+    };
+    #[cfg(feature = "parallel")]
+    out.as_mut()
+        .par_row_chunks_mut(BLOCK)
+        .zip(x.par_chunks(BLOCK))
+        .for_each_init(Vec::new, |rows, (block, values)| fill(rows, block, values));
+    #[cfg(not(feature = "parallel"))]
+    {
+        let mut rows = Vec::new();
+        for (b, values) in x.chunks(BLOCK).enumerate() {
+            fill(
+                &mut rows,
+                out.as_mut().subrows_mut(b * BLOCK, values.len()),
+                values,
+            );
+        }
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use epistat_core::InputError;
+
+    #[test]
+    fn the_design_matrix_holds_each_rows_values_on_any_pool() {
+        let basis = BSpline::new(3, &[0.25, 0.5, 0.5, 0.8], -1.0, 2.0).unwrap();
+        for n in [0, 1, 4_095, 4_097, 9_000] {
+            let x: Vec<f64> = (0..n)
+                .map(|i| -1.0 + 3.0 * ((i * 7_919) % 1_009) as f64 / 1_008.0)
+                .collect();
+            let want: Vec<u64> = x
+                .iter()
+                .flat_map(|&v| basis.values(v))
+                .map(f64::to_bits)
+                .collect();
+            for m in epistat_testkit::on_threads(&[1, 4], || basis_matrix(&basis, &x)) {
+                let got: Vec<u64> = (0..n)
+                    .flat_map(|i| (0..basis.len()).map(move |j| (i, j)))
+                    .map(|(i, j)| m[(i, j)].to_bits())
+                    .collect();
+                assert_eq!(got, want, "n = {n}");
+            }
+        }
+    }
 
     #[test]
     fn nonzero_functions_equal_the_full_recursion() {
