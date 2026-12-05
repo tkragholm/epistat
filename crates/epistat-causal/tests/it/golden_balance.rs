@@ -10,7 +10,7 @@
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
-mod balance_sim;
+use crate::balance_sim;
 
 use epistat_causal::CaseWeights;
 use epistat_causal::Estimand;

@@ -1,7 +1,7 @@
 //! Entropy balancing and CBPS give identical bits in rayon pools of 1, 2, 3, 4 and 8
 //! threads. The simulated data have more rows than one block of rows.
 
-mod balance_sim;
+use crate::balance_sim;
 
 use epistat_causal::CaseWeights;
 use epistat_causal::Estimand;

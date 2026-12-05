@@ -1,12 +1,8 @@
 //! The targeted estimators give identical bits in rayon pools of 1, 2, 3, 4 and 8
 //! threads.
 
-#[expect(
-    dead_code,
-    reason = "the augmented estimators' flatten is not used here"
-)]
-mod sim;
-mod tmle_sim;
+use crate::sim;
+use crate::tmle_sim;
 
 use epistat_testkit::{POOLS, assert_same_on_pools};
 

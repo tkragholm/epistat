@@ -9,7 +9,7 @@
 //! gemm kernels faer selects differ between CPUs, so the test asserts them only
 //! on that target. Elsewhere it computes them and, when `EPISTAT_HASH_OUT` is
 //! set, appends them to that file. Regenerate with
-//! `GOLDEN_PRINT=1 cargo test --test fit_golden -- --nocapture` after a change
+//! `GOLDEN_PRINT=1 cargo test --test it fit_golden:: -- --nocapture` after a change
 //! that is meant to alter results.
 use epistat_core::{CaseWeights, Covariance};
 use epistat_linalg::Mat;

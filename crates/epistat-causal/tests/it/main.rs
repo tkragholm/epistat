@@ -1,0 +1,49 @@
+//! The integration tests of epistat-causal, one module per test file, built as
+//! one binary.
+
+mod balance_sim;
+mod gformula_sim;
+mod iv_sim;
+mod mediation_sim;
+mod rule;
+mod sim;
+mod tmle_sim;
+mod weighting_run;
+
+mod bad_input;
+mod balance_checks;
+mod checks;
+mod empty_input;
+mod gformula_checks;
+mod golden_aipw;
+mod golden_balance;
+mod golden_gformula;
+mod golden_iv;
+mod golden_mediation;
+mod golden_tmle;
+mod golden_weighting;
+mod iv_checks;
+mod mediation_checks;
+mod r_aipw;
+mod r_balance;
+mod r_gformula;
+mod r_gformula_categorical;
+mod r_gformula_censored;
+mod r_gps;
+mod r_iv;
+mod r_mediation;
+mod r_missing;
+mod r_snm;
+mod r_tmle;
+mod r_tmle_survival;
+mod r_tmle_survival_glm;
+mod refusals;
+mod threads_aipw;
+mod threads_balance;
+mod threads_gformula;
+mod threads_iv;
+mod threads_mediation;
+mod threads_tmle;
+mod threads_weighting;
+mod tmle_checks;
+mod weighting_checks;

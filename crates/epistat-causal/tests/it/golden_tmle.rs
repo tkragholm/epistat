@@ -9,12 +9,8 @@
 //! independence is checked everywhere by `threads_tmle`. Elsewhere it computes
 //! the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 
-#[expect(
-    dead_code,
-    reason = "the augmented estimators' flatten is not used here"
-)]
-mod sim;
-mod tmle_sim;
+use crate::sim;
+use crate::tmle_sim;
 
 use epistat_testkit::Fingerprint;
 

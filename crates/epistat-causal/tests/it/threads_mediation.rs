@@ -1,7 +1,7 @@
 //! Regression-based mediation gives identical bits in rayon pools of 1, 2, 3,
 //! 4 and 8 threads, the bootstrap included.
 
-mod mediation_sim;
+use crate::mediation_sim;
 
 use epistat_testkit::{POOLS, assert_same_on_pools};
 

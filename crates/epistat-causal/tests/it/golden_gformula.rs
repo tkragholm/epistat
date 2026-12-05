@@ -10,7 +10,7 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
-mod gformula_sim;
+use crate::gformula_sim;
 
 use epistat_causal::Level;
 use epistat_causal::gformula::Reference;

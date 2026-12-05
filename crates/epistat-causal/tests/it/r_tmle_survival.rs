@@ -32,7 +32,7 @@ use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
-mod rule;
+use crate::rule;
 
 const EPS: f64 = f64::EPSILON;
 

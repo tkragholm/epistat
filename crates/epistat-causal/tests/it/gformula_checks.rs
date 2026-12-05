@@ -1,7 +1,7 @@
 //! Properties of the g-formula that hold exactly, and its refusals of input it
 //! cannot use.
 
-mod gformula_sim;
+use crate::gformula_sim;
 
 use epistat_causal::gformula::Competing;
 use epistat_causal::gformula::Reference;

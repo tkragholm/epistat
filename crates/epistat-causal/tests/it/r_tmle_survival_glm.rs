@@ -28,7 +28,7 @@ use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
-mod rule;
+use crate::rule;
 
 #[derive(Deserialize)]
 struct Scenario {

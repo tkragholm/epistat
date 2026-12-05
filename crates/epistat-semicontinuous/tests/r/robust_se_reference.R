@@ -1,4 +1,4 @@
-# Reference standard errors for tests/robust_se.rs.
+# Reference standard errors for tests/it/robust_se.rs.
 # Run: Rscript tests/r/robust_se_reference.R fixture1.csv fixture2.csv
 # The CSV files hold the rows of the two fixtures the test generates, columns
 # x1, x2, y, written with the shortest decimal that reads back exactly.

@@ -2,7 +2,7 @@
 //! refusals, equivalence of case weights and repeated rows, and the stacked
 //! variance against the infinitesimal jackknife in a small case.
 
-mod balance_sim;
+use crate::balance_sim;
 
 use epistat_causal::CaseWeights;
 use epistat_causal::Error;

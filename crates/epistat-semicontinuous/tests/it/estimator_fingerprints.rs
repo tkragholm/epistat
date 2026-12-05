@@ -7,7 +7,7 @@
 //! returns. The hashes were recorded on aarch64 macOS, for the reason `fit_golden`
 //! gives, and the test asserts them only on that target. Elsewhere it computes them
 //! and, when `EPISTAT_HASH_OUT` is set, appends them to that file. Print them with
-//! `GOLDEN_PRINT=1 cargo test --test estimator_fingerprints -- --nocapture`.
+//! `GOLDEN_PRINT=1 cargo test --test it estimator_fingerprints:: -- --nocapture`.
 use epistat_core::{
     Bootstrap, CaseWeights, Covariance, Interval, Level, Matrix, Seed, Tidy, VarianceKind,
 };

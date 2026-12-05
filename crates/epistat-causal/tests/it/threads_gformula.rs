@@ -3,7 +3,7 @@
 //! persons that is not a multiple of the block size, with a bootstrap, and for
 //! an outcome at the end of follow-up.
 
-mod gformula_sim;
+use crate::gformula_sim;
 
 use epistat_causal::gformula::{GFormulaOptions, gformula};
 use epistat_causal::{Bootstrap, Seed};

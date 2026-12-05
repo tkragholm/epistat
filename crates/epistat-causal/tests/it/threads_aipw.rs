@@ -1,7 +1,7 @@
 //! The augmented estimators give identical bits in rayon pools of 1, 2, 3, 4 and 8
 //! threads.
 
-mod sim;
+use crate::sim;
 
 use epistat_causal::CaseWeights;
 use epistat_causal::aipw::{AipwInput, AipwOptions, aipw, aipw_glm};

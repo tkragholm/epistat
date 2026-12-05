@@ -9,7 +9,7 @@
 //! independence is checked everywhere by `threads_aipw`. Elsewhere it computes
 //! the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 
-mod sim;
+use crate::sim;
 
 use epistat_causal::CaseWeights;
 use epistat_causal::aipw::{AipwInput, AipwOptions, aipw, aipw_glm};

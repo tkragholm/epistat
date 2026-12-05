@@ -1,4 +1,4 @@
-# Reference fits for tests/tweedie_reference.rs.
+# Reference fits for tests/it/tweedie_reference.rs.
 # Run: Rscript tests/r/tweedie_reference.R tests/reference/tweedie_statmod.json
 # Needs statmod and jsonlite.
 suppressMessages({ library(statmod); library(jsonlite) })

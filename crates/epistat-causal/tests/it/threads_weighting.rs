@@ -2,9 +2,8 @@
 //! covariates and g-estimation give identical bits in rayon
 //! pools of 1, 2, 3, 4 and 8 threads.
 
-#[expect(dead_code, reason = "the balance tests use the rest of the module")]
-mod balance_sim;
-mod weighting_run;
+use crate::balance_sim;
+use crate::weighting_run;
 
 use epistat_testkit::{POOLS, assert_same_on_pools};
 

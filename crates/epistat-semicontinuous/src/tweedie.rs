@@ -92,7 +92,7 @@
 //! finite one. [`Variance`] chooses, the sandwich by default for clustered
 //! data. The fit agrees with R's `glm` with `statmod::tweedie(var.power = p,
 //! link.power = 0)` and with that sandwich computed in R
-//! (`tests/tweedie_reference.rs`).
+//! (`tests/it/tweedie_reference.rs`).
 //!
 //! # References
 //!

@@ -1,7 +1,7 @@
 //! The instrumental variable estimators give identical bits in rayon pools of
 //! 1, 2, 3, 4 and 8 threads, on data of one block of rows and of several.
 
-mod iv_sim;
+use crate::iv_sim;
 
 use epistat_causal::iv::{IvInput, IvOptions, TsriOptions, tsri, two_sls};
 use epistat_testkit::{POOLS, assert_same_on_pools};
