@@ -59,6 +59,7 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 
 - The weighted tiles of `ClusterSums` and the other cluster-bootstrap totals run with AVX2 where the CPU has it, through `epistat-simd`, on which the crate now depends. Results are unchanged.
 - `simultaneous::multiplier_bands` keeps each replicate's signs as the bits of its stream and applies them by flipping sign bits, rather than filling a vector of signs with a branch on each bit. Results are unchanged.
+- `sandwich::meat` with clusters reads `x` a column at a time in blocks of rows, rather than across a row at a time, about twice as fast for a column-major `x`. Results are unchanged.
 
 ### Deprecated
 
