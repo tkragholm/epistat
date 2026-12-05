@@ -2,8 +2,6 @@
 //! the baseline treatment, the first-switch date, the missing-data
 //! conventions and the balanced grid of groups and periods.
 
-use std::collections::HashMap;
-
 use crate::error::Error;
 
 use super::{DcdhOptions, SwitchingPanel};
@@ -105,16 +103,18 @@ pub(super) fn key(value: f64) -> u64 {
 }
 
 /// Dense indices of the distinct keys, in increasing order of the keys.
-pub(super) fn index_of<K: Ord + Clone + std::hash::Hash>(keys: &[K]) -> (Vec<usize>, usize) {
-    let mut distinct: Vec<K> = keys.to_vec();
-    distinct.sort();
-    distinct.dedup();
-    let map: HashMap<K, usize> = distinct
-        .iter()
-        .enumerate()
-        .map(|(i, k)| (k.clone(), i))
-        .collect();
-    (keys.iter().map(|k| map[k]).collect(), distinct.len())
+pub(super) fn index_of<K: Ord + Clone>(keys: &[K]) -> (Vec<usize>, usize) {
+    let mut sorted: Vec<(K, usize)> = keys.iter().cloned().zip(0..).collect();
+    sorted.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let mut index = vec![0; keys.len()];
+    let mut distinct = 0;
+    for (k, (key, at)) in sorted.iter().enumerate() {
+        if k > 0 && *key != sorted[k - 1].0 {
+            distinct += 1;
+        }
+        index[*at] = distinct;
+    }
+    (index, if keys.is_empty() { 0 } else { distinct + 1 })
 }
 
 pub(super) fn ordered(x: f64) -> i64 {
@@ -131,65 +131,71 @@ pub(super) fn prepare(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Resul
     let n = data.len();
     let n_controls = data.controls().map_or(0, |x| x.ncols());
     let clustered = data.clusters().is_some();
-    let group = |i: usize| i64::from(data.unit()[i]);
+    let unit = data.unit();
     let time = |i: usize| data.period()[i];
 
-    // Group-level constants: the stratum and the cluster, constant within a
-    // group by the panel's checks.
-    let mut stratum_of: HashMap<i64, i64> = HashMap::new();
-    let mut cluster_of: HashMap<i64, i64> = HashMap::new();
-    for i in 0..n {
-        stratum_of
-            .entry(group(i))
-            .or_insert_with(|| data.strata().map_or(0, |s| i64::from(s[i])));
-        if let Some(c) = data.clusters() {
-            cluster_of.entry(group(i)).or_insert(i64::from(c[i]));
+    // The rows are sorted by group and then period, so each group is a run
+    // of rows. Groups whose treatment or outcome is never observed are
+    // dropped. The stratum and the cluster are constant within a group by
+    // the panel's checks, and are read from its first row.
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut run_start = 0;
+    for i in 1..=n {
+        if i == n || unit[i] != unit[run_start] {
+            let rows = run_start..i;
+            let seen_d = rows.clone().any(|j| data.treatment()[j].is_some());
+            let seen_y = rows.clone().any(|j| data.outcome()[j].is_some());
+            if seen_d && seen_y {
+                runs.push((run_start, i));
+            }
+            run_start = i;
         }
     }
-
-    // Groups whose treatment or outcome is never observed are dropped.
-    let mut seen_d: HashMap<i64, bool> = HashMap::new();
-    let mut seen_y: HashMap<i64, bool> = HashMap::new();
-    for i in 0..n {
-        *seen_d.entry(group(i)).or_insert(false) |= data.treatment()[i].is_some();
-        *seen_y.entry(group(i)).or_insert(false) |= data.outcome()[i].is_some();
-    }
-    let keep = |i: usize| seen_d[&group(i)] && seen_y[&group(i)];
+    let ids: Vec<i64> = runs
+        .iter()
+        .map(|&(start, _)| i64::from(unit[start]))
+        .collect();
+    let stratum: Vec<i64> = runs
+        .iter()
+        .map(|&(start, _)| data.strata().map_or(0, |s| i64::from(s[start])))
+        .collect();
+    let cluster_of: Vec<Option<i64>> = runs
+        .iter()
+        .map(|&(start, _)| data.clusters().map(|c| i64::from(c[start])))
+        .collect();
+    let ng = ids.len();
 
     // Period ranks over the rows that remain.
-    let mut times: Vec<i64> = (0..n).filter(|&i| keep(i)).map(time).collect();
+    let mut times: Vec<i64> = runs
+        .iter()
+        .flat_map(|&(start, end)| (start..end).map(time))
+        .collect();
     times.sort_unstable();
     times.dedup();
     if times.is_empty() {
         return Err(Error::NoEffect);
     }
-    let rank_of: HashMap<i64, i64> = times
-        .iter()
-        .enumerate()
-        .map(|(i, &t)| (t, i64::try_from(i).expect("rank fits i64") + 1))
-        .collect();
+    let rank_of = |t: i64| {
+        let at = times.binary_search(&t).expect("a period of a kept row");
+        i64::try_from(at).expect("rank fits i64") + 1
+    };
 
-    let mut ids: Vec<i64> = (0..n).filter(|&i| keep(i)).map(group).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let pos_of: HashMap<i64, usize> = ids.iter().enumerate().map(|(i, &g)| (g, i)).collect();
-    let ng = ids.len();
-
-    // The panel's rows are sorted by group and period, and so are these.
-    let mut rows: Vec<Row> = (0..n)
-        .filter(|&i| keep(i))
-        .map(|i| Row {
-            group: pos_of[&group(i)],
-            rank: rank_of[&time(i)],
-            y: data.outcome()[i].unwrap_or(NA),
-            y_level: NA,
-            d: data.treatment()[i].unwrap_or(NA),
-            weight: data.weight(i),
-            controls: data
-                .controls()
-                .map_or_else(Vec::new, |x| (0..n_controls).map(|k| x[(i, k)]).collect()),
-        })
-        .collect();
+    let mut rows: Vec<Row> = Vec::with_capacity(runs.iter().map(|&(start, end)| end - start).sum());
+    for (g, &(start, end)) in runs.iter().enumerate() {
+        rows.extend((start..end).map(|i| {
+            Row {
+                group: g,
+                rank: rank_of(time(i)),
+                y: data.outcome()[i].unwrap_or(NA),
+                y_level: NA,
+                d: data.treatment()[i].unwrap_or(NA),
+                weight: data.weight(i),
+                controls: data
+                    .controls()
+                    .map_or_else(Vec::new, |x| (0..n_controls).map(|k| x[(i, k)]).collect()),
+            }
+        }));
+    }
 
     // Per group: first and last period with a treatment, first period with an
     // outcome, and the first period with a missing treatment after that.
@@ -256,25 +262,28 @@ pub(super) fn prepare(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Resul
     // Baseline levels, and baseline-by-stratum cells whose groups all share
     // one first-switch date, are dropped. R takes the standard deviation of
     // F_g over the rows of the cell, so a cell of one row goes too.
-    let stratum: Vec<i64> = ids.iter().map(|g| stratum_of[g]).collect();
     // With `continuous` every group has the baseline 0 from here on, for the
     // comparisons; the switching direction keeps the original one.
     let continuous = options.continuous.is_some();
     let base_of = |g: usize| if continuous { 0.0 } else { d_sq[g] };
     let base_key = |g: usize| (ordered(base_of(g)), stratum[g]);
-    let mut cell_f: HashMap<(i64, i64), (i64, bool, usize)> = HashMap::new();
+    let (cell_of, n_cells) = index_of(&(0..ng).map(base_key).collect::<Vec<_>>());
+    let mut first_f: Vec<Option<i64>> = vec![None; n_cells];
+    let mut mixed = vec![false; n_cells];
+    let mut cell_rows = vec![0_usize; n_cells];
     for r in &rows {
-        let e = cell_f
-            .entry(base_key(r.group))
-            .or_insert((f_g[r.group], false, 0));
-        e.1 |= e.0 != f_g[r.group];
-        e.2 += 1;
+        let c = cell_of[r.group];
+        match first_f[c] {
+            None => first_f[c] = Some(f_g[r.group]),
+            Some(first) => mixed[c] |= first != f_g[r.group],
+        }
+        cell_rows[c] += 1;
     }
     let keep_row: Vec<bool> = rows
         .iter()
         .map(|r| {
-            let e = cell_f[&base_key(r.group)];
-            e.1 && e.2 > 1
+            let c = cell_of[r.group];
+            mixed[c] && cell_rows[c] > 1
         })
         .collect();
     let mut kept_rows = Vec::with_capacity(rows.len());
@@ -299,18 +308,50 @@ pub(super) fn prepare(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Resul
 
     // Periods without a group of the same baseline and stratum whose
     // treatment has not changed are dropped for that baseline and stratum.
-    let mut has_control: HashMap<(i64, i64, i64), bool> = HashMap::new();
-    for (r, &e) in rows.iter().zip(&ever) {
-        let (a, b) = base_key(r.group);
-        *has_control.entry((a, b, r.rank)).or_insert(false) |= !e;
+    // The rows of a group are a run; the groups are taken a cell at a time,
+    // with one flag per period that is cleared after the cell.
+    let mut group_rows = vec![(0, 0); ng];
+    for (k, r) in rows.iter().enumerate() {
+        if k == 0 || rows[k - 1].group != r.group {
+            group_rows[r.group].0 = k;
+        }
+        group_rows[r.group].1 = k + 1;
     }
-    let keep_row: Vec<bool> = rows
-        .iter()
-        .map(|r| {
-            let (a, b) = base_key(r.group);
-            has_control[&(a, b, r.rank)]
-        })
-        .collect();
+    let mut cell_start = vec![0_usize; n_cells + 1];
+    for &c in &cell_of {
+        cell_start[c + 1] += 1;
+    }
+    for c in 0..n_cells {
+        cell_start[c + 1] += cell_start[c];
+    }
+    let mut by_cell = vec![0_usize; ng];
+    {
+        let mut next = cell_start.clone();
+        for (g, &c) in cell_of.iter().enumerate() {
+            by_cell[next[c]] = g;
+            next[c] += 1;
+        }
+    }
+    let period = |r: &Row| usize::try_from(r.rank - 1).expect("ranks start at 1");
+    let mut has_control = vec![false; times.len()];
+    let mut keep_row = vec![false; rows.len()];
+    for c in 0..n_cells {
+        let groups = &by_cell[cell_start[c]..cell_start[c + 1]];
+        let cell_rows = || {
+            groups
+                .iter()
+                .flat_map(|&g| group_rows[g].0..group_rows[g].1)
+        };
+        for k in cell_rows() {
+            has_control[period(&rows[k])] |= !ever[k];
+        }
+        for k in cell_rows() {
+            keep_row[k] = has_control[period(&rows[k])];
+        }
+        for k in cell_rows() {
+            has_control[period(&rows[k])] = false;
+        }
+    }
     let mut kept_rows = Vec::with_capacity(rows.len());
     let mut kept_ever = Vec::with_capacity(rows.len());
     for ((r, e), k) in rows.into_iter().zip(ever).zip(keep_row) {
@@ -552,10 +593,7 @@ pub(super) fn prepare(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Resul
             f_g: gf,
             t_g,
             s_g,
-            cluster: grid_groups
-                .iter()
-                .map(|&g| cluster_of.get(&ids[g]).copied())
-                .collect(),
+            cluster: grid_groups.iter().map(|&g| cluster_of[g]).collect(),
         },
         counted_ids,
         n_groups,
