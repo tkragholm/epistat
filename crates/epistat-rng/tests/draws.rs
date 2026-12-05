@@ -1,10 +1,10 @@
 //! The distribution draws: moments against the known values within the Monte
-//! Carlo error, and bit identity with the copies the consumers hold.
-
-use std::f64::consts::PI;
+//! Carlo error, and bit identity with their formulas and with the copies the
+//! consumers hold.
 
 use epistat_core::{Classify, ErrorKind, InputError};
 use epistat_rng::{Covariance, Error, Stream, dirichlet_scale, dirichlet_weights};
+use epistat_simd::math;
 use epistat_testkit::assert_within_standard_errors;
 
 const DRAWS: usize = 200_000;
@@ -249,27 +249,25 @@ fn a_refusal_names_the_parameter_and_is_an_input_error() {
 
 // The copies below are the consumers' functions as they are written there.
 
-/// did_methods `inference/sensitivity/linear_algebra.rs`, `draw_standard_normal`.
-fn did_methods_normal(rng: &mut Stream) -> f64 {
+/// The Box-Muller draw one value at a time, on the scalar forms of
+/// `epistat_simd::math`.
+fn box_muller(rng: &mut Stream) -> (f64, f64) {
     let u1 = rng.uniform().max(f64::MIN_POSITIVE);
     let u2 = rng.uniform();
-    (-2.0_f64 * u1.ln()).sqrt() * (2.0_f64 * PI * u2).cos()
+    let radius = (-2.0_f64 * math::ln(u1)).sqrt();
+    let (sin, cos) = math::sin_cos_turns(u2);
+    (radius * cos, radius * sin)
 }
 
-/// did_methods `draw_standard_normal_vec_into_cached`.
-fn did_methods_cached(rng: &mut Stream, out: &mut [f64]) {
+/// The normals of a slice in pairs, a last odd one the cosine of its own pair.
+fn box_muller_pairs(rng: &mut Stream, out: &mut [f64]) {
     let mut index = 0usize;
     while index + 1 < out.len() {
-        let u1 = rng.uniform().max(f64::MIN_POSITIVE);
-        let u2 = rng.uniform();
-        let radius = (-2.0_f64 * u1.ln()).sqrt();
-        let theta = 2.0_f64 * PI * u2;
-        out[index] = radius * theta.cos();
-        out[index + 1] = radius * theta.sin();
+        (out[index], out[index + 1]) = box_muller(rng);
         index += 2;
     }
     if index < out.len() {
-        out[index] = did_methods_normal(rng);
+        out[index] = box_muller(rng).0;
     }
 }
 
@@ -299,21 +297,21 @@ fn kernels_cluster_weight_scale(n_clusters: usize, seed: u64) -> f64 {
 }
 
 #[test]
-fn normals_are_the_consumers_draws_to_the_bit() {
+fn normals_are_the_box_muller_formulas_to_the_bit() {
     for seed in [0, 1, 99, u64::MAX] {
         let mut a = Stream::seeded(seed);
         let mut b = Stream::seeded(seed);
         for _ in 0..500 {
-            assert_eq!(a.normal().to_bits(), did_methods_normal(&mut b).to_bits());
+            assert_eq!(a.normal().to_bits(), box_muller(&mut b).0.to_bits());
         }
         assert_eq!(a, b);
-        for len in [0, 1, 2, 7, 64, 65] {
+        for len in [0, 1, 2, 7, 64, 65, 255, 256, 257, 301] {
             let mut x = vec![0.0; len];
             let mut y = vec![0.0; len];
             let mut a = Stream::seeded(seed);
             let mut b = Stream::seeded(seed);
             a.fill_normals(&mut x);
-            did_methods_cached(&mut b, &mut y);
+            box_muller_pairs(&mut b, &mut y);
             assert_eq!(
                 x.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
                 y.iter().map(|v| v.to_bits()).collect::<Vec<_>>()

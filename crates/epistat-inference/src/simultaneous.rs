@@ -754,21 +754,21 @@ mod tests {
     /// Box-Muller pairs by hand: the cosine, then the sine, of one transform,
     /// and an odd last entry takes the cosine of its own.
     fn reference_normals(stream: &mut Stream, out: &mut [f64]) {
-        use std::f64::consts::PI;
+        use epistat_simd::math;
         let transform = |stream: &mut Stream| {
             let u1 = stream.uniform().max(f64::MIN_POSITIVE);
             let u2 = stream.uniform();
-            ((-2.0 * u1.ln()).sqrt(), 2.0 * PI * u2)
+            ((-2.0 * math::ln(u1)).sqrt(), math::sin_cos_turns(u2))
         };
         let (pairs, rest) = out.as_chunks_mut::<2>();
         for pair in pairs {
-            let (radius, theta) = transform(stream);
-            pair[0] = radius * theta.cos();
-            pair[1] = radius * std::hint::black_box(theta).sin();
+            let (radius, (sin, cos)) = transform(stream);
+            pair[0] = radius * cos;
+            pair[1] = radius * sin;
         }
         if let [last] = rest {
-            let (radius, theta) = transform(stream);
-            *last = radius * theta.cos();
+            let (radius, (_, cos)) = transform(stream);
+            *last = radius * cos;
         }
     }
 
