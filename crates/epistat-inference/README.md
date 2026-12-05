@@ -1,7 +1,8 @@
 # epistat-inference
 
 Variances and intervals for estimators. The crate turns an influence function
-into a cluster-robust variance and an interval, and also covers sandwich
+into a cluster-robust variance and an interval, corrects a plug-in estimate by
+the mean of its influence function (the one-step estimator), and also covers sandwich
 covariances, multiplier and cluster bootstraps, percentile intervals, the joint
 Wald test, simultaneous bands, Rubin's rules for multiply imputed data, p-value
 adjustment and contrast curves of spline terms.

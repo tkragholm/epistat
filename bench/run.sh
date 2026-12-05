@@ -182,6 +182,7 @@ trimmed_mean:epistat-stats:tier2_stats_location:tloc:100000:-:120
 bandwidth_sj:epistat-stats:tier2_stats_location:tloc:100000:-:120
 density_nrd0:epistat-stats:tier2_stats_location:tloc:100000:-:120
 quantile_influence:epistat-stats:tier2_stats_location:tloc:100000:-:120
+one_step:epistat-inference:tier2_inference_summaries:onestep:100000:-:120
 ebal_att:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 ebal_ate_m2:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 cbps_exact:epistat-causal:tier3_balance:bal:1000000:tier3/balance.R:120

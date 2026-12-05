@@ -1,8 +1,10 @@
 //! Standard errors, covariances, confidence intervals and tests for
 //! estimators.
 //!
-//! The crate has eleven parts. [`influence`] gives covariances from an
-//! influence function, with or without clusters, through [`Influence`].
+//! The crate has twelve parts. [`influence`] gives covariances from an
+//! influence function, with or without clusters, through [`Influence`], and
+//! [`one_step`] corrects a plug-in estimate by the mean of its influence
+//! function.
 //! [`sandwich`] gives the M-estimator sandwich covariance and its
 //! small-sample factors. [`bootstrap`] draws multiplier and cluster bootstrap
 //! replicates and unit resampling counts. [`interval`] turns an estimate and
@@ -102,6 +104,7 @@ pub mod influence;
 mod input;
 pub mod interval;
 pub mod multiplicity;
+pub mod one_step;
 pub mod pooling;
 pub mod ranks;
 pub mod sandwich;

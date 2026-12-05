@@ -47,5 +47,9 @@ serde_json = { version = "1.0.120", features = ["float_roundtrip"] }
 name = "tier1_inference"
 harness = false
 
+[[bench]]
+name = "tier2_inference_summaries"
+harness = false
+
 [lints]
 workspace = true
