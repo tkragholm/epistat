@@ -170,7 +170,10 @@ out of the published packages.
 
 A crate's integration tests are the modules of one test binary,
 `tests/it/main.rs`, so the crate is compiled and linked once for all of them.
-A new test file goes in `tests/it/` with a `mod` line in `main.rs`. A test
+epistat-matching and epistat-survival, whose tests are many, have a few such
+targets by topic, `tests/<topic>/main.rs`, so that no single test binary
+takes too much memory to compile. A new test file goes in the folder of its
+target with a `mod` line in that `main.rs`. A test
 that needs a process to itself, such as a trybuild suite or one that sets
 environment variables for a child process, is a file of its own directly
 under `tests/`.

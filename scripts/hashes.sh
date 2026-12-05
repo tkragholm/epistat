@@ -25,9 +25,10 @@
 # Only the tests that can write a hash line are built and run, with all
 # features, in the `ci` profile when the workspace defines it. They are found
 # from the source on every run, from the files that mention hash_out:
-#   - a crate's integration tests live in one target `tests/NAME/main.rs` whose
-#     modules are the test files, `tests/NAME/FILE.rs`, plus targets of their
-#     own `tests/FILE.rs` where a test needs a process to itself. A module file
+#   - a crate's integration tests live in targets `tests/NAME/main.rs` whose
+#     modules are the test files, `tests/NAME/FILE.rs`, one target per crate or
+#     a few by topic, plus targets of their own `tests/FILE.rs` where a test
+#     needs a process to itself. A module file
 #     that mentions hash_out and holds tests runs as `--test NAME` with the
 #     filter `FILE::`; a target of its own runs whole; and a mention elsewhere
 #     under `tests/NAME/` (main.rs, a helper module) runs the whole target.
@@ -175,8 +176,8 @@ run() {
 # Packages that run every test target are left out of the other runs, and a
 # target name that some package runs whole runs whole in every package, so no
 # test runs twice. A `--test NAME` selects the target of that name in every
-# selected package that has one, so a name shared by two crates (study_path,
-# it) runs in both.
+# selected package that has one, so a name shared by two crates (it) runs in
+# both.
 awk 'FILENAME == ARGV[1] { all[$1] = 1; next } !($1 in all)' "$tmp/alltests" "$tmp/pkgs" > "$tmp/whole"
 awk 'FILENAME == ARGV[1] { all[$1] = 1; next } !($1 in all)' "$tmp/alltests" "$tmp/filtered" > "$tmp/part"
 awk 'FILENAME == ARGV[1] { whole[$2] = 1; next } $2 in whole { print $1, $2 }' "$tmp/whole" "$tmp/part" > "$tmp/promoted"
