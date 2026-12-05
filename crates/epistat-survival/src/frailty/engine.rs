@@ -9,7 +9,7 @@
 use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::log_det_from_cholesky;
 
-use crate::cox::moments;
+use crate::cox::moments::{self, Gathered};
 use crate::ldl;
 
 /// Pivot floor of the factorisation of the coefficient block, relative to its
@@ -403,6 +403,7 @@ impl Layout {
         let mut e2 = vec![0.0; p * p];
         let mut d1 = vec![0.0; p];
         let mut quot = vec![0.0; p];
+        let mut leaving_rows = Gathered::default();
         for stratum in &self.strata {
             let mut s0 = 0.0;
             s1.fill(0.0);
@@ -413,28 +414,26 @@ impl Layout {
                 let block = cursor;
                 while cursor < stratum.rows.end && self.pe[cursor] as usize - stratum.base == k {
                     s0 += risk[cursor];
-                    moments::add(
-                        risk[cursor],
-                        &self.x[cursor * p..(cursor + 1) * p],
-                        &mut s1,
-                        &mut s2,
-                    );
                     cursor += 1;
                 }
+                moments::add_rows(
+                    p,
+                    &self.x[block * p..cursor * p],
+                    &risk[block..cursor],
+                    &mut s1,
+                    &mut s2,
+                );
+                leaving_rows.clear();
                 while leaving < stratum.removal.len() {
                     let pos = stratum.removal[leaving] as usize;
                     if self.ps[pos] as usize - stratum.base != k {
                         break;
                     }
                     s0 -= risk[pos];
-                    moments::add(
-                        -risk[pos],
-                        &self.x[pos * p..(pos + 1) * p],
-                        &mut s1,
-                        &mut s2,
-                    );
+                    leaving_rows.push(-risk[pos], &self.x[pos * p..(pos + 1) * p]);
                     leaving += 1;
                 }
+                leaving_rows.add_to(p, &mut s1, &mut s2);
                 let d = stratum.dying[k] as usize;
                 let mut e0 = 0.0;
                 e1.fill(0.0);
@@ -448,8 +447,14 @@ impl Layout {
                         *sc += c * x;
                     }
                     e0 += risk[pos];
-                    moments::add(risk[pos], &self.x[pos * p..(pos + 1) * p], &mut e1, &mut e2);
                 }
+                moments::add_rows(
+                    p,
+                    &self.x[block * p..(block + d) * p],
+                    &risk[block..block + d],
+                    &mut e1,
+                    &mut e2,
+                );
                 let (terms, u, spread) = if self.efron {
                     (d, wsum / d as f64, 1.0 / d as f64)
                 } else {

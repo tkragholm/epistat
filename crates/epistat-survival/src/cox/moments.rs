@@ -1,52 +1,64 @@
 //! The moment sums of the Cox risk-set sweep and the information update from
-//! them. Both are written for a covariate count fixed at compile time, so the
-//! inner loops are full rows of known length that the compiler vectorises.
-//! The cells above the diagonal of the second moment are computed and never
-//! read.
+//! them.
+//!
+//! The sums `sum c x` and the lower triangle of `sum c x x'` over a run of
+//! rows are added by [`epistat_simd::rank_one`], which holds the triangle in
+//! vector registers for the whole run and adds each row's terms in row order,
+//! with no fused multiply-add. A run of consecutive rows is added in place;
+//! rows at scattered positions are first copied into a [`Gathered`] run. The
+//! cells above the diagonal of the second moment are never written or read.
 
-/// Adds `c x` to `m1` and `c x x'` to the lower triangle of `m2` (a full
-/// `p * p` array, or empty when the second moment is not wanted). Covariate
-/// counts up to 16 have their own compiled loops.
+/// Adds `c_i x_i` to `m1` and `c_i x_i x_i'` to the lower triangle of `m2`
+/// (a full `p * p` array, or empty when the second moment is not wanted) for
+/// each row `i` of the row-major `x`, which has `p` columns and one row per
+/// entry of `c`, in row order.
+pub(crate) fn add_rows(p: usize, x: &[f64], c: &[f64], m1: &mut [f64], m2: &mut [f64]) {
+    epistat_simd::rank_one::add_rows(p, x, c, m1, m2);
+}
+
+/// Rows from scattered positions, copied one after another with their
+/// weights, so that they are added to the moment sums as one run.
+#[derive(Clone, Default)]
+pub(crate) struct Gathered {
+    x: Vec<f64>,
+    c: Vec<f64>,
+}
+
+impl Gathered {
+    pub(crate) fn clear(&mut self) {
+        self.x.clear();
+        self.c.clear();
+    }
+
+    /// Appends the row `x` with weight `c`.
+    pub(crate) fn push(&mut self, c: f64, x: &[f64]) {
+        self.c.push(c);
+        self.x.extend_from_slice(x);
+    }
+
+    /// The weights of the rows, in the order pushed.
+    pub(crate) fn weights(&self) -> &[f64] {
+        &self.c
+    }
+
+    /// [`add_rows`] over the rows pushed, in the order pushed.
+    pub(crate) fn add_to(&self, p: usize, m1: &mut [f64], m2: &mut [f64]) {
+        add_rows(p, &self.x, &self.c, m1, m2);
+    }
+}
+
+/// [`add_rows`] for one row, written out in the order of operations it
+/// keeps: the reference the tests of the sweeps compare with.
+#[cfg(test)]
 pub(crate) fn add(c: f64, x: &[f64], m1: &mut [f64], m2: &mut [f64]) {
-    if m2.is_empty() {
-        for (cell, &xa) in m1.iter_mut().zip(x) {
-            *cell += c * xa;
-        }
-        return;
-    }
-    macro_rules! dispatch {
-        ($($p:literal)*) => {
-            match x.len() {
-                $($p => add_fixed::<$p>(c, x, m1, m2),)*
-                _ => add_rows(c, x, m1, m2),
-            }
-        };
-    }
-    dispatch!(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16);
-}
-
-fn add_fixed<const P: usize>(c: f64, x: &[f64], m1: &mut [f64], m2: &mut [f64]) {
-    let x: &[f64; P] = x.try_into().expect("a row of P covariates");
-    let m1: &mut [f64; P] = m1.try_into().expect("P first moments");
-    for a in 0..P {
-        let cx = c * x[a];
-        m1[a] += cx;
-        let row: &mut [f64; P] = (&mut m2[a * P..(a + 1) * P])
-            .try_into()
-            .expect("a row of P second moments");
-        for b in 0..P {
-            row[b] += cx * x[b];
-        }
-    }
-}
-
-fn add_rows(c: f64, x: &[f64], m1: &mut [f64], m2: &mut [f64]) {
     let p = x.len();
     for a in 0..p {
         let cx = c * x[a];
         m1[a] += cx;
-        for (cell, &xb) in m2[a * p..=a * p + a].iter_mut().zip(x) {
-            *cell += cx * xb;
+        if !m2.is_empty() {
+            for (cell, &xb) in m2[a * p..=a * p + a].iter_mut().zip(x) {
+                *cell += cx * xb;
+            }
         }
     }
 }
@@ -89,19 +101,6 @@ pub(crate) fn add_information(
 mod tests {
     use super::*;
 
-    fn reference_add(c: f64, x: &[f64], m1: &mut [f64], m2: &mut [f64]) {
-        let p = x.len();
-        for a in 0..p {
-            let cx = c * x[a];
-            m1[a] += cx;
-            if !m2.is_empty() {
-                for (b, xb) in x.iter().enumerate().take(a + 1) {
-                    m2[a * p + b] += cx * xb;
-                }
-            }
-        }
-    }
-
     fn reference_information(
         p: usize,
         u: f64,
@@ -140,15 +139,32 @@ mod tests {
                 let (mut m1, mut m2) = (vec![0.0; p], vec![0.0; size]);
                 let (mut r1, mut r2) = (vec![0.0; p], vec![0.0; size]);
                 let (mut d1m, mut d2m) = (vec![0.0; p], vec![0.0; size]);
-                for row in 0..50 {
-                    let x = values(&mut state, p);
-                    let c = if row % 7 == 3 { -0.75 } else { 1.25 } * (1.0 + f64::from(row) / 9.0);
-                    add(c, &x, &mut m1, &mut m2);
-                    reference_add(c, &x, &mut r1, &mut r2);
+                let x = values(&mut state, 50 * p);
+                let c: Vec<f64> = (0..50)
+                    .map(|row| {
+                        let sign = if row % 7 == 3 { -0.75 } else { 1.25 };
+                        sign * (1.0 + f64::from(row) / 9.0)
+                    })
+                    .collect();
+                // Runs of 1 to 9 rows, as a sweep adds them between event
+                // times, against one row at a time.
+                let mut from = 0;
+                for len in (1..10).cycle() {
+                    let to = (from + len).min(50);
+                    add_rows(p, &x[from * p..to * p], &c[from..to], &mut m1, &mut m2);
+                    if to == 50 {
+                        break;
+                    }
+                    from = to;
+                }
+                let mut gathered = Gathered::default();
+                for (row, &w) in c.iter().enumerate() {
+                    add(w, &x[row * p..(row + 1) * p], &mut r1, &mut r2);
                     if row % 5 == 0 {
-                        add(c, &x, &mut d1m, &mut d2m);
+                        gathered.push(w, &x[row * p..(row + 1) * p]);
                     }
                 }
+                gathered.add_to(p, &mut d1m, &mut d2m);
                 assert_eq!(bits(&m1), bits(&r1), "m1, p = {p}");
                 if !second {
                     continue;
