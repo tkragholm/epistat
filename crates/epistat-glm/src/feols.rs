@@ -78,6 +78,15 @@
 //! contribution of the row to `beta - beta_0`. Its sums within clusters give
 //! the unadjusted clustered covariance `B (sum_g s_g s_g') B`.
 //!
+//! [`FeolsFit::coefficient_influence`] gives the same values on the per-unit
+//! scale of `epistat_inference::influence`, `n B s_i` over the `n` rows that
+//! enter, as an `Influence` keyed by input row, the scale of
+//! `Fit::coefficient_influence` for a generalised linear model. Its rule is
+//! `ClusterRule::SmallSample`, so its variance with one cluster variable is
+//! the cluster covariance with `Ssc { k_adj: false, .. }`, `G/(G - 1) B
+//! (sum_g s_g s_g') B`, and under `ClusterRule::NoSmallSample` without
+//! clusters it is the hetero covariance with `k_adj: false`.
+//!
 //! # References
 //!
 //! 1. Lovell MC. A simple proof of the FWL theorem. J Econ Educ.
@@ -91,8 +100,8 @@
 use std::collections::HashMap;
 
 use epistat_core::{Covariance, Extensible};
-use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, ROW_BLOCK, matvec_into, row_scaled_gram, xtv};
 use rayon::prelude::*;
 
@@ -651,7 +660,8 @@ impl FeolsFit {
 
     /// `B w_i e_i x~_i` for each row that enters: one row per row, one column
     /// per covariate that is not aliased, with `fe` the fixed effects the fit
-    /// was made with.
+    /// was made with. These are the dfbeta-scale values, whose squares sum to
+    /// the variance, `1/n` of those of [`FeolsFit::coefficient_influence`].
     ///
     /// # Errors
     ///
@@ -680,6 +690,64 @@ impl FeolsFit {
                 });
         }
         Ok(out)
+    }
+
+    /// The influence function of the coefficients that are not aliased on the
+    /// per-unit scale of [`epistat_inference::influence`]: `n` times
+    /// [`FeolsFit::influence`] over the `n` rows that enter, keyed by their
+    /// input rows ([`FixedEffects::rows`]), under
+    /// [`ClusterRule::SmallSample`]. [`Influence::variance`] with clusters
+    /// from [`Clusters::per_row`] over the input rows is the cluster
+    /// covariance of [`FeolsFit::vcov`] with `Ssc { k_adj: false, .. }`; see
+    /// the [module](crate::feols#influence).
+    ///
+    /// ```
+    /// use epistat_glm::{Feols, FixedEffects, Singletons, Ssc, Vcov};
+    /// use epistat_inference::Clusters;
+    /// use epistat_linalg::Mat;
+    ///
+    /// let group = [0, 0, 0, 1, 1, 1, 2, 2, 2];
+    /// let fe = FixedEffects::new(&[&group], None, Singletons::Remove)?;
+    /// let x = Mat::from_fn(9, 1, |i, _| (i * i % 7) as f64);
+    /// let y = [1.0, 2.0, 2.5, 5.0, 3.0, 4.5, 2.0, 1.0, 3.5];
+    /// let fit = Feols::default().fit(x.as_ref(), &y, &fe)?;
+    /// let influence = fit.coefficient_influence(&fe)?;
+    /// let cluster = [0, 0, 1, 1, 2, 2, 3, 3, 3];
+    /// let from_influence = influence.variance(Some(&Clusters::per_row(&cluster)?))?;
+    /// let ssc = Ssc { k_adj: false, ..Ssc::new() };
+    /// let covariance = fit.vcov(&fe, Vcov::Cluster(&[&cluster]), ssc)?;
+    /// let (a, b) = (from_influence.get(0, 0).unwrap(), covariance.matrix.get(0, 0).unwrap());
+    /// assert!((a - b).abs() < 1e-12 * b);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`FeolsFit::fixed_effects`], [`Error::Input`] for an input row
+    /// beyond what a `u32` counts, and [`Error::Inference`] when every
+    /// covariate is aliased.
+    pub fn coefficient_influence(&self, fe: &FixedEffects) -> Result<Influence, Error> {
+        let values = self.influence(fe)?;
+        epistat_core::check::fits_u32("input rows of an influence function", fe.n_input())?;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "every input row is below the input's row count, which fits a u32"
+        )]
+        let rows = fe.rows().iter().map(|&row| row as u32).collect();
+        let (n, k) = (values.nrows(), values.ncols());
+        let mut column_major = Vec::with_capacity(n * k);
+        for a in 0..k {
+            column_major.extend_from_slice(values.col_as_slice(a));
+        }
+        // `influence` gives `B s_i`, whose squares sum to the variance: the
+        // dfbeta scale, which `from_values` multiplies by `n`.
+        Ok(Influence::from_values(
+            column_major,
+            Keys::Rows(rows),
+            k,
+            InfluenceScale::Dfbeta,
+            ClusterRule::SmallSample,
+        )?)
     }
 
     /// The influence summed within groups: `B sum_{i in g} w_i e_i x~_i` for

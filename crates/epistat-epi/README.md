@@ -1,7 +1,8 @@
 # epistat-epi
 
 Epidemiological measures and sensitivity analyses: rates, rate ratios and
-standardised rates with intervals, Mantel-Haenszel estimators, Fisher's exact
+standardised rates with intervals, crude risk differences and risk ratios from
+one record per person, Mantel-Haenszel estimators, Fisher's exact
 test with the conditional odds ratio and its exact interval, exact
 conditional logistic regression, standardised incidence ratios, the
 Kitagawa decomposition, E-values, quantitative bias analysis, Rosenbaum

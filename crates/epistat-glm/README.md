@@ -43,7 +43,8 @@ identity link. The `robust` module
 gives sandwich covariances of a fit (HC0, HC1, HC3, clustered) as
 `sandwich::vcovHC` and `vcovCL`, the score contributions, the bread and the
 influence functions of a fit as `sandwich::estfun`, `sandwich::bread` and their
-product, and risk ratios and risk differences of a binary outcome by modified
+product, the same influence as an `epistat_inference::Influence` on the per-unit
+scale, whose variance is the clustered sandwich, and risk ratios and risk differences of a binary outcome by modified
 Poisson and binomial identity regression. Each is checked against R. The
 `response` module fits a logistic model of being complete and gives the inverse
 probability of response weights for missing data, with what a stacked variance

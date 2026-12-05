@@ -83,6 +83,7 @@ glm_logit_p5:epistat-glm:tier1_glm_scale:none:10000000:-:300
 glm_logit_p20:epistat-glm:tier1_glm_scale:none:10000000:-:300
 mh_or:epistat-epi:tier1_epi:mh:10000000:tier1/bench.R:120
 mh_rr:epistat-epi:tier1_epi:mhr:10000000:tier1/bench.R:120
+crude:epistat-epi:tier1_epi:mh:100000:tier1/bench.R:120
 padj_holm:epistat-inference:tier1_inference:pv:10000000:tier1/bench.R:120
 padj_hochberg:epistat-inference:tier1_inference:pv:10000000:tier1/bench.R:120
 padj_bh:epistat-inference:tier1_inference:pv:10000000:tier1/bench.R:120
@@ -165,6 +166,7 @@ combinations:epistat-glm:tier2_glm_inference:gcount:10000000:-:300
 qqnorm:epistat-glm:tier2_glm_inference:gcount:10000000:-:300
 scores:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
 bread:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
+coefficient_influence:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
 hosmer_lemeshow:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
 calibration_line:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
 add1:epistat-glm:tier2_glm_selection:gbinary:1000000:-:600
@@ -177,6 +179,12 @@ one_sample:epistat-stats:tier2_stats_ttest:tpair:10000000:-:120
 paired:epistat-stats:tier2_stats_ttest:tpair:10000000:-:120
 welch:epistat-stats:tier2_stats_ttest:tpair:10000000:-:120
 pooled:epistat-stats:tier2_stats_ttest:tpair:10000000:-:120
+trimmed_mean:epistat-stats:tier2_stats_location:tloc:100000:-:120
+bandwidth_sj:epistat-stats:tier2_stats_location:tloc:100000:-:120
+density_nrd0:epistat-stats:tier2_stats_location:tloc:100000:-:120
+quantile_influence:epistat-stats:tier2_stats_location:tloc:100000:-:120
+one_step:epistat-inference:tier2_inference_summaries:onestep:100000:-:120
+simsum:epistat-inference:tier2_inference_summaries:onestep:100000:-:120
 ebal_att:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 ebal_ate_m2:epistat-causal:tier3_balance:bal:10000000:tier3/balance.R:120
 cbps_exact:epistat-causal:tier3_balance:bal:1000000:tier3/balance.R:120

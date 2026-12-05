@@ -17,6 +17,7 @@ mod golden_sparse;
 mod r_absorb_hard;
 mod r_af;
 mod r_calibration;
+mod r_coefficient_influence;
 mod r_conditional_poisson;
 mod r_design;
 mod r_diagnostics;
