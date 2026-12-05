@@ -6,7 +6,9 @@
 //! treated in period 3, 4 and 5) and a never-treated group, with one
 //! covariate. `N` is the number of rows. Method: `att_gt` (the doubly robust
 //! estimator, never-treated comparison group, varying base period, analytic
-//! standard errors).
+//! standard errors). `aggte_simple`, `aggte_dynamic`, `aggte_group` and
+//! `aggte_calendar` time `AttGt::aggregate` of that fit, with the cohort
+//! shares estimated and analytic standard errors, the fit itself untimed.
 //!
 //! The data (`twfe`) are `N / 10` units observed for ten consecutive periods
 //! out of fifteen, starting at a period drawn for each unit, first treated in
@@ -244,7 +246,14 @@ fn main() {
         run_dcdh(n, &method);
         return;
     }
-    assert_eq!(method, "att_gt", "unknown method {method}");
+    let aggregation = match method.as_str() {
+        "att_gt" => None,
+        "aggte_simple" => Some(att_gt::AggteType::Simple),
+        "aggte_dynamic" => Some(att_gt::AggteType::Dynamic),
+        "aggte_group" => Some(att_gt::AggteType::Group),
+        "aggte_calendar" => Some(att_gt::AggteType::Calendar),
+        _ => panic!("unknown method {method}"),
+    };
     let t = Table::read(&common::data_path("did", n));
     let mut order: Vec<usize> = (0..t.len()).collect();
     order.sort_by_key(|&i| (t.col("id")[i] as u32, t.col("time")[i] as i64));
@@ -267,6 +276,27 @@ fn main() {
         ))
         .build()
         .expect("panel");
+    if let Some(aggregation) = aggregation {
+        let fit = att_gt::estimate(&panel, &att_gt::AttGtOptions::default()).expect("att_gt");
+        let options = att_gt::AggteOptions {
+            aggregation,
+            ..att_gt::AggteOptions::default()
+        };
+        let (times, summary) = common::timed(common::reps(), || {
+            fit.aggregate(&options).expect("aggregate")
+        });
+        let mut lines = Lines::default();
+        for point in &summary.points {
+            lines.push(&format!("att_{}", point.key), point.estimate.estimate);
+            lines.push_opt(&format!("se_{}", point.key), point.estimate.se);
+        }
+        if let Some(overall) = &summary.overall {
+            lines.push("att_overall", overall.estimate.estimate);
+            lines.push_opt("se_overall", overall.estimate.se);
+        }
+        common::finish(&method, n, &times, &lines);
+        return;
+    }
     let (times, fit) = common::timed(common::reps(), || {
         att_gt::estimate(&panel, &att_gt::AttGtOptions::default()).expect("att_gt")
     });

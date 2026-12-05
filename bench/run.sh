@@ -102,6 +102,10 @@ cox_entry_p5:epistat-survival:tier1_cox_scale:none:10000000:-:300
 balance_weights:epistat-matching:tier1_balance_scale:none:10000000:-:300
 aipw:epistat-causal:tier1_causal:aipw:10000000:tier1/bench.R:120
 att_gt:epistat-did:tier1_did:did:1000000:tier1/bench.R:120
+aggte_simple:epistat-did:tier1_did:did:1000000:-:120
+aggte_dynamic:epistat-did:tier1_did:did:1000000:-:120
+aggte_group:epistat-did:tier1_did:did:1000000:-:120
+aggte_calendar:epistat-did:tier1_did:did:1000000:-:120
 twfe_es:epistat-did:tier1_did:twfe:10000000:tier1/bench.R:600
 dcdh:epistat-did:tier1_did:dcdh:10000000:tier1/bench.R:1200
 dcdh_trends_lin:epistat-did:tier1_did:dcdh:10000000:tier1/bench.R:1200
