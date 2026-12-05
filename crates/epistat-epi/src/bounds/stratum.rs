@@ -244,8 +244,73 @@ impl Stratum {
     }
 }
 
+/// A function of one stratum's cell shares that bounds an end: its value
+/// and its derivative by the cell shares, of the end extended to counts as
+/// a function homogeneous of degree 1, so that `sum_c q_c g_c` is the value.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Candidate {
+    pub(super) value: f64,
+    pub(super) gradient: [f64; 4],
+}
+
+/// The candidates of the six ends of one stratum under the monotone
+/// assumptions `assume`, in the order of [`bounds`]: each lower end is the
+/// largest of its candidates and each upper end the smallest. The constant
+/// ends 0 and 1 of an unobserved mean are left out where an observed risk
+/// bounds it on the same side, since an observed risk is never below 0 or
+/// above 1 and the constant never binds there.
+pub(super) fn candidates(table: &Counts2x2, assume: Assumptions) -> [Vec<Candidate>; ENDS] {
+    let stratum = Stratum::new(table);
+    let rule = Rule::Assume(assume);
+    let risk = |t: usize| {
+        let (lower, upper) = stratum.candidates(t, rule);
+        let observed = |piece: Piece| {
+            let mut gradient = piece.gradient;
+            gradient[CELLS[t][0]] += 1.0;
+            Candidate {
+                value: stratum.q[CELLS[t][0]] + piece.value,
+                gradient,
+            }
+        };
+        let side = |pieces: [Option<Piece>; 3]| -> Vec<Candidate> {
+            let bound: Vec<Piece> = pieces[1..].iter().flatten().copied().collect();
+            let kept = if bound.is_empty() {
+                vec![pieces[0].expect("the constant end is always a candidate")]
+            } else {
+                bound
+            };
+            kept.into_iter().map(observed).collect()
+        };
+        (side(lower), side(upper))
+    };
+    let (risk1, risk0) = (risk(1), risk(0));
+    let difference = |a: &[Candidate], b: &[Candidate]| -> Vec<Candidate> {
+        a.iter()
+            .flat_map(|x| {
+                b.iter().map(move |y| Candidate {
+                    value: x.value - y.value,
+                    gradient: std::array::from_fn(|c| x.gradient[c] - y.gradient[c]),
+                })
+            })
+            .collect()
+    };
+    [
+        difference(&risk1.0, &risk0.1),
+        difference(&risk1.1, &risk0.0),
+        risk1.0,
+        risk1.1,
+        risk0.0,
+        risk0.1,
+    ]
+}
+
+/// The cell shares of a table, in the order of [`Candidate::gradient`].
+pub(super) fn cell_shares(table: &Counts2x2) -> [f64; 4] {
+    Stratum::new(table).q
+}
+
 /// The six ends in order: effect, risk with, risk without; lower then upper.
-const ENDS: usize = 6;
+pub(super) const ENDS: usize = 6;
 
 /// The bounds over `strata` averaged with `weights`, and the strata with
 /// weight and one arm only; `None` when the data contradict the rule in a
@@ -314,11 +379,13 @@ pub(super) fn bounds(
         lower: end(k),
         upper: end(k + 1),
     };
+    let (risk1, risk0) = (ends(2), ends(4));
     Ok(Some((
         Bounds {
             effect: ends(0),
-            risk1: ends(2),
-            risk0: ends(4),
+            risk1,
+            risk0,
+            risk_ratio: super::ratio::of_ends(&risk1, &risk0),
         },
         one_arm,
     )))
