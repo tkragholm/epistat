@@ -10,6 +10,7 @@
 //! | module | kernels |
 //! |---|---|
 //! | [`lanes`] | sums, sums of a map and dot products over eight fixed lanes |
+//! | [`math`] | `exp`, `ln`, `ln_1p`, `exp_m1`, `log1p_exp` and `expit`, over a slice or one value |
 //! | [`finite`] | the position of the first value that is not finite, or fails a test |
 //! | [`signs`] | sums of values with signs from random bits, one lane per replicate |
 //! | [`tiles`] | the panel solve and trailing update of a tiled Cholesky factorisation |
@@ -51,6 +52,7 @@
 
 pub mod finite;
 pub mod lanes;
+pub mod math;
 pub mod rank_one;
 pub mod signs;
 pub mod tiles;

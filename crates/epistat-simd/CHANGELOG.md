@@ -11,5 +11,6 @@ The first release: vector kernels compiled for each instruction set and chosen a
 - `signs`: `lane_sums`, signed sums of several replicates side by side, and `signed_dot`, a dot product with signs read from random bits.
 - `tiles`: `solve_panel` and `update_trailing`, the inner steps of a tiled Cholesky factorisation.
 - `rank_one`: `add_rows` and `add_listed_rows`, `sum c_i x_i` and the lower triangle of `sum c_i x_i x_i'` over a run of rows.
+- `math`: `exp`, `exp_m1`, `ln`, `ln_1p`, `log1p_exp` and `expit`, each as a scalar function and over a slice (`exp_into`, `exp_in_place` and so on), with the same bits at every level and within 1 ulp (2.3 for `expit`) of the exact result.
 - `level`, the CPU's level, and `run`, a closure compiled for a level.
 - With the `test-levels` feature, `levels` and `same_at_every_level`, for tests that run a kernel at every level the CPU has.
