@@ -18,8 +18,11 @@
 //! and the result is the sequential sum. The terms of a map are rounded one by
 //! one before they are added, and no product is fused with an addition.
 //!
-//! Inputs of fewer than [`DISPATCH_FROM`] terms run the same code without a
-//! choice of level.
+//! Sums of fewer than [`DISPATCH_FROM`] terms run the same code without a
+//! choice of level. [`column_dots`], the dot products of every column of a
+//! matrix with one vector, chooses its level once for the whole product.
+
+use fearless_simd::{Simd, f64x8, prelude::*};
 
 use crate::Level;
 
@@ -219,6 +222,75 @@ pub fn dot(a: &[f64], b: &[f64]) -> f64 {
     sum_map2(a, b, |x, y| x * y)
 }
 
+/// `out[j] = dot(a_j, x)` for each column `a_j` of the column-major `a`, which
+/// has `x.len()` rows and `out.len()` columns: the product `A' x`. Each entry
+/// is [`dot`] of its column and `x`, in the order of the [module](self), so
+/// the bits are those of [`dot`] column by column. Four columns are taken per
+/// pass over `x`, and the level is chosen once for the whole product.
+///
+/// ```
+/// use epistat_simd::lanes::column_dots;
+///
+/// // Two columns of three rows.
+/// let a = [1.0, 2.0, 3.0, 0.5, 0.0, -1.0];
+/// let mut out = [0.0; 2];
+/// column_dots(&a, &[1.0, 1.0, 2.0], &mut out);
+/// assert_eq!(out, [9.0, -1.5]);
+/// ```
+///
+/// # Panics
+///
+/// Panics when `a` does not hold `x.len() * out.len()` values.
+pub fn column_dots(a: &[f64], x: &[f64], out: &mut [f64]) {
+    column_dots_at(crate::level(), a, x, out);
+}
+
+#[doc(hidden)]
+pub fn column_dots_at(level: Level, a: &[f64], x: &[f64], out: &mut [f64]) {
+    assert_eq!(
+        a.len(),
+        x.len() * out.len(),
+        "x.len() rows for every column"
+    );
+    if x.is_empty() {
+        out.fill(0.0);
+        return;
+    }
+    fearless_simd::dispatch!(level, simd => column_dots_body(simd, a, x, out));
+}
+
+#[inline(always)]
+fn column_dots_body<S: Simd>(simd: S, a: &[f64], x: &[f64], out: &mut [f64]) {
+    let rows = x.len();
+    let (blocks, rest) = x.as_chunks::<LANES>();
+    let body = rows - rest.len();
+    let (quads, single) = out.as_chunks_mut::<4>();
+    let (quad_columns, single_columns) = a.split_at(quads.len() * 4 * rows);
+    for (quad, columns) in quads.iter_mut().zip(quad_columns.chunks_exact(4 * rows)) {
+        let column = |k: usize| columns[k * rows..k * rows + body].as_chunks::<LANES>().0;
+        let (c0, c1, c2, c3) = (column(0), column(1), column(2), column(3));
+        let zero = f64x8::splat(simd, 0.0);
+        let (mut s0, mut s1, mut s2, mut s3) = (zero, zero, zero, zero);
+        for ((((xv, a0), a1), a2), a3) in blocks.iter().zip(c0).zip(c1).zip(c2).zip(c3) {
+            let xv = f64x8::simd_from(simd, *xv);
+            s0 += f64x8::simd_from(simd, *a0) * xv;
+            s1 += f64x8::simd_from(simd, *a1) * xv;
+            s2 += f64x8::simd_from(simd, *a2) * xv;
+            s3 += f64x8::simd_from(simd, *a3) * xv;
+        }
+        for (k, (slot, lanes)) in quad.iter_mut().zip([s0, s1, s2, s3]).enumerate() {
+            let mut tail = 0.0;
+            for (&u, &v) in columns[k * rows + body..(k + 1) * rows].iter().zip(rest) {
+                tail += u * v;
+            }
+            *slot = fold(lanes.into()) + tail;
+        }
+    }
+    for (slot, column) in single.iter_mut().zip(single_columns.chunks_exact(rows)) {
+        *slot = sum_map2_body(column, x, &|u: f64, v: f64| u * v);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +364,35 @@ mod tests {
             let got = same_at_every_level(|level| sum_map_at(level, &x, |v| v).to_bits());
             assert_eq!(got, reference(&x).to_bits());
             assert!(f64::from_bits(got).is_nan());
+        }
+    }
+
+    #[test]
+    fn column_dots_are_the_dot_of_each_column_at_every_level() {
+        for rows in [0, 1, 7, 8, 9, 16, 31, 80, 129] {
+            for cols in [0, 1, 3, 4, 5, 8, 11] {
+                let mut a = data(rows * cols + 2);
+                a.drain(..2);
+                if rows * cols > 3 {
+                    a[3] = -0.0;
+                }
+                let x = data(rows);
+                let want: Vec<u64> = (0..cols)
+                    .map(|j| {
+                        let terms: Vec<f64> = (0..rows).map(|i| a[j * rows + i] * x[i]).collect();
+                        reference(&terms).to_bits()
+                    })
+                    .collect();
+                let got = same_at_every_level(|level| {
+                    let mut out = vec![f64::NAN; cols];
+                    column_dots_at(level, &a, &x, &mut out);
+                    out.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+                });
+                assert_eq!(got, want, "{rows} x {cols}");
+                for (j, &bits) in got.iter().enumerate() {
+                    assert_eq!(bits, dot(&a[j * rows..(j + 1) * rows], &x).to_bits());
+                }
+            }
         }
     }
 

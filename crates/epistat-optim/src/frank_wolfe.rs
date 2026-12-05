@@ -37,7 +37,9 @@
 //! Every sum over rows or columns (the dot products of the gradient, the
 //! norms, the objective) runs over eight fixed lanes in a fixed order, the
 //! sums of `epistat_simd::lanes`, so that it vectorises and has the same bits
-//! on every target and thread count.
+//! on every target and thread count. The dot products of the gradient,
+//! `A' r`, are formed four columns per pass over `r` with the instruction set
+//! of the CPU chosen at run time.
 //!
 //! The product `A x` is carried from step to step by the update in 5 rather
 //! than formed again, so that a step reads `A` once, for the gradient. The
@@ -257,10 +259,12 @@ impl<'a> SimplexLeastSquares<'a> {
         (self.eta * penalty + fit) / self.rows as f64
     }
 
-    /// `A' r + eta x` into `out`.
+    /// `A' r + eta x` into `out`, each `A_j' r` the lane dot of
+    /// `epistat_simd::lanes`.
     fn gradient(&self, x: &[f64], residual: &[f64], out: &mut [f64]) {
-        for (j, (g, &xj)) in out.iter_mut().zip(x).enumerate() {
-            *g = lanes::dot(self.column(j), residual) + self.eta * xj;
+        lanes::column_dots(self.a, residual, out);
+        for (g, &xj) in out.iter_mut().zip(x) {
+            *g += self.eta * xj;
         }
     }
 
