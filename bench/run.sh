@@ -243,6 +243,11 @@ conditional_poisson:epistat-glm:tier3_glm_models:zcount:10000000:-:600
 quantreg:epistat-glm:tier3_glm_models:zcount:1000000:-:600
 apc:epistat-survival:tier3_apc:apc:1000000:tier3/apc.R:600
 ipw_missing_cox:epistat-survival:tier3_response:ipwc:100000:-:600
+ms_variance:epistat-survival:tier3_multistate:none:1000000:-:600
+aj_variance:epistat-survival:tier3_multistate:none:10000000:-:600
+markov_test:epistat-survival:tier3_multistate:none:1000000:-:600
+aj_bootstrap:epistat-survival:tier3_multistate:none:10000000:-:600
+aj_bootstrap_shared:epistat-survival:tier3_multistate:none:10000000:-:600
 "
 TABLE="$(echo "$TABLE" | sed '/^$/d')"
 ALL="$(echo "$TABLE" | cut -d: -f1 | tr '\n' ' ')"
