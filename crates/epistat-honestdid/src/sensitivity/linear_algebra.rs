@@ -109,28 +109,47 @@ fn cholesky_lower_tolerant(matrix: &Mat<f64>) -> Result<Mat<f64>, EngineError> {
     Ok(lower)
 }
 
+/// From this dimension `L z` is faer's product; below it, the fused chain of
+/// [`lower_times_each`].
+const FAER_PRODUCT_FROM: usize = 16;
+
+/// `out = L z` for the lower-triangular `lower`, as [`lower_times_each`] gives
+/// it for one vector.
 pub(super) fn lower_mat_vec_mul_into(lower: &Mat<f64>, vec: &[f64], out: &mut [f64]) {
     debug_assert_eq!(lower.nrows(), out.len());
     debug_assert_eq!(lower.ncols(), vec.len());
-    if lower.nrows() >= 16 {
-        let vector = MatRef::from_column_major_slice(vec, vec.len(), 1);
-        let out_view = MatMut::from_column_major_slice_mut(out, out.len(), 1);
+    out.copy_from_slice(vec);
+    lower_times_each(lower, out);
+}
+
+/// `L z` in place for each vector of `L.nrows()` values in `vectors`, which
+/// holds them one after another. Below dimension 16 entry `r` is the fused
+/// chain `fma(L[r][r], z[r], ... fma(L[r][0], z[0], 0))` over the columns in
+/// order, eight vectors at a time ([`epistat_simd::triangular`]); from 16 it is
+/// faer's product, one vector at a time.
+pub(super) fn lower_times_each(lower: &Mat<f64>, vectors: &mut [f64]) {
+    let dim = lower.nrows();
+    debug_assert_eq!(lower.ncols(), dim);
+    if dim < FAER_PRODUCT_FROM {
+        let by_row: Vec<f64> = (0..dim * dim)
+            .map(|at| lower[(at / dim, at % dim)])
+            .collect();
+        epistat_simd::triangular::lower_times(&by_row, dim, vectors);
+        return;
+    }
+    let mut out = vec![0.0; dim];
+    for vector in vectors.chunks_exact_mut(dim) {
+        let input = MatRef::from_column_major_slice(vector, dim, 1);
+        let out_view = MatMut::from_column_major_slice_mut(&mut out, dim, 1);
         matmul(
             out_view,
             Accum::Replace,
             lower.as_ref(),
-            vector,
+            input,
             1.0,
             Par::Seq,
         );
-        return;
-    }
-    for row in 0..lower.nrows() {
-        let mut sum = 0.0;
-        for col in 0..=row {
-            sum = lower[(row, col)].mul_add(vec[col], sum);
-        }
-        out[row] = sum;
+        vector.copy_from_slice(&out);
     }
 }
 

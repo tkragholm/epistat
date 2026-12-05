@@ -19,7 +19,7 @@ use crate::sensitivity::EngineError;
 use epistat_rng::{Stream, replicate_seed};
 use rayon::prelude::*;
 
-use super::super::linear_algebra::{cholesky_lower, lower_mat_vec_mul_into};
+use super::super::linear_algebra::{cholesky_lower, lower_mat_vec_mul_into, lower_times_each};
 use super::ConditionalMomentLpWorkspace;
 
 /// Draw count above which the simulation splits across rayon.
@@ -118,15 +118,14 @@ pub(in crate::sensitivity) fn simulation_draws(
                 },
             );
     } else {
-        let mut z = vec![0.0; dim];
-        let mut xi = vec![0.0; dim];
+        // One generator in draw order, then `L z` for all the draws at once.
         let mut rng = Stream::seeded(seed);
-        for y in draws.chunks_exact_mut(dim) {
-            rng.fill_normals(&mut z);
-            lower_mat_vec_mul_into(&chol, &z, &mut xi);
-            y.iter_mut().zip(xi.iter()).for_each(|(y_value, xi_value)| {
-                *y_value = -*xi_value;
-            });
+        for z in draws.chunks_exact_mut(dim) {
+            rng.fill_normals(z);
+        }
+        lower_times_each(&chol, &mut draws);
+        for value in &mut draws {
+            *value = -*value;
         }
     }
     Ok(draws)
@@ -195,4 +194,61 @@ pub(in crate::sensitivity) fn compute_least_favorable_cv_from_draws(
     epistat_stats::compat::rounded_rank(&etas, p).ok_or(EngineError::CriticalValue(
         "least-favourable critical value",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The serial arm one draw at a time, each entry of `L z` a chain of
+    /// `f64::mul_add` over the columns in order, below dimension 16.
+    fn draw_by_draw(sigma: &[Vec<f64>], sims: usize, seed: u64) -> Vec<f64> {
+        let chol = cholesky_lower(sigma).expect("positive definite");
+        let dim = sigma.len();
+        let mut draws = vec![0.0; sims * dim];
+        let mut z = vec![0.0; dim];
+        let mut rng = Stream::seeded(seed);
+        for y in draws.chunks_exact_mut(dim) {
+            rng.fill_normals(&mut z);
+            for (row, y_value) in y.iter_mut().enumerate() {
+                let mut sum = 0.0_f64;
+                for (col, &z_value) in z.iter().enumerate().take(row + 1) {
+                    sum = chol[(row, col)].mul_add(z_value, sum);
+                }
+                *y_value = -sum;
+            }
+        }
+        draws
+    }
+
+    fn covariance(dim: usize) -> Vec<Vec<f64>> {
+        (0..dim)
+            .map(|i| {
+                (0..dim)
+                    .map(|j| {
+                        let (a, b) = (i as f64, j as f64);
+                        0.6_f64.powf((a - b).abs()) * (1.0 + 0.1 * a) * (1.0 + 0.1 * b)
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_serial_draws_are_the_fused_chain_of_each_draw() {
+        for dim in [1, 2, 3, 5, 8, 9, 15] {
+            let sigma = covariance(dim);
+            for sims in [0, 1, 7, 8, 9, 100, 511, 1_000] {
+                let got = simulation_draws(&sigma, sims, 41).expect("draws");
+                let want = draw_by_draw(&sigma, sims, 41);
+                assert!(
+                    got.iter()
+                        .zip(&want)
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+                        && got.len() == want.len(),
+                    "dim {dim}, {sims} draws"
+                );
+            }
+        }
+    }
 }

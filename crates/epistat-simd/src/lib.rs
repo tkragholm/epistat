@@ -14,6 +14,7 @@
 //! | [`signs`] | sums of values with signs from random bits, one lane per replicate |
 //! | [`tiles`] | the panel solve and trailing update of a tiled Cholesky factorisation |
 //! | [`rank_one`] | `sum_i c_i x_i` and the lower triangle of `sum_i c_i x_i x_i'` over a run of rows |
+//! | [`triangular`] | a lower-triangular matrix times many vectors, each entry a chain of fused multiply-adds |
 //!
 //! # The same bits at every level
 //!
@@ -54,6 +55,7 @@ pub mod lanes;
 pub mod rank_one;
 pub mod signs;
 pub mod tiles;
+pub mod triangular;
 
 pub use fearless_simd::Level;
 
