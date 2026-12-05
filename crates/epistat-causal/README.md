@@ -32,7 +32,39 @@ Causal effect estimators for cohort data.
   is the one of the efficient influence function, which suits predictions from
   cross-fitting. A wrapper fits logistic or generalised linear models and
   gives the variance that accounts for their estimation, valid when only one of
-  the two models is right.
+  the two models is right. Persons with extreme propensities can be removed
+  before estimation, as `PSweight` trims, with the estimate then referring to
+  the persons kept; checked against `PSweight::PStrim` and
+  `riskRegression::ate` on the persons kept.
+
+- G-computation for a treatment given once: an outcome model, Gaussian,
+  logistic or Poisson, fitted on the observed designs, and its predictions
+  under each treatment averaged over everyone, the treated or the controls,
+  from the designs with the treatment set to 1 and to 0, so that products of
+  the treatment and covariates are allowed. The two means, their difference
+  and ratio have the variance of the stacked estimating equations, which
+  includes the outcome model, with case weights and clusters. Checked against
+  `stdReg::stdGlm` and `riskRegression::ate(estimator = "GFORMULA")`. The
+  two regression forms of the doubly robust estimator add a logistic
+  propensity model: the outcome model fitted with the inverse probability
+  weights of the estimand, or with the inverse propensities as clever
+  covariates, then standardised, with the variance of the stacked estimating
+  equations of both models. Checked against the infinitesimal jackknife of
+  refits written out in R.
+
+- Inverse probability of treatment weighting from a logistic propensity
+  model, for the effect in the population, on the treated, on the controls
+  and in the overlap population: the Hájek mean of each arm, their difference
+  and ratio, and weighted linear or generalised linear outcome models, with
+  the M-estimation variance that includes the propensity model or the one
+  that takes the weights as known, with case weights and clusters. Checked
+  against `WeightIt` (`vcov = "asympt"` and `"HC0"`), which `PSweight`
+  agrees with.
+
+- Positivity diagnostics: the propensities of each arm with their quantiles,
+  the persons beyond given bounds and outside the common support, and the
+  covariate cells with no one in an arm. Checked against `quantile`,
+  `MatchIt::matchit(discard = "both")` and `table`.
 
 - Entropy balancing and the covariate balancing propensity score (CBPS) for a
   binary treatment, for the effect in the population, on the treated or on the

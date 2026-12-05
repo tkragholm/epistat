@@ -5,10 +5,18 @@
 //!   propensity models and gives the treatment-specific means, their difference
 //!   and ratio, with the variance of the efficient influence function.
 //!   [`aipw::aipw_glm`] fits generalised linear models for both and gives the
-//!   variance that accounts for their estimation.
+//!   variance that accounts for their estimation. Either can trim the cohort by
+//!   the propensity ([`AipwOptions::trim`](aipw::AipwOptions::trim)).
 //! - [`balance`]: entropy balancing and the covariate balancing propensity score,
 //!   weights that balance the covariates directly, with outcome estimates whose
 //!   variance accounts for the estimation of the weights.
+//! - [`gcomputation`]: g-computation for a treatment given once, an outcome
+//!   model's predictions under each treatment averaged over everyone, the
+//!   treated or the controls, with the variance that includes the model
+//!   ([`gcomputation::gcomputation_glm`]); and the two regression forms of the
+//!   doubly robust estimator, the outcome model fitted with inverse
+//!   probability weights or with clever covariates, with the variance of both
+//!   models ([`gcomputation::regression_dr_glm`]).
 //! - [`gformula`]: the parametric g-formula for time-varying treatments and
 //!   confounders on person-period data. It fits a model for each time-varying
 //!   covariate and for the outcome, simulates the natural course and static,
@@ -21,6 +29,11 @@
 //!   or the ATT of a focal level, with outcome models whose variance accounts
 //!   for the estimation of the weights and balance diagnostics
 //!   ([`gps::gps_weights`]).
+//! - [`ipw`]: inverse probability of treatment weights from a logistic
+//!   propensity model for the ATE, ATT, ATC and overlap population, with the
+//!   Hájek means, their difference and ratio, and weighted outcome models,
+//!   whose variance includes the propensity model or takes the weights as
+//!   known ([`ipw::propensity_weights`]).
 //! - [`iv`]: instrumental variable estimators: the Wald estimator for a binary
 //!   instrument ([`iv::wald_iv`]), two-stage least squares with its model-based,
 //!   robust and clustered covariances and the weak-instrument, Wu-Hausman and
@@ -35,6 +48,10 @@
 //!   complete cases weighted by the inverse of their fitted probability of
 //!   being complete, with outcome models whose variance accounts for the
 //!   estimation of that probability ([`missing::response_weights`]).
+//! - [`positivity`]: diagnostics of positivity, the propensities of each arm
+//!   with their quantiles, the persons beyond given bounds and outside the
+//!   common support ([`positivity::propensity_overlap`]), and the covariate
+//!   cells with no one in an arm ([`positivity::empty_cells`]).
 //! - [`snm`]: structural nested mean models by g-estimation, the effect of a
 //!   binary treatment at one or more stages modified by the history before
 //!   it, with a variance that stacks every stage and treatment model
@@ -82,8 +99,15 @@
 //! | R | epistat |
 //! |---|---|
 //! | `riskRegression::ate(event = glm(y ~ x), treatment = glm(a ~ x), estimator = "AIPTW")` | [`aipw::aipw_glm`]`(&input, family, &`[`AipwOptions`](aipw::AipwOptions)`::default())`; [`aipw::aipw`] on given predictions |
+//! | `PSweight::PStrim(data, ps.formula, delta = d)`, then `riskRegression::ate` on the data kept | [`aipw::aipw_glm`] with [`AipwOptions::trim`](aipw::AipwOptions::trim) `[d, 1 - d]` |
 //! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`tmle::tmle_glm`]; [`tmle::tmle`] on given predictions |
 //! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`tmle::survival::tmle_survival_glm`]; [`tmle::survival::tmle_survival`] on given hazards |
+//! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`gcomputation::gcomputation_glm`] on the designs with the treatment set to 1 and 0 |
+//! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`gcomputation::regression_dr_glm`] with [`RegressionForm`](gcomputation::RegressionForm) |
+//! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`ipw::propensity_weights`], then [`PropensityWeights::mean_difference`](ipw::PropensityWeights::mean_difference) |
+//! | `quantile(e[a == 1])`, `sum(e < l)`, `matchit(a ~ x, distance = e, discard = "both")` | [`positivity::propensity_overlap`] |
+//! | `table(interaction(x), a)` | [`positivity::empty_cells`] |
+//! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) in the [`OutcomeOptions`](balance::OutcomeOptions) |
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |
 //! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`](fn@balance::cbps) with [`Identification`](balance::Identification) |
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
@@ -101,19 +125,21 @@
 //! The estimators of a contrast report it as a [`Contrast`] of two
 //! [`Estimate`]s, the mean (or risk) in arm 1 and in arm 0, with their
 //! difference and ratio, at the confidence [`Level`] of their options. The
-//! population is an [`Estimand`]: the ATE, ATT or ATC. They also return the
+//! population is an [`Estimand`]: the ATE, ATT or ATC, and for [`ipw`] the
+//! overlap population (ATO) as well. They also return the
 //! [`Influence`] function of the two means on the per-unit scale, `theta_hat -
 //! theta ~ sum(psi_i) / n`, each person a unit coded by its row number, with
 //! which the standard errors were computed, so that a caller can form the
 //! variance of any other combination of the two means. The [`ClusterRule`]
 //! of each estimator is its R reference's and is stored on the influence
-//! function: [`aipw`] (`riskRegression::ate`), [`balance`] (`WeightIt`) and
-//! [`tmle::survival`] (`survtmle`) have the `n` divisor without clusters,
+//! function: [`aipw`] (`riskRegression::ate`), [`gcomputation`], [`balance`]
+//! and [`ipw`] (`WeightIt`) and [`tmle::survival`] (`survtmle`) have the `n` divisor without clusters,
 //! `NoSmallSample`, and the factor `G / (G - 1)` with them, `SmallSample`;
 //! [`tmle`] has `tmle`'s `n - 1` divisor, `SmallSample`, with and without
 //! clusters.
 //!
-//! [`aipw::Aipw`], [`tmle::Tmle`], [`balance::MeanDifference`] and
+//! [`aipw::Aipw`], [`tmle::Tmle`], [`gcomputation::Gcomputation`],
+//! [`balance::MeanDifference`] and
 //! [`balance::WeightedRegression`] implement [`Tidy`](epistat_core::Tidy): a
 //! table of the two means (`mean1`, `mean0`) or of the regression's
 //! coefficients with the influence-function covariance, which is a sandwich
@@ -143,11 +169,14 @@ pub mod aipw;
 pub mod balance;
 mod dual;
 mod error;
+pub mod gcomputation;
 pub mod gformula;
 pub mod gps;
+pub mod ipw;
 pub mod iv;
 pub mod mediation;
 pub mod missing;
+pub mod positivity;
 mod shared;
 pub mod snm;
 mod stack;
@@ -191,11 +220,16 @@ pub use epistat_linalg::Error as LinalgError;
 /// # Ok::<(), epistat_causal::Error>(())
 /// ```
 pub mod prelude {
-    pub use crate::aipw::{self, Aipw, AipwInput, AipwOptions, GlmInput};
+    pub use crate::aipw::{self, Aipw, AipwInput, AipwOptions, GlmInput, Trimmed};
     pub use crate::balance::{
         self, Cbps, CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification,
     };
+    pub use crate::gcomputation::{
+        self, Gcomputation, GcomputationInput, GcomputationOptions, RegressionForm,
+    };
     pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
+    pub use crate::ipw::{self, PropensityInput, PropensityOptions, PropensityWeights};
+    pub use crate::positivity::{self, CellInput, OverlapInput, OverlapOptions};
     pub use crate::tmle::survival::{SurvivalGlmInput, SurvivalInput, SurvivalOptions};
     pub use crate::tmle::{self, Tmle, TmleGlmOptions, TmleOptions};
     pub use crate::{
