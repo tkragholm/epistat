@@ -19,7 +19,9 @@
 //! mediator and the outcome, and the stacked variance. Method
 //! `gf_mediation`: the natural effects by the parametric g-formula on two
 //! periods of the same data, the exposure at period 0 and the confounder and
-//! mediator at period 1, with the controlled direct effect.
+//! mediator at period 1, with the controlled direct effect. Method
+//! `med_efficient`: the interventional effects by the targeted estimator of
+//! Díaz et al. with glm learners cross-fitted on 10 folds.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
@@ -31,10 +33,12 @@ use epistat_causal::gformula::{
     Outcome, PersonPeriods, Rule, Term, gformula_mediation,
 };
 use epistat_causal::mediation::{
-    InterventionalInput, InterventionalOptions, MarginalMediation, MediationInput,
-    MediationOptions, MediationVariance, Regression, WeightingOptions, mediate_interventional,
-    mediate_regression, mediate_weighting,
+    EfficientInput, EfficientLearners, EfficientOptions, InterventionalInput,
+    InterventionalOptions, MarginalMediation, MediationInput, MediationOptions, MediationVariance,
+    Regression, WeightingOptions, mediate_efficient, mediate_interventional, mediate_regression,
+    mediate_weighting,
 };
+use epistat_causal::superlearner::{Folds, GlmLearner};
 use epistat_causal::{Bootstrap, Seed};
 use epistat_linalg::Mat;
 
@@ -133,6 +137,27 @@ fn confounded(method: &str, n: usize) {
             push_marginal(&mut lines, &fit);
             times
         }
+        "med_efficient" => {
+            let exposure: Vec<bool> = a.iter().map(|&v| v > 0.5).collect();
+            let mediator = Mat::from_fn(n, 1, |i, _| m[i]);
+            let input = EfficientInput {
+                outcome: y,
+                exposure: &exposure,
+                mediator: mediator.as_ref(),
+                confounder: Some(l),
+                covariates: c.as_ref(),
+                weight: None,
+                cluster: None,
+            };
+            let glm = GlmLearner::default();
+            let learners = EfficientLearners::all(&glm);
+            let opts = EfficientOptions::new(Some(Folds::drawn(10, Seed(1))));
+            let (times, fit) = common::timed(common::reps(), || {
+                mediate_efficient(&input, &learners, &opts).expect("mediate_efficient")
+            });
+            push_marginal(&mut lines, &fit);
+            times
+        }
         "gf_mediation" => {
             let unit: Vec<u32> = (0..u32::try_from(n).expect("n"))
                 .flat_map(|i| [i, i])
@@ -223,7 +248,9 @@ fn main() {
     match method.as_str() {
         "gen_med" => return generate(n),
         "gen_medl" => return generate_confounded(n),
-        "med_weighting" | "med_interventional" | "gf_mediation" => return confounded(&method, n),
+        "med_weighting" | "med_interventional" | "med_efficient" | "gf_mediation" => {
+            return confounded(&method, n);
+        }
         _ => {}
     }
     let variance = match method.as_str() {
