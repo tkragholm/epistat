@@ -190,7 +190,8 @@ impl RiskSets<'_> {
         sums.gathered.clear();
         for &row in &self.dying[self.dying_offset[position]..self.dying_offset[position + 1]] {
             let row = row as usize;
-            sums.gathered.push(risk[row], &self.x[row * p..(row + 1) * p]);
+            sums.gathered
+                .push(risk[row], &self.x[row * p..(row + 1) * p]);
         }
         sums.dying.add_gathered(p, &sums.gathered);
     }
@@ -437,7 +438,11 @@ mod tests {
         for position in block.events.clone() {
             let time = s.event_times[position];
             while entering < s.stop.len() && s.stop[entering] >= time {
-                add_row(&mut risk, s.risk[entering], &s.x[entering * p..(entering + 1) * p]);
+                add_row(
+                    &mut risk,
+                    s.risk[entering],
+                    &s.x[entering * p..(entering + 1) * p],
+                );
                 entering += 1;
             }
             while leaving < s.by_start.len() && s.start_sorted[leaving] >= time {
@@ -493,9 +498,9 @@ mod tests {
                     next.add_moments(&delta);
                     want_starts.push(next);
                 }
-                for threads in epistat_testkit::on_threads(&[1, 4], || {
-                    sets.block_starts(p, &s.risk, &blocks)
-                }) {
+                for threads in
+                    epistat_testkit::on_threads(&[1, 4], || sets.block_starts(p, &s.risk, &blocks))
+                {
                     let (mut got, mut want) = (Vec::new(), Vec::new());
                     for (g, w) in threads.iter().zip(&want_starts) {
                         push_bits(&mut got, g, p);
