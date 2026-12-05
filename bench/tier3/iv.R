@@ -7,7 +7,7 @@
 # Usage: Rscript iv.R N METHOD SCRATCH
 # Environment: OUT (results, default SCRATCH/out) and REPS (timed repetitions,
 # default 3).
-suppressMessages({library(data.table); library(AER); library(sandwich)})
+suppressMessages({library(data.table); library(AER); library(sandwich); library(ivmodel)})
 args <- commandArgs(TRUE)
 n <- as.integer(args[1]); method <- args[2]; scratch <- args[3]
 out <- Sys.getenv("OUT", file.path(scratch, "out"))
@@ -33,6 +33,10 @@ r <- switch(method,
     v <- residuals(lm(a1 ~ x + z1 + z3, data = d))
     coef(glm(yb ~ a1 + x + v, family = binomial, data = cbind(d, v = v)))[
       c("a1", "(Intercept)", "x", "v")]
+  }),
+  iv_weak = timed(function() {
+    fit <- ivmodel(Y = d$y, D = d$a1, Z = cbind(d$z1, d$z3), X = d$x)
+    c(AR.test(fit, beta0 = 0.5)$Fstat, drop(CLR(fit, beta0 = 0.5)$test.stat))
   }),
   stop("unknown method ", method))
 values <- setNames(unname(r$value), paste0("coef", seq_along(r$value) - 1))

@@ -1,5 +1,6 @@
-//! The instrumental variable estimators give identical bits in rayon pools of
-//! 1, 2, 3, 4 and 8 threads, on data of one block of rows and of several.
+//! The instrumental variable estimators and the weak-instrument tests give
+//! identical bits in rayon pools of 1, 2, 3, 4 and 8 threads, on data of one
+//! block of rows and of several.
 
 use crate::iv_sim;
 
@@ -10,6 +11,12 @@ use epistat_testkit::{POOLS, assert_same_on_pools};
 fn estimators_are_the_same_on_every_pool() {
     let s = iv_sim::simulate();
     assert_same_on_pools(&POOLS, || iv_sim::run(&s));
+}
+
+#[test]
+fn weak_instrument_tests_are_the_same_on_every_pool() {
+    let s = iv_sim::simulate_n(10_000);
+    assert_same_on_pools(&POOLS, || iv_sim::run_weak(&s));
 }
 
 #[test]

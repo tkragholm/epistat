@@ -6,7 +6,12 @@ use epistat_causal::CaseWeights;
 use epistat_causal::iv::{
     IvInput, IvOptions, TsriOptions, WaldInput, WaldOptions, tsri, two_sls, wald_iv,
 };
+use epistat_causal::weak_iv::{
+    AndersonRubinOptions, ClrOptions, ConfidenceSet, anderson_rubin, conditional_lr,
+};
 use epistat_core::Covariance;
+use epistat_core::{Test, VarianceKind};
+use epistat_inference::sandwich::SandwichAdjustment;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -112,5 +117,80 @@ pub fn run(s: &Simulated) -> Vec<f64> {
     .expect("wald_iv");
     let effect = wald.effect.expect("an effect");
     out.extend([effect.estimate, effect.se.unwrap_or(f64::NAN)]);
+    out
+}
+
+/// A set as numbers: a code of its shape and its ends, NaN where it has none.
+fn set_numbers(set: Option<ConfidenceSet>) -> [f64; 3] {
+    match set {
+        Some(ConfidenceSet::Interval { lower, upper }) => [1.0, lower, upper],
+        Some(ConfidenceSet::Above(v)) => [2.0, v, f64::NAN],
+        Some(ConfidenceSet::Below(v)) => [3.0, f64::NAN, v],
+        Some(ConfidenceSet::TwoRays { lower, upper }) => [4.0, lower, upper],
+        Some(ConfidenceSet::WholeLine) => [5.0, f64::NAN, f64::NAN],
+        Some(ConfidenceSet::Empty) => [6.0, f64::NAN, f64::NAN],
+        _ => [0.0, f64::NAN, f64::NAN],
+    }
+}
+
+fn test_numbers(t: &Test) -> [f64; 2] {
+    [
+        t.statistic.unwrap_or(f64::NAN),
+        t.p_value.unwrap_or(f64::NAN),
+    ]
+}
+
+/// Every number of the weak-instrument tests on the simulated data with the
+/// first endogenous regressor, weighted: Anderson-Rubin homoskedastic and
+/// robust with clusters, with three instruments and with one, the
+/// conditional likelihood ratio test.
+pub fn run_weak(s: &Simulated) -> Vec<f64> {
+    let n = s.y.len();
+    let a = Mat::from_fn(n, 1, |i, _| s.endogenous[(i, 0)]);
+    let one = Mat::from_fn(n, 1, |i, _| s.instruments[(i, 0)]);
+    let weight = Some(CaseWeights::new(&s.weight).expect("weights"));
+    let input = IvInput {
+        outcome: &s.y,
+        endogenous: a.as_ref(),
+        exogenous: s.exogenous.as_ref(),
+        instruments: s.instruments.as_ref(),
+        weight,
+        cluster: Some(&s.cluster),
+    };
+    let mut out = Vec::new();
+    for instruments in [s.instruments.as_ref(), one.as_ref()] {
+        let input = IvInput {
+            instruments,
+            ..input
+        };
+        for variance in [VarianceKind::ModelBased, VarianceKind::Robust] {
+            let ar = anderson_rubin(
+                &input,
+                &AndersonRubinOptions {
+                    null: 0.5,
+                    variance,
+                    adjustment: SandwichAdjustment::Hc1,
+                    ..AndersonRubinOptions::default()
+                },
+            )
+            .expect("anderson_rubin");
+            out.extend(test_numbers(&ar.test));
+            out.extend(set_numbers(ar.set));
+        }
+        let clr = conditional_lr(
+            &IvInput {
+                cluster: None,
+                ..input
+            },
+            &ClrOptions {
+                null: 0.5,
+                ..ClrOptions::default()
+            },
+        )
+        .expect("conditional_lr");
+        out.extend(test_numbers(&clr.test));
+        out.push(clr.qt.unwrap_or(f64::NAN));
+        out.extend(set_numbers(clr.set));
+    }
     out
 }

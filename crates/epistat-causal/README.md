@@ -136,6 +136,16 @@ Causal effect estimators for cohort data.
   `sandwich`, and the residual inclusion against the stacked sandwich written
   out in R and a bootstrap.
 
+- Inference that holds with weak instruments, for one endogenous regressor
+  with one or more instruments, covariates and case weights: the
+  Anderson-Rubin test of a null value and its set, homoskedastic or with the
+  robust or clustered sandwich (the set with one instrument), and the
+  conditional likelihood ratio test of Moreira and its set, homoskedastic.
+  A set is an interval, a ray,
+  the union of two rays, the whole line or empty, and says which. Checked
+  against `ivmodel`'s `AR.test` and `CLR` and the Wald test with
+  `sandwich`.
+
 - Inverse probability weighting for missing covariates: a logistic model of
   being complete on variables observed on everyone, the outcome among them
   included, and the complete cases weighted by the inverse of the fitted

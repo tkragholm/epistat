@@ -1,13 +1,19 @@
 //! The instrumental variable estimators' refusals and properties: bad columns,
 //! an unidentified model, collinear instruments, an instrument with one value,
-//! persons of weight 0, and an exposure the instrument does not move.
+//! persons of weight 0, and an exposure the instrument does not move; and
+//! those of the weak-instrument tests: their refusals, and sets whose ends the
+//! tests reject at their level exactly.
 
 use epistat_causal::iv::{
     IvInput, IvOptions, TsriOptions, WaldInput, WaldOptions, tsri, two_sls, wald_iv,
 };
+use epistat_causal::weak_iv::{
+    AndersonRubinOptions, ClrOptions, ConfidenceSet, anderson_rubin, conditional_lr,
+};
 use epistat_causal::{CaseWeights, Error};
 use epistat_core::{Classify, Tidy, VarianceKind};
 use epistat_glm::Family;
+use epistat_inference::sandwich::SandwichAdjustment;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -291,4 +297,142 @@ fn the_tables_report_what_the_fits_have() {
     let table = r.tidy().unwrap();
     assert!(table.exp().is_some(), "log odds ratios");
     assert_eq!(r.names()[3], "residual0");
+}
+
+#[test]
+fn the_weak_instrument_tests_refuse_what_they_do_not_do() {
+    let y = outcome();
+    let d = designs();
+    let two = Mat::from_fn(N, 2, |i, j| a(i) + j as f64 * x(i));
+    let i = IvInput {
+        endogenous: two.as_ref(),
+        ..input(&y, &d)
+    };
+    let ar = anderson_rubin(&i, &AndersonRubinOptions::default()).unwrap_err();
+    assert_eq!(ar.code(), "causal.invalid", "{ar}");
+    let clr = conditional_lr(&i, &ClrOptions::default()).unwrap_err();
+    assert_eq!(clr.code(), "causal.invalid", "{clr}");
+    let cluster: Vec<u32> = (0..N).map(|i| u32::try_from(i % 6).unwrap()).collect();
+    let clustered = IvInput {
+        cluster: Some(&cluster),
+        ..input(&y, &d)
+    };
+    let error = conditional_lr(&clustered, &ClrOptions::default()).unwrap_err();
+    assert_eq!(error.code(), "causal.invalid", "{error}");
+    let error = anderson_rubin(
+        &input(&y, &d),
+        &AndersonRubinOptions {
+            variance: VarianceKind::Replicate,
+            ..AndersonRubinOptions::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.code(), "causal.invalid", "{error}");
+    assert_rejects_bad_input_with_codes("anderson_rubin weight", beside, |bad| {
+        (bad != BadInput::Unsorted).then(|| {
+            let c = bad.column(&vec![1.0; N]);
+            CaseWeights::new(&c).map_err(Error::from).and_then(|w| {
+                let i = IvInput {
+                    weight: Some(w),
+                    ..input(&y, &d)
+                };
+                anderson_rubin(&i, &AndersonRubinOptions::default()).map(|_| ())
+            })
+        })
+    });
+    // Collinear instruments.
+    let collinear = Mat::from_fn(N, 2, |i, j| z(i) * (1.0 + j as f64));
+    let i = IvInput {
+        instruments: collinear.as_ref(),
+        ..input(&y, &d)
+    };
+    let error = anderson_rubin(&i, &AndersonRubinOptions::default()).unwrap_err();
+    assert_eq!(error.code(), "causal.singular", "{error}");
+}
+
+/// The finite ends of a set.
+fn ends(set: &ConfidenceSet) -> Vec<f64> {
+    match *set {
+        ConfidenceSet::Interval { lower, upper } | ConfidenceSet::TwoRays { lower, upper } => {
+            vec![lower, upper]
+        }
+        ConfidenceSet::Above(v) | ConfidenceSet::Below(v) => vec![v],
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn the_tests_reject_the_ends_of_their_sets_at_their_level() {
+    let y = outcome();
+    let d = designs();
+    let cluster: Vec<u32> = (0..N).map(|i| u32::try_from(i % 12).unwrap()).collect();
+    let one = Mat::from_fn(N, 1, |i, _| z(i));
+    let robust = IvInput {
+        instruments: one.as_ref(),
+        cluster: Some(&cluster),
+        ..input(&y, &d)
+    };
+    let cases = [
+        (input(&y, &d), VarianceKind::ModelBased),
+        (robust, VarianceKind::Robust),
+    ];
+    for (i, variance) in cases {
+        let opts = AndersonRubinOptions {
+            variance,
+            adjustment: SandwichAdjustment::Hc1,
+            ..AndersonRubinOptions::default()
+        };
+        let set = anderson_rubin(&i, &opts).unwrap().set.expect("a set");
+        let ends = ends(&set);
+        assert_eq!(ends.len(), 2, "{set:?}");
+        for end in ends {
+            let at = anderson_rubin(&i, &AndersonRubinOptions { null: end, ..opts }).unwrap();
+            let p = at.test.p_value.unwrap();
+            assert!((p - 0.05).abs() < 1e-9, "{variance:?}: p {p} at {end}");
+        }
+    }
+    let i = input(&y, &d);
+    let set = conditional_lr(&i, &ClrOptions::default())
+        .unwrap()
+        .set
+        .expect("a set");
+    for end in ends(&set) {
+        let at = conditional_lr(
+            &i,
+            &ClrOptions {
+                null: end,
+                ..ClrOptions::default()
+            },
+        )
+        .unwrap();
+        let p = at.test.p_value.unwrap();
+        assert!((p - 0.05).abs() < 1e-9, "CLR: p {p} at {end}");
+    }
+    // With one instrument both statistics are 0 at the two-stage least
+    // squares estimate, which both sets hold, up to the rounding of the
+    // reduced form, of the order of 1e-14 here.
+    let just = IvInput {
+        instruments: one.as_ref(),
+        ..input(&y, &d)
+    };
+    let beta = two_sls(&just, &IvOptions::default()).unwrap().coefficients[0];
+    let ar = anderson_rubin(
+        &just,
+        &AndersonRubinOptions {
+            null: beta,
+            ..AndersonRubinOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(ar.test.statistic.unwrap() < 1e-10, "{:?}", ar.test);
+    assert!(ar.set.unwrap().contains(beta));
+    let clr = conditional_lr(
+        &just,
+        &ClrOptions {
+            null: beta,
+            ..ClrOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(clr.test.statistic.unwrap() < 1e-10, "{:?}", clr.test);
 }

@@ -49,6 +49,7 @@ mod r_tmle_survival;
 mod r_tmle_survival_glm;
 mod r_tmle_weighted;
 mod r_trim;
+mod r_weak_iv;
 mod refusals;
 mod threads_aipw;
 mod threads_balance;
