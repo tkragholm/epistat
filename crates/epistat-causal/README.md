@@ -80,7 +80,10 @@ Causal effect estimators for cohort data.
   the two models, or fits a main-terms or per-arm generalised linear model of the
   outcome and a logistic model of the treatment, and gives the variance of the
   efficient influence function. The estimates stay inside the range of the
-  outcome. The risk by a time with right censoring is estimated in discrete
+  outcome. Each arm's fluctuation is checked to solve its score equation after
+  the logistic fit, and where the fit does not converge or leaves the score
+  away from 0, as under poor overlap, the coefficient is the bracketed root of
+  the equation. The risk by a time with right censoring is estimated in discrete
   time, on given predictions of the event and censoring hazards, with iterated
   logistic fluctuation of the hazards of each arm, from given predictions of the
   hazards and the propensity or with the logistic models fitted to the data.

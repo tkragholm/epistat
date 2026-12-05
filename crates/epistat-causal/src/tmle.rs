@@ -52,6 +52,32 @@
 //! only. The fit stops at R's `glm` rule, so the equations hold to its
 //! tolerance, which [`Tmle::score`] reports.
 //!
+//! Solving the score equations. No person has both covariates, so the fit
+//! is two separate one-coefficient fits, and each arm's score
+//! `U_a(e_a) = sum w H_a (Y* - expit(logit Q_a + e_a H_a))` falls in `e_a`.
+//! When the clever covariates run into the hundreds, as under poor overlap,
+//! the iteratively reweighted least squares of the logistic fit can fail to
+//! converge, or stop by its deviance rule far from the root with a
+//! coefficient that sends the arm's predictions to 0 or 1. So each arm's
+//! score is checked after the fit against the tolerance
+//!
+//! ```text
+//! |S_a| <= max( se_a / (sqrt(n) ln n), n eps sum |w H_a (Y* - Q*_a)| / sum w ),
+//! S_a  = sum w H_a (Y* - Q*_a) / sum w,
+//! se_a = sqrt( sum IF_a,i^2 ),
+//! ```
+//!
+//! with `IF_a` the influence function below on the scale of `Y*`. The first
+//! term is the rule of `survtmle` and `tmle3` for an equation that is solved
+//! well enough not to move the estimate against its standard error; the
+//! second is the rounding of the sum, below which no solution can go. Where
+//! the fit did not converge, or an arm's score is above the tolerance, the
+//! arm's coefficient is the root of its equation, bracketed by stepping out
+//! from 0 and located by the ITP method ([`Tmle::fluctuation_root`]). The
+//! root solves the equation to the rounding of the score, and a root that
+//! still misses the tolerance is an error, so no reported fluctuation leaves
+//! its score away from 0.
+//!
 //! The effect on the treated ([`Estimand::Att`]). The one-step estimator of van der
 //! Laan and Gruber (2016) along the universal least favourable path, which moves
 //! both `Q` and `g` in steps of size `h` ([`TmleOptions::step`]), as `tmle`'s
@@ -124,12 +150,14 @@
 //!
 //! A propensity of 0 or 1 or outside the open interval, an outcome outside a
 //! known range, an outcome with one value under the observed range, a group
-//! without persons of positive weight, a fluctuation that does not converge and a
-//! one-step path that reaches its step limit while the loss still falls are
-//! errors, and so is a fluctuation coefficient that the logistic fit reports
-//! as aliased while its clever covariate is not 0 for every person of
-//! positive weight. When it is 0 for every such person, any coefficient solves
-//! the score equation and the coefficient is 0. The ratio is `None` when the
+//! without persons of positive weight, a fluctuation whose fit is not used and
+//! whose score equation has no finite root (every outcome of the arm at the
+//! same end of the range) and a one-step path that reaches its step limit
+//! while the loss still falls are errors. A fluctuation coefficient that the
+//! logistic fit reports as aliased while its clever covariate is not 0 for
+//! every person of positive weight is the root of its equation. When the
+//! covariate is 0 for every such person, any coefficient solves the score
+//! equation and the coefficient is 0. The ratio is `None` when the
 //! mean of the controls is 0. The targeted predictions of persons left out by
 //! the support rule are `None`.
 //!
@@ -148,6 +176,7 @@
 //! 5. Schuler MS, Rose S. Targeted maximum likelihood estimation for causal
 //!    inference in observational studies. Am J Epidemiol. 2017;185(1):65-73.
 
+mod fluctuation;
 pub mod survival;
 
 use epistat_core::{
@@ -344,6 +373,11 @@ pub struct Tmle {
     pub targeted0: Vec<Option<f64>>,
     /// How the predictions were moved.
     pub targeting: Targeting,
+    /// Whether the fluctuation coefficient of the controls (0) and of the
+    /// treated (1) is the bracketed root of its score equation, taken where
+    /// the logistic fit did not converge or left a score above the tolerance
+    /// of the module documentation. False for the one-step path.
+    pub fluctuation_root: [bool; 2],
     /// The mean of the efficient influence function of the difference at the
     /// targeted predictions, the mean of the combination `[1, -1]` of
     /// [`Tmle::influence`]: 0 up to the tolerance of the
@@ -632,31 +666,54 @@ fn population(
             Some(&offset),
             Model::Fluctuation,
         )?)
-        .map_err(|e| Error::fit(Model::Fluctuation, e))?;
+        .ok();
+    let iterations = fit.as_ref().map_or(0, |fit| fit.iterations);
+    let fit = fit.filter(|fit| fit.converged);
     let weights = || p.w.iter().copied();
-    let e0 = fluctuation_coefficient(
-        &fit,
-        0,
-        (0..n).map(|i| clever(i, 0)),
-        weights(),
-        Model::Fluctuation,
-    )?;
-    let e1 = fluctuation_coefficient(
-        &fit,
-        1,
-        (0..n).map(|i| clever(i, 1)),
-        weights(),
-        Model::Fluctuation,
-    )?;
+    let fitted = [0, 1].map(|j| {
+        fit.as_ref().and_then(|fit| {
+            fluctuation_coefficient(
+                fit,
+                j,
+                (0..n).map(|i| clever(i, j)),
+                weights(),
+                Model::Fluctuation,
+            )
+            .ok()
+        })
+    });
+    let arms = [(&l0, &g0, false), (&l1, &g1, true)];
+    let mut root = [false; 2];
+    let mut epsilon = [0.0; 2];
+    let mut targeted: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    for (j, &(logit, g, treated)) in arms.iter().enumerate() {
+        let arm = ArmData {
+            p,
+            logit,
+            g,
+            treated,
+        };
+        let moved = fitted[j].map(|e| (e, arm.targeted(e)));
+        let (e, q) = match moved {
+            Some((e, q)) if arm.solves(&q) => (e, q),
+            _ => {
+                let e = arm.root()?;
+                let q = arm.targeted(e);
+                if !arm.solves(&q) {
+                    return Err(Error::NotConverged {
+                        model: Model::Fluctuation,
+                        iterations: None,
+                    });
+                }
+                root[j] = true;
+                (e, q)
+            }
+        };
+        epsilon[j] = e;
+        targeted[j] = q;
+    }
     let back = |x: f64| x * p.width + p.lower;
-    let s1: Vec<f64> = expits((0..n).map(|i| l1[i] + e1 / g1[i]).collect())
-        .into_iter()
-        .map(back)
-        .collect();
-    let s0: Vec<f64> = expits((0..n).map(|i| l0[i] + e0 / g0[i]).collect())
-        .into_iter()
-        .map(back)
-        .collect();
+    let [s0, s1] = targeted.map(|q| q.into_iter().map(back).collect::<Vec<f64>>());
     let total = compensated(p.w.iter().copied());
     let mean1 = compensated((0..n).map(|i| p.w[i] * s1[i])) / total;
     let mean0 = compensated((0..n).map(|i| p.w[i] * s0[i])) / total;
@@ -686,12 +743,92 @@ fn population(
             s0.into_iter().map(Some).collect(),
         ),
         Targeting::Fluctuation {
-            epsilon: [e0, e1],
-            iterations: fit.iterations,
+            epsilon,
+            iterations,
         },
         n_trimmed,
         opts,
     )
+    .map(|result| Tmle {
+        fluctuation_root: root,
+        ..result
+    })
+}
+
+/// One arm of the fluctuation of the effect in the population, on the scale
+/// of the targeting.
+struct ArmData<'a> {
+    p: &'a Prepared<'a>,
+    /// `logit Q_a` of every person.
+    logit: &'a [f64],
+    /// `g_a` of every person, bounded.
+    g: &'a [f64],
+    treated: bool,
+}
+
+impl ArmData<'_> {
+    /// `Q*_a = expit(logit Q_a + e / g_a)` of every person.
+    fn targeted(&self, e: f64) -> Vec<f64> {
+        let (l, g) = (self.logit, self.g);
+        expits((0..l.len()).map(|i| l[i] + e / g[i]).collect())
+    }
+
+    /// The rows of the arm.
+    fn rows(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.g.len()).filter(|&i| self.p.treatment[i] == self.treated)
+    }
+
+    /// Whether the targeted predictions `q` solve the arm's score equation
+    /// to the tolerance of the module documentation: the mean `S_a` of `w H_a
+    /// (Y* - Q*_a)` is at most `se_a / (sqrt(n) ln n)`, or the rounding bound
+    /// `n eps sum |w H_a (Y* - Q*_a)| / sum w` of its sum where that is
+    /// larger.
+    fn solves(&self, q: &[f64]) -> bool {
+        let p = self.p;
+        let n = q.len();
+        let total = compensated(p.w.iter().copied());
+        let term = |i: usize| {
+            if p.treatment[i] == self.treated {
+                (p.ystar[i] - q[i]) / self.g[i]
+            } else {
+                0.0
+            }
+        };
+        let score = compensated((0..n).map(|i| p.w[i] * term(i))) / total;
+        let mean = compensated((0..n).map(|i| p.w[i] * q[i])) / total;
+        let se = compensated((0..n).map(|i| {
+            let v = p.w[i] * (term(i) + q[i] - mean) / total;
+            v * v
+        }))
+        .sqrt();
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a count of persons, far below 2^53"
+        )]
+        let m = n as f64;
+        let rounding =
+            m * f64::EPSILON * compensated((0..n).map(|i| (p.w[i] * term(i)).abs())) / total;
+        let tolerance = (se / (m.sqrt() * m.ln())).max(rounding);
+        score.is_finite() && score.abs() <= tolerance
+    }
+
+    /// The bracketed root of the arm's score equation.
+    fn root(&self) -> Result<f64> {
+        let p = self.p;
+        let rows: Vec<usize> = self.rows().collect();
+        let pick = |f: &dyn Fn(usize) -> f64| -> Vec<f64> { rows.iter().map(|&i| f(i)).collect() };
+        let weight = pick(&|i| p.w[i]);
+        let covariate = pick(&|i| 1.0 / self.g[i]);
+        let offset = pick(&|i| self.logit[i]);
+        let response = pick(&|i| p.ystar[i]);
+        let data = fluctuation::Logistic {
+            weight: &weight,
+            covariate: &covariate,
+            offset: &offset,
+            response: &response,
+        };
+        Ok(fluctuation::root(&data, Model::Fluctuation)?.0)
+    }
 }
 
 /// The rows used for the effect on the treated (or on the controls) and their
@@ -1051,6 +1188,7 @@ fn finish(
         targeted1: targeted.0,
         targeted0: targeted.1,
         targeting,
+        fluctuation_root: [false; 2],
         score,
         range: (p.lower, p.lower + p.width),
         propensity_bound: p.bounds,
@@ -1083,9 +1221,9 @@ fn finish(
 /// outside their ranges;
 /// [`Error::Invalid`] for an outcome with one value, an estimand other than
 /// the ATE, ATT and ATC and a group without persons of positive weight;
-/// [`Error::Aliased`] for an aliased fluctuation coefficient (see the module
-/// documentation); [`Error::NotConverged`] for a fluctuation, a recalibration
-/// or a one-step path that does not converge.
+/// [`Error::Infeasible`] for a fluctuation whose score equation has no
+/// finite root; [`Error::NotConverged`] for a recalibration or a one-step path
+/// that does not converge.
 pub fn tmle(input: &TmleInput<'_>, opts: &TmleOptions) -> Result<Tmle> {
     let p = prepare(
         input.outcome,
