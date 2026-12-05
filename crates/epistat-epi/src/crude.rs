@@ -17,7 +17,7 @@
 //!
 //! with Wald intervals, on the log scale for the ratio, and the two-sided
 //! normal p-values of no effect. These are the one-table forms of the
-//! Mantel-Haenszel estimators of [`mantel_haenszel`](crate::mantel_haenszel),
+//! Mantel-Haenszel estimators of [`mantel_haenszel`],
 //! whose Greenland-Robins variances reduce to the two above for a single
 //! stratum, and they are computed by those functions. The interval of the
 //! difference is that of `prop.test(correct = FALSE)` in R, and both are
