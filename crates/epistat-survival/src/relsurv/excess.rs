@@ -16,6 +16,7 @@ use crate::ldl;
 use crate::par;
 use crate::surv::SurvData;
 use epistat_linalg::MatRef;
+use epistat_simd::math;
 
 const BLOCK: usize = 1024;
 const WAVE: usize = 64;
@@ -121,6 +122,18 @@ struct Cell {
     dstar: f64,
 }
 
+/// Buffers of [`Setup::pass`] for the records of one block.
+#[derive(Default)]
+struct Work {
+    /// The linear predictor of each record, then its exponential.
+    eta: Vec<f64>,
+    /// The covariate part of the linear predictor, then its exponential.
+    covariates: Vec<f64>,
+    /// For the records with deaths, `mu` and `d / mu`, then their logarithms.
+    ln_mu: Vec<f64>,
+    ln_ratio: Vec<f64>,
+}
+
 enum Units {
     Rows(Vec<usize>),
     Cells(Vec<Cell>),
@@ -220,31 +233,62 @@ impl Setup<'_> {
 
     fn pass(&self, units: &Units, theta: &[f64], derivatives: bool) -> Option<Pass> {
         let (q, n_int) = (self.q, self.n_int);
-        let add =
-            |t: &mut Pass, z: &mut [f64], row: usize, k: usize, y: f64, d: f64, dstar: f64| {
-                let s = self.slot[k];
-                let mut eta = theta[s];
+        // The records of a block, with their exponentials and logarithms
+        // formed over the whole block, then added one record at a time.
+        let add = |t: &mut Pass, z: &mut [f64], work: &mut Work, cells: &[Cell]| -> bool {
+            work.eta.clear();
+            work.covariates.clear();
+            for c in cells {
+                let mut eta = theta[self.slot[c.interval]];
                 for (j, col) in self.x.iter().enumerate() {
-                    eta += theta[n_int + j] * col[row];
+                    eta += theta[n_int + j] * col[c.row];
                 }
-                let rate = y * eta.exp();
-                let mu = dstar + rate;
-                if !(mu.is_finite() && (mu > 0.0 || (mu == 0.0 && d == 0.0))) {
+                work.eta.push(eta);
+                if derivatives {
+                    let mut covariates = 0.0;
+                    for (j, col) in self.x.iter().enumerate() {
+                        covariates += theta[n_int + j] * col[c.row];
+                    }
+                    work.covariates.push(covariates);
+                }
+            }
+            math::exp_in_place(&mut work.eta);
+            math::exp_in_place(&mut work.covariates);
+            work.ln_mu.clear();
+            work.ln_ratio.clear();
+            for (c, &e) in cells.iter().zip(&work.eta) {
+                let mu = c.dstar + c.y * e;
+                if !(mu.is_finite() && (mu > 0.0 || (mu == 0.0 && c.d == 0.0))) {
                     return false;
                 }
-                t.ll += if d > 0.0 { d * mu.ln() } else { 0.0 } - mu;
+                if c.d > 0.0 {
+                    work.ln_mu.push(mu);
+                    work.ln_ratio.push(c.d / mu);
+                }
+            }
+            math::ln_in_place(&mut work.ln_mu);
+            math::ln_in_place(&mut work.ln_ratio);
+            let mut dead = 0;
+            for (k, c) in cells.iter().enumerate() {
+                let (y, d, dstar) = (c.y, c.d, c.dstar);
+                let s = self.slot[c.interval];
+                let rate = y * work.eta[k];
+                let mu = dstar + rate;
+                let (ln_mu, ln_ratio) = if d > 0.0 {
+                    dead += 1;
+                    (work.ln_mu[dead - 1], work.ln_ratio[dead - 1])
+                } else {
+                    (0.0, 0.0)
+                };
+                t.ll += if d > 0.0 { d * ln_mu } else { 0.0 } - mu;
                 t.deviance += if d > 0.0 {
-                    2.0 * (d * (d / mu).ln() - (d - mu))
+                    2.0 * (d * ln_ratio - (d - mu))
                 } else {
                     2.0 * mu
                 };
                 t.excess[s] += rate;
                 if derivatives {
-                    let mut covariates = 0.0;
-                    for (j, col) in self.x.iter().enumerate() {
-                        covariates += theta[n_int + j] * col[row];
-                    }
-                    let at_zero = y * covariates.exp();
+                    let at_zero = y * work.covariates[k];
                     t.slope[s] += if d == 0.0 {
                         -at_zero
                     } else if dstar > 0.0 {
@@ -255,7 +299,7 @@ impl Setup<'_> {
                 }
                 if derivatives && rate > 0.0 {
                     for (j, col) in self.x.iter().enumerate() {
-                        z[n_int + j] = col[row];
+                        z[n_int + j] = col[c.row];
                     }
                     z[s] = 1.0;
                     let g = (d / mu - 1.0) * rate;
@@ -273,33 +317,33 @@ impl Setup<'_> {
                     }
                     z[s] = 0.0;
                 }
-                true
-            };
+            }
+            true
+        };
         let make = |range: std::ops::Range<usize>| -> std::result::Result<Pass, ()> {
             let mut t = Pass::zero(q, n_int);
             let mut z = vec![0.0; q];
-            match units {
+            let mut work = Work::default();
+            let good = match units {
                 Units::Rows(rows) => {
                     let mut reader = self.expected.reader();
+                    let mut cells = Vec::new();
                     for &i in &rows[range] {
-                        let mut good = true;
                         self.records(&mut reader, i, |k, y, d, dstar| {
-                            good &= add(&mut t, &mut z, i, k, y, d, dstar);
+                            cells.push(Cell {
+                                interval: k,
+                                row: i,
+                                y,
+                                d,
+                                dstar,
+                            });
                         });
-                        if !good {
-                            return Err(());
-                        }
                     }
+                    add(&mut t, &mut z, &mut work, &cells)
                 }
-                Units::Cells(cells) => {
-                    for c in &cells[range] {
-                        if !add(&mut t, &mut z, c.row, c.interval, c.y, c.d, c.dstar) {
-                            return Err(());
-                        }
-                    }
-                }
-            }
-            Ok(t)
+                Units::Cells(cells) => add(&mut t, &mut z, &mut work, &cells[range]),
+            };
+            if good { Ok(t) } else { Err(()) }
         };
         let n = match units {
             Units::Rows(r) => r.len(),

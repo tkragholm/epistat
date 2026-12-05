@@ -165,6 +165,7 @@ use crate::covariance;
 use crate::error::{Error, Result};
 use crate::ldl;
 use crate::par::ordered_reduce;
+use epistat_simd::math;
 
 /// Persons per block of the sums.
 const PERSON_BLOCK: usize = 512;
@@ -330,36 +331,73 @@ fn sums_at(
 ) -> Sums {
     let p = cols.len();
     let mut sums = Sums::zero(p, meat);
+    // The persons with events and more than one row. For all of them at
+    // once: the linear predictors, less each person's largest, and their
+    // exponentials; the logarithm of each person's total; and the logarithms
+    // of the exponentials of the rows with events.
+    let kept: Vec<(usize, usize, f64)> = persons
+        .iter()
+        .map(|&(a, b)| (a, b, data.events[a..b].iter().sum::<f64>()))
+        .filter(|&(a, b, n_i)| n_i != 0.0 && b - a >= 2)
+        .collect();
     let mut eta: Vec<f64> = Vec::new();
+    for &(a, b, _) in &kept {
+        eta.extend_from_slice(&data.length[a..b]);
+    }
+    math::ln_in_place(&mut eta);
+    let mut tops = Vec::with_capacity(kept.len());
+    let mut at = 0;
+    for &(a, b, _) in &kept {
+        let person = &mut eta[at..at + b - a];
+        let mut top = f64::NEG_INFINITY;
+        for (r, e) in (a..b).zip(person.iter_mut()) {
+            for (j, &c) in cols.iter().enumerate() {
+                *e += x[(r, c)] * beta[j];
+            }
+            top = top.max(*e);
+        }
+        for e in person {
+            *e -= top;
+        }
+        tops.push(top);
+        at += b - a;
+    }
+    math::exp_in_place(&mut eta);
+    let mut totals = Vec::with_capacity(kept.len());
+    let mut at_events = Vec::new();
+    let mut at = 0;
+    for &(a, b, _) in &kept {
+        let person = &eta[at..at + b - a];
+        let mut total = 0.0;
+        for &e in person {
+            total += e;
+        }
+        totals.push(total);
+        for (r, &e) in (a..b).zip(person) {
+            if data.events[r] != 0.0 {
+                at_events.push(e);
+            }
+        }
+        at += b - a;
+    }
+    let mut log_totals = totals.clone();
+    math::ln_in_place(&mut log_totals);
+    math::ln_in_place(&mut at_events);
     let mut xbar = vec![0.0; p];
     let mut centred: Vec<f64> = Vec::new();
     let mut weight: Vec<f64> = Vec::new();
     let mut person_score = vec![0.0; p];
-    for &(a, b) in persons {
-        let n_i: f64 = data.events[a..b].iter().sum();
-        if n_i == 0.0 || b - a < 2 {
-            continue;
-        }
-        eta.clear();
-        let mut top = f64::NEG_INFINITY;
-        for r in a..b {
-            let mut e = data.length[r].ln();
-            for (j, &c) in cols.iter().enumerate() {
-                e += x[(r, c)] * beta[j];
-            }
-            top = top.max(e);
-            eta.push(e);
-        }
-        let mut total = 0.0;
-        for e in &mut eta {
-            *e = (*e - top).exp();
-            total += *e;
-        }
-        let log_total = top + total.ln();
+    let (mut at, mut event) = (0, 0);
+    for (k, &(a, b, n_i)) in kept.iter().enumerate() {
+        let eta = &eta[at..at + b - a];
+        at += b - a;
+        let (top, total) = (tops[k], totals[k]);
+        let log_total = top + log_totals[k];
         let mut y_eta = 0.0;
-        for r in a..b {
-            if data.events[r] != 0.0 {
-                y_eta += data.events[r] * (eta[r - a].ln() + top);
+        for &events in &data.events[a..b] {
+            if events != 0.0 {
+                y_eta += events * (at_events[event] + top);
+                event += 1;
             }
         }
         sums.ll += y_eta - n_i * log_total;

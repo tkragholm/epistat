@@ -4,7 +4,7 @@
 
 use crate::cox::Ties;
 use crate::cox::design::{Evaluation, PartialLikelihood};
-use crate::cox::moments;
+use crate::cox::moments::{self, Gathered};
 use crate::cox::sweep::terms;
 use crate::step::Steps;
 
@@ -21,12 +21,15 @@ fn before_ascending(curve: &Steps, position: &mut usize, t: f64) -> f64 {
     }
 }
 
-/// Adds `c`, `c x` and `c x x'` to the moment cells `sums`: one cell for the
-/// sum of `c`, then `p` and then `p * p`, of which the lower triangle is read.
-fn add(c: f64, x: &[f64], sums: &mut [f64]) {
-    sums[0] += c;
-    let (m1, m2) = sums[1..].split_at_mut(x.len());
-    moments::add(c, x, m1, m2);
+/// Adds `c`, `c x` and `c x x'` over the rows of `rows` to the moment cells
+/// `sums`: one cell for the sum of `c`, then `p` and then `p * p`, of which
+/// the lower triangle is read.
+fn add(p: usize, rows: &Gathered, sums: &mut [f64]) {
+    for &c in rows.weights() {
+        sums[0] += c;
+    }
+    let (m1, m2) = sums[1..].split_at_mut(p);
+    rows.add_to(p, m1, m2);
 }
 
 /// The data of the sweep, on the scaled covariates. Individuals are numbered
@@ -98,20 +101,22 @@ impl Sweep {
 
     fn risk(&self, beta: &[f64]) -> Option<Risk> {
         let n = self.weight.len();
-        let mut eta = Vec::with_capacity(n);
+        let eta: Vec<f64> = (0..n)
+            .map(|i| self.row(i).iter().zip(beta).map(|(x, b)| x * b).sum())
+            .collect();
+        let mut exp_eta = vec![0.0; n];
+        epistat_simd::math::exp_into(&eta, &mut exp_eta);
         let mut risk = Vec::with_capacity(n);
-        for i in 0..n {
-            let value: f64 = self.row(i).iter().zip(beta).map(|(x, b)| x * b).sum();
-            let weighted = self.weight[i] * value.exp();
+        for (&w, &e) in self.weight.iter().zip(&exp_eta) {
+            let weighted = w * e;
             if !weighted.is_finite() {
                 return None;
             }
-            eta.push(value);
             risk.push(weighted);
         }
         let mut late = Vec::with_capacity(self.late.len());
         for (&i, &ratio) in self.late.iter().zip(&self.late_ratio) {
-            let weighted = ratio * eta[i as usize].exp();
+            let weighted = ratio * exp_eta[i as usize];
             if !weighted.is_finite() {
                 return None;
             }
@@ -150,22 +155,22 @@ impl Sweep {
         let mut next: Vec<usize> = self.late_offset[..groups].to_vec();
         let mut position = vec![0usize; groups];
         let mut g_before = vec![0.0f64; groups];
-        let advance = |k: usize,
-                       sums: &mut [f64],
-                       next: &mut [usize],
-                       position: &mut [usize],
-                       g_before: &mut [f64]| {
+        let p = self.p;
+        let mut late = Gathered::default();
+        let mut advance = |k: usize,
+                           sums: &mut [f64],
+                           next: &mut [usize],
+                           position: &mut [usize],
+                           g_before: &mut [f64]| {
             let t = self.times[k];
             for g in 0..groups {
+                late.clear();
                 while next[g] < self.late_offset[g + 1] && self.late_time[next[g]] < t {
                     let j = next[g];
-                    add(
-                        risk.late[j],
-                        self.row(self.late[j] as usize),
-                        &mut sums[g * cells..(g + 1) * cells],
-                    );
+                    late.push(risk.late[j], self.row(self.late[j] as usize));
                     next[g] += 1;
                 }
+                add(p, &late, &mut sums[g * cells..(g + 1) * cells]);
                 g_before[g] = before_ascending(&self.curves[g], &mut position[g], t);
             }
         };
@@ -187,6 +192,7 @@ impl Sweep {
         let mut at_risk = vec![0.0f64; cells];
         let mut dying = vec![0.0f64; cells];
         let mut entering = 0usize;
+        let mut rows = Gathered::default();
         for b in (0..n_blocks).rev() {
             let first = b * block;
             let last = ((b + 1) * block).min(n_times);
@@ -208,21 +214,25 @@ impl Sweep {
             }
             for k in (first..last).rev() {
                 let t = self.times[k];
+                rows.clear();
                 while entering < self.by_end.len() && self.end[self.by_end[entering] as usize] >= t
                 {
                     let i = self.by_end[entering] as usize;
-                    add(risk.own[i], self.row(i), &mut own);
+                    rows.push(risk.own[i], self.row(i));
                     entering += 1;
                 }
+                add(p, &rows, &mut own);
                 let slot = &late_sums[(k - first) * cells..(k - first + 1) * cells];
                 for ((cell, &a), &c) in at_risk.iter_mut().zip(&own).zip(slot) {
                     *cell = a + c;
                 }
                 dying.fill(0.0);
+                rows.clear();
                 for &i in &self.dying[self.dying_offset[k]..self.dying_offset[k + 1]] {
                     let i = i as usize;
-                    add(risk.own[i], self.row(i), &mut dying);
+                    rows.push(risk.own[i], self.row(i));
                 }
+                add(p, &rows, &mut dying);
                 visit(k, &at_risk, &dying);
             }
         }

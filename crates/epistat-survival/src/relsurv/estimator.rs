@@ -14,6 +14,7 @@ use crate::error::{Error, Result};
 use crate::par;
 use crate::surv::SurvData;
 use epistat_core::Level;
+use epistat_simd::math;
 use epistat_stats::dist::normal;
 
 const BLOCK: usize = 1024;
@@ -332,6 +333,7 @@ fn exact(
         events: Vec::new(),
     };
     let (mut lambda, mut variance, mut previous) = (0.0_f64, 0.0_f64, 0.0_f64);
+    let (mut e_a, mut gain, mut dead_w) = (Vec::new(), Vec::new(), Vec::new());
     for &b in &points {
         while next_entrant < by_start.len() && begin(by_start[next_entrant]) < b {
             let i = by_start[next_entrant];
@@ -352,19 +354,20 @@ fn exact(
         // and the deaths weighted by exp(H(b)). Ederer II: the sum of H(b) - H(a).
         let (mut w_a, mut w_gain, mut dh) = (0.0_f64, 0.0_f64, 0.0_f64);
         let (mut deaths, mut dw, mut dw2) = (0.0_f64, 0.0_f64, 0.0_f64);
+        // Pohar Perme's exponentials are formed over all persons at once:
+        // `exp(H(a))`, `expm1(H(b) - H(a))` and, for the deaths, `exp(H(b))`.
+        e_a.clear();
+        gain.clear();
+        dead_w.clear();
         for (i, h_a, at, cursor) in &mut active {
             let h_b = pieces.slice(at.0..at.1).cumulative_rising(b, cursor);
             let dead = stop[*i] == b && status[*i] != 0;
             match method {
                 NetMethod::PoharPerme => {
-                    let e_a = h_a.exp();
-                    w_a += e_a;
-                    w_gain += e_a * (h_b - *h_a).exp_m1();
+                    e_a.push(*h_a);
+                    gain.push(h_b - *h_a);
                     if dead {
-                        let wb = h_b.exp();
-                        deaths += 1.0;
-                        dw += wb;
-                        dw2 += wb * wb;
+                        dead_w.push(h_b);
                     }
                 }
                 NetMethod::EdererII | NetMethod::EdererI | NetMethod::Hakulinen => {
@@ -375,6 +378,20 @@ fn exact(
                 }
             }
             *h_a = h_b;
+        }
+        if method == NetMethod::PoharPerme {
+            math::exp_in_place(&mut e_a);
+            math::exp_m1_in_place(&mut gain);
+            math::exp_in_place(&mut dead_w);
+            for (&e, &g) in e_a.iter().zip(&gain) {
+                w_a += e;
+                w_gain += e * g;
+            }
+            for &wb in &dead_w {
+                deaths += 1.0;
+                dw += wb;
+                dw2 += wb * wb;
+            }
         }
         match method {
             NetMethod::PoharPerme => {

@@ -9,7 +9,7 @@
 use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::log_det_from_cholesky;
 
-use crate::cox::moments;
+use crate::cox::moments::{self, Gathered};
 use crate::ldl;
 
 /// Pivot floor of the factorisation of the coefficient block, relative to its
@@ -367,24 +367,27 @@ impl Layout {
     pub(super) fn evaluate(&self, state: &State, penalty: Penalty) -> Option<Eval> {
         let (p, n, g) = (self.p, self.n(), self.g);
         let frail = !matches!(penalty, Penalty::None);
-        let mut eta = Vec::with_capacity(n);
-        let mut risk = Vec::with_capacity(n);
-        for j in 0..n {
-            let mut value: f64 = self.x[j * p..(j + 1) * p]
-                .iter()
-                .zip(&state.beta)
-                .map(|(x, b)| x * b)
-                .sum();
-            value += self.offset[j];
-            if frail {
-                value += state.w[self.cluster[j] as usize];
-            }
-            let r = self.weight[j] * value.exp();
+        let eta: Vec<f64> = (0..n)
+            .map(|j| {
+                let mut value: f64 = self.x[j * p..(j + 1) * p]
+                    .iter()
+                    .zip(&state.beta)
+                    .map(|(x, b)| x * b)
+                    .sum();
+                value += self.offset[j];
+                if frail {
+                    value += state.w[self.cluster[j] as usize];
+                }
+                value
+            })
+            .collect();
+        let mut risk = vec![0.0; n];
+        epistat_simd::math::exp_into(&eta, &mut risk);
+        for (r, &w) in risk.iter_mut().zip(&self.weight) {
+            *r *= w;
             if !r.is_finite() {
                 return None;
             }
-            eta.push(value);
-            risk.push(r);
         }
         let t = self.n_times;
         let mut h = vec![0.0; t];
@@ -403,6 +406,7 @@ impl Layout {
         let mut e2 = vec![0.0; p * p];
         let mut d1 = vec![0.0; p];
         let mut quot = vec![0.0; p];
+        let mut leaving_rows = Gathered::default();
         for stratum in &self.strata {
             let mut s0 = 0.0;
             s1.fill(0.0);
@@ -413,28 +417,26 @@ impl Layout {
                 let block = cursor;
                 while cursor < stratum.rows.end && self.pe[cursor] as usize - stratum.base == k {
                     s0 += risk[cursor];
-                    moments::add(
-                        risk[cursor],
-                        &self.x[cursor * p..(cursor + 1) * p],
-                        &mut s1,
-                        &mut s2,
-                    );
                     cursor += 1;
                 }
+                moments::add_rows(
+                    p,
+                    &self.x[block * p..cursor * p],
+                    &risk[block..cursor],
+                    &mut s1,
+                    &mut s2,
+                );
+                leaving_rows.clear();
                 while leaving < stratum.removal.len() {
                     let pos = stratum.removal[leaving] as usize;
                     if self.ps[pos] as usize - stratum.base != k {
                         break;
                     }
                     s0 -= risk[pos];
-                    moments::add(
-                        -risk[pos],
-                        &self.x[pos * p..(pos + 1) * p],
-                        &mut s1,
-                        &mut s2,
-                    );
+                    leaving_rows.push(-risk[pos], &self.x[pos * p..(pos + 1) * p]);
                     leaving += 1;
                 }
+                leaving_rows.add_to(p, &mut s1, &mut s2);
                 let d = stratum.dying[k] as usize;
                 let mut e0 = 0.0;
                 e1.fill(0.0);
@@ -448,8 +450,14 @@ impl Layout {
                         *sc += c * x;
                     }
                     e0 += risk[pos];
-                    moments::add(risk[pos], &self.x[pos * p..(pos + 1) * p], &mut e1, &mut e2);
                 }
+                moments::add_rows(
+                    p,
+                    &self.x[block * p..(block + d) * p],
+                    &risk[block..block + d],
+                    &mut e1,
+                    &mut e2,
+                );
                 let (terms, u, spread) = if self.efron {
                     (d, wsum / d as f64, 1.0 / d as f64)
                 } else {
@@ -826,17 +834,26 @@ impl Layout {
     /// likelihood on the scale of the partial likelihood.
     pub(super) fn breslow_cluster_hazards(&self, state: &State) -> Option<(Vec<f64>, f64)> {
         let (p, n) = (self.p, self.n());
-        let mut eta0 = Vec::with_capacity(n);
+        let eta0: Vec<f64> = (0..n)
+            .map(|j| {
+                let value: f64 = self.x[j * p..(j + 1) * p]
+                    .iter()
+                    .zip(&state.beta)
+                    .map(|(x, b)| x * b)
+                    .sum();
+                value + self.offset[j]
+            })
+            .collect();
+        let mut exp_eta: Vec<f64> = eta0
+            .iter()
+            .zip(&self.cluster)
+            .map(|(&value, &c)| value + state.w[c as usize])
+            .collect();
+        epistat_simd::math::exp_in_place(&mut exp_eta);
         let mut q = vec![0.0; self.n_prefix()];
         let mut wk = vec![0.0; self.n_times];
         for j in 0..n {
-            let mut value: f64 = self.x[j * p..(j + 1) * p]
-                .iter()
-                .zip(&state.beta)
-                .map(|(x, b)| x * b)
-                .sum();
-            value += self.offset[j];
-            let r = self.weight[j] * (value + state.w[self.cluster[j] as usize]).exp();
+            let r = self.weight[j] * exp_eta[j];
             if !r.is_finite() {
                 return None;
             }
@@ -845,7 +862,6 @@ impl Layout {
             if self.event[j] {
                 wk[self.te[j] as usize] += self.weight[j];
             }
-            eta0.push(value);
         }
         let mut dh = vec![0.0; self.n_times];
         let mut hp = vec![0.0; self.n_prefix()];
@@ -864,12 +880,15 @@ impl Layout {
         let scale: f64 = wk.iter().map(|&d| d * d.ln() - d).sum();
         let mut lambda = vec![0.0; self.g];
         let mut events = 0.0;
+        epistat_simd::math::exp_into(&eta0, &mut exp_eta);
+        let mut ln_dh = vec![0.0; self.n_times];
+        epistat_simd::math::ln_into(&dh, &mut ln_dh);
         for j in 0..n {
-            let base = self.weight[j] * eta0[j].exp();
+            let base = self.weight[j] * exp_eta[j];
             lambda[self.cluster[j] as usize] +=
                 base * (hp[self.ps[j] as usize] - hp[self.pe[j] as usize]);
             if self.event[j] {
-                events += self.weight[j] * (eta0[j] + dh[self.te[j] as usize].ln());
+                events += self.weight[j] * (eta0[j] + ln_dh[self.te[j] as usize]);
             }
         }
         Some((lambda, events - scale))
