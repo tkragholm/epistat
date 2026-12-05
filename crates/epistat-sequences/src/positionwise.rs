@@ -36,10 +36,12 @@
 //! Under Hamming distance this is `sum_t (W_C - f_{C,t}(i_t))`, with `W_C` the
 //! total weight of `C`. The two forms are equal in exact arithmetic and differ
 //! in the last bit, so the code follows the shortcut when there is no cost
-//! table and the full inner sum when there is one. In the full sum the symbols
-//! of a position are added in the order they were first met scanning the members
-//! in ascending index. A different order is a different float, and the medoid
-//! is chosen by comparing these sums. Nothing is fused.
+//! table and the full inner sum when there is one. The inner sum depends on the
+//! sequence only through `i_t`, so it is formed once per cluster, position and
+//! symbol, a subtotal whose symbols `a` are added in the order they were first
+//! met scanning the members in ascending index, and a sequence's sum is its
+//! subtotals added in position order. A different order is a different float,
+//! and the medoid is chosen by comparing these sums. Nothing is fused.
 //!
 //! The medoid update takes, for each cluster, the member with the least such
 //! sum, the first in ascending index on a tie. The clusters are updated in
@@ -272,10 +274,11 @@ struct Frequencies {
     alphabet: usize,
     /// `length * alphabet`, indexed by position then symbol rank.
     weight: Vec<f64>,
-    /// The symbols present at each position, in the order they were first seen
-    /// scanning members in ascending index. The medoid cost adds its terms in
-    /// this order.
-    order: Vec<Vec<u8>>,
+    /// Under a cost table, `length * alphabet` subtotals indexed like
+    /// `weight`: `sum_{a != s} f_p(a) c_p(s, a)` for a sequence with symbol `s`
+    /// at position `p`, its terms added in the order the symbols were first
+    /// seen scanning members in ascending index. Empty under Hamming.
+    subtotal: Vec<f64>,
     total: f64,
 }
 
@@ -297,10 +300,27 @@ impl Frequencies {
                 weight[slot] += weights[index];
             }
         }
+        let subtotal = panel.costs.map_or_else(Vec::new, |_| {
+            let mut subtotal = vec![0.0f64; panel.length * panel.alphabet];
+            for (position, present) in order.iter().enumerate() {
+                let row = position * panel.alphabet;
+                for symbol in 0..panel.alphabet {
+                    let mut sum = 0.0;
+                    for &other in present {
+                        if other as usize != symbol {
+                            sum += weight[row + other as usize]
+                                * panel.cost(position, symbol as u8, other);
+                        }
+                    }
+                    subtotal[row + symbol] = sum;
+                }
+            }
+            subtotal
+        });
         Self {
             alphabet: panel.alphabet,
             weight,
-            order,
+            subtotal,
             total,
         }
     }
@@ -308,23 +328,25 @@ impl Frequencies {
     /// Total weighted distance from `candidate` to every member.
     ///
     /// Two formulas. Under Hamming it is `W - f_p(c_p)` per position; under a
-    /// general cost it is the full inner sum. They agree in exact arithmetic
-    /// and not in the last bit, so the choice follows whether a cost table is
-    /// present.
+    /// general cost it is the position's subtotal for the candidate's symbol.
+    /// They agree in exact arithmetic and not in the last bit, so the choice
+    /// follows whether a cost table is present. Either way the positions are
+    /// added in order.
     // Not `mul_add`: the terms are a product then a sum, rounded twice.
     fn medoid_cost(&self, panel: &SequenceSet, candidate: &[u8]) -> f64 {
+        let table = if panel.costs.is_none() {
+            &self.weight
+        } else {
+            &self.subtotal
+        };
         let mut cost = 0.0;
         for (position, &symbol) in candidate.iter().enumerate() {
-            if panel.costs.is_none() {
-                cost += self.total - self.weight[position * self.alphabet + symbol as usize];
+            let value = table[position * self.alphabet + symbol as usize];
+            cost += if panel.costs.is_none() {
+                self.total - value
             } else {
-                for &other in &self.order[position] {
-                    if other != symbol {
-                        cost += self.weight[position * self.alphabet + other as usize]
-                            * panel.cost(position, symbol, other);
-                    }
-                }
-            }
+                value
+            };
         }
         cost
     }

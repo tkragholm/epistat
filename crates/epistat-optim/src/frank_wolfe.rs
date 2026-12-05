@@ -37,13 +37,31 @@
 //! Every sum over rows or columns (the dot products of the gradient, the
 //! norms, the objective) runs over eight fixed lanes in a fixed order, the
 //! sums of `epistat_simd::lanes`, so that it vectorises and has the same bits
-//! on every target and thread count.
+//! on every target and thread count. The dot products of the gradient,
+//! `A' r`, are formed four columns per pass over `r` with the instruction set
+//! of the CPU chosen at run time.
 //!
 //! The product `A x` is carried from step to step by the update in 5 rather
-//! than formed again, so that a step reads `A` once, for the gradient. The
-//! update is a convex combination of `A x` and a column of `A`, so its
-//! rounding error grows at most linearly in the number of steps, by about one
-//! unit in the last place of `max |A|` per step.
+//! than formed again. The update is a convex combination of `A x` and a column
+//! of `A`, so its rounding error grows at most linearly in the number of
+//! steps, by about one unit in the last place of `max |A|` per step.
+//!
+//! The half gradient's product `h = A'(A x - b)` is carried in the same way.
+//! With `c_i = A'(a_i - b)` for the vertex `i` of the step, `A x - b` moves to
+//! `(1 - s)(A x - b) + s (a_i - b)`, so
+//!
+//! ```text
+//! h <- h + s (c_i - h),    g = h + eta x.
+//! ```
+//!
+//! `c_i` is formed once per vertex the search meets and kept, so a step to a
+//! vertex met before costs `O(m + n)` and reads none of `A`. The first step
+//! forms `h` from `A x`, as does every 256th update after it, which bounds the
+//! rounding the updates carry, and so does a step to a vertex whose `c_i` is
+//! not kept. The products kept take at most as much memory as `A` itself, or
+//! 1 MiB when `A` is smaller, room for 128 vertices of 1,024 columns; the
+//! vertices met after that are not kept. Callers solve many problems at once
+//! on all threads, so the cap is kept small.
 //!
 //! [`SimplexLeastSquares::solve`] repeats the step and records `f` after each
 //! one. It stops after step `t >= 2` when `f(t-1) - f(t) <= tolerance`, or
@@ -60,9 +78,10 @@
 //!
 //! # Cost
 //!
-//! `O(m n)` per step for the gradient, `O(m + n)` for the rest. Nothing is
-//! allocated inside the loop and every sum has a fixed order, so the result
-//! does not depend on the number of threads. A step of a problem of `10^6`
+//! `O(m n)` for the first step, for a step to a vertex not met before and for
+//! a refresh of `h`, `O(m + n)` for the rest. Nothing is allocated inside the
+//! loop but the products of a new vertex, and every sum has a fixed order, so
+//! the result does not depend on the number of threads. A step of a problem of `10^6`
 //! entries takes tens of microseconds, too little to share between threads;
 //! callers run independent problems in parallel instead.
 //!
@@ -143,7 +162,14 @@ impl FrankWolfeSolution {
     }
 }
 
-/// An iterate with the product `A x` that the steps update.
+/// An iterate with the products `A x` and `A'(A x - b)` that the steps
+/// update.
+///
+/// [`SimplexLeastSquares::step`] takes `x` and `A x` as [`start`] or the last
+/// step left them; a state whose `x` or `ax` is changed in between gives a
+/// step from a stale gradient.
+///
+/// [`start`]: SimplexLeastSquares::start
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrankWolfeState {
@@ -153,6 +179,35 @@ pub struct FrankWolfeState {
     pub ax: Vec<f64>,
     gradient: Vec<f64>,
     residual: Vec<f64>,
+    carried: Carried,
+}
+
+/// Updates of `h` between two refreshes from `A x`.
+const REFRESH_EVERY: usize = 256;
+
+/// The memory the kept vertex products may take when `A` takes less.
+const KEPT_FLOOR_BYTES: usize = 1 << 20;
+
+/// `h = A'(A x - b)`, carried from step to step, and the products
+/// `c_i = A'(a_i - b)` of the vertices met.
+#[derive(Debug, Clone, PartialEq)]
+struct Carried {
+    /// `h`, when `current`.
+    product: Vec<f64>,
+    /// Whether `product` is `h` at `x`, the last step's update aside.
+    current: bool,
+    /// Updates of `product` since it was formed from `A x`.
+    updates: usize,
+    /// The vertex and step size of the last step, not yet applied to
+    /// `product`, so that a caller that takes one step does not pay for the
+    /// vertex's products.
+    pending: Option<(usize, f64)>,
+    /// Where each column's `c_i` starts in `kept`, or `usize::MAX`.
+    at: Vec<usize>,
+    /// The `c_i` kept, `n` values each, in the order they were met.
+    kept: Vec<f64>,
+    /// The most vertices whose `c_i` is kept.
+    cap: usize,
 }
 
 /// The program `min (|A x - b|^2 + eta |x|^2) / m` over the simplex. See the
@@ -241,11 +296,22 @@ impl<'a> SimplexLeastSquares<'a> {
                 }
             }
         }
+        let column_bytes = self.cols * std::mem::size_of::<f64>();
+        let budget = std::mem::size_of_val(self.a).max(KEPT_FLOOR_BYTES);
         Ok(FrankWolfeState {
             x,
             ax,
             gradient: vec![0.0; self.cols],
             residual: vec![0.0; self.rows],
+            carried: Carried {
+                product: vec![0.0; self.cols],
+                current: false,
+                updates: 0,
+                pending: None,
+                at: vec![usize::MAX; self.cols],
+                kept: Vec::new(),
+                cap: (budget / column_bytes).min(self.cols),
+            },
         })
     }
 
@@ -257,25 +323,90 @@ impl<'a> SimplexLeastSquares<'a> {
         (self.eta * penalty + fit) / self.rows as f64
     }
 
-    /// `A' r + eta x` into `out`.
-    fn gradient(&self, x: &[f64], residual: &[f64], out: &mut [f64]) {
-        for (j, (g, &xj)) in out.iter_mut().zip(x).enumerate() {
-            *g = lanes::dot(self.column(j), residual) + self.eta * xj;
+    /// Brings `h` to the state's `x`: the last step's update when the
+    /// vertex's `c_i` is kept or can be, otherwise `h` formed again from
+    /// `A x`, each `A_j' r` the lane dot of `epistat_simd::lanes`.
+    fn carry(&self, state: &mut FrankWolfeState) {
+        let FrankWolfeState {
+            ax,
+            residual,
+            carried,
+            ..
+        } = state;
+        if let Some((vertex, step)) = carried.pending.take() {
+            carried.current &= carried.updates < REFRESH_EVERY;
+            if carried.current {
+                match self.vertex_products(carried, vertex, residual) {
+                    Some(at) => {
+                        let products = &carried.kept[at..at + self.cols];
+                        for (h, &c) in carried.product.iter_mut().zip(products) {
+                            *h += step * (c - *h);
+                        }
+                        carried.updates += 1;
+                    }
+                    None => carried.current = false,
+                }
+            }
         }
+        if !carried.current {
+            for ((r, &axv), &b) in residual.iter_mut().zip(ax.iter()).zip(self.b) {
+                *r = axv - b;
+            }
+            lanes::column_dots(self.a, residual, &mut carried.product);
+            carried.current = true;
+            carried.updates = 0;
+        }
+    }
+
+    /// Where `c_i = A'(a_i - b)` of `vertex` starts in the kept products,
+    /// formed now if it is new and there is room, or `None`.
+    fn vertex_products(
+        &self,
+        carried: &mut Carried,
+        vertex: usize,
+        residual: &mut [f64],
+    ) -> Option<usize> {
+        if carried.at[vertex] != usize::MAX {
+            return Some(carried.at[vertex]);
+        }
+        let at = carried.kept.len();
+        if at / self.cols >= carried.cap {
+            return None;
+        }
+        for ((r, &a), &b) in residual.iter_mut().zip(self.column(vertex)).zip(self.b) {
+            *r = a - b;
+        }
+        carried.kept.resize(at + self.cols, 0.0);
+        lanes::column_dots(self.a, residual, &mut carried.kept[at..]);
+        carried.at[vertex] = at;
+        Some(at)
     }
 
     /// One step, described in the module documentation.
     pub fn step(&self, state: &mut FrankWolfeState) {
+        self.carry(state);
+        let FrankWolfeState {
+            x,
+            gradient,
+            carried,
+            ..
+        } = state;
+        for ((g, &h), &xj) in gradient.iter_mut().zip(&carried.product).zip(x.iter()) {
+            *g = h + self.eta * xj;
+        }
+        self.move_along(state);
+    }
+
+    /// Steps 2 to 5 of the module documentation from the gradient in the
+    /// state, and the update of `h` left pending.
+    fn move_along(&self, state: &mut FrankWolfeState) {
         let FrankWolfeState {
             x,
             ax,
             gradient,
             residual,
+            carried,
         } = state;
-        for ((r, &axv), &b) in residual.iter_mut().zip(ax.iter()).zip(self.b) {
-            *r = axv - b;
-        }
-        self.gradient(x, residual, gradient);
         let mut best = 0;
         for (j, &g) in gradient.iter().enumerate() {
             if g < gradient[best] {
@@ -314,6 +445,9 @@ impl<'a> SimplexLeastSquares<'a> {
         }
         for (axv, &r) in ax.iter_mut().zip(residual.iter()) {
             *axv += step * r;
+        }
+        if step != 0.0 {
+            carried.pending = Some((best, step));
         }
     }
 
@@ -379,6 +513,80 @@ mod tests {
         assert!((solution.x[0] - 0.3).abs() < 1e-15, "{:?}", solution.x);
         assert!((solution.x[1] - 0.7).abs() < 1e-15, "{:?}", solution.x);
         assert!(solution.converged);
+    }
+
+    /// A step with the gradient formed from `A x`, as every step did before
+    /// `h` was carried.
+    fn formed_step(problem: &SimplexLeastSquares<'_>, state: &mut FrankWolfeState) {
+        for ((r, &axv), &b) in state.residual.iter_mut().zip(&state.ax).zip(problem.b) {
+            *r = axv - b;
+        }
+        lanes::column_dots(problem.a, &state.residual, &mut state.gradient);
+        for (g, &xj) in state.gradient.iter_mut().zip(&state.x) {
+            *g += problem.eta * xj;
+        }
+        problem.move_along(state);
+    }
+
+    /// Columns from three factors with noise, as synthdid's centred outcomes.
+    fn factor_problem(rows: usize, cols: usize, seed: u64) -> (Vec<f64>, Vec<f64>, f64) {
+        let mut state = seed;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 11) as f64 / (1_u64 << 53) as f64 - 0.5
+        };
+        let f: Vec<f64> = (0..rows * 3).map(|_| next()).collect();
+        let a = (0..rows * cols)
+            .map(|k| {
+                let (i, j) = (k % rows, k / rows);
+                let l = [(j % 7) as f64 * 0.1, (j % 3) as f64 * 0.2, 0.3];
+                l[0] * f[i] + l[1] * f[rows + i] + l[2] * f[2 * rows + i] + 0.3 * next()
+            })
+            .collect();
+        let b = (0..rows)
+            .map(|i| 0.2 * f[i] + 0.1 * f[rows + i] + 0.1 * next())
+            .collect();
+        (a, b, rows as f64 * 0.05)
+    }
+
+    /// The carried `h` takes the same vertices as the formed gradient and
+    /// stays within the rounding the parity tests allow against R, `k (m + n) u`
+    /// after `k` steps, with every vertex's products kept, with room for two,
+    /// and with none.
+    #[test]
+    fn the_carried_gradient_follows_the_formed_one() {
+        for (rows, cols) in [(16, 90), (40, 30), (90, 16), (8, 300)] {
+            let (a, b, eta) = factor_problem(rows, cols, (rows * 1_000 + cols) as u64);
+            let problem = SimplexLeastSquares::new(&a, rows, cols, &b, eta).unwrap();
+            let x0 = vec![1.0 / cols as f64; cols];
+            for cap in [cols, 2, 0] {
+                let mut formed = problem.start(x0.clone()).unwrap();
+                let mut carried = problem.start(x0.clone()).unwrap();
+                carried.carried.cap = cap;
+                for k in 1..=600 {
+                    formed_step(&problem, &mut formed);
+                    problem.step(&mut carried);
+                    if k == 1 {
+                        assert_eq!(formed.x, carried.x, "the first step forms h");
+                    }
+                    let bound = f64::from(k) * (rows + cols) as f64 * f64::EPSILON / 2.0;
+                    for (u, v) in formed.x.iter().zip(&carried.x) {
+                        assert_eq!(*u == 0.0, *v == 0.0, "{rows} x {cols}, cap {cap}, step {k}");
+                        assert!(
+                            (u - v).abs() <= bound,
+                            "{rows} x {cols}, cap {cap}, step {k}"
+                        );
+                    }
+                }
+                let kept = carried.carried.kept.len() / cols;
+                assert!(
+                    kept <= cap && (cap == 0 || kept > 0),
+                    "{kept} kept, cap {cap}"
+                );
+            }
+        }
     }
 
     #[test]

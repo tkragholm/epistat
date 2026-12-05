@@ -84,6 +84,7 @@
     reason = "sequence indices are bounded by the u32 limit checked when a panel or triangle is built, symbol ranks by the alphabet, and cluster ranks by the number of labels"
 )]
 
+use epistat_simd::Level;
 use rayon::prelude::*;
 
 use crate::costs::OmCosts;
@@ -127,22 +128,57 @@ fn align(left: &[u8], right: &[u8], substitution: &[f32], size: usize, indel: f3
 /// Sequences aligned against one left sequence at a time.
 const LANES: usize = 8;
 
+/// Whether every cost and the indel are finite and not negative, `-0.0`
+/// excluded. Every cell of an alignment is then a sum of such values from
+/// `+0.0`, so no cell is NaN or `-0.0`, and the minimum of two cells is
+/// `if a < b { a } else { b }`, one instruction at every level, with the bits
+/// of `f32::min`.
+fn plain_costs(substitution: &[f32], indel: f32) -> bool {
+    substitution
+        .iter()
+        .chain([&indel])
+        .all(|&cost| cost.is_finite() && cost.is_sign_positive())
+}
+
 /// [`align`] of `left` against every sequence of `rights`, written to `out`.
 ///
 /// Sequences of equal length are aligned [`LANES`] at a time, one alignment per
 /// lane with the additions and minima of [`align`], so every value is the one
-/// [`align`] returns. The sequences left over in each length are aligned one by
-/// one.
-fn align_row(
-    left: &[u8],
-    rights: &[&[u8]],
-    out: &mut [f32],
-    substitution: &[f32],
+/// [`align`] returns. The sequences left over in each length, and every
+/// sequence when the costs are not [`plain_costs`], are aligned one by one.
+/// The row runs with the instruction set of `level`.
+fn align_row(level: Level, left: &[u8], rights: &[&[u8]], out: &mut [f32], costs: &Costs<'_>) {
+    epistat_simd::run(
+        level,
+        #[inline(always)]
+        || align_row_body(left, rights, out, costs),
+    );
+}
+
+/// The substitution matrix, its size, the indel cost, and whether the costs
+/// are [`plain_costs`].
+struct Costs<'a> {
+    substitution: &'a [f32],
     size: usize,
     indel: f32,
-) {
+    plain: bool,
+}
+
+#[expect(
+    clippy::inline_always,
+    reason = "compiled for the level of its caller only when inlined into it"
+)]
+#[inline(always)]
+fn align_row_body(left: &[u8], rights: &[&[u8]], out: &mut [f32], costs: &Costs<'_>) {
+    let Costs {
+        substitution,
+        size,
+        indel,
+        plain,
+    } = *costs;
     let mut order: Vec<usize> = (0..out.len()).collect();
     order.sort_by_key(|&index| rights[index].len());
+    let mut buffers = Buffers::default();
     let mut rest = order.as_slice();
     while let Some(&head) = rest.first() {
         let length = rights[head].len();
@@ -151,12 +187,16 @@ fn align_row(
             .take_while(|&&index| rights[index].len() == length)
             .count();
         let (group, tail) = rest.split_at(run);
-        let (blocks, remainder) = group.as_chunks::<LANES>();
+        let (blocks, remainder) = if plain {
+            group.as_chunks::<LANES>()
+        } else {
+            (&[][..], group)
+        };
         for block in blocks {
             let lanes: [&[u8]; LANES] = std::array::from_fn(|lane| rights[block[lane]]);
-            let costs = align_lanes(left, lanes, substitution, size, indel);
-            for (&index, cost) in block.iter().zip(costs) {
-                out[index] = cost;
+            let distances = align_lanes(left, lanes, costs, &mut buffers);
+            for (&index, distance) in block.iter().zip(distances) {
+                out[index] = distance;
             }
         }
         for &index in remainder {
@@ -166,37 +206,83 @@ fn align_row(
     }
 }
 
+/// The two rows and the cost profile of [`align_lanes`], kept from block to
+/// block.
+#[derive(Default)]
+struct Buffers {
+    previous: Vec<[f32; LANES]>,
+    current: Vec<[f32; LANES]>,
+    profile: Vec<[f32; LANES]>,
+}
+
+/// The smaller of two cells, `b` when they are equal; `f32::min` for cells
+/// that are not NaN or `-0.0`.
+#[expect(
+    clippy::inline_always,
+    reason = "compiled for the level of its caller only when inlined into it"
+)]
+#[inline(always)]
+fn least(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
 /// [`align`] of `left` against [`LANES`] sequences of one length, one
-/// alignment per lane.
+/// alignment per lane, under [`plain_costs`]. The substitution costs of the
+/// block are gathered once, `profile[a * length + column][lane]` the cost of
+/// `a` against `rights[lane][column]`, so a cell reads one row of costs.
 // The `usize as f32` casts are gap counts, as in `align`.
+#[expect(
+    clippy::inline_always,
+    reason = "compiled for the level of its caller only when inlined into it"
+)]
+#[inline(always)]
 fn align_lanes(
     left: &[u8],
     rights: [&[u8]; LANES],
-    substitution: &[f32],
-    size: usize,
-    indel: f32,
+    costs: &Costs<'_>,
+    buffers: &mut Buffers,
 ) -> [f32; LANES] {
+    let Costs {
+        substitution,
+        size,
+        indel,
+        ..
+    } = *costs;
     let length = rights[0].len();
-    let mut previous: Vec<[f32; LANES]> = (0..=length).map(|c| [c as f32 * indel; LANES]).collect();
-    let mut current: Vec<[f32; LANES]> = vec![[0.0; LANES]; length + 1];
+    let Buffers {
+        previous,
+        current,
+        profile,
+    } = buffers;
+    profile.clear();
+    for from in substitution.chunks_exact(size) {
+        for column in 0..length {
+            profile.push(std::array::from_fn(|lane| {
+                from[rights[lane][column] as usize]
+            }));
+        }
+    }
+    previous.clear();
+    previous.extend((0..=length).map(|c| [c as f32 * indel; LANES]));
+    current.clear();
+    current.resize(length + 1, [0.0; LANES]);
     for (row, &first) in left.iter().enumerate() {
         current[0] = [(row + 1) as f32 * indel; LANES];
-        let costs = &substitution[first as usize * size..(first as usize + 1) * size];
-        for column in 0..length {
-            let (diagonal_cell, above_cell, beside_cell) =
-                (previous[column], previous[column + 1], current[column]);
-            let substitution_cost: [f32; LANES] =
-                std::array::from_fn(|lane| costs[rights[lane][column] as usize]);
+        let row_costs = &profile[first as usize * length..(first as usize + 1) * length];
+        let mut beside_cell = current[0];
+        for (column, substitution_cost) in row_costs.iter().enumerate() {
+            let (diagonal_cell, above_cell) = (previous[column], previous[column + 1]);
             let mut next = [0.0; LANES];
             for lane in 0..LANES {
                 let diagonal = diagonal_cell[lane] + substitution_cost[lane];
                 let above = above_cell[lane] + indel;
                 let beside = beside_cell[lane] + indel;
-                next[lane] = diagonal.min(above).min(beside);
+                next[lane] = least(least(diagonal, above), beside);
             }
             current[column + 1] = next;
+            beside_cell = next;
         }
-        std::mem::swap(&mut previous, &mut current);
+        std::mem::swap(previous, current);
     }
     previous[length]
 }
@@ -706,14 +792,20 @@ pub fn condensed(
             rest = tail;
         }
 
+        let costs = Costs {
+            substitution,
+            size: alphabet_size,
+            indel,
+            plain: alphabet_size > 0 && plain_costs(substitution, indel),
+        };
+        let level = epistat_simd::level();
         rows.into_par_iter().enumerate().for_each(|(first, row)| {
             align_row(
+                level,
                 sequences[first],
                 &sequences[first + 1..],
                 row,
-                substitution,
-                alphabet_size,
-                indel,
+                &costs,
             );
         });
         condensed
@@ -728,6 +820,78 @@ mod tests {
     use crate::Restarts;
     use epistat_core::Seed;
     use epistat_rng::Stream;
+
+    /// Every level gives [`align`] for each pair: with plain costs through
+    /// the lanes, and with a NaN, a negative cost, a `-0.0` cost or a `-0.0`
+    /// indel one pair at a time.
+    #[test]
+    fn every_level_aligns_a_row_as_one_alignment_per_pair() {
+        let mut state = 5u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) as usize
+        };
+        let alphabet = 6usize;
+        let plain: Vec<f32> = (0..alphabet * alphabet)
+            .map(|k| {
+                if k / alphabet == k % alphabet {
+                    0.0
+                } else {
+                    (k % 5) as f32 * 0.41
+                }
+            })
+            .collect();
+        let with = |at: usize, cost: f32| {
+            let mut costs = plain.clone();
+            costs[at] = cost;
+            costs
+        };
+        let cases = [
+            (plain.clone(), 1.3f32, true),
+            (with(0, -0.0), 0.7, false),
+            (with(3, f32::NAN), 1.0, false),
+            (with(8, -2.5), 1.0, false),
+            (plain.clone(), -0.0, false),
+            (plain.clone(), f32::INFINITY, false),
+        ];
+        for (substitution, indel, lanes) in &cases {
+            assert_eq!(super::plain_costs(substitution, *indel), *lanes);
+            for length in [0usize, 1, 7, 15, 33] {
+                let left: Vec<u8> = (0..length + next() % 3)
+                    .map(|_| (next() % alphabet) as u8)
+                    .collect();
+                let sequences: Vec<Vec<u8>> = (0..27)
+                    .map(|_| {
+                        let n = if next() % 4 == 0 {
+                            next() % (length + 1)
+                        } else {
+                            length
+                        };
+                        (0..n).map(|_| (next() % alphabet) as u8).collect()
+                    })
+                    .collect();
+                let rights: Vec<&[u8]> = sequences.iter().map(Vec::as_slice).collect();
+                let want: Vec<u32> = rights
+                    .iter()
+                    .map(|right| align(&left, right, substitution, alphabet, *indel).to_bits())
+                    .collect();
+                let costs = super::Costs {
+                    substitution,
+                    size: alphabet,
+                    indel: *indel,
+                    plain: *lanes,
+                };
+                let got = epistat_simd::same_at_every_level(|level| {
+                    let mut out = vec![0.0f32; rights.len()];
+                    super::align_row(level, &left, &rights, &mut out, &costs);
+                    bits32(&out)
+                });
+                assert_eq!(got, want, "length {length}, indel {indel}");
+            }
+        }
+    }
 
     #[test]
     fn the_triangle_equals_one_alignment_per_pair() {

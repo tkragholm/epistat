@@ -33,6 +33,7 @@ epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-
 epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
 epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
+epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
 rayon = "1.11.0"
 thiserror = "2.0.18"
