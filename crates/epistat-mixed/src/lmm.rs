@@ -93,7 +93,7 @@
 //!    models using lme4. J Stat Softw. 2015;67(1):1-48.
 
 use epistat_core::{Covariance, Extensible, check};
-use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::cholesky::{Pivot, cholesky_lower, cholesky_lower_in_place};
 use epistat_linalg::small::{
     cholesky_inverse, cholesky_solve, forward_solve, log_det_from_cholesky,
 };
@@ -551,7 +551,8 @@ impl<'a> Problem<'a> {
         let sxy: Vec<f64> = (0..p).map(|k| xty[(k, 0)]).collect();
         // R's QR rank test, a pivot below 1e-7 of its column's norm, on the
         // Cholesky factor of X'WX.
-        let factor = cholesky_lower(&sxx, p, Pivot::Strict).ok_or(Error::RankDeficient)?;
+        let mut factor = sxx.clone();
+        cholesky_lower_in_place(&mut factor, p, Pivot::Strict).ok_or(Error::RankDeficient)?;
         for k in 0..p {
             let pivot = factor[k * p + k];
             if pivot * pivot < 1e-14 * sxx[k * p + k] {
@@ -723,12 +724,9 @@ impl<'a> Problem<'a> {
             }
             r2 -= cc;
         }
-        for j in 0..p {
-            for k in 0..j {
-                m_mat[k * p + j] = m_mat[j * p + k];
-            }
-        }
-        let r = cholesky_lower(&m_mat, p, Pivot::Strict).ok_or(Error::RankDeficient)?;
+        // The factor reads only the lower triangle, and takes its place.
+        cholesky_lower_in_place(&mut m_mat, p, Pivot::Strict).ok_or(Error::RankDeficient)?;
+        let r = m_mat;
         let mut beta = m.clone();
         cholesky_solve(&r, p, &mut beta)?;
         for j in 0..p {

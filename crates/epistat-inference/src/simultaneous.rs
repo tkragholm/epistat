@@ -93,7 +93,7 @@
 
 use epistat_core::{Bootstrap, InputError, Level};
 use epistat_linalg::MatRef;
-use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_rng::{Stream, replicate_seed};
 use epistat_stats::dist::normal;
 use epistat_stats::quantile;
@@ -143,7 +143,7 @@ pub fn sup_t_from_covariance(
     if draws == 0 {
         return Err(empty("replicates"));
     }
-    let lower = lower_cholesky(&correlation(covariance)?, dim)?;
+    let lower = lower_cholesky(correlation(covariance)?, dim)?;
     let mut maxima: Vec<f64> = (0..draws as u64)
         .into_par_iter()
         .map_init(
@@ -207,17 +207,18 @@ pub(crate) fn correlation(covariance: MatRef<'_, f64>) -> Result<Vec<f64>, Error
 }
 
 /// The lower Cholesky factor of a symmetric positive semidefinite matrix,
-/// row-major, with sums in column order.
-pub(crate) fn lower_cholesky(matrix: &[f64], n: usize) -> Result<Vec<f64>, Error> {
-    cholesky_lower(
-        matrix,
+/// row-major, with sums in column order, formed in the matrix's own storage.
+pub(crate) fn lower_cholesky(mut matrix: Vec<f64>, n: usize) -> Result<Vec<f64>, Error> {
+    cholesky_lower_in_place(
+        &mut matrix,
         n,
         Pivot::Semidefinite {
             negative_floor: NEGATIVE_FLOOR,
             pivot_floor: PIVOT_FLOOR,
         },
     )
-    .ok_or(Error::NotFinite)
+    .ok_or(Error::NotFinite)?;
+    Ok(matrix)
 }
 
 /// `out = L z` for a row-major lower triangular `L`.
@@ -693,7 +694,7 @@ mod tests {
     /// The maxima of `sup_t_from_covariance`, rebuilt from the definition.
     fn supt_maxima(cov: &Mat<f64>, draws: usize, seed: u64) -> Vec<f64> {
         let dim = cov.nrows();
-        let lower = lower_cholesky(&correlation(cov.as_ref()).unwrap(), dim).unwrap();
+        let lower = lower_cholesky(correlation(cov.as_ref()).unwrap(), dim).unwrap();
         (0..draws as u64)
             .map(|r| {
                 let mut stream = Stream::seeded(replicate_seed(seed, r));

@@ -426,7 +426,11 @@ impl Lookup<'_> {
     }
 }
 
+// Inlined into each copy of `pick` for the lookup, rather than called
+// through a shared symbol.
 impl Sides for Lookup<'_> {
+    #[inline(always)]
+    #[expect(clippy::inline_always, reason = "timed with the searches inlined")]
     fn before(&self, uq: i64, strict: bool) -> Option<Candidate> {
         let dated = self.dated();
         let end = self.boundary(dated, |d| {
@@ -456,6 +460,8 @@ impl Sides for Lookup<'_> {
         }
     }
 
+    #[inline(always)]
+    #[expect(clippy::inline_always, reason = "timed with the searches inlined")]
     fn after(&self, uq: i64, strict: bool) -> Option<Candidate> {
         let dated = self.dated();
         let first = self.boundary(dated, |d| {

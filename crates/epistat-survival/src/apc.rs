@@ -71,9 +71,10 @@
 //! the tests are those of `apc.fit`: the drift given age, the cohort effect
 //! given the drift, the period effect given the cohort, the cohort effect
 //! given the period and the period effect given the drift, as likelihood
-//! ratio tests against the chi-square distribution. The five fits run at
-//! once on the rayon pool and are read in a fixed order; a fit's numbers do
-//! not depend on the threads it runs on.
+//! ratio tests against the chi-square distribution. The five fits run in two
+//! lanes on the rayon pool, the full and the age-drift model in one and the
+//! other three in the other, so that at most two hold their copies of the
+//! design at once; a fit's numbers do not depend on the threads it runs on.
 //!
 //! # Not covered
 //!
@@ -376,22 +377,24 @@ pub fn apc_fit(
     } else {
         &period_trend
     };
-    let specs: [(Option<&[f64]>, bool, bool); 5] = [
-        (Some(drift_column), true, true),
-        (None, false, false),
-        (Some(&period_trend), false, false),
-        (Some(&period_trend), false, true),
-        (Some(&period_trend), true, false),
-    ];
-    let mut fits: [Option<Result<Rates>>; 5] = Default::default();
-    rayon::scope(|scope| {
-        for (slot, &(drift, per, coh)) in fits.iter_mut().zip(&specs) {
-            let model = &model;
-            scope.spawn(move |_| *slot = Some(model(drift, per, coh)));
-        }
-    });
-    let [full, age_alone, age_drift, age_cohort, age_period] =
-        fits.map(|fit| fit.unwrap_or_else(|| Err(Error::internal("a fit did not run"))));
+    // Two lanes of fits on the rayon pool, the full model with the
+    // age-drift model and the other three, so that at most two fits hold
+    // their working copies of the design at once.
+    let ((full, age_drift), (age_cohort, age_period, age_alone)) = rayon::join(
+        || {
+            (
+                model(Some(drift_column), true, true),
+                model(Some(&period_trend), false, false),
+            )
+        },
+        || {
+            (
+                model(Some(&period_trend), false, true),
+                model(Some(&period_trend), true, false),
+                model(None, false, false),
+            )
+        },
+    );
     let (full, age_alone, age_drift, age_cohort, age_period) =
         (full?, age_alone?, age_drift?, age_cohort?, age_period?);
 

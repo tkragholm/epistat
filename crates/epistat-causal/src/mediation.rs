@@ -841,6 +841,13 @@ fn sample_covariance(x: &[f64], y: &[f64]) -> Option<f64> {
     Some(compensated(x.iter().zip(y).map(|(a, b)| (a - mx) * (b - my))) / (n - 1) as f64)
 }
 
+/// The rows of the data, summed over the bootstrap replicates fitted at
+/// once, beyond which fewer replicates are fitted at once, down to
+/// [`FEWEST_IN_FLIGHT`]: each holds a copy of the rows it draws.
+const ROWS_IN_FLIGHT: usize = 4_000_000;
+/// The fewest bootstrap replicates fitted at once.
+const FEWEST_IN_FLIGHT: usize = 4;
+
 /// The six effects and the proportion mediated of each bootstrap replicate
 /// whose models fit, and the number that did not.
 ///
@@ -866,44 +873,59 @@ fn replicates(
     let units = input.cluster.map(Clusters::from_codes);
     let count = units.as_ref().map_or(n, Clusters::count);
     let q = c.len();
-    let results: Vec<Option<([f64; 6], Option<f64>)>> = (0..bootstrap.replicates)
+    let replicate = |r: usize| {
+        let draws = unit_counts_of(count, bootstrap, r);
+        let times_drawn = |i: usize| draws[units.as_ref().map_or(i, |u| u.of()[i] as usize)];
+        let rows: Vec<usize> = (0..n)
+            .filter(|&i| omega[i] > 0.0 && times_drawn(i) > 0)
+            .collect();
+        let counts: Vec<u32> = rows.iter().map(|&i| times_drawn(i)).collect();
+        let w: Vec<f64> = rows
+            .iter()
+            .zip(&counts)
+            .map(|(&i, &k)| omega[i] * f64::from(k))
+            .collect();
+        let select = |m: &Mat<f64>| Mat::from_fn(rows.len(), m.ncols(), |t, j| m[(rows[t], j)]);
+        let (xm, xo) = (select(&d.mediator), select(&d.outcome));
+        let ym: Vec<f64> = rows.iter().map(|&i| input.mediator[i]).collect();
+        let yo: Vec<f64> = rows.iter().map(|&i| input.outcome[i]).collect();
+        let weights = CaseWeights::new(&w).ok()?;
+        let data = ModelData {
+            mediator: GlmData::builder(xm.as_ref(), &ym)
+                .case_weights(weights)
+                .start(&full.beta)
+                .build()
+                .ok()?,
+            outcome: GlmData::builder(xo.as_ref(), &yo)
+                .case_weights(weights)
+                .start(&full.theta)
+                .build()
+                .ok()?,
+        };
+        let f = fit_models(&data, Some(&counts), opts).ok()?;
+        let (six, pm) = effects(&parameters(&f), 0, q, c, opts);
+        let values: [f64; 6] = core::array::from_fn(|j| six[j].value);
+        let pm = proportion_defined(values[1], values[2], values[5]).then_some(pm.value);
+        Some((values, pm))
+    };
+    // A bounded number of lanes, each fitting its replicates one after
+    // another with the pool used within each fit, so that only that many
+    // copies of the drawn rows are held at once. The results do not depend
+    // on the lanes.
+    let replicates = bootstrap.replicates;
+    let lanes = (ROWS_IN_FLIGHT / n.max(1))
+        .max(FEWEST_IN_FLIGHT)
+        .min(replicates.max(1));
+    let by_lane: Vec<Vec<Option<([f64; 6], Option<f64>)>>> = (0..lanes)
         .into_par_iter()
-        .map(|r| {
-            let draws = unit_counts_of(count, bootstrap, r);
-            let times_drawn = |i: usize| draws[units.as_ref().map_or(i, |u| u.of()[i] as usize)];
-            let rows: Vec<usize> = (0..n)
-                .filter(|&i| omega[i] > 0.0 && times_drawn(i) > 0)
-                .collect();
-            let counts: Vec<u32> = rows.iter().map(|&i| times_drawn(i)).collect();
-            let w: Vec<f64> = rows
-                .iter()
-                .zip(&counts)
-                .map(|(&i, &k)| omega[i] * f64::from(k))
-                .collect();
-            let select = |m: &Mat<f64>| Mat::from_fn(rows.len(), m.ncols(), |t, j| m[(rows[t], j)]);
-            let (xm, xo) = (select(&d.mediator), select(&d.outcome));
-            let ym: Vec<f64> = rows.iter().map(|&i| input.mediator[i]).collect();
-            let yo: Vec<f64> = rows.iter().map(|&i| input.outcome[i]).collect();
-            let weights = CaseWeights::new(&w).ok()?;
-            let data = ModelData {
-                mediator: GlmData::builder(xm.as_ref(), &ym)
-                    .case_weights(weights)
-                    .start(&full.beta)
-                    .build()
-                    .ok()?,
-                outcome: GlmData::builder(xo.as_ref(), &yo)
-                    .case_weights(weights)
-                    .start(&full.theta)
-                    .build()
-                    .ok()?,
-            };
-            let f = fit_models(&data, Some(&counts), opts).ok()?;
-            let (six, pm) = effects(&parameters(&f), 0, q, c, opts);
-            let values: [f64; 6] = core::array::from_fn(|j| six[j].value);
-            let pm = proportion_defined(values[1], values[2], values[5]).then_some(pm.value);
-            Some((values, pm))
-        })
+        .map(|lane| (lane..replicates).step_by(lanes).map(replicate).collect())
         .collect();
+    let mut results = vec![None; replicates];
+    for (lane, drawn) in by_lane.into_iter().enumerate() {
+        for (k, result) in drawn.into_iter().enumerate() {
+            results[lane + k * lanes] = result;
+        }
+    }
     let failed = results.iter().filter(|r| r.is_none()).count();
     let draws: Vec<_> = results.into_iter().flatten().collect();
     if draws.len() < 2 {
