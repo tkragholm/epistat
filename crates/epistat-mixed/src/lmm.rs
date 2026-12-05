@@ -489,6 +489,7 @@ struct Problem<'a> {
 
 /// The Cholesky factor of a `q x q` matrix, `q` at most 2, row-major with
 /// stride `q`.
+#[inline]
 fn cholesky_q(t: &[f64; 4], q: usize) -> [f64; 4] {
     if q == 1 {
         return [t[0].sqrt(), 0.0, 0.0, 0.0];
@@ -500,6 +501,7 @@ fn cholesky_q(t: &[f64; 4], q: usize) -> [f64; 4] {
 }
 
 /// `L^{-1} b` for a `q x q` lower factor, in place.
+#[inline]
 fn forward_q(l: &[f64; 4], q: usize, b: &mut [f64]) {
     b[0] /= l[0];
     if q == 2 {
@@ -508,6 +510,7 @@ fn forward_q(l: &[f64; 4], q: usize, b: &mut [f64]) {
 }
 
 /// `L^{-T} b` for a `q x q` lower factor, in place.
+#[inline]
 fn backward_q(l: &[f64; 4], q: usize, b: &mut [f64]) {
     if q == 2 {
         b[1] /= l[3];
@@ -627,9 +630,10 @@ impl<'a> Problem<'a> {
         }
     }
 
-    /// `A_i`'s factor and `c_i`, with `C_i` written to `cmat` (`q x p`).
-    fn cluster(&self, i: usize, lam: &[f64; 4], cmat: &mut [f64]) -> Cluster {
-        let (q, p) = (self.q, self.p);
+    /// `A_i`'s factor and `c_i`, with `C_i` written to `cmat` (`q x p`), for
+    /// `q = Q`.
+    fn cluster<const Q: usize>(&self, i: usize, lam: &[f64; 4], cmat: &mut [f64]) -> Cluster {
+        let (q, p) = (Q, self.p);
         let s = &self.s[i * q * q..(i + 1) * q * q];
         let f = &self.f[i * q * p..(i + 1) * q * p];
         let g = &self.g[i * q..(i + 1) * q];
@@ -674,7 +678,21 @@ impl<'a> Problem<'a> {
 
     /// The criterion at `theta`, with its gradient when `gradient` is set.
     fn evaluate(&self, theta: &[f64], gradient: bool) -> Result<Evaluation, Error> {
-        let (q, p, count) = (self.q, self.p, self.groups.count());
+        if self.q == 1 {
+            self.evaluate_with::<1>(theta, gradient)
+        } else {
+            self.evaluate_with::<2>(theta, gradient)
+        }
+    }
+
+    /// [`Problem::evaluate`] for `q = Q`, so that the loops over the random
+    /// effects have a fixed length.
+    fn evaluate_with<const Q: usize>(
+        &self,
+        theta: &[f64],
+        gradient: bool,
+    ) -> Result<Evaluation, Error> {
+        let (q, p, count) = (Q, self.p, self.groups.count());
         let lam = lambda(theta, q);
         let blocks = count.div_ceil(BLOCK);
         // Σ ln|A_i|, Σ C_i'C_i (lower triangle), Σ C_i'c_i, Σ c_i'c_i.
@@ -687,23 +705,23 @@ impl<'a> Problem<'a> {
                 let mut cc = 0.0;
                 let mut cmat = vec![0.0; q * p];
                 for i in b * BLOCK..((b + 1) * BLOCK).min(count) {
-                    let cl = self.cluster(i, &lam, &mut cmat);
+                    let cl = self.cluster::<Q>(i, &lam, &mut cmat);
                     for a in 0..q {
                         log_det += 2.0 * cl.l[a * q + a].ln();
                         cc += cl.c[a] * cl.c[a];
                     }
-                    for j in 0..p {
+                    for (j, total) in ctv.iter_mut().enumerate() {
                         let mut v = 0.0;
                         for a in 0..q {
                             v += cmat[a * p + j] * cl.c[a];
                         }
-                        ctv[j] += v;
-                        for k in 0..=j {
+                        *total += v;
+                        for (k, entry) in ctc[j * p..=j * p + j].iter_mut().enumerate() {
                             let mut v = 0.0;
                             for a in 0..q {
                                 v += cmat[a * p + j] * cmat[a * p + k];
                             }
-                            ctc[j * p + k] += v;
+                            *entry += v;
                         }
                     }
                 }
@@ -743,7 +761,9 @@ impl<'a> Problem<'a> {
                     let mut cmat = vec![0.0; q * p];
                     let mut y_col = vec![0.0; p * q];
                     for i in b * BLOCK..((b + 1) * BLOCK).min(count) {
-                        self.gradient_terms(i, &lam, &beta, &r, &mut cmat, &mut y_col, &mut acc)?;
+                        self.gradient_terms::<Q>(
+                            i, &lam, &beta, &r, &mut cmat, &mut y_col, &mut acc,
+                        )?;
                     }
                     Ok(acc)
                 })
@@ -782,8 +802,9 @@ impl<'a> Problem<'a> {
     }
 
     /// Adds cluster `i`'s terms of the three gradient sums to `acc`: entries
-    /// `0..3` for `Σ ln|A_i|`, `3..6` for `r²` and `6..9` for `ln|M|`.
-    fn gradient_terms(
+    /// `0..3` for `Σ ln|A_i|`, `3..6` for `r²` and `6..9` for `ln|M|`, for
+    /// `q = Q`.
+    fn gradient_terms<const Q: usize>(
         &self,
         i: usize,
         lam: &[f64; 4],
@@ -793,8 +814,8 @@ impl<'a> Problem<'a> {
         y_col: &mut [f64],
         acc: &mut [f64; 9],
     ) -> Result<(), Error> {
-        let (q, p) = (self.q, self.p);
-        let cl = self.cluster(i, lam, cmat);
+        let (q, p) = (Q, self.p);
+        let cl = self.cluster::<Q>(i, lam, cmat);
         let s = &self.s[i * q * q..(i + 1) * q * q];
         let f = &self.f[i * q * p..(i + 1) * q * p];
         let g = &self.g[i * q..(i + 1) * q];
@@ -880,7 +901,16 @@ impl<'a> Problem<'a> {
 
     /// Everything a fit reports, at `theta`.
     fn at(&self, theta: &[f64]) -> Result<LmmFit, Error> {
-        let (n, p, q, count) = (self.n, self.p, self.q, self.groups.count());
+        if self.q == 1 {
+            self.at_with::<1>(theta)
+        } else {
+            self.at_with::<2>(theta)
+        }
+    }
+
+    /// [`Problem::at`] for `q = Q`.
+    fn at_with<const Q: usize>(&self, theta: &[f64]) -> Result<LmmFit, Error> {
+        let (n, p, q, count) = (self.n, self.p, Q, self.groups.count());
         let e = self.evaluate(theta, true)?;
         let lam = lambda(theta, q);
         // Modes, their unscaled conditional covariances, and ||u||².
@@ -895,7 +925,7 @@ impl<'a> Problem<'a> {
                 let mut uu = 0.0;
                 for local in 0..modes.len() / q {
                     let i = block * BLOCK + local;
-                    let cl = self.cluster(i, &lam, &mut cmat);
+                    let cl = self.cluster::<Q>(i, &lam, &mut cmat);
                     let mut u = [0.0; 2];
                     for a in 0..q {
                         let mut cb = 0.0;
@@ -1012,6 +1042,7 @@ impl<'a> Problem<'a> {
 }
 
 /// The product of two `q x q` row-major matrices.
+#[inline]
 fn mul(a: &[f64], b: &[f64], q: usize) -> [f64; 4] {
     let mut out = [0.0; 4];
     for i in 0..q {
