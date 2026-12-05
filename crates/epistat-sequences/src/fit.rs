@@ -21,6 +21,20 @@ pub(crate) trait FitDistance: Sync {
     /// wins.
     fn nearest(&self, index: usize, medoids: &[u32]) -> (usize, f64);
 
+    /// `f(index, nearest(index, medoids))` for every sequence `0..count`, in
+    /// parallel, in the order of the sequences.
+    fn each_nearest<T: Send>(
+        &self,
+        count: usize,
+        medoids: &[u32],
+        f: impl Fn(usize, (usize, f64)) -> T + Sync,
+    ) -> Vec<T> {
+        (0..count)
+            .into_par_iter()
+            .map(|index| f(index, self.nearest(index, medoids)))
+            .collect()
+    }
+
     /// The most central member of each cluster of `labels`, as positions, the
     /// earliest of two equally central members. A cluster with no member is
     /// `None`. Clusters beyond the highest label may be left out.
@@ -108,13 +122,9 @@ fn seed_medoids<D: FitDistance>(
     chosen[0] = true;
 
     while medoids.len() < k {
-        let scores: Vec<f64> = (0..count)
-            .into_par_iter()
-            .map(|index| {
-                let nearest = distance.nearest(index, &medoids).1;
-                nearest * nearest * weights[index]
-            })
-            .collect();
+        let scores: Vec<f64> = distance.each_nearest(count, &medoids, |index, (_, nearest)| {
+            nearest * nearest * weights[index]
+        });
         let total: f64 = scores.iter().sum();
 
         if total <= 0.0 {
@@ -160,10 +170,7 @@ fn one_fit<D: FitDistance>(
 
     for iteration in 1..=max_iterations {
         iterations = iteration;
-        let labels: Vec<u32> = (0..count)
-            .into_par_iter()
-            .map(|index| distance.nearest(index, &medoids).0 as u32)
-            .collect();
+        let labels: Vec<u32> = distance.each_nearest(count, &medoids, |_, (rank, _)| rank as u32);
 
         let mut moved = false;
         for (cluster, choice) in distance
@@ -186,13 +193,8 @@ fn one_fit<D: FitDistance>(
     // run that stopped at `max_iterations` moved its medoids after the last
     // assignment. The distance to the chosen medoid is kept for the
     // objective, summed in index order.
-    let assigned: Vec<(u32, f64)> = (0..count)
-        .into_par_iter()
-        .map(|index| {
-            let (rank, nearest) = distance.nearest(index, &medoids);
-            (rank as u32, nearest)
-        })
-        .collect();
+    let assigned: Vec<(u32, f64)> =
+        distance.each_nearest(count, &medoids, |_, (rank, nearest)| (rank as u32, nearest));
     let objective = assigned
         .iter()
         .zip(weights.iter())

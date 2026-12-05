@@ -370,9 +370,100 @@ pub fn kmedoids(
     fit(panel, panel.count, weights, k, restarts, max_iterations)
 }
 
+/// The medoids whose distances a [`MedoidTable`] adds side by side.
+const LANES: usize = 8;
+
+/// The costs from every symbol at every position to a set of medoids, in
+/// groups of [`LANES`] medoids: lane `r` of row `p * alphabet + a` of group
+/// `g` is `c_p(a, m_p)` for medoid `m = medoids[g * LANES + r]`, and `+0.0`
+/// where `a` is the medoid's own symbol or the lane has no medoid.
+///
+/// A sequence's distances to the medoids of a group are the sums of the rows
+/// of its symbols, position after position. Each lane adds the terms of
+/// [`SequenceSet::distance`] in the same order, with `+0.0` in place of the
+/// terms it skips. A sum that starts at `+0.0` is never `-0.0`, so adding
+/// `+0.0` changes no bit of it, and each lane is that distance exactly.
+struct MedoidTable {
+    groups: Vec<Vec<[f64; LANES]>>,
+    medoids: usize,
+}
+
+impl MedoidTable {
+    fn new(panel: &SequenceSet<'_>, costs: &[f64], medoids: &[u32]) -> Self {
+        let alphabet = panel.alphabet;
+        let groups = medoids
+            .chunks(LANES)
+            .map(|group| {
+                let mut rows = vec![[0.0; LANES]; panel.length * alphabet];
+                for (lane, &medoid) in group.iter().enumerate() {
+                    let target = panel.at(medoid as usize);
+                    for (position, &to) in target.iter().enumerate() {
+                        for from in 0..alphabet {
+                            if from != usize::from(to) {
+                                rows[position * alphabet + from][lane] = costs
+                                    [(position * alphabet + from) * alphabet + usize::from(to)];
+                            }
+                        }
+                    }
+                }
+                rows
+            })
+            .collect();
+        Self {
+            groups,
+            medoids: medoids.len(),
+        }
+    }
+
+    /// As [`SequenceSet::nearest`]: the rank of the closest medoid, the
+    /// earliest on a tie, and the distance to it.
+    fn nearest(&self, alphabet: usize, sequence: &[u8]) -> (usize, f64) {
+        let mut best = (0usize, f64::INFINITY);
+        for (group, rows) in self.groups.iter().enumerate() {
+            let mut sums = [0.0; LANES];
+            for (position, &symbol) in sequence.iter().enumerate() {
+                let row = &rows[position * alphabet + usize::from(symbol)];
+                for (sum, cost) in sums.iter_mut().zip(row) {
+                    *sum += cost;
+                }
+            }
+            let first = group * LANES;
+            for (lane, &distance) in sums[..LANES.min(self.medoids - first)].iter().enumerate() {
+                if distance < best.1 {
+                    best = (first + lane, distance);
+                }
+            }
+        }
+        best
+    }
+}
+
 impl FitDistance for SequenceSet<'_> {
     fn nearest(&self, index: usize, medoids: &[u32]) -> (usize, f64) {
         Self::nearest(self, index, medoids)
+    }
+
+    // Under a cost table, the costs to the medoids are laid out once per call
+    // as a `MedoidTable`, so a sequence's distances to eight medoids are one
+    // pass over its positions with no branch. Plain Hamming counts mismatches
+    // eight bytes at a time and needs no table.
+    fn each_nearest<T: Send>(
+        &self,
+        count: usize,
+        medoids: &[u32],
+        f: impl Fn(usize, (usize, f64)) -> T + Sync,
+    ) -> Vec<T> {
+        let Some(costs) = self.costs else {
+            return (0..count)
+                .into_par_iter()
+                .map(|index| f(index, Self::nearest(self, index, medoids)))
+                .collect();
+        };
+        let table = MedoidTable::new(self, costs, medoids);
+        (0..count)
+            .into_par_iter()
+            .map(|index| f(index, table.nearest(self.alphabet, self.at(index))))
+            .collect()
     }
 
     // Parallel over clusters, serial within one. The candidate scan takes the
@@ -508,6 +599,53 @@ mod tests {
 
     fn one() -> Restarts {
         Restarts::from_seed(Seed(1), 1).unwrap()
+    }
+
+    #[test]
+    fn the_cost_table_lanes_give_the_nearest_medoid_to_the_bit() {
+        use crate::fit::FitDistance;
+        let mut state = 99u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            state >> 33
+        };
+        for (count, length, alphabet) in [(40, 1, 2), (300, 7, 3), (500, 15, 6), (257, 33, 11)] {
+            let encoded: Vec<u8> = (0..count * length)
+                .map(|_| (next() % alphabet as u64) as u8)
+                .collect();
+            // Costs from a few values, so that sums tie, with zeros of both
+            // signs and an infinity.
+            let values = [0.25, 1.0, 1.5, 0.0, -0.0, 3.0, f64::INFINITY, 0.1];
+            let costs: Vec<f64> = (0..length * alphabet * alphabet)
+                .map(|_| {
+                    let pick = next() % 64;
+                    if pick < 60 {
+                        values[(pick % 6) as usize]
+                    } else {
+                        values[(pick % 8) as usize]
+                    }
+                })
+                .collect();
+            let panel = SequenceSet::new(&encoded, length, alphabet, Some(&costs)).unwrap();
+            for k in [1, 2, 7, 8, 9, 17] {
+                let medoids: Vec<u32> = (0..k).map(|_| (next() % count as u64) as u32).collect();
+                let expected: Vec<(usize, u64)> = (0..count)
+                    .map(|index| {
+                        let (rank, distance) = panel.nearest(index, &medoids);
+                        (rank, distance.to_bits())
+                    })
+                    .collect();
+                for got in epistat_testkit::on_threads(&[1, 4], || {
+                    panel.each_nearest(count, &medoids, |_, (rank, distance)| {
+                        (rank, distance.to_bits())
+                    })
+                }) {
+                    assert_eq!(got, expected, "{count} sequences of {length}, k {k}");
+                }
+            }
+        }
     }
 
     /// Twelve sequences with weights, and the partition `wcKMedoids` of
