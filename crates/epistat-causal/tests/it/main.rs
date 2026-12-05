@@ -41,6 +41,7 @@ mod r_gps;
 mod r_ipw;
 mod r_iv;
 mod r_mediation;
+mod r_mediation_interventional;
 mod r_mediation_weighting;
 mod r_missing;
 mod r_positivity;

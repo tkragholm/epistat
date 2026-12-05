@@ -43,6 +43,9 @@ pub enum Model {
     Mediator,
     /// The model of the exposure given the mediator and the covariates.
     MediatorPropensity,
+    /// The model of a confounder of the mediator and the outcome that the
+    /// exposure affects.
+    Confounder,
     /// The model of the probability that a person's data are complete.
     Response,
 }
@@ -63,6 +66,7 @@ impl fmt::Display for Model {
             Self::FirstStage => f.write_str("the first stage"),
             Self::Mediator => f.write_str("the mediator model"),
             Self::MediatorPropensity => f.write_str("the propensity model given the mediator"),
+            Self::Confounder => f.write_str("the confounder model"),
             Self::Response => f.write_str("the response model"),
         }
     }

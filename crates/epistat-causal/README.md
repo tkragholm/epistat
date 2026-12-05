@@ -161,11 +161,13 @@ Causal effect estimators for cohort data.
 
 - Marginal natural effects of a binary exposure by weighting, with the ratio
   of mediator probabilities (Hong) or with models of the exposure given the
-  mediator (Huber). It gives the four nested means, the direct and indirect
-  effects and the proportion mediated with the variance of the stacked
-  estimating equations, clustered when asked. Checked against the estimator
-  and its sandwich written out in R. Interventional effects are not
-  implemented.
+  mediator (Huber), and interventional effects by g-computation when the
+  exposure affects a confounder of the mediator and the outcome, with
+  linear or logistic models and Gauss-Hermite quadrature where a normal
+  variable enters a nonlinear model. Both give the four nested means, the
+  direct and indirect effects and the proportion mediated with the variance
+  of the stacked estimating equations, clustered when asked. Checked against
+  the estimators and their sandwich written out in R.
 
 - Structural nested mean models by g-estimation: the effect of a binary
   treatment at one or more stages, modified by the history before it, with

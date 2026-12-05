@@ -12,17 +12,20 @@
 //!
 //! The data (`medl`) add a binary confounder of the mediator and the outcome
 //! that the exposure affects, and a binary mediator, with the outcome binary.
-//! Method `med_weighting`, Rust alone: the nested means by
+//! These methods are Rust alone. Method `med_weighting`: the nested means by
 //! the ratio of mediator probabilities, with a logistic mediator model and
-//! the stacked variance.
+//! the stacked variance. Method `med_interventional`: the interventional
+//! effects by g-computation with logistic models of the confounder, the
+//! mediator and the outcome, and the stacked variance.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::mediation::{
-    MarginalMediation, MediationInput, MediationOptions, MediationVariance, Regression,
-    WeightingOptions, mediate_regression, mediate_weighting,
+    InterventionalInput, InterventionalOptions, MarginalMediation, MediationInput,
+    MediationOptions, MediationVariance, Regression, WeightingOptions, mediate_interventional,
+    mediate_regression, mediate_weighting,
 };
 use epistat_causal::{Bootstrap, Seed};
 use epistat_linalg::Mat;
@@ -77,7 +80,7 @@ fn confounded(method: &str, n: usize) {
     let t = Table::read(&common::data_path("medl", n));
     let (x, g) = (t.col("x"), t.col("g"));
     let c = Mat::from_fn(n, 2, |i, j| if j == 0 { x[i] } else { g[i] });
-    let (a, m, y) = (t.col("a"), t.col("m"), t.col("y"));
+    let (a, l, m, y) = (t.col("a"), t.col("l"), t.col("m"), t.col("y"));
     let mut lines = Lines::default();
     let times = match method {
         "med_weighting" => {
@@ -100,6 +103,28 @@ fn confounded(method: &str, n: usize) {
             push_marginal(&mut lines, &fit);
             times
         }
+        "med_interventional" => {
+            let input = InterventionalInput {
+                outcome: y,
+                exposure: a,
+                mediator: m,
+                confounder: l,
+                covariates: c.as_ref(),
+                weight: None,
+                cluster: None,
+            };
+            let opts = InterventionalOptions {
+                confounder_model: Regression::Logistic,
+                mediator_model: Regression::Logistic,
+                outcome_model: Regression::Logistic,
+                ..InterventionalOptions::default()
+            };
+            let (times, fit) = common::timed(common::reps(), || {
+                mediate_interventional(&input, &opts).expect("mediate_interventional")
+            });
+            push_marginal(&mut lines, &fit);
+            times
+        }
         _ => panic!("unknown method {method}"),
     };
     common::finish(method, n, &times, &lines);
@@ -110,7 +135,7 @@ fn main() {
     match method.as_str() {
         "gen_med" => return generate(n),
         "gen_medl" => return generate_confounded(n),
-        "med_weighting" => return confounded(&method, n),
+        "med_weighting" | "med_interventional" => return confounded(&method, n),
         _ => {}
     }
     let variance = match method.as_str() {

@@ -14,8 +14,10 @@
 //! The effects here are conditional on the covariates at given values. The
 //! marginal effects, means over the persons, come from
 //! [`mediate_weighting`], which weights the outcomes by the ratio of mediator
-//! probabilities or by models of the exposure, and returns a
-//! [`MarginalMediation`].
+//! probabilities or by models of the exposure, and from
+//! [`mediate_interventional`], the interventional effects by g-computation
+//! when a confounder of the mediator and the outcome is affected by the
+//! exposure. Both return a [`MarginalMediation`].
 //!
 //! # Models
 //!
@@ -123,9 +125,11 @@
 //!    analysis with interaction and effect modification terms. R package,
 //!    version 1.0.2.
 
+mod interventional;
 mod marginal;
 mod weighting;
 
+pub use interventional::{InterventionalInput, InterventionalOptions, mediate_interventional};
 pub(crate) use marginal::proportion_defined;
 pub use marginal::{FittedModel, MarginalMediation};
 pub use weighting::{WeightingForm, WeightingOptions, mediate_weighting};

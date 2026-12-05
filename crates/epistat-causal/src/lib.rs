@@ -45,8 +45,10 @@
 //!   interaction, with the delta-method (model-based or robust) or bootstrap
 //!   variance ([`mediation::mediate_regression`]); the marginal natural
 //!   effects by weighting, with the ratio of mediator probabilities or models
-//!   of the exposure, with the variance of the stacked estimating equations
-//!   ([`mediation::mediate_weighting`]).
+//!   of the exposure ([`mediation::mediate_weighting`]); and interventional
+//!   effects by g-computation when the exposure affects a confounder of the
+//!   mediator and the outcome ([`mediation::mediate_interventional`]), both
+//!   with the variance of the stacked estimating equations.
 //! - [`missing`]: inverse probability weighting for missing covariates, the
 //!   complete cases weighted by the inverse of their fitted probability of
 //!   being complete, with outcome models whose variance accounts for the
@@ -120,6 +122,7 @@
 //! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`iv::tsri`], with the covariance of both stages |
 //! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`mediation::mediate_regression`] with [`MediationOptions`](mediation::MediationOptions) |
 //! | `CMAverse::cmest(model = "wb")`, the weighting estimator of the nested means | [`mediation::mediate_weighting`] with [`WeightingForm`](mediation::WeightingForm) |
+//! | `CMAverse::cmest(model = "gformula", postc = "l")` with a confounder affected by the exposure | [`mediation::mediate_interventional`] |
 //! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing::response_weights`], then [`weighted_glm`](missing::ResponseWeights::weighted_glm) |
 //! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`snm::g_estimation`], with [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) for `DTRreg`'s variance |
 //! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |

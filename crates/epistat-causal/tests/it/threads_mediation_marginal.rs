@@ -1,5 +1,5 @@
-//! The weighting mediation estimators give identical bits in rayon pools of
-//! 1, 2, 3, 4 and 8 threads.
+//! The weighting and interventional mediation estimators give identical bits
+//! in rayon pools of 1, 2, 3, 4 and 8 threads.
 
 use crate::mediation_sim;
 

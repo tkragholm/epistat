@@ -5,8 +5,9 @@
 //! estimators of the nested means.
 
 use epistat_causal::mediation::{
-    MarginalMediation, MediationInput, MediationOptions, MediationVariance, Regression,
-    WeightingForm, WeightingOptions, mediate_regression, mediate_weighting,
+    InterventionalInput, InterventionalOptions, MarginalMediation, MediationInput,
+    MediationOptions, MediationVariance, Regression, WeightingForm, WeightingOptions,
+    mediate_interventional, mediate_regression, mediate_weighting,
 };
 use epistat_causal::{Bootstrap, CaseWeights, Seed};
 use epistat_linalg::Mat;
@@ -204,8 +205,9 @@ pub fn marginal_values(fit: &MarginalMediation, out: &mut Vec<f64>) {
 }
 
 /// Weighting by the ratio of mediator probabilities with a continuous
-/// mediator and with a binary one under case weights and clusters, and by
-/// the exposure models.
+/// mediator and with a binary one under case weights and clusters, by the
+/// exposure models, and the interventional effects with a binary confounder
+/// and mediator and with a normal mediator and linear outcome.
 pub fn run_marginal(d: &Confounded) -> Vec<f64> {
     let weights = CaseWeights::new(&d.weight).expect("weights");
     let input = MediationInput {
@@ -241,8 +243,42 @@ pub fn run_marginal(d: &Confounded) -> Vec<f64> {
             },
         ),
     ];
+    let confounded = InterventionalInput {
+        outcome: &d.y,
+        exposure: &d.a,
+        mediator: &d.mb,
+        confounder: &d.l,
+        covariates: d.c.as_ref(),
+        weight: Some(weights),
+        cluster: Some(&d.cluster),
+    };
+    let interventional = [
+        mediate_interventional(
+            &confounded,
+            &InterventionalOptions {
+                confounder_model: Regression::Logistic,
+                mediator_model: Regression::Logistic,
+                outcome_model: Regression::Logistic,
+                ..InterventionalOptions::default()
+            },
+        ),
+        mediate_interventional(
+            &InterventionalInput {
+                outcome: &d.y,
+                mediator: &d.m,
+                weight: None,
+                cluster: None,
+                ..confounded
+            },
+            &InterventionalOptions {
+                confounder_model: Regression::Logistic,
+                outcome_model: Regression::Logistic,
+                ..InterventionalOptions::default()
+            },
+        ),
+    ];
     let mut out = Vec::new();
-    for fit in fits {
+    for fit in fits.into_iter().chain(interventional) {
         marginal_values(&fit.expect("estimate"), &mut out);
     }
     out

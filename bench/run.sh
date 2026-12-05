@@ -229,6 +229,7 @@ iv_tsri:epistat-causal:tier3_iv:ivd:10000000:tier3/iv.R:600
 med_linear_logistic:epistat-causal:tier3_mediation:med:10000000:tier3/mediation.R:600
 med_bootstrap:epistat-causal:tier3_mediation:med:1000000:-:600
 med_weighting:epistat-causal:tier3_mediation:medl:100000:-:600
+med_interventional:epistat-causal:tier3_mediation:medl:100000:-:600
 gps_levels:epistat-causal:tier3_gps:gpsd:10000000:tier3/gps.R:600
 ipw_missing:epistat-causal:tier3_missing:ipwd:10000000:tier3/missing.R:600
 gcomp:epistat-causal:tier3_point:ptd:100000:tier3/point.R:600

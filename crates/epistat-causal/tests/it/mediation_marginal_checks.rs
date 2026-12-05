@@ -1,15 +1,15 @@
-//! The weighting mediation estimators' refusals and properties: bad columns,
-//! the rules of the method, the means with the exposure and the mediator at
-//! the same level against inverse probability weighting, and the effects as
-//! differences of the means.
+//! The weighting and interventional mediation estimators' refusals and
+//! properties: bad columns, the rules of each method, the means with the
+//! exposure and the mediator at the same level against inverse probability
+//! weighting, and the effects as differences of the means.
 
 use crate::mediation_sim::{Confounded, simulate_confounded};
 
 use epistat_causal::balance::OutcomeOptions;
 use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
 use epistat_causal::mediation::{
-    MarginalMediation, MediationInput, Regression, WeightingForm, WeightingOptions,
-    mediate_weighting,
+    InterventionalInput, InterventionalOptions, MarginalMediation, MediationInput, Regression,
+    WeightingForm, WeightingOptions, mediate_interventional, mediate_weighting,
 };
 use epistat_causal::{CaseWeights, Error};
 use epistat_core::Classify;
@@ -28,6 +28,18 @@ fn weighting_input(d: &Confounded) -> MediationInput<'_> {
     }
 }
 
+fn interventional_input(d: &Confounded) -> InterventionalInput<'_> {
+    InterventionalInput {
+        outcome: &d.yl,
+        exposure: &d.a,
+        mediator: &d.m,
+        confounder: &d.l,
+        covariates: d.c.as_ref(),
+        weight: None,
+        cluster: None,
+    }
+}
+
 fn beside(bad: BadInput) -> &'static str {
     match bad {
         BadInput::Empty => "input.length",
@@ -39,6 +51,7 @@ fn beside(bad: BadInput) -> &'static str {
 fn bad_columns_are_refused() {
     let d = simulate_confounded();
     let base = weighting_input(&d);
+    let inter = interventional_input(&d);
     let ones = vec![1.0; d.y.len()];
     for (name, good) in [("outcome", &d.y), ("mediator", &d.m), ("weight", &ones)] {
         // An empty first column is an empty input; a later one is a length.
@@ -72,6 +85,35 @@ fn bad_columns_are_refused() {
                     }
                 };
                 mediate_weighting(&i, &WeightingOptions::default()).map(|_| ())
+            })
+        });
+    }
+    for (name, good) in [("outcome", &d.yl), ("confounder", &d.l), ("mediator", &d.m)] {
+        let code = |bad: BadInput| {
+            if name == "outcome" {
+                bad.code()
+            } else {
+                beside(bad)
+            }
+        };
+        assert_rejects_bad_input_with_codes(&format!("interventional {name}"), code, |bad| {
+            (bad != BadInput::Unsorted).then(|| {
+                let c = bad.column(good);
+                let i = match name {
+                    "outcome" => InterventionalInput {
+                        outcome: &c,
+                        ..inter
+                    },
+                    "confounder" => InterventionalInput {
+                        confounder: &c,
+                        ..inter
+                    },
+                    _ => InterventionalInput {
+                        mediator: &c,
+                        ..inter
+                    },
+                };
+                mediate_interventional(&i, &InterventionalOptions::default()).map(|_| ())
             })
         });
     }
@@ -129,6 +171,45 @@ fn rules_of_the_methods_are_refused() {
         let error = mediate_weighting(&i, &o).unwrap_err();
         assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
     }
+    let inter = interventional_input(&d);
+    let cases: [(&str, InterventionalOptions); 3] = [
+        (
+            "a logistic confounder model of a continuous mediator",
+            InterventionalOptions {
+                mediator_model: Regression::Logistic,
+                ..InterventionalOptions::default()
+            },
+        ),
+        (
+            "a logistic model of a continuous outcome",
+            InterventionalOptions {
+                outcome_model: Regression::Logistic,
+                ..InterventionalOptions::default()
+            },
+        ),
+        (
+            "equal levels",
+            InterventionalOptions {
+                reference: 1.0,
+                ..InterventionalOptions::default()
+            },
+        ),
+    ];
+    for (what, o) in cases {
+        let error = mediate_interventional(&inter, &o).unwrap_err();
+        assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
+    }
+    for nodes in [0, 101] {
+        let error = mediate_interventional(
+            &inter,
+            &InterventionalOptions {
+                nodes,
+                ..InterventionalOptions::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "input.domain", "nodes {nodes}: {error}");
+    }
 }
 
 /// The effects are the differences of the means, and their table rows the
@@ -185,5 +266,22 @@ fn equal_levels_are_inverse_probability_weighting() {
             let (g, w) = (got.se.expect("se"), want.se.expect("se"));
             assert!((g - w).abs() <= 1e-8 * w, "{form:?}: {g} against {w}");
         }
+    }
+    for (mediator, model) in [(&d.mb, Regression::Logistic), (&d.m, Regression::Linear)] {
+        let fit = mediate_interventional(
+            &InterventionalInput {
+                outcome: &d.y,
+                mediator,
+                ..interventional_input(&d)
+            },
+            &InterventionalOptions {
+                confounder_model: Regression::Logistic,
+                mediator_model: model,
+                outcome_model: Regression::Logistic,
+                ..InterventionalOptions::default()
+            },
+        )
+        .expect("interventional");
+        assert_effects_add_up(&fit);
     }
 }
