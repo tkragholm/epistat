@@ -262,7 +262,7 @@ fn scaled_rows(
     p: usize,
 ) -> Result<Vec<f64>, Error> {
     let covariance = epistat_linalg::Mat::from_fn(p, p, |i, j| v[i * p + j]);
-    let lower = lower_cholesky(&correlation(covariance.as_ref())?, p)?;
+    let lower = lower_cholesky(correlation(covariance.as_ref())?, p)?;
     let sd: Vec<f64> = (0..p).map(|i| v[i * p + i].sqrt()).collect();
     let mut a = vec![0.0; free.len() * p];
     for (k, &r) in free.iter().enumerate() {
