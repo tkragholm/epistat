@@ -1,5 +1,5 @@
 # Reference values for the options of `epistat_did::estimate_dcdh` and the
-# functions around it, read by tests/parity_dcdh_options.rs.
+# functions around it, read by tests/it/parity_dcdh_options.rs.
 #
 # The reference is DIDmultiplegtDYN::did_multiplegt_dyn 2.2.0 from the CRAN
 # archive, the last release that runs without the R package polars, which

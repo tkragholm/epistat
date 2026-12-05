@@ -36,8 +36,7 @@
     reason = "numbers of switchers are whole numbers, compared exactly"
 )]
 
-#[path = "common/switching.rs"]
-mod switching;
+use crate::switching;
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_did::{Dcdh, DcdhOptions, DcdhSwitchers, DcdhTerm, SwitchingPanel, dcdh};

@@ -3,8 +3,7 @@
 //! `marginaleffects` 1.0.0 and `fixest` 0.14.2
 //! (`tests/data/generate_etwfe_reference.R`).
 
-#[path = "common/feols_bound.rs"]
-mod feols_bound;
+use crate::feols_bound;
 
 use epistat_did::{
     EtwfeControl, EtwfeEffects, EtwfeOptions, EtwfeTerm, EtwfeType, EtwfeVcov, StaggeredPanel,

@@ -8,7 +8,7 @@
 //! `generate_reference_data.R` (the varying-base `mpdta` fixtures).
 //!
 //! Tolerances. The cells are the two-period estimators of
-//! `tests/parity_ipw_or.rs`, whose estimates and standard errors agree with
+//! `tests/it/parity_ipw_or.rs`, whose estimates and standard errors agree with
 //! `DRDID` to rounding, about 1e-11, on samples of this size; the ridge of
 //! the outcome regressions is 0 here, as R has none. The doubly robust panel
 //! cells keep the crate's default ridge, `1e-8` on Gram matrices whose
@@ -20,9 +20,7 @@
 //! the same relative error gives an absolute `1e-11 * 6 * 10`; `1e-8` is used
 //! for every route, which also covers the doubly robust ridge.
 
-#[path = "common/att_gt_rows.rs"]
-#[expect(dead_code, reason = "the shared helpers serve several tests")]
-mod rows;
+use crate::rows;
 
 use epistat_core::InputError;
 use epistat_did::Error;

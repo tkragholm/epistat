@@ -55,120 +55,6 @@ proptest = "1.6.0"
 name = "core_workflows"
 harness = false
 
-[[test]]
-name = "parity"
-path = "tests/parity.rs"
-required-features = ["parity-tests"]
-
-[[test]]
-name = "dcdh_properties"
-path = "tests/dcdh_properties.rs"
-
-[[test]]
-name = "parity_dcdh"
-path = "tests/parity_dcdh.rs"
-
-[[test]]
-name = "parity_dcdh_options"
-path = "tests/parity_dcdh_options.rs"
-
-[[test]]
-name = "parity_acrt"
-path = "tests/parity_acrt.rs"
-
-[[test]]
-name = "parity_efficient"
-path = "tests/parity_efficient.rs"
-
-[[test]]
-name = "efficient_influence"
-path = "tests/efficient_influence.rs"
-
-[[test]]
-name = "parity_cs_panel"
-path = "tests/parity_cs_panel.rs"
-required-features = ["parity-tests"]
-
-[[test]]
-name = "parity_aggte"
-path = "tests/parity_aggte.rs"
-
-[[test]]
-name = "parity_drdid_rc_efficient"
-path = "tests/parity_drdid_rc_efficient.rs"
-required-features = ["parity-tests"]
-
-[[test]]
-name = "parity_att_gt_rules"
-path = "tests/parity_att_gt_rules.rs"
-required-features = ["parity-tests"]
-
-[[test]]
-name = "parity_ipw_or"
-path = "tests/parity_ipw_or.rs"
-required-features = ["parity-tests"]
-
-[[test]]
-name = "parity_drdid_improved"
-path = "tests/parity_drdid_improved.rs"
-required-features = ["parity-tests"]
-
-[[test]]
-name = "parity_twfe"
-path = "tests/parity_twfe.rs"
-
-[[test]]
-name = "parity_bacon"
-path = "tests/parity_bacon.rs"
-
-[[test]]
-name = "parity_synthdid"
-path = "tests/parity_synthdid.rs"
-
-[[test]]
-name = "parity_imputation"
-path = "tests/parity_imputation.rs"
-
-[[test]]
-name = "parity_sunab"
-path = "tests/parity_sunab.rs"
-
-[[test]]
-name = "parity_etwfe"
-path = "tests/parity_etwfe.rs"
-
-[[test]]
-name = "parity_etwfe_glm"
-path = "tests/parity_etwfe_glm.rs"
-
-[[test]]
-name = "parity_fe_intervals"
-path = "tests/parity_fe_intervals.rs"
-
-[[test]]
-name = "imputation_properties"
-path = "tests/imputation_properties.rs"
-
-[[test]]
-name = "parity_missing"
-path = "tests/parity_missing.rs"
-
-[[test]]
-name = "missing_properties"
-path = "tests/missing_properties.rs"
-
-[[test]]
-name = "fingerprint"
-path = "tests/fingerprint.rs"
-
-[[test]]
-name = "study_path"
-path = "tests/study_path.rs"
-
-[[test]]
-name = "bad_input"
-path = "tests/bad_input.rs"
-
 [[bench]]
 name = "tier1_did"
 harness = false
@@ -187,3 +73,8 @@ harness = false
 
 [lints]
 workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+

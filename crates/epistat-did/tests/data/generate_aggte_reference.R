@@ -2,7 +2,7 @@
 #
 # Run from the crate root:  Rscript tests/data/generate_aggte_reference.R
 #
-# Written for tests/parity_aggte.rs. Every scenario stores the ATT(g,t) cells and
+# Written for tests/it/parity_aggte.rs. Every scenario stores the ATT(g,t) cells and
 # their influence functions as att_gt returned them, so that the Rust side
 # aggregates R's own cells and what is compared is the aggregation alone. Influence
 # rows are put in the order of the sorted unit ids, which is the order of

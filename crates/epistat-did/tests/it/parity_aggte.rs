@@ -14,9 +14,7 @@
 //! compared too: they are deterministic, and the bootstrap is a function of
 //! them.
 
-#[path = "common/att_gt_rows.rs"]
-#[expect(dead_code, reason = "the shared helpers serve several tests")]
-mod rows;
+use crate::rows;
 
 use epistat_core::{Bootstrap as Draws, Classify, Seed};
 use epistat_did::Error;

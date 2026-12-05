@@ -14,8 +14,7 @@
     reason = "test data: small whole numbers"
 )]
 
-#[path = "common/switching.rs"]
-mod switching;
+use crate::switching;
 
 use epistat_core::{Classify, InputError};
 use epistat_did::{Dcdh, DcdhOptions, DcdhSwitchers, Error, SwitchingPanel, dcdh};

@@ -1,5 +1,5 @@
 # Reference values for the de Chaisemartin and D'Haultfoeuille event-study
-# estimator (`epistat_did::estimate_dcdh`), read by tests/parity_dcdh.rs.
+# estimator (`epistat_did::estimate_dcdh`), read by tests/it/parity_dcdh.rs.
 #
 # The reference is DIDmultiplegtDYN::did_multiplegt_dyn. The current CRAN
 # release, 2.4.0, needs the R package polars, which is not on CRAN, so it

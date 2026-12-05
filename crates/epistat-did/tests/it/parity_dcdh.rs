@@ -28,8 +28,7 @@
 //! factor. A p-value `P(chi2 > s)` moves by at most `|ds| / 2` for two or
 //! more degrees of freedom, plus the `eps` of R's `1 - pchisq`.
 
-#[path = "common/switching.rs"]
-mod switching;
+use crate::switching;
 
 use epistat_did::{DcdhEffectsEqual, DcdhOptions, DcdhSwitchers, DcdhTerm, dcdh};
 use epistat_linalg::{Attempt, Mat, Method, solve};

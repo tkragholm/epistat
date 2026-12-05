@@ -9,8 +9,7 @@
 
 use epistat_testkit::load_json;
 
-#[path = "common/att_gt_rows.rs"]
-mod rows;
+use crate::rows;
 
 use epistat_core::{Bootstrap, InputError, Level, Seed};
 use epistat_did::att_gt::{

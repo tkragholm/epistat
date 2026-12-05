@@ -3,9 +3,7 @@
 //! (`tests/data/generate_sunab_reference.R`), and against ATT(g,t)
 //! aggregated by treated counts.
 
-#[path = "common/feols_bound.rs"]
-#[expect(dead_code, reason = "the iid covariance is not used here")]
-mod feols_bound;
+use crate::feols_bound;
 
 use epistat_core::InputError;
 use epistat_did::att_gt;

@@ -3,7 +3,7 @@
 #
 # Run from the crate root:  Rscript tests/data/generate_synthdid_reference.R
 #
-# Written for tests/parity_synthdid.rs. synthdid is not on CRAN. The version
+# Written for tests/it/parity_synthdid.rs. synthdid is not on CRAN. The version
 # used is 0.0.9 from the authors' repository, github.com/synth-inference/synthdid,
 # commit 70c1ce3eac58e28c30b67435ca377bb48baa9b8a, which the script checks.
 #

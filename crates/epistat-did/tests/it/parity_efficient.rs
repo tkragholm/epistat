@@ -18,9 +18,7 @@
 //! `did`'s numbers differ from the weighted means by rounding alone, and the
 //! same bound applies.
 
-#[path = "common/att_gt_rows.rs"]
-#[expect(dead_code, reason = "the shared helpers serve several tests")]
-mod rows;
+use crate::rows;
 
 use epistat_did::att_gt::{
     AggteOptions, AggteType, AggteWeights, AttGt, AttGtCell, AttGtOptions, EfficientWeights,

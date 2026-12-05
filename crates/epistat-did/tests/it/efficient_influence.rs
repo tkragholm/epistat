@@ -27,9 +27,7 @@
 //! `2 N eps` times the largest outcome change, and the difference quotient
 //! multiplies it by `N / h`.
 
-#[path = "common/att_gt_rows.rs"]
-#[expect(dead_code, reason = "the shared helpers serve several tests")]
-mod rows;
+use crate::rows;
 
 use epistat_core::InputError;
 use epistat_did::Error;
