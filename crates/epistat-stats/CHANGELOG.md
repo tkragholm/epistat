@@ -35,12 +35,14 @@ The distribution functions move into a `dist` module, the epidemiological method
 - `sum::decimal::FixedPoint`, a sum to a fixed number of decimals: each term rounded to the nearest with ties to even and the terms added exactly as integers, the arithmetic of polars' `Decimal(38, places)` sum, for callers that keep one integer total per cell. `weighted::fixed_point_sum` is that sum. `Error::FixedPointNotFinite` (code `stats.fixed_point_not_finite`) refuses a NaN or infinite term.
 - A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
 - The types of other epistat crates and of faer that the public signatures name are re-exported from the crate root, so a caller needs no second dependency to use them.
+- `sum::compensated_lanes`, a Neumaier sum of a slice in four lanes, about four times as fast as `compensated` on long inputs and a different sum from it, with its own rounding.
 
 ### Changed
 
 - `mcmc::autocorrelation`, `effective_sample_size` and `split_rhat`, and `quantile::weighted_type1` sum over eight fixed lanes. See Results.
 - Each error variant's documentation starts with its code, and a test checks that every code is named.
 - The sums of `sum::lanes` run through `epistat-simd`, with AVX2 where the CPU has it, in the same order of operations, so their results are unchanged. The crate depends on `epistat-simd`.
+- `sum::exact` and `sum::Exact` hold the sum in a fixed-point accumulator after their first 32 terms, four to five times as fast on long sums. The result is the same correctly rounded sum, with the same bits.
 
 ### Deprecated
 
@@ -68,6 +70,7 @@ Deprecated items are removed in 0.4.0.
 - `dist::t::cdf`, `sf` and `quantile` far in the tail at small degrees of freedom. Where `t^2` overflowed, beyond about `1.3e154`, the tail was NaN, and the quantile stopped its search there: `quantile(1e-50, 0.3)` was `-1.34e154` where R's `qt` gives `-1.40e155`. The tail is now the leading term of the incomplete beta series at small `x`, on the log scale, and the quantile is infinite only where it lies beyond the largest double, as `qt(1e-300, 0.3)` is in R. Values where `t^2` and `nu / (nu + t^2)` are normal doubles are the same bits as before.
 - `dist::t::ln_pdf` is the log of `dist::t::pdf`, from the same terms. It formed its constant as the difference of two log-gamma values, which loses about `eps nu ln nu` from `nu = 2000` on (2e-9 relative at `nu = 1e7`), and was NaN at an infinite `nu`, where it is now the normal log density.
 - `dist::normal::truncated_quantile` on an interval whose probability is subnormal, below about `2.2e-308`, inverted the distribution function where it keeps few bits or none and could return the far bound: the 0.95 quantile on `(38.44, 150.65)` was 150.65. Such an interval now goes to the far-tail inversion, which gives 38.52. Intervals of a normal probability are the same bits as before.
+- `sum::exact` and `sum::Exact` gave NaN when a partial sum overflowed, as for `1e308, 1e308, -1e308`, and for an infinite term followed by a finite one. A sum beyond the range of `f64` is now infinite only when its exact value is, and terms that are not finite give their IEEE sum.
 
 ### Results
 
