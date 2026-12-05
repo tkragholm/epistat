@@ -1,5 +1,14 @@
-use epistat_linalg::{Mat, MatRef};
+use epistat_linalg::{Accum, Mat, MatRef, Par, matmul};
 use epistat_stats::sum::lanes;
+
+/// `lhs * rhs` on the calling thread. faer's `*` operator runs on faer's
+/// global parallelism, whose threads mostly wait at a barrier on products of
+/// a few columns by many rows.
+pub(crate) fn product(lhs: MatRef<'_, f64>, rhs: MatRef<'_, f64>) -> Mat<f64> {
+    let mut out = Mat::zeros(lhs.nrows(), rhs.ncols());
+    matmul(out.as_mut(), Accum::Replace, lhs, rhs, 1.0, Par::Seq);
+    out
+}
 
 #[must_use]
 pub fn select_rows(matrix: &Mat<f64>, indices: &[usize]) -> Mat<f64> {

@@ -1,6 +1,18 @@
 //! Small linear-algebra helpers shared by estimator implementations.
 
-use epistat_linalg::{Attempt, CholeskySolver, Mat, MatRef, Method, solve};
+use epistat_linalg::{Accum, Attempt, CholeskySolver, Mat, MatRef, Method, Par, matmul, solve};
+
+/// `lhs * rhs` on the calling thread.
+///
+/// faer's `*` operator runs on faer's global parallelism. For the products
+/// of this crate, a few columns by many rows, the split leaves faer's
+/// threads waiting at a barrier for most of their time and made the doubly
+/// robust cell fit several times slower on many threads than on one.
+pub(crate) fn product(lhs: MatRef<'_, f64>, rhs: MatRef<'_, f64>) -> Mat<f64> {
+    let mut out = Mat::zeros(lhs.nrows(), rhs.ncols());
+    matmul(out.as_mut(), Accum::Replace, lhs, rhs, 1.0, Par::Seq);
+    out
+}
 
 /// Solve `(A + lambda I) X = B` for `X` by LU with partial pivoting, the
 /// normal equations of the outcome regressions with a ridge `lambda` on every

@@ -1,7 +1,7 @@
 use epistat_linalg::{Mat, MatRef};
 use epistat_linalg::{weighted_gram, weighted_xtz};
 
-use crate::estimators::common::linalg::ridge_solve_lu;
+use crate::estimators::common::linalg::{product, ridge_solve_lu};
 use crate::estimators::outcome::model::OutcomeModel;
 
 const INVALID_WEIGHTS: &str = "weights must be finite and non-negative, one per row";
@@ -24,8 +24,8 @@ impl OutcomeModel for LinearOutcome {
         weights: Option<&[f64]>,
     ) -> Result<Mat<f64>, &'static str> {
         let Some(weights) = weights else {
-            let a = design.transpose() * design;
-            let b = design.transpose() * target;
+            let a = product(design.transpose(), design);
+            let b = product(design.transpose(), target);
             return ridge_solve_lu(a, &b, self.ridge);
         };
         let a = weighted_gram(design, weights).map_err(|_| INVALID_WEIGHTS)?;

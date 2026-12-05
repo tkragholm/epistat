@@ -2,7 +2,7 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_linalg::{weighted_gram as linalg_weighted_gram, weighted_xtz};
 
 use super::design::{DEPENDENCE_TOLERANCE, prune_design};
-use crate::estimators::common::linalg::{solve_spd_system, solve_spd_system_multi_rhs};
+use crate::estimators::common::linalg::{product, solve_spd_system, solve_spd_system_multi_rhs};
 use crate::estimators::common::logit::fit_logit;
 use crate::inference::{standard_error_from_influence, validate_confidence_level};
 use crate::methods::drdid::moments::normalize_weights_to_n as normalize_weights_to_n_shared;
@@ -728,7 +728,7 @@ fn weighted_outcome_influence(
         let weight = normalized_weights[row] * (1.0 - prepared.treated_indicator[row]);
         design[(row, col)] * (weight / n_f).sqrt()
     });
-    let xp_x_mat = weighted_design.transpose() * &weighted_design;
+    let xp_x_mat = product(weighted_design.transpose(), weighted_design.as_ref());
     let mut xp_x = vec![0.0; feature_count * feature_count];
     for row in 0..feature_count {
         for col in 0..feature_count {
@@ -762,7 +762,7 @@ fn propensity_score_influence(
     let weighted_design = Mat::from_fn(observation_count, feature_count, |row, col| {
         design[(row, col)] * hessian_weights[row].sqrt()
     });
-    let hessian_mat = weighted_design.transpose() * &weighted_design;
+    let hessian_mat = product(weighted_design.transpose(), weighted_design.as_ref());
     let mut hessian = vec![0.0; feature_count * feature_count];
     for row in 0..feature_count {
         for col in 0..feature_count {
