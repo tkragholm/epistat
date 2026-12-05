@@ -1,0 +1,13 @@
+# cargo-nextest runs each test in a process of its own, so tests of different
+# crates run side by side. Doctests are not run by nextest; run them with
+# `cargo test --doc`.
+
+[profile.ci]
+# Eight test processes at a time. Each holds its own rayon pool, and the
+# largest tests hold a few hundred MB, so eight leave room on a machine with
+# 16 GB of memory.
+test-threads = 8
+fail-fast = false
+failure-output = "immediate-final"
+status-level = "fail"
+final-status-level = "slow"
