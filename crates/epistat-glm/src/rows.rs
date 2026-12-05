@@ -70,6 +70,7 @@ use rayon::prelude::*;
 use crate::error::weight_error;
 use crate::fit::{covariance, screened_columns};
 use crate::robust::{SandwichType, place};
+use crate::working::{Inputs, Outputs, Summary, rows_at};
 use crate::{Error, Glm};
 
 /// The blocks formed at once.
@@ -207,8 +208,9 @@ struct AtRow {
 }
 
 impl Glm {
-    fn at(&self, source: &Source, x: MatRef<'_, f64>, k: usize, y: f64, w: f64) -> AtRow {
-        let eta = match source {
+    /// The linear predictor of row `k` of a block at `source`.
+    fn eta(&self, source: &Source, x: MatRef<'_, f64>, k: usize, y: f64, w: f64) -> f64 {
+        match source {
             Source::Start => self.link.link(self.family.start(y, w)),
             Source::Beta(beta) => {
                 let mut e = -0.0_f64;
@@ -217,7 +219,11 @@ impl Glm {
                 }
                 e + 0.0
             }
-        };
+        }
+    }
+
+    fn at(&self, source: &Source, x: MatRef<'_, f64>, k: usize, y: f64, w: f64) -> AtRow {
+        let eta = self.eta(source, x, k, y, w);
         let (mu, slope) = self.link.inverse_and_derivative(eta);
         AtRow { eta, mu, slope }
     }
@@ -234,28 +240,48 @@ impl Glm {
         }
     }
 
-    /// The terms of `X'WX` and `X'Wz` of a block at `source`, over the
-    /// `columns` of the design, and the first row whose working weight is
-    /// negative or not finite.
-    fn products(&self, b: &Filled, source: &Source, columns: &[usize]) -> Products {
+    /// The values of a block's rows at `source`, formed in one pass, with
+    /// the deviance terms when `with_terms` is set.
+    fn block_at(&self, b: &Filled, source: &Source, with_terms: bool) -> BlockAt {
         let len = b.y.len();
-        let mut factors = Vec::with_capacity(len);
-        let mut wz = Vec::with_capacity(len);
-        let mut bad = None;
-        for k in 0..len {
-            let r = self.at(source, b.x.as_ref(), k, b.y[k], b.w[k]);
-            let (z, w2) = self.working(r, b.y[k], b.w[k]);
-            if bad.is_none() && !(w2.is_finite() && w2 >= 0.0) {
-                bad = Some(b.start + k);
-            }
-            factors.push(w2.sqrt());
-            wz.push(w2 * z);
+        let eta: Vec<f64> = (0..len)
+            .map(|k| self.eta(source, b.x.as_ref(), k, b.y[k], b.w[k]))
+            .collect();
+        let mut mu = vec![0.0; len];
+        let mut terms = vec![0.0; if with_terms { len } else { 0 }];
+        let mut w2 = vec![0.0; len];
+        let mut wz = vec![0.0; len];
+        let inputs = Inputs {
+            eta: &eta,
+            y: &b.y,
+            weight: Some(&b.w),
+            offset: None,
+        };
+        let out = Outputs {
+            mu: &mut mu,
+            terms: with_terms.then_some(terms.as_mut_slice()),
+            w2: &mut w2,
+            wz: &mut wz,
+        };
+        let summary = rows_at(self.family, self.link, inputs, out);
+        BlockAt {
+            terms,
+            w2,
+            wz,
+            summary,
         }
-        let design = Mat::from_fn(len, columns.len(), |i, a| b.x[(i, columns[a])]);
+    }
+
+    /// The terms of `X'WX` and `X'Wz` of a block over the `columns` of the
+    /// design, from the working weights and products `at` of its rows, and
+    /// the first row whose working weight is negative or not finite.
+    fn products(b: &Filled, at: &BlockAt, columns: &[usize]) -> Products {
+        let factors: Vec<f64> = at.w2.iter().map(|w| w.sqrt()).collect();
+        let design = Mat::from_fn(b.y.len(), columns.len(), |i, a| b.x[(i, columns[a])]);
         Products {
             gram: block_scaled_gram(design.as_ref(), &factors),
-            cross: block_xtv(design.as_ref(), &wz),
-            bad,
+            cross: block_xtv(design.as_ref(), &at.wz),
+            bad: at.summary.bad.map(|k| b.start + k),
         }
     }
 
@@ -515,7 +541,7 @@ impl Glm {
         let mut bad = None;
         in_order(
             rows,
-            |b| self.products(b, source, columns),
+            |b| Self::products(b, &self.block_at(b, source, false), columns),
             |t| {
                 gram.add(&t.gram);
                 cross.add(&t.cross);
@@ -532,7 +558,7 @@ impl Glm {
     /// The deviance at `source` and whether every mean is valid, with the
     /// products of the next iteration at it when `columns` is given.
     fn deviance_at(&self, rows: &dyn Rows, source: &Source, columns: Option<&[usize]>) -> AtSource {
-        let (n, family) = (rows.n_rows(), self.family);
+        let n = rows.n_rows();
         let mut deviance = empty_sum();
         let mut valid = true;
         let q = columns.map_or(0, <[usize]>::len);
@@ -542,16 +568,9 @@ impl Glm {
         in_order(
             rows,
             |b| {
-                let mut terms = Vec::with_capacity(b.y.len());
-                let mut valid = true;
-                for k in 0..b.y.len() {
-                    let (y, w) = (b.y[k], b.w[k]);
-                    let r = self.at(source, b.x.as_ref(), k, y, w);
-                    terms.push(family.deviance(y, r.mu, w));
-                    valid &= family.valid_mean(r.mu);
-                }
-                let products = columns.map(|c| self.products(b, source, c));
-                (terms, valid, products)
+                let at = self.block_at(b, source, true);
+                let products = columns.map(|c| Self::products(b, &at, c));
+                (at.terms, at.summary.valid, products)
             },
             |(terms, v, products)| {
                 for t in terms {
@@ -588,6 +607,14 @@ struct Summed {
     gram: Mat<f64>,
     cross: Mat<f64>,
     bad: Option<usize>,
+}
+
+/// The values of the rows of one block at a set of coefficients.
+struct BlockAt {
+    terms: Vec<f64>,
+    w2: Vec<f64>,
+    wz: Vec<f64>,
+    summary: Summary,
 }
 
 struct AtSource {

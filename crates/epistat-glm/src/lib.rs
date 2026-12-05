@@ -191,6 +191,7 @@ pub mod stepwise;
 mod test_support;
 pub mod tidy;
 pub mod within;
+mod working;
 pub mod zeroinfl;
 
 pub use absorb::{Absorb, AbsorbMethod, Demeaned, FixedEffectValues, FixedEffects, Singletons};

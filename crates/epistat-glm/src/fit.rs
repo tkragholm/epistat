@@ -287,12 +287,13 @@
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
 use epistat_core::{Covariance, Extensible, WeightKind};
 use epistat_linalg::design::select_columns;
-use epistat_linalg::{Attempt, Factor, weighted_gram, xtv};
+use epistat_linalg::{Attempt, Factor, row_scaled_gram, weight_error, xtv};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
 use crate::error::{finite, finite_matrix, length};
+use crate::working::{Inputs, Summary, every_row_at};
 use crate::{Error, Family, GlmData, Link};
 
 /// The error type of epistat-glm 0.2.
@@ -722,43 +723,44 @@ impl Glm {
         }
         let (family, link) = (self.family, self.link);
         let weight = |i: usize| weights.map_or(1.0, |w| w[i]);
-        let offset_at = |i: usize| offset.map_or(0.0, |o| o[i]);
         let copy = contiguous_copy(x);
         let columns = column_slices(x, &copy);
-        // The linear predictor, the mean and the derivative of the mean, and a
-        // vector of one value per row that holds the working response while
-        // the normal equations are formed and is scratch space otherwise.
+        // The linear predictor and the mean, the deviance terms, and the
+        // working weights and the products `W z` that the next normal
+        // equations read, all formed together from the linear predictor.
         let mut eta = vec![0.0; n];
         let mut mu = vec![0.0; n];
-        let mut derivative = vec![0.0; n];
-        let mut z = vec![0.0; n];
-        let predict = |beta: &[f64], eta: &mut [f64], mu: &mut [f64], derivative: &mut [f64]| {
-            linear_predictor_into(&columns, beta, offset, eta);
-            rows::each2(mu, derivative, |i, m, d| {
-                (*m, *d) = link.inverse_and_derivative(eta[i]);
-            });
+        let mut terms = vec![0.0; n];
+        let mut w2 = vec![0.0; n];
+        let mut wz = vec![0.0; n];
+        // Every value at `eta`, with the deviance, its terms added in row
+        // order, and whether every mean is valid and every weight usable.
+        let at_eta = |eta: &[f64],
+                      mu: &mut [f64],
+                      terms: &mut [f64],
+                      w2: &mut [f64],
+                      wz: &mut [f64]|
+         -> (f64, Summary) {
+            let inputs = Inputs {
+                eta,
+                y,
+                weight: weights,
+                offset,
+            };
+            let summary = every_row_at(family, link, inputs, mu, terms, w2, wz);
+            (terms.iter().copied().sum(), summary)
         };
-        // The deviance, its terms formed in parallel in `scratch` and added in
-        // row order.
-        let deviance = |mu: &[f64], scratch: &mut [f64]| -> f64 {
-            rows::each(scratch, |i, d| *d = family.deviance(y[i], mu[i], weight(i)));
-            scratch.iter().copied().sum()
-        };
-        let valid = |mu: &[f64]| rows::all(mu, |m| family.valid_mean(m));
 
         // R starts from the family's means, mapped to the linear predictor and
         // back, unless coefficients are given.
         if let Some(start) = start {
-            predict(start, &mut eta, &mut mu, &mut derivative);
+            linear_predictor_into(&columns, start, offset, &mut eta);
         } else {
             rows::each(&mut eta, |i, e| {
                 *e = link.link(family.start(y[i], weight(i)));
             });
-            rows::each2(&mut mu, &mut derivative, |i, m, d| {
-                (*m, *d) = link.inverse_and_derivative(eta[i]);
-            });
         }
-        let mut old_deviance = deviance(&mu, &mut z);
+        let (mut old_deviance, mut summary) = at_eta(&eta, &mut mu, &mut terms, &mut w2, &mut wz);
         let scales = self
             .coefficient_tolerance
             .map(|_| scales_of(&columns, weights, n));
@@ -766,7 +768,6 @@ impl Glm {
         let mut beta = previous.clone().unwrap_or_else(|| vec![0.0; p]);
         let (mut converged, mut boundary, mut iterations) = (false, false, 0);
         let mut current_deviance = old_deviance;
-        let mut w2 = vec![0.0; n];
         let mut last_weights = vec![0.0; n];
         let mut last_gram = Mat::<f64>::zeros(p, p);
         // The columns kept when some are aliased, and the design without the
@@ -775,23 +776,14 @@ impl Glm {
 
         for iteration in 1..=self.max_iterations {
             iterations = iteration;
-            rows::each2(&mut z, &mut w2, |i, z, w2| {
-                let slope = derivative[i];
-                let prior = weight(i);
-                (*z, *w2) = if prior > 0.0 && slope != 0.0 {
-                    (
-                        eta[i] - offset_at(i) + (y[i] - mu[i]) / slope,
-                        prior * slope * slope / family.variance(mu[i]),
-                    )
-                } else {
-                    (0.0, 0.0)
-                };
-            });
+            if let Some(error) = summary.bad.and_then(|_| weight_error(&w2)) {
+                return Err(Error::Design(error));
+            }
             // The Gram matrix of the first iteration settles the aliased
             // columns, and is that of the normal equations when none is.
             let mut first_gram = None;
             if iteration == 1 && self.ridge == 0.0 {
-                let gram = self.information(x, &w2)?;
+                let gram = self.information(x, &w2);
                 let keep = independent_columns(&columns, &w2, self.tolerance, &gram);
                 if keep.iter().any(|&k| !k) {
                     let columns = (0..p).filter(|&j| keep[j]).collect();
@@ -801,11 +793,8 @@ impl Glm {
                 }
             }
             let design = active.as_ref().map_or(x, |(_, reduced)| reduced.as_ref());
-            let gram = match first_gram {
-                Some(gram) => gram,
-                None => self.information(design, &w2)?,
-            };
-            let (solution, gram) = Self::least_squares(design, gram, &w2, &mut z)?;
+            let gram = first_gram.unwrap_or_else(|| self.information(design, &w2));
+            let (solution, gram) = Self::least_squares(design, gram, &wz)?;
             last_gram = gram;
             beta = vec![0.0; p];
             match &active {
@@ -817,22 +806,22 @@ impl Glm {
                 None => beta = solution,
             }
             // The weights of this iteration become the last ones; `w2` is
-            // written in full by the next.
+            // written in full at the new coefficients.
             std::mem::swap(&mut last_weights, &mut w2);
-            predict(&beta, &mut eta, &mut mu, &mut derivative);
-            current_deviance = deviance(&mu, &mut z);
+            linear_predictor_into(&columns, &beta, offset, &mut eta);
+            (current_deviance, summary) = at_eta(&eta, &mut mu, &mut terms, &mut w2, &mut wz);
             boundary = false;
             let rising = |current: f64| {
                 self.halve_rising_deviance
                     && previous.is_some()
                     && (current - old_deviance) / (0.1 + current.abs()) >= self.tolerance
             };
-            if !current_deviance.is_finite() || !valid(&mu) || rising(current_deviance) {
+            if !current_deviance.is_finite() || !summary.valid || rising(current_deviance) {
                 let Some(old) = previous.as_ref() else {
                     return Err(Error::NoValidStart);
                 };
                 let mut halvings = 0;
-                while !current_deviance.is_finite() || !valid(&mu) || rising(current_deviance) {
+                while !current_deviance.is_finite() || !summary.valid || rising(current_deviance) {
                     halvings += 1;
                     if halvings > self.max_iterations {
                         return Err(Error::StepHalving);
@@ -840,8 +829,9 @@ impl Glm {
                     for (b, o) in beta.iter_mut().zip(old) {
                         *b = (*b + o) / 2.0;
                     }
-                    predict(&beta, &mut eta, &mut mu, &mut derivative);
-                    current_deviance = deviance(&mu, &mut z);
+                    linear_predictor_into(&columns, &beta, offset, &mut eta);
+                    (current_deviance, summary) =
+                        at_eta(&eta, &mut mu, &mut terms, &mut w2, &mut wz);
                 }
                 boundary = true;
             }
@@ -880,15 +870,16 @@ impl Glm {
             // As summary.glm: the working weights of the last iteration times
             // the working residuals at the final mean, formed in parallel and
             // added in row order over the rows with a positive weight.
-            rows::each(&mut z, |i, term| {
+            rows::each(&mut terms, |i, term| {
                 if last_weights[i] > 0.0 {
-                    let residual = (y[i] - mu[i]) / derivative[i];
+                    let slope = link.inverse_and_derivative(eta[i]).1;
+                    let residual = (y[i] - mu[i]) / slope;
                     *term = last_weights[i] * residual * residual;
                 }
             });
             let pearson: f64 = (0..n)
                 .filter(|&i| last_weights[i] > 0.0)
-                .map(|i| z[i])
+                .map(|i| terms[i])
                 .sum();
             Some(pearson / df)
         } else {
@@ -1010,27 +1001,25 @@ impl Glm {
         Ok(values)
     }
 
-    fn information(&self, x: MatRef<'_, f64>, w2: &[f64]) -> Result<Mat<f64>, Error> {
-        let mut gram = weighted_gram(x, w2).map_err(Error::Design)?;
+    /// `X'WX` with the ridge, for working weights that [`every_row_at`] has
+    /// found finite and not negative.
+    fn information(&self, x: MatRef<'_, f64>, w2: &[f64]) -> Mat<f64> {
+        let mut gram = row_scaled_gram(x, |i| w2[i].sqrt());
         for j in 1..gram.ncols() {
             gram[(j, j)] += self.ridge;
         }
-        Ok(gram)
+        gram
     }
 
     /// The solution of the normal equations with `gram`, `X'WX` with the
-    /// ridge, and `gram`. `z` holds the working response and is left holding
-    /// `w z`.
+    /// ridge, and `X'Wz` from the products `wz`, and `gram`.
     fn least_squares(
         x: MatRef<'_, f64>,
         gram: Mat<f64>,
-        w2: &[f64],
-        z: &mut [f64],
+        wz: &[f64],
     ) -> Result<(Vec<f64>, Mat<f64>), Error> {
-        // `X'Wz` as `weighted_xtz` forms it, from the products `w z`, which
-        // are formed in place. `weighted_gram` has checked the weights.
-        rows::each(z, |i, v| *v *= w2[i]);
-        let rhs = xtv(x, z);
+        // `X'Wz` as `weighted_xtz` forms it, from the products `w z`.
+        let rhs = xtv(x, wz);
         let solution = epistat_linalg::solve(gram.as_ref(), rhs.as_ref(), &Attempt::SYMMETRIC)?;
         Ok(((0..x.ncols()).map(|j| solution.x[(j, 0)]).collect(), gram))
     }
@@ -1365,6 +1354,7 @@ fn norm(v: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_linalg::weighted_gram;
 
     /// A stream of standard normal draws from a fixed seed.
     struct Normals(u64);
