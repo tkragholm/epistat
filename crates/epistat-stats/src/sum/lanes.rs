@@ -26,31 +26,20 @@
 //! correctly rounded sum. Where a result is defined by an order of operations,
 //! as in [`crate::sum::blocked`], [`crate::sum::compensated`] and
 //! [`crate::sum::exact`], those functions are used instead.
-
-const LANES: usize = 8;
-
-#[inline]
-fn fold(lanes: [f64; LANES]) -> f64 {
-    ((lanes[0] + lanes[4]) + (lanes[2] + lanes[6]))
-        + ((lanes[1] + lanes[5]) + (lanes[3] + lanes[7]))
-}
+//!
+//! # Instruction sets
+//!
+//! The loops are those of `epistat_simd::lanes`, compiled for each
+//! instruction set and run with the best one the CPU has, such as AVX2 on an
+//! x86-64 CPU that has it, though the crate is built for plain x86-64. Each
+//! set adds the same terms into the same lanes in the same order, so the bits
+//! do not depend on it.
 
 /// The sum of `f(v)` over `values`, in the order described in the module
 /// documentation. An empty input gives 0.
 #[inline]
 pub fn sum_map(values: &[f64], f: impl Fn(f64) -> f64) -> f64 {
-    let (chunks, rest) = values.as_chunks::<LANES>();
-    let mut lanes = [0.0_f64; LANES];
-    for chunk in chunks {
-        for (lane, &v) in lanes.iter_mut().zip(chunk) {
-            *lane += f(v);
-        }
-    }
-    let mut tail = 0.0;
-    for &v in rest {
-        tail += f(v);
-    }
-    fold(lanes) + tail
+    epistat_simd::lanes::sum_map(values, f)
 }
 
 /// The sum of `f(a, b)` over the pairs of two slices of the same length, in the
@@ -61,20 +50,7 @@ pub fn sum_map(values: &[f64], f: impl Fn(f64) -> f64) -> f64 {
 /// Panics when the lengths differ.
 #[inline]
 pub fn sum_map2<A: Copy, B: Copy>(a: &[A], b: &[B], f: impl Fn(A, B) -> f64) -> f64 {
-    assert_eq!(a.len(), b.len(), "slices of different lengths");
-    let (ca, ra) = a.as_chunks::<LANES>();
-    let (cb, rb) = b.as_chunks::<LANES>();
-    let mut lanes = [0.0_f64; LANES];
-    for (x, y) in ca.iter().zip(cb) {
-        for ((lane, &u), &v) in lanes.iter_mut().zip(x).zip(y) {
-            *lane += f(u, v);
-        }
-    }
-    let mut tail = 0.0;
-    for (&u, &v) in ra.iter().zip(rb) {
-        tail += f(u, v);
-    }
-    fold(lanes) + tail
+    epistat_simd::lanes::sum_map2(a, b, f)
 }
 
 /// The sum of `f(a, b, c)` over the triples of three slices of the same
@@ -90,24 +66,7 @@ pub fn sum_map3<A: Copy, B: Copy, C: Copy>(
     c: &[C],
     f: impl Fn(A, B, C) -> f64,
 ) -> f64 {
-    assert!(
-        a.len() == b.len() && a.len() == c.len(),
-        "slices of different lengths"
-    );
-    let (ca, ra) = a.as_chunks::<LANES>();
-    let (cb, rb) = b.as_chunks::<LANES>();
-    let (cc, rc) = c.as_chunks::<LANES>();
-    let mut lanes = [0.0_f64; LANES];
-    for ((x, y), z) in ca.iter().zip(cb).zip(cc) {
-        for (((lane, &u), &v), &w) in lanes.iter_mut().zip(x).zip(y).zip(z) {
-            *lane += f(u, v, w);
-        }
-    }
-    let mut tail = 0.0;
-    for ((&u, &v), &w) in ra.iter().zip(rb).zip(rc) {
-        tail += f(u, v, w);
-    }
-    fold(lanes) + tail
+    epistat_simd::lanes::sum_map3(a, b, c, f)
 }
 
 /// The sum of `f(i)` for `i` in `0..n`, in the order described in the module
@@ -117,18 +76,7 @@ pub fn sum_map3<A: Copy, B: Copy, C: Copy>(
 /// its index.
 #[inline]
 pub fn sum_indexed(n: usize, f: impl Fn(usize) -> f64) -> f64 {
-    let body = n - n % LANES;
-    let mut lanes = [0.0_f64; LANES];
-    for start in (0..body).step_by(LANES) {
-        for (j, lane) in lanes.iter_mut().enumerate() {
-            *lane += f(start + j);
-        }
-    }
-    let mut tail = 0.0;
-    for i in body..n {
-        tail += f(i);
-    }
-    fold(lanes) + tail
+    epistat_simd::lanes::sum_indexed(n, f)
 }
 
 /// The sum of `values`.

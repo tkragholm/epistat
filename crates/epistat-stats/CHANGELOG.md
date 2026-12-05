@@ -40,6 +40,7 @@ The distribution functions move into a `dist` module, the epidemiological method
 
 - `mcmc::autocorrelation`, `effective_sample_size` and `split_rhat`, and `quantile::weighted_type1` sum over eight fixed lanes. See Results.
 - Each error variant's documentation starts with its code, and a test checks that every code is named.
+- The sums of `sum::lanes` run through `epistat-simd`, with AVX2 where the CPU has it, in the same order of operations, so their results are unchanged. The crate depends on `epistat-simd`.
 
 ### Deprecated
 
