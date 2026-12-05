@@ -21,6 +21,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 serde = ["dep:serde"]
 
 [dependencies]
+epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 serde = { version = "1.0.200", features = ["derive"], optional = true }
 
 [dev-dependencies]

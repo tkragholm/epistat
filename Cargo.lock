@@ -609,6 +609,7 @@ dependencies = [
 name = "epistat-core"
 version = "0.1.0"
 dependencies = [
+ "epistat-simd",
  "epistat-testkit",
  "serde",
  "serde_json",

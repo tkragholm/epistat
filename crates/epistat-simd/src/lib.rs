@@ -10,6 +10,7 @@
 //! | module | kernels |
 //! |---|---|
 //! | [`lanes`] | sums, sums of a map and dot products over eight fixed lanes |
+//! | [`finite`] | the position of the first value that is not finite, or fails a test |
 //!
 //! # The same bits at every level
 //!
@@ -45,6 +46,7 @@
     reason = "a function that a dispatched body calls is compiled for the baseline unless it is inlined into the body"
 )]
 
+pub mod finite;
 pub mod lanes;
 
 pub use fearless_simd::Level;

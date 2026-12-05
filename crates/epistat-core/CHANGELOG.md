@@ -32,6 +32,7 @@ First release. The crate holds the types the other epistat crates share, so that
 - `Extensible`, a hidden type that options structs carry as a hidden field `_extensible`. A literal of options then ends in `..Default::default()`, a literal that names only the documented fields does not compile, and a new option is a minor change. The crate documentation says how a crate adds it to its options.
 - The `serde` feature, which derives serialisation for the shared types. Types whose fields must agree with each other are validated when deserialised, and `Bootstrap` refuses unknown fields.
 - A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
+- `check::finite`, `finite_column`, `weights` and `positive_weights` test sixteen values at a time without a branch and search value by value only in a chunk that fails, through `epistat-simd`, on which the crate depends. They report the same row.
 
 ### Results
 
