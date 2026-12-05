@@ -50,6 +50,14 @@ pub enum Model {
     Response,
     /// The numerator model of stabilised weights.
     Numerator,
+    /// The model of the confounder of the mediator and the outcome given the
+    /// mediator.
+    ConfounderGivenMediator,
+    /// The regression of the outcome model integrated over the mediator.
+    MediatorIntegral,
+    /// The regression of the outcome model integrated over the confounder
+    /// and the mediator.
+    NestedIntegral,
 }
 
 impl fmt::Display for Model {
@@ -71,6 +79,11 @@ impl fmt::Display for Model {
             Self::Confounder => f.write_str("the confounder model"),
             Self::Response => f.write_str("the response model"),
             Self::Numerator => f.write_str("the numerator model"),
+            Self::ConfounderGivenMediator => f.write_str("the confounder model given the mediator"),
+            Self::MediatorIntegral => f.write_str("the outcome model integrated over the mediator"),
+            Self::NestedIntegral => {
+                f.write_str("the outcome model integrated over the confounder and the mediator")
+            }
         }
     }
 }

@@ -1,5 +1,5 @@
-//! The bits of the weighting, interventional and g-formula mediation
-//! estimators on a simulated data set with an exposure-induced confounder.
+//! The bits of the weighting, interventional, efficient and g-formula
+//! mediation estimators on a simulated data set with an exposure-induced confounder.
 //!
 //! The recorded values are an FNV-1a digest of the `to_bits` of each output, with
 //! its length, and they must not change. To record again, run with
@@ -24,9 +24,11 @@ fn bits_are_unchanged() {
     let d = mediation_sim::simulate_confounded();
     let digest = |v: &[f64]| Fingerprint::new().u64(v.len() as u64).f64s(v).finish();
     let marginal = mediation_sim::run_marginal(&d);
+    let efficient = mediation_sim::run_efficient(&d);
     let gformula = mediation_sim::run_gformula(&d);
     let got = [
         ("mediation_marginal", marginal.len(), digest(&marginal)),
+        ("mediation_efficient", efficient.len(), digest(&efficient)),
         ("gformula_mediation", gformula.len(), digest(&gformula)),
     ];
     for (name, _, digest) in &got {

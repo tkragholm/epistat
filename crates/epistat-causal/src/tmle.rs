@@ -214,7 +214,7 @@
 //!    data. J Stat Softw. 2017;81(1):1-21.
 
 mod cross_validated;
-mod fluctuation;
+pub(crate) mod fluctuation;
 mod stacked;
 pub mod survival;
 
@@ -510,19 +510,19 @@ struct Prepared<'a> {
 }
 
 /// R's `qlogis` of every value, through the vector logarithm.
-fn logits(p: impl Iterator<Item = f64>) -> Vec<f64> {
+pub(crate) fn logits(p: impl Iterator<Item = f64>) -> Vec<f64> {
     let mut l: Vec<f64> = p.map(|p| p / (1.0 - p)).collect();
     math::ln_in_place(&mut l);
     l
 }
 
 /// R's `plogis` of every value, through the vector form.
-fn expits(mut x: Vec<f64>) -> Vec<f64> {
+pub(crate) fn expits(mut x: Vec<f64>) -> Vec<f64> {
     math::expit_in_place(&mut x);
     x
 }
 
-fn flag(t: bool) -> f64 {
+pub(crate) fn flag(t: bool) -> f64 {
     f64::from(u8::from(t))
 }
 

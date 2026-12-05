@@ -213,6 +213,15 @@ Causal effect estimators for cohort data.
   of the stacked estimating equations, clustered when asked. Checked against
   the estimators and their sandwich written out in R.
 
+- Efficient one-step and targeted estimators of the interventional direct and
+  indirect effects with a binary confounder of the mediators and the outcome
+  that the exposure affects, or of the natural effects without one (Díaz,
+  Hejazi, Rudolph and van der Laan), with one or more mediators. The seven
+  nuisance models are fitted by any learner of the super learner's, and
+  cross-fitted on given or drawn folds; the variance is that of the efficient
+  influence function, clustered when asked. Checked against `medoutcon` at a
+  pinned commit on the same folds with glm learners.
+
 - Structural nested mean models by g-estimation: the effect of a binary
   treatment at one or more stages, modified by the history before it, with
   logistic treatment models and linear treatment-free models, solved stage by
