@@ -226,6 +226,7 @@ gf_dynamic:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
 gf_boot:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
 iv_2sls:epistat-causal:tier3_iv:ivd:10000000:tier3/iv.R:600
 iv_tsri:epistat-causal:tier3_iv:ivd:10000000:tier3/iv.R:600
+iv_weak:epistat-causal:tier3_iv:ivd:1000000:tier3/iv.R:600
 med_linear_logistic:epistat-causal:tier3_mediation:med:10000000:tier3/mediation.R:600
 med_bootstrap:epistat-causal:tier3_mediation:med:1000000:-:600
 gps_levels:epistat-causal:tier3_gps:gpsd:10000000:tier3/gps.R:600
@@ -234,6 +235,7 @@ gcomp:epistat-causal:tier3_point:ptd:100000:tier3/point.R:600
 ipw:epistat-causal:tier3_point:ptd:100000:tier3/point.R:600
 dr_clever:epistat-causal:tier3_point:ptd:100000:tier3/point.R:600
 gest:epistat-causal:tier3_snm:snmd:10000000:tier3/snm.R:600
+gest_log:epistat-causal:tier3_snm:snmd:1000000:tier3/snm.R:600
 msm_pooled:epistat-causal:tier3_msm:msmd:1000000:tier3/msm.R:600
 msm_period:epistat-causal:tier3_msm:msmd:1000000:tier3/msm.R:600
 pmm:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600

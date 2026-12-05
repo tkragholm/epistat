@@ -19,9 +19,14 @@ const EXPECTED: &[(&str, usize, u64)] = &[];
 
 #[test]
 fn bits_are_unchanged() {
-    let v = iv_sim::run(&iv_sim::simulate());
-    let digest = Fingerprint::new().u64(v.len() as u64).f64s(&v).finish();
-    let got = [("iv", v.len(), digest)];
+    let s = iv_sim::simulate();
+    let got: Vec<(&str, usize, u64)> = [("iv", iv_sim::run(&s)), ("weak_iv", iv_sim::run_weak(&s))]
+        .into_iter()
+        .map(|(name, v)| {
+            let digest = Fingerprint::new().u64(v.len() as u64).f64s(&v).finish();
+            (name, v.len(), digest)
+        })
+        .collect();
     for (name, _, digest) in &got {
         epistat_testkit::hash_out(name, *digest);
     }

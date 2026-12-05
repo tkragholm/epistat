@@ -141,11 +141,7 @@ pub(crate) fn check_intercept(
     name: &'static str,
     m: epistat_linalg::MatRef<'_, f64>,
 ) -> Result<()> {
-    let constant = (0..m.ncols()).any(|j| {
-        let first = m[(0, j)];
-        first != 0.0 && (1..m.nrows()).all(|i| m[(i, j)].to_bits() == first.to_bits())
-    });
-    if m.nrows() == 0 || constant {
+    if m.nrows() == 0 || constant_column(m).is_some() {
         Ok(())
     } else {
         Err(Error::invalid(
@@ -153,6 +149,17 @@ pub(crate) fn check_intercept(
             "has no constant column; the model needs an intercept column in the design",
         ))
     }
+}
+
+/// The first column of `m` that holds one nonzero value in every row.
+pub(crate) fn constant_column(m: epistat_linalg::MatRef<'_, f64>) -> Option<usize> {
+    if m.nrows() == 0 {
+        return None;
+    }
+    (0..m.ncols()).find(|&j| {
+        let first = m[(0, j)];
+        first != 0.0 && (1..m.nrows()).all(|i| m[(i, j)].to_bits() == first.to_bits())
+    })
 }
 
 /// Both arms have a person of positive weight.
@@ -248,15 +255,14 @@ pub(crate) fn glm_data<'a>(
 /// value, as an extreme covariate or a large coefficient can make it. Both
 /// are refused, under the one error.
 pub(crate) fn check_separation(propensity: &[f64]) -> Result<()> {
+    check_separation_in(Model::Propensity, propensity)
+}
+
+/// [`check_separation`] for the fitted probabilities of `model`.
+pub(crate) fn check_separation_in(model: Model, fitted: &[f64]) -> Result<()> {
     let eps10 = 10.0 * f64::EPSILON;
-    match propensity
-        .iter()
-        .position(|&p| p < eps10 || p > 1.0 - eps10)
-    {
-        Some(row) => Err(Error::Separation {
-            model: Model::Propensity,
-            row,
-        }),
+    match fitted.iter().position(|&p| p < eps10 || p > 1.0 - eps10) {
+        Some(row) => Err(Error::Separation { model, row }),
         None => Ok(()),
     }
 }

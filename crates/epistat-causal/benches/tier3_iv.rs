@@ -11,15 +11,21 @@
 //!   diagnostics;
 //! * `iv_tsri`: two-stage residual inclusion of the binary outcome on the first
 //!   regressor and the covariate, with the stacked covariance. R gives the
-//!   naive second-stage standard errors, so only the coefficients are compared.
+//!   naive second-stage standard errors, so only the coefficients are compared;
+//! * `iv_weak`: the Anderson-Rubin and conditional likelihood ratio tests of
+//!   the coefficient 0.5 of the first regressor with the instruments `z1` and
+//!   `z3` and the covariate, with their 95% sets, against `ivmodel`'s
+//!   `AR.test` and `CLR`.
 //!
-//! The numbers compared are the coefficients.
+//! The numbers compared are the coefficients, and the two statistics for
+//! `iv_weak`.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::iv::{IvInput, IvOptions, TsriOptions, tsri, two_sls};
+use epistat_causal::weak_iv::{AndersonRubinOptions, ClrOptions, anderson_rubin, conditional_lr};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_204;
@@ -84,6 +90,39 @@ fn main() {
                 tsri(&input, &TsriOptions::default()).expect("tsri")
             });
             lines.push_all("coef", &fit.coefficients);
+            times
+        }
+        "iv_weak" => {
+            let endogenous = Mat::from_fn(n, 1, |i, _| a1[i]);
+            let instruments = Mat::from_fn(n, 2, |i, j| if j == 0 { z1[i] } else { z3[i] });
+            let input = IvInput {
+                outcome: t.col("y"),
+                endogenous: endogenous.as_ref(),
+                exogenous: exogenous.as_ref(),
+                instruments: instruments.as_ref(),
+                weight: None,
+                cluster: None,
+            };
+            let (times, stats) = common::timed(common::reps(), || {
+                let ar = anderson_rubin(
+                    &input,
+                    &AndersonRubinOptions {
+                        null: 0.5,
+                        ..AndersonRubinOptions::default()
+                    },
+                )
+                .expect("anderson_rubin");
+                let clr = conditional_lr(
+                    &input,
+                    &ClrOptions {
+                        null: 0.5,
+                        ..ClrOptions::default()
+                    },
+                )
+                .expect("conditional_lr");
+                [ar.test.statistic, clr.test.statistic].map(|s| s.unwrap_or(f64::NAN))
+            });
+            lines.push_all("coef", &stats);
             times
         }
         other => panic!("unknown method {other}"),

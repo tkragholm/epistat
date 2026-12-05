@@ -28,6 +28,22 @@
 //! small-sample factor (`sandwich::vcovHC(type = "HC0")`), or with clusters
 //! `G / (G - 1)` times the clustered one (`sandwich::vcovCL(type = "HC0")`).
 //!
+//! The Fieller set (Fieller 1954) of the effect is the set of the `beta` that
+//! the Wald test of `ybar_1 - ybar_0 - beta (abar_1 - abar_0) = 0` does not
+//! reject. With `V` the covariance of the two differences `dy` and `da` and
+//! `z` the normal quantile of the level, it is the quadratic inequality
+//!
+//! ```text
+//! (dy - beta da)^2 <= z^2 (V_yy - 2 beta V_ya + beta^2 V_aa)
+//! ```
+//!
+//! an interval when `da^2 > z^2 V_aa`, the exposure difference significant,
+//! and otherwise the union of two rays or the whole line, as
+//! [`ConfidenceSet`] has them. Unlike the delta-method interval its level
+//! does not depend on the strength of the instrument; it is the robust
+//! Anderson-Rubin set of [`crate::weak_iv`] with a binary instrument and no
+//! covariates.
+//!
 //! # Two-stage least squares
 //!
 //! [`two_sls`] takes the endogenous regressors `X_1` (`k_1` columns), the
@@ -171,6 +187,8 @@
 //!    2008. (The `AER` package.)
 //! 8. Baum CF, Schaffer ME, Stillman S. Instrumental variables and GMM:
 //!    estimation and testing. Stata J. 2003;3(1):1-31.
+//! 9. Fieller EC. Some problems in interval estimation. J R Stat Soc Series B.
+//!    1954;16(2):175-85.
 
 use epistat_core::{
     CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Reference, Test,
@@ -191,6 +209,7 @@ use crate::shared::{
     case_weights, check_design, check_finite, check_len, clusters, coefficient_table,
     combined_variance, compensated, fit_glm, glm_data, row_keys, rule, wald,
 };
+use crate::weak_iv::ConfidenceSet;
 
 /// The data of [`two_sls`] and [`tsri`].
 #[derive(Debug, Clone, Copy)]
@@ -343,12 +362,12 @@ impl Tidy for TwoSls {
 }
 
 /// The checked data of an instrumental variable estimator.
-struct Checked {
-    omega: Vec<f64>,
-    n_used: usize,
+pub(crate) struct Checked {
+    pub omega: Vec<f64>,
+    pub n_used: usize,
 }
 
-fn check(input: &IvInput<'_>) -> Result<Checked> {
+pub(crate) fn check(input: &IvInput<'_>) -> Result<Checked> {
     let n = input.outcome.len();
     if n == 0 {
         return Err(empty("outcome"));
@@ -380,7 +399,7 @@ fn check(input: &IvInput<'_>) -> Result<Checked> {
 }
 
 /// The columns of `a` followed by those of `b`.
-fn hcat(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
+pub(crate) fn hcat(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
     let ka = a.ncols();
     Mat::from_fn(a.nrows(), ka + b.ncols(), |i, j| {
         if j < ka { a[(i, j)] } else { b[(i, j - ka)] }
@@ -390,7 +409,7 @@ fn hcat(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
 /// The Cholesky factor of a Gram matrix, refused as singular when it does not
 /// exist or its reciprocal condition is below the machine epsilon, with the
 /// reciprocal condition.
-fn gram_factor(g: MatRef<'_, f64>, model: Model) -> Result<(Factor, f64)> {
+pub(crate) fn gram_factor(g: MatRef<'_, f64>, model: Model) -> Result<(Factor, f64)> {
     let factor = Factor::new(g, &[Attempt::plain(Method::Cholesky)])
         .map_err(|_| Error::Singular { model })?;
     let rcond = factor.rcond();
@@ -434,12 +453,38 @@ fn project(
     if d.ncols() == 0 {
         return Ok(y.to_owned());
     }
+    Ok(least_squares(d, omega, y, model)?.residuals)
+}
+
+/// The weighted least squares fit of the columns of `y` on `d`.
+pub(crate) struct LeastSquares {
+    /// The coefficients, `p x m`.
+    pub coefficients: Mat<f64>,
+    /// The residuals, `n x m`.
+    pub residuals: Mat<f64>,
+    /// The Cholesky factor of `d' Omega d`.
+    pub factor: Factor,
+}
+
+/// The weighted least squares fit of the columns of `y` on `d`, which has at
+/// least one column.
+pub(crate) fn least_squares(
+    d: MatRef<'_, f64>,
+    omega: &[f64],
+    y: MatRef<'_, f64>,
+    model: Model,
+) -> Result<LeastSquares> {
     let g = weighted_gram(d, omega).map_err(|e| Error::linalg(model, e))?;
     let (factor, _) = gram_factor(g.as_ref(), model)?;
     let coefficients = factor
         .solve(weighted_cross(d, omega, y).as_ref())
         .map_err(|e| Error::linalg(model, e))?;
-    Ok(residuals(d, coefficients.as_ref(), y))
+    let residuals = residuals(d, coefficients.as_ref(), y);
+    Ok(LeastSquares {
+        coefficients,
+        residuals,
+        factor,
+    })
 }
 
 /// The F test of `(a - b) / df1` against `b / df2`, with its statistic `None`
@@ -452,7 +497,7 @@ fn f_test(restricted: f64, full: f64, df1: usize, df2: usize) -> Test {
 }
 
 /// The inverse of a factorised symmetric matrix, made exactly symmetric.
-fn symmetric_inverse(factor: &Factor, p: usize, model: Model) -> Result<Mat<f64>> {
+pub(crate) fn symmetric_inverse(factor: &Factor, p: usize, model: Model) -> Result<Mat<f64>> {
     let inverse = factor
         .solve(Mat::<f64>::identity(p, p).as_ref())
         .map_err(|e| Error::linalg(model, e))?;
@@ -472,7 +517,7 @@ fn scaled_covariance(m: MatRef<'_, f64>, scale: Option<f64>) -> Result<Covarianc
 }
 
 /// The number of distinct clusters among the persons of positive weight.
-fn used_clusters(cluster: &[u32], omega: &[f64]) -> usize {
+pub(crate) fn used_clusters(cluster: &[u32], omega: &[f64]) -> usize {
     let mut codes: Vec<u32> = cluster
         .iter()
         .zip(omega)
@@ -946,10 +991,14 @@ pub struct WaldIv {
     /// by row, with the rule of the standard errors: `NoSmallSample` without
     /// clusters, `SmallSample` with them.
     pub influence: Influence,
+    /// The Fieller set of the effect at the level of the options, from the
+    /// covariance of the two differences; `None` where that covariance is
+    /// undefined.
+    pub fieller: Option<ConfidenceSet>,
 }
 
 /// The Wald estimator of the effect of an exposure with a binary instrument,
-/// with the delta-method variance.
+/// with the delta-method variance and the Fieller set.
 ///
 /// # Errors
 ///
@@ -1043,12 +1092,35 @@ pub fn wald_iv(input: &WaldInput<'_>, opts: &WaldOptions) -> Result<WaldIv> {
             opts.level,
         ))
     };
+    let fieller = fieller(&influence, groups.as_ref(), dy, da, opts.level)?;
     Ok(WaldIv {
         effect,
         outcome_difference,
         exposure_difference,
         influence,
+        fieller,
     })
+}
+
+/// The Fieller set of `dy / da` at `level` from the influence of the two
+/// differences.
+fn fieller(
+    influence: &Influence,
+    groups: Option<&Clusters>,
+    dy: f64,
+    da: f64,
+    level: Level,
+) -> Result<Option<ConfidenceSet>> {
+    let v = influence.variance(groups)?;
+    let (Some(vyy), Some(vya), Some(vaa)) = (v.get(0, 0), v.get(0, 1), v.get(1, 1)) else {
+        return Ok(None);
+    };
+    let c = epistat_stats::dist::normal::two_sided_z(level).powi(2);
+    Ok(Some(ConfidenceSet::quadratic(
+        da * da - c * vaa,
+        -2.0 * (dy * da - c * vya),
+        dy * dy - c * vyy,
+    )))
 }
 
 /// What [`tsri`] does besides the data.

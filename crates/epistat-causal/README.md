@@ -151,6 +151,16 @@ Causal effect estimators for cohort data.
   `sandwich`, and the residual inclusion against the stacked sandwich written
   out in R and a bootstrap.
 
+- Inference that holds with weak instruments, for one endogenous regressor
+  with one or more instruments, covariates and case weights: the
+  Anderson-Rubin test of a null value and its set, homoskedastic or with the
+  robust or clustered sandwich (the set with one instrument), and the
+  conditional likelihood ratio test of Moreira and its set, homoskedastic.
+  The Wald estimator also gives its Fieller set. A set is an interval, a ray,
+  the union of two rays, the whole line or empty, and says which. Checked
+  against `ivmodel`'s `AR.test` and `CLR`, the Wald test with `sandwich`, and
+  the Fieller set written out in R.
+
 - Inverse probability weighting for missing covariates: a logistic model of
   being complete on variables observed on everyone, the outcome among them
   included, and the complete cases weighted by the inverse of the fitted
@@ -182,9 +192,16 @@ Causal effect estimators for cohort data.
   "gest"` and `dtr = FALSE`. The variance stacks the estimating equations of
   every stage and treatment model, or takes them as given as `DTRreg` does,
   with sample weights and clusters. Checked against `DTRreg` and the stacked
-  sandwich written out in R. Optimal regimes (`dtr = TRUE`), continuous
-  treatments, censoring and structural nested failure time models are not
-  implemented.
+  sandwich written out in R. The blip can also be on the log scale, for an
+  outcome that is 0 or more (doubly robust, the estimates of
+  `gesttools::gestSingle` for a binary outcome), or on the logit scale for a
+  binary outcome at one stage, with an association model as Vansteelandt and
+  Goetghebeur (2003) have it (consistent when the association model and
+  either the treatment or the treatment-free model are right); both are
+  checked against `gesttools` or the equations solved in R and the stacked
+  sandwich. Optimal regimes (`dtr = TRUE`), continuous treatments, censoring,
+  the logit blip at more than one stage and structural nested failure time
+  models are not implemented.
 
 The risk by a time with right censoring is in `epistat-survival::aipw`, since it
 needs the Cox and censoring machinery of that crate.

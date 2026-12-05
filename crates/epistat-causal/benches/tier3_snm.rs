@@ -8,12 +8,21 @@
 //! as given in its sandwich, so the numbers compared are the blip parameters;
 //! `DTRreg` stops its treatment models at glm's default rule where the crate
 //! iterates to the root, so they agree to within R's last step.
+//!
+//! Method `gest_log`: the log blip of the binary outcome `y > 1.5` at both
+//! stages, set against `gesttools::gestSingle` (type 4, the effect modified
+//! by the stage's covariate). The treatment-free model of each stage is that
+//! of `gesttools`: an intercept, the stage's covariate and the fitted
+//! probability of treatment with its product with the covariate, so the
+//! treatment models are fitted first, inside the timing, as `gesttools`
+//! fits its own.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_causal::snm::{GestInput, GestOptions, GestStage, g_estimation};
+use epistat_causal::snm::{BlipScale, GestInput, GestOptions, GestStage, g_estimation};
+use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_208;
@@ -39,6 +48,10 @@ fn main() {
     let (method, n) = (common::method(), common::size());
     if method == "gen_snmd" {
         generate(n);
+        return;
+    }
+    if method == "gest_log" {
+        log_blip(&method, n);
         return;
     }
     assert_eq!(method, "gest", "unknown method {method}");
@@ -72,6 +85,7 @@ fn main() {
         stages: &stages,
         weight: None,
         cluster: None,
+        association: None,
     };
     let (times, fit) = common::timed(common::reps(), || {
         g_estimation(&input, &GestOptions::default()).expect("g_estimation")
@@ -81,4 +95,66 @@ fn main() {
         lines.push(&format!("psi{j}"), b);
     }
     common::finish(&method, n, &times, &lines);
+}
+
+/// The fitted probabilities of a logistic regression of `a` on `(1, x)`.
+fn propensity(x: &[f64], a: &[f64]) -> Vec<f64> {
+    let design = Mat::from_fn(x.len(), 2, |i, j| if j == 0 { 1.0 } else { x[i] });
+    let data = GlmData::builder(design.as_ref(), a)
+        .build()
+        .expect("propensity data");
+    Glm::new(Family::Binomial, Link::Logit)
+        .fit(&data)
+        .expect("propensity")
+        .fitted
+}
+
+fn log_blip(method: &str, n: usize) {
+    let t = Table::read(&common::data_path("snmd", n));
+    let (x1, a1, x2, a2, y) = (
+        t.col("x1"),
+        t.col("a1"),
+        t.col("x2"),
+        t.col("a2"),
+        t.col("y"),
+    );
+    let binary: Vec<f64> = y.iter().map(|&v| f64::from(u8::from(v > 1.5))).collect();
+    let one_x1 = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { x1[i] });
+    let one_x2 = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { x2[i] });
+    let (times, fit) = common::timed(common::reps(), || {
+        let (p1, p2) = (propensity(x1, a1), propensity(x2, a2));
+        let free1 = Mat::from_fn(n, 4, |i, j| [1.0, x1[i], p1[i], p1[i] * x1[i]][j]);
+        let free2 = Mat::from_fn(n, 4, |i, j| [1.0, x2[i], p2[i], p2[i] * x2[i]][j]);
+        let stages = [
+            GestStage {
+                treatment: a1,
+                propensity: one_x1.as_ref(),
+                blip: one_x1.as_ref(),
+                treatment_free: free1.as_ref(),
+            },
+            GestStage {
+                treatment: a2,
+                propensity: one_x2.as_ref(),
+                blip: one_x2.as_ref(),
+                treatment_free: free2.as_ref(),
+            },
+        ];
+        let input = GestInput {
+            outcome: &binary,
+            stages: &stages,
+            weight: None,
+            cluster: None,
+            association: None,
+        };
+        let opts = GestOptions {
+            scale: BlipScale::Log,
+            ..GestOptions::default()
+        };
+        g_estimation(&input, &opts).expect("g_estimation")
+    });
+    let mut lines = Lines::default();
+    for (j, &b) in fit.blip().iter().enumerate() {
+        lines.push(&format!("psi{j}"), b);
+    }
+    common::finish(method, n, &times, &lines);
 }

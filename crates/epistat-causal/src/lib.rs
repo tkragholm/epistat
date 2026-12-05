@@ -59,14 +59,19 @@
 //!   cells with no one in an arm ([`positivity::empty_cells`]).
 //! - [`snm`]: structural nested mean models by g-estimation, the effect of a
 //!   binary treatment at one or more stages modified by the history before
-//!   it, with a variance that stacks every stage and treatment model
-//!   ([`snm::g_estimation`]).
+//!   it, on the linear, log or logit scale, with a variance that stacks every
+//!   stage and treatment model ([`snm::g_estimation`]).
 //! - [`tmle`]: targeted maximum likelihood estimation for a binary or bounded
 //!   continuous outcome, as the R package `tmle` does it, on given predictions
 //!   ([`tmle::tmle`]) or with fitted generalised linear models
 //!   ([`tmle::tmle_glm`]), with the variance of the efficient influence function;
 //!   and [`tmle::survival`], the risk by a time with right censoring in discrete
 //!   time.
+//! - [`weak_iv`]: inference on the coefficient of one endogenous regressor
+//!   that holds with weak instruments: the Anderson-Rubin test and set,
+//!   homoskedastic or robust ([`weak_iv::anderson_rubin`]), and the
+//!   conditional likelihood ratio test of Moreira and its set
+//!   ([`weak_iv::conditional_lr`]).
 //!
 //! The risk by a time with right censoring is in `epistat_survival::aipw`, which
 //! has the Cox and censoring models it needs. The [`prelude`] holds the names
@@ -121,11 +126,13 @@
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
 //! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`gps::gps_weights`], then [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) |
 //! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`iv::two_sls`] on [`IvInput`](iv::IvInput) |
-//! | `ivreg(y ~ a \| z)` with a binary `z` | [`iv::wald_iv`] |
+//! | `ivreg(y ~ a \| z)` with a binary `z` | [`iv::wald_iv`], with the Fieller set |
+//! | `ivmodel::AR.test(ivmodel(y, a, z, x))`, `ivmodel::CLR` | [`weak_iv::anderson_rubin`], [`weak_iv::conditional_lr`] |
 //! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`iv::tsri`], with the covariance of both stages |
 //! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`mediation::mediate_regression`] with [`MediationOptions`](mediation::MediationOptions) |
 //! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing::response_weights`], then [`weighted_glm`](missing::ResponseWeights::weighted_glm) |
 //! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`snm::g_estimation`], with [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) for `DTRreg`'s variance |
+//! | `gesttools::gestSingle(type = 3 or 4)` for a binary outcome | [`snm::g_estimation`] with [`BlipScale::Log`](snm::BlipScale::Log) and the fitted probabilities times the blip design among the treatment-free columns |
 //! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |
 //!
 //! # Results
@@ -190,6 +197,7 @@ mod shared;
 pub mod snm;
 mod stack;
 pub mod tmle;
+pub mod weak_iv;
 
 pub use epistat_core::{Bootstrap, CaseWeights, Contrast, Estimand, Estimate, Level, Panel, Seed};
 pub use epistat_inference::{ClusterRule, Clusters, Influence, KeyedBy};
