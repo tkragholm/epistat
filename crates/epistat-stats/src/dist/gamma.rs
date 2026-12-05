@@ -146,7 +146,7 @@
 //!
 //! # Accuracy
 //!
-//! Against mpmath at 60 digits (`tests/gamma_mpmath.rs`), the relative error
+//! Against mpmath at 60 digits (`tests/it/gamma_mpmath.rs`), the relative error
 //! of the smaller tail is below `4e-14` for `a < 12` and `2e-13` for shapes
 //! to `10^7`. The largest errors are in far tails, and are a few eps times
 //! `a (λ - 1 - ln λ) + a |λ - 1|`, the exponent of the prefactor and the

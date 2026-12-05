@@ -7,13 +7,13 @@ use epistat_stats::quantile;
 use epistat_testkit::Tolerance;
 
 mod normal_values {
-    include!("data/normal.rs");
+    include!("../data/normal.rs");
 }
 mod gamma_values {
-    include!("data/gamma.rs");
+    include!("../data/gamma.rs");
 }
 mod quantile_values {
-    include!("data/quantile.rs");
+    include!("../data/quantile.rs");
 }
 
 fn check(name: &str, input: f64, got: f64, expected: u64) {
@@ -92,7 +92,7 @@ fn pchisq_and_lgamma() {
 }
 
 mod digamma_values {
-    include!("data/digamma.rs");
+    include!("../data/digamma.rs");
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn digamma_and_trigamma() {
 }
 
 mod cipoisson_values {
-    include!("data/cipoisson.rs");
+    include!("../data/cipoisson.rs");
 }
 
 /// The relative deviation allowed in a gamma quantile `x` with shape `a` and
@@ -205,11 +205,11 @@ fn cipoisson_limits() {
 }
 
 mod student_values {
-    include!("data/student.rs");
+    include!("../data/student.rs");
 }
 
 mod student_large_values {
-    include!("data/student_large.rs");
+    include!("../data/student_large.rs");
 }
 
 /// The relative deviation allowed in `I_x(a, b)`. It is a continued fraction,
@@ -419,7 +419,7 @@ fn pt_and_pbeta_at_large_shapes() {
 }
 
 mod student_far_tail_values {
-    include!("data/student_far_tail.rs");
+    include!("../data/student_far_tail.rs");
 }
 
 /// `qt`, `pt` and `dt(log = TRUE)` far in the tail at small degrees of

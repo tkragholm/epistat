@@ -51,7 +51,7 @@
 //! # Validation
 //!
 //! The pieces are compared with `Epi::splitLexis` and `popEpi::splitMulti` in
-//! `tests/lexis_r.rs`, with calendar years and with ages on the
+//! `tests/it/lexis_r.rs`, with calendar years and with ages on the
 //! [`AgeRule::DaysOver365_25`] scale, where R's day scales are exact, and the
 //! labels with `Epi::timeBand` on the same pieces.
 

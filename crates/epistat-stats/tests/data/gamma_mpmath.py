@@ -17,7 +17,7 @@
 # that leaves 60 digits for the smaller one after Q = 1 - P.
 #
 # The P(a, a) of a = 1e15 and 1e300 is not on this grid: its reference is
-# the expansion DLMF 8.12.15 with 8.12.17 in tests/gamma_mpmath.rs.
+# the expansion DLMF 8.12.15 with 8.12.17 in tests/it/gamma_mpmath.rs.
 #
 # Cases whose smaller tail is below 1e-300 are left out.
 #

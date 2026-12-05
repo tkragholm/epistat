@@ -1,4 +1,4 @@
-# Flags and scores of the R package comorbidity for tests/comorbidity_r.rs.
+# Flags and scores of the R package comorbidity for tests/it/comorbidity_r.rs.
 # The package is run as a black box on generated codes: its maps are never
 # read. The codes are every WHO ICD-10 category (a letter and two digits),
 # each with one subdivision digit, and around every code that the
