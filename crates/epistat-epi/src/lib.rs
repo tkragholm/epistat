@@ -150,7 +150,7 @@ pub mod prelude {
     pub use crate::rosenbaum::{WilcoxonBounds, WilcoxonDistribution};
     pub use crate::sir::SirInterval;
     pub use crate::{
-        Counts2x2, PersonTime, PersonTime2, balance, bias, crude, decomposition, evalue,
+        Counts2x2, PersonTime, PersonTime2, balance, bias, bounds, crude, decomposition, evalue,
         mantel_haenszel, rates, rosenbaum, signed_rank, sir, standardisation, tables,
     };
     pub use epistat_core::{Bootstrap, CaseWeights, Estimate, Interval, Level, Scale, Seed, Test};
