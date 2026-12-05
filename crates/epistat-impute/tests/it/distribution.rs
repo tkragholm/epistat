@@ -23,7 +23,7 @@
 //! where it is and to raise the between-imputation spread (600 data sets of
 //! `edu` alone in 600 rows, so that the spread is measured precisely).
 
-mod common;
+use crate::common;
 
 use common::{
     PooledStats, column_of, compare_pooled, compare_stats, lm, numeric_stats, pooled_stats,

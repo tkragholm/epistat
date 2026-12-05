@@ -40,7 +40,7 @@ use epistat_testkit::{SplitMix64, assert_within_standard_errors, load_json};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-mod common;
+use crate::common;
 
 const STUDIES: usize = 500;
 

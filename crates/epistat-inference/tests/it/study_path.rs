@@ -14,7 +14,7 @@
 //! The hashes were recorded on aarch64 macOS and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file. Print them with
-//! `STUDY_PATH_PRINT=1 cargo test --test study_path -- --nocapture`.
+//! `STUDY_PATH_PRINT=1 cargo test --test it study_path:: -- --nocapture`.
 
 use epistat_core::{Bootstrap, Interval, Level, Seed};
 use epistat_inference::interval::{self, Percentile};

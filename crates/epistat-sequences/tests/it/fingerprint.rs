@@ -6,7 +6,7 @@
 //! The digest is the same on any thread count, which is checked everywhere.
 //! The costs go through `ln`, whose last bit depends on the maths library, so
 //! the recorded value is compared only on aarch64 macOS. To record it again,
-//! run `GOLDEN_PRINT=1 cargo test -p epistat-sequences --test fingerprint -- --nocapture`
+//! run `GOLDEN_PRINT=1 cargo test -p epistat-sequences --test it fingerprint:: -- --nocapture`
 //! on that target and paste the printed constant.
 
 use epistat_core::{Bootstrap, Seed};

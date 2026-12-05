@@ -4,7 +4,7 @@ use epistat_linalg::basis::{BSpline, Basis};
 use epistat_testkit::{Tolerance, assert_close};
 
 mod reference {
-    include!("data/bspline.rs");
+    include!("../data/bspline.rs");
 }
 
 fn floats(bits: &[u64]) -> Vec<f64> {

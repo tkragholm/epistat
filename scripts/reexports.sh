@@ -28,4 +28,4 @@ for crate in $CRATES; do
   cp "$OUT/doc/$file" "$OUT/checked/$file"
 done
 EPISTAT_RUSTDOC_JSON="$OUT/checked" EPISTAT_REEXPORT_CRATES="$CRATES" \
-  cargo test -q -p epistat-testkit --test reexports -- --ignored
+  cargo test -q -p epistat-testkit --test it reexports:: -- --ignored

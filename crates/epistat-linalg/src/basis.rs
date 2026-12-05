@@ -56,7 +56,7 @@
 //! degrees of series estimators.
 //!
 //! This is the basis of R's `splines::bs` with `intercept = TRUE`. The
-//! integration test `tests/r_splines.rs` compares values and first
+//! integration test `tests/it/r_splines.rs` compares values and first
 //! derivatives of a cubic with three internal knots against
 //! `splines::splineDesign` of R \[4\], and they agree to within four units in
 //! the last place, or within an absolute 1e-14 for values and 1e-12 for

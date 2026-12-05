@@ -7,7 +7,7 @@
 //! these data, where `|f|` is a few thousand and the gradient's entries are
 //! at least of order 1. The comparison is at `1e-6` of the largest entry.
 
-mod common;
+use crate::common;
 
 use common::{simulate, view};
 use epistat_core::{Classify, InputError};

@@ -1,7 +1,7 @@
 //! The fits give the same bits on 1, 2, 8 and again 1 thread, on data with
 //! more clusters than one block of the parallel sums.
 
-mod common;
+use crate::common;
 
 use common::{simulate, view};
 use epistat_core::Covariance;

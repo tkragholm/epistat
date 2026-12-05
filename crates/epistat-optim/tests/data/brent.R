@@ -1,5 +1,5 @@
 # The points R's optimize evaluates, and the minimum it returns, for the
-# functions of tests/r_brent.rs. The output is pasted into that test.
+# functions of tests/it/r_brent.rs. The output is pasted into that test.
 # Run: Rscript brent.R
 cases <- list(
   list(name = "parabola", f = function(x) (x - 1 / 3)^2, lower = 0, upper = 1, tol = .Machine$double.eps^0.25),
