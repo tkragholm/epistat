@@ -10,6 +10,9 @@
 //! - [`balance`]: entropy balancing and the covariate balancing propensity score,
 //!   weights that balance the covariates directly, with outcome estimates whose
 //!   variance accounts for the estimation of the weights.
+//! - [`crossfit`]: cross-fitted predictions of the outcome and propensity
+//!   models from any learner, for [`aipw::aipw`] and [`tmle::tmle`], and for
+//!   cross-validated TMLE ([`tmle::cv_tmle`]).
 //! - [`gcomputation`]: g-computation for a treatment given once, an outcome
 //!   model's predictions under each treatment averaged over everyone, the
 //!   treated or the controls, with the variance that includes the model
@@ -68,6 +71,10 @@
 //!   binary treatment at one or more stages modified by the history before
 //!   it, on the linear, log or logit scale, with a variance that stacks every
 //!   stage and treatment model ([`snm::g_estimation`]).
+//! - [`superlearner`]: the super learner of `SuperLearner`, a library of
+//!   learners (the mean, generalised linear models with main terms, pairwise
+//!   products or natural splines, the elastic net, or the caller's own)
+//!   combined by the weights that minimise their cross-validated risk.
 //! - [`tmle`]: targeted maximum likelihood estimation for a binary or bounded
 //!   continuous outcome, as the R package `tmle` does it, on given predictions
 //!   ([`tmle::tmle`]) or with fitted generalised linear models
@@ -119,6 +126,8 @@
 //! | `PSweight::PStrim(data, ps.formula, delta = d)`, then `riskRegression::ate` on the data kept | [`aipw::aipw_glm`] with [`AipwOptions::trim`](aipw::AipwOptions::trim) `[d, 1 - d]` |
 //! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`tmle::tmle_glm`]; [`tmle::tmle`] on given predictions |
 //! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`tmle::survival::tmle_survival_glm`]; [`tmle::survival::tmle_survival`] on given hazards |
+//! | `SuperLearner::SuperLearner(Y, X, SL.library = ..., method = "method.NNLS", cvControl = list(validRows = ...))` | [`SuperLearner::train`](superlearner::SuperLearner::train) with [`Folds::Given`](superlearner::Folds::Given); `"method.NNloglik"` is [`Combination::LogLikelihood`](superlearner::Combination::LogLikelihood) |
+//! | `tmle3::tmle3(tmle_ATE(1, 0), ...)` with CV-TMLE | [`crossfit::cross_fit`], then [`tmle::cv_tmle`] |
 //! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`gcomputation::gcomputation_glm`] on the designs with the treatment set to 1 and 0 |
 //! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`gcomputation::regression_dr_glm`] with [`RegressionForm`](gcomputation::RegressionForm) |
 //! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`ipw::propensity_weights`], then [`PropensityWeights::mean_difference`](ipw::PropensityWeights::mean_difference) |
@@ -191,6 +200,7 @@
 
 pub mod aipw;
 pub mod balance;
+pub mod crossfit;
 mod dual;
 mod error;
 pub mod gcomputation;
@@ -205,6 +215,7 @@ pub mod positivity;
 mod shared;
 pub mod snm;
 mod stack;
+pub mod superlearner;
 pub mod tmle;
 pub mod weak_iv;
 

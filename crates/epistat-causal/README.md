@@ -145,6 +145,19 @@ Causal effect estimators for cohort data.
   logistic fluctuation of the hazards of each arm, from given predictions of the
   hazards and the propensity or with the logistic models fitted to the data.
 
+- The super learner, as `SuperLearner` fits it: a library of learners behind
+  one trait (the mean, generalised linear models with main terms, pairwise
+  products or natural splines, the elastic net, or a learner of the
+  caller's), cross-validated on folds drawn from a seed, stratified by a
+  binary outcome and by cluster, and combined by non-negative least squares
+  or the non-negative log-likelihood (`method.NNLS`, `method.NNloglik`).
+  Cross-fitted predictions of the outcome and propensity models from any
+  learner, for AIPW and TMLE, and cross-validated TMLE on them, the
+  fluctuation fitted to the pooled out-of-fold predictions and the variance
+  of the fold-centred influence function. Checked against
+  `SuperLearner::SuperLearner` on the same folds and against CV-TMLE written
+  out in R.
+
 - Instrumental variables: the Wald estimator for a binary instrument with its
   delta-method variance; two-stage least squares with several endogenous
   regressors and instruments, case weights, the model-based covariance and the

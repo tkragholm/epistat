@@ -1,6 +1,8 @@
 //! Targeted maximum likelihood estimation for binary and bounded continuous
 //! outcomes, as the R package `tmle` does it. The risk by a time with right
-//! censoring, in discrete time, is in [`survival`].
+//! censoring, in discrete time, is in [`survival`]. Cross-validated TMLE, on
+//! predictions from models fitted outside each person's fold, is
+//! [`cv_tmle`].
 //!
 //! # Algorithm
 //!
@@ -211,9 +213,12 @@
 //!    implementing targeted minimum loss-based estimation for longitudinal
 //!    data. J Stat Softw. 2017;81(1):1-21.
 
+mod cross_validated;
 mod fluctuation;
 mod stacked;
 pub mod survival;
+
+pub use cross_validated::cv_tmle;
 
 use epistat_core::{
     CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Tidy, VarianceKind,
@@ -919,6 +924,7 @@ fn population_result(
         ),
         targeting,
         n_trimmed,
+        ClusterRule::SmallSample,
         opts,
     )
     .map(|result| Tmle {
@@ -1323,6 +1329,7 @@ fn on_arm(
             recalibrated,
         },
         n_trimmed,
+        ClusterRule::SmallSample,
         opts,
     )
 }
@@ -1340,6 +1347,7 @@ fn finish(
     targeted: (Vec<Option<f64>>, Vec<Option<f64>>),
     targeting: Targeting,
     n_trimmed: usize,
+    rule: ClusterRule,
     opts: &TmleOptions,
 ) -> Result<Tmle> {
     let n = p.w.len();
@@ -1355,11 +1363,7 @@ fn finish(
     let pick = |v: &[f64]| -> Vec<f64> { rows.iter().map(|&i| v[i]).collect() };
     let (d1, d0) = (pick(dfbeta[0]), pick(dfbeta[1]));
     let score = compensated((0..n).map(|i| dfbeta[0][i] - dfbeta[1][i]));
-    let influence = influence(
-        [&d1, &d0],
-        row_keys(rows.iter().copied())?,
-        ClusterRule::SmallSample,
-    )?;
+    let influence = influence([&d1, &d0], row_keys(rows.iter().copied())?, rule)?;
     let clusters = clusters(p.cluster, n)?;
     let (contrast, covariance) =
         contrast_and_covariance(values, &influence, clusters.as_ref(), opts.level)?;
