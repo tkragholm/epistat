@@ -229,14 +229,20 @@ impl<'a> DualMaxLpWorkspace<'a> {
                 "a zero variance in the dual of the conditional test",
             ));
         }
-        for ((f_value, s_value), sigma_gamma_value) in self
-            .f_scratch
-            .iter_mut()
-            .zip(s_t.iter())
-            .zip(sigma_gamma.iter())
-        {
-            *f_value = c.mul_add(*sigma_gamma_value / sigma_b2, *s_value);
-        }
+        // Under the CPU's instruction set, where `mul_add` is one fused
+        // instruction rather than a call into the C library.
+        let f_scratch = &mut self.f_scratch;
+        epistat_simd::run(
+            epistat_simd::level(),
+            #[inline(always)]
+            || {
+                for ((f_value, s_value), sigma_gamma_value) in
+                    f_scratch.iter_mut().zip(s_t.iter()).zip(sigma_gamma.iter())
+                {
+                    *f_value = c.mul_add(*sigma_gamma_value / sigma_b2, *s_value);
+                }
+            },
+        );
         #[expect(
             clippy::float_cmp,
             reason = "the cached family is reused only for the same values to the bit"

@@ -653,9 +653,21 @@ fn smoothness_dual_conditional_test(
             s_full_scratch.clear();
             s_full_scratch.resize(y_full.len(), 0.0);
             let gamma_y = dot(gamma_full_scratch, y_full);
-            for (idx, out) in s_full_scratch.iter_mut().enumerate() {
-                *out = sigma_gamma_full_scratch[idx].mul_add(-gamma_y, y_full[idx]);
-            }
+            // Under the CPU's instruction set, where `mul_add` is one fused
+            // instruction rather than a call into the C library.
+            epistat_simd::run(
+                epistat_simd::level(),
+                #[inline(always)]
+                || {
+                    for ((out, &sigma_gamma), &y) in s_full_scratch
+                        .iter_mut()
+                        .zip(sigma_gamma_full_scratch.iter())
+                        .zip(y_full.iter())
+                    {
+                        *out = sigma_gamma.mul_add(-gamma_y, y);
+                    }
+                },
+            );
             let (flci_vlo, flci_vup) =
                 flci_vlo_vup(flci_hybrid, theta, s_full_scratch, sigma_gamma_full_scratch);
             (
