@@ -119,6 +119,7 @@ fn g_estimation_matches_dtrreg_and_the_stacked_sandwich() {
                 .weighted
                 .then(|| CaseWeights::new(&r.sw).expect("weights")),
             cluster: s.clustered.then_some(r.cl.as_slice()),
+            association: None,
         };
         let p = [6.0, 13.0][s.stages - 1];
         let bound = 16.0 * p * s.kappa * EPS;

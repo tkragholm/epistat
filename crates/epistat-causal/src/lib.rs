@@ -54,8 +54,8 @@
 //!   cells with no one in an arm ([`positivity::empty_cells`]).
 //! - [`snm`]: structural nested mean models by g-estimation, the effect of a
 //!   binary treatment at one or more stages modified by the history before
-//!   it, with a variance that stacks every stage and treatment model
-//!   ([`snm::g_estimation`]).
+//!   it, on the linear, log or logit scale, with a variance that stacks every
+//!   stage and treatment model ([`snm::g_estimation`]).
 //! - [`tmle`]: targeted maximum likelihood estimation for a binary or bounded
 //!   continuous outcome, as the R package `tmle` does it, on given predictions
 //!   ([`tmle::tmle`]) or with fitted generalised linear models
@@ -124,6 +124,7 @@
 //! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`mediation::mediate_regression`] with [`MediationOptions`](mediation::MediationOptions) |
 //! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing::response_weights`], then [`weighted_glm`](missing::ResponseWeights::weighted_glm) |
 //! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`snm::g_estimation`], with [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) for `DTRreg`'s variance |
+//! | `gesttools::gestSingle(type = 3 or 4)` for a binary outcome | [`snm::g_estimation`] with [`BlipScale::Log`](snm::BlipScale::Log) and the fitted probabilities times the blip design among the treatment-free columns |
 //! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |
 //!
 //! # Results

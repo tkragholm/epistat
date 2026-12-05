@@ -43,6 +43,7 @@ mod r_missing;
 mod r_positivity;
 mod r_regression_dr;
 mod r_snm;
+mod r_snm_scale;
 mod r_tmle;
 mod r_tmle_stacked;
 mod r_tmle_survival;

@@ -235,6 +235,7 @@ gcomp:epistat-causal:tier3_point:ptd:100000:tier3/point.R:600
 ipw:epistat-causal:tier3_point:ptd:100000:tier3/point.R:600
 dr_clever:epistat-causal:tier3_point:ptd:100000:tier3/point.R:600
 gest:epistat-causal:tier3_snm:snmd:10000000:tier3/snm.R:600
+gest_log:epistat-causal:tier3_snm:snmd:1000000:tier3/snm.R:600
 pmm:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600
 norm:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600
 logreg:epistat-impute:tier3_impute:imp:1000000:tier3/impute.R:600

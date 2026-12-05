@@ -10,6 +10,7 @@
 suppressMessages({
   library(data.table)
   library(DTRreg)
+  library(gesttools)
 })
 args <- commandArgs(TRUE)
 n <- as.integer(args[1]); method <- args[2]; scratch <- args[3]
@@ -17,7 +18,7 @@ out <- Sys.getenv("OUT", file.path(scratch, "out"))
 reps <- as.integer(Sys.getenv("REPS", "3"))
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 d <- as.data.frame(fread(file.path(scratch, sprintf("snmd_%d.csv", n))))
-if (method != "gest") stop("unknown method ", method)
+if (!method %in% c("gest", "gest_log")) stop("unknown method ", method)
 timed <- function(f) {
   times <- numeric(reps)
   for (i in seq_len(reps)) {
@@ -27,7 +28,20 @@ timed <- function(f) {
   }
   list(times = times, value = value)
 }
-r <- timed(function() {
+# The log blip of y > 1.5 by gesttools, on the data in long form with one
+# treatment model with every term by stage, which is one per stage.
+if (method == "gest_log") {
+  long <- data.frame(id = rep(seq_len(n), each = 2), time = rep(1:2, n),
+                     Y = rep(as.numeric(d$y > 1.5), each = 2), A = c(rbind(d$a1, d$a2)),
+                     L = c(rbind(d$x1, d$x2)))
+}
+r <- if (method == "gest_log") timed(function() {
+  fit <- suppressMessages(suppressWarnings(gestSingle(
+    long, idvar = "id", timevar = "time", Yn = "Y", An = "A",
+    outcomemodels = list("Y ~ A + L + A:L", "Y ~ A + L + A:L"),
+    propensitymodel = "A ~ L * as.factor(time)", type = 4, EfmVar = "L")))
+  unname(fit$psi)
+}) else timed(function() {
   fit <- suppressMessages(DTRreg(d$y, blip.mod = list(~x1, ~x2),
                                  treat.mod = list(a1 ~ x1, a2 ~ x2),
                                  tf.mod = list(~x1, ~x1 + x2), data = d, method = "gest",

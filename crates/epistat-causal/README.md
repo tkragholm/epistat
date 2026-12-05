@@ -177,9 +177,16 @@ Causal effect estimators for cohort data.
   "gest"` and `dtr = FALSE`. The variance stacks the estimating equations of
   every stage and treatment model, or takes them as given as `DTRreg` does,
   with sample weights and clusters. Checked against `DTRreg` and the stacked
-  sandwich written out in R. Optimal regimes (`dtr = TRUE`), continuous
-  treatments, censoring and structural nested failure time models are not
-  implemented.
+  sandwich written out in R. The blip can also be on the log scale, for an
+  outcome that is 0 or more (doubly robust, the estimates of
+  `gesttools::gestSingle` for a binary outcome), or on the logit scale for a
+  binary outcome at one stage, with an association model as Vansteelandt and
+  Goetghebeur (2003) have it (consistent when the association model and
+  either the treatment or the treatment-free model are right); both are
+  checked against `gesttools` or the equations solved in R and the stacked
+  sandwich. Optimal regimes (`dtr = TRUE`), continuous treatments, censoring,
+  the logit blip at more than one stage and structural nested failure time
+  models are not implemented.
 
 The risk by a time with right censoring is in `epistat-survival::aipw`, since it
 needs the Cox and censoring machinery of that crate.

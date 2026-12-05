@@ -3,12 +3,15 @@
 //! without a focal level or for a continuous treatment) and of the weights for
 //! missing covariates (no incomplete person, no intercept), and that the
 //! covariates of incomplete persons do not enter; bad columns and the rules of
-//! g-estimation (a treatment that is not 0 and 1, no intercept, no stages).
+//! g-estimation (a treatment that is not 0 and 1, no intercept, no stages,
+//! and what the log and logit blips take), that the log blip does not move
+//! when the outcome is scaled, and that the logit blip with the treatment-free
+//! and blip terms as its association model is that model's coefficients.
 
 use epistat_causal::balance::WeightVariance;
 use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
 use epistat_causal::missing::{ResponseInput, ResponseOptions, response_weights};
-use epistat_causal::snm::{GestInput, GestOptions, GestStage, g_estimation};
+use epistat_causal::snm::{BlipScale, GestInput, GestOptions, GestStage, g_estimation};
 use epistat_causal::{Error, Estimand};
 use epistat_core::Classify;
 use epistat_glm::Family;
@@ -209,6 +212,7 @@ fn gest(
             stages: &[stage; 2][..stages],
             weight: None,
             cluster: None,
+            association: None,
         },
         &GestOptions::default(),
     )
@@ -232,4 +236,137 @@ fn g_estimation_refuses_bad_columns_and_rules() {
         assert_eq!(error.unwrap_err().code(), "causal.invalid", "{what}");
     }
     assert!(gest(&y, &a, &d, 0).is_err(), "no stages");
+}
+
+/// G-estimation at one stage with the design `(1, x)` throughout and the
+/// blip on `scale`.
+fn gest_scale(
+    outcome: &[f64],
+    association: Option<&Mat<f64>>,
+    scale: BlipScale,
+    stages: usize,
+) -> Result<epistat_causal::snm::Gest, Error> {
+    let d = design();
+    let a = treated();
+    let stage = GestStage {
+        treatment: &a,
+        propensity: d.as_ref(),
+        blip: d.as_ref(),
+        treatment_free: d.as_ref(),
+    };
+    g_estimation(
+        &GestInput {
+            outcome,
+            stages: &[stage; 2][..stages],
+            weight: None,
+            cluster: None,
+            association: association.map(Mat::as_ref),
+        },
+        &GestOptions {
+            scale,
+            ..GestOptions::default()
+        },
+    )
+}
+
+fn binary_outcome() -> Vec<f64> {
+    dose()
+        .iter()
+        .map(|&y| f64::from(u8::from(y > 0.0)))
+        .collect()
+}
+
+/// The association design `(1, x, A, A x)`.
+fn saturated() -> Mat<f64> {
+    let a = treated();
+    Mat::from_fn(N, 4, |i, j| [1.0, x(i), a[i], a[i] * x(i)][j])
+}
+
+#[test]
+fn the_log_and_logit_blips_refuse_what_they_do_not_take() {
+    let positive: Vec<f64> = dose().iter().map(|y| y.exp()).collect();
+    let binary = binary_outcome();
+    let association = saturated();
+    let short = Mat::from_fn(N - 1, 2, |i, j| [1.0, x(i)][j]);
+    let invalid = [
+        (
+            "a negative outcome with the log blip",
+            gest_scale(&dose(), None, BlipScale::Log, 1),
+        ),
+        (
+            "an outcome of zeros with the log blip",
+            gest_scale(&[0.0; N], None, BlipScale::Log, 1),
+        ),
+        (
+            "an outcome not 0 or 1 with the logit blip",
+            gest_scale(&positive, Some(&association), BlipScale::Logit, 1),
+        ),
+        (
+            "the logit blip without an association model",
+            gest_scale(&binary, None, BlipScale::Logit, 1),
+        ),
+        (
+            "the logit blip at two stages",
+            gest_scale(&binary, Some(&association), BlipScale::Logit, 2),
+        ),
+        (
+            "an association model with the log blip",
+            gest_scale(&positive, Some(&association), BlipScale::Log, 1),
+        ),
+        (
+            "an association model with the linear blip",
+            gest_scale(&positive, Some(&association), BlipScale::Linear, 1),
+        ),
+    ];
+    for (what, result) in invalid {
+        assert_eq!(result.unwrap_err().code(), "causal.invalid", "{what}");
+    }
+    let error = gest_scale(&binary, Some(&short), BlipScale::Logit, 1).unwrap_err();
+    assert_eq!(
+        error.code(),
+        "input.length",
+        "an association model of other rows"
+    );
+    assert!(gest_scale(&positive, None, BlipScale::Log, 2).is_ok());
+}
+
+#[test]
+fn the_log_blip_does_not_move_when_the_outcome_is_scaled() {
+    let positive: Vec<f64> = dose().iter().map(|y| y.exp()).collect();
+    let scaled: Vec<f64> = positive.iter().map(|y| 8.0 * y).collect();
+    let fit = gest_scale(&positive, None, BlipScale::Log, 1).expect("g_estimation");
+    let times = gest_scale(&scaled, None, BlipScale::Log, 1).expect("g_estimation");
+    // Both solve to a step of `1e-10` and then take it, so they agree far
+    // below that; the intercept moves by `ln 8`.
+    for (a, b) in fit.blip().iter().zip(&times.blip()) {
+        assert!((a - b).abs() < 1e-12, "{a} against {b}");
+    }
+    let shift = times.stages[0].treatment_free[0] - fit.stages[0].treatment_free[0];
+    assert!((shift - 8.0_f64.ln()).abs() < 1e-12, "{shift}");
+    assert_eq!(fit.covariance.dim(), times.covariance.dim());
+    for i in 0..2 {
+        let (a, b) = (
+            fit.covariance.get(i, i).unwrap(),
+            times.covariance.get(i, i).unwrap(),
+        );
+        assert!((a - b).abs() < 1e-10 * a, "{a} against {b}");
+    }
+}
+
+#[test]
+fn the_logit_blip_with_the_saturated_association_is_its_coefficients() {
+    // With the association model `(1, x, A, A x)` the blipped-down outcome
+    // `expit(m - A h' psi)` at the model's own `psi` does not depend on the
+    // treatment, and the treatment-free model `(1, x)` fits it exactly, so
+    // the estimating equations hold there whatever the treatment model.
+    let binary = binary_outcome();
+    let association = saturated();
+    let fit = gest_scale(&binary, Some(&association), BlipScale::Logit, 1).expect("g_estimation");
+    let gamma = &fit.stages[0].association;
+    for (psi, want) in fit.blip().iter().zip(&gamma[2..]) {
+        assert!((psi - want).abs() < 1e-10, "{psi} against {want}");
+    }
+    for (beta, want) in fit.stages[0].treatment_free.iter().zip(&gamma[..2]) {
+        assert!((beta - want).abs() < 1e-10, "{beta} against {want}");
+    }
 }

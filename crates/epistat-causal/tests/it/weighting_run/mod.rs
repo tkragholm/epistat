@@ -6,7 +6,7 @@ use epistat_causal::CaseWeights;
 use epistat_causal::balance::{WeightVariance, WeightedRegression};
 use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
 use epistat_causal::missing::{ResponseInput, ResponseOptions, response_weights};
-use epistat_causal::snm::{GestInput, GestOptions, GestStage, g_estimation};
+use epistat_causal::snm::{BlipScale, GestInput, GestOptions, GestStage, g_estimation};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 
@@ -125,18 +125,106 @@ pub fn missing(s: &Simulated) -> Vec<f64> {
     out
 }
 
-/// G-estimation at two stages, the first treatment that of the simulation and
-/// the second drawn from the uniform part of the base weights given the first
-/// and a covariate, with both variances, sample weights and clusters.
-pub fn snm(s: &Simulated) -> Vec<f64> {
-    let n = s.y.len();
+/// The two treatments of [`snm`] and [`snm_scale`].
+fn treatments(s: &Simulated) -> (Vec<f64>, Vec<f64>) {
     let a1: Vec<f64> = s.a.iter().map(|&t| f64::from(u8::from(t))).collect();
-    let a2: Vec<f64> = (0..n)
+    let a2: Vec<f64> = (0..s.y.len())
         .map(|i| {
             let eta = -0.2 + 0.5 * s.c[(i, 2)] + 0.4 * a1[i];
             f64::from(u8::from(s.q[i] - 0.5 < 1.0 / (1.0 + (-eta).exp())))
         })
         .collect();
+    (a1, a2)
+}
+
+fn gest_numbers(fit: &epistat_causal::snm::Gest, out: &mut Vec<f64>) {
+    for stage in &fit.stages {
+        out.extend(&stage.blip);
+        out.extend(&stage.treatment_free);
+        out.extend(&stage.propensity);
+        out.extend(&stage.association);
+    }
+    out.extend(
+        fit.covariance
+            .as_slice()
+            .iter()
+            .map(|v| v.unwrap_or(f64::NAN)),
+    );
+}
+
+/// G-estimation with the log blip at the two stages of [`snm`], the outcome
+/// `exp(y / 4)` times the second stage's effect, and with the logit blip at
+/// the first stage, the outcome `y > 1` and an association model with the
+/// treatment's interaction with a covariate; both variances, sample weights
+/// and clusters.
+pub fn snm_scale(s: &Simulated) -> Vec<f64> {
+    let n = s.y.len();
+    let (a1, a2) = treatments(s);
+    let positive: Vec<f64> = (0..n)
+        .map(|i| (0.25 * s.y[i] + a2[i] * (0.3 + 0.2 * s.c[(i, 2)])).exp())
+        .collect();
+    let binary: Vec<f64> = s.y.iter().map(|&y| f64::from(u8::from(y > 1.0))).collect();
+    let x = Mat::from_fn(n, 4, |i, j| s.x[(i, j)]);
+    let h1 = Mat::from_fn(n, 2, |i, j| s.x[(i, j)]);
+    let h2 = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { s.c[(i, 2)] });
+    let x2 = Mat::from_fn(n, 5, |i, j| if j < 4 { s.x[(i, j)] } else { a1[i] });
+    let association = Mat::from_fn(n, 6, |i, j| match j {
+        0..4 => s.x[(i, j)],
+        4 => a1[i],
+        _ => a1[i] * s.x[(i, 1)],
+    });
+    let stages = [
+        GestStage {
+            treatment: &a1,
+            propensity: x.as_ref(),
+            blip: h1.as_ref(),
+            treatment_free: x.as_ref(),
+        },
+        GestStage {
+            treatment: &a2,
+            propensity: x2.as_ref(),
+            blip: h2.as_ref(),
+            treatment_free: x2.as_ref(),
+        },
+    ];
+    let weight = Some(CaseWeights::new(&s.s).expect("weights"));
+    let mut out = Vec::new();
+    for variance in [WeightVariance::Estimated, WeightVariance::Fixed] {
+        let log = GestInput {
+            outcome: &positive,
+            stages: &stages,
+            weight,
+            cluster: Some(&s.cluster),
+            association: None,
+        };
+        let logit = GestInput {
+            outcome: &binary,
+            stages: &stages[..1],
+            association: Some(association.as_ref()),
+            ..log
+        };
+        for (input, scale) in [(log, BlipScale::Log), (logit, BlipScale::Logit)] {
+            let fit = g_estimation(
+                &input,
+                &GestOptions {
+                    variance,
+                    scale,
+                    ..GestOptions::default()
+                },
+            )
+            .expect("g_estimation");
+            gest_numbers(&fit, &mut out);
+        }
+    }
+    out
+}
+
+/// G-estimation at two stages, the first treatment that of the simulation and
+/// the second drawn from the uniform part of the base weights given the first
+/// and a covariate, with both variances, sample weights and clusters.
+pub fn snm(s: &Simulated) -> Vec<f64> {
+    let n = s.y.len();
+    let (a1, a2) = treatments(s);
     let y: Vec<f64> = (0..n)
         .map(|i| s.y[i] + a2[i] * (0.3 + 0.2 * s.c[(i, 2)]))
         .collect();
@@ -163,6 +251,7 @@ pub fn snm(s: &Simulated) -> Vec<f64> {
         stages: &stages,
         weight: Some(CaseWeights::new(&s.s).expect("weights")),
         cluster: Some(&s.cluster),
+        association: None,
     };
     let mut out = Vec::new();
     for variance in [WeightVariance::Estimated, WeightVariance::Fixed] {
