@@ -418,6 +418,12 @@ impl BalanceWeights {
         self.weights.len()
     }
 
+    /// The influence of the parameters of the weights and the derivative of
+    /// the log weights.
+    pub(crate) fn nuisance(&self) -> crate::stack::NuisanceRef<'_> {
+        self.nuisance.view()
+    }
+
     fn stage(
         &self,
         outcome: &[f64],

@@ -2,8 +2,10 @@
 
 use crate::point_data;
 
+use epistat_causal::balance::{OutcomeOptions, WeightVariance};
 use epistat_causal::gcomputation::{GcomputationInput, GcomputationOptions, gcomputation_glm};
-use epistat_causal::{Error, Estimand};
+use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
+use epistat_causal::{CaseWeights, Error, Estimand};
 use epistat_core::{Classify, Level, Tidy, VarianceKind};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
@@ -184,5 +186,195 @@ fn gcomputation_refuses_what_it_cannot_estimate() {
         )
         .code(),
         "causal.aliased"
+    );
+}
+
+fn covariates(d: &point_data::Data) -> Mat<f64> {
+    Mat::from_fn(d.n, 3, |i, j| [1.0, d.x1[i], d.x2[i]][j])
+}
+
+#[test]
+fn overlap_weights_balance_the_covariates_of_the_propensity_model() {
+    // The logistic score equations with an intercept give sum s A (1 - e) z =
+    // sum s (1 - A) e z for every column z.
+    let d = point_data::load();
+    let z = covariates(&d);
+    let w = propensity_weights(
+        &PropensityInput {
+            treatment: &d.treatment,
+            design: z.as_ref(),
+            weight: Some(CaseWeights::new(&d.weight).unwrap()),
+        },
+        &PropensityOptions {
+            estimand: Estimand::Ato,
+            ..PropensityOptions::default()
+        },
+    )
+    .unwrap();
+    for j in 0..3 {
+        let arm = |treated: bool| -> f64 {
+            (0..d.n)
+                .filter(|&i| d.treatment[i] == treated)
+                .map(|i| w.sample_weight()[i] * w.weights()[i] * z[(i, j)])
+                .sum()
+        };
+        let (t, c) = (arm(true), arm(false));
+        // The root is found to 1e-10 relative in each column's part of the
+        // linear predictor, and the sums have 300 terms.
+        assert!(
+            (t - c).abs() <= 1e-9 * t.abs().max(1.0),
+            "column {j}: {t} against {c}"
+        );
+    }
+    assert!(w.treated().weighted && w.controls().weighted);
+    assert!(w.treated().max <= 1.0 && w.controls().max <= 1.0);
+}
+
+#[test]
+fn known_weights_give_another_variance_of_the_same_means() {
+    let d = point_data::load();
+    let z = covariates(&d);
+    for estimand in [Estimand::Ate, Estimand::Att] {
+        let w = propensity_weights(
+            &PropensityInput {
+                treatment: &d.treatment,
+                design: z.as_ref(),
+                weight: None,
+            },
+            &PropensityOptions {
+                estimand,
+                ..PropensityOptions::default()
+            },
+        )
+        .unwrap();
+        let run = |variance| {
+            w.mean_difference(
+                &d.gaussian,
+                None,
+                &OutcomeOptions {
+                    variance,
+                    ..OutcomeOptions::default()
+                },
+            )
+            .unwrap()
+        };
+        let (estimated, fixed) = (run(WeightVariance::Estimated), run(WeightVariance::Fixed));
+        assert_eq!(
+            estimated.contrast.difference.estimate,
+            fixed.contrast.difference.estimate
+        );
+        assert_ne!(
+            estimated.contrast.difference.se,
+            fixed.contrast.difference.se
+        );
+        // The ATT leaves the treated unweighted.
+        assert_eq!(w.treated().weighted, estimand != Estimand::Att);
+        // A Gaussian glm on the arm indicators is the least squares fit.
+        let arms = Mat::from_fn(d.n, 2, |i, j| {
+            f64::from(u8::from(d.treatment[i] == (j == 1)))
+        });
+        let ls = w
+            .weighted_regression(&d.gaussian, arms.as_ref(), None, WeightVariance::Estimated)
+            .unwrap();
+        let glm = w
+            .weighted_glm(
+                &d.gaussian,
+                arms.as_ref(),
+                Family::Gaussian,
+                None,
+                WeightVariance::Estimated,
+            )
+            .unwrap();
+        for j in 0..2 {
+            let (a, b) = (ls.coefficients[j], glm.coefficients[j]);
+            assert!((a - b).abs() <= 1e-10 * a.abs(), "{a} against {b}");
+            let (sa, sb) = (ls.se(j).unwrap(), glm.se(j).unwrap());
+            assert!((sa - sb).abs() <= 1e-8 * sa, "{sa} against {sb}");
+        }
+        assert_eq!(ls.coefficients[1], estimated.contrast.mean1.estimate);
+    }
+}
+
+#[test]
+fn propensity_weights_refuse_what_they_cannot_estimate() {
+    let d = point_data::load();
+    let z = covariates(&d);
+    let good = PropensityInput {
+        treatment: &d.treatment,
+        design: z.as_ref(),
+        weight: None,
+    };
+    let run = |input: &PropensityInput<'_>, estimand| {
+        propensity_weights(
+            input,
+            &PropensityOptions {
+                estimand,
+                ..PropensityOptions::default()
+            },
+        )
+        .unwrap_err()
+    };
+    assert!(matches!(
+        run(&good, Estimand::Atm),
+        Error::Invalid {
+            what: "estimand",
+            ..
+        }
+    ));
+    let slopes = Mat::from_fn(d.n, 2, |i, j| [d.x1[i], d.x2[i]][j]);
+    assert!(matches!(
+        run(
+            &PropensityInput {
+                design: slopes.as_ref(),
+                ..good
+            },
+            Estimand::Ate
+        ),
+        Error::Invalid { what: "design", .. }
+    ));
+    let everyone = vec![false; d.n];
+    assert!(matches!(
+        run(
+            &PropensityInput {
+                treatment: &everyone,
+                ..good
+            },
+            Estimand::Ate
+        ),
+        Error::Invalid {
+            what: "treatment",
+            ..
+        }
+    ));
+    // A covariate that is the treatment separates the model.
+    let separated = Mat::from_fn(d.n, 2, |i, j| {
+        if j == 0 {
+            1.0
+        } else {
+            f64::from(u8::from(d.treatment[i]))
+        }
+    });
+    let error = run(
+        &PropensityInput {
+            design: separated.as_ref(),
+            ..good
+        },
+        Estimand::Ate,
+    );
+    assert!(
+        matches!(error, Error::Separation { .. } | Error::NotConverged { .. }),
+        "{error:?}"
+    );
+    assert_eq!(
+        run(
+            &PropensityInput {
+                treatment: &[],
+                design: Mat::<f64>::zeros(0, 3).as_ref(),
+                weight: None
+            },
+            Estimand::Ate
+        )
+        .code(),
+        "input.empty"
     );
 }

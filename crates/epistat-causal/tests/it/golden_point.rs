@@ -21,13 +21,16 @@ const EXPECTED: &[(&str, usize, u64)] = &[];
 #[test]
 fn bits_are_unchanged() {
     let s = sim::simulate();
-    let got: Vec<(&str, usize, u64)> = [("gcomputation", point_run::gcomputation(&s))]
-        .into_iter()
-        .map(|(name, v)| {
-            let digest = Fingerprint::new().u64(v.len() as u64).f64s(&v).finish();
-            (name, v.len(), digest)
-        })
-        .collect();
+    let got: Vec<(&str, usize, u64)> = [
+        ("gcomputation", point_run::gcomputation(&s)),
+        ("ipw", point_run::ipw(&s)),
+    ]
+    .into_iter()
+    .map(|(name, v)| {
+        let digest = Fingerprint::new().u64(v.len() as u64).f64s(&v).finish();
+        (name, v.len(), digest)
+    })
+    .collect();
     for (name, _, digest) in &got {
         epistat_testkit::hash_out(name, *digest);
     }

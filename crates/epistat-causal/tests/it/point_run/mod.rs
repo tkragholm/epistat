@@ -3,7 +3,9 @@
 
 use crate::sim;
 
+use epistat_causal::balance::{OutcomeOptions, WeightVariance};
 use epistat_causal::gcomputation::{GcomputationInput, GcomputationOptions, gcomputation_glm};
+use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
 use epistat_causal::{CaseWeights, Contrast, Estimand, Influence};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
@@ -57,6 +59,40 @@ pub fn gcomputation(s: &sim::Simulated) -> Vec<f64> {
         .unwrap();
         out.extend(&r.coefficients);
         out.extend(flatten(&r.contrast, &r.influence));
+    }
+    out
+}
+
+/// The Hájek means for each estimand, with both variances.
+pub fn ipw(s: &sim::Simulated) -> Vec<f64> {
+    let mut out = Vec::new();
+    for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc, Estimand::Ato] {
+        let w = propensity_weights(
+            &PropensityInput {
+                treatment: &s.a,
+                design: s.x.as_ref(),
+                weight: Some(CaseWeights::new(&s.weight).expect("weights")),
+            },
+            &PropensityOptions {
+                estimand,
+                ..PropensityOptions::default()
+            },
+        )
+        .unwrap();
+        out.extend(w.weights());
+        for variance in [WeightVariance::Estimated, WeightVariance::Fixed] {
+            let r = w
+                .mean_difference(
+                    &s.y,
+                    Some(&s.cluster),
+                    &OutcomeOptions {
+                        variance,
+                        ..OutcomeOptions::default()
+                    },
+                )
+                .unwrap();
+            out.extend(flatten(&r.contrast, &r.influence));
+        }
     }
     out
 }

@@ -25,6 +25,11 @@
 //!   or the ATT of a focal level, with outcome models whose variance accounts
 //!   for the estimation of the weights and balance diagnostics
 //!   ([`gps::gps_weights`]).
+//! - [`ipw`]: inverse probability of treatment weights from a logistic
+//!   propensity model for the ATE, ATT, ATC and overlap population, with the
+//!   Hájek means, their difference and ratio, and weighted outcome models,
+//!   whose variance includes the propensity model or takes the weights as
+//!   known ([`ipw::propensity_weights`]).
 //! - [`iv`]: instrumental variable estimators: the Wald estimator for a binary
 //!   instrument ([`iv::wald_iv`]), two-stage least squares with its model-based,
 //!   robust and clustered covariances and the weak-instrument, Wu-Hausman and
@@ -89,6 +94,8 @@
 //! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`tmle::tmle_glm`]; [`tmle::tmle`] on given predictions |
 //! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`tmle::survival::tmle_survival_glm`]; [`tmle::survival::tmle_survival`] on given hazards |
 //! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`gcomputation::gcomputation_glm`] on the designs with the treatment set to 1 and 0 |
+//! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`ipw::propensity_weights`], then [`PropensityWeights::mean_difference`](ipw::PropensityWeights::mean_difference) |
+//! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) in the [`OutcomeOptions`](balance::OutcomeOptions) |
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |
 //! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`](fn@balance::cbps) with [`Identification`](balance::Identification) |
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
@@ -106,14 +113,15 @@
 //! The estimators of a contrast report it as a [`Contrast`] of two
 //! [`Estimate`]s, the mean (or risk) in arm 1 and in arm 0, with their
 //! difference and ratio, at the confidence [`Level`] of their options. The
-//! population is an [`Estimand`]: the ATE, ATT or ATC. They also return the
+//! population is an [`Estimand`]: the ATE, ATT or ATC, and for [`ipw`] the
+//! overlap population (ATO) as well. They also return the
 //! [`Influence`] function of the two means on the per-unit scale, `theta_hat -
 //! theta ~ sum(psi_i) / n`, each person a unit coded by its row number, with
 //! which the standard errors were computed, so that a caller can form the
 //! variance of any other combination of the two means. The [`ClusterRule`]
 //! of each estimator is its R reference's and is stored on the influence
-//! function: [`aipw`] (`riskRegression::ate`), [`gcomputation`], [`balance`] (`WeightIt`) and
-//! [`tmle::survival`] (`survtmle`) have the `n` divisor without clusters,
+//! function: [`aipw`] (`riskRegression::ate`), [`gcomputation`], [`balance`]
+//! and [`ipw`] (`WeightIt`) and [`tmle::survival`] (`survtmle`) have the `n` divisor without clusters,
 //! `NoSmallSample`, and the factor `G / (G - 1)` with them, `SmallSample`;
 //! [`tmle`] has `tmle`'s `n - 1` divisor, `SmallSample`, with and without
 //! clusters.
@@ -152,6 +160,7 @@ mod error;
 pub mod gcomputation;
 pub mod gformula;
 pub mod gps;
+pub mod ipw;
 pub mod iv;
 pub mod mediation;
 pub mod missing;
@@ -204,6 +213,7 @@ pub mod prelude {
     };
     pub use crate::gcomputation::{self, Gcomputation, GcomputationInput, GcomputationOptions};
     pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
+    pub use crate::ipw::{self, PropensityInput, PropensityOptions, PropensityWeights};
     pub use crate::tmle::survival::{SurvivalGlmInput, SurvivalInput, SurvivalOptions};
     pub use crate::tmle::{self, Tmle, TmleGlmOptions, TmleOptions};
     pub use crate::{

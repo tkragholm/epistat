@@ -10,6 +10,7 @@
 suppressMessages({
   library(data.table)
   library(stdReg)
+  library(WeightIt)
 })
 args <- commandArgs(TRUE)
 n <- as.integer(args[1]); method <- args[2]; scratch <- args[3]
@@ -33,6 +34,14 @@ r <- switch(method,
     s <- stdGlm(fit, data = d, X = "a", x = c(1, 0))
     c(mean1 = s$est[1], mean0 = s$est[2],
       se_mean1 = sqrt(s$vcov[1, 1]), se_mean0 = sqrt(s$vcov[2, 2]))
+  }),
+  ipw = timed(function() {
+    w <- weightit(a ~ x1 + x2, data = d, method = "glm", estimand = "ATE",
+                  control = tight)
+    f <- lm_weightit(y ~ 0 + factor(a), data = d, weightit = w)
+    v <- vcov(f)
+    c(mean1 = coef(f)[[2]], mean0 = coef(f)[[1]],
+      se_mean1 = sqrt(v[2, 2]), se_mean0 = sqrt(v[1, 1]))
   }),
   stop("unknown method ", method))
 values <- setNames(unname(r$value), c("mean1", "mean0", "se_mean1", "se_mean0"))

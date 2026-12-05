@@ -43,6 +43,15 @@ Causal effect estimators for cohort data.
   includes the outcome model, with case weights and clusters. Checked against
   `stdReg::stdGlm` and `riskRegression::ate(estimator = "GFORMULA")`.
 
+- Inverse probability of treatment weighting from a logistic propensity
+  model, for the effect in the population, on the treated, on the controls
+  and in the overlap population: the Hájek mean of each arm, their difference
+  and ratio, and weighted linear or generalised linear outcome models, with
+  the M-estimation variance that includes the propensity model or the one
+  that takes the weights as known, with case weights and clusters. Checked
+  against `WeightIt` (`vcov = "asympt"` and `"HC0"`), which `PSweight`
+  agrees with.
+
 - Entropy balancing and the covariate balancing propensity score (CBPS) for a
   binary treatment, for the effect in the population, on the treated or on the
   controls. Entropy balancing matches the means, and with `balance_columns` the

@@ -9,12 +9,17 @@
 //! includes the model. The numbers compared are the two means and their
 //! standard errors, which R gives with the divisor `n - 1` (see
 //! `epistat_causal::gcomputation`), so they agree to `1 / (2 n)` relative.
+//! Method `ipw`: the Hájek means of the effect in the population from a
+//! logistic propensity model, with the variance that includes the model,
+//! against `WeightIt::lm_weightit`.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_causal::balance::OutcomeOptions;
 use epistat_causal::gcomputation::{GcomputationInput, GcomputationOptions, gcomputation_glm};
+use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 
@@ -62,6 +67,20 @@ fn main() {
             let (times, fit) = common::timed(common::reps(), || {
                 gcomputation_glm(&input, Family::Binomial, &GcomputationOptions::default())
                     .expect("g-computation")
+            });
+            (times, fit.contrast)
+        }
+        "ipw" => {
+            let z = Mat::from_fn(n, 3, |i, j| [1.0, x1[i], x2[i]][j]);
+            let input = PropensityInput {
+                treatment: &treatment,
+                design: z.as_ref(),
+                weight: None,
+            };
+            let (times, fit) = common::timed(common::reps(), || {
+                propensity_weights(&input, &PropensityOptions::default())
+                    .and_then(|w| w.mean_difference(y, None, &OutcomeOptions::default()))
+                    .expect("weighting")
             });
             (times, fit.contrast)
         }

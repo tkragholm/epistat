@@ -11,3 +11,9 @@ fn gcomputation_is_the_same_on_every_pool() {
     let s = sim::simulate();
     assert_same_on_pools(&POOLS, || point_run::gcomputation(&s));
 }
+
+#[test]
+fn ipw_is_the_same_on_every_pool() {
+    let s = sim::simulate();
+    assert_same_on_pools(&POOLS, || point_run::ipw(&s));
+}
