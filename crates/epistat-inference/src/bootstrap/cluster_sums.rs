@@ -338,7 +338,9 @@ mod tests {
     fn every_level_gives_the_same_totals() {
         for columns in [1, 4, 6] {
             let sums = sums(CLUSTER_TILE + 5, columns);
-            let seeds: Vec<u64> = (0..REPLICATE_BLOCK as u64).map(|r| replicate_seed(5, r)).collect();
+            let seeds: Vec<u64> = (0..REPLICATE_BLOCK as u64)
+                .map(|r| replicate_seed(5, r))
+                .collect();
             epistat_simd::same_at_every_level(|level| {
                 sums.block_totals_at(level, &seeds)
                     .iter()

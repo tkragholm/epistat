@@ -95,6 +95,7 @@ use epistat_core::{Bootstrap, InputError, Level};
 use epistat_linalg::MatRef;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_rng::{Stream, replicate_seed};
+use epistat_simd::signs::signed_dot;
 use epistat_stats::dist::normal;
 use epistat_stats::quantile;
 use epistat_stats::sum::lanes;
@@ -309,20 +310,19 @@ pub fn multiplier_bands(
         }
     };
     let groups_f = groups as f64;
+    // Replicate r's signs are the bits of its stream, 64 groups to a word, a
+    // set bit +1. Each column's signed sum reads them by bit, with the bits of
+    // the eight-lane dot with a vector of +-1.
     let mut draws = vec![0.0; replicates * width];
     draws.par_chunks_mut(width).enumerate().for_each_init(
-        || vec![0.0; groups],
-        |signs, (r, row)| {
+        || vec![0_u64; groups.div_ceil(64)],
+        |words, (r, row)| {
             let mut stream = Stream::seeded(replicate_seed(seed.value(), r as u64));
-            for chunk in signs.chunks_mut(64) {
-                let mut bits = stream.next_u64();
-                for sign in chunk {
-                    *sign = if bits & 1 == 1 { 1.0 } else { -1.0 };
-                    bits >>= 1;
-                }
+            for word in words.iter_mut() {
+                *word = stream.next_u64();
             }
             for (slot, column) in row.iter_mut().zip(&sums) {
-                let mean = lanes::dot(column, signs) / groups_f;
+                let mean = signed_dot(column, words) / groups_f;
                 *slot = groups_f.sqrt() * mean;
             }
         },
@@ -555,6 +555,47 @@ mod tests {
             assert_eq!(got.critical.to_bits(), expected.critical.to_bits());
             for (a, b) in got.se.iter().zip(&sigma) {
                 assert_eq!(a.unwrap().to_bits(), b.to_bits());
+            }
+        }
+    }
+
+    /// Many units, in counts that leave a partial word of signs and a tail
+    /// of the eight lanes, with and without clusters, on 1 and 4 threads.
+    #[test]
+    fn long_bands_follow_their_definition_to_the_bit() {
+        for units in [65, 1_000, 10_007] {
+            let values: Vec<Vec<f64>> = (0..3)
+                .map(|j| {
+                    (0..units)
+                        .map(|i| ((i * 7_919 + j * 104_729) % 1_013) as f64 / 101.0 - 5.0)
+                        .collect()
+                })
+                .collect();
+            let influence = columns(&values);
+            let labels: Vec<usize> = (0..units).map(|i| i / 3).collect();
+            let clusters = Clusters::from_sorted_labels(&labels).unwrap();
+            for clusters in [None, Some(&clusters)] {
+                let (draws, sigma) = bootstrap_maxima(&influence, clusters, 60, 17);
+                let groups = clusters.map_or(units, Clusters::count);
+                let expected = from_draws(&draws, 3, groups, units, alpha(0.05)).unwrap();
+                let mut want = vec![expected.critical];
+                want.extend(sigma);
+                let want: Vec<u64> = want.iter().map(|v| v.to_bits()).collect();
+                let runs = epistat_testkit::on_threads(&[1, 4], || {
+                    let got = multiplier_bands(
+                        by_unit(&influence).as_ref(),
+                        clusters,
+                        alpha(0.05),
+                        Bootstrap::new(60, Seed(17)),
+                    )
+                    .unwrap();
+                    let mut out = vec![got.critical];
+                    out.extend(got.se.iter().map(|s| s.unwrap()));
+                    out.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+                });
+                for run in runs {
+                    assert_eq!(run, want, "{units} units");
+                }
             }
         }
     }

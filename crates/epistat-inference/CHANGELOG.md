@@ -58,6 +58,7 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 ### Changed
 
 - The weighted tiles of `ClusterSums` and the other cluster-bootstrap totals run with AVX2 where the CPU has it, through `epistat-simd`, on which the crate now depends. Results are unchanged.
+- `simultaneous::multiplier_bands` keeps each replicate's signs as the bits of its stream and applies them by flipping sign bits, rather than filling a vector of signs with a branch on each bit. Results are unchanged.
 
 ### Deprecated
 
