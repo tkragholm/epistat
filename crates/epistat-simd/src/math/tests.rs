@@ -339,3 +339,132 @@ fn the_reference_is_exact_where_the_answer_is_known() {
     close(reference::expit(0.0), 0.5);
     close(reference::log1p_exp(0.0), core::f64::consts::LN_2);
 }
+
+/// Turns over the range of `sin_cos_turns`, with specials in every lane.
+fn turns() -> Vec<f64> {
+    let mut bits = Bits(0x7a11);
+    let mut t: Vec<f64> = vec![
+        0.0,
+        -0.0,
+        0.125,
+        0.25,
+        0.5,
+        0.75,
+        1.0,
+        -0.25,
+        1e-300,
+        5e-324,
+        -5e-324,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        562_949_953_421_311.75,
+        562_949_953_421_312.0,
+        -562_949_953_421_312.0,
+        1e300,
+    ];
+    for i in 0..=64 {
+        t.push(f64::from(i) / 64.0);
+    }
+    for _ in 0..4_000 {
+        t.push(bits.uniform(0.0, 1.0));
+        t.push(bits.uniform(-3.0, 3.0));
+        t.push(bits.log_uniform(-1074, 50));
+    }
+    t
+}
+
+#[test]
+fn every_level_and_the_scalar_form_give_the_same_bits_for_sine_and_cosine() {
+    let t = turns();
+    for n in [0, 1, 3, 7, 8, 9, 63, t.len()] {
+        let t = &t[..n];
+        let want: Vec<(u64, u64)> = t
+            .iter()
+            .map(|&v| {
+                let (s, c) = sin_cos_turns(v);
+                (s.to_bits(), c.to_bits())
+            })
+            .collect();
+        let got = same_at_every_level(|level| {
+            let (mut s, mut c) = (vec![0.0; n], vec![0.0; n]);
+            sin_cos_turns_into_at(level, t, &mut s, &mut c);
+            s.iter()
+                .zip(&c)
+                .map(|(s, c)| (s.to_bits(), c.to_bits()))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(got, want, "n = {n}");
+    }
+}
+
+#[test]
+fn the_sine_and_cosine_of_the_quarter_turns_and_of_what_is_out_of_range() {
+    let bits = |t: f64| {
+        let (s, c) = sin_cos_turns(t);
+        (s.to_bits(), c.to_bits())
+    };
+    let pair = |s: f64, c: f64| (s.to_bits(), c.to_bits());
+    assert_eq!(bits(0.0), pair(0.0, 1.0));
+    assert_eq!(bits(-0.0), pair(-0.0, 1.0));
+    assert_eq!(bits(0.25), pair(1.0, -0.0));
+    assert_eq!(bits(0.5), pair(-0.0, -1.0));
+    assert_eq!(bits(0.75), pair(-1.0, 0.0));
+    assert_eq!(bits(-0.25), pair(-1.0, 0.0));
+    assert_eq!(sin_cos_turns(5e-324).0, 5e-324 * core::f64::consts::TAU);
+    for t in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        562_949_953_421_312.0,
+        1e300,
+    ] {
+        let (s, c) = sin_cos_turns(t);
+        assert!(s.is_nan() && c.is_nan(), "{t:e}");
+    }
+    let (s, c) = sin_cos_turns(562_949_953_421_311.75);
+    assert_eq!((s, c), (-1.0, 0.0));
+}
+
+/// The largest errors in ulps of the sine and of the cosine over `n`
+/// arguments of each kind.
+fn largest_turn_errors(n: usize) -> [(f64, f64); 2] {
+    let mut bits = Bits(0x51c0);
+    let mut t = Vec::with_capacity(3 * n);
+    for _ in 0..n {
+        t.push(bits.uniform(0.0, 1.0));
+        t.push(bits.uniform(-1e6, 1e6));
+        t.push(bits.log_uniform(-1000, 0));
+    }
+    let (mut s, mut c) = (vec![0.0; t.len()], vec![0.0; t.len()]);
+    sin_cos_turns_into(&t, &mut s, &mut c);
+    let mut worst = [(0.0, f64::NAN); 2];
+    for ((&t, &s), &c) in t.iter().zip(&s).zip(&c) {
+        let (want_s, want_c) = reference::sin_cos_turns(t);
+        for (slot, (y, want)) in [(s, want_s), (c, want_c)].into_iter().enumerate() {
+            let e = reference::ulps(y, want);
+            assert!(!e.is_nan(), "sin_cos_turns({t:e}) = {y:e}");
+            if e > worst[slot].0 {
+                worst[slot] = (e, t);
+            }
+        }
+    }
+    worst
+}
+
+#[test]
+fn the_sine_and_cosine_are_within_the_stated_bounds() {
+    let [(sin, at_sin), (cos, at_cos)] = largest_turn_errors(20_000);
+    assert!(sin <= TURN_BOUNDS.0, "sine: {sin} ulp at {at_sin:e}");
+    assert!(cos <= TURN_BOUNDS.1, "cosine: {cos} ulp at {at_cos:e}");
+}
+
+/// The bounds of the sine and the cosine the module documentation states.
+const TURN_BOUNDS: (f64, f64) = (1.0, 1.0);
+
+#[test]
+#[ignore = "the long run behind the stated accuracy: cargo test --release -- --ignored --nocapture"]
+fn largest_sine_and_cosine_errors_over_many_arguments() {
+    let [(sin, at_sin), (cos, at_cos)] = largest_turn_errors(2_000_000);
+    println!("sin: {sin:.3} ulp at {at_sin:e}\ncos: {cos:.3} ulp at {at_cos:e}");
+}
