@@ -78,6 +78,21 @@
 //! still misses the tolerance is an error, so no reported fluctuation leaves
 //! its score away from 0.
 //!
+//! The weighted fluctuation ([`Fluctuation::Weighted`]), the targeting step
+//! of `ltmle`, moves each arm by an intercept fitted with the clever
+//! covariate as a case weight:
+//!
+//! ```text
+//! logit Q*_a(x) = logit Q_a(x) + e_a,     sum_{A = a} w H_a (Y* - Q*_a) = 0,
+//! ```
+//!
+//! the same score equation as the covariate form, so the plug-in equals the
+//! augmented estimator at `Q*` and keeps its double robustness and its
+//! influence function. Every person's prediction moves by the same amount on
+//! the logit scale, where the covariate form moves a person with a large
+//! clever covariate the most, which makes it steadier under poor overlap
+//! (Robins et al. 2007). Each `e_a` is the bracketed root above.
+//!
 //! The effect on the treated ([`Estimand::Att`]). The one-step estimator of van der
 //! Laan and Gruber (2016) along the universal least favourable path, which moves
 //! both `Q` and `g` in steps of size `h` ([`TmleOptions::step`]), as `tmle`'s
@@ -175,6 +190,12 @@
 //!    Biostat. 2016;12(1):351-78.
 //! 5. Schuler MS, Rose S. Targeted maximum likelihood estimation for causal
 //!    inference in observational studies. Am J Epidemiol. 2017;185(1):65-73.
+//! 6. Robins J, Sued M, Lei-Gomez Q, Rotnitzky A. Comment: Performance of
+//!    double-robust estimators when "inverse probability" weights are highly
+//!    variable. Stat Sci. 2007;22(4):544-59.
+//! 7. Lendle SD, Schwab J, Petersen ML, van der Laan MJ. ltmle: An R package
+//!    implementing targeted minimum loss-based estimation for longitudinal
+//!    data. J Stat Softw. 2017;81(1):1-21.
 
 mod fluctuation;
 pub mod survival;
@@ -188,7 +209,7 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 
-use crate::aipw::{AipwInput, GlmInput, fitted_mean};
+use crate::aipw::{AipwInput, GlmInput, Variance, fitted_mean};
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
     binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
@@ -272,6 +293,9 @@ pub struct TmleOptions {
     /// instead of refusing it. The default refuses: such a prediction is
     /// usually a log odds or a percent, not a probability.
     pub clamp_predictions: bool,
+    /// The fluctuation of the effect in the population. The default is
+    /// [`Fluctuation::Covariate`], `tmle`'s.
+    pub fluctuation: Fluctuation,
     #[doc(hidden)]
     pub _extensible: epistat_core::Extensible,
 }
@@ -288,8 +312,22 @@ impl Default for TmleOptions {
             step: 0.001,
             restrict_support: true,
             clamp_predictions: false,
+            fluctuation: Fluctuation::Covariate,
         }
     }
+}
+
+/// The fluctuation of the effect in the population.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Fluctuation {
+    /// `logit Q*_a = logit Q_a + e_a H_a`, a logistic fit with the clever
+    /// covariates, as `tmle`.
+    #[default]
+    Covariate,
+    /// `logit Q*_a = logit Q_a + e_a`, an intercept fitted in each arm with the
+    /// case weights `w H_a`, as `ltmle`.
+    Weighted,
 }
 
 /// What [`tmle_glm`] does besides the data: the options of [`tmle`] and the
@@ -316,6 +354,11 @@ pub enum Targeting {
         epsilon: [f64; 2],
         /// The iterations of the logistic fit.
         iterations: usize,
+    },
+    /// The weighted fluctuation of the effect in the population.
+    Weighted {
+        /// The intercepts `(e0, e1)` of the controls and of the treated.
+        epsilon: [f64; 2],
     },
     /// The one-step path of the effect on the treated or on the controls.
     OneStep {
@@ -378,6 +421,8 @@ pub struct Tmle {
     /// the logistic fit did not converge or left a score above the tolerance
     /// of the module documentation. False for the one-step path.
     pub fluctuation_root: [bool; 2],
+    /// The variance the standard errors are of.
+    pub variance: Variance,
     /// The mean of the efficient influence function of the difference at the
     /// targeted predictions, the mean of the combination `[1, -1]` of
     /// [`Tmle::influence`]: 0 up to the tolerance of the
@@ -475,6 +520,12 @@ fn prepare<'a>(
     }
     if !(opts.step.is_finite() && opts.step > 0.0) {
         return Err(domain("step", opts.step, "(0, inf)"));
+    }
+    if opts.fluctuation == Fluctuation::Weighted && opts.estimand != Estimand::Ate {
+        return Err(Error::invalid(
+            "fluctuation",
+            "the weighted fluctuation targets the effect in the population; the effect on an arm takes the one-step path",
+        ));
     }
     check_finite("outcome", outcome)?;
     let raw = case_weights("weight", weight, n)?;
@@ -634,64 +685,52 @@ fn targeted(
     }
 }
 
-fn population(
+/// The fluctuation of the effect in the population on the scale of the
+/// targeting: the bounded propensities and logits of each arm, the
+/// coefficients and the targeted predictions.
+struct Fluctuated {
+    /// `g_0` and `g_1`, bounded.
+    g: [Vec<f64>; 2],
+    /// The coefficients of the controls and of the treated.
+    epsilon: [f64; 2],
+    /// `Q*_0` and `Q*_1` of every person, on `[0, 1]`.
+    targeted: [Vec<f64>; 2],
+    /// Which coefficients are the bracketed root.
+    root: [bool; 2],
+    /// The iterations of the logistic fit of the covariate form.
+    iterations: usize,
+}
+
+/// The fluctuation of [`TmleOptions::fluctuation`] on scaled and bounded
+/// predictions, each arm's equation solved as the module documentation
+/// describes.
+fn fluctuate(
     p: &Prepared<'_>,
     q1: &[f64],
     q0: &[f64],
     g: &[f64],
     opts: &TmleOptions,
-) -> Result<Tmle> {
-    let n = p.w.len();
-    let a: Vec<f64> = p.treatment.iter().map(|&t| flag(t)).collect();
+) -> Result<Fluctuated> {
+    let weighted = opts.fluctuation == Fluctuation::Weighted;
     let g1: Vec<f64> = g.iter().map(|&x| x.max(p.bound)).collect();
     let g0: Vec<f64> = g.iter().map(|&x| (1.0 - x).max(p.bound0)).collect();
     let l1 = logits(q1.iter().copied());
     let l0 = logits(q0.iter().copied());
-    let offset: Vec<f64> = (0..n)
-        .map(|i| if p.treatment[i] { l1[i] } else { l0[i] })
-        .collect();
-    let clever = |i: usize, j: usize| {
-        if j == 0 {
-            (1.0 - a[i]) / g0[i]
-        } else {
-            a[i] / g1[i]
-        }
+    let (fitted, iterations) = if weighted {
+        ([None, None], 0)
+    } else {
+        covariate_fit(p, [&l0, &l1], [&g0, &g1])?
     };
-    let design = Mat::from_fn(n, 2, clever);
-    let fit = Glm::new(Family::Binomial, Link::Logit)
-        .fit(&glm_data(
-            design.as_ref(),
-            &p.ystar,
-            Some(&p.w),
-            Some(&offset),
-            Model::Fluctuation,
-        )?)
-        .ok();
-    let iterations = fit.as_ref().map_or(0, |fit| fit.iterations);
-    let fit = fit.filter(|fit| fit.converged);
-    let weights = || p.w.iter().copied();
-    let fitted = [0, 1].map(|j| {
-        fit.as_ref().and_then(|fit| {
-            fluctuation_coefficient(
-                fit,
-                j,
-                (0..n).map(|i| clever(i, j)),
-                weights(),
-                Model::Fluctuation,
-            )
-            .ok()
-        })
-    });
-    let arms = [(&l0, &g0, false), (&l1, &g1, true)];
     let mut root = [false; 2];
     let mut epsilon = [0.0; 2];
     let mut targeted: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
-    for (j, &(logit, g, treated)) in arms.iter().enumerate() {
+    for (j, (logit, g)) in [(&l0, &g0), (&l1, &g1)].into_iter().enumerate() {
         let arm = ArmData {
             p,
             logit,
             g,
-            treated,
+            treated: j == 1,
+            weighted,
         };
         let moved = fitted[j].map(|e| (e, arm.targeted(e)));
         let (e, q) = match moved {
@@ -712,8 +751,120 @@ fn population(
         epsilon[j] = e;
         targeted[j] = q;
     }
+    Ok(Fluctuated {
+        g: [g0, g1],
+        epsilon,
+        targeted,
+        root,
+        iterations,
+    })
+}
+
+/// The logistic fit of the covariate form with the two clever covariates,
+/// its coefficient of each arm where it converged, and its iterations.
+fn covariate_fit(
+    p: &Prepared<'_>,
+    logit: [&[f64]; 2],
+    g: [&[f64]; 2],
+) -> Result<([Option<f64>; 2], usize)> {
+    let n = p.w.len();
+    let offset: Vec<f64> = (0..n)
+        .map(|i| {
+            if p.treatment[i] {
+                logit[1][i]
+            } else {
+                logit[0][i]
+            }
+        })
+        .collect();
+    let clever = |i: usize, j: usize| {
+        let a = flag(p.treatment[i]);
+        if j == 0 {
+            (1.0 - a) / g[0][i]
+        } else {
+            a / g[1][i]
+        }
+    };
+    let design = Mat::from_fn(n, 2, clever);
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .fit(&glm_data(
+            design.as_ref(),
+            &p.ystar,
+            Some(&p.w),
+            Some(&offset),
+            Model::Fluctuation,
+        )?)
+        .ok();
+    let iterations = fit.as_ref().map_or(0, |fit| fit.iterations);
+    let fit = fit.filter(|fit| fit.converged);
+    let fitted = [0, 1].map(|j| {
+        fit.as_ref().and_then(|fit| {
+            fluctuation_coefficient(
+                fit,
+                j,
+                (0..n).map(|i| clever(i, j)),
+                p.w.iter().copied(),
+                Model::Fluctuation,
+            )
+            .ok()
+        })
+    });
+    Ok((fitted, iterations))
+}
+
+fn population(
+    p: &Prepared<'_>,
+    q1: &[f64],
+    q0: &[f64],
+    g: &[f64],
+    opts: &TmleOptions,
+) -> Result<Tmle> {
+    let f = fluctuate(p, q1, q0, g, opts)?;
+    let influence = efficient_influence(p, &f);
+    population_result(p, q1, q0, g, f, influence, Variance::Efficient, opts)
+}
+
+/// The efficient influence functions of the two means at the targeted
+/// predictions, on the outcome's scale and the dfbeta scale.
+fn efficient_influence(p: &Prepared<'_>, f: &Fluctuated) -> [Vec<f64>; 2] {
+    let n = p.w.len();
     let back = |x: f64| x * p.width + p.lower;
-    let [s0, s1] = targeted.map(|q| q.into_iter().map(back).collect::<Vec<f64>>());
+    let total = compensated(p.w.iter().copied());
+    let y = p.outcome;
+    [1, 0].map(|j| {
+        let s: Vec<f64> = f.targeted[j].iter().map(|&q| back(q)).collect();
+        let mean = compensated((0..n).map(|i| p.w[i] * s[i])) / total;
+        let g = &f.g[j];
+        (0..n)
+            .map(|i| {
+                let own = flag(p.treatment[i] == (j == 1));
+                p.w[i] * (own / g[i] * (y[i] - s[i]) + s[i] - mean) / total
+            })
+            .collect()
+    })
+}
+
+/// The result of the effect in the population from its fluctuation and the
+/// influence functions of the two means.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the data, the predictions, the fluctuation and its influence"
+)]
+fn population_result(
+    p: &Prepared<'_>,
+    q1: &[f64],
+    q0: &[f64],
+    g: &[f64],
+    f: Fluctuated,
+    influence: [Vec<f64>; 2],
+    variance: Variance,
+    opts: &TmleOptions,
+) -> Result<Tmle> {
+    let n = p.w.len();
+    let back = |x: f64| x * p.width + p.lower;
+    let [s0, s1] = f
+        .targeted
+        .map(|q| q.into_iter().map(back).collect::<Vec<f64>>());
     let total = compensated(p.w.iter().copied());
     let mean1 = compensated((0..n).map(|i| p.w[i] * s1[i])) / total;
     let mean0 = compensated((0..n).map(|i| p.w[i] * s0[i])) / total;
@@ -721,17 +872,19 @@ fn population(
         compensated((0..n).map(|i| p.w[i] * back(q1[i]))) / total,
         compensated((0..n).map(|i| p.w[i] * back(q0[i]))) / total,
     );
-    let y = p.outcome;
-    let if1: Vec<f64> = (0..n)
-        .map(|i| p.w[i] * (a[i] / g1[i] * (y[i] - s1[i]) + s1[i] - mean1) / total)
-        .collect();
-    let if0: Vec<f64> = (0..n)
-        .map(|i| p.w[i] * ((1.0 - a[i]) / g0[i] * (y[i] - s0[i]) + s0[i] - mean0) / total)
-        .collect();
     let n_trimmed = g
         .iter()
         .filter(|&&x| x < p.bound || 1.0 - x < p.bound0)
         .count();
+    let targeting = if opts.fluctuation == Fluctuation::Weighted {
+        Targeting::Weighted { epsilon: f.epsilon }
+    } else {
+        Targeting::Fluctuation {
+            epsilon: f.epsilon,
+            iterations: f.iterations,
+        }
+    };
+    let [if1, if0] = influence;
     finish(
         p,
         [mean1, mean0],
@@ -742,15 +895,13 @@ fn population(
             s1.into_iter().map(Some).collect(),
             s0.into_iter().map(Some).collect(),
         ),
-        Targeting::Fluctuation {
-            epsilon,
-            iterations,
-        },
+        targeting,
         n_trimmed,
         opts,
     )
     .map(|result| Tmle {
-        fluctuation_root: root,
+        fluctuation_root: f.root,
+        variance,
         ..result
     })
 }
@@ -764,13 +915,20 @@ struct ArmData<'a> {
     /// `g_a` of every person, bounded.
     g: &'a [f64],
     treated: bool,
+    /// The weighted form, with the coefficient as an intercept.
+    weighted: bool,
 }
 
 impl ArmData<'_> {
-    /// `Q*_a = expit(logit Q_a + e / g_a)` of every person.
+    /// `Q*_a = expit(logit Q_a + e / g_a)` of every person, or `expit(logit
+    /// Q_a + e)` for the weighted form.
     fn targeted(&self, e: f64) -> Vec<f64> {
         let (l, g) = (self.logit, self.g);
-        expits((0..l.len()).map(|i| l[i] + e / g[i]).collect())
+        if self.weighted {
+            expits(l.iter().map(|&l| l + e).collect())
+        } else {
+            expits((0..l.len()).map(|i| l[i] + e / g[i]).collect())
+        }
     }
 
     /// The rows of the arm.
@@ -817,8 +975,11 @@ impl ArmData<'_> {
         let p = self.p;
         let rows: Vec<usize> = self.rows().collect();
         let pick = |f: &dyn Fn(usize) -> f64| -> Vec<f64> { rows.iter().map(|&i| f(i)).collect() };
-        let weight = pick(&|i| p.w[i]);
-        let covariate = pick(&|i| 1.0 / self.g[i]);
+        let (weight, covariate) = if self.weighted {
+            (pick(&|i| p.w[i] / self.g[i]), vec![1.0; rows.len()])
+        } else {
+            (pick(&|i| p.w[i]), pick(&|i| 1.0 / self.g[i]))
+        };
         let offset = pick(&|i| self.logit[i]);
         let response = pick(&|i| p.ystar[i]);
         let data = fluctuation::Logistic {
@@ -1189,6 +1350,7 @@ fn finish(
         targeted0: targeted.1,
         targeting,
         fluctuation_root: [false; 2],
+        variance: Variance::Efficient,
         score,
         range: (p.lower, p.lower + p.width),
         propensity_bound: p.bounds,

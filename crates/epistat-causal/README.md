@@ -83,7 +83,8 @@ Causal effect estimators for cohort data.
   outcome. Each arm's fluctuation is checked to solve its score equation after
   the logistic fit, and where the fit does not converge or leaves the score
   away from 0, as under poor overlap, the coefficient is the bracketed root of
-  the equation. The risk by a time with right censoring is estimated in discrete
+  the equation. The weighted fluctuation of `ltmle`, an intercept in each arm
+  fitted with the clever covariate as a case weight, is an option. The risk by a time with right censoring is estimated in discrete
   time, on given predictions of the event and censoring hazards, with iterated
   logistic fluctuation of the hazards of each arm, from given predictions of the
   hazards and the propensity or with the logistic models fitted to the data.
@@ -148,8 +149,8 @@ clusters and the factor `G / (G - 1)` for `G` clusters; TMLE has `tmle`'s
 `n - 1` divisor and the factor `G / (G - 1)`. Results do not
 depend on the number of threads, and are checked against `riskRegression::ate` and against
 estimators written out by hand in R. TMLE is checked against `tmle` with its
-learners replaced by `glm`, and its survival form against the estimator written
-out in R. Entropy balancing is also checked against `WeightIt` and `ebal`, and
+learners replaced by `glm`, its weighted fluctuation against `ltmle`, and its
+survival form against the estimator written out in R. Entropy balancing is also checked against `WeightIt` and `ebal`, and
 CBPS against `CBPS`, with the variance checked against the infinitesimal
 jackknife of the whole procedure and a bootstrap. The g-formula is checked
 against `gfoRmula`: exactly where every simulated variable is set by the

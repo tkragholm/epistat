@@ -5,7 +5,8 @@ use epistat_causal::Estimand;
 use epistat_causal::Influence;
 use epistat_causal::aipw::AipwInput;
 use epistat_causal::tmle::{
-    OutcomeModel, PropensityBound, Targeting, Tmle, TmleGlmOptions, TmleOptions, tmle, tmle_glm,
+    Fluctuation, OutcomeModel, PropensityBound, Targeting, Tmle, TmleGlmOptions, TmleOptions, tmle,
+    tmle_glm,
 };
 use epistat_causal::{CaseWeights, ProbabilityBounds};
 use epistat_glm::Family;
@@ -22,6 +23,35 @@ pub const CASES: [Case; 5] = [
     ("core ate", Estimand::Ate, false, OutcomeModel::Pooled),
     ("core att", Estimand::Att, false, OutcomeModel::Pooled),
 ];
+
+/// `(name, fluctuation, model)` of the effect in the population with the
+/// fluctuations and variances other than `tmle`'s.
+pub type Variant = (&'static str, Fluctuation, OutcomeModel);
+
+pub const VARIANTS: [Variant; 1] = [(
+    "glm ate weighted pooled",
+    Fluctuation::Weighted,
+    OutcomeModel::Pooled,
+)];
+
+pub fn run_variant(s: &Simulated, variant: Variant) -> Vec<f64> {
+    let (_, fluctuation, model) = variant;
+    let r = tmle_glm(
+        &s.input(),
+        Family::Binomial,
+        &TmleGlmOptions {
+            tmle: TmleOptions {
+                propensity_bound: PropensityBound::Tmle,
+                fluctuation,
+                ..TmleOptions::default()
+            },
+            outcome_model: model,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    flatten(&r)
+}
 
 pub fn run(s: &Simulated, case: Case) -> Vec<f64> {
     let (_, target, fitted, model) = case;
@@ -83,6 +113,7 @@ pub fn flatten(r: &Tmle) -> Vec<f64> {
             steps,
             recalibrated,
         } => out.extend([steps as f64, f64::from(u8::from(recalibrated))]),
+        Targeting::Weighted { epsilon } => out.extend(epsilon),
         _ => unreachable!("the targetings of this version"),
     }
     let c = &r.contrast;
