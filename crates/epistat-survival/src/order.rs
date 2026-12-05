@@ -24,6 +24,18 @@ pub(crate) fn par_sort_by_key<T: Ord + Copy + Send>(
     items.par_sort_unstable_by(|&a, &b| key(a).total_cmp(&key(b)).then(a.cmp(&b)));
 }
 
+/// A key whose ascending order as an unsigned integer is the order of
+/// `f64::total_cmp`: negative values with every bit flipped, the others with
+/// the sign bit set.
+pub(crate) fn ascending_key(value: f64) -> u64 {
+    let bits = value.to_bits();
+    if bits >> 63 == 1 {
+        !bits
+    } else {
+        bits | 1 << 63
+    }
+}
+
 /// The values of a column at `index`, the rows used, or the column itself when
 /// `index` is `None` because every row is used.
 pub(crate) fn pick_used<'a, T: Copy>(column: &'a [T], index: Option<&[u32]>) -> Cow<'a, [T]> {
@@ -69,6 +81,26 @@ mod tests {
         let mut parallel = [3_usize, 0, 2, 1];
         par_sort_by_key(&mut parallel, |i| key[i]);
         assert_eq!(parallel, items);
+    }
+
+    #[test]
+    fn the_ascending_key_orders_as_total_cmp() {
+        let values = [
+            f64::NEG_INFINITY,
+            -2.5,
+            -f64::MIN_POSITIVE,
+            -0.0,
+            0.0,
+            5e-324,
+            1.0,
+            f64::INFINITY,
+            f64::NAN,
+        ];
+        for a in values {
+            for b in values {
+                assert_eq!(ascending_key(a).cmp(&ascending_key(b)), a.total_cmp(&b));
+            }
+        }
     }
 
     #[test]

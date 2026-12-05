@@ -155,7 +155,7 @@ use rayon::prelude::*;
 use crate::check::{check_ascending, check_lengths};
 use crate::error::{Error, Result};
 use crate::multistate::{influence, snapshot_positions};
-use crate::order::{dense_index, dense_of_present, pick_used};
+use crate::order::{ascending_key, dense_index, dense_of_present, pick_used};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
@@ -256,13 +256,17 @@ pub struct Curves {
     pub n_used: usize,
 }
 
-/// One group's rows at one distinct exit time.
+/// One group's rows at one distinct exit time. Its weight of each cause is
+/// kept beside the blocks, one row of causes per block.
 struct Block {
     time: f64,
     leaving: f64,
     people: f64,
-    d: Vec<f64>,
 }
+
+/// One group's blocks with the weight and the people at risk at each, and the
+/// weight of each cause in each block, one row of causes per block.
+type GroupBlocks = (Vec<(Block, f64, f64)>, Vec<f64>);
 
 /// The weighted Aalen-Johansen estimate per group, on checked input.
 ///
@@ -284,11 +288,13 @@ fn curves_checked(
 ) -> Curves {
     let k = causes.len();
 
-    let mut order: Vec<u32> = (0..time.len() as u32).collect();
-    order.par_sort_by(|&a, &b| {
-        let (a, b) = (a as usize, b as usize);
-        group[a].cmp(&group[b]).then(time[a].total_cmp(&time[b]))
-    });
+    // By group and time, ties in row order, as a stable sort gives.
+    let mut keyed: Vec<(u32, u64, u32)> = (0..time.len())
+        .into_par_iter()
+        .map(|i| (group[i], ascending_key(time[i]), i as u32))
+        .collect();
+    keyed.par_sort_unstable();
+    let order: Vec<u32> = keyed.into_par_iter().map(|(_, _, i)| i).collect();
     let mut ranges = Vec::new();
     let mut start = 0usize;
     while start < order.len() {
@@ -301,11 +307,12 @@ fn curves_checked(
         start = end;
     }
 
-    let per_group: Vec<Vec<(Block, f64, f64)>> = ranges
+    let per_group: Vec<GroupBlocks> = ranges
         .par_iter()
         .map(|&(lo, hi)| {
             let rows = &order[lo..hi];
             let mut blocks: Vec<Block> = Vec::new();
+            let mut d: Vec<f64> = Vec::new();
             for &row in rows {
                 let i = row as usize;
                 if blocks.last().is_none_or(|b| b.time != time[i]) {
@@ -313,8 +320,8 @@ fn curves_checked(
                         time: time[i],
                         leaving: 0.0,
                         people: 0.0,
-                        d: vec![0.0; k],
                     });
+                    d.resize(d.len() + k, 0.0);
                 }
                 let block = blocks.last_mut().expect("pushed above");
                 block.leaving += weight[i];
@@ -323,18 +330,20 @@ fn curves_checked(
                     let c = causes
                         .binary_search(&event[i].unsigned_abs())
                         .expect("collected above");
-                    block.d[c] += weight[i];
+                    let at = d.len() - k + c;
+                    d[at] += weight[i];
                 }
             }
             let (risk, people) = match entry {
                 None => risk_without_entry(&blocks),
                 Some(entry) => risk_with_entry(&blocks, rows, entry, time, weight),
             };
-            blocks
+            let blocks = blocks
                 .into_iter()
                 .zip(risk.into_iter().zip(people))
                 .map(|(block, (risk, people))| (block, risk, people))
-                .collect()
+                .collect();
+            (blocks, d)
         })
         .collect();
 
@@ -345,20 +354,21 @@ fn curves_checked(
         ..Curves::default()
     };
     let mut incidence = vec![0.0f64; k];
-    for (&(lo, _), blocks) in ranges.iter().zip(per_group) {
+    for (&(lo, _), (blocks, d)) in ranges.iter().zip(per_group) {
         let g = group[order[lo] as usize];
         let mut survival = 1.0f64;
         incidence.fill(0.0);
-        for (block, at_risk, people) in blocks {
+        for (b, (block, at_risk, people)) in blocks.into_iter().enumerate() {
+            let d = &d[b * k..(b + 1) * k];
             // Summed over causes in cause order, which is `n_event`.
-            let d_any = block.d.iter().fold(0.0, |total, &d| total + d);
-            advance_step(&mut survival, at_risk, d_any, &block.d, &mut incidence);
+            let d_any = d.iter().fold(0.0, |total, &d| total + d);
+            advance_step(&mut survival, at_risk, d_any, d, &mut incidence);
             out.group.push(g);
             out.time.push(block.time);
             out.n_risk.push(at_risk);
             out.n_at_risk.push(people);
             out.n_event.push(d_any);
-            for (column, &d) in out.n_event_cause.iter_mut().zip(&block.d) {
+            for (column, &d) in out.n_event_cause.iter_mut().zip(d) {
                 column.push(d);
             }
             out.event_free.push(survival);

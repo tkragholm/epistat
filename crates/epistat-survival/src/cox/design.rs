@@ -400,6 +400,7 @@ use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::error::{Error, Result};
 use crate::ldl;
+use crate::order::ascending_key;
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
@@ -1528,15 +1529,7 @@ const SCORE_BLOCK: usize = 1 << 17;
 /// A key whose ascending order is the descending order of `value` under
 /// `f64::total_cmp`.
 fn descending(value: f64) -> u64 {
-    let bits = value.to_bits();
-    // The order of `total_cmp` as an unsigned integer: negative values with
-    // every bit flipped, positive ones with the sign bit set.
-    let ascending = if bits >> 63 == 1 {
-        !bits
-    } else {
-        bits | 1 << 63
-    };
-    !ascending
+    !ascending_key(value)
 }
 
 /// `f(position)` for every position of `out`, in parallel chunks.
