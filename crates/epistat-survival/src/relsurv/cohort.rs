@@ -313,7 +313,7 @@ pub(crate) fn sweep(
     let mut by_entry: Vec<usize> = rows.to_vec();
     by_entry.sort_by(|&a, &b| entry(a).total_cmp(&entry(b)).then(a.cmp(&b)));
     let mut next_entrant = 0;
-    let mut active: Vec<(usize, f64, (usize, usize))> = Vec::new();
+    let mut active: Vec<(usize, f64, (usize, usize), usize)> = Vec::new();
     let mut reader = expected.reader();
     let mut pieces = Pieces::default();
     let mut log_survival = 0.0_f64;
@@ -345,16 +345,17 @@ pub(crate) fn sweep(
                     exit(i)
                 ))
             })?;
+            let mut cursor = 0;
             let h = pieces
                 .slice(at.clone())
-                .cumulative_within(previous.max(entry(i)));
-            active.push((i, h, (at.start, at.end)));
+                .cumulative_rising(previous.max(entry(i)), &mut cursor);
+            active.push((i, h, (at.start, at.end), cursor));
         }
         let n = active.len();
         if n > 0 {
             let (mut w_a, mut w_step, mut dh) = (0.0_f64, 0.0_f64, 0.0_f64);
-            for (_, h_a, at) in &mut active {
-                let h_b = pieces.slice(at.0..at.1).cumulative_within(b);
+            for (_, h_a, at, cursor) in &mut active {
+                let h_b = pieces.slice(at.0..at.1).cumulative_rising(b, cursor);
                 match weighting {
                     Weighting::Survival => {
                         let s_a = (-*h_a).exp();
@@ -375,7 +376,7 @@ pub(crate) fn sweep(
             counts.push(n);
             next_time += 1;
         }
-        active.retain(|&(i, _, _)| exit(i) > b);
+        active.retain(|&(i, _, _, _)| exit(i) > b);
         previous = b;
     }
     Ok((survival, counts))
