@@ -88,7 +88,7 @@
 //!
 //! # Agreement with R
 //!
-//! The tests in `tests/it/r_cox_residuals.rs` compare every kind with
+//! The tests in `tests/cox/r_cox_residuals.rs` compare every kind with
 //! `residuals.coxph` on the `lung` data and on counting-process data with
 //! strata, weights and a cluster, for Breslow and Efron ties. The residuals are
 //! smooth functions of the coefficients and sums over at most `n` event times,

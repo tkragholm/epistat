@@ -6,7 +6,7 @@
 # event time is tied (riskRegression's influence function counts a tied time
 # once, see absrisk.R). riskRegression refuses case weights; the standard
 # errors with case weights and with an offset are checked against numerical
-# derivatives in tests/it/influence_extensions.rs.
+# derivatives in tests/designs/influence_extensions.rs.
 # riskRegression's standard errors with entry times differ from the derivative
 # of the estimate with respect to the case weight of each person (up to 25 per
 # cent for the cases here, mostly at early times), which is what an influence

@@ -109,7 +109,7 @@
 //!
 //! # Agreement with R
 //!
-//! `tests/it/r_casecohort.rs` compares coefficients, `var`, `phase2var`, the model
+//! `tests/designs/r_casecohort.rs` compares coefficients, `var`, `phase2var`, the model
 //! covariance, `opt` and the iteration count of the five methods with
 //! `survival::cch` 3.8.12 on the `nwtco` data of its help page, with a
 //! stratified subcohort, with delayed entry, with failure times without ties,

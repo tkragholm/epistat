@@ -72,12 +72,12 @@
 //!
 //! # Agreement with R
 //!
-//! `tests/it/r_ncc.rs` compares the risk-set sizes and inclusion probabilities
+//! `tests/designs/r_ncc.rs` compares the risk-set sizes and inclusion probabilities
 //! with the explicit loop of the formula and with `multipleNCC::KMprob`, the
 //! weighted fit with `multipleNCC::wpl`, and the baseline hazard and absolute
 //! risk with `survival::basehaz` of the same weighted fit, on four simulated
 //! cohorts: without entry times, with delayed entry, with matching strata, and
-//! with tied times. `tests/it/ncc_checks.rs` repeats 200 simulated studies and
+//! with tied times. `tests/designs/ncc_checks.rs` repeats 200 simulated studies and
 //! compares the weighted estimates with the full-cohort Cox fit.
 //!
 //! # References

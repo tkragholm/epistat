@@ -619,7 +619,7 @@ fn rate_model_edges() {
 }
 
 /// A measurement at register scale: `cargo test --release -p epistat-survival
-/// --test it lexis_edges::scale_of_ten_million_rows -- --ignored --nocapture`.
+/// --test designs lexis_edges::scale_of_ten_million_rows -- --ignored --nocapture`.
 #[test]
 #[ignore = "takes a few seconds and 2 GB"]
 fn scale_of_ten_million_rows() {
