@@ -96,7 +96,9 @@
 use epistat_core::InputError;
 use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::{Mat, MatRef};
-use epistat_stats::weighted::ProbabilityBounds;
+use epistat_stats::weighted::{
+    ProbabilityBounds, QuantileLimit, quantile_limits, running_products,
+};
 
 use super::summary::WeightSummary;
 use crate::check::refuse_non_finite_matrix;
@@ -139,7 +141,7 @@ pub struct PooledIpcw {
     /// the truncation.
     pub(super) clamped: Option<(Vec<bool>, Vec<bool>)>,
     /// The lower and upper limit of the truncation.
-    pub(super) limits: Option<[Limit; 2]>,
+    pub(super) limits: Option<[QuantileLimit; 2]>,
     pub(super) subject: Vec<u32>,
     /// The rows in the order of their subject and stop.
     pub(super) order: Vec<u32>,
@@ -209,15 +211,6 @@ impl PooledIpcw {
             }
         }
     }
-}
-
-/// A limit of the truncation: a type 7 quantile of the weights through the rows,
-/// `(1 - h) w[rows.0] + h w[rows.1]`, with the rows of the two order statistics.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Limit {
-    pub value: f64,
-    pub rows: (usize, usize),
-    pub h: f64,
 }
 
 /// Fit the model of one design on the active rows, and give its coefficients and
@@ -419,8 +412,6 @@ pub fn fit(
         } => vec![false; n],
     };
     let mut active = vec![true; n];
-    let mut weight = vec![0.0; n];
-    let mut weight_before = vec![0.0; n];
     let mut seen = false;
     for (k, &r) in order.iter().enumerate() {
         let r = r as usize;
@@ -457,46 +448,21 @@ pub fn fit(
             1.0 - p
         }
     };
-    let mut cum = 1.0;
-    for (k, &r) in order.iter().enumerate() {
-        let r = r as usize;
-        if k == 0 || subject[order[k - 1] as usize] != subject[r] {
-            cum = 1.0;
-        }
-        weight_before[r] = cum;
-        if active[r] {
+    let products = running_products(&subject, order.iter().map(|&r| r as usize), |r| {
+        active[r].then(|| {
             let num = numerator_fit
                 .as_ref()
                 .map_or(1.0, |(_, pn)| factor(pn[r], r));
-            cum *= num / factor(probability[r], r);
-        }
-        weight[r] = cum;
-    }
+            num / factor(probability[r], r)
+        })
+    });
+    let (mut weight, mut weight_before) = (products.through, products.before);
     let mut untruncated = None;
     let mut clamped = None;
     let mut limits = None;
-    if let Some((lower, upper)) = trunc {
-        let mut by_weight: Vec<usize> = (0..n).collect();
-        by_weight.sort_by(|&a, &b| weight[a].total_cmp(&weight[b]));
-        let sorted: Vec<f64> = by_weight.iter().map(|&r| weight[r]).collect();
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the position is between 1 and the number of rows"
-        )]
-        let limit = |p: f64| -> Result<Limit> {
-            let value = epistat_stats::quantile::type7(&sorted, p)
-                .ok_or_else(|| Error::no_information("trunc: there are no weights"))?;
-            // The position of R's type 7, as epistat_stats::quantile computes it.
-            let index = 1.0 + (n - 1) as f64 * p;
-            let (j, k) = (index.floor() as usize - 1, index.ceil() as usize - 1);
-            Ok(Limit {
-                value,
-                rows: (by_weight[j], by_weight[k]),
-                h: index - index.floor(),
-            })
-        };
-        let (lo, hi) = (limit(lower)?, limit(upper)?);
+    if let Some(bounds) = options.truncation {
+        let [lo, hi] = quantile_limits(&weight, bounds)
+            .ok_or_else(|| Error::no_information("trunc: there are no weights"))?;
         let outside = |w: &[f64]| {
             w.iter()
                 .map(|&v| v < lo.value || v > hi.value)
