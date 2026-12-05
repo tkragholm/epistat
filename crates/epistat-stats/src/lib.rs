@@ -12,6 +12,7 @@
 //! | [`sum`] | sums in the order Python and polars compute them, and over eight fixed lanes |
 //! | [`weighted`] | weighted means and variances with reliability weights, effective sample size, weight limits |
 //! | [`moments`] | the mean, variance and standard deviation over fixed lanes |
+//! | [`trimmed`] | the trimmed mean, its standard error from the winsorised variance and its influence function |
 //! | [`ttest`] | one-sample, paired and two-sample t-tests, pooled or Welch |
 //! | [`logistic`] | the logistic function, the logit and their logs |
 //! | [`wald`], [`coefficients`] | an estimate with its Wald interval and p-value, and a fit's coefficient table |
@@ -56,6 +57,7 @@
 //! | `quantile(x, p, type = 7)` | `quantile::type7(&sorted, p)`, with `x` sorted |
 //! | `ppoints(n)`, `qqnorm(y)`, `qqline(y)` | `quantile_plot::ppoints(n)`, `qqnorm(&y)`, `qqline(&y)` |
 //! | `mean(x)`, `sd(x)` | `moments::mean_sd(&x, moments::Divisor::NMinusOne)` |
+//! | `mean(x, trim = 0.2)`, `WRS2::trimse(x, 0.2)` | `trimmed::trimmed_mean(&x, 0.2)?`, its `estimate` and `se` |
 //! | `t.test(x, y)`, `t.test(x, y, var.equal = TRUE)` | `ttest::two_sample(&x, &y, Variance::Welch, ...)`, `Variance::Pooled` |
 //! | `t.test(x, y, paired = TRUE)`, `t.test(x, mu = 5)` | `ttest::paired(&x, &y, ...)`, `ttest::one_sample(&x, ...)` |
 //!
@@ -85,6 +87,7 @@ pub mod quantile;
 pub mod quantile_plot;
 pub mod student;
 pub mod sum;
+pub mod trimmed;
 pub mod ttest;
 mod wald;
 pub mod weighted;

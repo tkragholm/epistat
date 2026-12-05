@@ -8,7 +8,8 @@ line of a normal quantile plot (R's `ppoints`, `qqnorm` and `qqline`),
 floating-point sums in the order
 Python and polars compute them and over eight fixed lanes, weighted means and
 variances with reliability weights, Kish's effective sample size and weight
-limits, plain moments, one-sample, paired and two-sample t-tests (pooled
+limits, plain moments, the trimmed mean with its winsorised standard error
+and influence values (R's `mean(x, trim =)` and `WRS2::trimse`), one-sample, paired and two-sample t-tests (pooled
 or Welch, as R's `t.test`), the logistic function, Wald estimates, log-sum-exp,
 softmax and information criteria, MCMC diagnostics (autocorrelation,
 effective sample size, split R-hat) and k-means clustering from given
