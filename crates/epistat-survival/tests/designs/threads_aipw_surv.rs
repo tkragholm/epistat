@@ -16,6 +16,9 @@ fn the_risks_are_the_same_on_every_pool() {
             });
         }
     }
+    assert_same_on_pools(&POOLS, || {
+        aipw_surv_sim::rmst(&s, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 5.5)
+    });
     for km in [true, false] {
         assert_same_on_pools(&POOLS, || {
             aipw_surv_sim::flatten(&aipw_surv_sim::run_with(

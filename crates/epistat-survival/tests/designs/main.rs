@@ -37,6 +37,7 @@ mod influence_extensions;
 mod lexis_edges;
 mod lexis_separation;
 mod ncc_checks;
+mod r_adjusted_rmst;
 mod r_aipw_surv;
 mod r_apc;
 mod r_casecohort;

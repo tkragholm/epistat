@@ -51,6 +51,13 @@ Survival analysis for follow-up data in R's vocabulary, checked against `surviva
   function by reweighting for both censoring models. For a Cox censoring
   model `ate` reports a standard error up to 6 percent smaller than the
   reweighting gives.
+- The restricted mean survival time of the standardised curves of a Cox
+  model and of the augmented curves, the exact area under the step
+  functions up to a horizon, with standard errors from the curves' influence
+  values and the difference and ratio between arms, as
+  `adjustedCurves::adjusted_rmst` with `"direct"` and `"aiptw"`. Checked
+  against `adjusted_rmst` and against the area written out from the
+  influence values of `riskRegression::ate`.
 - Target trial emulation: the weights of treatment switches and of censoring for
   sequential trials with the weighted logistic outcome model and cumulative
   incidence of `TrialEmulation`, fitted on the rows `TrialEmulation` chooses,

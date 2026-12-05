@@ -326,6 +326,59 @@ pub struct AipwSurv {
     pub weights: Option<WeightSummary>,
 }
 
+impl AipwSurv {
+    /// The restricted mean survival time of each treatment up to `tau`, the
+    /// area under `1 - F_a` with the risks at [`AipwSurv::times`] taken as
+    /// a step function, as `adjusted_rmst` of adjustedCurves with `method =
+    /// "aiptw"`. Level 0 is untreated and level 1 treated. See
+    /// [`crate::standardise::area`] for the area and its standard error,
+    /// which has the rule of the risks' own.
+    ///
+    /// The risks change at the exit times of the data, so the area is exact
+    /// when `times` holds every distinct exit time up to `tau`; with fewer
+    /// times it is the area of the curve read at those times.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a `tau` that is not positive and finite, and for a
+    /// risk at a time up to `tau` that is not defined.
+    pub fn rmst(&self, tau: f64) -> Result<crate::standardise::StandardisedRmst> {
+        let k = self.times.len();
+        let n = self.influence.keys().len();
+        let (_, widths) = crate::standardise::area::widths(&self.times, tau)?;
+        let mut rmst = vec![tau; 2];
+        let mut values = vec![0.0; 2 * n];
+        for l in 0..2 {
+            let column = &mut values[l * n..(l + 1) * n];
+            for (s, &w) in widths.iter().enumerate() {
+                let f = self.risks.risk[l * k + s].ok_or_else(|| {
+                    Error::undefined(
+                        "risk",
+                        format!("the risk at {} is not defined", self.times[s]),
+                    )
+                })?;
+                rmst[l] -= w * f;
+                for (v, x) in column.iter_mut().zip(self.influence.column(l * k + s)) {
+                    *v -= w * x;
+                }
+            }
+        }
+        let influence = Influence::from_values(
+            values,
+            Keys::Rows(self.influence.keys().to_vec()),
+            2,
+            InfluenceScale::PerUnit,
+            ClusterRule::NoSmallSample,
+        )?;
+        Ok(crate::standardise::StandardisedRmst {
+            tau,
+            rmst,
+            covariance: Some(influence.variance(None)?),
+            level: self.risks.level,
+        })
+    }
+}
+
 /// The risk by each time under each treatment from a Cox model of the event, a
 /// logistic model of the treatment and a model of the censoring, by the
 /// estimator in `opts`.

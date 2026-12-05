@@ -22,6 +22,10 @@
 //!   model of the censoring and the standard error with the propensity and
 //!   censoring models estimated. Rust only: `ate` with `known.nuisance =
 //!   FALSE` gives another standard error for this censoring model.
+//! * `rmst_direct` (data `surv`): the Cox model of the event and the
+//!   restricted means up to 5 of its standardised curves with their standard
+//!   errors. Rust only: `adjusted_rmst` gives no standard error without a
+//!   bootstrap.
 //! * `trial_msm` (data `trial`, `N` persons with eight periods): the switch
 //!   weights, the weights of the rows of the stacked trials and the weighted
 //!   outcome model with its covariance. The trials are expanded before the
@@ -47,8 +51,8 @@ use epistat_survival::SurvData;
 use epistat_survival::aipw::{
     AipwCensoring, AipwSurvOptions, AipwSurvSpec, Estimator, Nuisance, aipw_cox,
 };
-use epistat_survival::cox::Ties;
-use epistat_survival::standardise::Counterfactual;
+use epistat_survival::cox::{self, CoxOptions, Ties};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions, cox_rmst};
 use epistat_survival::weighting::clone::{
     Adherence, CloneDesign, CloneInput, DeviationDesign, DeviationModel, Strategy, clone_censor,
     deviation_weights,
@@ -188,6 +192,37 @@ fn main() {
                     c.difference_inference.as_ref().and_then(|i| i.se[k]),
                 );
             }
+            times
+        }
+        "rmst_direct" => {
+            let t = Table::read(&common::data_path("surv", n));
+            let status: Vec<i32> = t.ints("status");
+            let (a, x1, x2) = (t.col("a"), t.col("x1"), t.col("x2"));
+            let x = Mat::from_fn(n, 3, |i, j| [a[i], x1[i], x2[i]][j]);
+            let data = SurvData::builder(t.col("time"), &status)
+                .build()
+                .expect("data");
+            let options = CoxOptions {
+                ties: Ties::Breslow,
+                ..CoxOptions::default()
+            };
+            let (set0, set1) = ([(0_usize, 0.0)], [(0_usize, 1.0)]);
+            let levels = [
+                ExposureLevel::single(Counterfactual::Columns(&set0)),
+                ExposureLevel::single(Counterfactual::Columns(&set1)),
+            ];
+            let opts = StandardiseOptions {
+                se: true,
+                ..StandardiseOptions::default()
+            };
+            let (times, r) = common::timed(common::reps(), || {
+                let fit = cox::fit(&data, x.as_ref(), &options).expect("cox");
+                cox_rmst(&data, x.as_ref(), &fit, &options, &levels, 5.0, &opts).expect("rmst")
+            });
+            let c = r.contrast(1, 0).expect("contrast");
+            lines.push("rmst0", r.rmst[0]);
+            lines.push("rmst1", r.rmst[1]);
+            lines.push_opt("diff_se", c.difference.se);
             times
         }
         "trial_msm" => {

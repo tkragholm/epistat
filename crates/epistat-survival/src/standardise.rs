@@ -127,6 +127,7 @@ use crate::par;
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
+pub mod area;
 pub mod attributable;
 mod cox;
 mod csc;
@@ -134,6 +135,7 @@ pub mod yates;
 
 pub use crate::absrisk::InfluenceForm;
 use crate::absrisk::influence::{Baselines, Influence, ModelInput};
+pub use area::{RmstContrasts, StandardisedRmst};
 
 /// The covariates of one model with the exposure set to one level.
 #[derive(Debug, Clone, Copy)]
@@ -450,6 +452,81 @@ pub fn cox<'a>(
     run(&models, None, levels, times, opts)
 }
 
+/// The restricted mean survival time of each level up to `tau` from one Cox
+/// model, the exact area under the standardised survival curve `1 - F_a`,
+/// as `adjusted_rmst` of adjustedCurves with `method = "direct"`.
+///
+/// The arguments are those of [`cox`](fn@cox) with `tau` for the times. The
+/// curve changes at the event times of the model, so the area is the sum of
+/// its steps over the event times up to `tau`. With `opts.se` its covariance
+/// is that of the integrated influence function; see [`area`] for the
+/// formulas and the contrasts.
+///
+/// # Errors
+///
+/// The errors of [`cox`](fn@cox), and an input error for a `tau` that is not
+/// positive and finite or is after the last follow-up time of a stratum.
+pub fn cox_rmst<'a>(
+    data: &SurvData<'a>,
+    design: MatRef<'a, f64>,
+    fit: &'a CoxModelFit,
+    options: &CoxOptions,
+    levels: &[ExposureLevel<'_>],
+    tau: f64,
+    opts: &StandardiseOptions,
+) -> Result<StandardisedRmst> {
+    fit.check_input(data, design, Some(options))?;
+    let fixed = data.clone().with_timefix(options.timefix)?;
+    let models = vec![ModelInput {
+        data: fixed,
+        x: design,
+        fit,
+        options: options.clone(),
+    }];
+    let s = setup(&models, levels, &[tau], opts)?;
+    let (_, widths) = area::widths(&s.base.grid, tau)?;
+    let t_max = s.t_max();
+    if tau > t_max {
+        return Err(Error::options(format!(
+            "tau: {tau} is after the last follow-up time {t_max} of a stratum"
+        )));
+    }
+    let needed: Vec<usize> = (1..=widths.len()).collect();
+    let n_levels = levels.len();
+    let mut rmst = vec![tau; n_levels];
+    let mut gram = None;
+    if !needed.is_empty() {
+        let evaluated = cox::CoxEval {
+            model: &models[0],
+            base: &s.base,
+            rows: &s.rows,
+            stratum: &s.stratum,
+            weight: &s.weight,
+        }
+        .evaluate(&s.rows_of_levels, s.infl.as_ref(), &needed, Some(&widths))?;
+        for (l, r) in rmst.iter_mut().enumerate() {
+            for (u, w) in widths.iter().enumerate() {
+                let f = evaluated.risk[l * needed.len() + u]
+                    .ok_or_else(|| Error::internal("a risk of the area is not defined"))?;
+                *r -= w * f;
+            }
+        }
+        gram = evaluated.gram;
+    }
+    let covariance = if opts.se {
+        let values = gram.unwrap_or_else(|| vec![0.0; n_levels * n_levels]);
+        Some(covariance::from_values(n_levels, &values)?)
+    } else {
+        None
+    };
+    Ok(StandardisedRmst {
+        tau,
+        rmst,
+        covariance,
+        level: opts.level,
+    })
+}
+
 /// The 0.3 name of [`cox`](fn@cox).
 #[doc(hidden)]
 #[deprecated(since = "0.4.0", note = "use standardise::cox; removed in 0.5.0")]
@@ -707,13 +784,39 @@ fn prepare<'a>(
     Ok(out)
 }
 
-fn run(
+/// The persons, their strata and normalised weights, the levels' rows, the
+/// baselines and the influence sums that [`run`] and [`cox_rmst`] share.
+struct Setup<'a> {
+    rows: Vec<usize>,
+    stratum: Vec<usize>,
+    weight: Vec<f64>,
+    rows_of_levels: Vec<LevelRows<'a>>,
+    base: Baselines,
+    infl: Option<Influence>,
+}
+
+impl Setup<'_> {
+    /// The latest time for which every stratum of the population has a
+    /// baseline.
+    fn max_time(base: &Baselines) -> f64 {
+        base.last_time
+            .iter()
+            .copied()
+            .filter(|t| t.is_finite())
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    fn t_max(&self) -> f64 {
+        Self::max_time(&self.base)
+    }
+}
+
+fn setup<'a>(
     models: &[ModelInput<'_>],
-    cause_model: Option<(usize, &[usize])>,
-    levels: &[ExposureLevel<'_>],
+    levels: &'a [ExposureLevel<'_>],
     times: &[f64],
     opts: &StandardiseOptions,
-) -> Result<Standardised> {
+) -> Result<Setup<'a>> {
     refuse_non_finite(times, "times")?;
     let data = &models[0].data;
     for (m, model) in models.iter().enumerate() {
@@ -729,7 +832,6 @@ fn run(
     if rows.is_empty() {
         return Err(Error::no_information("data: no row has positive weight"));
     }
-    let n = rows.len();
     let stratum: Vec<usize> = rows
         .iter()
         .map(|&i| data.stratum().map_or(0, |c| c[i] as usize))
@@ -747,14 +849,32 @@ fn run(
     } else {
         None
     };
-    // The latest time for which every stratum of the population has a
-    // baseline.
-    let t_max = base
-        .last_time
-        .iter()
-        .copied()
-        .filter(|t| t.is_finite())
-        .fold(f64::INFINITY, f64::min);
+    Ok(Setup {
+        rows,
+        stratum,
+        weight,
+        rows_of_levels,
+        base,
+        infl,
+    })
+}
+
+fn run(
+    models: &[ModelInput<'_>],
+    cause_model: Option<(usize, &[usize])>,
+    levels: &[ExposureLevel<'_>],
+    times: &[f64],
+    opts: &StandardiseOptions,
+) -> Result<Standardised> {
+    let Setup {
+        rows,
+        stratum,
+        weight,
+        rows_of_levels,
+        base,
+        infl,
+    } = setup(models, levels, times, opts)?;
+    let t_max = Setup::max_time(&base);
     let counts: Vec<Option<usize>> = times
         .iter()
         .map(|&t| (t <= t_max).then(|| base.grid.partition_point(|&g| g <= t)))
@@ -775,7 +895,7 @@ fn run(
             stratum: &stratum,
             weight: &weight,
         }
-        .evaluate(&rows_of_levels, infl.as_ref(), &needed)?,
+        .evaluate(&rows_of_levels, infl.as_ref(), &needed, None)?,
         Some((k, survival)) => csc::Csc {
             models,
             base: &base,
@@ -858,8 +978,8 @@ fn run(
     Ok(Standardised {
         n_levels,
         n_times,
-        n_rows: data.n_rows(),
-        n_used: n,
+        n_rows: models[0].data.n_rows(),
+        n_used: rows.len(),
         risk,
         se: std_err,
         lower,

@@ -1,5 +1,6 @@
 //! The bits of the weighting estimator's risk with the propensity and censoring
-//! models estimated, on the simulated cohort of `golden_aipw_surv`.
+//! models estimated, and of the restricted means of the standardised and
+//! augmented curves, on the simulated cohort of `golden_aipw_surv`.
 //!
 //! The recorded values are an FNV-1a digest of the `to_bits` of each output, with
 //! its length, and they must not change. To record again, run with
@@ -23,6 +24,10 @@ const EXPECTED: &[(&str, usize, u64)] = &[];
 fn outputs() -> Vec<(String, Vec<f64>)> {
     let s = aipw_surv_sim::simulate(1200, 7);
     let mut out = Vec::new();
+    out.push((
+        "rmst direct and aiptw".to_string(),
+        aipw_surv_sim::rmst(&s, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 5.5),
+    ));
     for (label, km) in [("km", true), ("cox", false)] {
         let r = aipw_surv_sim::run_with(
             &s,

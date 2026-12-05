@@ -196,6 +196,7 @@
 //! | `survSplit`, `survcondense`, `survcheck` | [`split::expand`], [`condense::apply`], [`survcheck::check`] |
 //! | `pseudo(survfit(...), times)`, `eventglm` | [`pseudo::estimate`], [`pseudo::regression`] |
 //! | `riskRegression::ate(...)` | [`aipw`], [`standardise::cox`] |
+//! | `adjustedCurves::adjusted_rmst(adjustedsurv(...), to)` | [`standardise::cox_rmst`], [`aipw::AipwSurv::rmst`] |
 //! | `Epi::apc.fit(data, parm = "ACP")` | [`apc::apc_fit`] |
 //! | `coxph(... + frailty(id))`, `flexsurvspline`, `relsurv::rs.surv` | [`frailty::fit`], [`flexpar::fit`], [`relsurv::net_survival`] |
 //! | `coxme::coxme(Surv(t, d) ~ x + (1 \| id))` | [`frailty::lognormal::fit`] |
