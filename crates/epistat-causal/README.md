@@ -130,7 +130,9 @@ Causal effect estimators for cohort data.
   caller's), cross-validated on folds drawn from a seed, stratified by a
   binary outcome and by cluster, and combined by non-negative least squares
   or the non-negative log-likelihood (`method.NNLS`, `method.NNloglik`).
-  Checked against `SuperLearner::SuperLearner` on the same folds.
+  Cross-fitted predictions of the outcome and propensity models from any
+  learner, for AIPW and TMLE. Checked against `SuperLearner::SuperLearner`
+  on the same folds.
 
 - Instrumental variables: the Wald estimator for a binary instrument with its
   delta-method variance; two-stage least squares with several endogenous

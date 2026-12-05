@@ -11,7 +11,9 @@
 //! them by their performance on rows they were not fitted to, and its risk
 //! is asymptotically that of the best convex combination of the library (the
 //! oracle inequality), so that the analyst does not have to pick one model in
-//! advance.
+//! advance. [`crate::crossfit`] uses a learner, a super learner or one model,
+//! for the cross-fitted predictions that [`crate::aipw::aipw`] and
+//! [`crate::tmle::tmle`] take.
 //!
 //! # Algorithm
 //!

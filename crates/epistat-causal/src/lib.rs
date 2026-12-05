@@ -10,6 +10,8 @@
 //! - [`balance`]: entropy balancing and the covariate balancing propensity score,
 //!   weights that balance the covariates directly, with outcome estimates whose
 //!   variance accounts for the estimation of the weights.
+//! - [`crossfit`]: cross-fitted predictions of the outcome and propensity
+//!   models from any learner, for [`aipw::aipw`] and [`tmle::tmle`].
 //! - [`gcomputation`]: g-computation for a treatment given once, an outcome
 //!   model's predictions under each treatment averaged over everyone, the
 //!   treated or the controls, with the variance that includes the model
@@ -172,6 +174,7 @@
 
 pub mod aipw;
 pub mod balance;
+pub mod crossfit;
 mod dual;
 mod error;
 pub mod gcomputation;
