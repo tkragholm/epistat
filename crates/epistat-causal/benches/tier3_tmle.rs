@@ -13,6 +13,9 @@
 //! * `tmle_ate_weighted`: the effect in the population on the binary outcome
 //!   with the weighted fluctuation, which `tmle` does not have, so only the
 //!   Rust side runs;
+//! * `tmle_ate_stacked`: the effect in the population on the binary outcome
+//!   with the stacked variance of the fitted models, Rust only for the same
+//!   reason;
 //! * `tmle_survival`: the risks by the end of interval 12 of a follow-up in 12
 //!   intervals with censoring, on hazards and a propensity given by the formulas
 //!   of the simulation. R has no package for it (survtmle is not on CRAN), so
@@ -26,7 +29,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::Estimand;
-use epistat_causal::aipw::GlmInput;
+use epistat_causal::aipw::{GlmInput, Variance};
 use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
 use epistat_causal::tmle::{
     Fluctuation, OutcomeModel, PropensityBound, TmleGlmOptions, TmleOptions, tmle_glm,
@@ -97,7 +100,7 @@ fn main() {
         return;
     }
     let (outcome, family, targets): (&[f64], Family, &[Estimand]) = match method.as_str() {
-        "tmle_ate_binary" | "tmle_ate_weighted" => {
+        "tmle_ate_binary" | "tmle_ate_weighted" | "tmle_ate_stacked" => {
             (t.col("yb"), Family::Binomial, &[Estimand::Ate])
         }
         "tmle_ate_gaussian" => (t.col("yc"), Family::Gaussian, &[Estimand::Ate]),
@@ -138,6 +141,11 @@ fn main() {
                             ..opts
                         },
                         outcome_model: OutcomeModel::Pooled,
+                        variance: if method == "tmle_ate_stacked" {
+                            Variance::Stacked
+                        } else {
+                            Variance::Efficient
+                        },
                         ..Default::default()
                     },
                 )

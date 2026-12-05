@@ -156,6 +156,20 @@
 //! influence function does not have mean 0 (see [`Tmle::score`]), and the
 //! centring removes its mean.
 //!
+//! This variance takes the predictions as given. It is right when both models
+//! are right, since the targeted estimator is then efficient and the models'
+//! estimation adds nothing to first order, and for predictions from
+//! cross-fitting or from data other than the sample. When one of two models
+//! fitted to the same data is wrong, the estimate stays consistent but this
+//! variance can be too small or too large. For the effect in the population
+//! [`tmle_glm`] then offers [`Variance::Stacked`]: the score equations of the
+//! propensity and outcome models are stacked under the fluctuation's equations
+//! and the means', and the influence of a person is that of the whole stack by
+//! M-estimation, valid when either model is right. The derivation is in the
+//! `stacked` module's documentation. Its influences are summed within clusters
+//! by the same rule. The two agree when both models are right, up to terms
+//! that vanish with `n`.
+//!
 //! [`Tmle::initial`] is the plug-in estimate from the predictions before
 //! targeting: the weighted means of the bounded predictions for the effect in
 //! the population, and the target `psi` at the start of the one-step path for
@@ -198,6 +212,7 @@
 //!    data. J Stat Softw. 2017;81(1):1-21.
 
 mod fluctuation;
+mod stacked;
 pub mod survival;
 
 use epistat_core::{
@@ -209,13 +224,14 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 
-use crate::aipw::{AipwInput, GlmInput, Variance, fitted_mean};
+use crate::aipw::{AipwInput, GlmInput, Variance, fit_and_predict_data, fitted_mean};
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
     binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
     check_intercept, check_len, check_separation, clusters, compensated, contrast_and_covariance,
     fit_glm, glm_data, influence, means_table, row_keys,
 };
+use crate::stack::fit_influence;
 
 /// The predictions of the models and the data of [`tmle`], the same as those of
 /// [`crate::aipw::aipw`]. The predictions `mu1` and `mu0` are on the scale of the
@@ -339,6 +355,12 @@ pub struct TmleGlmOptions {
     /// The outcome model. The default is [`OutcomeModel::Pooled`], `tmle`'s
     /// main-terms model.
     pub outcome_model: OutcomeModel,
+    /// The variance of the effect in the population: of the efficient
+    /// influence function ([`Variance::Efficient`], the default, `tmle`'s), or
+    /// of the estimating equations of the models stacked under those of the
+    /// fluctuation and the means ([`Variance::Stacked`]). See the module
+    /// documentation for when each is right.
+    pub variance: Variance,
     #[doc(hidden)]
     pub _extensible: epistat_core::Extensible,
 }
@@ -1418,8 +1440,10 @@ pub fn tmle(input: &TmleInput<'_>, opts: &TmleOptions) -> Result<Tmle> {
 }
 
 /// The targeted estimator with generalised linear models for the outcome and a
-/// logistic model for the treatment, with the variance of the efficient influence
-/// function.
+/// logistic model for the treatment, with the variance of the efficient
+/// influence function or, for the effect in the population, of the models'
+/// estimating equations stacked with the estimator's
+/// ([`TmleGlmOptions::variance`]).
 ///
 /// The outcome model is fitted to the scaled outcome `Y*`, logistic for
 /// [`Family::Binomial`] and linear for [`Family::Gaussian`], as `tmle` with
@@ -1433,8 +1457,9 @@ pub fn tmle(input: &TmleInput<'_>, opts: &TmleOptions) -> Result<Tmle> {
 ///
 /// The errors of [`tmle`]; [`Error::Input`] for a design with another number
 /// of rows than the data, without columns or with a value that is not finite;
-/// [`Error::Invalid`] for a family other than the two above and a design
-/// without a constant column;
+/// [`Error::Invalid`] for a family other than the two above, a design
+/// without a constant column and [`Variance::Stacked`] with an estimand other
+/// than the effect in the population;
 /// [`Error::Aliased`] for a model that has an aliased column;
 /// [`Error::Separation`] for a propensity model whose fitted probabilities are
 /// numerically 0 or 1; [`Error::NotConverged`] for a model that does not
@@ -1463,32 +1488,37 @@ pub fn tmle_glm(input: &GlmInput<'_>, family: Family, options: &TmleGlmOptions) 
             ));
         }
     };
+    let stacked = options.variance == Variance::Stacked;
+    if stacked && opts.estimand != Estimand::Ate {
+        return Err(Error::invalid(
+            "variance",
+            "the stacked variance is for the effect in the population",
+        ));
+    }
     let a: Vec<f64> = p.treatment.iter().map(|&t| flag(t)).collect();
     let z = input.propensity_design;
-    let propensity = fitted_mean(
-        &Glm::new(Family::Binomial, Link::Logit),
-        z,
-        &a,
-        &p.w,
-        Model::Propensity,
-    )?;
+    let logistic = Glm::new(Family::Binomial, Link::Logit);
+    let propensity_data = glm_data(z, &a, Some(&p.w), None, Model::Propensity)?;
+    let (propensity_fit, propensity) =
+        fit_and_predict_data(&logistic, &propensity_data, Model::Propensity)?;
     check_separation(&propensity)?;
     let glm = Glm::new(family, link);
     let x = input.outcome_design;
-    let (q1, q0) = match options.outcome_model {
+    let what = Model::Outcome;
+    let (q1, q0, outcome) = match options.outcome_model {
         OutcomeModel::Pooled => {
             let k = x.ncols();
             let design = Mat::from_fn(n, k + 1, |i, j| if j < k { x[(i, j)] } else { a[i] });
-            let what = Model::Outcome;
-            let (_, beta) = fit_glm(
-                &glm,
-                &glm_data(design.as_ref(), &p.ystar, Some(&p.w), None, what)?,
-                what,
-            )?;
+            let data = glm_data(design.as_ref(), &p.ystar, Some(&p.w), None, what)?;
+            let (fit, beta) = fit_glm(&glm, &data, what)?;
             let eta = |i: usize| -> f64 { (0..k).map(|j| x[(i, j)] * beta[j]).sum() };
             let q1: Vec<f64> = (0..n).map(|i| link.inverse(eta(i) + beta[k])).collect();
             let q0: Vec<f64> = (0..n).map(|i| link.inverse(eta(i))).collect();
-            (q1, q0)
+            let outcome = stacked
+                .then(|| fit_influence(&fit, &data, what))
+                .transpose()?
+                .map(|influence| stacked::Outcome::Pooled { x, influence });
+            (q1, q0, outcome)
         }
         OutcomeModel::ByArm => {
             let arm = |treated: bool| -> Vec<f64> {
@@ -1502,18 +1532,65 @@ pub fn tmle_glm(input: &GlmInput<'_>, family: Family, options: &TmleGlmOptions) 
                     })
                     .collect()
             };
-            let m1 = fitted_mean(&glm, x, &p.ystar, &arm(true), Model::Outcome)?;
-            let m0 = fitted_mean(&glm, x, &p.ystar, &arm(false), Model::Outcome)?;
-            (m1, m0)
+            let (w1, w0) = (arm(true), arm(false));
+            let data1 = glm_data(x, &p.ystar, Some(&w1), None, what)?;
+            let data0 = glm_data(x, &p.ystar, Some(&w0), None, what)?;
+            let (fit1, m1) = fit_and_predict_data(&glm, &data1, what)?;
+            let (fit0, m0) = fit_and_predict_data(&glm, &data0, what)?;
+            let outcome = if stacked {
+                Some(stacked::Outcome::ByArm {
+                    x,
+                    influence: [
+                        fit_influence(&fit0, &data0, what)?,
+                        fit_influence(&fit1, &data1, what)?,
+                    ],
+                })
+            } else {
+                None
+            };
+            (m1, m0, outcome)
         }
     };
-    let bound = |v: Vec<f64>| -> Vec<f64> {
-        v.into_iter()
-            .map(|q| q.clamp(p.delta, 1.0 - p.delta))
+    let bound =
+        |v: &[f64]| -> Vec<f64> { v.iter().map(|&q| q.clamp(p.delta, 1.0 - p.delta)).collect() };
+    let (b1, b0) = (bound(&q1), bound(&q0));
+    let Some(outcome) = outcome else {
+        return targeted(&p, &b1, &b0, &propensity, Refit::Design(z), opts);
+    };
+    // d logit Q / d eta, 0 at the outcome bound.
+    let slope = |raw: &[f64], q: &[f64]| -> Vec<f64> {
+        raw.iter()
+            .zip(q)
+            .map(|(&r, &q)| {
+                if r.to_bits() != q.to_bits() {
+                    0.0
+                } else if link == Link::Logit {
+                    1.0
+                } else {
+                    1.0 / (q * (1.0 - q))
+                }
+            })
             .collect()
     };
-    let (q1, q0) = (bound(q1), bound(q0));
-    targeted(&p, &q1, &q0, &propensity, Refit::Design(z), opts)
+    let models = stacked::Models {
+        z,
+        propensity: &propensity,
+        alpha: fit_influence(&propensity_fit, &propensity_data, Model::Propensity)?,
+        outcome,
+        slope: [slope(&q0, &b0), slope(&q1, &b1)],
+    };
+    let f = fluctuate(&p, &b1, &b0, &propensity, opts)?;
+    let influence = stacked::influence(&p, &f, &models, opts.fluctuation == Fluctuation::Weighted);
+    population_result(
+        &p,
+        &b1,
+        &b0,
+        &propensity,
+        f,
+        influence,
+        Variance::Stacked,
+        opts,
+    )
 }
 
 #[cfg(test)]

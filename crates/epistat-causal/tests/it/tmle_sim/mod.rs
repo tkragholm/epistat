@@ -3,7 +3,7 @@
 
 use epistat_causal::Estimand;
 use epistat_causal::Influence;
-use epistat_causal::aipw::AipwInput;
+use epistat_causal::aipw::{AipwInput, Variance};
 use epistat_causal::tmle::{
     Fluctuation, OutcomeModel, PropensityBound, Targeting, Tmle, TmleGlmOptions, TmleOptions, tmle,
     tmle_glm,
@@ -24,18 +24,33 @@ pub const CASES: [Case; 5] = [
     ("core att", Estimand::Att, false, OutcomeModel::Pooled),
 ];
 
-/// `(name, fluctuation, model)` of the effect in the population with the
-/// fluctuations and variances other than `tmle`'s.
-pub type Variant = (&'static str, Fluctuation, OutcomeModel);
+/// `(name, fluctuation, model, variance)` of the effect in the population
+/// with the fluctuations and variances other than `tmle`'s.
+pub type Variant = (&'static str, Fluctuation, OutcomeModel, Variance);
 
-pub const VARIANTS: [Variant; 1] = [(
-    "glm ate weighted pooled",
-    Fluctuation::Weighted,
-    OutcomeModel::Pooled,
-)];
+pub const VARIANTS: [Variant; 3] = [
+    (
+        "glm ate weighted pooled",
+        Fluctuation::Weighted,
+        OutcomeModel::Pooled,
+        Variance::Efficient,
+    ),
+    (
+        "glm ate stacked pooled",
+        Fluctuation::Covariate,
+        OutcomeModel::Pooled,
+        Variance::Stacked,
+    ),
+    (
+        "glm ate weighted stacked by arm",
+        Fluctuation::Weighted,
+        OutcomeModel::ByArm,
+        Variance::Stacked,
+    ),
+];
 
 pub fn run_variant(s: &Simulated, variant: Variant) -> Vec<f64> {
-    let (_, fluctuation, model) = variant;
+    let (_, fluctuation, model, variance) = variant;
     let r = tmle_glm(
         &s.input(),
         Family::Binomial,
@@ -46,6 +61,7 @@ pub fn run_variant(s: &Simulated, variant: Variant) -> Vec<f64> {
                 ..TmleOptions::default()
             },
             outcome_model: model,
+            variance,
             ..Default::default()
         },
     )

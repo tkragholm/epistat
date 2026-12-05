@@ -36,6 +36,7 @@ mod r_mediation;
 mod r_missing;
 mod r_snm;
 mod r_tmle;
+mod r_tmle_stacked;
 mod r_tmle_survival;
 mod r_tmle_survival_glm;
 mod r_tmle_weighted;

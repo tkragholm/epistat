@@ -106,10 +106,11 @@ use crate::stack::{Correction, corrected_influence, fit_influence};
 
 /// Which variance an estimate carries.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Variance {
     /// The variance of the efficient influence function, with the predictions
     /// taken as given.
+    #[default]
     Efficient,
     /// The variance that accounts for the estimation of the fitted models.
     Stacked,
@@ -452,7 +453,11 @@ fn fit_and_predict(
 }
 
 /// [`fit_and_predict`] on data already checked.
-fn fit_and_predict_data(glm: &Glm, data: &GlmData<'_>, model: Model) -> Result<(Fit, Vec<f64>)> {
+pub(crate) fn fit_and_predict_data(
+    glm: &Glm,
+    data: &GlmData<'_>,
+    model: Model,
+) -> Result<(Fit, Vec<f64>)> {
     fit_and_predict_rows(glm, data, data.x(), model)
 }
 

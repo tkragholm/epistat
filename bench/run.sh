@@ -210,6 +210,7 @@ tmle_ate_gaussian:epistat-causal:tier3_tmle:tml:10000000:tier3/tmle.R:600
 tmle_all_binary:epistat-causal:tier3_tmle:tml:10000000:tier3/tmle.R:600
 tmle_survival:epistat-causal:tier3_tmle:tml:10000000:-:600
 tmle_ate_weighted:epistat-causal:tier3_tmle:tml:10000000:-:600
+tmle_ate_stacked:epistat-causal:tier3_tmle:tml:10000000:-:600
 gf_static:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
 gf_dynamic:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
 gf_boot:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
