@@ -442,8 +442,9 @@ fn fill(lo: f64, ln_weights: &[f64], slope: f64, out: &mut Vec<f64>) {
         }
         let top = out.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
         for p in out.iter_mut() {
-            *p = (*p - top).exp();
+            *p -= top;
         }
+        epistat_simd::math::exp_in_place(out);
         let total: f64 = out.iter().sum();
         for p in out.iter_mut() {
             *p /= total;

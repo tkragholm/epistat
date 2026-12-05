@@ -2,7 +2,10 @@
 //!
 //! [`cdf`] and [`quantile`] are the algorithms behind R's `pnorm()` and `qnorm()`.
 //! Both use plain operations in a fixed order and no fused multiply-add, so the
-//! results are the same on every platform. [`sf`] is the upper tail and
+//! results are the same on every platform as far as the logarithm and the
+//! exponential are; [`pdf`], [`cdf`] and [`log_cdf`] take theirs from
+//! `epistat_simd::math`, which gives the same bits everywhere, and
+//! [`quantile`] calls the platform's `ln`. [`sf`] is the upper tail and
 //! [`log_cdf`] the log of the distribution function, R's `pnorm(x, lower.tail =
 //! FALSE)` and `pnorm(x, log.p = TRUE)`. [`truncated_quantile`],
 //! [`folded_quantile`] and [`two_sided_z`] build on [`cdf`] and [`quantile`].
@@ -168,6 +171,7 @@
 )]
 
 use epistat_core::Level;
+use epistat_simd::math;
 
 /// `1 / sqrt(2 pi)`.
 const FRAC_1_SQRT_2PI: f64 = 0.398_942_280_401_432_677_939_946_059_934;
@@ -177,7 +181,7 @@ const FRAC_1_SQRT_2PI: f64 = 0.398_942_280_401_432_677_939_946_059_934;
 /// Returns NaN for NaN and 0 for infinite `x`.
 #[must_use]
 pub fn pdf(x: f64) -> f64 {
-    FRAC_1_SQRT_2PI * (-0.5 * x * x).exp()
+    FRAC_1_SQRT_2PI * math::exp(-0.5 * x * x)
 }
 
 /// `ln f(x)` of the standard normal density, `-x^2 / 2 - ln(2 pi) / 2`, R's
@@ -293,7 +297,7 @@ fn far_factor(x: f64, y: f64) -> f64 {
 fn gaussian_tail(x: f64, factor: f64) -> f64 {
     let head = (x * 16.0).trunc() / 16.0;
     let rest = (x - head) * (x + head);
-    (-head * head * 0.5).exp() * (-rest * 0.5).exp() * factor
+    math::exp(-head * head * 0.5) * math::exp(-rest * 0.5) * factor
 }
 
 /// `P(Z > x)` for a standard normal `Z`, computed directly so that the upper
@@ -326,18 +330,18 @@ pub fn log_cdf(x: f64) -> f64 {
         return x;
     }
     if x > 0.0 {
-        return (-cdf(-x)).ln_1p();
+        return math::ln_1p(-cdf(-x));
     }
     if x == f64::NEG_INFINITY {
         return x;
     }
     let y = -x;
     if y <= 32.0_f64.sqrt() {
-        return cdf(x).ln();
+        return math::ln(cdf(x));
     }
     let head = (y * 16.0).trunc() / 16.0;
     let rest = (y - head) * (y + head);
-    -head * head * 0.5 - rest * 0.5 + far_factor(x, y).ln()
+    -head * head * 0.5 - rest * 0.5 + math::ln(far_factor(x, y))
 }
 
 /// The `p` quantile of the standard normal: the `z` with `cdf(z) = p`.
@@ -688,7 +692,7 @@ mod tests {
         // Where cdf does not underflow, the log of it.
         for i in -100..=0 {
             let x = f64::from(i) / 20.0;
-            assert_eq!(log_cdf(x).to_bits(), cdf(x).ln().to_bits(), "{x}");
+            assert_eq!(log_cdf(x).to_bits(), math::ln(cdf(x)).to_bits(), "{x}");
         }
     }
 
