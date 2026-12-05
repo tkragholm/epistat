@@ -41,3 +41,9 @@ iter_over_hash_type = "warn"
 inherits = "dev"
 opt-level = 2
 debug = "line-tables-only"
+
+# Dependencies without debug information: their line tables are not needed to
+# read a failing test's backtrace, and they make the test binaries larger and
+# slower to link.
+[profile.ci.package."*"]
+debug = false
