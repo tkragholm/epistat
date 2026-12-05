@@ -71,7 +71,9 @@
 //! equal numbers for large `θ`. For integer `y` up to 50 they are computed as
 //! `Σ_{j<y} 1/(θ+j)` and `Σ_{j<y} ln(θ+j)`, and the terms `ln θ - ln(θ+μ)` as
 //! `-ln1p(μ/θ)`, which keeps the relative error of the score at about
-//! `θ ε`. When the likelihood increases in `θ` up to `1e7`, the data are not
+//! `θ ε`. The score, the information and the log likelihood are sums over
+//! fixed blocks of 4,096 rows, formed in parallel and added in block order,
+//! with `ln1p` and `ln` from `epistat_simd::math` over each block. When the likelihood increases in `θ` up to `1e7`, the data are not
 //! overdispersed, the estimate is not finite, and the fit is the Poisson fit
 //! with [`NegBinFit::poisson_limit`] true and no `θ`, where R warns of an
 //! "iteration limit reached" or an estimate "truncated at zero".
@@ -93,9 +95,12 @@
 //! 3. Cameron AC, Trivedi PK. Regression Analysis of Count Data. 2nd ed.
 //!    Cambridge: Cambridge University Press; 2013. Section 3.4.
 
+use std::ops::Range;
+
 use epistat_core::Extensible;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::gamma::{digamma, ln_gamma, trigamma};
+use rayon::prelude::*;
 
 use crate::{Error, Family, Fit, Glm, GlmData, Link};
 
@@ -241,21 +246,53 @@ pub(crate) fn ln_gamma_difference(theta: f64, y: f64) -> f64 {
     }
 }
 
+/// The rows of one block of the sums over rows.
+const BLOCK: usize = 4096;
+
+/// The sums of `f` over fixed blocks of [`BLOCK`] rows, each block's sums
+/// formed in parallel and the block totals added in block order, so the
+/// result does not depend on the number of threads.
+fn block_sums<const K: usize>(n: usize, f: impl Fn(Range<usize>) -> [f64; K] + Sync) -> [f64; K] {
+    let blocks: Vec<[f64; K]> = (0..n.div_ceil(BLOCK))
+        .into_par_iter()
+        .map(|b| f(b * BLOCK..((b + 1) * BLOCK).min(n)))
+        .collect();
+    blocks.into_iter().fold([0.0; K], |mut total, block| {
+        for (t, b) in total.iter_mut().zip(block) {
+            *t += b;
+        }
+        total
+    })
+}
+
+/// `ln(1 + μ_i/θ)` for the rows of a block.
+fn ln_1p_ratios(theta: f64, mu: &[f64]) -> Vec<f64> {
+    let mut ratios: Vec<f64> = mu.iter().map(|m| m / theta).collect();
+    epistat_simd::math::ln_1p_in_place(&mut ratios);
+    ratios
+}
+
 /// The negative binomial log likelihood with prior weights.
 fn log_likelihood(theta: f64, y: &[f64], mu: &[f64], w: &[f64]) -> f64 {
-    let mut total = 0.0;
-    for i in 0..y.len() {
-        if w[i] == 0.0 {
-            continue;
+    let [total] = block_sums(y.len(), |rows| {
+        let (y, mu, w) = (&y[rows.clone()], &mu[rows.clone()], &w[rows]);
+        let ln_1p = ln_1p_ratios(theta, mu);
+        let mut ln_share: Vec<f64> = mu.iter().map(|m| m / (theta + m)).collect();
+        epistat_simd::math::ln_in_place(&mut ln_share);
+        let mut total = 0.0;
+        for i in 0..y.len() {
+            if w[i] == 0.0 {
+                continue;
+            }
+            let yi = y[i];
+            let mut term = ln_gamma_difference(theta, yi) - ln_gamma(yi + 1.0) - theta * ln_1p[i];
+            if yi != 0.0 {
+                term += yi * ln_share[i];
+            }
+            total += w[i] * term;
         }
-        let (yi, mi) = (y[i], mu[i]);
-        let mut term =
-            ln_gamma_difference(theta, yi) - ln_gamma(yi + 1.0) - theta * (mi / theta).ln_1p();
-        if yi != 0.0 {
-            term += yi * (mi / (theta + mi)).ln();
-        }
-        total += w[i] * term;
-    }
+        [total]
+    });
     total
 }
 
@@ -277,17 +314,23 @@ fn poisson_log_likelihood(y: &[f64], mu: &[f64], w: &[f64]) -> f64 {
 
 /// The score and the information in `θ` at fixed means.
 fn score_and_information(theta: f64, y: &[f64], mu: &[f64], w: &[f64]) -> (f64, f64) {
-    let (mut score, mut information) = (0.0, 0.0);
-    for i in 0..y.len() {
-        if w[i] == 0.0 {
-            continue;
+    let [score, information] = block_sums(y.len(), |rows| {
+        let (y, mu, w) = (&y[rows.clone()], &mu[rows.clone()], &w[rows]);
+        let ln_1p = ln_1p_ratios(theta, mu);
+        let (mut score, mut information) = (0.0, 0.0);
+        for i in 0..y.len() {
+            if w[i] == 0.0 {
+                continue;
+            }
+            let (yi, mi) = (y[i], mu[i]);
+            let total = theta + mi;
+            score += w[i] * (psi_difference(theta, yi) - ln_1p[i] + (mi - yi) / total);
+            information += w[i]
+                * (trigamma_difference(theta, yi) - mi / (theta * total)
+                    + (mi - yi) / (total * total));
         }
-        let (yi, mi) = (y[i], mu[i]);
-        let total = theta + mi;
-        score += w[i] * (psi_difference(theta, yi) - (mi / theta).ln_1p() + (mi - yi) / total);
-        information += w[i]
-            * (trigamma_difference(theta, yi) - mi / (theta * total) + (mi - yi) / (total * total));
-    }
+        [score, information]
+    });
     (score, information)
 }
 
@@ -607,6 +650,62 @@ mod tests {
         let (up, _) = score_and_information(theta + h, &y, &mu, &w);
         let (down, _) = score_and_information(theta - h, &y, &mu, &w);
         assert!((-(up - down) / (2.0 * h) - information).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_sums_over_rows_do_not_depend_on_the_number_of_threads() {
+        let n = 3 * BLOCK + 517;
+        let y: Vec<f64> = (0..n)
+            .map(|i| {
+                f64::from(u32::try_from(i % 9).unwrap()) + if i % 13 == 0 { 60.5 } else { 0.0 }
+            })
+            .collect();
+        let mu: Vec<f64> = (0..n)
+            .map(|i| 0.5 + f64::from(u32::try_from(i % 17).unwrap()) * 0.4)
+            .collect();
+        let w: Vec<f64> = (0..n)
+            .map(|i| {
+                if i % 29 == 0 {
+                    0.0
+                } else {
+                    1.0 + f64::from(u32::try_from(i % 3).unwrap())
+                }
+            })
+            .collect();
+        let runs = epistat_testkit::on_threads(&[1, 4], || {
+            let (score, information) = score_and_information(2.3, &y, &mu, &w);
+            let ll = log_likelihood(2.3, &y, &mu, &w);
+            [score.to_bits(), information.to_bits(), ll.to_bits()]
+        });
+        assert_eq!(runs[0], runs[1]);
+        // Against the row-by-row sums with the C library's logarithms, to the
+        // rounding of a sum of this many terms.
+        let (mut score, mut information, mut ll) = (0.0, 0.0, 0.0);
+        let theta = 2.3;
+        for i in 0..n {
+            if w[i] == 0.0 {
+                continue;
+            }
+            let (yi, mi) = (y[i], mu[i]);
+            let total = theta + mi;
+            score += w[i] * (psi_difference(theta, yi) - (mi / theta).ln_1p() + (mi - yi) / total);
+            information += w[i]
+                * (trigamma_difference(theta, yi) - mi / (theta * total)
+                    + (mi - yi) / (total * total));
+            let mut term =
+                ln_gamma_difference(theta, yi) - ln_gamma(yi + 1.0) - theta * (mi / theta).ln_1p();
+            if yi != 0.0 {
+                term += yi * (mi / (theta + mi)).ln();
+            }
+            ll += w[i] * term;
+        }
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-12 * b.abs().max(1.0);
+        let (s, i) = score_and_information(theta, &y, &mu, &w);
+        assert!(
+            close(s, score) && close(i, information),
+            "{s} {score} {i} {information}"
+        );
+        assert!(close(log_likelihood(theta, &y, &mu, &w), ll));
     }
 
     #[test]
