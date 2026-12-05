@@ -19,7 +19,10 @@ fn signed(value: f64, bit: u64) -> f64 {
 }
 
 #[inline(always)]
-fn lane_sums_body<const L: usize>(values: &[f64], words: &mut impl FnMut() -> [u64; L]) -> [f64; L] {
+fn lane_sums_body<const L: usize>(
+    values: &[f64],
+    words: &mut impl FnMut() -> [u64; L],
+) -> [f64; L] {
     let mut sum = [0.0_f64; L];
     for chunk in values.chunks(64) {
         let mut bits = words();
@@ -191,7 +194,11 @@ mod tests {
             for (l, &bits) in got.iter().enumerate() {
                 let mut want = 0.0;
                 for (i, &v) in x.iter().enumerate() {
-                    want += if (w[l][i / 64] >> (i % 64)) & 1 == 1 { v } else { -v };
+                    want += if (w[l][i / 64] >> (i % 64)) & 1 == 1 {
+                        v
+                    } else {
+                        -v
+                    };
                 }
                 assert_eq!(bits, want.to_bits(), "n = {n}, lane {l}");
             }

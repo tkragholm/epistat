@@ -1,7 +1,9 @@
 # epistat-simd
 
 Vector kernels for the epistat crates: sums and dot products over eight
-fixed lanes.
+fixed lanes, searches for the first value that fails a test, sign-flip sums
+for the multiplier bootstrap, the inner steps of a tiled Cholesky
+factorisation and rank-one updates of a lower triangle over a run of rows.
 
 Each kernel is compiled for every instruction set that `fearless_simd`
 knows and runs the best one the CPU has, chosen at run time, so a plain
@@ -14,6 +16,7 @@ has and compare.
 let x = [0.5_f64, 1.5, -2.0, 4.0];
 let y = [1.0_f64, 2.0, 3.0, 4.0];
 assert_eq!(epistat_simd::lanes::dot(&x, &y), 13.5);
+assert_eq!(epistat_simd::finite::first_non_finite(&[1.0, f64::NAN]), Some(1));
 ```
 
 The crates use these kernels through their own functions, such as

@@ -69,7 +69,16 @@ pub fn solve_panel(
     zero_unless_above: Option<f64>,
     pack: &mut [f64],
 ) {
-    solve_panel_at(crate::level(), rows, n, tile, k0, kb, zero_unless_above, pack);
+    solve_panel_at(
+        crate::level(),
+        rows,
+        n,
+        tile,
+        k0,
+        kb,
+        zero_unless_above,
+        pack,
+    );
 }
 
 #[doc(hidden)]
@@ -259,7 +268,12 @@ fn block_4x4(rows: &mut [f64], at: Block, a: &[f64], b: &[f64]) {
         let start = (at.row + r) * at.n + at.col;
         acc_row[..cols].copy_from_slice(&rows[start..start + cols]);
     }
-    for (ak, bk) in a.as_chunks::<BLOCK>().0.iter().zip(b.as_chunks::<BLOCK>().0) {
+    for (ak, bk) in a
+        .as_chunks::<BLOCK>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<BLOCK>().0)
+    {
         for (acc_row, &x) in acc.iter_mut().zip(ak) {
             for (s, &y) in acc_row.iter_mut().zip(bk) {
                 *s -= x * y;
@@ -292,9 +306,8 @@ fn block_4xw<S: Simd, const W: usize>(
         core::array::from_fn(|w| f64x4::from_slice(simd, &tmp[r][BLOCK * w..BLOCK * (w + 1)]))
     });
     for k in 0..a.len() / BLOCK {
-        let bk: [f64x4<S>; W] = core::array::from_fn(|w| {
-            f64x4::from_slice(simd, &b[w][k * BLOCK..(k + 1) * BLOCK])
-        });
+        let bk: [f64x4<S>; W] =
+            core::array::from_fn(|w| f64x4::from_slice(simd, &b[w][k * BLOCK..(k + 1) * BLOCK]));
         for (r, acc_row) in acc.iter_mut().enumerate() {
             let x = f64x4::splat(simd, a[k * BLOCK + r]);
             for (s, &y) in acc_row.iter_mut().zip(&bk) {
@@ -355,7 +368,11 @@ mod tests {
                 for k in 0..j {
                     sum -= l[i * n + k] * l[j * n + k];
                 }
-                l[i * n + j] = if i == j { sum.sqrt() } else { sum / l[j * n + j] };
+                l[i * n + j] = if i == j {
+                    sum.sqrt()
+                } else {
+                    sum / l[j * n + j]
+                };
             }
         }
         l
@@ -376,7 +393,11 @@ mod tests {
                     for k in k0..j {
                         sum -= m[i * n + k] * m[j * n + k];
                     }
-                    m[i * n + j] = if i == j { sum.sqrt() } else { sum / m[j * n + j] };
+                    m[i * n + j] = if i == j {
+                        sum.sqrt()
+                    } else {
+                        sum / m[j * n + j]
+                    };
                 }
             }
             if r0 < n {
@@ -384,7 +405,10 @@ mod tests {
                 let tile = &top[k0 * n..];
                 packed.clear();
                 packed.resize((n - r0).div_ceil(BLOCK) * BLOCK * kb, 0.0);
-                for (rows, pack) in bottom.chunks_mut(TILE * n).zip(packed.chunks_mut(TILE * kb)) {
+                for (rows, pack) in bottom
+                    .chunks_mut(TILE * n)
+                    .zip(packed.chunks_mut(TILE * kb))
+                {
                     solve_panel_at(level, rows, n, tile, k0, kb, None, pack);
                 }
                 for (t, rows) in bottom.chunks_mut(TILE * n).enumerate() {
@@ -432,7 +456,10 @@ mod tests {
                 let l0 = row[0] / 2.0;
                 let l2 = (row[2] - l0 * tile[2 * n]) / 3.0;
                 assert_eq!(bits(&rows[r * n..r * n + kb]), bits(&[l0, 0.0, l2]));
-                assert_eq!(bits(&[pack[r], pack[BLOCK + r], pack[2 * BLOCK + r]]), bits(&[l0, 0.0, l2]));
+                assert_eq!(
+                    bits(&[pack[r], pack[BLOCK + r], pack[2 * BLOCK + r]]),
+                    bits(&[l0, 0.0, l2])
+                );
             }
             assert_eq!(bits(&pack[2..4]), bits(&[0.0, 0.0]));
         }
