@@ -4,14 +4,18 @@
 //!
 //! Methods: `mh_or` (the 2 x 2 tables of 200 strata built from one record per
 //! person, then the common odds ratio, risk ratio and risk difference) and
-//! `mh_rr` (one stratum per row, the common rate ratio and rate difference).
+//! `mh_rr` (one stratum per row, the common rate ratio and rate difference),
+//! and `crude` (the crude risk difference and risk ratio of the records of
+//! `mh_or` without their strata, set against `prop.test(correct = FALSE)`).
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_core::Estimate;
 use epistat_core::Level;
 use epistat_epi::PersonTime2;
+use epistat_epi::crude::crude_risks_from_records;
 use epistat_epi::mantel_haenszel::{
     Pooled, odds_ratio, rate_difference, rate_ratio, risk_difference, risk_ratio,
     tables_from_records,
@@ -48,7 +52,10 @@ fn generate_mhr(n: usize) {
 }
 
 fn pooled(lines: &mut Lines, name: &str, p: &Pooled) {
-    let e = p.estimate;
+    estimate(lines, name, p.estimate);
+}
+
+fn estimate(lines: &mut Lines, name: &str, e: Option<Estimate>) {
     lines.push_opt(&format!("{name}_estimate"), e.map(|e| e.estimate));
     lines.push_opt(&format!("{name}_se"), e.and_then(|e| e.se));
     lines.push_opt(&format!("{name}_lower"), e.and_then(|e| e.lower()));
@@ -79,6 +86,18 @@ fn main() {
             pooled(&mut lines, "or", &results.0);
             pooled(&mut lines, "rr", &results.1);
             pooled(&mut lines, "rd", &results.2);
+            times
+        }
+        "crude" => {
+            let t = Table::read(&common::data_path("mh", n));
+            let (exposed, case) = (t.flags("exposed"), t.flags("case"));
+            let (times, risks) = common::timed(common::reps(), || {
+                crude_risks_from_records(&exposed, &case, Level::default()).expect("risks")
+            });
+            lines.push_opt("rd_estimate", risks.difference.map(|e| e.estimate));
+            lines.push_opt("rd_lower", risks.difference.and_then(|e| e.lower()));
+            lines.push_opt("rd_upper", risks.difference.and_then(|e| e.upper()));
+            estimate(&mut lines, "rr", risks.ratio);
             times
         }
         "mh_rr" => {

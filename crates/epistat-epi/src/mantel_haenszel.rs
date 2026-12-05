@@ -800,23 +800,9 @@ pub fn tables_from_records(
     let Some(&top) = stratum.iter().max() else {
         return Err(InputError::Empty { what: "stratum" }.into());
     };
-    let mut tables = vec![
-        Counts2x2 {
-            exposed_cases: 0.0,
-            exposed_noncases: 0.0,
-            unexposed_cases: 0.0,
-            unexposed_noncases: 0.0,
-        };
-        top + 1
-    ];
+    let mut tables = vec![Counts2x2::empty(); top + 1];
     for ((&s, &e), &c) in stratum.iter().zip(exposed).zip(case) {
-        let t = &mut tables[s];
-        match (e, c) {
-            (true, true) => t.exposed_cases += 1.0,
-            (true, false) => t.exposed_noncases += 1.0,
-            (false, true) => t.unexposed_cases += 1.0,
-            (false, false) => t.unexposed_noncases += 1.0,
-        }
+        tables[s].add(e, c);
     }
     Ok(tables)
 }

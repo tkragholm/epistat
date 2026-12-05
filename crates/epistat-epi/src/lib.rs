@@ -16,6 +16,7 @@
 //! | [`fisher`] | Fisher's exact test of a 2 x 2 table, the conditional maximum likelihood odds ratio and its exact interval | `stats::fisher.test` |
 //! | [`exact_logistic`] | exact conditional logistic regression: conditional and median unbiased estimates, exact intervals, sufficient statistic, probability and score tests | Stata `exlogistic`, `survival::clogit(method = "exact")` |
 //! | [`tables`] | the 2 x 2 table and the person-time table every measure starts from | |
+//! | [`crude`] | the crude risks, risk difference and risk ratio of two groups from one record per person | `stats::prop.test`, `epiR::epi.2by2` |
 //! | [`balance`] | standardised mean differences, variance ratios, eCDF and eQQ distances, Cramér's V | `cobalt`, `MatchIt` |
 //!
 //! The [`prelude`] holds the names a first program uses. A rate ratio from
@@ -75,6 +76,7 @@
 //! | `stats::fisher.test(matrix(c(a, c, b, d), 2))` | [`fisher::fisher_test`] |
 //! | `epitools::ageadjust.direct(count, pop, stdpop = w)` | [`rates::direct_standardised`] |
 //! | `popEpi::rate(...)` standardised rate | [`rates::direct_standardised`] |
+//! | `prop.test(c(a, c), c(a + b, c + d), correct = FALSE)` interval | the difference of [`crude::crude_risks`] |
 //! | `metafor::rma.mh(measure = "OR")` | [`mantel_haenszel::odds_ratio`] |
 //! | `metafor::rma.mh(measure = "RR")` | [`mantel_haenszel::risk_ratio`] |
 //! | `stats::mantelhaen.test(x, correct = TRUE)` | [`mantel_haenszel::cmh_test`] with `continuity` set |
@@ -92,6 +94,7 @@ pub mod agreement;
 pub mod balance;
 pub mod bias;
 mod conditional;
+pub mod crude;
 pub mod decomposition;
 mod error;
 pub mod evalue;
@@ -144,8 +147,8 @@ pub mod prelude {
     pub use crate::rosenbaum::{WilcoxonBounds, WilcoxonDistribution};
     pub use crate::sir::SirInterval;
     pub use crate::{
-        Counts2x2, PersonTime, PersonTime2, balance, bias, decomposition, evalue, mantel_haenszel,
-        rates, rosenbaum, signed_rank, sir, standardisation, tables,
+        Counts2x2, PersonTime, PersonTime2, balance, bias, crude, decomposition, evalue,
+        mantel_haenszel, rates, rosenbaum, signed_rank, sir, standardisation, tables,
     };
     pub use epistat_core::{Bootstrap, CaseWeights, Estimate, Interval, Level, Scale, Seed, Test};
 }

@@ -161,6 +161,22 @@ if (method %in% c("rcs", "ns")) {
   })
   finish(r$times, c(pooled(r$value$or, TRUE, "or"), pooled(r$value$rr, TRUE, "rr"),
                     pooled(r$value$rd, FALSE, "rd")))
+} else if (method == "crude") {
+  d <- rd("mh")
+  r <- timed(function() {
+    a <- sum(d$exposed == 1 & d$case == 1); n1 <- sum(d$exposed == 1)
+    c <- sum(d$exposed == 0 & d$case == 1); n0 <- sum(d$exposed == 0)
+    rd <- prop.test(c(a, c), c(n1, n0), correct = FALSE)
+    rr <- (a / n1) / (c / n0)
+    se <- sqrt(1 / a - 1 / n1 + 1 / c - 1 / n0)
+    list(rd = rd, rr = rr, se = se)
+  })
+  z <- qnorm(0.975)
+  v <- r$value
+  finish(r$times, c(rd_estimate = unname(v$rd$estimate[1] - v$rd$estimate[2]),
+                    rd_lower = v$rd$conf.int[1], rd_upper = v$rd$conf.int[2],
+                    rr_estimate = v$rr, rr_se = v$se,
+                    rr_lower = v$rr * exp(-z * v$se), rr_upper = v$rr * exp(z * v$se)))
 } else if (method == "mh_rr") {
   suppressMessages(library(metafor))
   d <- rd("mhr")
