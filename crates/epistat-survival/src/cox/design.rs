@@ -1045,7 +1045,7 @@ impl Model {
         let mut eta = vec![0.0f64; size];
         let mut risk = vec![0.0f64; size];
         let fill = |at: usize, eta: &mut [f64], risk: &mut [f64]| -> bool {
-            for (k, (eta, risk)) in eta.iter_mut().zip(risk).enumerate() {
+            for (k, eta) in eta.iter_mut().enumerate() {
                 let row = at + k;
                 let mut value: f64 = stratum.x[row * p..(row + 1) * p]
                     .iter()
@@ -1055,12 +1055,14 @@ impl Model {
                 if !stratum.offset.is_empty() {
                     value += stratum.offset[row];
                 }
-                let weighted = stratum.weight[row] * value.exp();
-                if !weighted.is_finite() {
+                *eta = value;
+            }
+            epistat_simd::math::exp_into(eta, risk);
+            for (risk, &w) in risk.iter_mut().zip(&stratum.weight[at..]) {
+                *risk *= w;
+                if !risk.is_finite() {
                     return false;
                 }
-                *eta = value;
-                *risk = weighted;
             }
             true
         };
