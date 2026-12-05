@@ -8,7 +8,7 @@ use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input};
 
-mod common;
+use crate::common;
 use common::*;
 
 /// Exposure `x` and confounder `z` over 400 rows with a fixed pattern.

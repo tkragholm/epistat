@@ -5,7 +5,7 @@ use epistat_linalg::Mat;
 use epistat_testkit::{Tolerance, assert_close, load_json};
 use serde::Deserialize;
 
-mod common;
+use crate::common;
 use common::*;
 
 #[derive(Deserialize)]

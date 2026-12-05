@@ -13,7 +13,7 @@ use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 use epistat_testkit::{SplitMix64, assert_same_on_pools};
 
-mod common;
+use crate::common;
 use common::*;
 
 struct Held {

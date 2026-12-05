@@ -15,7 +15,7 @@ use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64};
 
-mod common;
+use crate::common;
 use common::*;
 
 /// `(name, length, digest)` of each recorded field.

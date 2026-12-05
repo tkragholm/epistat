@@ -14,7 +14,7 @@
 # stacked estimates into the lower ones without transposing, and takes the diagonal
 # blocks from glm's vcov at the working weights of the step before the last), so
 # the omnibus statistic agrees to about 1e-3 relative; see
-# crates/epistat-glm/tests/r_ordinal.rs.
+# crates/epistat-glm/tests/it/r_ordinal.rs.
 suppressMessages({ library(data.table); library(geepack); library(ordinal) })
 args <- commandArgs(TRUE)
 n <- as.integer(args[1]); method <- args[2]; scratch <- args[3]

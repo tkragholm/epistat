@@ -16,7 +16,7 @@ use epistat_glm::{Family, Fit, Glm, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
-mod common;
+use crate::common;
 use common::*;
 
 fn normal(rng: &mut SplitMix64) -> f64 {
