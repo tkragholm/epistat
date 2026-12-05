@@ -321,6 +321,12 @@ fn the_log_and_logit_blips_refuse_what_they_do_not_take() {
     for (what, result) in invalid {
         assert_eq!(result.unwrap_err().code(), "causal.invalid", "{what}");
     }
+    // The refusal of several stages names what to use instead.
+    let error = gest_scale(&binary, Some(&association), BlipScale::Logit, 2).unwrap_err();
+    let message = error.to_string();
+    for alternative in ["log blip", "g-formula", "marginal structural model"] {
+        assert!(message.contains(alternative), "{message}");
+    }
     let error = gest_scale(&binary, Some(&short), BlipScale::Logit, 1).unwrap_err();
     assert_eq!(
         error.code(),

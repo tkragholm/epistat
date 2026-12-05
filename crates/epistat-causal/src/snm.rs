@@ -93,9 +93,32 @@
 //! (Robins and Rotnitzky 2001). An association model `(x, A h)` makes the
 //! estimate its own coefficients, whatever the treatment model, so it should
 //! be richer than the treatment-free model to gain anything from the
-//! treatment model. The logit blip is refused at more than one stage, where
-//! each earlier stage would need an association model of its own for an
-//! outcome that is no longer 0 or 1.
+//! treatment model.
+//!
+//! The logit blip is refused at more than one stage. Odds ratios do not
+//! collapse, so the effect of a later stage cannot be taken out of the
+//! outcome person by person as the linear and log blips take it out. At two
+//! stages the mean of the outcome without the second treatment is
+//!
+//! ```text
+//! E[Y(a_1, 0) | L_1, A_1 = a_1]
+//!   = E[ expit(logit E[Y | L_2, A_2] - A_2 h_2' psi_2) | L_1, A_1 = a_1 ],
+//! ```
+//!
+//! with `L_2` the history up to the second treatment, `A_1` included. The
+//! first stage needs a model of the outcome given the whole history and of
+//! its average over the second stage's covariates and treatment (Vansteelandt
+//! and Joffe 2014, section 5.1), and since an average of logistic curves is
+//! not logistic, logistic models at the two stages cannot in general both be
+//! right unless they are saturated. G-estimation is not available for the
+//! logistic model over several stages (Robins 2000; Wang et al. 2023), even
+//! at one stage of a randomised trial an association model is needed (Robins
+//! and Rotnitzky 2004), and the estimators that exist are for one stage. For
+//! a binary outcome over several stages the log blip gives log risk ratios,
+//! and the parametric g-formula ([`crate::gformula`]) and a marginal
+//! structural model ([`crate::msm`]) give the risks of treatment strategies,
+//! and odds ratios from them. The hypothesis of no effect at any stage is the
+//! same on every scale and can be tested with the log or linear blip.
 //!
 //! The Newton iterations start at zero but for a constant column of `x`,
 //! whose coefficient starts at the log or logit of the mean of `Y~` or of
@@ -162,6 +185,15 @@
 //!    2001;11(4):920-36.
 //! 8. Tompsett D, Vansteelandt S, Dukes O, De Stavola B. gesttools: general
 //!    purpose G-estimation in R. Obs Stud. 2022;8(1):1-28.
+//! 9. Robins JM. Robust estimation in sequentially ignorable missing data and
+//!    causal inference models. In: Proceedings of the American Statistical
+//!    Association Section on Bayesian Statistical Science 1999. 2000. p. 6-10.
+//! 10. Robins JM, Rotnitzky A. Estimation of treatment effects in randomised
+//!     trials with non-compliance and a dichotomous outcome using structural
+//!     mean models. Biometrika. 2004;91(4):763-83.
+//! 11. Wang L, Meng X, Richardson TS, Robins JM. Coherent modeling of
+//!     longitudinal causal effects on binary outcomes. Biometrics.
+//!     2023;79(2):775-87.
 
 use epistat_core::{
     CaseWeights, Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind,
@@ -195,7 +227,9 @@ pub enum BlipScale {
     Log,
     /// The log odds ratio, `logit P(Y(a) = 1 | L, A = a) - logit P(Y(0) = 1 |
     /// L, A = a) = a h' psi`, for an outcome that is 0 or 1, at one stage,
-    /// with the association model of [`GestInput::association`].
+    /// with the association model of [`GestInput::association`]. Over
+    /// several stages odds ratios do not collapse and there is no standard
+    /// g-estimator; the module documentation says what to use instead.
     Logit,
 }
 
@@ -403,7 +437,11 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
                 return Err(Error::invalid("outcome", "is 0 or 1 with the logit blip"));
             }
             if input.stages.len() != 1 {
-                return Err(Error::invalid("stages", "is one stage with the logit blip"));
+                return Err(Error::invalid(
+                    "stages",
+                    "is one stage with the logit blip, since odds ratios do not collapse; over \
+                     several stages use the log blip, the g-formula or a marginal structural model",
+                ));
             }
         }
     }
