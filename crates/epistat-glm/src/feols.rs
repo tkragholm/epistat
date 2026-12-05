@@ -728,16 +728,12 @@ impl FeolsFit {
     /// covariate is aliased.
     pub fn coefficient_influence(&self, fe: &FixedEffects) -> Result<Influence, Error> {
         let values = self.influence(fe)?;
-        let rows = fe
-            .rows()
-            .iter()
-            .map(|&row| u32::try_from(row))
-            .collect::<Result<Vec<u32>, _>>()
-            .map_err(|_| epistat_core::InputError::TooLarge {
-                what: "input rows of an influence function",
-                limit: u64::from(u32::MAX),
-                found: fe.n_input() as u64,
-            })?;
+        epistat_core::check::fits_u32("input rows of an influence function", fe.n_input())?;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "every input row is below the input's row count, which fits a u32"
+        )]
+        let rows = fe.rows().iter().map(|&row| row as u32).collect();
         let (n, k) = (values.nrows(), values.ncols());
         let mut column_major = Vec::with_capacity(n * k);
         for a in 0..k {

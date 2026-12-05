@@ -608,13 +608,8 @@ impl CheckedFit<'_> {
     /// As [`Fit::coefficient_influence`].
     pub fn coefficient_influence(&self) -> Result<Influence, Error> {
         let (n, k) = (self.x.nrows(), self.columns.len());
-        let rows = u32::try_from(n).map(|n| (0..n).collect()).map_err(|_| {
-            epistat_core::InputError::TooLarge {
-                what: "rows of an influence function",
-                limit: u64::from(u32::MAX),
-                found: n as u64,
-            }
-        })?;
+        let rows =
+            (0..epistat_core::check::fits_u32("rows of an influence function", n)?).collect();
         let mut values = vec![0.0; n * k];
         self.influence_into(MatMut::from_column_major_slice_mut(&mut values, n, k))?;
         // `influence_into` gives `B ψ_i / N`, whose squares sum to the

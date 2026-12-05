@@ -166,6 +166,7 @@ combinations:epistat-glm:tier2_glm_inference:gcount:10000000:-:300
 qqnorm:epistat-glm:tier2_glm_inference:gcount:10000000:-:300
 scores:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
 bread:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
+coefficient_influence:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
 hosmer_lemeshow:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
 calibration_line:epistat-glm:tier2_glm_selection:gbinary:10000000:-:600
 add1:epistat-glm:tier2_glm_selection:gbinary:1000000:-:600

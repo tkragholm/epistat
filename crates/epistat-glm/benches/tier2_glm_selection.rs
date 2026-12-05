@@ -6,7 +6,8 @@
 //! Data kind: `gbinary` has four normal covariates, a three-level factor and
 //! a binary `y` from a logistic model in two of the covariates and the
 //! factor. Every method fits the logistic model of all five terms outside the
-//! timing and times one call: `scores`, `bread`, `hosmer_lemeshow` (ten
+//! timing and times one call: `scores`, `bread`, `coefficient_influence`
+//! (with its variance clustered in groups of ten rows), `hosmer_lemeshow` (ten
 //! groups at the quantiles of the fitted risks), `calibration_line` (of
 //! the fitted risks), `add1` (each term added to the model of x1 alone),
 //! `step` (both ways by AIC from every term), `eliminate` (backward by the
@@ -83,6 +84,18 @@ fn main() {
         "bread" => {
             let (times, b) = common::timed(reps, || fit.bread(&data).expect("bread"));
             lines.push("bread0", b.as_slice()[0]);
+            times
+        }
+        "coefficient_influence" => {
+            let groups: Vec<u32> = (0..n as u32).map(|i| i / 10).collect();
+            let clusters = epistat_glm::Clusters::per_row(&groups).expect("clusters");
+            let (times, v) = common::timed(reps, || {
+                fit.coefficient_influence(&data)
+                    .expect("influence")
+                    .variance(Some(&clusters))
+                    .expect("variance")
+            });
+            lines.push_opt("variance0", v.get(0, 0));
             times
         }
         "hosmer_lemeshow" => {
