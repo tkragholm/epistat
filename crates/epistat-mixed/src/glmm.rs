@@ -131,6 +131,7 @@ use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
 use epistat_linalg::{Mat, MatRef, matvec_into, xtv};
 use epistat_optim::bfgs::Bfgs;
+use epistat_simd::math;
 use epistat_stats::dist::gamma::ln_gamma;
 use rayon::prelude::*;
 
@@ -300,45 +301,56 @@ enum Kind {
 }
 
 impl Kind {
-    /// `(y η - b(η), μ, b''(η), b'''(η))`.
-    #[inline]
-    fn terms(self, eta: f64, y: f64) -> (f64, f64, f64, f64) {
+    /// The exponentials the terms of a run of linear predictors need, over
+    /// the run at once: for the binomial `a = exp(-|η|)` and `b = ln(1 + a)`,
+    /// for the Poisson `a = exp(η)`.
+    fn exponentials(self, eta: &[f64], a: &mut Vec<f64>, b: &mut Vec<f64>) {
+        a.clear();
         match self {
             Self::Binomial => {
-                let (mu, softplus) = if eta >= 0.0 {
-                    let e = (-eta).exp();
-                    (1.0 / (1.0 + e), eta + e.ln_1p())
-                } else {
-                    let e = eta.exp();
-                    (e / (1.0 + e), e.ln_1p())
-                };
-                let v = mu * (1.0 - mu);
-                (y * eta - softplus, mu, v, v * (1.0 - 2.0 * mu))
+                a.extend(eta.iter().map(|e| -e.abs()));
+                math::exp_in_place(a);
+                b.clear();
+                b.extend_from_slice(a);
+                math::ln_1p_in_place(b);
             }
             Self::Poisson => {
-                let mu = eta.exp();
-                (y * eta - mu, mu, mu, mu)
+                a.extend_from_slice(eta);
+                math::exp_in_place(a);
             }
         }
     }
 
-    /// `y η - b(η)` and `μ`.
+    /// `(y η - b(η), μ, b''(η), b'''(η))`, from the exponentials `a` and `b`
+    /// of [`Kind::exponentials`] at `η`.
     #[inline]
-    fn kernel(self, eta: f64, y: f64) -> (f64, f64) {
+    fn terms(self, eta: f64, y: f64, a: f64, b: f64) -> (f64, f64, f64, f64) {
+        match self {
+            Self::Binomial => {
+                let (mu, softplus) = if eta >= 0.0 {
+                    (1.0 / (1.0 + a), eta + b)
+                } else {
+                    (a / (1.0 + a), b)
+                };
+                let v = mu * (1.0 - mu);
+                (y * eta - softplus, mu, v, v * (1.0 - 2.0 * mu))
+            }
+            Self::Poisson => (y * eta - a, a, a, a),
+        }
+    }
+
+    /// `y η - b(η)` and `μ`, from the exponentials as [`Kind::terms`].
+    #[inline]
+    fn kernel(self, eta: f64, y: f64, a: f64, b: f64) -> (f64, f64) {
         match self {
             Self::Binomial => {
                 if eta >= 0.0 {
-                    let e = (-eta).exp();
-                    (y * eta - (eta + e.ln_1p()), 1.0 / (1.0 + e))
+                    (y * eta - (eta + b), 1.0 / (1.0 + a))
                 } else {
-                    let e = eta.exp();
-                    (y * eta - e.ln_1p(), e / (1.0 + e))
+                    (y * eta - b, a / (1.0 + a))
                 }
             }
-            Self::Poisson => {
-                let mu = eta.exp();
-                (y * eta - mu, mu)
-            }
+            Self::Poisson => (y * eta - a, a),
         }
     }
 }
@@ -377,6 +389,126 @@ struct Scratch {
     terms: Vec<f64>,
     totals: Vec<f64>,
     mus: Vec<f64>,
+}
+
+/// The linear predictors of a run of rows of several clusters, at a point
+/// each, with their exponentials from [`Kind::exponentials`].
+#[derive(Default)]
+struct Runs {
+    eta: Vec<f64>,
+    a: Vec<f64>,
+    b: Vec<f64>,
+}
+
+impl Runs {
+    /// The run's values `at..at + m`: the linear predictors and the two
+    /// exponentials, the second empty for the Poisson.
+    fn part(&self, at: usize, m: usize) -> (&[f64], &[f64], &[f64]) {
+        let b = if self.b.is_empty() {
+            &self.b[..]
+        } else {
+            &self.b[at..at + m]
+        };
+        (&self.eta[at..at + m], &self.a[at..at + m], b)
+    }
+}
+
+/// Where Newton's method for one cluster's mode stands.
+#[derive(Clone, Copy)]
+enum Stage {
+    /// The terms at the starting point are wanted.
+    Start,
+    /// The terms at `u + t step` are wanted, a step of the line search.
+    Line {
+        t: f64,
+        step: f64,
+    },
+    /// The terms at the mode, after its last step, are wanted.
+    Last,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Copy)]
+struct Search {
+    u: f64,
+    h: f64,
+    score: f64,
+    a: f64,
+    iterations: usize,
+    stage: Stage,
+    /// The point whose terms are wanted next.
+    point: f64,
+}
+
+impl Search {
+    fn new(start: f64) -> Self {
+        let u = if start.is_finite() { start } else { 0.0 };
+        Self {
+            u,
+            h: 0.0,
+            score: 0.0,
+            a: 0.0,
+            iterations: 0,
+            stage: Stage::Start,
+            point: u,
+        }
+    }
+
+    /// One step of Newton's method from `u`, with `h`, its derivative and
+    /// curvature there: the last when the step is below `1e-11 (1 + |u|)`,
+    /// otherwise a line search from the full step. At most 200 steps.
+    /// Whether another point is wanted.
+    fn decide(&mut self) -> bool {
+        if self.iterations == 200
+            || !(self.h.is_finite() && self.score.is_finite() && self.a.is_finite())
+        {
+            self.stage = Stage::Failed;
+            return false;
+        }
+        self.iterations += 1;
+        let step = self.score / self.a;
+        if step.abs() <= 1e-11 * (1.0 + self.u.abs()) {
+            self.u += step;
+            self.stage = Stage::Last;
+            self.point = self.u;
+        } else {
+            self.stage = Stage::Line { t: 1.0, step };
+            self.point = self.u + step;
+        }
+        true
+    }
+
+    /// Takes `(h, h', a)` at `point`; whether another point is wanted.
+    fn advance(&mut self, (h, score, a): (f64, f64, f64)) -> bool {
+        match self.stage {
+            Stage::Start => {
+                (self.h, self.score, self.a) = (h, score, a);
+                self.decide()
+            }
+            Stage::Line { t, step } => {
+                // Below a step of 1e-6 Newton converges quadratically, and a
+                // decrease of `h` is rounding.
+                if (h.is_finite() && h >= self.h) || (t * step).abs() < 1e-6 * (1.0 + self.u.abs())
+                {
+                    self.u = self.point;
+                    (self.h, self.score, self.a) = (h, score, a);
+                    self.decide()
+                } else {
+                    let t = t / 2.0;
+                    self.stage = Stage::Line { t, step };
+                    self.point = self.u + t * step;
+                    true
+                }
+            }
+            Stage::Last => {
+                (self.h, self.a) = (h, a);
+                self.stage = Stage::Done;
+                false
+            }
+            Stage::Done | Stage::Failed => false,
+        }
+    }
 }
 
 /// What one cluster contributes.
@@ -454,11 +586,20 @@ impl<'a> Problem<'a> {
         })
     }
 
-    /// `(h(u), h'(u), a(u))` for one cluster.
-    fn mode_terms(&self, theta: f64, eta: &[f64], y: &[f64], w: &[f64], u: f64) -> (f64, f64, f64) {
+    /// `(h(u), h'(u), a(u))` for one cluster, from its linear predictors at
+    /// `u` and their exponentials.
+    fn mode_terms(
+        &self,
+        theta: f64,
+        y: &[f64],
+        w: &[f64],
+        u: f64,
+        (shifted, a, b): (&[f64], &[f64], &[f64]),
+    ) -> (f64, f64, f64) {
         let (mut h, mut score, mut info) = (0.0, 0.0, 0.0);
-        for j in 0..eta.len() {
-            let (k, mu, v, _) = self.kind.terms(eta[j] + theta * u, y[j]);
+        for j in 0..y.len() {
+            let second = b.get(j).copied().unwrap_or(0.0);
+            let (k, mu, v, _) = self.kind.terms(shifted[j], y[j], a[j], second);
             h += w[j] * k;
             score += w[j] * (y[j] - mu);
             info += w[j] * v;
@@ -470,64 +611,73 @@ impl<'a> Problem<'a> {
         )
     }
 
-    /// The conditional mode from `u`, with `h` and `a` there.
-    fn mode(
+    /// The conditional modes, with `h` and `a` there, of the clusters from
+    /// `first` on, one per starting point of `start`, or the first cluster,
+    /// counted from `first`, whose mode is not found. Each cluster takes
+    /// Newton's method with a line search from its start on its own; they go
+    /// in step so that the exponentials of every cluster's rows at its next
+    /// point are formed in one run.
+    fn modes(
         &self,
         theta: f64,
         eta: &[f64],
-        y: &[f64],
-        w: &[f64],
-        mut u: f64,
-    ) -> Option<(f64, f64, f64)> {
-        if !u.is_finite() {
-            u = 0.0;
+        first: usize,
+        start: &[f64],
+        runs: &mut Runs,
+    ) -> Result<Vec<(f64, f64, f64)>, usize> {
+        let starts = &self.groups.starts;
+        let rows = |c: usize| starts[first + c]..starts[first + c + 1];
+        let mut search: Vec<Search> = start.iter().map(|&u| Search::new(u)).collect();
+        let mut pending: Vec<usize> = (0..start.len()).collect();
+        while !pending.is_empty() {
+            runs.eta.clear();
+            for &c in &pending {
+                let v = search[c].point;
+                runs.eta.extend(eta[rows(c)].iter().map(|e| e + theta * v));
+            }
+            self.kind.exponentials(&runs.eta, &mut runs.a, &mut runs.b);
+            let mut at = 0;
+            pending.retain(|&c| {
+                let r = rows(c);
+                let m = r.len();
+                let terms = self.mode_terms(
+                    theta,
+                    &self.y[r.clone()],
+                    &self.w[r],
+                    search[c].point,
+                    runs.part(at, m),
+                );
+                at += m;
+                search[c].advance(terms)
+            });
         }
-        let (mut h, mut score, mut a) = self.mode_terms(theta, eta, y, w, u);
-        for _ in 0..200 {
-            if !(h.is_finite() && score.is_finite() && a.is_finite()) {
-                return None;
-            }
-            let step = score / a;
-            if step.abs() <= 1e-11 * (1.0 + u.abs()) {
-                u += step;
-                let (h, _, a) = self.mode_terms(theta, eta, y, w, u);
-                return Some((u, h, a));
-            }
-            let mut t = 1.0;
-            loop {
-                let next = u + t * step;
-                let (hn, sn, an) = self.mode_terms(theta, eta, y, w, next);
-                // Below a step of 1e-6 Newton converges quadratically, and a
-                // decrease of `h` is rounding.
-                if (hn.is_finite() && hn >= h) || (t * step).abs() < 1e-6 * (1.0 + u.abs()) {
-                    u = next;
-                    h = hn;
-                    score = sn;
-                    a = an;
-                    break;
-                }
-                t /= 2.0;
-            }
-        }
-        None
+        search
+            .iter()
+            .enumerate()
+            .map(|(c, s)| match s.stage {
+                Stage::Done => Ok((s.u, s.h, s.a)),
+                _ => Err(c),
+            })
+            .collect()
     }
 
-    /// One cluster's log likelihood and gradient, writing the row
-    /// coefficients of the `β` gradient to `coef` when given.
+    /// One cluster's log likelihood and gradient at its mode, writing the row
+    /// coefficients of the `β` gradient to `coef` when given, from its
+    /// linear predictors at every node, then at the mode when the gradient is
+    /// wanted, and their exponentials, laid out node after node.
     #[expect(clippy::too_many_arguments, reason = "the parts of one cluster")]
     fn cluster(
         &self,
         theta: f64,
-        eta: &[f64],
         y: &[f64],
         w: &[f64],
-        start: f64,
+        (u_hat, h_hat, a): (f64, f64, f64),
+        (shifted, exp_a, exp_b): (&[f64], &[f64], &[f64]),
         coef: Option<&mut [f64]>,
         scratch: &mut Scratch,
-    ) -> Option<Contribution> {
-        let (u_hat, h_hat, a) = self.mode(theta, eta, y, w, start)?;
+    ) -> Contribution {
         let s = 1.0 / a.sqrt();
-        let m = eta.len();
+        let m = y.len();
         let k = self.nodes.len();
         let gradient = coef.is_some();
         let Scratch { terms, totals, mus } = scratch;
@@ -539,6 +689,7 @@ impl<'a> Problem<'a> {
         terms.resize(k, 0.0);
         totals.clear();
         totals.resize(k, 0.0);
+        let second = |i: usize| exp_b.get(i).copied().unwrap_or(0.0);
         for (node, &z) in self.nodes.iter().enumerate() {
             let u = u_hat + s * z;
             let mut total = 0.0;
@@ -547,7 +698,8 @@ impl<'a> Problem<'a> {
             } else {
                 let mut sum = 0.0;
                 for j in 0..m {
-                    let (kern, mu) = self.kind.kernel(eta[j] + theta * u, y[j]);
+                    let i = node * m + j;
+                    let (kern, mu) = self.kind.kernel(shifted[i], y[j], exp_a[i], second(i));
                     sum += w[j] * kern;
                     total += w[j] * (y[j] - mu);
                     if gradient {
@@ -575,7 +727,8 @@ impl<'a> Problem<'a> {
             // The second and third derivatives of b at the mode.
             let (mut big_v, mut big_vp, mut t_hat) = (0.0, 0.0, 0.0);
             for j in 0..m {
-                let (_, mu, v, vp) = self.kind.terms(eta[j] + theta * u_hat, y[j]);
+                let i = k * m + j;
+                let (_, mu, v, vp) = self.kind.terms(shifted[i], y[j], exp_a[i], second(i));
                 big_v += w[j] * v;
                 big_vp += w[j] * vp;
                 t_hat += w[j] * (y[j] - mu);
@@ -606,12 +759,17 @@ impl<'a> Problem<'a> {
             let ds = -(s / (2.0 * a)) * da;
             d_theta = pu_t + g * du + (1.0 / s + gz) * ds;
         }
-        Some(Contribution {
+        Contribution {
             log_l,
             d_theta,
             mode: u_hat,
             curvature: a,
-        })
+        }
+    }
+
+    /// Whether [`Problem::cluster`] reads the linear predictors at the nodes.
+    fn reads_nodes(&self, gradient: bool) -> bool {
+        gradient || self.nodes.iter().any(|&z| z != 0.0)
     }
 
     /// `-2 Σ ln L_i` without the constants, its gradient when asked, from the
@@ -658,21 +816,52 @@ impl<'a> Problem<'a> {
             .map(|(b, ((coef, modes), curv))| {
                 let (mut log_l, mut d_theta) = (0.0, 0.0);
                 let mut scratch = Scratch::default();
-                let base = starts[b * BLOCK];
-                for (local, (mode, c)) in modes.iter_mut().zip(curv.iter_mut()).enumerate() {
-                    let i = b * BLOCK + local;
+                let mut runs = Runs::default();
+                let first = b * BLOCK;
+                let base = starts[first];
+                let found = self
+                    .modes(theta, &eta, first, modes, &mut runs)
+                    .map_err(|local| first + local)?;
+                // The linear predictors of every cluster of the block at its
+                // nodes, then at its mode when the gradient is wanted, with
+                // their exponentials in one run.
+                let per = self.nodes.len() + usize::from(gradient);
+                let reads = self.reads_nodes(gradient);
+                runs.eta.clear();
+                if reads {
+                    for (local, &(u_hat, _, a)) in found.iter().enumerate() {
+                        let i = first + local;
+                        let rows = &eta[starts[i]..starts[i + 1]];
+                        let s = 1.0 / a.sqrt();
+                        for &z in &self.nodes {
+                            let u = u_hat + s * z;
+                            runs.eta.extend(rows.iter().map(|e| e + theta * u));
+                        }
+                        if gradient {
+                            runs.eta.extend(rows.iter().map(|e| e + theta * u_hat));
+                        }
+                    }
+                    self.kind.exponentials(&runs.eta, &mut runs.a, &mut runs.b);
+                }
+                for (local, ((mode, c), at_mode)) in
+                    modes.iter_mut().zip(curv.iter_mut()).zip(found).enumerate()
+                {
+                    let i = first + local;
                     let (lo, hi) = (starts[i], starts[i + 1]);
-                    let out = self
-                        .cluster(
-                            theta,
-                            &eta[lo..hi],
-                            &self.y[lo..hi],
-                            &self.w[lo..hi],
-                            *mode,
-                            gradient.then(|| &mut coef[lo - base..hi - base]),
-                            &mut scratch,
-                        )
-                        .ok_or(i)?;
+                    let values = if reads {
+                        runs.part(per * (lo - base), per * (hi - lo))
+                    } else {
+                        (&[][..], &[][..], &[][..])
+                    };
+                    let out = self.cluster(
+                        theta,
+                        &self.y[lo..hi],
+                        &self.w[lo..hi],
+                        at_mode,
+                        values,
+                        gradient.then(|| &mut coef[lo - base..hi - base]),
+                        &mut scratch,
+                    );
                     log_l += out.log_l;
                     d_theta += out.d_theta;
                     *mode = out.mode;
