@@ -307,52 +307,57 @@ fn columns(rows: &[Row], x: Option<&[[f64; 5]]>, dates: bool) -> Cohort {
     builder.build().expect("valid cohort")
 }
 
-/// The two groups of a standard match. `y` is the outcome of the unit with id
-/// `i + 1`.
+/// The two groups of a standard match, with the outcome of each anchor and
+/// then of each candidate, in their order.
 struct Inputs<R> {
     anchors: Vec<R>,
     candidates: Vec<R>,
     y: Vec<f64>,
 }
 
-/// The two groups as rows of `cohort`, which holds the units of `rows` in
-/// order.
-fn standard_rows<'a>(rows: &[Row], hard: bool, cohort: &'a Cohort) -> Inputs<CohortRow<'a>> {
-    let mut anchors = Vec::new();
-    let mut candidates = Vec::new();
-    for (row, unit) in rows.iter().zip(cohort.rows()) {
-        if if hard { row.ctreat } else { row.treat } {
-            anchors.push(unit);
-        } else {
-            candidates.push(unit);
+impl<R> Inputs<R> {
+    /// The groups of `units`, in order, split by `treated`, with the outcomes
+    /// `y` of the units.
+    fn split(units: impl Iterator<Item = (R, bool)>, y: impl Iterator<Item = f64>) -> Self {
+        let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
+        let (mut anchor_y, mut candidate_y) = (Vec::new(), Vec::new());
+        for ((unit, treated), y) in units.zip(y) {
+            if treated {
+                anchors.push(unit);
+                anchor_y.push(y);
+            } else {
+                candidates.push(unit);
+                candidate_y.push(y);
+            }
         }
-    }
-    Inputs {
-        anchors,
-        candidates,
-        y: rows.iter().map(|row| row.y).collect(),
+        anchor_y.append(&mut candidate_y);
+        Self {
+            anchors,
+            candidates,
+            y: anchor_y,
+        }
     }
 }
 
+/// The two groups as rows of `cohort`, which holds the units of `rows` in
+/// order.
+fn standard_rows<'a>(rows: &[Row], hard: bool, cohort: &'a Cohort) -> Inputs<CohortRow<'a>> {
+    Inputs::split(
+        rows.iter()
+            .zip(cohort.rows())
+            .map(|(row, unit)| (unit, if hard { row.ctreat } else { row.treat })),
+        rows.iter().map(|row| row.y),
+    )
+}
+
 /// The two groups as owned records, built from the rows, which are consumed.
-fn standard_inputs(rows: Vec<Row>, hard: bool) -> Inputs<BalanceRecord> {
-    let mut y = Vec::with_capacity(rows.len());
-    let mut anchors = Vec::new();
-    let mut candidates = Vec::new();
-    for row in rows {
-        y.push(row.y);
-        let treated = if hard { row.ctreat } else { row.treat };
-        if treated {
-            anchors.push(record(&row));
-        } else {
-            candidates.push(record(&row));
-        }
-    }
-    Inputs {
-        anchors,
-        candidates,
-        y,
-    }
+fn standard_inputs(rows: &[Row], hard: bool) -> Inputs<BalanceRecord> {
+    let y: Vec<f64> = rows.iter().map(|row| row.y).collect();
+    Inputs::split(
+        rows.iter()
+            .map(|row| (record(row), if hard { row.ctreat } else { row.treat })),
+        y.into_iter(),
+    )
 }
 
 fn propensity(caliper: Option<f64>) -> DistanceSpec {
@@ -902,14 +907,11 @@ fn units_of<R: MatchingRecord>(input: &Inputs<R>) -> Units {
     Units::new(ids, anchor).expect("distinct ids")
 }
 
-fn unit_data_of<R: MatchingRecord>(input: &Inputs<R>, y: &[f64]) -> UnitData {
+fn unit_data_of<R: MatchingRecord>(input: &Inputs<R>) -> UnitData {
     let all = || input.anchors.iter().chain(&input.candidates);
     let ids: Vec<u32> = all().map(epistat_matching::MatchingRecord::id).collect();
     let treated: Vec<bool> = (0..ids.len()).map(|i| i < input.anchors.len()).collect();
-    let outcome: Vec<f64> = all()
-        .map(|r| y[usize::try_from(id_number(r.id())).expect("id") - 1])
-        .collect();
-    let mut data = UnitData::new(ids, treated, outcome).expect("unit data");
+    let mut data = UnitData::new(ids, treated, input.y.clone()).expect("unit data");
     for name in ["x1", "x2"] {
         let column = all()
             .map(|r| r.numeric(name).expect("numeric field"))
@@ -1006,7 +1008,7 @@ fn run_balance<R: CovariateRecord>(input: &Inputs<R>, reps: usize) -> (Timed, St
 fn run_effects<R: CovariateRecord>(input: &Inputs<R>, reps: usize, boot: bool) -> Timed {
     let outcome = nearest_pairs(input);
     let units = units_of(input);
-    let data = unit_data_of(input, &input.y);
+    let data = unit_data_of(input);
     let md = match_data(&outcome, &units, MatchDataOptions::default()).expect("match data");
     let mut spec = EffectSpec::new(OutcomeModel::Linear);
     spec.clustering = Clustering::Pair;
@@ -1033,7 +1035,7 @@ fn run_effects<R: CovariateRecord>(input: &Inputs<R>, reps: usize, boot: bool) -
 }
 
 fn run_abadie<R: MatchingRecord>(input: &Inputs<R>, reps: usize) -> Timed {
-    let data = unit_data_of(input, &input.y);
+    let data = unit_data_of(input);
     let mut spec = AbadieImbensSpec::new();
     spec.bias_adjust = true;
     spec.var_calc = 2;
@@ -1052,7 +1054,7 @@ fn run_abadie<R: MatchingRecord>(input: &Inputs<R>, reps: usize) -> Timed {
 fn run_sensitivity<R: CovariateRecord>(input: &Inputs<R>, reps: usize, which: &str) -> Timed {
     let outcome = nearest_pairs(input);
     let units = units_of(input);
-    let data = unit_data_of(input, &input.y);
+    let data = unit_data_of(input);
     let long = get_matches(&outcome, &units, false).expect("long matches");
     let gammas = [1.0, 1.5, 2.0, 2.5, 3.0];
     let (times, sets) = time_reps(reps, || matched_sets(&long, &data).expect("sets"));
@@ -1103,36 +1105,25 @@ fn imputed_covariates(rows: &[Row]) -> Vec<Vec<[f64; 5]>> {
 }
 
 fn run_impute(rows: Vec<Row>, reps: usize) -> Timed {
-    let y: Vec<f64> = rows.iter().map(|r| r.y).collect();
     let xs = imputed_covariates(&rows);
     if owned_records() {
         let sets_data: Vec<Inputs<BalanceRecord>> = xs
             .iter()
             .map(|x| {
-                let mut anchors = Vec::new();
-                let mut candidates = Vec::new();
-                for (row, x) in rows.iter().zip(x) {
+                let units = rows.iter().zip(x).map(|(row, x)| {
                     let mut r = record(row);
                     for (name, v) in ["x1", "x2"].into_iter().zip(x) {
                         r.core.numerics.insert(name.to_string(), *v);
                         r.covariates
                             .insert(name.to_string(), CovariateValue::Numeric(*v));
                     }
-                    if row.treat {
-                        anchors.push(r);
-                    } else {
-                        candidates.push(r);
-                    }
-                }
-                Inputs {
-                    anchors,
-                    candidates,
-                    y: Vec::new(),
-                }
+                    (r, row.treat)
+                });
+                Inputs::split(units, rows.iter().map(|row| row.y))
             })
             .collect();
         drop(rows);
-        run_impute_on(&sets_data, &y, reps)
+        run_impute_on(&sets_data, reps)
     } else {
         let cohorts: Vec<Cohort> = xs.iter().map(|x| columns(&rows, Some(x), false)).collect();
         let sets_data: Vec<Inputs<CohortRow<'_>>> = cohorts
@@ -1140,11 +1131,11 @@ fn run_impute(rows: Vec<Row>, reps: usize) -> Timed {
             .map(|cohort| standard_rows(&rows, false, cohort))
             .collect();
         drop(rows);
-        run_impute_on(&sets_data, &y, reps)
+        run_impute_on(&sets_data, reps)
     }
 }
 
-fn run_impute_on<R: CovariateRecord>(sets_data: &[Inputs<R>], y: &[f64], reps: usize) -> Timed {
+fn run_impute_on<R: CovariateRecord>(sets_data: &[Inputs<R>], reps: usize) -> Timed {
     let sets: Vec<ImputedSet<'_, R>> = sets_data
         .iter()
         .map(|s| ImputedSet {
@@ -1152,7 +1143,7 @@ fn run_impute_on<R: CovariateRecord>(sets_data: &[Inputs<R>], y: &[f64], reps: u
             controls: &s.candidates,
         })
         .collect();
-    let data: Vec<UnitData> = sets_data.iter().map(|s| unit_data_of(s, y)).collect();
+    let data: Vec<UnitData> = sets_data.iter().map(unit_data_of).collect();
     let criteria = MatchingCriteria {
         match_ratio: 1,
         ..MatchingCriteria::default()
@@ -1276,7 +1267,7 @@ fn run_on_groups<R: CovariateRecord>(
 fn run_standard_method(m: &str, rows: Vec<Row>, reps: usize) -> (Timed, Option<String>) {
     let hard = m == "cardinality" || m == "profile";
     if owned_records() {
-        let input = standard_inputs(rows, hard);
+        let input = standard_inputs(&rows, hard);
         run_on_groups(m, &input, reps)
     } else {
         let cohort = columns(&rows, None, false);
@@ -1310,7 +1301,7 @@ fn main() {
     let result = match m {
         "load" => {
             let (treated, others) = if owned_records() {
-                let input = standard_inputs(rows, false);
+                let input = standard_inputs(&rows, false);
                 (input.anchors.len(), input.candidates.len())
             } else {
                 let cohort = columns(&rows, None, false);
