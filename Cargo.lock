@@ -851,6 +851,7 @@ dependencies = [
  "epistat-core",
  "epistat-optim",
  "epistat-rng",
+ "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
