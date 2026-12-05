@@ -24,13 +24,14 @@ rustdoc-args = ["--cfg", "docsrs"]
 default = ["parallel"]
 # On by default. Turns on faer's threads in the crates this one builds on.
 # Without it faer runs on one thread and the crate builds for WebAssembly.
-parallel = ["epistat-linalg/parallel", "epistat-inference/parallel", "epistat-glm/parallel"]
+parallel = ["epistat-linalg/parallel", "epistat-inference/parallel", "epistat-glm/parallel", "epistat-mixed/parallel"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
 epistat-glm = { path = "../epistat-glm", version = "0.3.0", default-features = false }
 epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
 epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
+epistat-mixed = { path = "../epistat-mixed", version = "0.1.0", default-features = false }
 epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 epistat-simd = { path = "../epistat-simd", version = "0.1.0" }

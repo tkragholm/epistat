@@ -229,6 +229,7 @@ fn simulate_block(
                 &mut sums,
                 &mut person[s * reported..(s + 1) * reported],
                 block.courses.as_mut().map(|c| (&mut c[s], first + i)),
+                None,
             )?;
             if intervened > 0 {
                 block.persons[s] += 1;
@@ -248,7 +249,9 @@ fn simulate_block(
 
 /// Simulates one person under strategy `s`, writing its value at each reported
 /// period to `out`, and returns the number of periods in which a rule changed
-/// a value.
+/// a value. With `mediators`, the variable `v` of period `k` takes the value
+/// `source[k * width + v]` wherever `mask[k * width + v]` holds, after its
+/// draw and in place of the strategy's rule.
 fn simulate_person(
     prepared: &Prepared<'_>,
     covariates: &[Covariate],
@@ -261,6 +264,7 @@ fn simulate_person(
     sums: &mut [f64],
     out: &mut [f64],
     mut course: Option<(&mut SimulatedCourse, usize)>,
+    mediators: Option<(&[f64], &[bool])>,
 ) -> Result<usize> {
     let w = prepared.width;
     let nb = prepared.n_baseline;
@@ -318,7 +322,11 @@ fn simulate_person(
                     }
                 }
             };
-            if let Some(rule) = &prepared.rules[s][v]
+            if let Some((source, mask)) = mediators
+                && mask[k * w + v]
+            {
+                x = source[k * w + v];
+            } else if let Some(rule) = &prepared.rules[s][v]
                 && rule.at[k]
             {
                 let set = match rule.action {
@@ -389,4 +397,178 @@ fn simulate_person(
         }
     }
     Ok(intervened)
+}
+
+/// What a run of the nested strategies of the natural effects simulates:
+/// the strategies with the exposure at its exposed and reference levels,
+/// the mediators' variables and periods, and the two strategies of the
+/// controlled direct effect.
+pub(super) struct NestedPlan {
+    pub(super) exposed: usize,
+    pub(super) reference: usize,
+    /// `periods x width`: whether the variable of a period is a mediator.
+    pub(super) mask: Vec<bool>,
+    pub(super) controlled: Option<[usize; 2]>,
+}
+
+/// The quantities of a nested run, in the order of their moments: the four
+/// nested means `y(1, 1)`, `y(1, 0)`, `y(0, 1)`, `y(0, 0)`, the effects as
+/// differences of them, and the controlled direct effect.
+pub(super) const NESTED: usize = 4;
+/// The effects as the pairs of nested means they are the differences of:
+/// pure direct, total indirect, total direct, pure indirect, total.
+pub(super) const EFFECTS: [(usize, usize); 5] = [(1, 3), (0, 1), (0, 2), (2, 3), (0, 3)];
+
+/// The moments of each quantity of a nested run at each reported period,
+/// `value[q][t]`, and its means.
+pub(super) struct NestedRun {
+    pub(super) value: Vec<Vec<Moments>>,
+}
+
+impl NestedRun {
+    pub(super) fn means(&self) -> Vec<Vec<f64>> {
+        self.value
+            .iter()
+            .map(|q| q.iter().map(|m| m.mean).collect())
+            .collect()
+    }
+}
+
+/// Simulates the nested strategies for the persons of `sources`. Simulated
+/// person `j` draws its outcome worlds from `replicate_seed(seed, j + 2)`,
+/// as [`run`] does, and its mediator worlds from `replicate_seed` of that
+/// seed and 1, so that the mediators are drawn independently of the
+/// variables they meet.
+pub(super) fn run_nested(
+    prepared: &Prepared<'_>,
+    covariates: &[Covariate],
+    outcome: &Outcome<'_>,
+    fitted: &Fitted,
+    sources: &[usize],
+    seed: u64,
+    plan: &NestedPlan,
+) -> Result<NestedRun> {
+    let reported = prepared.reported_periods().len();
+    let quantities = NESTED + EFFECTS.len() + usize::from(plan.controlled.is_some());
+    let blocks = sources
+        .par_chunks(BLOCK)
+        .enumerate()
+        .map(|(b, chunk)| {
+            nested_block(
+                prepared,
+                covariates,
+                outcome,
+                fitted,
+                chunk,
+                b * BLOCK,
+                seed,
+                plan,
+                quantities,
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut value = vec![Moments::default(); quantities * reported];
+    for block in &blocks {
+        for (m, o) in value.iter_mut().zip(block) {
+            m.merge(o);
+        }
+    }
+    Ok(NestedRun {
+        value: value.chunks(reported).map(<[Moments]>::to_vec).collect(),
+    })
+}
+
+fn nested_block(
+    prepared: &Prepared<'_>,
+    covariates: &[Covariate],
+    outcome: &Outcome<'_>,
+    fitted: &Fitted,
+    sources: &[usize],
+    first: usize,
+    seed: u64,
+    plan: &NestedPlan,
+    quantities: usize,
+) -> Result<Vec<Moments>> {
+    let reported = prepared.reported_periods().len();
+    let cells = prepared.periods * prepared.width;
+    let mut values = vec![0.0; cells];
+    let mut sums = vec![0.0; cells];
+    // The mediator worlds' values, the exposed level's first.
+    let mut worlds = [vec![0.0; cells], vec![0.0; cells]];
+    let mut ignored = vec![0.0; reported];
+    // The person's value of each nested mean and controlled strategy.
+    let mut person = vec![0.0; (NESTED + 2) * reported];
+    let mut moments = vec![Moments::default(); quantities * reported];
+    let strategies = [plan.exposed, plan.reference];
+    for (i, &source) in sources.iter().enumerate() {
+        let person_seed = replicate_seed(seed, (first + i) as u64 + 2);
+        for (world, &s) in worlds.iter_mut().zip(&strategies) {
+            let mut stream = Stream::seeded(replicate_seed(person_seed, 1));
+            simulate_person(
+                prepared,
+                covariates,
+                outcome,
+                fitted,
+                source,
+                s,
+                &mut stream,
+                world,
+                &mut sums,
+                &mut ignored,
+                None,
+                None,
+            )?;
+        }
+        for (q, (e, m)) in [(0, 0), (0, 1), (1, 0), (1, 1)].into_iter().enumerate() {
+            let mut stream = Stream::seeded(person_seed);
+            simulate_person(
+                prepared,
+                covariates,
+                outcome,
+                fitted,
+                source,
+                strategies[e],
+                &mut stream,
+                &mut values,
+                &mut sums,
+                &mut person[q * reported..(q + 1) * reported],
+                None,
+                Some((&worlds[m], &plan.mask)),
+            )?;
+        }
+        if let Some(controlled) = plan.controlled {
+            for (q, s) in controlled.into_iter().enumerate() {
+                let mut stream = Stream::seeded(person_seed);
+                let at = (NESTED + q) * reported;
+                simulate_person(
+                    prepared,
+                    covariates,
+                    outcome,
+                    fitted,
+                    source,
+                    s,
+                    &mut stream,
+                    &mut values,
+                    &mut sums,
+                    &mut person[at..at + reported],
+                    None,
+                    None,
+                )?;
+            }
+        }
+        for t in 0..reported {
+            let y = |q: usize| person[q * reported + t];
+            for q in 0..NESTED {
+                moments[q * reported + t].push(y(q));
+            }
+            for (j, (a, b)) in EFFECTS.into_iter().enumerate() {
+                moments[(NESTED + j) * reported + t].push(y(a) - y(b));
+            }
+            if plan.controlled.is_some() {
+                let q = NESTED + EFFECTS.len();
+                moments[q * reported + t].push(y(NESTED) - y(NESTED + 1));
+            }
+        }
+    }
+    Ok(moments)
 }

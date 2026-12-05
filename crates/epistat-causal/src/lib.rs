@@ -22,7 +22,9 @@
 //!   covariate and for the outcome, simulates the natural course and static,
 //!   threshold and dynamic strategies, and gives the risk by each period (with
 //!   a competing event) or the mean at the end of follow-up, with Monte Carlo
-//!   errors and a bootstrap over persons.
+//!   errors and a bootstrap over persons. It also gives natural direct and
+//!   indirect effects, the mediator simulated under one strategy while the
+//!   outcome sees another ([`gformula::gformula_mediation`]).
 //! - [`gps`]: weights from the generalised propensity score of a treatment with
 //!   several levels (a multinomial logistic model) or of a continuous treatment
 //!   (a normal linear model, stabilised by the marginal density), for the ATE
@@ -43,7 +45,12 @@
 //!   direct effect by the regression formulas of Valeri and VanderWeele, for a
 //!   linear or logistic mediator and outcome with an exposure-mediator
 //!   interaction, with the delta-method (model-based or robust) or bootstrap
-//!   variance ([`mediation::mediate_regression`]).
+//!   variance ([`mediation::mediate_regression`]); the marginal natural
+//!   effects by weighting, with the ratio of mediator probabilities or models
+//!   of the exposure ([`mediation::mediate_weighting`]); and interventional
+//!   effects by g-computation when the exposure affects a confounder of the
+//!   mediator and the outcome ([`mediation::mediate_interventional`]), both
+//!   with the variance of the stacked estimating equations.
 //! - [`missing`]: inverse probability weighting for missing covariates, the
 //!   complete cases weighted by the inverse of their fitted probability of
 //!   being complete, with outcome models whose variance accounts for the
@@ -130,6 +137,8 @@
 //! | `ivmodel::AR.test(ivmodel(y, a, z, x))`, `ivmodel::CLR` | [`weak_iv::anderson_rubin`], [`weak_iv::conditional_lr`] |
 //! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`iv::tsri`], with the covariance of both stages |
 //! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`mediation::mediate_regression`] with [`MediationOptions`](mediation::MediationOptions) |
+//! | `CMAverse::cmest(model = "wb")`, the weighting estimator of the nested means | [`mediation::mediate_weighting`] with [`WeightingForm`](mediation::WeightingForm) |
+//! | `CMAverse::cmest(model = "gformula", postc = "l")` with a confounder affected by the exposure | [`mediation::mediate_interventional`] for exact g-computation, [`gformula::gformula_mediation`] by simulation |
 //! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing::response_weights`], then [`weighted_glm`](missing::ResponseWeights::weighted_glm) |
 //! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`snm::g_estimation`], with [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) for `DTRreg`'s variance |
 //! | `gesttools::gestSingle(type = 3 or 4)` for a binary outcome | [`snm::g_estimation`] with [`BlipScale::Log`](snm::BlipScale::Log) and the fitted probabilities times the blip design among the treatment-free columns |

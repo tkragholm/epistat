@@ -1,0 +1,218 @@
+//! The result of the estimators of the nested means `E[Y(a, M(a'))]` over
+//! the population: the means, the effects that are their differences, and
+//! their covariance from the stacked influence functions.
+
+use epistat_core::{
+    Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Tidy, VarianceKind,
+};
+use epistat_inference::{Clusters, Influence};
+
+use crate::error::{Error, Model, Result};
+use crate::shared::{clusters, coefficient_table, combined_variance, wald};
+use crate::stack::row_influence;
+
+/// A model fitted by a mediation estimator.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+pub struct FittedModel {
+    /// Which model it is.
+    pub model: Model,
+    /// Its coefficients, in the order of its design, which the estimator's
+    /// documentation gives.
+    pub coefficients: Vec<f64>,
+    /// The residual variance of a normal linear model, `sum w r^2 / sum w`.
+    pub residual_variance: Option<f64>,
+}
+
+/// The nested means `E[Y(a, M(a'))]` of a mediation estimator that averages
+/// over the covariates, with the natural (or interventional) direct and
+/// indirect effects as their differences.
+///
+/// The effects have the names of [`Mediation`](super::Mediation), on the
+/// difference scale, with `y(e, m)` the mean with the exposure at level `e`
+/// and the mediator as under level `m`, 1 the exposed level `a` and 0 the
+/// reference `a*`:
+///
+/// ```text
+/// pure_direct     y(1, 0) - y(0, 0)
+/// total_indirect  y(1, 1) - y(1, 0)
+/// total_direct    y(1, 1) - y(0, 1)
+/// pure_indirect   y(0, 1) - y(0, 0)
+/// total           y(1, 1) - y(0, 0)
+/// proportion      total_indirect / total
+/// ```
+///
+/// Each estimate has the standard error of the stacked estimating equations
+/// of the means and every model fitted, with the crate's rule: the `n`
+/// divisor without clusters and `G / (G - 1)` with `G` clusters.
+#[non_exhaustive]
+#[derive(Debug, Clone)]
+pub struct MarginalMediation {
+    /// `E[Y(a, M(a'))]` indexed `[e][m]`: the exposure at level `e` and the
+    /// mediator as under level `m`, 1 for the exposed level and 0 for the
+    /// reference.
+    pub nested: [[Estimate; 2]; 2],
+    /// The controlled direct effect `E[Y(a, m) - Y(a*, m)]` at the mediator
+    /// level of the options, where the estimator gives it.
+    pub controlled_direct: Option<Estimate>,
+    /// The pure natural direct effect, with the mediator as under `a*`.
+    pub pure_direct: Estimate,
+    /// The total natural indirect effect, with the exposure at `a`.
+    pub total_indirect: Estimate,
+    /// The total natural direct effect, with the mediator as under `a`.
+    pub total_direct: Estimate,
+    /// The pure natural indirect effect, with the exposure at `a*`.
+    pub pure_indirect: Estimate,
+    /// The total effect, `pure_direct + total_indirect`.
+    pub total: Estimate,
+    /// The proportion mediated, `total_indirect / total`, `None` when the
+    /// total effect is 0 or the pure direct and total indirect effects have
+    /// opposite signs.
+    pub proportion_mediated: Option<Estimate>,
+    /// The models fitted.
+    pub models: Vec<FittedModel>,
+    /// The influence functions of the rows of the [`Tidy`] table, per unit,
+    /// each person a unit coded by its row number, from which the variance
+    /// of any linear combination of them follows.
+    pub influence: Influence,
+    names: Vec<String>,
+    values: Vec<f64>,
+    covariance: Covariance,
+    n: (usize, usize),
+}
+
+/// The table of the nested means `y11`, `y10`, `y01` and `y00` (`yem` with
+/// the exposure at `e` and the mediator as under `m`), the controlled direct
+/// effect `cde` where it is estimated, and the effects `pnde`, `tnie`,
+/// `tnde`, `pnie` and `te`, with the covariance of their influence
+/// functions, reported as [`VarianceKind::Robust`].
+impl Tidy for MarginalMediation {
+    type Error = Error;
+
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
+        if variance != VarianceKind::Robust {
+            return Err(Error::invalid(
+                "variance",
+                "the estimate has the influence-function (robust) covariance only",
+            ));
+        }
+        coefficient_table(
+            self.names.clone(),
+            &self.values,
+            self.covariance.clone(),
+            level,
+            VarianceKind::Robust,
+            EffectScale::Identity,
+            None,
+        )
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Robust
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n.0, self.n.1, true)
+    }
+}
+
+/// The estimates of an estimator of the nested means and their influence
+/// functions on the dfbeta scale, `theta_hat - theta ~ sum_i D_i`.
+pub(crate) struct NestedMeans {
+    /// `[y11, y10, y01, y00]`.
+    pub theta: [f64; 4],
+    /// The controlled direct effect, where the estimator gives it.
+    pub cde: Option<f64>,
+    /// The influences of `theta` and then of `cde`, column-major, `n`
+    /// values per column.
+    pub values: Vec<f64>,
+}
+
+/// Whether the proportion mediated is defined: a total effect other than 0
+/// and direct and indirect effects of the same sign.
+pub(crate) fn proportion_defined(pnde: f64, tnie: f64, te: f64) -> bool {
+    te != 0.0 && pnde * tnie >= 0.0
+}
+
+/// The effects as combinations of `[y11, y10, y01, y00]`.
+const EFFECTS: [(&str, [f64; 4]); 5] = [
+    ("pnde", [0.0, 1.0, 0.0, -1.0]),
+    ("tnie", [1.0, -1.0, 0.0, 0.0]),
+    ("tnde", [1.0, 0.0, -1.0, 0.0]),
+    ("pnie", [0.0, 0.0, 1.0, -1.0]),
+    ("te", [1.0, 0.0, 0.0, -1.0]),
+];
+
+/// The result from the means and their influences over `n` persons, of
+/// whom `used` have positive weight.
+pub(crate) fn finish(
+    means: NestedMeans,
+    n: usize,
+    used: usize,
+    cluster: Option<&[u32]>,
+    level: Level,
+    models: Vec<FittedModel>,
+) -> Result<MarginalMediation> {
+    let NestedMeans { theta, cde, values } = means;
+    let mut names: Vec<String> = ["y11", "y10", "y01", "y00"].map(String::from).to_vec();
+    let mut estimates = theta.to_vec();
+    let mut columns = values;
+    if let Some(cde) = cde {
+        names.push("cde".into());
+        estimates.push(cde);
+    }
+    for (name, weights) in EFFECTS {
+        let combined: Vec<f64> = (0..n)
+            .map(|i| (0..4).map(|j| weights[j] * columns[j * n + i]).sum())
+            .collect();
+        names.push(name.into());
+        estimates.push((0..4).map(|j| weights[j] * theta[j]).sum());
+        columns.extend(combined);
+    }
+    let k = names.len();
+    let influence = row_influence(columns, n, cluster.is_some())?;
+    let clusters: Option<Clusters> = clusters(cluster, n)?;
+    let covariance = influence.variance(clusters.as_ref()).map_err(Error::from)?;
+    let estimate = |j: usize| wald(estimates[j], covariance.get(j, j), level);
+    let nested = [[estimate(3), estimate(2)], [estimate(1), estimate(0)]];
+    let offset = k - 5;
+    let controlled_direct = cde.map(|_| estimate(4));
+    let [
+        pure_direct,
+        total_indirect,
+        total_direct,
+        pure_indirect,
+        total,
+    ] = core::array::from_fn(|e| estimate(offset + e));
+    let (vpnde, vtnie, vte) = (
+        estimates[offset],
+        estimates[offset + 1],
+        estimates[offset + 4],
+    );
+    let proportion_mediated = if proportion_defined(vpnde, vtnie, vte) {
+        let pm = vtnie / vte;
+        let mut weights = vec![0.0; k];
+        weights[offset + 1] = 1.0 / vte;
+        weights[offset + 4] = -pm / vte;
+        let variance = combined_variance(&influence, &weights, clusters.as_ref())?;
+        Some(wald(pm, variance, level))
+    } else {
+        None
+    };
+    Ok(MarginalMediation {
+        nested,
+        controlled_direct,
+        pure_direct,
+        total_indirect,
+        total_direct,
+        pure_indirect,
+        total,
+        proportion_mediated,
+        models,
+        influence,
+        names,
+        values: estimates,
+        covariance,
+        n: (n, used),
+    })
+}

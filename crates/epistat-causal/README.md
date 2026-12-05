@@ -117,8 +117,14 @@ Causal effect estimators for cohort data.
   threads. The simulated courses can be returned, and the observed risk is
   weighted by the inverse probability of remaining uncensored when censoring
   and its model are given, with the weights cut at a quantile or a value as
-  gfoRmula's `ipw_cutoff_quantile` and `ipw_cutoff_value`. Categorical and truncated covariates, restrictions on
-  the outcome model and hazard ratios are not implemented.
+  gfoRmula's `ipw_cutoff_quantile` and `ipw_cutoff_value`. Natural direct
+  and indirect effects come from simulating the mediator under one strategy
+  and the outcome under another, as CMAverse's `gformula` model, with Monte
+  Carlo errors and the same bootstrap; with a confounder of the mediator
+  that the exposure affects they are the interventional effects. Checked
+  against the exact g-formula written out in R. Categorical and truncated
+  covariates, restrictions on the outcome model and hazard ratios are not
+  implemented.
 - Targeted maximum likelihood estimation (TMLE) for a binary or bounded
   continuous outcome, as the R package `tmle` does it: the effect in the
   population by logistic fluctuation, on the treated and on the controls by the
@@ -182,8 +188,17 @@ Causal effect estimators for cohort data.
   sandwich written out in R, and its bootstrap. These are causal effects under
   assumptions of no unmeasured confounding that the data cannot check; a
   Kitagawa decomposition, which assumes nothing causal, is in
-  `epistat-stats::decomposition`. Interventional effects and the Monte Carlo
-  form for other models are not implemented.
+  `epistat-stats::decomposition`.
+
+- Marginal natural effects of a binary exposure by weighting, with the ratio
+  of mediator probabilities (Hong) or with models of the exposure given the
+  mediator (Huber), and interventional effects by g-computation when the
+  exposure affects a confounder of the mediator and the outcome, with
+  linear or logistic models and Gauss-Hermite quadrature where a normal
+  variable enters a nonlinear model. Both give the four nested means, the
+  direct and indirect effects and the proportion mediated with the variance
+  of the stacked estimating equations, clustered when asked. Checked against
+  the estimators and their sandwich written out in R.
 
 - Structural nested mean models by g-estimation: the effect of a binary
   treatment at one or more stages, modified by the history before it, with

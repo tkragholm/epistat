@@ -1,6 +1,11 @@
 //! The parametric g-formula for time-varying treatments and confounders on
 //! person-period data.
 //!
+//! [`gformula`] simulates each strategy and gives its risks or means.
+//! [`gformula_mediation`] simulates the mediators under one strategy and the
+//! outcome under another for natural direct and indirect effects; its own
+//! documentation describes them.
+//!
 //! # Algorithm
 //!
 //! The data are one row per person and period `k = 0, 1, ..., K - 1`, with
@@ -171,6 +176,7 @@
 
 mod fit;
 mod history;
+mod mediation;
 mod prepare;
 mod simulate;
 
@@ -181,6 +187,7 @@ use rayon::prelude::*;
 
 use crate::error::Result;
 pub use history::{History, Term};
+pub use mediation::{GFormulaMediation, Mediator, NaturalEffects, gformula_mediation};
 
 /// The person-period table, one row per person and period.
 #[derive(Debug, Clone, Copy)]
@@ -724,26 +731,16 @@ pub fn gformula(
     )?;
 
     let bootstrap = options.bootstrap.unwrap_or(Bootstrap::new(0, options.seed));
-    let replicates: Vec<Option<Vec<Vec<f64>>>> = (0..bootstrap.replicates)
-        .into_par_iter()
-        .map(|b| -> Result<Option<Vec<Vec<f64>>>> {
-            let seed = replicate_seed(bootstrap.seed.value(), b as u64 + 1);
-            let counts: Vec<f64> = epistat_rng::resample_counts(n, replicate_seed(seed, 0))
-                .into_iter()
-                .map(f64::from)
-                .collect();
-            let Ok(fitted) = fit::fit_all(&prepared, covariates, outcome, &counts) else {
-                return Ok(None);
-            };
-            let sources = simulate::sources(&counts, options.simulated, seed);
-            let run = simulate::run(
-                &prepared, covariates, outcome, &fitted, &sources, seed, false,
-            )?;
-            Ok(Some(run.means()))
-        })
-        .collect::<Result<_>>()?;
-    let failed = replicates.iter().filter(|r| r.is_none()).count();
-    let replicates: Vec<Vec<Vec<f64>>> = replicates.into_iter().flatten().collect();
+    let (replicates, failed) = replicate_means(
+        &prepared,
+        covariates,
+        outcome,
+        options,
+        |fitted, sources, seed| {
+            let run = simulate::run(&prepared, covariates, outcome, fitted, sources, seed, false)?;
+            Ok(run.means())
+        },
+    )?;
 
     let strategies = summarise(&point, &replicates, prepared.reference, options)?;
     let mut models = fitted.report();
@@ -781,6 +778,71 @@ pub fn gformula(
     })
 }
 
+/// The means of each bootstrap replicate whose models fit, from `simulate`
+/// on the replicate's models, simulated persons and seed, and the number of
+/// replicates whose models did not fit.
+fn replicate_means<F>(
+    prepared: &prepare::Prepared<'_>,
+    covariates: &[Covariate],
+    outcome: &Outcome<'_>,
+    options: &GFormulaOptions,
+    simulate: F,
+) -> Result<(Vec<Vec<Vec<f64>>>, usize)>
+where
+    F: Fn(&fit::Fitted, &[usize], u64) -> Result<Vec<Vec<f64>>> + Sync,
+{
+    let n = prepared.persons();
+    let bootstrap = options.bootstrap.unwrap_or(Bootstrap::new(0, options.seed));
+    let replicates: Vec<Option<Vec<Vec<f64>>>> = (0..bootstrap.replicates)
+        .into_par_iter()
+        .map(|b| -> Result<Option<Vec<Vec<f64>>>> {
+            let seed = replicate_seed(bootstrap.seed.value(), b as u64 + 1);
+            let counts: Vec<f64> = epistat_rng::resample_counts(n, replicate_seed(seed, 0))
+                .into_iter()
+                .map(f64::from)
+                .collect();
+            let Ok(fitted) = fit::fit_all(prepared, covariates, outcome, &counts) else {
+                return Ok(None);
+            };
+            let sources = simulate::sources(&counts, options.simulated, seed);
+            Ok(Some(simulate(&fitted, &sources, seed)?))
+        })
+        .collect::<Result<_>>()?;
+    let failed = replicates.iter().filter(|r| r.is_none()).count();
+    Ok((replicates.into_iter().flatten().collect(), failed))
+}
+
+/// A simulated estimate with the standard deviation of its bootstrap
+/// `values` and their interval, when there are at least two.
+fn with_limits(
+    estimate: f64,
+    values: Option<Vec<f64>>,
+    options: &GFormulaOptions,
+) -> Result<SimulatedEstimate> {
+    let mut e = SimulatedEstimate {
+        estimate: Some(estimate),
+        ..SimulatedEstimate::default()
+    };
+    let Some(mut values) = values else {
+        return Ok(e);
+    };
+    if values.len() < 2 {
+        return Ok(e);
+    }
+    let b = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / b;
+    let se = (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (b - 1.0)).sqrt();
+    e.se = Some(se);
+    let level = options.level;
+    let limits = match options.interval {
+        IntervalMethod::Percentile => interval::percentile(&mut values, level, Percentile::Type7)?,
+        IntervalMethod::Normal => interval::try_normal(estimate, se, level)
+            .unwrap_or_else(|_| Interval::new(None, None, level)),
+    };
+    e.interval = Some(limits);
+    Ok(e)
+}
+
 /// The estimates of each strategy with their Monte Carlo errors and bootstrap
 /// limits. `replicates[b][s][t]` is the mean of strategy `s` at reported
 /// period `t` in replicate `b`.
@@ -792,32 +854,7 @@ fn summarise(
 ) -> Result<Vec<Strategy>> {
     let strategies = point.value.len();
     let periods = point.value[0].len();
-    let limits = |estimate: f64, values: Option<Vec<f64>>| -> Result<SimulatedEstimate> {
-        let mut e = SimulatedEstimate {
-            estimate: Some(estimate),
-            ..SimulatedEstimate::default()
-        };
-        let Some(mut values) = values else {
-            return Ok(e);
-        };
-        if values.len() < 2 {
-            return Ok(e);
-        }
-        let b = values.len() as f64;
-        let mean = values.iter().sum::<f64>() / b;
-        let se = (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (b - 1.0)).sqrt();
-        e.se = Some(se);
-        let level = options.level;
-        let limits = match options.interval {
-            IntervalMethod::Percentile => {
-                interval::percentile(&mut values, level, Percentile::Type7)?
-            }
-            IntervalMethod::Normal => interval::try_normal(estimate, se, level)
-                .unwrap_or_else(|_| Interval::new(None, None, level)),
-        };
-        e.interval = Some(limits);
-        Ok(e)
-    };
+    let limits = |estimate: f64, values: Option<Vec<f64>>| with_limits(estimate, values, options);
     let mut out = Vec::with_capacity(strategies);
     for s in 0..strategies {
         let mut value = Vec::with_capacity(periods);
