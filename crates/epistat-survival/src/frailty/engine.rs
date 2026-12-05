@@ -1078,6 +1078,30 @@ fn pivot_log_sum(factor: &[f64], p: usize) -> f64 {
     (0..p).map(|j| factor[j * p + j].ln()).sum()
 }
 
+/// The values of `entries`, `(key, item, value)` with keys below `size`,
+/// bucketed by key in their order: the offsets of each key's bucket and the
+/// `(item, value)` pairs.
+fn by_key(
+    entries: impl Iterator<Item = (usize, usize, f64)>,
+    size: usize,
+) -> (Vec<usize>, Vec<(usize, f64)>) {
+    let entries: Vec<(usize, usize, f64)> = entries.collect();
+    let mut offsets = vec![0usize; size + 1];
+    for &(key, _, _) in &entries {
+        offsets[key + 1] += 1;
+    }
+    for k in 0..size {
+        offsets[k + 1] += offsets[k];
+    }
+    let mut next = offsets.clone();
+    let mut items = vec![(0, 0.0); entries.len()];
+    for (key, item, value) in entries {
+        items[next[key]] = (item, value);
+        next[key] += 1;
+    }
+    (offsets, items)
+}
+
 fn symmetrise(m: &mut [f64], p: usize) {
     for r in 0..p {
         for c in 0..r {
@@ -1260,6 +1284,13 @@ impl Layout {
     /// totals. A cluster with `c` changes adds `c^2` products, at most the
     /// square of the number of event times, so the matrix costs
     /// `O(sum_i c_i^2 + T^2)` and does not grow with the rows beyond that.
+    ///
+    /// The sums are formed one event time `t` at a time, in time order
+    /// within each stratum: the row `t` of `RR` and `RE` from the clusters
+    /// that change at `t` and the rows above it, the row of `EE` and the
+    /// column of `RE` at `t` from the clusters with an event at `t`. The
+    /// entries of the columns at `t` are then complete, so beside the matrix
+    /// only `O(T)` is held.
     fn low_rank_matrix(
         &self,
         ev: &Eval,
@@ -1326,82 +1357,125 @@ impl Layout {
             clusters.push((cluster, changes.len(), totals.len()));
             start = end;
         }
-        // The products of each cluster, at the changes of RR and RE and at
-        // the entries of EE.
-        let mut rr = vec![0.0; t * t];
-        let mut re = vec![0.0; t * ne];
-        let mut ee = vec![0.0; ne * ne];
+        // Each time's clusters, in cluster order, with their change at it,
+        // and each event column's clusters with their event total at it.
+        let mut ranges = Vec::with_capacity(clusters.len());
         let (mut c0, mut e0) = (0, 0);
         for &(cluster, c1, e1) in &clusters {
-            let d = diagonal[cluster];
-            let (own, events) = (&changes[c0..c1], &totals[e0..e1]);
-            for &(a, x) in own {
-                let xd = x / d;
-                let row = &mut rr[a * t..(a + 1) * t];
-                for &(b, y) in own {
-                    row[b] += xd * y;
-                }
-                let row = &mut re[a * ne..(a + 1) * ne];
-                for &(b, y) in events {
-                    row[b] += xd * y;
-                }
-            }
-            for &(a, x) in events {
-                let xd = x / d;
-                let row = &mut ee[a * ne..(a + 1) * ne];
-                for &(b, y) in events {
-                    row[b] += xd * y;
-                }
-            }
+            ranges.push((cluster, c0..c1, e0..e1));
             (c0, e0) = (c1, e1);
         }
-        // Prefix sums within each stratum: over u along a row of RR, then
-        // over t down the rows of RR and RE.
+        let (change_at, change_items) = by_key(
+            ranges.iter().enumerate().flat_map(|(k, (_, own, _))| {
+                changes[own.clone()].iter().map(move |&(a, x)| (a, k, x))
+            }),
+            t,
+        );
+        let (event_at, event_items) = by_key(
+            ranges.iter().enumerate().flat_map(|(k, (_, _, events))| {
+                totals[events.clone()].iter().map(move |&(a, x)| (a, k, x))
+            }),
+            ne,
+        );
+        // Columns sorted by time, so those of one time are consecutive.
+        let mut columns_at = vec![0usize; t + 1];
+        for &(tt, _, _) in columns {
+            columns_at[tt + 1] += 1;
+        }
+        for k in 0..t {
+            columns_at[k + 1] += columns_at[k];
+        }
+        let m = columns.len();
+        let mut k_matrix = vec![0.0; m * m];
+        // Row `a` of RR and RE, and the rows before it in its stratum; row
+        // `at_event[a]` of EE; and RE at the event column of `a`, down the
+        // times up to `a`. Each entry adds the clusters' products in cluster
+        // order and is summed as in the whole matrices.
+        let (mut rr, mut risk_rows_above) = (vec![0.0; t], vec![0.0; t]);
+        let (mut re, mut event_rows_above) = (vec![0.0; ne], vec![0.0; ne]);
+        let mut ee = vec![0.0; ne];
+        let mut re_down = vec![0.0; t];
         for stratum in &self.strata {
             let rows = stratum.time0..stratum.time0 + stratum.times;
             for a in rows.clone() {
+                rr.fill(0.0);
+                re.fill(0.0);
+                for &(k, x) in &change_items[change_at[a]..change_at[a + 1]] {
+                    let (cluster, own, events) = &ranges[k];
+                    let xd = x / diagonal[*cluster];
+                    for &(b, y) in &changes[own.clone()] {
+                        rr[b] += xd * y;
+                    }
+                    for &(b, y) in &totals[events.clone()] {
+                        re[b] += xd * y;
+                    }
+                }
+                // Prefix sums within each stratum: over u along the row of
+                // RR, then over t down the rows of RR and RE.
                 for other in &self.strata {
                     let mut running = 0.0;
-                    for b in other.time0..other.time0 + other.times {
-                        running += rr[a * t + b];
-                        rr[a * t + b] = running;
+                    for v in &mut rr[other.time0..other.time0 + other.times] {
+                        running += *v;
+                        *v = running;
                     }
                 }
                 if a > rows.start {
                     for b in 0..t {
-                        rr[a * t + b] += rr[(a - 1) * t + b];
+                        rr[b] += risk_rows_above[b];
                     }
                     for b in 0..ne {
-                        re[a * ne + b] += re[(a - 1) * ne + b];
+                        re[b] += event_rows_above[b];
                     }
                 }
+                let ea = at_event[a];
+                if ea != none {
+                    ee.fill(0.0);
+                    re_down.fill(0.0);
+                    for &(k, x) in &event_items[event_at[ea]..event_at[ea + 1]] {
+                        let (cluster, own, events) = &ranges[k];
+                        let d = diagonal[*cluster];
+                        for &(b, y) in &totals[events.clone()] {
+                            ee[b] += x / d * y;
+                        }
+                        for &(b, y) in &changes[own.clone()] {
+                            re_down[b] += y / d * x;
+                        }
+                    }
+                    for other in &self.strata {
+                        let end = (other.time0 + other.times).min(a + 1);
+                        for b in other.time0 + 1..end {
+                            re_down[b] += re_down[b - 1];
+                        }
+                    }
+                }
+                for r in columns_at[a]..columns_at[a + 1] {
+                    let (_, ar, br) = columns[r];
+                    for (c, &(tc, ac, bc)) in columns[..=r].iter().enumerate() {
+                        let mut value = 0.0;
+                        if ar != 0.0 {
+                            let mut s = ac * rr[tc];
+                            if bc != 0.0 {
+                                s += bc * re[at_event[tc]];
+                            }
+                            value += ar * s;
+                        }
+                        if br != 0.0 {
+                            let mut s = 0.0;
+                            if ac != 0.0 {
+                                s += ac * re_down[tc];
+                            }
+                            if bc != 0.0 {
+                                s += bc * ee[at_event[tc]];
+                            }
+                            value += br * s;
+                        }
+                        k_matrix[r * m + c] = -variance * value;
+                    }
+                    k_matrix[r * m + r] += 1.0;
+                }
+                std::mem::swap(&mut rr, &mut risk_rows_above);
+                std::mem::swap(&mut re, &mut event_rows_above);
             }
-        }
-        let m = columns.len();
-        let mut k_matrix = vec![0.0; m * m];
-        for (r, &(tr, ar, br)) in columns.iter().enumerate() {
-            for (c, &(tc, ac, bc)) in columns[..=r].iter().enumerate() {
-                let mut value = 0.0;
-                if ar != 0.0 {
-                    let mut s = ac * rr[tr * t + tc];
-                    if bc != 0.0 {
-                        s += bc * re[tr * ne + at_event[tc]];
-                    }
-                    value += ar * s;
-                }
-                if br != 0.0 {
-                    let mut s = 0.0;
-                    if ac != 0.0 {
-                        s += ac * re[tc * ne + at_event[tr]];
-                    }
-                    if bc != 0.0 {
-                        s += bc * ee[at_event[tr] * ne + at_event[tc]];
-                    }
-                    value += br * s;
-                }
-                k_matrix[r * m + c] = -variance * value;
-            }
-            k_matrix[r * m + r] += 1.0;
         }
         k_matrix
     }
