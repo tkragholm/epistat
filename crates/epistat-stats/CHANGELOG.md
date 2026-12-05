@@ -79,6 +79,7 @@ Deprecated items are removed in 0.4.0.
 - `mcmc::autocorrelation`, `mcmc::effective_sample_size` and `mcmc::split_rhat`: in the last bits, because the sums run over eight fixed lanes. Chains shorter than 8 draws are unchanged.
 - `quantile::weighted_type1`: the total weight is summed over eight lanes, so it can differ in the last bit. The selected observation changes only if the target falls within that rounding of a cumulative weight.
 - `dist::t::quantile` and `isf`, the `StudentT` quantiles and the deprecated `student::t_quantile`, from `nu = 2000` on: in the last bits, at most 5.6e-15 relative, because Newton's method takes its slope from the density of `dist::t::pdf`. Against R's `qt` as many values moved closer as further. Below `nu = 2000` the bits are the same. `dist::t::ln_pdf` changes from `nu = 2000` on as described under Fixed.
+- `logistic::expit`, `log1p_exp` and `logit`, `dist::normal::pdf`, `cdf`, `sf` and `log_cdf`, and the weights of `dist::tilted::Tilted`: in the last bits, because their exponentials and logarithms are those of `epistat_simd::math`, which are the same on every platform. The normal quantile is unchanged. On the test fits that use them the largest change is about 1e-12 relative, on the conditional odds ratio of Fisher's test.
 
 ## [0.2.5] - 2026-11-22
 

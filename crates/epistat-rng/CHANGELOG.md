@@ -13,7 +13,6 @@ The draws that take parameters now return one error type that carries a stable c
 ### Added
 
 - `Stream::fill_exp1`, a slice of `Exp(1)` variates with the values of successive `exp1` calls.
-
 - `Error`, which implements `Classify` and converts from `InputError`.
 - `derive(base, path)`, the seed at the end of a path of indices, equal to `replicate_seed` folded over the path.
 - `replicate_seeds(bootstrap)`, the seed of every replicate of a `Bootstrap`.
@@ -28,7 +27,6 @@ The draws that take parameters now return one error type that carries a stable c
 ### Changed
 
 - Every `Exp(1)`, Dirichlet, normal, gamma, chi-square, Beta, binomial, Wishart and inverse Wishart draw moves in its last bits. The logarithms are `epistat_simd::math::ln` and the Box-Muller cosine and sine are `epistat_simd::math::sin_cos_turns(u2)`, the angle in turns, in place of the platform's `ln` and of `cos` and `sin` of the rounded `2 pi u2`. The draws are the same on every platform and instruction set, except the gamma draws of a shape below 1, which still call the platform's `powf`. `Stream::fill_normals`, `dirichlet_weights` and `dirichlet_scale` form the logarithms, sines and cosines eight at a time.
-
 - `rademacher_sum` and `rademacher_sums` apply each sign by flipping the value's sign bit, without a branch, and run with AVX2 where the CPU has it, through `epistat-simd`, on which the crate now depends. The sums and the streams are unchanged.
 
 ### Deprecated
@@ -38,7 +36,7 @@ The draws that take parameters now return one error type that carries a stable c
 
 ### Results
 
-No released result changes.
+Every draw that takes a logarithm, a sine or a cosine, and every bootstrap that uses one, such as the Bayesian bootstrap's Dirichlet weights and the multiplier bootstraps' normals, moves in its last bits from 0.1.3. See Changed.
 
 ## [0.1.3] - 2026-11-19
 
