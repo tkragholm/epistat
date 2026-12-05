@@ -265,6 +265,7 @@ ssa:epistat-epi:tier3_epi:ssa:10000000:-:120
 exact_logistic:epistat-epi:tier3_exact_logistic:exl:100000:-:300
 bounds_strata:epistat-epi:tier3_bounds:none:100000:-:120
 bounds_tipping:epistat-epi:tier3_bounds:none:100000:-:120
+bounds_clr:epistat-epi:tier3_bounds:none:10000:-:120
 hurdle_poisson:epistat-glm:tier3_glm_models:zcount:10000000:-:600
 hurdle_negbin:epistat-glm:tier3_glm_models:zcount:1000000:-:600
 zeroinfl_poisson:epistat-glm:tier3_glm_models:zcount:10000000:-:600

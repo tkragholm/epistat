@@ -37,12 +37,27 @@ pub(crate) fn extremes(columns: &[Vec<f64>], shares: &[f64], effect: &[f64]) -> 
     Some([-lp.objective(), largest])
 }
 
-/// The bounds of one stratum's table by the linear programme: a share of
-/// persons for each arm and causal type, the types that break the response
-/// assumption left out, the four observed cells as constraints and, under
-/// the selection assumption, the difference of each potential outcome's
-/// mean between the arms set to a surplus of the sign assumed.
-fn programme(t: &Counts2x2, assume: Assumptions) -> Option<[f64; 2]> {
+/// The programme over the shares of response types: the columns of `A`,
+/// the right-hand side `g`, and each type's `Y(1)` and `Y(0)`.
+pub(crate) struct Types {
+    pub(crate) columns: Vec<Vec<f64>>,
+    pub(crate) g: Vec<f64>,
+    pub(crate) c1: Vec<f64>,
+    pub(crate) c0: Vec<f64>,
+}
+
+impl Types {
+    fn effect(&self) -> Vec<f64> {
+        self.c1.iter().zip(&self.c0).map(|(a, b)| a - b).collect()
+    }
+}
+
+/// One stratum's programme: a share of persons for each arm and causal
+/// type, the types that break the response assumption left out, the four
+/// observed cells as constraints and, under the selection assumption, the
+/// difference of each potential outcome's mean between the arms set to a
+/// surplus of the sign assumed.
+pub(crate) fn stratum_types(t: &Counts2x2, assume: Assumptions) -> Types {
     let n = t.exposed_cases + t.exposed_noncases + t.unexposed_cases + t.unexposed_noncases;
     let shares = [
         t.unexposed_noncases / n,
@@ -53,7 +68,7 @@ fn programme(t: &Counts2x2, assume: Assumptions) -> Option<[f64; 2]> {
     let arm = [shares[0] + shares[1], shares[2] + shares[3]];
     let selection = assume.selection.filter(|_| arm[0] > 0.0 && arm[1] > 0.0);
     let rows = if selection.is_some() { 6 } else { 4 };
-    let (mut columns, mut effect) = (Vec::new(), Vec::new());
+    let (mut columns, mut c1, mut c0) = (Vec::new(), Vec::new(), Vec::new());
     for a in 0..2 {
         for (y0, y1) in TYPES {
             let breaks = match assume.response {
@@ -73,7 +88,8 @@ fn programme(t: &Counts2x2, assume: Assumptions) -> Option<[f64; 2]> {
                 column[5] = sign * f64::from(y0) / arm[a];
             }
             columns.push(column);
-            effect.push(f64::from(y1) - f64::from(y0));
+            c1.push(f64::from(y1));
+            c0.push(f64::from(y0));
         }
     }
     let mut g = shares.to_vec();
@@ -86,14 +102,21 @@ fn programme(t: &Counts2x2, assume: Assumptions) -> Option<[f64; 2]> {
             let mut column = vec![0.0; rows];
             column[row] = surplus;
             columns.push(column);
-            effect.push(0.0);
+            c1.push(0.0);
+            c0.push(0.0);
         }
         g.extend([0.0, 0.0]);
     }
-    extremes(&columns, &g, &effect)
+    Types { columns, g, c1, c0 }
 }
 
-const DIRECTIONS: [Option<Monotone>; 3] =
+/// The bounds of one stratum's table by the linear programme.
+fn programme(t: &Counts2x2, assume: Assumptions) -> Option<[f64; 2]> {
+    let types = stratum_types(t, assume);
+    extremes(&types.columns, &types.g, &types.effect())
+}
+
+pub(crate) const DIRECTIONS: [Option<Monotone>; 3] =
     [None, Some(Monotone::Increasing), Some(Monotone::Decreasing)];
 
 pub(crate) fn reference_tables() -> Vec<(Vec<Counts2x2>, Option<Vec<f64>>)> {
@@ -315,10 +338,8 @@ fn weights_and_tables_are_checked() {
 /// always takers.
 const TAKERS: [(usize, usize); 4] = [(0, 0), (0, 1), (1, 0), (1, 1)];
 
-/// The sharp bounds of the effect, the risk with the treatment and the risk
-/// without it by the linear programme over the pairs of a compliance type
-/// and a causal type, `None` when no shares reproduce the tables.
-fn iv_programme(tables: &[Counts2x2; 2], no_defiers: bool) -> Option<[[f64; 2]; 3]> {
+/// The programme over the pairs of a compliance type and a causal type.
+pub(crate) fn iv_types(tables: &[Counts2x2; 2], no_defiers: bool) -> Types {
     let mut g = Vec::new();
     for t in tables {
         let n = t.exposed_cases + t.exposed_noncases + t.unexposed_cases + t.unexposed_noncases;
@@ -329,8 +350,7 @@ fn iv_programme(tables: &[Counts2x2; 2], no_defiers: bool) -> Option<[[f64; 2]; 
             t.exposed_cases / n,
         ]);
     }
-    let mut columns = Vec::new();
-    let mut targets = [Vec::new(), Vec::new(), Vec::new()];
+    let (mut columns, mut c1, mut c0) = (Vec::new(), Vec::new(), Vec::new());
     for (a0, a1) in TAKERS {
         if no_defiers && (a0, a1) == (1, 0) {
             continue;
@@ -342,21 +362,29 @@ fn iv_programme(tables: &[Counts2x2; 2], no_defiers: bool) -> Option<[[f64; 2]; 
                 column[4 * z + 2 * x + usize::from(y)] = 1.0;
             }
             columns.push(column);
-            targets[0].push(f64::from(y1) - f64::from(y0));
-            targets[1].push(f64::from(y1));
-            targets[2].push(f64::from(y0));
+            c1.push(f64::from(y1));
+            c0.push(f64::from(y0));
         }
     }
+    Types { columns, g, c1, c0 }
+}
+
+/// The sharp bounds of the effect, the risk with the treatment and the risk
+/// without it by the linear programme over the pairs of a compliance type
+/// and a causal type, `None` when no shares reproduce the tables.
+fn iv_programme(tables: &[Counts2x2; 2], no_defiers: bool) -> Option<[[f64; 2]; 3]> {
+    let types = iv_types(tables, no_defiers);
+    let targets = [types.effect(), types.c1.clone(), types.c0.clone()];
     let mut out = [[0.0; 2]; 3];
     for (k, target) in targets.iter().enumerate() {
-        out[k] = extremes(&columns, &g, target)?;
+        out[k] = extremes(&types.columns, &types.g, target)?;
     }
     Some(out)
 }
 
 /// Tables of counts from a fixed sequence, some of which break the
 /// inequalities.
-fn iv_tables(count: usize) -> Vec<[Counts2x2; 2]> {
+pub(crate) fn iv_tables(count: usize) -> Vec<[Counts2x2; 2]> {
     let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
     let mut next = || {
         state ^= state << 13;

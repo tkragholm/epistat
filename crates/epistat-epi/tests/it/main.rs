@@ -3,6 +3,8 @@
 
 mod bad_input;
 mod bounds_checks;
+mod bounds_intersection_checks;
+mod bounds_ratio_checks;
 mod exact_logistic;
 mod golden_bias;
 mod golden_bounds;
@@ -11,7 +13,9 @@ mod golden_fisher;
 mod r_bias;
 mod r_bias_rates;
 mod r_bounds;
+mod r_bounds_intersection;
 mod r_bounds_iv;
+mod r_bounds_risk_ratio;
 mod r_bounds_sensitivity;
 mod r_crude;
 mod r_decomposition;

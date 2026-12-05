@@ -153,6 +153,7 @@
 
 use epistat_core::Extensible;
 
+use crate::bounds::ratio;
 use crate::bounds::{Bounds, End, Ends};
 use crate::{Counts2x2, Error};
 
@@ -188,7 +189,7 @@ const TIE: f64 = 64.0 * f64::EPSILON;
 
 /// A linear function of the eight shares, cell `4 z + 2 x + y`.
 #[derive(Clone, Copy)]
-struct Linear(i8, [i8; 8]);
+pub(super) struct Linear(pub(super) i8, pub(super) [i8; 8]);
 
 const fn cell(z: usize, x: usize, y: usize) -> usize {
     4 * z + 2 * x + y
@@ -264,6 +265,49 @@ const RISK0_UPPER: [Linear; 4] = [
     Linear(0, [0, 1, 1, 0, 0, 1, 0, 1]),
 ];
 
+/// The candidates of the six ends, effect, risk with and risk without,
+/// lower then upper: each lower end is the largest of its candidates and
+/// each upper end the smallest. The natural bounds when `natural`, else the
+/// sharp bounds, without defiers when `no_defiers`.
+pub(super) fn candidates(natural: bool, no_defiers: bool) -> [Vec<Linear>; 6] {
+    let difference = |a: &[Linear], b: &[Linear]| -> Vec<Linear> {
+        a.iter()
+            .flat_map(|x| {
+                b.iter()
+                    .map(move |y| Linear(x.0 - y.0, std::array::from_fn(|c| x.1[c] - y.1[c])))
+            })
+            .collect()
+    };
+    let (r1, r0) = if natural {
+        (
+            NATURAL_RISK1.map(|p| p.to_vec()),
+            NATURAL_RISK0.map(|p| p.to_vec()),
+        )
+    } else if no_defiers {
+        (
+            [vec![share(1, 1, 1)], vec![rest(1, 1, 0)]],
+            [vec![share(0, 0, 1)], vec![rest(0, 0, 0)]],
+        )
+    } else {
+        return [
+            EFFECT_LOWER.to_vec(),
+            EFFECT_UPPER.to_vec(),
+            RISK1_LOWER.to_vec(),
+            RISK1_UPPER.to_vec(),
+            RISK0_LOWER.to_vec(),
+            RISK0_UPPER.to_vec(),
+        ];
+    };
+    [
+        difference(&r1[0], &r0[1]),
+        difference(&r1[1], &r0[0]),
+        r1[0].clone(),
+        r1[1].clone(),
+        r0[0].clone(),
+        r0[1].clone(),
+    ]
+}
+
 /// An end: its value and its coefficients on the shares, `None` at a tie
 /// between candidates that differ.
 #[derive(Clone, Copy)]
@@ -286,13 +330,49 @@ impl Term {
 
 /// The shares of the cells within each level of the instrument, and the
 /// persons at each level.
-struct Shares {
-    q: [f64; 8],
-    n: [f64; 2],
+pub(super) struct Shares {
+    pub(super) q: [f64; 8],
+    pub(super) n: [f64; 2],
 }
 
 impl Shares {
-    fn value(&self, f: Linear) -> f64 {
+    /// The shares of `tables`, one per level of the instrument.
+    pub(super) fn new(tables: &[Counts2x2; 2]) -> Result<Self, Error> {
+        let mut q = [0.0; 8];
+        let mut n = [0.0; 2];
+        for (z, t) in tables.iter().enumerate() {
+            let x = [
+                t.unexposed_noncases,
+                t.unexposed_cases,
+                t.exposed_noncases,
+                t.exposed_cases,
+            ];
+            for (what, &value) in [
+                "unexposed_noncases",
+                "unexposed_cases",
+                "exposed_noncases",
+                "exposed_cases",
+            ]
+            .iter()
+            .zip(&x)
+            {
+                crate::error::count(what, value, Some(z))?;
+            }
+            n[z] = x.iter().sum();
+            if n[z] <= 0.0 {
+                return Err(crate::error::invalid(
+                    "tables",
+                    "each level of the instrument needs persons",
+                ));
+            }
+            for (k, v) in x.iter().enumerate() {
+                q[4 * z + k] = v / n[z];
+            }
+        }
+        Ok(Self { q, n })
+    }
+
+    pub(super) fn value(&self, f: Linear) -> f64 {
         f64::from(f.0) + (0..8).map(|c| f64::from(f.1[c]) * self.q[c]).sum::<f64>()
     }
 
@@ -354,10 +434,12 @@ impl Shares {
             lower: self.end(t[0]),
             upper: self.end(t[1]),
         };
+        let (risk1, risk0) = (ends(risk1), ends(risk0));
         Bounds {
             effect: ends(effect),
-            risk1: ends(risk1),
-            risk0: ends(risk0),
+            risk1,
+            risk0,
+            risk_ratio: ratio::of_ends(&risk1, &risk0),
         }
     }
 }
@@ -400,38 +482,8 @@ impl Shares {
 /// [`Error::Input`] when a count is negative or not finite;
 /// [`Error::Invalid`] when a level of the instrument has no persons.
 pub fn iv_bounds(tables: &[Counts2x2; 2], options: &IvOptions) -> Result<IvBounds, Error> {
-    let mut q = [0.0; 8];
-    let mut n = [0.0; 2];
-    for (z, t) in tables.iter().enumerate() {
-        let x = [
-            t.unexposed_noncases,
-            t.unexposed_cases,
-            t.exposed_noncases,
-            t.exposed_cases,
-        ];
-        for (what, &value) in [
-            "unexposed_noncases",
-            "unexposed_cases",
-            "exposed_noncases",
-            "exposed_cases",
-        ]
-        .iter()
-        .zip(&x)
-        {
-            crate::error::count(what, value, Some(z))?;
-        }
-        n[z] = x.iter().sum();
-        if n[z] <= 0.0 {
-            return Err(crate::error::invalid(
-                "tables",
-                "each level of the instrument needs persons",
-            ));
-        }
-        for (k, v) in x.iter().enumerate() {
-            q[4 * z + k] = v / n[z];
-        }
-    }
-    let s = Shares { q, n };
+    let s = Shares::new(tables)?;
+    let q = s.q;
     let instrumental = (0..2).all(|x| {
         let sum: f64 = (0..2).map(|y| q[cell(0, x, y)].max(q[cell(1, x, y)])).sum();
         sum <= 1.0 + TIE

@@ -116,7 +116,9 @@ use epistat_core::{Extensible, InputError, check};
 use crate::{Counts2x2, Error};
 
 pub mod instrument;
+pub mod intersection;
 pub mod interval;
+pub mod ratio;
 pub mod sensitivity;
 mod stratum;
 
@@ -195,6 +197,9 @@ pub struct Bounds {
     pub risk1: Ends,
     /// The risk without it, `E[Y(0)]`.
     pub risk0: Ends,
+    /// The sharp bounds on the risk ratio `E[Y(1)] / E[Y(0)]`, `None` when
+    /// the risk without the treatment is 0 throughout; see [`ratio`].
+    pub risk_ratio: Option<ratio::RiskRatio>,
 }
 
 /// The result of [`ate_bounds`].

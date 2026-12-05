@@ -5,15 +5,20 @@
 //! `N` is the number of strata, each a table of 20 to 219 persons with a
 //! treated share and risks that vary between strata. Methods:
 //! `bounds_strata`, the bounds under an increasing selection with their
-//! standard errors and the Imbens-Manski interval of the effect; and `bounds_tipping`, the tipping point of the sensitivity
-//! bounds and the bounds at it.
+//! standard errors and the Imbens-Manski interval of the effect;
+//! `bounds_tipping`, the tipping point of the sensitivity bounds and the
+//! bounds at it; and `bounds_clr`, the intersection bounds of Chernozhukov,
+//! Lee and Rosen under an increasing selection, with 2000 normal draws, over
+//! the first `min(N, 4)` strata, whose ends of the effect have up to 256
+//! functions each, the most the method takes.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng};
-use epistat_core::Level;
+use epistat_core::{Level, Seed};
 use epistat_epi::Counts2x2;
+use epistat_epi::bounds::intersection::{ClrOptions, Normals, ate_intersection};
 use epistat_epi::bounds::sensitivity::{sensitivity_bounds, tipping_point};
 use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumWeights, ate_bounds};
 
@@ -94,6 +99,32 @@ fn main() {
             lines.push("tipping_point", got.0);
             lines.push("lower", got.1.effect.lower.value);
             lines.push("upper", got.1.effect.upper.value);
+            common::finish(&method, n, &times, &lines);
+        }
+        "bounds_clr" => {
+            let strata = &strata[..n.min(4)];
+            let bounds = BoundsOptions {
+                assumptions: Assumptions {
+                    response: None,
+                    selection: Some(Monotone::Increasing),
+                },
+                ..BoundsOptions::default()
+            };
+            let options = ClrOptions {
+                normals: Normals::Seeded {
+                    draws: 2_000,
+                    seed: Seed(SEED),
+                },
+                ..ClrOptions::new(Seed(SEED))
+            };
+            let (times, got) = common::timed(common::reps(), || {
+                ate_intersection(strata, &bounds, &options).expect("intersection bounds")
+            });
+            let effect = got.effect;
+            lines.push_opt("estimate_lower", effect.lower.as_ref().map(|e| e.estimate));
+            lines.push_opt("estimate_upper", effect.upper.as_ref().map(|e| e.estimate));
+            lines.push_opt("interval_lower", effect.interval.and_then(|i| i.lower));
+            lines.push_opt("interval_upper", effect.interval.and_then(|i| i.upper));
             common::finish(&method, n, &times, &lines);
         }
         other => panic!("unknown method {other}"),

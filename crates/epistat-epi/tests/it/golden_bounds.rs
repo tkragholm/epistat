@@ -127,3 +127,91 @@ fn sensitivity_bits_are_recorded() {
     }
     check("sensitivity", &values);
 }
+
+/// Each ratio's two ends, NaN for an upper end without bound and one
+/// infinity for bounds without a ratio or refuted.
+fn push_ratio(values: &mut Vec<f64>, b: Option<&Bounds>) {
+    match b.and_then(|b| b.risk_ratio) {
+        Some(r) => values.extend([r.lower, r.upper.unwrap_or(f64::NAN)]),
+        None => values.push(f64::INFINITY),
+    }
+}
+
+#[test]
+fn risk_ratio_bits_are_recorded() {
+    use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+    let directions = [None, Some(Monotone::Increasing), Some(Monotone::Decreasing)];
+    let mut values = Vec::new();
+    for (strata, weights) in reference_tables() {
+        for response in directions {
+            for selection in directions {
+                let options = BoundsOptions {
+                    assumptions: Assumptions {
+                        response,
+                        selection,
+                    },
+                    weights: weights
+                        .as_deref()
+                        .map_or(StratumWeights::Shares, StratumWeights::Given),
+                    ..Default::default()
+                };
+                let got = ate_bounds(&strata, &options).unwrap();
+                push_ratio(&mut values, got.as_ref().map(|g| &g.bounds));
+            }
+        }
+    }
+    for case in crate::r_bounds_iv::cases() {
+        for no_defiers in [false, true] {
+            let options = IvOptions {
+                no_defiers,
+                ..IvOptions::default()
+            };
+            let got = iv_bounds(&case.tables(), &options).unwrap();
+            push_ratio(&mut values, got.natural.as_ref());
+            push_ratio(&mut values, got.sharp.as_ref());
+        }
+    }
+    check("risk_ratio", &values);
+}
+
+/// The intersection bounds with seeded draws, for the effect under an
+/// increasing selection on the tables of the R reference and for every
+/// model of an instrument; one infinity for a refusal.
+#[test]
+fn intersection_bits_are_recorded() {
+    use epistat_core::Seed;
+    use epistat_epi::bounds::intersection::{
+        ClrOptions, IvModel, Normals, ate_intersection, iv_intersection,
+    };
+    let options = ClrOptions {
+        normals: Normals::Seeded {
+            draws: 2_000,
+            seed: Seed(20_261_205),
+        },
+        ..ClrOptions::new(Seed(0))
+    };
+    let mut values = Vec::new();
+    for (strata, weights) in reference_tables() {
+        let bounds = BoundsOptions {
+            assumptions: Assumptions {
+                response: None,
+                selection: Some(Monotone::Increasing),
+            },
+            weights: weights
+                .as_deref()
+                .map_or(StratumWeights::Shares, StratumWeights::Given),
+            ..Default::default()
+        };
+        match ate_intersection(&strata, &bounds, &options) {
+            Ok(got) => values.extend(crate::bounds_intersection_checks::flatten_all(&got)),
+            Err(_) => values.push(f64::INFINITY),
+        }
+    }
+    for case in crate::r_bounds_iv::cases() {
+        for model in [IvModel::Natural, IvModel::BalkePearl, IvModel::NoDefiers] {
+            let got = iv_intersection(&case.tables(), model, &options).unwrap();
+            values.extend(crate::bounds_intersection_checks::flatten_all(&got));
+        }
+    }
+    check("intersection", &values);
+}
