@@ -13,16 +13,27 @@ use epistat_linalg::MatRef;
 const TILE: usize = 1024;
 
 /// The columns of `x` as a column-major copy, empty when `x` is already
-/// column-major and is read in place by [`column_slices`].
+/// column-major and is read in place by [`column_slices`]. Chunks of the copy
+/// are filled in parallel.
 pub(crate) fn contiguous_copy(x: MatRef<'_, f64>) -> Vec<f64> {
     if x.try_as_col_major().is_some() {
         return Vec::new();
     }
     let (n, p) = (x.nrows(), x.ncols());
-    let mut copy = Vec::with_capacity(n * p);
-    for j in 0..p {
-        copy.extend((0..n).map(|i| x[(i, j)]));
+    if n == 0 {
+        return Vec::new();
     }
+    let mut copy = vec![0.0; n * p];
+    rows::chunks(&mut copy, |at, chunk| {
+        let (mut j, mut i) = (at / n, at % n);
+        for value in chunk {
+            *value = x[(i, j)];
+            i += 1;
+            if i == n {
+                (i, j) = (0, j + 1);
+            }
+        }
+    });
     copy
 }
 
@@ -159,6 +170,19 @@ pub(crate) mod rows {
             .for_each(|(k, (((a, b), c), d))| f(k * CHUNK, a, b, c, d));
     }
 
+    /// Whether `a` and `b`, of the same length, have the same bits in every
+    /// row.
+    pub(crate) fn same_bits(a: &[f64], b: &[f64]) -> bool {
+        assert_eq!(a.len(), b.len(), "one value per row");
+        let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
+        if a.len() <= CHUNK {
+            return same(a, b);
+        }
+        a.par_chunks(CHUNK)
+            .zip(b.par_chunks(CHUNK))
+            .all(|(a, b)| same(a, b))
+    }
+
     /// Whether `f` holds for every value of `values`.
     pub(crate) fn all(values: &[f64], f: impl Fn(f64) -> bool + Sync) -> bool {
         if values.len() <= CHUNK {
@@ -239,6 +263,24 @@ mod tests {
             bits(&linear_predictor(&cols, &beta, &offset)),
             bits(&by_rows(x.as_ref(), &beta, &offset))
         );
+    }
+
+    #[test]
+    fn a_copy_and_a_comparison_over_several_chunks_see_every_row() {
+        let n = 2 * rows::CHUNK + 5;
+        let transposed = Mat::from_fn(3, n, |j, i| (i * 3 + j) as f64);
+        let copy = contiguous_copy(transposed.as_ref().transpose());
+        let expected: Vec<f64> = (0..3)
+            .flat_map(|j| (0..n).map(move |i| (i * 3 + j) as f64))
+            .collect();
+        assert_eq!(bits(&copy), bits(&expected));
+        let mut other = expected.clone();
+        assert!(rows::same_bits(&copy, &other));
+        other[3 * n - 1] = -other[3 * n - 1];
+        other[0] = -0.0;
+        assert!(!rows::same_bits(&copy, &other));
+        other[3 * n - 1] = -other[3 * n - 1];
+        assert!(!rows::same_bits(&copy, &other));
     }
 
     #[test]

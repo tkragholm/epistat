@@ -67,8 +67,10 @@
 //! the old one is kept.
 //!
 //! The refits of a step run in parallel, as many at once as a memory budget
-//! allows, and of them only the one the step would take is kept, so that a
-//! step holds the current fit, the refits running and one more.
+//! allows, and one at a time when the rows alone give every thread work
+//! (16,384 rows per thread or more). Of them only the one the step would
+//! take is kept, so that a step holds the current fit, the refits running
+//! and one more.
 //!
 //! # Elimination by p-value
 //!
@@ -93,7 +95,7 @@ use epistat_linalg::design::select_columns;
 use epistat_stats::dist::{chi_square, f};
 
 use crate::nested::{
-    Deletion, Kept, NestedTest, Preference, factors_of, intercept_term, refit_size, term_order,
+    Deletion, Kept, NestedTest, Preference, factors_of, glm_wave, intercept_term, term_order,
 };
 use crate::{Error, Fit, Glm, GlmData};
 
@@ -531,8 +533,8 @@ fn additions(
         };
         Ok((row, refit))
     };
-    let size = refit_size(space.data.n_rows(), space.labels.len());
-    let (terms, kept) = crate::nested::candidates(candidates.len(), size, evaluate, prefer)?;
+    let wave = glm_wave(space.data.n_rows(), space.labels.len());
+    let (terms, kept) = crate::nested::candidates(candidates.len(), wave, evaluate, prefer)?;
     Ok((
         Add1 {
             deviance: fit.deviance,

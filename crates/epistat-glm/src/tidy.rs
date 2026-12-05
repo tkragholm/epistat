@@ -34,7 +34,7 @@ use epistat_stats::likelihood;
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
 use crate::fit::Fit;
-use crate::robust::{SandwichType, sandwich_of};
+use crate::robust::{SandwichType, sandwich_of_finite};
 use crate::{
     ElasticNetFit, Error, Family, GeeFit, GlmData, Link, MultinomFit, NegBinFit, OrdinalFit,
 };
@@ -60,27 +60,30 @@ impl Fit {
     /// The data are those the fit was made from: the same shape, the linear
     /// predictor of the fit's coefficients on the design and the deviance of
     /// its means on the response, each to the bit, which a fit reproduces on
-    /// its own data.
-    pub(crate) fn check_data(&self, data: &GlmData<'_>) -> Result<(), Error> {
+    /// its own data. The predictor and the deviance terms of the rows are
+    /// formed in parallel, and the terms added in row order. Gives the
+    /// column-major copy of the design that the check reads, empty when the
+    /// design is column-major, for a caller that reads its columns again.
+    pub(crate) fn check_data(&self, data: &GlmData<'_>) -> Result<Vec<f64>, Error> {
         let (x, y) = (data.x(), data.y());
         crate::error::length("rows of the data", self.fitted.len(), x.nrows())?;
         crate::error::length("columns of the data", self.coefficients.len(), x.ncols())?;
         let beta: Vec<f64> = self.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
         let copy = contiguous_copy(x);
         let columns = column_slices(x, &copy);
-        let mut eta = vec![0.0; x.nrows()];
-        linear_predictor_into(&columns, &beta, data.offset(), &mut eta);
-        let same_eta = eta
-            .iter()
-            .zip(&self.linear_predictor)
-            .all(|(a, b)| a.to_bits() == b.to_bits());
+        let mut terms = vec![0.0; x.nrows()];
+        linear_predictor_into(&columns, &beta, data.offset(), &mut terms);
+        if !rows::same_bits(&terms, &self.linear_predictor) {
+            return Err(Error::OtherData);
+        }
         let family = self.model().family;
         let weights = data.weights();
-        let deviance: f64 = (0..y.len())
-            .map(|i| family.deviance(y[i], self.fitted[i], weights.map_or(1.0, |w| w[i])))
-            .sum();
-        if same_eta && deviance.to_bits() == self.deviance.to_bits() {
-            Ok(())
+        rows::each(&mut terms, |i, t| {
+            *t = family.deviance(y[i], self.fitted[i], weights.map_or(1.0, |w| w[i]));
+        });
+        let deviance: f64 = terms.iter().sum();
+        if deviance.to_bits() == self.deviance.to_bits() {
+            Ok(copy)
         } else {
             Err(Error::OtherData)
         }
@@ -119,7 +122,7 @@ impl Fit {
         kind: SandwichType,
     ) -> Result<epistat_core::Covariance, Error> {
         self.check_data(data)?;
-        sandwich_of(self.model().link, self, data.x(), data.y(), clusters, kind)
+        sandwich_of_finite(self.model().link, self, data.x(), data.y(), clusters, kind)
     }
 
     /// The coefficient table with the standard errors of

@@ -223,7 +223,35 @@ impl DenseSimplex {
             check::finite_column("columns", j, column)?;
             a.extend_from_slice(column);
         }
-        Ok(Self {
+        Ok(Self::from_parts(a, g))
+    }
+
+    /// [`new`](Self::new) with the columns of `A` one after another in `a`,
+    /// each of length `g.len()`: `A` in column-major order, taken without a
+    /// copy. The solver is the one [`new`](Self::new) builds from the same
+    /// columns.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when `a` or `g` is empty, the length of `a` is not a
+    /// multiple of that of `g`, or an entry of `A` or `g` is not finite.
+    pub fn from_column_major(a: Vec<f64>, g: &[f64]) -> Result<Self, Error> {
+        let m = g.len();
+        check::non_empty("columns", a.len())?;
+        check::non_empty("g", m)?;
+        check::finite("g", g)?;
+        check::same_length("columns", a.len().next_multiple_of(m), a.len())?;
+        for (j, column) in a.chunks_exact(m).enumerate() {
+            check::finite_column("columns", j, column)?;
+        }
+        Ok(Self::from_parts(a, g))
+    }
+
+    /// The solver of the columns `a`, column-major and checked, and `g`.
+    fn from_parts(a: Vec<f64>, g: &[f64]) -> Self {
+        let m = g.len();
+        let n = a.len() / m;
+        Self {
             m,
             n,
             a,
@@ -250,7 +278,7 @@ impl DenseSimplex {
             a_scale: 1.0,
             cost_scale: 1.0,
         }
-        .scaled())
+        .scaled()
     }
 
     fn scaled(mut self) -> Self {
@@ -986,6 +1014,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn columns_in_one_array_give_the_solver_of_separate_columns() {
+        let mut rng = Rng::new(11);
+        for _ in 0..50 {
+            let m = range(&mut rng, 2, 8);
+            let n = range(&mut rng, m + 2, m + 20);
+            let (columns, g, c) = random_feasible_problem(&mut rng, m, n);
+            let mut separate = DenseSimplex::new(&columns, &g).unwrap();
+            let mut joined = DenseSimplex::from_column_major(columns.concat(), &g).unwrap();
+            for lp in [&mut separate, &mut joined] {
+                lp.set_cost(&c);
+                lp.solve().unwrap();
+            }
+            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(separate.lambda()), bits(joined.lambda()));
+            assert_eq!(bits(separate.duals()), bits(joined.duals()));
+        }
+        assert!(DenseSimplex::from_column_major(vec![1.0; 5], &[1.0, 2.0]).is_err());
+        assert!(DenseSimplex::from_column_major(Vec::new(), &[1.0]).is_err());
+        assert!(DenseSimplex::from_column_major(vec![1.0, f64::NAN], &[1.0, 2.0]).is_err());
     }
 
     #[test]

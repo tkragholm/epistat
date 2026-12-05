@@ -109,9 +109,12 @@
 //! describes the data, and [`Glm::fit`](crate::Glm::fit) does not refuse a
 //! log-binomial fit for it.
 //!
-//! The programme has as many columns as signed rows and is solved by the
-//! dense simplex method, whose pricing costs `p` operations per signed row
-//! and pivot. It does not depend on the number of threads.
+//! The programme has as many columns as distinct signed rows, a signed row
+//! that repeats an earlier one adding nothing, and is solved by the dense
+//! simplex method, whose pricing costs `p` operations per column and pivot.
+//! A binary or categorical design has few distinct rows. Leaving the repeats
+//! out changes no pivot and so no bit of a result. It does not depend on the
+//! number of threads.
 //!
 //! # References
 //!
@@ -130,6 +133,9 @@
 //!    estimates in log-linear models.
 
 use core::fmt;
+use core::hash::{BuildHasherDefault, Hasher};
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use epistat_core::InputError;
 use epistat_optim::simplex::DenseSimplex;
@@ -262,11 +268,17 @@ pub(crate) enum Rows {
     Count,
 }
 
-/// The rows of a response as the linear programmes see them.
-struct Signed {
-    /// One signed row `x̃_i` per entry, over the kept columns, on the
-    /// centred and scaled design of the module documentation.
-    rows: Vec<Vec<f64>>,
+/// The rows of a response as the linear programmes see them, formed once
+/// for all the questions a profile asks of them.
+pub(crate) struct Signed {
+    /// The distinct signed rows `x̃_i` over the kept columns, on the centred
+    /// and scaled design of the module documentation, one after another in
+    /// the order of their first occurrence: the columns of the programmes,
+    /// in column-major order. See [`Collapse`].
+    rows: Vec<f64>,
+    /// `-Σ_i x̃_i` over every signed row, repeats included, added in row
+    /// order: the right-hand side of Konis's programme.
+    total: Vec<f64>,
     /// The largest `|x_ij|` of each kept column over the rows used, 1 for a
     /// column of zeros.
     scales: Vec<f64>,
@@ -279,10 +291,108 @@ struct Signed {
     p: usize,
 }
 
+/// Signed rows that repeat an earlier one are left out of the programmes'
+/// columns. The cone the rows span, the right-hand sides and the programmes'
+/// solutions are those of all rows. The simplex method prices the columns
+/// in order and takes the first of equal reduced costs, and a repeat of a
+/// basic column has a reduced cost of 0, so without the repeats it makes the
+/// same pivots and reaches the same basis and duals, to the bit. Rows are
+/// compared by their bits. Once [`Collapse::DISTINCT`] distinct rows have
+/// been kept, as soon happens with a continuous covariate, the rest are kept
+/// without a comparison.
+struct Collapse {
+    /// The first row with each hash, by position among the rows kept.
+    first: HashMap<u64, usize, BuildHasherDefault<Spread>>,
+    /// Whether rows are still compared.
+    active: bool,
+}
+
+impl Collapse {
+    /// The distinct rows after which rows are no longer compared.
+    const DISTINCT: usize = 1 << 13;
+
+    /// Comparing rows when `active`.
+    fn new(active: bool) -> Self {
+        Self {
+            first: HashMap::default(),
+            active,
+        }
+    }
+
+    /// Appends `row` to `rows`, rows of `row.len()` values, unless it
+    /// repeats one of them.
+    fn push(&mut self, rows: &mut Vec<f64>, row: &[f64]) {
+        let k = row.len();
+        if self.active && self.first.len() >= Self::DISTINCT {
+            self.active = false;
+            self.first = HashMap::default();
+        }
+        if self.active && k > 0 {
+            let hash = row.iter().fold(0_u64, |h, v| {
+                (h.rotate_left(5) ^ v.to_bits()).wrapping_mul(SPREAD)
+            });
+            let at = rows.len() / k;
+            match self.first.entry(hash) {
+                Entry::Occupied(found) => {
+                    let earlier = &rows[*found.get() * k..][..k];
+                    if earlier
+                        .iter()
+                        .zip(row)
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+                    {
+                        return;
+                    }
+                }
+                Entry::Vacant(slot) => {
+                    slot.insert(at);
+                }
+            }
+        }
+        rows.extend_from_slice(row);
+    }
+}
+
+/// The multiplier of the hash of a signed row's bits.
+const SPREAD: u64 = 0x517C_C1B7_2722_0A95;
+
+/// The hasher of [`Collapse`], whose keys are hashes already: it mixes the
+/// key's bits so that the low and the high ones vary.
+#[derive(Default)]
+struct Spread(u64);
+
+impl Hasher for Spread {
+    fn finish(&self) -> u64 {
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(8) ^ u64::from(b)).wrapping_mul(SPREAD);
+        }
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value;
+    }
+}
+
 impl Signed {
     /// The signed rows of `data`: the rows of positive weight, with the
-    /// signs `rows` gives.
-    fn of(data: &GlmData<'_>, rows: Rows) -> Result<Self, Error> {
+    /// signs `rows` gives, repeats left out.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Response`] for a response outside the range of `rows` and
+    /// [`Error::Input`] when no row has a positive weight.
+    pub(crate) fn of(data: &GlmData<'_>, rows: Rows) -> Result<Self, Error> {
+        Self::collapsed(data, rows, true)
+    }
+
+    /// [`of`](Self::of), with the repeats left out when `collapse`.
+    fn collapsed(data: &GlmData<'_>, rows: Rows, collapse: bool) -> Result<Self, Error> {
         let (x, y, weights) = (data.x(), data.y(), data.weights());
         let (n, p) = (x.nrows(), x.ncols());
         let valid = |v: f64| match rows {
@@ -352,23 +462,37 @@ impl Signed {
             }
         }
         let mut signed = Vec::new();
+        let mut total = vec![0.0; k];
+        let mut collapse = Collapse::new(collapse);
+        let mut row = vec![0.0; k];
+        let mut negated = vec![0.0; k];
         for &i in &rows_used {
-            let row: Vec<f64> = (0..k)
-                .map(|a| (columns[kept[a]][i] - centres[a]) / halves[a])
-                .collect();
+            for (a, value) in row.iter_mut().enumerate() {
+                *value = (columns[kept[a]][i] - centres[a]) / halves[a];
+            }
             let negative = match rows {
                 Rows::Binomial => y[i] < 1.0,
                 Rows::Count => true,
             };
             if y[i] > 0.0 {
-                signed.push(row.clone());
+                for (t, v) in total.iter_mut().zip(&row) {
+                    *t -= v;
+                }
+                collapse.push(&mut signed, &row);
             }
             if negative {
-                signed.push(row.iter().map(|v| -v).collect());
+                for (minus, v) in negated.iter_mut().zip(&row) {
+                    *minus = -v;
+                }
+                for (t, v) in total.iter_mut().zip(&negated) {
+                    *t -= v;
+                }
+                collapse.push(&mut signed, &negated);
             }
         }
         Ok(Self {
             rows: signed,
+            total,
             scales,
             m,
             kept,
@@ -380,21 +504,17 @@ impl Signed {
     /// the programme of the module documentation.
     fn direction(&self) -> Result<Vec<f64>, Error> {
         let k = self.kept.len();
-        let mut columns = self.rows.clone();
-        let mut g = vec![0.0; k];
-        for row in &self.rows {
-            for (gj, v) in g.iter_mut().zip(row) {
-                *gj -= v;
-            }
-        }
-        let mut cost = vec![0.0; self.rows.len()];
+        let mut columns = Vec::with_capacity(self.rows.len() + 2 * k * k);
+        columns.extend_from_slice(&self.rows);
+        let mut cost = vec![0.0; self.rows.len() / k];
         for row in &self.m {
             for sign in [-1.0, 1.0] {
-                columns.push(row.iter().map(|v| sign * v).collect());
+                columns.extend(row.iter().map(|v| sign * v));
                 cost.push(-1.0);
             }
         }
-        let mut lp = DenseSimplex::new(&columns, &g).map_err(Error::Programme)?;
+        let mut lp =
+            DenseSimplex::from_column_major(columns, &self.total).map_err(Error::Programme)?;
         lp.set_cost(&cost);
         lp.solve().map_err(Error::Programme)?;
         let shifted = lp.duals();
@@ -409,25 +529,22 @@ impl Signed {
     /// some direction separates every row strictly.
     fn complete(&self) -> Result<bool, Error> {
         let k = self.kept.len();
-        let columns: Vec<Vec<f64>> = self
-            .rows
-            .iter()
-            .cloned()
-            .map(|mut row| {
-                row.push(1.0);
-                row
-            })
-            .collect();
+        let mut columns = Vec::with_capacity(self.rows.len() / k * (k + 1));
+        for row in self.rows.chunks_exact(k) {
+            columns.extend_from_slice(row);
+            columns.push(1.0);
+        }
         let mut g = vec![0.0; k + 1];
         g[k] = 1.0;
-        infeasible(&columns, &g)
+        infeasible(columns, &g)
     }
 }
 
 /// Whether phase one of the simplex method finds `Σ λ_i a_i = g` with
-/// `λ >= 0` infeasible.
-fn infeasible(columns: &[Vec<f64>], g: &[f64]) -> Result<bool, Error> {
-    let mut lp = DenseSimplex::new(columns, g).map_err(Error::Programme)?;
+/// `λ >= 0` infeasible, with the columns `a_i` one after another in
+/// `columns`.
+fn infeasible(columns: Vec<f64>, g: &[f64]) -> Result<bool, Error> {
+    let mut lp = DenseSimplex::from_column_major(columns, g).map_err(Error::Programme)?;
     match lp.prepare() {
         Ok(()) => Ok(false),
         Err(epistat_optim::Error::Infeasible) => Ok(true),
@@ -507,22 +624,20 @@ pub fn check(data: &GlmData<'_>) -> Result<Separation, Error> {
 }
 
 /// Whether coefficient `column` can go to `+∞` (with `upward`) or `-∞`
-/// without lowering the likelihood, with the rows signed by `rows`: whether
+/// without lowering the likelihood, with the signed rows `signed`: whether
 /// a direction along which the likelihood never falls moves it that way.
 /// `None` for an aliased column.
 pub(crate) fn unbounded(
-    data: &GlmData<'_>,
-    rows: Rows,
+    signed: &Signed,
     column: usize,
     upward: bool,
 ) -> Result<Option<bool>, Error> {
-    let signed = Signed::of(data, rows)?;
     let Some(a) = signed.kept.iter().position(|&j| j == column) else {
         return Ok(None);
     };
     let sign = if upward { -1.0 } else { 1.0 };
     let g: Vec<f64> = signed.m[a].iter().map(|v| sign * v).collect();
-    infeasible(&signed.rows, &g).map(Some)
+    infeasible(signed.rows.clone(), &g).map(Some)
 }
 
 /// A separating direction and the rows it separates.
@@ -535,15 +650,18 @@ pub(crate) struct Recession {
 }
 
 /// The rows of positive weight of `data` that Konis's separating direction,
-/// with the rows signed by `rows`, sends to a fitted mean at the bound of
+/// with `signed` its rows signed by `rows`, sends to a fitted mean at the bound of
 /// its range, and that direction; `None` when the rows are not separated. A
 /// row is separated when its signed margin `x̄_i' d` is
 /// positive by more than [`ZERO`] times `Σ_j |x_ij d_j|`, the size the
 /// rounding of the direction leaves on a margin that is 0; a row of a
 /// proportion strictly between 0 and 1, or of a positive count, enters
 /// with both signs, has a margin of 0 and is never separated.
-pub(crate) fn separated_rows(data: &GlmData<'_>, rows: Rows) -> Result<Option<Recession>, Error> {
-    let signed = Signed::of(data, rows)?;
+pub(crate) fn separated_rows(
+    data: &GlmData<'_>,
+    rows: Rows,
+    signed: &Signed,
+) -> Result<Option<Recession>, Error> {
     if signed.kept.is_empty() {
         return Ok(None);
     }
@@ -583,4 +701,82 @@ pub(crate) fn separated_rows(data: &GlmData<'_>, rows: Rows) -> Result<Option<Re
         direction,
         separated,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use epistat_linalg::Mat;
+
+    /// A design of an intercept, a binary exposure, a three-level factor
+    /// and a covariate of six values, whose signed rows repeat, with a
+    /// response that leaves level 2 of the factor without events when
+    /// `separated`.
+    fn design(n: usize, seed: u64, separated: bool) -> (Mat<f64>, Vec<f64>, Vec<f64>) {
+        let mut state = seed;
+        let mut next = move |m: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % m
+        };
+        let mut x = Mat::zeros(n, 5);
+        let mut y = vec![0.0; n];
+        let mut w = vec![1.0; n];
+        for i in 0..n {
+            let level = next(3);
+            x[(i, 0)] = 1.0;
+            x[(i, 1)] = f64::from(u8::from(next(2) == 1));
+            x[(i, 2)] = f64::from(u8::from(level == 1));
+            x[(i, 3)] = f64::from(u8::from(level == 2));
+            x[(i, 4)] = f64::from(u8::try_from(next(6)).unwrap_or(0));
+            y[i] = f64::from(u8::from(next(4) == 0 && !(separated && level == 2)));
+            if next(10) == 0 {
+                w[i] = 0.0;
+            }
+        }
+        (x, y, w)
+    }
+
+    fn bits(v: &[f64]) -> Vec<u64> {
+        v.iter().map(|x| x.to_bits()).collect()
+    }
+
+    /// The programmes on the distinct signed rows give the bits of those on
+    /// every signed row: the direction, completeness and every unbounded
+    /// side.
+    #[test]
+    fn leaving_out_repeated_rows_changes_no_bit() {
+        for (seed, separated, rows) in [
+            (1, false, Rows::Binomial),
+            (2, true, Rows::Binomial),
+            (3, true, Rows::Count),
+            (4, false, Rows::Count),
+        ] {
+            let (x, y, w) = design(3000, seed, separated);
+            let weights = epistat_core::CaseWeights::new(&w).unwrap();
+            let data = GlmData::builder(x.as_ref(), &y)
+                .case_weights(weights)
+                .build()
+                .unwrap();
+            let few = Signed::collapsed(&data, rows, true).unwrap();
+            let all = Signed::collapsed(&data, rows, false).unwrap();
+            assert!(few.rows.len() * 20 < all.rows.len());
+            assert_eq!(bits(&few.total), bits(&all.total));
+            assert_eq!(
+                bits(&few.direction().unwrap()),
+                bits(&all.direction().unwrap())
+            );
+            assert_eq!(few.complete().unwrap(), all.complete().unwrap());
+            for a in 0..few.kept.len() {
+                for sign in [-1.0, 1.0] {
+                    let g: Vec<f64> = few.m[a].iter().map(|v| sign * v).collect();
+                    assert_eq!(
+                        infeasible(few.rows.clone(), &g).unwrap(),
+                        infeasible(all.rows.clone(), &g).unwrap()
+                    );
+                }
+            }
+        }
+    }
 }

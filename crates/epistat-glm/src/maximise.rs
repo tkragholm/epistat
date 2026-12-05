@@ -26,7 +26,7 @@
 //! step rises either. The comparison decides only where it can, and the
 //! stopping rule is unchanged.
 
-use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
 
 use crate::Error;
@@ -84,8 +84,10 @@ pub(crate) fn step_taken(change: f64, rise: f64, rounding: f64) -> bool {
 
 /// The lower Cholesky factor of `a + λ diag(max(a_jj, 1))` for the smallest
 /// `λ` in `0, 1e-8, 1e-7, ..., 1e8` that has one, with whether `λ` was 0.
+/// Each is factorised in place in a copy, by tiles when `k` is large.
 fn damped_factor(a: &[f64], k: usize) -> Option<(Vec<f64>, bool)> {
-    if let Some(l) = cholesky_lower(a, k, Pivot::Strict) {
+    let mut l = a.to_vec();
+    if cholesky_lower_in_place(&mut l, k, Pivot::Strict).is_some() {
         return Some((l, true));
     }
     let mut lambda = 1e-8;
@@ -94,8 +96,8 @@ fn damped_factor(a: &[f64], k: usize) -> Option<(Vec<f64>, bool)> {
         for j in 0..k {
             damped[j * k + j] += lambda * a[j * k + j].max(1.0);
         }
-        if let Some(l) = cholesky_lower(&damped, k, Pivot::Strict) {
-            return Some((l, false));
+        if cholesky_lower_in_place(&mut damped, k, Pivot::Strict).is_some() {
+            return Some((damped, false));
         }
         lambda *= 10.0;
     }
@@ -180,8 +182,9 @@ pub(crate) fn newton(
             break;
         }
     }
-    let covariance = cholesky_lower(&current.information, k, Pivot::Strict)
-        .map(|l| cholesky_inverse(&l, k))
+    let mut information = current.information;
+    let covariance = cholesky_lower_in_place(&mut information, k, Pivot::Strict)
+        .map(|()| cholesky_inverse(&information, k))
         .transpose()?;
     Ok(Maximum {
         parameters: theta,
