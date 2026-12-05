@@ -56,5 +56,9 @@ harness = false
 name = "tier3_exact_logistic"
 harness = false
 
+[[bench]]
+name = "tier3_bounds"
+harness = false
+
 [lints]
 workspace = true

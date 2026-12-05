@@ -88,8 +88,9 @@
 //! errors are not those of the design. At a tie between two candidates with
 //! different derivatives the end is not differentiable and its standard error
 //! is `None`; with counts this happens when `r1 = r0` exactly where both
-//! enter one end. Near such a tie the delta method is poor, as for every end
-//! that is a minimum or maximum.
+//! enter one end, and over many small strata such ties are common. Near
+//! such a tie the delta method is poor, as for every end that is a minimum
+//! or maximum.
 //!
 //! An interval for the effect from the two ends and their standard errors is
 //! [`Ends::imbens_manski`], and [`interval`] says when it does not apply.
