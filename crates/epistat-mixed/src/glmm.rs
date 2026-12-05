@@ -127,7 +127,7 @@
 
 use epistat_core::{CaseWeights, Covariance, Extensible, check};
 use epistat_glm::{Family, Glm, GlmData, Link};
-use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
 use epistat_linalg::{Mat, MatRef, matvec_into, xtv};
 use epistat_optim::bfgs::Bfgs;
@@ -752,9 +752,10 @@ impl<'a> Problem<'a> {
             let Some(hessian) = self.hessian(params, modes, free) else {
                 return Ok((false, steps, None));
             };
-            let Some(factor) = cholesky_lower(&hessian, k, Pivot::Strict) else {
+            let mut factor = hessian.clone();
+            if cholesky_lower_in_place(&mut factor, k, Pivot::Strict).is_none() {
                 return Ok((false, steps, Some(hessian)));
-            };
+            }
             let mut step = gradient.clone();
             cholesky_solve(&factor, k, &mut step)?;
             if norm(&step) <= tolerance * norm(&pick(params)).max(1.0) {
@@ -801,7 +802,10 @@ impl<'a> Problem<'a> {
         };
         let hessian = hessian.or_else(|| self.hessian(params, modes, &free));
         let k = free.len();
-        let factor = hessian.and_then(|h| cholesky_lower(&h, k, Pivot::Strict));
+        let factor = hessian.and_then(|mut h| {
+            cholesky_lower_in_place(&mut h, k, Pivot::Strict)?;
+            Some(h)
+        });
         let inverse = match factor {
             Some(r) => Some(
                 cholesky_inverse(&r, k)?
