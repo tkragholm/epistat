@@ -1,0 +1,31 @@
+[package]
+name = "epistat-simd"
+description = "Vector kernels for the epistat crates, chosen for the CPU at run time, with the same bits at every instruction set"
+keywords = ["simd", "statistics", "reproducible", "summation"]
+categories = ["mathematics", "science"]
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[features]
+# `levels()`, every instruction set this CPU runs including the scalar
+# fallback, for tests that run a kernel at each of them.
+test-levels = ["fearless_simd/force_support_fallback"]
+
+[dependencies]
+# Held to 1.2.x: the rounding of each level was checked against 1.2.0.
+fearless_simd = { version = "~1.2", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+fearless_simd = { version = "~1.2", default-features = false, features = ["std", "force_support_fallback"] }
+
+[lints]
+workspace = true

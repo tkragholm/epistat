@@ -1,0 +1,20 @@
+# epistat-simd
+
+Vector kernels for the epistat crates: sums and dot products over eight
+fixed lanes.
+
+Each kernel is compiled for every instruction set that `fearless_simd`
+knows and runs the best one the CPU has, chosen at run time, so a plain
+x86-64 build uses AVX2 where the CPU has it. A kernel fixes its lane width
+in the source and does not fuse a multiply with an addition, so it gives the
+same bits at every instruction set; its tests run it at each one this CPU
+has and compare.
+
+```rust
+let x = [0.5_f64, 1.5, -2.0, 4.0];
+let y = [1.0_f64, 2.0, 3.0, 4.0];
+assert_eq!(epistat_simd::lanes::dot(&x, &y), 13.5);
+```
+
+The crates use these kernels through their own functions, such as
+`epistat_stats::sum::lanes`, so most code does not call this crate directly.
