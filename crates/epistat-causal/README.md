@@ -227,9 +227,12 @@ Causal effect estimators for cohort data.
   Goetghebeur (2003) have it (consistent when the association model and
   either the treatment or the treatment-free model are right); both are
   checked against `gesttools` or the equations solved in R and the stacked
-  sandwich. Optimal regimes (`dtr = TRUE`), continuous treatments, censoring,
-  the logit blip at more than one stage and structural nested failure time
-  models are not implemented.
+  sandwich. The logit blip is refused at more than one stage: odds ratios do
+  not collapse, and the literature has no standard g-estimator for it
+  (Vansteelandt and Joffe 2014); the log blip, the g-formula or a marginal
+  structural model serve instead. Optimal regimes (`dtr = TRUE`), continuous
+  treatments, censoring and structural nested failure time models are not
+  implemented.
 
 The risk by a time with right censoring is in `epistat-survival::aipw`, since it
 needs the Cox and censoring machinery of that crate.
