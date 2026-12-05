@@ -5,7 +5,7 @@ use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::SurvData;
 use epistat_survival::aipw::{
-    AipwCensoring, AipwSurv, AipwSurvOptions, AipwSurvSpec, Estimator, aipw_cox,
+    AipwCensoring, AipwSurv, AipwSurvOptions, AipwSurvSpec, Estimator, Nuisance, aipw_cox,
 };
 use epistat_survival::cox::Ties;
 use epistat_survival::standardise::Counterfactual;
@@ -54,6 +54,16 @@ pub fn simulate(n: usize, seed: u64) -> Simulated {
 }
 
 pub fn run(s: &Simulated, estimator: Estimator, km: bool, times: &[f64]) -> AipwSurv {
+    run_with(s, estimator, km, times, Nuisance::Known)
+}
+
+pub fn run_with(
+    s: &Simulated,
+    estimator: Estimator,
+    km: bool,
+    times: &[f64],
+    nuisance: Nuisance,
+) -> AipwSurv {
     let data = SurvData::builder(&s.time, &s.status).build().unwrap();
     let set0 = [(0usize, 0.0)];
     let set1 = [(0usize, 1.0)];
@@ -83,6 +93,7 @@ pub fn run(s: &Simulated, estimator: Estimator, km: bool, times: &[f64]) -> Aipw
         &AipwSurvOptions {
             estimator,
             ties: Ties::Breslow,
+            nuisance,
             ..AipwSurvOptions::default()
         },
     )

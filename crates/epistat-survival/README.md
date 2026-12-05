@@ -44,7 +44,13 @@ Survival analysis for follow-up data in R's vocabulary, checked against `surviva
 - The risk by a time with right censoring under each treatment by augmented
   inverse probability weighting, with a Cox model of the event, a logistic model
   of the treatment and a Kaplan-Meier or Cox model of the censoring, as
-  `riskRegression::ate`, with the influence-function standard error.
+  `riskRegression::ate`, with the influence-function standard error. For the
+  weighting estimator the standard error can add the estimation of the
+  propensity and censoring models, as `known.nuisance = FALSE` of `ate`. It
+  agrees with `ate` for a Kaplan-Meier censoring curve and with the influence
+  function by reweighting for both censoring models. For a Cox censoring
+  model `ate` reports a standard error up to 6 percent smaller than the
+  reweighting gives.
 - Target trial emulation: the weights of treatment switches and of censoring for
   sequential trials with the weighted logistic outcome model and cumulative
   incidence of `TrialEmulation`, fitted on the rows `TrialEmulation` chooses,

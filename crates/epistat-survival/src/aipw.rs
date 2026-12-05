@@ -44,11 +44,23 @@
 //! This is `ate` with `known.nuisance = TRUE`. For the
 //! augmented estimator it is the variance of the efficient influence function and
 //! it is also the asymptotic variance with the nuisance models estimated, when
-//! they are all right. The variance of the estimator that is right when only some
-//! models are right, which would add the influence of the estimated nuisance
-//! parameters, is not given. A person bootstrap, which refits everything, is the
-//! way to get it. The contrasts and their limits are those of
+//! they are all right. The contrasts and their limits are those of
 //! [`Standardised::contrast`].
+//!
+//! For the weighting estimator the models' estimation does not vanish to first
+//! order, and the standard error with them fixed is conservative: estimating
+//! the propensity and the censoring survival removes part of the variance of
+//! the weights. With [`Nuisance::Estimated`] the influence of a person adds
+//! the influence of the logistic propensity model's coefficients and of the
+//! censoring model, its Nelson-Aalen or product-limit hazard by group, or its
+//! Cox coefficients and Breslow baseline, through the log weight `-log pi_a +
+//! Lambda^C(T-)`. This is `ate` with `known.nuisance = FALSE`; the terms are
+//! written out in the `nuisance` module. It is the standard error to report
+//! for [`Estimator::Iptw`] when the two models are right. For the augmented
+//! estimator the option is refused: the models' terms vanish when they are
+//! all right, and adding them for a wrong model would also need the
+//! influence of the event model. A person bootstrap, which refits everything,
+//! gives the variance that is right when only some models are right.
 //!
 //! # Cost: the integral by moment sums
 //!
@@ -130,7 +142,10 @@
 //!   the coefficients of the partial likelihood for the ties asked for.
 //! - The hazard of a Kaplan-Meier censoring curve, which enters the martingale, is
 //!   the number censored over the number at risk at each censoring time.
-//! - The standard error is the first-order one of the formulas above.
+//! - The standard error is the first-order one of the formulas above. With
+//!   [`Nuisance::Estimated`] and a Cox censoring model it is the influence by
+//!   reweighting the censoring model's persons; `ate` gives a smaller value
+//!   there (see the crate README).
 //!
 //! # References
 //!
@@ -149,7 +164,7 @@ use epistat_core::InputError;
 use epistat_core::Level;
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
-use epistat_linalg::MatRef;
+use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 use rayon::prelude::*;
@@ -168,6 +183,8 @@ use crate::surv::{SurvBuf, SurvData};
 use crate::timefix::TimeFix;
 use crate::weighting::WeightSummary;
 
+mod nuisance;
+
 /// The rows per block of a sum over the persons.
 const BLOCK: usize = 128;
 /// The blocks computed at once.
@@ -183,6 +200,20 @@ pub enum Estimator {
     /// Inverse probability of treatment and censoring weighting, `estimator =
     /// "IPTW"` with a censoring model.
     Iptw,
+}
+
+/// Whether the standard errors take the propensity and censoring models as
+/// known or add the influence of their estimation, `known.nuisance` of `ate`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Nuisance {
+    /// The models fixed at their estimates, `known.nuisance = TRUE`.
+    #[default]
+    Known,
+    /// The influence of the logistic propensity model's coefficients and of
+    /// the censoring model added, `known.nuisance = FALSE`, for
+    /// [`Estimator::Iptw`]. See the module documentation.
+    Estimated,
 }
 
 /// The model of the censoring hazard.
@@ -248,6 +279,10 @@ pub struct AipwSurvOptions {
     /// propensity is truncated, which changes the estimand. `None` is no
     /// truncation.
     pub truncation: Option<ProbabilityBounds>,
+    /// Whether the standard errors add the estimation of the propensity and
+    /// censoring models, for [`Estimator::Iptw`] only. The default takes them
+    /// as known.
+    pub nuisance: Nuisance,
     #[doc(hidden)]
     pub _extensible: epistat_core::Extensible,
 }
@@ -262,6 +297,7 @@ impl Default for AipwSurvOptions {
             product_limit: false,
             grid: None,
             truncation: None,
+            nuisance: Nuisance::Known,
             _extensible: epistat_core::Extensible::NEW,
         }
     }
@@ -371,6 +407,27 @@ struct Model {
     /// The cells of censoring times of the grid, as index ranges into the jumps.
     cells: Option<Vec<(usize, usize)>>,
     max_stop: f64,
+    /// The parts of the propensity and censoring models that the variance of
+    /// [`Nuisance::Estimated`] needs.
+    estimated: Option<Estimated>,
+}
+
+/// The propensity and censoring models' parts of [`Nuisance::Estimated`].
+struct Estimated {
+    z: Mat<f64>,
+    p1: Vec<f64>,
+    trimmed: Vec<bool>,
+    dfbeta: Vec<f64>,
+    product_limit: bool,
+    cox: Option<CensoringCox>,
+}
+
+/// The design, the model-based covariance, row-major, and the score residuals
+/// of a Cox censoring model, one vector per column.
+struct CensoringCox {
+    x: Mat<f64>,
+    covariance: Vec<f64>,
+    residuals: Vec<Vec<f64>>,
 }
 
 fn linear_predictor(x: MatRef<'_, f64>, cf: Counterfactual<'_>, beta: &[f64], row: usize) -> f64 {
@@ -419,7 +476,7 @@ fn cox_model(
     x: MatRef<'_, f64>,
     ties: Ties,
     what: &str,
-) -> Result<(Vec<f64>, Steps)> {
+) -> Result<(Vec<f64>, Steps, crate::cox::CoxModelFit)> {
     let options = CoxOptions {
         ties,
         timefix: TimeFix::Exact,
@@ -449,7 +506,7 @@ fn cox_model(
             value: s.cumulative_hazard.clone(),
         },
     );
-    Ok((beta, steps))
+    Ok((beta, steps, fit))
 }
 
 /// Refuse a design argument `name` of another number of rows than the `n` of
@@ -578,7 +635,7 @@ impl Model {
         // The event model, on the data with the times as fixed.
         let buf = SurvBuf::builder(stop.clone(), status.clone()).build()?;
         let process = buf.as_data();
-        let (beta, base) = cox_model(&process, spec.outcome_x, opts.ties, "event")?;
+        let (beta, base, _) = cox_model(&process, spec.outcome_x, opts.ties, "event")?;
         let mut lp = [vec![0.0; n], vec![0.0; n]];
         for (l, v) in lp.iter_mut().enumerate() {
             for (i, slot) in v.iter_mut().enumerate() {
@@ -593,21 +650,25 @@ impl Model {
             .map(|&a| f64::from(u8::from(a)))
             .collect();
         let model = Glm::new(Family::Binomial, Link::Logit);
+        let propensity_data = crate::logistic::data(spec.propensity_x, &y, None, None, None)?;
         let glm = model
-            .fit(&crate::logistic::data(
-                spec.propensity_x,
-                &y,
-                None,
-                None,
-                None,
-            )?)
+            .fit(&propensity_data)
             .map_err(Error::model("treatment model"))?;
         glm.full_rank().map_err(Error::model("treatment model"))?;
+        let estimated = opts.nuisance == Nuisance::Estimated;
+        if estimated && opts.estimator != Estimator::Iptw {
+            return Err(Error::options(
+                "nuisance: the estimated models' variance is given for the weighting estimator; \
+                 the augmented estimator's terms of the models vanish when they are right",
+            ));
+        }
+
         let fitted = model
             .predict(&glm, spec.propensity_x, None)
             .map_err(Error::model("treatment model"))?;
         let mut n_trimmed = 0;
         let mut pi = Vec::with_capacity(n);
+        let mut trimmed = vec![false; if estimated { n } else { 0 }];
         for (i, &fitted) in fitted.iter().enumerate() {
             let mut e = fitted;
             if !(e > 0.0 && e < 1.0) {
@@ -619,6 +680,9 @@ impl Model {
                 let clamped = bounds.apply(e);
                 if clamped.to_bits() != e.to_bits() {
                     n_trimmed += 1;
+                    if estimated {
+                        trimmed[i] = true;
+                    }
                 }
                 e = clamped;
             }
@@ -633,6 +697,7 @@ impl Model {
         jump.dedup();
         let (h_before, h_at): (Vec<f64>, Vec<f64>) =
             jump.iter().map(|&u| (base.before(u), base.at(u))).unzip();
+        let mut cox_parts = None;
         let cens = match spec.censoring {
             AipwCensoring::None => {
                 if !jump.is_empty() {
@@ -661,7 +726,10 @@ impl Model {
                 let flipped: Vec<i32> = status.iter().map(|&s| 1 - s).collect();
                 let cbuf = SurvBuf::builder(stop.clone(), flipped).build()?;
                 let cdata = cbuf.as_data();
-                let (c, hc) = cox_model(&cdata, x, opts.ties, "censoring")?;
+                let (c, hc, fit) = cox_model(&cdata, x, opts.ties, "censoring")?;
+                if estimated {
+                    cox_parts = Some(censoring_parts(&cdata, x, opts.ties, &fit)?);
+                }
                 let score: Vec<f64> = (0..n)
                     .map(|i| {
                         let eta: f64 = (0..x.ncols()).map(|j| x[(i, j)] * c[j]).sum();
@@ -682,6 +750,19 @@ impl Model {
         };
         let max_stop = stop.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let cells = opts.grid.map(|k| cells_of(&jump, times, k)).transpose()?;
+        let dfbeta = if estimated {
+            logistic_dfbeta(spec.propensity_x, &y, &fitted)?
+        } else {
+            Vec::new()
+        };
+        let estimated = estimated.then(|| Estimated {
+            z: spec.propensity_x.to_owned(),
+            p1: fitted.clone(),
+            trimmed,
+            dfbeta,
+            product_limit: opts.product_limit,
+            cox: cox_parts,
+        });
         Ok(Self {
             n,
             k: times.len(),
@@ -701,6 +782,7 @@ impl Model {
             },
             cells,
             max_stop,
+            estimated,
         })
     }
 
@@ -1228,6 +1310,9 @@ impl Model {
                 *value = phi[i * 2 * k + j] - est[j];
             }
         }
+        if let Some(e) = &self.estimated {
+            self.add_nuisance(e, &phi, &mut values);
+        }
         let rows: Vec<u32> = (0..n)
             .map(|i| {
                 u32::try_from(i).map_err(|_| {
@@ -1301,6 +1386,106 @@ impl Model {
             weights,
         })
     }
+}
+
+impl Model {
+    /// Add the influence of the estimated propensity and censoring models to
+    /// `values`, column-major per-unit influences.
+    fn add_nuisance(&self, e: &Estimated, phi: &[f64], values: &mut [f64]) {
+        let persons = nuisance::Persons {
+            stop: &self.stop,
+            status: &self.status,
+            treated: &self.treated,
+            phi,
+            columns: 2 * self.k,
+        };
+        let propensity = nuisance::Propensity {
+            z: e.z.as_ref(),
+            p1: &e.p1,
+            trimmed: &e.trimmed,
+            dfbeta: &e.dfbeta,
+        };
+        let censoring = match (&self.tables.cens, &e.cox) {
+            (CensTables::Km { group, .. }, _) => nuisance::Censoring::KaplanMeier {
+                group,
+                product_limit: e.product_limit,
+            },
+            (CensTables::Cox { score, .. }, Some(cox)) => nuisance::Censoring::Cox {
+                x: cox.x.as_ref(),
+                score,
+                covariance: &cox.covariance,
+                residuals: &cox.residuals,
+            },
+            _ => nuisance::Censoring::None,
+        };
+        nuisance::add(&persons, &propensity, &censoring, values);
+    }
+}
+
+/// The dfbeta of a logistic model's coefficients, row-major `n x k`: `I^-1
+/// z_i (y_i - p_i)` with the information `I = sum p (1 - p) z z'` at the
+/// fitted probabilities, which the working weights of the last iteration of
+/// IRLS only approach.
+fn logistic_dfbeta(z: MatRef<'_, f64>, y: &[f64], p: &[f64]) -> Result<Vec<f64>> {
+    let (n, k) = (z.nrows(), z.ncols());
+    let information = Mat::from_fn(k, k, |a, b| {
+        (0..n)
+            .map(|i| p[i] * (1.0 - p[i]) * z[(i, a)] * z[(i, b)])
+            .sum::<f64>()
+    });
+    let inv = epistat_linalg::inverse(information.as_ref(), &epistat_linalg::Attempt::SYMMETRIC)?.x;
+    let mut out = vec![0.0; n * k];
+    for i in 0..n {
+        let r = y[i] - p[i];
+        for a in 0..k {
+            out[i * k + a] = (0..k).map(|b| inv[(a, b)] * z[(i, b)]).sum::<f64>() * r;
+        }
+    }
+    Ok(out)
+}
+
+/// The parts of a Cox censoring model fitted to `data` that the estimated
+/// variance needs.
+fn censoring_parts(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    ties: Ties,
+    fit: &crate::cox::CoxModelFit,
+) -> Result<CensoringCox> {
+    let options = CoxOptions {
+        ties,
+        timefix: TimeFix::Exact,
+        ..CoxOptions::default()
+    };
+    let covariance = fit
+        .covariance
+        .as_slice()
+        .iter()
+        .map(|c| {
+            c.ok_or_else(|| {
+                Error::undefined(
+                    "covariance",
+                    "the censoring model's covariance is undefined",
+                )
+            })
+        })
+        .collect::<Result<_>>()?;
+    let residuals = crate::cox::score_residuals(data, x, &fit.coefficients, &options)?
+        .into_iter()
+        .map(|r| {
+            r.ok_or_else(|| {
+                Error::undefined(
+                    "score residual",
+                    "a censoring model's score residual is undefined",
+                )
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(CensoringCox {
+        x: x.to_owned(),
+        covariance,
+        residuals,
+    })
 }
 
 struct Scratch {

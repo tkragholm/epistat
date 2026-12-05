@@ -18,6 +18,10 @@
 //! * `aipw_km`, `aipw_cox` (data `surv`, `N` persons): the augmented risks at
 //!   three times with a Cox outcome model, a logistic treatment model and a
 //!   Kaplan-Meier or Cox model of the censoring.
+//! * `iptw_cox_estimated` (data `surv`): the weighting estimator with a Cox
+//!   model of the censoring and the standard error with the propensity and
+//!   censoring models estimated. Rust only: `ate` with `known.nuisance =
+//!   FALSE` gives another standard error for this censoring model.
 //! * `trial_msm` (data `trial`, `N` persons with eight periods): the switch
 //!   weights, the weights of the rows of the stacked trials and the weighted
 //!   outcome model with its covariance. The trials are expanded before the
@@ -40,7 +44,9 @@ use common::{Lines, Rng, Table, Writer};
 use epistat_core::Panel;
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
-use epistat_survival::aipw::{AipwCensoring, AipwSurvOptions, AipwSurvSpec, Estimator, aipw_cox};
+use epistat_survival::aipw::{
+    AipwCensoring, AipwSurvOptions, AipwSurvSpec, Estimator, Nuisance, aipw_cox,
+};
 use epistat_survival::cox::Ties;
 use epistat_survival::standardise::Counterfactual;
 use epistat_survival::weighting::clone::{
@@ -122,7 +128,7 @@ fn main() {
     }
     let mut lines = Lines::default();
     let times = match method.as_str() {
-        "aipw_km" | "aipw_cox" => {
+        "aipw_km" | "aipw_cox" | "iptw_cox_estimated" => {
             let t = Table::read(&common::data_path("surv", n));
             let status: Vec<i32> = t.ints("status");
             let treated = t.flags("a");
@@ -153,9 +159,19 @@ fn main() {
                 propensity_x: propensity_x.as_ref(),
                 censoring,
             };
+            let estimated = method == "iptw_cox_estimated";
             let opts = AipwSurvOptions {
-                estimator: Estimator::Aiptw,
+                estimator: if estimated {
+                    Estimator::Iptw
+                } else {
+                    Estimator::Aiptw
+                },
                 ties: Ties::Breslow,
+                nuisance: if estimated {
+                    Nuisance::Estimated
+                } else {
+                    Nuisance::Known
+                },
                 ..AipwSurvOptions::default()
             };
             let at = [2.0, 5.0, 8.0];

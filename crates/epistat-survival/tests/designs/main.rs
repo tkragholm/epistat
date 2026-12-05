@@ -23,6 +23,7 @@ mod casecohort_checks;
 mod crossover_checks;
 mod crossover_controls;
 mod golden_aipw_surv;
+mod golden_aipw_surv_variants;
 mod golden_casecohort;
 mod golden_clone_censor_weight;
 mod golden_crossover;

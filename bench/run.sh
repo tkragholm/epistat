@@ -141,6 +141,7 @@ ordinal_ppo:epistat-glm:tier2_glm:gord:10000000:tier2/glm_bench.R:120
 brant:epistat-glm:tier2_glm:gord:10000000:tier2/glm_bench.R:120
 aipw_km:epistat-survival:tier2_survival:surv:10000000:tier2/survival.R:120
 aipw_cox:epistat-survival:tier2_survival:surv:10000000:tier2/survival.R:120
+iptw_cox_estimated:epistat-survival:tier2_survival:surv:10000000:-:120
 trial_msm:epistat-survival:tier2_survival:trial:1000000:tier2/survival.R:120
 ccw:epistat-survival:tier2_survival:ccw:1000000:tier2/survival.R:120
 trial_msm_rows:epistat-survival:tier2_survival:trial:10000000:-:1200
