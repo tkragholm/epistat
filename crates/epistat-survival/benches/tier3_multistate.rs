@@ -79,7 +79,7 @@ fn legs(n: usize) -> Legs {
         status: Vec::with_capacity(n + n / 2),
         istate: Vec::with_capacity(n + n / 2),
     };
-    let mut push = |out: &mut Legs, i: usize, start: f64, stop: f64, status: i32, from: u32| {
+    let push = |out: &mut Legs, i: usize, start: f64, stop: f64, status: i32, from: u32| {
         out.id.push(i as u32);
         out.family.push((i / 2) as u32);
         out.start.push(start);
@@ -204,7 +204,10 @@ fn aj_variance(l: &Legs, lines: &mut Lines) -> Vec<f64> {
             &format!("checksum_se_cumhaz{cause}"),
             checksum(&out.se_cumhaz[k]),
         );
-        lines.push(&format!("checksum_se_time{cause}"), checksum(&out.se_time[k]));
+        lines.push(
+            &format!("checksum_se_time{cause}"),
+            checksum(&out.se_time[k]),
+        );
         let last = out.se_cif[k].len() - 1;
         lines.push(&format!("se_cif{cause}_last"), out.se_cif[k][last]);
     }
