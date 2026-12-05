@@ -25,18 +25,23 @@
 //!
 //! Over all tiles, entry `(i, j)` thus has `l_i0 l_j0`, `l_i1 l_j1`, ...
 //! subtracted from `a_ij` in increasing `k`, the sequence of operations of
-//! [`cholesky_lower`], so the two factors are equal bit for bit. Step 3 works
-//! on blocks of 4 by 4 entries with copies of the tile's columns laid out for
-//! it, which is where the time goes. With the `parallel` feature, steps 2 and
-//! 3 run on the rayon pool in fixed blocks of rows; each entry is computed by
-//! one thread in the same order whatever the number of threads, so the bits
-//! do not depend on it.
+//! [`cholesky_lower`], so the two factors are equal bit for bit. Steps 2 and
+//! 3 are the kernels of `epistat_simd::tiles`, compiled for each instruction
+//! set and run with the best one the CPU has: step 2 solves four rows at
+//! once, one per vector lane, and step 3, which is where the time goes, works
+//! on register blocks of 4 by 8 entries at AVX2 and 4 by 4 below it, with
+//! copies of the tile's columns laid out for it. Neither changes the order of
+//! any entry's operations, so the factor has the same bits at every level.
+//! With the `parallel` feature, steps 2 and 3 run on the rayon pool in fixed
+//! blocks of rows; each entry is computed by one thread in the same order
+//! whatever the number of threads, so the bits do not depend on it.
 //!
 //! # References
 //!
 //! 1. Golub GH, Van Loan CF. Matrix Computations. 4th ed. Baltimore: Johns
 //!    Hopkins University Press; 2013. Section 4.2.
 
+use epistat_simd::tiles::{BLOCK, TILE, solve_panel, update_trailing};
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
@@ -105,11 +110,6 @@ pub fn cholesky_lower(matrix: &[f64], dimension: usize, pivot: Pivot) -> Option<
     Some(lower)
 }
 
-/// Side of the square tiles of [`cholesky_lower_in_place`].
-const TILE: usize = 96;
-/// Side of the register blocks of its trailing update; divides [`TILE`].
-const BLOCK: usize = 4;
-
 /// The lower Cholesky factor of the row-major `matrix` of side `dimension`,
 /// computed in place by tiles: on `Some(())` the lower triangle holds the
 /// factor and the upper triangle zeros, with the same bits as
@@ -137,8 +137,12 @@ pub fn cholesky_lower_in_place(matrix: &mut [f64], dimension: usize, pivot: Pivo
             let tile = &top[k0 * n..];
             packed.clear();
             packed.resize((n - r0).div_ceil(BLOCK) * BLOCK * kb, 0.0);
+            let zero_unless_above = match pivot {
+                Pivot::Strict => None,
+                Pivot::Semidefinite { pivot_floor, .. } => Some(pivot_floor),
+            };
             let panel = |(rows, pack): (&mut [f64], &mut [f64])| {
-                solve_panel(rows, pack, tile, n, k0, kb, pivot);
+                solve_panel(rows, n, tile, k0, kb, zero_unless_above, pack);
             };
             #[cfg(feature = "parallel")]
             bottom
@@ -152,7 +156,7 @@ pub fn cholesky_lower_in_place(matrix: &mut [f64], dimension: usize, pivot: Pivo
                 .for_each(panel);
             let packed = &packed;
             let update = |(t, rows): (usize, &mut [f64])| {
-                update_trailing(rows, t * TILE, packed, n, r0, kb);
+                update_trailing(rows, n, t * TILE, r0, kb, packed);
             };
             #[cfg(feature = "parallel")]
             bottom.par_chunks_mut(TILE * n).enumerate().for_each(update);
@@ -220,79 +224,6 @@ fn off_diagonal_entry(sum: f64, diagonal: f64, pivot: Pivot) -> f64 {
                 0.0
             }
         }
-    }
-}
-
-/// The entries in columns `k0..k0 + kb` of the full rows `rows`, by forward
-/// substitution against the factorised diagonal tile `tile` (its rows, full
-/// width), and their copy into `pack` in blocks of [`BLOCK`] rows, column by
-/// column within a block.
-fn solve_panel(
-    rows: &mut [f64],
-    pack: &mut [f64],
-    tile: &[f64],
-    n: usize,
-    k0: usize,
-    kb: usize,
-    pivot: Pivot,
-) {
-    for (r, row) in rows.chunks_exact_mut(n).enumerate() {
-        let row = &mut row[k0..k0 + kb];
-        for j in 0..kb {
-            let above = &tile[j * n + k0..j * n + k0 + j];
-            let mut sum = row[j];
-            for (&l, &u) in row[..j].iter().zip(above) {
-                sum -= l * u;
-            }
-            row[j] = off_diagonal_entry(sum, tile[j * n + k0 + j], pivot);
-        }
-        let block = &mut pack[(r / BLOCK) * BLOCK * kb..];
-        for (k, &v) in row.iter().enumerate() {
-            block[k * BLOCK + r % BLOCK] = v;
-        }
-    }
-}
-
-/// Subtracts from the entries of the full rows `rows`, which start `first`
-/// rows below row `r0`, the products over the `kb` columns of the packed
-/// panel `packed`, for the columns from `r0` to the diagonal.
-fn update_trailing(rows: &mut [f64], first: usize, packed: &[f64], n: usize, r0: usize, kb: usize) {
-    let height = rows.len() / n;
-    let span = BLOCK * kb;
-    let mut j0 = 0;
-    while j0 < first + height {
-        for ib in (0..height).step_by(BLOCK) {
-            let i = first + ib;
-            let a = &packed[(i / BLOCK) * span..(i / BLOCK + 1) * span];
-            let jend = (j0 + TILE).min(i + 1);
-            for j in (j0..jend).step_by(BLOCK) {
-                let b = &packed[(j / BLOCK) * span..(j / BLOCK + 1) * span];
-                let block_rows = BLOCK.min(height - ib);
-                let block_cols = BLOCK.min(n - r0 - j);
-                let mut acc = [[0.0_f64; BLOCK]; BLOCK];
-                for (r, acc_row) in acc.iter_mut().enumerate().take(block_rows) {
-                    let at = (ib + r) * n + r0 + j;
-                    acc_row[..block_cols].copy_from_slice(&rows[at..at + block_cols]);
-                }
-                for (ak, bk) in a
-                    .as_chunks::<BLOCK>()
-                    .0
-                    .iter()
-                    .zip(b.as_chunks::<BLOCK>().0)
-                {
-                    for (acc_row, &x) in acc.iter_mut().zip(ak) {
-                        for (s, &y) in acc_row.iter_mut().zip(bk) {
-                            *s -= x * y;
-                        }
-                    }
-                }
-                for (r, acc_row) in acc.iter().enumerate().take(block_rows) {
-                    let at = (ib + r) * n + r0 + j;
-                    rows[at..at + block_cols].copy_from_slice(&acc_row[..block_cols]);
-                }
-            }
-        }
-        j0 += TILE;
     }
 }
 

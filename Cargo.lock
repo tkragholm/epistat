@@ -731,6 +731,7 @@ version = "0.4.0"
 dependencies = [
  "dyn-stack",
  "epistat-core",
+ "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "faer",

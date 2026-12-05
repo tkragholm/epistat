@@ -37,6 +37,10 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 - Each error variant's documentation starts with its code, and a test checks that every code is named.
 - The error of a singular system names the usual fixes: drop a collinear column, add a ridge, or try a pivoting method.
 
+### Changed
+
+- `cholesky_lower_in_place` solves its panels four rows at a time and updates the trailing matrix in register blocks of 4 by 8 entries where the CPU has AVX2, through `epistat-simd`, on which the crate now depends. The factor keeps its bits.
+
 ### Deprecated
 
 - `DesignError`, `SolveError` and `basis::KnotError`, aliases of `Error`, use `Error`. Deprecated items are removed in 0.5.0.
