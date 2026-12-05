@@ -176,7 +176,7 @@
 //!
 //! # Agreement with R and with the rows
 //!
-//! `tests/r_fine_gray.rs` compares with `survival::finegray` followed by
+//! `tests/it/r_fine_gray.rs` compares with `survival::finegray` followed by
 //! `coxph` on its rows, with weights `fgwt` and, for the robust variance, the
 //! individual or a group of four as cluster, and with `cmprsk::crr`. A factor
 //! is written as indicator columns, as `model.matrix` does. With censoring
@@ -1768,7 +1768,7 @@ mod tests {
     /// `2 epsilon` relative. A risk-set sum of the Cox fit adds and removes up
     /// to `k` row terms, and the sweep adds up to `2 n` terms, so every sum
     /// differs by at most `f = (k + 2 n + 4) epsilon` relative. The rest is the
-    /// derivation of `tests/r_fine_gray.rs`: a relative change `f` of the
+    /// derivation of `tests/it/r_fine_gray.rs`: a relative change `f` of the
     /// sums moves the score in column `k` by at most `2 f W r_k`, with `W` the
     /// weight of the events and `r_k` the range of the column, the root by
     /// `db_j = sum_k |V_jk| 2 f W r_k`, the information by

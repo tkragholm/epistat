@@ -98,7 +98,7 @@
 //! are off by up to 2 per cent relative to the exact ones at the times tested
 //! and by up to 4 per cent on the simulated data of the standardise tests, as
 //! the numerical derivative of the estimate with respect to the case weight of
-//! each subject shows (`tests/standardise_checks.rs`). The exact derivative
+//! each subject shows (`tests/it/standardise_checks.rs`). The exact derivative
 //! is undefined where a factor `1 - h_l` is 0, and the standard error is
 //! then `None` from the time after it.
 //!

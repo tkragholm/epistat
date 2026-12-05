@@ -1,7 +1,7 @@
 //! The clone-censor-weight analysis and its bootstrap give identical bits in
 //! rayon pools of 1, 2, 3, 4 and 8 threads.
 
-mod ccw_run;
+use crate::ccw_run;
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_survival::weighting::trials::bootstrap_trials;

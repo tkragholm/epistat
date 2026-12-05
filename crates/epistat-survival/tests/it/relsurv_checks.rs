@@ -11,7 +11,7 @@ use epistat_survival::relsurv::{
     ExcessOptions, ExpectedHazard, Grid, NetMethod, NetOptions, excess_hazard, net_survival,
 };
 
-mod relsurv_sim;
+use crate::relsurv_sim;
 use relsurv_sim::{cohort, table};
 
 /// The interval estimate converges to the exact one as the width goes to 0

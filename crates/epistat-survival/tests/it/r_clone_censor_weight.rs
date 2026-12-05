@@ -15,7 +15,7 @@
 //! and the cumulative incidence, with a derivative of at most 1 in a coefficient,
 //! within `1e-8`. Observed agreement is `3e-13`.
 
-mod ccw_run;
+use crate::ccw_run;
 
 use epistat_core::Panel;
 use epistat_core::{Bootstrap, Seed};

@@ -1,7 +1,7 @@
 //! The augmented risk gives identical bits in rayon pools of 1, 2, 3, 4 and 8
 //! threads.
 
-mod aipw_surv_sim;
+use crate::aipw_surv_sim;
 
 use epistat_survival::aipw::Estimator;
 use epistat_testkit::{POOLS, assert_same_on_pools};

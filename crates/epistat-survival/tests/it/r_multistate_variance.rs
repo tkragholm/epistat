@@ -10,7 +10,7 @@
     reason = "the times in the data are exact integers and the sizes are far below the limits of the casts"
 )]
 
-mod influence_bound;
+use crate::influence_bound;
 
 use epistat_survival::SurvData;
 use epistat_survival::multistate::{

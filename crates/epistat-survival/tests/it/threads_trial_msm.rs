@@ -1,7 +1,7 @@
 //! The weights and the outcome model of the sequential trials give identical bits
 //! in rayon pools of 1, 2, 3, 4 and 8 threads.
 
-mod trial_msm_run;
+use crate::trial_msm_run;
 
 use epistat_testkit::{POOLS, assert_same_on_pools};
 

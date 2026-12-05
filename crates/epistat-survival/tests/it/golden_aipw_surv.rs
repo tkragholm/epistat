@@ -10,7 +10,7 @@
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
-mod aipw_surv_sim;
+use crate::aipw_surv_sim;
 
 use epistat_survival::aipw::Estimator;
 use epistat_testkit::Fingerprint;

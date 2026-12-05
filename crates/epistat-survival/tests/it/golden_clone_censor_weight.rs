@@ -11,7 +11,7 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
-mod ccw_run;
+use crate::ccw_run;
 
 use epistat_survival::weighting::trials::PersonCounts;
 use epistat_survival::{Bootstrap, Seed};

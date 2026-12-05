@@ -11,7 +11,7 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
-mod treatment_sim;
+use crate::treatment_sim;
 
 use epistat_core::Estimand;
 use epistat_linalg::Mat;

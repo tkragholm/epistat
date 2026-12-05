@@ -2,7 +2,7 @@
 //! treatment weights, with the Cox fit weighted by them, give identical bits in
 //! rayon pools of 1, 2, 3, 4 and 8 threads.
 
-mod treatment_sim;
+use crate::treatment_sim;
 
 use epistat_core::Estimand;
 use epistat_linalg::Mat;

@@ -113,7 +113,7 @@
 //! whatever the number of rows. The fit on the cells is a fraction of a
 //! millisecond. This is the route at register scale when the design depends on
 //! cells only. The measurement is the test `scale_of_ten_million_rows` in
-//! `tests/lexis_edges.rs`, run with `--ignored`.
+//! `tests/it/lexis_edges.rs`, run with `--ignored`.
 //!
 //! # References
 //!

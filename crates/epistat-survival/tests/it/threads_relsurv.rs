@@ -10,7 +10,7 @@ use epistat_survival::relsurv::{
 };
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
-mod relsurv_sim;
+use crate::relsurv_sim;
 use relsurv_sim::{cohort, table};
 
 fn flat_net(curves: &[NetSurvival]) -> Vec<f64> {

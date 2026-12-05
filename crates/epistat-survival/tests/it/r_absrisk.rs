@@ -47,8 +47,7 @@
     reason = "status codes are small positive integers"
 )]
 
-#[path = "absrisk_naive/mod.rs"]
-mod absrisk_naive;
+use crate::absrisk_naive;
 
 use absrisk_naive::{NCase, NModel, model_pieces, naive_se};
 use epistat_linalg::{Mat, Side};

@@ -30,7 +30,7 @@ use epistat_survival::timefix::TimeFix;
 use epistat_survival::{SurvBuf, SurvData};
 use epistat_testkit::bits;
 
-mod golden_values;
+use crate::golden_values;
 
 struct Input {
     time: Vec<f64>,

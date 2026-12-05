@@ -9,7 +9,7 @@
 //! recorded on aarch64 macOS and another libm could differ in the last bit.
 //!
 //! To record the table again after an intended change, run with
-//! `GOLDEN_RECORD=1 cargo test --test golden_fine_gray -- --nocapture` and
+//! `GOLDEN_RECORD=1 cargo test --test it golden_fine_gray:: -- --nocapture` and
 //! paste the printed lines into `EXPECTED`.
 //!
 //! The bits depend on the platform's `ln` and `exp`, which come from its maths

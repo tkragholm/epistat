@@ -87,7 +87,7 @@
 //! covariates and with the mean of the absolute normalised traces as the
 //! statistic, the traces, variances, event counts and statistics agree with it
 //! to the rounding error of the sums, and the p-values agree within their
-//! Monte Carlo error (`tests/r_markov.rs`). The Rust test has no counterpart to
+//! Monte Carlo error (`tests/it/r_markov.rs`). The Rust test has no counterpart to
 //! the covariates of the intensity model (`formula`), the chi-squared trace
 //! over the other qualifying states (`fn2`), other summary functions, the
 //! optimal weights or the centred Poisson multipliers. R's p-value is the

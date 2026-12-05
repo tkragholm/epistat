@@ -11,7 +11,7 @@
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
-mod relsurv_sim;
+use crate::relsurv_sim;
 
 use epistat_linalg::Mat;
 use epistat_survival::Level;

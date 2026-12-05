@@ -18,7 +18,7 @@
 //! agree to `1e-8`, and the cumulative incidence, whose derivative with respect
 //! to a coefficient is at most 1, to `1e-8`. Observed agreement is `1e-13`.
 
-mod trial_msm_run;
+use crate::trial_msm_run;
 
 use epistat_linalg::Mat;
 use epistat_survival::weighting::trials::{Population, cumulative_incidence};
