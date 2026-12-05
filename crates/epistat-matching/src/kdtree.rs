@@ -666,6 +666,62 @@ impl KdTree {
     }
 }
 
+/// A tree over points with the keys `0..n`, for the benchmarks of the
+/// searches.
+#[cfg(feature = "bench-internals")]
+#[derive(Debug)]
+pub struct BenchmarkTree {
+    tree: KdTree,
+}
+
+#[cfg(feature = "bench-internals")]
+impl BenchmarkTree {
+    /// The tree over `coords`, `dimension` finite values per point.
+    #[must_use]
+    pub fn new(dimension: usize, coords: &[f64]) -> Self {
+        let n = coords.len() / dimension;
+        let keys: Vec<usize> = (0..n).collect();
+        Self {
+            tree: KdTree::new(dimension, coords, &keys, n),
+        }
+    }
+
+    /// For each query of `queries`, in turn, the `k` nearest live points by
+    /// the Euclidean distance, or by the weighted squares with `weights`,
+    /// after which the nearest is removed, as matching without replacement
+    /// does. The sum of the values found.
+    #[must_use]
+    pub fn match_all(&self, queries: &[f64], k: usize, weights: Option<&[f64]>) -> f64 {
+        let mut tree = self.tree.clone();
+        let d = tree.shape.dimension;
+        let mut total = 0.0;
+        for query in queries.chunks_exact(d) {
+            let found = match weights {
+                Some(weights) => {
+                    tree.nearest(&WeightedSquares(weights), query, k, None, &mut |_| true)
+                }
+                None => tree.nearest(&Euclidean, query, k, None, &mut |_| true),
+            };
+            total += found.iter().map(|&(value, _)| value).sum::<f64>();
+            if let Some(&(_, key)) = found.first() {
+                tree.remove(key);
+            }
+        }
+        total
+    }
+
+    /// The number of points within `limit` of each query by the Euclidean
+    /// distance, summed over the queries.
+    #[must_use]
+    pub fn within_all(&self, queries: &[f64], limit: f64) -> usize {
+        let d = self.tree.shape.dimension;
+        queries
+            .chunks_exact(d)
+            .map(|query| self.tree.within(&Euclidean, query, limit).len())
+            .sum()
+    }
+}
+
 impl Shape {
     /// The bounds of the two children of the internal node `node`.
     fn bound_pair_of<F: Form>(&self, form: &F, query: &[f64], node: usize) -> (f64, f64) {
