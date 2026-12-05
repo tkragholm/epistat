@@ -60,6 +60,26 @@
 //! gives it, formed from `ψ_i` and `B` as written, the `sandwich` product
 //! `estfun(fit) %*% bread(fit) / N`.
 //!
+//! # Influence on the per-unit scale
+//!
+//! [`Fit::coefficient_influence`] gives the same values on the scale of
+//! [`epistat_inference::influence`], `β̂ - β ≈ Σ_i φ_i / n` over the `n` rows
+//! of the data, as an [`Influence`] keyed by row:
+//!
+//! ```text
+//! φ_i = n A^-1 r_i x_i = n B ψ_i / N
+//! ```
+//!
+//! With no row of weight 0 and no frequency weights `N = n`, and `φ_i` is
+//! R's `estfun(fit) %*% bread(fit)` itself. Its rule is
+//! [`ClusterRule::SmallSample`], so that [`Influence::variance`] with
+//! clusters is the `ClusterCount` sandwich of [`Fit::sandwich`], and
+//! without them the `N / (N - 1)` form; under
+//! [`ClusterRule::NoSmallSample`] it is the `Unadjusted` sandwich. The
+//! variance centres the values, whose mean is zero at the maximum, so the
+//! two agree to the convergence of the fit: with clusters the difference is
+//! of first order in the residual of the score equations.
+//!
 //! # Modified Poisson regression
 //!
 //! [`risk_regression`] fits the Poisson family with a log link to a 0/1
@@ -92,8 +112,8 @@
 //!    risk differences. Am J Epidemiol. 1986;123(1):174-84.
 
 use epistat_core::{Covariance, Matrix};
-use epistat_inference::Clusters;
 use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_inverse};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::design::select_columns;
 use epistat_linalg::{Mat, MatMut, MatRef};
 
@@ -417,7 +437,9 @@ impl Fit {
     /// with the scores of [`scores`](Self::scores) and the bread of
     /// [`bread`](Self::bread), R's `estfun(fit) %*% bread(fit) / N`. The sum
     /// of their outer products is the `Unadjusted` sandwich; see the
-    /// [module](crate::robust#scores-and-bread).
+    /// [module](crate::robust#scores-and-bread). These are the dfbeta-scale
+    /// values, `1/n` of those of
+    /// [`coefficient_influence`](Self::coefficient_influence) for `n` rows.
     ///
     /// ```
     /// use epistat_glm::{Family, Glm, GlmData, Link};
@@ -438,6 +460,42 @@ impl Fit {
     /// As [`bread`](Self::bread).
     pub fn influence_functions(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
         self.checked(data)?.influence_functions()
+    }
+
+    /// The influence function of the coefficients on the per-unit scale of
+    /// [`epistat_inference::influence`], one column per coefficient that is
+    /// not aliased, in order, keyed by the rows of the data: value `i` of
+    /// column `a` is `n` times entry `(i, a)` of
+    /// [`influence_functions`](Self::influence_functions), with `n` the
+    /// number of rows. [`Influence::variance`] gives the `ClusterCount`
+    /// sandwich of [`sandwich`](Self::sandwich), clustered by positional
+    /// clusters or by clusters from [`Clusters::per_row`]; see the
+    /// [module](crate::robust#influence-on-the-per-unit-scale).
+    ///
+    /// ```
+    /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
+    /// use epistat_inference::Clusters;
+    /// use epistat_linalg::Mat;
+    ///
+    /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
+    /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+    /// let influence = fit.coefficient_influence(&data)?;
+    /// let clusters = Clusters::from_codes(&[0, 0, 1, 1, 2, 2, 3, 3]);
+    /// let from_influence = influence.variance(Some(&clusters))?;
+    /// let sandwich = fit.sandwich(&data, Some(&clusters), SandwichType::ClusterCount)?;
+    /// let (a, b) = (from_influence.get(1, 1).unwrap(), sandwich.get(1, 1).unwrap());
+    /// assert!((a - b).abs() < 1e-12 * b);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`bread`](Self::bread), [`Error::Input`] for more rows than a `u32`
+    /// counts, and [`Error::Inference`] when every coefficient is aliased.
+    pub fn coefficient_influence(&self, data: &GlmData<'_>) -> Result<Influence, Error> {
+        self.checked(data)?.coefficient_influence()
     }
 
     /// `φ_s`: 1 for a family whose dispersion is fixed, `Σ r_i² / Σ W_i`
@@ -541,6 +599,33 @@ impl CheckedFit<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The influence function of [`Fit::coefficient_influence`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Fit::coefficient_influence`].
+    pub fn coefficient_influence(&self) -> Result<Influence, Error> {
+        let (n, k) = (self.x.nrows(), self.columns.len());
+        let rows = u32::try_from(n).map(|n| (0..n).collect()).map_err(|_| {
+            epistat_core::InputError::TooLarge {
+                what: "rows of an influence function",
+                limit: u64::from(u32::MAX),
+                found: n as u64,
+            }
+        })?;
+        let mut values = vec![0.0; n * k];
+        self.influence_into(MatMut::from_column_major_slice_mut(&mut values, n, k))?;
+        // `influence_into` gives `B ψ_i / N`, whose squares sum to the
+        // variance: the dfbeta scale, which `from_values` multiplies by `n`.
+        Ok(Influence::from_values(
+            values,
+            Keys::Rows(rows),
+            k,
+            InfluenceScale::Dfbeta,
+            ClusterRule::SmallSample,
+        )?)
     }
 
     /// `N`, the rank and the residual degrees of freedom together.
