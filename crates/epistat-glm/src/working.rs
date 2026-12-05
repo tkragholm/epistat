@@ -8,8 +8,12 @@
 //! [`Glm::fit`](crate::Glm::fit) and [`Glm::fit_rows`](crate::Glm::fit_rows)
 //! read each row's inputs once. Each value is computed from its row's inputs
 //! alone, by the operations of the family and the link, so it does not depend
-//! on how the rows are split into blocks.
+//! on how the rows are split into blocks. The exponentials of the link and the
+//! logarithms of the deviance are formed a run of rows at a time by the vector
+//! forms of `epistat_simd::math`, which give the bits of the forms of one value
+//! that [`Link`] and [`Family`] use.
 
+use epistat_simd::math;
 use rayon::prelude::*;
 
 use crate::columns::rows::CHUNK;
@@ -123,6 +127,10 @@ pub(crate) fn every_row_at(
     )
 }
 
+/// The rows of a block whose exponentials and logarithms are formed in one
+/// call.
+const RUN: usize = 256;
+
 #[expect(
     clippy::inline_always,
     reason = "each pair of `rows_at` is a loop of its own only with the pass inlined into it"
@@ -154,28 +162,43 @@ fn pass(family: Family, link: Link, inputs: Inputs<'_>, out: Outputs<'_>) -> Sum
         w2,
         wz,
     } = out;
-    for k in 0..n {
-        let (e, y) = (eta[k], y[k]);
-        let prior = weight.map_or(1.0, |w| w[k]);
-        let (m, slope) = link.inverse_and_derivative(e);
-        mu[k] = m;
-        if let Some(terms) = terms.as_deref_mut() {
-            terms[k] = family.deviance(y, m, prior);
+    let logs = if terms.is_some() { family.logs() } else { 0 };
+    let mut slopes = [0.0; RUN];
+    let mut ln = [[0.0; RUN]; 2];
+    for start in (0..n).step_by(RUN) {
+        let rows = start..(start + RUN).min(n);
+        let len = rows.len();
+        let (eta, y) = (&eta[rows.clone()], &y[rows.clone()]);
+        let mu = &mut mu[rows];
+        link.inverse_and_derivative_into(eta, mu, &mut slopes[..len]);
+        for (slot, ln) in ln.iter_mut().enumerate().take(logs) {
+            for ((l, &y), &m) in ln.iter_mut().zip(y).zip(mu.iter()) {
+                *l = family.log_arguments(y, m)[slot];
+            }
+            math::ln_in_place(&mut ln[..len]);
         }
-        valid &= family.valid_mean(m);
-        let (z, w) = if prior > 0.0 && slope != 0.0 {
-            (
-                e - offset.map_or(0.0, |o| o[k]) + (y - m) / slope,
-                prior * slope * slope / family.variance(m),
-            )
-        } else {
-            (0.0, 0.0)
-        };
-        if bad.is_none() && !(w.is_finite() && w >= 0.0) {
-            bad = Some(k);
+        for k in 0..len {
+            let row = start + k;
+            let (e, y, m, slope) = (eta[k], y[k], mu[k], slopes[k]);
+            let prior = weight.map_or(1.0, |w| w[row]);
+            if let Some(terms) = terms.as_deref_mut() {
+                terms[row] = family.deviance_from(y, m, prior, |slot| ln[slot][k]);
+            }
+            valid &= family.valid_mean(m);
+            let (z, w) = if prior > 0.0 && slope != 0.0 {
+                (
+                    e - offset.map_or(0.0, |o| o[row]) + (y - m) / slope,
+                    prior * slope * slope / family.variance(m),
+                )
+            } else {
+                (0.0, 0.0)
+            };
+            if bad.is_none() && !(w.is_finite() && w >= 0.0) {
+                bad = Some(row);
+            }
+            w2[row] = w;
+            wz[row] = w * z;
         }
-        w2[k] = w;
-        wz[k] = w * z;
     }
     Summary { valid, bad }
 }

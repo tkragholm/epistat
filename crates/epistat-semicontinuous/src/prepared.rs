@@ -768,9 +768,7 @@ impl PreparedTwoPartDesign {
         let mut predict =
             |coefficients: &[f64], eta: &mut [f64], prob: &mut [f64], d: &mut [f64]| {
                 design.linear_predictor(coefficients[0], coefficients, dense_slopes, eta);
-                for ((e, q), slope) in eta.iter().zip(prob.iter_mut()).zip(d.iter_mut()) {
-                    (*q, *slope) = Link::Logit.inverse_and_derivative(*e);
-                }
+                Link::Logit.inverse_and_derivative_into(eta, prob, d);
             };
         predict(beta, eta, prob, derivative);
         let mut old_deviance = binomial_deviance(y, prob, weights);
@@ -933,9 +931,7 @@ fn fit_compact_gamma(
     let mut predict = |coefficients: &[f64], eta: &mut [f64], mu: &mut [f64]| {
         let shifted = shifted_intercept(coefficients[0], coefficients);
         design.linear_predictor(shifted, coefficients, dense_slopes, eta);
-        for (m, &e) in mu.iter_mut().zip(eta.iter()) {
-            *m = Link::Log.inverse(e);
-        }
+        Link::Log.inverse_into(eta, mu);
     };
     predict(beta, eta, mu);
     let mut old_deviance = gamma_deviance(y, mu, positive_weights);
