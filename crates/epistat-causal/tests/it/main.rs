@@ -39,6 +39,7 @@ mod r_ipw;
 mod r_iv;
 mod r_mediation;
 mod r_missing;
+mod r_positivity;
 mod r_regression_dr;
 mod r_snm;
 mod r_tmle;

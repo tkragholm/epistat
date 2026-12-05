@@ -61,6 +61,11 @@ Causal effect estimators for cohort data.
   against `WeightIt` (`vcov = "asympt"` and `"HC0"`), which `PSweight`
   agrees with.
 
+- Positivity diagnostics: the propensities of each arm with their quantiles,
+  the persons beyond given bounds and outside the common support, and the
+  covariate cells with no one in an arm. Checked against `quantile`,
+  `MatchIt::matchit(discard = "both")` and `table`.
+
 - Entropy balancing and the covariate balancing propensity score (CBPS) for a
   binary treatment, for the effect in the population, on the treated or on the
   controls. Entropy balancing matches the means, and with `balance_columns` the

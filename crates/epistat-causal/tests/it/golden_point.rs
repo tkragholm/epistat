@@ -25,6 +25,8 @@ fn bits_are_unchanged() {
         ("gcomputation", point_run::gcomputation(&s)),
         ("ipw", point_run::ipw(&s)),
         ("regression_dr", point_run::regression_dr(&s)),
+        ("aipw_trim", point_run::aipw_trim(&s)),
+        ("positivity", point_run::positivity(&s)),
     ]
     .into_iter()
     .map(|(name, v)| {

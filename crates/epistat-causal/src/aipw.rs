@@ -73,6 +73,8 @@
 //! standard error, which takes the truncated propensity as the truth, does not
 //! include the bias it brings otherwise: intervals then cover less than their
 //! level, the more so the more persons sit at the bounds.
+//! [`crate::positivity::propensity_overlap`] counts the persons beyond given
+//! bounds.
 //!
 //! [`AipwOptions::trim`] removes the persons whose propensity is outside
 //! bounds instead (Crump, Hotz, Imbens and Mitnik 2009), as `PSweight` with

@@ -48,6 +48,10 @@
 //!   complete cases weighted by the inverse of their fitted probability of
 //!   being complete, with outcome models whose variance accounts for the
 //!   estimation of that probability ([`missing::response_weights`]).
+//! - [`positivity`]: diagnostics of positivity, the propensities of each arm
+//!   with their quantiles, the persons beyond given bounds and outside the
+//!   common support ([`positivity::propensity_overlap`]), and the covariate
+//!   cells with no one in an arm ([`positivity::empty_cells`]).
 //! - [`snm`]: structural nested mean models by g-estimation, the effect of a
 //!   binary treatment at one or more stages modified by the history before
 //!   it, with a variance that stacks every stage and treatment model
@@ -101,6 +105,8 @@
 //! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`gcomputation::gcomputation_glm`] on the designs with the treatment set to 1 and 0 |
 //! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`gcomputation::regression_dr_glm`] with [`RegressionForm`](gcomputation::RegressionForm) |
 //! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`ipw::propensity_weights`], then [`PropensityWeights::mean_difference`](ipw::PropensityWeights::mean_difference) |
+//! | `quantile(e[a == 1])`, `sum(e < l)`, `matchit(a ~ x, distance = e, discard = "both")` | [`positivity::propensity_overlap`] |
+//! | `table(interaction(x), a)` | [`positivity::empty_cells`] |
 //! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) in the [`OutcomeOptions`](balance::OutcomeOptions) |
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |
 //! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`](fn@balance::cbps) with [`Identification`](balance::Identification) |
@@ -170,6 +176,7 @@ pub mod ipw;
 pub mod iv;
 pub mod mediation;
 pub mod missing;
+pub mod positivity;
 mod shared;
 pub mod snm;
 mod stack;
@@ -217,9 +224,12 @@ pub mod prelude {
     pub use crate::balance::{
         self, Cbps, CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification,
     };
-    pub use crate::gcomputation::{self, Gcomputation, GcomputationInput, GcomputationOptions};
+    pub use crate::gcomputation::{
+        self, Gcomputation, GcomputationInput, GcomputationOptions, RegressionForm,
+    };
     pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
     pub use crate::ipw::{self, PropensityInput, PropensityOptions, PropensityWeights};
+    pub use crate::positivity::{self, CellInput, OverlapInput, OverlapOptions};
     pub use crate::tmle::survival::{SurvivalGlmInput, SurvivalInput, SurvivalOptions};
     pub use crate::tmle::{self, Tmle, TmleGlmOptions, TmleOptions};
     pub use crate::{

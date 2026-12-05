@@ -8,6 +8,9 @@ use epistat_causal::gcomputation::{
     GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
 };
 use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
+use epistat_causal::positivity::{
+    CellInput, OverlapInput, OverlapOptions, empty_cells, propensity_overlap,
+};
 use epistat_causal::{CaseWeights, Error, Estimand, ProbabilityBounds};
 use epistat_core::{Classify, Level, Tidy, VarianceKind};
 use epistat_glm::{Family, Glm, GlmData, Link};
@@ -617,4 +620,87 @@ fn trimming_refuses_truncation_beside_it() {
     )
     .unwrap_err();
     assert!(matches!(err, Error::Invalid { what: "trim", .. }));
+}
+
+#[test]
+fn arms_that_do_not_meet_have_no_common_support() {
+    let treatment = [true, true, false, false];
+    let propensity = [0.7, 0.9, 0.1, 0.3];
+    let o = propensity_overlap(
+        &OverlapInput {
+            treatment: &treatment,
+            propensity: &propensity,
+            weight: None,
+        },
+        &OverlapOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(o.common_support, None);
+    assert_eq!(o.treated.n_outside_support, 2);
+    assert_eq!(o.controls.n_outside_support, 2);
+    assert_eq!((o.treated.n_below, o.treated.n_above), (0, 0));
+    // 0.1 and 0.9 are at the default bounds, so neither is beyond them.
+    assert_eq!((o.controls.n_below, o.controls.n_above), (0, 0));
+}
+
+#[test]
+fn positivity_diagnostics_refuse_what_they_cannot_describe() {
+    let treatment = [true, false, true];
+    let overlap = |propensity: &[f64], probabilities: Vec<f64>, treatment: &[bool]| {
+        propensity_overlap(
+            &OverlapInput {
+                treatment,
+                propensity,
+                weight: None,
+            },
+            &OverlapOptions {
+                probabilities,
+                ..OverlapOptions::default()
+            },
+        )
+        .unwrap_err()
+    };
+    assert_eq!(
+        overlap(&[0.5, 1.5, 0.2], vec![0.5], &treatment).code(),
+        "input.domain"
+    );
+    assert_eq!(
+        overlap(&[0.5, 0.5], vec![0.5], &treatment).code(),
+        "input.length"
+    );
+    assert!(matches!(
+        overlap(&[0.5, 0.5, 0.2], vec![1.5], &treatment),
+        Error::Invalid {
+            what: "probabilities",
+            index: Some(0),
+            ..
+        }
+    ));
+    assert!(matches!(
+        overlap(&[0.5, 0.5], vec![0.5], &[true, true]),
+        Error::Invalid {
+            what: "treatment",
+            ..
+        }
+    ));
+    let codes = [0, 1, 1];
+    let cells = |covariates: &[&[u32]]| {
+        empty_cells(&CellInput {
+            treatment: &treatment,
+            covariates,
+            weight: None,
+        })
+    };
+    assert!(matches!(
+        cells(&[]).unwrap_err(),
+        Error::Invalid {
+            what: "covariates",
+            ..
+        }
+    ));
+    assert_eq!(cells(&[&codes[..2]]).unwrap_err().code(), "input.length");
+    let c = cells(&[&codes]).unwrap();
+    assert_eq!(c.n_cells, 2);
+    assert_eq!(c.empty.len(), 1);
+    assert_eq!(c.empty[0].codes, vec![0]);
 }
