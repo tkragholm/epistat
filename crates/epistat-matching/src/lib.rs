@@ -561,6 +561,10 @@ pub use epistat_optim::Error as OptimError;
 pub use epistat_register::residence::Spells;
 pub use epistat_stats::{Error as StatsError, cluster::KMeansAlgorithm};
 
+#[cfg(feature = "bench-internals")]
+#[doc(hidden)]
+pub use kdtree::BenchmarkTree;
+
 /// The two eCDF distance statistics of `case_values` against `control_values`, for benchmarks. `None` when either slice is empty.
 #[cfg(feature = "bench-internals")]
 #[must_use]

@@ -245,24 +245,35 @@ fn average_total_effect_is_the_contemporaneous_effect() {
     assert_eq!(ran, 6, "every design estimates");
 }
 
+/// The plain fit, the passes of `trends_lin` and the bootstrap's lanes run
+/// in parallel; every result is the same on every pool, including pools whose
+/// size does not divide the seven replicates.
 #[test]
 fn results_do_not_depend_on_the_thread_count() {
     let rows = moving(3, 0.8, 5);
-    let config = DcdhOptions {
+    let plain = DcdhOptions {
         effects: 3,
         placebo: 2,
         ..DcdhOptions::default()
     };
-    let run = |threads: usize| {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build()
-            .expect("pool")
-            .install(|| estimate(&rows, &config).expect("estimate"))
-    };
-    let one = run(1);
-    for threads in [2, 4, 12] {
-        assert_eq!(run(threads), one, "{threads} threads");
+    let configs = [
+        plain,
+        DcdhOptions {
+            trends_lin: true,
+            ..plain
+        },
+        DcdhOptions {
+            bootstrap: Some(epistat_core::Bootstrap::new(7, epistat_core::Seed(3))),
+            ..plain
+        },
+    ];
+    for config in configs {
+        let runs = epistat_testkit::on_threads(&[1, 2, 3, 4, 8, 12], || {
+            estimate(&rows, &config).expect("estimate")
+        });
+        for (run, threads) in runs.iter().zip([1, 2, 3, 4, 8, 12]).skip(1) {
+            assert_eq!(run, &runs[0], "{threads} threads, {config:?}");
+        }
     }
 }
 

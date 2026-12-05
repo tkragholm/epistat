@@ -240,6 +240,7 @@ use epistat_core::{Bootstrap, Covariance, Estimate, InputError, Interval, Level}
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::Mat;
 use epistat_stats::dist::normal;
+use rayon::prelude::*;
 
 use crate::error::Error;
 use crate::methods::fe_output;
@@ -845,17 +846,28 @@ fn directions(
         }
         // `trends_lin`: effect `i` comes from a pass with `i` effects over the
         // switchers that allow all of them, placebo `i` from a pass with `i`
-        // effects and `i` placebos over those that allow all of both.
-        let mut effects = Vec::new();
-        for i in 1..=lmax.min(l) {
-            let mut d = direction(panel, controls, inc, i, 0, &pass(Some(i), None));
-            effects.push(d.effects.pop().expect("effect i"));
-        }
-        let mut placebos = Vec::new();
-        for i in 1..=lpmax.min(l_pl) {
-            let mut d = direction(panel, controls, inc, i, i, &pass(Some(i), Some(i)));
-            placebos.push(d.placebos.pop().expect("placebo i"));
-        }
+        // effects and `i` placebos over those that allow all of both. The
+        // passes are independent and run in parallel, kept in their order.
+        let (effects, placebos) = rayon::join(
+            || {
+                (1..=lmax.min(l))
+                    .into_par_iter()
+                    .map(|i| {
+                        let mut d = direction(panel, controls, inc, i, 0, &pass(Some(i), None));
+                        d.effects.pop().expect("effect i")
+                    })
+                    .collect::<Vec<_>>()
+            },
+            || {
+                (1..=lpmax.min(l_pl))
+                    .into_par_iter()
+                    .map(|i| {
+                        let mut d = direction(panel, controls, inc, i, i, &pass(Some(i), Some(i)));
+                        d.placebos.pop().expect("placebo i")
+                    })
+                    .collect::<Vec<_>>()
+            },
+        );
         Some(DirectionTerms {
             effects,
             placebos,
@@ -866,9 +878,10 @@ fn directions(
             delta_d_g: Vec::new(),
         })
     };
-    (
-        run(run_in, 1.0, k.in_effects, k.in_placebos),
-        run(run_out, 0.0, k.out_effects, k.out_placebos),
+    // The two directions are independent.
+    rayon::join(
+        || run(run_in, 1.0, k.in_effects, k.in_placebos),
+        || run(run_out, 0.0, k.out_effects, k.out_placebos),
     )
 }
 

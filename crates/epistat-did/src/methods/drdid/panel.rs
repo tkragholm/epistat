@@ -2,7 +2,7 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_linalg::{weighted_gram as linalg_weighted_gram, weighted_xtz};
 
 use super::design::{DEPENDENCE_TOLERANCE, prune_design};
-use crate::estimators::common::linalg::{solve_spd_system, solve_spd_system_multi_rhs};
+use crate::estimators::common::linalg::{product, solve_spd_system, solve_spd_system_multi_rhs};
 use crate::estimators::common::logit::fit_logit;
 use crate::inference::{standard_error_from_influence, validate_confidence_level};
 use crate::methods::drdid::moments::normalize_weights_to_n as normalize_weights_to_n_shared;
@@ -689,13 +689,16 @@ fn estimate_panel_att_and_influence(
     for row_index in 0..observation_count {
         let treated_main =
             treated_dr_contributions[row_index] - treated_weights[row_index] * treated_eta;
-        let treated_nuisance = dot(&wols_influence[row_index], &treated_moment);
+        let treated_nuisance = dot(wols_influence.col_as_slice(row_index), &treated_moment);
         let treated_component = (treated_main - treated_nuisance) / mean_treated_weight;
 
         let control_main =
             control_dr_contributions[row_index] - control_ipw_weights[row_index] * control_eta;
-        let control_ps_nuisance = dot(&propensity_influence[row_index], &control_ps_moment);
-        let control_reg_nuisance = dot(&wols_influence[row_index], &control_reg_moment);
+        let control_ps_nuisance = dot(
+            propensity_influence.col_as_slice(row_index),
+            &control_ps_moment,
+        );
+        let control_reg_nuisance = dot(wols_influence.col_as_slice(row_index), &control_reg_moment);
         let control_component =
             (control_main + control_ps_nuisance - control_reg_nuisance) / mean_control_weight;
 
@@ -708,27 +711,25 @@ fn estimate_panel_att_and_influence(
     })
 }
 
+/// The influence of the outcome regression's coefficients, one column per
+/// row: column `i` is `(X'WX / n)^-1` times row `i`'s weighted residual
+/// times its covariates.
 fn weighted_outcome_influence(
     prepared: &PanelPreparedData,
     normalized_weights: &[f64],
     outcome_predictions: &[f64],
-) -> Result<Vec<Vec<f64>>, DrDidError> {
+) -> Result<Mat<f64>, DrDidError> {
     let observation_count = prepared.treated_indicator.len();
     let feature_count = prepared.feature_count;
     let n_f = observation_count_f64(observation_count);
-    let design = Mat::from_fn(observation_count, feature_count, |row, col| {
-        prepared.design_matrix_flat[row * feature_count + col]
-    });
-    let weighted_residual_features = Mat::from_fn(observation_count, feature_count, |row, col| {
-        let weight = normalized_weights[row] * (1.0 - prepared.treated_indicator[row]);
-        let residual = prepared.outcome_delta[row] - outcome_predictions[row];
-        weight * residual * design[(row, col)]
-    });
+    let design = &prepared.design_matrix_flat;
+    let control_weight =
+        |row: usize| normalized_weights[row] * (1.0 - prepared.treated_indicator[row]);
     let weighted_design = Mat::from_fn(observation_count, feature_count, |row, col| {
-        let weight = normalized_weights[row] * (1.0 - prepared.treated_indicator[row]);
-        design[(row, col)] * (weight / n_f).sqrt()
+        design[row * feature_count + col] * (control_weight(row) / n_f).sqrt()
     });
-    let xp_x_mat = weighted_design.transpose() * &weighted_design;
+    let xp_x_mat = product(weighted_design.transpose(), weighted_design.as_ref());
+    drop(weighted_design);
     let mut xp_x = vec![0.0; feature_count * feature_count];
     for row in 0..feature_count {
         for col in 0..feature_count {
@@ -736,33 +737,30 @@ fn weighted_outcome_influence(
         }
     }
 
-    let weighted_residual_features_t = weighted_residual_features.transpose().to_owned();
-    let solved = solve_spd_system_multi_rhs(&xp_x, &weighted_residual_features_t)
-        .map_err(|_| DrDidError::SingularSystem)?;
-    let influence = solved.transpose().to_owned();
-    Ok(mat_rows_to_nested(&influence))
+    let weighted_residual_features = Mat::from_fn(feature_count, observation_count, |col, row| {
+        let residual = prepared.outcome_delta[row] - outcome_predictions[row];
+        control_weight(row) * residual * design[row * feature_count + col]
+    });
+    solve_spd_system_multi_rhs(&xp_x, &weighted_residual_features)
+        .map_err(|_| DrDidError::SingularSystem)
 }
 
+/// The influence of the propensity score's coefficients, one column per
+/// row: column `i` is `n` times the inverse Hessian times row `i`'s score.
 fn propensity_score_influence(
     prepared: &PanelPreparedData,
     normalized_weights: &[f64],
     hessian_weights: &[f64],
     propensity_scores: &[f64],
-) -> Result<Vec<Vec<f64>>, DrDidError> {
+) -> Result<Mat<f64>, DrDidError> {
     let observation_count = prepared.treated_indicator.len();
     let feature_count = prepared.feature_count;
-    let design = Mat::from_fn(observation_count, feature_count, |row, col| {
-        prepared.design_matrix_flat[row * feature_count + col]
-    });
-    let score_rows = Mat::from_fn(observation_count, feature_count, |row, col| {
-        let score_scalar =
-            normalized_weights[row] * (prepared.treated_indicator[row] - propensity_scores[row]);
-        score_scalar * design[(row, col)]
-    });
+    let design = &prepared.design_matrix_flat;
     let weighted_design = Mat::from_fn(observation_count, feature_count, |row, col| {
-        design[(row, col)] * hessian_weights[row].sqrt()
+        design[row * feature_count + col] * hessian_weights[row].sqrt()
     });
-    let hessian_mat = weighted_design.transpose() * &weighted_design;
+    let hessian_mat = product(weighted_design.transpose(), weighted_design.as_ref());
+    drop(weighted_design);
     let mut hessian = vec![0.0; feature_count * feature_count];
     for row in 0..feature_count {
         for col in 0..feature_count {
@@ -771,26 +769,19 @@ fn propensity_score_influence(
     }
 
     let scale = usize_to_f64(observation_count);
-    let score_rows_t = score_rows.transpose().to_owned();
-    let solved = solve_spd_system_multi_rhs(&hessian, &score_rows_t)
+    let score_rows = Mat::from_fn(feature_count, observation_count, |col, row| {
+        let score_scalar =
+            normalized_weights[row] * (prepared.treated_indicator[row] - propensity_scores[row]);
+        score_scalar * design[row * feature_count + col]
+    });
+    let mut influence = solve_spd_system_multi_rhs(&hessian, &score_rows)
         .map_err(|_| DrDidError::SingularSystem)?;
-    let mut influence = solved.transpose().to_owned();
-    for row in 0..influence.nrows() {
-        for col in 0..influence.ncols() {
-            influence[(row, col)] *= scale;
+    for row in 0..observation_count {
+        for value in influence.col_as_slice_mut(row) {
+            *value *= scale;
         }
     }
-    Ok(mat_rows_to_nested(&influence))
-}
-
-fn mat_rows_to_nested(matrix: &Mat<f64>) -> Vec<Vec<f64>> {
-    (0..matrix.nrows())
-        .map(|row| {
-            (0..matrix.ncols())
-                .map(|col| matrix[(row, col)])
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>()
+    Ok(influence)
 }
 
 fn column_means(prepared: &PanelPreparedData, row_weights: &[f64], row_values: &[f64]) -> Vec<f64> {

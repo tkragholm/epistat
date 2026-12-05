@@ -23,5 +23,11 @@ serde = { version = "1.0.200", features = ["derive"] }
 # and a workspace build.
 serde_json = { version = "1.0.120", features = ["float_roundtrip"] }
 
+[dev-dependencies]
+# The check that library code does not use faer's product operator parses the
+# workspace's sources; span locations give it line numbers.
+proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
+syn = { version = "2.0.119", features = ["full", "visit"] }
+
 [lints]
 workspace = true

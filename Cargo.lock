@@ -901,9 +901,11 @@ name = "epistat-testkit"
 version = "0.1.2"
 dependencies = [
  "epistat-core",
+ "proc-macro2",
  "rayon",
  "serde",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]

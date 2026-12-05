@@ -78,6 +78,11 @@ harness = false
 required-features = ["bench-internals", "test-utils"]
 
 [[bench]]
+name = "kdtree_search"
+harness = false
+required-features = ["bench-internals"]
+
+[[bench]]
 name = "transition_strata"
 harness = false
 

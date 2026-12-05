@@ -4,7 +4,7 @@ use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method};
 use epistat_rng::Stream;
 
 use crate::Error;
-use crate::matrix_ops::select_rows;
+use crate::matrix_ops::{product, select_rows};
 use crate::mtp::input::LongitudinalInput;
 use crate::mtp::input::SubjectRows;
 use crate::mtp::likelihood::logistic_stable;
@@ -183,7 +183,7 @@ pub(super) fn approximate_alpha_covariance(
     prior_variance: f64,
 ) -> Result<Mat<f64>, Error> {
     let alpha_column = MatRef::from_column_major_slice(&baseline.alpha, baseline.alpha.len(), 1);
-    let fixed_linear = &input.x_binary * alpha_column;
+    let fixed_linear = product(input.x_binary.as_ref(), alpha_column);
 
     let eta = Mat::from_fn(input.x_binary.nrows(), 1, |row, _| {
         fixed_linear[(row, 0)]
@@ -220,7 +220,7 @@ pub(super) fn approximate_beta_covariance(
     }
 
     let x_mean_positive = select_rows(&input.x_mean, &positive_indices);
-    let xtx = x_mean_positive.transpose() * &x_mean_positive;
+    let xtx = product(x_mean_positive.transpose(), x_mean_positive.as_ref());
     let mut information = Mat::from_fn(xtx.nrows(), xtx.ncols(), |row, col| {
         xtx[(row, col)] / baseline.omega_sq.max(1.0e-8)
     });

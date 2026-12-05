@@ -50,9 +50,11 @@ pub struct DcdhBootstrap {
 /// and one drawn no time leaves. The replicates run in parallel, and each
 /// depends only on the seed and `r`, so the result does not depend on the
 /// number of threads. A replicate in which an estimate cannot be computed
-/// has none for it. Each thread holds one replicate's panel, so the memory
-/// is that of one estimation times the threads of the rayon pool it runs
-/// in; a smaller pool bounds it.
+/// has none for it. The replicates run in as many lanes as the rayon pool
+/// has threads, each lane fitting its replicates one after another, so at
+/// most that many replicates' panels are held at once, however the work
+/// inside a fit is shared among the threads: the memory is that of one
+/// estimation times the threads of the pool, and a smaller pool bounds it.
 pub(super) fn run(
     data: &SwitchingPanel<'_>,
     options: &DcdhOptions,
@@ -75,31 +77,44 @@ pub(super) fn run(
         ..*options
     };
     let (l, l_pl) = (analytic_fit.effects.len(), analytic_fit.placebos.len());
-    let replicates: Vec<Vec<Option<f64>>> = (0..draws.replicates)
+    let replicate = |r: usize| -> Vec<Option<f64>> {
+        let counts = resample_counts(units.len(), replicate_seed(draws.seed.value(), r as u64));
+        let rows: Vec<usize> = (0..n).filter(|&i| counts[index[i]] > 0).collect();
+        let scale: Vec<f64> = rows.iter().map(|&i| f64::from(counts[index[i]])).collect();
+        let columns = data.select(&rows, Some(&scale));
+        let fit = columns
+            .panel()
+            .ok()
+            .and_then(|panel| analytic(&panel, &inner).ok());
+        let pick = |v: Option<&Vec<super::DcdhTerm>>, i: usize| {
+            v.and_then(|v| v.get(i))
+                .and_then(|e| e.estimate)
+                .map(|e| e.estimate)
+        };
+        (0..l)
+            .map(|i| pick(fit.as_ref().map(|f| &f.effects), i))
+            .chain((0..l_pl).map(|i| pick(fit.as_ref().map(|f| &f.placebos), i)))
+            .chain(std::iter::once(fit.as_ref().and_then(|f| {
+                f.average_total_effect.estimate.map(|e| e.estimate)
+            })))
+            .collect()
+    };
+    // A thread that waits inside a fit, on a join or on a solve installed in
+    // another pool, may take up the next queued lane, so lanes bound the
+    // replicates in flight where a parallel map over the replicates would
+    // not. The results do not depend on the lanes.
+    let count = draws.replicates;
+    let lanes = rayon::current_num_threads().min(count).max(1);
+    let by_lane: Vec<Vec<Vec<Option<f64>>>> = (0..lanes)
         .into_par_iter()
-        .map(|r| {
-            let counts = resample_counts(units.len(), replicate_seed(draws.seed.value(), r as u64));
-            let rows: Vec<usize> = (0..n).filter(|&i| counts[index[i]] > 0).collect();
-            let scale: Vec<f64> = rows.iter().map(|&i| f64::from(counts[index[i]])).collect();
-            let columns = data.select(&rows, Some(&scale));
-            let fit = columns
-                .panel()
-                .ok()
-                .and_then(|panel| analytic(&panel, &inner).ok());
-            let pick = |v: Option<&Vec<super::DcdhTerm>>, i: usize| {
-                v.and_then(|v| v.get(i))
-                    .and_then(|e| e.estimate)
-                    .map(|e| e.estimate)
-            };
-            (0..l)
-                .map(|i| pick(fit.as_ref().map(|f| &f.effects), i))
-                .chain((0..l_pl).map(|i| pick(fit.as_ref().map(|f| &f.placebos), i)))
-                .chain(std::iter::once(fit.as_ref().and_then(|f| {
-                    f.average_total_effect.estimate.map(|e| e.estimate)
-                })))
-                .collect()
-        })
+        .map(|lane| (lane..count).step_by(lanes).map(replicate).collect())
         .collect();
+    let mut replicates: Vec<Vec<Option<f64>>> = vec![Vec::new(); count];
+    for (lane, drawn) in by_lane.into_iter().enumerate() {
+        for (k, result) in drawn.into_iter().enumerate() {
+            replicates[lane + k * lanes] = result;
+        }
+    }
     let z = z_of(options.level);
     let summary = |column: usize, term: &super::DcdhTerm| {
         let values: Vec<f64> = replicates.iter().filter_map(|d| d[column]).collect();
