@@ -88,6 +88,7 @@ use epistat_linalg::{
 
 use super::{BalanceWeights, Nuisance, compensated, resolve_weights, summarise};
 use epistat_core::{CaseWeights, Estimand};
+use epistat_simd::math;
 
 use epistat_core::check;
 
@@ -232,10 +233,14 @@ fn evaluate(u: MatRef<'_, f64>, a: &[f64], lambda: &[f64]) -> (f64, Vec<f64>, f6
         .filter(|(_, ai)| **ai > 0.0)
         .map(|(e, _)| *e)
         .fold(f64::NEG_INFINITY, f64::max);
+    for et in &mut eta {
+        *et -= mx;
+    }
+    math::exp_in_place(&mut eta);
     let e: Vec<f64> = eta
         .iter()
         .zip(a)
-        .map(|(&et, &ai)| if ai > 0.0 { ai * (et - mx).exp() } else { 0.0 })
+        .map(|(&ex, &ai)| if ai > 0.0 { ai * ex } else { 0.0 })
         .collect();
     let z = compensated(e.iter().copied());
     (mx + z.ln(), e, z)
@@ -451,9 +456,11 @@ pub fn entropy_balance(input: &EntropyInput<'_>, opts: &EntropyOptions) -> Resul
             .iter()
             .map(|&i| eta[i])
             .fold(f64::NEG_INFINITY, f64::max);
-        let denom = compensated(rows.iter().map(|&i| s[i] * q[i] * (eta[i] - mx).exp()));
+        let mut ex: Vec<f64> = eta.iter().map(|e| e - mx).collect();
+        math::exp_in_place(&mut ex);
+        let denom = compensated(rows.iter().map(|&i| s[i] * q[i] * ex[i]));
         for i in (0..n).filter(|&i| t[i] == arm) {
-            weights[i] = size / denom * q[i] * (eta[i] - mx).exp();
+            weights[i] = size / denom * q[i] * ex[i];
         }
         // Imbalance from the returned weights.
         for j in 0..p {

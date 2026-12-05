@@ -7,8 +7,9 @@ inverse Wishart draws.
 
 The stream, the uniforms and the bounded integers use only integer arithmetic
 and scaling by powers of two, so they are the same on every platform and can be
-reproduced exactly in another language. Draws that call `ln` or `cos` agree
-only as far as the platform's maths library does.
+reproduced exactly in another language. Draws that take a logarithm, a sine
+or a cosine use those of `epistat_simd::math`, which are the same on every
+platform but can differ in the last bit from another language's maths library.
 Replicate seeds come from `replicate_seed(base, r)`, so a replicate draws the
 same values whichever thread runs it.
 

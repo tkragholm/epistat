@@ -13,7 +13,10 @@
 //! where `MIN_POSITIVE` is the smallest positive normal `f64`, so that a
 //! uniform of exactly 0 does not give an infinite radius. The sine of the same
 //! angle is an independent standard normal, which [`Stream::fill_normals`] uses
-//! for every second value of a slice.
+//! for every second value of a slice. The cosine and sine are those of
+//! `epistat_simd::math::sin_cos_turns` at `u2`, the angle in turns, so `2 pi u2`
+//! is not rounded before them, and [`Stream::fill_normals`] forms the
+//! logarithms, sines and cosines of a run of pairs at a time.
 //!
 //! [`Stream::gamma`] is Marsaglia and Tsang \[2\]. For shape `a >= 1` let
 //! `d = a - 1/3` and `c = 1 / sqrt(9 d)`. Draw a standard normal `z` and a
@@ -64,12 +67,13 @@
 //!
 //! # Reproducibility
 //!
-//! The uniforms are exact (see the crate documentation). The draws also use
-//! `ln`, `sqrt`, `cos`, `sin` and `powf` from the platform's maths library, so
-//! they agree between platforms only as far as that library does. No
-//! fused multiply-add is used, so a build does not change them with the
-//! target's instruction set, and `sin` and `cos` are always called
-//! separately, so debug and release builds give the same draws.
+//! The uniforms are exact (see the crate documentation). The logarithms,
+//! sines and cosines are those of `epistat_simd::math`, which give the same
+//! bits on every platform and at every instruction set, and `sqrt` is
+//! correctly rounded, so the normal draws are the same everywhere. The gamma
+//! draws of a shape below 1, and the chi-square, Beta and Wishart draws that
+//! take one, also call `powf` from the platform's maths library, and agree
+//! between platforms as far as it does. No fused multiply-add is used.
 //!
 //! # References
 //!
@@ -82,9 +86,8 @@
 //! 4. Knuth DE. The Art of Computer Programming, vol 2. 3rd ed. Addison-Wesley;
 //!    1997. Section 3.4.1, exercise 22 (binomial variates by Beta splitting).
 
-use std::f64::consts::PI;
-
 use epistat_core::{Covariance, InputError, check};
+use epistat_simd::math;
 
 use crate::{Error, Stream};
 
@@ -99,23 +102,31 @@ impl Stream {
     pub fn normal(&mut self) -> f64 {
         let u1 = self.uniform().max(f64::MIN_POSITIVE);
         let u2 = self.uniform();
-        (-2.0_f64 * u1.ln()).sqrt() * (2.0_f64 * PI * u2).cos()
+        (-2.0_f64 * math::ln(u1)).sqrt() * math::sin_cos_turns(u2).1
     }
 
     /// Fills `out` with standard normal variates, two per pair of uniforms:
     /// the cosine and the sine of the same Box-Muller angle. A last odd
-    /// position takes one [`Stream::normal`].
+    /// position takes one [`Stream::normal`]. The values are those of the
+    /// formulas of [`Stream::normal`], with the logarithms, sines and cosines
+    /// of a run of pairs formed eight at a time.
     pub fn fill_normals(&mut self, out: &mut [f64]) {
+        const RUN: usize = 128;
+        let (mut logs, mut turns) = ([0.0; RUN], [0.0; RUN]);
+        let (mut sines, mut cosines) = ([0.0; RUN], [0.0; RUN]);
         let (pairs, rest) = out.as_chunks_mut::<2>();
-        for pair in pairs {
-            let u1 = self.uniform().max(f64::MIN_POSITIVE);
-            let u2 = self.uniform();
-            let radius = (-2.0_f64 * u1.ln()).sqrt();
-            let theta = 2.0_f64 * PI * u2;
-            pair[0] = radius * theta.cos();
-            // An optimised build may otherwise merge the two calls into one
-            // `sincos`, whose last bit can differ from the separate `sin`.
-            pair[1] = radius * std::hint::black_box(theta).sin();
+        for run in pairs.chunks_mut(RUN) {
+            let len = run.len();
+            for (l, t) in logs[..len].iter_mut().zip(&mut turns[..len]) {
+                *l = self.uniform().max(f64::MIN_POSITIVE);
+                *t = self.uniform();
+            }
+            math::ln_in_place(&mut logs[..len]);
+            math::sin_cos_turns_into(&turns[..len], &mut sines[..len], &mut cosines[..len]);
+            for (k, pair) in run.iter_mut().enumerate() {
+                let radius = (-2.0_f64 * logs[k]).sqrt();
+                *pair = [radius * cosines[k], radius * sines[k]];
+            }
         }
         if let [last] = rest {
             *last = self.normal();
@@ -165,7 +176,7 @@ impl Stream {
             if u < 1.0 + (0.0331 * z * z * z) * (-z) {
                 return scale * shape_minus_third * cube;
             }
-            if u.ln() < shape_minus_third * (1.0 - cube + cube.ln()) + (0.5 * z) * z {
+            if math::ln(u) < shape_minus_third * (1.0 - cube + math::ln(cube)) + (0.5 * z) * z {
                 return scale * shape_minus_third * cube;
             }
         }

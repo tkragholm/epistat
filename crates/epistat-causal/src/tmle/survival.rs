@@ -113,9 +113,8 @@ use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Mat, MatRef};
 
-use super::{PlugIn, PropensityBound, fluctuation_coefficient, logit};
+use super::{PlugIn, PropensityBound, expits, fluctuation_coefficient, logits};
 use epistat_core::{InputError, check};
-use epistat_stats::logistic::expit;
 
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
@@ -335,7 +334,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
             });
         }
         let design = Mat::from_fn(rows.len(), 1, |r, _| h[rows[r]]);
-        let offset: Vec<f64> = rows.iter().map(|&ik| logit(lam[ik])).collect();
+        let offset = logits(rows.iter().map(|&ik| lam[ik]));
         let weights: Vec<f64> = rows.iter().map(|&ik| c.w[ik / t]).collect();
         let what = Model::Fluctuation;
         let fit = Glm::new(Family::Binomial, Link::Logit)
@@ -354,9 +353,12 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
             weights.iter().copied(),
             what,
         )?;
-        for (l, &hk) in lam.iter_mut().zip(&h) {
-            *l = expit(logit(*l) + e * hk);
-        }
+        let moved = logits(lam.iter().copied())
+            .iter()
+            .zip(&h)
+            .map(|(l, &hk)| l + e * hk)
+            .collect();
+        lam.copy_from_slice(&expits(moved));
         epsilon.push(e);
     }
 }
@@ -638,15 +640,15 @@ fn predictions(
     treated: bool,
 ) -> Mat<f64> {
     let mut values = vec![0.0; design.columns];
-    let mut m = Mat::<f64>::zeros(n, columns);
+    let mut eta = vec![0.0; n * columns];
     for i in 0..n {
         for k in 0..columns {
             (design.fill)(i, k + 1, treated, &mut values);
-            let eta: f64 = values.iter().zip(b).map(|(x, c)| x * c).sum();
-            m[(i, k)] = expit(eta);
+            eta[k * n + i] = values.iter().zip(b).map(|(x, c)| x * c).sum();
         }
     }
-    m
+    let p = expits(eta);
+    Mat::from_fn(n, columns, |i, k| p[k * n + i])
 }
 
 /// [`tmle_survival`] with the event and censoring hazards and the propensity
@@ -734,14 +736,15 @@ pub fn tmle_survival_glm(
         .collect();
     let propensity_coefficients = fit_logistic(input.propensity, &a, &w, Model::Propensity)?;
     let z = input.propensity;
-    let propensity: Vec<f64> = (0..n)
-        .map(|i| {
-            let eta: f64 = (0..z.ncols())
-                .map(|j| z[(i, j)] * propensity_coefficients[j])
-                .sum();
-            expit(eta)
-        })
-        .collect();
+    let propensity = expits(
+        (0..n)
+            .map(|i| {
+                (0..z.ncols())
+                    .map(|j| z[(i, j)] * propensity_coefficients[j])
+                    .sum()
+            })
+            .collect(),
+    );
     let columns = t.max(1);
     let hazard1 = predictions(input.hazard, &hazard_coefficients, n, columns, true);
     let hazard0 = predictions(input.hazard, &hazard_coefficients, n, columns, false);

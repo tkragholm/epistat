@@ -86,10 +86,10 @@
 //!   to the first, with `below(i + 1)` choosing the element for position `i`.
 //!   It carries the bias of `below`.
 //! - [`Stream::exp1`] is `-ln(1 - u)` for the next uniform `u`, and
-//!   [`dirichlet_weights`] scales `n` such variates to sum to `n`. These call
-//!   `ln`, which comes from the platform's libm and may differ in the last bit
-//!   between platforms and languages, so they agree across them only as far as
-//!   libm does.
+//!   [`dirichlet_weights`] scales `n` such variates to sum to `n`. The
+//!   logarithm is `epistat_simd::math::ln`, which gives the same bits on every
+//!   platform; a C library's `log`, such as the one Python's `math.log` calls,
+//!   can differ from it in the last bit.
 //! - [`rademacher_sum`] takes the signs of 64 values from each output, lowest
 //!   bit first, a set bit being `+1`.
 //!
@@ -98,7 +98,7 @@
 //!
 //! Normal, gamma, chi-square, Beta, Wishart and inverse Wishart draws, and
 //! a sign fill, are on [`Stream`] and described in the `draws` module. They
-//! call `ln`, `cos` and the like, with the caveat of `exp1`.
+//! too take their logarithms, sines and cosines from `epistat_simd::math`.
 //!
 //! # Python reference
 //!
@@ -151,6 +151,7 @@ mod draws;
 mod error;
 
 use epistat_core::Bootstrap;
+use epistat_simd::math;
 pub use error::Error;
 
 // Types of other crates that the public signatures name, so that a caller
@@ -311,11 +312,21 @@ impl Stream {
 
     /// An `Exp(1)` variate, `-ln(1 - u)` for the next [`Stream::uniform`]
     /// `u`. Since `1 - u` is at least `2^-53`, the variate lies in
-    /// `[0, 53 ln 2]` and is always finite. It calls the platform's `ln`, so
-    /// its last bit can differ between platforms (see the crate
-    /// documentation).
+    /// `[0, 53 ln 2]` and is always finite.
     pub fn exp1(&mut self) -> f64 {
-        -(1.0 - self.uniform()).ln()
+        -math::ln(1.0 - self.uniform())
+    }
+
+    /// Fills `out` with `Exp(1)` variates, the values of as many successive
+    /// [`Stream::exp1`] calls, with their logarithms taken eight at a time.
+    pub fn fill_exp1(&mut self, out: &mut [f64]) {
+        for v in out.iter_mut() {
+            *v = 1.0 - self.uniform();
+        }
+        math::ln_in_place(out);
+        for v in out.iter_mut() {
+            *v = -*v;
+        }
     }
 }
 
@@ -385,12 +396,10 @@ pub fn resample_counts(n: usize, seed: u64) -> Vec<u32> {
 /// cleared first, so a replicate loop can reuse one buffer.
 pub fn dirichlet_weights(n: usize, seed: u64, out: &mut Vec<f64>) {
     out.clear();
-    out.reserve(n);
-    let mut stream = Stream::seeded(seed);
+    out.resize(n, 0.0);
+    Stream::seeded(seed).fill_exp1(out);
     let mut sum = 0.0;
-    for _ in 0..n {
-        let variate = stream.exp1();
-        out.push(variate);
+    for &variate in out.iter() {
         sum += variate;
     }
     let scale = weight_scale(n, sum);
@@ -409,9 +418,14 @@ pub fn dirichlet_weights(n: usize, seed: u64, out: &mut Vec<f64>) {
 #[must_use]
 pub fn dirichlet_scale(n: usize, seed: u64) -> f64 {
     let mut stream = Stream::seeded(seed);
+    let mut run = [0.0; 256];
     let mut sum = 0.0;
-    for _ in 0..n {
-        sum += stream.exp1();
+    for start in (0..n).step_by(run.len()) {
+        let run = &mut run[..(n - start).min(256)];
+        stream.fill_exp1(run);
+        for &variate in run.iter() {
+            sum += variate;
+        }
     }
     weight_scale(n, sum)
 }

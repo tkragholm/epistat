@@ -156,7 +156,7 @@ use epistat_core::{
 use epistat_glm::{Family, Fit, Glm, Link};
 use epistat_inference::{ClusterRule, Influence};
 use epistat_linalg::{Mat, MatRef};
-use epistat_stats::logistic::expit;
+use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::aipw::{AipwInput, GlmInput, fitted_mean};
@@ -403,9 +403,17 @@ struct Prepared<'a> {
     delta: f64,
 }
 
-/// R's `qlogis`.
-fn logit(p: f64) -> f64 {
-    (p / (1.0 - p)).ln()
+/// R's `qlogis` of every value, through the vector logarithm.
+fn logits(p: impl Iterator<Item = f64>) -> Vec<f64> {
+    let mut l: Vec<f64> = p.map(|p| p / (1.0 - p)).collect();
+    math::ln_in_place(&mut l);
+    l
+}
+
+/// R's `plogis` of every value, through the vector form.
+fn expits(mut x: Vec<f64>) -> Vec<f64> {
+    math::expit_in_place(&mut x);
+    x
 }
 
 fn flag(t: bool) -> f64 {
@@ -603,8 +611,8 @@ fn population(
     let a: Vec<f64> = p.treatment.iter().map(|&t| flag(t)).collect();
     let g1: Vec<f64> = g.iter().map(|&x| x.max(p.bound)).collect();
     let g0: Vec<f64> = g.iter().map(|&x| (1.0 - x).max(p.bound0)).collect();
-    let l1: Vec<f64> = q1.iter().map(|&q| logit(q)).collect();
-    let l0: Vec<f64> = q0.iter().map(|&q| logit(q)).collect();
+    let l1 = logits(q1.iter().copied());
+    let l0 = logits(q0.iter().copied());
     let offset: Vec<f64> = (0..n)
         .map(|i| if p.treatment[i] { l1[i] } else { l0[i] })
         .collect();
@@ -641,8 +649,14 @@ fn population(
         Model::Fluctuation,
     )?;
     let back = |x: f64| x * p.width + p.lower;
-    let s1: Vec<f64> = (0..n).map(|i| back(expit(l1[i] + e1 / g1[i]))).collect();
-    let s0: Vec<f64> = (0..n).map(|i| back(expit(l0[i] + e0 / g0[i]))).collect();
+    let s1: Vec<f64> = expits((0..n).map(|i| l1[i] + e1 / g1[i]).collect())
+        .into_iter()
+        .map(back)
+        .collect();
+    let s0: Vec<f64> = expits((0..n).map(|i| l0[i] + e0 / g0[i]).collect())
+        .into_iter()
+        .map(back)
+        .collect();
     let total = compensated(p.w.iter().copied());
     let mean1 = compensated((0..n).map(|i| p.w[i] * s1[i])) / total;
     let mean0 = compensated((0..n).map(|i| p.w[i] * s0[i])) / total;
@@ -745,7 +759,7 @@ fn support(
 /// `plogis(c + qlogis(g))` on `rows`, with `c` the intercept of an unweighted
 /// logistic regression of the treatment on `rows` with offset `qlogis(g)`.
 fn intercept(rows: &[usize], a: &[f64], g: &[f64]) -> Result<Vec<f64>> {
-    let offset: Vec<f64> = rows.iter().map(|&i| logit(g[i])).collect();
+    let offset = logits(rows.iter().map(|&i| g[i]));
     let ones = Mat::from_fn(rows.len(), 1, |_, _| 1.0);
     let what = Model::Propensity;
     let fit = Glm::new(Family::Binomial, Link::Logit)
@@ -758,7 +772,7 @@ fn intercept(rows: &[usize], a: &[f64], g: &[f64]) -> Result<Vec<f64>> {
         std::iter::repeat_n(1.0, rows.len()),
         what,
     )?;
-    Ok(offset.iter().map(|&l| expit(c + l)).collect())
+    Ok(expits(offset.iter().map(|&l| c + l).collect()))
 }
 
 /// The state of the one-step path.
@@ -799,11 +813,17 @@ fn one_step(
         mean(&mut (0..m).map(|i| w[i] * (q[2][i] - q[1][i]) * g1[i] / qq))
     };
     let loss = |q: &[Vec<f64>; 3], g1: &[f64], g0: &[f64]| {
+        let logs = |v: &mut dyn Iterator<Item = f64>| {
+            let mut l: Vec<f64> = v.collect();
+            math::ln_in_place(&mut l);
+            l
+        };
+        let lq = logs(&mut q[0].iter().copied());
+        let lq_not = logs(&mut q[0].iter().map(|q| 1.0 - q));
+        let lg1 = logs(&mut g1.iter().copied());
+        let lg0 = logs(&mut g0.iter().copied());
         let l = -mean(&mut (0..m).map(|i| {
-            w[i] * (y[i] * q[0][i].ln()
-                + (1.0 - y[i]) * (1.0 - q[0][i]).ln()
-                + a[i] * g1[i].ln()
-                + (1.0 - a[i]) * g0[i].ln())
+            w[i] * (y[i] * lq[i] + (1.0 - y[i]) * lq_not[i] + a[i] * lg1[i] + (1.0 - a[i]) * lg0[i])
         }));
         if l.is_finite() { l } else { f64::INFINITY }
     };
@@ -840,19 +860,28 @@ fn one_step(
         previous.clone_from(&current);
         previous_ic.clone_from(&current_ic);
         let s = &previous;
-        let mut next_q = [vec![0.0; m], vec![0.0; m], vec![0.0; m]];
-        let mut g1 = vec![0.0; m];
-        let mut g0 = vec![0.0; m];
-        for i in 0..m {
-            let gn = expit(logit(s.g1[i]) - h * (s.q[2][i] - s.q[1][i] - lag));
-            let odds = s.g1[i] / (1.0 - s.g1[i]);
-            let hh = [a[i] - (1.0 - a[i]) * odds, -odds, 1.0];
-            for c in 0..3 {
-                next_q[c][i] = expit(logit(s.q[c][i]) - h * hh[c]).clamp(delta, 1.0 - delta);
-            }
-            g0[i] = (1.0 - gn).clamp(b, 1.0);
-            g1[i] = gn.clamp(b, 1.0);
-        }
+        let lg = logits(s.g1.iter().copied());
+        let gn = expits(
+            (0..m)
+                .map(|i| lg[i] - h * (s.q[2][i] - s.q[1][i] - lag))
+                .collect(),
+        );
+        let next_q: [Vec<f64>; 3] = std::array::from_fn(|c| {
+            let lq = logits(s.q[c].iter().copied());
+            let moved = (0..m)
+                .map(|i| {
+                    let odds = s.g1[i] / (1.0 - s.g1[i]);
+                    let hh = [a[i] - (1.0 - a[i]) * odds, -odds, 1.0];
+                    lq[i] - h * hh[c]
+                })
+                .collect();
+            expits(moved)
+                .into_iter()
+                .map(|q| q.clamp(delta, 1.0 - delta))
+                .collect()
+        });
+        let g0: Vec<f64> = gn.iter().map(|&g| (1.0 - g).clamp(b, 1.0)).collect();
+        let g1: Vec<f64> = gn.iter().map(|&g| g.clamp(b, 1.0)).collect();
         lag = current.psi;
         let psi = psi_of(&next_q, &g1);
         current = State {
@@ -898,14 +927,14 @@ fn on_arm(
     let y: Vec<f64> = rows.iter().map(|&i| p.ystar[i]).collect();
     let sum_rows = compensated(rows.iter().map(|&i| p.w[i]));
     let w: Vec<f64> = rows.iter().map(|&i| p.w[i] / sum_rows * m as f64).collect();
-    let pick = |v: &[f64], i: usize| expit(logit(v[i]));
     let (own, other) = if treated_arm { (q1, q0) } else { (q0, q1) };
     let q = [
-        rows.iter()
-            .map(|&i| pick(if p.treatment[i] { q1 } else { q0 }, i))
-            .collect(),
-        rows.iter().map(|&i| pick(other, i)).collect(),
-        rows.iter().map(|&i| pick(own, i)).collect(),
+        expits(logits(
+            rows.iter()
+                .map(|&i| if p.treatment[i] { q1[i] } else { q0[i] }),
+        )),
+        expits(logits(rows.iter().map(|&i| other[i]))),
+        expits(logits(rows.iter().map(|&i| own[i]))),
     ];
     let ga: Vec<f64> = (0..m)
         .map(|r| {

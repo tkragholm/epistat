@@ -19,20 +19,17 @@
 //! negative ones, where it is `exp(x)`. These are the two branches of R's
 //! `plogis` and `log1pexp`.
 //!
-//! The functions use plain operations and no fused multiply-add, so their
-//! results are the same on every platform.
+//! [`expit`] and [`log1p_exp`] are those of `epistat_simd::math`, and
+//! [`logit`] takes its logarithm from there, so their results are the same on
+//! every platform; for many values the slice forms of `epistat_simd::math`
+//! give the same bits faster.
 
 /// The logistic function `1 / (1 + exp(-eta))`, R's `plogis(eta)`, evaluated
 /// with the exponential of a non-positive argument so that it neither
 /// overflows nor loses the small tail.
 #[must_use]
 pub fn expit(eta: f64) -> f64 {
-    if eta >= 0.0 {
-        1.0 / (1.0 + (-eta).exp())
-    } else {
-        let e = eta.exp();
-        e / (1.0 + e)
-    }
+    epistat_simd::math::expit(eta)
 }
 
 /// The log odds `ln(p / (1 - p))`, R's `qlogis(p)`: `-inf` at 0, `inf` at 1
@@ -42,18 +39,14 @@ pub fn logit(p: f64) -> f64 {
     if !(0.0..=1.0).contains(&p) {
         return f64::NAN;
     }
-    (p / (1.0 - p)).ln()
+    epistat_simd::math::ln(p / (1.0 - p))
 }
 
 /// `ln(1 + exp(x))`, without overflow for large `x` and without losing
 /// `exp(x)` for very negative `x`.
 #[must_use]
 pub fn log1p_exp(x: f64) -> f64 {
-    if x > 0.0 {
-        x + (-x).exp().ln_1p()
-    } else {
-        x.exp().ln_1p()
-    }
+    epistat_simd::math::log1p_exp(x)
 }
 
 /// `ln(expit(eta))`, the log-likelihood contribution of an event, accurate

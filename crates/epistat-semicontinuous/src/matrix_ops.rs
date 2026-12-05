@@ -32,15 +32,10 @@ pub fn select_values_ref(vector: MatRef<'_, f64>, indices: &[usize]) -> Mat<f64>
     Mat::from_fn(indices.len(), 1, |i, _| vector[(indices[i], 0)])
 }
 
-#[must_use]
-pub fn map_mat(values: &Mat<f64>, f: impl Fn(f64) -> f64) -> Mat<f64> {
-    Mat::from_fn(values.nrows(), values.ncols(), |i, j| f(values[(i, j)]))
-}
-
 // ── Design-matrix centering ──────────────────────────────────────────────────────────
 //
 // On an uncentered design the intercept of a log-link GLM (Tweedie or gamma) absorbs the
-// whole offset and can sit far above `ln(mean y)`, near the `exp_clamped` bound
+// whole offset and can sit far above `ln(mean y)`, near the bound of `exp_clamped_in_place`
 // (η = ±30). IRLS and the marginal standardisation then clamp η, which gives a degenerate
 // fit and counterfactual means that collapse onto each other.
 //

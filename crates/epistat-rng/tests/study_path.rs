@@ -7,10 +7,13 @@
 //! moves a hash moves a protected study, so a port of these calls to new names
 //! must reproduce every hash.
 //!
-//! The hashes were recorded on aarch64 macOS and are asserted only there.
-//! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
-//! appends them to that file. Print them with
-//! `STUDY_PATH_PRINT=1 cargo test --test study_path -- --nocapture`.
+//! The hashes are asserted only on aarch64 macOS. Elsewhere the test computes
+//! them and, when `EPISTAT_HASH_OUT` is set, appends them to that file. Print
+//! them with `STUDY_PATH_PRINT=1 cargo test --test study_path -- --nocapture`.
+//! The normal and Dirichlet draws take their logarithms, sines and cosines
+//! from `epistat_simd::math`, which gives the same bits on every platform, so
+//! their hashes, recorded on x86-64 Linux, do not depend on the platform; the
+//! others were recorded on aarch64 macOS.
 
 use epistat_rng::{
     Stream, dirichlet_scale, dirichlet_weights, replicate_seed, resample_counts, seeded_id_hash,
@@ -111,10 +114,10 @@ fn cases() -> Vec<(&'static str, u64)> {
 
 const GOLDEN: &[(&str, u64)] = &[
     ("stream_primitives", 0x3e04_56b2_0edb_cbf9),
-    ("stream_choice_normal_shuffle", 0xdd44_cec9_c6ab_4033),
+    ("stream_choice_normal_shuffle", 0xdde8_00cb_a889_84fc),
     ("seeds", 0xafe7_2e00_9d82_1cb3),
     ("resample_counts", 0x8137_3b54_f3f9_2be5),
-    ("dirichlet", 0xfc82_4f00_beff_b0f0),
+    ("dirichlet", 0xcc98_8aa9_83b1_4991),
 ];
 
 #[test]

@@ -186,10 +186,10 @@ use epistat_linalg::{
     inverse, matvec_into, solve, weighted_gram, xtv,
 };
 use epistat_optim::bfgs::Bfgs;
+use epistat_simd::math;
 
 use super::{BalanceWeights, Nuisance, compensated, resolve_weights, summarise};
 use epistat_core::{CaseWeights, Estimand};
-use epistat_stats::logistic::expit;
 
 use epistat_core::check;
 
@@ -362,7 +362,21 @@ impl Problem {
     }
 
     fn probs(&self, beta: &[f64]) -> Vec<f64> {
-        self.eta(beta).into_iter().map(expit).collect()
+        let mut e = self.eta(beta);
+        math::expit_in_place(&mut e);
+        e
+    }
+
+    /// `exp(eta)` and, for the ATE, `exp(-eta)`, empty for the ATT.
+    fn exps(&self, eta: &[f64]) -> (Vec<f64>, Vec<f64>) {
+        let mut up = vec![0.0; eta.len()];
+        math::exp_into(eta, &mut up);
+        let mut down = Vec::new();
+        if !self.att {
+            down = eta.iter().map(|e| -e).collect();
+            math::exp_in_place(&mut down);
+        }
+        (up, down)
     }
 
     /// The balance weight `wt`.
@@ -815,13 +829,14 @@ impl Problem {
     /// The potential `F` of the balance condition.
     fn potential(&self, beta: &[f64]) -> f64 {
         let eta = self.eta(beta);
+        let (up, down) = self.exps(&eta);
         compensated((0..eta.len()).map(|i| {
             let (t, et) = (f64::from(u8::from(self.t[i])), eta[i]);
             self.s[i]
                 * if self.att {
-                    t * et - (1.0 - t) * et.exp()
+                    t * et - (1.0 - t) * up[i]
                 } else {
-                    (2.0 * t - 1.0) * et - t * (-et).exp() - (1.0 - t) * et.exp()
+                    (2.0 * t - 1.0) * et - t * down[i] - (1.0 - t) * up[i]
                 }
         }))
     }
@@ -852,14 +867,15 @@ impl Problem {
                 break;
             }
             let eta = self.eta(&beta);
+            let (up, down) = self.exps(&eta);
             let h: Vec<f64> = (0..eta.len())
                 .map(|i| {
                     let t = f64::from(u8::from(self.t[i]));
                     self.s[i]
                         * if self.att {
-                            (1.0 - t) * eta[i].exp()
+                            (1.0 - t) * up[i]
                         } else {
-                            t * (-eta[i]).exp() + (1.0 - t) * eta[i].exp()
+                            t * down[i] + (1.0 - t) * up[i]
                         }
                 })
                 .collect();
@@ -1587,7 +1603,7 @@ mod tests {
         let mut rng = epistat_rng::Stream::seeded(5);
         let x = Mat::from_fn(n, 3, |_, c| if c == 0 { 1.0 } else { rng.normal() });
         let t: Vec<bool> = (0..n)
-            .map(|i| rng.uniform() < expit(0.4 * x[(i, 1)] - 0.3))
+            .map(|i| rng.uniform() < epistat_stats::logistic::expit(0.4 * x[(i, 1)] - 0.3))
             .collect();
         for ate in [true, false] {
             let nt = t.iter().filter(|&&a| a).count() as f64;

@@ -226,3 +226,32 @@ pub fn ulps(y: f64, (m, k): (Dd, i32)) -> f64 {
     let ulp_exponent = (exponent + k - 52).max(-1074) - k;
     (scaled.hi + scaled.lo).abs() / ldexp(1.0, ulp_exponent)
 }
+
+const TAU: Dd = Dd {
+    hi: f64::from_bits(0x4019_21fb_5444_2d18),
+    lo: f64::from_bits(0x3cb1_a626_3314_5c07),
+};
+
+/// `(sin 2πt, cos 2πt)` for `|t|` below `2^50`.
+pub fn sin_cos_turns(t: f64) -> ((Dd, i32), (Dd, i32)) {
+    let n = (4.0 * t).round();
+    let r = t - n / 4.0;
+    let x = Dd::new(r).mul(TAU);
+    let x2 = x.mul(x);
+    let (mut sin, mut cos) = (x, Dd::new(1.0));
+    let (mut s_term, mut c_term) = (x, Dd::new(1.0));
+    for k in 1..30 {
+        let k = f64::from(k);
+        s_term = s_term.mul(x2).div(Dd::new(-(2.0 * k) * (2.0 * k + 1.0)));
+        c_term = c_term.mul(x2).div(Dd::new(-(2.0 * k - 1.0) * (2.0 * k)));
+        sin = sin.add(s_term);
+        cos = cos.add(c_term);
+    }
+    let (s, c) = match n.rem_euclid(4.0) {
+        0.0 => (sin, cos),
+        1.0 => (cos, sin.neg()),
+        2.0 => (sin.neg(), cos.neg()),
+        _ => (cos.neg(), sin),
+    };
+    ((s, 0), (c, 0))
+}

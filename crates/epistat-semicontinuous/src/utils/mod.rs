@@ -5,6 +5,8 @@
 
 use epistat_linalg::{Accum, Attempt, Mat, MatMut, MatRef, Par, ROW_BLOCK, matmul};
 
+use epistat_simd::math;
+
 use crate::Error;
 use crate::mtp::input::LongitudinalInput;
 use epistat_stats::quantile::type7;
@@ -192,12 +194,13 @@ pub(crate) fn matvec_into(dst: &mut Mat<f64>, x: MatRef<'_, f64>, beta: &Mat<f64
     epistat_linalg::matvec_into(dst.col_as_slice_mut(0), x, beta.as_ref());
 }
 
-/// The mean over the rows of `x` of `row_mean(eta_1, .., eta_K)`, where `eta_k` is the
-/// row's linear predictor under `betas[k]`, without forming a column of length `n`.
+/// The mean over the rows of `x` of a value of the row's linear predictors
+/// `eta_1, .., eta_K` under `betas`, without forming a column of length `n`.
 ///
 /// The linear predictors are formed block by block with the products and the block
 /// partition of [`matvec_into`], so each is bit-identical to the one [`linear_predictor`]
-/// gives. The row values are then added in row order, which is the order of
+/// gives. `row_means` turns a block's predictors into the rows' values in place, the
+/// values in the first buffer. The row values are then added in row order, which is the order of
 /// [`Iterator::sum`] over the rows. With `weights` the mean is `Σ w_i m_i / Σ w_i` over
 /// the rows with `w_i != 0`, accumulated in row order, and without it `Σ m_i / n`.
 ///
@@ -208,7 +211,7 @@ pub(crate) fn mean_of_row_values<const K: usize>(
     x: MatRef<'_, f64>,
     betas: [&Mat<f64>; K],
     weights: Option<&[f64]>,
-    row_mean: impl Fn([f64; K]) -> f64,
+    row_means: impl Fn([&mut [f64]; K]),
 ) -> f64 {
     let n = x.nrows();
     if let Some(weights) = weights {
@@ -231,8 +234,9 @@ pub(crate) fn mean_of_row_values<const K: usize>(
                 Par::Seq,
             );
         }
+        row_means(buffers.each_mut().map(|buffer| &mut buffer[..len]));
         for offset in 0..len {
-            let value = row_mean(std::array::from_fn(|k| buffers[k][offset]));
+            let value = buffers[0][offset];
             match weights {
                 None => sum += value,
                 Some(weights) => {
@@ -262,6 +266,26 @@ pub(crate) fn column_mat(values: &[f64]) -> Mat<f64> {
 /// The first column of `m`.
 pub(crate) fn column_values(m: &Mat<f64>) -> Vec<f64> {
     m.col_as_slice(0).to_vec()
+}
+
+/// `exp(eta)` of every value in place, with `eta` first kept in
+/// `[-bound, bound]`: the mean of a log link.
+pub(crate) fn exp_clamped_in_place(values: &mut [f64], bound: f64) {
+    for v in values.iter_mut() {
+        *v = v.clamp(-bound, bound);
+    }
+    math::exp_in_place(values);
+}
+
+/// `1 / (1 + exp(-eta))` of every value in place.
+pub(crate) fn inverse_logit_in_place(values: &mut [f64]) {
+    for v in values.iter_mut() {
+        *v = -*v;
+    }
+    math::exp_in_place(values);
+    for v in values.iter_mut() {
+        *v = 1.0 / (1.0 + *v);
+    }
 }
 
 pub(crate) fn linear_predictor(x: MatRef<'_, f64>, beta: &Mat<f64>) -> Mat<f64> {

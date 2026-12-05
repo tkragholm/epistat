@@ -219,13 +219,16 @@ impl ClusterSums {
         let mut streams: Vec<Stream> = seeds.iter().map(|&seed| Stream::seeded(seed)).collect();
         let mut totals = vec![[-0.0_f64; REPLICATE_BLOCK]; self.columns];
         let mut tile = vec![[0.0_f64; REPLICATE_BLOCK]; CLUSTER_TILE.min(self.clusters)];
+        let mut variates = vec![0.0_f64; CLUSTER_TILE.min(self.clusters)];
         let mut start = 0;
         while start < self.clusters {
             let len = CLUSTER_TILE.min(self.clusters - start);
             let tile = &mut tile[..len];
+            let variates = &mut variates[..len];
             for (lane, (stream, &scale)) in streams.iter_mut().zip(&scales).enumerate() {
-                for slot in tile.iter_mut() {
-                    slot[lane] = stream.exp1() * scale;
+                stream.fill_exp1(variates);
+                for (slot, &variate) in tile.iter_mut().zip(variates.iter()) {
+                    slot[lane] = variate * scale;
                 }
             }
             let range = start..start + len;

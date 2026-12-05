@@ -152,6 +152,7 @@
 )]
 
 use epistat_core::InputError;
+use epistat_simd::math;
 
 /// The link between the mean and the linear predictor.
 #[non_exhaustive]
@@ -211,9 +212,9 @@ impl Link {
     pub fn link(self, mu: f64) -> f64 {
         match self {
             Self::Identity => mu,
-            Self::Log => mu.ln(),
-            Self::Logit => (mu / (1.0 - mu)).ln(),
-            Self::Cloglog => (-(-mu).ln_1p()).ln(),
+            Self::Log => math::ln(mu),
+            Self::Logit => math::ln(mu / (1.0 - mu)),
+            Self::Cloglog => math::ln(-math::ln_1p(-mu)),
             Self::Probit => epistat_stats::dist::normal::quantile(mu),
         }
     }
@@ -224,18 +225,8 @@ impl Link {
     pub fn inverse(self, eta: f64) -> f64 {
         match self {
             Self::Identity => eta,
-            Self::Log => eta.exp().max(EPS),
-            Self::Logit => {
-                let e = if eta < -THRESHOLD {
-                    EPS
-                } else if eta > THRESHOLD {
-                    1.0 / EPS
-                } else {
-                    eta.exp()
-                };
-                e / (1.0 + e)
-            }
-            Self::Cloglog => (-(-eta.exp()).exp_m1()).clamp(EPS, 1.0 - EPS),
+            Self::Log | Self::Logit => self.inverse_and_derivative(eta).0,
+            Self::Cloglog => (-math::exp_m1(-math::exp(eta))).clamp(EPS, 1.0 - EPS),
             Self::Probit => {
                 let bound = -epistat_stats::dist::normal::quantile(EPS);
                 epistat_stats::dist::normal::cdf(eta.clamp(-bound, bound)).clamp(EPS, 1.0 - EPS)
@@ -244,18 +235,86 @@ impl Link {
     }
 
     /// The mean and `d mu / d eta` at `eta`, as [`Link::inverse`] and
-    /// [`Link::derivative`] give them, with the exponential of the logit link
-    /// computed once.
+    /// [`Link::derivative`] give them, with the exponential of the log and
+    /// logit links computed once.
     #[must_use]
     pub fn inverse_and_derivative(self, eta: f64) -> (f64, f64) {
+        if self.takes_exp() {
+            self.inverse_and_derivative_from(eta, math::exp(eta))
+        } else {
+            (self.inverse(eta), self.derivative(eta))
+        }
+    }
+
+    /// [`Link::inverse_and_derivative`] of every value of `eta`, into `mu`
+    /// and `slope`, with the exponentials of the log and logit links formed
+    /// by the vector forms of `epistat_simd::math`. The values have the bits
+    /// of the function of one value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the three slices are not of the same length.
+    pub fn inverse_and_derivative_into(self, eta: &[f64], mu: &mut [f64], slope: &mut [f64]) {
+        assert!(
+            mu.len() == eta.len() && slope.len() == eta.len(),
+            "one value per linear predictor"
+        );
+        if !self.takes_exp() {
+            for ((m, d), &e) in mu.iter_mut().zip(slope.iter_mut()).zip(eta) {
+                (*m, *d) = self.inverse_and_derivative(e);
+            }
+            return;
+        }
+        math::exp_into(eta, mu);
+        for ((m, d), &e) in mu.iter_mut().zip(slope.iter_mut()).zip(eta) {
+            (*m, *d) = self.inverse_and_derivative_from(e, *m);
+        }
+    }
+
+    /// [`Link::inverse`] of every value of `eta`, into `mu`, as
+    /// [`Link::inverse_and_derivative_into`] forms it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the two slices are not of the same length.
+    pub fn inverse_into(self, eta: &[f64], mu: &mut [f64]) {
+        assert_eq!(mu.len(), eta.len(), "one value per linear predictor");
+        if !self.takes_exp() {
+            for (m, &e) in mu.iter_mut().zip(eta) {
+                *m = self.inverse(e);
+            }
+            return;
+        }
+        math::exp_into(eta, mu);
+        for (m, &e) in mu.iter_mut().zip(eta) {
+            *m = self.inverse_and_derivative_from(e, *m).0;
+        }
+    }
+
+    /// Whether the inverse and slope of the link are functions of `exp(eta)`,
+    /// which [`Link::inverse_and_derivative_from`] takes.
+    #[inline]
+    pub(crate) fn takes_exp(self) -> bool {
+        matches!(self, Self::Log | Self::Logit)
+    }
+
+    /// [`Link::inverse_and_derivative`] of the log and logit links from
+    /// `exp(eta)`, `exp` from `epistat_simd::math`; the other links compute
+    /// their own.
+    #[inline]
+    pub(crate) fn inverse_and_derivative_from(self, eta: f64, exp: f64) -> (f64, f64) {
         match self {
+            Self::Log => {
+                let mu = exp.max(EPS);
+                (mu, mu)
+            }
             Self::Logit => {
                 let e = if eta < -THRESHOLD {
                     EPS
                 } else if eta > THRESHOLD {
                     1.0 / EPS
                 } else {
-                    eta.exp()
+                    exp
                 };
                 let derivative = if eta.abs() > THRESHOLD {
                     EPS
@@ -264,7 +323,7 @@ impl Link {
                 };
                 (e / (1.0 + e), derivative)
             }
-            _ => (self.inverse(eta), self.derivative(eta)),
+            _ => self.inverse_and_derivative(eta),
         }
     }
 
@@ -273,18 +332,10 @@ impl Link {
     pub fn derivative(self, eta: f64) -> f64 {
         match self {
             Self::Identity => 1.0,
-            Self::Log => eta.exp().max(EPS),
-            Self::Logit => {
-                if eta.abs() > THRESHOLD {
-                    EPS
-                } else {
-                    let e = eta.exp();
-                    e / ((1.0 + e) * (1.0 + e))
-                }
-            }
+            Self::Log | Self::Logit => self.inverse_and_derivative(eta).1,
             Self::Cloglog => {
                 let e = eta.min(CLOGLOG_ETA_CAP);
-                (e - e.exp()).exp().max(EPS)
+                math::exp(e - math::exp(e)).max(EPS)
             }
             Self::Probit => epistat_stats::dist::normal::pdf(eta).max(EPS),
         }
@@ -307,39 +358,80 @@ impl Family {
     /// The unit deviance times the prior weight.
     #[inline]
     pub(crate) fn deviance(self, y: f64, mu: f64, weight: f64) -> f64 {
-        let y_log_y = |a: f64, b: f64| if a > 0.0 { a * (a / b).ln() } else { 0.0 };
+        let arguments = self.log_arguments(y, mu);
+        self.deviance_from(y, mu, weight, |slot| math::ln(arguments[slot]))
+    }
+
+    /// How many logarithms the unit deviance takes, the first slots of
+    /// [`Family::log_arguments`].
+    #[inline]
+    pub(crate) fn logs(self) -> usize {
+        match self {
+            Self::Binomial | Self::QuasiBinomial | Self::NegativeBinomial { .. } => 2,
+            Self::Poisson | Self::QuasiPoisson | Self::Gamma => 1,
+            Self::Tweedie { power } if power == 1.0 || power == 2.0 => 1,
+            Self::Gaussian | Self::Tweedie { .. } => 0,
+        }
+    }
+
+    /// The arguments of the logarithms the unit deviance of `y` at `mu` takes,
+    /// 1 in a slot it does not use.
+    #[inline]
+    pub(crate) fn log_arguments(self, y: f64, mu: f64) -> [f64; 2] {
+        match self {
+            Self::Binomial | Self::QuasiBinomial => [y / mu, (1.0 - y) / (1.0 - mu)],
+            Self::NegativeBinomial { theta } => [y.max(1.0) / mu, (y + theta) / (mu + theta)],
+            Self::Poisson | Self::QuasiPoisson => [y / mu, 1.0],
+            Self::Gamma => [if y == 0.0 { 1.0 } else { y / mu }, 1.0],
+            Self::Tweedie { power: 1.0 } => Self::Poisson.log_arguments(y, mu),
+            Self::Tweedie { power } if power == 2.0 && y == 0.0 => [mu / 0.1, 1.0],
+            Self::Tweedie { power: 2.0 } => Self::Gamma.log_arguments(y, mu),
+            Self::Gaussian | Self::Tweedie { .. } => [1.0, 1.0],
+        }
+    }
+
+    /// The unit deviance times the prior weight, with `ln(slot)` the
+    /// logarithm of slot `slot` of [`Family::log_arguments`].
+    #[inline]
+    pub(crate) fn deviance_from(
+        self,
+        y: f64,
+        mu: f64,
+        weight: f64,
+        ln: impl Fn(usize) -> f64,
+    ) -> f64 {
         match self {
             Self::Gaussian => weight * (y - mu) * (y - mu),
             Self::Binomial | Self::QuasiBinomial => {
-                2.0 * weight * (y_log_y(y, mu) + y_log_y(1.0 - y, 1.0 - mu))
+                let event = if y > 0.0 { y * ln(0) } else { 0.0 };
+                let other = if 1.0 - y > 0.0 {
+                    (1.0 - y) * ln(1)
+                } else {
+                    0.0
+                };
+                2.0 * weight * (event + other)
             }
-            Self::NegativeBinomial { theta } => {
-                2.0 * weight
-                    * (y * (y.max(1.0) / mu).ln() - (y + theta) * ((y + theta) / (mu + theta)).ln())
-            }
+            Self::NegativeBinomial { theta } => 2.0 * weight * (y * ln(0) - (y + theta) * ln(1)),
             Self::Poisson | Self::QuasiPoisson => {
                 if y > 0.0 {
-                    2.0 * weight * (y * (y / mu).ln() - (y - mu))
+                    2.0 * weight * (y * ln(0) - (y - mu))
                 } else {
                     2.0 * weight * mu
                 }
             }
-            Self::Gamma => {
-                let ratio = if y == 0.0 { 1.0 } else { y / mu };
-                -2.0 * weight * (ratio.ln() - (y - mu) / mu)
-            }
+            Self::Gamma => -2.0 * weight * (ln(0) - (y - mu) / mu),
             Self::Tweedie { power } => {
                 if power == 0.0 {
                     return Self::Gaussian.deviance(y, mu, weight);
                 }
                 if power == 1.0 {
-                    return Self::Poisson.deviance(y, mu, weight);
+                    return Self::Poisson.deviance_from(y, mu, weight, ln);
                 }
                 if power == 2.0 {
                     if y == 0.0 {
-                        return 2.0 * weight * (mu / 0.1).ln();
+                        return 2.0 * weight * ln(0);
                     }
-                    return Self::Gamma.deviance(y, mu, weight);
+                    return Self::Gamma.deviance_from(y, mu, weight, ln);
                 }
                 let y_term = if y > 0.0 {
                     y.powf(2.0 - power) / ((1.0 - power) * (2.0 - power))

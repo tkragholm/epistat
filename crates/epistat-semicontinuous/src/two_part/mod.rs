@@ -91,7 +91,7 @@ use crate::matrix_ops::select_rows_ref;
 use crate::tidy::{TableParts, table};
 #[cfg(feature = "bench-internals")]
 use crate::utils::weighted_xtz;
-use crate::utils::{column_mat, linear_predictor};
+use crate::utils::{column_mat, exp_clamped_in_place, inverse_logit_in_place, linear_predictor};
 use crate::variance::{Inference, Variance, standard_errors};
 use crate::{Error, check_columns};
 use epistat_core::{
@@ -101,6 +101,7 @@ use epistat_glm::diagnostics::{pearson_statistic, residual_df};
 #[cfg(any(test, feature = "bench-internals"))]
 use epistat_linalg::Mat;
 use epistat_linalg::MatRef;
+use epistat_simd::math;
 use epistat_stats::dist::gamma::ln_gamma;
 use std::collections::BTreeSet;
 
@@ -425,12 +426,12 @@ impl TwoPartModel {
             x,
             [&logit, &gamma],
             weights,
-            |[eta_logit, eta_gamma]| {
-                let prob = 1.0 / (1.0 + (-eta_logit).exp());
-                let mean = eta_gamma
-                    .clamp(-GAMMA_LOG_LINK_ETA_CLAMP, GAMMA_LOG_LINK_ETA_CLAMP)
-                    .exp();
-                prob * mean
+            |[prob, mean]| {
+                inverse_logit_in_place(prob);
+                exp_clamped_in_place(mean, GAMMA_LOG_LINK_ETA_CLAMP);
+                for (p, m) in prob.iter_mut().zip(mean.iter()) {
+                    *p *= m;
+                }
             },
         ))
     }
@@ -462,22 +463,20 @@ impl Model for TwoPartModel {
         check_columns(x, self.logit.coefficients.len(), None)?;
         let eta_logit = linear_predictor(x, &column_mat(&self.logit.coefficients));
         let eta_gamma = linear_predictor(x, &column_mat(&self.gamma.coefficients));
-        let n = x.nrows();
-        let mut out = TwoPartPrediction {
-            prob_positive: Vec::with_capacity(n),
-            mean_positive: Vec::with_capacity(n),
-            mean: Vec::with_capacity(n),
-        };
-        for i in 0..n {
-            let prob = 1.0 / (1.0 + (-eta_logit[(i, 0)]).exp());
-            let mean = eta_gamma[(i, 0)]
-                .clamp(-GAMMA_LOG_LINK_ETA_CLAMP, GAMMA_LOG_LINK_ETA_CLAMP)
-                .exp();
-            out.prob_positive.push(prob);
-            out.mean_positive.push(mean);
-            out.mean.push(prob * mean);
-        }
-        Ok(out)
+        let mut prob_positive = eta_logit.col_as_slice(0).to_vec();
+        inverse_logit_in_place(&mut prob_positive);
+        let mut mean_positive = eta_gamma.col_as_slice(0).to_vec();
+        exp_clamped_in_place(&mut mean_positive, GAMMA_LOG_LINK_ETA_CLAMP);
+        let mean = prob_positive
+            .iter()
+            .zip(&mean_positive)
+            .map(|(p, m)| p * m)
+            .collect();
+        Ok(TwoPartPrediction {
+            prob_positive,
+            mean_positive,
+            mean,
+        })
     }
 
     fn report(&self) -> &Self::Report {
@@ -639,12 +638,13 @@ pub(crate) fn fit_two_part_weighted(
     let dispersion_gamma = if let PartEstimate::Glm(fitted) = &gamma {
         fitted.dispersion
     } else {
-        let eta = linear_predictor(x_pos.as_ref(), &column_mat(gamma.coefficients()));
+        let mut mu = linear_predictor(x_pos.as_ref(), &column_mat(gamma.coefficients()));
+        let mu = mu.col_as_slice_mut(0);
+        math::exp_in_place(mu);
         df_gamma
             .map(|df| {
                 pearson_statistic(w_pos_values.len(), Some(&w_pos_values), |i| {
-                    let mu = eta[(i, 0)].exp();
-                    (y_pos[i] - mu) / mu
+                    (y_pos[i] - mu[i]) / mu[i]
                 }) / df
             })
             .filter(|dispersion| dispersion.is_finite())
@@ -729,19 +729,28 @@ pub(crate) fn fit_two_part_weighted(
 /// positive means, with the gamma dispersion from the Pearson residuals of
 /// the positive outcomes.
 pub(crate) fn log_likelihood(y: &[f64], prob: &[f64], mean_pos: &[f64]) -> f64 {
+    // The logarithm of the probability of each row's outcome.
+    let mut ln_observed: Vec<f64> = y
+        .iter()
+        .zip(prob)
+        .map(|(&yi, &p)| {
+            let pi = p.clamp(1e-12, 1.0 - 1e-12);
+            if yi > 0.0 { pi } else { 1.0 - pi }
+        })
+        .collect();
+    math::ln_in_place(&mut ln_observed);
     let mut loglik = 0.0;
     let mut phi_sum = 0.0;
     let mut n_pos = 0.0;
     for i in 0..y.len() {
         let yi = y[i];
-        let pi = prob[i].clamp(1e-12, 1.0 - 1e-12);
         if yi > 0.0 {
-            loglik += pi.ln();
+            loglik += ln_observed[i];
             let mu = mean_pos[i].max(1e-12);
             phi_sum += (yi - mu).powi(2) / (mu * mu);
             n_pos += 1.0;
         } else {
-            loglik += (1.0 - pi).ln();
+            loglik += ln_observed[i];
         }
     }
 
@@ -751,13 +760,18 @@ pub(crate) fn log_likelihood(y: &[f64], prob: &[f64], mean_pos: &[f64]) -> f64 {
 
     let phi = (phi_sum / n_pos).max(1e-8);
     let shape = 1.0 / phi;
+    // ln y and ln of the gamma scale of every row, read where y is positive.
+    let mut ln_y = y.to_vec();
+    math::ln_in_place(&mut ln_y);
+    let mut ln_scale: Vec<f64> = mean_pos.iter().map(|m| m.max(1e-12) * phi).collect();
+    math::ln_in_place(&mut ln_scale);
     for i in 0..y.len() {
         let yi = y[i];
         if yi > 0.0 {
             let mu = mean_pos[i].max(1e-12);
             let scale = mu * phi;
             loglik +=
-                (shape - 1.0) * yi.ln() + (-(yi / scale)) - ln_gamma(shape) - shape * scale.ln();
+                (shape - 1.0) * ln_y[i] + (-(yi / scale)) - ln_gamma(shape) - shape * ln_scale[i];
         }
     }
     loglik
