@@ -9,10 +9,12 @@ use epistat_causal::gformula::{
     Mediator, NaturalEffects, Outcome, PersonPeriods, Rule, Term, gformula, gformula_mediation,
 };
 use epistat_causal::mediation::{
-    InterventionalInput, InterventionalOptions, MarginalMediation, MediationInput,
-    MediationOptions, MediationVariance, Regression, WeightingForm, WeightingOptions,
-    mediate_interventional, mediate_regression, mediate_weighting,
+    EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, InterventionalInput,
+    InterventionalOptions, MarginalMediation, MediationInput, MediationOptions, MediationVariance,
+    Regression, WeightingForm, WeightingOptions, mediate_efficient, mediate_interventional,
+    mediate_regression, mediate_weighting,
 };
+use epistat_causal::superlearner::{Folds, GlmLearner};
 use epistat_causal::{Bootstrap, CaseWeights, Error, Interval, Level, Panel, Seed};
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
@@ -284,6 +286,56 @@ pub fn run_marginal(d: &Confounded) -> Vec<f64> {
     let mut out = Vec::new();
     for fit in fits.into_iter().chain(interventional) {
         marginal_values(&fit.expect("estimate"), &mut out);
+    }
+    out
+}
+
+/// The efficient estimators with glm learners: the targeted one of the
+/// interventional effects of the binary mediator on the binary outcome,
+/// cross-fitted on five folds with case weights and clusters, and the
+/// one-step one of the natural effects of the normal mediator on the linear
+/// outcome, without cross-fitting.
+pub fn run_efficient(d: &Confounded) -> Vec<f64> {
+    let exposure: Vec<bool> = d.a.iter().map(|&a| a > 0.5).collect();
+    let mb = Mat::from_fn(d.y.len(), 1, |i, _| d.mb[i]);
+    let m = Mat::from_fn(d.y.len(), 1, |i, _| d.m[i]);
+    let glm = GlmLearner::default();
+    let learners = EfficientLearners::all(&glm);
+    let interventional = EfficientInput {
+        outcome: &d.y,
+        exposure: &exposure,
+        mediator: mb.as_ref(),
+        confounder: Some(&d.l),
+        covariates: d.c.as_ref(),
+        weight: Some(CaseWeights::new(&d.weight).expect("weights")),
+        cluster: Some(&d.cluster),
+    };
+    let natural = EfficientInput {
+        outcome: &d.yl,
+        mediator: m.as_ref(),
+        confounder: None,
+        weight: None,
+        cluster: None,
+        ..interventional
+    };
+    let fits = [
+        mediate_efficient(
+            &interventional,
+            &learners,
+            &EfficientOptions::new(Some(Folds::drawn(5, Seed(4)))),
+        ),
+        mediate_efficient(
+            &natural,
+            &learners,
+            &EfficientOptions {
+                estimator: EfficientEstimator::OneStep,
+                ..EfficientOptions::new(None)
+            },
+        ),
+    ];
+    let mut out = Vec::new();
+    for fit in fits {
+        marginal_values(&fit.expect("mediate_efficient"), &mut out);
     }
     out
 }
