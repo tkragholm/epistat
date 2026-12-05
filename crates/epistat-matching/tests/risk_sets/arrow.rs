@@ -1,10 +1,10 @@
 //! Records built from Arrow arrays equal the records built directly, and a
 //! match on them gives the same output, bit for bit, as the same match on
 //! the directly built records. The cohort and the job are those of the
-//! `nearest` case of `tests/it/golden.rs`, whose hash is asserted again here.
+//! `nearest` case of `tests/risk_sets/golden.rs`, whose hash is asserted again here.
 //!
 //! The two timing tests are `#[ignore]`: run them in a release build with
-//! `cargo test --release --features arrow --test it arrow:: -- --ignored --nocapture`.
+//! `cargo test --release --features arrow --test risk_sets arrow:: -- --ignored --nocapture`.
 #![cfg(feature = "arrow")]
 #![cfg_attr(
     feature = "arrow",
@@ -559,7 +559,7 @@ fn a_match_on_arrow_records_is_bit_identical() {
     let arrow = run(&arrow_risk_set(&columns(&people), false));
     assert_ne!(direct.matched_cases, 0);
     assert_eq!(format!("{direct:?}"), format!("{arrow:?}"));
-    // The golden hashes of the `nearest` case in tests/it/golden.rs.
+    // The golden hashes of the `nearest` case in tests/risk_sets/golden.rs.
     assert_eq!(
         (
             fnv(&common::golden_debug(&arrow, &labels)),

@@ -1,5 +1,5 @@
 //! Time of optimal matching on one stratum of register size, run with
-//! `cargo test --release --test it optimal_scale:: -- --ignored --nocapture`.
+//! `cargo test --release --test contracts optimal_scale:: -- --ignored --nocapture`.
 //!
 //! 2,000 anchors and 8,000 candidates with scores on a line and a caliper of
 //! 0.02, which leaves a few hundred candidates per anchor.

@@ -91,7 +91,7 @@
 //! subsets themselves can differ where the optimum is not unique. Weights are
 //! compared directly where the weights do not depend on which optimal subset is
 //! chosen. The pairing is checked against `optmatch::pairmatch` on its total
-//! distance, on `MatchIt`'s own selected units (`tests/it/r_cardinality.rs`).
+//! distance, on `MatchIt`'s own selected units (`tests/methods/r_cardinality.rs`).
 //!
 //! `MatchIt` scales the weights of a stratum to the total of its smaller group
 //! and, when the two groups are equally large, picks the reference group by the

@@ -2,7 +2,7 @@
 //!
 //! Each test builds the job by hand with the builder, runs the spec, and
 //! compares the debug rendering of the two outcomes, which prints every float
-//! in full. The cohorts and options are those of `tests/it/golden.rs`, and the
+//! in full. The cohorts and options are those of `tests/risk_sets/golden.rs`, and the
 //! spec's outcomes are also compared with its pinned hashes, so a spec that
 //! drifted from the engine would fail there as well.
 //!

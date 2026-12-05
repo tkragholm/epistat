@@ -13,7 +13,7 @@
 //! * **Ties.** Controls at the same distance are ranked by their position in
 //!   the control slice, lowest first. `matchit()` documents the same rule
 //!   but does not follow it where controls at the same distance lie on the
-//!   same side of the case's score; see `tests/it/r_nearest.rs`.
+//!   same side of the case's score; see `tests/methods/r_nearest.rs`.
 //! * **Calipers.** A caliper on the distance is inclusive. With
 //!   [`NearestSelection::with_std_caliper`] its width is in standard deviation
 //!   units of the distance variable, computed over all cases and controls

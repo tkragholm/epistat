@@ -99,7 +99,7 @@
 //! # Validation
 //!
 //! Checked against `Matching::Match` 4.10.15 in
-//! `tests/it/r_abadie_imbens.rs`, which records the estimate and the
+//! `tests/effects/r_abadie_imbens.rs`, which records the estimate and the
 //! standard errors for each target, `M`, bias adjustment, `Var.calc` and
 //! distance weight on `lalonde` (with ties) and on a simulated cohort.
 //!

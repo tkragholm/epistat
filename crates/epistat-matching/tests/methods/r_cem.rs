@@ -16,7 +16,7 @@
 //! * Without `k2k`, the units kept, the stratum of each and the weights equal
 //!   MatchIt's. MatchIt numbers strata by the group of the first row of the
 //!   data, ours by the anchors, so MatchIt's numbers are renumbered by the
-//!   anchors, as in `tests/it/r_exact.rs`. MatchIt rescales the weights of each
+//!   anchors, as in `tests/methods/r_exact.rs`. MatchIt rescales the weights of each
 //!   group to sum to the number of its kept units, and ours are rescaled the
 //!   same way before the comparison.
 //! * With `k2k`, the control of every anchor equals MatchIt's. The covariates

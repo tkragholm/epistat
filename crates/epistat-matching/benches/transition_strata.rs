@@ -4,7 +4,7 @@
 //! Run with `cargo bench --bench transition_strata`. Prints the wall time of
 //! matching, over a few repetitions.
 
-#[path = "../tests/it/common/mod.rs"]
+#[path = "../tests/common/mod.rs"]
 mod common;
 
 use std::time::Instant;

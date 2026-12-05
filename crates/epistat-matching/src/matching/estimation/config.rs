@@ -93,7 +93,7 @@ impl Default for LogisticRegressionConfig {
 /// unpenalised and the covariates used as given, not standardised. This is the
 /// objective of R's `glmnet(family = "binomial", standardize = FALSE)`, and the
 /// coefficients agree with it to about 1e-7
-/// (`tests/it/r_glmnet.rs`). `glmnet`'s default `standardize = TRUE`
+/// (`tests/effects/r_glmnet.rs`). `glmnet`'s default `standardize = TRUE`
 /// penalises the standardised coefficients and gives different estimates.
 ///
 /// The optimiser is IRLS with cyclic coordinate descent on the penalised
@@ -122,9 +122,9 @@ pub struct ElasticNetLogisticConfig {
     /// returned on the scale of the covariates. The default is false, unlike
     /// that of [`ElasticNetCvConfig`] and of `glmnet`, so that the penalty
     /// sits on the scale of the covariates as given. The fit at a fixed
-    /// `lambda` is compared with `glmnet` for false only (`tests/it/r_glmnet.rs`);
+    /// `lambda` is compared with `glmnet` for false only (`tests/effects/r_glmnet.rs`);
     /// true is compared through the cross-validated fit
-    /// (`tests/it/r_cv_glmnet.rs`), which uses the same fitting code.
+    /// (`tests/effects/r_cv_glmnet.rs`), which uses the same fitting code.
     pub standardize: bool,
     #[doc(hidden)]
     pub _extensible: Extensible,
