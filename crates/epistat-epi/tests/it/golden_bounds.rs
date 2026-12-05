@@ -78,3 +78,25 @@ fn bounds_bits_are_recorded() {
     }
     check("ate_bounds", &values);
 }
+
+#[test]
+fn iv_bounds_bits_are_recorded() {
+    use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+    let mut values = Vec::new();
+    for case in crate::r_bounds_iv::cases() {
+        for no_defiers in [false, true] {
+            let options = IvOptions {
+                no_defiers,
+                ..IvOptions::default()
+            };
+            let got = iv_bounds(&case.tables(), &options).unwrap();
+            for bounds in [got.natural, got.sharp] {
+                match bounds {
+                    Some(b) => push(&mut values, &b),
+                    None => values.push(f64::INFINITY),
+                }
+            }
+        }
+    }
+    check("iv_bounds", &values);
+}

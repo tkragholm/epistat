@@ -11,6 +11,7 @@ mod golden_fisher;
 mod r_bias;
 mod r_bias_rates;
 mod r_bounds;
+mod r_bounds_iv;
 mod r_crude;
 mod r_decomposition;
 mod r_evalue;

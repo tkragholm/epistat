@@ -7,9 +7,9 @@ test with the conditional odds ratio and its exact interval, exact
 conditional logistic regression, standardised incidence ratios, the
 Kitagawa decomposition, E-values, quantitative bias analysis, Rosenbaum
 bounds, bounds on the effect of a binary treatment that is not point
-identified, covariate balance statistics and prescription sequence symmetry
+identified, with or without an instrument, covariate balance statistics and prescription sequence symmetry
 analysis. Results are checked against R and packages including `popEpi`,
-`metafor`, `EValue`, `episensr` and `rbounds`, and exact logistic
+`metafor`, `EValue`, `episensr`, `rbounds` and `bpbounds`, and exact logistic
 regression against enumeration in R and the examples of Stata's
 `exlogistic`.
 

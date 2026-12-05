@@ -91,6 +91,8 @@
 //! enter one end. Near such a tie the delta method is poor, as for every end
 //! that is a minimum or maximum.
 //!
+//! Bounds that use an instrument are in [`instrument`].
+//!
 //! # References
 //!
 //! 1. Manski CF. Nonparametric bounds on treatment effects. Am Econ Rev.
@@ -108,6 +110,7 @@ use epistat_core::{Extensible, InputError, check};
 
 use crate::{Counts2x2, Error};
 
+pub mod instrument;
 mod stratum;
 
 /// The direction of a monotone assumption.

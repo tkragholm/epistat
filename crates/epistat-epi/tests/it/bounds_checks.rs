@@ -310,3 +310,153 @@ fn weights_and_tables_are_checked() {
         "input.not_finite"
     );
 }
+
+/// The compliance types `(X(0), X(1))`: never takers, compliers, defiers,
+/// always takers.
+const TAKERS: [(usize, usize); 4] = [(0, 0), (0, 1), (1, 0), (1, 1)];
+
+/// The sharp bounds of the effect, the risk with the treatment and the risk
+/// without it by the linear programme over the pairs of a compliance type
+/// and a causal type, `None` when no shares reproduce the tables.
+fn iv_programme(tables: &[Counts2x2; 2], no_defiers: bool) -> Option<[[f64; 2]; 3]> {
+    let mut g = Vec::new();
+    for t in tables {
+        let n = t.exposed_cases + t.exposed_noncases + t.unexposed_cases + t.unexposed_noncases;
+        g.extend([
+            t.unexposed_noncases / n,
+            t.unexposed_cases / n,
+            t.exposed_noncases / n,
+            t.exposed_cases / n,
+        ]);
+    }
+    let mut columns = Vec::new();
+    let mut targets = [Vec::new(), Vec::new(), Vec::new()];
+    for (a0, a1) in TAKERS {
+        if no_defiers && (a0, a1) == (1, 0) {
+            continue;
+        }
+        for (y0, y1) in TYPES {
+            let mut column = vec![0.0; 8];
+            for (z, x) in [(0, a0), (1, a1)] {
+                let y = if x == 1 { y1 } else { y0 };
+                column[4 * z + 2 * x + usize::from(y)] = 1.0;
+            }
+            columns.push(column);
+            targets[0].push(f64::from(y1) - f64::from(y0));
+            targets[1].push(f64::from(y1));
+            targets[2].push(f64::from(y0));
+        }
+    }
+    let mut out = [[0.0; 2]; 3];
+    for (k, target) in targets.iter().enumerate() {
+        out[k] = extremes(&columns, &g, target)?;
+    }
+    Some(out)
+}
+
+/// Tables of counts from a fixed sequence, some of which break the
+/// inequalities.
+fn iv_tables(count: usize) -> Vec<[Counts2x2; 2]> {
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % 41) as f64
+    };
+    (0..count)
+        .map(|_| {
+            [(); 2].map(|()| Counts2x2 {
+                exposed_cases: next(),
+                exposed_noncases: next(),
+                unexposed_cases: next(),
+                unexposed_noncases: next() + 1.0,
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn iv_sharp_bounds_are_those_of_the_linear_programme() {
+    use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+    let mut tables: Vec<[Counts2x2; 2]> = crate::r_bounds_iv::cases()
+        .iter()
+        .map(crate::r_bounds_iv::Case::tables)
+        .collect();
+    tables.extend(iv_tables(300));
+    let (mut worst, mut refuted) = (0.0_f64, [0; 2]);
+    for t in &tables {
+        for no_defiers in [false, true] {
+            let options = IvOptions {
+                no_defiers,
+                ..IvOptions::default()
+            };
+            let got = iv_bounds(t, &options).unwrap();
+            let holds = if no_defiers {
+                got.monotonicity_inequalities
+            } else {
+                got.instrumental_inequalities
+            };
+            let want = iv_programme(t, no_defiers);
+            assert_eq!(
+                holds,
+                want.is_some(),
+                "{t:?} {no_defiers}: the inequalities"
+            );
+            assert_eq!(got.sharp.is_some(), want.is_some());
+            let (Some(got), Some(want)) = (got.sharp, want) else {
+                refuted[usize::from(no_defiers)] += 1;
+                continue;
+            };
+            for (ends, w) in [got.effect, got.risk1, got.risk0].iter().zip(want) {
+                for (g, w) in [(ends.lower.value, w[0]), (ends.upper.value, w[1])] {
+                    assert!(
+                        (g - w).abs() <= TOLERANCE,
+                        "{t:?} {no_defiers}: {g} against {w}"
+                    );
+                    worst = worst.max((g - w).abs() / TOLERANCE);
+                }
+            }
+        }
+    }
+    // Both kinds of table occur among those tried.
+    assert!(refuted[0] > 0 && refuted[0] < tables.len());
+    assert!(refuted[1] > refuted[0]);
+    println!(
+        "worst {worst:.3} of the tolerance, refuted {refuted:?} of {}",
+        tables.len()
+    );
+}
+
+#[test]
+fn iv_bounds_refuse_an_instrument_level_without_persons() {
+    use epistat_core::Classify;
+    use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+    let empty = Counts2x2 {
+        exposed_cases: 0.0,
+        exposed_noncases: 0.0,
+        unexposed_cases: 0.0,
+        unexposed_noncases: 0.0,
+    };
+    let options = IvOptions::default();
+    assert_eq!(
+        iv_bounds(&[TABLE, empty], &options).unwrap_err().code(),
+        "epi.invalid"
+    );
+    let negative = Counts2x2 {
+        exposed_noncases: -2.0,
+        ..TABLE
+    };
+    assert_eq!(
+        iv_bounds(&[TABLE, negative], &options).unwrap_err().code(),
+        "input.domain"
+    );
+    let infinite = Counts2x2 {
+        unexposed_cases: f64::INFINITY,
+        ..TABLE
+    };
+    assert_eq!(
+        iv_bounds(&[infinite, TABLE], &options).unwrap_err().code(),
+        "input.not_finite"
+    );
+}
