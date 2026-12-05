@@ -162,7 +162,7 @@ use epistat_inference::sandwich::sandwich_with_inverse;
 use epistat_linalg::{Mat, MatRef, row_scaled_gram};
 
 use self::design::{Design, Spline, TvcTerm};
-use self::model::{Model, Work, maximise};
+use self::model::{Block, Model, maximise};
 use crate::check::refuse_non_finite_matrix;
 use crate::covariance;
 use crate::error::{Error, Result};
@@ -673,6 +673,9 @@ fn expand(fit: &FlexParFit, v: &[f64]) -> Vec<Option<f64>> {
     out
 }
 
+/// The rows whose terms are formed together for the robust variance.
+const ROBUST_BLOCK: usize = 1024;
+
 fn robust_variance(
     model: &Model<'_>,
     theta: &[f64],
@@ -682,14 +685,18 @@ fn robust_variance(
 ) -> Vec<f64> {
     let q = theta.len();
     let mut sums = Mat::<f64>::zeros(n_clusters, q);
-    let mut work = Work::new(q);
-    for (i, &group) in cluster.iter().enumerate() {
-        if let Ok(Some(r)) = model.row(i, theta, &mut work) {
-            let g = group as usize;
-            for k in 0..q {
-                sums[(g, k)] += r.sz * work.z[k]
-                    + r.sw * work.w[k]
-                    + if r.has_entry { r.s0 * work.z0[k] } else { 0.0 };
+    let mut block = Block::default();
+    for start in (0..cluster.len()).step_by(ROBUST_BLOCK) {
+        let range = start..(start + ROBUST_BLOCK).min(cluster.len());
+        model.block(range.clone(), theta, &mut block);
+        for (k, i) in range.enumerate() {
+            if let Ok(Some(r)) = &block.terms[k] {
+                let g = cluster[i] as usize;
+                let (z, w, z0) = block.rows(k);
+                for j in 0..q {
+                    sums[(g, j)] +=
+                        r.sz * z[j] + r.sw * w[j] + if r.has_entry { r.s0 * z0[j] } else { 0.0 };
+                }
             }
         }
     }
