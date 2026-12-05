@@ -66,7 +66,13 @@ Causal effect estimators for cohort data.
   stabilised, from one pooled logistic model as `ipw::ipwtm` or a model per
   period as `WeightIt::weightitMSM`, for a treatment that switches freely or
   stays on once started, with their summaries by period and truncation at
-  quantiles. Checked against `ipwtm` and `weightitMSM`. Censoring weights over
+  quantiles. The outcome model, linear or generalised linear, over the
+  person-period rows or at the end of follow-up, has the variance of the
+  stacked estimating equations of every treatment model and the outcome
+  model, the truncation limits included, or the one that takes the weights
+  as known, with sample weights and clusters. Checked against `ipwtm`,
+  `weightitMSM` with `glm_weightit` and the stacked estimating equations
+  written out in R. Censoring weights over
   periods are in `epistat-survival::weighting::pooled`.
 
 - Positivity diagnostics: the propensities of each arm with their quantiles,

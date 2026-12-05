@@ -1,7 +1,9 @@
-//! Treatment weights over periods checked against R 4.6 (`data/msm.R`):
-//! `WeightIt`'s `weightitMSM` with a model per period, and `ipw::ipwtm` with
-//! a pooled model, with and without truncation, for a treatment that switches
-//! and one that stays on once started.
+//! Treatment weights over periods and the marginal structural model,
+//! checked against R 4.6 (`data/msm.R`): `WeightIt`'s `weightitMSM` with a
+//! model per period and `glm_weightit` on it, `ipw::ipwtm` with a pooled
+//! model, with and without truncation, and the stacked estimating equations
+//! of the pooled models and the outcome model over the person-period rows
+//! written out with numDeriv.
 //!
 //! # The tolerances
 //!
@@ -12,20 +14,33 @@
 //! so its log moves by the change of two linear predictors, at most `bound`
 //! times the sum of the design's absolute values, below 10 here; a weight
 //! over three periods moves by six of those and the rounding of the
-//! products, `2 K eps`. A truncated weight is a type 7 quantile, an
-//! interpolation of two weights, and moves as they do.
+//! products, `2 K eps`. The outcome model's coefficients move with the
+//! weights through the inverse of its information, `kappa` times that.
+//! The covariances are products of the scores and the bread, so they move by
+//! four times the coefficients' bound relative to their largest entry, plus,
+//! for `WeightIt`'s estimated variance, the rounding error `eps / h` of its
+//! central differences with the step `h = 1e-8`, and for the variance
+//! written out with numDeriv, four times the difference between its
+//! Jacobians at the steps `1e-4` and `1e-3`, which R records. A truncated
+//! weight is a type 7 quantile, an interpolation of two weights, and moves as
+//! they do.
 
 use epistat_causal::CaseWeights;
+use epistat_causal::balance::WeightVariance;
 use epistat_causal::msm::{
-    ModelForm, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory, period_weights,
+    ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory,
+    period_weights,
 };
 use epistat_core::Panel;
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_stats::weighted::ProbabilityBounds;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
 const EPS: f64 = f64::EPSILON;
+/// The step of `WeightIt`'s central differences.
+const STEP: f64 = 1e-8;
 /// A bound on the sum of the absolute values of a row of any design here.
 const ROW: f64 = 10.0;
 
@@ -44,6 +59,9 @@ struct PerPeriod {
     /// `summary()` of the stabilised weights through each period: the
     /// minimum, the quartiles with the mean after the median, the maximum.
     summary: Vec<Vec<f64>>,
+    coefficients: Vec<f64>,
+    estimated: Vec<Vec<f64>>,
+    fixed: Vec<Vec<f64>>,
 }
 
 #[derive(Deserialize)]
@@ -52,6 +70,10 @@ struct Pooled {
     kappa: f64,
     weights: Vec<f64>,
     untruncated: Vec<f64>,
+    coefficients: Vec<f64>,
+    fixed: Vec<Vec<f64>>,
+    estimated: Vec<Vec<f64>>,
+    estimated_difference: f64,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +81,10 @@ struct Pooled {
 struct Draw {
     L: Vec<f64>,
     A: Vec<f64>,
+    #[serde(default)]
+    yt: Vec<f64>,
+    #[serde(default)]
+    y: Vec<f64>,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +108,7 @@ struct Reference {
     x: Vec<f64>,
     b: Vec<f64>,
     sw: Vec<f64>,
+    cl: Vec<u32>,
     all: Draw,
     first: Draw,
     per_period: Vec<PerPeriod>,
@@ -174,6 +201,7 @@ const B: Column = At(1);
 const L: Column = At(2);
 const LAG1: Column = At(3);
 const LAG2: Column = At(4);
+const CUM: Column = At(5);
 const P2: Column = At(6);
 const P3: Column = At(7);
 
@@ -188,6 +216,19 @@ fn all_close(got: &[f64], want: &[f64], tolerance: f64, what: &str) {
     assert_eq!(got.len(), want.len(), "{what}");
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
         close(*g, *w, tolerance, &format!("{what} [{i}]"));
+    }
+}
+
+fn covariance(got: &epistat_core::Covariance, want: &[Vec<f64>], tolerance: f64, what: &str) {
+    let scale = want.iter().flatten().fold(0.0_f64, |a, b| a.max(b.abs()));
+    for (a, row) in want.iter().enumerate() {
+        for (b, &w) in row.iter().enumerate() {
+            let g = got.get(a, b).expect("covariance");
+            assert!(
+                (g - w).abs() <= tolerance * scale,
+                "{what} ({a}, {b}): {g} against {w}, tolerance {tolerance:e}"
+            );
+        }
     }
 }
 
@@ -206,7 +247,7 @@ fn weight_tolerance(bound: f64, k: usize) -> f64 {
 }
 
 #[test]
-fn per_period_weights_match_weightit() {
+fn per_period_weights_and_msm_match_weightit() {
     let r = reference();
     let k = r.periods;
     let t = Table::new(&r, &r.all);
@@ -258,16 +299,47 @@ fn per_period_weights_match_weightit() {
             ];
             all_close(&got, want, tol, &format!("{what} summary"));
         }
+        // The outcome at the end on the cumulative treatment.
+        let last = w.last_rows();
+        let msm = Mat::from_fn(r.n, 2, |i, j| [1.0, t.x[last[i]][5]][j]);
+        let input = MsmInput {
+            rows: Some(&last),
+            outcome: &r.all.y,
+            design: msm.as_ref(),
+            cluster: s.weighted.then_some(&r.cl[..]),
+        };
+        let beta_tol = s.kappa * tol + bound;
+        for (variance, want, extra) in [
+            (WeightVariance::Estimated, &s.estimated, EPS / STEP),
+            (WeightVariance::Fixed, &s.fixed, 0.0),
+        ] {
+            let fit = w
+                .weighted_glm(&input, Family::Binomial, variance)
+                .expect("msm");
+            all_close(
+                &fit.coefficients,
+                &s.coefficients,
+                beta_tol,
+                &format!("{what} msm"),
+            );
+            covariance(
+                &fit.covariance,
+                want,
+                4.0 * beta_tol + extra,
+                &format!("{what} {variance:?}"),
+            );
+        }
     }
 }
 
 #[test]
-fn pooled_weights_match_ipwtm() {
+fn pooled_weights_and_the_msm_over_rows_match_ipwtm_and_the_stacked_equations() {
     let r = reference();
     let k = r.periods;
     let t = Table::new(&r, &r.all);
     let design = t.design(&[One, P2, P3, X, B, L, LAG1]);
     let numerator = t.design(&[One, P2, P3, LAG1]);
+    let msm = t.design(&[One, CUM, P2, P3]);
     for s in &r.pooled {
         let what = if s.truncated { "truncated" } else { "pooled" };
         let options = PeriodOptions {
@@ -282,6 +354,37 @@ fn pooled_weights_match_ipwtm() {
         all_close(w.weights(), &s.weights, tol, what);
         let untruncated = w.untruncated().unwrap_or(w.weights());
         all_close(untruncated, &s.untruncated, tol, what);
+        let input = MsmInput {
+            rows: None,
+            outcome: &r.all.yt,
+            design: msm.as_ref(),
+            cluster: None,
+        };
+        let beta_tol = s.kappa * tol + bound;
+        for (variance, want, extra) in [
+            (
+                WeightVariance::Estimated,
+                &s.estimated,
+                4.0 * s.estimated_difference,
+            ),
+            (WeightVariance::Fixed, &s.fixed, 0.0),
+        ] {
+            let fit = w
+                .weighted_glm(&input, Family::Binomial, variance)
+                .expect("msm");
+            all_close(
+                &fit.coefficients,
+                &s.coefficients,
+                beta_tol,
+                &format!("{what} msm"),
+            );
+            covariance(
+                &fit.covariance,
+                want,
+                4.0 * beta_tol + extra,
+                &format!("{what} {variance:?}"),
+            );
+        }
     }
 }
 

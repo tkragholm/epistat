@@ -1,13 +1,17 @@
 //! The simulated person-period data of the thread and golden tests of
 //! treatment weights over periods: 1,000 units over four periods with a
 //! baseline covariate, a confounder affected by earlier treatment, sample
-//! weights, for a treatment that switches and one that stays on once started.
+//! weights, clusters, an outcome in each period and one at the end, for a
+//! treatment that switches and one that stays on once started.
 
 use epistat_causal::CaseWeights;
+use epistat_causal::balance::WeightVariance;
 use epistat_causal::msm::{
-    ModelForm, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory, period_weights,
+    ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory,
+    period_weights,
 };
 use epistat_core::Panel;
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_stats::weighted::ProbabilityBounds;
@@ -24,7 +28,12 @@ pub struct Simulated {
     /// whose earlier treatment is 0 in every row of the fits.
     pub design: [Mat<f64>; 2],
     pub numerator: [Mat<f64>; 2],
+    /// `[1, cumulative treatment]` for each treatment.
+    pub msm: [Mat<f64>; 2],
+    pub outcome: Vec<f64>,
+    pub end: Vec<f64>,
     pub weight: Vec<f64>,
+    pub cluster: Vec<u32>,
 }
 
 fn expit(z: f64) -> f64 {
@@ -38,13 +47,14 @@ pub fn simulate() -> Simulated {
 pub fn simulate_n(units: usize) -> Simulated {
     let mut rng = Stream::seeded(20_261_205);
     let n = units * PERIODS;
-    let (mut unit, mut period) = (vec![], vec![]);
+    let (mut unit, mut period, mut outcome, mut end) = (vec![], vec![], vec![], vec![]);
     let mut treatment = [Vec::with_capacity(n), Vec::with_capacity(n)];
     let mut rows = [Vec::with_capacity(n), Vec::with_capacity(n)];
-    let mut weight = vec![];
+    let (mut weight, mut cluster) = (vec![], vec![]);
     for i in 0..units {
         let x = rng.normal();
         weight.push(0.5 + 1.5 * rng.uniform());
+        cluster.push(u32::try_from(i % 60).expect("cluster"));
         let mut earlier = [false; 2];
         let mut cum = [0.0; 2];
         let mut l = 0.0;
@@ -59,9 +69,13 @@ pub fn simulate_n(units: usize) -> Simulated {
                 cum[h] += flag(a);
                 earlier[h] = a;
             }
+            let y = expit(-1.5 + 0.3 * x + 0.4 * l - 0.3 * cum[0]);
+            outcome.push(f64::from(u8::from(rng.uniform() < y)));
             unit.push(u32::try_from(i).expect("unit"));
             period.push(i64::try_from(t).expect("period"));
         }
+        let y = expit(-1.0 + 0.3 * x + 0.4 * l - 0.3 * cum[0]);
+        end.push(f64::from(u8::from(rng.uniform() < y)));
     }
     let make =
         |h: usize, columns: &[usize]| Mat::from_fn(n, columns.len(), |r, j| rows[h][r][columns[j]]);
@@ -71,7 +85,11 @@ pub fn simulate_n(units: usize) -> Simulated {
         treatment,
         design: [make(0, &[0, 1, 2, 3]), make(1, &[0, 1, 2])],
         numerator: [make(0, &[0, 3]), make(1, &[0])],
+        msm: [make(0, &[0, 4]), make(1, &[0, 4])],
+        outcome,
+        end,
         weight,
+        cluster,
     }
 }
 
@@ -86,7 +104,8 @@ fn weights(s: &Simulated, h: usize, options: &PeriodOptions) -> PeriodWeights {
     period_weights(&input, options).expect("weights")
 }
 
-/// The weights of each form, history and truncation and their summaries.
+/// The weights of each form, history and truncation, their summaries and
+/// marginal structural models with both variances.
 pub fn run(s: &Simulated) -> Vec<f64> {
     let mut out = Vec::new();
     let truncation = ProbabilityBounds::new(0.02, 0.98).expect("bounds");
@@ -109,6 +128,31 @@ pub fn run(s: &Simulated) -> Vec<f64> {
                     out.extend([q.mean, q.min, q.max]);
                     out.extend(q.quartiles);
                     out.extend(q.effective_sample_size);
+                }
+                let last = w.last_rows();
+                let end_design = Mat::from_fn(last.len(), 2, |i, j| s.msm[h][(last[i], j)]);
+                let inputs = [
+                    MsmInput {
+                        rows: None,
+                        outcome: &s.outcome,
+                        design: s.msm[h].as_ref(),
+                        cluster: None,
+                    },
+                    MsmInput {
+                        rows: Some(&last),
+                        outcome: &s.end,
+                        design: end_design.as_ref(),
+                        cluster: Some(&s.cluster),
+                    },
+                ];
+                for input in &inputs {
+                    for variance in [WeightVariance::Estimated, WeightVariance::Fixed] {
+                        let fit = w
+                            .weighted_glm(input, Family::Binomial, variance)
+                            .expect("msm");
+                        out.extend(&fit.coefficients);
+                        out.extend(fit.covariance.as_slice().iter().flatten());
+                    }
                 }
             }
         }

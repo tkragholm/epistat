@@ -50,8 +50,8 @@
 //!   estimation of that probability ([`missing::response_weights`]).
 //! - [`msm`]: marginal structural models for a treatment over periods:
 //!   plain and stabilised weights from a person-period table with a pooled
-//!   treatment model or one per period ([`msm::period_weights`]), with their
-//!   summaries by period.
+//!   treatment model or one per period ([`msm::period_weights`]), outcome
+//!   models whose variance stacks every treatment model.
 //! - [`positivity`]: diagnostics of positivity, the propensities of each arm
 //!   with their quantiles, the persons beyond given bounds and outside the
 //!   common support ([`positivity::propensity_overlap`]), and the covariate
@@ -110,7 +110,7 @@
 //! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`gcomputation::regression_dr_glm`] with [`RegressionForm`](gcomputation::RegressionForm) |
 //! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`ipw::propensity_weights`], then [`PropensityWeights::mean_difference`](ipw::PropensityWeights::mean_difference) |
 //! | `ipw::ipwtm(exposure, family = "binomial", numerator, denominator, id, timevar, type)` | [`msm::period_weights`] with [`ModelForm::Pooled`](msm::ModelForm::Pooled) |
-//! | `WeightIt::weightitMSM(list(a1 ~ x1, a2 ~ x2 + a1), method = "glm", stabilize = TRUE)` | [`msm::period_weights`] with [`ModelForm::PerPeriod`](msm::ModelForm::PerPeriod) |
+//! | `WeightIt::weightitMSM(list(a1 ~ x1, a2 ~ x2 + a1), method = "glm", stabilize = TRUE)`, then `glm_weightit(y ~ a1 + a2)` | [`msm::period_weights`] with [`ModelForm::PerPeriod`](msm::ModelForm::PerPeriod), then [`PeriodWeights::weighted_glm`](msm::PeriodWeights::weighted_glm) |
 //! | `quantile(e[a == 1])`, `sum(e < l)`, `matchit(a ~ x, distance = e, discard = "both")` | [`positivity::propensity_overlap`] |
 //! | `table(interaction(x), a)` | [`positivity::empty_cells`] |
 //! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) in the [`OutcomeOptions`](balance::OutcomeOptions) |

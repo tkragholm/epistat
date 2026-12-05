@@ -1,5 +1,6 @@
 //! Marginal structural models for a treatment over periods: inverse
-//! probability of treatment weights from a person-period table.
+//! probability of treatment weights from a person-period table and the
+//! outcome model fitted with them.
 //!
 //! # Weights
 //!
@@ -40,6 +41,35 @@
 //! `trunc`) sets those below the `lower` and above the `upper` type 7
 //! quantile over every row to the quantile.
 //!
+//! # Outcome model
+//!
+//! [`PeriodWeights::weighted_glm`] fits a generalised linear model, the
+//! marginal structural model, on rows of the table with the weights times the
+//! units' sample weights: every row for a model of an outcome in each period,
+//! or the last row of each unit ([`PeriodWeights::last_rows`]) for an outcome
+//! at the end. With `theta` its coefficients, `U_r` the score of row `r`,
+//! `gamma` the coefficients of every treatment model stacked, `G` the
+//! inverse of their information (block diagonal), `psi_u` the scores of unit
+//! `u`'s rows in their fits and `dlog_r = d log w_r / d gamma`, the influence
+//! of unit `u` is
+//!
+//! ```text
+//! IF_u = H^-1 ( sum over u's rows r of U_r + B G psi_u ),    B = sum_r U_r dlog_r'
+//! dlog_r = sum over u's rows j <= r in the fits of
+//!          -(a_j - p_j) z_j for the denominator and (a_j - q_j) z~_j for the numerator
+//! ```
+//!
+//! the stacked estimating equations of every treatment model and the outcome
+//! model, `WeightIt::glm_weightit` on a `weightitMSM` object (`vcov =
+//! "asympt"`). [`WeightVariance::Fixed`](crate::balance::WeightVariance::Fixed) leaves out `B G psi_u` and takes the
+//! weights as known (`vcov = "HC0"`, or `sandwich::vcovCL(type = "HC0",
+//! cadjust = FALSE)` clustered by unit). A truncated weight is its limit, and
+//! the limit moves with the models through the two order statistics it
+//! interpolates, `(1 - h) w_(j) + h w_(j+1)`, whose derivatives replace that
+//! of the row; the ranks are held fixed. The units are the influence's units,
+//! with the crate's rule: the `n` divisor without clusters, `G / (G - 1)`
+//! with clusters of units.
+//!
 //! # Edge cases
 //!
 //! A design without an intercept column, a model whose rows are all treated
@@ -60,6 +90,8 @@
 //! 4. Greifer N. WeightIt: weighting for covariate balance in observational
 //!    studies. R package, version 2.1.0.
 
+mod outcome;
+
 use epistat_core::{CaseWeights, Panel};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
@@ -69,7 +101,9 @@ use epistat_stats::weighted::{
 
 use crate::error::{Error, Model, Result};
 use crate::shared::{case_weights, check_design, check_intercept, compensated, fit_glm, glm_data};
-use crate::stack::root_glm;
+use crate::stack::{root_glm, scores_and_bread};
+
+pub use outcome::MsmInput;
 
 /// How the treatment models are fitted over the periods.
 #[non_exhaustive]
@@ -190,16 +224,24 @@ impl WeightQuantiles {
     }
 }
 
-/// The truncation of the weights.
+/// The truncation of the weights: the limits and the rows set to one.
 #[derive(Debug, Clone)]
 struct Truncation {
     limits: [QuantileLimit; 2],
+    clamped: Vec<bool>,
 }
 
 /// One set of fitted models, the denominator's or the numerator's.
 #[derive(Debug, Clone)]
 struct Models {
+    design: Mat<f64>,
     fitted: Vec<TreatmentModel>,
+    /// The inverse of each model's information, `H^-1` of its fit.
+    breads: Vec<Mat<f64>>,
+    /// The position of each model's first coefficient in the stack.
+    offsets: Vec<usize>,
+    /// The model of each row, `None` where its period has none.
+    model_of_row: Vec<Option<usize>>,
     /// The fitted probability of treatment in each row; NaN in a row whose
     /// period has no model.
     probability: Vec<f64>,
@@ -210,6 +252,7 @@ struct Models {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct PeriodWeights {
+    unit_of_row: Vec<usize>,
     unit_start: Vec<usize>,
     periods: Vec<i64>,
     period_of_row: Vec<usize>,
@@ -357,6 +400,62 @@ impl PeriodWeights {
             .collect::<Option<Vec<_>>>()
             .ok_or(Error::invalid("values", "a period has no rows"))
     }
+
+    /// The rows of unit `u`.
+    fn unit_rows(&self, u: usize) -> core::ops::Range<usize> {
+        let end = self.unit_start.get(u + 1).map_or(self.len(), |&e| e);
+        self.unit_start[u]..end
+    }
+
+    /// The number of parameters of the stacked treatment models.
+    fn n_params(&self) -> usize {
+        self.denominator.n_params() + self.numerator.as_ref().map_or(0, Models::n_params)
+    }
+
+    /// Add to `out` the derivative of the log of the factor of row `r`,
+    /// which is in the fits: `-(a - p) z` for the denominator and `(a - q) z~`
+    /// for the numerator, each in the block of its model.
+    fn add_factor_gradient(&self, r: usize, out: &mut [f64]) {
+        let a = f64::from(u8::from(self.treatment[r]));
+        self.denominator.add_score(r, -1.0, a, 0, out);
+        if let Some(num) = &self.numerator {
+            num.add_score(r, 1.0, a, self.denominator.n_params(), out);
+        }
+    }
+
+    /// The derivative of the log of the untruncated weight of row `r` with
+    /// respect to the stacked parameters.
+    fn log_gradient(&self, r: usize, out: &mut [f64]) {
+        out.fill(0.0);
+        let u = self.unit_of_row[r];
+        for j in self.unit_start[u]..=r {
+            if self.in_fit[j] {
+                self.add_factor_gradient(j, out);
+            }
+        }
+    }
+}
+
+impl Models {
+    fn n_params(&self) -> usize {
+        self.offsets
+            .last()
+            .zip(self.fitted.last())
+            .map_or(0, |(o, m)| o + m.columns.len())
+    }
+
+    /// Add `sign (a - p) z` of row `r` to the block of its model in `out`,
+    /// whose blocks start at `start`.
+    fn add_score(&self, r: usize, sign: f64, a: f64, start: usize, out: &mut [f64]) {
+        let Some(m) = self.model_of_row[r] else {
+            return;
+        };
+        let v = sign * (a - self.probability[r]);
+        let at = start + self.offsets[m];
+        for (o, &c) in out[at..].iter_mut().zip(&self.fitted[m].columns) {
+            *o += v * self.design[(r, c)];
+        }
+    }
 }
 
 /// The groups of rows a set of models is fitted on: every row, or each
@@ -397,9 +496,14 @@ fn fit_models(data: &Fitting<'_>, design: MatRef<'_, f64>, model: Model) -> Resu
     let n = design.nrows();
     let glm = root_glm(Family::Binomial, Link::Logit);
     let mut out = Models {
+        design: design.to_owned(),
         fitted: Vec::new(),
+        breads: Vec::new(),
+        offsets: Vec::new(),
+        model_of_row: vec![None; n],
         probability: vec![f64::NAN; n],
     };
+    let mut offset = 0;
     for (period, rows) in groups(data.form, data.period_of_row, data.periods.len()) {
         let fit_rows: Vec<usize> = rows.iter().copied().filter(|&r| data.in_fit[r]).collect();
         if fit_rows.is_empty() {
@@ -443,23 +547,29 @@ fn fit_models(data: &Fitting<'_>, design: MatRef<'_, f64>, model: Model) -> Resu
         let s: Vec<f64> = fit_rows.iter().map(|&r| data.weight[r]).collect();
         let fit_data = glm_data(x.as_ref(), &y, Some(&s), None, model)?;
         let (fit, coefficients) = fit_glm(&glm, &fit_data, model)?;
+        let (_, bread) = scores_and_bread(&fit, &fit_data, model)?;
         let all = sub(&rows);
         let p = glm
             .predict(&fit, all.as_ref(), None)
             .map_err(|e| Error::fit(model, e))?;
+        let m = out.fitted.len();
         let eps10 = 10.0 * f64::EPSILON;
         for (&r, &p) in rows.iter().zip(&p) {
             if data.in_fit[r] && !(eps10..=1.0 - eps10).contains(&p) {
                 return Err(Error::Separation { model, row: r });
             }
             out.probability[r] = p;
+            out.model_of_row[r] = Some(m);
         }
+        out.offsets.push(offset);
+        offset += columns.len();
         out.fitted.push(TreatmentModel {
             period: period.map(|p| data.periods[p]),
             columns,
             coefficients,
             n: fit_rows.len(),
         });
+        out.breads.push(bread);
     }
     Ok(out)
 }
@@ -593,13 +703,15 @@ pub fn period_weights(input: &PeriodInput<'_>, opts: &PeriodOptions) -> Result<P
             "the weights have no quantiles",
         ))?;
         let (lo, hi) = (limits[0].value, limits[1].value);
+        let clamped = weights.iter().map(|&w| w < lo || w > hi).collect();
         untruncated = Some(weights.clone());
         for w in &mut weights {
             *w = w.clamp(lo, hi);
         }
-        truncation = Some(Truncation { limits });
+        truncation = Some(Truncation { limits, clamped });
     }
     Ok(PeriodWeights {
+        unit_of_row,
         unit_start,
         periods,
         period_of_row,
