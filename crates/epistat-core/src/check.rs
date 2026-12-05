@@ -321,7 +321,13 @@ fn weights_in(
     allowed: impl Fn(f64) -> bool,
     domain: &'static str,
 ) -> Result<(), InputError> {
-    let Some(row) = epistat_simd::finite::first_failing(values, |w| w.is_finite() & allowed(w))
+    // `w * 0.0` is 0 for a finite `w` and NaN otherwise: the finite test as
+    // float arithmetic, which the compiler keeps in vector registers.
+    #[expect(
+        clippy::needless_bitwise_bool,
+        reason = "both tests are evaluated, so a chunk of values is tested without a branch"
+    )]
+    let Some(row) = epistat_simd::finite::first_failing(values, |w| allowed(w) & (w * 0.0 == 0.0))
     else {
         return Ok(());
     };
