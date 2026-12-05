@@ -128,7 +128,7 @@ use std::collections::HashMap;
 
 use epistat_core::Bootstrap;
 use epistat_rng::{Stream, replicate_seed};
-use epistat_stats::sum::compensated;
+use epistat_stats::sum::{Compensated, compensated};
 use rayon::prelude::*;
 
 use crate::check::refuse_non_finite;
@@ -341,7 +341,6 @@ fn titman_putter(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[u64
     let cumulative = cumulative_intensity(&t1, &increment);
 
     let slots = grid.len() * qualifying;
-    let mut centred = vec![0.0f64; slots * n];
 
     // Per landmark: who is still under observation after it, the events among
     // them, and the martingale residual. All of it is read-only below.
@@ -361,9 +360,8 @@ fn titman_putter(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[u64
         .collect();
     let n_events_after: Vec<f64> = landmarks.iter().map(|(_, events, _)| *events).collect();
 
-    // One (landmark, state) slot is independent of every other and writes its
-    // own row of `centred`.
-    let one_slot = |slot: usize, centred_row: &mut [f64]| -> (f64, f64, f64) {
+    // One (landmark, state) slot is independent of every other.
+    let one_slot = |slot: usize| -> Slot {
         let (landmark_index, state) = (slot / qualifying, slot % qualifying);
         let (after, _, residual) = &landmarks[landmark_index];
         let indicator: Vec<f64> = (0..n)
@@ -388,23 +386,24 @@ fn titman_putter(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[u64
                 * (squared[i] - 2.0 * mean[i] * bar[i] + mean[i] * mean[i] * at_risk_n[i])
         }));
         let occupied: f64 = indicator.iter().sum();
-        for i in 0..n {
-            centred_row[i] = d[i] * (indicator[i] - mean[i]) * after[i];
+        let centred = (0..n)
+            .filter_map(|i| {
+                let value = d[i] * (indicator[i] - mean[i]) * after[i];
+                (value != 0.0).then_some((i as u32, value))
+            })
+            .collect();
+        Slot {
+            trace,
+            variance,
+            occupied,
+            centred,
         }
-        (trace, variance, occupied)
     };
-    let per_slot: Vec<(f64, f64, f64)> = if n == 0 {
-        (0..slots).map(|slot| one_slot(slot, &mut [])).collect()
-    } else {
-        centred
-            .par_chunks_mut(n)
-            .enumerate()
-            .map(|(slot, row)| one_slot(slot, row))
-            .collect()
-    };
-    let traces: Vec<f64> = per_slot.iter().map(|slot| slot.0).collect();
-    let variances: Vec<f64> = per_slot.iter().map(|slot| slot.1).collect();
-    let n_occupied: Vec<f64> = per_slot.iter().map(|slot| slot.2).collect();
+    let per_slot: Vec<Slot> = (0..slots).into_par_iter().map(one_slot).collect();
+    let traces: Vec<f64> = per_slot.iter().map(|slot| slot.trace).collect();
+    let variances: Vec<f64> = per_slot.iter().map(|slot| slot.variance).collect();
+    let n_occupied: Vec<f64> = per_slot.iter().map(|slot| slot.occupied).collect();
+    let centred: Vec<&[(u32, f64)]> = per_slot.iter().map(|slot| &slot.centred[..]).collect();
 
     let normalised: Vec<f64> = (0..grid.len() * qualifying)
         .map(|slot| {
@@ -435,20 +434,11 @@ fn titman_putter(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[u64
     let exceeded: Vec<usize> = seeds
         .par_iter()
         .map(|&seed| {
-            let multipliers = standard_normals(n, seed);
+            let scores = replicate_scores(&centred, &variances, &standard_normals(n, seed));
             (0..qualifying)
                 .map(|state| {
                     let total: f64 = (0..grid.len())
-                        .map(|landmark| {
-                            let slot = landmark * qualifying + state;
-                            if variances[slot] <= 0.0 {
-                                return 0.0;
-                            }
-                            let base = slot * n;
-                            let score =
-                                compensated((0..n).map(|i| centred[base + i] * multipliers[i]));
-                            (score / variances[slot].sqrt()).abs()
-                        })
+                        .map(|landmark| scores[landmark * qualifying + state])
                         .sum();
                     usize::from(total / grid.len() as f64 >= statistic[state])
                 })
@@ -477,6 +467,43 @@ fn titman_putter(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[u64
         statistic,
         p_value,
     }
+}
+
+/// What one (landmark, state) slot gives: its trace, its variance, the stays
+/// at risk that occupied the state, and the centred event indicators
+/// `d_i (indicator_i - mean_i) after_i` that are not zero, with the position of
+/// their stay.
+struct Slot {
+    trace: f64,
+    variance: f64,
+    occupied: f64,
+    centred: Vec<(u32, f64)>,
+}
+
+/// The absolute normalised score of every slot in one replicate:
+/// `|sum_i centred_i m_i| / sqrt(variance)`, the sum compensated in stay order,
+/// and 0 for a slot whose variance is not positive.
+///
+/// Only the nonzero centred values are listed, as most stays have no event
+/// after the landmark. A zero term would not change the sum: it leaves the
+/// running total as it is, and at most turns a compensation of -0 into +0,
+/// which [`Compensated::value`] treats as no compensation. So the sum over the
+/// listed terms has the bits of the sum over every stay.
+fn replicate_scores(centred: &[&[(u32, f64)]], variances: &[f64], multipliers: &[f64]) -> Vec<f64> {
+    centred
+        .iter()
+        .zip(variances)
+        .map(|(terms, &variance)| {
+            if variance <= 0.0 {
+                return 0.0;
+            }
+            let mut score = Compensated::new();
+            for &(i, value) in *terms {
+                score.add(value * multipliers[i as usize]);
+            }
+            (score.value() / variance.sqrt()).abs()
+        })
+        .collect()
 }
 
 /// The test on the stays as columns. `qualifying` is the number of qualifying
@@ -700,7 +727,74 @@ pub fn test(
 
 #[cfg(test)]
 mod tests {
-    use super::{Rows, risk_set_sums, run, titman_putter};
+    use super::{Rows, replicate_scores, risk_set_sums, run, titman_putter};
+    use epistat_rng::Stream;
+    use epistat_stats::sum::compensated;
+
+    /// The replicate scores summed over every stay, zero terms included.
+    fn dense_replicate_scores(centred: &[f64], variances: &[f64], multipliers: &[f64]) -> Vec<f64> {
+        let n = multipliers.len();
+        variances
+            .iter()
+            .enumerate()
+            .map(|(slot, &variance)| {
+                if variance <= 0.0 {
+                    return 0.0;
+                }
+                let base = slot * n;
+                let score = compensated((0..n).map(|i| centred[base + i] * multipliers[i]));
+                (score / variance.sqrt()).abs()
+            })
+            .collect()
+    }
+
+    /// Summing only the nonzero centred values gives the bits of the sum over
+    /// every stay, with zeros of both signs among the terms, values of mixed
+    /// magnitude that leave a compensation, and a slot without variance.
+    #[test]
+    fn the_scores_over_the_nonzero_terms_have_the_bits_of_the_full_sums() {
+        let mut stream = Stream::seeded(11);
+        for n in [1usize, 7, 64, 1001] {
+            let slots = 6;
+            let centred: Vec<f64> = (0..slots * n)
+                .map(|_| {
+                    let u = stream.uniform();
+                    if u < 0.5 {
+                        0.0
+                    } else if u < 0.7 {
+                        -0.0
+                    } else if u < 0.8 {
+                        1e12 * (stream.uniform() - 0.5)
+                    } else {
+                        stream.uniform() - 0.3
+                    }
+                })
+                .collect();
+            let variances = [1.0, 0.0, 2.5, 1e-3, 7.0, 0.5];
+            let lists: Vec<Vec<(u32, f64)>> = centred
+                .chunks_exact(n)
+                .map(|row| {
+                    row.iter()
+                        .enumerate()
+                        .filter(|&(_, &value)| value != 0.0)
+                        .map(|(i, &value)| (i as u32, value))
+                        .collect()
+                })
+                .collect();
+            let lists: Vec<&[(u32, f64)]> = lists.iter().map(Vec::as_slice).collect();
+            for seed in 0..20 {
+                let mut normals = Stream::seeded(seed);
+                let multipliers: Vec<f64> = (0..n).map(|_| normals.normal()).collect();
+                let sparse = replicate_scores(&lists, &variances, &multipliers);
+                let dense = dense_replicate_scores(&centred, &variances, &multipliers);
+                assert_eq!(
+                    sparse.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    dense.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    "n {n}, seed {seed}"
+                );
+            }
+        }
+    }
 
     /// A three-state fixture with `a` as state 0, `b` as 1 and everything else
     /// as 2. Rows are
