@@ -150,6 +150,7 @@ use epistat_core::Level;
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::MatRef;
+use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 use rayon::prelude::*;
 
@@ -1021,7 +1022,7 @@ impl Model {
         let k = self.k;
         let rows = &bin.rows;
         let span = rows.iter().map(|&i| ctx.j_max[i]).max().unwrap_or(0);
-        let series = Series::new(self, bin, ctx);
+        let series = Series::new(self, bin, ctx, span);
         let reached: usize = rows.iter().map(|&i| ctx.j_max[i]).sum();
         let direct = match route {
             Route::Direct => true,
@@ -1391,24 +1392,60 @@ struct Person {
 struct Series<'a> {
     model: &'a Model,
     group: usize,
-    theta0: f64,
     d_theta: f64,
-    s0: f64,
     d_s: f64,
     degree: usize,
     m_theta: usize,
     m_s: usize,
+    /// At each censoring time `j`: `exp(s0 y)` (1 where `y` is 0),
+    /// `exp(theta0 x)`, `exp(-theta0 dx)` (1 where `dx` is 0) and
+    /// `-expm1(-theta0 h)`, formed for all censoring times at once.
+    e_s: Vec<f64>,
+    e_x: Vec<f64>,
+    e_tie: Vec<f64>,
+    m1: Vec<f64>,
 }
 
 impl<'a> Series<'a> {
-    fn new(model: &'a Model, bin: &Bin, ctx: &BinContext<'_>) -> Self {
+    /// The series of `bin` over censoring times `0..span`.
+    fn new(model: &'a Model, bin: &Bin, ctx: &BinContext<'_>, span: usize) -> Self {
         let degree = degree(bin.d_theta * ctx.x_top + bin.d_s * ctx.y_top);
+        let tables = &model.tables;
+        let theta0 = bin.theta0;
+        let y = |j: usize| match &tables.cens {
+            CensTables::Cox { h_before, .. } => h_before[j],
+            CensTables::Km { .. } | CensTables::None => 0.0,
+        };
+        let mut e_s: Vec<f64> = (0..span).map(|j| bin.s0 * y(j)).collect();
+        let mut e_x: Vec<f64> = tables.h_before[..span]
+            .iter()
+            .map(|&x| theta0 * x)
+            .collect();
+        let mut e_tie: Vec<f64> = (0..span)
+            .map(|j| -theta0 * (tables.h_at[j] - tables.h_before[j]))
+            .collect();
+        let mut m1: Vec<f64> = tables.h_at[..span].iter().map(|&h| -theta0 * h).collect();
+        math::exp_in_place(&mut e_s);
+        math::exp_in_place(&mut e_x);
+        math::exp_in_place(&mut e_tie);
+        math::exp_m1_in_place(&mut m1);
+        for j in 0..span {
+            e_s[j] = if y(j) > 0.0 { e_s[j] } else { 1.0 };
+            e_tie[j] = if tables.h_at[j] - tables.h_before[j] > 0.0 {
+                e_tie[j]
+            } else {
+                1.0
+            };
+            m1[j] = -m1[j];
+        }
         Self {
+            e_s,
+            e_x,
+            e_tie,
+            m1,
             model,
             group: bin.group,
-            theta0: bin.theta0,
             d_theta: bin.d_theta,
-            s0: bin.s0,
             d_s: bin.d_s,
             degree,
             m_theta: if bin.d_theta * ctx.x_top > 0.0 {
@@ -1464,13 +1501,7 @@ impl<'a> Series<'a> {
         }
         let (x, ha) = (tables.h_before[j], tables.h_at[j]);
         let dx = ha - x;
-        let e_s = if y > 0.0 { (self.s0 * y).exp() } else { 1.0 };
-        let e_x = (self.theta0 * x).exp();
-        let e_tie = if dx > 0.0 {
-            (-self.theta0 * dx).exp()
-        } else {
-            1.0
-        };
+        let (e_s, e_x, e_tie) = (self.e_s[j], self.e_x[j], self.e_tie[j]);
         let (xi, zeta, eta) = (self.d_theta * x, -(self.d_theta * dx), self.d_s * y);
         p.xi[0] = 1.0;
         p.zeta[0] = 1.0;
@@ -1487,7 +1518,7 @@ impl<'a> Series<'a> {
         let width = self.width();
         for m in 0..=self.m_theta {
             let coef_b = if m == 0 {
-                e_x * -(-self.theta0 * ha).exp_m1()
+                e_x * self.m1[j]
             } else if dx > 0.0 {
                 e_x * p.xi[m] - e_tie * p.zeta[m]
             } else {
