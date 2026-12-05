@@ -22,6 +22,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
+epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 rayon = "1.10"
 thiserror = "2"
@@ -35,6 +36,10 @@ serde_json = { version = "1.0.120", features = ["float_roundtrip"] }
 
 [[bench]]
 name = "tier2_stats_ttest"
+harness = false
+
+[[bench]]
+name = "tier2_stats_location"
 harness = false
 
 [lints]

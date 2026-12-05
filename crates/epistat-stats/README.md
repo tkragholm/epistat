@@ -9,7 +9,9 @@ floating-point sums in the order
 Python and polars compute them and over eight fixed lanes, weighted means and
 variances with reliability weights, Kish's effective sample size and weight
 limits, plain moments, the trimmed mean with its winsorised standard error
-and influence values (R's `mean(x, trim =)` and `WRS2::trimse`), one-sample, paired and two-sample t-tests (pooled
+and influence values (R's `mean(x, trim =)` and `WRS2::trimse`), kernel
+density estimates with a normal kernel and the `bw.nrd0` and Sheather-Jones
+bandwidths with the influence function of a quantile from them, one-sample, paired and two-sample t-tests (pooled
 or Welch, as R's `t.test`), the logistic function, Wald estimates, log-sum-exp,
 softmax and information criteria, MCMC diagnostics (autocorrelation,
 effective sample size, split R-hat) and k-means clustering from given

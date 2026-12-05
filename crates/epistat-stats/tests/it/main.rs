@@ -7,6 +7,7 @@ mod gamma_mpmath;
 mod golden_location;
 mod golden_ttest;
 mod r_beta_quantile;
+mod r_density;
 mod r_distributions;
 mod r_hypergeometric;
 mod r_kmeans;

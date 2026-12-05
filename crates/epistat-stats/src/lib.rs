@@ -7,6 +7,7 @@
 //! |---|---|
 //! | [`dist`] | the normal, t, chi-square, F, beta, gamma, Poisson and binomial distributions |
 //! | [`quantile`] | R's sample quantiles of types 1 and 7, and a weighted type 1 |
+//! | [`density`] | kernel density estimates with the `bw.nrd0` and Sheather-Jones bandwidths, and the influence function of a quantile |
 //! | [`cut`] | values grouped by cut points or at their quantiles, as R's `cut` |
 //! | [`quantile_plot`] | the plotting positions, points and line of a normal quantile plot |
 //! | [`sum`] | sums in the order Python and polars compute them, and over eight fixed lanes |
@@ -55,6 +56,7 @@
 //! | `ppois(x, lambda)` | `dist::poisson::cdf(x, lambda)` |
 //! | `qbinom(p, n, prob)` | `dist::binomial::quantile(p, n, prob)` |
 //! | `quantile(x, p, type = 7)` | `quantile::type7(&sorted, p)`, with `x` sorted |
+//! | `density(x, bw = "SJ")`, `bw.nrd0(x)`, `bw.SJ(x)` | `density::KernelDensity::new(&x, Bandwidth::SheatherJones)?`, `Bandwidth::Nrd0.select(&x)?` |
 //! | `ppoints(n)`, `qqnorm(y)`, `qqline(y)` | `quantile_plot::ppoints(n)`, `qqnorm(&y)`, `qqline(&y)` |
 //! | `mean(x)`, `sd(x)` | `moments::mean_sd(&x, moments::Divisor::NMinusOne)` |
 //! | `mean(x, trim = 0.2)`, `WRS2::trimse(x, 0.2)` | `trimmed::trimmed_mean(&x, 0.2)?`, its `estimate` and `se` |
@@ -74,6 +76,7 @@
 pub mod cluster;
 pub mod compat;
 pub mod cut;
+pub mod density;
 pub mod dist;
 mod error;
 pub mod gamma;

@@ -1,13 +1,16 @@
-//! The bits of the trimmed mean on a seeded sample, as an FNV-1a digest of
+//! The bits of the trimmed mean, the kernel density with each bandwidth rule
+//! and the influence of a quantile on a seeded sample, as an FNV-1a digest of
 //! the `to_bits` of each output with its length. To record, run on aarch64
 //! macOS with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
 //!
-//! The test asserts the recorded values only on the target they were
-//! recorded on, aarch64 macOS, and only once they are recorded; until then
+//! The density's bits depend on the platform's `pow` through the
+//! bandwidths, so the test asserts the recorded values only on the target
+//! they were recorded on, aarch64 macOS, and only once they are recorded; until then
 //! `EXPECTED` is empty and nothing is asserted. Elsewhere it computes the
 //! hashes and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 //! The methods use no threads.
 
+use epistat_stats::density::{Bandwidth, KernelDensity, quantile_influence};
 use epistat_stats::trimmed::trimmed_mean;
 use epistat_testkit::{Fingerprint, SplitMix64};
 
@@ -34,6 +37,17 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         values.extend(&t.influence);
         out.push((format!("trimmed/{share}"), values));
     }
+    let points: Vec<f64> = (0..40).map(|i| 1.0 + 0.25 * f64::from(i)).collect();
+    for (label, rule) in [("nrd0", Bandwidth::Nrd0), ("sj", Bandwidth::SheatherJones)] {
+        let density = KernelDensity::new(&x, rule).unwrap();
+        let mut values = vec![density.bandwidth()];
+        values.extend(density.evaluate(&points));
+        out.push((format!("density/{label}"), values));
+    }
+    let median = quantile_influence(&x, 0.5, Bandwidth::SheatherJones).unwrap();
+    let mut values = vec![median.quantile, median.density, median.se];
+    values.extend(&median.influence);
+    out.push(("density/quantile_influence".to_string(), values));
     out
 }
 
