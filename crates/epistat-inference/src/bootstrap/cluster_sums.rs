@@ -205,6 +205,12 @@ impl ClusterSums {
     /// each variate is drawn twice, once for the scale and once for its tile,
     /// so a block holds one tile of weights whatever the number of clusters.
     fn block_totals(&self, seeds: &[u64]) -> Vec<Vec<f64>> {
+        self.block_totals_at(epistat_simd::level(), seeds)
+    }
+
+    /// [`block_totals`](Self::block_totals) with the tile sums compiled for
+    /// `level`.
+    fn block_totals_at(&self, level: epistat_simd::Level, seeds: &[u64]) -> Vec<Vec<f64>> {
         let width = seeds.len();
         let scales: Vec<f64> = seeds
             .iter()
@@ -223,18 +229,25 @@ impl ClusterSums {
                 }
             }
             let range = start..start + len;
-            for (g, group) in totals.chunks_mut(COLUMN_GROUP).enumerate() {
-                let column = |k: usize| &self.column(g * COLUMN_GROUP + k)[range.clone()];
-                if let Ok(four) =
-                    <&mut [[f64; REPLICATE_BLOCK]; COLUMN_GROUP]>::try_from(&mut *group)
-                {
-                    add_tile(four, std::array::from_fn(column), tile);
-                } else {
-                    for (k, total) in group.iter_mut().enumerate() {
-                        add_tile(std::array::from_mut(total), [column(k)], tile);
+            let tile = &*tile;
+            epistat_simd::run(
+                level,
+                #[inline(always)]
+                || {
+                    for (g, group) in totals.chunks_mut(COLUMN_GROUP).enumerate() {
+                        let column = |k: usize| &self.column(g * COLUMN_GROUP + k)[range.clone()];
+                        if let Ok(four) =
+                            <&mut [[f64; REPLICATE_BLOCK]; COLUMN_GROUP]>::try_from(&mut *group)
+                        {
+                            add_tile(four, std::array::from_fn(column), tile);
+                        } else {
+                            for (k, total) in group.iter_mut().enumerate() {
+                                add_tile(std::array::from_mut(total), [column(k)], tile);
+                            }
+                        }
                     }
-                }
-            }
+                },
+            );
             start += len;
         }
         (0..width)
@@ -249,7 +262,14 @@ impl ClusterSums {
 const COLUMN_GROUP: usize = 4;
 
 /// Add one tile's terms to the totals of `K` columns, for every replicate of
-/// the block. Each total still adds its terms in cluster order.
+/// the block. Each total still adds its terms in cluster order. Inlined into
+/// the body that `epistat_simd::run` compiles for the CPU's level, where the
+/// replicates' lanes are vector registers of that level.
+#[expect(
+    clippy::inline_always,
+    reason = "compiled for the level of its caller only when inlined into it"
+)]
+#[inline(always)]
 fn add_tile<const K: usize>(
     totals: &mut [[f64; REPLICATE_BLOCK]; K],
     values: [&[f64]; K],
@@ -311,6 +331,21 @@ mod tests {
                 totals.iter().map(|t| t.to_bits()).collect::<Vec<_>>(),
                 expected.iter().map(|t| t.to_bits()).collect::<Vec<_>>()
             );
+        }
+    }
+
+    #[test]
+    fn every_level_gives_the_same_totals() {
+        for columns in [1, 4, 6] {
+            let sums = sums(CLUSTER_TILE + 5, columns);
+            let seeds: Vec<u64> = (0..REPLICATE_BLOCK as u64).map(|r| replicate_seed(5, r)).collect();
+            epistat_simd::same_at_every_level(|level| {
+                sums.block_totals_at(level, &seeds)
+                    .iter()
+                    .flatten()
+                    .map(|t| t.to_bits())
+                    .collect::<Vec<_>>()
+            });
         }
     }
 

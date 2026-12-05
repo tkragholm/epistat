@@ -55,6 +55,10 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 - `bootstrap::standardised::mean_differences`, the weighted difference of two arm means in each window of rows, averaged over windows with given shares into pools and contrasted between pools, at the point and under fractional random cluster weights. Sums are fixed point, so the result does not depend on row order.
 - `Error::Sum`, a fixed-point sum that met a term or reached a total it cannot hold.
 
+### Changed
+
+- The weighted tiles of `ClusterSums` and the other cluster-bootstrap totals run with AVX2 where the CPU has it, through `epistat-simd`, on which the crate now depends. Results are unchanged.
+
 ### Deprecated
 
 Deprecated items are removed in 0.5.0.
