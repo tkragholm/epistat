@@ -1,7 +1,7 @@
 //! The folds of the cross-validation and of cross-fitting.
 
 use epistat_core::Seed;
-use epistat_rng::Stream;
+use epistat_rng::{FoldOptions, assign_folds};
 
 use crate::error::{Error, Result};
 use crate::shared::check_len;
@@ -81,7 +81,8 @@ pub(crate) fn check_given(fold: &[usize]) -> Result<usize> {
 /// turn, the rows with `false` first and the dealing carried on into the rows
 /// with `true`, so that each fold holds its share of each stratum and the
 /// fold sizes differ by at most one. A cluster belongs to the stratum `true`
-/// when any of its rows does.
+/// when any of its rows does. This is [`epistat_rng::assign_folds`] with the
+/// flags as strata 0 and 1.
 ///
 /// # Errors
 ///
@@ -97,48 +98,27 @@ pub fn draw_folds(
     if let Some(s) = strata {
         check_len("strata", s.len(), n)?;
     }
-    // The unit of each row, and the stratum of each unit.
-    let (unit, units) = match cluster {
-        Some(c) => {
-            check_len("cluster", c.len(), n)?;
-            let mut ids: Vec<u32> = c.to_vec();
-            ids.sort_unstable();
-            ids.dedup();
-            let unit: Vec<usize> = c
-                .iter()
-                .map(|id| ids.binary_search(id).unwrap_or_default())
-                .collect();
-            (unit, ids.len())
-        }
-        None => ((0..n).collect(), n),
+    if let Some(c) = cluster {
+        check_len("cluster", c.len(), n)?;
+    }
+    let labels: Option<Vec<u32>> = strata.map(|s| s.iter().map(|&b| u32::from(b)).collect());
+    let options = FoldOptions {
+        strata: labels.as_deref(),
+        clusters: cluster,
+        ..FoldOptions::default()
     };
     if count < 2 {
         return Err(Error::invalid("folds", "needs at least two folds"));
     }
-    if count > units {
-        return Err(Error::invalid(
-            "folds",
-            "outnumber the rows, or the clusters, to divide among them",
-        ));
-    }
-    let mut stratum = vec![false; units];
-    if let Some(s) = strata {
-        for (i, &flag) in s.iter().enumerate() {
-            stratum[unit[i]] |= flag;
-        }
-    }
-    let mut stream = Stream::seeded(seed.value());
-    let mut fold_of_unit = vec![0; units];
-    let mut dealt = 0;
-    for side in [false, true] {
-        let mut members: Vec<usize> = (0..units).filter(|&u| stratum[u] == side).collect();
-        stream.shuffle(&mut members);
-        for u in members {
-            fold_of_unit[u] = dealt % count;
-            dealt += 1;
-        }
-    }
-    Ok(unit.iter().map(|&u| fold_of_unit[u]).collect())
+    // The lengths are checked, so the count of units is the one refusal left.
+    assign_folds(n, count, seed, &options)
+        .map(|folds| folds.fold)
+        .map_err(|_| {
+            Error::invalid(
+                "folds",
+                "outnumber the rows, or the clusters, to divide among them",
+            )
+        })
 }
 
 #[cfg(test)]
