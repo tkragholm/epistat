@@ -168,6 +168,13 @@ out of the published packages.
 
 ## Contributing
 
+A crate's integration tests are the modules of one test binary,
+`tests/it/main.rs`, so the crate is compiled and linked once for all of them.
+A new test file goes in `tests/it/` with a `mod` line in `main.rs`. A test
+that needs a process to itself, such as a trybuild suite or one that sets
+environment variables for a child process, is a file of its own directly
+under `tests/`.
+
 The golden, fingerprint and study-path tests assert their recorded hashes only
 on aarch64 macOS. On other targets they compute the hashes and assert nothing:
 on x86 the last bits depend on the vector extensions faer selects at run time,
@@ -176,7 +183,8 @@ To check that a change keeps every hash on any target, run
 `scripts/hashes.sh before.txt` on the base commit and `scripts/hashes.sh
 after.txt` on the head, then `diff before.txt after.txt`. Each line is
 `<crate>/<test-file>/<case> <hash>`, and a line that differs is a hash that moved.
-The script builds only the tests that write hashes. Naming packages after the
+The script builds only the test targets that write hashes, and runs only
+the test files among them that do. Naming packages after the
 output file limits it to those packages, which is enough for a branch that
 can only affect them and the packages that depend on them.
 
