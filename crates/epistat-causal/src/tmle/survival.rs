@@ -40,6 +40,15 @@
 //! = 1 - sum w S*(t | a, x) / sum w`, which lies in `[0, 1]`, with the influence
 //! `-n w D_a / sum w` per person on the per-unit scale.
 //!
+//! Each round's logistic fit is checked to solve its score equation: the
+//! mean score `sum w H_k (dN_k - lambda*_k) / sum w` over the person-intervals
+//! at risk is at most the stopping rule's `se_a / (sqrt(n) ln n)`, or the
+//! rounding bound `m eps sum |w H_k (dN_k - lambda*_k)| / sum w` of its sum of
+//! `m` terms where that is larger. Where the fit does not converge or its
+//! score is above that, the round's coefficient is the bracketed root of the
+//! equation, as for the effect in the population in [`crate::tmle`], counted
+//! in [`SurvivalTmle::fluctuation_roots`].
+//!
 //! The arms are targeted separately, each with its own `e`. Without censoring and
 //! with `t = 1` the estimator is the targeted estimator of the effect in the
 //! population of [`crate::tmle`] on a binary outcome, when no prediction is at
@@ -68,11 +77,13 @@
 //! An event hazard of 0 or 1 or outside the open interval up to the horizon, a
 //! censoring hazard outside `[0, 1)` before it, a propensity outside `(0, 1)`, a
 //! follow-up of 0 intervals, an arm without persons of positive weight, a
-//! fluctuation that does not converge, a fluctuation coefficient that the fit
-//! reports as aliased while the clever covariate is not 0 on every
-//! person-interval at risk, and targeting that has not met its rule after
-//! [`SurvivalOptions::max_iterations`] rounds are errors. The ratio is
-//! `None` when the risk of the controls is 0.
+//! round whose score equation has no finite root, a targeted hazard that is 1
+//! in floating point, and targeting that has not met its rule after
+//! [`SurvivalOptions::max_iterations`] rounds are errors. A targeted hazard of
+//! 1 has a survival of 0 after it, where the clever covariate is 0 / 0; it
+//! comes from clever covariates in the thousands, under poor overlap without a
+//! [`SurvivalOptions::propensity_bound`]. The ratio is `None` when the risk of
+//! the controls is 0.
 //!
 //! # Fitting the models
 //!
@@ -113,6 +124,7 @@ use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Mat, MatRef};
 
+use super::fluctuation::{self, Logistic};
 use super::{PlugIn, PropensityBound, expits, fluctuation_coefficient, logits};
 use epistat_core::{InputError, check};
 
@@ -203,6 +215,10 @@ pub struct SurvivalTmle {
     pub iterations: [usize; 2],
     /// The fluctuation coefficients of the rounds of the two arms.
     pub epsilon: [Vec<f64>; 2],
+    /// The rounds of each arm whose coefficient is the bracketed root of the
+    /// round's score equation, taken where the logistic fit did not converge
+    /// or left a score above the tolerance of the module documentation.
+    pub fluctuation_roots: [usize; 2],
     /// The mean of the first term of the influence function of each risk at the
     /// end, which targeting brings below `se / (sqrt(n) ln n)`.
     pub score: [f64; 2],
@@ -219,6 +235,7 @@ struct Arm {
     influence: Vec<f64>,
     iterations: usize,
     epsilon: Vec<f64>,
+    roots: usize,
     score: f64,
 }
 
@@ -274,6 +291,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
     }
     let rule = (n as f64).sqrt() * (n as f64).ln();
     let mut epsilon = Vec::new();
+    let mut roots = 0;
     let mut initial = None;
     loop {
         let mut s = vec![0.0; n * t];
@@ -324,6 +342,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
                 influence: influence.iter().map(|x| -x).collect(),
                 iterations: epsilon.len(),
                 epsilon,
+                roots,
                 score: -score,
             });
         }
@@ -345,20 +364,58 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
                 Some(&offset),
                 what,
             )?)
-            .map_err(|e| Error::fit(what, e))?;
-        let e = fluctuation_coefficient(
-            &fit,
-            0,
-            rows.iter().map(|&ik| h[ik]),
-            weights.iter().copied(),
-            what,
-        )?;
+            .ok()
+            .filter(|fit| fit.converged);
+        let fitted = fit.as_ref().and_then(|fit| {
+            fluctuation_coefficient(
+                fit,
+                0,
+                rows.iter().map(|&ik| h[ik]),
+                weights.iter().copied(),
+                what,
+            )
+            .ok()
+        });
+        let covariate: Vec<f64> = rows.iter().map(|&ik| h[ik]).collect();
+        let round = Logistic {
+            weight: &weights,
+            covariate: &covariate,
+            offset: &offset,
+            response: &dn,
+        };
+        // The round's equation is solved when its mean score is within the
+        // stopping rule's tolerance, or within the rounding of its sum.
+        let mut buffer = Vec::with_capacity(rows.len());
+        let mut solves = |e: f64| {
+            let (value, rounding) = round.score(e, &mut buffer);
+            value.is_finite() && value.abs() <= (se / rule * c.total).max(rounding)
+        };
+        let e = match fitted {
+            Some(e) if solves(e) => e,
+            _ => {
+                let (e, _) = fluctuation::root(&round, what)?;
+                if !solves(e) {
+                    return Err(Error::NotConverged {
+                        model: what,
+                        iterations: None,
+                    });
+                }
+                roots += 1;
+                e
+            }
+        };
         let moved = logits(lam.iter().copied())
             .iter()
             .zip(&h)
             .map(|(l, &hk)| l + e * hk)
             .collect();
         lam.copy_from_slice(&expits(moved));
+        if lam.iter().any(|&l| l.is_nan() || l >= 1.0) {
+            return Err(Error::Infeasible {
+                model: what,
+                why: "a targeted hazard is 1 in floating point, as under poor overlap; bound the propensity",
+            });
+        }
         epsilon.push(e);
     }
 }
@@ -407,8 +464,10 @@ fn check_matrix(
 /// a follow-up of 0 intervals, predictions outside their ranges (see the module
 /// documentation), a negative or non-finite weight and options outside their
 /// ranges; [`Error::Invalid`] for an arm without persons of positive weight
-/// and predictions with fewer columns than the horizon; [`Error::NotConverged`] for a fluctuation that does not converge
-/// or targeting that does not meet its rule.
+/// and predictions with fewer columns than the horizon;
+/// [`Error::Infeasible`] for a round whose score equation has no finite root
+/// and a targeted hazard of 1; [`Error::NotConverged`] for targeting that does
+/// not meet its rule.
 pub fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -> Result<SurvivalTmle> {
     let n = input.treatment.len();
     if n == 0 {
@@ -505,6 +564,7 @@ pub fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -> Resul
         influence,
         iterations: [one.iterations, zero.iterations],
         epsilon: [one.epsilon, zero.epsilon],
+        fluctuation_roots: [one.roots, zero.roots],
         score: [one.score, zero.score],
         propensity_bound: (bound > 0.0).then_some(bound),
         n_trimmed,

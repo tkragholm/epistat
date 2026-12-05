@@ -392,7 +392,7 @@ fn group_rmst(curve: &GroupCurve, tau: f64, z: f64) -> Result<GroupRmst> {
 /// A contrast of `centre`, on the scale the limits are formed on, with
 /// standard error `se`. What is reported is `exp(centre)` when `exponentiate`
 /// is set.
-fn contrast(centre: f64, se: f64, z: f64, exponentiate: bool) -> RmstContrast {
+pub(crate) fn contrast(centre: f64, se: f64, z: f64, exponentiate: bool) -> RmstContrast {
     let map = |v: f64| if exponentiate { v.exp() } else { v };
     let statistic = centre / se;
     let p_value = if statistic.is_nan() {

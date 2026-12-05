@@ -142,6 +142,8 @@ ordinal_ppo:epistat-glm:tier2_glm:gord:10000000:tier2/glm_bench.R:120
 brant:epistat-glm:tier2_glm:gord:10000000:tier2/glm_bench.R:120
 aipw_km:epistat-survival:tier2_survival:surv:10000000:tier2/survival.R:120
 aipw_cox:epistat-survival:tier2_survival:surv:10000000:tier2/survival.R:120
+iptw_cox_estimated:epistat-survival:tier2_survival:surv:10000000:-:120
+rmst_direct:epistat-survival:tier2_survival:surv:10000000:-:120
 trial_msm:epistat-survival:tier2_survival:trial:1000000:tier2/survival.R:120
 ccw:epistat-survival:tier2_survival:ccw:1000000:tier2/survival.R:120
 trial_msm_rows:epistat-survival:tier2_survival:trial:10000000:-:1200
@@ -217,6 +219,8 @@ tmle_ate_binary:epistat-causal:tier3_tmle:tml:10000000:tier3/tmle.R:600
 tmle_ate_gaussian:epistat-causal:tier3_tmle:tml:10000000:tier3/tmle.R:600
 tmle_all_binary:epistat-causal:tier3_tmle:tml:10000000:tier3/tmle.R:600
 tmle_survival:epistat-causal:tier3_tmle:tml:10000000:-:600
+tmle_ate_weighted:epistat-causal:tier3_tmle:tml:10000000:-:600
+tmle_ate_stacked:epistat-causal:tier3_tmle:tml:10000000:-:600
 gf_static:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
 gf_dynamic:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600
 gf_boot:epistat-causal:tier3_gformula:gf:1000000:tier3/gformula.R:600

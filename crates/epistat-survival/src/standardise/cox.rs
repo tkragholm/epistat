@@ -52,6 +52,7 @@ impl CoxEval<'_> {
         levels: &[LevelRows<'_>],
         infl: Option<&Influence>,
         needed: &[usize],
+        area: Option<&[f64]>,
     ) -> Result<Evaluated> {
         let n_levels = levels.len();
         let n_needed = needed.len();
@@ -109,14 +110,17 @@ impl CoxEval<'_> {
                 gram: None,
             });
         };
-        let size = n_needed * n_levels * n_levels;
+        // With `area`, one block: the influence of `sum_u area[u] F(u)`.
+        let size = if area.is_some() { 1 } else { n_needed } * n_levels * n_levels;
         let gram = ordered_reduce(
             n,
             |range| {
                 let mut gram = vec![0.0; size];
                 let mut x = vec![0.0; p];
                 let mut own = vec![0.0; n_levels];
+                let mut combined = vec![0.0; n_levels];
                 for i in range {
+                    combined.fill(0.0);
                     let s = infl.stratum[i];
                     let q = infl.count_le[i];
                     let q0 = infl.count_le0[i];
@@ -150,10 +154,23 @@ impl CoxEval<'_> {
                             }
                             own[l] = beta_part + w_train * value + wt * (f_i - acc.fbar);
                         }
+                        if let Some(w) = area {
+                            for (c, o) in combined.iter_mut().zip(&own) {
+                                *c += w[u] * o;
+                            }
+                            continue;
+                        }
                         let base = u * n_levels * n_levels;
                         for a in 0..n_levels {
                             for b in 0..n_levels {
                                 gram[base + a * n_levels + b] += own[a] * own[b];
+                            }
+                        }
+                    }
+                    if area.is_some() {
+                        for a in 0..n_levels {
+                            for b in 0..n_levels {
+                                gram[a * n_levels + b] += combined[a] * combined[b];
                             }
                         }
                     }

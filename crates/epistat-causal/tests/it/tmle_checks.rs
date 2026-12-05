@@ -29,12 +29,19 @@ fn expit(z: f64) -> f64 {
 }
 
 fn simulate(seed: u64, n: usize) -> Data {
+    simulate_with(seed, n, 1.0, [-0.5, 0.8])
+}
+
+/// The data of [`simulate`] with the confounding of the treatment multiplied
+/// by `strength` and the intercept and coefficient of `x1` in the outcome
+/// model given.
+fn simulate_with(seed: u64, n: usize, strength: f64, outcome: [f64; 2]) -> Data {
     let mut rng = Stream::seeded(seed);
     let (mut y, mut a, mut u, mut v) = (vec![], vec![], vec![], vec![]);
     for _ in 0..n {
         let (x1, x2) = (rng.normal(), f64::from(u8::from(rng.uniform() < 0.4)));
-        let t = rng.uniform() < expit(0.6 * x1 - 0.5 * x2 - 0.1);
-        let p = expit(-0.5 + 0.8 * x1 + 0.6 * x2 + 0.7 * f64::from(u8::from(t)));
+        let t = rng.uniform() < expit(strength * (0.6 * x1 - 0.5 * x2) - 0.1);
+        let p = expit(outcome[0] + outcome[1] * x1 + 0.6 * x2 + 0.7 * f64::from(u8::from(t)));
         y.push(f64::from(u8::from(rng.uniform() < p)));
         a.push(t);
         u.push(x1);
@@ -117,6 +124,127 @@ fn fluctuation_solves_its_score_equations() {
         [limit(0), limit(1)],
         r.score
     );
+}
+
+/// Under poor overlap, with six times the confounding and an outcome model
+/// with a stronger covariate, the clever covariates of the controls reach the
+/// thousands, and the logistic fit of the fluctuation either does not converge
+/// in 25 iterations (seed 19) or stops by its deviance rule at a coefficient
+/// far out that sends the controls' targeted risk to 0 while their score is
+/// far from 0 (seed 12). The estimator finds the root of each arm's score
+/// equation instead, which the test locates on its own by bisection to
+/// adjacent doubles. Both lie within a bracket of a sign change of the
+/// computed score, ITP's of width `2 eps / max H`. The two compute the score
+/// with different rounding, of at most `rho = n eps sum |H (Y - Q*)|` each,
+/// and the computed sign is not fixed within `rho / U'` of the root, `U' = sum
+/// H^2 Q* (1 - Q*)` the slope. So the two roots differ by at most `2 rho / U'`
+/// plus ITP's width and the spacing of doubles at the root. At the root the
+/// arm's score is at most `rho` plus the slope times ITP's width.
+#[test]
+fn poor_overlap_fluctuation_is_the_root_of_its_score() {
+    use epistat_optim::root::{Bisection, bisect};
+    let logistic = || epistat_glm::Glm::new(Family::Binomial, epistat_glm::Link::Logit);
+    let delta = TmleOptions::default().outcome_bound;
+    for (seed, converged) in [(12, true), (19, false)] {
+        let d = simulate_with(seed, 2000, 6.0, [-2.0, 2.0]);
+        let n = d.y.len();
+        let g = propensity(&d);
+        let pooled = Mat::from_fn(n, 4, |i, j| {
+            if j < 3 {
+                d.x[(i, j)]
+            } else {
+                f64::from(u8::from(d.a[i]))
+            }
+        });
+        let beta = logistic()
+            .fit_slices(pooled.as_ref(), &d.y, None, None, None)
+            .unwrap()
+            .full_rank()
+            .unwrap();
+        let predict = |arm: f64| -> Vec<f64> {
+            (0..n)
+                .map(|i| {
+                    let eta = (0..3).map(|j| d.x[(i, j)] * beta[j]).sum::<f64>() + arm * beta[3];
+                    expit(eta).clamp(delta, 1.0 - delta)
+                })
+                .collect()
+        };
+        let (q1, q0) = (predict(1.0), predict(0.0));
+        let r = tmle(
+            &AipwInput {
+                outcome: &d.y,
+                treatment: &d.a,
+                mu1: &q1,
+                mu0: &q0,
+                propensity: &g,
+                weight: None,
+                cluster: None,
+            },
+            &TmleOptions::default(),
+        )
+        .unwrap();
+        let Targeting::Fluctuation { epsilon, .. } = r.targeting else {
+            panic!("targeting");
+        };
+        // The fluctuation as one logistic fit, which is what fails.
+        let logit = |q: f64| (q / (1.0 - q)).ln();
+        let clever = |i: usize| -> [f64; 2] {
+            if d.a[i] {
+                [0.0, 1.0 / g[i]]
+            } else {
+                [1.0 / (1.0 - g[i]), 0.0]
+            }
+        };
+        let design = Mat::from_fn(n, 2, |i, j| clever(i)[j]);
+        let offset: Vec<f64> = (0..n)
+            .map(|i| logit(if d.a[i] { q1[i] } else { q0[i] }))
+            .collect();
+        let fit = logistic()
+            .fit_slices(design.as_ref(), &d.y, None, Some(&offset), None)
+            .unwrap();
+        let controls: Vec<usize> = (0..n).filter(|&i| !d.a[i]).collect();
+        let score = |e: f64| -> f64 {
+            controls
+                .iter()
+                .map(|&i| {
+                    let h = clever(i)[0];
+                    h * (d.y[i] - expit(offset[i] + e * h))
+                })
+                .sum()
+        };
+        assert_eq!(fit.converged, converged, "seed {seed}");
+        if converged {
+            let fitted = fit.coefficients[0].unwrap();
+            assert!(fitted < -1e10, "{fitted}");
+            assert!(score(fitted).abs() > 100.0, "{}", score(fitted));
+        }
+        assert!(r.fluctuation_root[0], "seed {seed}");
+        assert!(r.contrast.mean0.estimate > 0.05);
+        // Bisection to adjacent doubles on a bracket wide enough for both.
+        let bisected = bisect(score, -1.0, 1.0, &Bisection::default())
+            .unwrap()
+            .require_converged()
+            .unwrap()
+            .x;
+        let max_h = controls.iter().map(|&i| clever(i)[0]).fold(0.0, f64::max);
+        let width = 2.0 * f64::EPSILON / max_h;
+        let spacing = 2.0 * f64::EPSILON * bisected.abs();
+        let (mut value, mut magnitude, mut slope) = (0.0, 0.0, 0.0);
+        for &i in &controls {
+            let (h, q) = (clever(i)[0], r.targeted0[i].unwrap());
+            value += h * (d.y[i] - q);
+            magnitude += (h * (d.y[i] - q)).abs();
+            slope += h * h * q * (1.0 - q);
+        }
+        let rounding = n as f64 * f64::EPSILON * magnitude;
+        assert!(
+            (epsilon[0] - bisected).abs() <= 2.0 * rounding / slope + width + spacing,
+            "seed {seed}: {} against {bisected}",
+            epsilon[0]
+        );
+        let limit = rounding + slope * width;
+        assert!(value.abs() <= limit, "seed {seed}: {value} > {limit}");
+    }
 }
 
 /// The propensities of the propensity model, bounded as the estimator bounds them.
@@ -615,6 +743,71 @@ fn survival_refusals() {
     // Censoring hazards of 0, no censoring, are allowed.
     let none = Mat::from_fn(n, 2, |_, _| 0.0);
     assert!(run(&time, &h, &none, 3).is_ok());
+}
+
+/// Under poor overlap without a propensity bound, a clever covariate in the
+/// thousands sends a targeted hazard to 1 in floating point, after which the
+/// survival is 0 and the clever covariate 0 / 0. That is refused by name, and
+/// the same data with a bound are estimated.
+#[test]
+fn survival_hazard_of_one_is_refused() {
+    use epistat_causal::Error;
+    use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
+    let d = simulate_with(1, 2000, 6.0, [-2.0, 1.0]);
+    let n = d.y.len();
+    let k = 5;
+    let x1 = |i: usize| d.x[(i, 1)];
+    let hazard = |arm: f64| {
+        Mat::from_fn(n, k, |i, j| {
+            expit(-2.0 + 0.1 * j as f64 + x1(i) - 0.5 * arm)
+        })
+    };
+    let censoring = |arm: f64| Mat::from_fn(n, k, |i, _| expit(-2.5 + 0.3 * x1(i) + 0.3 * arm));
+    let (h1, h0, c1, c0) = (hazard(1.0), hazard(0.0), censoring(1.0), censoring(0.0));
+    let g: Vec<f64> = (0..n)
+        .map(|i| expit(6.0 * (0.6 * x1(i) - 0.5 * d.x[(i, 2)]) - 0.1))
+        .collect();
+    let mut rng = Stream::seeded(5);
+    let (mut time, mut event) = (vec![k; n], vec![false; n]);
+    for i in 0..n {
+        let (h, c) = if d.a[i] { (&h1, &c1) } else { (&h0, &c0) };
+        for j in 0..k {
+            if rng.uniform() < h[(i, j)] {
+                (time[i], event[i]) = (j + 1, true);
+                break;
+            }
+            if rng.uniform() < c[(i, j)] {
+                time[i] = j + 1;
+                break;
+            }
+        }
+    }
+    let run = |bound| {
+        tmle_survival(
+            &SurvivalInput {
+                time: &time,
+                event: &event,
+                treatment: &d.a,
+                hazard1: h1.as_ref(),
+                hazard0: h0.as_ref(),
+                censoring1: c1.as_ref(),
+                censoring0: c0.as_ref(),
+                propensity: &g,
+                weight: None,
+                cluster: None,
+            },
+            &SurvivalOptions {
+                propensity_bound: bound,
+                ..SurvivalOptions::new(k)
+            },
+        )
+    };
+    assert!(matches!(
+        run(PropensityBound::None),
+        Err(Error::Infeasible { .. })
+    ));
+    let bounded = run(PropensityBound::Tmle).unwrap();
+    assert_eq!(bounded.fluctuation_roots, [0, 0]);
 }
 
 #[test]

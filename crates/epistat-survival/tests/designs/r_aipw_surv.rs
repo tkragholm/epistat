@@ -1,6 +1,10 @@
 //! The risk by a time with censoring, `epistat_survival::aipw`, checked against
 //! `riskRegression::ate` with `estimator = "AIPTW"` and `"IPTW"`, with
-//! `known.nuisance = TRUE`. See `data/aipw_surv.R`.
+//! `known.nuisance = TRUE`. See `data/aipw_surv.R`. The weighting estimator's
+//! standard error with the models estimated is checked against the influence
+//! function by reweighting the persons of each model, and against `ate` with
+//! `known.nuisance = FALSE` for the Kaplan-Meier censoring curve. See
+//! `data/aipw_surv_nuisance.R`.
 //!
 //! # The tolerances
 //!
@@ -19,7 +23,9 @@
 
 use epistat_linalg::Mat;
 use epistat_survival::SurvData;
-use epistat_survival::aipw::{AipwCensoring, AipwSurvOptions, AipwSurvSpec, Estimator, aipw_cox};
+use epistat_survival::aipw::{
+    AipwCensoring, AipwSurvOptions, AipwSurvSpec, Estimator, Nuisance, aipw_cox,
+};
 use epistat_survival::cox::Ties;
 use epistat_survival::standardise::Counterfactual;
 use epistat_testkit::load_json;
@@ -48,6 +54,7 @@ struct Scenario {
     x2: Vec<f64>,
     aiptw: Block,
     iptw: Block,
+    iptw_full: Block,
 }
 
 #[derive(Deserialize)]
@@ -129,4 +136,151 @@ fn the_risks_agree_with_ate() {
             assert_eq!(out.n_trimmed, 0);
         }
     }
+}
+
+#[derive(Deserialize)]
+struct Reweighting {
+    se0: Vec<f64>,
+    se1: Vec<f64>,
+    diff_se: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+struct NuisanceScenario {
+    name: String,
+    risk0: Vec<f64>,
+    risk1: Vec<f64>,
+    reweighting: Reweighting,
+    step_error: f64,
+}
+
+#[derive(Deserialize)]
+struct NuisanceReference {
+    scenarios: Vec<NuisanceScenario>,
+}
+
+#[test]
+fn the_estimated_nuisance_variance_agrees_with_reweighting() {
+    let r: Reference = load_json(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/aipw_surv.json"
+    ));
+    let q: NuisanceReference = load_json(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/aipw_surv_nuisance.json"
+    ));
+    for (s, w) in r.scenarios.iter().zip(&q.scenarios) {
+        assert_eq!(s.name, w.name);
+        let n = s.time.len();
+        let treated: Vec<bool> = s.a.iter().map(|&a| a > 0.5).collect();
+        let x = Mat::from_fn(n, 3, |i, j| [s.a[i], s.x1[i], s.x2[i]][j]);
+        let z = Mat::from_fn(n, 3, |i, j| [1.0, s.x1[i], s.x2[i]][j]);
+        let group: Vec<u32> = s.a.iter().map(|&a| u32::from(a > 0.5)).collect();
+        let data = SurvData::builder(&s.time, &s.status).build().unwrap();
+        let cols = [(0usize, 0.0)];
+        let cols1 = [(0usize, 1.0)];
+        let censoring = if s.censor == "km" {
+            AipwCensoring::KaplanMeier {
+                groups: Some(&group),
+            }
+        } else {
+            AipwCensoring::Cox { x: x.as_ref() }
+        };
+        let spec = AipwSurvSpec {
+            treatment: &treated,
+            outcome_x: x.as_ref(),
+            levels: [
+                Counterfactual::Columns(&cols),
+                Counterfactual::Columns(&cols1),
+            ],
+            propensity_x: z.as_ref(),
+            censoring,
+        };
+        let out = aipw_cox(
+            &data,
+            &spec,
+            &s.times,
+            &AipwSurvOptions {
+                estimator: Estimator::Iptw,
+                ties: Ties::Breslow,
+                nuisance: Nuisance::Estimated,
+                ..AipwSurvOptions::default()
+            },
+        )
+        .unwrap();
+        let k = s.times.len();
+        let c = out.risks.contrast(1, 0).unwrap();
+        let se = out.risks.se.as_ref().unwrap();
+        // The reweighting's derivatives are within `step_error` of the
+        // exact ones (a hundredth of it for central differences), and the
+        // models agree to the `1e-11` of the test above.
+        let tol = w.step_error + 1e-11;
+        let diff_se = &c.difference_inference.as_ref().unwrap().se;
+        for t in 0..k {
+            assert!(rel(out.risks.risk[t].unwrap(), w.risk0[t]) < 2e-12);
+            assert!(rel(out.risks.risk[k + t].unwrap(), w.risk1[t]) < 2e-12);
+            for (got, want, what) in [
+                (se[t].unwrap(), w.reweighting.se0[t], "se0"),
+                (se[k + t].unwrap(), w.reweighting.se1[t], "se1"),
+                (
+                    diff_se[t].unwrap(),
+                    w.reweighting.diff_se[t],
+                    "difference se",
+                ),
+            ] {
+                assert!(
+                    rel(got, want) < tol,
+                    "{} {what} at {t}: {got} against {want}",
+                    s.name
+                );
+            }
+            // ate adds the same terms for the Kaplan-Meier censoring curve.
+            // For the Cox censoring model its standard error is smaller than
+            // the derivative by reweighting, by up to 6 percent here.
+            if s.censor == "km" {
+                let got = diff_se[t].unwrap();
+                assert!(
+                    rel(got, s.iptw_full.diff_se[t]) < 1e-11,
+                    "{} against ate at {t}: {got} against {}",
+                    s.name,
+                    s.iptw_full.diff_se[t]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_estimated_nuisance_variance_is_for_the_weighting_estimator() {
+    let r: Reference = load_json(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/aipw_surv.json"
+    ));
+    let s = &r.scenarios[0];
+    let n = s.time.len();
+    let treated: Vec<bool> = s.a.iter().map(|&a| a > 0.5).collect();
+    let x = Mat::from_fn(n, 3, |i, j| [s.a[i], s.x1[i], s.x2[i]][j]);
+    let z = Mat::from_fn(n, 3, |i, j| [1.0, s.x1[i], s.x2[i]][j]);
+    let data = SurvData::builder(&s.time, &s.status).build().unwrap();
+    let (cols, cols1) = ([(0usize, 0.0)], [(0usize, 1.0)]);
+    let spec = AipwSurvSpec {
+        treatment: &treated,
+        outcome_x: x.as_ref(),
+        levels: [
+            Counterfactual::Columns(&cols),
+            Counterfactual::Columns(&cols1),
+        ],
+        propensity_x: z.as_ref(),
+        censoring: AipwCensoring::KaplanMeier { groups: None },
+    };
+    let refused = aipw_cox(
+        &data,
+        &spec,
+        &s.times,
+        &AipwSurvOptions {
+            nuisance: Nuisance::Estimated,
+            ..AipwSurvOptions::default()
+        },
+    );
+    assert!(refused.is_err());
 }
