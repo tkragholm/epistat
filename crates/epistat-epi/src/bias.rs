@@ -116,6 +116,7 @@
 
 use crate::Error;
 use epistat_rng::Stream;
+use rayon::prelude::*;
 
 mod multiple;
 mod rates;
@@ -1273,6 +1274,20 @@ fn summarise(values: &mut [f64], level: Level) -> Option<Estimate> {
     Some(Estimate::point(median).with_interval(interval(lower, upper, level)))
 }
 
+/// `draw` of every replicate, in replicate order, replicate `r` reading the
+/// stream `Stream::for_replicate(bootstrap.seed, r)`. The replicates run in
+/// parallel; each reads only its own stream, so the values do not depend on
+/// the threads.
+pub(crate) fn replicates<T: Send>(
+    bootstrap: Bootstrap,
+    draw: impl Fn(&mut Stream) -> T + Sync,
+) -> Vec<T> {
+    (0..bootstrap.replicates)
+        .into_par_iter()
+        .map(|r| draw(&mut Stream::for_replicate(bootstrap.seed, r as u64)))
+        .collect()
+}
+
 fn check_options(o: &ProbOptions) -> Result<(), Error> {
     if o.bootstrap.replicates == 0 {
         return Err(BiasError::Parameter("the number of draws must be positive").into());
@@ -1400,16 +1415,18 @@ pub fn probabilistic_misclass(
         return Err(BiasError::Table("random error needs whole counts").into());
     }
     let mut out = Collector::new(misclassification.names().to_vec(), opts);
-    for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
+    let per_replicate = replicates(opts.bootstrap, |stream| {
         let mut parameters = [f64::NAN; 4];
         let draw = misclass_draw(
             t,
             misclassification,
             opts.random_error,
-            &mut stream,
+            stream,
             &mut parameters,
         );
+        (parameters, draw)
+    });
+    for (parameters, draw) in per_replicate {
         out.push(&parameters, draw);
     }
     out.finish(opts.level)
@@ -1542,17 +1559,19 @@ pub fn probabilistic_selection(
     };
     let se_log = standard_errors(t);
     let mut out = Collector::new(names(&SELECTION_NAMES), opts);
-    for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
+    let per_replicate = replicates(opts.bootstrap, |stream| {
         let mut parameters = [f64::NAN; 4];
         let draw = (|| {
-            let p = draw_selection(s, &mut stream, &mut parameters)?;
+            let p = draw_selection(s, stream, &mut parameters)?;
             let systematic = measures(&selection_cells(t, &p))?;
             let total = opts
                 .random_error
                 .then(|| shifted(&systematic, stream.normal(), se_log));
             Some(Draw { systematic, total })
         })();
+        (parameters, draw)
+    });
+    for (parameters, draw) in per_replicate {
         out.push(&parameters, draw);
     }
     out.finish(opts.level)
@@ -1670,24 +1689,19 @@ pub fn probabilistic_confounding(
         opts.bootstrap.replicates,
         opts.random_error,
     );
-    for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
+    let per_replicate = replicates(opts.bootstrap, |stream| {
         let mut parameters = [f64::NAN; 3];
-        let adjusted = draw_confounding(
-            t,
-            measure,
-            prevalence,
-            association,
-            &mut stream,
-            &mut parameters,
-        );
+        let adjusted =
+            draw_confounding(t, measure, prevalence, association, stream, &mut parameters);
+        let total = opts
+            .random_error
+            .then(|| adjusted.map(|value| shift_measure(measure, value, stream.normal(), se)));
+        (parameters, adjusted, total)
+    });
+    for (parameters, adjusted, total) in per_replicate {
         draws.push_parameters(&parameters);
         draws.systematic.push(adjusted);
-        if opts.random_error {
-            draws
-                .total
-                .push(adjusted.map(|value| shift_measure(measure, value, stream.normal(), se)));
-        }
+        draws.total.extend(total);
     }
     finish_single(draws, opts.level)
 }
@@ -2177,6 +2191,38 @@ mod tests {
         assert_ne!(x, run(6));
         let (total, rr) = (x.risk_ratio_total.unwrap(), x.risk_ratio.unwrap());
         assert!(total.lower() < rr.lower() && total.upper() > rr.upper());
+    }
+
+    /// The replicates run in parallel, each on its own stream, so every draw
+    /// is the same on 1 and 4 threads.
+    #[test]
+    fn the_draws_do_not_depend_on_the_threads() {
+        let t = Counts2x2 {
+            exposed_cases: 30.0,
+            unexposed_cases: 470.0,
+            exposed_noncases: 500.0,
+            unexposed_noncases: 4500.0,
+        };
+        let m = Misclassification::Exposure {
+            se: Pair::Same(Dist::Uniform { lo: 0.55, hi: 1.0 }),
+            sp: Pair::Same(Dist::Uniform { lo: 0.9, hi: 1.0 }),
+        };
+        let runs = epistat_testkit::on_threads(&[1, 4], || {
+            let misclass = probabilistic_misclass(&t, &m, &options(3001, true)).unwrap();
+            let confounding = probabilistic_confounding(
+                &t,
+                ConfoundingMeasure::RiskRatio,
+                &Pair::Independent(by_exposure(
+                    Dist::Uniform { lo: 0.2, hi: 0.4 },
+                    Dist::Uniform { lo: 0.1, hi: 0.3 },
+                )),
+                &Dist::Uniform { lo: 1.5, hi: 2.5 },
+                &options(3001, true),
+            )
+            .unwrap();
+            format!("{misclass:?} {confounding:?}")
+        });
+        assert_eq!(runs[0], runs[1]);
     }
 
     #[test]

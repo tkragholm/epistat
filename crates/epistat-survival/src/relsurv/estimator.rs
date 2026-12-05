@@ -318,9 +318,10 @@ fn exact(
     by_start.sort_by(|&a, &b| begin(a).total_cmp(&begin(b)).then(a.cmp(&b)));
     let mut next_entrant = 0;
     // The persons at risk, each with its cumulative reference hazard at the
-    // previous time point and where its pieces are in `pieces`. The pieces of
-    // a person are formed when it enters.
-    let mut active: Vec<(usize, f64, (usize, usize))> = Vec::new();
+    // previous time point, where its pieces are in `pieces`, and the cursor of
+    // its rising search over them. The pieces of a person are formed when it
+    // enters.
+    let mut active: Vec<(usize, f64, (usize, usize), usize)> = Vec::new();
     let mut reader = expected.reader();
     let mut pieces = Pieces::default();
     let mut raw = Raw {
@@ -335,8 +336,11 @@ fn exact(
         while next_entrant < by_start.len() && begin(by_start[next_entrant]) < b {
             let i = by_start[next_entrant];
             let at = reader.append(i, &mut pieces);
-            let h = pieces.slice(at.clone()).cumulative_within(previous);
-            active.push((i, h, (at.start, at.end)));
+            let mut cursor = 0;
+            let h = pieces
+                .slice(at.clone())
+                .cumulative_rising(previous, &mut cursor);
+            active.push((i, h, (at.start, at.end), cursor));
             next_entrant += 1;
         }
         if active.is_empty() {
@@ -348,8 +352,8 @@ fn exact(
         // and the deaths weighted by exp(H(b)). Ederer II: the sum of H(b) - H(a).
         let (mut w_a, mut w_gain, mut dh) = (0.0_f64, 0.0_f64, 0.0_f64);
         let (mut deaths, mut dw, mut dw2) = (0.0_f64, 0.0_f64, 0.0_f64);
-        for (i, h_a, at) in &mut active {
-            let h_b = pieces.slice(at.0..at.1).cumulative_within(b);
+        for (i, h_a, at, cursor) in &mut active {
+            let h_b = pieces.slice(at.0..at.1).cumulative_rising(b, cursor);
             let dead = stop[*i] == b && status[*i] != 0;
             match method {
                 NetMethod::PoharPerme => {
@@ -390,7 +394,7 @@ fn exact(
             raw.at_risk.push(n);
             raw.events.push(deaths);
         }
-        active.retain(|&(i, _, _)| stop[i] > b);
+        active.retain(|&(i, _, _, _)| stop[i] > b);
         previous = b;
     }
     Ok(raw)

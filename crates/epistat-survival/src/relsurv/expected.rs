@@ -473,11 +473,36 @@ impl RowPieces<'_> {
         at.before + (t - at.begin) * at.hazard
     }
 
+    /// [`RowPieces::cumulative_within`] for times that do not decrease from
+    /// one call to the next on the same row. `cursor`, 0 before the first
+    /// call, keeps the number of pieces that end before the last time, which a
+    /// later time can only raise, so the search walks forward from it instead
+    /// of starting over. The piece found, and so the value, is that of
+    /// [`RowPieces::cumulative_within`].
+    pub(crate) fn cumulative_rising(&self, t: f64, cursor: &mut usize) -> f64 {
+        let ends = self.ends;
+        if ends.is_empty() {
+            return 0.0;
+        }
+        let mut found = *cursor;
+        while found < ends.len() && ends[found] < t {
+            found += 1;
+        }
+        *cursor = found;
+        let at = self.piece(found);
+        at.before + (t - at.begin) * at.hazard
+    }
+
     /// The piece that ends at or after `t`, or the last piece, by a search
     /// over the ends. The row has pieces.
     fn located(&self, t: f64) -> Located {
+        self.piece(self.ends.partition_point(|&e| e < t))
+    }
+
+    /// The piece of [`RowPieces::located`] from the number of pieces that end
+    /// before the time.
+    fn piece(&self, found: usize) -> Located {
         let ends = self.ends;
-        let found = ends.partition_point(|&e| e < t);
         let k = found.min(ends.len() - 1);
         let (before, begin) = if k == 0 {
             (0.0, 0.0)
@@ -514,5 +539,45 @@ impl RowPieces<'_> {
             from = to;
             k += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RowPieces;
+
+    /// The rising search finds the piece of the full search at every time of
+    /// a rising sequence: before the first end, on an end, between ends,
+    /// repeated, and past the last end.
+    #[test]
+    fn the_rising_search_finds_the_piece_of_the_full_search() {
+        let ends = [1.0, 2.5, 4.0, 7.0];
+        let hazards = [0.1, 0.3, 0.2, 0.05];
+        let mut cumulative = [0.0; 4];
+        let mut total = 0.0;
+        for k in 0..4 {
+            let begin = if k == 0 { 0.0 } else { ends[k - 1] };
+            total += (ends[k] - begin) * hazards[k];
+            cumulative[k] = total;
+        }
+        let pieces = RowPieces {
+            ends: &ends,
+            hazards: &hazards,
+            cumulative: &cumulative,
+        };
+        let mut cursor = 0;
+        for t in [0.0, 0.5, 1.0, 1.0, 2.0, 2.5, 3.9, 4.0, 6.0, 7.0, 7.0, 9.5] {
+            assert_eq!(
+                pieces.cumulative_rising(t, &mut cursor).to_bits(),
+                pieces.cumulative_within(t).to_bits(),
+                "t = {t}"
+            );
+        }
+        let none = RowPieces {
+            ends: &[],
+            hazards: &[],
+            cumulative: &[],
+        };
+        assert_eq!(none.cumulative_rising(3.0, &mut 0).to_bits(), 0);
     }
 }

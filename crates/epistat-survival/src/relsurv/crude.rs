@@ -150,7 +150,7 @@ fn one(
     let mut by_start: Vec<usize> = rows.to_vec();
     by_start.sort_by(|&a, &b| begin(a).total_cmp(&begin(b)).then(a.cmp(&b)));
     let mut next_entrant = 0;
-    let mut active: Vec<(usize, f64, (usize, usize))> = Vec::new();
+    let mut active: Vec<(usize, f64, (usize, usize), usize)> = Vec::new();
     let mut reader = expected.reader();
     let mut pieces = Pieces::default();
     let mut out = CrudeMortality {
@@ -178,8 +178,11 @@ fn one(
         while next_entrant < by_start.len() && begin(by_start[next_entrant]) < b {
             let i = by_start[next_entrant];
             let at = reader.append(i, &mut pieces);
-            let h = pieces.slice(at.clone()).cumulative_within(previous);
-            active.push((i, h, (at.start, at.end)));
+            let mut cursor = 0;
+            let h = pieces
+                .slice(at.clone())
+                .cumulative_rising(previous, &mut cursor);
+            active.push((i, h, (at.start, at.end), cursor));
             next_entrant += 1;
         }
         if active.is_empty() {
@@ -188,8 +191,8 @@ fn one(
         }
         let n = active.len() as f64;
         let (mut dh, mut deaths) = (0.0_f64, 0.0_f64);
-        for (i, h_a, at) in &mut active {
-            let h_b = pieces.slice(at.0..at.1).cumulative_within(b);
+        for (i, h_a, at, cursor) in &mut active {
+            let h_b = pieces.slice(at.0..at.1).cumulative_rising(b, cursor);
             dh += h_b - *h_a;
             if stop[*i] == b && status[*i] != 0 {
                 deaths += 1.0;
@@ -229,7 +232,7 @@ fn one(
             out.n_at_risk.push(n);
             out.events.push(deaths);
         }
-        active.retain(|&(i, _, _)| stop[i] > b);
+        active.retain(|&(i, _, _, _)| stop[i] > b);
         previous = b;
     }
     Ok(out)

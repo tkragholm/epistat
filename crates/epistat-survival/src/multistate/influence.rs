@@ -83,7 +83,7 @@ use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use rayon::prelude::*;
 
 use crate::error::Result;
-use crate::order::par_sort_by_key;
+use crate::order::{par_sort_by_key, sort_by_key};
 
 /// The clusters in one block. A block is the unit of parallel work and of the
 /// order of the sums, so changing it changes the last bits of a variance.
@@ -171,7 +171,20 @@ struct Global {
 }
 
 /// Runs the recursion for one curve.
+#[expect(
+    clippy::redundant_closure_for_method_calls,
+    reason = "the method path does not take the closure's lifetimes"
+)]
 pub(crate) fn run(process: &Process<'_>, req: &Request<'_>) -> Output {
+    run_with(process, req, |shared, g0, out| shared.block(g0, out))
+}
+
+/// [`run`] with the recursion of one block given.
+fn run_with(
+    process: &Process<'_>,
+    req: &Request<'_>,
+    block: impl Fn(&Shared<'_>, usize, &mut [f64]) -> Vec<f64> + Sync,
+) -> Output {
     let s = req.states;
     let n = process.stop.len();
     let t_count = req.times.len();
@@ -347,7 +360,7 @@ pub(crate) fn run(process: &Process<'_>, req: &Request<'_>) -> Output {
         let partials: Vec<Vec<f64>> = group
             .par_iter_mut()
             .enumerate()
-            .map(|(offset, slice)| shared.block((wave_index * wave + offset) * BLOCK, slice))
+            .map(|(offset, slice)| block(&shared, (wave_index * wave + offset) * BLOCK, slice))
             .collect();
         for partial in &partials {
             for (total, value) in totals.iter_mut().zip(partial) {
@@ -391,6 +404,45 @@ struct Shared<'a> {
     cluster_rows: &'a [u32],
 }
 
+/// The number of states, or of transitions, of a block's recursion: fixed
+/// at compile time for the small models, so that the loops over the states of
+/// a cluster have a known length and the sums over the clusters are held in
+/// registers, or read at run time.
+trait States: Copy {
+    /// One value per state.
+    type Values: AsRef<[f64]> + AsMut<[f64]>;
+    fn count(self) -> usize;
+    fn zeros(self) -> Self::Values;
+}
+
+#[derive(Clone, Copy)]
+struct Fixed<const S: usize>;
+
+impl<const S: usize> States for Fixed<S> {
+    type Values = [f64; S];
+    #[inline]
+    fn count(self) -> usize {
+        S
+    }
+    #[inline]
+    fn zeros(self) -> [f64; S] {
+        [0.0; S]
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AnyStates(usize);
+
+impl States for AnyStates {
+    type Values = Vec<f64>;
+    fn count(self) -> usize {
+        self.0
+    }
+    fn zeros(self) -> Vec<f64> {
+        vec![0.0; self.0]
+    }
+}
+
 impl Shared<'_> {
     /// The whole recursion for the clusters from `g0` on, one block. Returns
     /// the sums of squares: per time `[U (states), C (transitions), A
@@ -398,6 +450,249 @@ impl Shared<'_> {
     /// influence values of the snapshots go to `out`, cluster by snapshot by
     /// state.
     fn block(&self, g0: usize, out: &mut [f64]) -> Vec<f64> {
+        match (self.req.states, self.h_count) {
+            (2, 1) => self.block_in(Fixed::<2>, Fixed::<1>, g0, out),
+            (2, 2) => self.block_in(Fixed::<2>, Fixed::<2>, g0, out),
+            (3, 2) => self.block_in(Fixed::<3>, Fixed::<2>, g0, out),
+            (3, 3) => self.block_in(Fixed::<3>, Fixed::<3>, g0, out),
+            (4, 3) => self.block_in(Fixed::<4>, Fixed::<3>, g0, out),
+            (s, h) => self.block_in(AnyStates(s), AnyStates(h), g0, out),
+        }
+    }
+
+    /// [`Shared::block`] for `states` states and `transitions` transitions.
+    ///
+    /// Each event time makes two passes over the block's clusters. The first
+    /// adds `U` to its integral `A` and the square of `A` to its sum, then
+    /// forms `U (I + H)`. Between the passes the event rows add their own
+    /// terms to `C` and `U`. The second adds the risk-set terms of each
+    /// transition, in transition order, and the squares of `U` and `C` to
+    /// their sums. Each cluster's values see the same operations in the same
+    /// order as in one pass per step, and each sum runs over the clusters in
+    /// code order.
+    fn block_in<N: States, M: States>(
+        &self,
+        states: N,
+        transitions: M,
+        g0: usize,
+        out: &mut [f64],
+    ) -> Vec<f64> {
+        let s = states.count();
+        let h_count = transitions.count();
+        let process = self.process;
+        let req = self.req;
+        let global = self.global;
+        let g1 = (g0 + BLOCK).min(req.n_clusters);
+        let b = g1 - g0;
+        let t_count = req.times.len();
+        let per_time = 2 * s + h_count;
+        let horizon_base = t_count * per_time;
+        let init_base = horizon_base + req.horizons.len() * s;
+        let mut part = vec![0.0f64; init_base + s];
+
+        // A block is one task of a parallel wave, so its rows are sorted on
+        // the task's own thread.
+        let rows = &self.cluster_rows[self.cluster_offset[g0]..self.cluster_offset[g1]];
+        let local = |row: u32| process.cluster[row as usize] as usize - g0;
+        let mut by_start = rows.to_vec();
+        sort_by_key(&mut by_start, |row| process.start[row as usize]);
+        let mut by_stop = rows.to_vec();
+        sort_by_key(&mut by_stop, |row| process.stop[row as usize]);
+        let mut by_event: Vec<u32> = rows
+            .iter()
+            .copied()
+            .filter(|&row| self.ev_pos[row as usize] != NONE)
+            .collect();
+        by_event.sort_by_key(|&row| (self.ev_pos[row as usize], row));
+
+        let mut u = match req.u0 {
+            Some(u0) => u0[g0 * s..g1 * s].to_vec(),
+            None => vec![0.0f64; b * s],
+        };
+        let mut ua = vec![0.0f64; b * s];
+        let mut c = vec![0.0f64; b * h_count];
+        let mut wg = vec![0.0f64; b * s];
+        let mut count = vec![0u32; b * s];
+        let mut old = states.zeros();
+
+        let mut cur_p = states.zeros();
+        for row in u.chunks_exact(s) {
+            for (sum, &value) in cur_p.as_mut().iter_mut().zip(row) {
+                *sum += value * value;
+            }
+        }
+        part[init_base..].copy_from_slice(cur_p.as_ref());
+        let mut cur_c = transitions.zeros();
+
+        let n_snap = req.snapshots.len();
+        let write = |out: &mut [f64], k: usize, u: &[f64]| {
+            for gl in 0..b {
+                let at = (gl * n_snap + k) * s;
+                out[at..at + s].copy_from_slice(&u[gl * s..(gl + 1) * s]);
+            }
+        };
+        let mut snap = 0usize;
+        while snap < n_snap && req.snapshots[snap].is_none() {
+            write(out, snap, &u);
+            snap += 1;
+        }
+
+        let horizon_sums = |part: &mut [f64], horizon: usize, width: f64, ua: &[f64], u: &[f64]| {
+            let mut sums = vec![0.0f64; s];
+            for gl in 0..b {
+                for j in 0..s {
+                    let value = ua[gl * s + j] + width * u[gl * s + j];
+                    sums[j] += value * value;
+                }
+            }
+            part[horizon_base + horizon * s..horizon_base + (horizon + 1) * s]
+                .copy_from_slice(&sums);
+        };
+        let mut next_horizon = req.horizons.partition_point(|&h| h <= req.origin);
+
+        let mut t_prev = req.origin;
+        let (mut at_start, mut at_stop, mut at_event) = (0usize, 0usize, 0usize);
+        for i in 0..t_count {
+            let time = req.times[i];
+            while next_horizon < req.horizons.len() && req.horizons[next_horizon] < time {
+                horizon_sums(
+                    &mut part,
+                    next_horizon,
+                    req.horizons[next_horizon] - t_prev,
+                    &ua,
+                    &u,
+                );
+                next_horizon += 1;
+            }
+
+            // Weight at risk in each state, per cluster, strictly after the
+            // start and up to the stop.
+            while at_start < by_start.len() && process.start[by_start[at_start] as usize] < time {
+                let row = by_start[at_start];
+                let at = local(row) * s + process.from[row as usize] as usize;
+                wg[at] += process.weight[row as usize];
+                count[at] += 1;
+                at_start += 1;
+            }
+            while at_stop < by_stop.len() && process.stop[by_stop[at_stop] as usize] < time {
+                let row = by_stop[at_stop];
+                let at = local(row) * s + process.from[row as usize] as usize;
+                count[at] -= 1;
+                wg[at] = if count[at] == 0 {
+                    0.0
+                } else {
+                    wg[at] - process.weight[row as usize]
+                };
+                at_stop += 1;
+            }
+
+            let trs = &global.tr[global.tr_off[i]..global.tr_off[i + 1]];
+            let mut events_end = at_event;
+            while events_end < by_event.len()
+                && self.ev_pos[by_event[events_end] as usize] as usize == i
+            {
+                events_end += 1;
+            }
+
+            // The first pass: the integral of U up to this time, from U just
+            // before it, and then U <- U (I + H) when something happens.
+            let delta = time - t_prev;
+            let mut sum_a = states.zeros();
+            let entries = &global.h[global.h_off[i]..global.h_off[i + 1]];
+            let moves = !trs.is_empty();
+            for (row, row_a) in u.chunks_exact_mut(s).zip(ua.chunks_exact_mut(s)) {
+                let (row, row_a) = (&mut row[..s], &mut row_a[..s]);
+                for j in 0..s {
+                    row_a[j] += delta * row[j];
+                    sum_a.as_mut()[j] += row_a[j] * row_a[j];
+                }
+                if moves {
+                    old.as_mut().copy_from_slice(row);
+                    for e in entries {
+                        row[e.k as usize] += old.as_ref()[e.j as usize] * e.value;
+                    }
+                }
+            }
+
+            if moves {
+                let risk = &global.risk[i * s..(i + 1) * s];
+                let before = &global.phat_before[i * s..(i + 1) * s];
+                let events = &by_event[at_event..events_end];
+                for &row in events {
+                    let r = row as usize;
+                    let j = process.from[r] as usize;
+                    c[local(row) * h_count + self.ev_jk[r] as usize] += process.weight[r] / risk[j];
+                }
+                for &row in events {
+                    let r = row as usize;
+                    let (j, k) = (process.from[r] as usize, process.to[r] as usize);
+                    if j != k {
+                        let q = process.weight[r] * before[j] / risk[j];
+                        let gl = local(row);
+                        u[gl * s + j] -= q;
+                        u[gl * s + k] += q;
+                    }
+                }
+                // The second pass: the risk-set terms, then the squares.
+                cur_p = states.zeros();
+                cur_c = transitions.zeros();
+                for gl in 0..b {
+                    let row = &mut u[gl * s..(gl + 1) * s];
+                    let row_c = &mut c[gl * h_count..(gl + 1) * h_count];
+                    let row_w = &wg[gl * s..(gl + 1) * s];
+                    for e in trs {
+                        let (j, k) = (e.j as usize, e.k as usize);
+                        let at_risk = row_w[j];
+                        if at_risk > 0.0 {
+                            row_c[e.jk as usize] -= at_risk * e.htemp;
+                            if j != k {
+                                let q = at_risk * before[j] * e.htemp;
+                                row[j] += q;
+                                row[k] -= q;
+                            }
+                        }
+                    }
+                    for (sum, &value) in cur_p.as_mut().iter_mut().zip(row.iter()) {
+                        *sum += value * value;
+                    }
+                    for (sum, &value) in cur_c.as_mut().iter_mut().zip(row_c.iter()) {
+                        *sum += value * value;
+                    }
+                }
+            }
+            at_event = events_end;
+
+            let row = &mut part[i * per_time..(i + 1) * per_time];
+            row[..s].copy_from_slice(cur_p.as_ref());
+            row[s..s + h_count].copy_from_slice(cur_c.as_ref());
+            row[s + h_count..].copy_from_slice(sum_a.as_ref());
+
+            while snap < n_snap && req.snapshots[snap] == Some(i) {
+                write(out, snap, &u);
+                snap += 1;
+            }
+            t_prev = time;
+        }
+        while next_horizon < req.horizons.len() {
+            horizon_sums(
+                &mut part,
+                next_horizon,
+                req.horizons[next_horizon] - t_prev,
+                &ua,
+                &u,
+            );
+            next_horizon += 1;
+        }
+        part
+    }
+}
+
+#[cfg(test)]
+impl Shared<'_> {
+    /// [`Shared::block`] in one pass over the clusters per step of the
+    /// recursion, with the number of states read at run time: the reference the
+    /// two-pass form is checked against.
+    fn block_reference(&self, g0: usize, out: &mut [f64]) -> Vec<f64> {
         let s = self.req.states;
         let h_count = self.h_count;
         let process = self.process;
@@ -629,4 +924,133 @@ pub(crate) fn per_cluster(
         InfluenceScale::Dfbeta,
         ClusterRule::NoSmallSample,
     )?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BLOCK, Output, Process, Request, run, run_with};
+    use epistat_rng::Stream;
+
+    struct Rows {
+        start: Vec<f64>,
+        stop: Vec<f64>,
+        from: Vec<u32>,
+        to: Vec<u32>,
+        weight: Vec<f64>,
+        cluster: Vec<u32>,
+    }
+
+    /// Rows on a coarse grid of days, so that times tie, in clusters of one
+    /// to three rows. Some rows are censored, some move to their own state,
+    /// and some have weight 0.
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "a uniform draw times a small count is a small whole number"
+    )]
+    fn rows(states: usize, clusters: usize, seed: u64) -> Rows {
+        let mut stream = Stream::seeded(seed);
+        let mut r = Rows {
+            start: Vec::new(),
+            stop: Vec::new(),
+            from: Vec::new(),
+            to: Vec::new(),
+            weight: Vec::new(),
+            cluster: Vec::new(),
+        };
+        let pick = |stream: &mut Stream, k: usize| (stream.uniform() * k as f64) as usize % k;
+        for g in 0..clusters {
+            for _ in 0..=pick(&mut stream, 3) {
+                let start = pick(&mut stream, 40) as f64;
+                r.start.push(start);
+                r.stop.push(start + 1.0 + pick(&mut stream, 60) as f64);
+                let from = pick(&mut stream, states);
+                r.from.push(from as u32);
+                let u = stream.uniform();
+                r.to.push(if u < 0.4 {
+                    u32::MAX
+                } else if u < 0.45 {
+                    from as u32
+                } else {
+                    pick(&mut stream, states) as u32
+                });
+                r.weight.push(if stream.uniform() < 0.05 {
+                    0.0
+                } else {
+                    0.5 + stream.uniform()
+                });
+                r.cluster.push(g as u32);
+            }
+        }
+        r
+    }
+
+    fn bits(values: &[f64]) -> Vec<u64> {
+        values.iter().map(|v| v.to_bits()).collect()
+    }
+
+    fn same(a: &Output, b: &Output) {
+        assert_eq!(a.transitions, b.transitions);
+        for (x, y) in [
+            (&a.cumhaz, &b.cumhaz),
+            (&a.std_p, &b.std_p),
+            (&a.std_c, &b.std_c),
+            (&a.std_a, &b.std_a),
+            (&a.std_initial, &b.std_initial),
+            (&a.std_h, &b.std_h),
+            (&a.influence, &b.influence),
+            (&a.p, &b.p),
+        ] {
+            assert_eq!(bits(x), bits(y));
+        }
+    }
+
+    /// The two-pass recursion with the states fixed, and with them read at
+    /// run time above four, has the bits of the one-pass reference, with and
+    /// without an initial influence, horizons and snapshots, on 1 and 4
+    /// threads.
+    #[test]
+    fn the_two_pass_recursion_has_the_bits_of_the_one_pass_reference() {
+        for states in 2..=5 {
+            for (seed, clusters) in [(1u64, 2 * BLOCK + 17), (2, 5), (3, BLOCK)] {
+                let r = rows(states, clusters, seed + 10 * states as u64);
+                let process = Process {
+                    start: &r.start,
+                    stop: &r.stop,
+                    from: &r.from,
+                    to: &r.to,
+                    weight: &r.weight,
+                    cluster: &r.cluster,
+                };
+                let mut times = r.stop.clone();
+                times.sort_by(f64::total_cmp);
+                times.dedup();
+                let p0: Vec<f64> = (0..states).map(|j| (j + 1) as f64).collect();
+                let total: f64 = p0.iter().sum();
+                let p0: Vec<f64> = p0.iter().map(|p| p / total).collect();
+                let mut stream = Stream::seeded(seed);
+                let u0: Vec<f64> = (0..clusters * states)
+                    .map(|_| 1e-3 * (stream.uniform() - 0.5))
+                    .collect();
+                let snapshots = [None, Some(0), Some(times.len() / 2), Some(times.len() - 1)];
+                for with_u0 in [false, true] {
+                    let req = Request {
+                        states,
+                        n_clusters: clusters,
+                        times: &times,
+                        p0: &p0,
+                        u0: with_u0.then_some(&u0[..]),
+                        origin: 0.0,
+                        horizons: &[0.0, 10.5, 30.0, 200.0],
+                        snapshots: &snapshots,
+                    };
+                    let reference = run_with(&process, &req, |shared, g0, out| {
+                        shared.block_reference(g0, out)
+                    });
+                    for out in epistat_testkit::on_threads(&[1, 4], || run(&process, &req)) {
+                        same(&out, &reference);
+                    }
+                }
+            }
+        }
+    }
 }

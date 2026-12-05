@@ -91,5 +91,9 @@ harness = false
 name = "tier3_response"
 harness = false
 
+[[bench]]
+name = "tier3_multistate"
+harness = false
+
 [lints]
 workspace = true

@@ -160,23 +160,21 @@ pub fn probabilistic_multiple(
     }
     let width = names.len();
     let mut draws = Draws::new(names, opts.bootstrap.replicates, opts.random_error);
-    let mut parameters = vec![f64::NAN; width];
-    for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
-        parameters.fill(f64::NAN);
+    let per_replicate = super::replicates(opts.bootstrap, |stream| {
+        let mut parameters = vec![f64::NAN; width];
         let value = (|| {
             let mut cells = *t;
             for (k, step) in steps.iter().enumerate() {
-                cells = step.apply(&cells, &mut stream, &mut parameters[4 * k..4 * k + 4])?;
+                cells = step.apply(&cells, stream, &mut parameters[4 * k..4 * k + 4])?;
             }
             let value = match confounding {
                 Some(c) => {
                     let base = 4 * steps.len();
-                    let p = c.prevalence.draw(&mut stream);
+                    let p = c.prevalence.draw(stream);
                     if let Some(p) = p {
                         parameters[base..base + 2].copy_from_slice(&p);
                     }
-                    let assoc = c.association.draw(&mut stream);
+                    let assoc = c.association.draw(stream);
                     if let Some(assoc) = assoc {
                         parameters[base + 2] = assoc;
                     }
@@ -201,13 +199,15 @@ pub fn probabilistic_multiple(
             };
             value.is_finite().then_some(value)
         })();
+        let total = opts
+            .random_error
+            .then(|| value.map(|v| shift_measure(measure, v, stream.normal(), se)));
+        (parameters, value, total)
+    });
+    for (parameters, value, total) in per_replicate {
         draws.push_parameters(&parameters);
         draws.systematic.push(value);
-        if opts.random_error {
-            draws
-                .total
-                .push(value.map(|v| shift_measure(measure, v, stream.normal(), se)));
-        }
+        draws.total.extend(total);
     }
     finish_single(draws, opts.level)
 }

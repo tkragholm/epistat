@@ -8,6 +8,7 @@ use epistat_core::{
 };
 use epistat_linalg::MatRef;
 use epistat_stats::likelihood;
+use rayon::prelude::*;
 
 use super::Ties;
 use super::design::{CoxModelFit, CoxOptions, CoxTests};
@@ -106,7 +107,14 @@ impl Record {
     }
 }
 
+/// The words a task of [`Fnv::words`] hashes.
+const FINGERPRINT_BLOCK: usize = 1 << 16;
+
+/// The lanes of [`Fnv::words`].
+const FINGERPRINT_LANES: usize = 8;
+
 /// FNV-1a over 64-bit words, in a fixed order.
+#[derive(Clone, Copy)]
 struct Fnv(u64);
 
 impl Fnv {
@@ -114,10 +122,44 @@ impl Fnv {
         Self(0xcbf2_9ce4_8422_2325)
     }
 
+    #[inline]
     fn word(&mut self, w: u64) {
         for byte in w.to_le_bytes() {
             self.0 ^= u64::from(byte);
             self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    /// Feeds `len` words, `word(i)` for each `i`. The words are cut into
+    /// blocks of [`FINGERPRINT_BLOCK`], hashed in parallel; within a block,
+    /// word `i` goes to lane `i % 8` of eight FNV-1a hashes, so the eight
+    /// chains of multiplies run side by side. The lanes of every block are
+    /// then fed to `self` in block order. The blocks and the order are fixed,
+    /// so the value does not depend on the threads.
+    fn words(&mut self, len: usize, word: impl Fn(usize) -> u64 + Sync) {
+        let blocks: Vec<[Fnv; FINGERPRINT_LANES]> = (0..len.div_ceil(FINGERPRINT_BLOCK))
+            .into_par_iter()
+            .map(|block| {
+                let begin = block * FINGERPRINT_BLOCK;
+                let end = (begin + FINGERPRINT_BLOCK).min(len);
+                let mut lanes = [Self::new(); FINGERPRINT_LANES];
+                let mut at = begin;
+                while at + FINGERPRINT_LANES <= end {
+                    for (lane, hash) in lanes.iter_mut().enumerate() {
+                        hash.word(word(at + lane));
+                    }
+                    at += FINGERPRINT_LANES;
+                }
+                for (hash, i) in lanes.iter_mut().zip(at..end) {
+                    hash.word(word(i));
+                }
+                lanes
+            })
+            .collect();
+        for lanes in blocks {
+            for lane in lanes {
+                self.word(lane.0);
+            }
         }
     }
 
@@ -126,9 +168,7 @@ impl Fnv {
             None => self.word(u64::MAX),
             Some(values) => {
                 self.word(values.len() as u64);
-                for v in values {
-                    self.word(v.to_bits());
-                }
+                self.words(values.len(), |i| values[i].to_bits());
             }
         }
     }
@@ -138,9 +178,7 @@ impl Fnv {
             None => self.word(u64::MAX),
             Some(values) => {
                 self.word(values.len() as u64);
-                for &v in values {
-                    self.word(u64::from(v));
-                }
+                self.words(values.len(), |i| u64::from(values[i]));
             }
         }
     }
@@ -156,10 +194,9 @@ fn fingerprint_data(data: &SurvData<'_>) -> u64 {
     let mut h = Fnv::new();
     h.floats(surv.start());
     h.floats(Some(surv.stop()));
-    h.word(surv.status().len() as u64);
-    for &s in surv.status() {
-        h.word(u64::from(s.unsigned_abs()));
-    }
+    let status = surv.status();
+    h.word(status.len() as u64);
+    h.words(status.len(), |i| u64::from(status[i].unsigned_abs()));
     h.word(u64::from(surv.n_codes()));
     h.floats(data.weight());
     h.floats(data.offset());
@@ -173,9 +210,7 @@ fn fingerprint_design(x: MatRef<'_, f64>) -> u64 {
     h.word(x.nrows() as u64);
     h.word(x.ncols() as u64);
     for j in 0..x.ncols() {
-        for i in 0..x.nrows() {
-            h.word(x[(i, j)].to_bits());
-        }
+        h.words(x.nrows(), |i| x[(i, j)].to_bits());
     }
     h.0
 }
@@ -562,5 +597,40 @@ impl Tidy for CoxModelFit {
                 None,
             )
             .with_iterations(Some(self.iterations))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FINGERPRINT_BLOCK, fingerprint_design};
+    use epistat_linalg::Mat;
+
+    /// Changing one value in its last bit, or swapping two values that fall
+    /// in different lanes or blocks, changes the fingerprint, and the value
+    /// is the same on 1 and 4 threads.
+    #[test]
+    fn the_design_fingerprint_sees_every_value_and_its_position() {
+        let n = FINGERPRINT_BLOCK + 13;
+        let x = Mat::from_fn(n, 2, |i, j| (i * 3 + j) as f64 * 0.25 - 7.0);
+        let base = fingerprint_design(x.as_ref());
+        let on_threads = epistat_testkit::on_threads(&[1, 4], || fingerprint_design(x.as_ref()));
+        assert!(on_threads.iter().all(|&h| h == base));
+        for (i, j) in [
+            (0, 0),
+            (5, 0),
+            (n - 1, 0),
+            (FINGERPRINT_BLOCK, 1),
+            (n - 1, 1),
+        ] {
+            let mut y = x.clone();
+            y[(i, j)] = f64::from_bits(y[(i, j)].to_bits() ^ 1);
+            assert_ne!(fingerprint_design(y.as_ref()), base, "value ({i}, {j})");
+        }
+        for (a, b) in [(0, 1), (3, 11), (2, FINGERPRINT_BLOCK + 2)] {
+            let mut y = x.clone();
+            y[(a, 0)] = x[(b, 0)];
+            y[(b, 0)] = x[(a, 0)];
+            assert_ne!(fingerprint_design(y.as_ref()), base, "rows {a} and {b}");
+        }
     }
 }

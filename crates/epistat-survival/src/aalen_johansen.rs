@@ -155,7 +155,7 @@ use rayon::prelude::*;
 use crate::check::{check_ascending, check_lengths};
 use crate::error::{Error, Result};
 use crate::multistate::{influence, snapshot_positions};
-use crate::order::{dense_index, dense_of_present, pick_used};
+use crate::order::{ascending_key, dense_index, dense_of_present, pick_used};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
@@ -256,13 +256,17 @@ pub struct Curves {
     pub n_used: usize,
 }
 
-/// One group's rows at one distinct exit time.
+/// One group's rows at one distinct exit time. Its weight of each cause is
+/// kept beside the blocks, one row of causes per block.
 struct Block {
     time: f64,
     leaving: f64,
     people: f64,
-    d: Vec<f64>,
 }
+
+/// One group's blocks with the weight and the people at risk at each, and the
+/// weight of each cause in each block, one row of causes per block.
+type GroupBlocks = (Vec<(Block, f64, f64)>, Vec<f64>);
 
 /// The weighted Aalen-Johansen estimate per group, on checked input.
 ///
@@ -284,11 +288,13 @@ fn curves_checked(
 ) -> Curves {
     let k = causes.len();
 
-    let mut order: Vec<u32> = (0..time.len() as u32).collect();
-    order.par_sort_by(|&a, &b| {
-        let (a, b) = (a as usize, b as usize);
-        group[a].cmp(&group[b]).then(time[a].total_cmp(&time[b]))
-    });
+    // By group and time, ties in row order, as a stable sort gives.
+    let mut keyed: Vec<(u32, u64, u32)> = (0..time.len())
+        .into_par_iter()
+        .map(|i| (group[i], ascending_key(time[i]), i as u32))
+        .collect();
+    keyed.par_sort_unstable();
+    let order: Vec<u32> = keyed.into_par_iter().map(|(_, _, i)| i).collect();
     let mut ranges = Vec::new();
     let mut start = 0usize;
     while start < order.len() {
@@ -301,11 +307,12 @@ fn curves_checked(
         start = end;
     }
 
-    let per_group: Vec<Vec<(Block, f64, f64)>> = ranges
+    let per_group: Vec<GroupBlocks> = ranges
         .par_iter()
         .map(|&(lo, hi)| {
             let rows = &order[lo..hi];
             let mut blocks: Vec<Block> = Vec::new();
+            let mut d: Vec<f64> = Vec::new();
             for &row in rows {
                 let i = row as usize;
                 if blocks.last().is_none_or(|b| b.time != time[i]) {
@@ -313,8 +320,8 @@ fn curves_checked(
                         time: time[i],
                         leaving: 0.0,
                         people: 0.0,
-                        d: vec![0.0; k],
                     });
+                    d.resize(d.len() + k, 0.0);
                 }
                 let block = blocks.last_mut().expect("pushed above");
                 block.leaving += weight[i];
@@ -323,18 +330,20 @@ fn curves_checked(
                     let c = causes
                         .binary_search(&event[i].unsigned_abs())
                         .expect("collected above");
-                    block.d[c] += weight[i];
+                    let at = d.len() - k + c;
+                    d[at] += weight[i];
                 }
             }
             let (risk, people) = match entry {
                 None => risk_without_entry(&blocks),
                 Some(entry) => risk_with_entry(&blocks, rows, entry, time, weight),
             };
-            blocks
+            let blocks = blocks
                 .into_iter()
                 .zip(risk.into_iter().zip(people))
                 .map(|(block, (risk, people))| (block, risk, people))
-                .collect()
+                .collect();
+            (blocks, d)
         })
         .collect();
 
@@ -345,20 +354,21 @@ fn curves_checked(
         ..Curves::default()
     };
     let mut incidence = vec![0.0f64; k];
-    for (&(lo, _), blocks) in ranges.iter().zip(per_group) {
+    for (&(lo, _), (blocks, d)) in ranges.iter().zip(per_group) {
         let g = group[order[lo] as usize];
         let mut survival = 1.0f64;
         incidence.fill(0.0);
-        for (block, at_risk, people) in blocks {
+        for (b, (block, at_risk, people)) in blocks.into_iter().enumerate() {
+            let d = &d[b * k..(b + 1) * k];
             // Summed over causes in cause order, which is `n_event`.
-            let d_any = block.d.iter().fold(0.0, |total, &d| total + d);
-            advance_step(&mut survival, at_risk, d_any, &block.d, &mut incidence);
+            let d_any = d.iter().fold(0.0, |total, &d| total + d);
+            advance_step(&mut survival, at_risk, d_any, d, &mut incidence);
             out.group.push(g);
             out.time.push(block.time);
             out.n_risk.push(at_risk);
             out.n_at_risk.push(people);
             out.n_event.push(d_any);
-            for (column, &d) in out.n_event_cause.iter_mut().zip(&block.d) {
+            for (column, &d) in out.n_event_cause.iter_mut().zip(d) {
                 column.push(d);
             }
             out.event_free.push(survival);
@@ -971,7 +981,92 @@ impl Arm {
         }
     }
 
-    /// Cumulative incidence of `cause` at each age, under one set of weights.
+    /// Cumulative incidence of `cause` at each age under `L` sets of weights
+    /// at once, one replicate per lane. `weights[L * f + r]` is the weight of
+    /// family `f` in lane `r`, and `out[age][r]` the incidence of lane `r`.
+    ///
+    /// Each lane sees the operations of one replicate in the order of one
+    /// replicate: the rows of a block are read once for all lanes, and the
+    /// lanes' weights of a family are adjacent, one read instead of `L`
+    /// scattered ones.
+    fn cif_at_ages_lanes<const L: usize>(
+        &self,
+        weights: &[f64],
+        ages: &[f64],
+        cause: i32,
+        lanes: &mut Lanes<L>,
+        out: &mut [[f64; L]],
+    ) {
+        let n = self.blocks.len();
+        lanes.reset(n);
+
+        for (b, &(lo, hi)) in self.blocks.iter().enumerate() {
+            let (mut leaving, mut d_any, mut d_cause) = ([0.0; L], [0.0; L], [0.0; L]);
+            for row in &self.rows[lo as usize..hi as usize] {
+                let family = row.family as usize;
+                let own = &weights[L * family..L * family + L];
+                let w: [f64; L] = std::array::from_fn(|r| row.weight * own[r]);
+                for r in 0..L {
+                    leaving[r] += w[r];
+                }
+                if row.event != CENSORED {
+                    for r in 0..L {
+                        d_any[r] += w[r];
+                    }
+                    if row.event == cause {
+                        for r in 0..L {
+                            d_cause[r] += w[r];
+                        }
+                    }
+                }
+            }
+            lanes.leaving[b] = leaving;
+            lanes.d_any[b] = d_any;
+            lanes.d_cause[b] = d_cause;
+        }
+
+        // At risk just before t: everyone who has not yet left, a reverse
+        // cumulative sum, which is why the blocks are ordered by time.
+        let mut running = [0.0; L];
+        for b in (0..n).rev() {
+            for r in 0..L {
+                running[r] += lanes.leaving[b][r];
+            }
+            lanes.at_risk[b] = running;
+        }
+
+        // Forward pass. Survival just BEFORE the time is the factor on each
+        // increment, and is 1 before the first event time by definition.
+        let mut survival = [1.0f64; L];
+        let mut cif = [0.0f64; L];
+        let mut age_at = 0usize;
+        for b in 0..n {
+            // Ages falling before this block take the incidence so far, which
+            // for ages before the first event is zero. The estimator documents
+            // that as an estimate rather than an absence of one: everyone is at
+            // risk from a common origin.
+            while age_at < ages.len() && ages[age_at] < self.times[b] {
+                out[age_at] = cif;
+                age_at += 1;
+            }
+            for r in 0..L {
+                advance_step(
+                    &mut survival[r],
+                    lanes.at_risk[b][r],
+                    lanes.d_any[b][r],
+                    &[lanes.d_cause[b][r]],
+                    std::slice::from_mut(&mut cif[r]),
+                );
+            }
+        }
+        for slot in out.iter_mut().skip(age_at) {
+            *slot = cif;
+        }
+    }
+
+    /// Cumulative incidence of `cause` at each age, under one set of weights:
+    /// the reference the lanes are checked against.
+    #[cfg(test)]
     fn cif_at_ages(
         &self,
         weights: &[f64],
@@ -1036,16 +1131,92 @@ impl Arm {
     }
 }
 
-/// Per-replicate working vectors, reused across the replicates of a cell.
+/// The replicates a task of the shared-weight bootstrap runs at once, each
+/// in its own lane of the working vectors.
+const LANES: usize = 4;
+
+/// Working vectors of [`Arm::cif_at_ages_lanes`], one entry per block and
+/// lane.
+#[derive(Default)]
+struct Lanes<const L: usize> {
+    leaving: Vec<[f64; L]>,
+    d_any: Vec<[f64; L]>,
+    d_cause: Vec<[f64; L]>,
+    at_risk: Vec<[f64; L]>,
+}
+
+impl<const L: usize> Lanes<L> {
+    fn reset(&mut self, n: usize) {
+        for buffer in [
+            &mut self.leaving,
+            &mut self.d_any,
+            &mut self.d_cause,
+            &mut self.at_risk,
+        ] {
+            buffer.clear();
+            buffer.resize(n, [0.0; L]);
+        }
+    }
+}
+
+/// What a bootstrap task reuses across its replicates: the working vectors
+/// of one lane and of [`LANES`], one replicate's weights, and the weights of
+/// a group of replicates interleaved by family.
+#[derive(Default)]
+struct Work {
+    one: Lanes<1>,
+    group: Lanes<LANES>,
+    weights: Vec<f64>,
+    interleaved: Vec<f64>,
+}
+
+/// The replicates of a bootstrap in groups: `(first, count)` with `count`
+/// [`LANES`] for as many full groups as there are, then one replicate at a
+/// time.
+fn replicate_groups(n_replicates: usize) -> Vec<(usize, usize)> {
+    let full = n_replicates / LANES;
+    (0..full)
+        .map(|g| (g * LANES, LANES))
+        .chain((full * LANES..n_replicates).map(|r| (r, 1)))
+        .collect()
+}
+
+/// Draws the weights of the replicates `first..first + LANES` over
+/// `n_families`, each as [`dirichlet_weights`] draws it from
+/// `replicate_seed(seed, replicate)`, into `interleaved` with the weight of
+/// family `f` in replicate `first + r` at `LANES * f + r`.
+fn draw_group(
+    n_families: usize,
+    seed: u64,
+    first: usize,
+    weights: &mut Vec<f64>,
+    interleaved: &mut Vec<f64>,
+) {
+    interleaved.clear();
+    interleaved.resize(LANES * n_families, 0.0);
+    for r in 0..LANES {
+        dirichlet_weights(
+            n_families,
+            replicate_seed(seed, (first + r) as u64),
+            weights,
+        );
+        for (family, &w) in weights.iter().enumerate() {
+            interleaved[LANES * family + r] = w;
+        }
+    }
+}
+
+/// Per-replicate working vectors of [`Arm::cif_at_ages`].
+#[cfg(test)]
 #[derive(Default)]
 struct Scratch {
     leaving: Vec<f64>,
     d_any: Vec<f64>,
     d_cause: Vec<f64>,
     at_risk: Vec<f64>,
-    weights: Vec<f64>,
 }
 
+#[cfg(test)]
 impl Scratch {
     fn reset(&mut self, n: usize) {
         for buffer in [
@@ -1311,18 +1482,20 @@ fn bootstrap_core(
                     return;
                 };
                 let seed = replicate_seed(root, c as u64);
+                // One replicate per task: the draws of a cell's weights cost
+                // about as much as the pass over its rows, so replicates in
+                // lanes would leave fewer tasks than threads to draw them.
                 let per_replicate: Vec<ArmLevels> = (0..n_replicates)
                     .into_par_iter()
-                    .map_init(Scratch::default, |scratch, replicate| {
-                        let mut weights = std::mem::take(&mut scratch.weights);
+                    .map_init(Work::default, |work, replicate| {
                         dirichlet_weights(
                             cell.n_families,
                             replicate_seed(seed, replicate as u64),
-                            &mut weights,
+                            &mut work.weights,
                         );
-                        let arms = both_arms(cell, &weights, &ages_sorted, cause, scratch);
-                        scratch.weights = weights;
-                        arms
+                        let mut arms =
+                            both_arms(cell, &work.weights, &ages_sorted, cause, &mut work.one);
+                        arms.pop().expect("one lane, one replicate")
                     })
                     .collect();
                 for (replicate, (a, b)) in per_replicate.iter().enumerate() {
@@ -1336,30 +1509,71 @@ fn bootstrap_core(
         // against it. Cells cannot be the outer loop here without either
         // redrawing per cell, which is the bug this mode exists to avoid, or
         // holding one weight vector per replicate, which is `G` by
-        // replicates and gigabytes at cohort scale.
+        // replicates and gigabytes at cohort scale. A task runs `LANES`
+        // replicates at once and holds their weights interleaved by family,
+        // which reads the rows of every cell once for the group; it holds
+        // `LANES + 1` weight vectors over the families while it runs.
         Draw::Shared => {
             let seed = replicate_seed(root, 0);
-            let per_replicate: Vec<Vec<Option<ArmLevels>>> = (0..n_replicates)
-                .into_par_iter()
-                .map_init(Scratch::default, |scratch, replicate| {
-                    let mut weights = std::mem::take(&mut scratch.weights);
-                    dirichlet_weights(
-                        n_families,
-                        replicate_seed(seed, replicate as u64),
-                        &mut weights,
-                    );
-                    let row = gathered
+            // Per group, per cell, the arms of each replicate of the group.
+            let groups = replicate_groups(n_replicates);
+            let per_group: Vec<Vec<Option<Vec<ArmLevels>>>> = groups
+                .par_iter()
+                .map_init(Work::default, |work, &(first, count)| {
+                    if count == LANES {
+                        draw_group(
+                            n_families,
+                            seed,
+                            first,
+                            &mut work.weights,
+                            &mut work.interleaved,
+                        );
+                    } else {
+                        dirichlet_weights(
+                            n_families,
+                            replicate_seed(seed, first as u64),
+                            &mut work.weights,
+                        );
+                    }
+                    gathered
                         .iter()
                         .map(|cell| {
-                            cell.as_ref()
-                                .map(|cell| both_arms(cell, &weights, &ages_sorted, cause, scratch))
+                            cell.as_ref().map(|cell| {
+                                if count == LANES {
+                                    both_arms(
+                                        cell,
+                                        &work.interleaved,
+                                        &ages_sorted,
+                                        cause,
+                                        &mut work.group,
+                                    )
+                                } else {
+                                    both_arms(
+                                        cell,
+                                        &work.weights,
+                                        &ages_sorted,
+                                        cause,
+                                        &mut work.one,
+                                    )
+                                }
+                            })
                         })
-                        .collect();
-                    scratch.weights = weights;
-                    row
+                        .collect()
                 })
                 .collect();
-            for (replicate, row) in per_replicate.iter().enumerate() {
+            // Replicate by cell, in replicate order.
+            let per_replicate = groups
+                .iter()
+                .zip(&per_group)
+                .flat_map(|(&(_, count), cells)| {
+                    (0..count).map(move |r| {
+                        cells
+                            .iter()
+                            .map(|arms| arms.as_ref().map(|arms| &arms[r]))
+                            .collect::<Vec<_>>()
+                    })
+                });
+            for (replicate, row) in per_replicate.enumerate() {
                 for (c, arms) in row.iter().enumerate() {
                     let Some((a, b)) = arms else {
                         continue;
@@ -1377,21 +1591,29 @@ fn bootstrap_core(
 /// One cell's exposed and comparator incidence at each age, in one replicate.
 type ArmLevels = (Vec<f64>, Vec<f64>);
 
-/// Both arms of one cell under one set of cluster weights.
-fn both_arms(
+/// Both arms of one cell under `L` sets of cluster weights interleaved by
+/// family, as [`Arm::cif_at_ages_lanes`] reads them, one entry per lane.
+fn both_arms<const L: usize>(
     cell: &Cell,
     weights: &[f64],
     ages: &[f64],
     cause: i32,
-    scratch: &mut Scratch,
-) -> ArmLevels {
-    let mut a = vec![0.0f64; ages.len()];
-    let mut b = vec![0.0f64; ages.len()];
+    lanes: &mut Lanes<L>,
+) -> Vec<ArmLevels> {
+    let mut a = vec![[0.0f64; L]; ages.len()];
+    let mut b = vec![[0.0f64; L]; ages.len()];
     cell.exposed
-        .cif_at_ages(weights, ages, cause, scratch, &mut a);
+        .cif_at_ages_lanes(weights, ages, cause, lanes, &mut a);
     cell.comparator
-        .cif_at_ages(weights, ages, cause, scratch, &mut b);
-    (a, b)
+        .cif_at_ages_lanes(weights, ages, cause, lanes, &mut b);
+    (0..L)
+        .map(|r| {
+            (
+                a.iter().map(|lane| lane[r]).collect(),
+                b.iter().map(|lane| lane[r]).collect(),
+            )
+        })
+        .collect()
 }
 
 /// Writes one replicate's value at each age into an age-major block.
@@ -1813,6 +2035,7 @@ mod tests {
     };
     use crate::surv::SurvData;
     use epistat_core::{Bootstrap, Seed};
+    use epistat_rng::{dirichlet_weights, replicate_seed};
 
     #[test]
     fn advance_steps_the_survival_and_each_incidence() {
@@ -2017,6 +2240,99 @@ mod tests {
         let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
         assert_eq!(bits(&exposed), bits(&again.0));
         assert_eq!(bits(&comparator), bits(&again.1));
+    }
+
+    /// The draws of the replicates run four at a time have the bits of each
+    /// replicate run alone through the one-replicate reference, under both
+    /// draws, with a group of four and a remainder, on 1 and 4 threads.
+    #[test]
+    fn replicates_in_lanes_have_the_bits_of_one_replicate_at_a_time() {
+        let n = 301;
+        let mut stream = epistat_rng::Stream::seeded(3);
+        let time: Vec<f64> = (0..n).map(|_| (stream.uniform() * 40.0).ceil()).collect();
+        let event: Vec<i32> = (0..n)
+            .map(|_| {
+                let u = stream.uniform();
+                i32::from(u < 0.3) + i32::from(u < 0.1)
+            })
+            .collect();
+        let weight: Vec<f64> = (0..n)
+            .map(|_| {
+                if stream.uniform() < 0.05 {
+                    0.0
+                } else {
+                    0.5 + stream.uniform()
+                }
+            })
+            .collect();
+        let family: Vec<u32> = (0..n as u32).map(|i| 1000 + i / 3).collect();
+        let exposed: Vec<bool> = (0..n).map(|i| i % 2 == 0).collect();
+        let data = SurvData::builder(&time, &event)
+            .n_codes(2)
+            .case_weights(epistat_core::CaseWeights::new(&weight).unwrap())
+            .cluster(&family)
+            .build()
+            .unwrap();
+        let mut rows: Vec<u32> = (0..n as u32).collect();
+        rows.extend((0..n as u32).filter(|i| i % 5 != 0));
+        let cells = RowWindows::new(
+            rows.clone(),
+            vec![0, n as u32, rows.len() as u32],
+            n,
+            "cell",
+        )
+        .unwrap();
+        let ages = [0.5, 3.0, 10.0, 25.5, 40.0, 41.0];
+        let replicates = 7;
+        for draw in [Draw::PerCell, Draw::Shared] {
+            let runs = epistat_testkit::on_threads(&[1, 4], || {
+                bootstrap(
+                    &data,
+                    &exposed,
+                    &cells,
+                    Bootstrap::new(replicates, Seed(19)),
+                    &ages,
+                    1,
+                    &BootstrapOptions::new(draw),
+                )
+                .unwrap()
+            });
+            let root = replicate_seed(19, 0);
+            let n_shared = data.n_clusters();
+            for c in 0..cells.len() {
+                let cell = Cell::gather(
+                    cells.window(c),
+                    &time,
+                    &event,
+                    &weight,
+                    data.cluster().unwrap(),
+                    &exposed,
+                    draw,
+                )
+                .unwrap();
+                let (seed, n_families) = match draw {
+                    Draw::PerCell => (replicate_seed(19, c as u64), cell.n_families),
+                    Draw::Shared => (root, n_shared),
+                };
+                for r in 0..replicates {
+                    let mut weights = Vec::new();
+                    dirichlet_weights(n_families, replicate_seed(seed, r as u64), &mut weights);
+                    let mut scratch = Scratch::default();
+                    let (mut a, mut b) = ([0.0; 6], [0.0; 6]);
+                    cell.exposed
+                        .cif_at_ages(&weights, &ages, 1, &mut scratch, &mut a);
+                    cell.comparator
+                        .cif_at_ages(&weights, &ages, 1, &mut scratch, &mut b);
+                    for (yes, no, _) in &runs {
+                        for age in 0..ages.len() {
+                            let at = (c * ages.len() + age) * replicates + r;
+                            assert_eq!(yes[at].to_bits(), a[age].to_bits());
+                            assert_eq!(no[at].to_bits(), b[age].to_bits());
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

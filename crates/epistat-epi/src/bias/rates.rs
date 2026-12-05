@@ -37,7 +37,6 @@
 //!    Epidemiologic Data. New York: Springer; 2009.
 
 use crate::Error;
-use epistat_rng::Stream;
 
 use crate::tables::PersonTime2;
 
@@ -197,13 +196,12 @@ pub fn probabilistic_misclass_rates(
         opts.bootstrap.replicates,
         opts.random_error,
     );
-    for r in 0..opts.bootstrap.replicates {
-        let mut stream = Stream::for_replicate(opts.bootstrap.seed, r as u64);
+    let per_replicate = super::replicates(opts.bootstrap, |stream| {
         let mut parameters = [f64::NAN; 4];
         let corrected = (|| {
-            let s_e = se.draw(&mut stream)?;
+            let s_e = se.draw(stream)?;
             parameters[..2].copy_from_slice(&s_e);
-            let s_p = sp.draw(&mut stream)?;
+            let s_p = sp.draw(stream)?;
             parameters[2..].copy_from_slice(&s_p);
             if s_e.iter().chain(&s_p).any(|x| !(0.0..=1.0).contains(x))
                 || s_e.iter().zip(&s_p).any(|(e, p)| e - (1.0 - p) <= 0.0)
@@ -216,14 +214,18 @@ pub fn probabilistic_misclass_rates(
             }
             cells.rate_ratio()
         })();
-        draws.push_parameters(&parameters);
-        draws.systematic.push(corrected);
-        if opts.random_error {
-            draws.total.push(corrected.map(|irr| {
+        let total = opts.random_error.then(|| {
+            corrected.map(|irr| {
                 let z = stream.normal();
                 (irr.ln() - z * standard_error).exp()
-            }));
-        }
+            })
+        });
+        (parameters, corrected, total)
+    });
+    for (parameters, corrected, total) in per_replicate {
+        draws.push_parameters(&parameters);
+        draws.systematic.push(corrected);
+        draws.total.extend(total);
     }
     finish_single(draws, opts.level)
 }
