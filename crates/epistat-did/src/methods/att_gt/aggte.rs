@@ -555,10 +555,34 @@ struct Summary {
     uniform_band: bool,
 }
 
-/// The per-unit inputs the cohort shares are estimated from.
+/// The per-unit inputs the cohort shares are estimated from, and the share
+/// of each cohort of the cells, computed once.
 struct Units<'a> {
     groups: &'a [Option<i64>],
     weights: &'a [f64],
+    shares: BTreeMap<i64, f64>,
+}
+
+impl<'a> Units<'a> {
+    /// The units, with the [`cohort_share`] of each cohort of `cells`.
+    fn new(groups: &'a [Option<i64>], weights: &'a [f64], cells: &[Cell]) -> Self {
+        let mut units = Self {
+            groups,
+            weights,
+            shares: BTreeMap::new(),
+        };
+        let cohorts: BTreeSet<i64> = cells.iter().map(|cell| cell.group).collect();
+        units.shares = cohorts
+            .into_iter()
+            .map(|group| (group, cohort_share(&units, group)))
+            .collect();
+        units
+    }
+
+    /// The [`cohort_share`] of a cohort of the cells.
+    fn share(&self, group: i64) -> f64 {
+        self.shares[&group]
+    }
 }
 
 /// Cohort share `pg = sum_i w_i * 1(G_i = g) / n`, as `did` computes it.
@@ -579,33 +603,24 @@ fn cohort_share(units: &Units<'_>, group: i64) -> f64 {
 }
 
 /// The influence function of the estimated weights, ported from `did:::wif`,
-/// `n_units x n_cells`.
-fn weight_influence(units: &Units<'_>, groups: &[i64], shares: &[f64]) -> Vec<Vec<f64>> {
+/// `n_units x n_cells`, row-major: the row of `unit` is
+/// `out[unit * groups.len()..(unit + 1) * groups.len()]`.
+fn weight_influence(units: &Units<'_>, groups: &[i64], shares: &[f64]) -> Vec<f64> {
     let share_total: f64 = lanes::sum(shares);
     let n_units = units.groups.len();
-
-    // `if2` needs the row sum of the centred indicators, so it is built once.
-    let row_sums = (0..n_units)
-        .map(|unit| {
-            lanes::sum_map2(groups, shares, |group, share| {
-                indicator(units, unit, group) - share
-            })
-        })
-        .collect::<Vec<f64>>();
-
-    (0..n_units)
-        .map(|unit| {
-            groups
-                .iter()
-                .zip(shares)
-                .map(|(group, share)| {
-                    let if1 = (indicator(units, unit, *group) - share) / share_total;
-                    let if2 = row_sums[unit] * share / (share_total * share_total);
-                    if1 - if2
-                })
-                .collect()
-        })
-        .collect()
+    let mut out = Vec::with_capacity(n_units * groups.len());
+    for unit in 0..n_units {
+        // `if2` needs the row sum of the centred indicators.
+        let row_sum = lanes::sum_map2(groups, shares, |group, share| {
+            indicator(units, unit, group) - share
+        });
+        out.extend(groups.iter().zip(shares).map(|(group, share)| {
+            let if1 = (indicator(units, unit, *group) - share) / share_total;
+            let if2 = row_sum * share / (share_total * share_total);
+            if1 - if2
+        }));
+    }
+    out
 }
 
 fn indicator(units: &Units<'_>, unit: usize, group: i64) -> f64 {
@@ -625,20 +640,19 @@ fn combine_by_share(
     units: &Units<'_>,
 ) -> (f64, Vec<f64>) {
     let groups = selected.iter().map(|&c| cells[c].group).collect::<Vec<_>>();
-    let shares = groups
-        .iter()
-        .map(|&g| cohort_share(units, g))
-        .collect::<Vec<_>>();
+    let shares = groups.iter().map(|&g| units.share(g)).collect::<Vec<_>>();
     let share_total: f64 = lanes::sum(&shares);
     let weights = shares.iter().map(|s| s / share_total).collect::<Vec<_>>();
 
     let att = lanes::sum_map2(selected, &weights, |c, w| w * cells[c].att);
 
     let wif = weight_influence(units, &groups, &shares);
+    let k = selected.len();
     let combined = (0..units.groups.len())
         .map(|unit| {
+            let wif = &wif[unit * k..(unit + 1) * k];
             let weighted = lanes::sum_map2(selected, &weights, |c, w| w * influence[c][unit]);
-            let correction = lanes::sum_map2(&wif[unit], selected, |w, c| w * cells[c].att);
+            let correction = lanes::sum_map2(wif, selected, |w, c| w * cells[c].att);
             weighted + correction
         })
         .collect();
@@ -866,7 +880,7 @@ fn by_share(
             // Cohort shares ACROSS cohorts, so the correction applies here.
             let shares = points
                 .iter()
-                .map(|point| cohort_share(units, point.key))
+                .map(|point| units.share(point.key))
                 .collect::<Vec<_>>();
             let share_total: f64 = lanes::sum(&shares);
             let weights = shares.iter().map(|s| s / share_total).collect::<Vec<_>>();
@@ -883,7 +897,8 @@ fn by_share(
                             .zip(&weights)
                             .map(|(point, w)| w * point.influence[unit]),
                     );
-                    let correction = lanes::dot(&wif[unit], &atts);
+                    let correction =
+                        lanes::dot(&wif[unit * atts.len()..(unit + 1) * atts.len()], &atts);
                     weighted + correction
                 })
                 .collect();
@@ -1071,10 +1086,7 @@ pub(super) fn aggregate(fit: &AttGt, options: &AggteOptions) -> Result<Aggte, Er
     let columns: Vec<&[f64]> = (0..influence.n_columns())
         .map(|j| influence.column(j))
         .collect();
-    let units = Units {
-        groups: &fit.sample.groups,
-        weights: &fit.sample.weights,
-    };
+    let units = Units::new(&fit.sample.groups, &fit.sample.weights, &cells);
     let codes = fit.clusters.as_deref();
     let clusters = match codes {
         Some(codes) => Clusters::from_codes(codes),
