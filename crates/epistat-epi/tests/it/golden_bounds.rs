@@ -108,3 +108,22 @@ fn iv_bounds_bits_are_recorded() {
     }
     check("iv_bounds", &values);
 }
+
+#[test]
+fn sensitivity_bits_are_recorded() {
+    use epistat_epi::bounds::sensitivity::{sensitivity_bounds, tipping_point};
+    let mut values = Vec::new();
+    for (strata, weights) in reference_tables() {
+        let weights = weights
+            .as_deref()
+            .map_or(StratumWeights::Shares, StratumWeights::Given);
+        values.push(tipping_point(&strata, weights).unwrap());
+        for delta in [0.0, 0.05, 0.2] {
+            push(
+                &mut values,
+                &sensitivity_bounds(&strata, delta, weights).unwrap(),
+            );
+        }
+    }
+    check("sensitivity", &values);
+}

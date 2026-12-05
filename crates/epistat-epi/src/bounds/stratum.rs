@@ -29,6 +29,9 @@ const CELLS: [[usize; 2]; 2] = [[2, 3], [0, 1]];
 pub(super) enum Rule {
     /// The monotone assumptions.
     Assume(Assumptions),
+    /// Each unobserved mean within `delta` of the observed mean of the same
+    /// potential outcome.
+    Delta(f64),
 }
 
 /// A candidate end of an unobserved mean.
@@ -165,6 +168,10 @@ impl Stratum {
                     };
                     slot[2] = self.cross(u, 0.0);
                 }
+            }
+            Rule::Delta(delta) => {
+                lower[1] = self.cross(u, -delta);
+                upper[1] = self.cross(u, delta);
             }
         }
         (lower, upper)

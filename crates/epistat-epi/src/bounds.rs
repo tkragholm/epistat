@@ -93,7 +93,9 @@
 //!
 //! An interval for the effect from the two ends and their standard errors is
 //! [`Ends::imbens_manski`], and [`interval`] says when it does not apply.
-//! Bounds that use an instrument are in [`instrument`].
+//! Bounds that use an instrument are in [`instrument`], and bounds under a
+//! limited departure from exchangeability, with its tipping point, in
+//! [`sensitivity`].
 //!
 //! # References
 //!
@@ -114,6 +116,7 @@ use crate::{Counts2x2, Error};
 
 pub mod instrument;
 pub mod interval;
+pub mod sensitivity;
 mod stratum;
 
 /// The direction of a monotone assumption.

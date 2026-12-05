@@ -460,3 +460,59 @@ fn iv_bounds_refuse_an_instrument_level_without_persons() {
         "input.not_finite"
     );
 }
+
+#[test]
+fn sensitivity_runs_from_the_standardised_difference_to_manski() {
+    use epistat_epi::bounds::sensitivity::sensitivity_bounds;
+    for (strata, weights) in reference_tables() {
+        let weights = weights
+            .as_deref()
+            .map_or(StratumWeights::Shares, StratumWeights::Given);
+        let options = BoundsOptions {
+            weights,
+            ..BoundsOptions::default()
+        };
+        let manski = ate_bounds(&strata, &options).unwrap().unwrap();
+        for delta in [1.0, 2.5] {
+            let got = sensitivity_bounds(&strata, delta, weights).unwrap();
+            for (g, w) in [
+                (got.effect.lower.value, manski.bounds.effect.lower.value),
+                (got.effect.upper.value, manski.bounds.effect.upper.value),
+            ] {
+                assert!((g - w).abs() <= 1e-15, "delta {delta}: {g} against {w}");
+            }
+        }
+        // At 0 the ends meet where every stratum with weight has both arms.
+        if manski.one_arm.is_empty() {
+            let point = sensitivity_bounds(&strata, 0.0, weights).unwrap().effect;
+            assert!((point.lower.value - point.upper.value).abs() <= 1e-15);
+        }
+    }
+}
+
+#[test]
+fn sensitivity_has_no_standard_error_at_a_clipped_risk() {
+    use epistat_epi::bounds::sensitivity::sensitivity_bounds;
+    // r1 = 0.3: at delta = 0.3 the lower end of m1 is max(0, r1 - delta),
+    // a kink.
+    let got = sensitivity_bounds(&[TABLE], 0.3, StratumWeights::Shares).unwrap();
+    assert!(got.effect.lower.se.is_none());
+    assert!(got.risk1.lower.se.is_none());
+    assert!(got.effect.upper.se.is_some());
+    let near = sensitivity_bounds(&[TABLE], 0.299, StratumWeights::Shares).unwrap();
+    assert!(near.effect.lower.se.is_some());
+}
+
+#[test]
+fn sensitivity_refuses_a_bad_delta() {
+    use epistat_core::Classify;
+    use epistat_epi::bounds::sensitivity::sensitivity_bounds;
+    let code = |delta: f64| {
+        sensitivity_bounds(&[TABLE], delta, StratumWeights::Shares)
+            .unwrap_err()
+            .code()
+    };
+    assert_eq!(code(-0.1), "input.domain");
+    assert_eq!(code(f64::NAN), "input.not_finite");
+    assert_eq!(code(f64::INFINITY), "input.not_finite");
+}
