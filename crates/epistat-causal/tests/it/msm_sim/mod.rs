@@ -7,7 +7,7 @@
 use epistat_causal::CaseWeights;
 use epistat_causal::balance::WeightVariance;
 use epistat_causal::msm::{
-    ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory,
+    ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory, WeightsAt,
     period_weights,
 };
 use epistat_core::Panel;
@@ -104,8 +104,8 @@ fn weights(s: &Simulated, h: usize, options: &PeriodOptions) -> PeriodWeights {
     period_weights(&input, options).expect("weights")
 }
 
-/// The weights of each form, history and truncation, their summaries and
-/// marginal structural models with both variances.
+/// The weights of each form, history and truncation, their summaries,
+/// balance and marginal structural models with both variances.
 pub fn run(s: &Simulated) -> Vec<f64> {
     let mut out = Vec::new();
     let truncation = ProbabilityBounds::new(0.02, 0.98).expect("bounds");
@@ -128,6 +128,15 @@ pub fn run(s: &Simulated) -> Vec<f64> {
                     out.extend([q.mean, q.min, q.max]);
                     out.extend(q.quartiles);
                     out.extend(q.effective_sample_size);
+                }
+                for b in w
+                    .balance(s.design[h].as_ref(), WeightsAt::Row)
+                    .expect("balance")
+                {
+                    for c in b.covariates {
+                        out.extend(c.standardised.before);
+                        out.extend(c.standardised.after);
+                    }
                 }
                 let last = w.last_rows();
                 let end_design = Mat::from_fn(last.len(), 2, |i, j| s.msm[h][(last[i], j)]);

@@ -1,6 +1,6 @@
 //! Marginal structural models for a treatment over periods: inverse
-//! probability of treatment weights from a person-period table and the
-//! outcome model fitted with them.
+//! probability of treatment weights from a person-period table, the outcome
+//! model fitted with them, and the balance of the covariates in each period.
 //!
 //! # Weights
 //!
@@ -70,6 +70,18 @@
 //! with the crate's rule: the `n` divisor without clusters, `G / (G - 1)`
 //! with clusters of units.
 //!
+//! # Balance by period
+//!
+//! [`PeriodWeights::balance`] gives, in each period, the difference of each
+//! covariate's mean between the treated and untreated rows of the period's
+//! fit, with the sample weights alone and with the weights, raw and
+//! standardised by the pooled standard deviation with the sample weights
+//! alone, `sqrt((s1^2 + s0^2) / 2)`: the variance with reliability weights
+//! for a continuous covariate and `p (1 - p)` for one that is 0 or 1
+//! (`cobalt::bal.tab` on a `weightitMSM` object, `s.d.denom = "pooled"`). The
+//! weights are those of the row or, as `cobalt` takes them, the unit's last
+//! ([`WeightsAt`]).
+//!
 //! # Edge cases
 //!
 //! A design without an intercept column, a model whose rows are all treated
@@ -89,7 +101,10 @@
 //!    weighting. J Stat Softw. 2011;43(13):1-23.
 //! 4. Greifer N. WeightIt: weighting for covariate balance in observational
 //!    studies. R package, version 2.1.0.
+//! 5. Jackson JW. Diagnostics for confounding of time-varying and other joint
+//!    exposures. Epidemiology. 2016;27(6):859-69.
 
+mod balance;
 mod outcome;
 
 use epistat_core::{CaseWeights, Panel};
@@ -103,6 +118,7 @@ use crate::error::{Error, Model, Result};
 use crate::shared::{case_weights, check_design, check_intercept, compensated, fit_glm, glm_data};
 use crate::stack::{root_glm, scores_and_bread};
 
+pub use balance::{CovariateDifference, PeriodBalance, WeightsAt};
 pub use outcome::MsmInput;
 
 /// How the treatment models are fitted over the periods.

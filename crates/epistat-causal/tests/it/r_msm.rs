@@ -1,9 +1,9 @@
-//! Treatment weights over periods and the marginal structural model,
-//! checked against R 4.6 (`data/msm.R`): `WeightIt`'s `weightitMSM` with a
-//! model per period and `glm_weightit` on it, `ipw::ipwtm` with a pooled
-//! model, with and without truncation, and the stacked estimating equations
-//! of the pooled models and the outcome model over the person-period rows
-//! written out with numDeriv.
+//! Treatment weights over periods, the marginal structural model and the
+//! balance by period, checked against R 4.6 (`data/msm.R`): `WeightIt`'s
+//! `weightitMSM` with a model per period and `glm_weightit` on it, `cobalt`'s
+//! `bal.tab`, `ipw::ipwtm` with a pooled model, with and without truncation,
+//! and the stacked estimating equations of the pooled models and the outcome
+//! model over the person-period rows written out with numDeriv.
 //!
 //! # The tolerances
 //!
@@ -23,12 +23,14 @@
 //! written out with numDeriv, four times the difference between its
 //! Jacobians at the steps `1e-4` and `1e-3`, which R records. A truncated
 //! weight is a type 7 quantile, an interpolation of two weights, and moves as
-//! they do.
+//! they do. The balance statistics are weighted means over the weights, so
+//! they move as the weights do relative to the pooled standard deviation,
+//! below 2 here, plus the rounding of the sums, `16 n eps`.
 
 use epistat_causal::CaseWeights;
 use epistat_causal::balance::WeightVariance;
 use epistat_causal::msm::{
-    ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory,
+    ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory, WeightsAt,
     period_weights,
 };
 use epistat_core::Panel;
@@ -47,7 +49,15 @@ const ROW: f64 = 10.0;
 #[derive(Deserialize)]
 struct Versions {
     weightit: String,
+    cobalt: String,
     ipw: String,
+}
+
+#[derive(Deserialize)]
+struct Balance {
+    names: Vec<String>,
+    before: Vec<f64>,
+    after: Vec<f64>,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +72,8 @@ struct PerPeriod {
     coefficients: Vec<f64>,
     estimated: Vec<Vec<f64>>,
     fixed: Vec<Vec<f64>>,
+    balance_final: Vec<Balance>,
+    balance_through: Vec<Balance>,
 }
 
 #[derive(Deserialize)]
@@ -235,6 +247,7 @@ fn covariance(got: &epistat_core::Covariance, want: &[Vec<f64>], tolerance: f64,
 fn reference() -> Reference {
     let r: Reference = load_json(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/msm.json"));
     assert!(r.versions.weightit.starts_with("2."));
+    assert!(r.versions.cobalt.starts_with("5."));
     assert!(r.versions.ipw.starts_with("1."));
     r
 }
@@ -247,7 +260,7 @@ fn weight_tolerance(bound: f64, k: usize) -> f64 {
 }
 
 #[test]
-fn per_period_weights_and_msm_match_weightit() {
+fn per_period_weights_msm_and_balance_match_weightit_and_cobalt() {
     let r = reference();
     let k = r.periods;
     let t = Table::new(&r, &r.all);
@@ -328,6 +341,44 @@ fn per_period_weights_and_msm_match_weightit() {
                 4.0 * beta_tol + extra,
                 &format!("{what} {variance:?}"),
             );
+        }
+        // Balance of x, b, L and the earlier treatment in each period.
+        let covariates = t.design(&[X, B, L, LAG1]);
+        #[expect(clippy::cast_precision_loss, reason = "a count of rows")]
+        let balance_tol = 2.0 * tol + 16.0 * (r.n * k) as f64 * EPS;
+        for (at, want) in [
+            (WeightsAt::Last, &s.balance_final),
+            (WeightsAt::Row, &s.balance_through),
+        ] {
+            let got = w.balance(covariates.as_ref(), at).expect("balance");
+            assert_eq!(got.len(), k);
+            for (period, want) in got.iter().zip(want) {
+                for (name, (before, after)) in
+                    want.names.iter().zip(want.before.iter().zip(&want.after))
+                {
+                    let j = match &name[..1] {
+                        "x" => 0,
+                        "b" => 1,
+                        "L" => 2,
+                        _ => 3,
+                    };
+                    let c = &period.covariates[j];
+                    assert_eq!(c.binary, j == 1 || j == 3, "{name}");
+                    let label = format!("{what} {at:?} period {} {name}", period.period);
+                    close(
+                        c.standardised.before.expect("before"),
+                        *before,
+                        balance_tol,
+                        &label,
+                    );
+                    close(
+                        c.standardised.after.expect("after"),
+                        *after,
+                        balance_tol,
+                        &label,
+                    );
+                }
+            }
         }
     }
 }

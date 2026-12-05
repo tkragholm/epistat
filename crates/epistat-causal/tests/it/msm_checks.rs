@@ -7,7 +7,7 @@ use crate::msm_sim::{self, PERIODS};
 use epistat_causal::balance::WeightVariance;
 use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
 use epistat_causal::msm::{
-    ModelForm, MsmInput, PeriodInput, PeriodOptions, TreatmentHistory, period_weights,
+    ModelForm, MsmInput, PeriodInput, PeriodOptions, TreatmentHistory, WeightsAt, period_weights,
 };
 use epistat_causal::{CaseWeights, Error};
 use epistat_core::{Classify, Panel};
@@ -242,4 +242,8 @@ fn bad_input_is_refused() {
     );
     assert_eq!(fit(&msm, Family::Gamma), "causal.invalid");
     assert_eq!(code(w.summary(&[1.0])), "input.length");
+    assert_eq!(
+        code(w.balance(short.as_ref(), WeightsAt::Row)),
+        "input.length"
+    );
 }

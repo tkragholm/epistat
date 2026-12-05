@@ -51,7 +51,8 @@
 //! - [`msm`]: marginal structural models for a treatment over periods:
 //!   plain and stabilised weights from a person-period table with a pooled
 //!   treatment model or one per period ([`msm::period_weights`]), outcome
-//!   models whose variance stacks every treatment model.
+//!   models whose variance stacks every treatment model, and the balance of
+//!   the covariates by period.
 //! - [`positivity`]: diagnostics of positivity, the propensities of each arm
 //!   with their quantiles, the persons beyond given bounds and outside the
 //!   common support ([`positivity::propensity_overlap`]), and the covariate
@@ -111,6 +112,7 @@
 //! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`ipw::propensity_weights`], then [`PropensityWeights::mean_difference`](ipw::PropensityWeights::mean_difference) |
 //! | `ipw::ipwtm(exposure, family = "binomial", numerator, denominator, id, timevar, type)` | [`msm::period_weights`] with [`ModelForm::Pooled`](msm::ModelForm::Pooled) |
 //! | `WeightIt::weightitMSM(list(a1 ~ x1, a2 ~ x2 + a1), method = "glm", stabilize = TRUE)`, then `glm_weightit(y ~ a1 + a2)` | [`msm::period_weights`] with [`ModelForm::PerPeriod`](msm::ModelForm::PerPeriod), then [`PeriodWeights::weighted_glm`](msm::PeriodWeights::weighted_glm) |
+//! | `cobalt::bal.tab(weightitMSM(...))` | [`PeriodWeights::balance`](msm::PeriodWeights::balance) |
 //! | `quantile(e[a == 1])`, `sum(e < l)`, `matchit(a ~ x, distance = e, discard = "both")` | [`positivity::propensity_overlap`] |
 //! | `table(interaction(x), a)` | [`positivity::empty_cells`] |
 //! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) in the [`OutcomeOptions`](balance::OutcomeOptions) |

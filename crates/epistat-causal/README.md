@@ -70,9 +70,10 @@ Causal effect estimators for cohort data.
   person-period rows or at the end of follow-up, has the variance of the
   stacked estimating equations of every treatment model and the outcome
   model, the truncation limits included, or the one that takes the weights
-  as known, with sample weights and clusters. Checked against `ipwtm`,
-  `weightitMSM` with `glm_weightit` and the stacked estimating equations
-  written out in R. Censoring weights over
+  as known, with sample weights and clusters. The balance of the covariates
+  in each period is given before and after weighting, as `cobalt::bal.tab`.
+  Checked against `ipwtm`, `weightitMSM` with `glm_weightit`, `cobalt` and
+  the stacked estimating equations written out in R. Censoring weights over
   periods are in `epistat-survival::weighting::pooled`.
 
 - Positivity diagnostics: the propensities of each arm with their quantiles,
