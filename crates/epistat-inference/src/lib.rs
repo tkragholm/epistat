@@ -1,7 +1,7 @@
 //! Standard errors, covariances, confidence intervals and tests for
 //! estimators.
 //!
-//! The crate has twelve parts. [`influence`] gives covariances from an
+//! The crate has thirteen parts. [`influence`] gives covariances from an
 //! influence function, with or without clusters, through [`Influence`], and
 //! [`one_step`] corrects a plug-in estimate by the mean of its influence
 //! function.
@@ -16,7 +16,9 @@
 //! [`multiplicity`] adjusts p-values for several tests. [`curve`] gives the
 //! contrast of a spline term against a reference value, with pointwise or
 //! simultaneous bands. [`ranks`] gives confidence sets for the ranks of
-//! several estimates and their empirical Bayes shrinkage. The [`prelude`] holds the names a first program uses.
+//! several estimates and their empirical Bayes shrinkage. [`simulation`]
+//! summarises the performance of an estimator over the replicates of a
+//! simulation study. The [`prelude`] holds the names a first program uses.
 //!
 //! The influence function of a mean, its variance with units clustered in
 //! pairs, and a 95% interval:
@@ -91,6 +93,7 @@
 //! | `quantile(x, c(0.025, 0.975), type = 7)` | [`interval::percentile`] with [`interval::Percentile::Type7`] |
 //! | `rowsum(x, g, reorder = TRUE)` cluster order | [`Clusters::from_sorted_labels`] |
 //! | `Epi::ci.lin` or `rms::Predict` against a reference | [`curve::contrast_curve`] |
+//! | `rsimsum::simsum(data, estvarname, se, true)` | [`simulation::summarise`] |
 #![warn(missing_docs)]
 
 #[cfg(doctest)]
@@ -108,6 +111,7 @@ pub mod one_step;
 pub mod pooling;
 pub mod ranks;
 pub mod sandwich;
+pub mod simulation;
 pub mod simultaneous;
 pub mod wald;
 

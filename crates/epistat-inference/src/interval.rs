@@ -159,7 +159,7 @@ pub fn normal(estimate: f64, se: f64, level: Level) -> Interval {
 }
 
 /// `estimate -/+ z se`, a NaN limit as `None`.
-fn normal_limits(estimate: f64, se: f64, level: Level) -> Interval {
+pub(crate) fn normal_limits(estimate: f64, se: f64, level: Level) -> Interval {
     let margin = normal::quantile(level.upper_probability()) * se;
     let defined = |v: f64| (!v.is_nan()).then_some(v);
     Interval::new(

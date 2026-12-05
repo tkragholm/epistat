@@ -1,4 +1,5 @@
-//! Wall time of the one-step correction. The driver and the environment are
+//! Wall time of the one-step correction and of a simulation study's
+//! summary. The driver and the environment are
 //! those of `bench/tier1/common.rs`; `bench/run.sh` is the driver, and the
 //! program runs alone, up to `10^5` rows.
 //!
@@ -6,13 +7,16 @@
 //! fitted values `m` of an outcome model and `pi` of a response model. The
 //! method `one_step` forms the influence values of the mean of `y`, corrects
 //! the plug-in mean of `m` by them and clusters the variance in groups of
-//! five rows.
+//! five rows. The method `simsum` takes `m` as estimates of 1, `pi` as their
+//! standard errors, and gives their performance measures.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_core::Level;
 use epistat_inference::one_step::one_step;
+use epistat_inference::simulation::summarise;
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 const SEED: u64 = 20_261_205;
@@ -35,9 +39,19 @@ fn main() {
     if method == "gen_onestep" {
         return generate(n);
     }
-    assert_eq!(method, "one_step", "unknown method {method}");
     let t = Table::read(&common::data_path("onestep", n));
     let (y, r, m, pi) = (t.col("y"), t.col("r"), t.col("m"), t.col("pi"));
+    if method == "simsum" {
+        let mut lines = Lines::default();
+        let (times, s) = common::timed(common::reps(), || {
+            summarise(m, pi, &[1.0], Level::P95).expect("summary")
+        });
+        lines.push_opt("bias", s.bias.value);
+        lines.push_opt("coverage", s.coverage.value);
+        common::finish(&method, n, &times, &lines);
+        return;
+    }
+    assert_eq!(method, "one_step", "unknown method {method}");
     let rows = u32::try_from(n).expect("a size below 2^32");
     let groups: Vec<u32> = (0..rows).map(|i| i / 5).collect();
     let mut lines = Lines::default();
