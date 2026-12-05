@@ -24,6 +24,7 @@ fn bits_are_unchanged() {
     let got: Vec<(&str, usize, u64)> = [
         ("gcomputation", point_run::gcomputation(&s)),
         ("ipw", point_run::ipw(&s)),
+        ("regression_dr", point_run::regression_dr(&s)),
     ]
     .into_iter()
     .map(|(name, v)| {

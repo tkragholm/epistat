@@ -41,7 +41,13 @@ Causal effect estimators for cohort data.
   the treatment and covariates are allowed. The two means, their difference
   and ratio have the variance of the stacked estimating equations, which
   includes the outcome model, with case weights and clusters. Checked against
-  `stdReg::stdGlm` and `riskRegression::ate(estimator = "GFORMULA")`.
+  `stdReg::stdGlm` and `riskRegression::ate(estimator = "GFORMULA")`. The
+  two regression forms of the doubly robust estimator add a logistic
+  propensity model: the outcome model fitted with the inverse probability
+  weights of the estimand, or with the inverse propensities as clever
+  covariates, then standardised, with the variance of the stacked estimating
+  equations of both models. Checked against the infinitesimal jackknife of
+  refits written out in R.
 
 - Inverse probability of treatment weighting from a logistic propensity
   model, for the effect in the population, on the treated, on the controls

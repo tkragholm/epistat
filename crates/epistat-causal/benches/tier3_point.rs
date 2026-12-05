@@ -11,14 +11,20 @@
 //! `epistat_causal::gcomputation`), so they agree to `1 / (2 n)` relative.
 //! Method `ipw`: the Hájek means of the effect in the population from a
 //! logistic propensity model, with the variance that includes the model,
-//! against `WeightIt::lm_weightit`.
+//! against `WeightIt::lm_weightit`. Method `dr_clever`: the outcome model
+//! of `gcomp` with the clever covariates of the ATE from that propensity
+//! model, standardised, with the variance of both models; R fits the two
+//! models and averages the predictions, so the numbers compared are the
+//! means.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::balance::OutcomeOptions;
-use epistat_causal::gcomputation::{GcomputationInput, GcomputationOptions, gcomputation_glm};
+use epistat_causal::gcomputation::{
+    GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
+};
 use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
@@ -62,6 +68,7 @@ fn main() {
         weight: None,
         cluster: None,
     };
+    let z = Mat::from_fn(n, 3, |i, j| [1.0, x1[i], x2[i]][j]);
     let contrast = match method.as_str() {
         "gcomp" => {
             let (times, fit) = common::timed(common::reps(), || {
@@ -71,7 +78,6 @@ fn main() {
             (times, fit.contrast)
         }
         "ipw" => {
-            let z = Mat::from_fn(n, 3, |i, j| [1.0, x1[i], x2[i]][j]);
             let input = PropensityInput {
                 treatment: &treatment,
                 design: z.as_ref(),
@@ -84,13 +90,28 @@ fn main() {
             });
             (times, fit.contrast)
         }
+        "dr_clever" => {
+            let (times, fit) = common::timed(common::reps(), || {
+                regression_dr_glm(
+                    &input,
+                    z.as_ref(),
+                    Family::Binomial,
+                    RegressionForm::CleverCovariates,
+                    &GcomputationOptions::default(),
+                )
+                .expect("clever covariates")
+            });
+            (times, fit.contrast)
+        }
         other => panic!("unknown method {other}"),
     };
     let (times, c) = contrast;
     let mut lines = Lines::default();
     lines.push("mean1", c.mean1.estimate);
     lines.push("mean0", c.mean0.estimate);
-    lines.push_opt("se_mean1", c.mean1.se);
-    lines.push_opt("se_mean0", c.mean0.se);
+    if method != "dr_clever" {
+        lines.push_opt("se_mean1", c.mean1.se);
+        lines.push_opt("se_mean0", c.mean0.se);
+    }
     common::finish(&method, n, &times, &lines);
 }

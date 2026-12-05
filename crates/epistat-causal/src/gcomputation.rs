@@ -1,8 +1,10 @@
 //! G-computation for a treatment given once: an outcome model fitted to the
 //! data, every person's outcome predicted under each treatment, and the
-//! predictions averaged over the population of the estimand.
+//! predictions averaged over the population of the estimand. With the
+//! propensity model in it as well, the two regression forms of the doubly
+//! robust estimator.
 //!
-//! # Estimator
+//! # Estimators
 //!
 //! With treatment `A`, outcome `Y`, case weights `w` and a generalised
 //! linear model `mu(x) = g^-1(x' beta)` of the outcome, `x1_i` and `x0_i` are
@@ -21,15 +23,39 @@
 //! controls) and of `riskRegression::ate(estimator = "GFORMULA")`. It is
 //! consistent when the outcome model is right.
 //!
+//! [`regression_dr_glm`] adds a logistic propensity model `e(z) = P(A = 1 |
+//! z)`, and the outcome model is then fitted in one of two ways that make the
+//! standardised means doubly robust, consistent when either model is right
+//! (Kang and Schafer 2007; Bang and Robins 2005):
+//!
+//! ```text
+//!                    ATE                       ATT                       ATC
+//! weighted           A / e + (1 - A)/(1 - e)   A + (1 - A) e / (1 - e)   A (1 - e) / e + (1 - A)
+//! clever covariates  A / e,  (1 - A)/(1 - e)   (1 - A) e / (1 - e)       A (1 - e) / e
+//! ```
+//!
+//! [`RegressionForm::Weighted`] fits the outcome model with the case weights
+//! times the inverse probability weights of the estimand in the first row.
+//! Its score equations hold the treatment indicator and its complement
+//! when the design spans them, as a design with an intercept and a treatment
+//! column does, and then the weighted residuals of each arm sum to 0, the
+//! condition under which the standardised mean is the augmented estimator.
+//! [`RegressionForm::CleverCovariates`] adds the columns of the second row to
+//! the design, each a covariate of one arm, 0 in the other. A prediction under
+//! treatment `a` takes the arm's covariate at its value for that treatment:
+//! `1 / e` and 0 under treatment for the ATE, 0 and `1 / (1 - e)` under
+//! control. For the ATT and the ATC the target arm's covariate is its
+//! indicator, which the design is to span itself.
+//!
 //! # Variance
 //!
 //! The means are solutions of estimating equations stacked with the score
-//! equations of the outcome model, as in [`crate::aipw`]. On the dfbeta scale
+//! equations of the fitted models, as in [`crate::aipw`]. On the dfbeta scale
 //! the influence of person `i` on `theta_a` is
 //!
 //! ```text
-//! IF_i = w_i D_i (mu(xa_i) - theta_a) / S  +  G' IF_beta,i
-//! G = sum_j w_j D_j mu'(xa_j' beta) xa_j / S,     S = sum w D
+//! IF_i = w_i D_i (mu(xa_i) - theta_a) / S  +  G_beta' IF_beta,i  +  G_gamma' IF_gamma,i
+//! G_beta = sum_j w_j D_j mu'(xa_j' beta) xa_j / S,     S = sum w D
 //! ```
 //!
 //! with `IF_beta,i` the influence of the outcome model's coefficients, from
@@ -37,9 +63,20 @@
 //! with the working weights of the last iteration). The model is fitted by
 //! R's rule and on until its coefficients stop moving, so that the variance is
 //! evaluated at the root of the score equations: at R's rule alone a
-//! standard error can differ from that at the root by `1e-5` relative. The first term is the
-//! variation of the covariates over the population, the second that of the
-//! fitted model (Stefanski and Boos 2002). The variance is
+//! standard error can differ from that at the root by `1e-5` relative.
+//! `IF_gamma,i` is the influence of the propensity model's coefficients, and
+//! `G_gamma` is 0 for g-computation. The first term is the variation of the
+//! covariates over the population, the others that of the fitted models
+//! (Stefanski and Boos 2002).
+//!
+//! The weights of the weighted form depend on `gamma`, so its outcome
+//! coefficients carry `H^-1 sum_j U_j dlog w_j' IF_gamma,i`, which is `sum_j
+//! IF_beta,j dlog w_j' IF_gamma,i` with the derivatives `dlog w` of
+//! [`crate::ipw`]. The clever covariates depend on `gamma` too: the outcome
+//! coefficients carry `H^-1 B IF_gamma,i`, with `H = X' W X` the information
+//! and `B = sum_j [w_j r_j dx_j / dgamma - W_j x_j deta_j / dgamma]` the
+//! derivative of the score, and the predictions under each treatment move with
+//! the covariate, which `G_gamma` holds. The variance is
 //! `Influence::variance` of the per-unit influences, with the crate's rule:
 //! the `n` divisor without clusters, and the factor `G / (G - 1)` for `G`
 //! clusters. `stdReg::stdGlm` has the divisor `n - 1` and, with clusters, the
@@ -49,8 +86,10 @@
 //!
 //! The outcome family is Gaussian, binomial or Poisson with its canonical link.
 //! Both arms need persons of positive weight, and the target population a
-//! positive weight. An outcome model that does not converge or has an aliased
-//! column is an error. The ratio is `None` when the mean under control is 0.
+//! positive weight. An outcome model or propensity model that does not
+//! converge or has an aliased column is an error, as is a propensity model
+//! whose fitted probabilities are numerically 0 or 1. The ratio is `None` when
+//! the mean under control is 0.
 //!
 //! # References
 //!
@@ -61,7 +100,12 @@
 //!    Epidemiol. 2011;173(7):731-8.
 //! 3. Sjölander A. Regression standardization with the R package stdReg. Eur J
 //!    Epidemiol. 2016;31(6):563-74.
-//! 4. Stefanski LA, Boos DD. The calculus of M-estimation. Am Stat.
+//! 4. Bang H, Robins JM. Doubly robust estimation in missing data and causal
+//!    inference models. Biometrics. 2005;61(4):962-73.
+//! 5. Kang JDY, Schafer JL. Demystifying double robustness: a comparison of
+//!    alternative strategies for estimating a population mean from incomplete
+//!    data. Stat Sci. 2007;22(4):523-39.
+//! 6. Stefanski LA, Boos DD. The calculus of M-estimation. Am Stat.
 //!    2002;56(1):29-38.
 
 use epistat_core::{
@@ -69,18 +113,19 @@ use epistat_core::{
 };
 use epistat_glm::{Family, Fit, Glm, Link};
 use epistat_inference::Influence;
-use epistat_linalg::{Mat, MatRef};
+use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram};
 
 use crate::aipw::{VarianceFunction, canonical};
 use crate::error::{Error, Model, Result, empty};
+use crate::ipw::treatment_weight;
 use crate::shared::{
-    case_weights, check_arms, check_design, check_estimand, check_finite, check_len, clusters,
-    compensated, contrast_and_covariance, fit_glm, glm_data, influence, means_table, row_keys,
-    rule,
+    case_weights, check_arms, check_design, check_estimand, check_finite, check_intercept,
+    check_len, check_separation, clusters, compensated, contrast_and_covariance, fit_glm, glm_data,
+    influence, means_table, row_keys, rule,
 };
 use crate::stack::{Columns, Correction, corrected_influence, fit_influence, root_glm};
 
-/// The data of [`gcomputation_glm`].
+/// The data of [`gcomputation_glm`] and [`regression_dr_glm`].
 #[derive(Debug, Clone, Copy)]
 pub struct GcomputationInput<'a> {
     /// The outcome.
@@ -123,12 +168,25 @@ impl Default for GcomputationOptions {
     }
 }
 
+/// How [`regression_dr_glm`] uses the propensity model in the outcome model.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegressionForm {
+    /// The outcome model fitted with inverse probability weights.
+    Weighted,
+    /// The outcome model with the inverse propensities as covariates.
+    CleverCovariates,
+}
+
 /// Standardised means and their contrast.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct Gcomputation {
     /// The population of the means.
     pub estimand: Estimand,
+    /// How the propensity model entered the outcome model, `None` for
+    /// g-computation.
+    pub form: Option<RegressionForm>,
     /// The mean outcome had everyone in the population been treated
     /// (`mean1`), had no one been (`mean0`), their difference and their
     /// ratio, the ratio with the delta-method standard error, its interval on
@@ -140,8 +198,11 @@ pub struct Gcomputation {
     /// standard errors: `NoSmallSample` without clusters, `SmallSample` with
     /// them.
     pub influence: Influence,
-    /// The coefficients of the outcome model, one per column of the design.
+    /// The coefficients of the outcome model, one per column of the design,
+    /// followed by those of the clever covariates, treated first.
     pub coefficients: Vec<f64>,
+    /// The fitted propensity of each person, for the doubly robust forms.
+    pub propensity: Option<Vec<f64>>,
     /// The persons, and those of them with a positive weight.
     n: (usize, usize),
     covariance: Covariance,
@@ -242,11 +303,15 @@ fn observed(treated: MatRef<'_, f64>, control: MatRef<'_, f64>, treatment: &[boo
 /// influence needs.
 struct Standardised {
     theta: [f64; 2],
+    /// The predictions under treatment and under control.
+    mu: [Vec<f64>; 2],
     /// `w_i D_i (mu_a,i - theta_a) / S`, `n x 2`.
     terms: Mat<f64>,
-    /// `G'`, `2 x p`: the derivative of the means with respect to the
+    /// `G_beta'`, `2 x p`: the derivative of the means with respect to the
     /// outcome model's coefficients.
     derivative: Mat<f64>,
+    /// `S = sum w D`.
+    size: f64,
 }
 
 /// The means of the predictions of `fit` on the designs `[treated, control]`
@@ -280,8 +345,10 @@ fn standardise(
     });
     Ok(Standardised {
         theta,
+        mu,
         terms,
         derivative,
+        size,
     })
 }
 
@@ -289,7 +356,9 @@ fn finish(
     p: &Prepared<'_>,
     s: &Standardised,
     columns: &Columns,
+    form: Option<RegressionForm>,
     coefficients: Vec<f64>,
+    propensity: Option<Vec<f64>>,
     opts: &GcomputationOptions,
 ) -> Result<Gcomputation> {
     let n = p.omega.len();
@@ -304,9 +373,11 @@ fn finish(
         contrast_and_covariance(s.theta, &influence, clusters.as_ref(), opts.level)?;
     Ok(Gcomputation {
         estimand: opts.estimand,
+        form,
         contrast,
         influence,
         coefficients,
+        propensity,
         n: (n, p.omega.iter().filter(|&&w| w > 0.0).count()),
         covariance,
     })
@@ -373,5 +444,275 @@ pub fn gcomputation_glm(
         s.terms.as_ref(),
         &[Correction::new(s.derivative.as_ref(), outcome.as_ref())],
     );
-    finish(&p, &s, &columns, beta, opts)
+    finish(&p, &s, &columns, None, beta, None, opts)
+}
+
+/// The fitted logistic propensity model, its predictions and the influence
+/// functions of its coefficients.
+struct Propensity {
+    e: Vec<f64>,
+    influence: Mat<f64>,
+}
+
+fn propensity(p: &Prepared<'_>, z: MatRef<'_, f64>) -> Result<Propensity> {
+    let n = p.omega.len();
+    check_design("propensity_design", z, n)?;
+    check_intercept("propensity_design", z)?;
+    let a: Vec<f64> = p
+        .input
+        .treatment
+        .iter()
+        .map(|&t| f64::from(u8::from(t)))
+        .collect();
+    let model = Model::Propensity;
+    let data = glm_data(z, &a, Some(&p.omega), None, model)?;
+    let glm = root_glm(Family::Binomial, Link::Logit);
+    let (fit, _) = fit_glm(&glm, &data, model)?;
+    let e = glm
+        .predict(&fit, z, None)
+        .map_err(|e| Error::fit(model, e))?;
+    check_separation(&e)?;
+    let influence = fit_influence(&fit, &data, model)?;
+    Ok(Propensity { e, influence })
+}
+
+/// `a b`, for `a` of `r x k` and `b` of `k x c`, each entry a compensated sum.
+fn product(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
+    Mat::from_fn(a.nrows(), b.ncols(), |r, c| {
+        compensated((0..a.ncols()).map(|k| a[(r, k)] * b[(k, c)]))
+    })
+}
+
+/// The derivative of the propensity's inverse-weight covariate of an arm with
+/// respect to the logistic model's linear predictor, `e (1 - e) dh / de`:
+/// `-(1 - e) / e` for `1 / e` and `(1 - e) / e`, and `e / (1 - e)` for
+/// `1 / (1 - e)` and `e / (1 - e)`.
+fn covariate_slope(treated: bool, e: f64) -> f64 {
+    if treated {
+        -(1.0 - e) / e
+    } else {
+        e / (1.0 - e)
+    }
+}
+
+/// The value of the clever covariate of the arm `treated` for a person with
+/// propensity `e`, under that arm's treatment, for the estimand; `None` when
+/// the estimand's target is that arm, whose covariate is its indicator.
+fn clever_value(estimand: Estimand, treated: bool, e: f64) -> Option<f64> {
+    match (estimand, treated) {
+        (Estimand::Att, true) | (Estimand::Atc, false) => None,
+        (Estimand::Atc, true) => Some((1.0 - e) / e),
+        (Estimand::Att, false) => Some(e / (1.0 - e)),
+        (_, true) => Some(1.0 / e),
+        (_, false) => Some(1.0 / (1.0 - e)),
+    }
+}
+
+/// The doubly robust standardised means: the outcome model fitted with the
+/// inverse probability weights of the estimand, or with the inverse
+/// propensities as clever covariates, from a logistic propensity model of
+/// the treatment on `propensity_design`, with the variance of the stacked
+/// estimating equations of both models.
+///
+/// The outcome design should span the treatment indicator, as one with an
+/// intercept and a treatment column does; see the
+/// [module documentation](self).
+///
+/// # Errors
+///
+/// Those of [`gcomputation_glm`]; [`Error::Input`] for a propensity design
+/// with another number of rows than the data, without columns or with a value
+/// that is not finite; [`Error::Invalid`] for a propensity design without a
+/// constant column; [`Error::Separation`] for a propensity model whose fitted
+/// probabilities are numerically 0 or 1; [`Error::Aliased`] for a propensity
+/// model, or an outcome model with its clever covariates, that has an aliased
+/// column; [`Error::Singular`] for an outcome model whose information cannot
+/// be inverted.
+pub fn regression_dr_glm(
+    input: &GcomputationInput<'_>,
+    propensity_design: MatRef<'_, f64>,
+    family: Family,
+    form: RegressionForm,
+    opts: &GcomputationOptions,
+) -> Result<Gcomputation> {
+    let p = prepare(input, family, opts)?;
+    let n = p.omega.len();
+    let z = propensity_design;
+    let q = z.ncols();
+    let ps = propensity(&p, z)?;
+    let (x1, x0) = (input.treated_design, input.control_design);
+    let glm = root_glm(family, p.link);
+    let model = Model::Outcome;
+    let treatment = input.treatment;
+    let identity = Mat::<f64>::identity(2, 2);
+    match form {
+        RegressionForm::Weighted => {
+            let x = observed(x1, x0, treatment);
+            let (w, kappa): (Vec<f64>, Vec<f64>) = (0..n)
+                .map(|i| treatment_weight(opts.estimand, treatment[i], ps.e[i]))
+                .unzip();
+            let total: Vec<f64> = (0..n).map(|i| p.omega[i] * w[i]).collect();
+            let data = glm_data(x.as_ref(), input.outcome, Some(&total), None, model)?;
+            let (fit, beta) = fit_glm(&glm, &data, model)?;
+            let outcome = fit_influence(&fit, &data, model)?;
+            let s = standardise(&p, &glm, &fit, [x1, x0])?;
+            // H^-1 sum_j U_j dlog_j' = sum_j IF_beta,j kappa_j z_j'.
+            let k = x.ncols();
+            let shift = Mat::from_fn(k, q, |a, b| {
+                compensated((0..n).map(|j| outcome[(j, a)] * kappa[j] * z[(j, b)]))
+            });
+            let through = product(s.derivative.as_ref(), shift.as_ref());
+            let columns = corrected_influence(
+                identity.as_ref(),
+                s.terms.as_ref(),
+                &[
+                    Correction::new(s.derivative.as_ref(), outcome.as_ref()),
+                    Correction::new(through.as_ref(), ps.influence.as_ref()),
+                ],
+            );
+            finish(&p, &s, &columns, Some(form), beta, Some(ps.e), opts)
+        }
+        RegressionForm::CleverCovariates => clever(&p, &glm, &ps, z, form, opts, identity.as_ref()),
+    }
+}
+
+/// [`regression_dr_glm`] with the clever covariates.
+fn clever(
+    p: &Prepared<'_>,
+    glm: &Glm,
+    ps: &Propensity,
+    z: MatRef<'_, f64>,
+    form: RegressionForm,
+    opts: &GcomputationOptions,
+    identity: MatRef<'_, f64>,
+) -> Result<Gcomputation> {
+    let input = p.input;
+    let n = p.omega.len();
+    let (q, k) = (z.ncols(), input.treated_design.ncols());
+    let treatment = input.treatment;
+    let estimand = opts.estimand;
+    // The arms that have a covariate, treated first, and its column.
+    let arms: Vec<bool> = [true, false]
+        .into_iter()
+        .filter(|&arm| clever_value(estimand, arm, 0.5).is_some())
+        .collect();
+    let width = k + arms.len();
+    // The designs under treatment and under control, and the observed one.
+    let extend = |x: MatRef<'_, f64>, under: Option<bool>| {
+        Mat::from_fn(n, width, |i, j| {
+            if j < k {
+                return x[(i, j)];
+            }
+            let arm = arms[j - k];
+            let on = under.unwrap_or(treatment[i]) == arm;
+            if on {
+                clever_value(estimand, arm, ps.e[i]).unwrap_or(0.0)
+            } else {
+                0.0
+            }
+        })
+    };
+    let x1 = extend(input.treated_design, Some(true));
+    let x0 = extend(input.control_design, Some(false));
+    let x = observed(x1.as_ref(), x0.as_ref(), treatment);
+    let model = Model::Outcome;
+    let data = glm_data(x.as_ref(), input.outcome, Some(&p.omega), None, model)?;
+    let (fit, beta) = fit_glm(glm, &data, model)?;
+    let outcome = fit_influence(&fit, &data, model)?;
+    let s = standardise(p, glm, &fit, [x1.as_ref(), x0.as_ref()])?;
+    // The derivative of each person's linear predictor with respect to the
+    // propensity's, `g_i`, and of each clever column, per unit of z_i.
+    let slope = |i: usize, arm: bool| covariate_slope(arm, ps.e[i]);
+    let column_slope = |i: usize, c: usize| -> f64 {
+        let arm = arms[c];
+        if treatment[i] == arm {
+            slope(i, arm)
+        } else {
+            0.0
+        }
+    };
+    let g: Vec<f64> = (0..n)
+        .map(|i| {
+            (0..arms.len())
+                .map(|c| beta[k + c] * column_slope(i, c))
+                .sum::<f64>()
+        })
+        .collect();
+    let working = &fit.working_weights;
+    let residual: Vec<f64> = (0..n).map(|i| input.outcome[i] - fit.fitted[i]).collect();
+    // B_gamma = sum_i [w_i r_i d x_i / d gamma - W_i x_i g_i z_i'], k + c x q.
+    let b_gamma = Mat::from_fn(width, q, |a, b| {
+        compensated((0..n).map(|i| {
+            let direct = if a >= k {
+                p.omega[i] * residual[i] * column_slope(i, a - k) * z[(i, b)]
+            } else {
+                0.0
+            };
+            direct - working[i] * x[(i, a)] * g[i] * z[(i, b)]
+        }))
+    });
+    let information = weighted_gram(x.as_ref(), working).map_err(|e| Error::linalg(model, e))?;
+    let h_inverse = inverse(information.as_ref(), &Attempt::SYMMETRIC)
+        .map_err(|_| Error::Singular { model })?
+        .x;
+    let shift = product(h_inverse.as_ref(), b_gamma.as_ref());
+    // The direct derivative of the means: the covariate of arm `a` under
+    // treatment `a`.
+    let mut through = product(s.derivative.as_ref(), shift.as_ref());
+    for (c, &arm) in arms.iter().enumerate() {
+        let a = usize::from(!arm);
+        for b in 0..q {
+            through[(a, b)] += compensated((0..n).map(|i| {
+                p.omega[i]
+                    * p.target[i]
+                    * (p.variance_function)(s.mu[a][i])
+                    * beta[k + c]
+                    * slope(i, arm)
+                    * z[(i, b)]
+            })) / s.size;
+        }
+    }
+    let columns = corrected_influence(
+        identity,
+        s.terms.as_ref(),
+        &[
+            Correction::new(s.derivative.as_ref(), outcome.as_ref()),
+            Correction::new(through.as_ref(), ps.influence.as_ref()),
+        ],
+    );
+    finish(p, &s, &columns, Some(form), beta, Some(ps.e.clone()), opts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clever_values_follow_the_estimand() {
+        assert_eq!(clever_value(Estimand::Ate, true, 0.25), Some(4.0));
+        assert_eq!(clever_value(Estimand::Ate, false, 0.75), Some(4.0));
+        assert_eq!(clever_value(Estimand::Att, true, 0.25), None);
+        assert_eq!(clever_value(Estimand::Att, false, 0.5), Some(1.0));
+        assert_eq!(clever_value(Estimand::Atc, true, 0.5), Some(1.0));
+        assert_eq!(clever_value(Estimand::Atc, false, 0.5), None);
+    }
+
+    #[test]
+    fn slopes_are_derivatives_of_the_covariates() {
+        // e (1 - e) dh/de by central differences in the linear predictor.
+        let expit = |t: f64| 1.0 / (1.0 + (-t).exp());
+        for (estimand, arm) in [
+            (Estimand::Ate, true),
+            (Estimand::Ate, false),
+            (Estimand::Att, false),
+            (Estimand::Atc, true),
+        ] {
+            let eta = 0.3;
+            let h = 1e-6;
+            let value = |t: f64| clever_value(estimand, arm, expit(t)).unwrap();
+            let numeric = (value(eta + h) - value(eta - h)) / (2.0 * h);
+            let exact = covariate_slope(arm, expit(eta));
+            assert!((numeric - exact).abs() < 1e-8, "{estimand} {arm}");
+        }
+    }
 }

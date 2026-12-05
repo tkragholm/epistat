@@ -2,8 +2,11 @@
 
 use crate::point_data;
 
+use epistat_causal::aipw::{AipwInput, AipwOptions, aipw};
 use epistat_causal::balance::{OutcomeOptions, WeightVariance};
-use epistat_causal::gcomputation::{GcomputationInput, GcomputationOptions, gcomputation_glm};
+use epistat_causal::gcomputation::{
+    GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
+};
 use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
 use epistat_causal::{CaseWeights, Error, Estimand};
 use epistat_core::{Classify, Level, Tidy, VarianceKind};
@@ -377,4 +380,170 @@ fn propensity_weights_refuse_what_they_cannot_estimate() {
         .code(),
         "input.empty"
     );
+}
+
+#[test]
+fn the_weighted_form_with_arm_means_is_the_hajek_estimator() {
+    // An outcome model of the arm indicators alone, fitted with the inverse
+    // probability weights, predicts each arm's Hájek mean: the two estimators
+    // solve the same estimating equations, so their variances agree too.
+    let d = point_data::load();
+    let z = covariates(&d);
+    let design = |a: f64| Mat::from_fn(d.n, 2, |_, j| [1.0, a][j]);
+    let designs = (design(1.0), design(0.0));
+    for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc] {
+        let dr = regression_dr_glm(
+            &GcomputationInput {
+                weight: Some(CaseWeights::new(&d.weight).unwrap()),
+                cluster: Some(&d.cluster),
+                ..input(&d, &designs, &d.gaussian)
+            },
+            z.as_ref(),
+            Family::Gaussian,
+            RegressionForm::Weighted,
+            &GcomputationOptions {
+                estimand,
+                ..GcomputationOptions::default()
+            },
+        )
+        .unwrap();
+        let hajek = propensity_weights(
+            &PropensityInput {
+                treatment: &d.treatment,
+                design: z.as_ref(),
+                weight: Some(CaseWeights::new(&d.weight).unwrap()),
+            },
+            &PropensityOptions {
+                estimand,
+                ..PropensityOptions::default()
+            },
+        )
+        .unwrap()
+        .mean_difference(&d.gaussian, Some(&d.cluster), &OutcomeOptions::default())
+        .unwrap();
+        let (a, b) = (&dr.contrast, &hajek.contrast);
+        // A glm and a least squares fit of the same weighted means, each
+        // solved to rounding with sums of 300 terms.
+        let tol = 1e-12;
+        for (g, w) in [
+            (a.mean1.estimate, b.mean1.estimate),
+            (a.mean0.estimate, b.mean0.estimate),
+            (a.difference.se.unwrap(), b.difference.se.unwrap()),
+            (a.mean1.se.unwrap(), b.mean1.se.unwrap()),
+        ] {
+            assert!(
+                (g - w).abs() <= tol * w.abs(),
+                "{estimand}: {g} against {w}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_clever_covariates_solve_the_augmented_estimating_equation() {
+    // With the clever covariates of the ATE in the model, the augmentation
+    // terms of the augmented estimator sum to 0, so the standardised means
+    // are the augmented estimator on the model's predictions.
+    let d = point_data::load();
+    let z = covariates(&d);
+    let designs = (d.interaction_design(1.0), d.interaction_design(0.0));
+    let dr = regression_dr_glm(
+        &input(&d, &designs, &d.binary),
+        z.as_ref(),
+        Family::Binomial,
+        RegressionForm::CleverCovariates,
+        &GcomputationOptions::default(),
+    )
+    .unwrap();
+    let e = dr.propensity.as_ref().unwrap();
+    let k = 5;
+    let beta = &dr.coefficients;
+    assert_eq!(beta.len(), k + 2);
+    let predict = |i: usize, treated: bool| {
+        let a = f64::from(u8::from(treated));
+        let x = [1.0, a, d.x1[i], d.x2[i], a * d.x1[i]];
+        let mut eta: f64 = (0..k).map(|j| x[j] * beta[j]).sum();
+        eta += if treated {
+            beta[k] / e[i]
+        } else {
+            beta[k + 1] / (1.0 - e[i])
+        };
+        1.0 / (1.0 + (-eta).exp())
+    };
+    let mu1: Vec<f64> = (0..d.n).map(|i| predict(i, true)).collect();
+    let mu0: Vec<f64> = (0..d.n).map(|i| predict(i, false)).collect();
+    let augmented = aipw(
+        &AipwInput {
+            outcome: &d.binary,
+            treatment: &d.treatment,
+            mu1: &mu1,
+            mu0: &mu0,
+            propensity: e,
+            weight: None,
+            cluster: None,
+        },
+        &AipwOptions::default(),
+    )
+    .unwrap();
+    // The score equations hold to the root's tolerance, 1e-10 relative.
+    for (g, w) in [
+        (
+            dr.contrast.mean1.estimate,
+            augmented.contrast.mean1.estimate,
+        ),
+        (
+            dr.contrast.mean0.estimate,
+            augmented.contrast.mean0.estimate,
+        ),
+    ] {
+        assert!((g - w).abs() <= 1e-9, "{g} against {w}");
+    }
+}
+
+#[test]
+fn the_regression_forms_refuse_what_they_cannot_estimate() {
+    let d = point_data::load();
+    let designs = (d.interaction_design(1.0), d.interaction_design(0.0));
+    let good = input(&d, &designs, &d.binary);
+    let z = covariates(&d);
+    let run = |z: &Mat<f64>, estimand| {
+        regression_dr_glm(
+            &good,
+            z.as_ref(),
+            Family::Binomial,
+            RegressionForm::CleverCovariates,
+            &GcomputationOptions {
+                estimand,
+                ..GcomputationOptions::default()
+            },
+        )
+        .unwrap_err()
+    };
+    assert!(matches!(
+        run(&z, Estimand::Ato),
+        Error::Invalid {
+            what: "estimand",
+            ..
+        }
+    ));
+    let slopes = Mat::from_fn(d.n, 2, |i, j| [d.x1[i], d.x2[i]][j]);
+    assert!(matches!(
+        run(&slopes, Estimand::Ate),
+        Error::Invalid {
+            what: "propensity_design",
+            ..
+        }
+    ));
+    let short = Mat::from_fn(d.n - 1, 3, |i, j| z[(i, j)]);
+    assert_eq!(run(&short, Estimand::Ate).code(), "input.length");
+    // An intercept-only propensity model makes the clever covariate of the ATE
+    // a multiple of the treatment column.
+    let constant = Mat::from_fn(d.n, 1, |_, _| 1.0);
+    assert!(matches!(
+        run(&constant, Estimand::Ate),
+        Error::Aliased {
+            model: epistat_causal::Model::Outcome,
+            ..
+        }
+    ));
 }

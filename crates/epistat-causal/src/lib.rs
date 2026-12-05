@@ -12,7 +12,10 @@
 //! - [`gcomputation`]: g-computation for a treatment given once, an outcome
 //!   model's predictions under each treatment averaged over everyone, the
 //!   treated or the controls, with the variance that includes the model
-//!   ([`gcomputation::gcomputation_glm`]).
+//!   ([`gcomputation::gcomputation_glm`]); and the two regression forms of the
+//!   doubly robust estimator, the outcome model fitted with inverse
+//!   probability weights or with clever covariates, with the variance of both
+//!   models ([`gcomputation::regression_dr_glm`]).
 //! - [`gformula`]: the parametric g-formula for time-varying treatments and
 //!   confounders on person-period data. It fits a model for each time-varying
 //!   covariate and for the outcome, simulates the natural course and static,
@@ -94,6 +97,7 @@
 //! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`tmle::tmle_glm`]; [`tmle::tmle`] on given predictions |
 //! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`tmle::survival::tmle_survival_glm`]; [`tmle::survival::tmle_survival`] on given hazards |
 //! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`gcomputation::gcomputation_glm`] on the designs with the treatment set to 1 and 0 |
+//! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`gcomputation::regression_dr_glm`] with [`RegressionForm`](gcomputation::RegressionForm) |
 //! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`ipw::propensity_weights`], then [`PropensityWeights::mean_difference`](ipw::PropensityWeights::mean_difference) |
 //! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) in the [`OutcomeOptions`](balance::OutcomeOptions) |
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |

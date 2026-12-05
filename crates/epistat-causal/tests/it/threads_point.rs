@@ -17,3 +17,9 @@ fn ipw_is_the_same_on_every_pool() {
     let s = sim::simulate();
     assert_same_on_pools(&POOLS, || point_run::ipw(&s));
 }
+
+#[test]
+fn regression_forms_are_the_same_on_every_pool() {
+    let s = sim::simulate();
+    assert_same_on_pools(&POOLS, || point_run::regression_dr(&s));
+}
