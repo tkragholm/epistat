@@ -43,6 +43,8 @@ pub enum Model {
     Mediator,
     /// The model of the probability that a person's data are complete.
     Response,
+    /// The numerator model of stabilised weights.
+    Numerator,
 }
 
 impl fmt::Display for Model {
@@ -61,6 +63,7 @@ impl fmt::Display for Model {
             Self::FirstStage => f.write_str("the first stage"),
             Self::Mediator => f.write_str("the mediator model"),
             Self::Response => f.write_str("the response model"),
+            Self::Numerator => f.write_str("the numerator model"),
         }
     }
 }
