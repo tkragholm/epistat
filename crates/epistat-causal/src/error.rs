@@ -168,6 +168,19 @@ pub enum Error {
     /// An influence function or a variance was refused by epistat-inference.
     #[error(transparent)]
     Inference(#[from] epistat_inference::Error),
+    /// A learner of a super learner or of cross-fitting failed: learner
+    /// `learner` of the library (0 for a single learner) in fold `fold`, or
+    /// fitted to every row when `fold` is `None`. The kind and code are those
+    /// of `source`.
+    #[error("learner {learner}{}: {source}", fold.map_or_default(|f| format!(" in fold {f}")))]
+    Learner {
+        /// The learner's position in the library.
+        learner: usize,
+        /// The fold whose training rows it was fitted to.
+        fold: Option<usize>,
+        /// Why it failed.
+        source: Box<Error>,
+    },
 }
 
 impl Classify for Error {
@@ -177,6 +190,7 @@ impl Classify for Error {
             Self::Fit { source, .. } => source.kind(),
             Self::Linalg { source, .. } => source.kind(),
             Self::Inference(e) => e.kind(),
+            Self::Learner { source, .. } => source.kind(),
             Self::Invalid { .. } | Self::Term { .. } | Self::NoRows { .. } => ErrorKind::Input,
             Self::Separation { .. }
             | Self::Aliased { .. }
@@ -192,6 +206,7 @@ impl Classify for Error {
             Self::Fit { source, .. } => source.code(),
             Self::Linalg { source, .. } => source.code(),
             Self::Inference(e) => e.code(),
+            Self::Learner { source, .. } => source.code(),
             Self::Invalid { .. } => "causal.invalid",
             Self::NoRows { .. } => "causal.no_rows",
             Self::Term { .. } => "causal.term",
@@ -239,6 +254,26 @@ impl Error {
     /// The error of `model` whose algebra failed with `source`.
     pub(crate) const fn linalg(model: Model, source: epistat_linalg::Error) -> Self {
         Self::Linalg { model, source }
+    }
+
+    /// The error `source` of learner `learner` in fold `fold`.
+    pub(crate) fn learner(learner: usize, fold: Option<usize>, source: Self) -> Self {
+        Self::Learner {
+            learner,
+            fold,
+            source: Box::new(source),
+        }
+    }
+
+    /// The error with the model it names replaced by `model`, for a step
+    /// that reports its errors under the model of its caller.
+    pub(crate) fn with_model(self, model: Model) -> Self {
+        match self {
+            Self::Infeasible { why, .. } => Self::Infeasible { model, why },
+            Self::NotConverged { iterations, .. } => Self::NotConverged { model, iterations },
+            Self::Linalg { source, .. } => Self::Linalg { model, source },
+            other => other,
+        }
     }
 }
 
