@@ -34,6 +34,15 @@ Causal effect estimators for cohort data.
   gives the variance that accounts for their estimation, valid when only one of
   the two models is right.
 
+- G-computation for a treatment given once: an outcome model, Gaussian,
+  logistic or Poisson, fitted on the observed designs, and its predictions
+  under each treatment averaged over everyone, the treated or the controls,
+  from the designs with the treatment set to 1 and to 0, so that products of
+  the treatment and covariates are allowed. The two means, their difference
+  and ratio have the variance of the stacked estimating equations, which
+  includes the outcome model, with case weights and clusters. Checked against
+  `stdReg::stdGlm` and `riskRegression::ate(estimator = "GFORMULA")`.
+
 - Entropy balancing and the covariate balancing propensity score (CBPS) for a
   binary treatment, for the effect in the population, on the treated or on the
   controls. Entropy balancing matches the means, and with `balance_columns` the

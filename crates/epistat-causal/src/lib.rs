@@ -9,6 +9,10 @@
 //! - [`balance`]: entropy balancing and the covariate balancing propensity score,
 //!   weights that balance the covariates directly, with outcome estimates whose
 //!   variance accounts for the estimation of the weights.
+//! - [`gcomputation`]: g-computation for a treatment given once, an outcome
+//!   model's predictions under each treatment averaged over everyone, the
+//!   treated or the controls, with the variance that includes the model
+//!   ([`gcomputation::gcomputation_glm`]).
 //! - [`gformula`]: the parametric g-formula for time-varying treatments and
 //!   confounders on person-period data. It fits a model for each time-varying
 //!   covariate and for the outcome, simulates the natural course and static,
@@ -84,6 +88,7 @@
 //! | `riskRegression::ate(event = glm(y ~ x), treatment = glm(a ~ x), estimator = "AIPTW")` | [`aipw::aipw_glm`]`(&input, family, &`[`AipwOptions`](aipw::AipwOptions)`::default())`; [`aipw::aipw`] on given predictions |
 //! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`tmle::tmle_glm`]; [`tmle::tmle`] on given predictions |
 //! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`tmle::survival::tmle_survival_glm`]; [`tmle::survival::tmle_survival`] on given hazards |
+//! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`gcomputation::gcomputation_glm`] on the designs with the treatment set to 1 and 0 |
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`balance::entropy_balance`] |
 //! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`balance::cbps`](fn@balance::cbps) with [`Identification`](balance::Identification) |
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
@@ -107,13 +112,14 @@
 //! which the standard errors were computed, so that a caller can form the
 //! variance of any other combination of the two means. The [`ClusterRule`]
 //! of each estimator is its R reference's and is stored on the influence
-//! function: [`aipw`] (`riskRegression::ate`), [`balance`] (`WeightIt`) and
+//! function: [`aipw`] (`riskRegression::ate`), [`gcomputation`], [`balance`] (`WeightIt`) and
 //! [`tmle::survival`] (`survtmle`) have the `n` divisor without clusters,
 //! `NoSmallSample`, and the factor `G / (G - 1)` with them, `SmallSample`;
 //! [`tmle`] has `tmle`'s `n - 1` divisor, `SmallSample`, with and without
 //! clusters.
 //!
-//! [`aipw::Aipw`], [`tmle::Tmle`], [`balance::MeanDifference`] and
+//! [`aipw::Aipw`], [`tmle::Tmle`], [`gcomputation::Gcomputation`],
+//! [`balance::MeanDifference`] and
 //! [`balance::WeightedRegression`] implement [`Tidy`](epistat_core::Tidy): a
 //! table of the two means (`mean1`, `mean0`) or of the regression's
 //! coefficients with the influence-function covariance, which is a sandwich
@@ -143,6 +149,7 @@ pub mod aipw;
 pub mod balance;
 mod dual;
 mod error;
+pub mod gcomputation;
 pub mod gformula;
 pub mod gps;
 pub mod iv;
@@ -195,6 +202,7 @@ pub mod prelude {
     pub use crate::balance::{
         self, Cbps, CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification,
     };
+    pub use crate::gcomputation::{self, Gcomputation, GcomputationInput, GcomputationOptions};
     pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
     pub use crate::tmle::survival::{SurvivalGlmInput, SurvivalInput, SurvivalOptions};
     pub use crate::tmle::{self, Tmle, TmleGlmOptions, TmleOptions};
