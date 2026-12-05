@@ -258,9 +258,8 @@ pub(crate) fn sweep(
     out.key_offsets.push(0);
     out.member_offsets.push(0);
     for w in contacts.key_offsets.windows(2) {
-        sweep_rows(
+        sweep_key(
             w[0]..w[1],
-            |row| row == w[0],
             contacts.start,
             |row| contacts.end[row],
             transfer_gap,
@@ -311,15 +310,18 @@ impl Recorder for Stays {
     }
 }
 
-/// The one implementation of the rule of the [module documentation](self),
-/// over the rows `rows`, which [`stays`] and
-/// [`crate::spans::merge_sorted_spans`] share. `begins_key(row)` says that
-/// `row` is the first of its key, and must hold for the first of `rows`;
-/// `end(row)` is the discharge of `row`. The start order within a key is
-/// checked only when `check_order` is set. Inlined into each caller, so a
-/// caller whose discharges are all known and whose recorder keeps little
-/// pays for nothing else.
-#[inline]
+/// The rule of the [module documentation](self) over the rows `rows` of
+/// sorted keys, as [`crate::spans::merge_sorted_spans`] uses it.
+/// `begins_key(row)` says that `row` is the first of its key, and must hold
+/// for the first of `rows`; `end(row)` is the discharge of `row`. The start
+/// order within a key is checked only when `check_order` is set. Inlined
+/// into each caller, so a caller whose discharges are all known and whose
+/// recorder keeps little pays for nothing else.
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "the sweep's loops are timed with it inlined"
+)]
 pub(crate) fn sweep_rows<R: Recorder>(
     rows: Range<usize>,
     begins_key: impl Fn(usize) -> bool,
@@ -332,29 +334,128 @@ pub(crate) fn sweep_rows<R: Recorder>(
     // `None` is a reach that is open to every later time.
     let mut reach: Option<i64> = Some(i64::MIN);
     for row in rows {
-        let (start_row, end_row) = (start[row], end(row));
-        if let Some(e) = end_row
-            && e < start_row
-        {
-            return Err(Error::EndBeforeStart { what: "end", row });
-        }
         let first = begins_key(row);
-        if check_order && !first && start_row < start[row - 1] {
+        step(
+            row,
+            first,
+            start,
+            end(row),
+            transfer_gap,
+            check_order,
+            &mut reach,
+            out,
+        )?;
+    }
+    Ok(())
+}
+
+/// The rule of the [module documentation](self) over the rows `rows` of one
+/// key, as [`stays`] uses it: the first row begins a stay, and the loop over
+/// the others has no test of the key. `end(row)` is the discharge of `row`;
+/// the start order is checked only when `check_order` is set.
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "the sweep's loops are timed with it inlined"
+)]
+fn sweep_key<R: Recorder>(
+    rows: Range<usize>,
+    start: &[i64],
+    end: impl Fn(usize) -> Option<i64>,
+    transfer_gap: i64,
+    check_order: bool,
+    out: &mut R,
+) -> Result<(), Error> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let checked = |row: usize| {
+        let (start_row, end_row) = (start[row], end(row));
+        match end_row {
+            Some(e) if e < start_row => Err(Error::EndBeforeStart { what: "end", row }),
+            _ => Ok((start_row, end_row)),
+        }
+    };
+    let (start_row, end_row) = checked(rows.start)?;
+    out.begin(rows.start, start_row, end_row, true);
+    out.member(rows.start);
+    let mut reach = end_row;
+    for row in rows.start + 1..rows.end {
+        let (start_row, end_row) = checked(row)?;
+        if check_order && start_row < start[row - 1] {
             return Err(InputError::Unsorted { what: "start", row }.into());
         }
-        let begins = first || reach.is_some_and(|r| start_row > r.saturating_add(transfer_gap));
-        if begins {
-            out.begin(row, start_row, end_row, first);
+        if begins_after(reach, start_row, transfer_gap) {
+            out.begin(row, start_row, end_row, false);
             reach = end_row;
-        } else if let Some(r) = reach
-            && end_row.is_none_or(|e| e > r)
-        {
+        } else if reaches_further(reach, end_row) {
             out.extend(row, end_row);
             reach = end_row;
         }
         out.member(row);
     }
     Ok(())
+}
+
+/// Row `row` of [`sweep_rows`], discharged at `end_row`; `first` says that
+/// it begins its key.
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "the sweep's loops are timed with it inlined"
+)]
+#[expect(clippy::too_many_arguments, reason = "the state of a sweep, inlined")]
+fn step<R: Recorder>(
+    row: usize,
+    first: bool,
+    start: &[i64],
+    end_row: Option<i64>,
+    transfer_gap: i64,
+    check_order: bool,
+    reach: &mut Option<i64>,
+    out: &mut R,
+) -> Result<(), Error> {
+    let start_row = start[row];
+    if let Some(e) = end_row
+        && e < start_row
+    {
+        return Err(Error::EndBeforeStart { what: "end", row });
+    }
+    if check_order && !first && start_row < start[row - 1] {
+        return Err(InputError::Unsorted { what: "start", row }.into());
+    }
+    if first || begins_after(*reach, start_row, transfer_gap) {
+        out.begin(row, start_row, end_row, first);
+        *reach = end_row;
+    } else if reaches_further(*reach, end_row) {
+        out.extend(row, end_row);
+        *reach = end_row;
+    }
+    out.member(row);
+    Ok(())
+}
+
+/// Whether a row of a key that starts at `start` begins a new stay, after
+/// the stay in progress whose latest discharge is `reach`, `None` when it is
+/// open to every later time.
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "the sweep's loops are timed with it inlined"
+)]
+fn begins_after(reach: Option<i64>, start: i64, transfer_gap: i64) -> bool {
+    reach.is_some_and(|r| start > r.saturating_add(transfer_gap))
+}
+
+/// Whether a row of the stay in progress, discharged at `end`, `None` when
+/// not known, holds a later discharge than its latest so far, `reach`.
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "the sweep's loops are timed with it inlined"
+)]
+fn reaches_further(reach: Option<i64>, end: Option<i64>) -> bool {
+    reach.is_some_and(|r| end.is_none_or(|e| e > r))
 }
 
 #[cfg(test)]
