@@ -91,6 +91,8 @@
 //! enter one end. Near such a tie the delta method is poor, as for every end
 //! that is a minimum or maximum.
 //!
+//! An interval for the effect from the two ends and their standard errors is
+//! [`Ends::imbens_manski`], and [`interval`] says when it does not apply.
 //! Bounds that use an instrument are in [`instrument`].
 //!
 //! # References
@@ -111,6 +113,7 @@ use epistat_core::{Extensible, InputError, check};
 use crate::{Counts2x2, Error};
 
 pub mod instrument;
+pub mod interval;
 mod stratum;
 
 /// The direction of a monotone assumption.

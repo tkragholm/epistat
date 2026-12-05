@@ -17,6 +17,7 @@ mod r_decomposition;
 mod r_evalue;
 mod r_exact_logistic;
 mod r_fisher;
+mod r_imbens_manski;
 mod r_mantel_haenszel;
 mod r_rate_ratio_exact;
 mod r_rates;

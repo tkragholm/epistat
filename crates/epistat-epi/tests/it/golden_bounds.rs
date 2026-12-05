@@ -8,6 +8,7 @@
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
+use epistat_core::Level;
 use epistat_epi::bounds::{
     Assumptions, Bounds, BoundsOptions, Monotone, StratumWeights, ate_bounds,
 };
@@ -70,7 +71,14 @@ fn bounds_bits_are_recorded() {
                     ..Default::default()
                 };
                 match ate_bounds(&strata, &options).unwrap() {
-                    Some(got) => push(&mut values, &got.bounds),
+                    Some(got) => {
+                        push(&mut values, &got.bounds);
+                        let interval = got.bounds.effect.imbens_manski(Level::P95).unwrap();
+                        values.extend(
+                            interval
+                                .map_or([f64::NAN; 2], |i| [i.lower.unwrap(), i.upper.unwrap()]),
+                        );
+                    }
                     None => values.push(f64::INFINITY),
                 }
             }

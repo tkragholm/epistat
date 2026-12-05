@@ -24,13 +24,13 @@ rustdoc-args = ["--cfg", "docsrs"]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
 epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
 epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
+epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
 rayon = "1.10"
 thiserror = "2"
 
 [dev-dependencies]
-epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-testkit = { path = "../epistat-testkit" }
 serde = { version = "1.0.200", features = ["derive"] }
 # Parses floats to the nearest double, so the R references are compared to the bit.
