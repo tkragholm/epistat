@@ -96,6 +96,7 @@
 use epistat_core::{CaseWeights, Estimand};
 use epistat_glm::{Family, Glm, Link, Multinom, MultinomData};
 use epistat_linalg::{Mat, MatRef};
+use epistat_simd::math;
 use epistat_stats::sum::Compensated;
 
 use crate::balance::{
@@ -663,13 +664,13 @@ fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> 
             "the treatment model predicts the treatment exactly",
         ));
     }
-    let w: Vec<f64> = (0..n)
+    let mut w: Vec<f64> = (0..n)
         .map(|i| {
             let c = a[i] - m;
-            let log = 0.5 * (r[i] * r[i] / sigma2 - c * c / tau2) + 0.5 * (sigma2 / tau2).ln();
-            log.exp()
+            0.5 * (r[i] * r[i] / sigma2 - c * c / tau2) + 0.5 * (sigma2 / tau2).ln()
         })
         .collect();
+    math::exp_in_place(&mut w);
     let d = p + 3;
     let mut influence = Mat::<f64>::zeros(n, d);
     let mut dlog = Mat::<f64>::zeros(n, d);

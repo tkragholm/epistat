@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 
 use epistat_core::Seed;
-use epistat_glm::expit;
 use epistat_rng::{Stream, replicate_seed, splitmix64};
+use epistat_simd::math;
 use rayon::prelude::*;
 
 use crate::data::{Column, Incomplete};
@@ -523,12 +523,13 @@ fn impute_column(
             stream.fill_normals(&mut z);
             let beta =
                 draw_coefficients(&fit.coefficients, &fit.active, &fit.covariance, &z, 1.0, j)?;
-            let eta = predict(&cols, mis, &beta);
+            let mut prob = predict(&cols, mis, &beta);
+            prob.par_chunks_mut(2048).for_each(math::expit_in_place);
             Ok(mis
                 .par_iter()
-                .zip(eta.par_iter())
+                .zip(prob.par_iter())
                 .with_min_len(2048)
-                .map(|(&r, &e)| f64::from(u8::from(uniform(r) <= expit(e))))
+                .map(|(&r, &p)| f64::from(u8::from(uniform(r) <= p)))
                 .collect())
         }
         Method::Polyreg { proper } => {

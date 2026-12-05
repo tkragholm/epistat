@@ -32,6 +32,7 @@ epistat-glm = { path = "../epistat-glm", version = "0.3.0", default-features = f
 epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
 epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
 epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
+epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 rayon = "1.10"
 thiserror = "2"
 
