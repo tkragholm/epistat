@@ -101,20 +101,22 @@ impl Sweep {
 
     fn risk(&self, beta: &[f64]) -> Option<Risk> {
         let n = self.weight.len();
-        let mut eta = Vec::with_capacity(n);
+        let eta: Vec<f64> = (0..n)
+            .map(|i| self.row(i).iter().zip(beta).map(|(x, b)| x * b).sum())
+            .collect();
+        let mut exp_eta = vec![0.0; n];
+        epistat_simd::math::exp_into(&eta, &mut exp_eta);
         let mut risk = Vec::with_capacity(n);
-        for i in 0..n {
-            let value: f64 = self.row(i).iter().zip(beta).map(|(x, b)| x * b).sum();
-            let weighted = self.weight[i] * value.exp();
+        for (&w, &e) in self.weight.iter().zip(&exp_eta) {
+            let weighted = w * e;
             if !weighted.is_finite() {
                 return None;
             }
-            eta.push(value);
             risk.push(weighted);
         }
         let mut late = Vec::with_capacity(self.late.len());
         for (&i, &ratio) in self.late.iter().zip(&self.late_ratio) {
-            let weighted = ratio * eta[i as usize].exp();
+            let weighted = ratio * exp_eta[i as usize];
             if !weighted.is_finite() {
                 return None;
             }
