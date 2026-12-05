@@ -490,6 +490,15 @@ fn expit_core<A: Arith>(a: A, x: A::F) -> A::F {
     a.select(a.ge(x, a.f(0.0)), one, e) / (one + e)
 }
 
+/// The fewer than [`W`] values of a tail in a vector, padded with zeros,
+/// value by value: a slice of a few values is common in callers that work
+/// on short runs, where a copy through the C library's `memcpy` costs more
+/// than the values.
+#[inline(always)]
+fn padded<S: Simd>(simd: S, rest: &[f64]) -> f64x8<S> {
+    f64x8::from_fn(simd, |i| if i < rest.len() { rest[i] } else { 0.0 })
+}
+
 #[inline(always)]
 fn map_into_body<S: Simd>(
     simd: S,
@@ -503,10 +512,10 @@ fn map_into_body<S: Simd>(
         f(Lanes(simd), f64x8::from_slice(simd, v)).store_slice(o);
     }
     if !x_rest.is_empty() {
-        let mut pad = [0.0; W];
-        pad[..x_rest.len()].copy_from_slice(x_rest);
-        let v = f(Lanes(simd), f64x8::from_slice(simd, &pad));
-        out_rest.copy_from_slice(&v.as_slice()[..x_rest.len()]);
+        let v = f(Lanes(simd), padded(simd, x_rest));
+        for (o, &r) in out_rest.iter_mut().zip(v.as_slice()) {
+            *o = r;
+        }
     }
 }
 
@@ -521,11 +530,10 @@ fn map_in_place_body<S: Simd>(
         f(Lanes(simd), f64x8::from_slice(simd, v)).store_slice(v);
     }
     if !rest.is_empty() {
-        let mut pad = [0.0; W];
-        pad[..rest.len()].copy_from_slice(rest);
-        let v = f(Lanes(simd), f64x8::from_slice(simd, &pad));
-        let n = rest.len();
-        rest.copy_from_slice(&v.as_slice()[..n]);
+        let v = f(Lanes(simd), padded(simd, rest));
+        for (o, &r) in rest.iter_mut().zip(v.as_slice()) {
+            *o = r;
+        }
     }
 }
 
