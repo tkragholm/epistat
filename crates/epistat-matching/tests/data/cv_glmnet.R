@@ -7,7 +7,7 @@
 # reproduce. The folds come instead from the Rust fit: tests/data/cv_folds.json
 # holds, for each case, the fold of every row that epistat-rng gives for the
 # case's seed, for rows ordered treated first. It is written by
-#   cargo test -p epistat-matching --test r_cv_glmnet -- --ignored write_folds
+#   cargo test -p epistat-matching --test it -- --ignored r_cv_glmnet::write_folds
 # and the test `folds_are_the_ones_the_reference_used` checks that the Rust
 # fit still draws them. The script puts the treated rows first, as the design
 # matrix of the Rust fit has them. They are passed to cv.glmnet as `foldid`, so both sides

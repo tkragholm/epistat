@@ -53,7 +53,7 @@
 //! against `nnet::multinom()` (`epistat-glm`), the k-means step against
 //! `stats::kmeans()` from the same start centres (`epistat-stats`), and the
 //! matching within clusters against `Matching::Match()` on the same scores and
-//! clusters (`tests/r_vector_matching.rs`). The common-support rule, the choice
+//! clusters (`tests/it/r_vector_matching.rs`). The common-support rule, the choice
 //! of start centres and the assembly of the final cohort have no R reference
 //! and are covered by tests of their properties.
 //!

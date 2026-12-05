@@ -1,7 +1,7 @@
 # Reference replicates of the bootstrap of matched sets, from R.
 #
 # Run from the crate directory after tests/data/effects.R and the ignored Rust
-# test `write_bootstrap_draws` in tests/r_effects_bootstrap.rs:
+# test `write_bootstrap_draws` in tests/it/r_effects_bootstrap.rs:
 #   PATH=/opt/homebrew/opt/r/bin:$PATH Rscript tests/data/effects_boot.R
 #
 # `effects_boot_draws.json` holds the pair numbers of each replicate, 0-based

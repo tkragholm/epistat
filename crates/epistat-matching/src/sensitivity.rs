@@ -53,10 +53,10 @@
 //!
 //! Checked against `rbounds::psens` and `hlsens`, `sensitivitymv::senmv`,
 //! `sensitivitymw::senmw` and `EValue::evalues.RR`, `.OR`, `.HR` and `.MD` in
-//! `tests/r_sensitivity.rs`, and against `sensitivitymv::amplify` and
+//! `tests/it/r_sensitivity.rs`, and against `sensitivitymv::amplify` and
 //! `separable1v`, `sensitivitymw::senmwCI`, `sensitivity2x2xk::mh` and
 //! `mhLS`, the binomial tail and `uniroot` searches for the sensitivity
-//! values in `tests/r_rosenbaum_methods.rs`.
+//! values in `tests/it/r_rosenbaum_methods.rs`.
 
 use crate::{Error, MatchKind, Matched, Role};
 #[cfg(test)]

@@ -1,5 +1,5 @@
 # Pair matching under the ATC with MatchIt 4.8.2, and its balance with
-# summary.matchit() and cobalt 5.1.0's bal.tab(), for tests/r_atc.rs.
+# summary.matchit() and cobalt 5.1.0's bal.tab(), for tests/it/r_atc.rs.
 #
 # Under estimand = "ATC" the control group is focal: each control unit is
 # given treated units, match.matrix has the controls as rows, the controls

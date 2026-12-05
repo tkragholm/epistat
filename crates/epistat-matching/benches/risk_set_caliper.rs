@@ -8,7 +8,7 @@
 //! the outcome, which is the same for any two builds that give the same pairs
 //! and diagnostics.
 
-#[path = "../tests/common/mod.rs"]
+#[path = "../tests/it/common/mod.rs"]
 mod common;
 
 use common::{Lcg, Person, Rec};

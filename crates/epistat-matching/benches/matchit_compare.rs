@@ -32,7 +32,7 @@
     reason = "the benchmark times the deprecated items until they are removed"
 )]
 
-#[path = "../tests/common/trial_panel.rs"]
+#[path = "../tests/it/common/trial_panel.rs"]
 mod trial_panel;
 use epistat_core::Day;
 use epistat_core::{Bootstrap, Seed};
