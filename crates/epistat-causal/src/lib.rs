@@ -5,7 +5,8 @@
 //!   propensity models and gives the treatment-specific means, their difference
 //!   and ratio, with the variance of the efficient influence function.
 //!   [`aipw::aipw_glm`] fits generalised linear models for both and gives the
-//!   variance that accounts for their estimation.
+//!   variance that accounts for their estimation. Either can trim the cohort by
+//!   the propensity ([`AipwOptions::trim`](aipw::AipwOptions::trim)).
 //! - [`balance`]: entropy balancing and the covariate balancing propensity score,
 //!   weights that balance the covariates directly, with outcome estimates whose
 //!   variance accounts for the estimation of the weights.
@@ -94,6 +95,7 @@
 //! | R | epistat |
 //! |---|---|
 //! | `riskRegression::ate(event = glm(y ~ x), treatment = glm(a ~ x), estimator = "AIPTW")` | [`aipw::aipw_glm`]`(&input, family, &`[`AipwOptions`](aipw::AipwOptions)`::default())`; [`aipw::aipw`] on given predictions |
+//! | `PSweight::PStrim(data, ps.formula, delta = d)`, then `riskRegression::ate` on the data kept | [`aipw::aipw_glm`] with [`AipwOptions::trim`](aipw::AipwOptions::trim) `[d, 1 - d]` |
 //! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`tmle::tmle_glm`]; [`tmle::tmle`] on given predictions |
 //! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`tmle::survival::tmle_survival_glm`]; [`tmle::survival::tmle_survival`] on given hazards |
 //! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`gcomputation::gcomputation_glm`] on the designs with the treatment set to 1 and 0 |
@@ -211,7 +213,7 @@ pub use epistat_linalg::Error as LinalgError;
 /// # Ok::<(), epistat_causal::Error>(())
 /// ```
 pub mod prelude {
-    pub use crate::aipw::{self, Aipw, AipwInput, AipwOptions, GlmInput};
+    pub use crate::aipw::{self, Aipw, AipwInput, AipwOptions, GlmInput, Trimmed};
     pub use crate::balance::{
         self, Cbps, CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification,
     };

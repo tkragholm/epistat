@@ -32,7 +32,10 @@ Causal effect estimators for cohort data.
   is the one of the efficient influence function, which suits predictions from
   cross-fitting. A wrapper fits logistic or generalised linear models and
   gives the variance that accounts for their estimation, valid when only one of
-  the two models is right.
+  the two models is right. Persons with extreme propensities can be removed
+  before estimation, as `PSweight` trims, with the estimate then referring to
+  the persons kept; checked against `PSweight::PStrim` and
+  `riskRegression::ate` on the persons kept.
 
 - G-computation for a treatment given once: an outcome model, Gaussian,
   logistic or Poisson, fitted on the observed designs, and its predictions

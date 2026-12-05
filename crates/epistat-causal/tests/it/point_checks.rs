@@ -2,13 +2,13 @@
 
 use crate::point_data;
 
-use epistat_causal::aipw::{AipwInput, AipwOptions, aipw};
+use epistat_causal::aipw::{AipwInput, AipwOptions, GlmInput, aipw, aipw_glm};
 use epistat_causal::balance::{OutcomeOptions, WeightVariance};
 use epistat_causal::gcomputation::{
     GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
 };
 use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
-use epistat_causal::{CaseWeights, Error, Estimand};
+use epistat_causal::{CaseWeights, Error, Estimand, ProbabilityBounds};
 use epistat_core::{Classify, Level, Tidy, VarianceKind};
 use epistat_glm::{Family, Glm, GlmData, Link};
 use epistat_linalg::Mat;
@@ -546,4 +546,75 @@ fn the_regression_forms_refuse_what_they_cannot_estimate() {
             ..
         }
     ));
+}
+
+#[test]
+fn trimming_is_the_estimate_on_the_persons_kept() {
+    // aipw_glm with trimming fits all three models to the persons kept, so it
+    // is aipw_glm on them, bit for bit, with its influence on their rows.
+    let d = point_data::load();
+    let x = covariates(&d);
+    let bounds = ProbabilityBounds::new(0.3, 0.6).unwrap();
+    let run = |rows: &[usize], trim: Option<ProbabilityBounds>| {
+        let pick = |v: &[f64]| rows.iter().map(|&i| v[i]).collect::<Vec<_>>();
+        let (y, w) = (pick(&d.gaussian), pick(&d.weight));
+        let a: Vec<bool> = rows.iter().map(|&i| d.treatment[i]).collect();
+        let c: Vec<u32> = rows.iter().map(|&i| d.cluster[i]).collect();
+        let z = Mat::from_fn(rows.len(), x.ncols(), |t, j| x[(rows[t], j)]);
+        aipw_glm(
+            &GlmInput {
+                outcome: &y,
+                treatment: &a,
+                outcome_design: z.as_ref(),
+                propensity_design: z.as_ref(),
+                weight: Some(CaseWeights::new(&w).unwrap()),
+                cluster: Some(&c),
+            },
+            Family::Gaussian,
+            &AipwOptions {
+                estimand: Estimand::Att,
+                trim,
+                ..AipwOptions::default()
+            },
+        )
+        .unwrap()
+    };
+    let everyone: Vec<usize> = (0..d.n).collect();
+    let trimmed = run(&everyone, Some(bounds));
+    let t = trimmed.trimmed.as_ref().unwrap();
+    let kept: Vec<usize> = (0..d.n).filter(|&i| t.kept[i]).collect();
+    assert!(t.n_removed > 0 && t.n_removed == d.n - kept.len());
+    let subset = run(&kept, None);
+    assert!(subset.trimmed.is_none());
+    assert_eq!(trimmed.contrast, subset.contrast);
+    let rows: Vec<u32> = kept.iter().map(|&i| u32::try_from(i).unwrap()).collect();
+    assert_eq!(trimmed.influence.rows(), Some(rows.as_slice()));
+    for j in 0..2 {
+        assert_eq!(trimmed.influence.column(j), subset.influence.column(j));
+    }
+}
+
+#[test]
+fn trimming_refuses_truncation_beside_it() {
+    let d = point_data::load();
+    let e = vec![0.5; d.n];
+    let bounds = ProbabilityBounds::new(0.1, 0.9).unwrap();
+    let err = aipw(
+        &AipwInput {
+            outcome: &d.gaussian,
+            treatment: &d.treatment,
+            mu1: &d.gaussian,
+            mu0: &d.gaussian,
+            propensity: &e,
+            weight: None,
+            cluster: None,
+        },
+        &AipwOptions {
+            trim: Some(bounds),
+            truncation: Some(bounds),
+            ..AipwOptions::default()
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(err, Error::Invalid { what: "trim", .. }));
 }

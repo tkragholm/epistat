@@ -44,6 +44,7 @@ mod r_snm;
 mod r_tmle;
 mod r_tmle_survival;
 mod r_tmle_survival_glm;
+mod r_trim;
 mod refusals;
 mod threads_aipw;
 mod threads_balance;

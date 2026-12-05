@@ -67,7 +67,25 @@
 //! propensity may be truncated at limits of the caller's with
 //! [`AipwOptions::truncation`], which changes the estimand and is off by default;
 //! [`Aipw::n_trimmed`] counts the rows it moved, and the derivative of a
-//! truncated propensity with respect to the propensity model is taken as 0. All
+//! truncated propensity with respect to the propensity model is taken as 0. A
+//! truncated propensity is no longer the probability of treatment, so the
+//! estimator is consistent only when the outcome model is right, and the
+//! standard error, which takes the truncated propensity as the truth, does not
+//! include the bias it brings otherwise: intervals then cover less than their
+//! level, the more so the more persons sit at the bounds.
+//!
+//! [`AipwOptions::trim`] removes the persons whose propensity is outside
+//! bounds instead (Crump, Hotz, Imbens and Mitnik 2009), as `PSweight` with
+//! `delta` does: the estimate keeps its double robustness and refers to the
+//! population of the persons kept, those whose covariates give a propensity in
+//! `[lower, upper]`, with the estimand (everyone, the treated or the controls)
+//! taken among them. [`Aipw::trimmed`] holds the bounds and the persons kept.
+//! [`aipw_glm`] selects them by the propensity model fitted to everyone and
+//! then fits all three models to the persons kept, as `PSweight` refits its
+//! propensity model; [`aipw`] selects them by the propensities given. The
+//! standard errors take the persons kept as given. `PSweight` keeps a
+//! propensity strictly inside `(delta, 1 - delta)`, which differs from the
+//! bounds here only for a propensity exactly at a bound. All
 //! persons in one arm, a target group of weight 0, an estimand other than the
 //! ATE, ATT and ATC, and a fitted propensity model that does not converge, has
 //! an aliased column or has fitted probabilities numerically 0 or 1
@@ -87,12 +105,14 @@
 //! 4. Ozenne BMH, Scheike TH, Staerk L, Gerds TA. On the estimation of average
 //!    treatment effects with right-censored time to event outcome and competing
 //!    risks. Biom J. 2020;62(3):751-63.
+//! 5. Crump RK, Hotz VJ, Imbens GW, Mitnik OA. Dealing with limited overlap in
+//!    estimation of average treatment effects. Biometrika. 2009;96(1):187-99.
 
 use epistat_core::{
     CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Tidy, VarianceKind,
 };
 use epistat_glm::{Family, Fit, Glm, GlmData, Link};
-use epistat_inference::Influence;
+use epistat_inference::{Clusters, Influence};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::ProbabilityBounds;
 
@@ -126,6 +146,11 @@ pub struct AipwOptions {
     /// Bounds at which the propensity is truncated, with
     /// `0 < lower < upper < 1`. The default is no truncation.
     pub truncation: Option<ProbabilityBounds>,
+    /// Bounds outside which persons are removed by their propensity, with
+    /// `0 < lower < upper < 1`; a person is kept when `lower <= e <= upper`.
+    /// The estimate then refers to the persons kept. The default keeps
+    /// everyone. Not together with `truncation`.
+    pub trim: Option<ProbabilityBounds>,
     /// Whether [`aipw`] moves a given prediction of a binary outcome that is
     /// outside `[0, 1]` to the nearer bound, counted in [`Aipw::n_clamped`],
     /// instead of refusing it. The default refuses: such a prediction is
@@ -142,6 +167,7 @@ impl Default for AipwOptions {
             estimand: Estimand::Ate,
             level: Level::default(),
             truncation: None,
+            trim: None,
             clamp_predictions: false,
         }
     }
@@ -182,7 +208,8 @@ pub struct Aipw {
     /// per person on the per-unit scale, keyed by row, with the rule of the
     /// standard errors: `NoSmallSample` without clusters, `SmallSample` with
     /// them. Their `variance` with the clusters `Clusters::per_row(cluster)`
-    /// (or none) reproduces the standard errors.
+    /// (or none) reproduces the standard errors. With trimming the rows are
+    /// those of the persons kept, numbered as in the input.
     pub influence: Influence,
     /// The variance of the estimates.
     pub variance: Variance,
@@ -195,9 +222,40 @@ pub struct Aipw {
     /// The given predictions of a binary outcome moved into `[0, 1]` under
     /// [`AipwOptions::clamp_predictions`], 0 otherwise.
     pub n_clamped: usize,
+    /// The persons kept under [`AipwOptions::trim`], whose population the
+    /// estimate refers to; `None` without trimming.
+    pub trimmed: Option<Trimmed>,
     /// The persons, and those of them with a positive weight.
     n: (usize, usize),
     covariance: Covariance,
+}
+
+/// The cohort after trimming by the propensity.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trimmed {
+    /// The bounds: a person is kept when `lower <= e <= upper`.
+    pub bounds: ProbabilityBounds,
+    /// Whether each person was kept, by row.
+    pub kept: Vec<bool>,
+    /// The number of persons removed.
+    pub n_removed: usize,
+}
+
+impl Trimmed {
+    fn new(bounds: ProbabilityBounds, kept: Vec<bool>) -> Self {
+        let n_removed = kept.iter().filter(|&&k| !k).count();
+        Self {
+            bounds,
+            kept,
+            n_removed,
+        }
+    }
+
+    /// The rows of the persons kept.
+    fn rows(&self) -> Vec<usize> {
+        (0..self.kept.len()).filter(|&i| self.kept[i]).collect()
+    }
 }
 
 /// The table of the two means `mean1` and `mean0` on the outcome's scale,
@@ -247,14 +305,7 @@ fn core(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Core> {
     if let Some(c) = input.cluster {
         check_len("cluster", c.len(), n)?;
     }
-    if let Some(bounds) = opts.truncation
-        && !(0.0 < bounds.lower() && bounds.lower() < bounds.upper() && bounds.upper() < 1.0)
-    {
-        return Err(Error::invalid(
-            "truncation",
-            "the limits must have 0 < lower < upper < 1",
-        ));
-    }
+    check_bounds("truncation", opts.truncation)?;
     check_finite("outcome", input.outcome)?;
     check_finite("mu1", input.mu1)?;
     check_finite("mu0", input.mu0)?;
@@ -324,20 +375,100 @@ fn core(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Core> {
     })
 }
 
+/// Bounds with `0 < lower < upper < 1`, or none.
+fn check_bounds(what: &'static str, bounds: Option<ProbabilityBounds>) -> Result<()> {
+    match bounds {
+        Some(b) if !(0.0 < b.lower() && b.lower() < b.upper() && b.upper() < 1.0) => Err(
+            Error::invalid(what, "the limits must have 0 < lower < upper < 1"),
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The trimming bounds of the options, checked, with the options of the
+/// estimate on the persons kept.
+fn trimming(opts: &AipwOptions) -> Result<Option<(ProbabilityBounds, AipwOptions)>> {
+    let Some(bounds) = opts.trim else {
+        return Ok(None);
+    };
+    check_bounds("trim", Some(bounds))?;
+    if opts.truncation.is_some() {
+        return Err(Error::invalid(
+            "trim",
+            "trimming and truncation are alternatives; give one of them",
+        ));
+    }
+    Ok(Some((
+        bounds,
+        AipwOptions {
+            trim: None,
+            ..*opts
+        },
+    )))
+}
+
+/// Whether each propensity is within the trimming bounds.
+fn kept(propensity: &[f64], bounds: ProbabilityBounds) -> Vec<bool> {
+    propensity
+        .iter()
+        .map(|&e| bounds.lower() <= e && e <= bounds.upper())
+        .collect()
+}
+
+/// The entries of `values` at `rows`.
+fn pick<T: Copy>(values: &[T], rows: &[usize]) -> Vec<T> {
+    rows.iter().map(|&i| values[i]).collect()
+}
+
+/// The rows `rows` of `x`.
+fn pick_rows(x: MatRef<'_, f64>, rows: &[usize]) -> Mat<f64> {
+    Mat::from_fn(rows.len(), x.ncols(), |t, j| x[(rows[t], j)])
+}
+
+/// The case weights of the rows `rows`.
+fn pick_weights(weight: Option<CaseWeights<'_>>, rows: &[usize]) -> Option<Vec<f64>> {
+    weight.map(|w| pick(w.as_slice(), rows))
+}
+
+/// `result` of the persons kept, an error at a row of theirs moved to that
+/// person's row of the whole input.
+fn on_rows<T>(result: Result<T>, rows: &[usize]) -> Result<T> {
+    result.map_err(|e| match e {
+        Error::Separation { model, row } => Error::Separation {
+            model,
+            row: rows[row],
+        },
+        other => other,
+    })
+}
+
 fn finish(
     c: &Core,
     dfbeta: &[Vec<f64>; 2],
     cluster: Option<&[u32]>,
     variance: Variance,
     opts: &AipwOptions,
+    rows: Option<&[usize]>,
 ) -> Result<Aipw> {
     let n = c.omega.len();
-    let influence = influence(
-        [&dfbeta[0], &dfbeta[1]],
-        row_keys(0..n)?,
-        rule(cluster.is_some()),
-    )?;
-    let clusters = clusters(cluster, n)?;
+    let keys = match rows {
+        Some(rows) => row_keys(rows.iter().copied())?,
+        None => row_keys(0..n)?,
+    };
+    let influence = influence([&dfbeta[0], &dfbeta[1]], keys, rule(cluster.is_some()))?;
+    let clusters = match (cluster, rows) {
+        // The clusters are looked up by row, so they are spread out to the
+        // rows of the whole input; the rows removed are never looked up.
+        (Some(cluster), Some(rows)) => {
+            check_len("cluster", cluster.len(), n)?;
+            let mut spread = vec![0; rows.last().map_or(0, |&r| r + 1)];
+            for (&r, &g) in rows.iter().zip(cluster) {
+                spread[r] = g;
+            }
+            Some(Clusters::per_row(&spread)?)
+        }
+        _ => clusters(cluster, n)?,
+    };
     let (contrast, covariance) =
         contrast_and_covariance(c.theta, &influence, clusters.as_ref(), opts.level)?;
     Ok(Aipw {
@@ -349,6 +480,7 @@ fn finish(
         min_propensity: c.e.iter().copied().fold(f64::INFINITY, f64::min),
         max_propensity: c.e.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         n_clamped: 0,
+        trimmed: None,
         n: (n, c.omega.iter().filter(|&&w| w > 0.0).count()),
         covariance,
     })
@@ -367,10 +499,68 @@ fn finish(
 /// [`Error::Input`] for inputs of different lengths, no persons, a value that is
 /// not finite, a propensity outside `(0, 1)` and, for a binary outcome, a
 /// prediction outside `[0, 1]` unless it is clamped;
-/// [`Error::Invalid`] for truncation limits that are not `0 < lower < upper <
-/// 1`, an estimand other than the ATE, ATT and ATC, a group without persons
-/// of positive weight and a target population of weight 0.
+/// [`Error::Invalid`] for truncation or trimming limits that are not `0 <
+/// lower < upper < 1`, both together, an estimand other than the ATE, ATT and
+/// ATC, a group without persons of positive weight, among those kept when
+/// trimming, and a target population of weight 0.
 pub fn aipw(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Aipw> {
+    let Some((bounds, inner)) = trimming(opts)? else {
+        return aipw_rows(input, opts, None);
+    };
+    let n = input.treatment.len();
+    if n == 0 {
+        return Err(empty("treatment"));
+    }
+    check_len("outcome", input.outcome.len(), n)?;
+    check_len("propensity", input.propensity.len(), n)?;
+    if let Some(c) = input.cluster {
+        check_len("cluster", c.len(), n)?;
+    }
+    if let Some(w) = input.weight {
+        check_len("weight", w.len(), n)?;
+    }
+    check_finite("outcome", input.outcome)?;
+    check_finite("propensity", input.propensity)?;
+    if let Some(i) = input.propensity.iter().position(|&p| !(p > 0.0 && p < 1.0)) {
+        return Err(domain_at("propensity", input.propensity[i], "(0, 1)", i));
+    }
+    check_len("mu1", input.mu1.len(), n)?;
+    check_len("mu0", input.mu0.len(), n)?;
+    check_finite("mu1", input.mu1)?;
+    check_finite("mu0", input.mu0)?;
+    let ([mu1, mu0], n_clamped) = binary_predictions(
+        input.outcome,
+        [("mu1", input.mu1), ("mu0", input.mu0)],
+        opts.clamp_predictions,
+    )?;
+    let trimmed = Trimmed::new(bounds, kept(input.propensity, bounds));
+    let rows = trimmed.rows();
+    let weight = pick_weights(input.weight, &rows);
+    let cluster = input.cluster.map(|c| pick(c, &rows));
+    let (outcome, treatment) = (pick(input.outcome, &rows), pick(input.treatment, &rows));
+    let (mu1, mu0, propensity) = (
+        pick(&mu1, &rows),
+        pick(&mu0, &rows),
+        pick(input.propensity, &rows),
+    );
+    let kept_input = AipwInput {
+        outcome: &outcome,
+        treatment: &treatment,
+        mu1: &mu1,
+        mu0: &mu0,
+        propensity: &propensity,
+        weight: weight.as_deref().map(CaseWeights::new).transpose()?,
+        cluster: cluster.as_deref(),
+    };
+    let mut result = aipw_rows(&kept_input, &inner, Some(&rows))?;
+    result.n_clamped = n_clamped;
+    result.trimmed = Some(trimmed);
+    Ok(result)
+}
+
+/// [`aipw`] without trimming, its influence keyed by `rows`, or by row
+/// number when `None`.
+fn aipw_rows(input: &AipwInput<'_>, opts: &AipwOptions, rows: Option<&[usize]>) -> Result<Aipw> {
     check_len("mu1", input.mu1.len(), input.treatment.len())?;
     check_len("mu0", input.mu0.len(), input.treatment.len())?;
     check_finite("mu1", input.mu1)?;
@@ -386,7 +576,14 @@ pub fn aipw(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Aipw> {
         ..*input
     };
     let c = core(&input, opts)?;
-    let mut result = finish(&c, &c.influence, input.cluster, Variance::Efficient, opts)?;
+    let mut result = finish(
+        &c,
+        &c.influence,
+        input.cluster,
+        Variance::Efficient,
+        opts,
+        rows,
+    )?;
     result.n_clamped = n_clamped;
     Ok(result)
 }
@@ -542,8 +739,51 @@ impl Arm {
 /// [`Error::Aliased`] for a model that has an aliased column, [`Error::Fit`]
 /// for a response outside the support of the family, [`Error::Separation`]
 /// for a propensity model whose fitted probabilities are numerically 0 or 1
-/// and [`Error::NotConverged`] for a model that does not converge.
+/// and [`Error::NotConverged`] for a model that does not converge. With
+/// trimming, the row of a separation error is that of the whole input.
 pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Result<Aipw> {
+    let Some((bounds, inner)) = trimming(opts)? else {
+        return aipw_glm_rows(input, family, opts, None);
+    };
+    let checked = check_glm(input, family, opts)?;
+    if let Some(c) = input.cluster {
+        check_len("cluster", c.len(), checked.a.len())?;
+    }
+    let (_, _, propensity) = fit_propensity(input.propensity_design, &checked)?;
+    let trimmed = Trimmed::new(bounds, kept(&propensity, bounds));
+    let rows = trimmed.rows();
+    let weight = pick_weights(input.weight, &rows);
+    let cluster = input.cluster.map(|c| pick(c, &rows));
+    let (outcome, treatment) = (pick(input.outcome, &rows), pick(input.treatment, &rows));
+    let (x, z) = (
+        pick_rows(input.outcome_design, &rows),
+        pick_rows(input.propensity_design, &rows),
+    );
+    let kept_input = GlmInput {
+        outcome: &outcome,
+        treatment: &treatment,
+        outcome_design: x.as_ref(),
+        propensity_design: z.as_ref(),
+        weight: weight.as_deref().map(CaseWeights::new).transpose()?,
+        cluster: cluster.as_deref(),
+    };
+    let mut result = on_rows(
+        aipw_glm_rows(&kept_input, family, &inner, Some(&rows)),
+        &rows,
+    )?;
+    result.trimmed = Some(trimmed);
+    Ok(result)
+}
+
+/// The checked input of [`aipw_glm`].
+struct CheckedGlm {
+    link: Link,
+    variance_function: VarianceFunction,
+    omega: Vec<f64>,
+    a: Vec<f64>,
+}
+
+fn check_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Result<CheckedGlm> {
     let n = input.treatment.len();
     if n == 0 {
         return Err(empty("treatment"));
@@ -561,18 +801,48 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
         .iter()
         .map(|&t| f64::from(u8::from(t)))
         .collect();
-    let (x, z) = (input.outcome_design, input.propensity_design);
-    let propensity_data = glm_data(z, &a, Some(&omega), None, Model::Propensity)?;
-    let (propensity_fit, propensity) = fit_and_predict_data(
+    Ok(CheckedGlm {
+        link,
+        variance_function,
+        omega,
+        a,
+    })
+}
+
+/// The logistic propensity model of [`aipw_glm`], its data and its
+/// predictions, refused under separation.
+fn fit_propensity<'a>(
+    z: MatRef<'a, f64>,
+    checked: &'a CheckedGlm,
+) -> Result<(Fit, GlmData<'a>, Vec<f64>)> {
+    let propensity_data = glm_data(z, &checked.a, Some(&checked.omega), None, Model::Propensity)?;
+    let (fit, propensity) = fit_and_predict_data(
         &Glm::new(Family::Binomial, Link::Logit),
         &propensity_data,
         Model::Propensity,
     )?;
     check_separation(&propensity)?;
+    Ok((fit, propensity_data, propensity))
+}
+
+/// [`aipw_glm`] without trimming, its influence keyed by `rows`, or by row
+/// number when `None`.
+fn aipw_glm_rows(
+    input: &GlmInput<'_>,
+    family: Family,
+    opts: &AipwOptions,
+    rows: Option<&[usize]>,
+) -> Result<Aipw> {
+    let checked = check_glm(input, family, opts)?;
+    let n = checked.a.len();
+    let (link, variance_function) = (checked.link, checked.variance_function);
+    let (omega, a) = (&checked.omega, &checked.a);
+    let (x, z) = (input.outcome_design, input.propensity_design);
+    let (propensity_fit, propensity_data, propensity) = fit_propensity(z, &checked)?;
     let glm = Glm::new(family, link);
     let (treated, controls) = (
-        Arm::new(x, input.outcome, &omega, input.treatment, true),
-        Arm::new(x, input.outcome, &omega, input.treatment, false),
+        Arm::new(x, input.outcome, omega, input.treatment, true),
+        Arm::new(x, input.outcome, omega, input.treatment, false),
     );
     let data1 = treated.data()?;
     let data0 = controls.data()?;
@@ -657,5 +927,5 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
     let mut mean1 = stacked.values;
     let mean0 = mean1.split_off(n);
     let influence = [mean1, mean0];
-    finish(&c, &influence, input.cluster, Variance::Stacked, opts)
+    finish(&c, &influence, input.cluster, Variance::Stacked, opts, rows)
 }
