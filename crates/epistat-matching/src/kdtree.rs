@@ -60,10 +60,15 @@
 //! halves of the rows, so the span is `O(d n)` plus the sequential top
 //! levels. The tree does not depend on the thread count: the points of each
 //! node are fixed by the order, and the rows of a leaf are sorted by key.
-//! Nodes and boxes are stored by index as `u32`, a node's box beside the
-//! others in one array and the boxes of its two children side by side in
-//! another, interleaved by coordinate, so that a visit reads both children's
-//! boxes in one run and computes both bounds in two lanes. The live flags
+//! Once built, the points of each leaf are stored by coordinate, the first
+//! coordinate of every point of the leaf, then the second, each run padded to
+//! a multiple of [`LANES`] points, so that a leaf's values are computed
+//! [`LANES`] points at a time, each point's sum still taken over its
+//! coordinates in order. Nodes and boxes are stored by index as `u32`, a
+//! node's box beside the others in one array and the boxes of its two
+//! children side by side in another, interleaved by coordinate, so that a
+//! visit reads both children's boxes in one run and computes both bounds in
+//! two lanes. The live flags
 //! and counts are kept apart from the shape so that a copy of the tree for a search that removes points
 //! copies only them.
 //!
@@ -86,8 +91,11 @@
 
 use std::sync::Arc;
 
-/// The most points a leaf holds.
+/// The most points a leaf holds, unless its points do not differ.
 pub(crate) const LEAF: usize = 32;
+
+/// The points of a leaf whose values are computed together.
+const LANES: usize = 8;
 
 /// The fewest points in up to five coordinates searched on a tree.
 const MIN_POINTS: usize = 512;
@@ -129,11 +137,13 @@ const PARALLEL_BUILD: usize = 1 << 15;
 /// How the value of a point, the number searches rank by, is computed, and
 /// a lower bound of it over a box.
 pub(crate) trait Form {
-    /// The value of the point, or `None` when it has none and is never a
-    /// match.
+    /// The value of one point, or `None` when it has none and is never a
+    /// match. The searches use [`Self::values`]; the tests check the two
+    /// agree and compare the tree with a scan through this.
+    #[cfg(test)]
     fn value(&self, query: &[f64], point: &[f64]) -> Option<f64>;
 
-    /// A number not above the [`Self::value`] of any point whose
+    /// A number not above the value of any point whose
     /// coordinates lie between `low` and `high`, computed so that this holds
     /// for the rounded numbers. A NaN bound prunes nothing.
     fn bound(&self, query: &[f64], low: &[f64], high: &[f64]) -> f64;
@@ -142,6 +152,12 @@ pub(crate) trait Form {
     /// `[low_left, low_right, high_left, high_right]` for each coordinate in
     /// turn, left first, each the same number as `bound` gives for that box.
     fn bound_pair(&self, query: &[f64], boxes: &[f64]) -> (f64, f64);
+
+    /// The values of [`LANES`] points stored by coordinate, coordinate `k`
+    /// of point `i` at `block[k * stride + i]`, each summed over the
+    /// coordinates in order as for one point, with bit `i` set when point
+    /// `i` has a value.
+    fn values(&self, query: &[f64], block: &[f64], stride: usize) -> ([f64; LANES], u32);
 }
 
 /// The distance from the query to the nearest point of the box on one
@@ -171,6 +187,7 @@ fn gap_by_branches(q: f64, low: f64, high: f64) -> f64 {
 pub(crate) struct Euclidean;
 
 impl Form for Euclidean {
+    #[cfg(test)]
     fn value(&self, query: &[f64], point: &[f64]) -> Option<f64> {
         let mut sum = 0.0_f64;
         for (q, p) in query.iter().zip(point) {
@@ -180,6 +197,7 @@ impl Form for Euclidean {
         sum.is_finite().then(|| sum.sqrt())
     }
 
+    #[inline]
     fn bound(&self, query: &[f64], low: &[f64], high: &[f64]) -> f64 {
         let mut sum = 0.0_f64;
         for ((q, l), h) in query.iter().zip(low).zip(high) {
@@ -189,6 +207,7 @@ impl Form for Euclidean {
         sum.sqrt()
     }
 
+    #[inline]
     fn bound_pair(&self, query: &[f64], boxes: &[f64]) -> (f64, f64) {
         let mut sum = [0.0_f64; 2];
         for (q, edges) in query.iter().zip(boxes.as_chunks::<4>().0) {
@@ -199,6 +218,24 @@ impl Form for Euclidean {
         }
         (sum[0].sqrt(), sum[1].sqrt())
     }
+
+    #[inline]
+    fn values(&self, query: &[f64], block: &[f64], stride: usize) -> ([f64; LANES], u32) {
+        let mut sums = [0.0_f64; LANES];
+        for (k, q) in query.iter().enumerate() {
+            let column = &block[k * stride..k * stride + LANES];
+            for (sum, p) in sums.iter_mut().zip(column) {
+                let delta = q - p;
+                *sum += delta * delta;
+            }
+        }
+        let mut has = 0;
+        for (lane, sum) in sums.iter_mut().enumerate() {
+            has |= u32::from(sum.is_finite()) << lane;
+            *sum = sum.sqrt();
+        }
+        (sums, has)
+    }
 }
 
 /// A weighted sum of squared differences, `sum_k w_k (q_k - p_k)^2` summed
@@ -208,6 +245,7 @@ impl Form for Euclidean {
 pub(crate) struct WeightedSquares<'w>(pub &'w [f64]);
 
 impl Form for WeightedSquares<'_> {
+    #[cfg(test)]
     fn value(&self, query: &[f64], point: &[f64]) -> Option<f64> {
         let mut sum = 0.0_f64;
         for ((q, p), w) in query.iter().zip(point).zip(self.0) {
@@ -217,6 +255,7 @@ impl Form for WeightedSquares<'_> {
         Some(sum)
     }
 
+    #[inline]
     fn bound(&self, query: &[f64], low: &[f64], high: &[f64]) -> f64 {
         let mut sum = 0.0_f64;
         for (((q, l), h), w) in query.iter().zip(low).zip(high).zip(self.0) {
@@ -226,6 +265,7 @@ impl Form for WeightedSquares<'_> {
         sum
     }
 
+    #[inline]
     fn bound_pair(&self, query: &[f64], boxes: &[f64]) -> (f64, f64) {
         let mut sum = [0.0_f64; 2];
         for ((q, edges), w) in query.iter().zip(boxes.as_chunks::<4>().0).zip(self.0) {
@@ -235,6 +275,19 @@ impl Form for WeightedSquares<'_> {
             }
         }
         (sum[0], sum[1])
+    }
+
+    #[inline]
+    fn values(&self, query: &[f64], block: &[f64], stride: usize) -> ([f64; LANES], u32) {
+        let mut sums = [0.0_f64; LANES];
+        for (k, (q, w)) in query.iter().zip(self.0).enumerate() {
+            let column = &block[k * stride..k * stride + LANES];
+            for (sum, p) in sums.iter_mut().zip(column) {
+                let delta = q - p;
+                *sum += w * (delta * delta);
+            }
+        }
+        (sums, (1 << LANES) - 1)
     }
 }
 
@@ -254,6 +307,11 @@ impl Node {
     fn is_leaf(&self) -> bool {
         self.left == NONE
     }
+
+    /// The number of points of the node.
+    fn len(&self) -> usize {
+        (self.end - self.start) as usize
+    }
 }
 
 /// Nodes and boxes of a (sub)tree under construction. The box of node `i`
@@ -270,8 +328,14 @@ struct Part {
 #[derive(Debug)]
 struct Shape {
     dimension: usize,
-    /// Coordinates by slot, `dimension` each.
+    /// The coordinates of the points of each leaf by coordinate: for the
+    /// leaf at node `i`, from `leaf_at[i]`, coordinate `k` of its `j`-th
+    /// point at `k * stride + j`, where `stride` is its number of points
+    /// rounded up to a multiple of [`LANES`]. The padding is zero.
     coords: Vec<f64>,
+    /// Where the coordinates of each leaf start in `coords`, 0 for an
+    /// internal node.
+    leaf_at: Vec<usize>,
     /// The key of each slot.
     keys: Vec<u32>,
     /// The slot of each key, `NONE` for a key with no point.
@@ -506,6 +570,30 @@ fn append(part: &mut Part, sub: &Part, parent: u32) -> u32 {
     base
 }
 
+/// The coordinates of the points of each leaf of `nodes` by coordinate, as
+/// [`Shape::coords`] holds them, from the coordinates by slot `rows`, and
+/// where each leaf's start.
+fn by_coordinate(nodes: &[Node], rows: &[f64], d: usize) -> (Vec<f64>, Vec<usize>) {
+    let mut leaf_at = vec![0; nodes.len()];
+    let mut out = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        if !node.is_leaf() {
+            continue;
+        }
+        let (start, end) = (node.start as usize, node.end as usize);
+        let stride = (end - start).next_multiple_of(LANES);
+        let at = out.len();
+        leaf_at[index] = at;
+        out.resize(at + stride * d, 0.0);
+        for (j, row) in rows[start * d..end * d].chunks_exact(d).enumerate() {
+            for (k, value) in row.iter().enumerate() {
+                out[at + k * stride + j] = *value;
+            }
+        }
+    }
+    (out, leaf_at)
+}
+
 /// The paired boxes of the children of every node, `4 * dimension` numbers
 /// per node, zeros for a leaf.
 fn child_boxes(part: &Part, d: usize) -> Vec<f64> {
@@ -563,10 +651,12 @@ impl KdTree {
             .map(|node| node.end - node.start)
             .collect();
         let child_boxes = child_boxes(&part, dimension);
+        let (coords, leaf_at) = by_coordinate(&part.nodes, &coords, dimension);
         Self {
             shape: Arc::new(Shape {
                 dimension,
                 coords,
+                leaf_at,
                 keys,
                 slot_of,
                 leaf_of,
@@ -638,7 +728,6 @@ impl KdTree {
         if shape.nodes.is_empty() {
             return out;
         }
-        let d = shape.dimension;
         let mut stack = vec![0_u32];
         while let Some(node) = stack.pop() {
             let entry = &shape.nodes[node as usize];
@@ -648,13 +737,16 @@ impl KdTree {
                 continue;
             }
             if entry.is_leaf() {
-                for slot in entry.start as usize..entry.end as usize {
-                    if !self.live.alive[slot] {
-                        continue;
-                    }
-                    let point = &shape.coords[slot * d..(slot + 1) * d];
-                    if form.value(query, point).is_some_and(|value| value <= limit) {
-                        out.push(shape.keys[slot] as usize);
+                let (block, stride) = shape.leaf_block(node as usize);
+                let start = entry.start as usize;
+                for base in (0..entry.len()).step_by(LANES) {
+                    let (values, has) = form.values(query, &block[base..], stride);
+                    let width = (entry.len() - base).min(LANES);
+                    for (lane, value) in values.iter().enumerate().take(width) {
+                        let slot = start + base + lane;
+                        if has >> lane & 1 == 1 && self.live.alive[slot] && *value <= limit {
+                            out.push(shape.keys[slot] as usize);
+                        }
                     }
                 }
             } else {
@@ -723,6 +815,14 @@ impl BenchmarkTree {
 }
 
 impl Shape {
+    /// The coordinates of the leaf at `node`, as [`Self::coords`] holds
+    /// them, and their stride.
+    fn leaf_block(&self, node: usize) -> (&[f64], usize) {
+        let stride = self.nodes[node].len().next_multiple_of(LANES);
+        let at = self.leaf_at[node];
+        (&self.coords[at..at + stride * self.dimension], stride)
+    }
+
     /// The bounds of the two children of the internal node `node`.
     fn bound_pair_of<F: Form>(&self, form: &F, query: &[f64], node: usize) -> (f64, f64) {
         let width = 4 * self.dimension;
@@ -761,6 +861,19 @@ impl<F: Form> Search<'_, F> {
         !(self.best.len() == self.k && bound > self.best[self.k - 1].0)
     }
 
+    /// A value above this does not enter the best: the radius, or the value
+    /// of the last of the best when it holds `k` points, whichever is
+    /// smaller. `min` passes over a NaN, so a NaN radius or last value
+    /// excludes nothing on its account.
+    fn limit(&self) -> f64 {
+        let radius = self.radius.unwrap_or(f64::INFINITY);
+        if self.best.len() == self.k {
+            radius.min(self.best[self.k - 1].0)
+        } else {
+            radius
+        }
+    }
+
     fn visit(&mut self, node: u32, bound: f64) {
         let shape = self.shape;
         let entry = &shape.nodes[node as usize];
@@ -781,30 +894,44 @@ impl<F: Form> Search<'_, F> {
             self.visit(second, second_bound);
             return;
         }
-        let d = shape.dimension;
-        for slot in entry.start as usize..entry.end as usize {
-            if !self.live.alive[slot] {
-                continue;
+        // Each block of points first drops, without branches, the points that
+        // are dead, have no value, or have a value above the radius or the
+        // last of a full best; those the scan would pass over too. The rest
+        // go through the scan's tests in slot order.
+        let (block, stride) = shape.leaf_block(node as usize);
+        let start = entry.start as usize;
+        for base in (0..entry.len()).step_by(LANES) {
+            let (values, has) = self.form.values(self.query, &block[base..], stride);
+            let width = (entry.len() - base).min(LANES);
+            let limit = self.limit();
+            let mut candidates = has & ((1 << width) - 1);
+            for (lane, (value, alive)) in values
+                .iter()
+                .zip(&self.live.alive[start + base..start + base + width])
+                .enumerate()
+            {
+                candidates &= !(u32::from(!alive || *value > limit) << lane);
             }
-            let point = &shape.coords[slot * d..(slot + 1) * d];
-            let Some(value) = self.form.value(self.query, point) else {
-                continue;
-            };
-            if self.radius.is_some_and(|radius| value > radius) {
-                continue;
+            while candidates != 0 {
+                let lane = candidates.trailing_zeros() as usize;
+                candidates &= candidates - 1;
+                let (value, slot) = (values[lane], start + base + lane);
+                if self.radius.is_some_and(|radius| value > radius) {
+                    continue;
+                }
+                let key = shape.keys[slot] as usize;
+                if self.best.len() == self.k && !before((value, key), self.best[self.k - 1]) {
+                    continue;
+                }
+                if !(self.admits)(key) {
+                    continue;
+                }
+                let at = self
+                    .best
+                    .partition_point(|entry| before(*entry, (value, key)));
+                self.best.insert(at, (value, key));
+                self.best.truncate(self.k);
             }
-            let key = shape.keys[slot] as usize;
-            if self.best.len() == self.k && !before((value, key), self.best[self.k - 1]) {
-                continue;
-            }
-            if !(self.admits)(key) {
-                continue;
-            }
-            let at = self
-                .best
-                .partition_point(|entry| before(*entry, (value, key)));
-            self.best.insert(at, (value, key));
-            self.best.truncate(self.k);
         }
     }
 }
@@ -942,6 +1069,66 @@ mod tests {
                         if live[i] && mix.next_u64().is_multiple_of(3) {
                             live[i] = false;
                             tree.remove(keys[i]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The values of a block of points stored by coordinate are those of
+    /// `value` point by point, to the bit apart from the sign of a NaN, and so
+    /// is whether a point has one,
+    /// for blocks at every offset of leaves whose size is not a multiple of
+    /// the lanes, with signed zeros, sums that overflow, and NaN and infinite
+    /// queries.
+    #[test]
+    fn values_by_coordinate_equal_the_values_of_the_points() {
+        let pool = [0.0, -0.0, 1.5, -2.25, 1e200, -1e-300, 3.0, 7.0];
+        let queries = [0.0, -0.0, 0.5, f64::NAN, f64::INFINITY, -1e200, 2.0];
+        let mut mix = Mix::new(23);
+        let mut pick = |values: &[f64]| {
+            values[usize::try_from(mix.next_u64() % values.len() as u64).expect("an index")]
+        };
+        for d in 1..=7 {
+            let weights: Vec<f64> = (0..d).map(|j| [1.0, 0.0, 2.5, 1e-3][j % 4]).collect();
+            for m in [1_usize, 7, 8, 9, 31, 33] {
+                let rows: Vec<f64> = (0..m * d).map(|_| pick(&pool)).collect();
+                let nodes = [Node {
+                    start: 0,
+                    end: u32::try_from(m).expect("small"),
+                    left: NONE,
+                    right: NONE,
+                    parent: NONE,
+                }];
+                let (block, leaf_at) = by_coordinate(&nodes, &rows, d);
+                assert_eq!(leaf_at, [0]);
+                let stride = m.next_multiple_of(LANES);
+                for _ in 0..20 {
+                    let query: Vec<f64> = (0..d).map(|_| pick(&queries)).collect();
+                    for base in (0..m).step_by(LANES) {
+                        let point = |lane: usize| &rows[(base + lane) * d..(base + lane + 1) * d];
+                        let width = (m - base).min(LANES);
+                        let (values, has) = Euclidean.values(&query, &block[base..], stride);
+                        for (lane, value) in values.iter().enumerate().take(width) {
+                            let one = Euclidean.value(&query, point(lane));
+                            assert_eq!(has >> lane & 1 == 1, one.is_some(), "d {d}, m {m}");
+                            if let Some(one) = one {
+                                assert_eq!(value.to_bits(), one.to_bits(), "d {d}, m {m}");
+                            }
+                        }
+                        let form = WeightedSquares(&weights);
+                        let (values, has) = form.values(&query, &block[base..], stride);
+                        for (lane, value) in values.iter().enumerate().take(width) {
+                            let one = form.value(&query, point(lane)).expect("a value");
+                            assert_eq!(has >> lane & 1, 1);
+                            // The callers keep these sums finite; a NaN from a
+                            // NaN query may differ in its sign bit only.
+                            if one.is_nan() {
+                                assert!(value.is_nan(), "d {d}, m {m}");
+                            } else {
+                                assert_eq!(value.to_bits(), one.to_bits(), "d {d}, m {m}");
+                            }
                         }
                     }
                 }
