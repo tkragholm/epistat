@@ -1,5 +1,5 @@
-//! The bits of the weighting and interventional mediation estimators on a
-//! simulated data set with an exposure-induced confounder.
+//! The bits of the weighting, interventional and g-formula mediation
+//! estimators on a simulated data set with an exposure-induced confounder.
 //!
 //! The recorded values are an FNV-1a digest of the `to_bits` of each output, with
 //! its length, and they must not change. To record again, run with
@@ -21,9 +21,14 @@ const EXPECTED: &[(&str, usize, u64)] = &[];
 
 #[test]
 fn bits_are_unchanged() {
-    let v = mediation_sim::run_marginal(&mediation_sim::simulate_confounded());
-    let digest = Fingerprint::new().u64(v.len() as u64).f64s(&v).finish();
-    let got = [("mediation_marginal", v.len(), digest)];
+    let d = mediation_sim::simulate_confounded();
+    let digest = |v: &[f64]| Fingerprint::new().u64(v.len() as u64).f64s(v).finish();
+    let marginal = mediation_sim::run_marginal(&d);
+    let gformula = mediation_sim::run_gformula(&d);
+    let got = [
+        ("mediation_marginal", marginal.len(), digest(&marginal)),
+        ("gformula_mediation", gformula.len(), digest(&gformula)),
+    ];
     for (name, _, digest) in &got {
         epistat_testkit::hash_out(name, *digest);
     }

@@ -37,6 +37,7 @@ mod r_gcomputation;
 mod r_gformula;
 mod r_gformula_categorical;
 mod r_gformula_censored;
+mod r_gformula_mediation;
 mod r_gps;
 mod r_ipw;
 mod r_iv;

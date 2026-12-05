@@ -4,12 +4,16 @@
 //! the mediator and the outcome that the exposure affects, for the
 //! estimators of the nested means.
 
+use epistat_causal::gformula::{
+    Action, Covariate, CovariateKind, GFormula, GFormulaMediation, GFormulaOptions, Intervention,
+    Mediator, NaturalEffects, Outcome, PersonPeriods, Rule, Term, gformula, gformula_mediation,
+};
 use epistat_causal::mediation::{
     InterventionalInput, InterventionalOptions, MarginalMediation, MediationInput,
     MediationOptions, MediationVariance, Regression, WeightingForm, WeightingOptions,
     mediate_interventional, mediate_regression, mediate_weighting,
 };
-use epistat_causal::{Bootstrap, CaseWeights, Seed};
+use epistat_causal::{Bootstrap, CaseWeights, Error, Interval, Level, Panel, Seed};
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -282,4 +286,241 @@ pub fn run_marginal(d: &Confounded) -> Vec<f64> {
         marginal_values(&fit.expect("estimate"), &mut out);
     }
     out
+}
+
+/// The person-period layout of a point exposure `a`, a binary confounder
+/// `l` and a binary mediator `m` for the g-formula: two periods of the
+/// variables `(L, X)`, `(0, a)` at period 0 and `(l, m)` at period 1, the
+/// outcome `y` at period 1 and the baseline covariates `x` and `g`.
+pub struct Layout {
+    unit: Vec<u32>,
+    period: Vec<i64>,
+    x: Vec<f64>,
+    g: Vec<f64>,
+    l: Vec<f64>,
+    v: Vec<f64>,
+    y: Vec<f64>,
+}
+
+impl Layout {
+    pub fn new(a: &[f64], l: &[f64], m: &[f64], y: &[f64], x: &[f64], g: &[f64]) -> Self {
+        let n = a.len();
+        let twice = |f: &dyn Fn(usize) -> [f64; 2]| -> Vec<f64> { (0..n).flat_map(f).collect() };
+        Self {
+            unit: (0..u32::try_from(n).unwrap())
+                .flat_map(|i| [i, i])
+                .collect(),
+            period: (0..n).flat_map(|_| [0, 1]).collect(),
+            x: twice(&|i| [x[i], x[i]]),
+            g: twice(&|i| [g[i], g[i]]),
+            l: twice(&|i| [0.0, l[i]]),
+            v: twice(&|i| [a[i], m[i]]),
+            y: twice(&|i| [f64::NAN, y[i]]),
+        }
+    }
+
+    /// Calls `f` with the data, the models and the strategies: logistic
+    /// models of the confounder on the exposure, of the mediator on the
+    /// exposure and the confounder, and of the outcome on the exposure, the
+    /// mediator, their product and the confounder, each with the
+    /// covariates; the exposure set to 1 and 0 at period 0, and the two
+    /// strategies of the controlled direct effect at a mediator of 1.
+    fn with<T>(
+        &self,
+        f: impl FnOnce(&PersonPeriods<'_>, &[Covariate], &Outcome<'_>, &[Intervention]) -> T,
+    ) -> T {
+        let baseline = [&self.x[..], &self.g[..]];
+        let time_varying = [&self.l[..], &self.v[..]];
+        let data = PersonPeriods {
+            key: Panel::new(&self.unit, &self.period).expect("panel"),
+            baseline: &baseline,
+            time_varying: &time_varying,
+        };
+        let with = |terms: &[Term]| -> Vec<Term> {
+            let mut t = terms.to_vec();
+            t.extend([Term::Baseline(0), Term::Baseline(1)]);
+            t
+        };
+        let models = [
+            Covariate {
+                kind: CovariateKind::Binary,
+                terms: with(&[Term::Intercept, Term::Lag(1, 1)]),
+                restriction: None,
+            },
+            Covariate {
+                kind: CovariateKind::Binary,
+                terms: with(&[Term::Intercept, Term::Lag(1, 1), Term::Current(0)]),
+                restriction: None,
+            },
+        ];
+        let outcome = Outcome::BinaryEnd {
+            value: &self.y,
+            terms: with(&[
+                Term::Intercept,
+                Term::Lag(1, 1),
+                Term::Current(1),
+                Term::product(Term::Lag(1, 1), Term::Current(1)),
+                Term::Current(0),
+            ]),
+        };
+        let exposure = |a: f64| Intervention {
+            rules: vec![Rule {
+                variable: 1,
+                action: Action::Set(a),
+                periods: Some(vec![0]),
+            }],
+        };
+        let controlled = |a: f64| Intervention {
+            rules: vec![Rule {
+                variable: 1,
+                action: Action::Schedule(vec![a, 1.0]),
+                periods: None,
+            }],
+        };
+        let strategies = [
+            exposure(1.0),
+            exposure(0.0),
+            controlled(1.0),
+            controlled(0.0),
+        ];
+        f(&data, &models, &outcome, &strategies)
+    }
+
+    /// The effects of the exposure through the mediator at period 1, with
+    /// the controlled direct effect.
+    pub fn effects() -> NaturalEffects {
+        NaturalEffects {
+            exposed: 0,
+            reference: 1,
+            mediators: vec![Mediator {
+                variable: 1,
+                periods: Some(vec![1]),
+            }],
+            controlled: Some([2, 3]),
+        }
+    }
+
+    /// [`gformula_mediation`] with the effects given.
+    pub fn run_with(
+        &self,
+        effects: &NaturalEffects,
+        options: &GFormulaOptions,
+    ) -> Result<GFormulaMediation, Error> {
+        self.with(|data, models, outcome, strategies| {
+            gformula_mediation(data, models, outcome, strategies, effects, options)
+        })
+    }
+
+    /// The natural effects of [`Layout::effects`].
+    pub fn run(&self, options: &GFormulaOptions) -> GFormulaMediation {
+        self.run_with(&Self::effects(), options)
+            .expect("gformula_mediation")
+    }
+
+    /// `gformula` on the two strategies of the controlled direct effect.
+    pub fn controlled(&self, options: &GFormulaOptions) -> GFormula {
+        self.with(|data, models, outcome, strategies| {
+            gformula(data, models, outcome, &strategies[2..], options)
+        })
+        .expect("gformula")
+    }
+
+    /// Plans that name no intervention, one strategy twice, no mediator, a
+    /// variable that does not exist and periods not simulated.
+    pub fn bad_plans() -> Vec<(&'static str, NaturalEffects)> {
+        let good = Self::effects();
+        let mediator = |variable: usize, periods: Vec<u32>| Mediator {
+            variable,
+            periods: Some(periods),
+        };
+        vec![
+            (
+                "no such intervention",
+                NaturalEffects {
+                    exposed: 4,
+                    ..good.clone()
+                },
+            ),
+            (
+                "one strategy twice",
+                NaturalEffects {
+                    reference: 0,
+                    ..good.clone()
+                },
+            ),
+            (
+                "no controlled strategy",
+                NaturalEffects {
+                    controlled: Some([2, 9]),
+                    ..good.clone()
+                },
+            ),
+            (
+                "no mediator",
+                NaturalEffects {
+                    mediators: Vec::new(),
+                    ..good.clone()
+                },
+            ),
+            (
+                "no such variable",
+                NaturalEffects {
+                    mediators: vec![mediator(2, vec![1])],
+                    ..good.clone()
+                },
+            ),
+            (
+                "no period simulated",
+                NaturalEffects {
+                    mediators: vec![mediator(1, vec![5])],
+                    ..good
+                },
+            ),
+        ]
+    }
+}
+
+/// Every estimate and error of a g-formula mediation, NaN where undefined.
+pub fn gformula_values(fit: &GFormulaMediation) -> Vec<f64> {
+    let mut out = Vec::new();
+    let [[y00, y01], [y10, y11]] = &fit.nested;
+    for q in [
+        y11,
+        y10,
+        y01,
+        y00,
+        fit.controlled_direct.as_ref().expect("cde"),
+        &fit.pure_direct,
+        &fit.total_indirect,
+        &fit.total_direct,
+        &fit.pure_indirect,
+        &fit.total,
+        &fit.proportion_mediated,
+    ] {
+        for e in q {
+            let interval = e
+                .interval
+                .unwrap_or(Interval::new(None, None, Level::default()));
+            out.extend([
+                e.estimate.unwrap_or(f64::NAN),
+                e.monte_carlo_se.unwrap_or(f64::NAN),
+                e.se.unwrap_or(f64::NAN),
+                interval.lower.unwrap_or(f64::NAN),
+                interval.upper.unwrap_or(f64::NAN),
+            ]);
+        }
+    }
+    out
+}
+
+/// The g-formula mediation of the confounded data with 20 bootstrap
+/// replicates.
+pub fn run_gformula(d: &Confounded) -> Vec<f64> {
+    let (x, g): (Vec<f64>, Vec<f64>) = (0..d.y.len()).map(|i| (d.c[(i, 0)], d.c[(i, 1)])).unzip();
+    let layout = Layout::new(&d.a, &d.l, &d.mb, &d.y, &x, &g);
+    let options = GFormulaOptions {
+        bootstrap: Some(Bootstrap::new(20, Seed(9))),
+        ..GFormulaOptions::new(Seed(8))
+    };
+    gformula_values(&layout.run(&options))
 }

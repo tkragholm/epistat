@@ -17,7 +17,9 @@
 //! probabilities or by models of the exposure, and from
 //! [`mediate_interventional`], the interventional effects by g-computation
 //! when a confounder of the mediator and the outcome is affected by the
-//! exposure. Both return a [`MarginalMediation`].
+//! exposure. Both return a [`MarginalMediation`]. The parametric g-formula
+//! gives the natural effects by simulation with
+//! [`gformula_mediation`](crate::gformula::gformula_mediation).
 //!
 //! # Models
 //!

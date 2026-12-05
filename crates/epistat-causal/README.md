@@ -102,8 +102,14 @@ Causal effect estimators for cohort data.
   threads. The simulated courses can be returned, and the observed risk is
   weighted by the inverse probability of remaining uncensored when censoring
   and its model are given, with the weights cut at a quantile or a value as
-  gfoRmula's `ipw_cutoff_quantile` and `ipw_cutoff_value`. Categorical and truncated covariates, restrictions on
-  the outcome model and hazard ratios are not implemented.
+  gfoRmula's `ipw_cutoff_quantile` and `ipw_cutoff_value`. Natural direct
+  and indirect effects come from simulating the mediator under one strategy
+  and the outcome under another, as CMAverse's `gformula` model, with Monte
+  Carlo errors and the same bootstrap; with a confounder of the mediator
+  that the exposure affects they are the interventional effects. Checked
+  against the exact g-formula written out in R. Categorical and truncated
+  covariates, restrictions on the outcome model and hazard ratios are not
+  implemented.
 - Targeted maximum likelihood estimation (TMLE) for a binary or bounded
   continuous outcome, as the R package `tmle` does it: the effect in the
   population by logistic fluctuation, on the treated and on the controls by the

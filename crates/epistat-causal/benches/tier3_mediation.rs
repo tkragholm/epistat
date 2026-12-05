@@ -16,12 +16,20 @@
 //! the ratio of mediator probabilities, with a logistic mediator model and
 //! the stacked variance. Method `med_interventional`: the interventional
 //! effects by g-computation with logistic models of the confounder, the
-//! mediator and the outcome, and the stacked variance.
+//! mediator and the outcome, and the stacked variance. Method
+//! `gf_mediation`: the natural effects by the parametric g-formula on two
+//! periods of the same data, the exposure at period 0 and the confounder and
+//! mediator at period 1, with the controlled direct effect.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_causal::Panel;
+use epistat_causal::gformula::{
+    Action, Covariate, CovariateKind, GFormulaOptions, Intervention, Mediator, NaturalEffects,
+    Outcome, PersonPeriods, Rule, Term, gformula_mediation,
+};
 use epistat_causal::mediation::{
     InterventionalInput, InterventionalOptions, MarginalMediation, MediationInput,
     MediationOptions, MediationVariance, Regression, WeightingOptions, mediate_interventional,
@@ -125,6 +133,86 @@ fn confounded(method: &str, n: usize) {
             push_marginal(&mut lines, &fit);
             times
         }
+        "gf_mediation" => {
+            let unit: Vec<u32> = (0..u32::try_from(n).expect("n"))
+                .flat_map(|i| [i, i])
+                .collect();
+            let period: Vec<i64> = (0..n).flat_map(|_| [0, 1]).collect();
+            let twice =
+                |f: &dyn Fn(usize) -> [f64; 2]| -> Vec<f64> { (0..n).flat_map(f).collect() };
+            let (xs, gs) = (twice(&|i| [x[i]; 2]), twice(&|i| [g[i]; 2]));
+            let ls = twice(&|i| [0.0, l[i]]);
+            let vs = twice(&|i| [a[i], m[i]]);
+            let ys = twice(&|i| [f64::NAN, y[i]]);
+            let data = PersonPeriods {
+                key: Panel::new(&unit, &period).expect("panel"),
+                baseline: &[&xs, &gs],
+                time_varying: &[&ls, &vs],
+            };
+            let with = |terms: &[Term]| -> Vec<Term> {
+                let mut t = terms.to_vec();
+                t.extend([Term::Baseline(0), Term::Baseline(1)]);
+                t
+            };
+            let models = [
+                Covariate {
+                    kind: CovariateKind::Binary,
+                    terms: with(&[Term::Intercept, Term::Lag(1, 1)]),
+                    restriction: None,
+                },
+                Covariate {
+                    kind: CovariateKind::Binary,
+                    terms: with(&[Term::Intercept, Term::Lag(1, 1), Term::Current(0)]),
+                    restriction: None,
+                },
+            ];
+            let outcome = Outcome::BinaryEnd {
+                value: &ys,
+                terms: with(&[
+                    Term::Intercept,
+                    Term::Lag(1, 1),
+                    Term::Current(1),
+                    Term::product(Term::Lag(1, 1), Term::Current(1)),
+                    Term::Current(0),
+                ]),
+            };
+            let rule = |action: Action, periods: Option<Vec<u32>>| Intervention {
+                rules: vec![Rule {
+                    variable: 1,
+                    action,
+                    periods,
+                }],
+            };
+            let strategies = [
+                rule(Action::Set(1.0), Some(vec![0])),
+                rule(Action::Set(0.0), Some(vec![0])),
+                rule(Action::Schedule(vec![1.0, 1.0]), None),
+                rule(Action::Schedule(vec![0.0, 1.0]), None),
+            ];
+            let effects = NaturalEffects {
+                exposed: 0,
+                reference: 1,
+                mediators: vec![Mediator {
+                    variable: 1,
+                    periods: Some(vec![1]),
+                }],
+                controlled: Some([2, 3]),
+            };
+            let options = GFormulaOptions::new(Seed(1));
+            let (times, fit) = common::timed(common::reps(), || {
+                gformula_mediation(&data, &models, &outcome, &strategies, &effects, &options)
+                    .expect("gformula_mediation")
+            });
+            for (name, q) in [
+                ("pnde", &fit.pure_direct),
+                ("tnie", &fit.total_indirect),
+                ("te", &fit.total),
+            ] {
+                lines.push_opt(name, q[0].estimate);
+                lines.push_opt(&format!("mcse_{name}"), q[0].monte_carlo_se);
+            }
+            times
+        }
         _ => panic!("unknown method {method}"),
     };
     common::finish(method, n, &times, &lines);
@@ -135,7 +223,7 @@ fn main() {
     match method.as_str() {
         "gen_med" => return generate(n),
         "gen_medl" => return generate_confounded(n),
-        "med_weighting" | "med_interventional" => return confounded(&method, n),
+        "med_weighting" | "med_interventional" | "gf_mediation" => return confounded(&method, n),
         _ => {}
     }
     let variance = match method.as_str() {
