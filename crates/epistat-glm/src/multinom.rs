@@ -44,6 +44,8 @@
 //! `summary()`.
 
 use epistat_core::{Covariance, Extensible};
+use std::ops::Range;
+
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method};
 use rayon::prelude::*;
 
@@ -365,12 +367,30 @@ fn evaluate(
     (loglik, probs)
 }
 
+/// One pass over the rows of [`derivatives`]: the gradient of class `k`, or
+/// the entries of the information in rows `(k - 1) p + a` for `a` in
+/// `columns` and columns `(l - 1) p + b` for every `b`.
+#[derive(Clone)]
+enum Pass {
+    Gradient {
+        k: usize,
+    },
+    Information {
+        k: usize,
+        l: usize,
+        columns: Range<usize>,
+    },
+}
+
 /// The gradient of the log-likelihood and the negative Hessian, which is the
 /// information, at the fitted probabilities `probs`.
 ///
 /// Every entry is a sum over the rows with nonzero weight, taken in the order
-/// of the rows, and the entries are computed in parallel, so the result does
-/// not depend on the number of threads.
+/// of the rows. The entries are formed in passes over the rows, each of which
+/// adds one row's terms to a set of entries side by side before it reads the
+/// next row, and the passes run in parallel. Each entry's sum is the same
+/// whichever pass forms it, so the result does not depend on the number of
+/// threads.
 fn derivatives(
     x: MatRef<'_, f64>,
     y: &[usize],
@@ -383,46 +403,93 @@ fn derivatives(
     let active: Vec<usize> = (0..n).filter(|&i| w[i] != 0.0).collect();
     let in_parallel = n >= PARALLEL_FROM;
 
-    let gradient_entry = |entry: usize| {
-        let (k, j) = (entry / p + 1, entry % p);
-        let mut sum = 0.0;
-        for &i in &active {
-            let r = w[i] * (f64::from(u8::from(y[i] == k)) - probs[i * classes + k]);
-            sum += r * x[(i, j)];
-        }
-        sum
-    };
-    // The entry in row `(k - 1) p + a` and column `(l - 1) p + b` of the lower
-    // block triangle, `l <= k`.
-    let information_entry = |(k, l, a, b): (usize, usize, usize, usize)| {
-        let mut sum = 0.0;
-        for &i in &active {
-            let pi = &probs[i * classes..(i + 1) * classes];
-            let delta = if k == l { pi[k] } else { 0.0 };
-            let c = w[i] * (delta - pi[k] * pi[l]);
-            let ca = c * x[(i, a)];
-            sum += ca * x[(i, b)];
-        }
-        sum
-    };
-    let entries: Vec<(usize, usize, usize, usize)> = (1..classes)
-        .flat_map(|k| (1..=k).map(move |l| (k, l)))
-        .flat_map(|(k, l)| (0..p).flat_map(move |a| (0..p).map(move |b| (k, l, a, b))))
-        .collect();
-    let (gradient, lower): (Vec<f64>, Vec<f64>) = if in_parallel {
-        (
-            (0..q).into_par_iter().map(gradient_entry).collect(),
-            entries.par_iter().copied().map(information_entry).collect(),
-        )
+    // The rows of a block of the information are split so that there are a
+    // few passes per thread; how they are split changes no sum.
+    let blocks = classes * (classes - 1) / 2;
+    let threads = if in_parallel {
+        rayon::current_num_threads()
     } else {
-        (
-            (0..q).map(gradient_entry).collect(),
-            entries.iter().copied().map(information_entry).collect(),
-        )
+        1
     };
+    let per_pass = (blocks * p).div_ceil(2 * threads).clamp(1, p.max(1));
+    let mut passes: Vec<Pass> = (1..classes).map(|k| Pass::Gradient { k }).collect();
+    for k in 1..classes {
+        for l in 1..=k {
+            for start in (0..p).step_by(per_pass) {
+                passes.push(Pass::Information {
+                    k,
+                    l,
+                    columns: start..(start + per_pass).min(p),
+                });
+            }
+        }
+    }
+
+    // Each pass holds a row of the design and the sums of its entries, row
+    // by row of the information, in its own stretch of one buffer. The
+    // stretches are padded by a cache line, so that passes on different
+    // threads never write to the same line.
+    let stride = ((per_pass + 1) * p).next_multiple_of(8) + 8;
+    let mut work = vec![0.0; passes.len() * stride];
+    let run = |pass: &Pass, work: &mut [f64]| {
+        let (row, sums) = work.split_at_mut(p);
+        match *pass {
+            Pass::Gradient { k } => {
+                for &i in &active {
+                    let r = w[i] * (f64::from(u8::from(y[i] == k)) - probs[i * classes + k]);
+                    for (j, v) in row.iter_mut().enumerate() {
+                        *v = x[(i, j)];
+                    }
+                    for (sum, v) in sums.iter_mut().zip(&*row) {
+                        *sum += r * v;
+                    }
+                }
+            }
+            Pass::Information { k, l, ref columns } => {
+                for &i in &active {
+                    let pi = &probs[i * classes..(i + 1) * classes];
+                    let delta = if k == l { pi[k] } else { 0.0 };
+                    let c = w[i] * (delta - pi[k] * pi[l]);
+                    for (j, v) in row.iter_mut().enumerate() {
+                        *v = x[(i, j)];
+                    }
+                    for (a, sums) in columns.clone().zip(sums.chunks_exact_mut(p)) {
+                        let ca = c * row[a];
+                        for (sum, v) in sums.iter_mut().zip(&*row) {
+                            *sum += ca * v;
+                        }
+                    }
+                }
+            }
+        }
+    };
+    if in_parallel {
+        passes
+            .par_iter()
+            .zip(work.par_chunks_mut(stride))
+            .for_each(|(pass, work)| run(pass, work));
+    } else {
+        for (pass, work) in passes.iter().zip(work.chunks_mut(stride)) {
+            run(pass, work);
+        }
+    }
+
+    let mut gradient = vec![0.0; q];
     let mut information = Mat::<f64>::zeros(q, q);
-    for (&(k, l, a, b), value) in entries.iter().zip(lower) {
-        information[((k - 1) * p + a, (l - 1) * p + b)] = value;
+    for (pass, work) in passes.iter().zip(work.chunks(stride)) {
+        let sums = &work[p..];
+        match pass {
+            Pass::Gradient { k } => {
+                gradient[(k - 1) * p..k * p].copy_from_slice(&sums[..p]);
+            }
+            Pass::Information { k, l, columns } => {
+                for (a, sums) in columns.clone().zip(sums.chunks_exact(p)) {
+                    for (b, &value) in sums.iter().enumerate() {
+                        information[((k - 1) * p + a, (l - 1) * p + b)] = value;
+                    }
+                }
+            }
+        }
     }
     // Mirror the lower block triangle into the upper.
     for k in 1..classes {
@@ -524,6 +591,79 @@ mod tests {
         (gradient, information)
     }
 
+    /// The gradient and the information as they were formed one entry at a
+    /// time, each entry a pass over the rows of its own.
+    ///
+    /// Every entry is a sum over the rows with nonzero weight, taken in the order
+    /// of the rows, and the entries are computed in parallel, so the result does
+    /// not depend on the number of threads.
+    fn derivatives_by_entry(
+        x: MatRef<'_, f64>,
+        y: &[usize],
+        w: &[f64],
+        classes: usize,
+        probs: &[f64],
+    ) -> (Vec<f64>, Mat<f64>) {
+        let (n, p) = (x.nrows(), x.ncols());
+        let q = (classes - 1) * p;
+        let active: Vec<usize> = (0..n).filter(|&i| w[i] != 0.0).collect();
+        let in_parallel = n >= PARALLEL_FROM;
+
+        let gradient_entry = |entry: usize| {
+            let (k, j) = (entry / p + 1, entry % p);
+            let mut sum = 0.0;
+            for &i in &active {
+                let r = w[i] * (f64::from(u8::from(y[i] == k)) - probs[i * classes + k]);
+                sum += r * x[(i, j)];
+            }
+            sum
+        };
+        // The entry in row `(k - 1) p + a` and column `(l - 1) p + b` of the lower
+        // block triangle, `l <= k`.
+        let information_entry = |(k, l, a, b): (usize, usize, usize, usize)| {
+            let mut sum = 0.0;
+            for &i in &active {
+                let pi = &probs[i * classes..(i + 1) * classes];
+                let delta = if k == l { pi[k] } else { 0.0 };
+                let c = w[i] * (delta - pi[k] * pi[l]);
+                let ca = c * x[(i, a)];
+                sum += ca * x[(i, b)];
+            }
+            sum
+        };
+        let entries: Vec<(usize, usize, usize, usize)> = (1..classes)
+            .flat_map(|k| (1..=k).map(move |l| (k, l)))
+            .flat_map(|(k, l)| (0..p).flat_map(move |a| (0..p).map(move |b| (k, l, a, b))))
+            .collect();
+        let (gradient, lower): (Vec<f64>, Vec<f64>) = if in_parallel {
+            (
+                (0..q).into_par_iter().map(gradient_entry).collect(),
+                entries.par_iter().copied().map(information_entry).collect(),
+            )
+        } else {
+            (
+                (0..q).map(gradient_entry).collect(),
+                entries.iter().copied().map(information_entry).collect(),
+            )
+        };
+        let mut information = Mat::<f64>::zeros(q, q);
+        for (&(k, l, a, b), value) in entries.iter().zip(lower) {
+            information[((k - 1) * p + a, (l - 1) * p + b)] = value;
+        }
+        // Mirror the lower block triangle into the upper.
+        for k in 1..classes {
+            for l in 1..k {
+                for a in 0..p {
+                    for b in 0..p {
+                        information[((l - 1) * p + b, (k - 1) * p + a)] =
+                            information[((k - 1) * p + a, (l - 1) * p + b)];
+                    }
+                }
+            }
+        }
+        (gradient, information)
+    }
+
     /// A small deterministic generator.
     struct Lcg(u64);
 
@@ -543,11 +683,20 @@ mod tests {
     }
 
     /// The log-likelihood, probabilities, gradient and information equal those
-    /// of the sequential reference bit for bit, with zero weights, for row
-    /// counts below and above the one where the work runs in parallel.
+    /// of the sequential reference and of the entry-by-entry sums bit for bit,
+    /// with zero weights, for row counts below and above the one where the
+    /// work runs in parallel, on 1 and 4 threads.
     #[test]
     fn parallel_evaluation_equals_the_sequential_reference() {
-        for (n, classes, p) in [(50, 3, 3), (5000, 3, 3), (4096, 4, 2), (2500, 2, 4)] {
+        let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(u, v)| u.to_bits() == v.to_bits());
+        for (n, classes, p) in [
+            (50, 3, 3),
+            (5000, 3, 3),
+            (4096, 4, 2),
+            (2500, 2, 4),
+            (3001, 5, 7),
+            (2049, 3, 1),
+        ] {
             let mut rng = Lcg(7 + n as u64);
             let x = Mat::from_fn(n, p, |i, j| {
                 if j == 0 {
@@ -568,29 +717,31 @@ mod tests {
                 loglik_ref.to_bits(),
                 "log-likelihood, n {n}"
             );
-            assert!(
-                probs
-                    .iter()
-                    .zip(&probs_ref)
-                    .all(|(a, b)| a.to_bits() == b.to_bits())
-            );
-            let (gradient, information) = derivatives(x.as_ref(), &y, &w, classes, &probs);
+            assert!(same(&probs, &probs_ref));
             let (gradient_ref, information_ref) =
                 derivatives_reference(x.as_ref(), &y, &w, classes, &probs);
-            assert!(
-                gradient
-                    .iter()
-                    .zip(&gradient_ref)
-                    .all(|(a, b)| a.to_bits() == b.to_bits())
-            );
+            let (gradient_entry, information_entry) =
+                derivatives_by_entry(x.as_ref(), &y, &w, classes, &probs);
+            assert!(same(&gradient_entry, &gradient_ref));
+            let runs = epistat_testkit::on_threads(&[1, 4], || {
+                derivatives(x.as_ref(), &y, &w, classes, &probs)
+            });
             let q = (classes - 1) * p;
-            for r in 0..q {
-                for c in 0..q {
-                    assert_eq!(
-                        information[(r, c)].to_bits(),
-                        information_ref[(r, c)].to_bits(),
-                        "information ({r}, {c}), n {n}"
-                    );
+            for (threads, (gradient, information)) in [1, 4].into_iter().zip(runs) {
+                assert!(
+                    same(&gradient, &gradient_ref),
+                    "gradient, n {n}, {threads} threads"
+                );
+                for r in 0..q {
+                    for c in 0..q {
+                        for expected in [information_ref[(r, c)], information_entry[(r, c)]] {
+                            assert_eq!(
+                                information[(r, c)].to_bits(),
+                                expected.to_bits(),
+                                "information ({r}, {c}), n {n}, {threads} threads"
+                            );
+                        }
+                    }
                 }
             }
         }

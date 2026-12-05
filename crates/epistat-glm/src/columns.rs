@@ -184,6 +184,7 @@ pub(crate) mod rows {
     }
 
     /// Whether `f` holds for every value of `values`.
+    #[cfg(test)]
     pub(crate) fn all(values: &[f64], f: impl Fn(f64) -> bool + Sync) -> bool {
         if values.len() <= CHUNK {
             return values.iter().all(|&v| f(v));

@@ -71,6 +71,7 @@ use epistat_glm::{Family, Glm, GlmData, Link, Multinom, MultinomData};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::design::{independent_columns, select_columns};
 use epistat_linalg::{Mat, MatRef};
+use rayon::prelude::*;
 
 use crate::error::{Error, Result, length};
 
@@ -227,6 +228,17 @@ pub fn draw_coefficients(
     Ok(out)
 }
 
+/// The bits of `v` as an integer that orders as `f64::total_cmp` orders the
+/// values: negative values have every bit flipped, the others the sign bit.
+const fn total_order_bits(v: f64) -> u64 {
+    let bits = v.to_bits();
+    if bits >> 63 == 1 {
+        !bits
+    } else {
+        bits | (1 << 63)
+    }
+}
+
 /// The donors of predictive mean matching, ordered by predicted value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SortedDonors {
@@ -240,13 +252,25 @@ impl SortedDonors {
     /// # Errors
     ///
     /// [`Error::NotFinite`] for a value that is not finite.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the low 64 bits of a key hold a position, which is below the number of donors"
+    )]
     pub fn new(predicted: &[f64], column: usize) -> Result<Self> {
         if predicted.iter().any(|v| !v.is_finite()) {
             return Err(Error::NotFinite { column });
         }
-        let mut order: Vec<usize> = (0..predicted.len()).collect();
-        order.sort_unstable_by(|&a, &b| predicted[a].total_cmp(&predicted[b]).then(a.cmp(&b)));
-        let values = order.iter().map(|&i| predicted[i]).collect();
+        // Each donor as one integer key, its value's bits in the order of
+        // `f64::total_cmp` above its position, so sorting the keys orders
+        // the donors by value and ties by position with no lookups.
+        let mut keys: Vec<u128> = predicted
+            .par_iter()
+            .enumerate()
+            .map(|(i, &v)| (u128::from(total_order_bits(v)) << 64) | i as u128)
+            .collect();
+        keys.par_sort_unstable();
+        let order: Vec<usize> = keys.par_iter().map(|&key| (key as u64) as usize).collect();
+        let values = order.par_iter().map(|&i| predicted[i]).collect();
         Ok(Self { values, order })
     }
 
@@ -607,4 +631,66 @@ pub(crate) fn design_matrix<C: AsRef<[f64]>>(columns: &[C], rows: &[usize]) -> M
             columns[k - 1].as_ref()[rows[i]]
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The order as a comparison sort of the positions gives it.
+    fn sorted_by_comparison(predicted: &[f64]) -> (Vec<f64>, Vec<usize>) {
+        let mut order: Vec<usize> = (0..predicted.len()).collect();
+        order.sort_unstable_by(|&a, &b| predicted[a].total_cmp(&predicted[b]).then(a.cmp(&b)));
+        let values = order.iter().map(|&i| predicted[i]).collect();
+        (values, order)
+    }
+
+    #[test]
+    fn integer_keys_give_the_order_of_the_comparison_sort() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let specials = [
+            0.0,
+            -0.0,
+            f64::MIN_POSITIVE,
+            -f64::MIN_POSITIVE,
+            5e-324,
+            -5e-324,
+            f64::MAX,
+            f64::MIN,
+        ];
+        for n in [0, 1, 2, 7, 100, 4097, 50_000] {
+            // Few distinct values, so that ties are common, mixed with
+            // signed zeros, subnormals and the extremes.
+            let predicted: Vec<f64> = (0..n)
+                .map(|_| {
+                    let draw = next();
+                    if draw % 10 == 0 {
+                        specials[(draw >> 8) as usize % specials.len()]
+                    } else {
+                        ((draw >> 11) % 97) as f64 / 8.0 - 6.0
+                    }
+                })
+                .collect();
+            let (values, order) = sorted_by_comparison(&predicted);
+            for donors in
+                epistat_testkit::on_threads(&[1, 4], || SortedDonors::new(&predicted, 0).unwrap())
+            {
+                assert_eq!(donors.order, order, "{n} donors");
+                assert!(
+                    donors
+                        .values
+                        .iter()
+                        .zip(&values)
+                        .all(|(a, b)| a.to_bits() == b.to_bits()),
+                    "{n} donors"
+                );
+            }
+        }
+    }
 }

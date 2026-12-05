@@ -26,5 +26,9 @@ thiserror = "2"
 [dev-dependencies]
 epistat-testkit = { path = "../epistat-testkit" }
 
+[[bench]]
+name = "typology"
+harness = false
+
 [lints]
 workspace = true

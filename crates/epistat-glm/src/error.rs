@@ -11,6 +11,7 @@
 
 use epistat_core::{Classify, ErrorKind, InputError, check};
 use epistat_linalg::MatRef;
+use rayon::prelude::*;
 
 /// Why a model could not be fitted or a quantity of a fit could not be
 /// formed.
@@ -243,15 +244,29 @@ pub(crate) fn finite(what: &'static str, values: &[f64]) -> Result<(), Error> {
 
 /// Every entry of `x` is finite, or [`InputError::NotFinite`] with the first
 /// row that holds an entry that is not.
+///
+/// Each column is read in blocks of rows, the blocks of all columns in
+/// parallel, and the first row is the least of the rows the blocks find.
 pub(crate) fn finite_matrix(what: &'static str, x: MatRef<'_, f64>) -> Result<(), Error> {
-    let mut first: Option<usize> = None;
-    for j in 0..x.ncols() {
-        let column = x.col(j);
-        let limit = first.unwrap_or(x.nrows());
-        if let Some(row) = (0..limit).find(|&i| !column[i].is_finite()) {
-            first = Some(row);
-        }
-    }
+    const BLOCK: usize = 1 << 16;
+    let n = x.nrows();
+    let blocks = n.div_ceil(BLOCK);
+    let first = (0..x.ncols() * blocks)
+        .into_par_iter()
+        .filter_map(|task| {
+            let (j, block) = (task / blocks, task % blocks);
+            let rows = block * BLOCK..((block + 1) * BLOCK).min(n);
+            let column = x.col(j).subrows(rows.start, rows.len());
+            let found = match column.try_as_col_major() {
+                Some(column) => match check::finite(what, column.as_slice()) {
+                    Err(InputError::NotFinite { row, .. }) => Some(row),
+                    _ => None,
+                },
+                None => (0..rows.len()).find(|&i| !column[i].is_finite()),
+            };
+            found.map(|row| rows.start + row)
+        })
+        .min();
     first.map_or(Ok(()), |row| {
         Err(InputError::NotFinite {
             what,
@@ -326,6 +341,56 @@ pub(crate) fn iterations(what: &'static str, value: usize) -> Result<(), Error> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first row with an entry that is not finite, column by column with
+    /// each search stopped at the row found so far.
+    fn first_by_columns(x: MatRef<'_, f64>) -> Option<usize> {
+        let mut first: Option<usize> = None;
+        for j in 0..x.ncols() {
+            let column = x.col(j);
+            let limit = first.unwrap_or(x.nrows());
+            if let Some(row) = (0..limit).find(|&i| !column[i].is_finite()) {
+                first = Some(row);
+            }
+        }
+        first
+    }
+
+    #[test]
+    fn the_first_row_not_finite_is_found_in_blocks() {
+        use epistat_linalg::Mat;
+        let n = 150_000;
+        let cases: [&[(usize, usize, f64)]; 6] = [
+            &[],
+            &[(0, 0, f64::NAN)],
+            &[(n - 1, 2, f64::INFINITY)],
+            &[(140_000, 0, f64::NAN), (70_000, 2, f64::NEG_INFINITY)],
+            &[
+                (65_536, 1, f64::NAN),
+                (65_535, 2, f64::NAN),
+                (131_072, 0, f64::NAN),
+            ],
+            &[(3, 2, f64::INFINITY), (3, 0, f64::NAN)],
+        ];
+        for bad in cases {
+            let mut x = Mat::from_fn(n, 3, |i, j| (i * 3 + j) as f64 * 0.5 - 1e5);
+            for &(i, j, v) in bad {
+                x[(i, j)] = v;
+            }
+            let expected = first_by_columns(x.as_ref());
+            let row_major = x.transpose().to_owned();
+            for view in [x.as_ref(), row_major.transpose()] {
+                for found in
+                    epistat_testkit::on_threads(&[1, 4], || match finite_matrix("x", view) {
+                        Err(Error::Input(InputError::NotFinite { row, .. })) => Some(row),
+                        _ => None,
+                    })
+                {
+                    assert_eq!(found, expected, "{bad:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn codes_are_distinct_and_kinds_follow_the_variant() {

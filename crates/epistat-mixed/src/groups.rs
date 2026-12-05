@@ -1,6 +1,8 @@
 //! The rows of each cluster, with the clusters in increasing order of their
 //! labels, which is the order of R's factor levels for integer labels.
 
+use rayon::prelude::*;
+
 /// The rows of each cluster.
 #[derive(Clone, Debug)]
 pub(crate) struct Groups {
@@ -18,11 +20,30 @@ pub(crate) struct Groups {
 impl Groups {
     /// Groups the rows by `cluster`.
     pub fn new(cluster: &[u32]) -> Self {
+        // Rows held cluster by cluster in increasing order of the labels, as
+        // data sorted by cluster are, need neither a sort nor a search.
+        if cluster.windows(2).all(|pair| pair[0] <= pair[1]) {
+            let mut labels = Vec::new();
+            let mut starts = Vec::new();
+            for (row, &label) in cluster.iter().enumerate() {
+                if labels.last() != Some(&label) {
+                    starts.push(row);
+                    labels.push(label);
+                }
+            }
+            starts.push(cluster.len());
+            return Self {
+                labels,
+                starts,
+                rows: (0..cluster.len()).collect(),
+                sorted: true,
+            };
+        }
         let mut labels = cluster.to_vec();
-        labels.sort_unstable();
+        labels.par_sort_unstable();
         labels.dedup();
         let index: Vec<usize> = cluster
-            .iter()
+            .par_iter()
             .map(|c| labels.binary_search(c).unwrap_or_else(|at| at))
             .collect();
         let g = labels.len();
@@ -95,5 +116,50 @@ mod tests {
                 .all(|(a, b)| a.to_bits() == b.to_bits())
         );
         assert!(Groups::new(&[1, 1, 2, 4]).sorted);
+    }
+
+    /// The grouping as a sort and a search per row form it.
+    fn by_search(cluster: &[u32]) -> (Vec<u32>, Vec<usize>, Vec<usize>, bool) {
+        let mut labels = cluster.to_vec();
+        labels.sort_unstable();
+        labels.dedup();
+        let mut starts = vec![0_usize; labels.len() + 1];
+        let mut members: Vec<Vec<usize>> = vec![Vec::new(); labels.len()];
+        for (row, c) in cluster.iter().enumerate() {
+            let g = labels.binary_search(c).unwrap();
+            members[g].push(row);
+            starts[g + 1] += 1;
+        }
+        for g in 0..labels.len() {
+            starts[g + 1] += starts[g];
+        }
+        let rows: Vec<usize> = members.concat();
+        let sorted = rows.iter().enumerate().all(|(k, &r)| k == r);
+        (labels, starts, rows, sorted)
+    }
+
+    #[test]
+    fn sorted_and_unsorted_labels_give_the_grouping_of_a_search() {
+        let mut state = 17_u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) as u32
+        };
+        for n in [0, 1, 2, 9, 1000, 20_000] {
+            for distinct in [1, 3, 500] {
+                let mut cluster: Vec<u32> = (0..n).map(|_| next() % distinct * 7).collect();
+                for _ in 0..2 {
+                    let groups = Groups::new(&cluster);
+                    let (labels, starts, rows, sorted) = by_search(&cluster);
+                    assert_eq!(groups.labels, labels);
+                    assert_eq!(groups.starts, starts);
+                    assert_eq!(groups.rows, rows);
+                    assert_eq!(groups.sorted, sorted);
+                    cluster.sort_unstable();
+                }
+            }
+        }
     }
 }

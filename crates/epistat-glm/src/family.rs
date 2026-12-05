@@ -292,6 +292,7 @@ impl Link {
 }
 
 impl Family {
+    #[inline]
     pub(crate) fn variance(self, mu: f64) -> f64 {
         match self {
             Self::Gaussian => 1.0,
@@ -304,6 +305,7 @@ impl Family {
     }
 
     /// The unit deviance times the prior weight.
+    #[inline]
     pub(crate) fn deviance(self, y: f64, mu: f64, weight: f64) -> f64 {
         let y_log_y = |a: f64, b: f64| if a > 0.0 { a * (a / b).ln() } else { 0.0 };
         match self {
@@ -389,6 +391,7 @@ impl Family {
         }
     }
 
+    #[inline]
     pub(crate) fn valid_mean(self, mu: f64) -> bool {
         match self {
             Self::Gaussian => mu.is_finite(),
