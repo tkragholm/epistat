@@ -89,7 +89,7 @@
 //!    `confint()` computes.
 
 use epistat_core::{CaseWeights, Extensible, Interval, Level};
-use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::cholesky_solve;
 use epistat_linalg::{Mat, weighted_gram, xtv};
 use epistat_optim::root::{Itp, itp};
@@ -288,11 +288,11 @@ pub(crate) fn venzon_moolgavkar(
         let (v, w) = if m == 0 {
             (Vec::new(), Vec::new())
         } else {
-            let lower = cholesky_lower(&sub, m, Pivot::Strict)?;
+            cholesky_lower_in_place(&mut sub, m, Pivot::Strict)?;
             let mut v: Vec<f64> = rest.iter().map(|&r| u[r]).collect();
-            cholesky_solve(&lower, m, &mut v).ok()?;
+            cholesky_solve(&sub, m, &mut v).ok()?;
             let mut w: Vec<f64> = rest.iter().map(|&r| -i[r * k + j]).collect();
-            cholesky_solve(&lower, m, &mut w).ok()?;
+            cholesky_solve(&sub, m, &mut w).ok()?;
             (v, w)
         };
         let mut a = -i[j * k + j];
