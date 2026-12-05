@@ -9,13 +9,20 @@
 //! numbers compared are the six effects on the log odds ratio scale and their
 //! standard errors. Method `med_bootstrap`, Rust alone: the same models with
 //! the bootstrap variance of 200 replicates of persons.
+//!
+//! The data (`medl`) add a binary confounder of the mediator and the outcome
+//! that the exposure affects, and a binary mediator, with the outcome binary.
+//! Method `med_weighting`, Rust alone: the nested means by
+//! the ratio of mediator probabilities, with a logistic mediator model and
+//! the stacked variance.
 
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::mediation::{
-    MediationInput, MediationOptions, MediationVariance, Regression, mediate_regression,
+    MarginalMediation, MediationInput, MediationOptions, MediationVariance, Regression,
+    WeightingOptions, mediate_regression, mediate_weighting,
 };
 use epistat_causal::{Bootstrap, Seed};
 use epistat_linalg::Mat;
@@ -40,11 +47,71 @@ fn generate(n: usize) {
     }
 }
 
+fn generate_confounded(n: usize) {
+    let mut rng = Rng(SEED + 1);
+    let mut out = Writer::create(&common::data_path("medl", n), "x,g,a,l,m,y");
+    let bit = |b: bool| f64::from(u8::from(b));
+    for _ in 0..n {
+        let x = rng.normal();
+        let g = bit(rng.bernoulli(0.4));
+        let a = bit(rng.bernoulli(expit(0.3 * x - 0.2 * g)));
+        let l = bit(rng.bernoulli(expit(-0.5 + 0.8 * a + 0.3 * x)));
+        let m = bit(rng.bernoulli(expit(-0.3 + 0.9 * a + 0.6 * l + 0.4 * x - 0.3 * g)));
+        let p = expit(-1.0 + 0.4 * a + 0.5 * m + 0.3 * a * m + 0.5 * l + 0.4 * x);
+        out.row(&[x, g, a, l, m, bit(rng.bernoulli(p))]);
+    }
+}
+
+fn push_marginal(lines: &mut Lines, fit: &MarginalMediation) {
+    for (name, e) in [
+        ("pnde", fit.pure_direct),
+        ("tnie", fit.total_indirect),
+        ("te", fit.total),
+    ] {
+        lines.push(name, e.estimate);
+        lines.push_opt(&format!("se_{name}"), e.se);
+    }
+}
+
+fn confounded(method: &str, n: usize) {
+    let t = Table::read(&common::data_path("medl", n));
+    let (x, g) = (t.col("x"), t.col("g"));
+    let c = Mat::from_fn(n, 2, |i, j| if j == 0 { x[i] } else { g[i] });
+    let (a, m, y) = (t.col("a"), t.col("m"), t.col("y"));
+    let mut lines = Lines::default();
+    let times = match method {
+        "med_weighting" => {
+            let input = MediationInput {
+                outcome: y,
+                exposure: a,
+                mediator: m,
+                covariates: c.as_ref(),
+                covariates_at: None,
+                weight: None,
+                cluster: None,
+            };
+            let opts = WeightingOptions {
+                mediator_model: Regression::Logistic,
+                ..WeightingOptions::default()
+            };
+            let (times, fit) = common::timed(common::reps(), || {
+                mediate_weighting(&input, &opts).expect("mediate_weighting")
+            });
+            push_marginal(&mut lines, &fit);
+            times
+        }
+        _ => panic!("unknown method {method}"),
+    };
+    common::finish(method, n, &times, &lines);
+}
+
 fn main() {
     let (method, n) = (common::method(), common::size());
-    if method == "gen_med" {
-        generate(n);
-        return;
+    match method.as_str() {
+        "gen_med" => return generate(n),
+        "gen_medl" => return generate_confounded(n),
+        "med_weighting" => return confounded(&method, n),
+        _ => {}
     }
     let variance = match method.as_str() {
         "med_linear_logistic" => MediationVariance::ModelBased,

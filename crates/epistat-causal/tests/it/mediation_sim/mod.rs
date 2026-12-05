@@ -1,9 +1,12 @@
 //! The simulated data of the mediation thread and golden tests: a binary
 //! exposure, a continuous and a binary mediator, a binary outcome, two
-//! covariates, case weights and clusters.
+//! covariates, case weights and clusters; and a second with a confounder of
+//! the mediator and the outcome that the exposure affects, for the
+//! estimators of the nested means.
 
 use epistat_causal::mediation::{
-    MediationInput, MediationOptions, MediationVariance, Regression, mediate_regression,
+    MarginalMediation, MediationInput, MediationOptions, MediationVariance, Regression,
+    WeightingForm, WeightingOptions, mediate_regression, mediate_weighting,
 };
 use epistat_causal::{Bootstrap, CaseWeights, Seed};
 use epistat_linalg::Mat;
@@ -115,6 +118,132 @@ pub fn run(s: &Simulated) -> Vec<f64> {
                 e.upper().unwrap_or(f64::NAN),
             ]);
         }
+    }
+    out
+}
+
+/// A data set with a binary confounder `l` of the mediator and the outcome
+/// that the exposure affects: a binary exposure, a binary and a continuous
+/// mediator, a binary and a continuous outcome, two covariates, case
+/// weights and clusters.
+pub struct Confounded {
+    pub y: Vec<f64>,
+    pub yl: Vec<f64>,
+    pub a: Vec<f64>,
+    pub l: Vec<f64>,
+    pub m: Vec<f64>,
+    pub mb: Vec<f64>,
+    pub c: Mat<f64>,
+    pub weight: Vec<f64>,
+    pub cluster: Vec<u32>,
+}
+
+pub fn simulate_confounded() -> Confounded {
+    let n = 1200;
+    let mut rng = Stream::seeded(58);
+    let mut d = Confounded {
+        y: Vec::new(),
+        yl: Vec::new(),
+        a: Vec::new(),
+        l: Vec::new(),
+        m: Vec::new(),
+        mb: Vec::new(),
+        c: Mat::zeros(n, 2),
+        weight: Vec::new(),
+        cluster: Vec::new(),
+    };
+    let bit = |b: bool| f64::from(u8::from(b));
+    for i in 0..n {
+        let (x1, x2) = (rng.normal(), bit(rng.uniform() < 0.4));
+        let a = bit(rng.uniform() < expit(0.3 * x1 - 0.2 * x2));
+        let l = bit(rng.uniform() < expit(-0.5 + 0.8 * a + 0.3 * x1));
+        let m = 0.6 * a + 0.5 * l + 0.4 * x1 - 0.3 * x2 + rng.normal();
+        let mb = bit(rng.uniform() < expit(-0.3 + 0.9 * a + 0.6 * l + 0.4 * x1));
+        let p = expit(-1.0 + 0.4 * a + 0.5 * mb + 0.3 * a * mb + 0.5 * l + 0.4 * x1);
+        d.y.push(bit(rng.uniform() < p));
+        d.yl.push(0.5 + 0.4 * a + 0.7 * m + 0.6 * l + 0.5 * x1 + rng.normal());
+        d.a.push(a);
+        d.l.push(l);
+        d.m.push(m);
+        d.mb.push(mb);
+        d.c[(i, 0)] = x1;
+        d.c[(i, 1)] = x2;
+        d.weight.push(0.5 + 1.5 * rng.uniform());
+        d.cluster.push(u32::try_from(i % 120).unwrap());
+    }
+    d
+}
+
+/// Every estimate, standard error and limit of an estimator of the nested
+/// means, the proportion mediated as NaN where it is undefined.
+pub fn marginal_values(fit: &MarginalMediation, out: &mut Vec<f64>) {
+    let [[y00, y01], [y10, y11]] = fit.nested;
+    for e in [
+        Some(y11),
+        Some(y10),
+        Some(y01),
+        Some(y00),
+        fit.controlled_direct,
+        Some(fit.pure_direct),
+        Some(fit.total_indirect),
+        Some(fit.total_direct),
+        Some(fit.pure_indirect),
+        Some(fit.total),
+        fit.proportion_mediated,
+    ] {
+        match e {
+            Some(e) => out.extend([
+                e.estimate,
+                e.se.unwrap_or(f64::NAN),
+                e.lower().unwrap_or(f64::NAN),
+                e.upper().unwrap_or(f64::NAN),
+            ]),
+            None => out.extend([f64::NAN; 4]),
+        }
+    }
+}
+
+/// Weighting by the ratio of mediator probabilities with a continuous
+/// mediator and with a binary one under case weights and clusters, and by
+/// the exposure models.
+pub fn run_marginal(d: &Confounded) -> Vec<f64> {
+    let weights = CaseWeights::new(&d.weight).expect("weights");
+    let input = MediationInput {
+        outcome: &d.y,
+        exposure: &d.a,
+        mediator: &d.m,
+        covariates: d.c.as_ref(),
+        covariates_at: None,
+        weight: None,
+        cluster: None,
+    };
+    let binary = MediationInput {
+        mediator: &d.mb,
+        weight: Some(weights),
+        cluster: Some(&d.cluster),
+        ..input
+    };
+    let fits = [
+        mediate_weighting(&input, &WeightingOptions::default()),
+        mediate_weighting(
+            &binary,
+            &WeightingOptions {
+                mediator_model: Regression::Logistic,
+                mediator_level: 1.0,
+                ..WeightingOptions::default()
+            },
+        ),
+        mediate_weighting(
+            &input,
+            &WeightingOptions {
+                form: WeightingForm::ExposureModels,
+                ..WeightingOptions::default()
+            },
+        ),
+    ];
+    let mut out = Vec::new();
+    for fit in fits {
+        marginal_values(&fit.expect("estimate"), &mut out);
     }
     out
 }

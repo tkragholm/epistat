@@ -11,6 +11,12 @@
 //! in rates into parts accounted for by a composition, which is arithmetic and
 //! assumes nothing causal; `epistat_stats::decomposition` gives that.
 //!
+//! The effects here are conditional on the covariates at given values. The
+//! marginal effects, means over the persons, come from
+//! [`mediate_weighting`], which weights the outcomes by the ratio of mediator
+//! probabilities or by models of the exposure, and returns a
+//! [`MarginalMediation`].
+//!
 //! # Models
 //!
 //! With exposure `A`, mediator `M`, outcome `Y` and covariates `C`:
@@ -116,6 +122,13 @@
 //! 5. Yoshida K, Li Y, Mathur MB. regmedint: regression-based causal mediation
 //!    analysis with interaction and effect modification terms. R package,
 //!    version 1.0.2.
+
+mod marginal;
+mod weighting;
+
+pub(crate) use marginal::proportion_defined;
+pub use marginal::{FittedModel, MarginalMediation};
+pub use weighting::{WeightingForm, WeightingOptions, mediate_weighting};
 
 use epistat_core::{
     Bootstrap, CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Scale,
@@ -535,12 +548,6 @@ fn effects(
     )
 }
 
-/// Whether the proportion mediated is defined: a total effect other than 0
-/// and direct and indirect effects of the same sign.
-fn proportion_defined(pnde: f64, tnie: f64, te: f64) -> bool {
-    te != 0.0 && pnde * tnie >= 0.0
-}
-
 /// The covariance of the parameters: block diagonal from the model-based
 /// covariances, or the variance of their stacked influence functions.
 fn parameter_covariance(
@@ -594,17 +601,7 @@ fn parameter_covariance(
         MatMut::from_column_major_slice_mut(second, n, pt),
     )?;
     if opts.mediator_model == Regression::Linear {
-        let total = compensated(omega.iter().copied());
-        let squares: Vec<f64> = (0..n)
-            .map(|i| {
-                let r = input.mediator[i] - f.mediator.fitted[i];
-                r * r
-            })
-            .collect();
-        let mean = compensated((0..n).map(|i| omega[i] * squares[i])) / total;
-        for (i, value) in last.iter_mut().enumerate() {
-            *value = omega[i] * (squares[i] - mean) / total;
-        }
+        residual_variance_influence(input.mediator, &f.mediator.fitted, omega, last);
     }
     let influence = Influence::from_values(
         values,
@@ -620,6 +617,31 @@ fn parameter_covariance(
         "the robust variance needs at least two clusters",
     ))?;
     Ok(Mat::from_fn(k, k, |a, b| values[a * k + b]))
+}
+
+/// The weighted mean of the squared residuals `mean_w(r^2) = sum w r^2 / sum
+/// w`, the maximum likelihood estimate of a normal model's variance. Its
+/// influence on the dfbeta scale, `w_i (r_i^2 - mean_w(r^2)) / sum w`, goes
+/// into `out`, one value per row.
+pub(crate) fn residual_variance_influence(
+    y: &[f64],
+    fitted: &[f64],
+    omega: &[f64],
+    out: &mut [f64],
+) -> f64 {
+    let n = omega.len();
+    let total = compensated(omega.iter().copied());
+    let squares: Vec<f64> = (0..n)
+        .map(|i| {
+            let r = y[i] - fitted[i];
+            r * r
+        })
+        .collect();
+    let mean = compensated((0..n).map(|i| omega[i] * squares[i])) / total;
+    for (i, value) in out.iter_mut().enumerate() {
+        *value = omega[i] * (squares[i] - mean) / total;
+    }
+    mean
 }
 
 /// An estimate on the outcome model's scale, `value` with its standard error

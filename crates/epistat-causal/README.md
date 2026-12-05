@@ -157,8 +157,15 @@ Causal effect estimators for cohort data.
   sandwich written out in R, and its bootstrap. These are causal effects under
   assumptions of no unmeasured confounding that the data cannot check; a
   Kitagawa decomposition, which assumes nothing causal, is in
-  `epistat-stats::decomposition`. Interventional effects and the Monte Carlo
-  form for other models are not implemented.
+  `epistat-stats::decomposition`.
+
+- Marginal natural effects of a binary exposure by weighting, with the ratio
+  of mediator probabilities (Hong) or with models of the exposure given the
+  mediator (Huber). It gives the four nested means, the direct and indirect
+  effects and the proportion mediated with the variance of the stacked
+  estimating equations, clustered when asked. Checked against the estimator
+  and its sandwich written out in R. Interventional effects are not
+  implemented.
 
 - Structural nested mean models by g-estimation: the effect of a binary
   treatment at one or more stages, modified by the history before it, with
