@@ -715,6 +715,7 @@ dependencies = [
  "epistat-epi",
  "epistat-linalg",
  "epistat-rng",
+ "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
@@ -791,6 +792,7 @@ version = "0.2.0"
 dependencies = [
  "epistat-core",
  "epistat-rng",
+ "epistat-simd",
  "epistat-testkit",
  "rayon",
 ]
