@@ -1,8 +1,9 @@
 # epistat-rng
 
 `SplitMix64` streams and the bootstrap draws built on them: uniform and
-bounded integers, shuffles, resample counts, Bayesian bootstrap weights and
-Rademacher multiplier sums, and normal, gamma, chi-square, Beta, Wishart and
+bounded integers, shuffles, resample counts, Bayesian bootstrap weights,
+Rademacher multiplier sums, the folds of cross-validation and cross-fitting
+(stratified, with whole clusters), and normal, gamma, chi-square, Beta, Wishart and
 inverse Wishart draws.
 
 The stream, the uniforms and the bounded integers use only integer arithmetic

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::small::cholesky_solve;
 use epistat_linalg::{MatRef, weighted_gram, xtv};
-use epistat_rng::Stream;
+use epistat_rng::{FoldOptions, Seed, assign_folds};
 use epistat_stats::logistic::expit;
 use rayon::prelude::*;
 
@@ -437,39 +437,23 @@ impl Designs {
     }
 }
 
-/// The fold of each unit and its half within the training units, from a
-/// random order of the units, or of the clusters when there are clusters.
+/// The fold of each unit and its half within the training units, from
+/// [`epistat_rng::assign_folds`]: the units, or the clusters when there are
+/// clusters, are dealt to the folds in a random order, and a unit's half is
+/// the parity of the pass of the deal it fell in.
 pub(super) fn fold_assignment(
     n: usize,
     clusters: Option<&epistat_inference::Clusters>,
     folds: usize,
     seed: u64,
 ) -> Result<(Vec<usize>, Vec<bool>), Error> {
-    if let Some(clusters) = clusters {
-        epistat_core::check::same_length("clusters", n, clusters.len())?;
-    }
-    let groups = clusters.map_or(n, epistat_inference::Clusters::count);
-    if folds < 2 || folds > groups {
-        return Err(InputError::Domain {
-            what: "folds",
-            value: crate::util::usize_to_f64(folds),
-            domain: "[2, the number of units or clusters]",
-            row: None,
-        }
-        .into());
-    }
-    let mut order: Vec<usize> = (0..groups).collect();
-    Stream::seeded(seed).shuffle(&mut order);
-    let mut position = vec![0; groups];
-    for (pos, &g) in order.iter().enumerate() {
-        position[g] = pos;
-    }
-    let group = |i: usize| clusters.map_or(i, |c| c.of()[i] as usize);
-    let fold = (0..n).map(|i| position[group(i)] % folds).collect();
-    let half = (0..n)
-        .map(|i| (position[group(i)] / folds) % 2 == 1)
-        .collect();
-    Ok((fold, half))
+    let options = FoldOptions {
+        clusters: clusters.map(epistat_inference::Clusters::of),
+        ..FoldOptions::default()
+    };
+    let assigned = assign_folds(n, folds, Seed(seed), &options)?;
+    let half = assigned.round.iter().map(|&round| round % 2 == 1).collect();
+    Ok((assigned.fold, half))
 }
 
 /// Fits the nuisance models on all units, or fold by fold, and returns the

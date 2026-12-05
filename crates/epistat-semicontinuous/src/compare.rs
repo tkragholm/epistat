@@ -49,10 +49,12 @@
 //!
 //! # Folds
 //!
-//! The folds are cut from a shuffle of the rows, or, when the data carry
-//! clusters and the options keep [`FoldRule::Clusters`], of the clusters, so
-//! that the rows of one cluster are never both fitted and scored in one fold;
-//! splitting a cluster would make the cross-validated metrics optimistic.
+//! The rows, or, when the data carry clusters and the options keep
+//! [`FoldRule::Clusters`], the clusters, are dealt to the folds in a random
+//! order by [`epistat_rng::assign_folds`], so that the rows of one cluster are
+//! never both fitted and scored in one fold; splitting a cluster would make
+//! the cross-validated metrics optimistic. The folds' sizes, in rows or
+//! clusters, differ by at most one, and none is empty.
 //!
 //! # Weights
 //!
@@ -60,7 +62,7 @@
 
 use epistat_core::{CaseWeights, WeightKind, check};
 use epistat_linalg::{Mat, MatRef};
-use epistat_rng::Stream;
+use epistat_rng::{FoldOptions, assign_folds};
 use epistat_stats::likelihood;
 use rayon::prelude::*;
 
@@ -79,7 +81,6 @@ use crate::utils::column_mat;
 use crate::variance::Variance;
 use crate::{Error, lognormal, tweedie, two_part};
 use epistat_core::Seed;
-use std::collections::BTreeSet;
 
 /// A model the comparison fits.
 #[non_exhaustive]
@@ -276,11 +277,9 @@ pub struct CompareOptions {
     pub tweedie: TweedieOptions,
     /// Options of the log-normal fit.
     pub lognormal: LogNormalOptions,
-    /// The number of folds of the cross-validation. The units, rows or clusters, are
-    /// shuffled and cut into pieces of `ceil(units / folds)`, so when that
-    /// size leaves the last pieces empty fewer folds are used: 10 clusters in
-    /// 6 folds give 5 folds of 2. [`CrossValidation::folds_used`] reports the
-    /// number.
+    /// The number of folds of the cross-validation, at least 2 and at most
+    /// the number of units, rows or clusters, which are dealt to the folds in
+    /// a random order.
     pub folds: usize,
     /// How the folds are cut.
     pub fold_rule: FoldRule,
@@ -365,11 +364,9 @@ pub struct ModelComparison {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CrossValidationOptions {
     /// The number of folds, at least 2 and at most the number of rows, or of
-    /// clusters when whole clusters go to folds. The units, rows or clusters, are
-    /// shuffled and cut into pieces of `ceil(units / folds)`, so when that
-    /// size leaves the last pieces empty fewer folds are used: 10 clusters in
-    /// 6 folds give 5 folds of 2. [`CrossValidation::folds_used`] reports the
-    /// number.
+    /// clusters when whole clusters go to folds. The units, rows or clusters,
+    /// are dealt to the folds in a random order, so the folds' sizes differ by
+    /// at most one.
     pub folds: usize,
     /// How the folds are cut.
     pub fold_rule: FoldRule,
@@ -412,8 +409,7 @@ impl CrossValidationOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CrossValidation {
-    /// The number of folds used: the folds asked for, or fewer when the
-    /// pieces of `ceil(units / folds)` leave the last ones empty.
+    /// The number of folds used, the number asked for.
     pub folds_used: usize,
     /// How the folds were cut: [`FoldRule::Rows`] for data without clusters.
     pub fold_rule: FoldRule,
@@ -630,11 +626,11 @@ pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelCom
 /// K-fold cross-validation of the two-part model, the Tweedie model at each
 /// of `powers` and the log-normal model.
 ///
-/// The rows are shuffled by an [`epistat_rng::Stream`] seeded with
-/// `options.seed` and cut into `folds` consecutive folds of
-/// `ceil(n / folds)` rows, the last shorter. Under [`FoldRule::Clusters`],
-/// for data with clusters, the distinct cluster codes in increasing order are
-/// shuffled and cut the same way, and a fold holds every row of its clusters.
+/// The rows are dealt to `folds` folds in a random order from
+/// `options.seed` by [`epistat_rng::assign_folds`], so the fold sizes differ
+/// by at most one. Under [`FoldRule::Clusters`], for data with clusters, the
+/// clusters are dealt the same way, and a fold holds every row of its
+/// clusters.
 /// Each model is fitted to the other folds and scored on the fold, the
 /// log-normal model on the fold's positive outcomes; the folds run in
 /// parallel and are averaged in fold order. A fold whose held-out outcome is
@@ -915,68 +911,38 @@ fn positive_metrics(y: &[f64], mu: &[f64]) -> Result<Option<ModelFitMetrics>, Er
     compute_model_fit_metrics(column(&y_pos), &mu_pos, None).map(Some)
 }
 
-/// The test rows of each fold: a shuffle of the rows, or of the distinct
-/// clusters under [`FoldRule::Clusters`] for data with clusters, cut into
-/// consecutive pieces of `ceil(units / folds)`, at most `folds` of them and
-/// fewer when the last pieces would be empty. Returns the rule applied with
-/// the folds.
+/// The test rows of each fold, in increasing order, from
+/// [`epistat_rng::assign_folds`] over the rows, or over the clusters under
+/// [`FoldRule::Clusters`] for data with clusters. Returns the rule applied
+/// with the folds.
 fn fold_rows(
     data: &CostData<'_>,
     folds: usize,
     rule: FoldRule,
     seed: Seed,
 ) -> Result<(FoldRule, Vec<Vec<usize>>), Error> {
-    let n = data.n_rows();
     let clusters = data.clusters().filter(|_| rule == FoldRule::Clusters);
-    let (rule, units) = match clusters {
-        Some(clusters) => (
-            FoldRule::Clusters,
-            clusters.iter().copied().collect::<BTreeSet<u32>>().len(),
-        ),
-        None => (FoldRule::Rows, n),
+    let rule = if clusters.is_some() {
+        FoldRule::Clusters
+    } else {
+        FoldRule::Rows
     };
-    if folds < 2 || folds > units {
-        return Err(crate::error::domain(
+    let options = FoldOptions {
+        clusters,
+        ..FoldOptions::default()
+    };
+    // The data hold one cluster per row, so the count is the one refusal.
+    let assigned = assign_folds(data.n_rows(), folds, seed, &options).map_err(|_| {
+        crate::error::domain(
             "folds",
             folds as f64,
             match rule {
                 FoldRule::Clusters => "from 2 to the number of clusters",
                 FoldRule::Rows => "from 2 to the number of rows",
             },
-        ));
-    }
-    let mut rng = Stream::seeded(seed.value());
-    let fold_size = units.div_ceil(folds);
-    let bounds = (0..folds).filter_map(|fold| {
-        let start = fold * fold_size;
-        let end = (start + fold_size).min(units);
-        (start < end).then_some((start, end))
-    });
-    let sets = match clusters {
-        None => {
-            let mut indices = (0..n).collect::<Vec<_>>();
-            rng.shuffle(&mut indices);
-            bounds
-                .map(|(start, end)| indices[start..end].to_vec())
-                .collect()
-        }
-        Some(clusters) => {
-            let mut codes: Vec<u32> = clusters
-                .iter()
-                .copied()
-                .collect::<BTreeSet<u32>>()
-                .into_iter()
-                .collect();
-            rng.shuffle(&mut codes);
-            bounds
-                .map(|(start, end)| {
-                    let members: BTreeSet<u32> = codes[start..end].iter().copied().collect();
-                    (0..n).filter(|&i| members.contains(&clusters[i])).collect()
-                })
-                .collect()
-        }
-    };
-    Ok((rule, sets))
+        )
+    })?;
+    Ok((rule, assigned.rows()))
 }
 
 /// AIC and BIC for a log-likelihood, parameter count and sample size.
@@ -1338,19 +1304,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fold_rows_uses_fewer_folds_when_the_last_pieces_are_empty() {
+    fn fold_rows_fills_every_fold_asked_for() {
         let x = Mat::from_fn(10, 1, |_, _| 1.0);
         let y = vec![1.0; 10];
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
         let (_, folds) = fold_rows(&data, 6, FoldRule::Rows, Seed(1)).expect("folds");
-        assert_eq!(folds.len(), 5);
-        assert!(folds.iter().all(|fold| fold.len() == 2));
+        let mut sizes: Vec<usize> = folds.iter().map(Vec::len).collect();
+        sizes.sort_unstable();
+        assert_eq!(sizes, [1, 1, 2, 2, 2, 2]);
         let (_, folds) = fold_rows(&data, 4, FoldRule::Rows, Seed(1)).expect("folds");
         assert_eq!(folds.len(), 4);
     }
     use crate::two_part::Regularization;
     use crate::utils::usize_to_f64;
     use epistat_core::InputError;
+    use std::collections::BTreeSet;
 
     const SEED: Seed = Seed(42);
 
@@ -1767,22 +1735,21 @@ mod tests {
         assert!(!cv_score_is_comparable(&fold(f64::NAN, None)));
     }
 
-    /// Sixty rows, the even ones zero, and the first shuffle seed from 0 whose
+    /// Sixty rows, the even ones zero, and the first fold seed from 0 whose
     /// first fold holds only zero rows and whose other folds all vary.
     #[expect(clippy::float_cmp, reason = "the zero costs are exactly 0")]
     fn sample_with_a_zero_fold(folds: usize) -> (Sample, u64) {
         let s = sample(60, 10.0, 2, 1.0, 0.2);
         let n = s.y.len();
-        let size = n.div_ceil(folds);
         let seed = (0..100_000_u64)
             .find(|&seed| {
-                let mut indices = (0..n).collect::<Vec<_>>();
-                Stream::seeded(seed).shuffle(&mut indices);
-                indices[..size].iter().all(|&i| s.y[i] == 0.0)
-                    && (size..n).step_by(size).all(|start| {
-                        let fold = &indices[start..(start + size).min(n)];
-                        fold.iter().any(|&i| s.y[i] != s.y[fold[0]])
-                    })
+                let rows = assign_folds(n, folds, Seed(seed), &FoldOptions::default())
+                    .expect("folds")
+                    .rows();
+                rows[0].iter().all(|&i| s.y[i] == 0.0)
+                    && rows[1..]
+                        .iter()
+                        .all(|fold| fold.iter().any(|&i| s.y[i] != s.y[fold[0]]))
             })
             .expect("a seed with one zero fold");
         (s, seed)

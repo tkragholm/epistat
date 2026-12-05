@@ -100,6 +100,10 @@
 //! a sign fill, are on [`Stream`] and described in the `draws` module. They
 //! too take their logarithms, sines and cosines from `epistat_simd::math`.
 //!
+//! [`assign_folds`] deals rows, or whole clusters, to the folds of
+//! cross-validation or cross-fitting, stratum by stratum, from one stream;
+//! the [`folds`] module describes the draw.
+//!
 //! # Python reference
 //!
 //! The draws above, written in Python. Python integers do not wrap, so each
@@ -149,10 +153,12 @@
 
 mod draws;
 mod error;
+pub mod folds;
 
 use epistat_core::Bootstrap;
 use epistat_simd::math;
 pub use error::Error;
+pub use folds::{FoldAssignment, FoldOptions, assign_folds};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.

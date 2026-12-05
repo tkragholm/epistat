@@ -36,7 +36,7 @@
 //!    changes. Working paper, 2023.
 
 use epistat_linalg::{Mat, MatRef};
-use epistat_rng::Stream;
+use epistat_rng::{FoldOptions, assign_folds};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
 use crate::estimators::outcome::nonparametric::{LocalLinearOutcome, LocalLinearScratch};
@@ -646,8 +646,7 @@ fn fit_cross_fitted_nuisance(
     models: Models,
 ) -> Result<DidCcNuisance, DidCcError> {
     let folds = config.cross_fit_folds;
-    let assignment = assign_cross_fit_folds(prepared, folds, config.cross_fit_seed)?;
-    let fold_indices = collect_fold_indices(&assignment, folds);
+    let fold_indices = assign_cross_fit_folds(prepared, folds, config.cross_fit_seed)?;
     let row_count = prepared.outcomes.len();
     let mut m11 = vec![0.0; row_count];
     let mut m10 = vec![0.0; row_count];
@@ -668,9 +667,6 @@ fn fit_cross_fitted_nuisance(
 
     for fold in 0..folds {
         let test_indices = &fold_indices[fold];
-        if test_indices.is_empty() {
-            continue;
-        }
         train_indices.clear();
         for (other_fold, indices) in fold_indices.iter().enumerate() {
             if other_fold != fold {
@@ -768,46 +764,42 @@ fn fit_cross_fitted_nuisance(
     })
 }
 
+/// The rows of each cross-fitting fold, from [`epistat_rng::assign_folds`]
+/// with the four cells as strata, so that each fold holds its share of each
+/// cell. A cell needs at least one row per fold, which puts a row of every
+/// cell in every fold.
 fn assign_cross_fit_folds(
     prepared: &DidCcPreparedData,
     folds: usize,
     seed: u64,
-) -> Result<Vec<usize>, DidCcError> {
-    let mut assignment = vec![0; prepared.outcomes.len()];
-    let mut rng = Stream::seeded(seed);
-    for (treated_cell, post_cell) in [(true, true), (true, false), (false, true), (false, false)] {
-        let mut indices = prepared
-            .treated
-            .iter()
-            .zip(prepared.post_period.iter())
-            .enumerate()
-            .filter_map(|(idx, (treated, post))| {
-                matches_cell(*treated, *post, treated_cell, post_cell).then_some(idx)
-            })
-            .collect::<Vec<_>>();
-        if indices.len() < folds {
-            return Err(DidCcError::InsufficientCellForCrossFit {
-                folds,
-                cell: DidCell::from_parts(
-                    TreatmentGroup::from_bool(treated_cell),
-                    TimePeriod::from_bool(post_cell),
-                ),
-            });
-        }
-        rng.shuffle(&mut indices);
-        for (position, idx) in indices.into_iter().enumerate() {
-            assignment[idx] = position % folds;
-        }
+) -> Result<Vec<Vec<usize>>, DidCcError> {
+    let mut sizes = [0_usize; 4];
+    for &class in &prepared.class_labels {
+        sizes[class] += 1;
     }
-    Ok(assignment)
-}
-
-fn collect_fold_indices(assignment: &[usize], folds: usize) -> Vec<Vec<usize>> {
-    let mut fold_indices = vec![Vec::new(); folds];
-    for (idx, fold) in assignment.iter().copied().enumerate() {
-        fold_indices[fold].push(idx);
+    if let Some(class) = sizes.iter().position(|&size| size < folds) {
+        let (treated, post) = class_cell_flags(class);
+        return Err(DidCcError::InsufficientCellForCrossFit {
+            folds,
+            cell: DidCell::from_parts(
+                TreatmentGroup::from_bool(treated),
+                TimePeriod::from_bool(post),
+            ),
+        });
     }
-    fold_indices
+    let strata: Vec<u32> = prepared
+        .class_labels
+        .iter()
+        .map(|&class| u32::try_from(class).unwrap_or(u32::MAX))
+        .collect();
+    let options = FoldOptions {
+        strata: Some(&strata),
+        ..FoldOptions::default()
+    };
+    // Every cell holds at least `folds` rows, so the count is in range.
+    let assigned = assign_folds(strata.len(), folds, Seed(seed), &options)
+        .map_err(|_| DidCcError::InvalidCrossFitFolds)?;
+    Ok(assigned.rows())
 }
 
 fn fill_design_from_flat(
@@ -1327,10 +1319,6 @@ fn control_post_indicator(prepared: &DidCcPreparedData, idx: usize) -> f64 {
 
 fn control_pre_indicator(prepared: &DidCcPreparedData, idx: usize) -> f64 {
     (1.0 - prepared.treated[idx]) * (1.0 - prepared.post_period[idx])
-}
-
-fn matches_cell(treated: f64, post_period: f64, treated_cell: bool, post_cell: bool) -> bool {
-    (treated > 0.5) == treated_cell && (post_period > 0.5) == post_cell
 }
 
 #[cfg(test)]
