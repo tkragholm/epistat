@@ -422,7 +422,7 @@ pub(crate) fn root_glm(family: Family, link: Link) -> Glm {
 /// of the derivative of their sum, `H^-1`: `sandwich::estfun` and
 /// `sandwich::bread / N` of a `glm`, from one [`Fit::checked`]. Both take the
 /// working weights of the last iteration.
-fn scores_and_bread(
+pub(crate) fn scores_and_bread(
     fit: &Fit,
     data: &GlmData<'_>,
     model: Model,

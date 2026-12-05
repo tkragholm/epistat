@@ -75,7 +75,13 @@
 //! [`ProbabilityBounds`] keeps a fitted probability, such as a propensity
 //! score, inside `[lower, upper]` before it is inverted into a weight. Both
 //! replace a value below the lower limit by the limit and one above the upper
-//! by that, `w.max(lower).min(upper)`.
+//! by that, `w.max(lower).min(upper)`. [`quantile_limits`] gives the type 7
+//! quantiles at which `ipw::ipwtm` truncates, with the rows of the order
+//! statistics each interpolates.
+//!
+//! [`running_products`] multiplies factors along each unit's rows in time
+//! order, as the weights of a treatment or censoring process over time are
+//! formed \[4\].
 //!
 //! # References
 //!
@@ -83,6 +89,8 @@
 //!    Section 2.
 //! 2. R Core Team. `cov.wt` in the R package stats, method `"unbiased"`.
 //! 3. Kish L. Survey Sampling. New York: Wiley; 1965, p. 427.
+//! 4. Robins JM, Hernan MA, Brumback B. Marginal structural models and causal
+//!    inference in epidemiology. Epidemiology. 2000;11(5):550-60.
 
 use epistat_core::{CaseWeights, InputError};
 
@@ -514,6 +522,102 @@ impl ProbabilityBounds {
     }
 }
 
+/// The running products of the factors of each unit's rows: `before[r]`, the
+/// product over the rows of `r`'s unit visited before `r`, and `through[r]`,
+/// that product times the factor of `r`.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct RunningProducts {
+    /// The product over the earlier rows of the unit, 1 for its first row.
+    pub before: Vec<f64>,
+    /// The product over the rows of the unit up to and including the row.
+    pub through: Vec<f64>,
+}
+
+/// The running products of `factor` over the rows of each unit, the weights of
+/// a treatment or censoring process over time (Robins, Hernan and Brumback
+/// 2000):
+///
+/// ```text
+/// through[r] = prod over the rows j of unit(r) visited up to r of factor(j)
+/// ```
+///
+/// `rows` visits the rows with each unit's rows together and in time order;
+/// the product starts again at 1 where the unit changes. A row whose factor is
+/// `None` is not in the product and carries the product before it. A row that
+/// `rows` does not visit is NaN in both.
+///
+/// ```
+/// use epistat_stats::weighted::running_products;
+///
+/// let unit = [0, 0, 0, 1, 1];
+/// let factor = [2.0, 0.5, 3.0, 4.0, 1.5];
+/// let p = running_products(&unit, 0..5, |r| (r != 1).then(|| factor[r]));
+/// assert_eq!(p.through, [2.0, 2.0, 6.0, 4.0, 6.0]);
+/// assert_eq!(p.before, [1.0, 2.0, 2.0, 1.0, 4.0]);
+/// ```
+pub fn running_products(
+    unit: &[u32],
+    rows: impl IntoIterator<Item = usize>,
+    mut factor: impl FnMut(usize) -> Option<f64>,
+) -> RunningProducts {
+    let n = unit.len();
+    let mut before = vec![f64::NAN; n];
+    let mut through = vec![f64::NAN; n];
+    let mut previous = None;
+    let mut product = 1.0;
+    for r in rows {
+        if previous != Some(unit[r]) {
+            product = 1.0;
+            previous = Some(unit[r]);
+        }
+        before[r] = product;
+        if let Some(f) = factor(r) {
+            product *= f;
+        }
+        through[r] = product;
+    }
+    RunningProducts { before, through }
+}
+
+/// A limit of a truncation at a quantile of R's type 7, with what moves it:
+/// `value = (1 - h) w[rows.0] + h w[rows.1]`, the two order statistics it
+/// interpolates at the position `1 + (n - 1) p = j + h`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct QuantileLimit {
+    /// The quantile.
+    pub value: f64,
+    /// The rows of the order statistics `j` and `j + 1` (the same row when
+    /// `h` is 0 or the position is the last).
+    pub rows: (usize, usize),
+    /// The share of the upper order statistic.
+    pub h: f64,
+}
+
+/// The type 7 quantiles of `weights` at the probabilities of `bounds`, the
+/// limits at which `ipw::ipwtm(trunc = )` truncates, with the rows of the
+/// order statistics each interpolates, so that a variance can let the limits
+/// move with the weights. Where weights tie at an order statistic, the first
+/// row in the stable sort of the weights is taken. `None` for no weights or
+/// a weight that is NaN.
+#[must_use]
+pub fn quantile_limits(weights: &[f64], bounds: ProbabilityBounds) -> Option<[QuantileLimit; 2]> {
+    let mut by_weight: Vec<usize> = (0..weights.len()).collect();
+    by_weight.sort_by(|&a, &b| weights[a].total_cmp(&weights[b]));
+    let sorted: Vec<f64> = by_weight.iter().map(|&r| weights[r]).collect();
+    let limit = |p: f64| -> Option<QuantileLimit> {
+        let value = crate::quantile::type7(&sorted, p)?;
+        let (j, k, h) = crate::quantile::type7_position(sorted.len(), p)?;
+        Some(QuantileLimit {
+            value,
+            rows: (by_weight[j], by_weight[k]),
+            h,
+        })
+    };
+    Some([limit(bounds.lower())?, limit(bounds.upper())?])
+}
+
 #[cfg(test)]
 #[expect(
     deprecated,
@@ -843,5 +947,22 @@ mod tests {
         assert!(ProbabilityBounds::new(0.6, 0.4).is_err());
         assert!(ProbabilityBounds::new(-0.1, 0.4).is_err());
         assert!(ProbabilityBounds::new(0.1, f64::NAN).is_err());
+    }
+
+    #[test]
+    fn quantile_limits_name_the_order_statistics_they_interpolate() {
+        // Sorted, the weights are 1, 2, 3, 4, 5 at rows 1, 4, 0, 3, 2. The
+        // 10% position 1.4 lies between rows 1 and 4, and the 75% position 4
+        // is row 3.
+        let w = [3.0, 1.0, 5.0, 4.0, 2.0];
+        let [lo, hi] = quantile_limits(&w, ProbabilityBounds::new(0.1, 0.75).unwrap()).unwrap();
+        assert_eq!(lo.rows, (1, 4));
+        assert!((lo.h - 0.4).abs() < 1e-15);
+        assert_eq!(
+            lo.value,
+            crate::quantile::type7(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.1).unwrap()
+        );
+        assert_eq!((hi.rows, hi.h, hi.value), ((3, 3), 0.0, 4.0));
+        assert!(quantile_limits(&[], ProbabilityBounds::new(0.1, 0.9).unwrap()).is_none());
     }
 }

@@ -516,7 +516,7 @@ pub(crate) fn sorted_without_nan(sample: &[f64]) -> bool {
     clippy::cast_sign_loss,
     reason = "the value is a non-negative position below the length"
 )]
-fn type7_position(n: usize, p: f64) -> Option<(usize, usize, f64)> {
+pub(crate) fn type7_position(n: usize, p: f64) -> Option<(usize, usize, f64)> {
     if n == 0 || !(0.0..=1.0).contains(&p) {
         return None;
     }

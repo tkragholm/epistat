@@ -82,5 +82,9 @@ harness = false
 name = "tier3_point"
 harness = false
 
+[[bench]]
+name = "tier3_msm"
+harness = false
+
 [lints]
 workspace = true

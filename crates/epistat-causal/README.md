@@ -61,6 +61,21 @@ Causal effect estimators for cohort data.
   against `WeightIt` (`vcov = "asympt"` and `"HC0"`), which `PSweight`
   agrees with.
 
+- Marginal structural models for a treatment over periods: inverse
+  probability of treatment weights from a person-period table, plain and
+  stabilised, from one pooled logistic model as `ipw::ipwtm` or a model per
+  period as `WeightIt::weightitMSM`, for a treatment that switches freely or
+  stays on once started, with their summaries by period and truncation at
+  quantiles. The outcome model, linear or generalised linear, over the
+  person-period rows or at the end of follow-up, has the variance of the
+  stacked estimating equations of every treatment model and the outcome
+  model, the truncation limits included, or the one that takes the weights
+  as known, with sample weights and clusters. The balance of the covariates
+  in each period is given before and after weighting, as `cobalt::bal.tab`.
+  Checked against `ipwtm`, `weightitMSM` with `glm_weightit`, `cobalt` and
+  the stacked estimating equations written out in R. Censoring weights over
+  periods are in `epistat-survival::weighting::pooled`.
+
 - Positivity diagnostics: the propensities of each arm with their quantiles,
   the persons beyond given bounds and outside the common support, and the
   covariate cells with no one in an arm. Checked against `quantile`,
