@@ -59,6 +59,7 @@ use crate::utils::{column_mat, linear_predictor};
 use crate::variance::{Inference, Variance, standard_errors};
 use crate::{Error, check_columns};
 use epistat_glm::diagnostics::residual_df;
+use epistat_simd::math;
 
 /// The options of [`fit`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -213,7 +214,12 @@ impl LogNormalModel {
             x,
             [&column_mat(&self.coefficients)],
             weights,
-            |[eta]| self.smearing_factor * eta.exp(),
+            |[eta]| {
+                math::exp_in_place(eta);
+                for v in eta {
+                    *v *= self.smearing_factor;
+                }
+            },
         ))
     }
 
@@ -240,11 +246,12 @@ impl Model for LogNormalModel {
     fn predict(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error> {
         check_columns(x, self.coefficients.len(), None)?;
         let eta = linear_predictor(x, &column_mat(&self.coefficients));
-        Ok(LogNormalPrediction {
-            mean_positive: (0..x.nrows())
-                .map(|i| self.smearing_factor * eta[(i, 0)].exp())
-                .collect(),
-        })
+        let mut mean_positive = eta.col_as_slice(0).to_vec();
+        math::exp_in_place(&mut mean_positive);
+        for v in &mut mean_positive {
+            *v *= self.smearing_factor;
+        }
+        Ok(LogNormalPrediction { mean_positive })
     }
 
     fn report(&self) -> &Self::Report {
@@ -266,13 +273,16 @@ pub(crate) fn log_likelihood(
     model: &LogNormalModel,
 ) -> f64 {
     let eta = linear_predictor(x, &column_mat(&model.coefficients));
+    // ln y of every row, NaN or -inf where y is not positive and not read.
+    let mut ln_y: Vec<f64> = (0..y.nrows()).map(|i| y[(i, 0)]).collect();
+    math::ln_in_place(&mut ln_y);
     let mut sumsq = 0.0;
     let mut n_pos = 0.0;
     for i in 0..y.nrows() {
         let yi = y[(i, 0)];
         let wi = weight_at(weights, i);
         if yi > 0.0 && wi > 0.0 {
-            let resid = yi.ln() - eta[(i, 0)];
+            let resid = ln_y[i] - eta[(i, 0)];
             if weights.is_some() {
                 sumsq += (wi * resid) * resid;
                 n_pos += wi;
@@ -291,10 +301,10 @@ pub(crate) fn log_likelihood(
         let yi = y[(i, 0)];
         let wi = weight_at(weights, i);
         if yi > 0.0 && wi > 0.0 {
-            let resid = yi.ln() - eta[(i, 0)];
+            let resid = ln_y[i] - eta[(i, 0)];
             let term = (-0.5f64)
                 * (std::f64::consts::TAU.ln() + sigma2.ln() + resid * resid / sigma2)
-                + (-yi.ln());
+                + (-ln_y[i]);
             if weights.is_some() {
                 loglik += wi * term;
             } else {
@@ -373,7 +383,8 @@ fn fit_lognormal_with_lambda(
     }
 
     let x_pos = select_rows_ref(x, &positive_indices);
-    let y_log: Vec<f64> = positive_indices.iter().map(|&i| y[(i, 0)].ln()).collect();
+    let mut y_log: Vec<f64> = positive_indices.iter().map(|&i| y[(i, 0)]).collect();
+    math::ln_in_place(&mut y_log);
     let w_pos: Vec<f64> = positive_indices.iter().map(|&i| weight_at(i)).collect();
     let kind = weights.map_or(WeightKind::Prior, |w| w.kind());
     let w_pos = CaseWeights::of_kind(&w_pos, kind)?;
@@ -401,11 +412,12 @@ fn fit_lognormal_with_lambda(
     let beta = &fitted.coefficients;
 
     let eta = linear_predictor(x_pos.as_ref(), &column_mat(beta));
-    let residuals: Vec<f64> = (0..y_log.len()).map(|i| y_log[i] - eta[(i, 0)]).collect();
+    let mut exp_residuals: Vec<f64> = (0..y_log.len()).map(|i| y_log[i] - eta[(i, 0)]).collect();
+    math::exp_in_place(&mut exp_residuals);
     let smearing = match weights {
-        None => lanes::sum_map(&residuals, f64::exp) / residuals.len() as f64,
+        None => lanes::sum(&exp_residuals) / exp_residuals.len() as f64,
         Some(_) => {
-            lanes::sum_map2(w_pos.as_slice(), &residuals, |w, e| w * e.exp())
+            lanes::sum_map2(w_pos.as_slice(), &exp_residuals, |w, e| w * e)
                 / lanes::sum(w_pos.as_slice())
         }
     };

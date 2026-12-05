@@ -114,14 +114,14 @@ use crate::fit::{
     AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
 };
 use crate::glm_part::{self, Control, Rows};
-use crate::matrix_ops::map_mat;
 use crate::tidy::{TableParts, table};
 use crate::utils::{add_ridge_to_diagonal, col_slice, linear_predictor, weighted_xtx_ref};
-use crate::utils::{column_mat, column_values, solve_linear_system};
+use crate::utils::{column_mat, column_values, exp_clamped_in_place, solve_linear_system};
 use crate::variance::{Inference, Variance, standard_errors, to_covariance};
 use crate::{Error, check_columns};
 use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
 use epistat_linalg::{Attempt, Method, Ridge};
+use epistat_simd::math;
 
 pub(crate) const LINEAR_PREDICTOR_CLIP: f64 = 30.0;
 
@@ -278,7 +278,7 @@ impl TweedieModel {
             x,
             [&column_mat(&self.coefficients)],
             weights,
-            |[eta]| exp_clamped(eta),
+            |[eta]| exp_clamped_in_place(eta, LINEAR_PREDICTOR_CLIP),
         ))
     }
 
@@ -320,9 +320,9 @@ impl Model for TweedieModel {
     fn predict(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error> {
         check_columns(x, self.coefficients.len(), None)?;
         let eta = linear_predictor(x, &column_mat(&self.coefficients));
-        Ok(TweediePrediction {
-            mean: (0..x.nrows()).map(|i| exp_clamped(eta[(i, 0)])).collect(),
-        })
+        let mut mean = eta.col_as_slice(0).to_vec();
+        exp_clamped_in_place(&mut mean, LINEAR_PREDICTOR_CLIP);
+        Ok(TweediePrediction { mean })
     }
 
     fn report(&self) -> &Self::Report {
@@ -492,8 +492,8 @@ fn finalize_fit(
     // fit that does not ask for one skips both.
     let (covariance, dispersion, cluster_count) = match inference.variance {
         Some(kind) => {
-            let eta = linear_predictor(x, beta_final);
-            let mu = map_mat(&eta, exp_clamped);
+            let mut mu = linear_predictor(x, beta_final);
+            exp_clamped_in_place(mu.col_as_slice_mut(0), LINEAR_PREDICTOR_CLIP);
             let weights = Mat::from_fn(mu.nrows(), 1, |i, _| {
                 prior[(i, 0)] * mu[(i, 0)].powf(2.0 - power)
             });
@@ -607,6 +607,11 @@ fn weighted_deviance(
 ) -> f64 {
     // Closed-form endpoint for p = 1 (Poisson deviance limit).
     if (power - 1.0).abs() < 1e-12 {
+        // ln(y / mu) of every row, read where y is positive.
+        let mut logs: Vec<f64> = (0..y.nrows())
+            .map(|i| y[(i, 0)].max(0.0) / mu[(i, 0)].max(1e-12))
+            .collect();
+        math::ln_in_place(&mut logs);
         let mut result = 0.0;
         for i in 0..y.nrows() {
             let yi = y[(i, 0)].max(0.0);
@@ -615,7 +620,7 @@ fn weighted_deviance(
             if yi == 0.0 {
                 result += (weight * 2.0) * mui;
             } else {
-                result += (weight * 2.0) * (yi * (yi / mui).ln() - (yi - mui));
+                result += (weight * 2.0) * (yi * logs[i] - (yi - mui));
             }
         }
         return result;
@@ -624,18 +629,30 @@ fn weighted_deviance(
     // Closed-form endpoint for p = 2 (Gamma deviance limit).
     if (power - 2.0).abs() < 1e-12 {
         let weight_column = sample_weights.map(|weights| col_slice(weights, 0));
+        let ys = col_slice(y, 0);
+        if ys.iter().any(|&yi| yi < 0.0) {
+            return f64::INFINITY;
+        }
+        // The logarithm each row's term takes: of mu / 0.1 at a zero, of y / mu
+        // otherwise.
+        let mut logs: Vec<f64> = ys
+            .iter()
+            .zip(mu.col_as_slice(0))
+            .map(|(&yi, &mu_i)| {
+                let mui = mu_i.max(1e-12);
+                if yi == 0.0 { mui / 0.1 } else { yi / mui }
+            })
+            .collect();
+        math::ln_in_place(&mut logs);
         let mut result = 0.0;
-        for (i, (&yi, &mu_i)) in col_slice(y, 0).iter().zip(mu.col_as_slice(0)).enumerate() {
+        for (i, (&yi, &mu_i)) in ys.iter().zip(mu.col_as_slice(0)).enumerate() {
             let mui = mu_i.max(1e-12);
             let weight = weight_column.map_or(1.0, |weights| weights[i]);
-            if yi < 0.0 {
-                return f64::INFINITY;
-            }
             if yi == 0.0 {
                 // The quasi-likelihood deviance of a zero at p = 2.
-                result += (weight * 2.0) * (mui / 0.1).ln();
+                result += (weight * 2.0) * logs[i];
             } else {
-                result += (weight * 2.0) * (((yi - mui) / mui) - (yi / mui).ln());
+                result += (weight * 2.0) * (((yi - mui) / mui) - logs[i]);
             }
         }
         return result;
@@ -688,12 +705,6 @@ fn robust_covariance(
         |i: usize| prior[(i, 0)] * (y[(i, 0)] - mu[(i, 0)]) * mu[(i, 0)].powf(1.0 - power);
     let (meat, cluster_count) = score_meat(x, score_residual, clusters)?;
     Ok((stabilized_sandwich(xtwx, &meat), cluster_count))
-}
-
-pub(crate) fn exp_clamped(value: f64) -> f64 {
-    value
-        .clamp(-LINEAR_PREDICTOR_CLIP, LINEAR_PREDICTOR_CLIP)
-        .exp()
 }
 
 /// The symmetric fallback sequence, then partial-pivot LU with a ridge of

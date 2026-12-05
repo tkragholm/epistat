@@ -91,17 +91,18 @@ use epistat_stats::sum::lanes;
 
 use crate::Error;
 use crate::matrix_ops::column_is_constant;
-use crate::tweedie::{LINEAR_PREDICTOR_CLIP, TweedieOptions, exp_clamped};
+use crate::tweedie::{LINEAR_PREDICTOR_CLIP, TweedieOptions};
 use crate::two_part::irls::{
     GAMMA_LOG_LINK_ETA_CLAMP, gamma_deviance, prevalence_coefficients, ridge, separation,
 };
 use crate::two_part::{
     InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartWarmStart,
 };
-use crate::utils::add_ridge_to_diagonal;
+use crate::utils::{add_ridge_to_diagonal, exp_clamped_in_place, inverse_logit_in_place};
 use epistat_glm::fit::{coefficient_change, converges};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Attempt, Factor, Method};
+use epistat_simd::math;
 
 /// The most columns a compact design holds: a row's list stores column numbers in a byte.
 pub const MAX_COLUMNS: usize = 255;
@@ -1005,15 +1006,15 @@ fn fit_compact_gamma(
 /// The binomial deviance of a 0/1 indicator, `-2 sum w_i ln` of the fitted
 /// probability of the observed class, as glm computes it.
 fn binomial_deviance(y: &[f64], prob: &[f64], weights: &[f64]) -> f64 {
-    let terms: Vec<f64> = y
+    let mut terms: Vec<f64> = y
         .iter()
         .zip(prob)
-        .zip(weights)
-        .map(|((&yi, &pi), &wi)| {
-            let observed = if yi > 0.0 { pi } else { 1.0 - pi };
-            -2.0 * wi * observed.ln()
-        })
+        .map(|(&yi, &pi)| if yi > 0.0 { pi } else { 1.0 - pi })
         .collect();
+    math::ln_in_place(&mut terms);
+    for (t, &wi) in terms.iter_mut().zip(weights) {
+        *t *= -2.0 * wi;
+    }
     epistat_stats::sum::lanes::sum(&terms)
 }
 
@@ -1052,20 +1053,9 @@ impl PreparedPredictionDesign {
     /// than the design has columns.
     #[must_use]
     pub fn mean_gamma(&self, coefficients: &[f64], weights: &[f64]) -> f64 {
-        assert_eq!(weights.len(), self.rows.n, "one weight per row");
-        let slopes = coefficients;
-        let intercept = self.rows.shifted_from_raw(slopes);
-        let mut dense_slopes = Vec::new();
-        self.rows.select_dense(slopes, &mut dense_slopes);
-        let (mut sum, mut total) = (0.0_f64, 0.0_f64);
-        for (i, &weight) in weights.iter().enumerate() {
-            if weight != 0.0 {
-                let eta = self.rows.row_eta(i, intercept, slopes, &dense_slopes);
-                sum += weight * exp_clamped(eta);
-                total += weight;
-            }
-        }
-        sum / total
+        self.weighted_mean([coefficients], weights, |[eta]| {
+            exp_clamped_in_place(eta, LINEAR_PREDICTOR_CLIP);
+        })
     }
 
     /// The mean of the two-part prediction over the rows, as in
@@ -1078,24 +1068,61 @@ impl PreparedPredictionDesign {
     /// is shorter than the design has columns.
     #[must_use]
     pub fn mean_two_part(&self, logit: &[f64], gamma: &[f64], weights: &[f64]) -> f64 {
+        self.weighted_mean([logit, gamma], weights, |[prob, mean]| {
+            inverse_logit_in_place(prob);
+            exp_clamped_in_place(mean, GAMMA_LOG_LINK_ETA_CLAMP);
+            for (p, m) in prob.iter_mut().zip(mean.iter()) {
+                *p *= m;
+            }
+        })
+    }
+
+    /// `Σ w_i m_i / Σ w_i` over the rows with `w_i != 0`, added in row order,
+    /// where `means` turns the linear predictors of a run of such rows under
+    /// `coefficients`, one buffer for each, into the rows' means in the first.
+    fn weighted_mean<const K: usize>(
+        &self,
+        coefficients: [&[f64]; K],
+        weights: &[f64],
+        means: impl Fn([&mut [f64]; K]),
+    ) -> f64 {
+        const BLOCK: usize = 4096;
         assert_eq!(weights.len(), self.rows.n, "one weight per row");
-        let (intercept_logit, intercept_gamma) = (
-            self.rows.shifted_from_raw(logit),
-            self.rows.shifted_from_raw(gamma),
-        );
-        let (mut dense_logit, mut dense_gamma) = (Vec::new(), Vec::new());
-        self.rows.select_dense(logit, &mut dense_logit);
-        self.rows.select_dense(gamma, &mut dense_gamma);
+        let intercepts = coefficients.map(|c| self.rows.shifted_from_raw(c));
+        let dense = coefficients.map(|c| {
+            let mut d = Vec::new();
+            self.rows.select_dense(c, &mut d);
+            d
+        });
+        let mut buffers = [(); K].map(|()| Vec::with_capacity(BLOCK));
+        let mut kept = Vec::with_capacity(BLOCK);
         let (mut sum, mut total) = (0.0_f64, 0.0_f64);
-        for (i, &weight) in weights.iter().enumerate() {
-            if weight != 0.0 {
-                let eta_logit = self.rows.row_eta(i, intercept_logit, logit, &dense_logit);
-                let eta_gamma = self.rows.row_eta(i, intercept_gamma, gamma, &dense_gamma);
-                let prob = 1.0 / (1.0 + (-eta_logit).exp());
-                let mean = eta_gamma
-                    .clamp(-GAMMA_LOG_LINK_ETA_CLAMP, GAMMA_LOG_LINK_ETA_CLAMP)
-                    .exp();
-                sum += weight * (prob * mean);
+        for start in (0..self.rows.n).step_by(BLOCK) {
+            kept.clear();
+            for buffer in &mut buffers {
+                buffer.clear();
+            }
+            for (i, &weight) in weights
+                .iter()
+                .enumerate()
+                .take((start + BLOCK).min(self.rows.n))
+                .skip(start)
+            {
+                if weight != 0.0 {
+                    kept.push(weight);
+                    for (k, buffer) in buffers.iter_mut().enumerate() {
+                        buffer.push(self.rows.row_eta(
+                            i,
+                            intercepts[k],
+                            coefficients[k],
+                            &dense[k],
+                        ));
+                    }
+                }
+            }
+            means(buffers.each_mut().map(Vec::as_mut_slice));
+            for (&weight, &value) in kept.iter().zip(&buffers[0]) {
+                sum += weight * value;
                 total += weight;
             }
         }

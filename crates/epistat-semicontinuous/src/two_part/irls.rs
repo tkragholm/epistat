@@ -8,7 +8,8 @@ use super::elastic_net::elastic_net_wls;
 use super::{InterceptOnly, Regularization, TwoPartOptions};
 use crate::Error;
 use crate::glm_part::{self, Control, Fitted, Rows};
-use crate::utils::linear_predictor;
+use crate::utils::{exp_clamped_in_place, linear_predictor};
+use epistat_simd::math;
 
 /// Bound on the logit linear predictor of the intercept-only prevalence model.
 pub(crate) const LOGIT_ETA_CLAMP: f64 = 40.0;
@@ -283,12 +284,9 @@ fn elastic_net_gamma(
         eta.col_as_slice(0).to_vec()
     };
     let mean_of = |eta: &[f64]| -> Vec<f64> {
-        eta.iter()
-            .map(|e| {
-                e.clamp(-GAMMA_LOG_LINK_ETA_CLAMP, GAMMA_LOG_LINK_ETA_CLAMP)
-                    .exp()
-            })
-            .collect()
+        let mut mu = eta.to_vec();
+        exp_clamped_in_place(&mut mu, GAMMA_LOG_LINK_ETA_CLAMP);
+        mu
     };
     let mut eta = eta_at(&beta);
     let mut mu = mean_of(&eta);
@@ -333,11 +331,14 @@ fn elastic_net_gamma(
 /// The gamma deviance `-2 sum w_i (ln(y_i / mu_i) - (y_i - mu_i) / mu_i)` of
 /// positive outcomes, its terms added by the lanes of `epistat_stats`.
 pub(crate) fn gamma_deviance(y: &[f64], mu: &[f64], weights: &[f64]) -> f64 {
+    let mut logs: Vec<f64> = y.iter().zip(mu).map(|(&yi, &mui)| yi / mui).collect();
+    math::ln_in_place(&mut logs);
     let terms: Vec<f64> = y
         .iter()
         .zip(mu)
         .zip(weights)
-        .map(|((&yi, &mui), &wi)| -2.0 * wi * ((yi / mui).ln() - (yi - mui) / mui))
+        .zip(&logs)
+        .map(|(((&yi, &mui), &wi), &l)| -2.0 * wi * (l - (yi - mui) / mui))
         .collect();
     epistat_stats::sum::lanes::sum(&terms)
 }
