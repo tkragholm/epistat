@@ -11,6 +11,7 @@
 //! | [`evalue`] | E-values for risk, odds and hazard ratios and differences, and for selection | `EValue` |
 //! | [`bias`] | quantitative bias analysis, simple and probabilistic, of misclassification, selection and confounding | `episensr` |
 //! | [`rosenbaum`] | Rosenbaum bounds for matched designs | `rbounds`, `sensitivitymv`, `sensitivitymw`, `sensitivity2x2xk` |
+//! | [`bounds`] | bounds on the average effect of a binary treatment without point identification: Manski's, under monotone treatment response and selection, within strata | |
 //! | [`sequence_symmetry`] | prescription sequence symmetry analysis: crude, null-effect and adjusted sequence ratios with exact intervals | |
 //! | [`signed_rank`] | the signed rank statistic, its exact and normal tails | `stats::wilcox.test` |
 //! | [`fisher`] | Fisher's exact test of a 2 x 2 table, the conditional maximum likelihood odds ratio and its exact interval | `stats::fisher.test` |
@@ -93,6 +94,7 @@ struct ReadmeDoctests;
 pub mod agreement;
 pub mod balance;
 pub mod bias;
+pub mod bounds;
 mod conditional;
 pub mod crude;
 pub mod decomposition;

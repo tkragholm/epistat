@@ -1,0 +1,80 @@
+//! The bits of the bounds on the tables of their R reference, as an FNV-1a
+//! digest of the `to_bits` of each output with its length. To record again,
+//! run with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
+//!
+//! The standard errors pass through `sqrt` alone, but the asserted values
+//! are recorded on aarch64 macOS, as for every golden test of the crate;
+//! until they are, `EXPECTED` is empty and nothing is asserted. Everywhere it
+//! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
+//! that file.
+
+use epistat_epi::bounds::{
+    Assumptions, Bounds, BoundsOptions, Monotone, StratumWeights, ate_bounds,
+};
+use epistat_testkit::Fingerprint;
+
+use crate::bounds_checks::reference_tables;
+
+/// `(name, length, digest)` of each recorded output.
+const EXPECTED: &[(&str, usize, u64)] = &[];
+
+#[track_caller]
+fn check(name: &str, values: &[f64]) {
+    let got = (values.len(), Fingerprint::new().f64s(values).finish());
+    epistat_testkit::hash_out(name, got.1);
+    if std::env::var_os("GOLDEN_RECORD").is_some() {
+        let hex = format!("{:016x}", got.1);
+        let hex: Vec<&str> = (0..4).map(|i| &hex[4 * i..4 * i + 4]).collect();
+        println!("    (\"{name}\", {}, 0x{}),", got.0, hex.join("_"));
+        return;
+    }
+    if !epistat_testkit::RECORDED_PLATFORM || EXPECTED.is_empty() {
+        return;
+    }
+    let want = EXPECTED
+        .iter()
+        .find(|entry| entry.0 == name)
+        .unwrap_or_else(|| panic!("{name} has no recorded value"));
+    assert_eq!(
+        got,
+        (want.1, want.2),
+        "{name}: the bits of the output changed"
+    );
+}
+
+/// The ends and standard errors of `b`, NaN for a standard error that is
+/// `None`.
+fn push(values: &mut Vec<f64>, b: &Bounds) {
+    for ends in [b.effect, b.risk1, b.risk0] {
+        for end in [ends.lower, ends.upper] {
+            values.extend([end.value, end.se.unwrap_or(f64::NAN)]);
+        }
+    }
+}
+
+#[test]
+fn bounds_bits_are_recorded() {
+    let directions = [None, Some(Monotone::Increasing), Some(Monotone::Decreasing)];
+    let mut values = Vec::new();
+    for (strata, weights) in reference_tables() {
+        for response in directions {
+            for selection in directions {
+                let options = BoundsOptions {
+                    assumptions: Assumptions {
+                        response,
+                        selection,
+                    },
+                    weights: weights
+                        .as_deref()
+                        .map_or(StratumWeights::Shares, StratumWeights::Given),
+                    ..Default::default()
+                };
+                match ate_bounds(&strata, &options).unwrap() {
+                    Some(got) => push(&mut values, &got.bounds),
+                    None => values.push(f64::INFINITY),
+                }
+            }
+        }
+    }
+    check("ate_bounds", &values);
+}
