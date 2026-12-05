@@ -315,6 +315,12 @@ pub enum Theta {
     /// The maximum of the profile marginal log likelihood on `ln theta`, to
     /// within `FrailtyOptions::theta_tolerance`: the root of its score for
     /// Breslow ties, Brent's minimiser for Efron ties.
+    ///
+    /// The maximum is located only to within that tolerance. A change in the
+    /// last bits of any arithmetic in the fit, from another mathematical
+    /// library, compiler or CPU, can make the search stop at another point
+    /// inside it, and moves the estimate and every quantity fitted at it
+    /// accordingly. Set a smaller tolerance where more digits must hold.
     Profile,
 }
 

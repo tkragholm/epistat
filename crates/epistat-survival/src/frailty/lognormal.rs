@@ -226,6 +226,12 @@ pub enum Variance {
     Fixed(f64),
     /// The maximum of the criterion on `ln sigma^2`, to within
     /// [`LogNormalOptions::variance_tolerance`].
+    ///
+    /// The maximum is located only to within that tolerance. A change in the
+    /// last bits of any arithmetic in the fit, from another mathematical
+    /// library, compiler or CPU, can make the search stop at another point
+    /// inside it, and moves the estimate and every quantity fitted at it
+    /// accordingly. Set a smaller tolerance where more digits must hold.
     Estimated,
 }
 
