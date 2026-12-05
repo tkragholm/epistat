@@ -207,7 +207,9 @@ pub enum Estimator {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Nuisance {
-    /// The models fixed at their estimates, `known.nuisance = TRUE`.
+    /// The models fixed at their estimates, `known.nuisance = TRUE`. For
+    /// [`Estimator::Iptw`] this standard error is conservative; report
+    /// [`Nuisance::Estimated`] there when the two models are right.
     #[default]
     Known,
     /// The influence of the logistic propensity model's coefficients and of
