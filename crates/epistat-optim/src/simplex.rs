@@ -60,7 +60,14 @@
 //!
 //! `B^{-1}` is rebuilt from the basis by Gauss-Jordan elimination with partial
 //! pivoting after every 40 pivots, and `x_B` and `y` with it. A pivot below
-//! `1e-13` in that elimination is [`Error::Singular`].
+//! `1e-13` in that elimination means the basis is singular. Between rebuilds
+//! the ratio test reads `α` from the updated `B^{-1}`, whose rounding can make
+//! the entry of a column that depends on the basis pass the pivot tolerance.
+//! When a rebuild finds the basis singular, the phase goes back to the basis
+//! of the last rebuild that succeeded and from there rebuilds `B^{-1}` after
+//! every pivot, so that each `α` comes from a fresh inverse. A solve that
+//! never meets a singular basis is unchanged by this. A basis still singular
+//! with a fresh inverse is [`Error::Singular`].
 //!
 //! # Degeneracy
 //!
@@ -634,6 +641,10 @@ impl DenseSimplex {
         // reduced cost times the scaled pivot row is exactly the change in
         // `B^{-T} c_B`, and it costs `m` operations instead of `m²`.
         let mut duals_stale = true;
+        // The basis of the last rebuild of `B^{-1}` that succeeded, and
+        // whether every pivot is followed by a rebuild since one failed.
+        let mut checkpoint = self.basis.clone();
+        let mut fresh_inverse = false;
         for _ in 0..limit {
             if duals_stale {
                 self.compute_duals(phase);
@@ -712,8 +723,15 @@ impl DenseSimplex {
             for (y, pivot_row) in self.y.iter_mut().zip(&self.pivot_row) {
                 *y += d_q * pivot_row;
             }
-            if self.pivots_since_refactor >= REFACTOR_EVERY {
-                self.refactor()?;
+            if fresh_inverse || self.pivots_since_refactor >= REFACTOR_EVERY {
+                match self.refactor() {
+                    Ok(()) => checkpoint.clone_from(&self.basis),
+                    Err(Error::Singular) if !fresh_inverse => {
+                        self.restore_basis(&checkpoint)?;
+                        fresh_inverse = true;
+                    }
+                    Err(e) => return Err(e),
+                }
                 duals_stale = true;
             }
         }
@@ -758,6 +776,19 @@ impl DenseSimplex {
         self.is_basic[q] = true;
         self.basis[r] = q;
         self.pivots_since_refactor += 1;
+    }
+
+    /// Make `basis` the basis again, one that factorised before, and rebuild
+    /// `B^{-1}` and `x_B` for it.
+    fn restore_basis(&mut self, basis: &[usize]) -> Result<(), Error> {
+        for &j in &self.basis {
+            self.is_basic[j] = false;
+        }
+        self.basis.copy_from_slice(basis);
+        for &j in basis {
+            self.is_basic[j] = true;
+        }
+        self.refactor()
     }
 
     /// Rebuild `B^{-1}` from the basis by Gauss-Jordan elimination with partial

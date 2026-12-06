@@ -197,3 +197,49 @@ fn a_column_far_from_zero_beside_the_intercept_is_checked() {
     assert_eq!(got.limits[1], Some(Limit::PlusInfinity));
     assert_eq!(got.limits[2], Some(Limit::Finite));
 }
+
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a uniform draw in [0, 1) times 3 picks one of three weights"
+)]
+fn a_basis_left_singular_by_rounding_is_recovered() {
+    // Between rebuilds of its inverse, the simplex method on this design lets
+    // a column that depends on the basis in while it decides whether the
+    // separation is complete. Column 7 is 1 only on rows with an event, so its
+    // estimate is infinite and the separation is quasi-complete.
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut uniform = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let (n, indicators) = (1_500, 18);
+    let mut rows = Vec::with_capacity(n);
+    let mut y = Vec::with_capacity(n);
+    for _ in 0..n {
+        let age = (uniform() * 266.0).floor();
+        let mut row = vec![
+            1.0,
+            f64::from(uniform() < 0.3),
+            age,
+            (age - 60.0).max(0.0).powi(3) / 1e4,
+            (age - 150.0).max(0.0).powi(3) / 1e4,
+            2000.0 + (uniform() * 11.0).floor(),
+            [0.25, 0.5, 1.0][(uniform() * 3.0) as usize],
+        ];
+        for j in 0..indicators {
+            row.push(f64::from(uniform() < 0.03 + 0.45 * f64::from(j) / 18.0));
+        }
+        let event = row[7] > 0.0 || uniform() < 0.975;
+        y.push(f64::from(event));
+        rows.push(row);
+    }
+    let x = Mat::from_fn(n, rows[0].len(), |i, j| rows[i][j]);
+    let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
+    let got = separation::check(&data).unwrap();
+    assert_eq!(got.kind, Kind::QuasiComplete);
+    assert_eq!(got.limits[7], Some(Limit::PlusInfinity));
+}
