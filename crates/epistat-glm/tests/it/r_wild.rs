@@ -175,3 +175,57 @@ fn drawn_replicates_do_not_depend_on_the_number_of_threads() {
         });
     }
 }
+
+#[derive(Deserialize)]
+struct Boottest {
+    results: Vec<BoottestResult>,
+}
+
+#[derive(Deserialize)]
+struct BoottestResult {
+    case: String,
+    variant: usize,
+    statistic: f64,
+    p_value: f64,
+    statistics: Vec<f64>,
+}
+
+#[test]
+fn every_pattern_matches_fwildclusterboot() {
+    let boottest: Boottest = load_json(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/wild_fwildclusterboot.json"
+    ));
+    let reference = reference();
+    for result in &boottest.results {
+        let case = reference
+            .cases
+            .iter()
+            .find(|c| c.name == result.case)
+            .unwrap();
+        let variant = &case.variants[result.variant];
+        let label = format!("{} variant {}", case.name, result.variant);
+        let got = test(case, variant);
+        let tolerance = if case.firm.is_some() { 1e-8 } else { 1e-11 };
+        close(got.statistic, result.statistic, tolerance, &label);
+        let mut sorted = got.statistics.clone();
+        sorted.sort_by(f64::total_cmp);
+        assert_eq!(sorted.len(), result.statistics.len(), "{label}");
+        for (g, w) in sorted.iter().zip(&result.statistics) {
+            close(*g, *w, tolerance * 10.0, &label);
+        }
+        // boottest counts only replicates beyond the observed statistic.
+        // With the null imposed the pattern of ones and its negative give
+        // |t| again, which the module counts and boottest does not: 2/2^G
+        // more, in either kind of p-value. Without the null no replicate
+        // ties.
+        let ties = if variant.impose_null { 2.0 } else { 0.0 };
+        let extra = ties / got.statistics.len() as f64;
+        assert!(
+            (got.p_value - result.p_value - extra).abs() <= 1e-12,
+            "{label} p-value {} against fwildclusterboot's {}",
+            got.p_value,
+            result.p_value
+        );
+    }
+}

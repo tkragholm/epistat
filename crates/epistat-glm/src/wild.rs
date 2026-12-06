@@ -1,6 +1,7 @@
 //! The wild cluster bootstrap of a linear restriction on the coefficients of
-//! a linear model, for inference with few clusters, as `boottest` \[1\] and
-//! `fwildclusterboot` compute it.
+//! a linear model, for inference with few clusters: the bootstrap of
+//! `boottest` \[1\] and `fwildclusterboot`, with ties to the observed
+//! statistic counted in the p-value.
 //!
 //! [`FeolsFit::wild_bootstrap`](crate::FeolsFit::wild_bootstrap) takes a fit
 //! with absorbed fixed effects, and [`Fit::wild_bootstrap`](crate::Fit::wild_bootstrap)
@@ -20,8 +21,8 @@
 //! ```
 //!
 //! the cluster-robust (CRV1) t statistic, with `n` rows and `k` coefficients
-//! that are not aliased; the fixed effects do not enter `k`. The factor `c`
-//! is common to the
+//! that are not aliased; the fixed effects do not enter `k`, as in
+//! `fwildclusterboot`'s default `boot_ssc()`. The factor `c` is common to the
 //! statistic and to every bootstrap statistic, so it changes neither the
 //! p-value nor the interval.
 //!
@@ -53,7 +54,15 @@
 //! and [`Tails::Equal`] twice the smaller share of `t*_b <= t` and `t*_b >=
 //! t`, at most 1. A replicate whose statistic agrees with `t` to a relative
 //! `1e-9` counts as at least as extreme, so the draw `v = 1`, which
-//! reproduces the data, counts whatever its rounding.
+//! reproduces the data, counts whatever its rounding. With every pattern
+//! used, the observed statistic is then counted among the patterns, as a
+//! randomisation test over sign changes counts it \[5\], and the p-value is
+//! at least `2/2^G` with Rademacher weights. `boottest` and `fwildclusterboot`
+//! count only replicates beyond `t`, so with every Rademacher pattern used
+//! and the null imposed, where the pattern of ones and its negative give
+//! `|t|` again, their p-value is lower by `2/2^G`, and their interval is
+//! narrower; with drawn weights the two agree but for ties of probability
+//! zero.
 //!
 //! The interval is the set of `r` whose p-value exceeds `1 - level`. Each
 //! limit is found by doubling outward from `a'β^` in steps of the standard
@@ -67,8 +76,9 @@
 //! [`WildWeights`] gives the distribution of `v_g`. With Rademacher or Webb
 //! weights and `G` clusters, when the `2^G` or `6^G` equally likely patterns
 //! number no more than the replicates asked for, every pattern is used once
-//! instead of drawing, as `boottest` does, and the p-value is exact for that
-//! distribution. Otherwise replicate `b` draws its weights from
+//! instead of drawing, and the p-value is exact for that distribution.
+//! `fwildclusterboot` 0.14.3 does the same for Rademacher weights and draws
+//! Webb weights. Otherwise replicate `b` draws its weights from
 //! `Stream::for_replicate(seed, b)` of `epistat-rng`, in cluster order.
 //! Clusters are numbered in order of first appearance among the rows that
 //! enter the fit.
@@ -85,6 +95,9 @@
 //!    models. Econom Stat. 2023;26:52-71. doi:10.1016/j.ecosta.2021.11.005
 //! 4. Webb MD. Reworking wild bootstrap-based inference for clustered
 //!    errors. Can J Econ. 2023;56(3):839-58. doi:10.1111/caje.12661
+//! 5. Canay IA, Romano JP, Shaikh AM. Randomization tests under an
+//!    approximate symmetry assumption. Econometrica. 2017;85(3):1013-30.
+//!    doi:10.3982/ECTA13081
 
 use epistat_core::{Bootstrap, Extensible, Interval, Level};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, row_scaled_gram};
@@ -126,10 +139,10 @@ pub enum WildWeights {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Tails {
-    /// From `|t*|` against `|t|`, `fwildclusterboot`'s `"two-tailed"`.
+    /// From `|t*|` against `|t|`, as `fwildclusterboot`'s `"two-tailed"`.
     #[default]
     Symmetric,
-    /// Twice the smaller tail, `fwildclusterboot`'s `"equal-tailed"`.
+    /// Twice the smaller tail, as `fwildclusterboot`'s `"equal-tailed"`.
     Equal,
 }
 
