@@ -19,7 +19,63 @@ use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("poisson/residuals/Response", 20000, 0x2577_e6f8_7c91_03c5),
+    ("poisson/residuals/Working", 20000, 0xd278_e0c1_7293_dd23),
+    ("poisson/residuals/Pearson", 20000, 0x0363_734c_2d04_0b55),
+    ("poisson/residuals/Deviance", 20000, 0xae2c_d418_1e19_d522),
+    ("poisson/residuals/Anscombe", 20000, 0x5f63_5805_3f71_452d),
+    ("poisson/leverage", 20000, 0xe7fe_aaac_9d24_c4e5),
+    ("poisson/standardised", 20000, 0x1679_37c6_6ad2_76b7),
+    ("poisson/studentised", 20000, 0xd7df_db40_9424_2084),
+    ("poisson/cooks", 20000, 0x5b08_6f9b_e684_109b),
+    ("poisson/pearson", 2, 0x6020_3cbe_943b_c4f4),
+    ("poisson/predictions", 300, 0x42b5_0fc3_9665_7c6c),
+    ("poisson/dispersion/None", 3, 0x81ba_7cb5_c23f_07df),
+    ("poisson/dispersion/Linear", 3, 0xd9ad_3b8f_1d84_fa57),
+    ("poisson/dispersion/Quadratic", 3, 0xc553_1f4c_6e7d_a223),
+    ("poisson/hypotheses/model", 14, 0x2623_8188_6a1c_5fea),
+    ("poisson/hypotheses/hc3", 14, 0x6404_78f7_0d74_7220),
+    ("poisson/compare/ChiSquare", 3, 0x3152_d170_5716_ffc5),
+    ("poisson/drop1/ChiSquare", 12, 0x4be8_b4b9_3e81_ecd8),
+    (
+        "quasipoisson/residuals/Response",
+        20000,
+        0x2577_e6f8_7c91_03c5,
+    ),
+    (
+        "quasipoisson/residuals/Working",
+        20000,
+        0xd278_e0c1_7293_dd23,
+    ),
+    (
+        "quasipoisson/residuals/Pearson",
+        20000,
+        0x0363_734c_2d04_0b55,
+    ),
+    (
+        "quasipoisson/residuals/Deviance",
+        20000,
+        0xae2c_d418_1e19_d522,
+    ),
+    (
+        "quasipoisson/residuals/Anscombe",
+        20000,
+        0x5f63_5805_3f71_452d,
+    ),
+    ("quasipoisson/leverage", 20000, 0x226c_f4ba_1fe3_5e07),
+    ("quasipoisson/standardised", 20000, 0xc401_e69f_c040_29dc),
+    ("quasipoisson/studentised", 20000, 0xc98b_d380_8196_3cdd),
+    ("quasipoisson/cooks", 20000, 0x55bf_ca43_23ff_b78a),
+    ("quasipoisson/pearson", 2, 0x6418_13fc_5c4f_0df4),
+    ("quasipoisson/predictions", 300, 0x76f6_8ea7_e149_1ac9),
+    ("quasipoisson/hypotheses/model", 14, 0x093b_59dd_00bb_b76a),
+    ("quasipoisson/hypotheses/hc3", 14, 0x6404_78f7_0d74_7220),
+    ("quasipoisson/compare/ChiSquare", 3, 0x0d33_4397_1ba3_9a04),
+    ("quasipoisson/drop1/ChiSquare", 12, 0x880f_5982_c9a7_8e18),
+    ("quasipoisson/compare/F", 3, 0xcdb6_8494_9926_6bf4),
+    ("quasipoisson/drop1/F", 12, 0x6f42_6044_9ecf_e81a),
+];
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());

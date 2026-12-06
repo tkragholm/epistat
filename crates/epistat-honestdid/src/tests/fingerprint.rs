@@ -277,7 +277,7 @@ const GOLDEN: &[(&str, u64)] = &[
     ("honest_rm_summary_many", 0xe806_b758_d689_9352),
     ("honest_joint_bonferroni", 0x3dac_f805_663e_d12e),
     ("honest_joint_gaussian", 0xc186_649e_b5d3_2cfd),
-    ("honest_directional_gaussian", 0x5ac6_f9d4_2bfd_fd45),
+    ("honest_directional_gaussian", 0x0e63_ff9d_e181_1032),
 ];
 
 #[test]

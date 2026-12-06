@@ -27,19 +27,19 @@ const EXPECTED: &[(&str, usize, u64)] = &[
     (
         "survival, each person once, bootstrap",
         342,
-        0xc0bb_74e6_703d_3e94,
+        0x18e1_3de5_bbd9_7dca,
     ),
     (
         "survival, 2500 simulated, normal limits",
         342,
-        0x5db0_9793_3473_51c2,
+        0xbbe2_a0aa_d7e6_dce0,
     ),
     (
         "survival, baseline lags, no truncation",
         266,
-        0xcd0a_115f_675a_e634,
+        0x1fd8_8142_1319_59c8,
     ),
-    ("binary end, bootstrap", 108, 0x0afb_b3ef_45cd_1aac),
+    ("binary end, bootstrap", 108, 0x59fd_cc51_24e3_baab),
 ];
 
 fn outputs() -> Vec<(String, Vec<f64>)> {

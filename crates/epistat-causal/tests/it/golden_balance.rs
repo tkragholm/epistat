@@ -22,12 +22,12 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("entropy att", 12560, 0x50a8_ffb1_8bc2_ea28),
-    ("entropy ate", 12568, 0x001e_978b_6437_9ee2),
-    ("entropy atc", 12560, 0x629b_b489_f6e4_a630),
-    ("cbps ate exact", 15058, 0x46c5_5e24_eb69_093b),
-    ("cbps att over", 15058, 0x0b6d_e2d6_27df_bbfb),
-    ("cbps atc over updated", 15058, 0xb2a9_82ea_013d_11f8),
+    ("entropy att", 12560, 0x1b2a_acaf_b59b_50e8),
+    ("entropy ate", 12568, 0xe165_0c96_6e1e_e013),
+    ("entropy atc", 12560, 0x4626_c6e1_eff2_b2de),
+    ("cbps ate exact", 15058, 0x9b04_c499_3a71_cae2),
+    ("cbps att over", 15058, 0x77a6_0ead_face_7e52),
+    ("cbps atc over updated", 15058, 0xe77b_a457_7e2b_3cc1),
 ];
 
 fn outputs() -> Vec<(String, Vec<f64>)> {

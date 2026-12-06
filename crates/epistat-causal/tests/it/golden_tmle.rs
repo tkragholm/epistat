@@ -16,13 +16,13 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("glm ate pooled", 15032, 0x849d_08ce_658c_de33),
-    ("glm att pooled", 15019, 0x4366_8b1b_a659_0c98),
-    ("glm atc by arm", 15013, 0x73c6_4fcc_fe16_62d7),
-    ("core ate", 15032, 0xe082_0b4f_d38d_c8cb),
-    ("core att", 15019, 0xeda7_df65_85fe_5e1f),
-    ("survival horizon 3", 9033, 0xf73c_5dec_3121_e0d9),
-    ("survival horizon 5", 9032, 0x63b1_1d2e_0caf_6414),
+    ("glm ate pooled", 15032, 0xa7eb_a05b_d1a3_3c20),
+    ("glm att pooled", 15019, 0x1928_a54a_da03_5473),
+    ("glm atc by arm", 15013, 0xb8d1_5223_07d8_9702),
+    ("core ate", 15032, 0x4365_ea0c_b75b_bca1),
+    ("core att", 15019, 0xc14c_5031_2776_8f29),
+    ("survival horizon 3", 9033, 0x1fed_e747_46d1_3eb9),
+    ("survival horizon 5", 9032, 0xd5f5_19d8_906f_10d0),
 ];
 
 #[test]

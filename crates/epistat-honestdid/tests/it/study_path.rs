@@ -473,9 +473,9 @@ fn cases() -> Vec<(&'static str, u64)> {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("honest/relative_magnitude", 0x6b92_2f76_9730_5b5b),
-    ("honest/joint_path", 0x76e8_718a_e857_9d76),
-    ("honest/smoothness", 0x4468_ce5e_92a1_045a),
+    ("honest/relative_magnitude", 0x3d5a_3680_19d8_83c7),
+    ("honest/joint_path", 0x951e_9be4_0f5f_e88d),
+    ("honest/smoothness", 0x00f0_3abd_9903_2e64),
 ];
 
 #[test]

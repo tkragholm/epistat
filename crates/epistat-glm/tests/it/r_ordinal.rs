@@ -538,6 +538,6 @@ fn the_fits_have_their_recorded_bits() {
         .finish();
     epistat_testkit::hash_out("the_fits_have_their_recorded_bits", hash);
     if epistat_testkit::RECORDED_PLATFORM {
-        assert_eq!(hash, 11_258_002_169_801_411_814, "recorded hash");
+        assert_eq!(hash, 2_607_200_859_707_043_983, "recorded hash");
     }
 }

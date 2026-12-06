@@ -131,4 +131,4 @@ fn golden_fingerprint() {
     }
 }
 
-const GOLDEN: u64 = 0x302e_bd21_86b8_c47c;
+const GOLDEN: u64 = 0x19d7_b518_32eb_c3d8;

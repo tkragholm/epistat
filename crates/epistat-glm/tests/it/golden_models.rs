@@ -16,7 +16,40 @@ use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("hurdle/Poisson/estimates", 44, 0x1fb6_5c2a_471a_82f1),
+    ("hurdle/Poisson/fitted", 4000, 0x44f2_3d83_4e7a_060d),
+    ("zeroinfl/Poisson/estimates", 44, 0xc6d4_8499_8702_8380),
+    ("zeroinfl/Poisson/fitted", 4000, 0x7373_2c5a_4b0a_6a0e),
+    ("hurdle/NegBin/estimates", 44, 0xa9fc_81eb_9bdd_a136),
+    ("hurdle/NegBin/fitted", 4000, 0xdd39_20af_d1a0_e87a),
+    ("zeroinfl/NegBin/estimates", 44, 0x2596_af90_978f_a8e4),
+    ("zeroinfl/NegBin/fitted", 4000, 0xa6b7_f84c_4529_2772),
+    ("logbinomial/any", 15, 0xcb47_34b7_0c8e_def4),
+    ("logbinomial/three", 15, 0x905c_80cc_503c_0c80),
+    ("conditional_poisson", 22, 0x8752_b1ab_abdf_de1d),
+    ("quantreg/Nid(HallSheather)/0.1", 14, 0x96b7_dfec_02fe_4153),
+    ("quantreg/Nid(HallSheather)/0.5", 14, 0x65ec_980f_e3df_f496),
+    ("quantreg/Nid(HallSheather)/0.9", 14, 0xe18d_f3a3_e4aa_0d66),
+    ("quantreg/Iid(Bofinger)/0.1", 14, 0xf188_8d29_f4f7_2195),
+    ("quantreg/Iid(Bofinger)/0.5", 14, 0xc3d3_5cc2_ea63_8a2c),
+    ("quantreg/Iid(Bofinger)/0.9", 14, 0x4204_93ac_b3c4_aebd),
+    (
+        "quantreg/Kernel(HallSheather)/0.1",
+        14,
+        0x2478_7875_8da6_8b3b,
+    ),
+    (
+        "quantreg/Kernel(HallSheather)/0.5",
+        14,
+        0x8578_c24f_ea69_87d5,
+    ),
+    (
+        "quantreg/Kernel(HallSheather)/0.9",
+        14,
+        0xfa18_7aed_68b2_3f52,
+    ),
+];
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());

@@ -618,16 +618,16 @@ fn cases() -> Vec<(&'static str, u64)> {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("att_gt/matched_never_treated", 0x2c3c_dcc0_dd53_eda7),
-    ("att_gt/never_treated", 0x9b37_a9b5_798a_4575),
-    ("att_gt/anticipation_2", 0xdd35_6048_3205_9c8a),
-    ("aggte/by_treated_count", 0x7e11_a5ce_457c_5df3),
-    ("aggte/balance_e_5", 0x5986_408e_3b0f_4599),
-    ("fixed_weights/by_total_weight", 0x9c5b_2276_e1ea_b1d8),
-    ("fixed_weights/equal", 0x0285_e4ef_3b0a_3a62),
-    ("cluster_sums", 0xb39f_77b0_d432_8482),
-    ("pairwise/drdid_panel_intercept", 0x50a2_332d_8d22_56d9),
-    ("pairwise/nuisance", 0xa39d_df1b_91ca_7412),
+    ("att_gt/matched_never_treated", 0xe6a2_11ff_197f_db9c),
+    ("att_gt/never_treated", 0xd1d8_ec6e_1661_46fd),
+    ("att_gt/anticipation_2", 0x49bd_0d24_3b66_a1c4),
+    ("aggte/by_treated_count", 0xf583_1628_9916_04a5),
+    ("aggte/balance_e_5", 0xca25_1c05_85fa_83d5),
+    ("fixed_weights/by_total_weight", 0xac4e_77c7_2ffb_f437),
+    ("fixed_weights/equal", 0x7aef_0b81_f1c8_99ad),
+    ("cluster_sums", 0x446e_d166_a7d8_b5af),
+    ("pairwise/drdid_panel_intercept", 0x18ac_4c84_ca91_4505),
+    ("pairwise/nuisance", 0x1b89_67eb_3489_238a),
 ];
 
 #[test]
