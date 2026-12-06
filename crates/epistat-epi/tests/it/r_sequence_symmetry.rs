@@ -26,7 +26,7 @@ use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 
 /// The recorded hash of the outputs.
-const EXPECTED: &[u64] = &[];
+const EXPECTED: &[u64] = &[0x507e_4a61_d5ad_ed55];
 
 #[derive(Deserialize)]
 struct Population {

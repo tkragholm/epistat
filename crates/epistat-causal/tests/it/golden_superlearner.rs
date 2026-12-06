@@ -17,7 +17,10 @@ use crate::superlearner_sim;
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("super learner", 18008, 0xfec567d4537e47ef),
+    ("cv-tmle super learner", 27032, 0x973d76e42c95a69b),
+];
 
 #[test]
 fn bits_are_unchanged() {

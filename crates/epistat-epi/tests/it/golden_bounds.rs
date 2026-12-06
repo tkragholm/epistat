@@ -17,7 +17,13 @@ use epistat_testkit::Fingerprint;
 use crate::bounds_checks::reference_tables;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("ate_bounds", 678, 0xb82e_f125_8b82_0962),
+    ("intersection", 720, 0x0964_b0bf_29e9_a17e),
+    ("iv_bounds", 222, 0x975c_0aed_6130_d226),
+    ("risk_ratio", 144, 0xaed4_7541_7c35_06f3),
+    ("sensitivity", 222, 0xac36_8761_becf_af31),
+];
 
 #[track_caller]
 fn check(name: &str, values: &[f64]) {

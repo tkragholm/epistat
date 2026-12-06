@@ -15,7 +15,10 @@ use crate::iv_sim;
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("iv", 74, 0x20ab89b482b90d32),
+    ("weak_iv", 35, 0x25a78df7ef5f7d9c),
+];
 
 #[test]
 fn bits_are_unchanged() {

@@ -16,7 +16,13 @@ use crate::sim;
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("gcomputation", 18075, 0xd16aabf5315ef734),
+    ("ipw", 60160, 0xe45f0fc9dba236b3),
+    ("regression_dr", 36154, 0xe9a0cd054e432ffe),
+    ("aipw_trim", 13563, 0xdb7bd8b67c887135),
+    ("positivity", 43, 0xe18ead5d71fc9fbc),
+];
 
 #[test]
 fn bits_are_unchanged() {

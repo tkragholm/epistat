@@ -15,7 +15,13 @@ use epistat_stats::trimmed::trimmed_mean;
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("trimmed/0.1", 302, 0x0bd3_2ddd_1ea8_8b9a),
+    ("trimmed/0.2", 302, 0xf632_c779_707e_8b9e),
+    ("density/nrd0", 41, 0x32c5_cff1_47a1_506a),
+    ("density/sj", 41, 0xd982_b094_ce64_73bd),
+    ("density/quantile_influence", 303, 0x2a27_4227_872c_9f22),
+];
 
 fn sample() -> Vec<f64> {
     let mut rng = SplitMix64::new(20_261_205);

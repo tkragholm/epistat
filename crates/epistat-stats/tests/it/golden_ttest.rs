@@ -16,7 +16,20 @@ use epistat_stats::ttest::{
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("ttest/one_sample/two_sided", 7, 0xaa1d_4f27_bef2_d95c),
+    ("ttest/paired/two_sided", 7, 0x4253_184a_f797_1c1c),
+    ("ttest/welch/two_sided", 9, 0x958c_ec4f_70ba_9e31),
+    ("ttest/pooled/two_sided", 9, 0xd8d1_66f6_cd57_f445),
+    ("ttest/one_sample/less", 7, 0x6744_e47f_5bf8_bdcf),
+    ("ttest/paired/less", 7, 0xc5a4_f398_da62_b85f),
+    ("ttest/welch/less", 9, 0x338f_1570_dd68_f1fd),
+    ("ttest/pooled/less", 9, 0x4917_5c60_d48e_445f),
+    ("ttest/one_sample/greater", 7, 0x65b1_7be9_a222_ca4a),
+    ("ttest/paired/greater", 7, 0xc782_a996_899d_0e62),
+    ("ttest/welch/greater", 9, 0x085d_470f_0802_01bc),
+    ("ttest/pooled/greater", 9, 0xfd40_f319_47f1_166c),
+];
 
 fn values(t: &TTest) -> Vec<f64> {
     let e = &t.estimate;

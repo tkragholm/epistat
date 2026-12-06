@@ -13,7 +13,7 @@ use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[("fisher", 3932, 0x209a_4c09_f2a7_4b64)];
 
 #[track_caller]
 fn check(name: &str, values: &[f64]) {

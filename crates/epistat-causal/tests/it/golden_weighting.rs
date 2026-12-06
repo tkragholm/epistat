@@ -18,7 +18,12 @@ use crate::weighting_run;
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("gps", 6030, 0x0de1942f89604117),
+    ("missing", 6048, 0x3d476c3b717aae25),
+    ("snm", 76, 0x3a635304405d005d),
+    ("snm_scale", 116, 0xbabf282f6af441b1),
+];
 
 #[test]
 fn bits_are_unchanged() {
