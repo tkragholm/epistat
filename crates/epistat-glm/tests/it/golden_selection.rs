@@ -20,7 +20,29 @@ use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("binomial/bread", 36, 0x094f_5d6e_1559_23aa),
+    ("binomial/scores", 30000, 0x93e7_69b8_e01c_3c8d),
+    (
+        "calibration/hosmer_lemeshow/EqualSize(10)",
+        52,
+        0xc6b7_18b0_563d_9401,
+    ),
+    (
+        "calibration/hosmer_lemeshow/Quantiles(10)",
+        52,
+        0x330c_7ef3_7467_05f6,
+    ),
+    ("calibration/line", 7, 0x6f41_42ba_f56d_f3b9),
+    ("design/interaction", 30000, 0xe1b1_2666_1367_4117),
+    ("quasibinomial/bread", 36, 0x0066_ba6f_e8e6_2f7b),
+    ("quasibinomial/scores", 30000, 0x5f0c_09c2_91e0_d45a),
+    ("selection_bootstrap/eliminate", 26, 0x82bc_8191_c338_e950),
+    ("stepwise/add1", 9, 0xcb91_cf07_2083_231e),
+    ("stepwise/both_aic", 18, 0x83bb_9c14_5e4f_aa8b),
+    ("stepwise/eliminate", 19, 0x6988_6e81_ba8f_a79f),
+    ("stepwise/forward_bic", 22, 0x371b_8557_6e0b_33b7),
+];
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());

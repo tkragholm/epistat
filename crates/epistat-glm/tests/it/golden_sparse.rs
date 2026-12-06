@@ -26,7 +26,10 @@ use serde::Deserialize;
 const PORTABLE: (&str, usize, u64) = ("separation", 26, 0xce42_4c47_3dde_bf68);
 
 /// `(name, length, digest)` of each platform-dependent output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("firth", 58, 0x9c7f_f814_e97a_9633),
+    ("profile", 28, 0x3050_8c08_ca5d_0e11),
+];
 
 #[track_caller]
 fn check(name: &str, values: &[f64]) {
