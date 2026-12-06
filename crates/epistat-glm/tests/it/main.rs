@@ -41,6 +41,7 @@ mod r_robust;
 mod r_scores;
 mod r_separation;
 mod r_stepwise;
+mod r_wild;
 mod r_zeroinfl;
 mod rows_equal_fit;
 mod study_path;

@@ -589,7 +589,7 @@ impl FeolsFit {
 
     /// `fe` has the input rows, the rows that enter and the levels of the
     /// fixed effects of the fit.
-    fn check(&self, fe: &FixedEffects) -> Result<(), Error> {
+    pub(crate) fn check(&self, fe: &FixedEffects) -> Result<(), Error> {
         let (n_input, n_rows, levels) = &self.shape;
         length("fixed effects input rows", *n_input, fe.n_input())?;
         length("fixed effects rows", *n_rows, fe.n_rows())?;
@@ -794,7 +794,7 @@ impl FeolsFit {
     /// The cluster of each row that enters and the number of clusters,
     /// numbered in order of first appearance as [`Clusters::from_labels_first_seen`]
     /// numbers them, through a table of the codes instead of a hash map.
-    fn clusters_of(fe: &FixedEffects, codes: &[u32]) -> (Vec<u32>, usize) {
+    pub(crate) fn clusters_of(fe: &FixedEffects, codes: &[u32]) -> (Vec<u32>, usize) {
         let rows = fe.rows();
         let largest = rows
             .iter()
@@ -818,7 +818,7 @@ impl FeolsFit {
     }
 
     /// Whether each factor is nested in one of the cluster variables.
-    fn nested(fe: &FixedEffects, ways: &[&[u32]]) -> Vec<bool> {
+    pub(crate) fn nested(fe: &FixedEffects, ways: &[&[u32]]) -> Vec<bool> {
         let rows = fe.rows();
         let all_levels = fe.levels();
         (0..fe.n_factors())

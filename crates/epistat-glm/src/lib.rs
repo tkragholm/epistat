@@ -58,6 +58,10 @@
 //! one-factor model from fixed-point sums, which do not depend on the order of
 //! the rows, with the pairs cluster bootstrap of its coefficients in one call.
 //!
+//! [`wild`] gives the wild cluster bootstrap of a linear restriction on
+//! the coefficients of [`Feols`] or of least squares, for inference with few
+//! clusters, as `boottest` and `fwildclusterboot` do.
+//!
 //! [`conditional_poisson`] fits the Poisson model with one intercept per
 //! group conditioned out, the within-family model of counts, as
 //! `gnm(eliminate = )` and `fixest::fepois` do.
@@ -135,6 +139,7 @@
 //! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
 //! | the same objective without glmnet's scalings | `scaling: ResponseScaling::None` and `penalty_scaling: PenaltyFactors::AsGiven` |
 //! | `fixest::feols(y ~ x \| fe)` | [`Feols`]`::default().fit(x, &y, &fixed_effects)` with [`FixedEffects`] |
+//! | `fwildclusterboot::boottest(fit, param = "x", clustid = "g", B = 9999)` | [`FeolsFit::wild_bootstrap`] or [`Fit::wild_bootstrap`] with [`wild::Hypothesis::Coefficient`] and [`wild::WildBootstrap::new`] |
 //! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).fit(&data)` on an [`OrdinalData`] |
 //! | `nnet::multinom(y ~ x)` | [`Multinom::default`]`().fit(&data)` on a [`MultinomData`] |
 //! | `residuals(fit, type = "pearson")`, `hatvalues(fit)`, `rstudent(fit)`, `cooks.distance(fit)` | [`Fit::residuals`], [`Fit::leverages`], [`Fit::influence`] |
@@ -190,6 +195,7 @@ pub mod stepwise;
 #[cfg(test)]
 mod test_support;
 pub mod tidy;
+pub mod wild;
 pub mod within;
 mod working;
 pub mod zeroinfl;
