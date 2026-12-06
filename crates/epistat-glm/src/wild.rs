@@ -61,8 +61,13 @@
 //! count only replicates beyond `t`, so with every Rademacher pattern used
 //! and the null imposed, where the pattern of ones and its negative give
 //! `|t|` again, their p-value is lower by `2/2^G`, and their interval is
-//! narrower; with drawn weights the two agree but for ties of probability
-//! zero.
+//! narrower. With the null imposed, a draw that gives every cluster the same
+//! weight `c` gives `t* = sign(c) t` exactly, so drawn weights tie too: in
+//! `2/2^G` of draws with Rademacher weights, `6/6^G` with Webb's and about
+//! `0.724^G` with Mammen's, where the weight `-0.618` has probability
+//! `0.724`. With Mammen weights and eight clusters that share is 0.075, so
+//! counting ties keeps the test from rejecting at 5%; Rademacher or Webb
+//! weights suit few clusters better.
 //!
 //! The interval is the set of `r` whose p-value exceeds `1 - level`. Each
 //! limit is found by doubling outward from `a'β^` in steps of the standard
