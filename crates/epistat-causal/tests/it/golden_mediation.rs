@@ -15,7 +15,7 @@ use crate::mediation_sim;
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[("mediation", 84, 0xfe932d14d92ccaea)];
+const EXPECTED: &[(&str, usize, u64)] = &[("mediation", 84, 0xfe93_2d14_d92c_caea)];
 
 #[test]
 fn bits_are_unchanged() {

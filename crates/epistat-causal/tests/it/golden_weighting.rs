@@ -19,10 +19,10 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("gps", 6030, 0x0de1942f89604117),
-    ("missing", 6048, 0x3d476c3b717aae25),
-    ("snm", 76, 0x3a635304405d005d),
-    ("snm_scale", 116, 0xbabf282f6af441b1),
+    ("gps", 6030, 0x0de1_942f_8960_4117),
+    ("missing", 6048, 0x3d47_6c3b_717a_ae25),
+    ("snm", 76, 0x3a63_5304_405d_005d),
+    ("snm_scale", 116, 0xbabf_282f_6af4_41b1),
 ];
 
 #[test]

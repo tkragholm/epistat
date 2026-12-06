@@ -18,9 +18,13 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("glm ate weighted pooled", 15031, 0x752cbb3f539d375e),
-    ("glm ate stacked pooled", 15032, 0x50d07c719844ed93),
-    ("glm ate weighted stacked by arm", 15031, 0xd1b985482b5e90d5),
+    ("glm ate weighted pooled", 15031, 0x752c_bb3f_539d_375e),
+    ("glm ate stacked pooled", 15032, 0x50d0_7c71_9844_ed93),
+    (
+        "glm ate weighted stacked by arm",
+        15031,
+        0xd1b9_8548_2b5e_90d5,
+    ),
 ];
 
 #[test]

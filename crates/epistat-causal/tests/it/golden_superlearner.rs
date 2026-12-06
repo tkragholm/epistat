@@ -18,8 +18,8 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("super learner", 18008, 0xfec567d4537e47ef),
-    ("cv-tmle super learner", 27032, 0x973d76e42c95a69b),
+    ("super learner", 18008, 0xfec5_67d4_537e_47ef),
+    ("cv-tmle super learner", 27032, 0x973d_76e4_2c95_a69b),
 ];
 
 #[test]
