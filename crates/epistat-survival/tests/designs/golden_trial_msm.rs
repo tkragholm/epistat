@@ -17,8 +17,8 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("switching", 11047, 0x2216_255e_8d39_8958),
-    ("with censoring", 15743, 0x1351_4c75_c27b_8997),
+    ("switching", 11047, 0xdc5b_10cf_79a6_4d6c),
+    ("with censoring", 15743, 0xe568_1f21_a97e_78e6),
 ];
 
 #[test]

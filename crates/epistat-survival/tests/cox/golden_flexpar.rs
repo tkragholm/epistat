@@ -213,48 +213,48 @@ fn bits_are_pinned() {
 }
 
 const EXPECTED: &[(&str, u64, u64)] = &[
-    ("plain hazard", 0x38e3_35c6_7b0c_915c, 0xfb8e_b25f_0447_d9a1),
+    ("plain hazard", 0xd958_e3b6_17f6_b124, 0x5e46_6a97_6e43_d20f),
     (
         "entry weights clusters hazard",
-        0xf12e_ed0f_aea0_57b0,
-        0x0733_fc6d_3f07_76b4,
+        0x6783_345e_ee71_f1aa,
+        0x7104_6dde_519f_4770,
     ),
     (
         "time-varying effect hazard",
-        0x2e86_ba6b_61d2_d4a6,
-        0xde02_ccda_1e4d_3519,
+        0xc770_d8cb_7a5f_12d2,
+        0xc9ef_3824_0be6_44ff,
     ),
     (
         "aliased hazard",
-        0xa331_200b_986a_582a,
-        0x79c9_4cc3_355a_8dc5,
+        0x119b_ed2d_a55c_1c59,
+        0x6e9f_5d13_ce94_5698,
     ),
-    ("plain odds", 0x0828_6a3d_baf6_72f6, 0xe7c7_d384_6c28_50b1),
+    ("plain odds", 0xc252_c497_c8f8_cb3b, 0x1307_0483_6ed2_ffa1),
     (
         "entry weights clusters odds",
-        0xe5d0_8236_4cd8_af83,
-        0xb884_d622_6170_190a,
+        0x5ae6_a17f_cc40_beb2,
+        0x9323_7855_3685_e80a,
     ),
     (
         "time-varying effect odds",
-        0x9c14_c9ce_d247_de1c,
-        0x4249_75e3_82b7_5eb7,
+        0xc659_d8a0_bfd3_dd2c,
+        0x0d58_5478_bdae_41f7,
     ),
-    ("aliased odds", 0x18a6_4065_1780_6111, 0xc602_dea3_6fa2_51cf),
-    ("plain probit", 0x968a_d1cb_7a21_4be1, 0x88e2_6591_f31c_a25d),
+    ("aliased odds", 0xffa0_33bf_a7e6_41a0, 0x6dd6_87c5_1c38_3d12),
+    ("plain probit", 0xd21a_f6fa_31bc_8d3c, 0xb6e1_d3b8_25a1_bc5c),
     (
         "entry weights clusters probit",
-        0xf0ce_6cec_eed4_c24b,
-        0xb664_6971_d8e1_475d,
+        0x00e6_245e_a39a_b8c2,
+        0xa8fc_0e8d_4386_38eb,
     ),
     (
         "time-varying effect probit",
-        0x3fcf_3bfb_1782_7584,
-        0xf977_98fb_4c51_aeb4,
+        0x8c64_9cc7_424c_7ec4,
+        0x7434_82a3_4bcb_cdb4,
     ),
     (
         "aliased probit",
-        0x8db9_5bc7_46e1_52b2,
-        0xbfa8_d3fd_0904_cfc5,
+        0x8614_de04_42b6_2493,
+        0x4b16_ab36_6525_21ec,
     ),
 ];

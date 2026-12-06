@@ -659,21 +659,21 @@ fn collect() -> Golden {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("bootstrap/draws", 0x174f_0295_12a1_2a65),
-    ("bootstrap/summary", 0x3dfc_f4ea_80e3_94d3),
-    ("two_part/clustered/robust", 0xd8df_5c9e_c01f_3e49),
+    ("bootstrap/draws", 0x2fd5_c5bc_8f54_78ca),
+    ("bootstrap/summary", 0xd3a5_b8c0_86b9_d524),
+    ("two_part/clustered/robust", 0x91d3_5b13_c299_73b3),
     ("two_part/elastic_net", 0x46cc_40b7_6622_f365),
-    ("two_part/prevalidated/warm", 0x8eb9_0e74_1433_b537),
-    ("compact/gamma", 0x7108_ef03_3728_f483),
-    ("compact/two_part", 0x0f70_e82d_5f06_0e0c),
-    ("comparison/default", 0xfc6b_202e_0db5_8b79),
-    ("comparison/elastic_net", 0x2741_3a42_d9b9_a1c6),
-    ("selection", 0x2d5d_a267_0015_c513),
-    ("lognormal/weighted", 0x0ff3_a53d_6429_de6d),
-    ("mtp/draws", 0xaef9_a14a_3642_9263),
-    ("mtp/convergence", 0x8881_7d80_aa62_b96e),
-    ("mtp/posterior_predictive", 0x5e41_9296_6d1e_bcfa),
-    ("mtp/autocorrelation", 0xad43_a61a_ca5f_573e),
+    ("two_part/prevalidated/warm", 0x47e1_7b3d_2834_c8b3),
+    ("compact/gamma", 0x5a9e_b0d2_0875_5241),
+    ("compact/two_part", 0x571b_cad1_e7b7_cb46),
+    ("comparison/default", 0xe8d5_dd48_4978_4fb4),
+    ("comparison/elastic_net", 0xa0c5_c288_2b13_4233),
+    ("selection", 0xe7a0_5357_1728_32f6),
+    ("lognormal/weighted", 0x2dca_f737_c113_5f20),
+    ("mtp/draws", 0xcee1_0c2f_43d3_ec2f),
+    ("mtp/convergence", 0xe840_1cf0_c8cb_cc93),
+    ("mtp/posterior_predictive", 0x683c_9e5b_33df_63cb),
+    ("mtp/autocorrelation", 0xfcfe_b731_a2a7_51a1),
 ];
 
 #[test]

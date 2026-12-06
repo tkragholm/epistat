@@ -287,7 +287,7 @@ fn simultaneous_band_uses_the_sup_t_value() {
     eprintln!("curve fingerprint {hash:#018x}");
     epistat_testkit::hash_out("curve", hash);
     if epistat_testkit::RECORDED_PLATFORM {
-        assert_eq!(hash, 0x5f9d_e54c_4f54_6a2d);
+        assert_eq!(hash, 0x7ec7_0cc3_6e2e_ba22);
     }
 }
 

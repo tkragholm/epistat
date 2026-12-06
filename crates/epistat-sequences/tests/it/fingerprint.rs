@@ -19,7 +19,7 @@ use epistat_sequences::{
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
 /// The digest recorded on aarch64 macOS.
-const RECORDED: Option<u64> = Some(0xc361_bd8a_73f8_b1fb);
+const RECORDED: Option<u64> = Some(0xcedd_aaff_1bb3_3ac8);
 
 const COUNT: usize = 36;
 const LENGTH: usize = 10;

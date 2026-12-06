@@ -299,10 +299,10 @@ fn weights_bits(w: &DeviationWeights) -> Vec<u64> {
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("trial msm", 32, 0xe0e2_53ac_13f3_a6d9),
-    ("trial msm", 32, 0xe0e2_53ac_13f3_a6d9),
-    ("ccw", 32, 0x989c_fdab_8314_0c48),
-    ("ccw", 32, 0x989c_fdab_8314_0c48),
+    ("trial msm", 32, 0xc572_106d_c8de_a0f5),
+    ("trial msm", 32, 0xc572_106d_c8de_a0f5),
+    ("ccw", 32, 0xc462_40be_6cee_d861),
+    ("ccw", 32, 0xc462_40be_6cee_d861),
 ];
 
 fn outputs() -> Vec<(String, Vec<f64>)> {

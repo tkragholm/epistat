@@ -17,7 +17,10 @@ use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("one_step", 3, 0xf8c9_5499_65e4_dfb4),
+    ("simulation", 12, 0x0322_7392_94a6_8793),
+];
 
 fn outputs() -> Vec<(String, Vec<f64>)> {
     let mut rng = SplitMix64::new(20_261_205);

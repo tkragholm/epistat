@@ -31,7 +31,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 /// The recorded hash of the outputs.
-const EXPECTED: &[u64] = &[];
+const EXPECTED: &[u64] = &[0x5803_8435_6016_3449];
 
 #[derive(Deserialize)]
 struct Cells {

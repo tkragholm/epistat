@@ -19,7 +19,11 @@ use epistat_survival::aipw::{Estimator, Nuisance};
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[];
+const EXPECTED: &[(&str, usize, u64)] = &[
+    ("rmst direct and aiptw", 12, 0x4ce7c4b991cfbed9),
+    ("iptw km estimated", 7224, 0xb47001bf47931263),
+    ("iptw cox estimated", 7224, 0x3bd087bf4591f234),
+];
 
 fn outputs() -> Vec<(String, Vec<f64>)> {
     let s = aipw_surv_sim::simulate(1200, 7);
