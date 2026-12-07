@@ -83,6 +83,7 @@ Deprecated items are removed in 0.5.0.
 - `simultaneous::multiplier_bands` and `sup_t_from_covariance`: in the last bits, for the same reason, where a sum has 8 or more terms.
 - `Pooled::interval`, `Pooled::p_value`, `pooling::d1` and the other t and F tail results: in the last bits, at most about 1e-15 relative, because the incomplete beta function in `epistat-stats` is evaluated differently. The change is larger for 2,000 or more degrees of freedom, where the old tail lost accuracy.
 - `ClusterSums::map_replicates`, the multiplier bootstraps and every other result built on `epistat-rng`'s `Exp(1)`, normal or Dirichlet draws: in the last bits, as those draws move (see the `epistat-rng` changelog).
+- `ClusterSums::map_replicates` and the mean contrasts of `bootstrap::weighted`: the draws in the last bits, because the weights of a replicate are scaled to their sum after the totals are formed and not before.
 
 ## [0.3.2] - 2026-11-22
 
