@@ -2,7 +2,6 @@ use super::super::super::linear_algebra::{
     critical_value_from_pointwise_confidence, functional_covariance_matrix,
     pointwise_confidence_level_from_critical, post_covariance_block, sup_t_critical_value,
 };
-use super::super::super::relative_magnitude::geometry::basis_vector_index;
 use super::super::super::{
     HonestDirectionalFunctionalPoint, HonestDirectionalRegion, HonestDirectionalRegionDiagnostics,
     HonestEventStudyInput, HonestJointPathConfig, HonestJointPathMethod, HonestSensitivity,
@@ -150,145 +149,52 @@ pub(in crate::sensitivity) fn assess_honest_event_study_directional_region_with_
     joint_config: HonestJointPathConfig,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestDirectionalRegion, EngineError> {
-    assess_honest_event_study_directional_region_with_optional_prepared_relative_magnitude(
-        input,
-        directions,
-        sensitivity,
-        inference,
-        null_value,
-        relative_magnitude_config,
-        joint_config,
-        None,
-        counter,
-    )
-}
-
-pub(in crate::sensitivity) fn assess_honest_event_study_directional_region_with_optional_prepared_relative_magnitude(
-    input: &HonestEventStudyInput,
-    directions: &[Vec<f64>],
-    sensitivity: HonestSensitivity,
-    inference: InferenceConfig,
-    null_value: f64,
-    relative_magnitude_config: RelativeMagnitudeConfidenceSetConfig,
-    joint_config: HonestJointPathConfig,
-    prepared_relative_magnitude: Option<&super::super::PreparedRelativeMagnitudeBaseContext>,
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestDirectionalRegion, EngineError> {
     let (pointwise_confidence_level, calibrated_max_t_critical_value) =
         calibrate_directional_region(input, directions, inference, joint_config)?;
-    assess_honest_event_study_directional_region_with_precalibrated_pointwise(
-        input,
-        directions,
-        sensitivity,
-        null_value,
-        relative_magnitude_config,
-        prepared_relative_magnitude,
-        joint_config.method,
-        inference.confidence_level,
-        pointwise_confidence_level,
-        calibrated_max_t_critical_value,
-        counter,
-    )
-}
-
-pub(in crate::sensitivity) fn assess_honest_event_study_directional_region_with_precalibrated_pointwise(
-    input: &HonestEventStudyInput,
-    directions: &[Vec<f64>],
-    sensitivity: HonestSensitivity,
-    null_value: f64,
-    relative_magnitude_config: RelativeMagnitudeConfidenceSetConfig,
-    prepared_relative_magnitude: Option<&super::super::PreparedRelativeMagnitudeBaseContext>,
-    method: HonestJointPathMethod,
-    confidence_level: f64,
-    pointwise_confidence_level: f64,
-    calibrated_max_t_critical_value: f64,
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestDirectionalRegion, EngineError> {
     let pointwise_inference = InferenceConfig::new(pointwise_confidence_level);
     let pointwise_relative_magnitude_config = RelativeMagnitudeConfidenceSetConfig::from_inference(
         pointwise_inference,
         relative_magnitude_config.simulation(),
     );
-    let owned_relative_magnitude = match (sensitivity, prepared_relative_magnitude) {
-        (HonestSensitivity::RelativeMagnitude(mbar), None) => Some(
-            super::super::prepare_relative_magnitude_base_context(input, mbar)?,
-        ),
-        _ => None,
+    let pointwise_config = RelativeMagnitudeConfidenceSetConfig {
+        hybrid: relative_magnitude_config.hybrid,
+        hybrid_kappa: pointwise_relative_magnitude_config.hybrid_kappa,
+        least_favorable_draws: relative_magnitude_config.least_favorable_draws,
+        least_favorable_seed: relative_magnitude_config.least_favorable_seed,
     };
-    let prepared_relative_magnitude =
-        prepared_relative_magnitude.or(owned_relative_magnitude.as_ref());
-    let basis_direction_indices = directions
-        .iter()
-        .map(|direction| basis_vector_index(direction))
-        .collect::<Option<Vec<_>>>();
-    let prepared_functional_branch_sets =
-        match (prepared_relative_magnitude, &basis_direction_indices) {
-            (Some(prepared), None) => Some(
-                directions
-                    .par_iter()
-                    .map(|direction| {
-                        {
-                            super::super::prepare_relative_magnitude_functional_branches(
-                                direction,
-                                &prepared.branches,
-                                &prepared.input_branches,
-                            )
-                        }
-                    })
-                    .collect::<Result<Vec<_>, EngineError>>()?,
-            ),
-            _ => None,
-        };
+    let prepared = match sensitivity {
+        HonestSensitivity::RelativeMagnitude(mbar) => {
+            Some(super::super::PreparedRelativeMagnitude::new(
+                input,
+                mbar,
+                directions,
+                pointwise_config,
+            )?)
+        }
+        HonestSensitivity::Smoothness(_) => None,
+    };
 
     let points = directions
         .par_iter()
         .enumerate()
         .map(|(direction_index, direction)| {
-            let assessment = match prepared_relative_magnitude {
-                Some(prepared) => match &basis_direction_indices {
-                    Some(basis_indices) => {
-                        super::super::assess_relative_magnitude_basis_period_with_prepared_input(
-                            input,
-                            basis_indices[direction_index],
-                            prepared.mbar,
-                            pointwise_inference,
-                            null_value,
-                            RelativeMagnitudeConfidenceSetConfig {
-                                hybrid: relative_magnitude_config.hybrid,
-                                hybrid_kappa: pointwise_relative_magnitude_config.hybrid_kappa,
- least_favorable_draws: relative_magnitude_config.least_favorable_draws,
-                            least_favorable_seed: relative_magnitude_config.least_favorable_seed,
-                            },
-                            &prepared.branches,
-                            &prepared.input_branches, counter,
-                        )?
-                    }
-                    None => super::super::assess_relative_magnitude_functional_with_prepared_functional_branches(
-                        input,
-                        direction,
-                        prepared.mbar,
-                        pointwise_inference,
-                        null_value,
-                        RelativeMagnitudeConfidenceSetConfig {
-                            hybrid: relative_magnitude_config.hybrid,
-                            hybrid_kappa: pointwise_relative_magnitude_config.hybrid_kappa,
- least_favorable_draws: relative_magnitude_config.least_favorable_draws,
-                            least_favorable_seed: relative_magnitude_config.least_favorable_seed,
-                        },
-                        &prepared.branches,
-                        &prepared.input_branches,
-                        &prepared_functional_branch_sets
-                            .as_ref()
-                            .ok_or(EngineError::Internal("missing prepared functional branch sets"))?[direction_index], counter,
-                    )?,
-                },
+            let assessment = match &prepared {
+                Some(prepared) => prepared.assess(
+                    input,
+                    direction_index,
+                    pointwise_inference,
+                    null_value,
+                    pointwise_config,
+                    counter,
+                )?,
                 None => super::super::assess_honest_event_study_functional_with_config_counted(
                     input,
                     direction,
                     sensitivity,
                     pointwise_inference,
                     null_value,
-                    relative_magnitude_config, counter,
+                    relative_magnitude_config,
+                    counter,
                 )?,
             };
             Ok(HonestDirectionalFunctionalPoint {
@@ -299,10 +205,10 @@ pub(in crate::sensitivity) fn assess_honest_event_study_directional_region_with_
         .collect::<Result<Vec<_>, EngineError>>()?;
 
     Ok(HonestDirectionalRegion {
-        confidence_level,
+        confidence_level: inference.confidence_level,
         pointwise_confidence_level,
         calibrated_max_t_critical_value,
-        method,
+        method: joint_config.method,
         points,
         diagnostics: HonestDirectionalRegionDiagnostics::fixed(directions.len(), 0)
             .with_solver_counts(counter.counts()),

@@ -2,10 +2,13 @@ use crate::sensitivity::EngineError;
 use epistat_stats::dist::normal;
 
 use super::linear_algebra::{diag_sqrt, linear_grid, mat_vec_mul_into, sandwich_covariance};
+use super::relative_magnitude::conditional_confidence_set::{
+    RelativeMagnitudeSystem, SearchStart, global_identified_set_from_branch_identified_sets,
+    prepare_targets,
+};
 use super::relative_magnitude::{
     RelativeMagnitudeFamily, compute_original_confidence_set,
-    compute_relative_magnitude_family_conditional_cs_with_precomputed_sets,
-    compute_relative_magnitude_family_identified_set, prepare_relative_magnitude_family_draws,
+    compute_relative_magnitude_family_identified_set, validate_relative_magnitude_family_inputs,
 };
 use super::smoothness::build_smoothness_constraint_matrix;
 use super::smoothness::least_favorable_intervals::SmoothnessFlciConfig;
@@ -559,9 +562,9 @@ pub(in crate::sensitivity) fn summarize_relative_magnitude_sensitivity_counted(
 /// several post-treatment functionals of one event study, in the order given.
 ///
 /// Each entry of `functionals` has one weight per post period. The functionals
-/// share the branch constraint matrices, the ARP covariances and the simulated
-/// draws behind the least-favorable critical value at each `Mbar`, which are
-/// computed once. The functionals run in parallel. The other arguments are as
+/// share the branch constraint matrices and the ARP covariances at each `Mbar`
+/// and the simulated draws behind the least-favorable critical values, which are
+/// computed once. The functionals and the values of `Mbar` run in parallel. The other arguments are as
 /// in [`summarize_relative_magnitude_sensitivity`]. The `solver` counts of each
 /// returned summary cover the whole call.
 ///
@@ -674,81 +677,63 @@ pub(crate) fn summarize_relative_magnitude_sensitivity_many_counted(
         .iter()
         .map(|post_weights| compute_original_confidence_set(input, post_weights, inference))
         .collect::<Result<Vec<_>, EngineError>>()?;
-    let mut rows: Vec<Vec<SensitivitySummaryRow>> = functionals
-        .iter()
-        .map(|_| Vec::with_capacity(mbar_values.len()))
-        .collect();
-    for mbar in mbar_values {
-        if !mbar.is_finite() || mbar < 0.0 {
-            return Err(EngineError::domain("Mbar", mbar, "finite and non-negative"));
-        }
-        let shared_draws = match config.hybrid {
-            RelativeMagnitudeHybrid::LeastFavorable => {
-                Some(prepare_relative_magnitude_family_draws(
-                    input,
-                    mbar,
-                    family,
-                    config.least_favorable_draws,
-                    config.least_favorable_seed,
-                )?)
-            }
-            RelativeMagnitudeHybrid::ArpOnly => None,
-        };
-        let at_this_mbar = functionals
-            .par_iter()
-            .zip(originals.par_iter())
-            .map(|(post_weights, original)| {
-                {
-                    // Solved once and threaded through. The confidence set is built
-                    // around the identified set, so computing it here and handing
-                    // it on is not an optimisation of the wrapper so much as the
-                    // removal of a second solve of the same LPs one call further
-                    // down.
-                    let identified = compute_relative_magnitude_family_identified_set(
-                        input,
-                        post_weights,
-                        mbar,
-                        family,
-                        counter,
-                    )?;
-                    let conditional =
-                        compute_relative_magnitude_family_conditional_cs_with_precomputed_sets(
-                            input,
-                            post_weights,
-                            mbar,
-                            inference,
-                            config,
-                            original,
-                            &identified,
-                            family,
-                            shared_draws.as_deref(),
-                            counter,
-                        )
-                        .or_else(|err| {
-                            if identified.lb.is_finite() && identified.ub.is_finite() {
-                                Err(err)
-                            } else {
-                                Ok(HonestConditionalConfidenceSet {
-                                    lb: identified.lb,
-                                    ub: identified.ub,
-                                })
-                            }
-                        })?;
-                    Ok(collect_interval(
-                        &conditional,
-                        method,
-                        delta,
-                        "Mbar",
-                        mbar,
-                        Some(identified),
-                    ))
+    let systems = mbar_values
+        .par_iter()
+        .map(|&mbar| {
+            validate_relative_magnitude_family_inputs(family, input, functionals, mbar)?;
+            RelativeMagnitudeSystem::new(input, family, mbar)
+        })
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    let targets = prepare_targets(&systems, functionals, config)?;
+    let row = |(index, at): (usize, usize)| {
+        let system = &systems[at];
+        let identified = global_identified_set_from_branch_identified_sets(
+            &system.branch_identified_sets(input, functionals[index], counter)?,
+        );
+        let conditional = system
+            .confidence_set(
+                &targets[at][index],
+                inference,
+                config,
+                &originals[index],
+                &identified,
+                SearchStart::Estimate,
+                counter,
+            )
+            .or_else(|err| {
+                if identified.lb.is_finite() && identified.ub.is_finite() {
+                    Err(err)
+                } else {
+                    Ok(HonestConditionalConfidenceSet {
+                        lb: identified.lb,
+                        ub: identified.ub,
+                    })
                 }
-            })
-            .collect::<Result<Vec<_>, EngineError>>()?;
-        for (target, row) in rows.iter_mut().zip(at_this_mbar) {
-            target.push(row);
-        }
-    }
+            })?;
+        Ok(collect_interval(
+            &conditional,
+            method,
+            delta,
+            "Mbar",
+            system.mbar,
+            Some(identified),
+        ))
+    };
+    // One job per functional and Mbar, all on one level.
+    let jobs: Vec<(usize, usize)> = (0..functionals.len())
+        .flat_map(|index| (0..systems.len()).map(move |at| (index, at)))
+        .collect();
+    let mut cells = jobs
+        .into_par_iter()
+        .map(row)
+        .collect::<Vec<Result<_, EngineError>>>()
+        .into_iter()
+        .collect::<Result<Vec<_>, EngineError>>()?
+        .into_iter();
+    let rows: Vec<Vec<SensitivitySummaryRow>> = functionals
+        .iter()
+        .map(|_| cells.by_ref().take(systems.len()).collect())
+        .collect();
     let solver_counts = counter.counts();
     Ok(rows
         .into_iter()

@@ -51,12 +51,14 @@
 //! with a pivot of its Cholesky factor below `-1e-10` times its largest
 //! variance, as [`Error::NotPositiveDefinite`].
 //!
-//! The conic programs are solved by Clarabel, the linear programs by
-//! epistat-optim's dense simplex. A program that ends `AlmostSolved`, or
-//! needed a retry with tighter settings, is counted in
-//! [`SensitivitySummary::solver`]. The least-favourable critical values and
-//! the joint calibration are simulated from the caller's seeds, and the
-//! results do not depend on the number of threads.
+//! The conic programs are solved by Clarabel. The linear programs of the
+//! conditional test are solved in closed form when their moments bound each
+//! post-treatment change on both sides, which is the case without a sign or
+//! monotonicity restriction, and by epistat-optim's dense simplex otherwise. A
+//! program that ends `AlmostSolved`, or needed a retry with tighter settings,
+//! is counted in [`SensitivitySummary::solver`]. The least-favourable critical
+//! values and the joint calibration are simulated from the caller's seeds, and
+//! the results do not depend on the number of threads.
 //!
 //! # References
 //!
@@ -788,10 +790,11 @@ pub fn summarize(
 ///
 /// Each summary has the bits of [`summarize`] for its target alone. Under the
 /// relative-magnitude restriction the targets share the least-favourable
-/// draws at each value of `Mbar` and the constraint systems, which are built
-/// once, so the call costs less than one [`summarize`] per target. The
-/// targets run in parallel. The [`solver`](SensitivitySummary::solver) counts
-/// of every summary cover the whole call.
+/// draws, the part of the simulated statistic that does not depend on the
+/// target and the constraint systems, which are computed once, so the call
+/// costs less than one [`summarize`] per target. The targets and the values of
+/// `Mbar` run in parallel. The [`solver`](SensitivitySummary::solver)
+/// counts of every summary cover the whole call.
 ///
 /// # Errors
 ///

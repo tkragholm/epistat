@@ -113,15 +113,6 @@ fn cholesky_lower_tolerant(matrix: &Mat<f64>) -> Result<Mat<f64>, EngineError> {
 /// [`lower_times_each`].
 const FAER_PRODUCT_FROM: usize = 16;
 
-/// `out = L z` for the lower-triangular `lower`, as [`lower_times_each`] gives
-/// it for one vector.
-pub(super) fn lower_mat_vec_mul_into(lower: &Mat<f64>, vec: &[f64], out: &mut [f64]) {
-    debug_assert_eq!(lower.nrows(), out.len());
-    debug_assert_eq!(lower.ncols(), vec.len());
-    out.copy_from_slice(vec);
-    lower_times_each(lower, out);
-}
-
 /// `L z` in place for each vector of `L.nrows()` values in `vectors`, which
 /// holds them one after another. Below dimension 16 entry `r` is the fused
 /// chain `fma(L[r][r], z[r], ... fma(L[r][0], z[0], 0))` over the columns in
@@ -284,44 +275,6 @@ pub(super) fn solve_square_linear_system(
     Ok(out)
 }
 
-pub(super) fn solve_square_linear_system_transposed(
-    matrix: &[Vec<f64>],
-    rhs: &[f64],
-) -> Result<Vec<f64>, EngineError> {
-    let (rows, cols) = matrix_shape(
-        matrix,
-        "a coefficient matrix with rows of different lengths",
-    )?;
-    if rows != cols {
-        return Err(EngineError::Internal("a linear system that is not square"));
-    }
-    if rhs.len() != rows {
-        return Err(EngineError::Internal(
-            "a right-hand side of another length than its system",
-        ));
-    }
-    let dense_transposed = Mat::from_fn(rows, cols, |row, col| matrix[col][row]);
-    let rhs_mat = Mat::from_fn(rows, 1, |row, _| rhs[row]);
-    let solution =
-        solve::lu_partial(dense_transposed.as_ref(), rhs_mat.as_ref()).map_err(shape_error)?;
-    let out: Vec<f64> = (0..rows).map(|row| solution[(row, 0)]).collect();
-    let residual = (0..rows)
-        .map(|row| compensated((0..cols).map(|col| matrix[col][row] * out[col])) - rhs[row])
-        .map(f64::abs)
-        .fold(0.0, f64::max);
-    let scale = rhs
-        .iter()
-        .map(|value| value.abs())
-        .fold(0.0, f64::max)
-        .max(1.0);
-    if residual > 1e-7 * scale {
-        return Err(EngineError::Degenerate(
-            "a linear system solved with a residual above 1e-7",
-        ));
-    }
-    Ok(out)
-}
-
 pub(super) fn invert_square_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, EngineError> {
     let (rows, cols) = matrix_shape(
         matrix,
@@ -359,85 +312,6 @@ pub(super) fn invert_square_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>,
         ));
     }
     Ok(out)
-}
-
-pub(super) fn try_invert_square_matrix_row_major_into(
-    matrix: &[f64],
-    n: usize,
-    out: &mut Vec<f64>,
-) -> bool {
-    let dense = MatRef::from_row_major_slice(matrix, n, n).to_owned();
-    let identity = Mat::from_fn(n, n, |row, col| if row == col { 1.0 } else { 0.0 });
-    let Ok(inverse) = solve::lu_partial(dense.as_ref(), identity.as_ref()) else {
-        return false;
-    };
-    out.clear();
-    out.resize(n * n, 0.0);
-    for row in 0..n {
-        for col in 0..n {
-            out[row * n + col] = inverse[(row, col)];
-        }
-    }
-    let mut residual = 0.0_f64;
-    for row in 0..n {
-        for col in 0..n {
-            let dot = compensated((0..n).map(|k| matrix[row * n + k] * out[k * n + col]));
-            let target = if row == col { 1.0 } else { 0.0 };
-            residual = residual.max((dot - target).abs());
-        }
-    }
-    residual <= 1e-7
-}
-
-pub(super) fn matrix_rank(matrix: &[Vec<f64>], tol: f64) -> usize {
-    if matrix.is_empty() || matrix[0].is_empty() {
-        return 0;
-    }
-    let (rows, cols) = matrix_shape_unchecked(matrix);
-    let mut flat = flatten_row_major(matrix, rows * cols);
-    let mut rank = 0usize;
-    let mut row = 0usize;
-    for col in 0..cols {
-        let pivot = (row..rows).max_by(|&left, &right| {
-            flat[left * cols + col]
-                .abs()
-                .total_cmp(&flat[right * cols + col].abs())
-        });
-        let Some(pivot_row) = pivot else { break };
-        if flat[pivot_row * cols + col].abs() <= tol {
-            continue;
-        }
-        if pivot_row != row {
-            for offset in 0..cols {
-                flat.swap(row * cols + offset, pivot_row * cols + offset);
-            }
-        }
-        let row_start = row * cols;
-        let pivot_value = flat[row_start + col];
-        for value in &mut flat[(row_start + col)..(row_start + cols)] {
-            *value /= pivot_value;
-        }
-        for r in 0..rows {
-            if r == row {
-                continue;
-            }
-            let target_start = r * cols;
-            let factor = flat[target_start + col];
-            if factor.abs() <= tol {
-                continue;
-            }
-            for offset in col..cols {
-                let target_idx = target_start + offset;
-                flat[target_idx] = factor.mul_add(-flat[row_start + offset], flat[target_idx]);
-            }
-        }
-        rank += 1;
-        row += 1;
-        if row == rows {
-            break;
-        }
-    }
-    rank
 }
 
 pub(super) fn mat_vec_mul_into(matrix: &[Vec<f64>], vector: &[f64], out: &mut Vec<f64>) {
@@ -496,36 +370,6 @@ pub(super) fn sandwich_covariance(a: &[Vec<f64>], sigma: &[Vec<f64>]) -> Vec<Vec
 
 pub(super) fn dot(left: &[f64], right: &[f64]) -> f64 {
     lanes::dot(left, right)
-}
-
-pub(super) fn bilinear_form_into(
-    left: &[f64],
-    matrix: &[Vec<f64>],
-    right: &[f64],
-    tmp: &mut Vec<f64>,
-) -> f64 {
-    let (rows, cols) = matrix_shape_unchecked(matrix);
-    assert_eq!(
-        left.len(),
-        rows,
-        "bilinear form dimension mismatch: left len {} != matrix rows {rows}",
-        left.len()
-    );
-    assert_eq!(
-        right.len(),
-        cols,
-        "bilinear form dimension mismatch: right len {} != matrix cols {cols}",
-        right.len()
-    );
-    if rows == 0 || cols == 0 {
-        return 0.0;
-    }
-    tmp.clear();
-    tmp.resize(cols, 0.0);
-    for col in 0..cols {
-        tmp[col] = compensated(left.iter().zip(matrix).map(|(l, row)| l * row[col]));
-    }
-    dot(tmp, right)
 }
 
 fn matrix_shape(matrix: &[Vec<f64>], name: &'static str) -> Result<(usize, usize), EngineError> {

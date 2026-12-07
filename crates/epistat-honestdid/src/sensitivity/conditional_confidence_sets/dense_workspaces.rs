@@ -28,14 +28,12 @@ use super::dual_geometry::solve_dual_max_with_clarabel_fallback;
 #[derive(Clone)]
 pub(in crate::sensitivity) struct ConditionalMomentLpWorkspace {
     lp: DenseSimplex,
-    k: usize,
     /// The constraint rows and rhs are divided by the largest standard error,
     /// capped below at one, so the program is solved at unit scale whatever
     /// the outcome is denominated in.
     scale: f64,
     cost_scratch: Vec<f64>,
     eta_star: f64,
-    delta_star: Vec<f64>,
     lambda: Vec<f64>,
 }
 
@@ -69,11 +67,9 @@ impl ConditionalMomentLpWorkspace {
         lp.set_memory(BASIS_MEMORY);
         Ok(Self {
             lp,
-            k,
             scale,
             cost_scratch: vec![0.0; rows],
             eta_star: 0.0,
-            delta_star: vec![0.0; k],
             lambda: vec![0.0; rows],
         })
     }
@@ -108,10 +104,7 @@ impl ConditionalMomentLpWorkspace {
         y_vec: &[f64],
     ) -> Result<(), EngineError> {
         self.load(y_vec)?;
-        let duals = self.lp.duals();
-        self.eta_star = duals[0];
-        self.delta_star.clear();
-        self.delta_star.extend_from_slice(&duals[1..=self.k]);
+        self.eta_star = self.lp.duals()[0];
         let inv_scale = 1.0 / self.scale;
         self.lambda.clear();
         self.lambda
@@ -133,10 +126,6 @@ impl ConditionalMomentLpWorkspace {
 
     pub(in crate::sensitivity) const fn eta_star(&self) -> f64 {
         self.eta_star
-    }
-
-    pub(in crate::sensitivity) fn delta_star(&self) -> &[f64] {
-        &self.delta_star
     }
 
     pub(in crate::sensitivity) fn lambda(&self) -> &[f64] {
@@ -335,7 +324,6 @@ mod tests {
 
     struct ClarabelReferenceResult {
         eta_star: f64,
-        delta_star: Vec<f64>,
         lambda: Vec<f64>,
     }
 
@@ -388,9 +376,6 @@ mod tests {
         }
         Some(ClarabelReferenceResult {
             eta_star: solver.solution.x[0] - solver.solution.x[1],
-            delta_star: (0..k)
-                .map(|col_idx| solver.solution.x[2 + col_idx] - solver.solution.x[2 + k + col_idx])
-                .collect(),
             lambda: solver
                 .solution
                 .z
@@ -415,9 +400,6 @@ mod tests {
         workspace.solve_in_place(&y_vec).unwrap();
 
         assert!((workspace.eta_star() - reference.eta_star).abs() < 1e-8);
-        for (observed, expected) in workspace.delta_star().iter().zip(&reference.delta_star) {
-            assert!((observed - expected).abs() < 1e-8);
-        }
         for (observed, expected) in workspace.lambda().iter().zip(&reference.lambda) {
             assert!((observed - expected).abs() < 1e-7);
         }

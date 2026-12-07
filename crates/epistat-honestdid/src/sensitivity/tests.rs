@@ -1,16 +1,9 @@
-use super::relative_magnitude::geometry::{
-    build_target_and_design, build_target_and_design_from_transform,
-    prepare_relative_magnitude_branches, prepare_relative_magnitude_functional_transform,
+use super::relative_magnitude::conditional_confidence_set::{
+    RelativeMagnitudeSystem, SearchStart, prepare_targets,
 };
 use super::relative_magnitude::{
-    compute_original_confidence_set, compute_relative_magnitude_identified_set,
-    conditional_confidence_set::{
-        compute_relative_magnitude_branch_identified_sets_with_prepared_branches,
-        compute_relative_magnitude_confidence_set_with_prepared_branches,
-        compute_relative_magnitude_confidence_set_with_prepared_functional_branches,
-        compute_relative_magnitude_confidence_set_with_prepared_functional_branches_full_grid,
-        prepare_relative_magnitude_functional_branches, prepare_relative_magnitude_input_branches,
-    },
+    RelativeMagnitudeFamily, compute_original_confidence_set,
+    compute_relative_magnitude_identified_set,
 };
 use super::*;
 use crate::util::InferenceConfig;
@@ -1005,33 +998,6 @@ fn delta_rm_conditional_cs_handles_large_target_estimates() {
 }
 
 #[test]
-fn relative_magnitude_cached_functional_transform_matches_direct_projection() {
-    let a_post = vec![
-        vec![1.0, 2.0, 3.0],
-        vec![0.5, -1.0, 4.0],
-        vec![2.0, 0.0, -0.25],
-    ];
-    let post_weights = vec![0.2, 0.3, 0.5];
-    let direct =
-        build_target_and_design(&post_weights, &a_post).expect("direct target/design projection");
-    let prepared =
-        prepare_relative_magnitude_functional_transform(&post_weights).expect("prepared transform");
-    let cached = build_target_and_design_from_transform(&a_post, &prepared);
-
-    assert_eq!(direct.0.len(), cached.0.len());
-    assert_eq!(direct.1.len(), cached.1.len());
-    for (left, right) in direct.0.iter().zip(cached.0.iter()) {
-        assert!((left - right).abs() < 1e-10);
-    }
-    for (left_row, right_row) in direct.1.iter().zip(cached.1.iter()) {
-        assert_eq!(left_row.len(), right_row.len());
-        for (left, right) in left_row.iter().zip(right_row.iter()) {
-            assert!((left - right).abs() < 1e-10);
-        }
-    }
-}
-
-#[test]
 fn relative_magnitude_multi_flci_precomputed_builder_matches_direct_builder() {
     let input = HonestEventStudyInput {
         betahat: vec![1.0, 2.0, 10.0, 20.0],
@@ -1062,9 +1028,8 @@ fn relative_magnitude_multi_flci_precomputed_builder_matches_direct_builder() {
     assert_eq!(direct, precomputed);
 }
 
-#[test]
-fn relative_magnitude_prepared_functional_branches_match_direct_conditional_confidence_set() {
-    let input = HonestEventStudyInput {
+fn five_period_input() -> HonestEventStudyInput {
+    HonestEventStudyInput {
         betahat: vec![0.25, -0.10, 0.40, 0.85, 1.10],
         covariance: vec![
             vec![0.16, 0.01, 0.00, 0.00, 0.00],
@@ -1075,71 +1040,62 @@ fn relative_magnitude_prepared_functional_branches_match_direct_conditional_conf
         ],
         pre_periods: vec![-2, -1],
         post_periods: vec![0, 1, 2],
-    };
-    let post_weights = vec![0.2, 0.3, 0.5];
+    }
+}
+
+#[test]
+fn functionals_prepared_together_have_the_sets_of_each_alone() {
+    let input = five_period_input();
     let inference = InferenceConfig::new(0.95);
-    let config = RelativeMagnitudeConfidenceSetConfig::from_inference(
-        inference,
-        crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-    );
-    let original = compute_original_confidence_set(&input, &post_weights, inference)
-        .expect("original confidence set");
-    let identified = compute_relative_magnitude_identified_set(&input, &post_weights, 1.0)
-        .expect("identified set");
-    let prepared_branches =
-        prepare_relative_magnitude_branches(input.num_pre_periods(), input.num_post_periods(), 1.0)
-            .expect("prepared branches");
-    let prepared_input_branches =
-        prepare_relative_magnitude_input_branches(&input, &prepared_branches);
-    let prepared_functional_branches = prepare_relative_magnitude_functional_branches(
-        &post_weights,
-        &prepared_branches,
-        &prepared_input_branches,
-    )
-    .expect("prepared functional branches");
-
-    let direct = compute_relative_magnitude_confidence_set_with_prepared_branches(
-        &input,
-        &post_weights,
-        inference,
-        config,
-        &original,
-        &identified,
-        &prepared_branches,
-        &prepared_input_branches,
-    )
-    .expect("direct conditional confidence set");
-    let cached = compute_relative_magnitude_confidence_set_with_prepared_functional_branches(
-        &input,
-        &post_weights,
-        inference,
-        config,
-        &original,
-        &identified,
-        &prepared_branches,
-        &prepared_input_branches,
-        &prepared_functional_branches,
-        &crate::sensitivity::SolverCounter::new(),
-    )
-    .expect("cached conditional confidence set");
-
-    assert_same_interval((direct.lb, direct.ub), (cached.lb, cached.ub));
+    let functionals: [&[f64]; 3] = [&[0.2, 0.3, 0.5], &[0.0, 1.0, 0.0], &[-1.0, 0.0, 1.0]];
+    for family in [
+        RelativeMagnitudeFamily::Base,
+        RelativeMagnitudeFamily::Linear,
+        RelativeMagnitudeFamily::SignedBase(HonestBiasDirection::Positive),
+        RelativeMagnitudeFamily::MonotoneBase(HonestMonotonicityDirection::Increasing),
+    ] {
+        let systems: Vec<RelativeMagnitudeSystem> = [0.0, 1.0]
+            .iter()
+            .map(|&mbar| RelativeMagnitudeSystem::new(&input, family, mbar).expect("system"))
+            .collect();
+        let config = RelativeMagnitudeConfidenceSetConfig::from_inference(
+            inference,
+            crate::sensitivity::LeastFavorableSimulation::new(600, 3),
+        );
+        let together = prepare_targets(&systems, &functionals, config).expect("targets");
+        for (system, targets) in systems.iter().zip(&together) {
+            for (weights, target) in functionals.iter().zip(targets) {
+                let original =
+                    compute_original_confidence_set(&input, weights, inference).expect("original");
+                let identified = HonestIdentifiedSet {
+                    lb: original.estimate - 1.0,
+                    ub: original.estimate + 1.0,
+                };
+                let alone = prepare_targets(std::slice::from_ref(system), &[weights], config)
+                    .expect("target");
+                let set = |target| {
+                    let set = system
+                        .confidence_set(
+                            target,
+                            inference,
+                            config,
+                            &original,
+                            &identified,
+                            SearchStart::Estimate,
+                            &crate::sensitivity::SolverCounter::new(),
+                        )
+                        .expect("confidence set");
+                    (set.lb.to_bits(), set.ub.to_bits())
+                };
+                assert_eq!(set(target), set(&alone[0][0]));
+            }
+        }
+    }
 }
 
 #[test]
 fn relative_magnitude_adaptive_grid_matches_full_grid_interval() {
-    let input = HonestEventStudyInput {
-        betahat: vec![0.25, -0.10, 0.40, 0.85, 1.10],
-        covariance: vec![
-            vec![0.16, 0.01, 0.00, 0.00, 0.00],
-            vec![0.01, 0.20, 0.01, 0.00, 0.00],
-            vec![0.00, 0.01, 0.25, 0.02, 0.01],
-            vec![0.00, 0.00, 0.02, 0.36, 0.03],
-            vec![0.00, 0.00, 0.01, 0.03, 0.49],
-        ],
-        pre_periods: vec![-2, -1],
-        post_periods: vec![0, 1, 2],
-    };
+    let input = five_period_input();
     let post_weights = vec![0.2, 0.3, 0.5];
     let inference = InferenceConfig::new(0.95);
     let config = RelativeMagnitudeConfidenceSetConfig::from_inference(
@@ -1150,43 +1106,39 @@ fn relative_magnitude_adaptive_grid_matches_full_grid_interval() {
         .expect("original confidence set");
     let identified = compute_relative_magnitude_identified_set(&input, &post_weights, 1.0)
         .expect("identified set");
-    let prepared_branches =
-        prepare_relative_magnitude_branches(input.num_pre_periods(), input.num_post_periods(), 1.0)
-            .expect("prepared branches");
-    let prepared_input_branches =
-        prepare_relative_magnitude_input_branches(&input, &prepared_branches);
-    let prepared_functional_branches = prepare_relative_magnitude_functional_branches(
-        &post_weights,
-        &prepared_branches,
-        &prepared_input_branches,
-    )
-    .expect("prepared functional branches");
-
-    let adaptive = compute_relative_magnitude_confidence_set_with_prepared_functional_branches(
-        &input,
-        &post_weights,
-        inference,
+    let system =
+        RelativeMagnitudeSystem::new(&input, RelativeMagnitudeFamily::Base, 1.0).expect("system");
+    let targets = prepare_targets(
+        std::slice::from_ref(&system),
+        std::slice::from_ref(&post_weights),
         config,
-        &original,
-        &identified,
-        &prepared_branches,
-        &prepared_input_branches,
-        &prepared_functional_branches,
-        &crate::sensitivity::SolverCounter::new(),
     )
-    .expect("adaptive conditional confidence set");
-    let full_grid =
-        compute_relative_magnitude_confidence_set_with_prepared_functional_branches_full_grid(
-            inference,
-            config,
-            &original,
-            &identified,
-            &prepared_input_branches,
-            &prepared_functional_branches,
-        )
+    .expect("target");
+    let target = &targets[0][0];
+    let counter = crate::sensitivity::SolverCounter::new();
+    let branch_sets = system
+        .branch_identified_sets(&input, &post_weights, &counter)
+        .expect("branch identified sets");
+    let full_grid = system
+        .confidence_set_full_grid(target, inference, config, &original, &identified)
         .expect("full-grid conditional confidence set");
-
-    assert_same_interval((adaptive.lb, adaptive.ub), (full_grid.lb, full_grid.ub));
+    for start in [
+        SearchStart::Estimate,
+        SearchStart::IdentifiedSets(&branch_sets),
+    ] {
+        let adaptive = system
+            .confidence_set(
+                target,
+                inference,
+                config,
+                &original,
+                &identified,
+                start,
+                &counter,
+            )
+            .expect("adaptive conditional confidence set");
+        assert_same_interval((adaptive.lb, adaptive.ub), (full_grid.lb, full_grid.ub));
+    }
 }
 
 /// An event study shaped like a register study's: a short pre-period, a long
@@ -1225,34 +1177,31 @@ fn most_relative_magnitude_branches_are_infeasible_at_the_observed_pre_trend() {
     // index names which pre-period attains the largest violation, so at one
     // realised pre-trend only one branch can be feasible.
     let input = study_shaped_input();
-    let branches =
-        prepare_relative_magnitude_branches(input.num_pre_periods(), input.num_post_periods(), 1.0)
-            .expect("prepared branches");
+    let system =
+        RelativeMagnitudeSystem::new(&input, RelativeMagnitudeFamily::Base, 1.0).expect("system");
     let mut post_weights = vec![0.0; input.num_post_periods()];
     post_weights[0] = 1.0;
-    let sets = compute_relative_magnitude_branch_identified_sets_with_prepared_branches(
-        &input,
-        &post_weights,
-        &branches,
-        &crate::sensitivity::SolverCounter::new(),
-    )
-    .expect("branch identified sets");
+    let sets = system
+        .branch_identified_sets(
+            &input,
+            &post_weights,
+            &crate::sensitivity::SolverCounter::new(),
+        )
+        .expect("branch identified sets");
 
     assert_eq!(sets.len(), 8);
     assert_eq!(sets.iter().filter(|set| set.is_some()).count(), 1);
 }
 
 #[test]
-fn the_prepared_basis_period_path_agrees_with_the_matrix_path() {
-    // Two implementations of one object. The prepared path prepares the branch
-    // geometry once and walks the branches in order; the matrix path rebuilds
-    // each branch's constraint matrix and solves them in parallel. They must
-    // return the same confidence set.
+fn the_search_from_the_identified_sets_agrees_with_the_search_from_the_estimate() {
+    // The event-study path starts each branch's search in the branch's own
+    // identified set, the summary starts it at the estimate. They must return
+    // the same confidence set.
     //
-    // The prepared path SKIPPED any branch whose identified set was infeasible
-    // until 4 September 2026, and by the test above that is seven branches of
-    // eight here. Skipping them conditions the confidence set on the realised
-    // pre-trend, which the method exists to avoid, and returns intervals that
+    // By the test above seven branches of eight have no identified set here.
+    // Skipping them would condition the confidence set on the realised
+    // pre-trend, which the method exists to avoid, and return intervals that
     // are too narrow. `branch_anchor_idx` carries the argument.
     let input = study_shaped_input();
     let inference = InferenceConfig::new(0.95);

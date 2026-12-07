@@ -17,8 +17,9 @@
 //! References:
 //! - Rambachan, A. and Roth, J. (2023). "A More Credible Approach to Parallel
 //!   Trends". *Review of Economic Studies* 90(5), 2555-2591.
-//! - Andrews, I., Roth, J., and Pakes, A. (2022). "Inference for Linear
-//!   Conditional Moment Inequalities". *Econometrica* 90(5), 2345-2377.
+//! - Andrews, I., Roth, J., and Pakes, A. (2023). "Inference for Linear
+//!   Conditional Moment Inequalities". *Review of Economic Studies* 90(6),
+//!   2763-2791.
 
 pub mod least_favorable_intervals;
 
@@ -29,20 +30,17 @@ use epistat_stats::sum::lanes;
 
 use self::least_favorable_intervals::SmoothnessFlciConfig;
 #[cfg(test)]
-use super::adaptive_grid::AcceptedGridRange;
-#[cfg(test)]
 use super::adaptive_grid::compute_accepted_grid_range_full_grid;
-use super::adaptive_grid::compute_outermost_accepted_range;
-use super::conditional_confidence_sets::{
-    ConditionalMomentLpWorkspace, DualMaxLpWorkspace, compute_least_favorable_cv,
-    dual_acceptance_region,
-};
+use super::adaptive_grid::{AcceptedGridRange, compute_outermost_accepted_range};
+use super::conditional_confidence_sets::{MomentProgram, Moments, NormalDraws, TargetMoments};
 use super::conic::ConicWorkspace;
 use super::linear_algebra::{
-    build_clarabel_matrix, diag_sqrt, dot, linear_grid, mat_vec_mul_into, sandwich_covariance,
-    solve_square_linear_system, truncated_normal_quantile,
+    build_clarabel_matrix, dot, linear_grid, mat_vec_mul_into, sandwich_covariance, select_rows,
+    solve_square_linear_system, subset_square_matrix, truncated_normal_quantile,
 };
-use super::relative_magnitude::geometry::{build_target_and_design, prepare_arp_views};
+use super::relative_magnitude::geometry::{
+    build_target_and_design_from_transform, prepare_relative_magnitude_functional_transform,
+};
 use super::relative_magnitude::{
     compute_original_confidence_set, grid_bounds_around_identified_set,
 };
@@ -66,112 +64,6 @@ struct SmoothnessFlciHybridData {
     optimal_half_length: f64,
     vbar_dot_d: f64,
     vbar_dot_a_target: f64,
-}
-
-struct SmoothnessThetaEvaluator<'a> {
-    y_arp_base: &'a [f64],
-    y_full_base: &'a [f64],
-    a_target_arp: &'a [f64],
-    a_target_full: &'a [f64],
-    sigma_arp: &'a [Vec<f64>],
-    sigma_full: &'a [Vec<f64>],
-    rows_for_arp: &'a [usize],
-    alpha: f64,
-    config: SmoothnessConfidenceSetConfig,
-    lf_cv: f64,
-    flci_hybrid: Option<&'a SmoothnessFlciHybridData>,
-    workspace: ConditionalMomentLpWorkspace,
-    dual_workspace: DualMaxLpWorkspace<'a>,
-    shifted_y_arp: Vec<f64>,
-    shifted_y_full: Vec<f64>,
-    gamma_full_scratch: Vec<f64>,
-    sigma_gamma_full_scratch: Vec<f64>,
-    s_full_scratch: Vec<f64>,
-    sigma_gamma_scratch: Vec<f64>,
-    s_t_scratch: Vec<f64>,
-}
-
-impl<'a> SmoothnessThetaEvaluator<'a> {
-    fn new(
-        y_arp_base: &'a [f64],
-        y_full_base: &'a [f64],
-        a_target_arp: &'a [f64],
-        a_target_full: &'a [f64],
-        x_arp: &'a [Vec<f64>],
-        sigma_arp: &'a [Vec<f64>],
-        sigma_full: &'a [Vec<f64>],
-        rows_for_arp: &'a [usize],
-        w_t: &'a [Vec<f64>],
-        alpha: f64,
-        config: SmoothnessConfidenceSetConfig,
-        lf_cv: f64,
-        flci_hybrid: Option<&'a SmoothnessFlciHybridData>,
-    ) -> Result<Self, EngineError> {
-        Ok(Self {
-            y_arp_base,
-            y_full_base,
-            a_target_arp,
-            a_target_full,
-            sigma_arp,
-            sigma_full,
-            rows_for_arp,
-            alpha,
-            config,
-            lf_cv,
-            flci_hybrid,
-            workspace: ConditionalMomentLpWorkspace::new(x_arp, sigma_arp)?,
-            dual_workspace: DualMaxLpWorkspace::new(w_t)?,
-            shifted_y_arp: vec![0.0; y_arp_base.len()],
-            shifted_y_full: vec![0.0; y_full_base.len()],
-            gamma_full_scratch: Vec::with_capacity(y_full_base.len()),
-            sigma_gamma_full_scratch: Vec::with_capacity(y_full_base.len()),
-            s_full_scratch: Vec::with_capacity(y_full_base.len()),
-            sigma_gamma_scratch: Vec::with_capacity(y_arp_base.len()),
-            s_t_scratch: Vec::with_capacity(y_arp_base.len()),
-        })
-    }
-
-    fn smoothness_accepts(
-        &mut self,
-        theta: f64,
-        counter: &crate::sensitivity::SolverCounter,
-    ) -> Result<bool, EngineError> {
-        for (out, (y, a)) in self
-            .shifted_y_arp
-            .iter_mut()
-            .zip(self.y_arp_base.iter().zip(self.a_target_arp.iter()))
-        {
-            *out = y - a * theta;
-        }
-        for (out, (y, a)) in self
-            .shifted_y_full
-            .iter_mut()
-            .zip(self.y_full_base.iter().zip(self.a_target_full.iter()))
-        {
-            *out = y - a * theta;
-        }
-        smoothness_dual_conditional_test(
-            &self.shifted_y_arp,
-            &self.shifted_y_full,
-            self.sigma_arp,
-            self.sigma_full,
-            self.rows_for_arp,
-            theta,
-            self.alpha,
-            self.config,
-            self.lf_cv,
-            self.flci_hybrid,
-            &mut self.workspace,
-            &mut self.dual_workspace,
-            &mut self.gamma_full_scratch,
-            &mut self.sigma_gamma_full_scratch,
-            &mut self.s_full_scratch,
-            &mut self.sigma_gamma_scratch,
-            &mut self.s_t_scratch,
-            counter,
-        )
-        .map(|rejected| !rejected)
-    }
 }
 
 pub fn build_smoothness_constraint_matrix(
@@ -447,19 +339,6 @@ impl SmoothnessLpWorkspace {
     }
 }
 
-fn build_w_t(x_arp: &[Vec<f64>], sd_vec: &[f64]) -> Vec<Vec<f64>> {
-    x_arp
-        .iter()
-        .enumerate()
-        .map(|(idx, x_row)| {
-            let mut row = Vec::with_capacity(x_row.len() + 1);
-            row.push(sd_vec[idx]);
-            row.extend_from_slice(x_row);
-            row
-        })
-        .collect()
-}
-
 fn solve_vbar_projection(
     constraint_matrix: &[Vec<f64>],
     optimal_vec: &[f64],
@@ -575,112 +454,247 @@ fn build_smoothness_flci_hybrid_data(
     ))
 }
 
-fn smoothness_dual_conditional_test(
-    y_arp: &[f64],
-    y_full: &[f64],
-    sigma_arp: &[Vec<f64>],
-    sigma_full: &[Vec<f64>],
-    rows_for_arp: &[usize],
-    theta: f64,
-    alpha: f64,
-    config: SmoothnessConfidenceSetConfig,
+/// The moments of a smoothness restriction for one functional, with the first
+/// stage of the test and the grid it is inverted on.
+struct SmoothnessInversion<'a> {
+    system: &'a SmoothnessMomentSystem,
+    /// `A beta - d`, its covariance and the coefficients of the functional, over
+    /// every row of the restriction.
+    y_full: Vec<f64>,
+    sigma_full: Vec<Vec<f64>>,
+    a_target_full: Vec<f64>,
+    /// The rows the test uses.
+    moments: Moments,
+    target: TargetMoments,
     lf_cv: f64,
-    flci_hybrid: Option<&SmoothnessFlciHybridData>,
-    workspace: &mut ConditionalMomentLpWorkspace,
-    dual_workspace: &mut DualMaxLpWorkspace,
-    gamma_full_scratch: &mut Vec<f64>,
-    sigma_gamma_full_scratch: &mut Vec<f64>,
-    s_full_scratch: &mut Vec<f64>,
-    sigma_gamma_scratch: &mut Vec<f64>,
-    s_t_scratch: &mut Vec<f64>,
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<bool, EngineError> {
-    if workspace.solve_in_place(y_arp).is_err() {
-        return Ok(true);
-    }
-    let mod_size = match config.hybrid {
-        SmoothnessHybrid::ArpOnly => alpha,
-        SmoothnessHybrid::LeastFavorable | SmoothnessHybrid::Flci => {
-            (alpha - config.hybrid_kappa) / (1.0 - config.hybrid_kappa)
+    flci_hybrid: Option<SmoothnessFlciHybridData>,
+    grid: Vec<f64>,
+    hybrid: SmoothnessHybrid,
+    /// Size of the second stage, given that the first accepts.
+    mod_size: f64,
+}
+
+impl<'a> SmoothnessInversion<'a> {
+    fn new(
+        input: &HonestEventStudyInput,
+        post_weights: &[f64],
+        m: f64,
+        inference: InferenceConfig,
+        config: SmoothnessConfidenceSetConfig,
+        simulation: LeastFavorableSimulation,
+        system: &'a SmoothnessMomentSystem,
+        identified: &HonestIdentifiedSet,
+        counter: &crate::sensitivity::SolverCounter,
+    ) -> Result<Self, EngineError> {
+        let original = compute_original_confidence_set(input, post_weights, inference)?;
+        let num_pre = input.num_pre_periods();
+        let rows = &system.rows_for_arp;
+        let a_post: Vec<Vec<f64>> = system
+            .constraint_matrix
+            .iter()
+            .map(|row| row[num_pre..].to_vec())
+            .collect();
+        let transform = prepare_relative_magnitude_functional_transform(post_weights)?;
+        let (a_target_full, _) = build_target_and_design_from_transform(&a_post, &transform);
+        let mut y_full = Vec::with_capacity(system.constraint_matrix.len());
+        mat_vec_mul_into(&system.constraint_matrix, &input.betahat, &mut y_full);
+        for (y_value, d_value) in y_full.iter_mut().zip(&system.constraint_bounds) {
+            *y_value -= d_value;
         }
-    };
-    match config.hybrid {
-        SmoothnessHybrid::LeastFavorable if workspace.eta_star() > lf_cv => return Ok(true),
-        SmoothnessHybrid::Flci => {
-            let flci_hybrid = flci_hybrid.ok_or(EngineError::Internal(
-                "missing smoothness fixed-length interval hybrid data",
-            ))?;
-            if flci_hybrid_rejects(y_full, flci_hybrid, theta) {
-                return Ok(true);
+        let sigma_full = sandwich_covariance(&system.constraint_matrix, &input.covariance);
+        let moments = Moments::new(
+            select_rows(&a_post, rows),
+            rows.iter().map(|row| y_full[*row]).collect(),
+            subset_square_matrix(&sigma_full, rows),
+        );
+        let target = moments.target(post_weights, &transform);
+        let lf_cv = match config.hybrid {
+            SmoothnessHybrid::LeastFavorable => moments
+                .least_favorable_cvs(
+                    std::slice::from_ref(&target),
+                    config.hybrid_kappa,
+                    &NormalDraws::new(moments.len(), simulation.draws, simulation.seed),
+                )
+                .pop()
+                .ok_or(EngineError::Internal("a target without its critical value"))??,
+            SmoothnessHybrid::Flci | SmoothnessHybrid::ArpOnly => f64::INFINITY,
+        };
+        let (flci_hybrid, (lower, upper)) = match config.hybrid {
+            SmoothnessHybrid::Flci => {
+                let (data, interval) = build_smoothness_flci_hybrid_data(
+                    input,
+                    post_weights,
+                    m,
+                    config.hybrid_kappa,
+                    &system.constraint_matrix,
+                    &system.constraint_bounds,
+                    &a_target_full,
+                    counter,
+                )?;
+                (Some(data), interval)
             }
-        }
-        SmoothnessHybrid::LeastFavorable | SmoothnessHybrid::ArpOnly => {}
+            SmoothnessHybrid::LeastFavorable | SmoothnessHybrid::ArpOnly => (
+                None,
+                grid_bounds_around_identified_set(&original, identified),
+            ),
+        };
+        let alpha = 1.0 - inference.confidence_level;
+        Ok(Self {
+            system,
+            y_full,
+            sigma_full,
+            a_target_full,
+            moments,
+            target,
+            lf_cv,
+            flci_hybrid,
+            grid: linear_grid(lower, upper, config.grid_points),
+            hybrid: config.hybrid,
+            mod_size: match config.hybrid {
+                SmoothnessHybrid::ArpOnly => alpha,
+                SmoothnessHybrid::LeastFavorable | SmoothnessHybrid::Flci => {
+                    (alpha - config.hybrid_kappa) / (1.0 - config.hybrid_kappa)
+                }
+            },
+        })
     }
 
-    let gamma_arp = workspace.lambda();
-    let Some(region) = dual_acceptance_region(
-        y_arp,
-        sigma_arp,
-        workspace.eta_star(),
-        gamma_arp,
-        dual_workspace,
-        sigma_gamma_scratch,
-        s_t_scratch,
-        counter,
-    )?
-    else {
-        return Ok(workspace.eta_star() > 0.0);
-    };
-
-    let (zlo, zup) = match config.hybrid {
-        SmoothnessHybrid::ArpOnly => (region.vlo / region.sigma_b, region.vup / region.sigma_b),
-        SmoothnessHybrid::LeastFavorable => (
-            region.vlo / region.sigma_b,
-            region.vup.min(lf_cv) / region.sigma_b,
-        ),
-        SmoothnessHybrid::Flci => {
-            let flci_hybrid = flci_hybrid.ok_or(EngineError::Internal(
-                "missing smoothness fixed-length interval hybrid data",
-            ))?;
-            fill_gamma_full(rows_for_arp, gamma_arp, y_full.len(), gamma_full_scratch);
-            let sigma_b2 = region.sigma_b * region.sigma_b;
-            fill_sigma_projection(
-                sigma_full,
-                gamma_full_scratch,
-                sigma_b2,
-                sigma_gamma_full_scratch,
-            );
-            s_full_scratch.clear();
-            s_full_scratch.resize(y_full.len(), 0.0);
-            let gamma_y = dot(gamma_full_scratch, y_full);
-            // Under the CPU's instruction set, where `mul_add` is one fused
-            // instruction rather than a call into the C library.
-            epistat_simd::run(
-                epistat_simd::level(),
-                #[inline(always)]
-                || {
-                    for ((out, &sigma_gamma), &y) in s_full_scratch
-                        .iter_mut()
-                        .zip(sigma_gamma_full_scratch.iter())
-                        .zip(y_full.iter())
-                    {
-                        *out = sigma_gamma.mul_add(-gamma_y, y);
-                    }
-                },
-            );
-            let (flci_vlo, flci_vup) =
-                flci_vlo_vup(flci_hybrid, theta, s_full_scratch, sigma_gamma_full_scratch);
-            (
-                region.vlo.max(flci_vlo) / region.sigma_b,
-                region.vup.min(flci_vup) / region.sigma_b,
-            )
-        }
-    };
-    if !(zlo <= region.maxstat && region.maxstat <= zup) {
-        return Ok(false);
+    fn test(&self) -> Result<SmoothnessTest<'_>, EngineError> {
+        let rows = self.y_full.len();
+        Ok(SmoothnessTest {
+            inversion: self,
+            program: self.moments.program(&self.target)?,
+            shifted_y_full: vec![0.0; rows],
+            gamma: Vec::with_capacity(self.moments.len()),
+            gamma_full: Vec::with_capacity(rows),
+            sigma_gamma_full: Vec::with_capacity(rows),
+            s_full: Vec::with_capacity(rows),
+        })
     }
-    let cval = truncated_normal_quantile(1.0 - mod_size, zlo, zup)?;
-    Ok(region.maxstat > cval.max(0.0))
+
+    fn interval(
+        &self,
+        accepted: Option<AcceptedGridRange>,
+    ) -> Result<HonestConditionalConfidenceSet, EngineError> {
+        let range = accepted.ok_or(EngineError::NoAcceptedValues)?;
+        Ok(HonestConditionalConfidenceSet {
+            lb: self.grid[range.lower_idx],
+            ub: self.grid[range.upper_idx],
+        })
+    }
+}
+
+struct SmoothnessTest<'a> {
+    inversion: &'a SmoothnessInversion<'a>,
+    program: MomentProgram<'a>,
+    shifted_y_full: Vec<f64>,
+    gamma: Vec<f64>,
+    gamma_full: Vec<f64>,
+    sigma_gamma_full: Vec<f64>,
+    s_full: Vec<f64>,
+}
+
+impl SmoothnessTest<'_> {
+    fn accepts(
+        &mut self,
+        theta: f64,
+        counter: &crate::sensitivity::SolverCounter,
+    ) -> Result<bool, EngineError> {
+        self.rejects(theta, counter).map(|rejected| !rejected)
+    }
+
+    fn rejects(
+        &mut self,
+        theta: f64,
+        counter: &crate::sensitivity::SolverCounter,
+    ) -> Result<bool, EngineError> {
+        let inversion = self.inversion;
+        // A value whose program does not solve is not accepted.
+        let Ok(eta) = self.program.solve(theta) else {
+            return Ok(true);
+        };
+        let flci_hybrid = match inversion.hybrid {
+            SmoothnessHybrid::Flci => {
+                let data = inversion.flci_hybrid.as_ref().ok_or(EngineError::Internal(
+                    "missing smoothness fixed-length interval hybrid data",
+                ))?;
+                for ((out, y), a) in self
+                    .shifted_y_full
+                    .iter_mut()
+                    .zip(&inversion.y_full)
+                    .zip(&inversion.a_target_full)
+                {
+                    *out = y - a * theta;
+                }
+                if flci_hybrid_rejects(&self.shifted_y_full, data, theta) {
+                    return Ok(true);
+                }
+                Some(data)
+            }
+            SmoothnessHybrid::LeastFavorable if eta > inversion.lf_cv => return Ok(true),
+            SmoothnessHybrid::LeastFavorable | SmoothnessHybrid::ArpOnly => None,
+        };
+        let Some(region) = self.program.acceptance_region(counter)? else {
+            return Ok(eta > 0.0);
+        };
+        let (vlo, vup) = match flci_hybrid {
+            Some(data) => {
+                let (flci_vlo, flci_vup) = self.flci_bounds(data, theta, region.sigma_b);
+                (region.vlo.max(flci_vlo), region.vup.min(flci_vup))
+            }
+            // The critical value is infinite without the least-favorable first
+            // stage.
+            None => (region.vlo, region.vup.min(inversion.lf_cv)),
+        };
+        let (zlo, zup) = (vlo / region.sigma_b, vup / region.sigma_b);
+        if !(zlo <= region.maxstat && region.maxstat <= zup) {
+            return Ok(false);
+        }
+        let cval = truncated_normal_quantile(1.0 - inversion.mod_size, zlo, zup)?;
+        Ok(region.maxstat > cval.max(0.0))
+    }
+
+    /// The values of the statistic at which the fixed-length interval accepts,
+    /// at the last solve.
+    fn flci_bounds(
+        &mut self,
+        data: &SmoothnessFlciHybridData,
+        theta: f64,
+        sigma_b: f64,
+    ) -> (f64, f64) {
+        let inversion = self.inversion;
+        let y_full = &self.shifted_y_full;
+        self.program.multipliers_into(&mut self.gamma);
+        fill_gamma_full(
+            &inversion.system.rows_for_arp,
+            &self.gamma,
+            y_full.len(),
+            &mut self.gamma_full,
+        );
+        fill_sigma_projection(
+            &inversion.sigma_full,
+            &self.gamma_full,
+            sigma_b * sigma_b,
+            &mut self.sigma_gamma_full,
+        );
+        let gamma_y = dot(&self.gamma_full, y_full);
+        self.s_full.clear();
+        self.s_full.resize(y_full.len(), 0.0);
+        let (s_full, sigma_gamma_full) = (&mut self.s_full, &self.sigma_gamma_full);
+        // Under the CPU's instruction set, where `mul_add` is one fused
+        // instruction rather than a call into the C library.
+        epistat_simd::run(
+            epistat_simd::level(),
+            #[inline(always)]
+            || {
+                for ((out, &sigma_gamma), &y) in s_full.iter_mut().zip(sigma_gamma_full).zip(y_full)
+                {
+                    *out = sigma_gamma.mul_add(-gamma_y, y);
+                }
+            },
+        );
+        flci_vlo_vup(data, theta, &self.s_full, &self.sigma_gamma_full)
+    }
 }
 
 fn compute_honest_linear_sensitivity_identified_set(
@@ -730,85 +744,22 @@ fn compute_honest_linear_sensitivity_conditional_cs(
     identified: &HonestIdentifiedSet,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestConditionalConfidenceSet, EngineError> {
-    let original = compute_original_confidence_set(input, post_weights, inference)?;
-    let num_pre = input.num_pre_periods();
-    let a_post: Vec<Vec<f64>> = moments
-        .constraint_matrix
-        .iter()
-        .map(|row| row[num_pre..].to_vec())
-        .collect();
-    let (a_target_full, x_matrix) = build_target_and_design(post_weights, &a_post)?;
-    let mut y_full_base = Vec::with_capacity(moments.constraint_matrix.len());
-    mat_vec_mul_into(&moments.constraint_matrix, &input.betahat, &mut y_full_base);
-    for (y_value, d_value) in y_full_base.iter_mut().zip(moments.constraint_bounds.iter()) {
-        *y_value -= d_value;
-    }
-    let sigma_full = sandwich_covariance(&moments.constraint_matrix, &input.covariance);
-    let (x_arp, y_arp_base, a_target_arp, sigma_arp) = prepare_arp_views(
-        &x_matrix,
-        &y_full_base,
-        &a_target_full,
-        &sigma_full,
-        &moments.rows_for_arp,
-    );
-    let sd_arp = diag_sqrt(&sigma_arp);
-    let w_t = build_w_t(&x_arp, &sd_arp);
-    let lf_cv = match config.hybrid {
-        SmoothnessHybrid::LeastFavorable => compute_least_favorable_cv(
-            &x_arp,
-            &sigma_arp,
-            config.hybrid_kappa,
-            simulation.draws,
-            simulation.seed,
-        )?,
-        SmoothnessHybrid::Flci | SmoothnessHybrid::ArpOnly => f64::INFINITY,
-    };
-    let (flci_hybrid, grid_lower, grid_upper) = match config.hybrid {
-        SmoothnessHybrid::Flci => {
-            let (data, interval) = build_smoothness_flci_hybrid_data(
-                input,
-                post_weights,
-                m,
-                config.hybrid_kappa,
-                &moments.constraint_matrix,
-                &moments.constraint_bounds,
-                &a_target_full,
-                counter,
-            )?;
-            (Some(data), interval.0, interval.1)
-        }
-        SmoothnessHybrid::LeastFavorable | SmoothnessHybrid::ArpOnly => {
-            let (lower, upper) = grid_bounds_around_identified_set(&original, identified);
-            (None, lower, upper)
-        }
-    };
-    let grid = linear_grid(grid_lower, grid_upper, config.grid_points);
-    let alpha = 1.0 - inference.confidence_level;
-    let mut evaluator = SmoothnessThetaEvaluator::new(
-        &y_arp_base,
-        &y_full_base,
-        &a_target_arp,
-        &a_target_full,
-        &x_arp,
-        &sigma_arp,
-        &sigma_full,
-        &moments.rows_for_arp,
-        &w_t,
-        alpha,
+    let inversion = SmoothnessInversion::new(
+        input,
+        post_weights,
+        m,
+        inference,
         config,
-        lf_cv,
-        flci_hybrid.as_ref(),
+        simulation,
+        moments,
+        identified,
+        counter,
     )?;
-    let Some(accepted_range) = compute_outermost_accepted_range(&grid, |theta| {
-        evaluator.smoothness_accepts(theta, counter)
-    })?
-    else {
-        return Err(EngineError::NoAcceptedValues);
-    };
-    Ok(HonestConditionalConfidenceSet {
-        lb: grid[accepted_range.lower_idx],
-        ub: grid[accepted_range.upper_idx],
-    })
+    let mut test = inversion.test()?;
+    inversion.interval(compute_outermost_accepted_range(
+        &inversion.grid,
+        |theta| test.accepts(theta, counter),
+    )?)
 }
 
 #[cfg(test)]
@@ -822,93 +773,23 @@ pub(in crate::sensitivity) fn compute_honest_linear_sensitivity_conditional_cs_f
     moments: &SmoothnessMomentSystem,
     identified: &HonestIdentifiedSet,
 ) -> Result<HonestConditionalConfidenceSet, EngineError> {
-    let original = compute_original_confidence_set(input, post_weights, inference)?;
-    let num_pre = input.num_pre_periods();
-    let a_post: Vec<Vec<f64>> = moments
-        .constraint_matrix
-        .iter()
-        .map(|row| row[num_pre..].to_vec())
-        .collect();
-    let (a_target_full, x_matrix) = build_target_and_design(post_weights, &a_post)?;
-    let mut y_full_base = Vec::with_capacity(moments.constraint_matrix.len());
-    mat_vec_mul_into(&moments.constraint_matrix, &input.betahat, &mut y_full_base);
-    for (y_value, d_value) in y_full_base.iter_mut().zip(moments.constraint_bounds.iter()) {
-        *y_value -= d_value;
-    }
-    let sigma_full = sandwich_covariance(&moments.constraint_matrix, &input.covariance);
-    let (x_arp, y_arp_base, a_target_arp, sigma_arp) = prepare_arp_views(
-        &x_matrix,
-        &y_full_base,
-        &a_target_full,
-        &sigma_full,
-        &moments.rows_for_arp,
-    );
-    let sd_arp = diag_sqrt(&sigma_arp);
-    let w_t = build_w_t(&x_arp, &sd_arp);
-    let lf_cv = match config.hybrid {
-        SmoothnessHybrid::LeastFavorable => compute_least_favorable_cv(
-            &x_arp,
-            &sigma_arp,
-            config.hybrid_kappa,
-            simulation.draws,
-            simulation.seed,
-        )?,
-        SmoothnessHybrid::Flci | SmoothnessHybrid::ArpOnly => f64::INFINITY,
-    };
-    let (flci_hybrid, grid_lower, grid_upper) = match config.hybrid {
-        SmoothnessHybrid::Flci => {
-            let (data, interval) = build_smoothness_flci_hybrid_data(
-                input,
-                post_weights,
-                m,
-                config.hybrid_kappa,
-                &moments.constraint_matrix,
-                &moments.constraint_bounds,
-                &a_target_full,
-                &crate::sensitivity::SolverCounter::new(),
-            )?;
-            (Some(data), interval.0, interval.1)
-        }
-        SmoothnessHybrid::LeastFavorable | SmoothnessHybrid::ArpOnly => {
-            let (lower, upper) = grid_bounds_around_identified_set(&original, identified);
-            (None, lower, upper)
-        }
-    };
-    let grid = linear_grid(grid_lower, grid_upper, config.grid_points);
-    let alpha = 1.0 - inference.confidence_level;
-    let mut evaluator = SmoothnessThetaEvaluator::new(
-        &y_arp_base,
-        &y_full_base,
-        &a_target_arp,
-        &a_target_full,
-        &x_arp,
-        &sigma_arp,
-        &sigma_full,
-        &moments.rows_for_arp,
-        &w_t,
-        alpha,
+    let counter = crate::sensitivity::SolverCounter::new();
+    let inversion = SmoothnessInversion::new(
+        input,
+        post_weights,
+        m,
+        inference,
         config,
-        lf_cv,
-        flci_hybrid.as_ref(),
+        simulation,
+        moments,
+        identified,
+        &counter,
     )?;
-    let Some(accepted_range) = compute_smoothness_accepted_range_full_grid(&grid, &mut evaluator)?
-    else {
-        return Err(EngineError::NoAcceptedValues);
-    };
-    Ok(HonestConditionalConfidenceSet {
-        lb: grid[accepted_range.lower_idx],
-        ub: grid[accepted_range.upper_idx],
-    })
-}
-
-#[cfg(test)]
-fn compute_smoothness_accepted_range_full_grid(
-    grid: &[f64],
-    evaluator: &mut SmoothnessThetaEvaluator<'_>,
-) -> Result<Option<AcceptedGridRange>, EngineError> {
-    compute_accepted_grid_range_full_grid(grid, |theta| {
-        evaluator.smoothness_accepts(theta, &crate::sensitivity::SolverCounter::new())
-    })
+    let mut test = inversion.test()?;
+    inversion.interval(compute_accepted_grid_range_full_grid(
+        &inversion.grid,
+        |theta| test.accepts(theta, &counter),
+    )?)
 }
 
 /// Compute the exact identified set under the smoothness restriction

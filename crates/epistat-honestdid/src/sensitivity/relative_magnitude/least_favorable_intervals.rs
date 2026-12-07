@@ -32,12 +32,7 @@ use super::super::{
     RelativeMagnitudeMultiFlciPoint, RelativeMagnitudeMultiFlciResult,
 };
 use super::compute_original_confidence_set;
-use super::conditional_confidence_set::{
-    RelativeMagnitudePreparedFunctionalBranch, RelativeMagnitudePreparedInputBranch,
-    compute_relative_magnitude_confidence_set_with_prepared_functional_branches,
-    prepare_relative_magnitude_functional_branches, prepare_relative_magnitude_input_branches,
-};
-use super::geometry::{RelativeMagnitudePreparedBranch, prepare_relative_magnitude_branches};
+use super::conditional_confidence_set::{RelativeMagnitudeSystem, SearchStart, prepare_targets};
 use crate::util::usize_to_f64;
 use crate::util::validate_confidence_level;
 
@@ -449,62 +444,6 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_multi_flci_with_config_
     joint_config: HonestJointPathConfig,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<RelativeMagnitudeMultiFlciResult, EngineError> {
-    let prepared_branches = prepare_relative_magnitude_branches(
-        problem.input.num_pre_periods(),
-        problem.input.num_post_periods(),
-        problem.mbar,
-    )?;
-    let prepared_input_branches =
-        prepare_relative_magnitude_input_branches(&problem.input, &prepared_branches);
-    compute_relative_magnitude_multi_flci_with_prepared_branches(
-        problem,
-        config,
-        joint_config,
-        &prepared_branches,
-        &prepared_input_branches,
-        counter,
-    )
-}
-
-pub(in crate::sensitivity) fn compute_relative_magnitude_multi_flci_with_prepared_branches(
-    problem: &RelativeMagnitudeMultiFlciProblem,
-    config: RelativeMagnitudeConfidenceSetConfig,
-    joint_config: HonestJointPathConfig,
-    prepared_branches: &[RelativeMagnitudePreparedBranch],
-    prepared_input_branches: &[RelativeMagnitudePreparedInputBranch],
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<RelativeMagnitudeMultiFlciResult, EngineError> {
-    let prepared_functional_branch_sets = problem
-        .post_weight_sets
-        .iter()
-        .map(|post_weights| {
-            prepare_relative_magnitude_functional_branches(
-                post_weights,
-                prepared_branches,
-                prepared_input_branches,
-            )
-        })
-        .collect::<Result<Vec<_>, EngineError>>()?;
-    compute_relative_magnitude_multi_flci_with_prepared_functional_branches(
-        problem,
-        config,
-        joint_config,
-        prepared_branches,
-        prepared_input_branches,
-        &prepared_functional_branch_sets,
-        counter,
-    )
-}
-
-pub(in crate::sensitivity) fn compute_relative_magnitude_multi_flci_with_prepared_functional_branches(
-    problem: &RelativeMagnitudeMultiFlciProblem,
-    config: RelativeMagnitudeConfidenceSetConfig,
-    joint_config: HonestJointPathConfig,
-    prepared_branches: &[RelativeMagnitudePreparedBranch],
-    prepared_input_branches: &[RelativeMagnitudePreparedInputBranch],
-    prepared_functional_branch_sets: &[Vec<RelativeMagnitudePreparedFunctionalBranch>],
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<RelativeMagnitudeMultiFlciResult, EngineError> {
     let (pointwise_confidence_level, calibrated_max_t_critical_value) =
         joint_pointwise_confidence_level(problem, joint_config)?;
     let pointwise_inference = InferenceConfig::new(pointwise_confidence_level);
@@ -521,11 +460,6 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_multi_flci_with_prepare
         least_favorable_draws: config.least_favorable_draws,
         least_favorable_seed: config.least_favorable_seed,
     };
-    if prepared_functional_branch_sets.len() != problem.post_weight_sets.len() {
-        return Err(EngineError::Internal(
-            "prepared branches of another count than the functionals",
-        ));
-    }
 
     // A single functional has nothing to be simultaneous about, so this must
     // return exactly what the scalar FLCI returns -- and before this it did not.
@@ -569,37 +503,45 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_multi_flci_with_prepare
         });
     }
 
+    let system = RelativeMagnitudeSystem::new(
+        &problem.input,
+        super::RelativeMagnitudeFamily::Base,
+        problem.mbar,
+    )?;
+    let targets = prepare_targets(
+        std::slice::from_ref(&system),
+        &problem.post_weight_sets,
+        pointwise_config,
+    )?
+    .pop()
+    .ok_or(EngineError::Internal("a system without its targets"))?;
     let points = problem
         .post_weight_sets
         .par_iter()
         .zip(problem.originals.par_iter())
         .zip(problem.identified_sets.par_iter())
-        .zip(prepared_functional_branch_sets.par_iter())
-        .map(
-            |(((post_weights, original), identified_set), prepared_functional_branches)| {
-                let conditional =
-                    compute_relative_magnitude_confidence_set_with_prepared_functional_branches(
-                        &problem.input,
-                        post_weights,
-                        pointwise_inference,
-                        pointwise_config,
-                        original,
-                        identified_set,
-                        prepared_branches,
-                        prepared_input_branches,
-                        prepared_functional_branches,
-                        counter,
-                    )?;
-                Ok(RelativeMagnitudeMultiFlciPoint {
-                    post_weights: post_weights.clone(),
-                    flci: (conditional.lb, conditional.ub),
-                    original_ci: original.ci,
-                    identified_set: (identified_set.lb, identified_set.ub),
-                    null_value: 0.0,
-                    robustly_significant: conditional.lb > 0.0 || conditional.ub < 0.0,
-                })
-            },
-        )
+        .zip(targets.par_iter())
+        .map(|(((post_weights, original), identified_set), target)| {
+            let branch_sets =
+                system.branch_identified_sets(&problem.input, post_weights, counter)?;
+            let conditional = system.confidence_set(
+                target,
+                pointwise_inference,
+                pointwise_config,
+                original,
+                identified_set,
+                SearchStart::IdentifiedSets(&branch_sets),
+                counter,
+            )?;
+            Ok(RelativeMagnitudeMultiFlciPoint {
+                post_weights: post_weights.clone(),
+                flci: (conditional.lb, conditional.ub),
+                original_ci: original.ci,
+                identified_set: (identified_set.lb, identified_set.ub),
+                null_value: 0.0,
+                robustly_significant: conditional.lb > 0.0 || conditional.ub < 0.0,
+            })
+        })
         .collect::<Result<Vec<_>, EngineError>>()?;
 
     Ok(RelativeMagnitudeMultiFlciResult {

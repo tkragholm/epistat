@@ -45,6 +45,7 @@ epistat-inference = { path = "../epistat-inference", default-features = false }
 epistat-linalg = { path = "../epistat-linalg", default-features = false }
 # The unit tests draw their data through rand on an epistat-rng stream.
 epistat-rng = { path = "../epistat-rng", features = ["rand"] }
+epistat-simd = { path = "../epistat-simd", features = ["test-levels"] }
 epistat-testkit = { path = "../epistat-testkit" }
 criterion = { version = "0.8.2", default-features = false }
 proptest = "1.6.0"

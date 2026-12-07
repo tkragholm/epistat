@@ -7,27 +7,17 @@ use crate::util::InferenceConfig;
 use rayon::prelude::*;
 
 use super::relative_magnitude::conditional_confidence_set::{
-    RelativeMagnitudePreparedFunctionalBranch, RelativeMagnitudePreparedInputBranch,
-    compute_relative_magnitude_branch_identified_sets_with_prepared_branches,
-    compute_relative_magnitude_confidence_set_with_prepared_functional_branches_and_identified_sets,
-    global_identified_set_from_branch_identified_sets,
-    prepare_relative_magnitude_functional_branches, prepare_relative_magnitude_input_branches,
+    RelativeMagnitudeSystem, RelativeMagnitudeTarget, SearchStart,
+    global_identified_set_from_branch_identified_sets, prepare_targets,
 };
 #[cfg(test)]
-use super::relative_magnitude::conditional_confidence_set::{
-    compute_relative_magnitude_confidence_set_for_basis_period_with_prepared_input,
-    compute_relative_magnitude_identified_set_for_basis_period,
-};
-use super::relative_magnitude::geometry::{
-    RelativeMagnitudePreparedBranch, basis_post_weights, prepare_relative_magnitude_branches,
+use super::relative_magnitude::geometry::basis_post_weights;
+use super::relative_magnitude::{
+    RelativeMagnitudeFamily, compute_original_confidence_set, compute_relative_magnitude_sets,
 };
 use super::{
     HonestAssessment, HonestEventStudyInput, HonestPostFunctional, HonestSensitivity,
     RelativeMagnitudeConfidenceSetConfig, SmoothnessConfidenceSetConfig,
-    relative_magnitude::{
-        compute_original_confidence_set,
-        compute_relative_magnitude_confidence_set_with_precomputed_sets,
-    },
 };
 #[cfg(test)]
 use super::{HonestEventStudyPoint, HonestJointPathConfig, HonestMultiFlciResult, HonestResult};
@@ -75,17 +65,22 @@ pub(in crate::sensitivity) fn compute_honest_event_study_scalar_for_input_counte
 ) -> Result<Vec<HonestEventStudyPoint>, EngineError> {
     input.validate()?;
 
-    let prepared_branches: Option<Vec<RelativeMagnitudePreparedBranch>> = match sensitivity {
-        HonestSensitivity::RelativeMagnitude(mbar) => Some(prepare_relative_magnitude_branches(
-            input.num_pre_periods(),
-            input.num_post_periods(),
+    let config = RelativeMagnitudeConfidenceSetConfig::from_inference(
+        inference,
+        crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+    );
+    let weight_sets: Vec<Vec<f64>> = (0..input.num_post_periods())
+        .map(|post_idx| basis_post_weights(input.num_post_periods(), post_idx))
+        .collect();
+    let prepared = match sensitivity {
+        HonestSensitivity::RelativeMagnitude(mbar) => Some(PreparedRelativeMagnitude::new(
+            input,
             mbar,
+            &weight_sets,
+            config,
         )?),
         HonestSensitivity::Smoothness(_) => None,
     };
-    let prepared_input_branches = prepared_branches
-        .as_ref()
-        .map(|prepared| prepare_relative_magnitude_input_branches(input, prepared));
 
     input
         .post_periods
@@ -94,34 +89,15 @@ pub(in crate::sensitivity) fn compute_honest_event_study_scalar_for_input_counte
         .map(|(post_idx, period)| {
             let result = match sensitivity {
                 HonestSensitivity::RelativeMagnitude(mbar) => {
-                    let prepared = prepared_branches
+                    let assessment = prepared
                         .as_ref()
-                        .ok_or(EngineError::Internal("missing prepared relative-magnitude branch geometry"))?;
-                    let original = compute_original_confidence_set(
-                        input,
-                        &basis_post_weights(input.num_post_periods(), post_idx),
-                        inference,
-                    )?;
-                    let identified = compute_relative_magnitude_identified_set_for_basis_period(
-                        input, post_idx, prepared, counter,
-                    )?;
-                    let prepared_input = prepared_input_branches
-                        .as_ref()
-                        .ok_or(EngineError::Internal("missing prepared relative-magnitude input branch geometry"))?;
-                    let conditional =
-                        compute_relative_magnitude_confidence_set_for_basis_period_with_prepared_input(
-                            input,
-                            post_idx,
-                            inference,
-                            RelativeMagnitudeConfidenceSetConfig::from_inference(inference, crate::sensitivity::LeastFavorableSimulation::new(1_000, 0)),
-                            prepared,
-                            prepared_input, counter,
-                        )?;
+                        .ok_or(EngineError::Internal("a missing relative-magnitude system"))?
+                        .assess(input, post_idx, inference, 0.0, config, counter)?;
                     HonestResult {
-                        original_estimate: original.estimate,
-                        original_se: original.se,
-                        robust_ci: (conditional.lb, conditional.ub),
-                        identified_set: (identified.lb, identified.ub),
+                        original_estimate: assessment.estimate,
+                        original_se: assessment.se,
+                        robust_ci: assessment.robust_ci,
+                        identified_set: assessment.identified_set,
                         m: mbar,
                     }
                 }
@@ -258,21 +234,13 @@ pub(in crate::sensitivity) fn assess_honest_event_study_functional_with_config_c
     let original = compute_original_confidence_set(input, post_weights, inference)?;
     let (robust_ci, identified_set, sensitivity_value) = match sensitivity {
         HonestSensitivity::RelativeMagnitude(mbar) => {
-            let identified =
-                super::relative_magnitude::compute_relative_magnitude_identified_set_counted(
-                    input,
-                    post_weights,
-                    mbar,
-                    counter,
-                )?;
-            let conditional = compute_relative_magnitude_confidence_set_with_precomputed_sets(
+            let (identified, conditional) = compute_relative_magnitude_sets(
                 input,
                 post_weights,
                 mbar,
                 inference,
                 relative_magnitude_config,
                 &original,
-                &identified,
                 counter,
             )?;
             (
@@ -532,152 +500,69 @@ pub(in crate::sensitivity) fn assess_honest_event_study_post_functional_with_con
     )
 }
 
-fn assess_relative_magnitude_functional_with_prepared_functional_branches(
-    input: &HonestEventStudyInput,
-    post_weights: &[f64],
-    mbar: f64,
-    inference: InferenceConfig,
-    null_value: f64,
-    relative_magnitude_config: RelativeMagnitudeConfidenceSetConfig,
-    prepared_branches: &[RelativeMagnitudePreparedBranch],
-    prepared_input_branches: &[RelativeMagnitudePreparedInputBranch],
-    prepared_functional_branches: &[RelativeMagnitudePreparedFunctionalBranch],
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestAssessment, EngineError> {
-    let original = compute_original_confidence_set(input, post_weights, inference)?;
-    let branch_identified_sets =
-        compute_relative_magnitude_branch_identified_sets_with_prepared_branches(
-            input,
-            post_weights,
-            prepared_branches,
+/// `ΔRM(Mbar)` for one event study, with the functionals to assess under it.
+struct PreparedRelativeMagnitude<'a> {
+    system: RelativeMagnitudeSystem,
+    weight_sets: &'a [Vec<f64>],
+    targets: Vec<RelativeMagnitudeTarget>,
+}
+
+impl<'a> PreparedRelativeMagnitude<'a> {
+    fn new(
+        input: &HonestEventStudyInput,
+        mbar: f64,
+        weight_sets: &'a [Vec<f64>],
+        config: RelativeMagnitudeConfidenceSetConfig,
+    ) -> Result<Self, EngineError> {
+        let system = RelativeMagnitudeSystem::new(input, RelativeMagnitudeFamily::Base, mbar)?;
+        let targets = prepare_targets(std::slice::from_ref(&system), weight_sets, config)?
+            .pop()
+            .ok_or(EngineError::Internal("a system without its targets"))?;
+        Ok(Self {
+            system,
+            weight_sets,
+            targets,
+        })
+    }
+
+    /// The assessment of functional `index`. The search for the accepted
+    /// values of a branch starts in the branch's own identified set.
+    fn assess(
+        &self,
+        input: &HonestEventStudyInput,
+        index: usize,
+        inference: InferenceConfig,
+        null_value: f64,
+        config: RelativeMagnitudeConfidenceSetConfig,
+        counter: &crate::sensitivity::SolverCounter,
+    ) -> Result<HonestAssessment, EngineError> {
+        let post_weights = &self.weight_sets[index];
+        let original = compute_original_confidence_set(input, post_weights, inference)?;
+        let branch_sets = self
+            .system
+            .branch_identified_sets(input, post_weights, counter)?;
+        let identified = global_identified_set_from_branch_identified_sets(&branch_sets);
+        let conditional = self.system.confidence_set(
+            &self.targets[index],
+            inference,
+            config,
+            &original,
+            &identified,
+            SearchStart::IdentifiedSets(&branch_sets),
             counter,
         )?;
-    let identified = global_identified_set_from_branch_identified_sets(&branch_identified_sets);
-    let conditional =
-        compute_relative_magnitude_confidence_set_with_prepared_functional_branches_and_identified_sets(
-        input,
-        post_weights,
-        inference,
-        relative_magnitude_config,
-        &original,
-        &identified,
-        prepared_branches,
-        prepared_input_branches,
-        prepared_functional_branches,
-        &branch_identified_sets, counter,
-    )?;
-    let robust_ci = (conditional.lb, conditional.ub);
-    Ok(HonestAssessment {
-        original_ci: original.ci,
-        robust_ci,
-        identified_set: (identified.lb, identified.ub),
-        estimate: original.estimate,
-        se: original.se,
-        null_value,
-        sensitivity_value: mbar,
-        robustly_significant: robust_ci.0 > null_value || robust_ci.1 < null_value,
-    })
-}
-
-fn assess_relative_magnitude_basis_period_with_prepared_input(
-    input: &HonestEventStudyInput,
-    post_idx: usize,
-    mbar: f64,
-    inference: InferenceConfig,
-    null_value: f64,
-    relative_magnitude_config: RelativeMagnitudeConfidenceSetConfig,
-    prepared_branches: &[RelativeMagnitudePreparedBranch],
-    prepared_input_branches: &[RelativeMagnitudePreparedInputBranch],
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestAssessment, EngineError> {
-    let post_weights = basis_post_weights(input.num_post_periods(), post_idx);
-    let prepared_functional_branches = prepare_relative_magnitude_functional_branches(
-        &post_weights,
-        prepared_branches,
-        prepared_input_branches,
-    )?;
-    assess_relative_magnitude_basis_period_with_prepared_functional_branches(
-        input,
-        &post_weights,
-        mbar,
-        inference,
-        null_value,
-        relative_magnitude_config,
-        prepared_branches,
-        prepared_input_branches,
-        &prepared_functional_branches,
-        counter,
-    )
-}
-
-pub(in crate::sensitivity) fn assess_relative_magnitude_basis_period_with_prepared_functional_branches(
-    input: &HonestEventStudyInput,
-    post_weights: &[f64],
-    mbar: f64,
-    inference: InferenceConfig,
-    null_value: f64,
-    relative_magnitude_config: RelativeMagnitudeConfidenceSetConfig,
-    prepared_branches: &[RelativeMagnitudePreparedBranch],
-    prepared_input_branches: &[RelativeMagnitudePreparedInputBranch],
-    prepared_functional_branches: &[RelativeMagnitudePreparedFunctionalBranch],
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestAssessment, EngineError> {
-    let original = compute_original_confidence_set(input, post_weights, inference)?;
-    let branch_identified_sets =
-        compute_relative_magnitude_branch_identified_sets_with_prepared_branches(
-            input,
-            post_weights,
-            prepared_branches,
-            counter,
-        )?;
-    let identified = global_identified_set_from_branch_identified_sets(&branch_identified_sets);
-    let conditional =
-        compute_relative_magnitude_confidence_set_with_prepared_functional_branches_and_identified_sets(
-        input,
-        post_weights,
-        inference,
-        relative_magnitude_config,
-        &original,
-        &identified,
-        prepared_branches,
-        prepared_input_branches,
-        prepared_functional_branches,
-        &branch_identified_sets, counter,
-    )?;
-    let robust_ci = (conditional.lb, conditional.ub);
-    Ok(HonestAssessment {
-        original_ci: original.ci,
-        robust_ci,
-        identified_set: (identified.lb, identified.ub),
-        estimate: original.estimate,
-        se: original.se,
-        null_value,
-        sensitivity_value: mbar,
-        robustly_significant: robust_ci.0 > null_value || robust_ci.1 < null_value,
-    })
-}
-
-struct PreparedRelativeMagnitudeBaseContext {
-    mbar: f64,
-    branches: Vec<RelativeMagnitudePreparedBranch>,
-    input_branches: Vec<RelativeMagnitudePreparedInputBranch>,
-}
-
-fn prepare_relative_magnitude_base_context(
-    input: &HonestEventStudyInput,
-    mbar: f64,
-) -> Result<PreparedRelativeMagnitudeBaseContext, EngineError> {
-    let branches = prepare_relative_magnitude_branches(
-        input.num_pre_periods(),
-        input.num_post_periods(),
-        mbar,
-    )?;
-    let input_branches = prepare_relative_magnitude_input_branches(input, &branches);
-    Ok(PreparedRelativeMagnitudeBaseContext {
-        mbar,
-        branches,
-        input_branches,
-    })
+        let robust_ci = (conditional.lb, conditional.ub);
+        Ok(HonestAssessment {
+            original_ci: original.ci,
+            robust_ci,
+            identified_set: (identified.lb, identified.ub),
+            estimate: original.estimate,
+            se: original.se,
+            null_value,
+            sensitivity_value: self.system.mbar,
+            robustly_significant: robust_ci.0 > null_value || robust_ci.1 < null_value,
+        })
+    }
 }
 
 /// Least-favorable interval of a post-treatment functional under

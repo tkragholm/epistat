@@ -21,25 +21,20 @@ pub mod least_favorable_intervals;
 
 use crate::sensitivity::EngineError;
 use epistat_stats::sum::lanes;
-use rayon::prelude::*;
 
 use crate::util::InferenceConfig;
 use crate::util::normal_interval;
 
-use super::adaptive_grid::{AcceptedGridRange, nearest_grid_index};
 use super::{
     HonestBiasDirection, HonestConditionalConfidenceSet, HonestEventStudyInput,
     HonestIdentifiedSet, HonestMonotonicityDirection, HonestOriginalConfidenceSet,
     RelativeMagnitudeConfidenceSetConfig,
 };
-use crate::sensitivity::linear_algebra::linear_grid;
 use crate::sensitivity::smoothness;
 use conditional_confidence_set::{
-    RelativeMagnitudeConditionalBranch,
-    compute_relative_magnitude_branch_accepted_range_for_matrix,
-    prepare_relative_magnitude_branch_draws, solve_relative_magnitude_branch_with_matrix,
+    RelativeMagnitudeSystem, SearchStart, global_identified_set_from_branch_identified_sets,
+    prepare_targets,
 };
-use geometry::prepare_relative_magnitude_functional_transform;
 
 pub(in crate::sensitivity) fn grid_bounds_around_identified_set(
     original: &HonestOriginalConfidenceSet,
@@ -160,10 +155,10 @@ fn validate_post_weights(
     Ok(())
 }
 
-fn validate_relative_magnitude_family_inputs(
+pub(in crate::sensitivity) fn validate_relative_magnitude_family_inputs(
     family: RelativeMagnitudeFamily,
     input: &HonestEventStudyInput,
-    post_weights: &[f64],
+    weight_sets: &[&[f64]],
     mbar: f64,
 ) -> Result<(), EngineError> {
     input.validate()?;
@@ -177,7 +172,13 @@ fn validate_relative_magnitude_family_inputs(
             input.num_pre_periods(),
         ));
     }
-    validate_post_weights(input, post_weights, true)
+    for post_weights in weight_sets {
+        validate_post_weights(input, post_weights, true)?;
+    }
+    if input.num_pre_periods() == 0 {
+        return Err(EngineError::empty("pre-treatment coefficients"));
+    }
+    Ok(())
 }
 
 fn build_signed_parallel_trend_constraint_matrix(
@@ -355,148 +356,6 @@ fn build_monotone_linear_trend_constraint_matrix(
     Ok(a_matrix)
 }
 
-fn compute_relative_magnitude_identified_set_with_builder<F>(
-    input: &HonestEventStudyInput,
-    post_weights: &[f64],
-    min_s: isize,
-    build_matrix: F,
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestIdentifiedSet, EngineError>
-where
-    F: Fn(isize, bool) -> Result<Vec<Vec<f64>>, EngineError> + Sync,
-{
-    let num_pre = input.num_pre_periods();
-    let num_post = input.num_post_periods();
-    if num_pre == 0 {
-        return Err(EngineError::empty("pre-treatment coefficients"));
-    }
-    let branches: Vec<(isize, bool)> = (min_s..=0)
-        .flat_map(|s| {
-            [true, false]
-                .into_iter()
-                .map(move |max_positive| (s, max_positive))
-        })
-        .collect();
-    let branch_results: Result<Vec<Option<HonestIdentifiedSet>>, EngineError> = branches
-        .into_par_iter()
-        .map(|(s, max_positive)| {
-            let inequality_matrix = build_matrix(s, max_positive)?;
-            solve_relative_magnitude_branch_with_matrix(
-                num_pre,
-                num_post,
-                &input.betahat,
-                post_weights,
-                &inequality_matrix,
-                counter,
-            )
-        })
-        .collect();
-    let branch_results = branch_results?;
-
-    let mut global_lower = f64::INFINITY;
-    let mut global_upper = f64::NEG_INFINITY;
-    let mut solved_any_branch = false;
-    for branch in branch_results.into_iter().flatten() {
-        solved_any_branch = true;
-        global_lower = global_lower.min(branch.lb);
-        global_upper = global_upper.max(branch.ub);
-    }
-    // No branch admits a violation path through the pre-period coefficients:
-    // the set is empty, which is undefined, as for the smoothness classes.
-    if solved_any_branch {
-        Ok(HonestIdentifiedSet {
-            lb: global_lower,
-            ub: global_upper,
-        })
-    } else {
-        Ok(HonestIdentifiedSet {
-            lb: f64::NAN,
-            ub: f64::NAN,
-        })
-    }
-}
-
-fn compute_relative_magnitude_confidence_set_with_builder<F>(
-    input: &HonestEventStudyInput,
-    post_weights: &[f64],
-    inference: InferenceConfig,
-    config: RelativeMagnitudeConfidenceSetConfig,
-    original: &HonestOriginalConfidenceSet,
-    identified: &HonestIdentifiedSet,
-    min_s: isize,
-    build_matrix: F,
-    shared_draws: Option<&[Vec<f64>]>,
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestConditionalConfidenceSet, EngineError>
-where
-    F: Fn(isize, bool) -> Result<Vec<Vec<f64>>, EngineError> + Sync,
-{
-    let num_pre = input.num_pre_periods();
-    let (grid_lower, grid_upper) = grid_bounds_around_identified_set(original, identified);
-    let grid_points = 1_000usize;
-    let alpha = 1.0 - inference.confidence_level;
-    let prepared_transform = prepare_relative_magnitude_functional_transform(post_weights)?;
-    let grid = linear_grid(grid_lower, grid_upper, grid_points);
-    let anchor_idx = nearest_grid_index(&grid, original.estimate);
-
-    let branches: Vec<(isize, bool)> = (min_s..=0)
-        .flat_map(|s| {
-            [true, false]
-                .into_iter()
-                .map(move |max_positive| (s, max_positive))
-        })
-        .collect();
-    if let Some(shared_draws) = shared_draws
-        && shared_draws.len() != branches.len()
-    {
-        return Err(EngineError::Internal(
-            "shared least-favourable draws of another count than the branches",
-        ));
-    }
-    let branch_acceptance: Result<Vec<Option<AcceptedGridRange>>, EngineError> = branches
-        .into_par_iter()
-        .enumerate()
-        .map(|(branch_idx, (s, max_positive))| {
-            let inequality_matrix = build_matrix(s, max_positive)?;
-            let branch_problem = RelativeMagnitudeConditionalBranch {
-                input,
-                num_pre,
-                prepared_transform: &prepared_transform,
-                alpha,
-                hybrid: config.hybrid,
-                hybrid_kappa: config.hybrid_kappa,
-                least_favorable_draws: config.least_favorable_draws,
-                least_favorable_seed: config.least_favorable_seed,
-                grid: &grid,
-                anchor_idx,
-            };
-            compute_relative_magnitude_branch_accepted_range_for_matrix(
-                &branch_problem,
-                &inequality_matrix,
-                shared_draws.map(|draws| draws[branch_idx].as_slice()),
-                counter,
-            )
-        })
-        .collect();
-    let branch_acceptance = branch_acceptance?;
-    let accepted_range = branch_acceptance.into_iter().flatten().fold(
-        None,
-        |acc: Option<AcceptedGridRange>, range| {
-            Some(acc.map_or(range, |existing| AcceptedGridRange {
-                lower_idx: existing.lower_idx.min(range.lower_idx),
-                upper_idx: existing.upper_idx.max(range.upper_idx),
-            }))
-        },
-    );
-    let Some(accepted_range) = accepted_range else {
-        return Err(EngineError::NoAcceptedValues);
-    };
-    Ok(HonestConditionalConfidenceSet {
-        lb: grid[accepted_range.lower_idx],
-        ub: grid[accepted_range.upper_idx],
-    })
-}
-
 /// Two-sided Wald confidence set of `post_weights' τ_post` under exact parallel
 /// trends, at `inference.confidence_level`.
 ///
@@ -538,120 +397,12 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_family_identified_set(
     family: RelativeMagnitudeFamily,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestIdentifiedSet, EngineError> {
-    validate_relative_magnitude_family_inputs(family, input, post_weights, mbar)?;
-    let num_pre = input.num_pre_periods();
-    let num_post = input.num_post_periods();
-    let min_s = family.min_s(num_pre)?;
-    compute_relative_magnitude_identified_set_with_builder(
-        input,
-        post_weights,
-        min_s,
-        move |s, max_positive| {
-            family.build_constraint_matrix(num_pre, num_post, mbar, s, max_positive)
-        },
-        counter,
-    )
-}
-
-fn compute_relative_magnitude_family_conditional_cs_with_config(
-    input: &HonestEventStudyInput,
-    post_weights: &[f64],
-    mbar: f64,
-    inference: InferenceConfig,
-    config: RelativeMagnitudeConfidenceSetConfig,
-    family: RelativeMagnitudeFamily,
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestConditionalConfidenceSet, EngineError> {
-    validate_relative_magnitude_family_inputs(family, input, post_weights, mbar)?;
-    config.validate(inference)?;
-    let original = compute_original_confidence_set(input, post_weights, inference)?;
-    let identified = compute_relative_magnitude_family_identified_set(
-        input,
-        post_weights,
-        mbar,
-        family,
-        counter,
-    )?;
-    compute_relative_magnitude_family_conditional_cs_with_precomputed_sets(
-        input,
-        post_weights,
-        mbar,
-        inference,
-        config,
-        &original,
-        &identified,
-        family,
-        None,
-        counter,
-    )
-}
-
-pub(in crate::sensitivity) fn compute_relative_magnitude_family_conditional_cs_with_precomputed_sets(
-    input: &HonestEventStudyInput,
-    post_weights: &[f64],
-    mbar: f64,
-    inference: InferenceConfig,
-    config: RelativeMagnitudeConfidenceSetConfig,
-    original: &HonestOriginalConfidenceSet,
-    identified: &HonestIdentifiedSet,
-    family: RelativeMagnitudeFamily,
-    shared_draws: Option<&[Vec<f64>]>,
-    counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestConditionalConfidenceSet, EngineError> {
-    let num_pre = input.num_pre_periods();
-    let num_post = input.num_post_periods();
-    compute_relative_magnitude_confidence_set_with_builder(
-        input,
-        post_weights,
-        inference,
-        config,
-        original,
-        identified,
-        family.min_s(num_pre)?,
-        move |s, max_positive| {
-            family.build_constraint_matrix(num_pre, num_post, mbar, s, max_positive)
-        },
-        shared_draws,
-        counter,
-    )
-}
-
-/// The least-favorable simulation draws of every branch of `family` at `mbar`,
-/// in the branch order the confidence set walks.
-///
-/// The draws depend on a branch's ARP covariance and nothing else, so every
-/// functional bounded at this `mbar` uses the same ones. Made once here and
-/// handed to each functional's confidence set, they cost a twentieth of what
-/// twenty functionals making their own did, for the same critical values.
-///
-/// # Errors
-/// Returns an error if a branch's constraint matrix cannot be built or its ARP
-/// covariance is not positive definite.
-pub(in crate::sensitivity) fn prepare_relative_magnitude_family_draws(
-    input: &HonestEventStudyInput,
-    mbar: f64,
-    family: RelativeMagnitudeFamily,
-    draws: usize,
-    seed: u64,
-) -> Result<Vec<Vec<f64>>, EngineError> {
-    let num_pre = input.num_pre_periods();
-    let num_post = input.num_post_periods();
-    let min_s = family.min_s(num_pre)?;
-    let branches: Vec<(isize, bool)> = (min_s..=0)
-        .flat_map(|s| {
-            [true, false]
-                .into_iter()
-                .map(move |max_positive| (s, max_positive))
-        })
-        .collect();
-    branches
-        .into_par_iter()
-        .map(|(s, max_positive)| {
-            let inequality_matrix =
-                family.build_constraint_matrix(num_pre, num_post, mbar, s, max_positive)?;
-            prepare_relative_magnitude_branch_draws(input, num_pre, &inequality_matrix, draws, seed)
-        })
-        .collect()
+    validate_relative_magnitude_family_inputs(family, input, &[post_weights], mbar)?;
+    let system = RelativeMagnitudeSystem::new(input, family, mbar)?;
+    let branch_sets = system.branch_identified_sets(input, post_weights, counter)?;
+    Ok(global_identified_set_from_branch_identified_sets(
+        &branch_sets,
+    ))
 }
 
 /// Identified set of the functional `post_weights' τ_post` under `ΔRM(Mbar)`.
@@ -777,39 +528,50 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_confidence_set_with_con
     config: RelativeMagnitudeConfidenceSetConfig,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestConditionalConfidenceSet, EngineError> {
-    compute_relative_magnitude_family_conditional_cs_with_config(
+    let original = compute_original_confidence_set(input, post_weights, inference)?;
+    compute_relative_magnitude_sets(
         input,
         post_weights,
         mbar,
         inference,
         config,
-        RelativeMagnitudeFamily::Base,
+        &original,
         counter,
     )
+    .map(|(_, conditional)| conditional)
 }
 
-pub(in crate::sensitivity) fn compute_relative_magnitude_confidence_set_with_precomputed_sets(
+/// The identified set and the conditional confidence set of one functional
+/// under `ΔRM(Mbar)`, around its confidence set `original` under exact
+/// parallel trends.
+pub(in crate::sensitivity) fn compute_relative_magnitude_sets(
     input: &HonestEventStudyInput,
     post_weights: &[f64],
     mbar: f64,
     inference: InferenceConfig,
     config: RelativeMagnitudeConfidenceSetConfig,
     original: &HonestOriginalConfidenceSet,
-    identified: &HonestIdentifiedSet,
     counter: &crate::sensitivity::SolverCounter,
-) -> Result<HonestConditionalConfidenceSet, EngineError> {
-    compute_relative_magnitude_family_conditional_cs_with_precomputed_sets(
-        input,
-        post_weights,
-        mbar,
+) -> Result<(HonestIdentifiedSet, HonestConditionalConfidenceSet), EngineError> {
+    let family = RelativeMagnitudeFamily::Base;
+    validate_relative_magnitude_family_inputs(family, input, &[post_weights], mbar)?;
+    config.validate(inference)?;
+    let system = RelativeMagnitudeSystem::new(input, family, mbar)?;
+    let identified = global_identified_set_from_branch_identified_sets(
+        &system.branch_identified_sets(input, post_weights, counter)?,
+    );
+    let targets = prepare_targets(std::slice::from_ref(&system), &[post_weights], config)?;
+    let target = targets.first().and_then(|targets| targets.first());
+    let conditional = system.confidence_set(
+        target.ok_or(EngineError::Internal("a system without its target"))?,
         inference,
         config,
         original,
-        identified,
-        RelativeMagnitudeFamily::Base,
-        None,
+        &identified,
+        SearchStart::Estimate,
         counter,
-    )
+    )?;
+    Ok((identified, conditional))
 }
 
 /// Identified set of the functional `post_weights' τ_post` under `ΔRM(Mbar)`
