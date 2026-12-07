@@ -41,6 +41,24 @@
 //! column constant within an arm, or a combination of the columns before it,
 //! is dropped and counted in [`TwoPeriod::columns_dropped`].
 //!
+//! # Propensity scores that do not converge
+//!
+//! The propensity score is fitted by the iterations of R's `glm`, full Newton
+//! steps. When the covariates separate the arms, or nearly do, a step can
+//! overshoot to a fit whose values are all 0 or 1, some of them on the wrong
+//! side. `glm` calls it converged, because its deviance no longer changes,
+//! and the standard error formed from it can be of any size. A score that is
+//! not at the maximum of its likelihood, by its score equations, or that has
+//! not converged within [`NuisanceOptions::max_iterations`], is refused with
+//! [`Error::PropensityFit`]. Here the estimators differ from `DRDID`, whose
+//! logit (`fastglm`) halves a step that raises the deviance, follows the
+//! likelihood of separated arms to its limit and gives an estimate, and
+//! which only warns when the iterations run out. `did::att_gt` sets such a
+//! cell to NA by its overlap check, which
+//! [`att_gt`](crate::att_gt::AttGtOptions::refuse_poor_overlap) applies by
+//! default. A separated score that does reach its limit is estimated here as
+//! in `DRDID`.
+//!
 //! # Inference
 //!
 //! The influence function `psi_i` is on the per-unit scale of [`Influence`],
@@ -115,7 +133,8 @@ pub struct NuisanceOptions {
     /// equations, finite and not negative. The default is 1e-8.
     pub ridge: f64,
     /// Iterations of the propensity fit, at least 1. `glm`'s `maxit` is 25;
-    /// the default of 200 lets a fit near separation finish.
+    /// the default of 200 lets a fit near separation finish. The estimators
+    /// refuse a score that has not converged by then.
     pub max_iterations: usize,
     /// Convergence tolerance of the propensity fit, positive, `glm`'s
     /// `epsilon`. The default is 1e-8, `glm`'s.
@@ -270,7 +289,9 @@ pub struct TwoPeriod {
 /// - [`Error::NoTreated`] and [`Error::NoComparison`] for an arm without rows,
 ///   or one that the trim leaves without weight, and [`Error::EmptyCell`] for
 ///   a repeated cross-section without rows in one arm and period.
-/// - [`Error::Singular`] for a nuisance model that cannot be fitted.
+/// - [`Error::PropensityFit`] for a propensity score that is not at the
+///   maximum of its likelihood, and [`Error::Singular`] for another nuisance
+///   model that cannot be fitted.
 pub fn estimate(data: &TwoPeriodData<'_>, options: &TwoPeriodOptions) -> Result<TwoPeriod, Error> {
     options.nuisance.validate()?;
     if let Some(bootstrap) = options.bootstrap {
@@ -498,6 +519,7 @@ impl From<DrDidError> for Error {
             }
             .into(),
             DrDidError::InvalidConfig(_) => Self::NotFinite,
+            DrDidError::PropensityFit => Self::PropensityFit { fold: None },
             DrDidError::SingularSystem => Self::Singular,
         }
     }

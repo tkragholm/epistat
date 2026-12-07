@@ -219,11 +219,12 @@ pub struct NuisanceFit {
     pub propensity_se: Vec<f64>,
     /// Newton steps the propensity score took, counting the last.
     pub iterations: usize,
-    /// Whether the iterations stopped at the maximum of the likelihood: on a
-    /// step within `tolerance`, or where no step along the last direction
-    /// raised the likelihood, on a Newton decrement within a relative
-    /// `tolerance` of it. False when the iteration budget ran out, or when the
-    /// line search failed with more of the likelihood still to gain.
+    /// Whether the iterations stopped at the maximum of the likelihood: the
+    /// deviance changed by less than a relative `tolerance` and the score
+    /// equations hold to the same tolerance. False when the iteration budget
+    /// ran out, or when a step overshot to fitted values of 0 and 1 from
+    /// which the iterations cannot return. The estimators refuse such a
+    /// score; see [`two_period`](crate::two_period#propensity-scores-that-do-not-converge).
     pub converged: bool,
     /// The fitted propensity score of every row, capped at
     /// `1 - propensity_clip`.
@@ -241,6 +242,7 @@ fn estimate_from_prepared(
     config: DrDidConfig,
 ) -> Result<DrDidEstimate, DrDidError> {
     let nuisance = fit_panel_nuisance_models(prepared, config)?;
+    nuisance.propensity.at_maximum()?;
     let panel_att = estimate_panel_att_and_influence(
         prepared,
         &nuisance.normalized_weights,
@@ -859,6 +861,18 @@ pub(super) struct LogisticIrlsFit {
     pub(super) coefficients: Vec<f64>,
     iterations: usize,
     converged: bool,
+}
+
+impl LogisticIrlsFit {
+    /// The coefficients, for an estimate: those of a fit that has not
+    /// converged are refused.
+    pub(super) fn at_maximum(&self) -> Result<&[f64], DrDidError> {
+        if self.converged {
+            Ok(&self.coefficients)
+        } else {
+            Err(DrDidError::PropensityFit)
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

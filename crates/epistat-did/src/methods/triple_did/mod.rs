@@ -236,8 +236,9 @@ pub struct TripleDid {
 /// and the errors of the three panel doubly robust fits, as
 /// [`two_period::estimate`](crate::two_period::estimate): [`Error::NoTreated`]
 /// without a focal unit, [`Error::NoComparison`] for an empty comparison
-/// subgroup and [`Error::Singular`] for a nuisance model that cannot be
-/// fitted.
+/// subgroup, [`Error::PropensityFit`] for a propensity score that is not at
+/// the maximum of its likelihood and [`Error::Singular`] for another nuisance
+/// model that cannot be fitted.
 pub fn estimate(data: &TripleDidData<'_>, options: &TripleDidOptions) -> Result<TripleDid, Error> {
     options.nuisance.validate()?;
     if let Some(bootstrap) = options.bootstrap {

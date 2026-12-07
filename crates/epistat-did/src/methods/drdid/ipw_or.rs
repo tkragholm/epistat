@@ -359,7 +359,7 @@ fn propensity(sample: &Sample, config: DrDidConfig) -> Result<Vec<f64>, DrDidErr
     Ok(predict_logistic_scores(
         &sample.design,
         sample.feature_count,
-        &fit.coefficients,
+        fit.at_maximum()?,
         config.propensity_clip,
     ))
 }

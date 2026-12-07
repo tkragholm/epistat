@@ -13,13 +13,14 @@
 //! the inverse probability tilting loss of Graham, Pinto and Egel (2012), with
 //! its sample-size dependent quadratic extension beyond `ln(n - 1)`, is
 //! minimised from the same start. When that fails as well, the logit
-//! coefficients are used. Designs are row-major with the intercept in column 0.
+//! coefficients are used if that fit has converged, and the score is refused
+//! otherwise. Designs are row-major with the intercept in column 0.
 
 use epistat_linalg::MatRef;
 use epistat_linalg::{weighted_gram, weighted_xtz};
 
 use crate::estimators::common::linalg::solve_dense_system;
-use crate::estimators::common::logit::fit_logit;
+use crate::estimators::common::logit::{LogitFit, fit_logit};
 use crate::types::DrDidError;
 use crate::util::usize_to_f64;
 use epistat_stats::sum::lanes;
@@ -44,13 +45,16 @@ pub(super) fn calibrated_propensity_scores(
     weights: &[f64],
 ) -> Result<CalibratedPscore, DrDidError> {
     let logit = fit_weighted_logit(design, p, treated, weights)?;
-    let coefficients = if let Some(g) = minimise_calibration(design, p, treated, weights, &logit) {
-        g
-    } else if let Some(g) = minimise_tilting(design, p, treated, weights, &logit) {
-        g
-    } else {
-        logit
-    };
+    let coefficients =
+        if let Some(g) = minimise_calibration(design, p, treated, weights, &logit.coefficients) {
+            g
+        } else if let Some(g) = minimise_tilting(design, p, treated, weights, &logit.coefficients) {
+            g
+        } else if logit.converged {
+            logit.coefficients
+        } else {
+            return Err(DrDidError::PropensityFit);
+        };
     let scores = linear_index(design, p, &coefficients)
         .into_iter()
         .map(epistat_stats::logistic::expit)
@@ -105,10 +109,9 @@ fn fit_weighted_logit(
     p: usize,
     treated: &[f64],
     weights: &[f64],
-) -> Result<Vec<f64>, DrDidError> {
+) -> Result<LogitFit, DrDidError> {
     let x = MatRef::from_row_major_slice(design, treated.len(), p);
     fit_logit(x, treated, Some(weights), LOGIT_TOLERANCE, LOGIT_MAX_ITER)
-        .map(|fit| fit.coefficients)
         .map_err(|_| DrDidError::SingularSystem)
 }
 

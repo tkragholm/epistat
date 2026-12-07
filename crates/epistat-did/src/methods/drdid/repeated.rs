@@ -258,7 +258,7 @@ fn fit_repeated_nuisance_models(
     let propensity = LogisticPS::new(propensity_cfg);
     let propensity_params = propensity
         .fit(design_matrix.as_ref(), treated_target.as_ref())
-        .map_err(|err| DrDidError::InvalidConfig(err.to_string()))?;
+        .map_err(|_| DrDidError::PropensityFit)?;
     let propensity_scores =
         logistic_scores(design_matrix.as_ref(), propensity_params.beta.as_ref())
             .into_iter()

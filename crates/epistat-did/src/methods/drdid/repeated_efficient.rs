@@ -209,7 +209,7 @@ pub fn estimate_drdid_repeated_efficient(
     let propensity = super::panel::predict_logistic_scores(
         &prepared.design_matrix_flat,
         k,
-        &fitted_ps.coefficients,
+        fitted_ps.at_maximum()?,
         config.propensity_clip,
     );
 

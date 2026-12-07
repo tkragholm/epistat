@@ -286,7 +286,9 @@ pub struct AttGtOptions {
     /// to NA. The score is that of an unweighted logistic regression of the
     /// cell's arm on its design; without covariates it is the treated share.
     /// Every cell's largest score is reported in [`AttGtCell::overlap`]
-    /// whatever this is. The default is `true`.
+    /// whatever this is. The default is `true`. When `false`, a cell whose
+    /// propensity score does not reach the maximum of its likelihood is still
+    /// not estimated, with [`FitFailure::Propensity`].
     pub refuse_poor_overlap: bool,
     /// The nuisance models of the two-period estimators.
     pub nuisance: NuisanceOptions,
@@ -375,6 +377,10 @@ pub enum FitFailure {
     InvalidCovariate,
     /// A nuisance model's system was singular.
     Singular,
+    /// The iterations of the propensity score did not reach the maximum of
+    /// its likelihood, typically because the covariates separate the cell's
+    /// arms. See [`two_period`](crate::two_period#propensity-scores-that-do-not-converge).
+    Propensity,
     /// Another failure of the two-period estimator.
     Other,
 }
@@ -431,6 +437,7 @@ impl SkipReason {
                 FitFailure::InvalidOutcome => "fit.invalid_outcome",
                 FitFailure::InvalidCovariate => "fit.invalid_covariate",
                 FitFailure::Singular => "fit.singular",
+                FitFailure::Propensity => "fit.propensity",
                 FitFailure::Other => "fit.other",
             },
             Self::NotFinite => "not_finite",

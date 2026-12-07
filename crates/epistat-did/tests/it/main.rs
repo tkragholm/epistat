@@ -44,4 +44,5 @@ mod parity_missing;
 mod parity_sunab;
 mod parity_synthdid;
 mod parity_twfe;
+mod propensity_convergence;
 mod study_path;

@@ -1,4 +1,42 @@
 //! Maximum-likelihood logistic regression, through `epistat_glm`.
+//!
+//! # Convergence
+//!
+//! The iterations are those of R's `glm`, which takes full Newton steps and
+//! stops when the deviance `D` changes by less than `epsilon (|D| + 0.1)`.
+//! When the covariates separate the arms, or nearly do, a step can overshoot
+//! to coefficients of about `1e15`. Every fitted value is then 0 or 1, some of
+//! them on the wrong side, the deviance cannot change any more, and `glm`
+//! reports convergence far above the minimum. The inverse information at such
+//! a point has entries of `1e6` to `1e15`, which an influence function formed
+//! with it can take over.
+//!
+//! A fit is therefore converged here only if its score also allows it. The
+//! second derivative of the log-likelihood along column `j` is at most
+//! `sum_i w_i x_ij^2 / 4` in size, because `mu (1 - mu) <= 1/4` \[1\]. With
+//! `s_j = sum_i w_i x_ij (y_i - mu_i)` the score of the column, changing
+//! coefficient `j` alone lowers the deviance by at least
+//!
+//! ```text
+//! 4 s_j^2 / sum_i w_i x_ij^2,
+//! ```
+//!
+//! a lower bound on the distance to the minimum that needs no matrix inverse
+//! and does not depend on the column's units. An iteration that has converged
+//! by `glm`'s rule, and contracts the distance by a factor of two or more per
+//! step, is within `epsilon (|D| + 0.1)` of the minimum. Newton steps contract
+//! quadratically near a maximum and by the factor `e` along a separating
+//! direction. So a fit whose bound exceeds `epsilon (|D| + 0.1)` for some
+//! column has not converged. `epsilon` is taken as at least the machine
+//! epsilon, the relative precision of the deviance.
+//!
+//! A separated fit that follows the likelihood to its limit passes: its
+//! score goes to 0 with its deviance.
+//!
+//! # References
+//!
+//! 1. Böhning D, Lindsay BG. Monotonicity of quadratic-approximation
+//!    algorithms. Ann Inst Stat Math. 1988;40(4):641-63.
 
 use std::collections::HashMap;
 
@@ -16,7 +54,9 @@ pub struct LogitFit {
     /// fitted values as they are.
     pub coefficients: Vec<f64>,
     pub iterations: usize,
-    /// Whether the relative change in the deviance fell below the tolerance.
+    /// Whether the relative change in the deviance fell below the tolerance
+    /// at the maximum of the likelihood, by the rule of the
+    /// [module documentation](self#convergence).
     pub converged: bool,
 }
 
@@ -44,6 +84,16 @@ pub fn fit_logit(
         None => builder,
     };
     let fit = model.fit(&builder.build()?)?;
+    let weight = |row: usize| weights.map_or(1.0, |weights| weights[row]);
+    let converged = fit.converged
+        && score_allows_maximum(
+            design,
+            weight,
+            |row| weight(row) * (treated[row] - fit.fitted[row]),
+            |col| fit.coefficients[col].is_some(),
+            fit.deviance,
+            tolerance,
+        );
     Ok(LogitFit {
         coefficients: fit
             .coefficients
@@ -51,8 +101,38 @@ pub fn fit_logit(
             .map(|value| value.unwrap_or(0.0))
             .collect(),
         iterations: fit.iterations,
-        converged: fit.converged,
+        converged,
     })
+}
+
+/// Whether no column's score shows that the deviance can still fall by more
+/// than `tolerance (|deviance| + 0.1)`; see the
+/// [module documentation](self#convergence).
+///
+/// `weight` is the weight of a row and `residual` its weighted residual
+/// `w (y - mu)`. Columns outside the model, `in_model` false, do not count.
+fn score_allows_maximum(
+    design: MatRef<'_, f64>,
+    weight: impl Fn(usize) -> f64,
+    residual: impl Fn(usize) -> f64,
+    in_model: impl Fn(usize) -> bool,
+    deviance: f64,
+    tolerance: f64,
+) -> bool {
+    let p = design.ncols();
+    let (mut score, mut squares) = (vec![0.0; p], vec![0.0; p]);
+    for row in 0..design.nrows() {
+        let (w, r) = (weight(row), residual(row));
+        for col in 0..p {
+            let x = design[(row, col)];
+            score[col] += r * x;
+            squares[col] += w * x * x;
+        }
+    }
+    let allowed = tolerance.max(f64::EPSILON) * (deviance.abs() + 0.1);
+    (0..p)
+        .filter(|&col| in_model(col))
+        .all(|col| 4.0 * score[col] * score[col] <= allowed * squares[col])
 }
 
 /// The unweighted logit fit of rows that repeat, with R's iterates.
@@ -124,10 +204,18 @@ pub fn fit_logit_collapsed(
             return fallback();
         }
         if (deviance - previous).abs() / (deviance.abs() + 0.1) < tolerance {
+            let converged = score_allows_maximum(
+                grouped.as_ref(),
+                |g| counts[g],
+                |g| successes[g] - counts[g] * fitted_mean(grouped.as_ref(), g, &beta),
+                |_| true,
+                deviance,
+                tolerance,
+            );
             return Ok(LogitFit {
                 coefficients: beta,
                 iterations: iteration,
-                converged: true,
+                converged,
             });
         }
         previous = deviance;
@@ -140,24 +228,28 @@ pub fn fit_logit_collapsed(
 }
 
 /// `-2 sum_g (s_g ln mu_g + (n_g - s_g) ln(1 - mu_g))`, the deviance of the
-/// ungrouped rows, with the means kept off 0 and 1 by machine epsilon as R's
-/// logit inverse does.
+/// ungrouped rows, at the means of [`fitted_mean`].
 fn ungrouped_deviance(grouped: MatRef<'_, f64>, beta: &[f64], n: &[f64], s: &[f64]) -> f64 {
     let mut total = 0.0;
     for g in 0..grouped.nrows() {
-        let eta = compensated((0..grouped.ncols()).map(|j| grouped[(g, j)] * beta[j]));
-        let mu = if eta < -30.0 {
-            f64::EPSILON
-        } else if eta > 30.0 {
-            1.0 / f64::EPSILON
-        } else {
-            eta.exp()
-        };
-        let mu = mu / (1.0 + mu);
-        let mu = mu.clamp(f64::EPSILON, 1.0 - f64::EPSILON);
+        let mu = fitted_mean(grouped, g, beta);
         total += s[g] * mu.ln() + (n[g] - s[g]) * (1.0 - mu).ln();
     }
     -2.0 * total
+}
+
+/// The fitted mean of row `g`, kept off 0 and 1 by machine epsilon as R's
+/// logit inverse does.
+fn fitted_mean(grouped: MatRef<'_, f64>, g: usize, beta: &[f64]) -> f64 {
+    let eta = compensated((0..grouped.ncols()).map(|j| grouped[(g, j)] * beta[j]));
+    let odds = if eta < -30.0 {
+        f64::EPSILON
+    } else if eta > 30.0 {
+        1.0 / f64::EPSILON
+    } else {
+        eta.exp()
+    };
+    (odds / (1.0 + odds)).clamp(f64::EPSILON, 1.0 - f64::EPSILON)
 }
 
 fn normalized_bits(value: f64) -> u64 {
@@ -192,4 +284,57 @@ fn group_rows(design: MatRef<'_, f64>, treated: &[f64]) -> (Mat<f64>, Vec<f64>, 
     }
     let grouped = Mat::from_fn(rows.len(), p, |row, col| rows[row][col]);
     (grouped, counts, successes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TOLERANCE: f64 = 1e-8;
+
+    /// Both fits of four treated rows, then four comparison rows, on an
+    /// intercept and `columns`.
+    fn fits(columns: &[[f64; 8]]) -> [LogitFit; 2] {
+        let design = Mat::from_fn(8, columns.len() + 1, |row, col| {
+            if col == 0 { 1.0 } else { columns[col - 1][row] }
+        });
+        let treated = [1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+        [
+            fit_logit(design.as_ref(), &treated, None, TOLERANCE, 200).expect("fit"),
+            fit_logit_collapsed(design.as_ref(), &treated, TOLERANCE, 200).expect("fit"),
+        ]
+    }
+
+    #[test]
+    fn a_step_that_overshot_has_not_converged() {
+        // R's `glm` reports convergence here at a deviance of 144, where the
+        // intercept alone gives 11.1 and separation the infimum 0.
+        for fit in fits(&[
+            [4.0, 2.0, 7.0, 0.0, 6.0, 5.0, 5.0, 8.0],
+            [2.0, 2.0, 2.0, 4.0, 3.0, 2.0, 5.0, 2.0],
+            [9.0, 0.0, 1.0, 7.0, 5.0, 7.0, 4.0, 7.0],
+        ]) {
+            assert!(fit.iterations < 200);
+            assert!(fit.coefficients.iter().any(|b| b.abs() > 1e12));
+            assert!(!fit.converged);
+        }
+    }
+
+    #[test]
+    fn a_separated_fit_at_its_limit_has_converged() {
+        for fit in fits(&[[5.0, 6.0, 7.0, 8.0, 1.0, 2.0, 3.0, 4.0]]) {
+            assert!(fit.coefficients[1] > 10.0 && fit.coefficients[1] < 1e3);
+            assert!(fit.converged);
+        }
+    }
+
+    #[test]
+    fn the_rule_does_not_depend_on_the_units_of_a_column() {
+        for scale in [1e-6, 1.0, 1e6] {
+            let x = [1.0, 4.0, 5.0, 7.0, 0.0, 2.0, 3.0, 6.0].map(|x| x * scale);
+            for fit in fits(&[x]) {
+                assert!(fit.converged, "{scale}");
+            }
+        }
+    }
 }

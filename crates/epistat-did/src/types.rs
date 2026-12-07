@@ -485,6 +485,10 @@ pub(crate) enum DrDidError {
     /// The configuration is invalid, with a description.
     #[error("invalid DR-DiD config: {0}")]
     InvalidConfig(String),
+    /// The propensity score's iterations failed, or did not reach the maximum
+    /// of the likelihood.
+    #[error("the propensity score has no maximum likelihood fit")]
+    PropensityFit,
     /// A linear system could not be solved.
     #[error("could not solve linear system")]
     SingularSystem,

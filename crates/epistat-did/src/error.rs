@@ -284,7 +284,8 @@ pub enum Error {
     #[error("the variance of the difference is not positive")]
     DegenerateVariance,
     /// `did.propensity_fit`: a propensity logit could not be fitted on the
-    /// covariates, and the estimator was not allowed to fall back, as
+    /// covariates, or its iterations did not reach the maximum of the
+    /// likelihood. `did_cc` can fall back instead, as
     /// [`crate::did_cc::DidCcOptions::propensity_fallback`] allows.
     #[error("the propensity logit could not be fitted on the covariates{}", fold_suffix(*fold))]
     PropensityFit {
