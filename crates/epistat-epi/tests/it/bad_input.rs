@@ -381,6 +381,14 @@ fn evalue_and_bias_refuse_bad_numbers() {
             bias::correct_exposure(&t, &m)
         })
     });
+    let opts = ProbOptions::new(Bootstrap::new(10, Seed(1)));
+    assert_rejects_bad_input_with_codes("bias::probabilistic_missed_exposure", single, |bad| {
+        one(bad).then(|| {
+            let sensitivities = bad.column(&[0.8, 0.7, 0.9]);
+            let observed = Estimate::point(-0.1);
+            bias::probabilistic_missed_exposure(&observed, 0.2, &sensitivities, &opts)
+        })
+    });
 }
 
 #[test]

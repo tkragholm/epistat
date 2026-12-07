@@ -1,14 +1,16 @@
 //! Golden hashes of the probabilistic bias analyses: the risk ratio and odds
 //! ratio summaries and the counts of draws, for misclassification of the
 //! exposure and the outcome with and without random error, selection and
-//! confounding. Recorded on aarch64 macOS and asserted only there. Elsewhere the
-//! test computes the hash and, when `EPISTAT_HASH_OUT` is set, appends it to
-//! that file.
+//! confounding, and the risk difference corrected for missed exposure.
+//! Recorded on aarch64 macOS and asserted only there. Elsewhere the tests
+//! compute the hashes and, when `EPISTAT_HASH_OUT` is set, append them to that
+//! file.
 use epistat_core::{Bootstrap, Estimate, Level, Seed};
 use epistat_epi::Counts2x2;
 use epistat_epi::bias::{
     ByExposure, ByOutcome, Cells, ConfoundingMeasure, Dist, Misclassification, Pair, ProbOptions,
-    probabilistic_confounding, probabilistic_misclass, probabilistic_selection,
+    probabilistic_confounding, probabilistic_misclass, probabilistic_missed_exposure,
+    probabilistic_selection,
 };
 use epistat_testkit::Fingerprint;
 
@@ -130,5 +132,26 @@ fn probabilistic_results_are_unchanged() {
     epistat_testkit::hash_out("probabilistic_results_are_unchanged", hash);
     if epistat_testkit::RECORDED_PLATFORM {
         assert_eq!(hash, 1_895_717_797_387_365_389, "golden hash");
+    }
+}
+
+#[test]
+fn missed_exposure_results_are_unchanged() {
+    // The first sensitivity is below the recorded share, so some draws are
+    // discarded.
+    let r = probabilistic_missed_exposure(
+        &Estimate::point(-0.08).with_se(Some(0.015)),
+        0.35,
+        &[0.3, 0.55, 0.7, 0.75, 0.9, 0.95],
+        &options(true),
+    )
+    .unwrap();
+    let mut fp = Fingerprint::new();
+    fp = summary(fp, r.simulated.adjusted);
+    fp = summary(fp, r.simulated.adjusted_total);
+    let hash = fp.u64(r.simulated.n_discarded as u64).finish();
+    epistat_testkit::hash_out("missed_exposure_results_are_unchanged", hash);
+    if epistat_testkit::RECORDED_PLATFORM {
+        assert_eq!(hash, 17_073_745_481_934_346_406, "golden hash");
     }
 }

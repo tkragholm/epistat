@@ -77,6 +77,23 @@
 //! the ratios are; with random error it is shifted by a standard normal draw
 //! times its standard error `sqrt(a c / (a + c)^3 + b d / (b + d)^3)`.
 //!
+//! [`probabilistic_missed_exposure`] draws the sensitivity of
+//! [`missed_exposure`] with replacement from a sample of it, such as the
+//! bootstrap replicates of a validation study, and draw `r` gives
+//!
+//! ```text
+//! systematic_r = D (1 - p) / (1 - p / Se_r),     total_r = (D - z_r s) (1 - p) / (1 - p / Se_r)
+//! ```
+//!
+//! for an observed difference `D` with standard error `s` and a standard
+//! normal draw `z_r`. The sampling error belongs to the observed difference,
+//! so it is inflated with it. `p` is taken as known, and the sensitivity as
+//! independent of `D`. A draw with `p / Se_r >= 1` is discarded, since the
+//! factor grows without bound as `Se_r` falls to `p` and does not exist from
+//! there on. The median and the limits are therefore those of the corrected
+//! difference given `Se > p`, the sensitivities that can leave a share `p`
+//! recorded. They describe the whole sample only when no draw is discarded.
+//!
 //! Rates (cases and person-time, a [`crate::PersonTime2`]) are corrected by
 //! [`correct_exposure_rates`] and the functions beside it,
 //! several biases in one draw by [`probabilistic_multiple`], and an adjusted
@@ -86,10 +103,11 @@
 //! # Random numbers
 //!
 //! Draw `r` uses `Stream::for_replicate(seed, r)`, so the draws do
-//! not depend on the thread count, the order of work or the number of other
-//! draws. Within a draw, a parameter pair is drawn first (sensitivity, then
+//! not depend on the thread count, the order of work, the number of other
+//! draws or which of them are discarded. Within a draw, a parameter pair is drawn first (sensitivity, then
 //! specificity, then the other bias parameters), then the sampling error. A
-//! distribution is sampled by its quantile function at a uniform draw. Two
+//! distribution is sampled by its quantile function at a uniform draw, and a
+//! sample of values by [`Stream::below`]. Two
 //! parameters with a correlation `rho` are drawn as correlated standard
 //! normals, mapped through the normal distribution function to uniforms, and
 //! through the two quantile functions.
@@ -133,7 +151,7 @@ pub use roles::{
     RateMisclass, SeSp, Strata,
 };
 
-use epistat_core::{Bootstrap, Estimate, Extensible, Level};
+use epistat_core::{Bootstrap, Estimate, Extensible, InputError, Level, Scale, check};
 use epistat_stats::dist::beta;
 use epistat_stats::dist::normal;
 
@@ -1739,6 +1757,134 @@ fn draw_confounding(
     .filter(|x| x.is_finite())
 }
 
+/// The correction of a risk difference for missed exposure over a sample of
+/// sensitivities, from [`probabilistic_missed_exposure`].
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProbMissedExposure {
+    /// The median (type 7) of the sensitivities given.
+    pub median_sensitivity: f64,
+    /// The correction at that median, [`missed_exposure`].
+    pub at_median: MissedExposure,
+    /// The corrected difference over the draws kept, with the number
+    /// discarded. The parameter of a draw is named `sensitivity`.
+    pub simulated: AdjustedResult,
+}
+
+/// A probabilistic version of [`missed_exposure`]: the risk difference
+/// `observed`, corrected for exposure recorded with no false positives and a
+/// sensitivity that is itself estimated.
+///
+/// Each draw takes one of `sensitivities` with equal probability, so a sample
+/// such as the bootstrap replicates of a validation study is used as it is,
+/// with no distribution fitted to it. With random error, the observed
+/// difference is shifted by a standard normal draw times its standard error
+/// before it is corrected, which needs [`Estimate::se`]. A draw whose implied
+/// prevalence `observed_prevalence / Se` is 1 or more is discarded and
+/// counted in [`AdjustedResult::n_discarded`]; the summaries are then
+/// conditional on a sensitivity above `observed_prevalence`, as the module
+/// documentation sets out.
+///
+/// ```
+/// use epistat_core::{Bootstrap, Estimate, Seed};
+/// use epistat_epi::bias::{ProbOptions, probabilistic_missed_exposure};
+///
+/// let observed = Estimate::point(-0.10).with_se(Some(0.02));
+/// let opts = ProbOptions {
+///     random_error: true,
+///     ..ProbOptions::new(Bootstrap::new(2000, Seed(1)))
+/// };
+/// let r = probabilistic_missed_exposure(&observed, 0.3, &[0.7, 0.8, 0.9], &opts)?;
+/// assert_eq!(r.median_sensitivity, 0.8);
+/// assert_eq!(r.at_median.correct(-0.10), Some(-0.10 * (0.7 / (1.0 - 0.3 / 0.8))));
+/// assert_eq!(r.simulated.n_discarded, 0);
+/// assert!(r.simulated.adjusted_total.is_some());
+/// # Ok::<(), epistat_epi::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`crate::Error`] when `observed` is not finite or is on [`Scale::Log`],
+/// its standard error is missing with random error, negative or not finite,
+/// `observed_prevalence` is outside `[0, 1)`, `sensitivities` is empty or has
+/// a value outside `(0, 1]`, or an option is invalid, and
+/// [`crate::Error::NoValidDraws`] when every draw is discarded.
+pub fn probabilistic_missed_exposure(
+    observed: &Estimate,
+    observed_prevalence: f64,
+    sensitivities: &[f64],
+    opts: &ProbOptions,
+) -> Result<ProbMissedExposure, Error> {
+    let difference = observed.estimate;
+    check::finite("observed", &[difference])?;
+    if observed.scale != Scale::Identity {
+        return Err(BiasError::Parameter("a risk difference is on the identity scale").into());
+    }
+    let standard_error = match observed.se {
+        Some(se) => {
+            check::finite("standard error", &[se])?;
+            if se < 0.0 {
+                return Err(BiasError::Parameter("a standard error cannot be negative").into());
+            }
+            se
+        }
+        None if opts.random_error => {
+            return Err(BiasError::Parameter("random error needs a standard error").into());
+        }
+        None => 0.0,
+    };
+    check::non_empty("sensitivities", sensitivities.len())?;
+    check::finite("sensitivities", sensitivities)?;
+    if let Some(row) = sensitivities
+        .iter()
+        .position(|&se| !(se > 0.0 && se <= 1.0))
+    {
+        return Err(InputError::Domain {
+            what: "sensitivities",
+            value: sensitivities[row],
+            domain: "(0, 1]",
+            row: Some(row),
+        }
+        .into());
+    }
+    check_options(opts)?;
+    let mut sorted = sensitivities.to_vec();
+    sorted.sort_unstable_by(f64::total_cmp);
+    let median_sensitivity =
+        type7(&sorted, 0.5).ok_or(BiasError::Parameter("the sensitivities have no median"))?;
+    let at_median = missed_exposure(observed_prevalence, median_sensitivity)?;
+
+    let mut draws = Draws::new(
+        names(&["sensitivity"]),
+        opts.bootstrap.replicates,
+        opts.random_error,
+    );
+    let per_replicate = replicates(opts.bootstrap, |stream| {
+        let sensitivity = sensitivities[stream.below(sensitivities.len())];
+        let inflation = missed_exposure(observed_prevalence, sensitivity)
+            .ok()
+            .and_then(|m| m.inflation);
+        let total = opts.random_error.then(|| {
+            inflation.map(|factor| (difference - stream.normal() * standard_error) * factor)
+        });
+        (
+            sensitivity,
+            inflation.map(|factor| difference * factor),
+            total,
+        )
+    });
+    for (sensitivity, systematic, total) in per_replicate {
+        draws.push_parameters(&[sensitivity]);
+        draws.systematic.push(systematic);
+        draws.total.extend(total);
+    }
+    Ok(ProbMissedExposure {
+        median_sensitivity,
+        at_median,
+        simulated: finish_single(draws, opts.level)?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::roles::Pairs;
@@ -1946,6 +2092,211 @@ mod tests {
         ] {
             assert!(missed_exposure(p, se).is_err(), "{p} {se}");
         }
+    }
+
+    /// Draws with sampling error, of seed 11.
+    fn with_error(draws: usize) -> ProbOptions {
+        ProbOptions {
+            random_error: true,
+            ..ProbOptions::new(Bootstrap::new(draws, Seed(11)))
+        }
+    }
+
+    #[test]
+    fn one_sensitivity_without_error_is_the_simple_correction() {
+        let (p, se, observed) = (0.3, 0.8, -0.1);
+        let simple = missed_exposure(p, se).unwrap();
+        let r = probabilistic_missed_exposure(
+            &Estimate::point(observed).with_se(Some(0.0)),
+            p,
+            &[se],
+            &with_error(50),
+        )
+        .unwrap();
+        assert_eq!(r.median_sensitivity, se);
+        assert_eq!(r.at_median, simple);
+        let expected = simple.correct(observed);
+        for summary in [r.simulated.adjusted, r.simulated.adjusted_total] {
+            let summary = summary.unwrap();
+            assert_eq!(Some(summary.estimate), expected);
+            assert_eq!(summary.lower(), expected);
+            assert_eq!(summary.upper(), expected);
+        }
+        assert_eq!((r.simulated.n_draws_used, r.simulated.n_discarded), (50, 0));
+        // Without random error the standard error is not needed.
+        let opts = ProbOptions::new(Bootstrap::new(50, Seed(11)));
+        let bare =
+            probabilistic_missed_exposure(&Estimate::point(observed), p, &[se], &opts).unwrap();
+        assert_eq!(bare.simulated.adjusted, r.simulated.adjusted);
+        assert_eq!(bare.simulated.adjusted_total, None);
+    }
+
+    /// With `m` equally likely sensitivities and factors `f_j`, the corrected
+    /// difference is a mixture of `m` normals, with distribution function
+    /// `mean_j Phi((x / f_j - D) / s)`. Its quantiles `x` and densities there
+    /// were found in R with `uniroot`, `pnorm` and `dnorm`. The percentile of
+    /// `n` draws at `q` has standard error `sqrt(q (1 - q) / n) / density`;
+    /// four of them are allowed.
+    #[test]
+    fn the_limits_are_the_quantiles_of_the_normal_mixture() {
+        let n = 200_000;
+        let r = probabilistic_missed_exposure(
+            &Estimate::point(-0.1).with_se(Some(0.02)),
+            0.3,
+            &[0.6, 0.7, 0.8, 0.9, 1.0],
+            &with_error(n),
+        )
+        .unwrap();
+        let total = r.simulated.adjusted_total.unwrap();
+        for (q, got, x, density) in [
+            (
+                0.025,
+                total.lower().unwrap(),
+                -0.174_963_670_870_457_9,
+                1.722_514_2,
+            ),
+            (0.5, total.estimate, -0.113_995_142_669_123_7, 15.054_911),
+            (
+                0.975,
+                total.upper().unwrap(),
+                -0.067_135_546_490_210_24,
+                2.611_073_3,
+            ),
+        ] {
+            let error = (q * (1.0 - q) / n as f64).sqrt() / density;
+            assert!((got - x).abs() < 4.0 * error, "{q}: {got} {x} {error}");
+        }
+    }
+
+    #[test]
+    fn the_median_of_an_even_number_of_sensitivities_is_between_the_middle_two() {
+        let r = probabilistic_missed_exposure(
+            &Estimate::point(0.1),
+            0.2,
+            &[1.0, 0.5, 0.75, 0.5],
+            &ProbOptions::new(Bootstrap::new(10, Seed(1))),
+        )
+        .unwrap();
+        assert_eq!(r.median_sensitivity, 0.625);
+        assert_eq!(r.at_median, missed_exposure(0.2, 0.625).unwrap());
+    }
+
+    /// Sensitivities of 0.2 and 0.4 leave no correction at a recorded share
+    /// of 0.4, the second exactly at the bound. The draws kept are the bits
+    /// they are when the two can be corrected, at a share small enough.
+    #[test]
+    fn draws_without_a_correction_are_discarded_and_leave_the_others_alone() {
+        let observed = Estimate::point(-0.1).with_se(Some(0.02));
+        let sensitivities = [0.2, 0.4, 0.8, 0.9];
+        let opts = with_error(1000);
+        let r = probabilistic_missed_exposure(&observed, 0.4, &sensitivities, &opts).unwrap();
+        let drawn = &r.simulated.draws;
+        assert_eq!(drawn.len(), 1000);
+        assert_eq!(drawn.names, ["sensitivity"]);
+        let mut discarded = 0;
+        for k in 0..drawn.len() {
+            let se = drawn.parameters_of(k)[0].unwrap();
+            let simple = missed_exposure(0.4, se).unwrap().correct(-0.1);
+            assert_eq!(drawn.systematic[k], simple, "{k}");
+            assert_eq!(drawn.total[k].is_some(), se > 0.4, "{k}");
+            discarded += usize::from(se <= 0.4);
+        }
+        assert_eq!(r.simulated.n_discarded, discarded);
+        assert_eq!(r.simulated.n_draws_used, 1000 - discarded);
+        // A binomial count of 1000 at one half, within four standard errors.
+        assert!(discarded.abs_diff(500) < 64, "{discarded}");
+
+        let all = probabilistic_missed_exposure(&observed, 0.1, &sensitivities, &opts).unwrap();
+        assert_eq!(all.simulated.n_discarded, 0);
+        for k in 0..drawn.len() {
+            assert_eq!(all.simulated.draws.parameters_of(k), drawn.parameters_of(k));
+            let se = drawn.parameters_of(k)[0].unwrap();
+            let shifted =
+                |total: f64, p: f64| total / missed_exposure(p, se).unwrap().inflation.unwrap();
+            if let (Some(a), Some(b)) = (drawn.total[k], all.simulated.draws.total[k]) {
+                assert!(CLOSE.accepts(shifted(a, 0.4), shifted(b, 0.1)), "{k}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_sample_without_a_usable_sensitivity_has_no_valid_draws() {
+        let error = probabilistic_missed_exposure(
+            &Estimate::point(-0.1).with_se(Some(0.02)),
+            0.5,
+            &[0.3, 0.5],
+            &with_error(20),
+        )
+        .unwrap_err();
+        assert_eq!(error, Error::NoValidDraws { discarded: 20 });
+    }
+
+    #[test]
+    fn the_probabilistic_correction_refuses_what_it_cannot_read() {
+        let observed = Estimate::point(-0.1).with_se(Some(0.02));
+        let run = |observed: &Estimate, p: f64, se: &[f64], draws: usize| {
+            probabilistic_missed_exposure(observed, p, se, &with_error(draws))
+        };
+        assert!(run(&observed, 0.3, &[0.8], 10).is_ok());
+        for (observed, p, se, draws) in [
+            (observed.with_se(None), 0.3, 0.8, 10),
+            (observed.with_se(Some(-0.01)), 0.3, 0.8, 10),
+            (observed.with_se(Some(f64::NAN)), 0.3, 0.8, 10),
+            (observed.with_scale(Scale::Log), 0.3, 0.8, 10),
+            (observed, 1.0, 0.8, 10),
+            (observed, -0.1, 0.8, 10),
+            (observed, f64::NAN, 0.8, 10),
+            (observed, 0.3, 0.0, 10),
+            (observed, 0.3, 1.1, 10),
+            (observed, 0.3, 0.8, 0),
+        ] {
+            let error = run(&observed, p, &[0.9, se], draws).unwrap_err();
+            assert_eq!(
+                epistat_core::Classify::kind(&error),
+                epistat_core::ErrorKind::Input,
+                "{error}"
+            );
+        }
+        assert_eq!(
+            run(&observed, 0.3, &[0.9, 1.1], 10)
+                .unwrap_err()
+                .to_string(),
+            Error::from(InputError::Domain {
+                what: "sensitivities",
+                value: 1.1,
+                domain: "(0, 1]",
+                row: Some(1),
+            })
+            .to_string()
+        );
+    }
+
+    #[test]
+    fn the_corrected_differences_do_not_depend_on_the_threads() {
+        epistat_testkit::assert_same_on_threads(|| {
+            let r = probabilistic_missed_exposure(
+                &Estimate::point(-0.1).with_se(Some(0.02)),
+                0.4,
+                &[0.3, 0.6, 0.8, 0.9],
+                &with_error(500),
+            )
+            .unwrap();
+            let total = r.simulated.adjusted_total.unwrap();
+            let draws = r
+                .simulated
+                .draws
+                .total
+                .iter()
+                .map(|d| d.unwrap_or(f64::NAN));
+            [
+                total.estimate,
+                total.lower().unwrap(),
+                total.upper().unwrap(),
+            ]
+            .into_iter()
+            .chain(draws)
+            .collect()
+        });
     }
 
     #[test]
