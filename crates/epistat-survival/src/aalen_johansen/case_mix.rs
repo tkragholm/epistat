@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use epistat_core::{Bootstrap, CaseWeights};
 use epistat_inference::bootstrap::Replicated;
+use rayon::prelude::*;
 
 use super::{
     AalenJohansenOptions, BootstrapOptions, Draw, RowWindows, arm_horizon, bootstrap, estimate,
@@ -188,8 +189,53 @@ fn pooled_groups(
 /// level as a whole.
 type Key = (u32, Option<Group>);
 
-/// The stacked rows of every cell: the person, the weight and the cell.
-#[derive(Default)]
+/// The people of one level, with their strata numbered within the level.
+struct Members {
+    /// The people, in input order.
+    rows: Vec<usize>,
+    /// The stratum of each of `rows`, from 0.
+    stratum: Vec<u32>,
+    /// The comparators in each stratum.
+    comparators: Vec<usize>,
+}
+
+/// The codes of `rows` numbered from 0 in ascending order, one per entry of
+/// `rows`, and how many distinct codes there are.
+fn dense(codes: &[u32], rows: &[usize]) -> (Vec<u32>, usize) {
+    /// Entries of the table per row, at most. A wider range of codes is
+    /// sorted.
+    const TABLE_PER_ROW: usize = 8;
+    let Some(top) = rows.iter().map(|&r| codes[r] as usize).max() else {
+        return (Vec::new(), 0);
+    };
+    if top / TABLE_PER_ROW > rows.len() {
+        let mut labels: Vec<u32> = rows.iter().map(|&r| codes[r]).collect();
+        labels.par_sort_unstable();
+        labels.dedup();
+        let position = |&r: &usize| {
+            let at = labels.partition_point(|&label| label < codes[r]);
+            u32::try_from(at).unwrap_or(u32::MAX)
+        };
+        return (rows.par_iter().map(position).collect(), labels.len());
+    }
+    let mut rank = vec![0_u32; top + 1];
+    for &r in rows {
+        rank[codes[r] as usize] = 1;
+    }
+    let mut found = 0_u32;
+    for slot in &mut rank {
+        let used = *slot;
+        *slot = found;
+        found += used;
+    }
+    (
+        rows.par_iter().map(|&r| rank[codes[r] as usize]).collect(),
+        found as usize,
+    )
+}
+
+/// The rows of every cell one after another: the person and the weight, and
+/// each cell's range.
 struct Stacked {
     person: Vec<usize>,
     weight: Vec<f64>,
@@ -197,17 +243,24 @@ struct Stacked {
 }
 
 impl Stacked {
-    fn push_cell(&mut self, key: Key, rows: impl Iterator<Item = (usize, f64)>) {
-        let start = self.person.len();
-        for (person, weight) in rows {
-            if weight > 0.0 {
-                self.person.push(person);
-                self.weight.push(weight);
+    /// Stack the cells that have rows.
+    fn new(cells: Vec<(Key, Vec<(usize, f64)>)>) -> Self {
+        let total = cells.iter().map(|(_, rows)| rows.len()).sum();
+        let mut out = Self {
+            person: Vec::with_capacity(total),
+            weight: Vec::with_capacity(total),
+            windows: Vec::with_capacity(cells.len()),
+        };
+        for (key, rows) in cells {
+            if rows.is_empty() {
+                continue;
             }
+            let start = out.person.len();
+            out.person.extend(rows.iter().map(|&(person, _)| person));
+            out.weight.extend(rows.iter().map(|&(_, weight)| weight));
+            out.windows.push((key, start..out.person.len()));
         }
-        if self.person.len() > start {
-            self.windows.push((key, start..self.person.len()));
-        }
+        out
     }
 }
 
@@ -382,16 +435,15 @@ pub fn case_mix(
     let mut grid = ages.to_vec();
     grid.sort_by(f64::total_cmp);
 
-    // Exposed and comparators per stratum and level, and per level.
-    let mut by_stratum: HashMap<(u32, u32), [usize; 2]> = HashMap::new();
+    // The people of each level, and its exposed and comparators.
+    let mut people: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
     let mut sizes: BTreeMap<u32, [usize; 2]> = BTreeMap::new();
     for row in 0..n {
         let Some(level) = data.level[row] else {
             continue;
         };
-        let arm = usize::from(!data.exposed[row]);
-        by_stratum.entry((data.stratum[row], level)).or_default()[arm] += 1;
-        sizes.entry(level).or_default()[arm] += 1;
+        people.entry(level).or_default().push(row);
+        sizes.entry(level).or_default()[usize::from(!data.exposed[row])] += 1;
     }
     let found: Vec<u32> = sizes
         .iter()
@@ -480,71 +532,91 @@ pub fn case_mix(
         reason = "counts of people are far below 2^53"
     )]
     let ratio = |numerator: usize, denominator: usize| numerator as f64 / denominator as f64;
-    let mut stacked = Stacked::default();
-    for &level in &levels {
-        stacked.push_cell(
-            (level, None),
-            (0..n).filter(|&r| data.level[r] == Some(level)).map(|r| {
-                let weight = if data.exposed[r] {
-                    1.0
-                } else {
-                    let [e, c] = by_stratum[&(data.stratum[r], level)];
-                    ratio(e, c)
-                };
-                (r, weight)
-            }),
-        );
-    }
     let label_of = |row: usize| {
         data.mix[row]
             .and_then(|g| group_of.get(&g).copied())
             .unwrap_or(Group::Pooled)
     };
-    for &level in &entering {
-        for &label in &labels {
-            let mut in_group: HashMap<u32, usize> = HashMap::new();
-            for r in (0..n).filter(|&r| data.level[r] == Some(level)) {
-                if data.exposed[r] && label_of(r) == label {
-                    *in_group.entry(data.stratum[r]).or_default() += 1;
-                }
+    let members: HashMap<u32, Members> = levels
+        .par_iter()
+        .map(|&level| {
+            let rows = people.get(&level).cloned().unwrap_or_default();
+            let (stratum, n_strata) = dense(data.stratum, &rows);
+            let mut comparators = vec![0; n_strata];
+            for (&r, &s) in rows.iter().zip(&stratum) {
+                comparators[s as usize] += usize::from(!data.exposed[r]);
             }
-            stacked.push_cell(
-                (level, Some(label)),
-                (0..n)
-                    .filter(|&r| data.level[r] == Some(level))
-                    .filter(|&r| !data.exposed[r] || label_of(r) == label)
-                    .map(|r| {
-                        let weight = if data.exposed[r] {
-                            1.0
-                        } else {
-                            let comparators = by_stratum[&(data.stratum[r], level)][1];
-                            ratio(
-                                in_group.get(&data.stratum[r]).copied().unwrap_or(0),
-                                comparators,
-                            )
-                        };
-                        (r, weight)
-                    }),
-            );
-        }
-    }
-
-    // The stacked columns, with the clusters coded densely in their order.
-    let pick = |column: &[f64]| -> Vec<f64> { stacked.person.iter().map(|&r| column[r]).collect() };
-    let time = pick(data.time);
-    let status_col: Vec<i32> = stacked.person.iter().map(|&r| data.status[r]).collect();
-    let exposed: Vec<bool> = stacked.person.iter().map(|&r| data.exposed[r]).collect();
-    let mut clusters: Vec<u32> = stacked.person.iter().map(|&r| data.cluster[r]).collect();
-    clusters.sort_unstable();
-    clusters.dedup();
-    let cluster: Vec<u32> = stacked
-        .person
-        .iter()
-        .map(|&r| {
-            u32::try_from(clusters.binary_search(&data.cluster[r]).unwrap_or_default())
-                .unwrap_or(u32::MAX)
+            let members = Members {
+                rows,
+                stratum,
+                comparators,
+            };
+            (level, members)
         })
         .collect();
+    let keys: Vec<Key> = levels
+        .iter()
+        .map(|&level| (level, None))
+        .chain(
+            entering
+                .iter()
+                .flat_map(|&level| labels.iter().map(move |&label| (level, Some(label)))),
+        )
+        .collect();
+    let stacked = Stacked::new(
+        keys.par_iter()
+            .map(|&(level, label)| {
+                let Members {
+                    rows,
+                    stratum,
+                    comparators,
+                } = &members[&level];
+                let in_cell = |r: usize| label.is_none_or(|label| label_of(r) == label);
+                let mut exposed_in = vec![0; comparators.len()];
+                for (&r, &s) in rows.iter().zip(stratum) {
+                    exposed_in[s as usize] += usize::from(data.exposed[r] && in_cell(r));
+                }
+                let weighted = rows
+                    .iter()
+                    .zip(stratum)
+                    .filter_map(|(&r, &s)| {
+                        let s = s as usize;
+                        if data.exposed[r] {
+                            in_cell(r).then_some((r, 1.0))
+                        } else {
+                            (exposed_in[s] > 0).then(|| (r, ratio(exposed_in[s], comparators[s])))
+                        }
+                    })
+                    .collect();
+                ((level, label), weighted)
+            })
+            .collect(),
+    );
+    drop(members);
+
+    // The stacked columns, with the clusters coded densely in their order. A
+    // person of any cell is in the cell of their level as a whole, and those
+    // cells come first and share nobody.
+    let time: Vec<f64> = stacked.person.par_iter().map(|&r| data.time[r]).collect();
+    let status_col: Vec<i32> = stacked.person.par_iter().map(|&r| data.status[r]).collect();
+    let exposed: Vec<bool> = stacked
+        .person
+        .par_iter()
+        .map(|&r| data.exposed[r])
+        .collect();
+    let whole = stacked
+        .windows
+        .iter()
+        .filter(|((_, label), _)| label.is_none())
+        .map(|(_, range)| range.end)
+        .max()
+        .unwrap_or(0);
+    let used = &stacked.person[..whole];
+    let mut cluster_of = vec![0_u32; n];
+    for (&r, code) in used.iter().zip(dense(data.cluster, used).0) {
+        cluster_of[r] = code;
+    }
+    let cluster: Vec<u32> = stacked.person.par_iter().map(|&r| cluster_of[r]).collect();
     let codes = status_col
         .iter()
         .copied()
@@ -578,8 +650,7 @@ pub fn case_mix(
 
     // The point incidences of each cell, from its own rows.
     let block = grid.len() * replicates;
-    let mut cells: HashMap<Key, CellArms> = HashMap::new();
-    for (c, (key, range)) in stacked.windows.iter().enumerate() {
+    let cell_arms = |c: usize, range: &std::ops::Range<usize>| -> Result<CellArms> {
         let rows = range.clone();
         let cell_time = &time[rows.clone()];
         let cell_status = &status_col[rows.clone()];
@@ -627,7 +698,17 @@ pub fn case_mix(
             };
             [arm(&on), arm(&off)]
         });
-        cells.insert(*key, CellArms { point, draws, rows });
+        Ok(CellArms { point, draws, rows })
+    };
+    let arms: Vec<Result<CellArms>> = stacked
+        .windows
+        .par_iter()
+        .enumerate()
+        .map(|(c, (_, range))| cell_arms(c, range))
+        .collect();
+    let mut cells: HashMap<Key, CellArms> = HashMap::new();
+    for ((key, _), arms) in stacked.windows.iter().zip(arms) {
+        cells.insert(*key, arms?);
     }
 
     let horizon = |level: u32| -> Option<f64> {
@@ -1003,6 +1084,35 @@ mod tests {
             let out = c.run(40, 100);
             out.rows[1].gap.defined().collect()
         });
+    }
+
+    #[test]
+    fn codes_are_numbered_in_their_order_over_a_narrow_and_a_wide_range() {
+        let rows = [4, 0, 2, 3];
+        for wide in [1, 100_000_000] {
+            let codes = [7, 1, 3, 7, 5].map(|code| code * wide);
+            assert_eq!(dense(&codes, &rows), (vec![1, 2, 0, 2], 3));
+        }
+        assert_eq!(dense(&[1], &[]), (Vec::new(), 0));
+    }
+
+    #[test]
+    fn only_the_order_of_the_stratum_and_cluster_codes_matters() {
+        let mut c = Cohort::gradient();
+        for (i, stratum) in c.stratum.iter_mut().enumerate() {
+            *stratum = u32::try_from(i % 3).unwrap();
+        }
+        // Two people without a level, whose cluster is in no cell.
+        for _ in 0..2 {
+            c.add(0, true, Some(0), 1, 1);
+            *c.level.last_mut().unwrap() = None;
+        }
+        let out = c.run(20, 100);
+        assert!(out.rows[1].gap.defined().count() > 0);
+        for code in c.stratum.iter_mut().chain(&mut c.cluster) {
+            *code = *code * 4_000_000 + 17;
+        }
+        assert_eq!(c.run(20, 100), out);
     }
 
     #[test]
