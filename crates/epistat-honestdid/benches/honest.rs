@@ -1,6 +1,7 @@
 //! Timings of the HonestDiD paths on simulated event studies: the
 //! relative-magnitude and smoothness summaries of single targets, the joint
-//! path, the region over the unit directions and the joint FLCI.
+//! path, the region over the unit directions and the joint FLCI, and the surface
+//! of every post-treatment period and four averages over a grid of `Mbar`.
 
 use std::time::Duration;
 
@@ -159,5 +160,58 @@ fn bench_joint_regions(criterion: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_summaries, bench_joint_regions);
+/// Every period and four weighted averages.
+fn surface_targets(n_post: usize) -> Vec<Target> {
+    let last = i64::try_from(n_post - 1).expect("fits");
+    let averages = [(0, 2), (3, 5), (6, 9), (0, n_post - 1)].map(|(first, end)| {
+        let weights: Vec<f64> = (0..n_post)
+            .map(|t| {
+                if (first..=end).contains(&t) {
+                    usize_to_f64(t).mul_add(-0.03, 1.0)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let total: f64 = weights.iter().sum();
+        Target::Weights(weights.iter().map(|weight| weight / total).collect())
+    });
+    (0..=last).map(Target::Period).chain(averages).collect()
+}
+
+fn bench_surface(criterion: &mut Criterion) {
+    let mut group = criterion.benchmark_group("honest_surface");
+    configure_heavy_group(&mut group);
+    let restriction = Restriction::RelativeMagnitude {
+        mbar: Grid::Values(vec![0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5]),
+        bound: RmBound::ParallelTrends,
+    };
+    for (n_pre, n_post) in [(3, 10), (4, 13), (10, 20)] {
+        let study = event_study(n_pre, n_post);
+        let targets = surface_targets(n_post);
+        for draws in [1_000, 5_000] {
+            let options = HonestOptions {
+                least_favorable: Some(Bootstrap::new(draws, Seed(0))),
+                ..HonestOptions::default()
+            };
+            let name = format!("{n_pre}pre_{n_post}post_{draws}draws");
+            group.bench_function(format!("together_{name}"), |bencher| {
+                bencher.iter(|| {
+                    honest::summarize_many(&study, &targets, &restriction, &options)
+                        .expect("summaries")
+                });
+            });
+            group.bench_function(format!("one_by_one_{name}"), |bencher| {
+                bencher.iter(|| {
+                    for target in &targets {
+                        honest::summarize(&study, target, &restriction, &options).expect("summary");
+                    }
+                });
+            });
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench_summaries, bench_joint_regions, bench_surface);
 criterion_main!(benches);
