@@ -490,6 +490,28 @@ fn a_covariate_no_comparator_in_the_cell_holds_is_dropped_for_that_cell() {
     }
     // The cell that kept the indicator is a different fit.
     assert_ne!(full.cells()[0].estimate, reduced.cells()[0].estimate);
+
+    // The overlap check refuses those cells on every covariate, and none on
+    // the covariates their fits keep.
+    let checked = |overlap_design| {
+        let options = AttGtOptions {
+            refuse_poor_overlap: true,
+            overlap_design,
+            ..options
+        };
+        panel(true).fit(false, &options).unwrap()
+    };
+    let every = checked(OverlapDesign::Full);
+    let skipped: Vec<_> = every.cells().iter().map(|c| c.skipped).collect();
+    let poor = Some(SkipReason::PoorOverlap);
+    assert_eq!(skipped, [None, poor, poor]);
+    let fitted = checked(OverlapDesign::Fitted);
+    for (cell, unchecked) in fitted.cells().iter().zip(full.cells()) {
+        assert_eq!(cell.estimate, unchecked.estimate);
+    }
+    for (cell, without) in fitted.cells().iter().zip(reduced.cells()).skip(1) {
+        assert_eq!(cell.overlap, without.overlap);
+    }
 }
 
 /// Three matched sets, indexed at periods 3, 4 and 5, each with treated units

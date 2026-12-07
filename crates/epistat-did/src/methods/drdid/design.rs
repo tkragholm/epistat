@@ -63,7 +63,7 @@ pub(crate) struct PrunedDesign {
 /// kept before it. `1e-8` on the Gram is a relative column norm of `1e-4`,
 /// which keeps a condition number the Cholesky downstream handles and drops
 /// what floating point cannot tell from exact dependence.
-pub(super) const DEPENDENCE_TOLERANCE: f64 = 1e-8;
+pub(crate) const DEPENDENCE_TOLERANCE: f64 = 1e-8;
 
 /// The columns of a design that are linearly independent of the intercept and
 /// of the columns kept before them, under `rule`.

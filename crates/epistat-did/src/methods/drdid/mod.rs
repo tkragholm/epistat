@@ -15,7 +15,7 @@ pub mod panel;
 pub mod repeated;
 pub mod repeated_efficient;
 
-pub(crate) use design::prune_design;
+pub(crate) use design::{DEPENDENCE_TOLERANCE, prune_design};
 
 use crate::inference::{multiplier_bootstrap_ci, normal_interval};
 use crate::types::DrDidConfig;

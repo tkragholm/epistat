@@ -172,6 +172,22 @@ pub enum UnbalancedPanel {
     PerCell,
 }
 
+/// The covariates the overlap check of a cell reads. See
+/// [`AttGtOptions::refuse_poor_overlap`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum OverlapDesign {
+    /// Every covariate, as `did` does. The default. A covariate that is
+    /// constant in one arm of the cell can separate the arms here although
+    /// the cell's fit drops it.
+    #[default]
+    Full,
+    /// The covariates that the cell's fit keeps, those not counted in
+    /// [`AttGtCell::columns_dropped`]. No `did` counterpart: `did` sets a cell
+    /// to NA where this crate drops a covariate and estimates it.
+    Fitted,
+}
+
 /// The estimator of each cell, `did`'s `est_method`.
 ///
 /// What each estimator fits on each design, the [`Design`] the
@@ -290,6 +306,9 @@ pub struct AttGtOptions {
     /// propensity score does not reach the maximum of its likelihood is still
     /// not estimated, with [`FitFailure::Propensity`].
     pub refuse_poor_overlap: bool,
+    /// The covariates of that logistic regression. The default is
+    /// [`OverlapDesign::Full`].
+    pub overlap_design: OverlapDesign,
     /// The nuisance models of the two-period estimators.
     pub nuisance: NuisanceOptions,
     /// The confidence level of the cells' intervals, `1 - alp`.
@@ -327,6 +346,7 @@ impl Default for AttGtOptions {
             skip_failed_cells: true,
             refuse_small_never_treated: true,
             refuse_poor_overlap: true,
+            overlap_design: OverlapDesign::Full,
             nuisance: NuisanceOptions::default(),
             level: Level::default(),
             bootstrap: None,
@@ -1013,6 +1033,7 @@ pub(super) struct Config {
     pub skip_failed_cells: bool,
     pub refuse_small_never_treated: bool,
     pub refuse_poor_overlap: bool,
+    pub overlap_design: OverlapDesign,
     pub drdid: DrDidConfig,
 }
 
@@ -1026,6 +1047,7 @@ impl Config {
             skip_failed_cells: options.skip_failed_cells,
             refuse_small_never_treated: options.refuse_small_never_treated,
             refuse_poor_overlap: options.refuse_poor_overlap,
+            overlap_design: options.overlap_design,
             drdid: options.nuisance.config(options.level, options.bootstrap),
         }
     }

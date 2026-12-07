@@ -36,13 +36,14 @@ use crate::methods::drdid::ipw_or::{
 };
 use crate::methods::drdid::panel::{PanelFlatInput, estimate_drdid_panel_flat};
 use crate::methods::drdid::repeated_efficient::estimate_drdid_repeated_efficient;
+use crate::methods::drdid::{DEPENDENCE_TOLERANCE, prune_design};
 use crate::types::{
     DidCell, DrDidError, DrDidEstimate, DrDidRepeatedObservation, TimePeriod, TreatmentGroup,
 };
 
 use super::preprocess::{Prepared, Route, cell_grid, preprocess};
 use super::rows::Rows;
-use super::{CellFit, Config, FitFailure, Output, Overlap, SkipReason};
+use super::{CellFit, Config, FitFailure, Output, Overlap, OverlapDesign, SkipReason};
 
 /// A fitted cell and its unit-aligned influence vector, or the reason it
 /// could not be fitted.
@@ -246,19 +247,45 @@ const fn cell_fit(fit: &DrDidEstimate, se: f64, ci: (f64, f64)) -> CellFit {
     }
 }
 
-/// The overlap diagnostic of a cell, and whether `did` would set the cell to
-/// NA: under [`AttGtOptions::refuse_poor_overlap`](super::AttGtOptions), for
-/// the doubly robust and weighting estimators, when the largest score is at
-/// least 0.999 or the check's logistic fit fails.
+/// The rows of a cell that its overlap check reads.
+pub(super) struct OverlapRows<'a> {
+    /// Row-major, intercept first, `feature_count` columns.
+    pub design: &'a [f64],
+    pub feature_count: usize,
+    pub treated: &'a [f64],
+    /// The group of each row within which the cell's fit has to identify a
+    /// column. Doubly robust: the arm in a panel, the arm and period in a
+    /// cross-section. Weighting: one group, as it fits the score alone.
+    pub group: &'a [usize],
+    pub weights: &'a [f64],
+}
+
+/// The overlap diagnostic of a cell, and whether the cell is refused: under
+/// [`AttGtOptions::refuse_poor_overlap`](super::AttGtOptions), for the doubly
+/// robust and weighting estimators, when the largest score is at least 0.999
+/// or the check's logistic fit fails. `did` sets such a cell to NA.
 pub(super) fn check_overlap(
-    design: &[f64],
-    feature_count: usize,
-    treated: &[f64],
+    rows: &OverlapRows<'_>,
     config: Config,
     uses_propensity: bool,
     overlap: &mut Option<Overlap>,
 ) -> Result<(), SkipReason> {
-    let max_propensity = super::overlap::max_propensity(design, feature_count, treated);
+    let max_propensity = match config.overlap_design {
+        OverlapDesign::Full => {
+            super::overlap::max_propensity(rows.design, rows.feature_count, rows.treated)
+        }
+        OverlapDesign::Fitted => {
+            let fitted = prune_design(
+                rows.design,
+                rows.feature_count,
+                rows.group,
+                rows.weights,
+                DEPENDENCE_TOLERANCE,
+            )
+            .map_err(|error| SkipReason::FitFailed(fit_failure(&error)))?;
+            super::overlap::max_propensity(&fitted.design_flat, fitted.feature_count, rows.treated)
+        }
+    };
     *overlap = Some(Overlap { max_propensity });
     if !config.refuse_poor_overlap || !uses_propensity {
         return Ok(());
@@ -311,10 +338,20 @@ fn estimate_panel_cell(
         .iter()
         .map(|&d| f64::from(u8::from(d)))
         .collect();
+    let pooled = estimator == Estimator::InverseProbabilityWeighting;
+    let group: Vec<usize> = scratch
+        .treated
+        .iter()
+        .map(|&d| usize::from(d && !pooled))
+        .collect();
     check_overlap(
-        &scratch.design,
-        feature_count,
-        &treated,
+        &OverlapRows {
+            design: &scratch.design,
+            feature_count,
+            treated: &treated,
+            group: &group,
+            weights: &scratch.weights,
+        },
         config,
         estimator.uses_propensity(),
         overlap,
@@ -403,13 +440,11 @@ fn estimate_repeated_cell(
     if let Some(reason) = super::pair_estimators::missing_pair_cell(&scratch.rows) {
         return Err(reason);
     }
-    let (design, feature_count, treated) = super::pair_estimators::overlap_design(&scratch.rows);
-    check_overlap(
-        &design,
-        feature_count,
-        &treated,
+    super::pair_estimators::check_pair_overlap(
+        &scratch.rows,
         config,
         estimator.uses_propensity(),
+        estimator == Estimator::InverseProbabilityWeighting,
         overlap,
     )?;
     let fit = match estimator {

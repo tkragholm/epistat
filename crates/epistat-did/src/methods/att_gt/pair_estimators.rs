@@ -21,6 +21,7 @@ use crate::types::{
 };
 use crate::util::usize_to_f64;
 
+use super::panel_pairs::{OverlapRows, check_overlap};
 use super::preprocess::{Prepared, Route, cell_grid, preprocess};
 use super::rows::Rows;
 use super::{CellFit, ComparisonGroup, Config, FitFailure, Output, Overlap, SkipReason};
@@ -54,20 +55,48 @@ impl Estimator {
     }
 }
 
-/// The design (intercept first), its column count and the arm of a cell's
-/// rows, for the overlap check.
-pub(super) fn overlap_design(rows: &[DrDidRepeatedObservation]) -> (Vec<f64>, usize, Vec<f64>) {
+/// [`check_overlap`] on the rows of a repeated cross-section cell. `pooled`
+/// when the fit identifies its columns on all rows together.
+pub(super) fn check_pair_overlap(
+    rows: &[DrDidRepeatedObservation],
+    config: Config,
+    uses_propensity: bool,
+    pooled: bool,
+    overlap: &mut Option<Overlap>,
+) -> Result<(), SkipReason> {
     let feature_count = rows.first().map_or(1, |row| row.covariates.len() + 1);
     let mut design = Vec::with_capacity(rows.len() * feature_count);
     for row in rows {
         design.push(1.0);
         design.extend_from_slice(&row.covariates);
     }
-    let treated = rows
+    let treated: Vec<f64> = rows
         .iter()
         .map(|row| f64::from(u8::from(row.treated)))
         .collect();
-    (design, feature_count, treated)
+    let group: Vec<usize> = rows
+        .iter()
+        .map(|row| {
+            if pooled {
+                0
+            } else {
+                2 * usize::from(row.treated) + usize::from(row.post_period)
+            }
+        })
+        .collect();
+    let weights: Vec<f64> = rows.iter().map(|row| row.weight).collect();
+    check_overlap(
+        &OverlapRows {
+            design: &design,
+            feature_count,
+            treated: &treated,
+            group: &group,
+            weights: &weights,
+        },
+        config,
+        uses_propensity,
+        overlap,
+    )
 }
 
 /// The repeated cross-section row of row `i` in a cell, as treated or
@@ -189,17 +218,10 @@ fn estimate_rc_cell(
     if let Some(reason) = missing_pair_cell(pair_rows) {
         return Err(reason);
     }
-    let (design, feature_count, treated) = overlap_design(pair_rows);
     // `did` checks overlap for its doubly robust and weighting estimators.
     let uses_propensity = estimator != Estimator::OutcomeRegression;
-    super::panel_pairs::check_overlap(
-        &design,
-        feature_count,
-        &treated,
-        config,
-        uses_propensity,
-        overlap,
-    )?;
+    let pooled = estimator == Estimator::InverseProbabilityWeighting;
+    check_pair_overlap(pair_rows, config, uses_propensity, pooled, overlap)?;
     let fit = (estimator.pair_estimator())(pair_rows, config.drdid)
         .map_err(|error| SkipReason::FitFailed(super::panel_pairs::fit_failure(&error)))?;
     if fit.influence_function.len() != pair_rows.len() {
