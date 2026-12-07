@@ -1079,11 +1079,14 @@ mod tests {
     #[test]
     fn exact_sums_round_ties_to_even_after_many_terms() {
         let ulp_half = 2.0_f64.powi(-53);
+        // `powi(-1_074)` divides by an infinite power unless it is evaluated
+        // at compile time.
+        let smallest = f64::from_bits(1);
         for (pad, tie, want) in [
             (0.0, ulp_half, 1.0),
             (0.0, 3.0 * ulp_half, 1.0 + 2.0 * f64::EPSILON),
-            (2.0_f64.powi(-1_074), ulp_half, 1.0 + f64::EPSILON),
-            (-(2.0_f64.powi(-1_074)), 3.0 * ulp_half, 1.0 + f64::EPSILON),
+            (smallest, ulp_half, 1.0 + f64::EPSILON),
+            (-smallest, 3.0 * ulp_half, 1.0 + f64::EPSILON),
         ] {
             for filler in [0, 31, 32, 33, 500] {
                 let mut terms = vec![1.0, tie, pad];
