@@ -67,8 +67,8 @@
 //! # Determinism
 //!
 //! The per-cluster sums of a window add their rows in window order, and each
-//! replicate total adds its clusters in code order from `-0.0`, as
-//! [`ClusterSums`] does. Under [`QuantileSearch::Exact`] rows of equal value
+//! replicate total adds its clusters in code order and is then scaled, as
+//! [`ClusterSums`] documents. Under [`QuantileSearch::Exact`] rows of equal value
 //! keep their window order, so the cumulative weights are the running sums of
 //! a sequential pass. Under [`QuantileSearch::Tolerant`] the sort is unstable,
 //! deterministic for given input but with rows of equal value in no stated
@@ -760,7 +760,7 @@ fn arm_means(
 )]
 mod tests {
     use super::*;
-    use epistat_rng::replicate_seed;
+    use epistat_rng::{Stream, dirichlet_scale, replicate_seed};
     use epistat_testkit::assert_same_on_threads;
 
     fn seeds(n: u64, root: u64) -> Vec<u64> {
@@ -775,13 +775,20 @@ mod tests {
             .collect()
     }
 
-    /// The difference under explicit cluster weights, computed from the rows.
-    fn by_hand(rows: &ArmRows<'_>, value: &[f64], window: &[u32], weights: &[f64]) -> Option<f64> {
+    /// The difference under the cluster weights `scale * weights`, computed
+    /// from the rows, with the totals scaled as [`ClusterSums`] scales them.
+    fn by_hand(
+        rows: &ArmRows<'_>,
+        value: &[f64],
+        window: &[u32],
+        weights: &[f64],
+        scale: f64,
+    ) -> Option<f64> {
         let mut sums = vec![0.0; ARM_SUMS * rows.clusters()];
         rows.accumulate(&mut sums, window, value);
         let sums = ClusterSums::from_column_major(rows.clusters(), ARM_SUMS, sums).unwrap();
         let t = sums.totals(weights).unwrap();
-        mean_difference([t[0], t[1], t[2], t[3]])
+        mean_difference([t[0], t[1], t[2], t[3]].map(|total| total * scale))
     }
 
     #[test]
@@ -812,13 +819,14 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!(out[1].defined().count(), 0, "one arm is empty");
         assert_eq!(out[1].point(), None);
-        let mut weights = Vec::new();
+        let mut variates = vec![0.0; clusters];
         for (&seed, draw) in seeds.iter().zip(out[0].draws()) {
-            dirichlet_weights(clusters, seed, &mut weights);
-            let want = by_hand(&rows, &value, &all, &weights).unwrap();
+            Stream::seeded(seed).fill_exp1(&mut variates);
+            let scale = dirichlet_scale(clusters, seed);
+            let want = by_hand(&rows, &value, &all, &variates, scale).unwrap();
             assert_eq!(draw.unwrap().to_bits(), want.to_bits());
         }
-        let point = by_hand(&rows, &value, &all, &vec![1.0; clusters]).unwrap();
+        let point = by_hand(&rows, &value, &all, &vec![1.0; clusters], 1.0).unwrap();
         assert_eq!(out[0].point().unwrap().to_bits(), point.to_bits());
     }
 

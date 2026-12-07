@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use epistat_core::check;
-use epistat_rng::{Stream, dirichlet_scale};
+use epistat_rng::Stream;
 use rayon::prelude::*;
 
 use crate::{Error, check_length};
@@ -30,9 +30,11 @@ use crate::{Error, check_length};
 ///
 /// # Determinism
 ///
-/// A replicate total adds its terms `v_cg * w_g` in cluster order, starting
-/// from `-0.0` as `Iterator::sum` does, so each total is that left-to-right
-/// sum to the bit. Replicates are computed eight at a time and clusters in
+/// With `e_g` the `Exp(1)` variates of a replicate and `s = G / sum_g e_g`, so
+/// that `w_g = s e_g`, a replicate total is `s * sum_g v_cg e_g`. Both sums run
+/// in cluster order, that of the terms from `-0.0` as `Iterator::sum` does, so
+/// each total is that expression to the bit. It differs from `sum_g v_cg w_g`
+/// by rounding only. Replicates are computed eight at a time and clusters in
 /// tiles, which changes the order of the loops and not of any sum. Columns
 /// with the same values are summed once, and a column that is mostly zero is
 /// summed over its non-zero values, which gives the same bits. Each
@@ -176,7 +178,7 @@ impl ClusterSums {
     /// Replicate `r` gives the clusters the weights of
     /// `epistat_rng::dirichlet_weights(G, seeds[r])` and passes `statistic`
     /// the totals of every column, in column order, as [`totals`] gives them
-    /// under those weights. Seeds from `epistat_rng::replicate_seeds` make
+    /// under those weights up to rounding. Seeds from `epistat_rng::replicate_seeds` make
     /// replicate `r` depend on the root seed and `r` only.
     ///
     /// # Errors
@@ -205,10 +207,11 @@ impl ClusterSums {
     }
 
     /// The totals of every column in each replicate of `seeds`, at most
-    /// [`REPLICATE_BLOCK`] of them. A weight is the cluster's `Exp(1)` variate
-    /// times the replicate's scale, the product `dirichlet_weights` stores;
-    /// each variate is drawn twice, once for the scale and once for its tile,
-    /// so a block holds one tile of weights whatever the number of clusters.
+    /// [`REPLICATE_BLOCK`] of them. The terms are summed under the clusters'
+    /// `Exp(1)` variates and the totals multiplied by the replicate's scale,
+    /// which is known once every variate is drawn. A block therefore draws
+    /// each variate once and holds one tile of them whatever the number of
+    /// clusters.
     fn block_totals(&self, terms: &Terms, seeds: &[u64]) -> Vec<Vec<f64>> {
         self.block_totals_at(epistat_simd::level(), terms, seeds)
     }
@@ -222,10 +225,6 @@ impl ClusterSums {
         seeds: &[u64],
     ) -> Vec<Vec<f64>> {
         let width = seeds.len();
-        let scales: Vec<f64> = seeds
-            .iter()
-            .map(|&seed| dirichlet_scale(self.clusters, seed))
-            .collect();
         let mut streams: Vec<Stream> = seeds.iter().map(|&seed| Stream::seeded(seed)).collect();
         let mut dense = vec![[-0.0_f64; REPLICATE_BLOCK]; terms.dense.len()];
         // A sparse column has at least one zero term, which takes a total
@@ -233,14 +232,16 @@ impl ClusterSums {
         let mut sparse = vec![[0.0_f64; REPLICATE_BLOCK]; terms.sparse.len()];
         let mut tile = vec![[0.0_f64; REPLICATE_BLOCK]; CLUSTER_TILE.min(self.clusters)];
         let mut variates = vec![0.0_f64; CLUSTER_TILE.min(self.clusters)];
+        let mut drawn = [0.0_f64; REPLICATE_BLOCK];
         for (t, start) in (0..self.clusters).step_by(CLUSTER_TILE).enumerate() {
             let len = CLUSTER_TILE.min(self.clusters - start);
             let tile = &mut tile[..len];
             let variates = &mut variates[..len];
-            for (lane, (stream, &scale)) in streams.iter_mut().zip(&scales).enumerate() {
+            for (lane, stream) in streams.iter_mut().enumerate() {
                 stream.fill_exp1(variates);
                 for (slot, &variate) in tile.iter_mut().zip(variates.iter()) {
-                    slot[lane] = variate * scale;
+                    slot[lane] = variate;
+                    drawn[lane] += variate;
                 }
             }
             let range = start..start + len;
@@ -271,12 +272,18 @@ impl ClusterSums {
         }
         (0..width)
             .map(|lane| {
+                // The scale of `dirichlet_weights`, from the same sum.
+                let scale = if drawn[lane] > 0.0 {
+                    self.clusters as f64 / drawn[lane]
+                } else {
+                    1.0
+                };
                 terms
                     .source
                     .iter()
                     .map(|source| match *source {
-                        Source::Dense(at) => dense[at][lane],
-                        Source::Sparse(at) => sparse[at][lane],
+                        Source::Dense(at) => dense[at][lane] * scale,
+                        Source::Sparse(at) => sparse[at][lane] * scale,
                     })
                     .collect()
             })
@@ -461,7 +468,7 @@ pub fn mean_difference([en, ed, cn, cd]: [f64; 4]) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use epistat_rng::{dirichlet_weights, replicate_seed};
+    use epistat_rng::{dirichlet_scale, dirichlet_weights, replicate_seed};
 
     fn sums(clusters: usize, columns: usize) -> ClusterSums {
         let mut sums = ClusterSums::zeros(clusters, columns);
@@ -474,6 +481,23 @@ mod tests {
         sums
     }
 
+    /// The totals under the `Exp(1)` variates of `seed`, times the scale.
+    fn scaled_totals(sums: &ClusterSums, seed: u64) -> Vec<f64> {
+        let mut variates = vec![0.0; sums.clusters()];
+        Stream::seeded(seed).fill_exp1(&mut variates);
+        let scale = dirichlet_scale(sums.clusters(), seed);
+        sums.totals(&variates)
+            .unwrap()
+            .into_iter()
+            .map(|total| total * scale)
+            .collect()
+    }
+
+    fn same_bits(a: &[f64], b: &[f64]) {
+        let bits = |values: &[f64]| values.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(a), bits(b));
+    }
+
     #[test]
     fn each_total_is_the_left_to_right_sum_under_the_dirichlet_weights() {
         // Across a tile boundary and a block boundary.
@@ -482,12 +506,24 @@ mod tests {
         let drawn = sums.map_replicates(&seeds, <[f64]>::to_vec).unwrap();
         let mut weights = Vec::new();
         for (&seed, totals) in seeds.iter().zip(&drawn) {
+            same_bits(totals, &scaled_totals(&sums, seed));
             dirichlet_weights(sums.clusters(), seed, &mut weights);
-            let expected = sums.totals(&weights).unwrap();
-            assert_eq!(
-                totals.iter().map(|t| t.to_bits()).collect::<Vec<_>>(),
-                expected.iter().map(|t| t.to_bits()).collect::<Vec<_>>()
-            );
+            for (c, (total, direct)) in totals
+                .iter()
+                .zip(sums.totals(&weights).unwrap())
+                .enumerate()
+            {
+                // Each side rounds at most `G + 2` times, every time by at most
+                // half an epsilon of the sum of the absolute terms.
+                let size: f64 = sums
+                    .column(c)
+                    .iter()
+                    .zip(&weights)
+                    .map(|(v, w)| (v * w).abs())
+                    .sum();
+                let bound = (sums.clusters() + 2) as f64 * f64::EPSILON * size;
+                assert!((total - direct).abs() <= bound, "{total} and {direct}");
+            }
         }
     }
 
@@ -529,14 +565,8 @@ mod tests {
         assert_eq!((terms.dense.len(), terms.sparse.len()), (1, 4));
         let seeds: Vec<u64> = (0..11).map(|r| replicate_seed(2, r)).collect();
         let drawn = sums.map_replicates(&seeds, <[f64]>::to_vec).unwrap();
-        let mut weights = Vec::new();
         for (&seed, totals) in seeds.iter().zip(&drawn) {
-            dirichlet_weights(clusters, seed, &mut weights);
-            let expected = sums.totals(&weights).unwrap();
-            assert_eq!(
-                totals.iter().map(|t| t.to_bits()).collect::<Vec<_>>(),
-                expected.iter().map(|t| t.to_bits()).collect::<Vec<_>>()
-            );
+            same_bits(totals, &scaled_totals(&sums, seed));
         }
     }
 
