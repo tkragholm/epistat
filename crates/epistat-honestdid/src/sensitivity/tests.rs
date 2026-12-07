@@ -544,7 +544,7 @@ fn delta_sd_adaptive_grid_matches_full_grid_interval() {
         config,
         crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
         &moments,
-        &identified,
+        Some(&identified),
     )
     .expect("full-grid conditional cs");
 

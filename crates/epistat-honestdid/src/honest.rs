@@ -793,7 +793,7 @@ pub fn summarize(
 /// draws, the part of the simulated statistic that does not depend on the
 /// target and the constraint systems, which are computed once, so the call
 /// costs less than one [`summarize`] per target. The targets and the values of
-/// `Mbar` run in parallel. The [`solver`](SensitivitySummary::solver)
+/// `Mbar` or `M` run in parallel. The [`solver`](SensitivitySummary::solver)
 /// counts of every summary cover the whole call.
 ///
 /// # Errors

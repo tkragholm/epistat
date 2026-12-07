@@ -111,7 +111,7 @@ pub(in crate::sensitivity) fn compute_honest_event_study_scalar_for_input_counte
                         &post_weights,
                         m,
                         inference,
-                        SmoothnessConfidenceSetConfig::from_inference(inference), crate::sensitivity::LeastFavorableSimulation::new(1_000, 0), counter,
+                        SmoothnessConfidenceSetConfig::from_inference(inference), crate::sensitivity::LeastFavorableSimulation::new(1_000, 0), None, counter,
                     )?;
                     HonestResult {
                         original_estimate: original.estimate,
@@ -272,7 +272,7 @@ pub(in crate::sensitivity) fn assess_honest_event_study_functional_with_config_c
                 post_weights,
                 m,
                 inference,
-                SmoothnessConfidenceSetConfig::from_inference(inference), relative_magnitude_config.simulation(), counter,
+                SmoothnessConfidenceSetConfig::from_inference(inference), relative_magnitude_config.simulation(), None, counter,
             )?;
             (
                 (conditional.lb, conditional.ub),

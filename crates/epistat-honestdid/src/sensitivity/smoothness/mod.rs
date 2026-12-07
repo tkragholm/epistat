@@ -28,7 +28,7 @@ use clarabel::algebra::CscMatrix;
 use clarabel::solver::SupportedConeT;
 use epistat_stats::sum::lanes;
 
-use self::least_favorable_intervals::SmoothnessFlciConfig;
+use self::least_favorable_intervals::{FlciFrontier, SmoothnessFlciConfig};
 #[cfg(test)]
 use super::adaptive_grid::compute_accepted_grid_range_full_grid;
 use super::adaptive_grid::{AcceptedGridRange, compute_outermost_accepted_range};
@@ -434,23 +434,32 @@ fn build_smoothness_flci_hybrid_data(
     constraint_matrix: &[Vec<f64>],
     constraint_bounds: &[f64],
     a_target: &[f64],
+    frontier: Option<&FlciFrontier>,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<(SmoothnessFlciHybridData, (f64, f64)), EngineError> {
-    let inference = InferenceConfig::new(1.0 - hybrid_kappa);
-    let problem = crate::sensitivity::smoothness::least_favorable_intervals::build_smoothness_flci_problem_counted(input, post_weights, m, inference, counter)?;
-    let flci = crate::sensitivity::smoothness::least_favorable_intervals::compute_smoothness_flci_with_config_counted(
-        &problem,
-        SmoothnessFlciConfig::default_for_production(), counter,
-    )?;
-    let vbar = solve_vbar_projection(constraint_matrix, &flci.optimal_vec)?;
+    let own;
+    let frontier = if let Some(frontier) = frontier {
+        frontier
+    } else {
+        own = FlciFrontier::new(
+            input,
+            post_weights,
+            SmoothnessFlciConfig::default_for_production(),
+            counter,
+        )?;
+        &own
+    };
+    let (optimal_vec, optimal_half_length) = frontier.shortest(m, 1.0 - hybrid_kappa)?;
+    let center = dot(&optimal_vec, &input.betahat);
+    let vbar = solve_vbar_projection(constraint_matrix, &optimal_vec)?;
     Ok((
         SmoothnessFlciHybridData {
             vbar_dot_d: dot(&vbar, constraint_bounds),
             vbar_dot_a_target: dot(&vbar, a_target),
             vbar,
-            optimal_half_length: flci.optimal_half_length,
+            optimal_half_length,
         },
-        flci.flci,
+        (center - optimal_half_length, center + optimal_half_length),
     ))
 }
 
@@ -483,7 +492,8 @@ impl<'a> SmoothnessInversion<'a> {
         config: SmoothnessConfidenceSetConfig,
         simulation: LeastFavorableSimulation,
         system: &'a SmoothnessMomentSystem,
-        identified: &HonestIdentifiedSet,
+        identified: Option<&HonestIdentifiedSet>,
+        frontier: Option<&FlciFrontier>,
         counter: &crate::sensitivity::SolverCounter,
     ) -> Result<Self, EngineError> {
         let original = compute_original_confidence_set(input, post_weights, inference)?;
@@ -529,13 +539,17 @@ impl<'a> SmoothnessInversion<'a> {
                     &system.constraint_matrix,
                     &system.constraint_bounds,
                     &a_target_full,
+                    frontier,
                     counter,
                 )?;
                 (Some(data), interval)
             }
             SmoothnessHybrid::LeastFavorable | SmoothnessHybrid::ArpOnly => (
                 None,
-                grid_bounds_around_identified_set(&original, identified),
+                grid_bounds_around_identified_set(
+                    &original,
+                    identified.ok_or(EngineError::Internal("a missing identified set"))?,
+                ),
             ),
         };
         let alpha = 1.0 - inference.confidence_level;
@@ -733,6 +747,12 @@ fn compute_honest_linear_sensitivity_identified_set(
     }
 }
 
+/// Whether the grid of the test is laid around the identified set. With the
+/// fixed-length first stage it covers the fixed-length interval.
+const fn reads_identified_set(config: SmoothnessConfidenceSetConfig) -> bool {
+    !matches!(config.hybrid, SmoothnessHybrid::Flci)
+}
+
 fn compute_honest_linear_sensitivity_conditional_cs(
     input: &HonestEventStudyInput,
     post_weights: &[f64],
@@ -741,7 +761,8 @@ fn compute_honest_linear_sensitivity_conditional_cs(
     config: SmoothnessConfidenceSetConfig,
     simulation: LeastFavorableSimulation,
     moments: &SmoothnessMomentSystem,
-    identified: &HonestIdentifiedSet,
+    identified: Option<&HonestIdentifiedSet>,
+    frontier: Option<&FlciFrontier>,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestConditionalConfidenceSet, EngineError> {
     let inversion = SmoothnessInversion::new(
@@ -753,6 +774,7 @@ fn compute_honest_linear_sensitivity_conditional_cs(
         simulation,
         moments,
         identified,
+        frontier,
         counter,
     )?;
     let mut test = inversion.test()?;
@@ -771,7 +793,7 @@ pub(in crate::sensitivity) fn compute_honest_linear_sensitivity_conditional_cs_f
     config: SmoothnessConfidenceSetConfig,
     simulation: LeastFavorableSimulation,
     moments: &SmoothnessMomentSystem,
-    identified: &HonestIdentifiedSet,
+    identified: Option<&HonestIdentifiedSet>,
 ) -> Result<HonestConditionalConfidenceSet, EngineError> {
     let counter = crate::sensitivity::SolverCounter::new();
     let inversion = SmoothnessInversion::new(
@@ -783,6 +805,7 @@ pub(in crate::sensitivity) fn compute_honest_linear_sensitivity_conditional_cs_f
         simulation,
         moments,
         identified,
+        None,
         &counter,
     )?;
     let mut test = inversion.test()?;
@@ -881,6 +904,7 @@ pub(in crate::sensitivity) fn compute_smoothness_confidence_set_counted(
         inference,
         SmoothnessConfidenceSetConfig::from_inference(inference),
         crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+        None,
         counter,
     )
 }
@@ -906,6 +930,7 @@ pub(crate) fn compute_smoothness_confidence_set_with_config(
         inference,
         config,
         crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+        None,
         &crate::sensitivity::SolverCounter::new(),
     )
 }
@@ -933,6 +958,7 @@ pub(crate) fn compute_smoothness_confidence_set_with_simulation(
         inference,
         config,
         simulation,
+        None,
         &crate::sensitivity::SolverCounter::new(),
     )
 }
@@ -944,6 +970,7 @@ pub(in crate::sensitivity) fn compute_smoothness_confidence_set_with_config_coun
     inference: InferenceConfig,
     config: SmoothnessConfidenceSetConfig,
     simulation: LeastFavorableSimulation,
+    frontier: Option<&FlciFrontier>,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestConditionalConfidenceSet, EngineError> {
     input.validate()?;
@@ -963,7 +990,9 @@ pub(in crate::sensitivity) fn compute_smoothness_confidence_set_with_config_coun
     }
     config.validate(inference)?;
 
-    let identified = compute_smoothness_identified_set_counted(input, post_weights, m, counter)?;
+    let identified = reads_identified_set(config)
+        .then(|| compute_smoothness_identified_set_counted(input, post_weights, m, counter))
+        .transpose()?;
 
     let num_pre = input.num_pre_periods();
     let moments = build_smoothness_moment_system(
@@ -980,7 +1009,8 @@ pub(in crate::sensitivity) fn compute_smoothness_confidence_set_with_config_coun
         config,
         simulation,
         &moments,
-        &identified,
+        identified.as_ref(),
+        frontier,
         counter,
     )
 }
@@ -1052,6 +1082,7 @@ pub(in crate::sensitivity) fn compute_signed_smoothness_confidence_set_with_conf
     inference: InferenceConfig,
     config: SmoothnessConfidenceSetConfig,
     simulation: LeastFavorableSimulation,
+    frontier: Option<&FlciFrontier>,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestConditionalConfidenceSet, EngineError> {
     input.validate()?;
@@ -1070,13 +1101,17 @@ pub(in crate::sensitivity) fn compute_signed_smoothness_confidence_set_with_conf
         return Err(EngineError::all_zero("target weights"));
     }
     config.validate(inference)?;
-    let identified = compute_signed_smoothness_identified_set_counted(
-        input,
-        post_weights,
-        m,
-        bias_direction,
-        counter,
-    )?;
+    let identified = reads_identified_set(config)
+        .then(|| {
+            compute_signed_smoothness_identified_set_counted(
+                input,
+                post_weights,
+                m,
+                bias_direction,
+                counter,
+            )
+        })
+        .transpose()?;
     let moments = build_signed_smoothness_moment_system(
         input.num_pre_periods(),
         input.num_post_periods(),
@@ -1092,7 +1127,8 @@ pub(in crate::sensitivity) fn compute_signed_smoothness_confidence_set_with_conf
         config,
         simulation,
         &moments,
-        &identified,
+        identified.as_ref(),
+        frontier,
         counter,
     )
 }
@@ -1164,6 +1200,7 @@ pub(in crate::sensitivity) fn compute_monotone_smoothness_confidence_set_with_co
     inference: InferenceConfig,
     config: SmoothnessConfidenceSetConfig,
     simulation: LeastFavorableSimulation,
+    frontier: Option<&FlciFrontier>,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestConditionalConfidenceSet, EngineError> {
     input.validate()?;
@@ -1182,13 +1219,17 @@ pub(in crate::sensitivity) fn compute_monotone_smoothness_confidence_set_with_co
         return Err(EngineError::all_zero("target weights"));
     }
     config.validate(inference)?;
-    let identified = compute_monotone_smoothness_identified_set_counted(
-        input,
-        post_weights,
-        m,
-        monotonicity_direction,
-        counter,
-    )?;
+    let identified = reads_identified_set(config)
+        .then(|| {
+            compute_monotone_smoothness_identified_set_counted(
+                input,
+                post_weights,
+                m,
+                monotonicity_direction,
+                counter,
+            )
+        })
+        .transpose()?;
     let moments = build_monotone_smoothness_moment_system(
         input.num_pre_periods(),
         input.num_post_periods(),
@@ -1204,7 +1245,8 @@ pub(in crate::sensitivity) fn compute_monotone_smoothness_confidence_set_with_co
         config,
         simulation,
         &moments,
-        &identified,
+        identified.as_ref(),
+        frontier,
         counter,
     )
 }

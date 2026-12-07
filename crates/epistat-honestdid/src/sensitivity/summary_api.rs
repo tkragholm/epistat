@@ -1,7 +1,7 @@
 use crate::sensitivity::EngineError;
 use epistat_stats::dist::normal;
 
-use super::linear_algebra::{diag_sqrt, linear_grid, mat_vec_mul_into, sandwich_covariance};
+use super::linear_algebra::{diag_sqrt, dot, linear_grid, mat_vec_mul_into, sandwich_covariance};
 use super::relative_magnitude::conditional_confidence_set::{
     RelativeMagnitudeSystem, SearchStart, global_identified_set_from_branch_identified_sets,
     prepare_targets,
@@ -11,7 +11,7 @@ use super::relative_magnitude::{
     compute_relative_magnitude_family_identified_set, validate_relative_magnitude_family_inputs,
 };
 use super::smoothness::build_smoothness_constraint_matrix;
-use super::smoothness::least_favorable_intervals::SmoothnessFlciConfig;
+use super::smoothness::least_favorable_intervals::{FlciFrontier, SmoothnessFlciConfig};
 use super::solver_tally::SolverCounts;
 use super::{
     HonestBiasDirection, HonestConditionalConfidenceSet, HonestEventStudyInput,
@@ -390,22 +390,34 @@ pub(crate) fn summarize_smoothness_sensitivity_counted(
         Some(values) => values.to_vec(),
         None => default_smoothness_m_values(input)?,
     };
+    for &m in &m_values {
+        if !m.is_finite() || m < 0.0 {
+            return Err(EngineError::domain("M", m, "finite and non-negative"));
+        }
+    }
+    // The programs of the fixed-length interval do not depend on M.
+    let frontier = match hybrid {
+        None | Some(SmoothnessHybrid::Flci) => Some(FlciFrontier::new(
+            input,
+            post_weights,
+            SmoothnessFlciConfig::default_for_production(),
+            counter,
+        )?),
+        Some(SmoothnessHybrid::ArpOnly | SmoothnessHybrid::LeastFavorable) => None,
+    };
+    let frontier = frontier.as_ref();
     let rows = m_values
-        .into_iter()
+        .into_par_iter()
         .map(|m| {
-            if !m.is_finite() || m < 0.0 {
-                return Err(EngineError::domain("M", m, "finite and non-negative"));
-            }
             let row = match hybrid {
                 None => {
-                    let problem = crate::sensitivity::smoothness::least_favorable_intervals::build_smoothness_flci_problem_counted(input, post_weights, m, inference, counter)?;
-                    let flci = crate::sensitivity::smoothness::least_favorable_intervals::compute_smoothness_flci_with_config_counted(
-                        &problem,
-                        SmoothnessFlciConfig::default_for_production(), counter,
-                    )?;
+                    let (weights, half_length) = frontier
+                        .ok_or(EngineError::Internal("a missing fixed-length frontier"))?
+                        .shortest(m, inference.confidence_level)?;
+                    let center = dot(&weights, &input.betahat);
                     SensitivitySummaryRow {
-                        lb: flci.flci.0,
-                        ub: flci.flci.1,
+                        lb: center - half_length,
+                        ub: center + half_length,
                         method,
                         delta,
                         sensitivity_name: "M",
@@ -424,7 +436,7 @@ pub(crate) fn summarize_smoothness_sensitivity_counted(
                             post_weights,
                             m,
                             inference,
-                            config, simulation, counter,
+                            config, simulation, frontier, counter,
                         )?,
                         SmoothnessVariant::Signed(direction) => {
                             crate::sensitivity::smoothness::compute_signed_smoothness_confidence_set_with_config_counted(
@@ -433,7 +445,7 @@ pub(crate) fn summarize_smoothness_sensitivity_counted(
                                 m,
                                 direction,
                                 inference,
-                                config, simulation, counter,
+                                config, simulation, frontier, counter,
                             )?
                         }
                         SmoothnessVariant::Monotone(direction) => {
@@ -443,7 +455,7 @@ pub(crate) fn summarize_smoothness_sensitivity_counted(
                                 m,
                                 direction,
                                 inference,
-                                config, simulation, counter,
+                                config, simulation, frontier, counter,
                             )?
                         }
                     };
@@ -452,6 +464,8 @@ pub(crate) fn summarize_smoothness_sensitivity_counted(
             };
             Ok(row)
         })
+        .collect::<Vec<Result<_, EngineError>>>()
+        .into_iter()
         .collect::<Result<Vec<_>, EngineError>>()?;
     Ok(SensitivitySummary {
         rows,
