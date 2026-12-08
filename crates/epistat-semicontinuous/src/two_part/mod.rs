@@ -27,7 +27,8 @@
 //! fits by Fisher scoring, short of its maximum by a distance that grows with
 //! the rows; the logit is fitted by Newton's method, which converges
 //! quadratically, and stops by the deviance rule alone. A logit step that
-//! raises the deviance, penalty included, is halved as in R's `glm2`. The
+//! raises the deviance, penalty included, is halved as in R's `glm2`, and a
+//! gamma step by the rule of [`tweedie`](crate::tweedie#algorithm). The
 //! logit is fitted on every row, the gamma part with log link on the positive
 //! ones. Both are fitted on a design whose non-intercept columns are centred
 //! on their weighted means, and the coefficients are mapped back to the design

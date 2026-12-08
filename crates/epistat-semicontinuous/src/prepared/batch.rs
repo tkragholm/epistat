@@ -25,17 +25,18 @@
 //! Every lane makes the operations of the one-column fit in the same order: the sums over
 //! rows are sequential, the deviance is added over eight positions as in
 //! `epistat_stats::sum::lanes`, and `exp` and `ln` do not depend on the position of a
-//! value in a slice. A lane whose deviance or mean is not finite needs a halved step, and
-//! the one-column fit makes that fit from the start.
+//! value in a slice. A lane whose deviance or mean is not finite, or whose deviance falls too
+//! little, needs a halved step, and the one-column fit makes that fit from the start.
 
 use super::{
     CompactGammaControl, CompactRows, PreparedTwoPartDesign, Products, centred_information,
     column_vector, factor_checked, penalty, rises, solve_checked, uncentred_information,
 };
 use crate::Error;
+use crate::glm_part::SUFFICIENT_DECREASE;
 use crate::two_part::TwoPartOptions;
 use crate::utils::add_ridge_to_diagonal;
-use epistat_glm::fit::{coefficient_change, converges};
+use epistat_glm::fit::{coefficient_change, falls_short, promised_decrease};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Factor, Mat};
 use epistat_simd::math;
@@ -435,6 +436,7 @@ pub(super) fn fit_gamma(
         previous: Vec<f64>,
         means: Vec<f64>,
         scales: Vec<f64>,
+        information: Mat<f64>,
         factor: Factor,
     }
     let p = design.p;
@@ -471,6 +473,7 @@ pub(super) fn fit_gamma(
             previous: Vec::new(),
             means,
             scales,
+            information,
             factor,
         })
     };
@@ -559,7 +562,15 @@ pub(super) fn fit_gamma(
                 continue;
             };
             let deviance = pass.deviance[k];
-            if !deviance.is_finite() || !pass.max_mean[k].is_finite() {
+            let criterion = deviance + penalty(control.ridge, &state.beta);
+            let old_criterion = state.deviance + penalty(control.ridge, &centred.previous);
+            let required = SUFFICIENT_DECREASE
+                * promised_decrease(centred.information.as_ref(), &state.beta, &centred.previous);
+            // The fit on its own halves such a step.
+            if !deviance.is_finite()
+                || !pass.max_mean[k].is_finite()
+                || falls_short(criterion, old_criterion, required, control.tolerance)
+            {
                 *slot = None;
                 continue;
             }
@@ -568,11 +579,7 @@ pub(super) fn fit_gamma(
             let coefficients_settled = coefficient_tolerance.is_none_or(|tolerance| {
                 coefficient_change(&state.beta, &centred.previous, &centred.scales) < tolerance
             });
-            if converges(
-                deviance_settled,
-                coefficients_settled,
-                iteration == control.max_iterations,
-            ) {
+            if deviance_settled && coefficients_settled {
                 out[k] = Some(if pass.max_eta[k] >= control.eta_bound {
                     Err(Error::Saturated)
                 } else {
@@ -590,13 +597,7 @@ pub(super) fn fit_gamma(
             return out;
         }
     }
-    for (k, slot) in running.iter().enumerate() {
-        if slot.is_some() {
-            out[k] = Some(Err(Error::NotConverged {
-                iterations: control.max_iterations,
-            }));
-        }
-    }
+    // The fit on its own goes on with Newton's method.
     out
 }
 

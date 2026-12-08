@@ -108,6 +108,7 @@ use epistat_stats::sum::lanes;
 
 use crate::Error;
 use crate::glm_part::GLM_TOLERANCE;
+use crate::glm_part::SUFFICIENT_DECREASE;
 use crate::matrix_ops::{center_columns, column_is_constant, weighted_column_means};
 use crate::tweedie::{LINEAR_PREDICTOR_CLIP, TweedieOptions};
 use crate::two_part::irls::{
@@ -115,7 +116,7 @@ use crate::two_part::irls::{
 };
 use crate::two_part::{InterceptOnly, Regularization, TwoPartOptions, TwoPartWarmStart};
 use crate::utils::{add_ridge_to_diagonal, exp_clamped_in_place, inverse_logit_in_place};
-use epistat_glm::fit::{coefficient_change, converges, kept_columns};
+use epistat_glm::fit::{coefficient_change, falls_short, kept_columns, promised_decrease};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Attempt, Factor, Method};
 use epistat_simd::math;
@@ -1078,12 +1079,15 @@ struct CompactGammaControl {
 /// The gamma log-link fit of the compact `design` and positive outcomes `y` under
 /// `positive_weights`, from the raw-scale coefficients `warm`, in the steps of
 /// [`epistat_glm::Glm::fit`]: the working weights are the prior weights, so the
-/// information is factored once; a step is halved only while the deviance is not
-/// finite; and the fit stops when `|D - D_old| / (|D| + 0.1)` and glm's coefficient
-/// change ([`epistat_glm::fit::coefficient_change`]) on the centred design are both
-/// below the tolerance, or when the first holds in the last iteration
-/// ([`epistat_glm::fit::converges`]). The column scales are those of the centred
-/// columns, read off the diagonal of the centred information, and 1 for the intercept.
+/// information is factored once; a step is halved while the deviance is not finite or
+/// falls by less than [`SUFFICIENT_DECREASE`] of what its slope promises, with the
+/// [`penalty`] ([`epistat_glm::Glm::sufficient_decrease`]); and the fit stops when
+/// `|D - D_old| / (|D| + 0.1)` and glm's coefficient change
+/// ([`epistat_glm::fit::coefficient_change`]) on the centred design are both below the
+/// tolerance. One that does not stop in `max_iterations` goes on with Newton's method
+/// ([`compact_newton`]) and then with these steps again, as the dense fit does. The
+/// column scales are those of the centred columns, read off the diagonal of the centred
+/// information, and 1 for the intercept.
 /// Returns the raw-scale coefficients and the iterations.
 fn fit_compact_gamma(
     design: &CompactRows,
@@ -1146,7 +1150,31 @@ fn fit_compact_gamma(
     let mut old_deviance = gamma_deviance(y, mu, positive_weights);
     previous.copy_from_slice(beta);
 
-    for iteration in 1..=control.max_iterations {
+    let mut iterations = 0;
+    let mut newton_steps = 0;
+    let mut finished_by_newton = false;
+    loop {
+        if iterations == control.max_iterations && !finished_by_newton {
+            finished_by_newton = true;
+            beta[0] = shifted_intercept(beta[0], beta);
+            newton_steps = compact_newton(
+                design,
+                y,
+                positive_weights,
+                beta,
+                means,
+                scales,
+                control,
+                products,
+            )?;
+            beta[0] += lanes::dot(&beta[1..p], &means[1..p]);
+            predict(beta, eta, mu);
+            old_deviance = gamma_deviance(y, mu, positive_weights);
+            previous.copy_from_slice(beta);
+        } else if iterations == 2 * control.max_iterations {
+            return Err(Error::NotConverged { iterations });
+        }
+        iterations += 1;
         for ((((slot, &e), &m), &yi), &w) in wz
             .iter_mut()
             .zip(eta.iter())
@@ -1171,7 +1199,18 @@ fn fit_compact_gamma(
         predict(candidate, eta, mu);
         let mut deviance = gamma_deviance(y, mu, positive_weights);
         let mut halvings = 0;
-        while !deviance.is_finite() || mu.iter().any(|m| !m.is_finite()) {
+        let old_criterion = old_deviance + penalty(control.ridge, previous);
+        let mut required =
+            SUFFICIENT_DECREASE * promised_decrease(information.as_ref(), candidate, previous);
+        while !deviance.is_finite()
+            || mu.iter().any(|m| !m.is_finite())
+            || falls_short(
+                deviance + penalty(control.ridge, candidate),
+                old_criterion,
+                required,
+                control.tolerance,
+            )
+        {
             halvings += 1;
             if halvings > control.max_iterations {
                 return Err(Error::NotFinite);
@@ -1179,6 +1218,7 @@ fn fit_compact_gamma(
             for (b, &old) in candidate.iter_mut().zip(previous.iter()) {
                 *b = f64::midpoint(*b, old);
             }
+            required /= 2.0;
             predict(candidate, eta, mu);
             deviance = gamma_deviance(y, mu, positive_weights);
         }
@@ -1187,21 +1227,113 @@ fn fit_compact_gamma(
             (deviance - old_deviance).abs() / (0.1 + deviance.abs()) < control.tolerance;
         let coefficients_settled = coefficient_tolerance
             .is_none_or(|tolerance| coefficient_change(beta, previous, scales) < tolerance);
-        if converges(
-            deviance_settled,
-            coefficients_settled,
-            iteration == control.max_iterations,
-        ) {
+        if deviance_settled && coefficients_settled {
             let max_eta = eta.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
             if max_eta >= control.eta_bound {
                 return Err(Error::Saturated);
             }
             let shifted = shifted_intercept(beta[0], beta);
             beta[0] = design.raw_from_shifted(shifted, beta);
-            return Ok((beta.clone(), iteration));
+            return Ok((beta.clone(), iterations + newton_steps));
         }
         old_deviance = deviance;
         previous.copy_from_slice(beta);
+    }
+}
+
+/// Newton's method for the gamma log-link fit of the compact `design`, from and to the
+/// coefficients `beta` of the shifted design with no centring.
+///
+/// The steps are those of [`crate::newton`] at `p = 2`: the observed information has the
+/// weights `h_i = w_i y_i / mu_i`, and the score those of `h_i - w_i`. Each step is solved
+/// on the columns centred at their means under `h`. A step is halved as in
+/// [`fit_compact_gamma`], whose `means` and `scales` measure the coefficient change.
+/// Returns the steps taken.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the parts of one fit, each borrowed on its own"
+)]
+fn compact_newton(
+    design: &CompactRows,
+    y: &[f64],
+    weights: &[f64],
+    beta: &mut [f64],
+    means: &[f64],
+    scales: &[f64],
+    control: CompactGammaControl,
+    products: &mut Products,
+) -> Result<usize, Error> {
+    let (n, p) = (design.n, design.p);
+    let (mut dense_slopes, mut dense_acc) = (Vec::new(), Vec::new());
+    let (mut eta, mut mu) = (vec![0.0; n], vec![0.0; n]);
+    let (mut curvature, mut score) = (vec![0.0; n], vec![0.0; n]);
+    let mut gradient = vec![0.0; p];
+    let mut centres = Vec::new();
+    let mut criterion_at = |beta: &[f64], mu: &mut [f64]| {
+        design.linear_predictor(beta[0], beta, &mut dense_slopes, &mut eta);
+        Link::Log.inverse_into(&eta, mu);
+        gamma_deviance(y, mu, weights) + penalty(control.ridge, beta)
+    };
+    let about = |beta: &[f64], at: &[f64]| {
+        let mut out = beta.to_vec();
+        out[0] += lanes::dot(&beta[1..], &at[1..]);
+        out
+    };
+    let mut criterion = criterion_at(beta, &mut mu);
+    for step in 1..=control.max_iterations {
+        for ((((h, u), &yi), &m), &w) in curvature
+            .iter_mut()
+            .zip(&mut score)
+            .zip(y)
+            .zip(&mu)
+            .zip(weights)
+        {
+            *h = w * yi / m;
+            *u = *h - w;
+        }
+        design.weighted_gram(&curvature, products);
+        let mut information = centred_information(products, p, &mut centres)?;
+        if control.ridge > 0.0 {
+            add_ridge_to_diagonal(&mut information, control.ridge, true);
+        }
+        design.weighted_sums(&score, &mut dense_acc, &mut gradient);
+        let total = gradient[0];
+        let rhs = Mat::from_fn(p, 1, |j, _| {
+            if j == 0 {
+                total
+            } else {
+                gradient[j] - centres[j] * total - control.ridge * beta[j]
+            }
+        });
+        let direction = solve_checked(&factor_checked(&information)?, &rhs)?;
+        let direction = direction.col_as_slice(0);
+        let mut next: Vec<f64> = beta.iter().zip(direction).map(|(b, d)| b + d).collect();
+        next[0] -= lanes::dot(&direction[1..], &centres[1..]);
+        let mut required = SUFFICIENT_DECREASE
+            * promised_decrease(
+                information.as_ref(),
+                &about(&next, &centres),
+                &about(beta, &centres),
+            );
+        let mut reached = criterion_at(&next, &mut mu);
+        let mut halvings = 0;
+        while !reached.is_finite() || falls_short(reached, criterion, required, control.tolerance) {
+            halvings += 1;
+            if halvings > control.max_iterations {
+                return Err(Error::NotFinite);
+            }
+            for (b, &old) in next.iter_mut().zip(beta.iter()) {
+                *b = f64::midpoint(*b, old);
+            }
+            required /= 2.0;
+            reached = criterion_at(&next, &mut mu);
+        }
+        let change = coefficient_change(&about(&next, means), &about(beta, means), scales);
+        beta.copy_from_slice(&next);
+        criterion = reached;
+        if halvings == 0 && change < control.tolerance {
+            return Ok(step);
+        }
     }
     Err(Error::NotConverged {
         iterations: control.max_iterations,
@@ -1216,7 +1348,7 @@ fn penalty(ridge: f64, beta: &[f64]) -> f64 {
 /// Whether a logit step to `criterion`, the deviance with the [`penalty`], is halved: the
 /// rule of [`epistat_glm::Glm::halve_rising_deviance`].
 fn rises(criterion: f64, old: f64, tolerance: f64) -> bool {
-    (criterion - old) / (0.1 + criterion.abs()) >= tolerance
+    falls_short(criterion, old, 0.0, tolerance)
 }
 
 /// The binomial deviance of a 0/1 indicator, `-2 sum w_i ln` of the fitted

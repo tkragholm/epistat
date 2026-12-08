@@ -6,12 +6,18 @@
 //! documents on top:
 //!
 //! - the gamma and Tweedie fits stop only when glm's coefficient rule holds as
-//!   well as its deviance rule, both at the deviance tolerance, or when the
-//!   deviance rule holds in the last iteration ([`coefficient_tolerance`]);
+//!   well as its deviance rule, both at the deviance tolerance
+//!   ([`coefficient_tolerance`]). One that has not settled in the iterations
+//!   allowed is finished by Newton's method ([`crate::newton`]), and where
+//!   that fails too it has converged if the deviance rule held in its last
+//!   iteration;
 //! - a step of the logit that raises the deviance, ridge penalty included, is
 //!   halved ([`Glm::halve_rising_deviance`]): with a rare covariate level a
 //!   full step can overshoot and the iteration then cycles between linear
 //!   predictors of opposite signs;
+//! - a gamma or Tweedie step that gives less than [`SUFFICIENT_DECREASE`] of
+//!   the decrease its slope promises is halved ([`Glm::sufficient_decrease`]),
+//!   since an outcome many times its fitted mean asks for a far too long step;
 //! - the non-intercept columns of the design are centred on their weighted
 //!   means before the fit, when column 0 is a constant intercept, and the
 //!   coefficients and covariances are mapped back to the design as given;
@@ -38,6 +44,7 @@ use epistat_stats::sum::lanes;
 
 use crate::Error;
 use crate::matrix_ops::{center_columns, weighted_column_means};
+use crate::newton::Problem;
 
 /// glm's `maxit` for a model that converges in two iterations, such as least
 /// squares.
@@ -56,9 +63,8 @@ pub(crate) const GLM_TOLERANCE: f64 = 1e-8;
 /// standard errors short of it, a distance that grows with the rows `n`. After a
 /// step whose coefficient change is below `tolerance` the fit is about
 /// `ρ / (1 - ρ)` times that change from the maximum, below the change when
-/// `ρ < 1/2`. The rule only extends the iteration: a fit whose deviance rule
-/// holds in its last iteration is converged there
-/// ([`epistat_glm::fit::converges`]). The logit converges by Newton's method,
+/// `ρ < 1/2`. A fit that does not meet the rule in the iterations allowed goes on
+/// with Newton's method ([`finish_by_newton`]). The logit converges by Newton's method,
 /// quadratically, and the log-normal model in one step, so neither needs the
 /// rule.
 pub(crate) const fn coefficient_tolerance(family: Family, tolerance: f64) -> Option<f64> {
@@ -67,6 +73,9 @@ pub(crate) const fn coefficient_tolerance(family: Family, tolerance: f64) -> Opt
         _ => None,
     }
 }
+
+/// [`Glm::sufficient_decrease`] of the gamma and Tweedie fits.
+pub(crate) const SUFFICIENT_DECREASE: f64 = 0.1;
 
 /// The model and controls of one fit.
 #[derive(Clone, Copy, Debug)]
@@ -157,11 +166,18 @@ pub(crate) fn fit(
         ridge: control.ridge,
         coefficient_tolerance: coefficient_tolerance(control.family, control.tolerance),
         halve_rising_deviance: matches!(control.family, Family::Binomial),
+        sufficient_decrease: matches!(control.family, Family::Gamma | Family::Tweedie { .. })
+            .then_some(SUFFICIENT_DECREASE),
         ..Glm::new(control.family, control.link)
     };
-    let fit = model
+    let mut fit = model
         .fit(&data(design, rows, start.as_deref())?)
         .map_err(glm_error)?;
+    if fit.iterations == control.max_iterations
+        && let Some(settled) = finish_by_newton(&model, design, rows, &fit)
+    {
+        fit = settled;
+    }
     if !fit.converged {
         return Err(Error::NotConverged {
             iterations: fit.iterations,
@@ -191,6 +207,48 @@ pub(crate) fn fit(
         fit,
         centred,
     })
+}
+
+/// The fit of a gamma or Tweedie `model` from where Newton's method takes the
+/// coefficients of `fit`, or `None` for another family or when that does not settle.
+/// The last iteration is [`Glm::fit`]'s, so every other value is its own.
+fn finish_by_newton(model: &Glm, x: MatRef<'_, f64>, rows: Rows<'_>, fit: &Fit) -> Option<Fit> {
+    let power = match model.family {
+        Family::Gamma => 2.0,
+        Family::Tweedie { power } if (1.0..=2.0).contains(&power) => power,
+        _ => return None,
+    };
+    if model.link != Link::Log {
+        return None;
+    }
+    let kept: Vec<usize> = (0..x.ncols())
+        .filter(|&j| fit.coefficients[j].is_some())
+        .collect();
+    let start: Vec<f64> = fit.coefficients.iter().flatten().copied().collect();
+    let reduced;
+    let design = if kept.len() == x.ncols() {
+        x
+    } else {
+        reduced = Mat::from_fn(x.nrows(), kept.len(), |i, j| x[(i, kept[j])]);
+        reduced.as_ref()
+    };
+    let weights = rows.weights.as_slice();
+    let problem = Problem {
+        x: design,
+        y: rows.y,
+        weights,
+        power,
+        ridge: model.ridge,
+        scales: &epistat_glm::fit::column_scales(design, Some(weights)),
+    };
+    let (solution, steps) = problem.solve(&start, model.tolerance, model.max_iterations)?;
+    let mut coefficients = vec![0.0; x.ncols()];
+    for (&j, b) in kept.iter().zip(solution) {
+        coefficients[j] = b;
+    }
+    let mut settled = model.fit(&data(x, rows, Some(&coefficients)).ok()?).ok()?;
+    settled.iterations += fit.iterations + steps;
+    settled.converged.then_some(settled)
 }
 
 impl Fitted {

@@ -149,6 +149,7 @@ mod fit;
 mod glm_part;
 pub mod lognormal;
 pub mod mtp;
+mod newton;
 pub mod prepared;
 pub mod preprocess;
 mod tidy;

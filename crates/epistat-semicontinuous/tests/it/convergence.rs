@@ -28,7 +28,7 @@ use epistat_glm::fit::coefficient_change;
 use epistat_linalg::Mat;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use epistat_semicontinuous::prepared::{
-    PreparedGammaDesign, PreparedScratch, PreparedTwoPartDesign,
+    BATCH, PreparedGammaDesign, PreparedScratch, PreparedTwoPartDesign,
 };
 use epistat_semicontinuous::tweedie::TweedieOptions;
 use epistat_semicontinuous::two_part::{TwoPartOptions, TwoPartWarmStart};
@@ -459,47 +459,68 @@ fn slow_fits(slow: &Slow, max_iterations: usize, tight: bool) -> Vec<(&'static s
     ]
 }
 
+/// The dense and the compact fits go on with Newton's method.
 #[test]
-fn a_slowly_contracting_fit_converges_at_the_iteration_limit() {
+fn a_slowly_contracting_fit_is_finished_by_newton_steps() {
     let slow = slow();
-    let deviance_only = deviance_rule_only(&slow, 50);
-    assert!(deviance_only.converged);
-    assert!(
-        deviance_only.iterations < 30,
-        "{}",
-        deviance_only.iterations
-    );
-    let deviance_only: Vec<f64> = deviance_only
-        .coefficients
-        .iter()
-        .map(|b| b.expect("not aliased"))
-        .collect();
     let tight = slow_fits(&slow, 400, true);
-    for ((label, fit), (_, tight)) in slow_fits(&slow, 50, false).into_iter().zip(tight) {
-        let (beta, iterations) = fit.unwrap_or_else(|e| panic!("{label}: {e}"));
-        let (tight, _) = tight.unwrap_or_else(|e| panic!("{label} tight: {e}"));
-        assert_eq!(iterations, 50, "{label}");
-        let measure = |b: &[f64]| distance(&slow.x, &slow.y, &slow.weights, false, b, &tight);
-        let (reached, deviance_rule) = (measure(&beta), measure(&deviance_only));
-        eprintln!("{label}: {reached:.2e} from the tight fit, deviance rule {deviance_rule:.2e}");
-        // About 25 more steps contracting by 0.8 each shrink the distance by
-        // 0.8^25, about 4e-3.
-        assert!(
-            reached < 1e-2 * deviance_rule,
-            "{label}: {reached:e} against {deviance_rule:e}"
+    for max_iterations in [10, 50] {
+        // The deviance rule first holds after 22 iterations.
+        assert_eq!(
+            deviance_rule_only(&slow, max_iterations).converged,
+            max_iterations == 50
         );
+        let fits = slow_fits(&slow, max_iterations, false);
+        for ((label, fit), (_, tight)) in fits.into_iter().zip(&tight) {
+            let (beta, iterations) = fit.unwrap_or_else(|e| panic!("{label}: {e}"));
+            let (tight, _) = tight.as_ref().unwrap_or_else(|e| panic!("{label}: {e}"));
+            assert!(
+                (max_iterations + 1..max_iterations + 10).contains(&iterations),
+                "{label}: {iterations}"
+            );
+            let reached = distance(&slow.x, &slow.y, &slow.weights, false, &beta, tight);
+            assert!(reached < 1e-7, "{label}: {reached:e} standard errors");
+        }
     }
 }
 
+/// A batch makes the compact fits one by one when they go on with Newton's method.
 #[test]
-fn a_fit_whose_deviance_rule_does_not_hold_still_fails() {
+fn a_batch_of_slowly_contracting_fits_has_the_bits_of_each() {
     let slow = slow();
-    // The deviance rule first holds after 22 iterations.
-    assert!(!deviance_rule_only(&slow, 10).converged);
-    for (label, fit) in slow_fits(&slow, 10, false) {
+    let design = PreparedGammaDesign::new(slow.x.as_ref(), &slow.y).expect("design");
+    let options = TweedieOptions {
+        variance: Variance::None,
+        ..TweedieOptions::default()
+    };
+    let columns: [Vec<f64>; BATCH] = std::array::from_fn(|k| {
+        let scale = |i: usize| 1.0 + 0.01 * f64::from(u8::try_from((i * (k + 1)) % 7).unwrap());
+        let weights = slow.weights.iter().enumerate();
+        weights.map(|(i, w)| w * scale(i)).collect()
+    });
+    let weights = columns
+        .each_ref()
+        .map(|w| CaseWeights::new(w).expect("weights"));
+    let mut scratch = PreparedScratch::default();
+    let batch = design.fit_batch(weights, &slow.warm, &options, &mut scratch);
+    for (together, w) in batch.into_iter().zip(weights) {
+        let together = together.expect("settles");
+        let alone = design
+            .fit(w, &slow.warm, &options, &mut scratch)
+            .expect("settles");
+        assert!(alone.iterations > options.max_iterations);
+        assert_eq!(together.coefficients, alone.coefficients);
+        assert_eq!(together.iterations, alone.iterations);
+    }
+}
+
+/// One step of either method does not reach the maximum.
+#[test]
+fn a_fit_that_neither_method_settles_fails() {
+    for (label, fit) in slow_fits(&slow(), 1, false) {
         assert_eq!(
             fit.map(|(_, iterations)| iterations),
-            Err("NotConverged { iterations: 10 }".to_owned()),
+            Err("NotConverged { iterations: 1 }".to_owned()),
             "{label}"
         );
     }

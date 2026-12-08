@@ -15,8 +15,10 @@
 //! # Algorithm
 //!
 //! The fit is [`epistat_glm::Glm::fit`] with `Family::Tweedie { power }` and the
-//! log link: the iteration of R's `glm.fit`, which halves a step only when the
-//! deviance is not finite, and its convergence rule on the deviance
+//! log link: the iteration of R's `glm.fit`, with a step also halved when it
+//! gives less than a tenth of the decrease in deviance that its slope promises
+//! ([`epistat_glm::Glm::sufficient_decrease`]), and its convergence rule on the
+//! deviance
 //!
 //! ```text
 //! D = 2 sum_i w_i [ y_i^(2-p) / ((1-p)(2-p)) - y_i mu_i^(1-p) / (1-p) + mu_i^(2-p) / (2-p) ],
@@ -29,6 +31,13 @@
 //! `ln` of the weighted mean of `y`, or from the warm start. A converged fit whose
 //! largest `|x' b|` reaches 30 is refused with [`Error::Saturated`]. The
 //! quasi-likelihood used for information criteria is `-D / 2` \[2\].
+//!
+//! The halving matters for dispersed outcomes. A step adds about
+//! `(y - mu) / mu` to the linear predictor of a level held by few rows. That is
+//! 99 where the outcome is 100 times its fitted mean, when `ln 100`, 4.6, is
+//! enough, and never below -1, so after an unhalved step of 99 the fit needs
+//! about 94 iterations to come back. The long step can still lower the
+//! deviance, so a rule against rising deviances alone lets it through.
 //!
 //! # Convergence
 //!
@@ -57,12 +66,13 @@
 //! maximum, so within `tolerance` when `ρ < 1/2`. On thousands of weighted
 //! costs, as in this crate's tests, `ρ` is 0.02 to 0.08. On a small, dispersed
 //! sample, such as a bootstrap or subgroup slice of a few dozen rows, it can
-//! be near 0.8 with alternating signs, and the coefficient rule may not hold
-//! within `max_iterations`. The coefficient rule therefore only extends the
-//! iteration: when the deviance rule holds in the last of `max_iterations`
-//! iterations, the fit is converged there
-//! ([`epistat_glm::fit::converges`]), after more steps, and so nearer the
-//! maximum, than the deviance rule alone would take. The `+ 1` and the
+//! be near 0.8 with alternating signs, or above 1, and the coefficient rule may
+//! not hold within `max_iterations`. Newton's method, which solves with the
+//! observed information instead of the expected one and converges
+//! quadratically, then takes the fit to the same maximum in up to
+//! `max_iterations` more steps. Should that fail as well, the fit is converged
+//! if the deviance rule held in the last of the first `max_iterations`
+//! iterations ([`epistat_glm::fit::converges`]). The `+ 1` and the
 //! scales `s_j` make the measure a relative change for a coefficient whose
 //! term `s_j b_j` of the linear predictor exceeds 1, and an absolute change of
 //! the linear predictor, in the units of `log(mu)`, for a smaller one,
@@ -74,9 +84,9 @@
 //! normal equations, about `κ 10^-16` with `κ` the condition number of the
 //! information on the scaled columns, so `1e-8` is reached up to `κ` near
 //! `10^7`, and a tolerance below about `1e-13` may not be reached at all.
-//! The fit then stops at `max_iterations`, 50 by default, by the rule above.
-//! A fit whose deviance rule does not hold in the last iteration reports
-//! [`Error::NotConverged`]. Fifty iterations leave room for slow iterations: a
+//! The fit then stops by the rule above, with `max_iterations` 50 by default.
+//! A fit that neither method settles and whose deviance rule does not hold
+//! reports [`Error::NotConverged`]. Fifty iterations leave room for slow iterations: a
 //! contraction of 0.3 per step goes from a distance of 1 to `1e-8` in 16 steps.
 //!
 //! # Standard errors

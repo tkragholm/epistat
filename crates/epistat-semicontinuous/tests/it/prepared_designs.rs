@@ -15,6 +15,7 @@ use epistat_semicontinuous::two_part::{
 };
 use epistat_semicontinuous::{CostData, Error, Variance, tweedie, two_part};
 use epistat_testkit::{Tolerance, assert_close_to};
+use rstest::rstest;
 
 /// Largest accepted move between the compact and the dense fit of one weight column.
 const AGREEMENT: f64 = 1e-8;
@@ -1015,6 +1016,60 @@ fn a_logit_step_that_overshoots_is_halved() {
     );
     for fit in batch {
         assert_same_bits("batch", &fit.expect("batch").logit, &compact.logit);
+    }
+}
+
+/// Three rows hold a rare level and have outcomes about 400 times the others. A full first
+/// step puts their linear predictor near 400, and Fisher scoring comes back by 1 per
+/// iteration, so the fit needs the halved step to converge in 50.
+#[rstest]
+#[case::gamma(2.0, true)]
+#[case::tweedie(1.5, false)]
+fn a_gamma_step_that_overshoots_is_halved(#[case] power: f64, #[case] compact_fits: bool) {
+    let n = 8_000;
+    let mut stream = Stream(7);
+    let x = Mat::from_fn(n, 2, |i, j| f64::from(j == 0 || i < 3));
+    let y: Vec<f64> = (0..n)
+        .map(|i| (1.0 + stream.exponential()) * if i < 3 { 400.0 } else { 1.0 })
+        .collect();
+    let weights = replicate_weights(n, 3);
+    let options = gamma_options();
+    let dense = tweedie::fit(&weighted(&x, &y, &weights), power, &options, None).expect("dense");
+    // One indicator: each group's fitted mean is its weighted mean outcome.
+    let mean = |rows: std::ops::Range<usize>| {
+        let total: f64 = weights[rows.clone()].iter().sum();
+        rows.map(|i| weights[i] * y[i]).sum::<f64>() / total
+    };
+    let expected = [mean(3..n).ln(), (mean(0..3) / mean(3..n)).ln()];
+    for (b, e) in dense.coefficients.iter().zip(expected) {
+        assert!((b - e).abs() < 1e-7, "{b} against {e}");
+    }
+    if !compact_fits {
+        return;
+    }
+
+    // The compact fits, from a warm start at the mean of the other rows.
+    let warm = [mean(3..n).ln(), 0.0];
+    let prepared = PreparedGammaDesign::new(x.as_ref(), &y).expect("design");
+    let mut scratch = PreparedScratch::default();
+    let compact = prepared
+        .fit(case_weights(&weights), &warm, &options, &mut scratch)
+        .expect("compact");
+    for (b, e) in compact.coefficients.iter().zip(expected) {
+        assert!((b - e).abs() < 1e-7, "{b} against {e}");
+    }
+    let batch = prepared.fit_batch(
+        [case_weights(&weights); BATCH],
+        &warm,
+        &options,
+        &mut scratch,
+    );
+    for fit in batch {
+        assert_same_bits(
+            "batch",
+            &fit.expect("batch").coefficients,
+            &compact.coefficients,
+        );
     }
 }
 
