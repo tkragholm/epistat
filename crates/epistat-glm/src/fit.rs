@@ -61,7 +61,8 @@
 //!
 //! With [`Glm::halve_rising_deviance`], a step is also halved while it raises
 //! the deviance by a relative `(D - D_old) / (0.1 + |D|)` of at least the
-//! tolerance, from the second iteration on or from the first when starting
+//! tolerance, with `λ Σ β_j²` over the penalised coefficients added to both
+//! deviances under a ridge `λ`, from the second iteration on or from the first when starting
 //! coefficients are given, the rule of R's `glm2` (Marschner IC. glm2:
 //! fitting generalized linear models with convergence problems. R J.
 //! 2011;3(2):12-15).
@@ -811,17 +812,26 @@ impl Glm {
             linear_predictor_into(&columns, &beta, offset, &mut eta);
             (current_deviance, summary) = at_eta(&eta, &mut mu, &mut terms, &mut w2, &mut wz);
             boundary = false;
-            let rising = |current: f64| {
+            // With the ridge's penalty, the criterion that a penalised step lowers.
+            let old_criterion = previous
+                .as_ref()
+                .map(|old| old_deviance + self.penalty(old));
+            let rising = |deviance: f64, beta: &[f64]| {
                 self.halve_rising_deviance
-                    && previous.is_some()
-                    && (current - old_deviance) / (0.1 + current.abs()) >= self.tolerance
+                    && old_criterion.is_some_and(|old| {
+                        let criterion = deviance + self.penalty(beta);
+                        (criterion - old) / (0.1 + criterion.abs()) >= self.tolerance
+                    })
             };
-            if !current_deviance.is_finite() || !summary.valid || rising(current_deviance) {
+            if !current_deviance.is_finite() || !summary.valid || rising(current_deviance, &beta) {
                 let Some(old) = previous.as_ref() else {
                     return Err(Error::NoValidStart);
                 };
                 let mut halvings = 0;
-                while !current_deviance.is_finite() || !summary.valid || rising(current_deviance) {
+                while !current_deviance.is_finite()
+                    || !summary.valid
+                    || rising(current_deviance, &beta)
+                {
                     halvings += 1;
                     if halvings > self.max_iterations {
                         return Err(Error::StepHalving);
@@ -1001,6 +1011,11 @@ impl Glm {
         Ok(values)
     }
 
+    /// `λ Σ β_j²` over the coefficients the ridge `λ` penalises, which is 0 without one.
+    fn penalty(&self, beta: &[f64]) -> f64 {
+        self.ridge * beta.iter().skip(1).map(|b| b * b).sum::<f64>()
+    }
+
     /// `X'WX` with the ridge, for working weights that [`every_row_at`] has
     /// found finite and not negative.
     fn information(&self, x: MatRef<'_, f64>, w2: &[f64]) -> Mat<f64> {
@@ -1023,6 +1038,27 @@ impl Glm {
         let solution = epistat_linalg::solve(gram.as_ref(), rhs.as_ref(), &Attempt::SYMMETRIC)?;
         Ok(((0..x.ncols()).map(|j| solution.x[(j, 0)]).collect(), gram))
     }
+}
+
+/// The columns of `x` that [`Glm::fit`] keeps without a ridge, when its first
+/// working weights are `weights` and its tolerance is `epsilon`.
+///
+/// It is false for a column that is a linear combination of the kept columns
+/// before it up to rounding, which the fit reports as aliased. Which columns
+/// are exact combinations of others does not depend on the weights while these
+/// are positive, so a caller that refits one design under many positive weights
+/// can ask once.
+///
+/// # Panics
+///
+/// Panics if `weights` does not have one value for each row of `x`.
+#[must_use]
+pub fn kept_columns(x: MatRef<'_, f64>, weights: &[f64], epsilon: f64) -> Vec<bool> {
+    assert_eq!(x.nrows(), weights.len(), "one weight for each row");
+    let copy = contiguous_copy(x);
+    let columns = column_slices(x, &copy);
+    let gram = row_scaled_gram(x, |i| weights[i].sqrt());
+    independent_columns(&columns, weights, epsilon, &gram)
 }
 
 /// The columns of `sqrt(W) X` that R's `dqrdc2` keeps, as
@@ -1849,5 +1885,70 @@ mod tests {
                 column: None
             })
         );
+    }
+
+    #[test]
+    fn a_ridge_step_is_halved_by_the_penalised_deviance() {
+        // A rare level whose one zero carries most of its weight. From the estimates
+        // under equal weights a full step overshoots, and without halving the
+        // iteration cycles.
+        let n = 2_000;
+        let x = Mat::from_fn(n, 2, |i, j| f64::from(j == 0 || i < 38));
+        let y: Vec<f64> = (0..n)
+            .map(|i| f64::from(if i < 38 { i > 0 } else { i % 70 > 0 }))
+            .collect();
+        let mut weights = vec![1.0; n];
+        weights[0] = 6.0;
+        weights[1..38].fill(0.05);
+        let start = [4.2, -0.6];
+        let full = Glm {
+            ridge: 1e-4,
+            max_iterations: 50,
+            ..Glm::new(Family::Binomial, Link::Logit)
+        };
+        let halved = Glm {
+            halve_rising_deviance: true,
+            ..full
+        };
+        let fit = |model: &Glm, start: &[f64]| {
+            model.fit5(x.as_ref(), &y, Some(&weights), None, Some(start))
+        };
+        assert!(!fit(&full, &start).is_ok_and(|fit| fit.converged));
+        let estimate = fit(&halved, &start).unwrap();
+        assert!(estimate.converged);
+        let eta = estimate.linear_predictor[0];
+        let share = 37.0 * 0.05 / (6.0 + 37.0 * 0.05);
+        assert!((1.0 / (1.0 + (-eta).exp()) - share).abs() < 1e-3);
+
+        // From the unpenalised estimates a strong ridge raises the deviance, and the
+        // penalised criterion still lets the steps through.
+        let start: Vec<f64> = estimate.full_rank().unwrap();
+        let strong = Glm {
+            ridge: 50.0,
+            ..halved
+        };
+        let warm = fit(&strong, &start).unwrap().full_rank().unwrap();
+        let cold = fit(&strong, &[4.0, 0.0]).unwrap().full_rank().unwrap();
+        for (a, b) in warm.iter().zip(&cold) {
+            assert!((a - b).abs() < 1e-5, "{a} {b}");
+        }
+        assert!(warm[1].abs() < 0.5 * start[1].abs());
+    }
+
+    #[test]
+    fn kept_columns_are_those_of_the_fit() {
+        let (x, y) = data();
+        let wide = Mat::from_fn(40, 5, |i, j| match j {
+            0 | 1 => x[(i, j)],
+            2 => 2.0 * x[(i, 1)],
+            3 => f64::from(u32::from(i % 3 == 0)),
+            _ => 0.0,
+        });
+        let model = Glm::new(Family::Gaussian, Link::Identity);
+        let fit = model.fit5(wide.as_ref(), &y, None, None, None).unwrap();
+        let kept = kept_columns(wide.as_ref(), &[1.0; 40], model.tolerance);
+        assert_eq!(kept, [true, true, false, true, false]);
+        let fitted: Vec<bool> = fit.coefficients.iter().map(Option::is_some).collect();
+        assert_eq!(kept, fitted);
     }
 }
