@@ -107,7 +107,7 @@ use crate::two_part::irls::{
     GAMMA_LOG_LINK_ETA_CLAMP, gamma_deviance, prevalence_coefficients, ridge, separation,
 };
 use crate::two_part::{
-    InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartWarmStart,
+    InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartReport, TwoPartWarmStart,
 };
 use crate::utils::{add_ridge_to_diagonal, exp_clamped_in_place, inverse_logit_in_place};
 use epistat_glm::fit::{coefficient_change, converges};
@@ -674,6 +674,18 @@ impl PreparedTwoPartDesign {
     /// design.
     #[must_use]
     pub fn new(x: MatRef<'_, f64>, y: &[f64]) -> Option<Self> {
+        Self::build(x, y, None)
+    }
+
+    /// As [`PreparedTwoPartDesign::new`], without the search for a separating direction.
+    /// `point` is the report of a [`two_part::fit`](crate::two_part::fit) of the same `x`
+    /// and `y` under weights that are positive in every row, which has made that search.
+    #[must_use]
+    pub fn after_fit(x: MatRef<'_, f64>, y: &[f64], point: &TwoPartReport) -> Option<Self> {
+        Self::build(x, y, Some(point))
+    }
+
+    fn build(x: MatRef<'_, f64>, y: &[f64], point: Option<&TwoPartReport>) -> Option<Self> {
         if y.len() != x.nrows() {
             return None;
         }
@@ -686,7 +698,10 @@ impl PreparedTwoPartDesign {
             return None;
         }
         let is_positive: Vec<f64> = y.iter().map(|&value| f64::from(value > 0.0)).collect();
-        let full_support = separation(x, &is_positive, &vec![1.0; y.len()]).ok()?;
+        let full_support = match point {
+            Some(point) => point.logit_intercept_only,
+            None => separation(x, &is_positive, &vec![1.0; y.len()]).ok()?,
+        };
         Some(Self {
             all: CompactRows::new(x)?,
             positive: CompactRows::new(gathered.as_ref())?,

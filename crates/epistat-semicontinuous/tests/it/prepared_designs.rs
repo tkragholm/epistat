@@ -856,3 +856,42 @@ fn means_of_a_batch_have_the_bits_of_the_means_one_by_one() {
         assert_same_bits("two-part", &batch, &one);
     }
 }
+
+/// The report of the point fit replaces the search for a separating direction, also when
+/// that fit found one.
+#[test]
+fn a_design_after_the_point_fit_gives_the_fits_of_a_new_one() {
+    let n = 1_500;
+    let options = TwoPartOptions {
+        separation: Separation::InterceptOnly,
+        ..two_part_options()
+    };
+    for separated in [false, true] {
+        let (x, mut y) = design(n, 0.3, 43);
+        if separated {
+            // Every row with a 1 in the first dummy has a positive outcome.
+            for (i, value) in y.iter_mut().enumerate() {
+                if x[(i, 5)] > 0.0 {
+                    *value = value.max(1.0);
+                }
+            }
+        }
+        let point = two_part::fit(&data(&x, &y), &options, None).expect("fits");
+        assert_eq!(point.report.logit_intercept_only.is_some(), separated);
+        let warm = TwoPartWarmStart::from(&point);
+        let new = PreparedTwoPartDesign::new(x.as_ref(), &y).expect("representable");
+        let after = PreparedTwoPartDesign::after_fit(x.as_ref(), &y, &point.report);
+        let after = after.expect("representable");
+        let weights = replicate_weights(n, 77);
+        let mut scratch = PreparedScratch::default();
+        let mut fit = |design: &PreparedTwoPartDesign| {
+            design
+                .fit(case_weights(&weights), &warm, &options, &mut scratch)
+                .expect("fits")
+        };
+        let (a, b) = (fit(&new), fit(&after));
+        assert_eq!(a.logit_intercept_only, b.logit_intercept_only);
+        assert_same_bits("logit", &a.logit, &b.logit);
+        assert_same_bits("gamma", &a.gamma, &b.gamma);
+    }
+}
