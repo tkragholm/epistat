@@ -32,14 +32,18 @@
 //! they apply:
 //!
 //! - A constructor returns `None` for a design the compact form cannot represent: column
-//!   0 is not a constant 1, another column is constant among the rows being fitted, there
-//!   are more than [`MAX_COLUMNS`] columns, or a gamma outcome is not positive. The caller
-//!   uses the dense fit for every replicate.
+//!   0 is not a constant 1, there are more than [`MAX_COLUMNS`] columns, a gamma outcome is
+//!   not positive, or a column of a two-part design is constant among the rows with a
+//!   positive outcome. The caller uses the dense fit for every replicate.
 //! - A fit returns an [`Error`] when it cannot give a reliable answer for these
 //!   weights, such as [`Error::IllConditioned`]. It makes one attempt, without the retries of [`FitStrategy::Relaxed`], and
 //!   refuses an information matrix that is close to singular, where the outcome would
 //!   depend on rounding. The caller runs the dense fit for that replicate, which applies
 //!   its own stabilisation and retries.
+//!
+//! A gamma design finds its aliased columns, such as a constant one or the last indicator of
+//! a full set, once for all weights. A fit leaves them out and gives them the coefficient 0,
+//! as the dense fit does. A fit with a ridge, which keeps such columns, is refused.
 //!
 //! The rows should be many. On a small sample with rare levels the information matrix of
 //! a replicate is often nearly singular, and the two paths are then furthest apart.
@@ -96,12 +100,15 @@ mod batch;
 
 pub use batch::BATCH;
 
+use std::borrow::Cow;
+
 use epistat_core::CaseWeights;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::lanes;
 
 use crate::Error;
-use crate::matrix_ops::column_is_constant;
+use crate::glm_part::GLM_TOLERANCE;
+use crate::matrix_ops::{center_columns, column_is_constant, weighted_column_means};
 use crate::tweedie::{LINEAR_PREDICTOR_CLIP, TweedieOptions};
 use crate::two_part::irls::{
     GAMMA_LOG_LINK_ETA_CLAMP, gamma_deviance, prevalence_coefficients, ridge, separation,
@@ -110,7 +117,7 @@ use crate::two_part::{
     InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartReport, TwoPartWarmStart,
 };
 use crate::utils::{add_ridge_to_diagonal, exp_clamped_in_place, inverse_logit_in_place};
-use epistat_glm::fit::{coefficient_change, converges};
+use epistat_glm::fit::{coefficient_change, converges, kept_columns};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Attempt, Factor, Method};
 use epistat_simd::math;
@@ -544,6 +551,10 @@ pub struct PreparedTwoPartFit {
 pub struct PreparedGammaDesign {
     rows: CompactRows,
     y: Vec<f64>,
+    /// The columns of the design as given.
+    columns: usize,
+    /// The columns `rows` holds, when the others are aliased.
+    kept: Option<Vec<usize>>,
 }
 
 impl PreparedGammaDesign {
@@ -555,13 +566,58 @@ impl PreparedGammaDesign {
         if y.len() != x.nrows() || y.iter().any(|&value| value.is_nan() || value <= 0.0) {
             return None;
         }
-        if (1..x.ncols()).any(|j| column_is_constant(x, j)) {
-            return None;
-        }
+        let columns = x.ncols();
+        // The design the dense fit screens for aliased columns, and its screen.
+        let centred = center_columns(x, &weighted_column_means(x, None)?);
+        let keep = kept_columns(centred.as_ref(), &vec![1.0; y.len()], GLM_TOLERANCE);
+        let kept: Vec<usize> = (0..columns).filter(|&j| keep[j]).collect();
+        let (rows, kept) = if kept.len() == columns {
+            (CompactRows::new(x)?, None)
+        } else {
+            let independent = Mat::from_fn(x.nrows(), kept.len(), |i, k| x[(i, kept[k])]);
+            (CompactRows::new(independent.as_ref())?, Some(kept))
+        };
         Some(Self {
-            rows: CompactRows::new(x)?,
+            rows,
             y: y.to_vec(),
+            columns,
+            kept,
         })
+    }
+
+    /// `warm` on the columns that are fitted.
+    ///
+    /// # Errors
+    ///
+    /// When `warm` does not have one value for each column of the design as given, or for a
+    /// ridge with aliased columns, over which a ridge divides the coefficient.
+    fn start<'a>(&self, warm: &'a [f64], ridge: f64) -> Result<Cow<'a, [f64]>, Error> {
+        epistat_core::check::same_length("warm", self.columns, warm.len())?;
+        match &self.kept {
+            None => Ok(Cow::Borrowed(warm)),
+            Some(_) if ridge > 0.0 => Err(Error::Unsupported {
+                what: "a ridge in a compact design with aliased columns",
+            }),
+            Some(kept) => Ok(kept.iter().map(|&j| warm[j]).collect()),
+        }
+    }
+
+    /// The fit on the columns of the design as given: an aliased one has the coefficient 0.
+    fn finish(&self, (fitted, iterations): (Vec<f64>, usize)) -> PreparedGammaFit {
+        let coefficients = match &self.kept {
+            None => fitted,
+            Some(kept) => {
+                let mut all = vec![0.0; self.columns];
+                for (&j, b) in kept.iter().zip(fitted) {
+                    all[j] = b;
+                }
+                all
+            }
+        };
+        PreparedGammaFit {
+            coefficients,
+            iterations,
+        }
     }
 
     /// Rows of the design.
@@ -570,10 +626,10 @@ impl PreparedGammaDesign {
         self.rows.n
     }
 
-    /// Columns of the design.
+    /// Columns of the design, aliased ones included.
     #[must_use]
     pub const fn ncols(&self) -> usize {
-        self.rows.p
+        self.columns
     }
 
     /// The gamma log-link fit under `weights`, from the raw-scale coefficients `warm`.
@@ -594,11 +650,12 @@ impl PreparedGammaDesign {
         scratch: &mut PreparedScratch,
     ) -> Result<PreparedGammaFit, Error> {
         let weights = check_weights(weights, self.rows.n)?;
-        let (coefficients, iterations) = fit_compact_gamma(
+        let warm = self.start(warm, options.l2_penalty)?;
+        fit_compact_gamma(
             &self.rows,
             &self.y,
             weights,
-            warm,
+            &warm,
             CompactGammaControl {
                 ridge: options.l2_penalty,
                 max_iterations: options.max_iterations,
@@ -606,11 +663,8 @@ impl PreparedGammaDesign {
                 eta_bound: LINEAR_PREDICTOR_CLIP,
             },
             scratch,
-        )?;
-        Ok(PreparedGammaFit {
-            coefficients,
-            iterations,
-        })
+        )
+        .map(|fit| self.finish(fit))
     }
 
     /// [`PreparedGammaDesign::fit`] under each of [`BATCH`] weight columns, in their order,
@@ -628,7 +682,9 @@ impl PreparedGammaDesign {
     ) -> [Result<PreparedGammaFit, Error>; BATCH] {
         let n = self.rows.n;
         let mut fits = [const { None }; BATCH];
-        if warm.len() == self.rows.p && weights.iter().all(|w| check_weights(*w, n).is_ok()) {
+        if let Ok(warm) = self.start(warm, options.l2_penalty)
+            && weights.iter().all(|w| check_weights(*w, n).is_ok())
+        {
             let control = CompactGammaControl {
                 ridge: options.l2_penalty,
                 max_iterations: options.max_iterations,
@@ -640,13 +696,10 @@ impl PreparedGammaDesign {
                 rows: None,
             };
             let batch = &mut scratch.batch;
-            fits = batch::fit_gamma(&self.rows, &self.y, columns, warm, control, batch);
+            fits = batch::fit_gamma(&self.rows, &self.y, columns, &warm, control, batch);
         }
         std::array::from_fn(|k| match fits[k].take() {
-            Some(fit) => fit.map(|(coefficients, iterations)| PreparedGammaFit {
-                coefficients,
-                iterations,
-            }),
+            Some(fit) => fit.map(|fit| self.finish(fit)),
             None => self.fit(weights[k], warm, options, scratch),
         })
     }

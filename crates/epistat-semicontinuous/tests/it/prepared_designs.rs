@@ -395,7 +395,6 @@ fn a_prediction_design_may_hold_a_constant_column() {
     for i in 0..2_000 {
         x[(i, 5)] = 1.0;
     }
-    assert!(PreparedGammaDesign::new(x.as_ref(), &y).is_none());
     let weights = vec![1.0; 2_000];
     close(
         "mean",
@@ -418,12 +417,12 @@ fn a_design_the_compact_form_cannot_represent_is_refused() {
     let prediction = |x: &Mat<f64>| PreparedPredictionDesign::new(x.as_ref()).is_some();
     assert!(gamma(&x) && two_part(&x) && prediction(&x));
 
-    // A constant column stays uncentred in the dense fit, and the algebra cannot.
+    // A two-part design holds no constant column. A gamma design leaves it out.
     let mut constant = x.clone();
     for i in 0..1_000 {
         constant[(i, 3)] = 7.0;
     }
-    assert!(!gamma(&constant) && !two_part(&constant) && prediction(&constant));
+    assert!(gamma(&constant) && !two_part(&constant) && prediction(&constant));
 
     // Column 0 is not the intercept.
     let mut no_intercept = x.clone();
@@ -531,30 +530,11 @@ fn a_fit_refuses_what_it_cannot_answer_reliably() {
         Error::NotConverged { iterations: 0 }
     );
 
-    // Two identical columns: the pivot of the second is rounding only.
-    let mut duplicated = x.clone();
-    for i in 0..6_000 {
-        duplicated[(i, 9)] = duplicated[(i, 8)];
-    }
     let warm_zero = {
         let mut beta = vec![0.0; 16];
         beta[0] = 9.0;
         beta
     };
-    let prepared_duplicated = PreparedGammaDesign::new(duplicated.as_ref(), &y).expect("design");
-    assert_eq!(
-        error(
-            prepared_duplicated
-                .fit(
-                    case_weights(&good),
-                    &warm_zero,
-                    &gamma_options(),
-                    &mut scratch
-                )
-                .map(|_| ())
-        ),
-        Error::IllConditioned
-    );
 
     // A dummy that holds a 1 on all but one row, whose weight then almost vanishes.
     let mut nearly_all = x.clone();
@@ -894,4 +874,62 @@ fn a_design_after_the_point_fit_gives_the_fits_of_a_new_one() {
         assert_same_bits("logit", &a.logit, &b.logit);
         assert_same_bits("gamma", &a.gamma, &b.gamma);
     }
+}
+
+/// A constant column, a copy of a column, and the last indicator of a full set have the
+/// coefficient 0 in the dense fit, and the compact fit agrees with it.
+#[test]
+fn a_gamma_design_leaves_its_aliased_columns_out() {
+    let n = 6_000;
+    let (base, y) = design(n, 0.0, 47);
+    let p = base.ncols();
+    let x = Mat::from_fn(n, p + 3, |i, j| match j {
+        j if j < p => base[(i, j)],
+        j if j == p => 1.0,
+        j if j == p + 1 => base[(i, 5)],
+        // The complement of column 6, so that the two add up to the intercept.
+        _ => 1.0 - base[(i, 6)],
+    });
+    let warm = gamma_warm(&x, &y);
+    let prepared = PreparedGammaDesign::new(x.as_ref(), &y).expect("design");
+    assert_eq!(prepared.ncols(), p + 3);
+    let mut scratch = PreparedScratch::default();
+    let columns: [Vec<f64>; BATCH] = std::array::from_fn(|k| replicate_weights(n, 100 + k as u64));
+    let batch = prepared.fit_batch(
+        columns.each_ref().map(|w| case_weights(w)),
+        &warm,
+        &gamma_options(),
+        &mut scratch,
+    );
+    for (weights, batched) in columns.iter().zip(batch) {
+        let compact = prepared
+            .fit(case_weights(weights), &warm, &gamma_options(), &mut scratch)
+            .expect("compact");
+        assert_same_bits(
+            "batch",
+            &batched.expect("batch").coefficients,
+            &compact.coefficients,
+        );
+        let dense = tweedie::fit(
+            &weighted(&x, &y, weights),
+            2.0,
+            &gamma_options(),
+            Some(&warm),
+        )
+        .expect("dense");
+        assert_eq!(compact.coefficients[p..], [0.0; 3]);
+        assert_eq!(dense.coefficients[p..], [0.0; 3]);
+        close_columns("beta", &compact.coefficients, &dense.coefficients);
+    }
+
+    let ridge = TweedieOptions {
+        l2_penalty: 1e-3,
+        ..gamma_options()
+    };
+    assert!(matches!(
+        prepared
+            .fit(case_weights(&columns[0]), &warm, &ridge, &mut scratch)
+            .unwrap_err(),
+        Error::Unsupported { .. }
+    ));
 }
