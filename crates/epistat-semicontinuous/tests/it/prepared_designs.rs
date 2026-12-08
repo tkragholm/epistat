@@ -7,7 +7,7 @@
 use epistat_core::{CaseWeights, InputError};
 use epistat_linalg::Mat;
 use epistat_semicontinuous::prepared::{
-    PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign,
+    BATCH, PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign,
 };
 use epistat_semicontinuous::tweedie::TweedieOptions;
 use epistat_semicontinuous::two_part::{
@@ -732,5 +732,127 @@ fn assert_same_bits(label: &str, a: &[f64], b: &[f64]) {
     assert_eq!(a.len(), b.len(), "{label}");
     for (i, (a, b)) in a.iter().zip(b).enumerate() {
         assert_eq!(a.to_bits(), b.to_bits(), "{label} [{i}]");
+    }
+}
+
+/// Every entry of a batch has the bits of the fit of its column, also when the number of
+/// rows leaves a short last block.
+#[test]
+fn a_batch_has_the_bits_of_the_fits_one_by_one() {
+    for n in [1_500, 1_501, 1_527, 1_543] {
+        let mut scratch = PreparedScratch::default();
+        let mut columns: Vec<Vec<f64>> = (0..BATCH as u64)
+            .map(|k| replicate_weights(n, 900 + k))
+            .collect();
+
+        let (x, y) = design(n, 0.0, 41);
+        let gamma = PreparedGammaDesign::new(x.as_ref(), &y).expect("representable");
+        let warm = gamma_warm(&x, &y);
+        let options = gamma_options();
+        let weights = std::array::from_fn(|k| case_weights(&columns[k]));
+        let batch = gamma.fit_batch(weights, &warm, &options, &mut scratch);
+        for (k, fit) in batch.iter().enumerate() {
+            let one = gamma.fit(weights[k], &warm, &options, &mut PreparedScratch::default());
+            let (fit, one) = (fit.as_ref().expect("fits"), one.expect("fits"));
+            assert_eq!(fit.iterations, one.iterations);
+            assert_same_bits("gamma", &fit.coefficients, &one.coefficients);
+        }
+
+        let (x, y) = design(n, 0.3, 43);
+        let two_part = PreparedTwoPartDesign::new(x.as_ref(), &y).expect("representable");
+        let options = two_part_options();
+        let warm = two_part_warm(&x, &y, &options);
+        // The second round has a weight of 0, which sends the batch to the fits one by one.
+        for zero in [false, true] {
+            if zero {
+                columns[3][5] = 0.0;
+            }
+            let weights = std::array::from_fn(|k| case_weights(&columns[k]));
+            let batch = two_part.fit_batch(weights, &warm, &options, &mut scratch);
+            for (k, fit) in batch.iter().enumerate() {
+                let one =
+                    two_part.fit(weights[k], &warm, &options, &mut PreparedScratch::default());
+                let (fit, one) = (fit.as_ref().expect("fits"), one.expect("fits"));
+                assert_eq!(fit.iterations_logit, one.iterations_logit);
+                assert_eq!(fit.iterations_gamma, one.iterations_gamma);
+                assert_same_bits("logit", &fit.logit, &one.logit);
+                assert_same_bits("gamma part", &fit.gamma, &one.gamma);
+            }
+        }
+    }
+}
+
+/// A column that no compact fit answers is refused as it is alone, and leaves the other
+/// columns of its batch as they are.
+#[test]
+fn a_batch_refuses_the_columns_the_fit_refuses() {
+    let n = 1_503;
+    let (x, y) = design(n, 0.0, 41);
+    let gamma = PreparedGammaDesign::new(x.as_ref(), &y).expect("representable");
+    let warm = gamma_warm(&x, &y);
+    let mut columns: Vec<Vec<f64>> = (0..BATCH as u64)
+        .map(|k| replicate_weights(n, 900 + k))
+        .collect();
+    // One row carries nearly all the weight.
+    columns[2].fill(1e-14);
+    columns[2][7] = 1.0;
+    let weights = std::array::from_fn(|k| case_weights(&columns[k]));
+    for max_iterations in [1, 3, gamma_options().max_iterations] {
+        for start in [warm.clone(), vec![0.0; warm.len()], vec![800.0; warm.len()]] {
+            let options = TweedieOptions {
+                max_iterations,
+                ..gamma_options()
+            };
+            let mut scratch = PreparedScratch::default();
+            let batch = gamma.fit_batch(weights, &start, &options, &mut scratch);
+            assert!(batch[2].is_err());
+            for (k, fit) in batch.iter().enumerate() {
+                match (fit, gamma.fit(weights[k], &start, &options, &mut scratch)) {
+                    (Ok(fit), Ok(one)) => {
+                        assert_eq!(fit.iterations, one.iterations);
+                        assert_same_bits("gamma", &fit.coefficients, &one.coefficients);
+                    }
+                    (Err(fit), Err(one)) => assert_eq!(fit.to_string(), one.to_string()),
+                    (fit, one) => panic!("column {k}: {fit:?} against {one:?}"),
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn means_of_a_batch_have_the_bits_of_the_means_one_by_one() {
+    let n = 1_503;
+    let (x, _) = design(n, 0.0, 47);
+    let prediction = PreparedPredictionDesign::new(x.as_ref()).expect("representable");
+    let vectors = |scale: f64| -> Vec<Vec<f64>> {
+        (0..BATCH)
+            .map(|k| {
+                (0..x.ncols())
+                    .map(|j| scale * ((k + 3 * j) as f64).sin())
+                    .collect()
+            })
+            .collect()
+    };
+    let (logit, gamma) = (vectors(0.01), vectors(0.02));
+    let mut weights: Vec<Vec<f64>> = (0..BATCH as u64)
+        .map(|k| replicate_weights(n, 300 + k))
+        .collect();
+    for zero in [false, true] {
+        if zero {
+            weights[4][11] = 0.0;
+        }
+        let (logit, gamma, weights) = (
+            std::array::from_fn(|k| logit[k].as_slice()),
+            std::array::from_fn(|k| gamma[k].as_slice()),
+            std::array::from_fn(|k| weights[k].as_slice()),
+        );
+        let one: [f64; BATCH] =
+            std::array::from_fn(|k| prediction.mean_gamma(gamma[k], weights[k]));
+        assert_same_bits("gamma", &prediction.mean_gamma_batch(gamma, weights), &one);
+        let one: [f64; BATCH] =
+            std::array::from_fn(|k| prediction.mean_two_part(logit[k], gamma[k], weights[k]));
+        let batch = prediction.mean_two_part_batch(logit, gamma, weights);
+        assert_same_bits("two-part", &batch, &one);
     }
 }

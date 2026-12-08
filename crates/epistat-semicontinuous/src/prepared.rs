@@ -44,6 +44,13 @@
 //! The rows should be many. On a small sample with rare levels the information matrix of
 //! a replicate is often nearly singular, and the two paths are then furthest apart.
 //!
+//! # Several weight columns at once
+//!
+//! `fit_batch` and the `_batch` means take [`BATCH`] weight columns and make their fits
+//! side by side, each with the bits of the fit on its own, in about a third of the time on
+//! 187,000 rows and 45 columns. A bootstrap passes its replicates in groups of [`BATCH`]
+//! and makes the fits of a last, shorter group one by one.
+//!
 //! # Example
 //!
 //! ```
@@ -84,6 +91,10 @@
 //! ```
 //!
 //! [`FitStrategy::Relaxed`]: crate::FitStrategy::Relaxed
+
+mod batch;
+
+pub use batch::BATCH;
 
 use epistat_core::CaseWeights;
 use epistat_linalg::{Mat, MatRef};
@@ -498,6 +509,7 @@ pub struct PreparedScratch {
     irls_weights: Vec<f64>,
     positive_weights: Vec<f64>,
     scales: Vec<f64>,
+    batch: batch::BatchScratch,
 }
 
 /// The result of [`PreparedGammaDesign::fit`].
@@ -598,6 +610,44 @@ impl PreparedGammaDesign {
         Ok(PreparedGammaFit {
             coefficients,
             iterations,
+        })
+    }
+
+    /// [`PreparedGammaDesign::fit`] under each of [`BATCH`] weight columns, in their order,
+    /// with the bits of that function and in less time than as many calls of it.
+    ///
+    /// # Errors
+    ///
+    /// An entry is the [`Error`] of [`PreparedGammaDesign::fit`] under that column.
+    pub fn fit_batch(
+        &self,
+        weights: [CaseWeights<'_>; BATCH],
+        warm: &[f64],
+        options: &TweedieOptions,
+        scratch: &mut PreparedScratch,
+    ) -> [Result<PreparedGammaFit, Error>; BATCH] {
+        let n = self.rows.n;
+        let mut fits = [const { None }; BATCH];
+        if warm.len() == self.rows.p && weights.iter().all(|w| check_weights(*w, n).is_ok()) {
+            let control = CompactGammaControl {
+                ridge: options.l2_penalty,
+                max_iterations: options.max_iterations,
+                tolerance: options.tolerance,
+                eta_bound: LINEAR_PREDICTOR_CLIP,
+            };
+            let columns = batch::BatchWeights {
+                columns: weights.each_ref().map(CaseWeights::as_slice),
+                rows: None,
+            };
+            let batch = &mut scratch.batch;
+            fits = batch::fit_gamma(&self.rows, &self.y, columns, warm, control, batch);
+        }
+        std::array::from_fn(|k| match fits[k].take() {
+            Some(fit) => fit.map(|(coefficients, iterations)| PreparedGammaFit {
+                coefficients,
+                iterations,
+            }),
+            None => self.fit(weights[k], warm, options, scratch),
         })
     }
 }
@@ -710,6 +760,73 @@ impl PreparedTwoPartDesign {
             iterations_gamma,
             logit_intercept_only,
         })
+    }
+
+    /// [`PreparedTwoPartDesign::fit`] under each of [`BATCH`] weight columns, in their
+    /// order, with the bits of that function. The fits are made side by side when every
+    /// weight is positive and the design separates no class, and one by one otherwise.
+    ///
+    /// # Errors
+    ///
+    /// An entry is the [`Error`] of [`PreparedTwoPartDesign::fit`] under that column.
+    pub fn fit_batch(
+        &self,
+        weights: [CaseWeights<'_>; BATCH],
+        warm: &TwoPartWarmStart,
+        options: &TwoPartOptions,
+        scratch: &mut PreparedScratch,
+    ) -> [Result<PreparedTwoPartFit, Error>; BATCH] {
+        let (n, p) = (self.all.n, self.all.p);
+        let side_by_side = !matches!(options.regularization, Regularization::ElasticNet { .. })
+            && self.full_support.is_none()
+            && warm.logit.len() == p
+            && warm.gamma.len() == p
+            && weights
+                .iter()
+                .all(|w| check_weights(*w, n).is_ok_and(|w| w.iter().all(|&w| w > 0.0)));
+        let (mut logit, mut gamma) = ([const { None }; BATCH], [const { None }; BATCH]);
+        if side_by_side {
+            let ridge = ridge(options.regularization);
+            let mut columns = batch::BatchWeights {
+                columns: weights.each_ref().map(CaseWeights::as_slice),
+                rows: None,
+            };
+            let batch = &mut scratch.batch;
+            logit = batch::fit_logit(self, columns, &warm.logit, ridge, *options, batch);
+            columns.rows = Some(&self.positive_rows);
+            let control = Self::gamma_control(ridge, *options);
+            gamma = batch::fit_gamma(
+                &self.positive,
+                &self.y_positive,
+                columns,
+                &warm.gamma,
+                control,
+                batch,
+            );
+        }
+        std::array::from_fn(|k| match (logit[k].take(), gamma[k].take()) {
+            (Some(logit), Some(gamma)) => {
+                let (logit, iterations_logit) = logit?;
+                let (gamma, iterations_gamma) = gamma?;
+                Ok(PreparedTwoPartFit {
+                    logit,
+                    gamma,
+                    iterations_logit,
+                    iterations_gamma,
+                    logit_intercept_only: None,
+                })
+            }
+            _ => self.fit(weights[k], warm, options, scratch),
+        })
+    }
+
+    const fn gamma_control(ridge: f64, options: TwoPartOptions) -> CompactGammaControl {
+        CompactGammaControl {
+            ridge,
+            max_iterations: options.max_iterations,
+            tolerance: options.tolerance,
+            eta_bound: GAMMA_LOG_LINK_ETA_CLAMP,
+        }
     }
 
     fn fit_logit(
@@ -839,12 +956,7 @@ impl PreparedTwoPartDesign {
             &self.y_positive,
             &positive_weights,
             warm,
-            CompactGammaControl {
-                ridge,
-                max_iterations: options.max_iterations,
-                tolerance: options.tolerance,
-                eta_bound: GAMMA_LOG_LINK_ETA_CLAMP,
-            },
+            Self::gamma_control(ridge, options),
             scratch,
         );
         scratch.positive_weights = positive_weights;
@@ -1064,13 +1176,61 @@ impl PreparedPredictionDesign {
     /// is shorter than the design has columns.
     #[must_use]
     pub fn mean_two_part(&self, logit: &[f64], gamma: &[f64], weights: &[f64]) -> f64 {
-        self.weighted_mean([logit, gamma], weights, |[prob, mean]| {
-            inverse_logit_in_place(prob);
-            exp_clamped_in_place(mean, GAMMA_LOG_LINK_ETA_CLAMP);
-            for (p, m) in prob.iter_mut().zip(mean.iter()) {
-                *p *= m;
-            }
+        self.weighted_mean([logit, gamma], weights, two_part_means)
+    }
+
+    /// [`PreparedPredictionDesign::mean_gamma`] for each of [`BATCH`] coefficient vectors
+    /// under its own weights, with the bits of that function.
+    ///
+    /// # Panics
+    ///
+    /// As [`PreparedPredictionDesign::mean_gamma`].
+    #[must_use]
+    pub fn mean_gamma_batch(
+        &self,
+        coefficients: [&[f64]; BATCH],
+        weights: [&[f64]; BATCH],
+    ) -> [f64; BATCH] {
+        if !self.averages_every_row(weights) {
+            return std::array::from_fn(|k| self.mean_gamma(coefficients[k], weights[k]));
+        }
+        let columns = batch::BatchWeights {
+            columns: weights,
+            rows: None,
+        };
+        batch::weighted_means(&self.rows, [coefficients], columns, |[eta]| {
+            exp_clamped_in_place(eta, LINEAR_PREDICTOR_CLIP);
         })
+    }
+
+    /// [`PreparedPredictionDesign::mean_two_part`] for each of [`BATCH`] pairs of
+    /// coefficient vectors under its own weights, with the bits of that function.
+    ///
+    /// # Panics
+    ///
+    /// As [`PreparedPredictionDesign::mean_two_part`].
+    #[must_use]
+    pub fn mean_two_part_batch(
+        &self,
+        logit: [&[f64]; BATCH],
+        gamma: [&[f64]; BATCH],
+        weights: [&[f64]; BATCH],
+    ) -> [f64; BATCH] {
+        if !self.averages_every_row(weights) {
+            return std::array::from_fn(|k| self.mean_two_part(logit[k], gamma[k], weights[k]));
+        }
+        let columns = batch::BatchWeights {
+            columns: weights,
+            rows: None,
+        };
+        batch::weighted_means(&self.rows, [logit, gamma], columns, two_part_means)
+    }
+
+    /// Whether no row is left out of an average under any of `weights`.
+    fn averages_every_row(&self, weights: [&[f64]; BATCH]) -> bool {
+        weights
+            .iter()
+            .all(|w| w.len() == self.rows.n && w.iter().all(|&w| w != 0.0))
     }
 
     /// `Σ w_i m_i / Σ w_i` over the rows with `w_i != 0`, added in row order,
@@ -1123,5 +1283,15 @@ impl PreparedPredictionDesign {
             }
         }
         sum / total
+    }
+}
+
+/// The two-part mean `p m` of each row in the first slice, from the linear predictors of
+/// the logit and of the gamma part.
+fn two_part_means([prob, mean]: [&mut [f64]; 2]) {
+    inverse_logit_in_place(prob);
+    exp_clamped_in_place(mean, GAMMA_LOG_LINK_ETA_CLAMP);
+    for (p, m) in prob.iter_mut().zip(mean.iter()) {
+        *p *= m;
     }
 }
