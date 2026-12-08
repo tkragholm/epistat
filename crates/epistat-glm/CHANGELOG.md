@@ -29,6 +29,7 @@ Models take their data as one checked value instead of five loose arguments, err
 ### Added
 
 - `Glm::halve_rising_deviance` adds a ridge's penalty to the deviances it compares, so it can be used with a ridge.
+- `Glm::sufficient_decrease` halves a step that gives less than a share of the decrease in deviance its slope promises, Armijo's rule. A gamma model with an outcome many times its fitted mean in a rare level takes a step that is far too long and still lowers the deviance, and does not come back within the iterations. `fit::promised_decrease` and `fit::falls_short` are its parts.
 - `fit::kept_columns`, the columns of a design that a fit without a ridge keeps, for a caller that refits one design under many weights.
 - `park::modified_park_test_from` and `ParkStart`: the modified Park test from the fit without `ln μ`, for squared residuals on which the gamma fit from R's start diverges. Checked against R's fit from the same start (`tests/data/park_start.R`).
 - The feature `parallel`, on by default, which turns on threads in `epistat-linalg` and `epistat-inference`. Without it faer runs on one thread, the results have the same bits and the crate builds for WebAssembly.

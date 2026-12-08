@@ -67,6 +67,28 @@
 //! fitting generalized linear models with convergence problems. R J.
 //! 2011;3(2):12-15).
 //!
+//! That rule lets a step through that goes far too long and still lowers the
+//! deviance. With the gamma family and log link a row whose outcome is `R`
+//! times its mean asks for a step of `R - 1` in its linear predictor, where
+//! `ln R` is the best one, and the deviance grows only linearly beyond it. The
+//! iteration then comes back by 1 per step. With
+//! [`Glm::sufficient_decrease`] set to `c`, a step `t d`, with `d` the full
+//! step and `t` a power of 1/2, is halved unless
+//!
+//! ```text
+//! D(β_old + t d) <= D(β_old) - 2 c t d' (X'WX + R) d,
+//! ```
+//!
+//! up to the relative tolerance of the rule above and with the penalty in both
+//! deviances. `-2 d' (X'WX + R) d` is the slope of the penalised deviance along
+//! `d` at `β_old`, so the step has to give the share `c` of what the slope
+//! promises, Armijo's rule (Nocedal J, Wright SJ. Numerical Optimization. 2nd
+//! ed. Springer; 2006. Section 3.1). Near the maximum a full Newton step gives
+//! half of it. A full step of Fisher scoring gives `1 - k/2` of it where the
+//! observed curvature along `d` is `k` times the expected one, so at `c = 0.1`
+//! steps are left alone up to `k = 1.8`, where the iteration still contracts by
+//! 0.8 per step.
+//!
 //! # Convergence
 //!
 //! The iteration stops, converged, when
@@ -333,6 +355,12 @@ pub struct Glm {
     /// iteration from overshooting from a start far from the estimate. Off,
     /// the default, halves only invalid steps, as R's `glm.fit` does.
     pub halve_rising_deviance: bool,
+    /// The share of the decrease promised by the slope of the deviance that a
+    /// step has to give, above 0 and below 1/2, or it is halved, as the
+    /// [module documentation](self#step-halving) describes. `None`, the
+    /// default, has no such rule. Set it, for example to 0.1, for a gamma or
+    /// Tweedie model of very dispersed outcomes.
+    pub sufficient_decrease: Option<f64>,
     #[doc(hidden)]
     pub _extensible: Extensible,
 }
@@ -367,9 +395,33 @@ impl Glm {
             coefficient_tolerance: None,
             separation: OnSeparation::Ignore,
             halve_rising_deviance: false,
+            sufficient_decrease: None,
             _extensible: Extensible::NEW,
         }
     }
+}
+
+/// `2 d' G d` for the step `d` from `old` to `new` and the information `G`, ridge
+/// included: how fast the penalised deviance falls along `d` at `old`.
+#[must_use]
+pub fn promised_decrease(information: MatRef<'_, f64>, new: &[f64], old: &[f64]) -> f64 {
+    let step: Vec<f64> = new.iter().zip(old).map(|(b, o)| b - o).collect();
+    let product: f64 = (0..step.len())
+        .map(|j| {
+            let row: f64 = (0..step.len()).map(|k| information[(k, j)] * step[k]).sum();
+            step[j] * row
+        })
+        .sum();
+    2.0 * product
+}
+
+/// Whether a step to the penalised deviance `criterion` from `old` gives too little:
+/// less than `required`, the share of the promised decrease that is asked for, by a
+/// relative `(criterion - old + required) / (0.1 + |criterion|)` of at least
+/// `tolerance`. With `required` 0 it is whether the step raises the deviance.
+#[must_use]
+pub fn falls_short(criterion: f64, old: f64, required: f64, tolerance: f64) -> bool {
+    (criterion - old + required) / (0.1 + criterion.abs()) >= tolerance
 }
 
 /// The root mean square of each column of `x` under the prior `weights`,
@@ -699,6 +751,17 @@ impl Glm {
         if let Some(tolerance) = self.coefficient_tolerance {
             crate::error::tolerance("coefficient_tolerance", tolerance)?;
         }
+        if let Some(share) = self.sufficient_decrease
+            && !(share > 0.0 && share < 0.5)
+        {
+            return Err(epistat_core::InputError::Domain {
+                what: "sufficient_decrease",
+                value: share,
+                domain: "(0, 1/2)",
+                row: None,
+            }
+            .into());
+        }
         self.family.check()?;
         self.family.check_link(self.link)?;
         if self.ridge != 0.0 && p > 0 && !constant(x, 0) {
@@ -816,21 +879,38 @@ impl Glm {
             let old_criterion = previous
                 .as_ref()
                 .map(|old| old_deviance + self.penalty(old));
-            let rising = |deviance: f64, beta: &[f64]| {
-                self.halve_rising_deviance
+            // What the full step has to give. The starting coefficients of
+            // aliased columns are no part of the step, so a first step from
+            // them is only held to a deviance that does not rise.
+            let mut required = match (self.sufficient_decrease, previous.as_ref(), &active) {
+                (Some(share), Some(old), None) => {
+                    share * promised_decrease(last_gram.as_ref(), &beta, old)
+                }
+                (Some(share), Some(old), Some((columns, _))) if iteration > 1 => {
+                    let kept = |b: &[f64]| columns.iter().map(|&j| b[j]).collect::<Vec<f64>>();
+                    share * promised_decrease(last_gram.as_ref(), &kept(&beta), &kept(old))
+                }
+                _ => 0.0,
+            };
+            let checked = self.halve_rising_deviance || self.sufficient_decrease.is_some();
+            let rising = |deviance: f64, beta: &[f64], required: f64| {
+                checked
                     && old_criterion.is_some_and(|old| {
                         let criterion = deviance + self.penalty(beta);
-                        (criterion - old) / (0.1 + criterion.abs()) >= self.tolerance
+                        falls_short(criterion, old, required, self.tolerance)
                     })
             };
-            if !current_deviance.is_finite() || !summary.valid || rising(current_deviance, &beta) {
+            if !current_deviance.is_finite()
+                || !summary.valid
+                || rising(current_deviance, &beta, required)
+            {
                 let Some(old) = previous.as_ref() else {
                     return Err(Error::NoValidStart);
                 };
                 let mut halvings = 0;
                 while !current_deviance.is_finite()
                     || !summary.valid
-                    || rising(current_deviance, &beta)
+                    || rising(current_deviance, &beta, required)
                 {
                     halvings += 1;
                     if halvings > self.max_iterations {
@@ -839,6 +919,7 @@ impl Glm {
                     for (b, o) in beta.iter_mut().zip(old) {
                         *b = (*b + o) / 2.0;
                     }
+                    required /= 2.0;
                     linear_predictor_into(&columns, &beta, offset, &mut eta);
                     (current_deviance, summary) =
                         at_eta(&eta, &mut mu, &mut terms, &mut w2, &mut wz);
@@ -1933,6 +2014,41 @@ mod tests {
             assert!((a - b).abs() < 1e-5, "{a} {b}");
         }
         assert!(warm[1].abs() < 0.5 * start[1].abs());
+    }
+
+    /// Three of 2,000 rows have outcomes 400 times the others. The full step from the
+    /// intercept-only model lowers the deviance and puts their linear predictor near 400.
+    #[test]
+    fn a_gamma_step_that_goes_too_long_is_halved() {
+        let n = 2_000;
+        let x = Mat::from_fn(n, 2, |i, j| f64::from(j == 0 || i < 3));
+        let y: Vec<f64> = (0..n)
+            .map(|i| if i < 3 { 400.0 } else { 1.0 } * (1.0 + (i % 5) as f64))
+            .collect();
+        let start = [y.iter().sum::<f64>().ln() - (n as f64).ln(), 0.0];
+        let rising = Glm {
+            max_iterations: 50,
+            halve_rising_deviance: true,
+            ..Glm::new(Family::Gamma, Link::Log)
+        };
+        let model = Glm {
+            sufficient_decrease: Some(0.1),
+            ..rising
+        };
+        let fit = |model: &Glm| model.fit5(x.as_ref(), &y, None, None, Some(&start));
+        assert!(!fit(&rising).is_ok_and(|fit| fit.converged));
+        let estimate = fit(&model).unwrap();
+        assert!(estimate.converged);
+        // One indicator: each group's fitted mean is its mean outcome, 800 in the three.
+        assert!((estimate.linear_predictor[0] - 800.0_f64.ln()).abs() < 1e-4);
+
+        for share in [0.0, 0.5, f64::NAN] {
+            let bad = Glm {
+                sufficient_decrease: Some(share),
+                ..model
+            };
+            assert!(matches!(fit(&bad).unwrap_err(), Error::Input(_)));
+        }
     }
 
     #[test]
