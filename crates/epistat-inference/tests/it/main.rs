@@ -5,6 +5,7 @@ mod bad_input;
 mod golden_summaries;
 mod lane_fingerprint;
 mod r_curve;
+mod r_multiway;
 mod r_one_step;
 mod r_padjust;
 mod r_pooling_ext;

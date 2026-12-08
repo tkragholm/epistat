@@ -20,7 +20,8 @@
 //! the numbering order, which fixes the order of floating-point additions and
 //! makes the results reproducible, so the two numberings of one column agree
 //! to rounding but not always to the bit. [`Clusters::singletons`] puts each
-//! observation in its own cluster.
+//! observation in its own cluster, and [`Clusters::intersection`] crosses
+//! several clusterings.
 //!
 //! The cluster numbers are `u32`, like the codes they come from, so a
 //! constructor that counts clusters refuses more than `u32::MAX` of them
@@ -229,6 +230,37 @@ impl Clusters {
             count: n,
             keys: None,
         })
+    }
+
+    /// The intersection of several clusterings of the same observations: two
+    /// observations share a cluster when they share one in every clustering.
+    ///
+    /// The clusters are numbered in the order they first appear. Entries are
+    /// matched by position, and the result has no keys.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Empty`] for no clusterings, and [`InputError::Length`]
+    /// for clusterings of different lengths.
+    pub fn intersection(ways: &[&Self]) -> Result<Self, Error> {
+        let Some((first, rest)) = ways.split_first() else {
+            return Err(InputError::Empty {
+                what: "clusterings",
+            }
+            .into());
+        };
+        let mut joint = Self::from_labels_first_seen(&first.of)?;
+        for way in rest {
+            check::same_length("clusters", joint.len(), way.len())?;
+            let pairs: Vec<u64> = joint
+                .of
+                .iter()
+                .zip(&way.of)
+                .map(|(&a, &b)| u64::from(a) << 32 | u64::from(b))
+                .collect();
+            joint = Self::from_labels_first_seen(&pairs)?;
+        }
+        Ok(joint)
     }
 
     /// What the keys of the entries are, for clusters built by

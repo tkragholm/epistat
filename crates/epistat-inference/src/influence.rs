@@ -74,6 +74,30 @@
 //! `riskRegression::ate` do. An influence function evaluated at the estimate
 //! has mean zero, so centring changes nothing there but the rounding.
 //!
+//! # Several clusterings
+//!
+//! Units can be dependent in more than one way, as pupils are within schools
+//! and within neighbourhoods. [`Influence::variance_multiway`] allows any two
+//! units that share a cluster in at least one of the clusterings to be
+//! dependent \[4\]. With `V_c` the covariance above clustered by the
+//! intersection of the clusterings in `c`,
+//!
+//! ```text
+//! V = sum_c (-1)^(|c| + 1) V_c,       c over the non-empty sets of clusterings
+//! ```
+//!
+//! so two clusterings give `V_1 + V_2 - V_12`: a pair of units that shares
+//! both clusters is in the first two terms and is taken out once. Each term
+//! has the factor of its own number of clusters, as in R's
+//! `sandwich::vcovCL` \[5\].
+//!
+//! The terms are subtracted, so `V` need not be positive semidefinite, and a
+//! variance can be negative when the clusters are few or the dependence within
+//! them is negative. It is reported as computed, and
+//! [`Covariance::standard_errors`] has no standard error for it.
+//!
+//! # Combinations
+//!
 //! [`Influence::combine`] forms the influence function of a linear
 //! combination of the estimates, `psi_i = sum_j w_j psi_ij`, the influence
 //! function of `sum_j w_j theta_j`.
@@ -129,7 +153,14 @@
 //!    models. Biometrika. 1986;73(1):13-22.
 //! 3. Cameron AC, Gelbach JB, Miller DL. Bootstrap-based improvements for
 //!    inference with clustered errors. Rev Econ Stat. 2008;90(3):414-27.
+//! 4. Cameron AC, Gelbach JB, Miller DL. Robust inference with multiway
+//!    clustering. J Bus Econ Stat. 2011;29(2):238-49.
+//!    doi:10.1198/jbes.2010.07136
+//! 5. Zeileis A, Köll S, Graham N. Various versatile variances: an
+//!    object-oriented implementation of clustered covariances in R. J Stat
+//!    Softw. 2020;95(1):1-36. doi:10.18637/jss.v095.i01
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
@@ -545,26 +576,8 @@ impl Influence {
     ) -> Result<Covariance, Error> {
         let n = self.keys.len();
         let k = self.columns;
-        let aligned;
-        let clusters = match clusters {
-            None => None,
-            Some(clusters) => match (clusters.keyed_by(), clusters.keys()) {
-                (Some(keyed_by), _) if keyed_by != self.keyed_by => {
-                    return Err(Error::KeyMismatch {
-                        influence: self.keyed_by,
-                        clusters: keyed_by,
-                    });
-                }
-                (_, Some(keys)) if keys != &*self.keys => {
-                    aligned = clusters.for_keys(&self.keys)?;
-                    Some(&aligned)
-                }
-                _ => {
-                    check_length("clusters", n, clusters.len())?;
-                    Some(clusters)
-                }
-            },
-        };
+        let clusters = clusters.map(|c| self.aligned(c)).transpose()?;
+        let clusters = clusters.as_deref();
         let groups = clusters.map_or(n, Clusters::count);
         if groups < 2 {
             return Ok(Covariance::new(k, vec![None; k * k])?);
@@ -610,7 +623,121 @@ impl Influence {
         }
         Ok(Covariance::new(k, values)?)
     }
+
+    /// The covariance of the estimates under the influence function's own
+    /// rule, with units dependent when they share a cluster in any of `ways`.
+    /// See the module for the formula.
+    ///
+    /// Each clustering is matched to the units as in [`Influence::variance`].
+    /// With one clustering this is that variance. A variance on the diagonal
+    /// can be negative. Every entry is `None` when a clustering has fewer than
+    /// two clusters.
+    ///
+    /// ```
+    /// use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
+    ///
+    /// // Six pupils in three schools and three neighbourhoods.
+    /// let influence = Influence::from_values(
+    ///     vec![-2.0, 0.0, -1.0, 3.0, 1.0, -1.0],
+    ///     Keys::Rows((0..6).collect()),
+    ///     1,
+    ///     InfluenceScale::PerUnit,
+    ///     ClusterRule::NoSmallSample,
+    /// )?;
+    /// let school = Clusters::per_row(&[0, 0, 1, 1, 2, 2])?;
+    /// let neighbourhood = Clusters::per_row(&[0, 1, 1, 2, 2, 0])?;
+    /// let variance = influence.variance_multiway(&[&school, &neighbourhood])?;
+    /// // Sums by school (-2, 2, 0), by neighbourhood (-3, -1, 4), and no two
+    /// // pupils that share both: (8 + 26 - 16) / 36.
+    /// assert!((variance.get(0, 0).unwrap() - 0.5).abs() < 1e-15);
+    /// # Ok::<(), epistat_inference::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`Influence::variance`], with [`InputError::Empty`] for no
+    /// clusterings and [`InputError::TooLarge`] for more than
+    /// [`MAX_CLUSTERINGS`].
+    pub fn variance_multiway(&self, ways: &[&Clusters]) -> Result<Covariance, Error> {
+        self.variance_multiway_with(ways, self.rule)
+    }
+
+    /// [`Influence::variance_multiway`] under `rule` instead of the influence
+    /// function's own.
+    ///
+    /// # Errors
+    ///
+    /// As [`Influence::variance_multiway`].
+    pub fn variance_multiway_with(
+        &self,
+        ways: &[&Clusters],
+        rule: ClusterRule,
+    ) -> Result<Covariance, Error> {
+        check::non_empty("clusterings", ways.len())?;
+        if ways.len() > MAX_CLUSTERINGS {
+            return Err(InputError::TooLarge {
+                what: "clusterings",
+                limit: MAX_CLUSTERINGS as u64,
+                found: ways.len() as u64,
+            }
+            .into());
+        }
+        let k = self.columns;
+        let ways = ways
+            .iter()
+            .map(|way| self.aligned(way))
+            .collect::<Result<Vec<_>, _>>()?;
+        if ways.iter().any(|way| way.count() < 2) {
+            return Ok(Covariance::new(k, vec![None; k * k])?);
+        }
+        let mut total = vec![0.0; k * k];
+        for set in 1..(1_usize << ways.len()) {
+            let members: Vec<&Clusters> = ways
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| set >> j & 1 == 1)
+                .map(|(_, way)| &**way)
+                .collect();
+            let term = match members[..] {
+                [way] => self.variance_with(Some(way), rule)?,
+                _ => self.variance_with(Some(&Clusters::intersection(&members)?), rule)?,
+            };
+            let sign = if members.len() % 2 == 1 { 1.0 } else { -1.0 };
+            for a in 0..k {
+                for b in 0..k {
+                    // An intersection has at least as many clusters as each of
+                    // its members, so every entry is defined.
+                    total[a * k + b] += sign * term.get(a, b).ok_or(Error::NotFinite)?;
+                }
+            }
+        }
+        if total.iter().any(|value| !value.is_finite()) {
+            return Err(Error::NotFinite);
+        }
+        Ok(Covariance::new(k, total.into_iter().map(Some).collect())?)
+    }
+
+    /// `clusters` with one entry per key of this influence function, in order.
+    fn aligned<'a>(&self, clusters: &'a Clusters) -> Result<Cow<'a, Clusters>, Error> {
+        match (clusters.keyed_by(), clusters.keys()) {
+            (Some(keyed_by), _) if keyed_by != self.keyed_by => Err(Error::KeyMismatch {
+                influence: self.keyed_by,
+                clusters: keyed_by,
+            }),
+            (_, Some(keys)) if keys != &*self.keys => {
+                Ok(Cow::Owned(clusters.for_keys(&self.keys)?))
+            }
+            _ => {
+                check_length("clusters", self.keys.len(), clusters.len())?;
+                Ok(Cow::Borrowed(clusters))
+            }
+        }
+    }
 }
+
+/// The most clusterings [`Influence::variance_multiway`] takes. It adds a term
+/// for each of their `2^k - 1` non-empty sets.
+pub const MAX_CLUSTERINGS: usize = 8;
 
 /// Values on the dfbeta scale multiplied by the number of keys `n`.
 fn scale_dfbeta(values: Vec<f64>, n: usize) -> Vec<f64> {
@@ -1105,6 +1232,72 @@ mod tests {
                 rule
             ),
             Err(Error::Input(InputError::Empty { .. }))
+        ));
+    }
+
+    #[test]
+    fn one_clustering_or_the_same_twice_is_the_clustered_variance() {
+        let influence = one(&[1.0, -2.0, 4.0, 0.5, -3.0, 2.5], ClusterRule::SmallSample);
+        let way = Clusters::from_codes(&[3, 1, 3, 2, 1, 2]);
+        let expected = influence.variance(Some(&way)).unwrap().get(0, 0).unwrap();
+        let once = influence.variance_multiway(&[&way]).unwrap();
+        assert_eq!(once.get(0, 0), Some(expected));
+        let twice = influence.variance_multiway(&[&way, &way]).unwrap();
+        assert!((twice.get(0, 0).unwrap() - expected).abs() <= 1e-15 * expected);
+    }
+
+    #[test]
+    fn two_clusterings_allow_dependence_in_either() {
+        // The variance is the sum of psi_i psi_j over the pairs that share a
+        // cluster in at least one clustering, over n^2.
+        let psi = [2.0, -1.0, 3.0, -4.0, 1.0, -2.0, 1.0];
+        let (a, b) = ([0, 0, 1, 1, 2, 2, 0], [5, 5, 5, 7, 7, 9, 9]);
+        let mut expected = 0.0;
+        for i in 0..7 {
+            for j in 0..7 {
+                if a[i] == a[j] || b[i] == b[j] {
+                    expected += psi[i] * psi[j] / 49.0;
+                }
+            }
+        }
+        let influence = one(&psi, ClusterRule::NoSmallSample);
+        let ways = [Clusters::from_codes(&a), Clusters::from_codes(&b)];
+        let found = influence.variance_multiway(&[&ways[0], &ways[1]]).unwrap();
+        assert!((found.get(0, 0).unwrap() - expected).abs() <= 1e-15);
+    }
+
+    #[test]
+    fn a_negative_variance_has_no_standard_error() {
+        // The values cancel within both clusterings.
+        let influence = one(&[1.0, -1.0, -1.0, 1.0], ClusterRule::NoSmallSample);
+        let (a, b) = (
+            Clusters::from_codes(&[0, 0, 1, 1]),
+            Clusters::from_codes(&[0, 1, 0, 1]),
+        );
+        let found = influence.variance_multiway(&[&a, &b]).unwrap();
+        assert_eq!(found.get(0, 0), Some(-0.25));
+        assert_eq!(found.standard_errors(), [None]);
+    }
+
+    #[test]
+    fn multiway_clusters_are_checked_as_one_clustering_is() {
+        let influence = one(&[1.0, -1.0, 0.5, -0.5], ClusterRule::SmallSample);
+        let good = Clusters::from_codes(&[0, 0, 1, 1]);
+        let single = Clusters::from_codes(&[0; 4]);
+        let short = Clusters::from_codes(&[0, 1, 1]);
+        let undefined = influence.variance_multiway(&[&good, &single]).unwrap();
+        assert_eq!(undefined.get(0, 0), None);
+        assert!(matches!(
+            influence.variance_multiway(&[&good, &short]),
+            Err(Error::Input(InputError::Length { .. }))
+        ));
+        assert!(matches!(
+            influence.variance_multiway(&[]),
+            Err(Error::Input(InputError::Empty { .. }))
+        ));
+        assert!(matches!(
+            influence.variance_multiway(&[&good; MAX_CLUSTERINGS + 1]),
+            Err(Error::Input(InputError::TooLarge { .. }))
         ));
     }
 

@@ -25,6 +25,7 @@ Confidence levels, bootstrap settings and errors now use the shared types of `ep
 
 ### Added
 
+- `Influence::variance_multiway`, the covariance of the estimates when units are dependent within the clusters of several clusterings, such as schools and neighbourhoods, and `Clusters::intersection`, the clusters shared in all of them. It agrees with R's `sandwich::vcovCL`.
 - `bootstrap::weighted::mean_differences` and `bootstrap::weighted::quantile_differences`, the differences between two arms in weighted means and in weighted quantiles over many windows of rows under the fractional random weight cluster bootstrap, all statistics read from one draw per replicate. `weighted::ArmRows` holds the rows and `weighted::QuantileSearch`, a re-export of `epistat_stats::quantile::QuantileSearch`, chooses between the exact search for the quantile and the one with a tolerance of 1e-12.
 - `bootstrap::weighted::exact_mean_contrasts`, `mean_contrasts` with each arm's mean the quotient of two correctly rounded sums, and `bootstrap::weighted::pooled_contrast`, the sum of each arm's means over several windows with the draws of the difference, defined only where every window is.
 - `bootstrap::weighted::mean_contrasts`, the weighted mean of each arm in each window at the point, summed in fixed point so that it does not depend on the order of the rows, with each arm's counts of rows and the draws of `mean_differences`. A share of a category level is the mean of its indicator.

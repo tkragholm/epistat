@@ -97,8 +97,6 @@
 //!    clustering. J Bus Econ Stat. 2011;29(2):238-49.
 //!    doi:10.1198/jbes.2010.07136
 
-use std::collections::HashMap;
-
 use epistat_core::{Covariance, Extensible};
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
@@ -948,22 +946,24 @@ impl FeolsFit {
                 factor.map(|f| Mat::from_fn(self.rank, self.rank, |a, b| f * v[(a, b)]))
             }
             Vcov::Cluster(ways) => {
-                let singles: Vec<(Vec<u32>, usize)> =
-                    ways.iter().map(|way| Self::clusters_of(fe, way)).collect();
-                let g_min = singles.iter().map(|s| s.1).min().unwrap_or(0);
+                let singles: Vec<Clusters> = ways
+                    .iter()
+                    .map(|way| Clusters::from_codes(&Self::clusters_of(fe, way).0))
+                    .collect();
+                let g_min = singles.iter().map(Clusters::count).min().unwrap_or(0);
                 min_clusters = Some(g_min);
                 let mut total = Mat::<f64>::zeros(self.rank, self.rank);
                 let mut defined = true;
                 for subset in 1..(1usize << ways.len()) {
-                    let members: Vec<usize> =
-                        (0..ways.len()).filter(|&j| subset >> j & 1 == 1).collect();
+                    let members: Vec<&Clusters> = singles
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| subset >> j & 1 == 1)
+                        .map(|(_, single)| single)
+                        .collect();
                     // The clusters are numbered in order of first appearance,
                     // so the score sums are added in that order.
-                    let clusters = if members.len() == 1 {
-                        Clusters::from_codes(&singles[members[0]].0)
-                    } else {
-                        intersection(fe.rows(), ways, &members)?
-                    };
+                    let clusters = Clusters::intersection(&members)?;
                     let g = clusters.count();
                     let middle = meat(design, score, Some(&clusters))?;
                     let v = sandwich_with_inverse(self.bread.as_ref(), middle.as_ref());
@@ -1025,31 +1025,4 @@ impl FeolsFit {
             min_eigenvalue,
         })
     }
-}
-
-/// Clusters by the intersection of the values of the cluster variables
-/// `members`, on the rows `rows`.
-fn intersection(
-    rows: &[usize],
-    ways: &[&[u32]],
-    members: &[usize],
-) -> Result<Clusters, epistat_inference::Error> {
-    if members.len() == 2 {
-        let (a, b) = (ways[members[0]], ways[members[1]]);
-        let labels: Vec<u64> = rows
-            .iter()
-            .map(|&i| u64::from(a[i]) << 32 | u64::from(b[i]))
-            .collect();
-        return Clusters::from_labels_first_seen(&labels);
-    }
-    let mut number: HashMap<Vec<u32>, usize> = HashMap::new();
-    let labels: Vec<usize> = rows
-        .iter()
-        .map(|&i| {
-            let key: Vec<u32> = members.iter().map(|&j| ways[j][i]).collect();
-            let next = number.len();
-            *number.entry(key).or_insert(next)
-        })
-        .collect();
-    Clusters::from_labels_first_seen(&labels)
 }
