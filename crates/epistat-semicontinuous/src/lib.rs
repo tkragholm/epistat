@@ -86,8 +86,8 @@
 //! `semicontinuous_models` 0.x reported the model-based covariance of the
 //! two-part model on clustered data too, computed no covariance for the
 //! Tweedie and log-normal fits unless the sandwich was asked for, replaced a
-//! logit without a finite estimate by the intercept-only model without an
-//! error, and cut the cross-validation folds from rows. The defaults here are
+//! logit whose smaller class had no more rows than the design has columns by
+//! the intercept-only model without an error, and cut the cross-validation folds from rows. The defaults here are
 //! [`Variance::Auto`], [`Separation::Refuse`](two_part::Separation::Refuse)
 //! and [`FoldRule::Clusters`](compare::FoldRule::Clusters). Each earlier
 //! choice is an explicit setting:
@@ -107,6 +107,7 @@
 //! let two_part_options = TwoPartOptions {
 //!     variance: Variance::ModelBased,
 //!     separation: Separation::InterceptOnly,
+//!     intercept_only_when_sparse: true,
 //!     ..TwoPartOptions::default()
 //! };
 //! let tweedie_options = TweedieOptions {

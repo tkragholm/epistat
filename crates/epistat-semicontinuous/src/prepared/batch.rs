@@ -30,7 +30,7 @@
 
 use super::{
     CompactGammaControl, CompactRows, PreparedTwoPartDesign, Products, centred_information,
-    column_vector, factor_checked, solve_checked, uncentred_information,
+    column_vector, factor_checked, penalty, rises, solve_checked, uncentred_information,
 };
 use crate::Error;
 use crate::two_part::TwoPartOptions;
@@ -414,6 +414,13 @@ struct LaneState {
     deviance: f64,
 }
 
+/// One lane of a logit in progress, with its deviance and the deviance with the penalty.
+struct LogitLane {
+    beta: Vec<f64>,
+    deviance: f64,
+    criterion: f64,
+}
+
 /// [`super::fit_compact_gamma`] for every lane.
 pub(super) fn fit_gamma(
     design: &CompactRows,
@@ -628,10 +635,11 @@ pub(super) fn fit_logit(
         coefficients,
         Some((&mut *products, &mut *sums)),
     );
-    let mut running: [Option<LaneState>; BATCH] = std::array::from_fn(|k| {
-        Some(LaneState {
+    let mut running: [Option<LogitLane>; BATCH] = std::array::from_fn(|k| {
+        Some(LogitLane {
             beta: start.clone(),
             deviance: first[k],
+            criterion: first[k] + penalty(ridge, &start),
         })
     });
 
@@ -681,7 +689,9 @@ pub(super) fn fit_logit(
         for (k, slot) in running.iter_mut().enumerate() {
             let Some(state) = slot else { continue };
             let deviance = deviances[k];
-            if !deviance.is_finite() {
+            let criterion = deviance + penalty(ridge, &state.beta);
+            // The fit on its own halves such a step.
+            if !deviance.is_finite() || rises(criterion, state.criterion, options.tolerance) {
                 *slot = None;
                 continue;
             }
@@ -698,6 +708,7 @@ pub(super) fn fit_logit(
             }
             largest_change = largest_change.max(change);
             state.deviance = deviance;
+            state.criterion = criterion;
         }
         if running.iter().all(Option::is_none) {
             return out;

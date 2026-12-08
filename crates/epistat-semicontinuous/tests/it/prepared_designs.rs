@@ -11,7 +11,7 @@ use epistat_semicontinuous::prepared::{
 };
 use epistat_semicontinuous::tweedie::TweedieOptions;
 use epistat_semicontinuous::two_part::{
-    Regularization, Separation, TwoPartOptions, TwoPartWarmStart,
+    InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartWarmStart,
 };
 use epistat_semicontinuous::{CostData, Error, Variance, tweedie, two_part};
 use epistat_testkit::{Tolerance, assert_close_to};
@@ -837,43 +837,70 @@ fn means_of_a_batch_have_the_bits_of_the_means_one_by_one() {
     }
 }
 
-/// The report of the point fit replaces the search for a separating direction, also when
-/// that fit found one.
+/// One covariate level without a zero outcome separates the classes. The unpenalised logit
+/// then has no finite estimate, and a ridge logit keeps its covariates on both paths.
 #[test]
-fn a_design_after_the_point_fit_gives_the_fits_of_a_new_one() {
-    let n = 1_500;
-    let options = TwoPartOptions {
+fn a_ridge_logit_keeps_its_covariates_under_separation() {
+    let n = 6_000;
+    let (x, mut y) = design(n, 0.3, 43);
+    for (i, value) in y.iter_mut().enumerate() {
+        if x[(i, 5)] > 0.0 {
+            *value = value.max(1.0);
+        }
+    }
+    let unpenalised = TwoPartOptions {
         separation: Separation::InterceptOnly,
         ..two_part_options()
     };
-    for separated in [false, true] {
-        let (x, mut y) = design(n, 0.3, 43);
-        if separated {
-            // Every row with a 1 in the first dummy has a positive outcome.
-            for (i, value) in y.iter_mut().enumerate() {
-                if x[(i, 5)] > 0.0 {
-                    *value = value.max(1.0);
-                }
-            }
-        }
-        let point = two_part::fit(&data(&x, &y), &options, None).expect("fits");
-        assert_eq!(point.report.logit_intercept_only.is_some(), separated);
-        let warm = TwoPartWarmStart::from(&point);
-        let new = PreparedTwoPartDesign::new(x.as_ref(), &y).expect("representable");
-        let after = PreparedTwoPartDesign::after_fit(x.as_ref(), &y, &point.report);
-        let after = after.expect("representable");
-        let weights = replicate_weights(n, 77);
-        let mut scratch = PreparedScratch::default();
-        let mut fit = |design: &PreparedTwoPartDesign| {
-            design
-                .fit(case_weights(&weights), &warm, &options, &mut scratch)
-                .expect("fits")
-        };
-        let (a, b) = (fit(&new), fit(&after));
-        assert_eq!(a.logit_intercept_only, b.logit_intercept_only);
-        assert_same_bits("logit", &a.logit, &b.logit);
-        assert_same_bits("gamma", &a.gamma, &b.gamma);
-    }
+    let point = two_part::fit(&data(&x, &y), &unpenalised, None).expect("fits");
+    assert!(matches!(
+        point.report.logit_intercept_only,
+        Some(InterceptOnly::Separable { .. })
+    ));
+
+    let ridge = TwoPartOptions {
+        regularization: Regularization::Ridge { lambda: 1e-4 },
+        ..two_part_options()
+    };
+    let warm = two_part_warm(&x, &y, &ridge);
+    let weights = replicate_weights(n, 77);
+    let dense = two_part::fit(&weighted(&x, &y, &weights), &ridge, Some(&warm)).expect("dense");
+    assert_eq!(dense.report.logit_intercept_only, None);
+    assert!(dense.logit.coefficients[1..].iter().all(|&b| b != 0.0));
+
+    let new = PreparedTwoPartDesign::new(x.as_ref(), &y).expect("design");
+    let penalised = PreparedTwoPartDesign::for_penalised_fits(x.as_ref(), &y).expect("design");
+    let mut scratch = PreparedScratch::default();
+    let mut fit = |design: &PreparedTwoPartDesign, options: &TwoPartOptions| {
+        design.fit(case_weights(&weights), &warm, options, &mut scratch)
+    };
+    let (a, b) = (
+        fit(&new, &ridge).expect("fits"),
+        fit(&penalised, &ridge).expect("fits"),
+    );
+    assert_eq!(a.logit_intercept_only, None);
+    assert_same_bits("logit", &a.logit, &b.logit);
+    assert_same_bits("gamma", &a.gamma, &b.gamma);
+    close_predictors(
+        "logit",
+        &x,
+        &a.logit,
+        &dense.logit.coefficients,
+        LOGIT_AGREEMENT,
+    );
+    close_predictors("gamma", &x, &a.gamma, &dense.gamma.coefficients, AGREEMENT);
+
+    // Without a penalty the search is needed, and the design has not made it.
+    assert!(
+        fit(&new, &unpenalised)
+            .expect("fits")
+            .logit_intercept_only
+            .is_some()
+    );
+    assert!(matches!(
+        fit(&penalised, &unpenalised).unwrap_err(),
+        Error::Unsupported { .. }
+    ));
 }
 
 /// A constant column, a copy of a column, and the last indicator of a full set have the
@@ -932,4 +959,99 @@ fn a_gamma_design_leaves_its_aliased_columns_out() {
             .unwrap_err(),
         Error::Unsupported { .. }
     ));
+}
+
+/// 38 rows hold a rare level and one of them has a zero outcome, which a replicate weights
+/// heavily. A full step from the point fit overshoots there, and an iteration without step
+/// halving cycles between linear predictors of opposite signs.
+#[test]
+fn a_logit_step_that_overshoots_is_halved() {
+    let n = 8_000;
+    let mut stream = Stream(5);
+    let x = Mat::from_fn(n, 2, |i, j| f64::from(j == 0 || i < 38));
+    let y: Vec<f64> = (0..n)
+        .map(|i| {
+            let zero = if i < 38 { i == 0 } else { i % 70 == 0 };
+            if zero {
+                0.0
+            } else {
+                1.0 + stream.exponential()
+            }
+        })
+        .collect();
+    let options = TwoPartOptions {
+        regularization: Regularization::Ridge { lambda: 1e-4 },
+        ..two_part_options()
+    };
+    let warm = two_part_warm(&x, &y, &options);
+    let mut weights = vec![1.0; n];
+    weights[0] = 6.0;
+    for w in &mut weights[1..38] {
+        *w = 0.05;
+    }
+    let dense = two_part::fit(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
+    // The level's share of positive outcomes, which the small ridge leaves in place.
+    let eta = dense.logit.coefficients[0] + dense.logit.coefficients[1];
+    let share = 37.0 * 0.05 / (6.0 + 37.0 * 0.05);
+    assert!((1.0 / (1.0 + (-eta).exp()) - share).abs() < 1e-3);
+
+    let prepared = PreparedTwoPartDesign::for_penalised_fits(x.as_ref(), &y).expect("design");
+    let mut scratch = PreparedScratch::default();
+    let compact = prepared
+        .fit(case_weights(&weights), &warm, &options, &mut scratch)
+        .expect("compact");
+    close_predictors(
+        "logit",
+        &x,
+        &compact.logit,
+        &dense.logit.coefficients,
+        LOGIT_AGREEMENT,
+    );
+    let batch = prepared.fit_batch(
+        [case_weights(&weights); BATCH],
+        &warm,
+        &options,
+        &mut scratch,
+    );
+    for fit in batch {
+        assert_same_bits("batch", &fit.expect("batch").logit, &compact.logit);
+    }
+}
+
+/// Five zeros on sixteen columns do not determine the slopes.
+#[test]
+fn a_sparse_class_gives_the_intercept_only_logit_when_asked() {
+    let n = 6_000;
+    let (x, mut y) = design(n, 0.0, 4);
+    for i in 0..5 {
+        y[i * 100] = 0.0;
+    }
+    let fitted = TwoPartOptions {
+        regularization: Regularization::Ridge { lambda: 1e-4 },
+        ..two_part_options()
+    };
+    let sparse = TwoPartOptions {
+        intercept_only_when_sparse: true,
+        ..fitted
+    };
+    let weights = replicate_weights(n, 9);
+    let warm = two_part_warm(&x, &y, &fitted);
+    let prepared = PreparedTwoPartDesign::for_penalised_fits(x.as_ref(), &y).expect("design");
+    let mut scratch = PreparedScratch::default();
+    let reason = InterceptOnly::Sparse {
+        minority: 5,
+        columns: 16,
+    };
+    for (options, expected) in [(fitted, None), (sparse, Some(reason))] {
+        let dense =
+            two_part::fit(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
+        assert_eq!(dense.report.logit_intercept_only, expected);
+        let compact = prepared
+            .fit(case_weights(&weights), &warm, &options, &mut scratch)
+            .expect("compact");
+        assert_eq!(compact.logit_intercept_only, expected);
+        if expected.is_some() {
+            close_columns("logit", &compact.logit, &dense.logit.coefficients);
+        }
+    }
 }

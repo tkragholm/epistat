@@ -113,9 +113,7 @@ use crate::tweedie::{LINEAR_PREDICTOR_CLIP, TweedieOptions};
 use crate::two_part::irls::{
     GAMMA_LOG_LINK_ETA_CLAMP, gamma_deviance, prevalence_coefficients, ridge, separation,
 };
-use crate::two_part::{
-    InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartReport, TwoPartWarmStart,
-};
+use crate::two_part::{InterceptOnly, Regularization, TwoPartOptions, TwoPartWarmStart};
 use crate::utils::{add_ridge_to_diagonal, exp_clamped_in_place, inverse_logit_in_place};
 use epistat_glm::fit::{coefficient_change, converges, kept_columns};
 use epistat_glm::{Family, Link};
@@ -714,10 +712,10 @@ pub struct PreparedTwoPartDesign {
     positive_rows: Vec<usize>,
     is_positive: Vec<f64>,
     y_positive: Vec<f64>,
-    /// Why the logit has no finite estimate when every weight is positive,
-    /// if it has none. Separation depends on the weights only through which
-    /// rows have weight 0.
-    full_support: Option<InterceptOnly>,
+    /// Whether the covariates separate the classes when every weight is positive, and
+    /// `None` for a design without the search. Separation depends on the weights only
+    /// through which rows have weight 0.
+    separable: Option<bool>,
 }
 
 impl PreparedTwoPartDesign {
@@ -727,18 +725,17 @@ impl PreparedTwoPartDesign {
     /// design.
     #[must_use]
     pub fn new(x: MatRef<'_, f64>, y: &[f64]) -> Option<Self> {
-        Self::build(x, y, None)
+        Self::build(x, y, true)
     }
 
-    /// As [`PreparedTwoPartDesign::new`], without the search for a separating direction.
-    /// `point` is the report of a [`two_part::fit`](crate::two_part::fit) of the same `x`
-    /// and `y` under weights that are positive in every row, which has made that search.
+    /// As [`PreparedTwoPartDesign::new`], without the search for a separating direction,
+    /// which a penalised logit does not need. A fit without a penalty is refused.
     #[must_use]
-    pub fn after_fit(x: MatRef<'_, f64>, y: &[f64], point: &TwoPartReport) -> Option<Self> {
-        Self::build(x, y, Some(point))
+    pub fn for_penalised_fits(x: MatRef<'_, f64>, y: &[f64]) -> Option<Self> {
+        Self::build(x, y, false)
     }
 
-    fn build(x: MatRef<'_, f64>, y: &[f64], point: Option<&TwoPartReport>) -> Option<Self> {
+    fn build(x: MatRef<'_, f64>, y: &[f64], search: bool) -> Option<Self> {
         if y.len() != x.nrows() {
             return None;
         }
@@ -751,9 +748,12 @@ impl PreparedTwoPartDesign {
             return None;
         }
         let is_positive: Vec<f64> = y.iter().map(|&value| f64::from(value > 0.0)).collect();
-        let full_support = match point {
-            Some(point) => point.logit_intercept_only,
-            None => separation(x, &is_positive, &vec![1.0; y.len()]).ok()?,
+        let separable = if search {
+            let unpenalised = TwoPartOptions::default();
+            let reason = separation(x, &is_positive, &vec![1.0; y.len()], &unpenalised).ok()?;
+            Some(matches!(reason, Some(InterceptOnly::Separable { .. })))
+        } else {
+            None
         };
         Some(Self {
             all: CompactRows::new(x)?,
@@ -761,8 +761,28 @@ impl PreparedTwoPartDesign {
             is_positive,
             y_positive: positive_rows.iter().map(|&i| y[i]).collect(),
             positive_rows,
-            full_support,
+            separable,
         })
+    }
+
+    /// What [`separation`] finds under weights that are all positive.
+    fn full_support(&self, options: &TwoPartOptions) -> Result<Option<InterceptOnly>, Error> {
+        let (positive, columns) = (self.positive.n, self.all.p);
+        let minority = positive.min(self.all.n - positive);
+        // A design without a positive outcome is not prepared.
+        if minority == 0 {
+            return Ok(Some(InterceptOnly::AllPositive));
+        }
+        if options.intercept_only_when_sparse && minority <= columns {
+            return Ok(Some(InterceptOnly::Sparse { minority, columns }));
+        }
+        if options.regularization.is_active() {
+            return Ok(None);
+        }
+        let separable = self.separable.ok_or(Error::Unsupported {
+            what: "a fit without a penalty in a design prepared for penalised fits",
+        })?;
+        Ok(separable.then_some(InterceptOnly::Separable { minority, columns }))
     }
 
     /// Rows of the design.
@@ -814,7 +834,7 @@ impl PreparedTwoPartDesign {
             self.fit_logit(weights, &warm.logit, ridge, options, scratch)?;
         match logit_intercept_only {
             Some(InterceptOnly::AllZero) => return Err(Error::NoPositiveOutcome),
-            Some(reason) if options.separation == Separation::Refuse => {
+            Some(reason) if reason.is_refused(options.separation) => {
                 return Err(Error::Separation { reason });
             }
             _ => {}
@@ -846,7 +866,7 @@ impl PreparedTwoPartDesign {
     ) -> [Result<PreparedTwoPartFit, Error>; BATCH] {
         let (n, p) = (self.all.n, self.all.p);
         let side_by_side = !matches!(options.regularization, Regularization::ElasticNet { .. })
-            && self.full_support.is_none()
+            && self.full_support(options) == Ok(None)
             && warm.logit.len() == p
             && warm.gamma.len() == p
             && weights
@@ -909,12 +929,13 @@ impl PreparedTwoPartDesign {
         let (n, p) = (design.n, design.p);
         let y = &self.is_positive;
 
-        // Under separation the model is the intercept-only prevalence, as in
+        // Without a finite estimate the model is the intercept-only prevalence, as in
         // the dense fit.
+        let full_support = self.full_support(&options)?;
         let reason = if weights.iter().all(|&w| w > 0.0) {
-            self.full_support
+            full_support
         } else {
-            separation(design.shifted_design().as_ref(), y, weights)?
+            separation(design.shifted_design().as_ref(), y, weights, &options)?
         };
         if let Some(reason) = reason {
             let beta = prevalence_coefficients(y, weights, p, options.min_prevalence);
@@ -958,6 +979,7 @@ impl PreparedTwoPartDesign {
         predict(beta, eta, prob, derivative);
         let mut old_deviance = binomial_deviance(y, prob, weights);
         previous.copy_from_slice(beta);
+        let mut old_criterion = old_deviance + penalty(ridge, beta);
 
         for iteration in 1..=options.max_iterations {
             for i in 0..n {
@@ -981,7 +1003,13 @@ impl PreparedTwoPartDesign {
             predict(candidate, eta, prob, derivative);
             let mut deviance = binomial_deviance(y, prob, weights);
             let mut halvings = 0;
-            while !deviance.is_finite() {
+            while !deviance.is_finite()
+                || rises(
+                    deviance + penalty(ridge, candidate),
+                    old_criterion,
+                    options.tolerance,
+                )
+            {
                 halvings += 1;
                 if halvings > options.max_iterations {
                     return Err(Error::NotFinite);
@@ -1001,6 +1029,7 @@ impl PreparedTwoPartDesign {
                 return Ok((beta.clone(), iteration, None));
             }
             old_deviance = deviance;
+            old_criterion = deviance + penalty(ridge, beta);
             previous.copy_from_slice(beta);
         }
         Err(Error::NotConverged {
@@ -1177,6 +1206,17 @@ fn fit_compact_gamma(
     Err(Error::NotConverged {
         iterations: control.max_iterations,
     })
+}
+
+/// `ridge Σ β_j²` over the coefficients but the intercept.
+fn penalty(ridge: f64, beta: &[f64]) -> f64 {
+    ridge * beta.iter().skip(1).map(|b| b * b).sum::<f64>()
+}
+
+/// Whether a logit step to `criterion`, the deviance with the [`penalty`], is halved: the
+/// rule of [`epistat_glm::Glm::halve_rising_deviance`].
+fn rises(criterion: f64, old: f64, tolerance: f64) -> bool {
+    (criterion - old) / (0.1 + criterion.abs()) >= tolerance
 }
 
 /// The binomial deviance of a 0/1 indicator, `-2 sum w_i ln` of the fitted

@@ -26,14 +26,17 @@
 //! the intercept. The deviance rule alone leaves the gamma part, which glm
 //! fits by Fisher scoring, short of its maximum by a distance that grows with
 //! the rows; the logit is fitted by Newton's method, which converges
-//! quadratically, and stops by the deviance rule alone. The
+//! quadratically, and stops by the deviance rule alone. A logit step that
+//! raises the deviance, penalty included, is halved as in R's `glm2`. The
 //! logit is fitted on every row, the gamma part with log link on the positive
 //! ones. Both are fitted on a design whose non-intercept columns are centred
 //! on their weighted means, and the coefficients are mapped back to the design
-//! as given. A logit whose classes the covariates separate
-//! ([`epistat_glm::separation`]) has no finite estimate, and neither has a
-//! constant indicator; the fit refuses both unless [`Separation::InterceptOnly`] asks for the intercept-only prevalence
-//! model. Without a warm start the gamma part starts from the intercept-only
+//! as given. A constant indicator has no finite logit, and neither has an
+//! unpenalised logit whose classes the covariates separate
+//! ([`epistat_glm::separation`]); the fit refuses both unless
+//! [`Separation::InterceptOnly`] asks for the intercept-only prevalence
+//! model. A penalty on the slopes keeps the estimate finite under separation,
+//! so a penalised logit is fitted with its covariates. Without a warm start the gamma part starts from the intercept-only
 //! model, `ln` of the weighted mean of the positive outcomes, rather than at
 //! `mu = y`, from which a heavy-tailed outcome can send the linear predictor
 //! beyond the range of `exp`. A gamma fit whose linear predictor reaches 30 in
@@ -162,14 +165,26 @@ impl Regularization {
             }
         }
     }
+
+    /// Whether every slope carries a penalty above 0.
+    pub(crate) fn is_active(self) -> bool {
+        match self {
+            Self::None => false,
+            Self::Ridge { lambda } | Self::ElasticNet { lambda, .. } => lambda > 0.0,
+            Self::BayesianRidge { .. } => true,
+        }
+    }
 }
 
 /// What [`fit`] does with a logit part that has no finite estimate.
 ///
-/// A constant indicator has no logit to fit, and neither has one whose
-/// classes the covariates separate: the maximum-likelihood estimate is then
-/// at infinity ([`InterceptOnly`]). Separation is decided by
-/// [`epistat_glm::separation::check`].
+/// A constant indicator has no logit to fit. Without a penalty
+/// ([`Regularization`]) neither has one whose classes the covariates separate:
+/// the maximum-likelihood estimate is then at infinity ([`InterceptOnly`]).
+/// Separation is decided by [`epistat_glm::separation::check`]. One level of a
+/// covariate without a zero outcome is enough, however few its rows, and the
+/// intercept-only model then drops the other covariates too. A penalised logit
+/// has a finite estimate there and is fitted.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Separation {
@@ -211,6 +226,12 @@ pub struct TwoPartOptions {
     /// What a logit without a finite estimate does; refused by default, as
     /// R's `glm` warns that fitted probabilities of 0 or 1 occurred.
     pub separation: Separation,
+    /// Whether a logit whose smaller class has no more rows than the design
+    /// has columns is replaced by the intercept-only prevalence model
+    /// ([`InterceptOnly::Sparse`]), whatever `separation` says: so few rows do
+    /// not determine the slopes. Off by default. Rows with a weight of 0 are
+    /// not counted.
+    pub intercept_only_when_sparse: bool,
     /// What a fit that fails does.
     pub strategy: FitStrategy,
     #[doc(hidden)]
@@ -227,6 +248,7 @@ impl Default for TwoPartOptions {
             regularization: Regularization::None,
             variance: Variance::Auto,
             separation: Separation::Refuse,
+            intercept_only_when_sparse: false,
             strategy: FitStrategy::Strict,
         }
     }
@@ -248,11 +270,11 @@ impl TwoPartOptions {
     }
 }
 
-/// Why the logit part has no finite estimate.
+/// Why the logit part is the intercept-only model or is refused.
 ///
-/// A constant indicator has no logit to fit, and neither has one whose
-/// classes the covariates separate completely or quasi-completely: the
-/// maximum-likelihood estimate is then at infinity. Rows with a weight of 0
+/// A constant indicator has no logit to fit, and without a penalty neither has
+/// one whose classes the covariates separate completely or quasi-completely:
+/// the maximum-likelihood estimate is then at infinity. Rows with a weight of 0
 /// are not counted.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,6 +292,21 @@ pub enum InterceptOnly {
         /// The columns of the design.
         columns: usize,
     },
+    /// The smaller class has `minority` rows, no more than the `columns` of
+    /// the design, and [`TwoPartOptions::intercept_only_when_sparse`] is set.
+    Sparse {
+        /// The rows of the smaller class.
+        minority: usize,
+        /// The columns of the design.
+        columns: usize,
+    },
+}
+
+impl InterceptOnly {
+    /// Whether `separation` refuses a logit without an estimate for this reason.
+    pub(crate) fn is_refused(self, separation: Separation) -> bool {
+        separation == Separation::Refuse && !matches!(self, Self::Sparse { .. })
+    }
 }
 
 /// Which part of a two-part model a [`PartFit`] is.
@@ -392,7 +429,8 @@ pub struct TwoPartReport {
     /// Fit metadata of the two parts together.
     pub meta: FitMetadata,
     /// Why the logit part is the intercept-only prevalence model, `None` when
-    /// it was fitted. Only [`Separation::InterceptOnly`] gives one.
+    /// it was fitted. Only [`Separation::InterceptOnly`] and
+    /// [`TwoPartOptions::intercept_only_when_sparse`] give one.
     pub logit_intercept_only: Option<InterceptOnly>,
     /// The covariance of both parts, `None` when none was computed.
     pub variance: Option<VarianceKind>,
@@ -604,7 +642,7 @@ pub(crate) fn fit_two_part_weighted(
     };
     match logit_intercept_only {
         Some(InterceptOnly::AllZero) => return Err(Error::NoPositiveOutcome),
-        Some(reason) if options.separation == Separation::Refuse => {
+        Some(reason) if reason.is_refused(options.separation) => {
             return Err(Error::Separation { reason });
         }
         _ => {}

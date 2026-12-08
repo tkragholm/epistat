@@ -8,6 +8,10 @@
 //! - the gamma and Tweedie fits stop only when glm's coefficient rule holds as
 //!   well as its deviance rule, both at the deviance tolerance, or when the
 //!   deviance rule holds in the last iteration ([`coefficient_tolerance`]);
+//! - a step of the logit that raises the deviance, ridge penalty included, is
+//!   halved ([`Glm::halve_rising_deviance`]): with a rare covariate level a
+//!   full step can overshoot and the iteration then cycles between linear
+//!   predictors of opposite signs;
 //! - the non-intercept columns of the design are centred on their weighted
 //!   means before the fit, when column 0 is a constant intercept, and the
 //!   coefficients and covariances are mapped back to the design as given;
@@ -152,6 +156,7 @@ pub(crate) fn fit(
         max_iterations: control.max_iterations,
         ridge: control.ridge,
         coefficient_tolerance: coefficient_tolerance(control.family, control.tolerance),
+        halve_rising_deviance: matches!(control.family, Family::Binomial),
         ..Glm::new(control.family, control.link)
     };
     let fit = model

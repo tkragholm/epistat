@@ -63,11 +63,15 @@ impl PartEstimate {
 /// design `x`, if it has none: it is constant, or the covariates separate its
 /// classes completely or quasi-completely, as
 /// [`epistat_glm::separation::check`] decides. Rows with weight 0 do not
-/// count.
+/// count. A penalised logit has a finite estimate under separation, so only
+/// a constant indicator is looked for. With
+/// [`TwoPartOptions::intercept_only_when_sparse`] a smaller class with no more
+/// rows than the design has columns is a reason as well.
 pub(crate) fn separation(
     x: MatRef<'_, f64>,
     y: &[f64],
     weights: &[f64],
+    options: &TwoPartOptions,
 ) -> Result<Option<InterceptOnly>, Error> {
     let (mut positive, mut used) = (0usize, 0usize);
     for (&yi, &wi) in y.iter().zip(weights) {
@@ -82,14 +86,18 @@ pub(crate) fn separation(
     if positive == used {
         return Ok(Some(InterceptOnly::AllPositive));
     }
+    let (minority, columns) = (positive.min(used - positive), x.ncols());
+    if options.intercept_only_when_sparse && minority <= columns {
+        return Ok(Some(InterceptOnly::Sparse { minority, columns }));
+    }
+    if options.regularization.is_active() {
+        return Ok(None);
+    }
     let data = GlmData::builder(x, y)
         .case_weights(CaseWeights::new(weights)?)
         .build()?;
     let separated = epistat_glm::separation::check(&data)?.separated();
-    Ok(separated.then_some(InterceptOnly::Separable {
-        minority: positive.min(used - positive),
-        columns: x.ncols(),
-    }))
+    Ok(separated.then_some(InterceptOnly::Separable { minority, columns }))
 }
 
 /// The intercept `logit(p)` of the weighted share `p` of positive outcomes,
@@ -131,7 +139,7 @@ pub(super) fn fit_logit(
     warm: Option<&[f64]>,
 ) -> Result<PartEstimate, Error> {
     let p = x.ncols();
-    if let Some(reason) = separation(x, y, weights.as_slice())? {
+    if let Some(reason) = separation(x, y, weights.as_slice(), &options)? {
         return Ok(PartEstimate::InterceptOnly {
             coefficients: prevalence_coefficients(y, weights.as_slice(), p, options.min_prevalence),
             reason,
