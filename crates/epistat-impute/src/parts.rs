@@ -555,7 +555,7 @@ pub fn multinomial_fit(
         let mut a = 0;
         for j in 0..p {
             if active[j] {
-                coefficients[class * p + j] = fit.coefficients[class * pa + a];
+                coefficients[class * p + j] = fit.estimates()[class * pa + a];
                 a += 1;
             }
         }
@@ -566,7 +566,7 @@ pub fn multinomial_fit(
         coefficients,
         active,
         covariance: fit
-            .covariance
+            .covariance()
             .as_slice()
             .iter()
             .map(|v| v.unwrap_or(f64::NAN))

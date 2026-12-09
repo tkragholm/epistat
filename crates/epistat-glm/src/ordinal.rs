@@ -277,49 +277,111 @@ epistat_core::spec! {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct OrdinalFit {
+    link: OrdinalLink,
+    classes: usize,
+    thresholds: Vec<f64>,
+    coefficients: Vec<Option<f64>>,
+    nominal: Vec<f64>,
+    covariance: Covariance,
+    robust_covariance: Option<Covariance>,
+    log_likelihood: f64,
+    null_log_likelihood: f64,
+    iterations: usize,
+    converged: bool,
+    fitted_at_boundary: bool,
+    ordering_violations: usize,
+    pub(crate) names: Vec<String>,
+    pub(crate) nominal_names: Option<Vec<String>>,
+    pub(crate) labels: Option<Vec<String>>,
+    pub(crate) n_rows: usize,
+    pub(crate) diagnostics: Diagnostics,
+    pub(crate) level: Level,
+}
+
+impl OrdinalFit {
     /// The link of the fit.
-    pub link: OrdinalLink,
+    #[must_use]
+    pub const fn link(&self) -> OrdinalLink {
+        self.link
+    }
+
     /// The number of categories `K`.
-    pub classes: usize,
+    #[must_use]
+    pub const fn classes(&self) -> usize {
+        self.classes
+    }
+
     /// The `K - 1` thresholds.
-    pub thresholds: Vec<f64>,
+    #[must_use]
+    pub fn thresholds(&self) -> &[f64] {
+        &self.thresholds
+    }
+
     /// The coefficients of the columns of `x`, `None` for an aliased column.
-    pub coefficients: Vec<Option<f64>>,
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
     /// The category-specific coefficients `τ`, row-major `(K - 1)` by the
     /// number of columns of `W`, empty for the proportional odds model.
-    pub nominal: Vec<f64>,
+    #[must_use]
+    pub fn nominal(&self) -> &[f64] {
+        &self.nominal
+    }
+
     /// The covariance of the parameters, with the thresholds first, then the
     /// coefficients and then `τ`, `None` in the rows and columns of an aliased
     /// coefficient.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The cluster-robust covariance, in the same layout, when clusters were
     /// given.
-    pub robust_covariance: Option<Covariance>,
+    #[must_use]
+    pub fn robust_covariance(&self) -> Option<&Covariance> {
+        self.robust_covariance.as_ref()
+    }
+
     /// The log-likelihood at the fit.
-    pub log_likelihood: f64,
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
     /// The log-likelihood of the thresholds alone.
-    pub null_log_likelihood: f64,
+    #[must_use]
+    pub const fn null_log_likelihood(&self) -> f64 {
+        self.null_log_likelihood
+    }
+
     /// The number of Newton iterations.
-    pub iterations: usize,
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
     /// Whether the largest step fell below the tolerance.
-    pub converged: bool,
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
     /// Whether an observed category has probability within ten machine
     /// epsilons of 0 or 1, which marks separation.
-    pub fitted_at_boundary: bool,
+    #[must_use]
+    pub const fn fitted_at_boundary(&self) -> bool {
+        self.fitted_at_boundary
+    }
+
     /// The number of rows for which some category has a negative
     /// probability, which can happen in the partial model only.
-    pub ordering_violations: usize,
-    /// The names of the columns of `x`.
-    pub(crate) names: Vec<String>,
-    /// The names of the category-specific columns, for a fit from a table.
-    pub(crate) nominal_names: Option<Vec<String>>,
-    /// The labels of the categories in order, for a fit from a table.
-    pub(crate) labels: Option<Vec<String>>,
-    /// The rows of the data.
-    pub(crate) n_rows: usize,
-    /// How the fit was reached and what it accepts.
-    pub(crate) diagnostics: Diagnostics,
-    pub(crate) level: Level,
+    #[must_use]
+    pub const fn ordering_violations(&self) -> usize {
+        self.ordering_violations
+    }
 }
 
 impl OrdinalFit {

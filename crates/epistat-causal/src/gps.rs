@@ -848,7 +848,7 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
         .multinom
         .fit_data(&data)
         .map_err(|e| Error::fit(model, e.into_error()))?;
-    let prob = |i: usize, level: usize| fit.probabilities[i * k + level];
+    let prob = |i: usize, level: usize| fit.probabilities()[i * k + level];
     let eps10 = 10.0 * f64::EPSILON;
     if let Some(row) = (0..n).find(|&i| (0..k).any(|l| prob(i, l) < eps10)) {
         return Err(Error::Separation { model, row });
@@ -863,7 +863,7 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
         .collect();
     let q = (k - 1) * p;
     let cov: Vec<f64> = (0..q * q)
-        .map(|e| fit.covariance.get(e / q, e % q).unwrap_or(f64::NAN))
+        .map(|e| fit.covariance().get(e / q, e % q).unwrap_or(f64::NAN))
         .collect();
     let groups = summarise_levels(|level| focal != Some(level), a, k, &s, &w);
     Ok(GpsWeights {
@@ -872,7 +872,7 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
         levels: Some(a.to_vec()),
         continuous: None,
         groups,
-        coefficients: fit.coefficients,
+        coefficients: fit.estimates().to_vec(),
         sigma: None,
         level: Level::P95,
         diagnostics: Diagnostics::new(Acceptances::none()),
@@ -880,7 +880,7 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
         spec: None,
         nuisance: GpsNuisance::Levels(LevelsNuisance {
             x: x.to_owned(),
-            probabilities: fit.probabilities,
+            probabilities: fit.into_probabilities(),
             covariance: cov,
             pi,
             total,

@@ -351,7 +351,7 @@ impl Learner for ElasticNetLearner {
         let fit = net
             .fit_data(&glm_data(design.as_ref(), data.y, weight, None, model)?)
             .map_err(|e| Error::fit(model, e.into_error()))?;
-        let mut beta = fit.coefficients;
+        let mut beta = fit.estimates().to_vec();
         for j in 0..p {
             beta[j + 1] /= scale[j];
         }

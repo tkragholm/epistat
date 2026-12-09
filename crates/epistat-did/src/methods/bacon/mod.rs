@@ -187,7 +187,7 @@ fn first_coefficient(
 ) -> Result<Option<f64>, AbsorbError> {
     let data = FeolsData::builder(x, y, fe).build()?;
     let fit = Feols::new().absorb(ABSORB).fit_data(&data)?;
-    Ok(fit.coefficients[0])
+    Ok(fit.estimates()[0])
 }
 
 /// The residuals of the columns on the unit and period effects.
@@ -475,8 +475,8 @@ fn controlled(
     // The treatment on the covariates and both effects.
     let data = FeolsData::builder(controls, d, &fe_all).build()?;
     let fit = Feols::new().absorb(ABSORB).fit_data(&data)?;
-    let resid = fit.residuals.clone();
-    let p: Vec<f64> = d.iter().zip(&resid).map(|(a, b)| a - b).collect();
+    let resid = fit.residuals();
+    let p: Vec<f64> = d.iter().zip(resid).map(|(a, b)| a - b).collect();
     let key_g = |i: usize| cohort[i].unwrap_or(i64::MAX);
     let d_i = group_means(&resid, |i| panel.unit[i]);
     let d_t = group_means(&resid, |i| panel.time[i]);
@@ -526,10 +526,10 @@ fn controlled(
             let fit_p = Feols::new().absorb(ABSORB).fit_data(&data)?;
             let pgj: Vec<f64> = d_tilde
                 .iter()
-                .zip(&fit_p.residuals)
+                .zip(fit_p.residuals())
                 .map(|(a, b)| a - b)
                 .collect();
-            let rsq = 1.0 - fit_p.rss / (variance(d_tilde) * m as f64);
+            let rsq = 1.0 - fit_p.rss() / (variance(d_tilde) * m as f64);
             let dp: Vec<f64> = pgj.iter().zip(p_tilde).map(|(a, b)| a - b).collect();
             let vdp = variance(&dp);
             let y = take(panel.outcome);

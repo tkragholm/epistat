@@ -841,7 +841,7 @@ fn pretrend_regression(
         position.push(j);
         let estimate = j.and_then(|j| {
             let se = cov.matrix.as_slice()[j * p + j].map(|v| v.max(0.0).sqrt());
-            fit.coefficients[j].map(|b| fe_output::estimate(b, se, level, Reference::Normal))
+            fit.estimates()[j].map(|b| fe_output::estimate(b, se, level, Reference::Normal))
         });
         terms.push(PretrendTerm {
             relative_period: k,

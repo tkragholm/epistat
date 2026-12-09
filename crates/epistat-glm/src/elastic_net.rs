@@ -386,27 +386,68 @@ settle!(ElasticNetFit);
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct ElasticNetFit {
-    /// The coefficients, one per column of the design.
-    pub coefficients: Vec<f64>,
-    /// The linear predictor, offset included.
-    pub linear_predictor: Vec<f64>,
-    /// The fitted means: the linear predictor for the Gaussian family, the
-    /// clipped probabilities for the binomial.
-    pub fitted: Vec<f64>,
-    /// The penalised objective at the coefficients, as in the module
-    /// documentation.
-    pub objective: f64,
-    /// The IRLS steps taken, 1 for the Gaussian family.
-    pub iterations: usize,
-    /// The passes of coordinate descent over all steps.
-    pub passes: usize,
-    /// Whether the stopping rule was met within the limits.
-    pub converged: bool,
-    /// The names of the columns of the design.
+    coefficients: Vec<f64>,
+    linear_predictor: Vec<f64>,
+    fitted: Vec<f64>,
+    objective: f64,
+    iterations: usize,
+    passes: usize,
+    converged: bool,
     pub(crate) names: Vec<String>,
-    /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
     pub(crate) level: Level,
+}
+
+impl ElasticNetFit {
+    /// The coefficients, one per column of the design.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// The linear predictor, offset included.
+    #[must_use]
+    pub fn linear_predictor(&self) -> &[f64] {
+        &self.linear_predictor
+    }
+
+    /// The fitted means: the linear predictor for the Gaussian family, the
+    /// clipped probabilities for the binomial.
+    #[must_use]
+    pub fn fitted(&self) -> &[f64] {
+        &self.fitted
+    }
+
+    /// The penalised objective at the coefficients, as in the module
+    /// documentation.
+    #[must_use]
+    pub const fn objective(&self) -> f64 {
+        self.objective
+    }
+
+    /// The IRLS steps taken, 1 for the Gaussian family.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// The passes of coordinate descent over all steps.
+    #[must_use]
+    pub const fn passes(&self) -> usize {
+        self.passes
+    }
+
+    /// Whether the stopping rule was met within the limits.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+    /// The linear predictor and the fitted means, taken out of the fit
+    /// without a copy.
+    #[must_use]
+    pub fn into_predictions(self) -> (Vec<f64>, Vec<f64>) {
+        (self.linear_predictor, self.fitted)
+    }
 }
 
 /// Soft-thresholding, `S(a, t)`.

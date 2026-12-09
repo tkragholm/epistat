@@ -262,54 +262,81 @@ impl<'a> FeolsDataBuilder<'a> {
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct FeolsFit {
-    /// The coefficients, `None` for an aliased covariate.
-    pub coefficients: Vec<Option<f64>>,
-    /// The aliased covariates.
-    pub dropped_columns: Vec<usize>,
-    /// The covariates that are not aliased.
-    pub rank: usize,
-    /// The residuals, one per row that enters ([`FixedEffects::rows`]);
-    /// [`FeolsFit::residuals_by_row`] places them at the input rows.
-    pub residuals: Vec<f64>,
-    /// `sum w e^2`.
-    pub rss: f64,
-    /// `rss / (n - K)` with `K` the parameters of [`FeolsFit::n_parameters`],
-    /// `None` without residual degrees of freedom.
-    pub sigma2: Option<f64>,
-    /// `1 - rss / sum w y~^2`, `None` when the outcome does not vary within
-    /// the fixed effects.
-    pub r2_within: Option<f64>,
-    /// The iterations of the demeaning of each covariate and of the outcome,
-    /// last.
-    pub iterations: Vec<usize>,
-    /// The parameters `fixest` reports as `nparams`.
+    coefficients: Vec<Option<f64>>,
+    dropped_columns: Vec<usize>,
+    rank: usize,
+    residuals: Vec<f64>,
+    rss: f64,
+    sigma2: Option<f64>,
+    r2_within: Option<f64>,
+    iterations: Vec<usize>,
     n_parameters: usize,
-    /// The input rows, the rows that enter and the levels of each factor of
-    /// the fixed effects of the fit.
     shape: (usize, usize, Vec<usize>),
-    /// The input row of each row that enters.
     rows: Vec<usize>,
-    /// The kept covariates.
     columns: Vec<usize>,
-    /// The demeaned kept covariates.
     design: Mat<f64>,
-    /// `(X~' W X~)^-1`.
     bread: Mat<f64>,
-    /// The coefficients of the fixed effects of `y - X beta`, before
-    /// normalisation.
     alpha: Vec<Vec<f64>>,
-    /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
-    /// The coefficient names of the design, for a fit from a table.
     names: Option<Vec<String>>,
-    /// The coding of the design, for a fit from a table.
     coding: Option<Coding>,
-    /// The fixed effects of a fit from a table.
     fixed: Option<FixedEffects>,
-    /// The robust covariance and its degrees of freedom, under a cluster
-    /// role or a heteroskedastic specification.
     robust: Option<(Covariance, Option<f64>)>,
     level: Level,
+}
+
+impl FeolsFit {
+    /// The coefficients, `None` for an aliased covariate.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
+    /// The aliased covariates.
+    #[must_use]
+    pub fn dropped_columns(&self) -> &[usize] {
+        &self.dropped_columns
+    }
+
+    /// The covariates that are not aliased.
+    #[must_use]
+    pub const fn rank(&self) -> usize {
+        self.rank
+    }
+
+    /// The residuals, one per row that enters ([`FixedEffects::rows`]);
+    /// [`FeolsFit::residuals_by_row`] places them at the input rows.
+    #[must_use]
+    pub fn residuals(&self) -> &[f64] {
+        &self.residuals
+    }
+
+    /// `sum w e^2`.
+    #[must_use]
+    pub const fn rss(&self) -> f64 {
+        self.rss
+    }
+
+    /// `rss / (n - K)` with `K` the parameters of [`FeolsFit::n_parameters`],
+    /// `None` without residual degrees of freedom.
+    #[must_use]
+    pub const fn sigma2(&self) -> Option<f64> {
+        self.sigma2
+    }
+
+    /// `1 - rss / sum w y~^2`, `None` when the outcome does not vary within
+    /// the fixed effects.
+    #[must_use]
+    pub const fn r2_within(&self) -> Option<f64> {
+        self.r2_within
+    }
+
+    /// The iterations of the demeaning of each covariate and of the outcome,
+    /// last.
+    #[must_use]
+    pub fn iterations(&self) -> &[usize] {
+        &self.iterations
+    }
 }
 
 /// The covariance to compute.

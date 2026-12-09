@@ -561,7 +561,7 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Sunab) -> Result<SunabFit, Err
         effect: EffectScale::Identity,
     };
     let coefficient = |j: usize| -> Option<Estimate> {
-        fit.coefficients[j].map(|b| fe_output::estimate(b, se(j), options.level, reference))
+        fit.estimates()[j].map(|b| fe_output::estimate(b, se(j), options.level, reference))
     };
 
     // The weight of each cell among the rows of the fit.
@@ -599,7 +599,7 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Sunab) -> Result<SunabFit, Err
     }
 
     // The summaries.
-    let kept = |j: usize| fit.coefficients[j].is_some();
+    let kept = |j: usize| fit.estimates()[j].is_some();
     let mut groups: Vec<(SunabTerm, Vec<usize>)> = Vec::new();
     let labels: BTreeSet<i64> = cells.iter().map(|c| c.0).collect();
     for &e in &labels {
@@ -661,7 +661,7 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Sunab) -> Result<SunabFit, Err
             estimate: fe_output::estimate(
                 compensated(
                     s.iter()
-                        .map(|&(j, w)| w * fit.coefficients[j].unwrap_or(0.0)),
+                        .map(|&(j, w)| w * fit.estimates()[j].unwrap_or(0.0)),
                 ),
                 estimate_covariance[a * m + a].map(|v| v.max(0.0).sqrt()),
                 options.level,

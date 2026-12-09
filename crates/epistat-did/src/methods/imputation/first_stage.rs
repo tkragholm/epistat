@@ -71,7 +71,7 @@ impl FirstStage {
         fit: &FeolsFit,
     ) -> Result<Self, AbsorbError> {
         let values = fit.fixed_effects(fe)?;
-        let coefficients = fit.coefficients.clone();
+        let coefficients = fit.estimates().to_vec();
         let p = covariates.ncols();
         let adjusted: Vec<Option<f64>> = (0..unit.len())
             .into_par_iter()

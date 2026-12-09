@@ -520,11 +520,11 @@ impl core::fmt::Display for NegBinFit {
 impl Tidy for OrdinalFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let covariance = match variance {
-            VarianceKind::ModelBased => self.covariance.clone(),
-            _ => self.robust_covariance.clone().ok_or(NO_ROBUST)?,
+            VarianceKind::ModelBased => self.covariance().clone(),
+            _ => self.robust_covariance().cloned().ok_or(NO_ROBUST)?,
         };
-        let k1 = self.thresholds.len();
-        let q = self.nominal.len().checked_div(k1).unwrap_or(0);
+        let k1 = self.thresholds().len();
+        let q = self.nominal().len().checked_div(k1).unwrap_or(0);
         let category = |k: usize| match &self.labels {
             Some(labels) => labels[k].clone(),
             None => k.to_string(),
@@ -537,10 +537,10 @@ impl Tidy for OrdinalFit {
         let mut names: Vec<String> = (0..k1).map(threshold).collect();
         names.extend(self.names.iter().cloned());
         names.extend((0..k1).flat_map(|k| (0..q).map(move |j| format!("{}:{}", column(j), threshold(k)))));
-        let mut estimates: Vec<Option<f64>> = self.thresholds.iter().map(|&t| Some(t)).collect();
-        estimates.extend(self.coefficients.iter().copied());
-        estimates.extend(self.nominal.iter().map(|&t| Some(t)));
-        let effect = match self.link {
+        let mut estimates: Vec<Option<f64>> = self.thresholds().iter().map(|&t| Some(t)).collect();
+        estimates.extend(self.estimates().iter().copied());
+        estimates.extend(self.nominal().iter().map(|&t| Some(t)));
+        let effect = match self.link() {
             crate::OrdinalLink::Logit => EffectScale::LogOddsRatio,
             _ => EffectScale::Identity,
         };
@@ -564,17 +564,17 @@ impl epistat_core::Fitted for OrdinalFit {
     }
 
     fn glance(&self) -> Glance {
-        let ll = self.log_likelihood;
-        let k = self.thresholds.len()
-            + self.coefficients.iter().filter(|c| c.is_some()).count()
-            + self.nominal.len();
+        let ll = self.log_likelihood();
+        let k = self.thresholds().len()
+            + self.estimates().iter().filter(|c| c.is_some()).count()
+            + self.nominal().len();
         Glance::new(self.n_rows, self.n_rows)
-            .with_log_likelihood(Some(ll), Some(self.null_log_likelihood))
+            .with_log_likelihood(Some(ll), Some(self.null_log_likelihood()))
             .with_information(
                 Some(likelihood::aic(ll, k)),
                 Some(likelihood::bic(ll, k, self.n_rows)),
             )
-            .with_iterations(Some(self.iterations))
+            .with_iterations(Some(self.iterations()))
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
@@ -601,17 +601,17 @@ impl Tidy for MultinomFit {
             Some(labels) => labels[class].clone(),
             None => class.to_string(),
         };
-        let names = (1..self.classes)
+        let names = (1..self.classes())
             .flat_map(|class| {
                 let label = class_name(class);
                 self.names.iter().map(move |n| format!("{label}:{n}"))
             })
             .collect();
-        let estimates: Vec<Option<f64>> = self.coefficients.iter().map(|&b| Some(b)).collect();
+        let estimates: Vec<Option<f64>> = self.estimates().iter().map(|&b| Some(b)).collect();
         table_of(
             names,
             &estimates,
-            self.covariance.clone(),
+            self.covariance().clone(),
             level,
             variance,
             EffectScale::LogOddsRatio,
@@ -636,19 +636,19 @@ impl epistat_core::Fitted for MultinomFit {
 
     fn glance(&self) -> Glance {
         let n = self
-            .probabilities
+            .probabilities()
             .len()
-            .checked_div(self.classes)
+            .checked_div(self.classes())
             .unwrap_or(0);
-        let k = self.coefficients.len() as f64;
+        let k = self.estimates().len() as f64;
         Glance::new(n, n)
-            .with_log_likelihood(Some(self.log_likelihood), None)
-            .with_deviance(Some(self.deviance), None)
+            .with_log_likelihood(Some(self.log_likelihood()), None)
+            .with_deviance(Some(self.deviance()), None)
             .with_information(
-                Some(self.deviance + 2.0 * k),
-                Some(self.deviance + k * (n as f64).ln()),
+                Some(self.deviance() + 2.0 * k),
+                Some(self.deviance() + k * (n as f64).ln()),
             )
-            .with_iterations(Some(self.iterations))
+            .with_iterations(Some(self.iterations()))
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
@@ -666,13 +666,13 @@ impl core::fmt::Display for MultinomFit {
 /// no sampling covariance of the usual form, as glmnet reports none.
 impl Tidy for ElasticNetFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
-        let p = self.coefficients.len();
+        let p = self.estimates().len();
         let names = if self.names.is_empty() {
             Coefficients::positional_names(p)
         } else {
             self.names.clone()
         };
-        let estimates: Vec<Option<f64>> = self.coefficients.iter().map(|&b| Some(b)).collect();
+        let estimates: Vec<Option<f64>> = self.estimates().iter().map(|&b| Some(b)).collect();
         let undefined = Covariance::new(p, vec![None; p * p])?;
         table_of(
             names,
@@ -701,8 +701,8 @@ impl epistat_core::Fitted for ElasticNetFit {
     }
 
     fn glance(&self) -> Glance {
-        let n = self.fitted.len();
-        Glance::new(n, n).with_iterations(Some(self.iterations))
+        let n = self.fitted().len();
+        Glance::new(n, n).with_iterations(Some(self.iterations()))
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {

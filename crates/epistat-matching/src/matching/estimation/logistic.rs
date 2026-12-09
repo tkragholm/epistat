@@ -303,16 +303,20 @@ pub(super) fn fit_elastic_net_logistic(
         settings.standardise,
     );
     let fit = problem.fit(&settings, config.lambda, &penalty, None)?;
+    let coefficients = problem
+        .unscale(fit.estimates())
+        .into_iter()
+        .map(Some)
+        .collect();
+    let converged = fit.converged();
+    let iterations = fit.iterations();
+    let (linear_predictor, probabilities) = fit.into_predictions();
     Ok(LogisticFit {
-        coefficients: problem
-            .unscale(&fit.coefficients)
-            .into_iter()
-            .map(Some)
-            .collect(),
-        linear_predictor: fit.linear_predictor,
-        probabilities: fit.fitted,
-        converged: fit.converged,
-        iterations: fit.iterations,
+        coefficients,
+        linear_predictor,
+        probabilities,
+        converged,
+        iterations,
         aliased_columns: Vec::new(),
         separated: Vec::new(),
         lambda: Some(config.lambda),

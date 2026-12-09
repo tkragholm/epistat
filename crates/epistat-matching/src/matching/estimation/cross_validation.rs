@@ -239,17 +239,17 @@ fn glmnet_path(
         let value = lambda_max * ratio.powf(k as f64 / steps as f64);
         let fitted_at = if k == 0 { NULL_PENALTY } else { value };
         let fit = problem.fit(settings, fitted_at, penalty, start.as_deref())?;
-        path.unconverged += usize::from(!fit.converged);
+        path.unconverged += usize::from(!fit.converged());
         let deviance =
             -2.0 * compensated((0..n).map(|row| {
-                let eta = fit.linear_predictor[row];
+                let eta = fit.linear_predictor()[row];
                 // y eta - ln(1 + exp(eta)), without overflow.
                 let log_one_plus = eta.max(0.0) + (-eta.abs()).exp().ln_1p();
                 weight(row) * (problem.y[row] * eta - log_one_plus)
             })) / total;
         let explained = 1.0 - deviance / null_deviance;
-        start = Some(fit.coefficients.clone());
-        path.scaled.push(fit.coefficients);
+        start = Some(fit.estimates().to_vec());
+        path.scaled.push(fit.estimates().to_vec());
         path.lambda.push(value);
         path.fitted_at.push(fitted_at);
         let stop = path.lambda.len() >= MIN_PATH
@@ -441,16 +441,20 @@ pub(super) fn fit_elastic_net_cv(
         &penalty,
         Some(&master.scaled[index_chosen]),
     )?;
+    let coefficients = full
+        .unscale(fit.estimates())
+        .into_iter()
+        .map(Some)
+        .collect();
+    let converged = fit.converged();
+    let iterations = fit.iterations();
+    let (linear_predictor, probabilities) = fit.into_predictions();
     Ok(LogisticFit {
-        coefficients: full
-            .unscale(&fit.coefficients)
-            .into_iter()
-            .map(Some)
-            .collect(),
-        linear_predictor: fit.linear_predictor,
-        probabilities: fit.fitted,
-        converged: fit.converged,
-        iterations: fit.iterations,
+        coefficients,
+        linear_predictor,
+        probabilities,
+        converged,
+        iterations,
         aliased_columns: Vec::new(),
         separated: Vec::new(),
         lambda: Some(chosen),

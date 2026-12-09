@@ -331,17 +331,17 @@ fn fit_multinomial(
         .policy(step_policy())
         .fit_data(&data)
         .map_err(|e| Error::fit(what, e.into_error()))?;
-    if !fit.converged {
+    if !fit.converged() {
         return Err(Error::SearchFailed {
             model: what,
-            iterations: Some(fit.iterations),
+            iterations: Some(fit.iterations()),
         });
     }
     Ok(Linear {
-        beta: fit.coefficients.clone(),
+        beta: fit.estimates().to_vec(),
         link: Link::Logit,
         model: FittedModel {
-            coefficients: fit.coefficients,
+            coefficients: fit.estimates().to_vec(),
             rmse: None,
             rows: n,
         },

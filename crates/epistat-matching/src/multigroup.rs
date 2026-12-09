@@ -180,14 +180,17 @@ pub fn generalised_propensity_score<R: CovariateRecord>(
         .fit
         .fit_data(&data)
         .map_err(|error| Error::Glm(error.into_error()))?;
+    let coefficients = fit.estimates().to_vec();
+    let converged = fit.converged();
+    let fitted_at_boundary = fit.fitted_at_boundary();
     Ok(GeneralisedPropensityScore {
         groups: n_groups,
         ids: matrix.row_ids,
-        probabilities: fit.probabilities,
-        coefficients: fit.coefficients,
+        probabilities: fit.into_probabilities(),
+        coefficients,
         column_names: matrix.column_names,
-        converged: fit.converged,
-        fitted_at_boundary: fit.fitted_at_boundary,
+        converged,
+        fitted_at_boundary,
     })
 }
 

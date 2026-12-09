@@ -316,34 +316,90 @@ fn fit_table(
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct ZeroCountFit {
-    /// The model.
-    pub model: ZeroModel,
-    /// The distribution of the counts.
-    pub dist: CountDist,
-    /// The coefficients `β` of the count part.
-    pub count: Vec<f64>,
-    /// The coefficients `γ` of the zero part.
-    pub zero: Vec<f64>,
-    /// `θ` of the negative binomial, `None` for the Poisson.
-    pub theta: Option<f64>,
-    /// The standard error of `ln θ`.
-    pub log_theta_se: Option<f64>,
-    /// The covariance of `(β, γ)`, count part first.
-    pub covariance: Covariance,
-    /// The log likelihood at the estimate.
-    pub log_likelihood: f64,
-    /// The fitted means `E[Y]` of the rows.
-    pub fitted: Vec<f64>,
-    /// The Newton steps taken.
-    pub iterations: usize,
-    /// Whether every part converged.
-    pub converged: bool,
+    model: ZeroModel,
+    dist: CountDist,
+    count: Vec<f64>,
+    zero: Vec<f64>,
+    theta: Option<f64>,
+    log_theta_se: Option<f64>,
+    covariance: Covariance,
+    log_likelihood: f64,
+    fitted: Vec<f64>,
+    iterations: usize,
+    converged: bool,
     n_used: usize,
     count_names: Vec<String>,
     zero_names: Vec<String>,
-    /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
     level: Level,
+}
+
+impl ZeroCountFit {
+    /// The model.
+    #[must_use]
+    pub const fn model(&self) -> ZeroModel {
+        self.model
+    }
+
+    /// The distribution of the counts.
+    #[must_use]
+    pub const fn dist(&self) -> CountDist {
+        self.dist
+    }
+
+    /// The coefficients `β` of the count part.
+    #[must_use]
+    pub fn count(&self) -> &[f64] {
+        &self.count
+    }
+
+    /// The coefficients `γ` of the zero part.
+    #[must_use]
+    pub fn zero(&self) -> &[f64] {
+        &self.zero
+    }
+
+    /// `θ` of the negative binomial, `None` for the Poisson.
+    #[must_use]
+    pub const fn theta(&self) -> Option<f64> {
+        self.theta
+    }
+
+    /// The standard error of `ln θ`.
+    #[must_use]
+    pub const fn log_theta_se(&self) -> Option<f64> {
+        self.log_theta_se
+    }
+
+    /// The covariance of `(β, γ)`, count part first.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The log likelihood at the estimate.
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
+    /// The fitted means `E[Y]` of the rows.
+    #[must_use]
+    pub fn fitted(&self) -> &[f64] {
+        &self.fitted
+    }
+
+    /// The Newton steps taken.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// Whether every part converged.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
 }
 
 /// Predictions of a [`ZeroCountFit`] on new rows.

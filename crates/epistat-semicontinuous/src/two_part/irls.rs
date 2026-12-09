@@ -248,17 +248,17 @@ fn elastic_net_logit(
     let fit = model
         .fit_data(&data)
         .map_err(|e| glm_part::glm_error(e.into()))?;
-    if !fit.converged {
+    if !fit.converged() {
         return Err(Error::NotConverged {
-            iterations: fit.iterations,
+            iterations: fit.iterations(),
         });
     }
-    if fit.coefficients.iter().any(|b| !b.is_finite()) {
+    if fit.estimates().iter().any(|b| !b.is_finite()) {
         return Err(Error::NotFinite);
     }
     Ok(PartEstimate::Penalised {
-        coefficients: fit.coefficients,
-        iterations: fit.iterations,
+        coefficients: fit.estimates().to_vec(),
+        iterations: fit.iterations(),
     })
 }
 

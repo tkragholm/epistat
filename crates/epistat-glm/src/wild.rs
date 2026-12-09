@@ -300,16 +300,16 @@ impl FeolsFit {
         let beta = self
             .kept_columns()
             .iter()
-            .map(|&j| self.coefficients[j].unwrap_or(0.0))
+            .map(|&j| self.estimates()[j].unwrap_or(0.0))
             .collect();
         let model = Model {
             design: self.design(),
             weights: fe.weights(),
-            residuals: &self.residuals,
+            residuals: &self.residuals(),
             bread: self.bread(),
             beta,
             columns: self.kept_columns(),
-            n_columns: self.coefficients.len(),
+            n_columns: self.estimates().len(),
         };
         let absorb = options.absorb;
         let project = move |columns: &[Vec<f64>]| -> Result<Vec<Vec<f64>>, Error> {

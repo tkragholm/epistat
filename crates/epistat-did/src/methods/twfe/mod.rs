@@ -358,7 +358,7 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Twfe) -> Result<TwfeFit, Error
     };
     let coefficient = |j: usize| -> Option<Estimate> {
         let se = cov.matrix.as_slice()[j * p + j].map(|v| v.max(0.0).sqrt());
-        fit.coefficients[j].map(|b| fe_output::estimate(b, se, options.level, reference))
+        fit.estimates()[j].map(|b| fe_output::estimate(b, se, options.level, reference))
     };
     let terms = periods
         .iter()

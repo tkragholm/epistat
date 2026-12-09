@@ -113,36 +113,92 @@ settle!(MultinomFit);
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct MultinomFit {
-    /// The number of classes `K`.
-    pub classes: usize,
-    /// The number of columns of the design.
-    pub columns: usize,
-    /// The coefficients `b_1, ..., b_{K-1}` of the classes after the baseline,
-    /// class by class, `(K - 1) * p` values.
-    pub coefficients: Vec<f64>,
-    /// The fitted probabilities, row by row, `n * K` values.
-    pub probabilities: Vec<f64>,
-    /// The log-likelihood at the fit.
-    pub log_likelihood: f64,
-    /// The residual deviance, `-2` times the log-likelihood, as `nnet` reports.
-    pub deviance: f64,
-    /// The covariance of the coefficients, the inverse of the information,
-    /// `(K - 1) p` square in the order of `coefficients`.
-    pub covariance: Covariance,
-    /// The number of Newton iterations.
-    pub iterations: usize,
-    /// Whether the largest step fell below the tolerance.
-    pub converged: bool,
-    /// Whether a fitted probability lies within ten machine epsilons of 0 or
-    /// 1, which marks separation.
-    pub fitted_at_boundary: bool,
-    /// The names of the columns of the design.
+    classes: usize,
+    columns: usize,
+    coefficients: Vec<f64>,
+    probabilities: Vec<f64>,
+    log_likelihood: f64,
+    deviance: f64,
+    covariance: Covariance,
+    iterations: usize,
+    converged: bool,
+    fitted_at_boundary: bool,
     pub(crate) names: Vec<String>,
-    /// The labels of the classes in their order, for a fit from a table.
     pub(crate) labels: Option<Vec<String>>,
-    /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: Diagnostics,
     pub(crate) level: Level,
+}
+
+impl MultinomFit {
+    /// The number of classes `K`.
+    #[must_use]
+    pub const fn classes(&self) -> usize {
+        self.classes
+    }
+
+    /// The number of columns of the design.
+    #[must_use]
+    pub const fn columns(&self) -> usize {
+        self.columns
+    }
+
+    /// The coefficients `b_1, ..., b_{K-1}` of the classes after the baseline,
+    /// class by class, `(K - 1) * p` values.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// The fitted probabilities, row by row, `n * K` values.
+    #[must_use]
+    pub fn probabilities(&self) -> &[f64] {
+        &self.probabilities
+    }
+
+    /// The log-likelihood at the fit.
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
+    /// The residual deviance, `-2` times the log-likelihood, as `nnet` reports.
+    #[must_use]
+    pub const fn deviance(&self) -> f64 {
+        self.deviance
+    }
+
+    /// The covariance of the coefficients, the inverse of the information,
+    /// `(K - 1) p` square in the order of `coefficients`.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The number of Newton iterations.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// Whether the largest step fell below the tolerance.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
+    /// The fitted probabilities, `n * K` values, taken out of the fit
+    /// without a copy.
+    #[must_use]
+    pub fn into_probabilities(self) -> Vec<f64> {
+        self.probabilities
+    }
+
+    /// Whether a fitted probability lies within ten machine epsilons of 0 or
+    /// 1, which marks separation.
+    #[must_use]
+    pub const fn fitted_at_boundary(&self) -> bool {
+        self.fitted_at_boundary
+    }
 }
 
 impl MultinomFit {

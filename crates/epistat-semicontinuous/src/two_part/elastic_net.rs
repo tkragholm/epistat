@@ -56,7 +56,7 @@ pub(super) fn elastic_net_wls(
         .build()
         .map_err(|_| Error::Singular)?;
     let fit = model.fit_data(&data).map_err(|_| Error::Singular)?;
-    Ok(Mat::from_fn(p, 1, |j, _| fit.coefficients[j]))
+    Ok(Mat::from_fn(p, 1, |j, _| fit.estimates()[j]))
 }
 
 #[cfg(test)]

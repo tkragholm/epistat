@@ -942,7 +942,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &Etwfe) -> Result<EtwfeFit, E
         .enumerate()
         .map(|(j, &term)| EtwfeCoefficient {
             term,
-            estimate: fit.coefficients[j].map(|b| {
+            estimate: fit.estimates()[j].map(|b| {
                 let se = cov.matrix.as_slice()[j * q + j].map(|v| v.max(0.0).sqrt());
                 fe_output::estimate(b, se, options.level, reference)
             }),
@@ -994,7 +994,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &Etwfe) -> Result<EtwfeFit, E
             let rows = rows_in[a] as f64;
             for (c, value) in sums_j[a * width..(a + 1) * width].iter().enumerate() {
                 let j = first_cell + c;
-                if fit.coefficients[j].is_some() {
+                if fit.estimates()[j].is_some() {
                     row[j] = value / rows;
                 }
             }
@@ -1031,7 +1031,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &Etwfe) -> Result<EtwfeFit, E
             let estimate = compensated(
                 jacobian[a]
                     .iter()
-                    .zip(&fit.coefficients)
+                    .zip(fit.estimates())
                     .map(|(j, b)| j * b.unwrap_or(0.0)),
             );
             let se = if zero {
