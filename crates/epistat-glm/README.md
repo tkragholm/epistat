@@ -74,7 +74,7 @@ corrections and its counting of nested fixed effects, and the influence of
 each row. Both are checked against `fixest` 0.14.2 and against the exact
 projections on the dummies, and they scale linearly in the rows without a
 dummy design. The within-family (sibling) estimator is `Feols` with the family
-as its one factor, and `between_within` splits columns into family means and
+as its one factor, and `BetweenWithin` splits columns into family means and
 deviations.
 
 The `gee` module fits generalised estimating equations with independence,

@@ -38,7 +38,7 @@ pub use crate::data::{
 pub use crate::feols::{FeolsData, FeolsDataBuilder};
 pub use crate::within::{WithinData, WithinDataBuilder};
 
-use crate::nested::{Anova, Comparison};
+use crate::nested::{Anova, AnovaTest};
 use crate::overdispersion::{DispersionTest, Overdispersion};
 use crate::park::{ClassicPark, ClassicParkTest, Park, ParkTest};
 use crate::{Error, GlmFit};
@@ -95,7 +95,7 @@ pub fn compare(
     smaller_data: &GlmData<'_>,
     larger: &GlmFit,
     larger_data: &GlmData<'_>,
-) -> Result<Comparison, Error> {
+) -> Result<AnovaTest, Error> {
     spec.compare_data(smaller, smaller_data, larger, larger_data)
 }
 

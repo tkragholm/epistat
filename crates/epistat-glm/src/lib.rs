@@ -265,7 +265,7 @@ pub use hypotheses::{RobustReference, WaldReference, WaldVcov};
 pub use logbinomial::{LogBinomial, LogBinomialFit};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
-pub use nested::{Anova, Comparison, Deletion, Drop1, NestedTest};
+pub use nested::{Anova, AnovaTest, Deletion, Drop1, NestedTest};
 pub use ordinal::{Brant, BrantTest, Ordinal, OrdinalFit, OrdinalLink};
 pub use overdispersion::{Alternative, DispersionTest, Overdispersion, Trafo};
 pub use park::{ClassicPark, ClassicParkTest, Park, ParkStart, ParkTest};
@@ -283,9 +283,9 @@ pub use epistat_inference::{Clusters, Error as InferenceError};
 pub use epistat_linalg::{Error as LinalgError, MatMut};
 pub use epistat_stats::Error as StatsError;
 
-/// The names a first program needs: the models and their fits, the
-/// families and links, the terms of a design, and the `epistat_core` types
-/// their signatures use.
+/// The names a first program needs: the core traits and types, the crate's
+/// own models, fits, tests and the enums their setters take, and the terms
+/// of a design and the sandwich form, which the setters also take.
 ///
 /// ```
 /// use epistat_glm::prelude::*;
@@ -298,18 +298,21 @@ pub use epistat_stats::Error as StatsError;
 ///     .outcome("y")
 ///     .terms("x")
 ///     .vcov(Vcov::Robust)
-///     .sandwich(SandwichType::Hc1)
 ///     .fit(&data)?;
 /// assert!(fit.tidy()?.get("x").is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
     pub use crate::{
-        Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
-        FeolsFit, FixedEffects, Gee, GeeFit, Glm, GlmFit, Link, Mat, MatRef, Multinom, MultinomFit,
-        NegBin, NegBinFit, Ordinal, OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling,
-        BetweenWithin, BetweenWithinSplit, RiskFit, RiskRegression, RiskScale, SandwichType, ThetaRule, Brant,
-        expit,
+        Absorb, Anova, AnovaTest, Association, BetweenWithin, BetweenWithinSplit, Brant,
+        BrantTest, ClassicPark, ClassicParkTest, ConditionalPoisson, ConditionalPoissonFit,
+        Correlation, CountDist, DispersionTest, ElasticNet, ElasticNetFit, Family, Feols,
+        FeolsFit, FixedEffects, Gee, GeeFit, GeeScale, Glm, GlmFit, Hurdle, Link, LogBinomial,
+        LogBinomialFit, Multinom, MultinomFit, NegBin, NegBinFit, NestedTest, Ordinal,
+        OrdinalFit, OrdinalLink, Overdispersion, Park, ParkTest, PenaltyFactors, Propensity,
+        PropensityWeights, QuantReg, QuantRegFit, ResponseScaling, RiskFit, RiskRegression,
+        RiskScale, RobustVariance, SandwichType, ThetaRule, Trafo, Within, WithinFit,
+        ZeroCountFit, ZeroInfl,
     };
     pub use epistat_core::prelude::*;
     pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};

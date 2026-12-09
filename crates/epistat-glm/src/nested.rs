@@ -99,13 +99,13 @@ pub enum NestedTest {
 /// The comparison of two nested fits of [`Anova::compare`].
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Comparison {
+pub struct AnovaTest {
     df: f64,
     deviance_change: f64,
     test: Test,
 }
 
-impl Comparison {
+impl AnovaTest {
     /// The difference of the ranks, the parameters the smaller fit leaves
     /// out.
     #[must_use]
@@ -126,13 +126,13 @@ impl Comparison {
     }
 }
 
-impl AsRef<Test> for Comparison {
+impl AsRef<Test> for AnovaTest {
     fn as_ref(&self) -> &Test {
         &self.test
     }
 }
 
-impl fmt::Display for Comparison {
+impl fmt::Display for AnovaTest {
     /// `chi-square = 3.21 on 1 df, p = 0.073` and the change in deviance on
     /// the next line, as R's `anova` table gives them.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -310,7 +310,7 @@ impl Anova {
         smaller: &GlmFit,
         larger: &GlmFit,
         data: &Table<'_>,
-    ) -> Result<Comparison, Error> {
+    ) -> Result<AnovaTest, Error> {
         smaller.on_table(data, |small| {
             larger.on_table(data, |large| {
                 self.compare_data(smaller, small, larger, large)
@@ -326,7 +326,7 @@ impl Anova {
         smaller_data: &GlmData<'_>,
         larger: &GlmFit,
         larger_data: &GlmData<'_>,
-    ) -> Result<Comparison, Error> {
+    ) -> Result<AnovaTest, Error> {
         let test = self.test;
         smaller.check_data(smaller_data)?;
         larger.check_data(larger_data)?;
@@ -373,7 +373,7 @@ impl Anova {
                 Test::new(Some(statistic), Some(df), p, NullDistribution::F { df2 })
             }
         };
-        Ok(Comparison {
+        Ok(AnovaTest {
             df,
             deviance_change: change,
             test,
