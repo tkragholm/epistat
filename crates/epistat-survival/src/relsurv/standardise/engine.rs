@@ -11,20 +11,20 @@ use super::*;
 /// such as a row of [`ICSS`], scaled to sum to 1. The curve of group `k` at
 /// `t` is its estimate at its last reported time at or before `t`, 1 with no
 /// variance before its first, and undefined after its last, since the group
-/// has no follow-up there. With `R_k` and `V_k` the net survival and the
-/// variance of the cumulative excess hazard of group `k`,
+/// has no follow-up there. With $R_k$ and $V_k$ the net survival and the
+/// variance of the cumulative excess hazard of group $k$,
 ///
-/// ```text
-/// R(t)      = sum_k w_k R_k(t)
-/// Var R(t)  = sum_k w_k^2 R_k(t)^2 V_k(t)
-/// ```
+/// $$
+/// R(t) = \sum_k w_k R_k(t), \qquad
+/// \operatorname{Var} R(t) = \sum_k w_k^2 R_k(t)^2 V_k(t),
+/// $$
 ///
-/// by the delta method for `R_k = exp(-Lambda_k)` and independent groups, as
+/// by the delta method for $R_k = \exp(-\Lambda_k)$ and independent groups, as
 /// in the traditional approach of Corazziari et al. and Lambert et al. The
-/// limits are normal on the scale of `transform`: `R -/+ z se` for
-/// [`NetTransform::Plain`], `R exp(-/+ z se / R)` for [`NetTransform::Log`], and for
-/// [`NetTransform::LogLog`] normal limits of `ln Lambda` with `Lambda = -ln R`
-/// and the standard error `se / (R Lambda)`, undefined when `Lambda` is not
+/// limits are normal on the scale of `transform`: $R \mp z \thinspace \mathrm{se}$ for
+/// [`NetTransform::Plain`], $R \exp(\mp z \thinspace \mathrm{se} / R)$ for [`NetTransform::Log`], and for
+/// [`NetTransform::LogLog`] normal limits of $\log \Lambda$ with $\Lambda = -\log R$
+/// and the standard error $\mathrm{se} / (R \Lambda)$, undefined when $\Lambda$ is not
 /// positive, as for one curve. A group of weight 0 is left out.
 ///
 /// # Errors
