@@ -43,11 +43,16 @@
 //! the Poisson fit of every row, the logit of $\mathbf{1}(y = 0)$ on $z$ and
 //! $\theta = 1$.
 //!
-//! Before either fit, [`separation::check`](crate::separation::check) on the
+//! Before either fit, the [`separation`](crate::separation) check on the
 //! zero part's design and the indicator of a zero refuses data where some
 //! direction of $z$ separates the zero from the positive counts: then a
 //! coefficient of the zero part is infinite in both models, since the
-//! likelihood rises as $p$ goes to 0 or 1 on either side.
+//! likelihood rises as $p$ goes to 0 or 1 on either side. The count part's
+//! design is checked as a Poisson fit's is: in the zero-inflated model a
+//! direction of $x$ that lowers $\mu$ on the zeros and leaves it on the
+//! positive counts raises $f_0$ and so the likelihood, and in the hurdle the
+//! truncated likelihood of a count of 1 rises as $\mu$ goes to 0, so the
+//! positive counts less 1 are checked as counts.
 //!
 //! Newton's method uses the analytic Hessian. With $a = \log f_0$,
 //! $r = \operatorname{expit}(\zeta - a)$ the posterior probability that a zero
@@ -144,6 +149,7 @@ use rayon::prelude::*;
 
 use crate::bind::{self, Roles, Settle, settle};
 use crate::columns::{column_slices, contiguous_copy};
+use crate::separation::Rows;
 use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::negbin::{ln_gamma_difference, psi_difference, trigamma_difference};
 use crate::{Error, Family, Glm, GlmData, GlmFit, Link};
@@ -192,7 +198,7 @@ epistat_core::spec! {
             /// The most Newton steps.
             max_iterations / get_max_iterations: usize = 100, r "maxit";
             /// What the fit accepts of a result it flags: non-convergence and
-            /// separation of the zero part are refused unless accepted here.
+            /// separation of either part are refused unless accepted here.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r _;
@@ -212,6 +218,11 @@ epistat_core::spec! {
             weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor of the count part.
             offset / get_offset: String as into, r "offset";
+            /// The column of each row's exposure, such as its person-years,
+            /// whose log is the offset of the count part: Stata's
+            /// `exposure()`, R's `offset(log(exposure))`. Refused beside an
+            /// [`offset`](Self::offset).
+            exposure / get_exposure: String as into, r "offset";
             /// The column added to the linear predictor of the zero part.
             zero_offset / get_zero_offset: String as into, r "offset";
         }
@@ -237,7 +248,7 @@ epistat_core::spec! {
             /// The most Newton steps.
             max_iterations / get_max_iterations: usize = 100, r "maxit";
             /// What the fit accepts of a result it flags: non-convergence and
-            /// separation of the zero part are refused unless accepted here.
+            /// separation of either part are refused unless accepted here.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r _;
@@ -257,6 +268,11 @@ epistat_core::spec! {
             weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor of the count part.
             offset / get_offset: String as into, r "offset";
+            /// The column of each row's exposure, such as its person-years,
+            /// whose log is the offset of the count part: Stata's
+            /// `exposure()`, R's `offset(log(exposure))`. Refused beside an
+            /// [`offset`](Self::offset).
+            exposure / get_exposure: String as into, r "offset";
             /// The column added to the linear predictor of the zero part.
             zero_offset / get_zero_offset: String as into, r "offset";
         }
@@ -271,6 +287,7 @@ struct Parts<'s> {
     zero_terms: Option<&'s Terms>,
     weights: Option<&'s Weights>,
     offset: Option<&'s str>,
+    exposure: Option<&'s str>,
     zero_offset: Option<&'s str>,
     missing: Missing,
 }
@@ -290,7 +307,7 @@ fn fit_table(
         outcome: parts.outcome,
         weights: parts.weights,
         offset: parts.offset,
-        exposure: None,
+        exposure: parts.exposure,
         cluster: None,
         cluster_order: CodeOrder::Natural,
         terms: parts.terms,
@@ -922,44 +939,58 @@ fn check_views<'a>(count: &GlmData<'a>, zero: &GlmData<'a>) -> Result<Checked<'a
     })
 }
 
-/// The columns of the zero part's design that separate its outcome, by
-/// position, unless `policy` accepts separation, when they are not looked
-/// for.
-fn separated_columns(policy: FitPolicy, zero: &GlmData<'_>) -> Result<Option<Vec<usize>>, Error> {
+/// The names of the columns whose coefficients separation sends to
+/// infinity, unless `policy` accepts separation, when they are not looked
+/// for; `None` when there are none. The zero part's design `zero` is checked
+/// on the binary outcome of `zero_data`, and the count part's design `count`
+/// on the counts of `count_data` signed as counts. In the zero-inflated
+/// model a group of rows without a positive count sends its count
+/// coefficient to $-\infty$; in the hurdle's truncated count part a count of 1
+/// plays the part of a zero, so `count_data` holds the positive counts less
+/// 1.
+fn separated_names(
+    policy: FitPolicy,
+    zero: &GlmData<'_>,
+    zero_data: &GlmData<'_>,
+    count: &GlmData<'_>,
+    count_data: &GlmData<'_>,
+) -> Result<Option<Vec<String>>, Error> {
     if policy.get_separation().accepts() {
         return Ok(None);
     }
-    let found = crate::separation::check(zero)?;
-    Ok(found.separated().then(|| found.infinite()))
+    let mut named = Vec::new();
+    for (design, data, rows, prefix) in [
+        (zero, zero_data, Rows::Binomial, "zero"),
+        (count, count_data, Rows::Count, "count"),
+    ] {
+        let found = crate::separation::check_rows(data, rows)?;
+        if found.separated() {
+            let names = names(design, prefix);
+            named.extend(found.infinite().into_iter().map(|j| names[j].clone()));
+        }
+    }
+    Ok((!named.is_empty()).then_some(named))
 }
 
-/// `result`, refused under `policy` when it did not converge or the zero
-/// part is separated at `separated`, which names the columns in the
-/// diagnostics. A failure with separation found is the policy's refusal of
-/// the separated columns of the zero part's design `zero`, coded
-/// `fit.separation`.
+/// `result`, refused under `policy` when it did not converge or a part is
+/// separated at the columns named `separated`, which its diagnostics
+/// record. A failure with separation found is the policy's refusal of the
+/// separated columns, coded `fit.separation`.
 fn settled(
     result: Result<ZeroCountFit, Error>,
-    separated: Option<Vec<usize>>,
-    zero: &GlmData<'_>,
+    separated: Option<Vec<String>>,
     policy: FitPolicy,
     level: Level,
 ) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
     let mut fit = match (result, separated.clone()) {
         (Ok(fit), _) => fit,
-        (Err(_), Some(columns)) => {
-            let names = names(zero, "zero");
-            let named = columns.iter().map(|&j| names[j].clone()).collect();
+        (Err(_), Some(named)) => {
             return Err(crate::error::separation_refusal(policy, named).into());
         }
         (Err(error), None) => return Err(error.into()),
     };
     fit.level = level;
-    if let Some(columns) = separated {
-        let named = columns
-            .iter()
-            .filter_map(|&j| fit.zero_names.get(j).cloned())
-            .collect();
+    if let Some(named) = separated {
         fit.diagnostics = core::mem::take(&mut fit.diagnostics).with_separation(named);
     }
     fit.settle(policy)
@@ -989,6 +1020,7 @@ impl Hurdle {
             zero_terms: self.zero_terms.as_ref(),
             weights: self.weights.as_ref(),
             offset: self.offset.as_deref(),
+            exposure: self.exposure.as_deref(),
             zero_offset: self.zero_offset.as_deref(),
             missing: self.missing,
         }
@@ -1002,8 +1034,8 @@ impl Hurdle {
     ///
     /// # Errors
     ///
-    /// [`FitError::Refused`] with the fit when it did not converge or the
-    /// zero part is separated and the policy does not accept it;
+    /// [`FitError::Refused`] with the fit when it did not converge or a
+    /// part is separated and the policy does not accept it;
     /// [`FitError::Failed`] with the errors of reading the roles and
     /// building the designs, as in [`Glm::fit`], and of
     /// [`fit_data`](Self::fit_data).
@@ -1017,13 +1049,13 @@ impl Hurdle {
     /// part on `count` (design, response, weights and offset), the zero part
     /// on the design and offset of `zero`, which has the same response and
     /// weights. The specification's roles and terms are not read. Unless the
-    /// policy accepts separation, the zero part is checked for it first
-    /// ([`separation`](crate::separation)).
+    /// policy accepts separation, both parts are checked for it first, as
+    /// the [module documentation](self#algorithm) describes.
     ///
     /// # Errors
     ///
-    /// [`FitError::Refused`] with the fit when it did not converge or the
-    /// zero part is separated and the policy does not accept it.
+    /// [`FitError::Refused`] with the fit when it did not converge or a
+    /// part is separated and the policy does not accept it.
     /// [`FitError::Failed`] with [`Error::Input`] for a tolerance or
     /// iteration limit out of range, [`Error::Response`] for a count that is
     /// not a whole number at least 0, [`Error::Invalid`] when the two views
@@ -1048,9 +1080,23 @@ impl Hurdle {
             .collect();
         let zero_data =
             GlmData::from_parts(zero.x(), &positive, checked.weights, zero.offset(), None)?;
-        let separated = separated_columns(self.policy, &zero_data)?;
+        let (shifted, positive_weights): (Vec<f64>, Vec<f64>) = checked
+            .y
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| {
+                if v > 0.0 {
+                    (v - 1.0, checked.weights.map_or(1.0, |w| w[i]))
+                } else {
+                    (0.0, 0.0)
+                }
+            })
+            .unzip();
+        let truncated =
+            GlmData::from_parts(count.x(), &shifted, Some(&positive_weights), None, None)?;
+        let separated = separated_names(self.policy, zero, &zero_data, count, &truncated)?;
         let result = self.fit_unchecked(count, zero, &checked, &zero_data);
-        settled(result, separated, zero, self.policy, self.level)
+        settled(result, separated, self.policy, self.level)
     }
 
     /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.
@@ -1174,6 +1220,7 @@ impl ZeroInfl {
             zero_terms: self.zero_terms.as_ref(),
             weights: self.weights.as_ref(),
             offset: self.offset.as_deref(),
+            exposure: self.exposure.as_deref(),
             zero_offset: self.zero_offset.as_deref(),
             missing: self.missing,
         }
@@ -1195,7 +1242,7 @@ impl ZeroInfl {
     /// count part on `count` (design, response, weights and offset), the
     /// zero part on the design and offset of `zero`, which has the same
     /// response and weights. The specification's roles and terms are not
-    /// read. Unless the policy accepts separation, the zero part is checked
+    /// read. Unless the policy accepts separation, both parts are checked
     /// for it first.
     ///
     /// # Errors
@@ -1216,9 +1263,9 @@ impl ZeroInfl {
             .collect();
         let zero_data =
             GlmData::from_parts(zero.x(), &is_zero, checked.weights, zero.offset(), None)?;
-        let separated = separated_columns(self.policy, &zero_data)?;
+        let separated = separated_names(self.policy, zero, &zero_data, count, count)?;
         let result = self.fit_unchecked(count, zero, &checked, &zero_data);
-        settled(result, separated, zero, self.policy, self.level)
+        settled(result, separated, self.policy, self.level)
     }
 
     /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.
