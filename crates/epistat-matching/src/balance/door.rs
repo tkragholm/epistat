@@ -602,10 +602,10 @@ impl Matched {
     /// let matched = treatment::match_groups(&data, &options)?;
     /// let balance = matched.balance_data(&data, &BalanceOptions::default())?;
     /// let age = &balance.rows()[0];
-    /// assert_eq!(age.term, "age");
-    /// assert_eq!(age.after.mean_case, Some(35.0));
-    /// assert_eq!(age.after.mean_control, Some(35.0));
-    /// assert_eq!(balance.sample_sizes().controls.matched, 2);
+    /// assert_eq!(age.term(), "age");
+    /// assert_eq!(age.after().mean_case(), Some(35.0));
+    /// assert_eq!(age.after().mean_control(), Some(35.0));
+    /// assert_eq!(balance.sample_sizes().controls().matched(), 2);
     /// # Ok::<(), epistat_matching::Error>(())
     /// ```
     ///
@@ -1188,9 +1188,9 @@ impl Balance {
     /// let matched = treatment::match_groups(&data, &options)?;
     /// let tidy = matched.balance_data(&data, &BalanceOptions::default())?.tidy();
     /// let at = (0..tidy.len())
-    ///     .find(|&i| tidy.statistic[i] == Statistic::MeanCase && !tidy.after[i])
+    ///     .find(|&i| tidy.statistic()[i] == Statistic::MeanCase && !tidy.after()[i])
     ///     .expect("the mean before matching");
-    /// assert_eq!(tidy.value[at], 35.0);
+    /// assert_eq!(tidy.value()[at], 35.0);
     /// let mut csv = Vec::new();
     /// tidy.write_csv(&mut csv)?;
     /// assert!(String::from_utf8(csv).unwrap().starts_with("term,kind,sample,statistic,value\n"));

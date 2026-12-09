@@ -525,29 +525,29 @@ impl SampleSizes {
     /// The focal role: [`MatchRole::Case`], [`MatchRole::Treated`], or
     /// [`MatchRole::Control`] under the ATC.
     #[must_use]
-    pub const fn focal_role(&self) -> &MatchRole {
-        &self.focal_role
+    pub const fn focal_role(&self) -> MatchRole {
+        self.focal_role
     }
 
     /// The focal units.
     #[must_use]
-    pub const fn focal(&self) -> &GroupSizes {
-        &self.focal
+    pub const fn focal(&self) -> GroupSizes {
+        self.focal
     }
 
     /// The role of the other group: [`MatchRole::Control`], or [`MatchRole::Treated`]
     /// under the ATC.
     #[must_use]
-    pub const fn other_role(&self) -> &MatchRole {
-        &self.other_role
+    pub const fn other_role(&self) -> MatchRole {
+        self.other_role
     }
 
     /// The units of the other group. In risk-set matching every row is a
     /// comparator until its own index date, so `all` counts every row and
     /// `unmatched` those never drawn.
     #[must_use]
-    pub const fn other(&self) -> &GroupSizes {
-        &self.other
+    pub const fn other(&self) -> GroupSizes {
+        self.other
     }
 }
 

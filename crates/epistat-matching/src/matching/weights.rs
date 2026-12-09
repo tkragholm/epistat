@@ -97,8 +97,8 @@ pub struct PairWeight {
 impl PairWeight {
     /// Matched pair identifier tuple.
     #[must_use]
-    pub const fn pair(&self) -> &MatchedPair {
-        &self.pair
+    pub const fn pair(&self) -> MatchedPair {
+        self.pair
     }
 
     /// Pair-level weight.
@@ -189,6 +189,12 @@ impl PairWeightTable {
     pub fn rows(&self) -> &[PairWeightRow] {
         &self.rows
     }
+
+    /// The rows, by value.
+    #[must_use]
+    pub fn into_rows(self) -> Vec<PairWeightRow> {
+        self.rows
+    }
 }
 
 impl PairWeightTable {
@@ -229,8 +235,8 @@ impl UnitWeightRow {
 
     /// Case/control role.
     #[must_use]
-    pub const fn role(&self) -> &UnitRole {
-        &self.role
+    pub const fn role(&self) -> UnitRole {
+        self.role
     }
 
     /// Pure matching-derived unit weight.
@@ -264,6 +270,12 @@ impl UnitWeightTable {
     #[must_use]
     pub fn rows(&self) -> &[UnitWeightRow] {
         &self.rows
+    }
+
+    /// The rows, by value.
+    #[must_use]
+    pub fn into_rows(self) -> Vec<UnitWeightRow> {
+        self.rows
     }
 }
 

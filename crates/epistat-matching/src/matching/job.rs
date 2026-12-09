@@ -112,7 +112,7 @@ type WithResidentConstraint<Mode, R, S, G, P> = MatchJob<
 ///     .with_exact_match("sex");
 ///
 /// let result = job.run()?;
-/// assert_eq!(result.pairs.len(), 2);
+/// assert_eq!(result.pairs().len(), 2);
 /// # Ok::<(), epistat_matching::Error>(())
 /// ```
 ///
@@ -776,7 +776,7 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs.len(), 1);
+        assert_eq!(result.pairs().len(), 1);
     }
 
     /// A cohort of adults: without an age limit every case is matched, and
@@ -893,7 +893,7 @@ mod tests {
             .expect("a valid job");
 
         assert_eq!(result.matched_cases, 1);
-        assert_eq!(result.pairs.len(), 1);
+        assert_eq!(result.pairs().len(), 1);
     }
 
     #[test]

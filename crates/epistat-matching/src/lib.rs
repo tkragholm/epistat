@@ -114,7 +114,7 @@
 //!     .constraints([Constraint::birth_window(30)]);
 //! let matched = spec.fit(&persons)?;
 //! println!("{matched}");
-//! let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
+//! let sizes: Vec<usize> = matched.sets().map(|set| set.controls().len()).collect();
 //! assert_eq!(sizes, [3, 4]);
 //!
 //! let balance = matched.balance(&persons)?;

@@ -109,8 +109,8 @@ impl ReconstructedMatchedPair {
 
     /// The level at which the pair was matched.
     #[must_use]
-    pub const fn tier(&self) -> &ReconstructedMatchingTier {
-        &self.tier
+    pub const fn tier(&self) -> ReconstructedMatchingTier {
+        self.tier
     }
 
     /// The difference in birth dates in days, when both are known.

@@ -129,7 +129,7 @@ impl Matched {
     /// let outcome = door.to_outcome(0, &ids)?.expect("one pass");
     /// let engine = Matched::from_outcome_on(&outcome, &data)?;
     /// let balance = engine.balance_data(&data, &BalanceOptions { distance: false, ..BalanceOptions::default() })?;
-    /// assert_eq!(balance.rows()[0].after.mean_case, Some(35.0));
+    /// assert_eq!(balance.rows()[0].after().mean_case(), Some(35.0));
     /// # Ok::<(), epistat_matching::Error>(())
     /// ```
     ///

@@ -123,7 +123,7 @@ epistat_core::spec! {
     ///     .age_limit(AgeLimit::civil_years(6))
     ///     .spells(SpellColumns::new("id", "from", "to", SpellEnd::Exclusive))
     ///     .fit_spells(&persons, &spells)?;
-    /// let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
+    /// let sizes: Vec<usize> = matched.sets().map(|set| set.controls().len()).collect();
     /// assert_eq!(sizes, [3, 4]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```

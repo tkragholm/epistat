@@ -128,7 +128,7 @@ use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 /// let matched = risk_set::match_cases(&cohort, &options)?;
 /// println!("{matched}");
 /// // c1 finds three controls in its municipality, c2 four in its region.
-/// let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
+/// let sizes: Vec<usize> = matched.sets().map(|set| set.controls().len()).collect();
 /// assert_eq!(sizes, [3, 4]);
 /// assert!(matched.unmatched().is_empty());
 /// # Ok::<(), epistat_matching::Error>(())
