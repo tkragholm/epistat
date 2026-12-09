@@ -2,8 +2,8 @@
 //!
 //! The covariates are either the keys asked for or every key the records
 //! carry, in sorted order. A numeric covariate is one column. A categorical
-//! covariate with levels `l_1, ..., l_k` in sorted order is `k` indicator
-//! columns named `key=level`, or `k - 1` when the first level is dropped as the
+//! covariate with levels $l_1, \dots, l_k$ in sorted order is $k$ indicator
+//! columns named `key=level`, or $k - 1$ when the first level is dropped as the
 //! reference. An intercept column of ones comes first when asked for.
 //!
 //! A covariate that is numeric for some records and categorical for others is

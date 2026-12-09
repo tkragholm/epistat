@@ -25,18 +25,18 @@
 //!
 //! # Mahalanobis distance
 //!
-//! The covariance matrix `S` of the encoded covariates is pooled over the two
-//! groups, or taken over the full sample. Its inverse `S^-1` is the matrix of
-//! the distance `sqrt((x - y)' S^-1 (x - y))`. When `S` is singular a
+//! The covariance matrix $S$ of the encoded covariates is pooled over the two
+//! groups, or taken over the full sample. Its inverse $S^{-1}$ is the matrix of
+//! the distance $\sqrt{(x - y)^\top S^{-1} (x - y)}$. When $S$ is singular a
 //! generalised inverse is formed from its eigendecomposition, with eigenvalues
-//! below `1e-8` times the largest counted as zero. The rank transform of
+//! at most $10^{-8}$ times the largest counted as zero. The rank transform of
 //! Rosenbaum \[2\] replaces each column by its ranks first.
 //!
 //! # Euclidean distance
 //!
 //! The columns are optionally divided by their pooled within-group standard
 //! deviation, and the indicators of a categorical covariate are multiplied by
-//! `1/sqrt(2)` so that a mismatch on a categorical covariate counts as 1 in
+//! $1/\sqrt{2}$ so that a mismatch on a categorical covariate counts as 1 in
 //! the squared distance, as in MatchIt.
 //!
 //! # References

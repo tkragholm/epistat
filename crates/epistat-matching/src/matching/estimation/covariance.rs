@@ -2,26 +2,26 @@
 //!
 //! # Formulas
 //!
-//! For a group of `n` rows with mean `m`, the scatter is
-//! `W = sum_i (x_i - m)(x_i - m)'` and the covariance is `W / (n - 1)`. The
+//! For a group of $n$ rows with mean $m$, the scatter is
+//! $W = \sum_i (x_i - m)(x_i - m)^\top$ and the covariance is $W / (n - 1)$. The
 //! three strategies are
 //!
-//! - the pooled covariance by degrees of freedom, `(W_1 + W_2) / (n - 2)` over
-//!   `n = n_1 + n_2` rows, which is the matrix of MatchIt's `mahalanobis_dist()`;
-//! - the average `(S_1 + S_2) / 2` of the two group covariances, whatever the
+//! - the pooled covariance by degrees of freedom, $(W_1 + W_2) / (n - 2)$ over
+//!   $n = n_1 + n_2$ rows, which is the matrix of MatchIt's `mahalanobis_dist()`;
+//! - the average $(S_1 + S_2) / 2$ of the two group covariances, whatever the
 //!   group sizes;
 //! - the covariance of all rows together.
 //!
 //! The rank transform replaces each column by its ranks, ties by the average
 //! of the ranks they span. After it the covariance of the ranks of a column
-//! with ties is below the variance of `1, ..., n`, which is `n (n + 1) / 12`.
-//! The rescaling multiplies entry `(i, j)` by `m_i m_j` with
-//! `m_i = sqrt(n (n + 1) / 12) / sqrt(S_ii)`, so every diagonal entry is the
+//! with ties is below the variance of $1, \dots, n$, which is $n (n + 1) / 12$.
+//! The rescaling multiplies entry $(i, j)$ by $m_i m_j$ with
+//! $m_i = \sqrt{n (n + 1) / 12} / \sqrt{S_{ii}}$, so every diagonal entry is the
 //! variance of the untied ranks, as in Rosenbaum \[1\].
 //!
 //! The pooled within-group variance of a column that holds only 0 and 1 is
-//! `sum_g n_g p_g (1 - p_g) / n` with `p_g` the share of ones in group `g`.
-//! For any other column it is the within-group sum of squares over `n - 2`.
+//! $\sum_g n_g p_g (1 - p_g) / n$ with $p_g$ the share of ones in group $g$.
+//! For any other column it is the within-group sum of squares over $n - 2$.
 //!
 //! Sums run over the rows in order and without fused multiply-add.
 //!
@@ -138,8 +138,8 @@ fn pooled_by_degrees_of_freedom(
 
 /// The pooled within-group variance of one column, the groups being the first
 /// `n_anchor` rows and the rest. A column of only 0 and 1 has
-/// `sum_g n_g p_g (1 - p_g) / n`, any other the within-group sum of squares
-/// over `n - 2`.
+/// $\sum_g n_g p_g (1 - p_g) / n$, any other the within-group sum of squares
+/// over $n - 2$.
 pub(super) fn pooled_within_group_variance(
     matrix: &CovariateMatrix,
     col_idx: usize,
@@ -176,9 +176,10 @@ pub(super) fn pooled_within_group_variance(
     }
 }
 
-/// Rescales a covariance matrix of the ranks of `n_rows` units so that every
-/// diagonal entry is `n (n + 1) / 12`, the variance of `1, ..., n`: entry
-/// `(i, j)` is multiplied by `m_i m_j` with `m_i = sd(1..n) / sqrt(cov_ii)`.
+/// Rescales a covariance matrix $S$ of the ranks of $n$ = `n_rows` units so
+/// that every diagonal entry is $n (n + 1) / 12$, the variance of
+/// $1, \dots, n$: entry $(i, j)$ is multiplied by $m_i m_j$ with
+/// $m_i = \sqrt{n (n + 1) / 12} / \sqrt{S_{ii}}$.
 /// A column whose rank variance is not positive is an error.
 pub(super) fn rescale_rank_covariance(
     covariance: &mut [f64],

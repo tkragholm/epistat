@@ -255,17 +255,17 @@ impl NetProblem {
 /// Elastic-net logistic regression by IRLS with cyclic coordinate descent,
 /// fitted by [`epistat_glm::ElasticNet`].
 ///
-/// The objective is the mean log-loss plus
-/// `lambda * (alpha * |b|_1 + (1 - alpha) / 2 * |b|_2^2)`, with the intercept
-/// unpenalised. The covariates are used as given, or scaled to unit weighted
+/// The objective is the weighted mean log-loss plus
+/// $\lambda \bigl( \alpha \lVert b \rVert_1 + \frac{1 - \alpha}{2} \lVert b \rVert_2^2 \bigr)$,
+/// with the intercept unpenalised. The covariates are used as given, or scaled to unit weighted
 /// standard deviation first with `standardise`. It is the objective of R's
 /// `glmnet(family = "binomial")` with `standardise` set the same way. The
 /// column named `intercept` has penalty factor 0 and every other column 1.
-/// `alpha` must lie in `[0, 1]` and `lambda` must be finite and not negative.
+/// $\alpha$ must lie in $\lbrack 0, 1 \rbrack$ and $\lambda$ must be finite and not negative.
 /// `weights` are prior weights (1 when `None`).
 ///
-/// The coordinate pass stops when `max_j v_j * (change in b_j)^2` is at most
-/// `tolerance`, the rule of `glmnet`'s `thresh`, and the outer loop stops on the
+/// The coordinate pass stops when $\max_j v_j (\Delta b_j)^2$, with $v_j$
+/// the weighted variance of column $j$, is at most `tolerance`, the rule of `glmnet`'s `thresh`, and the outer loop stops on the
 /// same quantity measured over a whole IRLS step. `converged` is false when
 /// `max_iterations` steps or the pass limit were reached first.
 ///

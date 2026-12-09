@@ -45,12 +45,12 @@ impl Default for CovariateEncodingConfig {
 /// `distance = "glm"` accepts for a propensity score.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PropensityLink {
-    /// `eta = ln(p / (1 - p))`.
+    /// $\eta = \log\bigl(p / (1 - p)\bigr)$.
     #[default]
     Logit,
-    /// `eta = Phi^-1(p)`, with `Phi` the standard normal distribution function.
+    /// $\eta = \Phi^{-1}(p)$, with $\Phi$ the standard normal distribution function.
     Probit,
-    /// `eta = ln(-ln(1 - p))`.
+    /// $\eta = \log\bigl(-\log(1 - p)\bigr)$.
     Cloglog,
 }
 
@@ -58,7 +58,7 @@ pub enum PropensityLink {
 /// [`epistat_glm::Glm`] as R's `glm()` does, with no penalty.
 ///
 /// The defaults are those of R's `glm.control`: 25 iterations and a relative
-/// deviance change of 1e-8.
+/// deviance change of $10^{-8}$.
 #[derive(Debug, Clone, Copy)]
 pub struct LogisticRegressionConfig {
     /// Maximum IRLS iterations.
@@ -82,9 +82,16 @@ impl Default for LogisticRegressionConfig {
 
 /// Elastic-net logistic settings for in-crate propensity estimation.
 ///
-/// The fit minimises the mean log-loss plus
-/// `lambda * (alpha * |b|_1 + (1 - alpha) / 2 * |b|_2^2)`, with the intercept
-/// unpenalised and the covariates used as given, not standardised. This is the
+/// The fit minimises the weighted mean log-loss plus the penalty,
+///
+/// $$
+/// \frac{1}{\sum_i w_i} \sum_i w_i \ell_i(b) +
+/// \lambda \Bigl( \alpha \lVert b \rVert_1 + \frac{1 - \alpha}{2} \lVert b \rVert_2^2 \Bigr),
+/// $$
+///
+/// with $\ell_i$ the negative log-likelihood of row $i$, $w_i$ its prior
+/// weight, the intercept left out of the norms, and the covariates used as
+/// given, not standardised. This is the
 /// objective of R's `glmnet(family = "binomial", standardise = FALSE)`, and the
 /// coefficients agree with it to about 1e-7
 /// (`tests/effects/r_glmnet.rs`). `glmnet`'s default `standardise = TRUE`
@@ -159,7 +166,7 @@ pub enum LambdaRule {
 /// values from the smallest `lambda` that sets every penalised coefficient to
 /// zero down to that value times `lambda_min_ratio`, equally spaced on the log
 /// scale. The deviance is the binomial deviance with probabilities clipped to
-/// `[1e-5, 1 - 1e-5]`. A column is standardised by default, as `glmnet` does.
+/// $\lbrack 10^{-5}, 1 - 10^{-5} \rbrack$. A column is standardised by default, as `glmnet` does.
 #[derive(Debug, Clone, Copy)]
 pub struct ElasticNetCvConfig {
     /// Seed of the random number stream that assigns the folds.
@@ -232,8 +239,9 @@ pub enum CbpsMethod {
 /// The solvers stop when the largest entry of the gradient of the minimised
 /// objective, or of the balance conditions for the exact estimator, is at most
 /// `gradient_tolerance`, in the coordinates in which the columns of the design
-/// have unit mean square under the weights. The default is `eps^(2/3)`, about
-/// 3.7e-11, `eps = f64::EPSILON`. A solver that reaches `max_iterations` steps first
+/// have unit mean square under the weights. The default is
+/// $\epsilon^{2/3}$, about $3.7 \times 10^{-11}$, with $\epsilon$ =
+/// `f64::EPSILON`. A solver that reaches `max_iterations` steps first
 /// is an error.
 #[derive(Debug, Clone, Copy)]
 pub struct CbpsConfig {
@@ -395,15 +403,15 @@ pub enum EuclideanScale {
     /// Each column divided by its pooled within-group standard deviation, the
     /// two groups being the cases and the controls. This is MatchIt's
     /// `scaled_euclidean_dist()`: a column of only 0 and 1 has the variance
-    /// `sum_g n_g p_g (1 - p_g) / n`, any other column the sum of squares about
-    /// its group mean over `n - 2`.
+    /// $\sum_g n_g p_g (1 - p_g) / n$, any other column the sum of squares about
+    /// its group mean over $n - 2$.
     PooledWithinGroupSd,
 }
 
 /// Euclidean distance preprocessing configuration.
 ///
 /// Categorical covariates get a column for every level, each scaled by
-/// `1 / sqrt(2)`, so that two units in different levels are 1 apart, as in
+/// $1 / \sqrt{2}$, so that two units in different levels are 1 apart, as in
 /// MatchIt. `encoding.drop_first_categorical_level` is ignored.
 #[derive(Debug, Clone, Default)]
 pub struct EuclideanPreparationConfig {

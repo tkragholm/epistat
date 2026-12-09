@@ -2,57 +2,64 @@
 //!
 //! # Method
 //!
-//! Let `w` be the prior weights and `w~ = w / sum(w)`. The elastic net at
-//! penalty `lambda` has the objective of [`super::logistic`].
+//! Let $w_i$ be the prior weights and $\tilde w_i = w_i / \sum_i w_i$. The
+//! elastic net at penalty $\lambda$ has the objective of [`super::logistic`].
 //!
-//! The path. It starts at the smallest `lambda` that sets every penalised
+//! The path. It starts at the smallest $\lambda$ that sets every penalised
 //! coefficient to zero. With the penalised columns scaled as the fit scales
-//! them, `x~_j`, the null model has the weighted mean `y_bar` as its
+//! them, $\tilde x_{ij}$, the null model has the weighted mean $\bar y$ as its
 //! probability and the gradient of the log-likelihood at the null model is
-//! `g_j = sum_i w~_i x~_ij (y_i - y_bar)`, so
+//! $g_j = \sum_i \tilde w_i \tilde x_{ij} (y_i - \bar y)$, so
 //!
-//! ```text
-//! lambda_max = max_j |g_j| / (f_j * max(alpha, 1e-3))
-//! ```
+//! $$
+//! \lambda_{\max} = \max_j \frac{\lvert g_j \rvert}{f_j \max(\alpha, 10^{-3})}
+//! $$
 //!
-//! over the columns with penalty factor `f_j > 0`. The `max(alpha, 1e-3)` keeps
-//! the ridge path finite. The path has `nlambda` values
-//! `lambda_k = lambda_max * r^(k / (nlambda - 1))`, `k = 0, ..., nlambda - 1`,
-//! with `r` the smallest-to-largest ratio, 1e-4 when there are more rows than
-//! penalised columns and 1e-2 otherwise. The first fit is the null model, with
-//! every penalised coefficient zero, whatever `alpha` is: `glmnet` fits it at a
-//! penalty of 9.9e35, and reports `lambda_max` for it. For `alpha = 0` this
-//! differs from the ridge fit at `lambda_max`. Each later fit is warm-started
-//! from the previous one. The path is cut short as `glmnet`'s is: with `D` the fraction
-//! of the null deviance that the fit explains, it stops after the `m`-th value,
-//! `m` at least 5, when `D_m > 0.999` or when `D_m - D_(m-1) < 1e-5`. These are
+//! over the columns with penalty factor $f_j > 0$. The $\max(\alpha, 10^{-3})$
+//! keeps the ridge path finite. The path has $L$ = `nlambda` values
+//!
+//! $$
+//! \lambda_l = \lambda_{\max} \thinspace r^{l / (L - 1)}, \qquad l = 0, \dots, L - 1,
+//! $$
+//!
+//! with $r$ the smallest-to-largest ratio, `lambda_min_ratio` when it is
+//! given and otherwise $10^{-4}$ when there are at least as many rows as
+//! penalised columns and $10^{-2}$ when there are fewer. The first fit is the
+//! null model, with every penalised coefficient zero, whatever $\alpha$ is:
+//! `glmnet` fits it at a penalty of $9.9 \times 10^{35}$, and reports
+//! $\lambda_{\max}$ for it. For $\alpha = 0$ this differs from the ridge fit at
+//! $\lambda_{\max}$. Each later fit is warm-started from the previous one. The
+//! path is cut short as `glmnet`'s is: with $D_m$ the fraction of the null
+//! deviance that the $m$-th fit explains, it stops after the $m$-th value,
+//! $m \ge 5$, when $D_m > 0.999$ or when $D_m - D_{m-1} < 10^{-5}$. These are
 //! the defaults of `glmnet.control()`: `devmax`, `fdev` and `mnlam`.
 //!
 //! The folds. The rows are put in a random order from the seed and dealt to
-//! `folds` folds in turn, by `epistat_rng::Folds`. For each fold the model is
+//! $K$ = `folds` folds in turn, by `epistat_rng::Folds`. For each fold the model is
 //! fitted on the other folds along a path of the fold's own, built as above from
 //! the training rows with the columns scaled by them. `cv.glmnet` does the same
 //! when it is not given a `lambda`, which is what MatchIt does. The fold's
 //! coefficients at a penalty of the master path, the path of all rows, are the
-//! linear interpolation in `lambda` between the two neighbouring values of the
+//! linear interpolation in $\lambda$ between the two neighbouring values of the
 //! fold's path, and those of the nearest end where the penalty lies outside it.
 //! This is `cv.glmnet`'s `alignment = "lambda"`.
 //!
 //! The curve. The held-out rows get the binomial deviance
-//! `-2 [y ln p + (1 - y) ln(1 - p)]`, with `p` clipped to `[1e-5, 1 - 1e-5]`.
-//! For fold `k` and master penalty `lambda`, `d_k` is the weighted mean of those
-//! deviances and `W_k` the sum of the weights. The curve and its standard error
-//! are
+//! $-2 \bigl\lbrack y \log p + (1 - y) \log(1 - p) \bigr\rbrack$, with $p$ clipped to
+//! $\lbrack 10^{-5}, 1 - 10^{-5} \rbrack$. For fold $k$ and master penalty $\lambda$,
+//! $d_k$ is the $w$-weighted mean of those deviances and $W_k$ the sum of the
+//! weights. The curve and its standard error are
 //!
-//! ```text
-//! cvm    = sum_k W_k d_k / sum_k W_k
-//! cvsd   = sqrt( sum_k W_k (d_k - cvm)^2 / sum_k W_k / (folds - 1) )
-//! ```
+//! $$
+//! \text{cvm} = \frac{\sum_k W_k d_k}{\sum_k W_k},
+//! \qquad
+//! \text{cvsd} = \sqrt{\frac{\sum_k W_k (d_k - \text{cvm})^2}{(K - 1) \sum_k W_k}}.
+//! $$
 //!
-//! `lambda.min` is the largest `lambda` at which `cvm` equals its minimum.
-//! `lambda.1se` is the largest `lambda` with `cvm` at most
-//! `cvm + cvsd` taken at `lambda.min`. The final model is the fit on all rows at
-//! the chosen `lambda`.
+//! `lambda.min` is the largest $\lambda$ at which cvm equals its minimum.
+//! `lambda.1se` is the largest $\lambda$ with cvm at most
+//! $\text{cvm} + \text{cvsd}$ taken at `lambda.min`. The final model is the fit
+//! on all rows at the chosen $\lambda$.
 //!
 //! The fit on all rows and the fit on each fold depend on their own rows only
 //! and run at the same time, one thread each. Every result is formed by one

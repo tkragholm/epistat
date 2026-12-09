@@ -3,7 +3,7 @@
 //!
 //! The fit is [`epistat_causal::balancing::Cbps`] with the package's start of the
 //! two-step estimator ([`TwoStepStart::Package`]): the logistic fit scaled by
-//! the factor in `[0.8, 1.1]` that minimises the continuously updated
+//! the factor in $\lbrack 0.8, 1.1 \rbrack$ that minimises the continuously updated
 //! objective fixes the weighting matrix, and the over-identified objective is
 //! minimised from that start and from the just identified solution. The
 //! module documentation of `epistat_causal::balancing::Cbps` gives the moment
