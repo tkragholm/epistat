@@ -1,96 +1,115 @@
 //! Generalised estimating equations for clustered outcomes, as
 //! `geepack::geeglm` and `gee::gee` fit them.
 //!
-//! The mean model is `g(E y_ij) = x_ij' β` for row `j` of cluster `i`, with
-//! the variance function `v` of a [`Family`] and prior weights `w`. The
-//! working covariance of cluster `i` is
+//! The mean model is $g(\mathbb{E} y_{ij}) = x_{ij}^\top \beta$ for row $j$ of cluster $i$, with
+//! the variance function $v$ of a [`Family`] and prior weights $w$. The
+//! working covariance of cluster $i$ is
 //!
-//! ```text
-//! V_i = φ A_i^{1/2} R(α) A_i^{1/2}       A_i = diag(v(μ_ij) / w_ij)
-//! ```
+//! $$
+//! V_i = \phi A_i^{1/2} R(\alpha) A_i^{1/2}, \qquad A_i = \operatorname{diag}\big(v(\mu_{ij}) / w_{ij}\big),
+//! $$
 //!
-//! with a working correlation `R(α)` of one of four forms \[1, 2\]: independence,
-//! exchangeable (`R_jk = α`), AR(1) (`R_jk = α^{|t_j - t_k|}` at the waves
-//! `t`) and unstructured (a free correlation for each pair of waves). The
-//! estimate solves `Σ_i D_i' V_i^{-1} (y_i - μ_i) = 0` with `D_i = ∂μ_i/∂β`,
-//! and its robust covariance is the sandwich `B^{-1} M B^{-1}` with
-//! `B = Σ_i D_i' V_i^{-1} D_i` and `M = Σ_i s_i s_i'`, `s_i = D_i' V_i^{-1}
-//! (y_i - μ_i)`, which is valid when `R` is wrong. The naive covariance is
-//! `B^{-1}`. The Mancl and DeRouen covariance \[5\] replaces the residual of
-//! cluster `i` by `(I - H_i)^{-1} (y_i - μ_i)` with `H_i = D_i B^{-1} D_i'
-//! V_i^{-1}`, which removes most of the bias of the sandwich when there are few
+//! with a working correlation $R(\alpha)$ of one of four forms \[1, 2\]: independence,
+//! exchangeable ($R_{jk} = \alpha$), AR(1) ($R_{jk} = \alpha^{\lvert t_j - t_k \rvert}$ at the waves
+//! $t$) and unstructured (a free correlation for each pair of waves). The
+//! estimate solves $\sum_i D_i^\top V_i^{-1} (y_i - \mu_i) = 0$ with $D_i = \partial \mu_i / \partial \beta$,
+//! and its robust covariance is the sandwich
+//!
+//! $$
+//! B^{-1} M B^{-1}, \qquad B = \sum_i D_i^\top V_i^{-1} D_i, \qquad M = \sum_i s_i s_i^\top, \qquad s_i = D_i^\top V_i^{-1} (y_i - \mu_i),
+//! $$
+//!
+//! which is valid when $R$ is wrong. The naive covariance is
+//! $B^{-1}$. The Mancl and DeRouen covariance \[5\] replaces the residual of
+//! cluster $i$ by $(I - H_i)^{-1} (y_i - \mu_i)$ with $H_i = D_i B^{-1} D_i^\top V_i^{-1}$,
+//! which removes most of the bias of the sandwich when there are few
 //! clusters.
 //!
 //! # Algorithm
 //!
-//! With the Pearson residual `s_ij = (y_ij - μ_ij) / sqrt(v(μ_ij))`, the
+//! With the Pearson residual $s_{ij} = (y_{ij} - \mu_{ij}) / \sqrt{v(\mu_{ij})}$, the
 //! iteration starts from the independence fit of [`Glm`] and repeats
 //!
-//! 1. estimate `φ` and `α` from the residuals at the current `β`,
-//! 2. take the Fisher scoring step `β += B^{-1} Σ_i D_i' V_i^{-1} e_i`,
+//! 1. estimate $\phi$ and $\alpha$ from the residuals at the current $\beta$,
+//! 2. take the Fisher scoring step
+//!    $\beta \leftarrow \beta + B^{-1} \sum_i D_i^\top V_i^{-1} (y_i - \mu_i)$,
 //!
-//! until the largest of `|Δβ_j| / (1 + |β_j|)`, `|Δα_k| / (1 + |α_k|)` and
-//! `|Δφ| / (1 + φ)` between two iterations is at most
-//! [`Gee::tolerance`]. `φ` cancels in `β` and in the sandwich and enters only
+//! until the largest of $\lvert \Delta\beta_j \rvert / (1 + \lvert \beta_j \rvert)$,
+//! $\lvert \Delta\alpha_k \rvert / (1 + \lvert \alpha_k \rvert)$ and
+//! $\lvert \Delta\phi \rvert / (1 + \phi)$ between two iterations is at most
+//! [`Gee::tolerance`]. $\phi$ cancels in $\beta$ and in the sandwich and enters only
 //! the naive covariance and the scale. The estimate is not converged if this
 //! has not happened after [`Gee::max_iterations`] iterations. `geeglm` stops
-//! at a change of `1e-4` by default, so its output at the default settings
+//! at a change of $10^{-4}$ by default, so its output at the default settings
 //! differs from the fixed point by about that much.
 //!
 //! ## Association parameters, two estimators
 //!
 //! [`Association::YanFine`] solves the equations of `geepack` (Yan and Fine
 //! \[4\] with the identity working covariance for the products of residuals).
-//! Writing `c_jk = w_j w_k` for a pair of rows of one cluster, `N` for the
-//! number of rows and `p` for the rank of the design:
+//! Writing $c_{jk} = w_j w_k$ for a pair of rows of one cluster, $N$ for the
+//! number of rows and $p$ for the rank of the design:
 //!
-//! ```text
-//! φ = Σ w s² / Σ w
-//! exchangeable   α = Σ_pairs c s_j s_k / (φ Σ_pairs c)
-//! AR(1)          Σ_pairs c d α^{d-1} (s_j s_k / φ - α^d) = 0,   d = |t_j - t_k|
-//! unstructured   R_jk = Σ_{pairs of waves j, k} c s_j s_k / (φ Σ c)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \phi &= \textstyle\sum w s^2 / \sum w, \cr
+//! \text{exchangeable:} \quad \alpha &= \textstyle\sum_{\text{pairs}} c_{jk} s_j s_k / \big(\phi \sum_{\text{pairs}} c_{jk}\big), \cr
+//! \text{AR(1):} \quad 0 &= \textstyle\sum_{\text{pairs}} c_{jk} \thinspace d \thinspace \alpha^{d - 1} (s_j s_k / \phi - \alpha^d), \quad d = \lvert t_j - t_k \rvert, \cr
+//! \text{unstructured:} \quad R_{jk} &= \textstyle\sum_{\text{pairs at waves } j, k} c \thinspace s_j s_k / \big(\phi \sum c\big).
+//! \end{aligned}
+//! $$
 //!
 //! The AR(1) equation uses all pairs, not only adjacent waves, and is solved
-//! for the root in `(-1, 1)` nearest the adjacent-wave estimate. The pair
-//! weight `w_j w_k` is what `geeglm` does with prior weights, measured on
-//! unbalanced data with `w` away from 1.
+//! for the root in $(-1, 1)$ nearest the adjacent-wave estimate. The pair
+//! weight $w_j w_k$ is what `geeglm` does with prior weights, measured on
+//! unbalanced data with $w$ away from 1.
 //!
 //! [`Association::Moment`] is the estimator of the `gee` package, the moment
 //! estimator of Liang and Zeger \[1\] with the degrees of freedom corrections of
 //! that package. It does not accept prior weights. For the exchangeable
-//! structure `φ = Σ s² / (N - p)` and `α = Σ_pairs s_j s_k / (φ (n_pairs - p))`.
-//! For AR(1) it is the adjacent-wave estimate `α = Σ_pairs s_j s_k / (φ_N
-//! n_1)`, with `φ_N = Σ s² / N`, and the unstructured correlations are
-//! `Σ s_j s_k / (φ_N N_jk)`, where `gee` applies no correction. The reported
-//! scale is `Σ s² / (N - p)`. These asymmetries are those of the package and
+//! structure $\phi = \sum s^2 / (N - p)$ and
+//! $\alpha = \sum_{\text{pairs}} s_j s_k / \big(\phi (n_{\text{pairs}} - p)\big)$.
+//! For AR(1) it is the adjacent-wave estimate
+//! $\alpha = \sum_{\text{pairs}} s_j s_k / (\phi_N n_1)$ over the $n_1$ pairs of adjacent waves,
+//! with $\phi_N = \sum s^2 / N$, and the unstructured correlations are
+//! $\sum s_j s_k / (\phi_N N_{jk})$, where `gee` applies no correction. The reported
+//! scale is $\sum s^2 / (N - p)$. These asymmetries are those of the package and
 //! were measured on `ohio`.
 //!
-//! The two estimators differ by about `p / n_pairs` times `α`, which is
-//! `1.6e-4` in `α` and `5e-6` in `β` on `ohio` with exchangeable correlation.
+//! The two estimators differ by about $p / n_{\text{pairs}}$ times $\alpha$, which is
+//! $1.6 \times 10^{-4}$ in $\alpha$ and $5 \times 10^{-6}$ in $\beta$ on `ohio` with exchangeable correlation.
 //!
 //! ## Working correlation inverses
 //!
-//! `R^{-1}` is applied in `O(m p)` per cluster of `m` rows without forming
-//! `R`: for the exchangeable structure by Sherman and Morrison,
-//! `R^{-1} = (I - α / (1 + (m - 1) α) 11') / (1 - α)`, and for AR(1) by its
+//! $R^{-1}$ is applied in $O(m p)$ per cluster of $m$ rows without forming
+//! $R$: for the exchangeable structure by Sherman and Morrison,
+//!
+//! $$
+//! R^{-1} = \Big(I - \frac{\alpha}{1 + (m - 1) \alpha} \mathbf{1} \mathbf{1}^\top\Big) \Big/ (1 - \alpha),
+//! $$
+//!
+//! and for AR(1) by its
 //! tridiagonal inverse, which holds for rows at any waves because the
-//! correlation is Markov: with `ρ_j = α^{t_{j+1} - t_j}` the diagonal is
-//! `[j = 1] + [j > 1] / (1 - ρ_{j-1}²) + [j < m] ρ_j² / (1 - ρ_j²)`, and the
-//! off-diagonal is `-ρ_j / (1 - ρ_j²)`. For the unstructured structure the
-//! inverse of the submatrix of `R` at the waves of the cluster is formed once
+//! correlation is Markov: with $\rho_j = \alpha^{t_{j+1} - t_j}$ the diagonal is
+//!
+//! $$
+//! (R^{-1})_ {jj} = \mathbf{1}(j = 1) + \frac{\mathbf{1}(j > 1)}{1 - \rho_{j-1}^2} + \mathbf{1}(j \lt m) \frac{\rho_j^2}{1 - \rho_j^2},
+//! $$
+//!
+//! and the off-diagonal is $(R^{-1})_ {j, j+1} = -\rho_j / (1 - \rho_j^2)$. For the unstructured structure the
+//! inverse of the submatrix of $R$ at the waves of the cluster is formed once
 //! for each distinct set of waves.
 //!
 //! # Errors and edge cases
 //!
 //! A working correlation that is not positive definite is an error and not a
-//! repair: the exchangeable `α` must lie in `(-1 / (m_max - 1), 1)`, the AR(1)
-//! `α` in `(-1, 1)`, and the unstructured matrix must have a Cholesky factor.
+//! repair: the exchangeable $\alpha$ must lie in $(-1 / (m_{\max} - 1), 1)$, the AR(1)
+//! $\alpha$ in $(-1, 1)$, and the unstructured matrix must have a Cholesky factor.
 //! A structure with no pair of rows to estimate from, an unstructured pair of
 //! waves that never meet in a cluster, and an AR(1) equation with no root are
 //! errors. Duplicate waves in a cluster and an unstructured fit without waves
 //! are errors. The covariance of an aliased column is `None`, as in [`Glm`],
-//! and the Mancl and DeRouen covariance is `None` when some `I - H_i` is
+//! and the Mancl and DeRouen covariance is `None` when some $I - H_i$ is
 //! singular. For the unstructured structure the waves are ranked among the
 //! distinct waves present.
 //!
@@ -102,9 +121,9 @@
 //!
 //! # Cost
 //!
-//! `O(N p²)` per iteration for the independence, exchangeable and AR(1)
-//! structures with waves that are adjacent, and `O(Σ m_i² )` for the
-//! association of AR(1) and unstructured structures, `O(Σ m_i³)` for the
+//! $O(N p^2)$ per iteration for the independence, exchangeable and AR(1)
+//! structures with waves that are adjacent, and $O(\sum_i m_i^2)$ for the
+//! association of AR(1) and unstructured structures, $O(\sum_i m_i^3)$ for the
 //! Mancl and DeRouen covariance.
 //!
 //! The fit is checked against `geepack::geeglm` 1.3.13 and `gee::gee` 4.13-30.
@@ -161,9 +180,9 @@ pub enum Correlation {
     /// Uncorrelated rows: the estimate is that of [`Glm`] with a clustered
     /// sandwich covariance.
     Independence,
-    /// One correlation `α` between any two rows of a cluster.
+    /// One correlation $\alpha$ between any two rows of a cluster.
     Exchangeable,
-    /// `α^{|t_j - t_k|}` at the waves `t`.
+    /// $\alpha^{\lvert t_j - t_k \rvert}$ at the waves $t$.
     Ar1,
     /// A free correlation for each pair of waves.
     Unstructured,
@@ -376,10 +395,10 @@ settle!(GeeFit);
 pub struct GeeFit {
     /// The coefficients, `None` for an aliased column.
     pub(crate) coefficients: Vec<Option<f64>>,
-    /// The model-based covariance `φ B^{-1}`, `p` square, the naive
-    /// covariance of `geepack` and `gee`.
+    /// The model-based covariance $B^{-1}$ of the module, with $\phi$ the
+    /// reported scale, $p$ square, the naive covariance of `geepack` and `gee`.
     pub(crate) covariance: Covariance,
-    /// The robust covariance of the coefficients, `p` square, `None` for an
+    /// The robust covariance of the coefficients, $p$ square, `None` for an
     /// aliased column, the one `geeglm` reports. All `None` when the Mancl
     /// and DeRouen correction has a singular cluster.
     pub(crate) robust_covariance: Covariance,
@@ -387,7 +406,7 @@ pub struct GeeFit {
     /// and AR(1), and for unstructured the correlations of the pairs of wave
     /// ranks `(0, 1), (0, 2), ..., (1, 2), ...`.
     pub(crate) alpha: Vec<f64>,
-    /// The scale `φ`.
+    /// The scale $\phi$.
     pub(crate) scale: f64,
     /// The fitted means, in the order of the input rows.
     pub(crate) fitted: Vec<f64>,
@@ -415,14 +434,14 @@ impl GeeFit {
         &self.coefficients
     }
 
-    /// The model-based covariance `φ B^{-1}`, `p` square, the naive
-    /// covariance of `geepack` and `gee`.
+    /// The model-based covariance $B^{-1}$ of the module, with $\phi$ the
+    /// reported scale, $p$ square, the naive covariance of `geepack` and `gee`.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
     }
 
-    /// The robust covariance of the coefficients, `p` square, `None` for an
+    /// The robust covariance of the coefficients, $p$ square, `None` for an
     /// aliased column, the one `geeglm` reports. All `None` when the Mancl
     /// and DeRouen correction has a singular cluster.
     #[must_use]
@@ -438,7 +457,7 @@ impl GeeFit {
         &self.alpha
     }
 
-    /// The scale `φ`.
+    /// The scale $\phi$.
     #[must_use]
     pub const fn scale(&self) -> f64 {
         self.scale
@@ -513,11 +532,11 @@ struct Panel {
 /// Quantities at one coefficient vector, in the order of the sorted rows.
 struct Rows {
     mu: Vec<f64>,
-    /// `s = (y - μ) / sqrt(v)`.
+    /// $s = (y - \mu) / \sqrt{v}$.
     s: Vec<f64>,
-    /// `(y - μ) sqrt(w / v)`.
+    /// $(y - \mu) \sqrt{w / v}$.
     r: Vec<f64>,
-    /// `μ'(η) sqrt(w / v)`.
+    /// $\mu^{\prime}(\eta) \sqrt{w / v}$.
     g: Vec<f64>,
 }
 
@@ -567,7 +586,7 @@ impl Gee {
     /// of the data label the cluster of each row and the waves the time or
     /// position of the row within its cluster. Without waves the rows of a
     /// cluster are ordered as given. Prior weights scale the variance of a
-    /// row by `1 / w`, and the offset is added to the linear predictor.
+    /// row by $1 / w$, and the offset is added to the linear predictor.
     ///
     /// # Errors
     ///
@@ -889,9 +908,9 @@ fn correlation_matrix(alpha: &[f64], m: usize) -> Mat<f64> {
     full
 }
 
-/// The root of `Σ_d d α^{d-1} (z_d - C_d α^d)` in `(-1, 1)` nearest the
-/// adjacent-wave estimate `z_1 / C_1`.
-/// Grid points and the largest `|α|` searched for the AR(1) root.
+/// The root of $\sum_d d \thinspace \alpha^{d-1} (z_d - C_d \alpha^d)$ in $(-1, 1)$ nearest the
+/// adjacent-wave estimate $z_1 / C_1$.
+/// Grid points and the largest $\lvert \alpha \rvert$ searched for the AR(1) root.
 const GRID: usize = 2000;
 const EDGE: f64 = 0.9999;
 
@@ -1060,7 +1079,7 @@ impl Panel {
     }
 
     /// The sums over the pairs of rows of a cluster that the association
-    /// estimators need, each pair `(j, k)` weighted by `w_j w_k s_j s_k`.
+    /// estimators need, each pair $(j, k)$ weighted by $w_j w_k s_j s_k$.
     fn association_sums(&self, correlation: Correlation, s: &[f64], w: &[f64]) -> Vec<f64> {
         let len = match correlation {
             Correlation::Independence => 0,
@@ -1120,7 +1139,7 @@ impl Panel {
         total
     }
 
-    /// `R^{-1}` applied to the `c` columns of the row-major `m` by `c` buffer
+    /// $R^{-1}$ applied to the `c` columns of the row-major `m` by `c` buffer
     /// of cluster `cluster`, in place.
     fn apply_inverse(
         &self,
@@ -1195,7 +1214,7 @@ impl Panel {
         }
     }
 
-    /// `D̃` of a cluster, row-major `m` by `q`, with `D̃_j = g_j x_j`.
+    /// $\tilde D$ of a cluster, row-major `m` by `q`, with $\tilde D_j = g_j x_j$.
     fn derivatives(&self, rows: &Rows, cluster: usize, out: &mut [f64]) {
         let (lo, hi) = (self.starts[cluster], self.starts[cluster + 1]);
         for (j, i) in (lo..hi).enumerate() {
@@ -1205,8 +1224,8 @@ impl Panel {
         }
     }
 
-    /// The sums of `D̃' R^{-1} D̃`, `D̃' R^{-1} r` and `s s'`, with
-    /// `s = D̃' R^{-1} r`, over the clusters.
+    /// The sums of $\tilde D^\top R^{-1} \tilde D$, $\tilde D^\top R^{-1} r$ and $s s^\top$, with
+    /// $s = \tilde D^\top R^{-1} r$, over the clusters.
     fn moments(&self, rows: &Rows, working: &Working, meat: bool) -> Moments {
         let q = self.q;
         let blocks = self.clusters().div_ceil(BLOCK);
@@ -1266,7 +1285,7 @@ impl Panel {
     }
 
     /// The covariance with the Mancl and DeRouen correction, `None` when a
-    /// cluster has a singular `I - H`.
+    /// cluster has a singular $I - H$.
     fn mancl_de_rouen(
         &self,
         rows: &Rows,
