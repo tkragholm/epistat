@@ -67,7 +67,7 @@
 //!
 //! with $n$ the positive rows that entered and $k$ the coefficients, as R's
 //! `summary.glm` does. The sandwich is glm's
-//! [`GlmFit::sandwich`](epistat_glm::GlmFit::sandwich) without a small-sample
+//! [`GlmFit::sandwich_data`](epistat_glm::GlmFit::sandwich_data) without a small-sample
 //! factor,
 //!
 //! $$

@@ -302,7 +302,7 @@ impl Fitted {
             let clusters = clusters.map(|labels| {
                 Clusters::from_labels_first_seen(labels).expect("at most u32::MAX clusters")
             });
-            let sandwich = match self.fit.sandwich(
+            let sandwich = match self.fit.sandwich_data(
                 &data(design, rows, None)?,
                 clusters.as_ref(),
                 SandwichType::Unadjusted,
