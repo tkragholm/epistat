@@ -35,7 +35,12 @@
 //! 1. Sant'Anna PHC, Xu Q. Difference-in-differences with compositional
 //!    changes. Working paper, 2023.
 
-use epistat_core::{Acceptances, CaseWeights, CodeOrder, Diagnostics, FitError, FitPolicy, Table};
+use core::fmt;
+
+use epistat_core::{
+    Acceptances, CaseWeights, CodeOrder, Col, Diagnostics, FitError, FitPolicy, Glance, Table,
+    Test,
+};
 use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 use epistat_rng::Folds;
@@ -228,6 +233,72 @@ pub struct DidCcTest {
     /// The p-value of the statistic against a chi-square distribution with
     /// `df` degrees of freedom; a small value rejects stationarity.
     pub p_value: f64,
+}
+
+impl DidCcTest {
+    /// The test as a chi-square on its degrees of freedom; an undefined
+    /// statistic or p-value is `None`.
+    #[must_use]
+    pub fn test(&self) -> Test {
+        let defined = |v: f64| Some(v).filter(|v| v.is_finite());
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the degrees of freedom are 1"
+        )]
+        let df = self.df as f64;
+        Test::chi_square(defined(self.statistic), df, defined(self.p_value))
+    }
+}
+
+impl epistat_core::Fitted for DidCcTest {
+    type Error = Error;
+
+    /// The diagnostics of the composition-robust fit; both fits read the
+    /// same rows under the same nuisance policy.
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.robust.diagnostics
+    }
+
+    /// The rows of the four cells.
+    fn glance(&self) -> Glance {
+        let r = &self.robust;
+        let n = r.n_treated_post + r.n_treated_pre + r.n_control_post + r.n_control_pre;
+        Glance::new(n, n)
+    }
+
+    /// One row: the difference of the stationary and the robust estimate,
+    /// its standard error, the statistic, its degrees of freedom and the
+    /// p-value, null where undefined.
+    fn to_table(&self) -> Table<'static> {
+        let test = self.test();
+        let one = |v: Option<f64>| Col::from_options(&[v]);
+        let defined = |v: f64| Some(v).filter(|v| v.is_finite());
+        Table::builder()
+            .f64("difference", one(defined(self.difference)))
+            .f64("se", one(defined(self.se)))
+            .f64("statistic", one(test.statistic))
+            .f64("df", one(test.df))
+            .f64("p_value", one(test.p_value))
+            .build()
+            .expect("five columns of one row with distinct names")
+    }
+}
+
+impl fmt::Display for DidCcTest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "Hausman test of stationarity under compositional changes")?;
+        writeln!(
+            f,
+            "Stationary minus composition-robust ATT: {} (se {})",
+            self.difference, self.se
+        )?;
+        write!(f, "{}", self.test())?;
+        let lines = self.robust.diagnostics.to_string();
+        if !lines.is_empty() {
+            write!(f, "\n{lines}")?;
+        }
+        Ok(())
+    }
 }
 
 impl DidCc {
