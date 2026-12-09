@@ -348,7 +348,7 @@ epistat_core::spec! {
         maybe {
             /// The column of the person, a `u32` code; without it all rows
             /// are one person's.
-            person / get_person: String as into, r _;
+            id / get_id: String as into, r _;
         }
     }
 }
@@ -365,7 +365,7 @@ impl MergeSpans {
     ///     .unix_days("from", [1_i64, 4, 20, 1])
     ///     .unix_days("to", [5_i64, 9, 22, 3])
     ///     .build()?;
-    /// let spans = MergeSpans::new("from", "to").person("person").apply(&table)?;
+    /// let spans = MergeSpans::new("from", "to").id("person").apply(&table)?;
     /// assert_eq!(spans.len(), 3);
     /// # Ok::<(), epistat_register::Error>(())
     /// ```
@@ -381,11 +381,11 @@ impl MergeSpans {
         length("end", n, end.len())?;
         let start_days = days_of("start", self.get_start(), start)?;
         let end_days = days_of("end", self.get_end(), end)?;
-        let person = match self.get_person() {
-            Some(name) => Some(codes(table, "person", name)?),
+        let person = match self.get_id() {
+            Some(name) => Some(codes(table, "id", name)?),
             None => None,
         };
-        length("person", n, person.map_or(n, <[u32]>::len))?;
+        length("id", n, person.map_or(n, <[u32]>::len))?;
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by_key(|&row| {
             (
@@ -513,7 +513,7 @@ epistat_core::spec! {
     pub struct Age {
         required {
             /// The column of the birth date. A null gives no age.
-            birth / get_birth: String as into, r _;
+            birth_date / get_birth_date: String as into, r _;
             /// The column of the date the age is read on. A null gives no
             /// age.
             at / get_at: String as into, r _;
@@ -544,7 +544,7 @@ impl Age {
     ///
     /// [`Error::Input`] for a missing column or one that is not a date.
     pub fn apply(&self, table: &Table<'_>) -> Result<Ages, Error> {
-        let birth = table.date(self.get_birth())?;
+        let birth = table.date(self.get_birth_date())?;
         let at = table.date(self.get_at())?;
         Ok(Ages {
             ages: ages_at(birth, at, *self.get_rule())?,
@@ -819,7 +819,7 @@ epistat_core::spec! {
     pub struct Cases {
         required {
             /// The column of the person, a `u32` code, in both tables.
-            person / get_person: String as into, r _;
+            id / get_id: String as into, r _;
             /// The column of the day of each event, in the events table.
             day / get_day: String as into, r _;
         }
@@ -851,7 +851,7 @@ impl Cases {
     /// and rows out of order; [`Error::OutOfRange`] for an event of a person
     /// the persons table lacks; and those of [`evaluate`].
     pub fn apply(&self, events: &Table<'_>, persons: &Table<'_>) -> Result<CaseOutcomes, Error> {
-        let ids = codes(persons, "person", self.get_person())?;
+        let ids = codes(persons, "id", self.get_id())?;
         let mut by_id: Vec<(u32, usize)> = ids.iter().copied().zip(0..).collect();
         by_id.sort_unstable();
         if let Some(pair) = by_id.windows(2).find(|w| w[0].0 == w[1].0) {
@@ -863,7 +863,7 @@ impl Cases {
         let entry = persons.date(self.get_entry())?;
         let exit = persons.date(self.get_exit())?;
         let history_start = persons.date(self.get_history_start())?;
-        let who = codes(events, "person", self.get_person())?;
+        let who = codes(events, "id", self.get_id())?;
         let day = events.date(self.get_day())?;
         length("day", who.len(), day.len())?;
         let mut position = Vec::with_capacity(who.len());
@@ -1041,7 +1041,7 @@ epistat_core::spec! {
     pub struct ExposurePeriods {
         required {
             /// The column of the person, a `u32` code.
-            person / get_person: String as into, r _;
+            id / get_id: String as into, r _;
             /// The column of the day of each dispensing.
             day / get_day: String as into, r _;
             /// The column of the quantity dispensed, positive and finite.
@@ -1100,7 +1100,7 @@ impl ExposurePeriods {
     }
 
     fn run(&self, table: &Table<'_>, pauses: Option<&Table<'_>>) -> Result<Episodes, Error> {
-        let who = codes(table, "person", self.get_person())?;
+        let who = codes(table, "id", self.get_id())?;
         let day = table.date(self.get_day())?;
         let quantity = table.f64(self.get_quantity())?;
         if let Some(row) = quantity.first_null() {
@@ -1130,7 +1130,7 @@ impl ExposurePeriods {
         let pause_rows = match pauses {
             Some(pauses) => Some(pause_rows(
                 pauses,
-                self.get_person(),
+                self.get_id(),
                 self.get_pause_start(),
                 self.get_pause_end(),
                 &persons,
@@ -1275,7 +1275,7 @@ epistat_core::spec! {
             /// The look-back window.
             lookback / get_lookback: Lookback, r _;
             /// The column of the person, a `u32` code, in both tables.
-            person / get_person: String as into, r _;
+            id / get_id: String as into, r _;
         }
         optional {
             /// The column of the diagnosis day, in the diagnoses table, and
@@ -1308,13 +1308,13 @@ impl Comorbidity {
         indices: &Table<'_>,
     ) -> Result<ComorbidityScores, Error> {
         let (map, weights) = self.get_index().parts();
-        let who = codes(diagnoses, "person", self.get_person())?;
+        let who = codes(diagnoses, "id", self.get_id())?;
         let day = diagnoses.date(self.get_day())?;
         let text = diagnoses.text(self.get_code())?;
         length("day", who.len(), day.len())?;
         length("code", who.len(), text.len())?;
         let days = days_of("day", self.get_day(), day)?;
-        let index_who = codes(indices, "person", self.get_person())?;
+        let index_who = codes(indices, "id", self.get_id())?;
         let index_day = indices.date(self.get_day())?;
         let history = indices.date(self.get_history_start())?;
         let order = {

@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unix_days("from", [1_i64, 4, 20, 1])
         .unix_days("to", [5_i64, 9, 22, 3])
         .build()?;
-    let spans = MergeSpans::new("from", "to").person("person").apply(&stays)?;
+    let spans = MergeSpans::new("from", "to").id("person").apply(&stays)?;
     println!("{spans}");
     Ok(())
 }
