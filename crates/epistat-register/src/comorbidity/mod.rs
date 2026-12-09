@@ -57,16 +57,18 @@
 //! codes and a set of ICD-10 codes, and a code is tested against the set of its
 //! own revision ([`revision_of`]). The distinct codes
 //! of a column are classified once by [`ComorbidityMap::classify`] into a mask
-//! with bit `k` set when the code is in condition `k`. The flags of an index are
+//! with bit $k$ set when the code is in condition $k$. The flags of an index are
 //! the OR of the masks of the diagnoses in its look-back window
 //! ([`flags_at_index`]). The hierarchy removes the milder form of a condition
 //! when the more severe form is present,
 //!
-//! ```text
-//! flags' = flags & !(OR of cancelled(k) for the set bits k of flags)
-//! ```
+//! $$
+//! f^{\prime} = f \wedge \neg \bigvee_{k \in f} C_k,
+//! $$
 //!
-//! with `cancelled(k)` the mask of the conditions that condition `k` supersedes.
+//! with $f$ the flags as a bit mask, $k \in f$ the set bits of $f$, $\wedge$,
+//! $\vee$ and $\neg$ bitwise and, or and not, and $C_k$ the mask of the
+//! conditions that condition $k$ supersedes.
 //! In the Charlson index moderate or severe liver disease supersedes mild liver
 //! disease, diabetes with chronic complications supersedes diabetes without,
 //! and metastatic solid tumour supersedes any malignancy. In the Elixhauser
