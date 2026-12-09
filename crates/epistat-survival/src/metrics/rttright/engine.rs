@@ -33,7 +33,7 @@ pub fn estimate(
     data: &SurvData<'_>,
     times: Option<&[f64]>,
     opts: &RttrightOptions,
-) -> Result<Rttright> {
+) -> Result<RttrightWeights> {
     if let Some(position) = times.and_then(|t| t.iter().position(|v| !v.is_finite())) {
         return Err(Error::from(InputError::NotFinite {
             what: "times",
@@ -116,7 +116,7 @@ pub fn estimate(
             }
         }
     }
-    Ok(Rttright {
+    Ok(RttrightWeights {
         weights: epistat_linalg::convert::to_matrix(weights.as_ref())?,
         n_rows: n,
         n_used: data.n_used(),

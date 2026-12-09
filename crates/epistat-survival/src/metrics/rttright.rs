@@ -87,8 +87,14 @@
     reason = "a common start and a case weight are equal when they are the same value"
 )]
 
-use epistat_core::InputError;
+use core::fmt;
+
+use epistat_core::role::Weights;
+use epistat_core::{CodeOrder, Horizon, InputError, Missing, Table};
 use epistat_linalg::Mat;
+
+use crate::bind::{self, Kept, Roles};
+use crate::surv::Surv;
 
 use super::censoring::CensoringKm;
 use crate::error::{Error, Result};
@@ -97,6 +103,163 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+epistat_core::spec! {
+    /// Redistribute-to-the-right weights, R's `rttright(Surv(time, status)
+    /// ~ strata, data, weights, times, renorm, id)`: the outcome, the
+    /// strata, the weights and the subject by column name, and the times.
+    ///
+    /// [`apply`](Self::apply) gives the [`RttrightWeights`], one row per
+    /// row of the table. See the [module documentation](self).
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::metrics::rttright::Rttright;
+    ///
+    /// let data = Table::builder()
+    ///     .col("time", [1.0, 2.0, 3.0, 4.0])
+    ///     .col("status", [1, 0, 1, 0])
+    ///     .build()?;
+    /// let w = Rttright::new(Surv::right("time", "status")).apply(&data)?;
+    /// assert_eq!(w.weights.n_rows(), 4);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Rttright {
+        required {
+            /// The outcome: the exit time, the entry time for
+            /// counting-process data, and the status.
+            surv / get_surv: Surv, r "formula";
+        }
+        optional {
+            /// Whether the case weights of each stratum are divided by
+            /// their total.
+            renorm / get_renorm: bool = true, r "renorm";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
+            /// What a null in a column a role reads does. A row left out
+            /// has weight 0.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the strata and subjects are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The times the weights are for; the end of follow-up without
+            /// them.
+            horizons / get_horizons: Vec<Horizon> as list, r "times";
+            /// The event code when the status has several.
+            cause / get_cause: u32, r _;
+            /// The column of the strata.
+            strata / get_strata: String as into, r "formula";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights as into, r "weights";
+            /// The column of the subject, for counting-process data.
+            id / get_id: String as into, r "id";
+        }
+    }
+}
+
+impl Rttright {
+    /// The weights of every row of `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, a horizon in a unit the outcome does not state, and the errors
+    /// of [`fit_data`](Self::fit_data).
+    pub fn apply(&self, data: &Table<'_>) -> Result<RttrightWeights> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            cause: self.get_cause().copied(),
+            weights: self.get_weights(),
+            strata: self.get_strata().map(String::as_str),
+            id: self.get_id().map(String::as_str),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let times = self
+            .get_horizons()
+            .map(|h| bind::horizon_times(h, bound.unit()))
+            .transpose()?;
+        let kept_weights = estimate(&bound.data()?, times.as_deref(), &self.options())?;
+        if kept.dropped() == 0 {
+            return Ok(kept_weights);
+        }
+        let mut position = vec![None; data.n_rows()];
+        for i in 0..kept_weights.weights.n_rows() {
+            position[kept.source_row(i)] = Some(i);
+        }
+        let weights = epistat_core::Matrix::from_fn(
+            data.n_rows(),
+            kept_weights.weights.n_columns(),
+            |i, j| position[i].and_then(|k| kept_weights.weights.get(k, j)).unwrap_or(0.0),
+        )?;
+        Ok(RttrightWeights {
+            weights,
+            n_rows: data.n_rows(),
+            n_used: kept_weights.n_used,
+        })
+    }
+
+    /// The weights on bound data, the engine of [`apply`](Self::apply).
+    /// The specification's columns are not read, and its horizons are
+    /// times in the unit of the data.
+    ///
+    /// # Errors
+    ///
+    /// As [`engine::metrics::rttright::estimate`](crate::engine::metrics::rttright::estimate).
+    pub fn fit_data(&self, data: &SurvData<'_>) -> Result<RttrightWeights> {
+        let times = self
+            .get_horizons()
+            .map(|h| bind::horizon_times(h, None))
+            .transpose()?;
+        estimate(data, times.as_deref(), &self.options())
+    }
+
+    fn options(&self) -> RttrightOptions {
+        RttrightOptions {
+            timefix: *self.get_timefix(),
+            renorm: *self.get_renorm(),
+        }
+    }
+}
+
+impl fmt::Display for RttrightWeights {
+    /// The shape of the weights.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Redistribute-to-the-right weights: {} rows ({} used), {} times",
+            self.n_rows,
+            self.n_used,
+            self.weights.n_columns()
+        )
+    }
+}
+
+impl RttrightWeights {
+    /// One row per row of the data: `row`, then `weight_1`, `weight_2` and
+    /// so on, one per time.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let n = self.weights.n_rows();
+        let mut builder = Table::builder().col("row", (0..n as u64).collect::<Vec<u64>>());
+        for (j, column) in self.weights.columns().enumerate() {
+            builder = builder.col(format!("weight_{}", j + 1), column.collect::<Vec<f64>>());
+        }
+        builder
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
 
 
 impl Default for RttrightOptions {
@@ -111,7 +274,7 @@ impl Default for RttrightOptions {
 /// The result of [`estimate`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Rttright {
+pub struct RttrightWeights {
     /// The weights, one row per row of the data and one column per reporting
     /// time, or one column when no time was given. Rows of weight 0 have
     /// weight 0.
@@ -136,7 +299,7 @@ fn counting(
     data: &SurvData<'_>,
     times: Option<&[f64]>,
     opts: &RttrightOptions,
-) -> Result<Rttright> {
+) -> Result<RttrightWeights> {
     let surv = data.followup();
     let (start, stop, status) = (
         surv.start().expect("counting data has a start column"),
@@ -293,7 +456,7 @@ fn counting(
             }
         }
     }
-    Ok(Rttright {
+    Ok(RttrightWeights {
         weights: epistat_linalg::convert::to_matrix(weights.as_ref())?,
         n_rows: n,
         n_used: data.n_used(),
