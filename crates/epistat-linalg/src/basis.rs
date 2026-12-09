@@ -173,14 +173,6 @@ impl Basis for Polynomial {
     }
 }
 
-/// The error of the bases and knot rules under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use `epistat_linalg::Error`; removed in 0.5.0"
-)]
-pub type KnotError = crate::Error;
-
 /// B-splines of a given degree on `[lower, upper]` with sorted internal
 /// knots, by the Cox-de Boor recursion. The same basis as R's
 /// `splines::bs(x, knots, degree, intercept = TRUE, Boundary.knots)`.
