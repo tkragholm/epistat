@@ -119,8 +119,9 @@ pub(crate) fn refuse(attempt: KMedoidsFit) -> Result<KMedoidsFit, FitError<KMedo
 /// rest costs exactly one uniform, and only when the remaining scores are not
 /// all zero. A degenerate step pads deterministically and takes no draw.
 ///
-/// The running total is accumulated left to right and compared with `>=`, and
-/// the total is summed left to right too.
+/// The running total is accumulated left to right and compared with `>=` at
+/// the sequences of positive score, and the total is summed left to right
+/// too, so the last of them is reached whatever the draw.
 // `usize as u32` on sequence indices, which the callers bound by `u32::MAX`.
 #[expect(clippy::cast_possible_truncation, reason = "indices are below 2^32")]
 fn seed_medoids<D: FitDistance>(
@@ -157,7 +158,9 @@ fn seed_medoids<D: FitDistance>(
         let mut running = 0.0;
         for (index, contribution) in scores.iter().enumerate() {
             running += contribution;
-            if running >= target {
+            // A sequence of score 0, a medoid among them, is never drawn,
+            // also when the uniform is exactly 0.
+            if *contribution > 0.0 && running >= target {
                 medoids.push(index as u32);
                 chosen[index] = true;
                 break;
