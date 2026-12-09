@@ -4,21 +4,26 @@
 use epistat_causal::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // An outcome, a treatment and the predictions of the two models, here
-    // given; aipw::aipw_glm fits logistic models instead.
-    let outcome = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
-    let treatment = [true, false, true, false, true, false, false, true];
-    let input = AipwInput {
-        outcome: &outcome,
-        treatment: &treatment,
-        mu1: &[0.7; 8],
-        mu0: &[0.4; 8],
-        propensity: &[0.5; 8],
-        weight: None,
-        cluster: None,
-    };
-    let fit = aipw::aipw(&input, &AipwOptions::default())?;
-    println!("risk difference {}", fit.contrast.difference);
+    // A cohort with a covariate, a treatment and a binary outcome.
+    let n = 200;
+    let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
+    let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+    let mace: Vec<bool> = (0..n)
+        .map(|i| (i * 13) % 10 < 4 + usize::from(statin[i]) * 2)
+        .collect();
+    let cohort = Table::builder()
+        .f64("age", &age)
+        .bool("statin", &statin)
+        .bool("mace", &mace)
+        .build()?;
+    let x = Terms::new().numeric("age");
+    let fit = Aipw::new(DrEstimand::Ate)
+        .outcome("mace")
+        .treatment("statin")
+        .outcome_terms(x.clone())
+        .propensity_terms(x)
+        .fit(&cohort)?;
+    println!("risk difference {}", fit.difference());
     Ok(())
 }
 ```

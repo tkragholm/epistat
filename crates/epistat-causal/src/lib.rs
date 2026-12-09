@@ -1,25 +1,30 @@
 //! Causal effect estimators for cohort data.
 //!
 //! - [`aipw`]: augmented inverse probability weighting for a binary or
-//!   continuous outcome. [`aipw::aipw`] takes the predictions of the outcome and
-//!   propensity models and gives the treatment-specific means, their difference
-//!   and ratio, with the variance of the efficient influence function.
-//!   [`aipw::aipw_glm`] fits generalised linear models for both and gives the
-//!   variance that accounts for their estimation. Either can trim the cohort by
-//!   the propensity ([`AipwOptions::trim`](aipw::AipwOptions::trim)).
+//!   continuous outcome, [`aipw::Aipw`]. Its `fit` reads the roles from a
+//!   table and fits generalised linear models for the outcome and the
+//!   treatment, with the variance that accounts for their estimation;
+//!   `fit_predictions` takes the predictions of models fitted elsewhere, with
+//!   the variance of the efficient influence function. Either can truncate or
+//!   trim by the propensity ([`PropensityRule`]).
 //! - [`balance`]: entropy balancing and the covariate balancing propensity score,
 //!   weights that balance the covariates directly, with outcome estimates whose
 //!   variance accounts for the estimation of the weights.
 //! - [`crossfit`]: cross-fitted predictions of the outcome and propensity
-//!   models from any learner, for [`aipw::aipw`] and [`tmle::tmle`], and for
-//!   cross-validated TMLE ([`tmle::cv_tmle`]).
+//!   models from any learner, for [`Aipw::fit_predictions`](aipw::Aipw::fit_predictions)
+//!   and [`Tmle::fit_predictions`](tmle::Tmle::fit_predictions), and for
+//!   cross-validated TMLE ([`Tmle::fit_cross_validated`](tmle::Tmle::fit_cross_validated)).
+//! - [`counterfactual`]: a column of a table set by name
+//!   ([`counterfactual::Intervention`]) and the mean of any fit's predictions
+//!   on the counterfactual table ([`counterfactual::standardise`]).
 //! - [`gcomputation`]: g-computation for a treatment given once, an outcome
 //!   model's predictions under each treatment averaged over everyone, the
-//!   treated or the controls, with the variance that includes the model
-//!   ([`gcomputation::gcomputation_glm`]); and the two regression forms of the
-//!   doubly robust estimator, the outcome model fitted with inverse
-//!   probability weights or with clever covariates, with the variance of both
-//!   models ([`gcomputation::regression_dr_glm`]).
+//!   treated or the controls, the treatment set by name, with the variance
+//!   that includes the model ([`gcomputation::Gcomputation`]); and the two
+//!   regression forms of the doubly robust estimator, the outcome model
+//!   fitted with inverse probability weights or with clever covariates, with
+//!   the variance of both models
+//!   ([`Gcomputation::doubly_robust`](gcomputation::Gcomputation::doubly_robust)).
 //! - [`gformula`]: the parametric g-formula for time-varying treatments and
 //!   confounders on person-period data. It fits a model for each time-varying
 //!   covariate and for the outcome, simulates the natural course and static,
@@ -38,7 +43,7 @@
 //!   propensity model for the ATE, ATT, ATC and overlap population, with the
 //!   Hájek means, their difference and ratio, and weighted outcome models,
 //!   whose variance includes the propensity model or takes the weights as
-//!   known ([`ipw::propensity_weights`]).
+//!   known ([`ipw::Ipw`], on `epistat_glm::propensity`).
 //! - [`iv`]: instrumental variable estimators: the Wald estimator for a binary
 //!   instrument ([`iv::wald_iv`]), two-stage least squares with its model-based,
 //!   robust and clustered covariances and the weak-instrument, Wu-Hausman and
@@ -79,9 +84,9 @@
 //!   products or natural splines, the elastic net, or the caller's own)
 //!   combined by the weights that minimise their cross-validated risk.
 //! - [`tmle`]: targeted maximum likelihood estimation for a binary or bounded
-//!   continuous outcome, as the R package `tmle` does it, on given predictions
-//!   ([`tmle::tmle`]) or with fitted generalised linear models
-//!   ([`tmle::tmle_glm`]), with the variance of the efficient influence function;
+//!   continuous outcome, as the R package `tmle` does it, with fitted
+//!   generalised linear models or on given predictions ([`tmle::Tmle`]), with
+//!   the variance of the efficient influence function;
 //!   and [`tmle::survival`], the risk by a time with right censoring in discrete
 //!   time.
 //! - [`weak_iv`]: inference on the coefficient of one endogenous regressor
@@ -95,29 +100,30 @@
 //! a first program needs.
 //!
 //! An average treatment effect by AIPW from fitted logistic models of the
-//! outcome and the treatment:
+//! outcome and the treatment, the roles read from a table by name:
 //!
 //! ```
 //! use epistat_causal::prelude::*;
 //!
 //! let n = 200;
 //! let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
-//! let treatment: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
-//! let outcome: Vec<f64> = (0..n)
-//!     .map(|i| f64::from(u8::from((i * 13) % 10 < 4 + usize::from(treatment[i]) * 2)))
+//! let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+//! let mace: Vec<bool> = (0..n)
+//!     .map(|i| (i * 13) % 10 < 4 + usize::from(statin[i]) * 2)
 //!     .collect();
-//! let design = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { age[i] });
-//! let input = GlmInput {
-//!     outcome: &outcome,
-//!     treatment: &treatment,
-//!     outcome_design: design.as_ref(),
-//!     propensity_design: design.as_ref(),
-//!     weight: None,
-//!     cluster: None,
-//! };
-//! let fit = aipw::aipw_glm(&input, Family::Binomial, &AipwOptions::default())?;
-//! let risk_difference = fit.contrast.difference;
-//! assert!(risk_difference.se.is_some());
+//! let cohort = Table::builder()
+//!     .f64("age", &age)
+//!     .bool("statin", &statin)
+//!     .bool("mace", &mace)
+//!     .build()?;
+//! let x = Terms::new().numeric("age");
+//! let fit = Aipw::new(DrEstimand::Ate)
+//!     .outcome("mace")
+//!     .treatment("statin")
+//!     .outcome_terms(x.clone())
+//!     .propensity_terms(x)
+//!     .fit(&cohort)?;
+//! assert!(fit.difference().se.is_some());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -125,15 +131,15 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `riskRegression::ate(event = glm(y ~ x), treatment = glm(a ~ x), estimator = "AIPTW")` | [`aipw::aipw_glm`]`(&input, family, &`[`AipwOptions`](aipw::AipwOptions)`::default())`; [`aipw::aipw`] on given predictions |
-//! | `PSweight::PStrim(data, ps.formula, delta = d)`, then `riskRegression::ate` on the data kept | [`aipw::aipw_glm`] with [`AipwOptions::trim`](aipw::AipwOptions::trim) `[d, 1 - d]` |
-//! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`tmle::tmle_glm`]; [`tmle::tmle`] on given predictions |
+//! | `riskRegression::ate(event = glm(y ~ x), treatment = glm(a ~ x), estimator = "AIPTW")` | [`Aipw::fit`](aipw::Aipw::fit); [`Aipw::fit_predictions`](aipw::Aipw::fit_predictions) on given predictions |
+//! | `PSweight::PStrim(data, ps.formula, delta = d)`, then `riskRegression::ate` on the data kept | [`Aipw`](aipw::Aipw) with [`PropensityRule::trim_symmetric`]`(d)` |
+//! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`Tmle::fit`](tmle::Tmle::fit); [`Tmle::fit_predictions`](tmle::Tmle::fit_predictions) on given predictions |
 //! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`tmle::survival::tmle_survival_glm`]; [`tmle::survival::tmle_survival`] on given hazards |
 //! | `SuperLearner::SuperLearner(Y, X, SL.library = ..., method = "method.NNLS", cvControl = list(validRows = ...))` | [`SuperLearner::train`](superlearner::SuperLearner::train) with [`Folds::Given`](superlearner::Folds::Given); `"method.NNloglik"` is [`Combination::LogLikelihood`](superlearner::Combination::LogLikelihood) |
-//! | `tmle3::tmle3(tmle_ATE(1, 0), ...)` with CV-TMLE | [`crossfit::cross_fit`], then [`tmle::cv_tmle`] |
-//! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`gcomputation::gcomputation_glm`] on the designs with the treatment set to 1 and 0 |
-//! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`gcomputation::regression_dr_glm`] with [`RegressionForm`](gcomputation::RegressionForm) |
-//! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`ipw::propensity_weights`], then [`PropensityWeights::mean_difference`](ipw::PropensityWeights::mean_difference) |
+//! | `tmle3::tmle3(tmle_ATE(1, 0), ...)` with CV-TMLE | [`crossfit::cross_fit`], then [`Tmle::fit_cross_validated`](tmle::Tmle::fit_cross_validated) |
+//! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`Gcomputation::fit`](gcomputation::Gcomputation::fit), the treatment set by name; [`counterfactual::standardise`] over any fit that predicts |
+//! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`Gcomputation`](gcomputation::Gcomputation) with [`doubly_robust`](gcomputation::Gcomputation::doubly_robust) |
+//! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`Ipw::fit`](ipw::Ipw::fit), then [`IpwFit::mean_difference`](ipw::IpwFit::mean_difference) |
 //! | `ipw::ipwtm(exposure, family = "binomial", numerator, denominator, id, timevar, type)` | [`msm::period_weights`] with [`ModelForm::Pooled`](msm::ModelForm::Pooled) |
 //! | `WeightIt::weightitMSM(list(a1 ~ x1, a2 ~ x2 + a1), method = "glm", stabilize = TRUE)`, then `glm_weightit(y ~ a1 + a2)` | [`msm::period_weights`] with [`ModelForm::PerPeriod`](msm::ModelForm::PerPeriod), then [`PeriodWeights::weighted_glm`](msm::PeriodWeights::weighted_glm) |
 //! | `cobalt::bal.tab(weightitMSM(...))` | [`PeriodWeights::balance`](msm::PeriodWeights::balance) |
@@ -175,7 +181,7 @@
 //! [`tmle`] has `tmle`'s `n - 1` divisor, `SmallSample`, with and without
 //! clusters.
 //!
-//! [`aipw::Aipw`], [`tmle::Tmle`], [`gcomputation::Gcomputation`],
+//! [`aipw::AipwFit`], [`tmle::TmleFit`], [`gcomputation::GcomputationFit`],
 //! [`balance::MeanDifference`] and
 //! [`balance::WeightedRegression`] implement [`Tidy`](epistat_core::Tidy): a
 //! table of the two means (`mean1`, `mean0`) or of the regression's
@@ -186,8 +192,8 @@
 //!
 //! Case weights are [`CaseWeights`]; a person of weight 0 leaves the
 //! estimate. Predictions given for a binary outcome, every outcome 0 or 1,
-//! are probabilities, and [`aipw::aipw`] and [`tmle::tmle`] refuse one
-//! outside `[0, 1]`. The designs of the fitted nuisance models need a
+//! are probabilities, and AIPW and TMLE refuse one outside `[0, 1]` unless
+//! [`PredictionRange::Clamp`] moves it to the nearer bound. The designs of the fitted nuisance models need a
 //! constant column, the intercept.
 //!
 //! | field | meaning |
@@ -196,7 +202,7 @@
 //! | `influence` | the influence functions of the two means, per unit |
 //! | `coefficients`, `covariance` | a fitted model's estimates and their covariance |
 //! | `se`, `interval` | a standard error and an interval, `None` where undefined |
-//! | `n_used`, `n_trimmed` | the persons used, and those whose propensity was bounded |
+//! | `n_used`, `n_truncated` | the persons used, and those whose propensity was bounded |
 //! | `weight`, `cluster` | the case weights and the cluster codes of the input |
 //!
 //! Results do not depend on the number of threads.
@@ -258,15 +264,14 @@ pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
 /// let input = AipwInput {
 ///     outcome: &outcome,
 ///     treatment: &treatment,
-///     mu1: &[0.7; 6],
-///     mu0: &[0.4; 6],
+///     predictions: ArmPredictions { treated: &[0.7; 6], control: &[0.4; 6] },
 ///     propensity: &[0.5; 6],
 ///     weight: None,
 ///     cluster: None,
 /// };
-/// let fit = aipw::aipw(&input, &AipwOptions::default())?;
-/// assert!(fit.contrast.mean1.estimate > fit.contrast.mean0.estimate);
-/// # Ok::<(), epistat_causal::Error>(())
+/// let fit = Aipw::new(DrEstimand::Ate).fit_predictions(&input)?;
+/// assert!(fit.contrast().mean1.estimate > fit.contrast().mean0.estimate);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
     pub use crate::aipw::{self, Aipw, AipwFit, Trimmed};
@@ -284,8 +289,9 @@ pub mod prelude {
         Bootstrap, CaseWeights, ClusterRule, Clusters, Contrast, Estimand, Estimate, Influence,
         Level, Seed,
     };
+    pub use crate::engine::{self, AipwInput, ArmPredictions, GcomputationInput, GlmInput};
     pub use crate::{DrEstimand, PredictionRange, PropensityRule, Support, Terms};
-    pub use epistat_core::Tidy;
+    pub use epistat_core::{Estimator, Fitted, Table, Tidy};
     pub use epistat_glm::Family;
     pub use epistat_linalg::{Mat, MatRef};
 }
