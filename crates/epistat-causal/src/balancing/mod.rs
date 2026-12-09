@@ -16,42 +16,47 @@
 //!
 //! # Algorithm
 //!
-//! Write `s_i` for the sample weight of person `i` and `w_i` for the weight the
-//! method gives. The person counts as `s_i w_i`. The weights depend on a
-//! parameter `phi` (the multipliers of entropy balancing, the propensity
-//! coefficients of CBPS) that solves estimating equations `sum psi_i(phi) = 0` or,
-//! for the over-identified CBPS, the first-order condition of a quadratic form in
-//! them. In each case `phi` has an influence function `phi_i` with `phi_hat - phi
-//! = sum phi_i`, given in the module of the method.
+//! Write $s_i$ for the sample weight of person $i$ and $w_i$ for the weight
+//! the method gives. The person counts as $s_i w_i$. The weights depend on a
+//! parameter $\phi$ (the multipliers of entropy balancing, the propensity
+//! coefficients of CBPS) that solves estimating equations
+//! $\sum_i \psi_i(\phi) = 0$ or, for the over-identified CBPS, the first-order
+//! condition of a quadratic form in them. In each case $\phi$ has an influence
+//! function $\phi_i$ with $\hat\phi - \phi = \sum_i \phi_i$, given in the
+//! module of the method.
 //!
-//! The outcome stage is a weighted least squares fit of the outcome `y` on a
-//! design `z`, `sum s_i w_i z_i (y_i - z_i' theta) = 0`. Differentiating the
-//! equation, with `H = sum s_i w_i z_i z_i'`, `r_i = y_i - z_i' theta` and
-//! `dlog_i = d log w_i / d phi`, gives the influence function of `theta`
+//! The outcome stage is a weighted least squares fit of the outcome $y$ on a
+//! design $z$, $\sum_i s_i w_i z_i (y_i - z_i^\top \theta) = 0$.
+//! Differentiating the equation, with $H = \sum_i s_i w_i z_i z_i^\top$,
+//! $r_i = y_i - z_i^\top \theta$ and
+//! $d_i = \partial \log w_i / \partial \phi$, gives the influence function of
+//! $\hat\theta$
 //!
-//! ```text
-//! IF_i = H^-1 ( s_i w_i r_i z_i + B phi_i ),    B = sum_j s_j w_j r_j z_j dlog_j'
-//! ```
+//! $$
+//! \mathrm{IF}_ i = H^{-1} ( s_i w_i r_i z_i + B \phi_i ), \qquad
+//! B = \sum_j s_j w_j r_j z_j d_j^\top
+//! $$
 //!
-//! on the dfbeta scale. The variance is `Influence::variance` of `n IF_i`:
+//! on the dfbeta scale. The variance is `Influence::variance` of $n \thinspace \mathrm{IF}_ i$:
 //! the influences of a cluster summed first and centred, every person its own
 //! cluster when there are none. The rule is that of `WeightIt`'s M-estimation
 //! variance (`vcov = "asympt"`, WeightIt 2.2.0), which is also the variance of
 //! the infinitesimal jackknife: `ClusterRule::NoSmallSample` without clusters,
-//! `sum IF_i IF_i'` up to the centring, and `ClusterRule::SmallSample` with
-//! them, the factor `G / (G - 1)` for `G` clusters. Fewer than two clusters
-//! leave the variances `None`. The term `B phi_i` is
+//! $\sum_i \mathrm{IF}_ i \mathrm{IF}_ i^\top$ up to the centring, and
+//! `ClusterRule::SmallSample` with them, the factor $G / (G - 1)$ for $G$
+//! clusters. Fewer than two clusters leave the variances `None`. The term
+//! $B \phi_i$ is
 //! what the estimation of the weights adds. [`WeightVariance::Fixed`] leaves it
 //! out, which treats the weights as given and, for balancing weights, gives a
 //! variance that is too large when the model is right, since the weights remove
 //! part of the variation of the outcome that they balance.
 //!
-//! Sample weights are probability weights: the score of person `i` carries the
-//! factor `s_i`, so the variance has `s_i^2` where a frequency weight would have
-//! `s_i`. Repeated rows are the same estimate as a case weight, but not the same
+//! Sample weights are probability weights: the score of person $i$ carries the
+//! factor $s_i$, so the variance has $s_i^2$ where a frequency weight would
+//! have $s_i$. Repeated rows are the same estimate as a case weight, but not the same
 //! variance.
 //!
-//! The design `[1 - A, A]` gives the mean outcome in each group, whose
+//! The design $[1 - A, A]$ gives the mean outcome in each group, whose
 //! difference is the effect of the estimand: the weighted regression with it is
 //! the Hajek estimator of each mean. A design that has more columns than the group
 //! indicators is also valid. For CBPS with standardised weights, the sum of the weights
@@ -59,9 +64,9 @@
 //!
 //! # Memory
 //!
-//! A [`BalanceWeights`] stores `phi_i` and `dlog_i` for every person, two
-//! matrices of `n` rows and as many columns as the weights have parameters (`p +
-//! 1` per weighted group for entropy balancing, `p` for CBPS).
+//! A [`BalanceWeights`] stores $\phi_i$ and $d_i$ for every person, two
+//! matrices of $n$ rows and as many columns as the weights have parameters
+//! ($p + 1$ per weighted group for entropy balancing, $p$ for CBPS).
 //!
 //! # References
 //!
@@ -164,7 +169,7 @@ impl GroupSummary {
         self.max
     }
 
-    /// The effective sample size `(sum s w)^2 / sum s w^2`, `None` when the
+    /// The effective sample size $(\sum s w)^2 / \sum s w^2$, `None` when the
     /// group has no weight.
     #[must_use]
     pub const fn effective_sample_size(&self) -> Option<f64> {
