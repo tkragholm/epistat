@@ -1,0 +1,1234 @@
+//! The kinds of column a [`Table`](crate::Table) holds.
+//!
+//! Each kind is one that Arrow, polars and R lend without a copy, and each
+//! carries a validity as [`Col`] does:
+//!
+//! | kind | holds | lent by |
+//! |---|---|---|
+//! | `F64`, `I32`, `I64`, `U32`, `U64` | numbers, as [`Col`] | slices, Arrow primitive arrays |
+//! | [`BoolCol`] | `true` or `false` | `&[bool]`, Arrow's bit-packed booleans |
+//! | [`TextCol`] | UTF-8 text | `&[String]`, `&[&str]`, Arrow's offsets and bytes or string views |
+//! | [`FactorCol`] | codes into a list of distinct labels | an R factor, a polars categorical, an Arrow dictionary |
+//! | [`DateCol`] | day counts with a named [`Epoch`] | Unix days, SAS days, Arrow's `Date32` |
+//!
+//! A column made from parts that could be inconsistent, such as Arrow's
+//! offsets or a factor's codes, is checked once when it is made, so reading
+//! it later cannot fail.
+
+use core::fmt;
+use std::sync::Arc;
+
+use crate::check::InputError;
+use crate::col::{Bitmap, Buf, Col, Validity};
+use crate::day::{Day, Epoch};
+
+/// The kind of a column, as an error names it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum ColumnKind {
+    /// 64-bit floating point.
+    F64,
+    /// 32-bit signed integers.
+    I32,
+    /// 64-bit signed integers.
+    I64,
+    /// 32-bit unsigned integers.
+    U32,
+    /// 64-bit unsigned integers.
+    U64,
+    /// Booleans.
+    Bool,
+    /// Text.
+    Text,
+    /// Codes into a list of labels.
+    Factor,
+    /// Day counts with an epoch.
+    Date,
+}
+
+impl ColumnKind {
+    /// The kind as a lower-case word, such as `"f64"` or `"text"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::F64 => "f64",
+            Self::I32 => "i32",
+            Self::I64 => "i64",
+            Self::U32 => "u32",
+            Self::U64 => "u64",
+            Self::Bool => "bool",
+            Self::Text => "text",
+            Self::Factor => "factor",
+            Self::Date => "date",
+        }
+    }
+}
+
+impl fmt::Display for ColumnKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// One column of a [`Table`](crate::Table).
+///
+/// A clone shares the column's buffers, borrowed or owned, and copies none.
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+pub enum Column<'a> {
+    /// 64-bit floating point.
+    F64(Col<'a, f64>),
+    /// 32-bit signed integers.
+    I32(Col<'a, i32>),
+    /// 64-bit signed integers.
+    I64(Col<'a, i64>),
+    /// 32-bit unsigned integers.
+    U32(Col<'a, u32>),
+    /// 64-bit unsigned integers.
+    U64(Col<'a, u64>),
+    /// Booleans.
+    Bool(BoolCol<'a>),
+    /// Text.
+    Text(TextCol<'a>),
+    /// Codes into a list of labels.
+    Factor(FactorCol<'a>),
+    /// Day counts with an epoch.
+    Date(DateCol<'a>),
+}
+
+impl Column<'_> {
+    /// The kind of the column.
+    #[must_use]
+    pub const fn kind(&self) -> ColumnKind {
+        match self {
+            Self::F64(_) => ColumnKind::F64,
+            Self::I32(_) => ColumnKind::I32,
+            Self::I64(_) => ColumnKind::I64,
+            Self::U32(_) => ColumnKind::U32,
+            Self::U64(_) => ColumnKind::U64,
+            Self::Bool(_) => ColumnKind::Bool,
+            Self::Text(_) => ColumnKind::Text,
+            Self::Factor(_) => ColumnKind::Factor,
+            Self::Date(_) => ColumnKind::Date,
+        }
+    }
+
+    /// The number of rows.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::F64(col) => col.len(),
+            Self::I32(col) => col.len(),
+            Self::I64(col) => col.len(),
+            Self::U32(col) => col.len(),
+            Self::U64(col) => col.len(),
+            Self::Bool(col) => col.len(),
+            Self::Text(col) => col.len(),
+            Self::Factor(col) => col.len(),
+            Self::Date(col) => col.len(),
+        }
+    }
+
+    /// Whether the column has no rows.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The number of null rows.
+    #[must_use]
+    pub fn null_count(&self) -> usize {
+        match self {
+            Self::F64(col) => col.null_count(),
+            Self::I32(col) => col.null_count(),
+            Self::I64(col) => col.null_count(),
+            Self::U32(col) => col.null_count(),
+            Self::U64(col) => col.null_count(),
+            Self::Bool(col) => col.null_count(),
+            Self::Text(col) => col.null_count(),
+            Self::Factor(col) => col.null_count(),
+            Self::Date(col) => col.null_count(),
+        }
+    }
+
+    /// The first null row, `None` when no row is null.
+    #[must_use]
+    pub fn first_null(&self) -> Option<usize> {
+        match self {
+            Self::F64(col) => col.first_null(),
+            Self::I32(col) => col.first_null(),
+            Self::I64(col) => col.first_null(),
+            Self::U32(col) => col.first_null(),
+            Self::U64(col) => col.first_null(),
+            Self::Bool(col) => col.first_null(),
+            Self::Text(col) => col.first_null(),
+            Self::Factor(col) => col.first_null(),
+            Self::Date(col) => col.first_null(),
+        }
+    }
+
+    /// Whether row `row` has a value.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn is_valid(&self, row: usize) -> bool {
+        match self {
+            Self::F64(col) => col.is_valid(row),
+            Self::I32(col) => col.is_valid(row),
+            Self::I64(col) => col.is_valid(row),
+            Self::U32(col) => col.is_valid(row),
+            Self::U64(col) => col.is_valid(row),
+            Self::Bool(col) => col.is_valid(row),
+            Self::Text(col) => col.is_valid(row),
+            Self::Factor(col) => col.is_valid(row),
+            Self::Date(col) => col.is_valid(row),
+        }
+    }
+}
+
+macro_rules! column_from {
+    ($($from:ty => $variant:ident),* $(,)?) => {
+        $(
+            impl<'a> From<$from> for Column<'a> {
+                fn from(col: $from) -> Self {
+                    Self::$variant(col)
+                }
+            }
+        )*
+    };
+}
+
+column_from! {
+    Col<'a, f64> => F64,
+    Col<'a, i32> => I32,
+    Col<'a, i64> => I64,
+    Col<'a, u32> => U32,
+    Col<'a, u64> => U64,
+    BoolCol<'a> => Bool,
+    TextCol<'a> => Text,
+    FactorCol<'a> => Factor,
+    DateCol<'a> => Date,
+}
+
+fn row_assert(row: usize, len: usize) {
+    assert!(row < len, "row {row} of a column of {len}");
+}
+
+// ---------------------------------------------------------------------------
+// Booleans
+
+/// A column of booleans: one byte a row, as `&[bool]` holds them, or one bit
+/// a row, as Arrow packs them.
+///
+/// ```
+/// use epistat_core::column::BoolCol;
+///
+/// let treated = BoolCol::new(&[true, false, true]);
+/// assert_eq!(treated.get(2), Some(true));
+///
+/// // Arrow's bits for rows 0 to 3, least significant bit first.
+/// let bits = [0b0000_0101_u8];
+/// let col = BoolCol::from_arrow(&bits, 0, None, 0, 4)?;
+/// assert_eq!(col.iter().collect::<Vec<_>>(), [Some(true), Some(false), Some(true), Some(false)]);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+#[derive(Clone)]
+pub struct BoolCol<'a> {
+    values: Bools<'a>,
+    validity: Validity<'a>,
+    len: usize,
+}
+
+#[derive(Clone)]
+enum Bools<'a> {
+    Bytes(Buf<'a, bool>),
+    Bits(Bitmap<'a>),
+}
+
+impl<'a> BoolCol<'a> {
+    /// A column of `values` with no null row. Nothing is copied.
+    #[must_use]
+    pub const fn new(values: &'a [bool]) -> Self {
+        Self {
+            values: Bools::Bytes(Buf::Borrowed(values)),
+            validity: Validity::all(),
+            len: values.len(),
+        }
+    }
+
+    /// A column of the rows of `col`, with its nulls. Nothing is copied.
+    #[must_use]
+    pub fn from_col(col: Col<'a, bool>) -> Self {
+        let len = col.len();
+        let validity = col.validity_parts().clone();
+        Self {
+            values: Bools::Bytes(col.into_buf()),
+            validity,
+            len,
+        }
+    }
+
+    /// A column of `rows`, copied, nulls where a row is `None`.
+    #[must_use]
+    pub fn from_options(rows: &[Option<bool>]) -> Self {
+        Self::from_col(Col::from_options(rows))
+    }
+
+    /// A column over Arrow's bit-packed values: row `i` is bit
+    /// `values_offset + i` of `values`, and has a value where bit
+    /// `validity_offset + i` of `validity` is set. Nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Length`] when either bitmap holds fewer than its offset
+    /// and `len` bits, and [`InputError::TooLarge`] when an offset and `len`
+    /// overflow.
+    pub fn from_arrow(
+        values: &'a [u8],
+        values_offset: usize,
+        validity: Option<&'a [u8]>,
+        validity_offset: usize,
+        len: usize,
+    ) -> Result<Self, InputError> {
+        Ok(Self {
+            values: Bools::Bits(Bitmap::borrowed("values", values, values_offset, len)?),
+            validity: Validity::from_arrow(validity, validity_offset, len)?,
+            len,
+        })
+    }
+
+    /// The number of rows.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether the column has no rows.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The number of null rows.
+    #[must_use]
+    pub const fn null_count(&self) -> usize {
+        self.validity.null_count()
+    }
+
+    /// The first null row, `None` when no row is null.
+    #[must_use]
+    pub fn first_null(&self) -> Option<usize> {
+        self.validity.first_null(self.len)
+    }
+
+    /// Whether row `row` has a value.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn is_valid(&self, row: usize) -> bool {
+        row_assert(row, self.len);
+        self.validity.is_valid(row)
+    }
+
+    /// The value of row `row` whether or not it is null; what a null row
+    /// holds is unspecified.
+    fn raw(&self, row: usize) -> bool {
+        match &self.values {
+            Bools::Bytes(values) => values.as_slice()[row],
+            Bools::Bits(bits) => bits.is_set(row),
+        }
+    }
+
+    /// Row `row`, `None` where it is null.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn get(&self, row: usize) -> Option<bool> {
+        self.is_valid(row).then(|| self.raw(row))
+    }
+
+    /// The rows in order, each `None` where it is null.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<bool>> + '_ {
+        (0..self.len).map(|row| self.validity.is_valid(row).then(|| self.raw(row)))
+    }
+
+    /// The column as one byte a row, with its nulls: borrowed when it holds
+    /// bytes, unpacked once when it holds Arrow's bits.
+    #[must_use]
+    pub fn to_col(&self) -> Col<'a, bool> {
+        match &self.values {
+            Bools::Bytes(values) => Col::from_parts(values.clone(), self.validity.clone()),
+            Bools::Bits(bits) => {
+                let values: Vec<bool> = (0..self.len).map(|row| bits.is_set(row)).collect();
+                Col::from_parts(Buf::Owned(Arc::new(values)), self.validity.clone())
+            }
+        }
+    }
+}
+
+impl<'a> From<&'a [bool]> for BoolCol<'a> {
+    fn from(values: &'a [bool]) -> Self {
+        Self::new(values)
+    }
+}
+
+impl<'a> From<&'a Vec<bool>> for BoolCol<'a> {
+    fn from(values: &'a Vec<bool>) -> Self {
+        Self::new(values)
+    }
+}
+
+impl<'a, const N: usize> From<&'a [bool; N]> for BoolCol<'a> {
+    fn from(values: &'a [bool; N]) -> Self {
+        Self::new(values)
+    }
+}
+
+impl From<Vec<bool>> for BoolCol<'_> {
+    fn from(values: Vec<bool>) -> Self {
+        Self::from_col(Col::from_vec(values))
+    }
+}
+
+impl<'a> From<Col<'a, bool>> for BoolCol<'a> {
+    fn from(col: Col<'a, bool>) -> Self {
+        Self::from_col(col)
+    }
+}
+
+impl From<&[Option<bool>]> for BoolCol<'_> {
+    fn from(rows: &[Option<bool>]) -> Self {
+        Self::from_options(rows)
+    }
+}
+
+impl<const N: usize> From<&[Option<bool>; N]> for BoolCol<'_> {
+    fn from(rows: &[Option<bool>; N]) -> Self {
+        Self::from_options(rows)
+    }
+}
+
+impl fmt::Debug for BoolCol<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BoolCol")
+            .field("len", &self.len)
+            .field("null_count", &self.null_count())
+            .finish_non_exhaustive()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Text
+
+/// A column of UTF-8 text.
+///
+/// It borrows `&[String]`, `&[&str]`, Arrow's offsets and bytes (`Utf8`,
+/// `LargeUtf8`) or Arrow's string views (`Utf8View`), and owns a
+/// `Vec<String>` it is given. Arrow's parts are checked when the column is
+/// made: offsets in order and within the bytes, and every value UTF-8.
+///
+/// ```
+/// use epistat_core::column::TextCol;
+///
+/// let sex = ["F", "M", "F"];
+/// let col = TextCol::from(&sex);
+/// assert_eq!(col.get(1), Some("M"));
+///
+/// // Arrow's parts: row i is bytes[offsets[i]..offsets[i + 1]].
+/// let col = TextCol::from_arrow(&[0, 1, 1, 4], b"aDK1", None, 0)?;
+/// assert_eq!(col.iter().collect::<Vec<_>>(), [Some("a"), Some(""), Some("DK1")]);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+#[derive(Clone)]
+pub struct TextCol<'a> {
+    text: Text<'a>,
+    validity: Validity<'a>,
+    len: usize,
+}
+
+#[derive(Clone)]
+enum Text<'a> {
+    Strings(&'a [String]),
+    Strs(&'a [&'a str]),
+    Offsets32 { offsets: &'a [i32], bytes: &'a [u8] },
+    Offsets64 { offsets: &'a [i64], bytes: &'a [u8] },
+    Views { views: &'a [u8], buffers: Arc<[&'a [u8]]> },
+    Owned(Arc<Vec<String>>),
+}
+
+/// The length of an Arrow string view, and the bytes of an inline value
+/// start after it.
+const VIEW_LEN: usize = 16;
+const VIEW_INLINE: usize = 12;
+
+fn view_u32(view: &[u8], at: usize) -> usize {
+    u32::from_le_bytes([view[at], view[at + 1], view[at + 2], view[at + 3]]) as usize
+}
+
+impl<'a> TextCol<'a> {
+    /// A column of `values` with no null row. Nothing is copied.
+    #[must_use]
+    pub const fn strings(values: &'a [String]) -> Self {
+        Self {
+            text: Text::Strings(values),
+            validity: Validity::all(),
+            len: values.len(),
+        }
+    }
+
+    /// A column of `values` with no null row. Nothing is copied.
+    #[must_use]
+    pub const fn strs(values: &'a [&'a str]) -> Self {
+        Self {
+            text: Text::Strs(values),
+            validity: Validity::all(),
+            len: values.len(),
+        }
+    }
+
+    /// A column that owns `values`, with no null row. The vector is moved
+    /// in, not copied.
+    #[must_use]
+    pub fn from_vec(values: Vec<String>) -> Self {
+        let len = values.len();
+        Self {
+            text: Text::Owned(Arc::new(values)),
+            validity: Validity::all(),
+            len,
+        }
+    }
+
+    /// A column of `rows`, copied, nulls where a row is `None`.
+    #[must_use]
+    pub fn from_options<S: AsRef<str>>(rows: &[Option<S>]) -> Self {
+        let values = rows
+            .iter()
+            .map(|row| row.as_ref().map_or_else(String::new, |s| s.as_ref().to_owned()))
+            .collect();
+        Self {
+            text: Text::Owned(Arc::new(values)),
+            validity: Validity::from_flags(rows.iter().map(Option::is_some)),
+            len: rows.len(),
+        }
+    }
+
+    /// The same text with the nulls of Arrow's validity bitmap: row `i` has
+    /// a value where bit `offset + i` is set.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Length`] when the bitmap holds fewer than `offset` and
+    /// the column's length bits.
+    pub fn with_validity(self, validity: &'a [u8], offset: usize) -> Result<Self, InputError> {
+        Ok(Self {
+            validity: Validity::from_arrow(Some(validity), offset, self.len)?,
+            ..self
+        })
+    }
+
+    /// A column over Arrow's `Utf8` parts: row `i` is
+    /// `bytes[offsets[i]..offsets[i + 1]]`, and has a value where bit
+    /// `validity_offset + i` of `validity` is set. `offsets` has one more
+    /// entry than the column has rows, as arrow-rs's `value_offsets` gives
+    /// it. Nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Empty`] for no offsets, [`InputError::Unsorted`] for an
+    /// offset below the one before it, [`InputError::Domain`] for an offset
+    /// outside the bytes, [`InputError::NotUtf8`] for a value that is not
+    /// UTF-8, and the errors of a validity bitmap that is too short.
+    pub fn from_arrow(
+        offsets: &'a [i32],
+        bytes: &'a [u8],
+        validity: Option<&'a [u8]>,
+        validity_offset: usize,
+    ) -> Result<Self, InputError> {
+        let len = check_offsets(offsets, bytes)?;
+        Ok(Self {
+            text: Text::Offsets32 { offsets, bytes },
+            validity: Validity::from_arrow(validity, validity_offset, len)?,
+            len,
+        })
+    }
+
+    /// A column over Arrow's `LargeUtf8` parts, as
+    /// [`from_arrow`](Self::from_arrow) with 64-bit offsets.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_arrow`](Self::from_arrow).
+    pub fn from_arrow_large(
+        offsets: &'a [i64],
+        bytes: &'a [u8],
+        validity: Option<&'a [u8]>,
+        validity_offset: usize,
+    ) -> Result<Self, InputError> {
+        let len = check_offsets(offsets, bytes)?;
+        Ok(Self {
+            text: Text::Offsets64 { offsets, bytes },
+            validity: Validity::from_arrow(validity, validity_offset, len)?,
+            len,
+        })
+    }
+
+    /// A column over Arrow's `Utf8View` parts: `views` holds 16 bytes a row
+    /// as arrow-rs's `views().inner()` gives them, and `buffers` the data
+    /// buffers the views point into. The views of rows with a value are
+    /// checked to point inside the buffers at UTF-8 text. Nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Length`] when `views` is not a whole number of views,
+    /// [`InputError::Domain`] for a view that points outside the buffers,
+    /// [`InputError::NotUtf8`] for a value that is not UTF-8, and the errors
+    /// of a validity bitmap that is too short.
+    pub fn from_arrow_views(
+        views: &'a [u8],
+        buffers: Vec<&'a [u8]>,
+        validity: Option<&'a [u8]>,
+        validity_offset: usize,
+    ) -> Result<Self, InputError> {
+        if !views.len().is_multiple_of(VIEW_LEN) {
+            return Err(InputError::Length {
+                what: "text views",
+                expected: views.len().next_multiple_of(VIEW_LEN),
+                found: views.len(),
+            });
+        }
+        let len = views.len() / VIEW_LEN;
+        let validity = Validity::from_arrow(validity, validity_offset, len)?;
+        let col = Self {
+            text: Text::Views {
+                views,
+                buffers: buffers.into(),
+            },
+            validity,
+            len,
+        };
+        for row in 0..len {
+            if col.validity.is_valid(row) {
+                let bytes = col.view_bytes(row).ok_or(InputError::Domain {
+                    what: "text views",
+                    value: row as f64,
+                    domain: "views that point inside the data buffers",
+                    row: Some(row),
+                })?;
+                if core::str::from_utf8(bytes).is_err() {
+                    return Err(InputError::NotUtf8 {
+                        what: "text views",
+                        row,
+                    });
+                }
+            }
+        }
+        Ok(col)
+    }
+
+    /// The bytes a view points at, `None` when it points outside the data
+    /// buffers.
+    fn view_bytes(&self, row: usize) -> Option<&[u8]> {
+        let Text::Views { views, buffers } = &self.text else {
+            return None;
+        };
+        let view = &views[row * VIEW_LEN..(row + 1) * VIEW_LEN];
+        let len = view_u32(view, 0);
+        if len <= VIEW_INLINE {
+            return Some(&view[4..4 + len]);
+        }
+        let buffer = buffers.get(view_u32(view, 8))?;
+        let start = view_u32(view, 12);
+        buffer.get(start..start.checked_add(len)?)
+    }
+
+    /// The number of rows.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether the column has no rows.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The number of null rows.
+    #[must_use]
+    pub const fn null_count(&self) -> usize {
+        self.validity.null_count()
+    }
+
+    /// The first null row, `None` when no row is null.
+    #[must_use]
+    pub fn first_null(&self) -> Option<usize> {
+        self.validity.first_null(self.len)
+    }
+
+    /// Whether row `row` has a value.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn is_valid(&self, row: usize) -> bool {
+        row_assert(row, self.len);
+        self.validity.is_valid(row)
+    }
+
+    /// The bytes of row `row` whether or not it is null. The bytes of a
+    /// valid row are UTF-8, checked when the column was made.
+    pub(crate) fn raw_bytes(&self, row: usize) -> &[u8] {
+        match &self.text {
+            Text::Strings(values) => values[row].as_bytes(),
+            Text::Strs(values) => values[row].as_bytes(),
+            Text::Offsets32 { offsets, bytes } => {
+                &bytes[offset_usize(offsets[row])..offset_usize(offsets[row + 1])]
+            }
+            Text::Offsets64 { offsets, bytes } => {
+                &bytes[offset_usize(offsets[row])..offset_usize(offsets[row + 1])]
+            }
+            Text::Views { .. } => self.view_bytes(row).unwrap_or_default(),
+            Text::Owned(values) => values[row].as_bytes(),
+        }
+    }
+
+    /// The bytes of row `row`, `None` where it is null.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn get_bytes(&self, row: usize) -> Option<&[u8]> {
+        self.is_valid(row).then(|| self.raw_bytes(row))
+    }
+
+    /// Row `row`, `None` where it is null.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn get(&self, row: usize) -> Option<&str> {
+        self.is_valid(row).then(|| self.text_of(row))
+    }
+
+    fn text_of(&self, row: usize) -> &str {
+        match &self.text {
+            Text::Strings(values) => &values[row],
+            Text::Strs(values) => values[row],
+            Text::Owned(values) => &values[row],
+            // Checked to be UTF-8 when the column was made.
+            _ => core::str::from_utf8(self.raw_bytes(row)).unwrap_or_default(),
+        }
+    }
+
+    /// The rows in order, each `None` where it is null.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<&str>> + '_ {
+        (0..self.len).map(|row| self.validity.is_valid(row).then(|| self.text_of(row)))
+    }
+}
+
+/// An offset already checked to lie within the bytes, as a position.
+fn offset_usize<O: TryInto<usize>>(offset: O) -> usize {
+    offset.try_into().unwrap_or(0)
+}
+
+/// Checks Arrow offsets against their bytes and returns the number of rows.
+fn check_offsets<O>(offsets: &[O], bytes: &[u8]) -> Result<usize, InputError>
+where
+    O: Copy + TryInto<usize> + Into<i64>,
+{
+    const WHAT: &str = "text offsets";
+    let Some(rows) = offsets.len().checked_sub(1) else {
+        return Err(InputError::Empty { what: WHAT });
+    };
+    let position = |row: usize| -> Result<usize, InputError> {
+        let offset = offsets[row];
+        offset
+            .try_into()
+            .ok()
+            .filter(|&at| at <= bytes.len())
+            .ok_or(InputError::Domain {
+                what: WHAT,
+                value: offset.into() as f64,
+                domain: "0 to the length of the bytes",
+                row: Some(row),
+            })
+    };
+    let first = position(0)?;
+    let mut last = first;
+    for row in 1..=rows {
+        let at = position(row)?;
+        if at < last {
+            return Err(InputError::Unsorted { what: WHAT, row });
+        }
+        last = at;
+    }
+    // The offsets are now in order and within the bytes.
+    let row_at = |byte: usize| (1..=rows).find(|&row| offset_usize(offsets[row]) > byte).map_or(0, |row| row - 1);
+    let text = core::str::from_utf8(&bytes[first..last]).map_err(|error| InputError::NotUtf8 {
+        what: WHAT,
+        row: row_at(first + error.valid_up_to()),
+    })?;
+    if let Some(row) = (1..rows).find(|&row| !text.is_char_boundary(offset_usize(offsets[row]) - first)) {
+        return Err(InputError::NotUtf8 { what: WHAT, row });
+    }
+    Ok(rows)
+}
+
+impl<'a> From<&'a [String]> for TextCol<'a> {
+    fn from(values: &'a [String]) -> Self {
+        Self::strings(values)
+    }
+}
+
+impl<'a> From<&'a Vec<String>> for TextCol<'a> {
+    fn from(values: &'a Vec<String>) -> Self {
+        Self::strings(values)
+    }
+}
+
+impl<'a, const N: usize> From<&'a [String; N]> for TextCol<'a> {
+    fn from(values: &'a [String; N]) -> Self {
+        Self::strings(values)
+    }
+}
+
+impl<'a> From<&'a [&'a str]> for TextCol<'a> {
+    fn from(values: &'a [&'a str]) -> Self {
+        Self::strs(values)
+    }
+}
+
+impl<'a> From<&'a Vec<&'a str>> for TextCol<'a> {
+    fn from(values: &'a Vec<&'a str>) -> Self {
+        Self::strs(values)
+    }
+}
+
+impl<'a, const N: usize> From<&'a [&'a str; N]> for TextCol<'a> {
+    fn from(values: &'a [&'a str; N]) -> Self {
+        Self::strs(values)
+    }
+}
+
+impl From<Vec<String>> for TextCol<'_> {
+    fn from(values: Vec<String>) -> Self {
+        Self::from_vec(values)
+    }
+}
+
+impl From<&[Option<&str>]> for TextCol<'_> {
+    fn from(rows: &[Option<&str>]) -> Self {
+        Self::from_options(rows)
+    }
+}
+
+impl<const N: usize> From<&[Option<&str>; N]> for TextCol<'_> {
+    fn from(rows: &[Option<&str>; N]) -> Self {
+        Self::from_options(rows)
+    }
+}
+
+impl From<&[Option<String>]> for TextCol<'_> {
+    fn from(rows: &[Option<String>]) -> Self {
+        Self::from_options(rows)
+    }
+}
+
+impl fmt::Debug for TextCol<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextCol")
+            .field("len", &self.len)
+            .field("null_count", &self.null_count())
+            .finish_non_exhaustive()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Factors
+
+/// A column of codes into a list of distinct labels, the levels: an R
+/// factor, a polars categorical, an Arrow dictionary.
+///
+/// Code `c` of a row stands for level `c`, counted from 0. The levels keep
+/// their order, which a code role reads as the factor's natural order. When
+/// the column is made, every code of a row with a value is checked to name a
+/// level, the levels to have no null, and the levels to be distinct.
+///
+/// ```
+/// use epistat_core::column::FactorCol;
+///
+/// let levels = ["low", "high"];
+/// let dose = FactorCol::new(&[1_u32, 0, 1], &levels)?;
+/// assert_eq!(dose.label(0), Some("high"));
+/// assert_eq!(dose.n_levels(), 2);
+///
+/// assert!(FactorCol::new(&[2_u32], &levels).is_err());
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+#[derive(Clone, Debug)]
+pub struct FactorCol<'a> {
+    codes: Codes<'a>,
+    levels: TextCol<'a>,
+}
+
+#[derive(Clone, Debug)]
+enum Codes<'a> {
+    U32(Col<'a, u32>),
+    I32(Col<'a, i32>),
+}
+
+impl<'a> FactorCol<'a> {
+    /// A factor of `codes` into `levels`. Nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Domain`] at the first row whose code names no level,
+    /// [`InputError::Missing`] for a null level, and
+    /// [`InputError::Duplicate`] for a level given twice.
+    pub fn new(
+        codes: impl Into<Col<'a, u32>>,
+        levels: impl Into<TextCol<'a>>,
+    ) -> Result<Self, InputError> {
+        let codes = codes.into();
+        let levels = levels.into();
+        check_levels(&levels)?;
+        let k = levels.len();
+        if let Some(row) = codes.find_valid(|code| code as usize >= k) {
+            return Err(code_error(f64::from(codes.values()[row]), row));
+        }
+        Ok(Self {
+            codes: Codes::U32(codes),
+            levels,
+        })
+    }
+
+    /// A factor of `i32` codes, counted from 0, into `levels`, as an Arrow
+    /// dictionary with `Int32` keys holds it. Nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// As [`new`](Self::new), and [`InputError::Domain`] for a negative
+    /// code.
+    pub fn from_i32(
+        codes: impl Into<Col<'a, i32>>,
+        levels: impl Into<TextCol<'a>>,
+    ) -> Result<Self, InputError> {
+        let codes = codes.into();
+        let levels = levels.into();
+        check_levels(&levels)?;
+        let k = levels.len();
+        if let Some(row) = codes.find_valid(|code| usize::try_from(code).map_or(true, |c| c >= k)) {
+            return Err(code_error(f64::from(codes.values()[row]), row));
+        }
+        Ok(Self {
+            codes: Codes::I32(codes),
+            levels,
+        })
+    }
+
+    /// The number of rows.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match &self.codes {
+            Codes::U32(codes) => codes.len(),
+            Codes::I32(codes) => codes.len(),
+        }
+    }
+
+    /// Whether the column has no rows.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The number of null rows.
+    #[must_use]
+    pub fn null_count(&self) -> usize {
+        match &self.codes {
+            Codes::U32(codes) => codes.null_count(),
+            Codes::I32(codes) => codes.null_count(),
+        }
+    }
+
+    /// The first null row, `None` when no row is null.
+    #[must_use]
+    pub fn first_null(&self) -> Option<usize> {
+        match &self.codes {
+            Codes::U32(codes) => codes.first_null(),
+            Codes::I32(codes) => codes.first_null(),
+        }
+    }
+
+    /// Whether row `row` has a value.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn is_valid(&self, row: usize) -> bool {
+        match &self.codes {
+            Codes::U32(codes) => codes.is_valid(row),
+            Codes::I32(codes) => codes.is_valid(row),
+        }
+    }
+
+    /// The code of row `row`, `None` where it is null.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn code(&self, row: usize) -> Option<u32> {
+        match &self.codes {
+            Codes::U32(codes) => codes.get(row),
+            // Checked not negative when the factor was made.
+            Codes::I32(codes) => codes.get(row).map(|code| code.unsigned_abs()),
+        }
+    }
+
+    /// The label of row `row`, `None` where it is null.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn label(&self, row: usize) -> Option<&str> {
+        self.code(row).and_then(|code| self.levels.get(code as usize))
+    }
+
+    /// The levels, in their order.
+    #[must_use]
+    pub const fn levels(&self) -> &TextCol<'a> {
+        &self.levels
+    }
+
+    /// The number of levels, used or not.
+    #[must_use]
+    pub const fn n_levels(&self) -> usize {
+        self.levels.len()
+    }
+
+    /// The codes as `u32`, with their nulls: borrowed when the factor holds
+    /// `u32` codes, converted once when it holds `i32`.
+    #[must_use]
+    pub fn codes(&self) -> Col<'a, u32> {
+        match &self.codes {
+            Codes::U32(codes) => codes.clone(),
+            // Checked not negative when the factor was made.
+            Codes::I32(codes) => codes.map_valid(i32::unsigned_abs),
+        }
+    }
+}
+
+fn code_error(value: f64, row: usize) -> InputError {
+    InputError::Domain {
+        what: "factor codes",
+        value,
+        domain: "0 to one less than the number of levels",
+        row: Some(row),
+    }
+}
+
+/// The levels have no null and no repeat.
+fn check_levels(levels: &TextCol<'_>) -> Result<(), InputError> {
+    if let Some(row) = levels.first_null() {
+        return Err(InputError::Missing {
+            role: "levels",
+            name: String::from("levels"),
+            row,
+        });
+    }
+    let mut sorted: Vec<(&[u8], usize)> = (0..levels.len())
+        .map(|row| (levels.raw_bytes(row), row))
+        .collect();
+    sorted.sort_unstable();
+    if let Some(pair) = sorted.windows(2).find(|pair| pair[0].0 == pair[1].0) {
+        return Err(InputError::Duplicate {
+            what: "levels",
+            row: pair[0].1.max(pair[1].1),
+        });
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Dates
+
+/// A column of day counts with their epoch named.
+///
+/// It is made from Unix days (`i64`, or `i32` as Arrow's `Date32`) or SAS
+/// days, and every day with a value is checked, when the column is made, to
+/// be a [`Day`]. A date role reads it as `i64` days since 1970-01-01.
+///
+/// ```
+/// use epistat_core::column::DateCol;
+/// use epistat_core::day::Epoch;
+///
+/// let entry = DateCol::sas(&[23_435_i64, 3_653])?;
+/// assert_eq!(entry.epoch(), Epoch::Sas);
+/// assert_eq!(entry.day(1).map(|d| d.to_string()), Some("1970-01-01".into()));
+/// assert_eq!(entry.unix_days().values(), [19_782, 0]);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+#[derive(Clone, Debug)]
+pub struct DateCol<'a> {
+    days: Days<'a>,
+    epoch: Epoch,
+}
+
+#[derive(Clone, Debug)]
+enum Days<'a> {
+    I32(Col<'a, i32>),
+    I64(Col<'a, i64>),
+}
+
+impl<'a> DateCol<'a> {
+    /// A column of days since 1970-01-01. Nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Domain`] at the first count that is not a [`Day`].
+    pub fn unix(days: impl Into<Col<'a, i64>>) -> Result<Self, InputError> {
+        Self::of_epoch(days.into(), Epoch::Unix)
+    }
+
+    /// A column of SAS dates, days since 1960-01-01. Nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Domain`] at the first count that is not a [`Day`].
+    pub fn sas(days: impl Into<Col<'a, i64>>) -> Result<Self, InputError> {
+        Self::of_epoch(days.into(), Epoch::Sas)
+    }
+
+    /// A column of Arrow `Date32` values, days since 1970-01-01. Every such
+    /// value is a [`Day`]. Nothing is copied.
+    #[must_use]
+    pub fn unix_i32(days: impl Into<Col<'a, i32>>) -> Self {
+        Self {
+            days: Days::I32(days.into()),
+            epoch: Epoch::Unix,
+        }
+    }
+
+    /// A column of days counted from `epoch`. Nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Domain`] at the first count that is not a [`Day`].
+    pub fn of_epoch(days: Col<'a, i64>, epoch: Epoch) -> Result<Self, InputError> {
+        if let Some(row) = days.find_valid(|d| Day::from_days(d, epoch).is_none()) {
+            return Err(InputError::Domain {
+                what: "days",
+                value: days.values()[row] as f64,
+                domain: "the days of the years of an i32",
+                row: Some(row),
+            });
+        }
+        Ok(Self {
+            days: Days::I64(days),
+            epoch,
+        })
+    }
+
+    /// The epoch the counts start from.
+    #[must_use]
+    pub const fn epoch(&self) -> Epoch {
+        self.epoch
+    }
+
+    /// The number of rows.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match &self.days {
+            Days::I32(days) => days.len(),
+            Days::I64(days) => days.len(),
+        }
+    }
+
+    /// Whether the column has no rows.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The number of null rows.
+    #[must_use]
+    pub fn null_count(&self) -> usize {
+        match &self.days {
+            Days::I32(days) => days.null_count(),
+            Days::I64(days) => days.null_count(),
+        }
+    }
+
+    /// The first null row, `None` when no row is null.
+    #[must_use]
+    pub fn first_null(&self) -> Option<usize> {
+        match &self.days {
+            Days::I32(days) => days.first_null(),
+            Days::I64(days) => days.first_null(),
+        }
+    }
+
+    /// Whether row `row` has a value.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn is_valid(&self, row: usize) -> bool {
+        match &self.days {
+            Days::I32(days) => days.is_valid(row),
+            Days::I64(days) => days.is_valid(row),
+        }
+    }
+
+    /// The day of row `row`, `None` where it is null.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn day(&self, row: usize) -> Option<Day> {
+        match &self.days {
+            Days::I32(days) => days.get(row).map(Day::from_unix_days_i32),
+            Days::I64(days) => days
+                .get(row)
+                .and_then(|d| Day::from_days(d, self.epoch)),
+        }
+    }
+
+    /// The counts as given, in the column's epoch, when they are `i64`.
+    #[must_use]
+    pub const fn raw_i64(&self) -> Option<&Col<'a, i64>> {
+        match &self.days {
+            Days::I64(days) => Some(days),
+            Days::I32(_) => None,
+        }
+    }
+
+    /// The days since 1970-01-01, with the column's nulls: borrowed when the
+    /// column holds `i64` Unix days, converted once otherwise.
+    #[must_use]
+    pub fn unix_days(&self) -> Col<'a, i64> {
+        let offset = self.epoch.unix_offset();
+        match &self.days {
+            Days::I64(days) if offset == 0 => days.clone(),
+            // Every count was checked to be a Day, so the shift cannot
+            // overflow.
+            Days::I64(days) => days.map_valid(|d| d - offset),
+            Days::I32(days) => days.map_valid(|d| i64::from(d) - offset),
+        }
+    }
+}

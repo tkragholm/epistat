@@ -1,12 +1,13 @@
 //! Civil dates as day counts: days since 1970-01-01 in the proleptic
 //! Gregorian calendar, negative before it.
 //!
-//! A date column is `i64` days throughout the workspace, the type registers
-//! deliver and Arrow's `Date32` widens to. This module converts day counts to
-//! and from year, month and day, and adds whole years and months. [`Day`] is
-//! one such date as a value of its own: it is built only from a valid
-//! calendar date or a day count with its epoch named, and prints as an ISO
-//! date.
+//! A date column is a column of day counts with its [`Epoch`] named: a
+//! table's date column ([`DateCol`](crate::column::DateCol)) is made by
+//! `unix_days` or `sas_days`, and a date role reads it as `i64` Unix days.
+//! This module converts day counts to and from year, month and day, and adds
+//! whole years and months. [`Day`] is one such date as a value of its own: it
+//! is built only from a valid calendar date or a day count with its epoch
+//! named, and prints as an ISO date.
 //!
 //! SAS counts days from 1960-01-01, [`SAS_OFFSET_DAYS`] days before the
 //! Unix epoch of 1970-01-01. A SAS day passed where a Unix day is read is ten
@@ -47,6 +48,52 @@ use crate::check::InputError;
 /// The days from 1960-01-01, the day 0 of SAS dates, to 1970-01-01, the day 0
 /// of Unix days: a SAS day `s` is the Unix day `s - SAS_OFFSET_DAYS`.
 pub const SAS_OFFSET_DAYS: i64 = 3_653;
+
+/// The day a count of days starts from.
+///
+/// ```
+/// use epistat_core::day::{Day, Epoch};
+///
+/// let day = Day::from_days(23_435, Epoch::Sas).expect("a day");
+/// assert_eq!(day.to_string(), "2024-02-29");
+/// assert_eq!(day.days(Epoch::Unix), 19_782);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum Epoch {
+    /// 1970-01-01, the day 0 of Unix days and of Arrow's `Date32`.
+    Unix,
+    /// 1960-01-01, the day 0 of SAS dates.
+    Sas,
+}
+
+impl Epoch {
+    /// The days from this epoch to 1970-01-01: a count `d` from this epoch
+    /// is the Unix day `d - unix_offset()`.
+    #[must_use]
+    pub const fn unix_offset(self) -> i64 {
+        match self {
+            Self::Unix => 0,
+            Self::Sas => SAS_OFFSET_DAYS,
+        }
+    }
+
+    /// The epoch as a lower-case word, `"unix"` or `"sas"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Unix => "unix",
+            Self::Sas => "sas",
+        }
+    }
+}
+
+impl core::fmt::Display for Epoch {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 /// Days from 1970-01-01 to the proleptic Gregorian date `(y, m, d)`, with the
 /// month from 1 to 12 and the day from 1.
@@ -232,6 +279,22 @@ impl Day {
             Some(unix) => Self::from_unix_days(unix),
             None => None,
         }
+    }
+
+    /// The day `days` after `epoch`, or `None` outside [`Day::MIN`] to
+    /// [`Day::MAX`].
+    #[must_use]
+    pub const fn from_days(days: i64, epoch: Epoch) -> Option<Self> {
+        match days.checked_sub(epoch.unix_offset()) {
+            Some(unix) => Self::from_unix_days(unix),
+            None => None,
+        }
+    }
+
+    /// The days since `epoch`, negative before it.
+    #[must_use]
+    pub const fn days(self, epoch: Epoch) -> i64 {
+        self.0 + epoch.unix_offset()
     }
 
     /// The days since 1970-01-01, negative before it.

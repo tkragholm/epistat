@@ -37,6 +37,7 @@ use core::fmt;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
+use crate::column::ColumnKind;
 use crate::error::{Classify, Concept};
 
 /// Input an estimator cannot use.
@@ -138,11 +139,79 @@ pub enum InputError {
         /// The value given.
         value: f64,
     },
+    /// `input.domain`: text that is not valid UTF-8, or whose offsets do not
+    /// fall between characters, at `row`.
+    NotUtf8 {
+        /// The argument.
+        what: &'static str,
+        /// The first such row.
+        row: usize,
+    },
+    /// `input.no_column`: a role names a column the table does not have.
+    NoColumn {
+        /// The role, such as `"time"`.
+        role: &'static str,
+        /// The column the role names.
+        name: String,
+        /// The columns the table has, in its order.
+        present: Vec<String>,
+    },
+    /// `input.column_kind`: a role's column is of a kind the role does not
+    /// read.
+    ColumnKind {
+        /// The role.
+        role: &'static str,
+        /// The column.
+        name: String,
+        /// The kind of the column.
+        found: ColumnKind,
+        /// The kinds the role reads, as text.
+        expected: &'static str,
+    },
+    /// `input.missing`: a column a role reads is null at `row`, and the role
+    /// gives a null no meaning.
+    Missing {
+        /// The role.
+        role: &'static str,
+        /// The column.
+        name: String,
+        /// The first null row.
+        row: usize,
+    },
+    /// `input.duplicate`: a table was given two columns of one name.
+    DuplicateColumn {
+        /// The name.
+        name: String,
+    },
+    /// `input.length`: a table's column has `found` rows where the table's
+    /// first column has `expected`.
+    ColumnLength {
+        /// The column.
+        name: String,
+        /// The rows of the table.
+        expected: usize,
+        /// The rows of the column.
+        found: usize,
+    },
+    /// A value of the column `name` that a role refuses. The error of the
+    /// check is inside, with the role as its `what`, and gives the concept.
+    InColumn {
+        /// The column.
+        name: String,
+        /// What the check refused.
+        error: Box<InputError>,
+    },
+    /// `input.role`: a specification does not name the column of a role it
+    /// requires.
+    RoleNotSet {
+        /// The role.
+        role: &'static str,
+    },
 }
 
 impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             Self::Length {
                 what,
                 expected,
@@ -198,6 +267,44 @@ impl fmt::Display for InputError {
                 "{what} is {value}, outside (0, 1); as a proportion, {value}% is {}",
                 value / 100.0
             ),
+            Self::NotUtf8 { what, row } => write!(f, "{what} is not UTF-8 at row {row}"),
+            Self::NoColumn {
+                role,
+                name,
+                present,
+            } => {
+                write!(f, "{role}: the table has no column \"{name}\"")?;
+                if present.is_empty() {
+                    f.write_str(", and no columns at all")
+                } else {
+                    write!(f, "; its columns are {}", present.join(", "))
+                }
+            }
+            Self::ColumnKind {
+                role,
+                name,
+                found,
+                expected,
+            } => write!(
+                f,
+                "{role}: column \"{name}\" is {found}, and {role} reads {expected}"
+            ),
+            Self::Missing { role, name, row } => {
+                write!(f, "{role}: column \"{name}\" is null at row {row}")
+            }
+            Self::DuplicateColumn { name } => {
+                write!(f, "the table has two columns named \"{name}\"")
+            }
+            Self::ColumnLength {
+                name,
+                expected,
+                found,
+            } => write!(
+                f,
+                "column \"{name}\" has {found} rows, and the table has {expected}"
+            ),
+            Self::InColumn { name, error } => write!(f, "column \"{name}\": {error}"),
+            Self::RoleNotSet { role } => write!(f, "{role} is not set"),
         }
     }
 }
@@ -214,7 +321,15 @@ impl Classify for InputError {
             | Self::NotBelow { .. }
             | Self::TooLarge { .. }
             | Self::AllZero { .. }
-            | Self::Percentage { .. } => Concept::Domain,
+            | Self::Percentage { .. }
+            | Self::NotUtf8 { .. } => Concept::Domain,
+            Self::NoColumn { .. } => Concept::NoColumn,
+            Self::ColumnKind { .. } => Concept::ColumnKind,
+            Self::Missing { .. } => Concept::Missing,
+            Self::DuplicateColumn { .. } => Concept::Duplicate,
+            Self::ColumnLength { .. } => Concept::Length,
+            Self::InColumn { error, .. } => error.code(),
+            Self::RoleNotSet { .. } => Concept::Role,
             Self::Unsorted { .. } => Concept::Unsorted,
             Self::Duplicate { .. } => Concept::Duplicate,
             Self::NotConstant { .. } => Concept::NotConstant,

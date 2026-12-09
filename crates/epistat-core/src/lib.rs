@@ -144,6 +144,12 @@ pub mod refusal;
 pub mod time;
 pub mod weights;
 
+pub mod column;
+pub mod table;
+pub use column::{BoolCol, Column, ColumnKind, DateCol, FactorCol, TextCol};
+pub use day::Epoch;
+pub use table::{Table, TableBuilder};
+
 pub use bootstrap::{Bootstrap, Seed};
 pub use check::InputError;
 pub use codes::Codes;
