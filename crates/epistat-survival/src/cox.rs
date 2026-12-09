@@ -31,7 +31,7 @@ pub use design::{ChiSquareTest, Cox, CoxModelFit, CoxTests, score_residuals};
 pub use fitted::CoxModel;
 pub use predict::predict_expected_martingale;
 pub use predict::{
-    Baseline, BaselineOptions, Centring, ConfType, CoxHazardType, CoxPredictOptions,
+    BaselineHazard, BaselineOptions, Centring, ConfType, CoxHazardType, CoxPredictOptions,
     CoxPredictType, CoxPrediction, CoxSurvfitOptions, CoxVariance, Curve, CurveTimes, CurveType,
     FittedModel, NewData, PathCurve, PathCurves, PathData, Reference, StratumBaseline, SurvCurves,
     TermsPrediction, basehaz, predict, predict_terms, reference_means, reference_offset, survfit,

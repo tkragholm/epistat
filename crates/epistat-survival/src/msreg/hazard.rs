@@ -6,8 +6,8 @@ use rayon::prelude::*;
 use super::MsModel;
 use crate::covariance;
 use crate::cox::predict::{
-    Baseline, BaselineOptions, Centring, CoxHazardType, CoxVariance, FittedModel, StratumBaseline,
-    basehaz,
+    BaselineHazard, BaselineOptions, Centring, CoxHazardType, CoxVariance, FittedModel,
+    StratumBaseline, basehaz,
 };
 use crate::cox::{Cox, CoxModelFit};
 use crate::error::{Error, Result};
@@ -145,7 +145,7 @@ fn covariance_matrix(fit: &CoxModelFit, variance: CoxVariance) -> Result<Vec<f64
 /// What one covariance evaluation needs of the model, computed once for any
 /// number of profiles.
 struct Prepared {
-    baseline: Baseline,
+    baseline: BaselineHazard,
     beta: Vec<f64>,
     v: Vec<f64>,
 }

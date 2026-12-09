@@ -530,7 +530,7 @@ impl StratumBaseline {
 /// The baseline hazard of every stratum, the result of [`basehaz`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Baseline {
+pub struct BaselineHazard {
     /// One entry per stratum in the order of the codes, one entry without strata.
     pub strata: Vec<StratumBaseline>,
     /// The reference `c` of the covariates.
@@ -548,7 +548,7 @@ pub struct Baseline {
     variance: Vec<f64>,
 }
 
-impl Baseline {
+impl BaselineHazard {
     /// The cumulative hazard $\hat H(t \mid x) = \hat H_0(t)\, e^{(x - c)^\top \hat\beta + o - o_c}$
     /// at `t` of a row with covariates `x` and offset `offset` in the stratum
     /// at `slot` of [`strata`](Self::strata), with its standard error, as
@@ -1138,7 +1138,7 @@ fn build_baseline(
     centre: Vec<f64>,
     offset_centre: f64,
     spec: BuildSpec,
-) -> Result<Baseline> {
+) -> Result<BaselineHazard> {
     let kind = spec.kind;
     let p = model.p;
     let rows = model.rows;
@@ -1350,7 +1350,7 @@ fn build_baseline(
         });
     }
     let shift = model.dot_beta(&centre);
-    Ok(Baseline {
+    Ok(BaselineHazard {
         strata,
         offset_centre,
         hazard_type: kind,
@@ -1366,7 +1366,7 @@ fn baseline_of(
     model: &Model<'_>,
     centring: &Centring,
     hazard: Option<CoxHazardType>,
-) -> Result<Baseline> {
+) -> Result<BaselineHazard> {
     let centre = model.means(centring)?;
     build_baseline(
         model,
@@ -1413,7 +1413,7 @@ pub fn reference_offset(model: &FittedModel<'_>) -> Result<f64> {
 /// event code is missing for a status with several codes or outside the
 /// codes, when `Centring::Given` has another length than `x` has columns, and
 /// when a risk score or a risk set sum is not finite or not positive.
-pub fn basehaz(model: &FittedModel<'_>, opts: &BaselineOptions) -> Result<Baseline> {
+pub fn basehaz(model: &FittedModel<'_>, opts: &BaselineOptions) -> Result<BaselineHazard> {
     let m = Model::new(model, opts.variance)?;
     baseline_of(&m, &opts.centring, opts.hazard)
 }
@@ -1421,7 +1421,7 @@ pub fn basehaz(model: &FittedModel<'_>, opts: &BaselineOptions) -> Result<Baseli
 // -- predict
 
 fn expected_parts(
-    baseline: &Baseline,
+    baseline: &BaselineHazard,
     stratum: usize,
     start: f64,
     stop: f64,
@@ -1747,7 +1747,7 @@ fn bands(kind: ConfType, survival: &[f64], se: Option<&[f64]>, z: f64) -> (Band,
 }
 
 /// The baseline a curve is read from, for the options of [`survfit`].
-fn curve_baseline(m: &Model<'_>, opts: &CoxSurvfitOptions) -> Result<Baseline> {
+fn curve_baseline(m: &Model<'_>, opts: &CoxSurvfitOptions) -> Result<BaselineHazard> {
     let product_limit = opts.curve_type == CurveType::KalbfleischPrentice;
     if product_limit && opts.hazard.is_some() {
         return Err(Error::options(

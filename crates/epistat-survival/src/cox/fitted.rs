@@ -14,7 +14,7 @@ use rayon::prelude::*;
 
 use super::CoxTies;
 use super::design::{Cox, CoxModelFit, CoxTests};
-use super::predict::{Baseline, BaselineOptions, FittedModel, basehaz};
+use super::predict::{BaselineHazard, BaselineOptions, FittedModel, basehaz};
 use crate::bind::Bound;
 use crate::fitted::StrataLabels;
 use epistat_core::TimeUnit;
@@ -660,7 +660,7 @@ mod tests {
 /// fit's time, and the strata column with its labels in code order.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HorizonBasis {
-    baseline: Baseline,
+    baseline: BaselineHazard,
     unit: Option<TimeUnit>,
     strata: Option<StrataLabels>,
 }
