@@ -6,15 +6,15 @@
 //!
 //! # The problem
 //!
-//! A parameter `θ` lies between a lower end that is the largest of the
+//! A parameter $\theta$ lies between a lower end that is the largest of the
 //! lower bounding functions and an upper end that is the smallest of the
 //! upper ones,
 //!
-//! ```text
-//! max over v in L of θ(v)  <=  θ  <=  min over v in U of θ(v).
-//! ```
+//! $$
+//! \max_{v \in L} \theta(v) \le \theta \le \min_{v \in U} \theta(v).
+//! $$
 //!
-//! The plug-in end, the largest of the estimates `θ̂(v)`, is biased towards
+//! The plug-in end, the largest of the estimates $\hat\theta(v)$, is biased towards
 //! the inside of the set, the more so the more functions are near the
 //! largest, and it is not normal near a tie, where the Imbens-Manski interval
 //! of [`super::interval`] fails. The ends of [`ate_bounds`](super::ate_bounds)
@@ -27,77 +27,84 @@
 //! # The method
 //!
 //! The estimates are jointly normal around the functions, with
-//! `θ̂(v) - θ(v) ≈ g(v)'N` for `N` standard normal in `d` coordinates. When
-//! the functions are `θ(v) = p(v)'β` of a parameter `β` whose estimate has
-//! covariance `Ω`, as in [`BoundingFunctions`], the loadings are
-//! `g(v) = Ω^{1/2} p(v)`, with `Ω^{1/2}` the symmetric square root. The
-//! standard error of `θ̂(v)` is `s(v) = |g(v)|`, and the standardised error of
-//! a lower function is `Z(v) = g(v)'N / s(v)`, of an upper one
-//! `-g(v)'N / s(v)`. Each of `R` vectors of normals gives one draw of every
-//! `Z(v)`, and for a set `V` of functions and a probability `p`,
+//! $\hat\theta(v) - \theta(v) \approx g(v)^\top N$ for $N$ standard normal in
+//! $d$ coordinates. When the functions are $\theta(v) = p(v)^\top \beta$ of a
+//! parameter $\beta$ whose estimate has covariance $\Omega$, as in
+//! [`BoundingFunctions`], the loadings are $g(v) = \Omega^{1/2} p(v)$, with
+//! $\Omega^{1/2}$ the symmetric square root. The standard error of
+//! $\hat\theta(v)$ is $s(v) = \lVert g(v) \rVert$, and the standardised error
+//! of a lower function is $Z(v) = g(v)^\top N / s(v)$, of an upper one
+//! $-g(v)^\top N / s(v)$. Each of $R$ vectors of normals gives one draw of
+//! every $Z(v)$, and for a set $V$ of functions and a probability $p$,
+//! $k_V(p)$ is the $\lceil p R \rceil$-th smallest over the draws of
+//! $\max_{v \in V} Z(v)$, the inverse of the empirical distribution function.
+//! For the lower end, with $\gamma = 1 - 0.1 / \log n$ and $n$ the sample
+//! size,
 //!
-//! ```text
-//! k_V(p) = the ceil(p R)-th smallest over the draws of max over v in V of Z(v),
-//! ```
-//!
-//! the inverse of the empirical distribution function. For the lower end,
-//! with `γ = 1 - 0.1 / ln n` and `n` the sample size,
-//!
-//! ```text
-//! k~      = k_L(γ)
-//! L^      = { v in L : θ̂(v) >= max over u in L of (θ̂(u) - k~ s(u)) - 2 k~ s(v) }
-//! θ̂_l(p) = max over v in L of (θ̂(v) - k_{L^}(p) s(v)),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \tilde k &= k_L(\gamma), \cr
+//! \hat L &= \Bigl\lbrace v \in L : \hat\theta(v) \ge \max_{u \in L} \bigl(\hat\theta(u) - \tilde k s(u)\bigr) - 2 \tilde k s(v) \Bigr\rbrace, \cr
+//! \hat\theta_l(p) &= \max_{v \in L} \bigl(\hat\theta(v) - k_{\hat L}(p) s(v)\bigr),
+//! \end{aligned}
+//! $$
 //!
 //! and the upper end is the same with the signs turned:
-//! `θ̂_u(p) = min over v in U of (θ̂(v) + k_{U^}(p) s(v))`. The set `L^` is
-//! the adaptive inequality selection: it keeps the functions that may be
-//! the largest, so that the critical value is that of their maximum alone.
-//! Then `P(θ_l >= θ̂_l(p)) >= p - o(1)` (Theorems 1 and 2 of the paper):
-//! `θ̂_l(1/2)` is half-median-unbiased, an estimate no more likely to lie
-//! above the end than below it, and `θ̂_l(1 - α)` is a one-sided lower limit
-//! at level `1 - α`. This is Algorithm 1 of the paper, with the maximum of
-//! `θ̂_l(p)` over all functions as its equation (3.7) has it.
+//! $\hat\theta_u(p) = \min_{v \in U} \bigl(\hat\theta(v) + k_{\hat U}(p) s(v)\bigr)$.
+//! The set $\hat L$ is the adaptive inequality selection: it keeps the
+//! functions that may be the largest, so that the critical value is that of
+//! their maximum alone. Then $\Pr\bigl(\theta_l \ge \hat\theta_l(p)\bigr) \ge p - o(1)$
+//! (Theorems 1 and 2 of the paper): $\hat\theta_l(1/2)$ is
+//! half-median-unbiased, an estimate no more likely to lie above the end
+//! than below it, and $\hat\theta_l(1 - \alpha)$ is a one-sided lower limit at
+//! level $1 - \alpha$. This is Algorithm 1 of the paper, with the maximum of
+//! $\hat\theta_l(p)$ over all functions as its equation (3.7) has it.
 //!
 //! # Two intervals
 //!
-//! `[θ̂_l(p~), θ̂_u(p~)]` with `p~ = (1 + level) / 2` covers the identified set
+//! $[\hat\theta_l(\tilde p), \hat\theta_u(\tilde p)]$ with
+//! $\tilde p = (1 + \text{level}) / 2$ covers the identified set
 //! at the level, by Bonferroni's inequality, as Stata's `clr2bound` gives it:
 //! [`IntersectionBounds::set_interval`]. It covers the parameter too, with
 //! more than the level. [`IntersectionBounds::interval`] covers the
-//! parameter: it collects the values `θ` that the test of the paper's
+//! parameter: it collects the values $\theta$ that the test of the paper's
 //! Section 6 does not reject, as `clr3bound` does on a grid. The test puts
 //! all functions on one side,
 //!
-//! ```text
-//! T(v, θ) = θ̂(v) - θ for v in L,   θ - θ̂(v) for v in U,
-//! ```
+//! $$
+//! T(v, \theta) = \begin{cases}
+//! \hat\theta(v) - \theta, & v \in L, \cr
+//! \theta - \hat\theta(v), & v \in U,
+//! \end{cases}
+//! $$
 //!
-//! selects among them as above with `k~ = k_{L+U}(γ)`, and accepts `θ` when
-//! the largest `T(v, θ) - k(θ) s(v)` over all functions is at most 0, with
-//! `k(θ)` the critical value at the level over the selected functions. The
-//! selection depends on `θ` only through which of a finite number of
-//! breakpoints it lies beyond: with `A = max over L of (θ̂ - k~ s)` and
-//! `B = min over U of (θ̂ + k~ s)`, below `(A + B) / 2` the lower functions
-//! kept are fixed and an upper function `v` is kept from
-//! `θ >= (A + θ̂(v)) / 2 - k~ s(v)` on, and above it the reverse, a lower
-//! function up to `θ <= (θ̂(v) + B) / 2 + k~ s(v)`. Between two breakpoints
-//! `k(θ)` is a constant and the accepted values are those in
-//! `[max over L of (θ̂ - k s), min over U of (θ̂ + k s)]`. The interval
+//! selects among them as above with $\tilde k = k_{L \cup U}(\gamma)$, and
+//! accepts $\theta$ when the largest $T(v, \theta) - k(\theta) s(v)$ over all
+//! functions is at most 0, with $k(\theta)$ the critical value at the level
+//! over the selected functions. The selection depends on $\theta$ only
+//! through which of a finite number of breakpoints it lies beyond: with
+//! $A = \max_L (\hat\theta - \tilde k s)$ and
+//! $B = \min_U (\hat\theta + \tilde k s)$, below $(A + B) / 2$ the lower
+//! functions kept are fixed and an upper function $v$ is kept from
+//! $\theta \ge (A + \hat\theta(v)) / 2 - \tilde k s(v)$ on, and above it the
+//! reverse, a lower function up to
+//! $\theta \le (\hat\theta(v) + B) / 2 + \tilde k s(v)$. Between two
+//! breakpoints $k(\theta)$ is a constant and the accepted values are those in
+//! $[\max_L (\hat\theta - k s), \min_U (\hat\theta + k s)]$. The interval
 //! reported is the hull of the accepted values over all pieces, found
 //! exactly rather than on a grid.
 //!
 //! # Details
 //!
-//! A function whose standard error is at most `64 ε` times the largest is
+//! A function whose standard error is at most $64 \epsilon$ times the largest is
 //! taken as known: it is a constant, or a combination of shares whose
 //! variance is zero but for rounding. It has no draws, and a set without a
 //! function with draws has critical value 0. The normal draws are
-//! [`Normals::Seeded`], `R` vectors of `d`, each filled in turn by
+//! [`Normals::Seeded`], $R$ vectors of $d$, each filled in turn by
 //! `Stream::fill_normals` from one stream of `epistat_rng` seeded with the
 //! seed, so the results do not depend on the number of threads; or given,
-//! as a reference in another language would pass them. Memory is `R` times
-//! the number of functions, and time `R d` times the number of functions.
+//! as a reference in another language would pass them. Memory is $R$ times
+//! the number of functions, and time $R d$ times the number of functions.
 //!
 //! # Bounds on a treatment effect
 //!
@@ -110,16 +117,17 @@
 //! function per stratum, so a stratum with two functions doubles the count,
 //! and more than 256 functions for one end is an error: pool strata. The
 //! functions are differentiable functions of the cell shares, and the
-//! loadings of function `v` with derivative `G` by the shares `π` of all
-//! cells, one multinomial sample of `n` persons, are
+//! loadings of function $v$ with derivative $G$ by the shares $\pi$ of all
+//! cells, one multinomial sample of $n$ persons, are
 //!
-//! ```text
-//! g(v)_c = (G_c - sum over c' of π_c' G_c') sqrt(π_c) / sqrt(n),
-//! ```
+//! $$
+//! g(v)_ c = \Bigl(G_c - \sum_{c^{\prime}} \pi_{c^{\prime}} G_{c^{\prime}}\Bigr) \sqrt{\pi_c} \big/ \sqrt{n},
+//! $$
 //!
-//! a square root of the multinomial covariance `(diag π - π π') / n`; with
-//! given weights each stratum is a sample of its own and its block is
-//! `w_s (G_c - sum over c' of q_c' G_c') sqrt(q_c) / sqrt(n_s)`. Then `s(v)`
+//! a square root of the multinomial covariance
+//! $(\operatorname{diag} \pi - \pi \pi^\top) / n$; with given weights each
+//! stratum is a sample of its own and its block is
+//! $w_s \bigl(G_c - \sum_{c^{\prime}} q_{c^{\prime}} G_{c^{\prime}}\bigr) \sqrt{q_c} / \sqrt{n_s}$. Then $s(v)$
 //! is the delta-method standard error of [`super::End`]. The functions of an
 //! end are ordered with the first stratum's choice varying slowest.
 //! [`iv_intersection`] does the same with the shares within each level of
@@ -155,7 +163,7 @@ pub enum Normals<'a> {
     /// `Stream::fill_normals` from the stream of `epistat_rng` seeded with
     /// `seed`.
     Seeded {
-        /// The number of vectors, `R`; Stata's `rnd`.
+        /// The number of vectors, $R$; Stata's `rnd`.
         draws: usize,
         /// The seed of the stream.
         seed: Seed,
@@ -253,8 +261,8 @@ impl<'a> ClrOptions<'a> {
     }
 }
 
-/// Bounding functions `θ(v) = p(v)'β` of a parameter, through their
-/// estimates and the covariance of the estimate of `β`.
+/// Bounding functions $\theta(v) = p(v)^\top \beta$ of a parameter, through their
+/// estimates and the covariance of the estimate of $\beta$.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoundingFunctions<'a> {
     /// The estimates of the lower bounding functions, whose largest is the
@@ -263,15 +271,15 @@ pub struct BoundingFunctions<'a> {
     /// The estimates of the upper bounding functions, whose smallest is the
     /// upper end; empty for a parameter without an upper end.
     pub upper: &'a [f64],
-    /// The derivatives `p(v)` of the functions by `β`, one row per
+    /// The derivatives $p(v)$ of the functions by $\beta$, one row per
     /// function, the lower then the upper; the identity for functions
     /// estimated directly, with `covariance` theirs.
     pub gradients: &'a Matrix,
-    /// The covariance of the estimate of `β`, symmetric and positive
+    /// The covariance of the estimate of $\beta$, symmetric and positive
     /// semi-definite.
     pub covariance: &'a Matrix,
-    /// The sample size `n`, at least 2, which sets the selection's level
-    /// `1 - 0.1 / ln n`.
+    /// The sample size $n$, at least 2, which sets the selection's level
+    /// $1 - 0.1 / \log n$.
     pub sample_size: f64,
 }
 
@@ -282,7 +290,7 @@ pub struct IntersectionEnd {
     /// The plug-in end: the largest estimate of a lower end, the smallest
     /// of an upper one.
     pub analog: f64,
-    /// The half-median-unbiased estimate, `θ̂(1/2)`.
+    /// The half-median-unbiased estimate, $\hat\theta_l(1/2)$ or $\hat\theta_u(1/2)$.
     pub estimate: f64,
     /// The one-sided confidence limit at the level: below the end with
     /// that probability for a lower end, above it for an upper one.
@@ -325,7 +333,7 @@ impl IntersectionBounds {
     }
 
     /// The interval for the identified set: the one-sided limits at
-    /// `(1 + level) / 2`, by Bonferroni's inequality, or the one limit at
+    /// $(1 + \text{level}) / 2$, by Bonferroni's inequality, or the one limit at
     /// the level for a parameter with one end; `None` when the limits cross.
     #[must_use]
     pub fn set_interval(&self) -> Option<&Interval> {
@@ -343,19 +351,19 @@ pub struct ClrBounds {
 }
 
 impl ClrBounds {
-    /// The average effect, `E[Y(1)] - E[Y(0)]`.
+    /// The average effect, $\mathbb{E}[Y(1)] - \mathbb{E}[Y(0)]$.
     #[must_use]
     pub const fn effect(&self) -> &IntersectionBounds {
         &self.effect
     }
 
-    /// The risk with the treatment, `E[Y(1)]`.
+    /// The risk with the treatment, $\mathbb{E}[Y(1)]$.
     #[must_use]
     pub const fn risk1(&self) -> &IntersectionBounds {
         &self.risk1
     }
 
-    /// The risk without it, `E[Y(0)]`.
+    /// The risk without it, $\mathbb{E}[Y(0)]$.
     #[must_use]
     pub const fn risk0(&self) -> &IntersectionBounds {
         &self.risk0
@@ -409,7 +417,7 @@ pub enum IvModel {
 /// size is not finite, the sample size is below 2, the gradients, the
 /// covariance or given normals have the wrong shape, there are no draws, or
 /// the level's confidence is not above 0.5; [`Error::Invalid`] when the
-/// covariance is not symmetric or has an eigenvalue below `-sqrt(ε)` times
+/// covariance is not symmetric or has an eigenvalue below $-\sqrt{\epsilon}$ times
 /// its largest.
 pub fn intersection_bounds(
     functions: &BoundingFunctions<'_>,
@@ -659,7 +667,7 @@ pub fn iv_intersection(
 }
 
 /// The symmetric square root of the covariance `c` of order `d`, row-major,
-/// with eigenvalues up to `64 d ε` times the largest set to 0.
+/// with eigenvalues up to $64 d \epsilon$ times the largest set to 0.
 fn square_root(c: &[f64], d: usize) -> Result<Vec<f64>, Error> {
     let largest_entry = c.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
     for i in 0..d {
@@ -723,9 +731,9 @@ struct Simulation {
 }
 
 impl Simulation {
-    /// `k_V(p)` for each `p` of `ps`, `V` the functions `members`: the
-    /// `ceil(p R)`-th smallest of the largest draw over `V`, or 0 when no
-    /// function of `V` has draws.
+    /// $k_V(p)$ for each $p$ of `ps`, $V$ the functions `members`: the
+    /// $\lceil p R \rceil$-th smallest of the largest draw over $V$, or 0 when no
+    /// function of $V$ has draws.
     fn critical(&self, members: &[usize], ps: &[f64]) -> Vec<f64> {
         let mut sups: Vec<f64> = self
             .z
@@ -744,7 +752,7 @@ impl Simulation {
     }
 }
 
-/// `ceil(p r)`, between 1 and `r`.
+/// $\lceil p r \rceil$, between 1 and $r$.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -755,7 +763,7 @@ fn order(p: f64, r: usize) -> usize {
     ((p * r as f64).ceil() as usize).clamp(1, r)
 }
 
-/// The largest of `x - k s` over the positions of `x`.
+/// The largest of $x - k s$ over the positions of `x`.
 fn shifted_max(x: &[f64], s: &[f64], k: f64) -> f64 {
     x.iter()
         .zip(s)
@@ -884,7 +892,7 @@ impl Problem {
     }
 }
 
-/// One end in the form of a lower end: the largest of `x - k s`.
+/// One end in the form of a lower end: the largest of $x - k s$.
 struct Side {
     analog: f64,
     /// The end at `1/2`, at the level and at `(1 + level) / 2`.
