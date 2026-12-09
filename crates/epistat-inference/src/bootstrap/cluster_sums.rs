@@ -9,11 +9,11 @@ use rayon::prelude::*;
 use crate::{Error, check_length};
 
 /// Columns of per-cluster sums, read under the fractional random weight
-/// bootstrap: each replicate gives cluster `g` a weight `w_g`, and the
-/// replicate total of column `c` is `sum_g w_g v_cg`.
+/// bootstrap: each replicate gives cluster $g$ a weight $w_g$, and the
+/// replicate total of column $c$ is $\sum_g w_g v_{cg}$.
 ///
 /// An estimator that is a function of weighted sums over rows, such as a
-/// weighted mean `sum w y / sum w` or a difference of two of them, is a
+/// weighted mean $\sum_i w_i y_i / \sum_i w_i$ or a difference of two of them, is a
 /// function of these totals once each column holds one cluster's contribution
 /// to one sum. The rows are reduced to the columns once, with [`add`], and a
 /// replicate never reads them again: its cost is that of a dot product over
@@ -21,19 +21,19 @@ use crate::{Error, check_length};
 ///
 /// # Method
 ///
-/// The weights of replicate `r` are those of
-/// `epistat_rng::dirichlet_weights(G, seeds[r])`: `G` independent `Exp(1)`
-/// variates scaled to sum to `G`, the Dirichlet(1, ..., 1) weights of the
+/// The weights of replicate $r$ are those of
+/// `epistat_rng::dirichlet_weights(G, seeds[r])`: $G$ independent $\operatorname{Exp}(1)$
+/// variates scaled to sum to $G$, the $\operatorname{Dirichlet}(1, \dots, 1)$ weights of the
 /// Bayesian bootstrap \[1\] scaled to mean one, which is the fractional random
 /// weight bootstrap \[2\]. Every column of a replicate reads the same weights,
 /// so statistics built from different columns are resampled together.
 ///
 /// # Determinism
 ///
-/// With `e_g` the `Exp(1)` variates of a replicate and `s = G / sum_g e_g`, so
-/// that `w_g = s e_g`, a replicate total is `s * sum_g v_cg e_g`. Both sums run
+/// With $e_g$ the $\operatorname{Exp}(1)$ variates of a replicate and $s = G / \sum_g e_g$, so
+/// that $w_g = s e_g$, a replicate total is $s \sum_g v_{cg} e_g$. Both sums run
 /// in cluster order, that of the terms from `-0.0` as `Iterator::sum` does, so
-/// each total is that expression to the bit. It differs from `sum_g v_cg w_g`
+/// each total is that expression to the bit. It differs from $\sum_g v_{cg} w_g$
 /// by rounding only. Replicates are computed eight at a time and clusters in
 /// tiles, which changes the order of the loops and not of any sum. Columns
 /// with the same values are summed once, and a column that is mostly zero is
@@ -208,7 +208,7 @@ impl ClusterSums {
 
     /// The totals of every column in each replicate of `seeds`, at most
     /// [`REPLICATE_BLOCK`] of them. The terms are summed under the clusters'
-    /// `Exp(1)` variates and the totals multiplied by the replicate's scale,
+    /// $\operatorname{Exp}(1)$ variates and the totals multiplied by the replicate's scale,
     /// which is known once every variate is drawn. A block therefore draws
     /// each variate once and holds one tile of them whatever the number of
     /// clusters.
@@ -452,9 +452,9 @@ fn add_sparse_tile(
     *total = sum;
 }
 
-/// The difference of two weighted means from the four totals `[exposed
-/// numerator, exposed denominator, comparator numerator, comparator
-/// denominator]`: `en / ed - cn / cd`, or `None` when either denominator is not
+/// The difference of two weighted means from the four totals
+/// $[e_n, e_d, c_n, c_d]$, the exposed numerator and denominator and the
+/// comparator numerator and denominator: $e_n / e_d - c_n / c_d$, or `None` when either denominator is not
 /// positive, so that a replicate in which an arm has no weight is undefined
 /// rather than a difference of zero.
 #[must_use]
@@ -481,7 +481,7 @@ mod tests {
         sums
     }
 
-    /// The totals under the `Exp(1)` variates of `seed`, times the scale.
+    /// The totals under the $\operatorname{Exp}(1)$ variates of `seed`, times the scale.
     fn scaled_totals(sums: &ClusterSums, seed: u64) -> Vec<f64> {
         let mut variates = vec![0.0; sums.clusters()];
         Stream::seeded(seed).fill_exp1(&mut variates);

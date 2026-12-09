@@ -209,9 +209,15 @@ impl Replicated {
 
 /// The two-sided bootstrap p-value of `null`, `None` without draws.
 ///
-/// With `R` draws, of which `below` are at most `null` and `above` at least
-/// `null`, it is `min(1, 2 min((1 + below) / (R + 1), (1 + above) / (R + 1)))`,
-/// so at least `2 / (R + 1)`. A NaN draw counts on neither side.
+/// With $R$ draws $b_r$, of which $n_{\le} = \sum_r \mathbf{1}(b_r \le \theta_0)$
+/// are at most the null $\theta_0$ and $n_{\ge} = \sum_r \mathbf{1}(b_r \ge \theta_0)$
+/// at least it, it is
+///
+/// $$
+/// \min\Bigl(1, \thinspace 2 \min\Bigl(\frac{1 + n_{\le}}{R + 1}, \frac{1 + n_{\ge}}{R + 1}\Bigr)\Bigr),
+/// $$
+///
+/// so at least $2 / (R + 1)$. A NaN draw counts on neither side.
 #[must_use]
 #[expect(
     clippy::cast_precision_loss,

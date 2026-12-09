@@ -5,37 +5,37 @@
 //!
 //! # Algorithm
 //!
-//! The rows are those of an [`ArmRows`]: a weight `w_i`, a cluster `g(i)` and
+//! The rows are those of an [`ArmRows`]: a weight $w_i$, a cluster $g(i)$ and
 //! an arm, exposed or comparator. A window is a list of rows, for example the
 //! exposed people of one diagnosis group and the comparators in the strata
-//! they occupy; windows may share rows. Replicate `r` gives cluster `g` the
-//! weight `u_g` of `epistat_rng::dirichlet_weights(G, seeds[r])` and row `i`
-//! the weight `w_i u_g(i)`; the point gives every row its own weight.
+//! they occupy; windows may share rows. Replicate $r$ gives cluster $g$ the
+//! weight $u_g$ of `epistat_rng::dirichlet_weights(G, seeds[r])` and row $i$
+//! the weight $w_i u_{g(i)}$; the point gives every row its own weight.
 //!
-//! In window `s` the mean of each arm `A` is
+//! In window $s$ the mean of each arm $A$ is
 //!
-//! ```text
-//! m_A(s) = F(sum_{i in s, A} y_i (w_i u_g(i))) / F(sum_{i in s, A} w_i u_g(i)),
-//! ```
+//! $$
+//! m_A(s) = \frac{F\bigl(\sum_{i \in s \cap A} y_i (w_i u_{g(i)})\bigr)}{F\bigl(\sum_{i \in s \cap A} w_i u_{g(i)}\bigr)},
+//! $$
 //!
-//! where `F` is a fixed-point sum ([`FixedPoint`]): every term is rounded to a
+//! where $F$ is a fixed-point sum ([`FixedPoint`]): every term is rounded to a
 //! number of decimals and the terms are added exactly, so a mean does not
 //! depend on the order of the rows. The product is formed as written, the
-//! row's weight first. The window's difference is `D(s) = m_E(s) - m_C(s)`,
+//! row's weight first. The window's difference is $D(s) = m_E(s) - m_C(s)$,
 //! undefined where an arm has no positive total weight.
 //!
-//! A [`Mix`] gives each window a share `p_s` of a reference population, such
+//! A [`Mix`] gives each window a share $p_s$ of a reference population, such
 //! as the shares of the diagnosis groups among people exposed in childhood,
-//! and pools of windows. A pool `P` is the standardised difference
+//! and pools of windows. A pool $P$ is the standardised difference
 //!
-//! ```text
-//! D(P) = sum_{s in P*} p_s D(s) / sum_{s in P*} p_s,
-//! ```
+//! $$
+//! D(P) = \frac{\sum_{s \in P^{\ast}} p_s D(s)}{\sum_{s \in P^{\ast}} p_s},
+//! $$
 //!
-//! over the windows `P*` of the pool whose difference is defined at the point
+//! over the windows $P^{\ast}$ of the pool whose difference is defined at the point
 //! and in the replicate, taken in the order of the pool, each sum by Neumaier's
 //! compensated sum ([`epistat_stats::sum::compensated`]); it is undefined when
-//! the shares of `P*` do not sum to a positive number. A window whose
+//! the shares of $P^{\ast}$ do not sum to a positive number. A window whose
 //! difference is undefined at the point takes part in no pool, so a pool
 //! averages over the same windows in every replicate in which they are
 //! defined. A contrast of two pools is their difference, undefined where
@@ -153,7 +153,7 @@ pub struct StandardisedDifferences {
 
 /// Bootstrap the difference of weighted arm means in each window, its
 /// standardised average over each pool of `mix`, and each contrast of two
-/// pools. Replicate `r` draws the cluster weights from `seeds[r]`, once, and
+/// pools. Replicate $r$ draws the cluster weights from `seeds[r]`, once, and
 /// every statistic reads them. See the [module documentation](self).
 ///
 /// # Errors
