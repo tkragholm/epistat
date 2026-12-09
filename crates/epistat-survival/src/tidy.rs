@@ -405,7 +405,7 @@ impl Tidy for EventDependentFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
@@ -438,7 +438,7 @@ impl Tidy for ExcessFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 

@@ -26,6 +26,8 @@ pub struct ExcessOptions {
     /// What the fit accepts of a result it flags: a fit that did not
     /// converge is refused by default.
     pub policy: FitPolicy,
+    /// The level of the intervals of the coefficient table.
+    pub level: Level,
 }
 
 /// Fits the piecewise-constant excess hazard model of Dickman et al. (2004)

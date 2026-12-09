@@ -68,7 +68,7 @@
 //!    censored, perturbed, or curtailed post-event exposures. Biostatistics
 //!    2009;10(1):3-16.
 
-use epistat_core::{Covariance, Diagnostics, FitError, InputError};
+use epistat_core::{Covariance, Diagnostics, FitError, InputError, Level};
 use epistat_linalg::{Attempt, Mat, Method, inverse};
 
 use super::{Sccs, SccsData, Settings, WindowSpec, fit};
@@ -106,6 +106,8 @@ pub struct EventDependentFit {
     pub(crate) converged: bool,
     /// The convergence of the outer iteration and of the last fit.
     pub(crate) diagnostics: Diagnostics,
+    /// The level of the intervals, the level of [`EventDependentOptions::fit`].
+    pub(crate) level: Level,
 }
 
 impl EventDependentFit {
@@ -412,6 +414,7 @@ fn event_dependent_unchecked(
         iterations: 0,
         converged: false,
         diagnostics: Diagnostics::default(),
+        level: *opts.fit.get_level(),
     };
     let mut beta = vec![0.0; n_expo];
     let mut events = weighted(&beta);

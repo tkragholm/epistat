@@ -798,6 +798,8 @@ epistat_core::spec! {
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What a null in a column a role reads does.
             missing / get_missing: Missing = Missing::Error, r _;
+            /// The level of the intervals of the coefficient table.
+            level / get_level: Level = Level::P95, r _;
         }
     }
 }
@@ -846,6 +848,7 @@ impl Rsadd {
             tolerance: *self.get_tolerance(),
             max_iterations: *self.get_max_iterations(),
             policy: *self.get_policy(),
+            level: *self.get_level(),
         };
         let result = excess_hazard(&surv, x, &hazard, &opts);
         crate::bind::finish(result, |mut fit| {

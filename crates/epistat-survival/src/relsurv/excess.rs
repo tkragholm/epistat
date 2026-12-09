@@ -5,7 +5,7 @@
     reason = "a weight of 0 or 1 and the end of a follow-up are compared with the values they were copied from"
 )]
 
-use epistat_core::{Covariance, Diagnostics, FitError, FitPolicy, InputError, check};
+use epistat_core::{Covariance, Diagnostics, FitError, FitPolicy, InputError, Level, check};
 
 use super::ExpectedHazard;
 use super::expected::Reader;
@@ -30,8 +30,8 @@ const WAVE: usize = 64;
 const BOUNDARY: f64 = 1e-10;
 
 impl ExcessOptions {
-    /// The cut points given, records not aggregated, a tolerance of `1e-12`
-    /// and at most 100 iterations.
+    /// The cut points given, records not aggregated, a tolerance of `1e-12`,
+    /// at most 100 iterations and intervals at 95%.
     #[must_use]
     pub fn new(cuts: &[f64]) -> Self {
         Self {
@@ -40,6 +40,7 @@ impl ExcessOptions {
             tolerance: 1e-12,
             max_iterations: 100,
             policy: FitPolicy::strict(),
+            level: Level::P95,
         }
     }
 }
@@ -64,6 +65,7 @@ pub struct ExcessFit {
     pub(crate) events: Vec<f64>,
     pub(crate) expected_events: Vec<f64>,
     pub(crate) person_time: Vec<f64>,
+    pub(crate) level: Level,
 }
 
 impl ExcessFit {
@@ -740,5 +742,6 @@ fn excess_unchecked(
         events,
         expected_events: dstar,
         person_time: years,
+        level: opts.level,
     })
 }
