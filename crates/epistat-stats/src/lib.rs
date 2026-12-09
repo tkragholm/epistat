@@ -60,8 +60,9 @@
 //! | `ppoints(n)`, `qqnorm(y)`, `qqline(y)` | `quantile_plot::ppoints(n)`, `qqnorm(&y)`, `qqline(&y)` |
 //! | `mean(x)`, `sd(x)` | `moments::mean_sd(&x, moments::Divisor::NMinusOne)` |
 //! | `mean(x, trim = 0.2)`, `WRS2::trimse(x, 0.2)` | `trimmed::trimmed_mean(&x, 0.2)?`, its `estimate` and `se` |
-//! | `t.test(x, y)`, `t.test(x, y, var.equal = TRUE)` | `TTest::new().two_sample(&x, &y)?`, `TTest::new().variance(Variance::Pooled)` |
-//! | `t.test(x, y, paired = TRUE)`, `t.test(x, mu = 5)` | `TTest::new().paired(&x, &y)?`, `TTest::new().mu(5.0).one_sample(&x)?` |
+//! | `t.test(y ~ g, data)`, `var.equal = TRUE` | `TTest::new().outcome("y").treatment("g").test(&data)?`, `.variance(TTestVariance::Pooled)` |
+//! | `t.test(x, y, paired = TRUE)`, `t.test(x, mu = 5)` | `TTest::new().outcome("x").paired("y").test(&data)?`, `TTest::new().outcome("x").mu(5.0).test(&data)?` |
+//! | `t.test(x, y)` on vectors | `TTest::new().two_sample_data(&x, &y)?` |
 //!
 //! The distribution functions return NaN for a parameter outside the domain,
 //! as R's do; every other function reports an undefined result as `None` and
@@ -109,7 +110,7 @@ pub use epistat_core::{Classify, Concept, Covariance, EffectScale, ErrorKind, In
 /// # Ok::<(), epistat_stats::Error>(())
 /// ```
 pub mod prelude {
-    pub use crate::ttest::{TTest, Variance};
+    pub use crate::ttest::{TTest, TTestResult, TTestVariance};
     pub use crate::dist::{
         self, Beta, Binomial, ChiSquared, FisherF, Gamma, Normal, Poisson, StudentT,
     };
@@ -117,7 +118,7 @@ pub mod prelude {
         cluster, coefficients, likelihood, logistic, mcmc, moments, quantile, sum, wald,
         wald_from_log, weighted,
     };
-    pub use epistat_core::{CaseWeights, Coefficients, Estimate, Interval, Level, Scale};
+    pub use epistat_core::prelude::*;
 }
 
 #[cfg(doctest)]

@@ -62,7 +62,10 @@
 //! 2. Satterthwaite FE. An approximate distribution of estimates of variance
 //!    components. Biometrics Bulletin. 1946;2(6):110-4.
 
-use epistat_core::{Estimate, InputError, Interval, Level, NullDistribution, Scale, Test};
+use core::fmt;
+
+use epistat_core::role::Role;
+use epistat_core::{Estimate, InputError, Interval, Level, Missing, Scale, Table, Test};
 
 use crate::Error;
 use crate::dist::t;
@@ -88,7 +91,7 @@ pub enum Alternative {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Variance {
+pub enum TTestVariance {
     /// Welch's separate variances with Satterthwaite's degrees of freedom,
     /// R's default `var.equal = FALSE`.
     #[default]
@@ -100,29 +103,53 @@ pub enum Variance {
 epistat_core::spec! {
     /// Student's t-test, as R's `t.test`: one sample, paired, or two samples.
     ///
-    /// ```
-    /// use epistat_stats::ttest::{TTest, Variance};
+    /// [`test`](Self::test) reads a table: the `outcome` alone is the
+    /// one-sample test, with `paired` the paired test of `outcome - paired`,
+    /// and with `treatment` the two-sample test of the treated rows against
+    /// the others.
     ///
-    /// let x = [5.1, 4.9, 5.6, 5.8, 6.0, 5.3];
-    /// let y = [4.2, 4.8, 4.4, 5.0, 4.1];
-    /// let welch = TTest::new().two_sample(&x, &y)?;
-    /// let pooled = TTest::new().variance(Variance::Pooled).two_sample(&x, &y)?;
-    /// assert_eq!(pooled.test.df, Some(9.0));
-    /// assert!(welch.test.df.unwrap() < 9.0);
-    /// # Ok::<(), epistat_stats::Error>(())
     /// ```
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    /// use epistat_core::Table;
+    /// use epistat_stats::ttest::{TTest, TTestVariance};
+    ///
+    /// let data = Table::builder()
+    ///     .col("sbp", &[5.1, 4.9, 5.6, 5.8, 6.0, 5.3, 4.2, 4.8, 4.4, 5.0, 4.1])
+    ///     .col("statin", &[true, true, true, true, true, true, false, false, false, false, false])
+    ///     .build()?;
+    /// let welch = TTest::new().outcome("sbp").treatment("statin").test(&data)?;
+    /// let pooled = TTest::new()
+    ///     .outcome("sbp")
+    ///     .treatment("statin")
+    ///     .variance(TTestVariance::Pooled)
+    ///     .test(&data)?;
+    /// assert_eq!(pooled.test().df, Some(9.0));
+    /// assert!(welch.test().df.unwrap() < 9.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
     pub struct TTest {
         optional {
             /// The mean, or difference of means, under the null hypothesis.
-            /// Default 0.
             mu / get_mu: f64 = 0.0, r "mu";
-            /// The alternative hypothesis. Default two-sided.
+            /// The alternative hypothesis.
             alternative / get_alternative: Alternative = Alternative::TwoSided, r "alternative";
-            /// The confidence level of the interval. Default 95%.
+            /// The confidence level of the interval.
             level / get_level: Level = Level::P95, r "conf.level";
-            /// The variance of a two-sample test. Default Welch's.
-            variance / get_variance: Variance = Variance::Welch, r "var.equal";
+            /// The variance of a two-sample test.
+            variance / get_variance: TTestVariance = TTestVariance::Welch, r "var.equal";
+            /// What a null in a column the test reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the values tested.
+            outcome / get_outcome: String as into, r "x";
+            /// The column of the second value of each pair, for the paired
+            /// test of `outcome - paired`.
+            paired / get_paired: String as into, r "y";
+            /// The binary column that splits the rows into the two samples,
+            /// treated minus untreated. R's formula `y ~ g` takes the first
+            /// level minus the second instead.
+            treatment / get_treatment: String as into, r "formula";
         }
     }
 }
@@ -133,22 +160,112 @@ impl Default for TTest {
     }
 }
 
-/// The result of a t-test.
+/// The result of a t-test: the estimate it tests and the test.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TTestResult {
+    estimate: Estimate,
+    test: Test,
+    means: Option<(f64, f64)>,
+}
+
+impl TTestResult {
     /// The mean, the difference of means `x - y` or the mean of the paired
     /// differences, with its standard error, its interval under the
-    /// alternative and the p-value of [`TTestResult::test`].
-    pub estimate: Estimate,
+    /// alternative and the p-value of [`test`](Self::test).
+    #[must_use]
+    pub const fn estimate(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// The t statistic, its degrees of freedom and its p-value.
-    pub test: Test,
-    /// The means of `x` and `y` of a two-sample test; `None` for a one-sample
-    /// or paired test.
-    pub means: Option<(f64, f64)>,
+    #[must_use]
+    pub const fn test(&self) -> &Test {
+        &self.test
+    }
+
+    /// The means of `x` and `y` of a two-sample test; `None` for a
+    /// one-sample or paired test.
+    #[must_use]
+    pub const fn means(&self) -> Option<(f64, f64)> {
+        self.means
+    }
+}
+
+impl AsRef<Test> for TTestResult {
+    fn as_ref(&self) -> &Test {
+        &self.test
+    }
+}
+
+impl fmt::Display for TTestResult {
+    /// `t = 2.10 on 14 df, p = 0.054` and the estimate with its interval on
+    /// the next line, as R's `print.htest` gives them.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "{}", self.test)?;
+        write!(f, "estimate: {}", self.estimate)
+    }
 }
 
 impl TTest {
+    /// The test of the table's columns: one sample, paired or two samples,
+    /// as the roles set say; see the [type](Self).
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::RoleNotSet`] without an `outcome`;
+    /// [`Error::Conflicting`] with both `paired` and `treatment`; the
+    /// errors of the role readers for a missing column, a column of another
+    /// kind or a null under [`Missing::Error`]; and those of
+    /// [`one_sample_data`](Self::one_sample_data),
+    /// [`paired_data`](Self::paired_data) and
+    /// [`two_sample_data`](Self::two_sample_data).
+    pub fn test(&self, data: &Table<'_>) -> Result<TTestResult, Error> {
+        let outcome = self
+            .outcome
+            .as_deref()
+            .ok_or(InputError::RoleNotSet { role: "outcome" })?;
+        let paired = self.paired.as_deref();
+        let treatment = self.treatment.as_deref();
+        if paired.is_some() && treatment.is_some() {
+            return Err(Error::Conflicting {
+                first: "paired",
+                second: "treatment",
+            });
+        }
+        let kept;
+        let data = match self.missing {
+            Missing::DropRows => {
+                let names: Vec<&str> = [Some(outcome), paired, treatment]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                kept = data.select(&data.complete_rows(&names)?)?;
+                &kept
+            }
+            _ => data,
+        };
+        let x = Role::new("outcome", outcome).numeric(data)?;
+        match (paired, treatment) {
+            (Some(paired), _) => {
+                let y = Role::new("paired", paired).numeric(data)?;
+                self.paired_data(x.values(), y.values())
+            }
+            (None, Some(treatment)) => {
+                let arm = Role::new("treatment", treatment).binary(data)?;
+                let (treated, untreated): (Vec<_>, Vec<_>) = x
+                    .values()
+                    .iter()
+                    .zip(arm.values())
+                    .partition(|&(_, &treated)| treated);
+                let treated: Vec<f64> = treated.into_iter().map(|(&v, _)| v).collect();
+                let untreated: Vec<f64> = untreated.into_iter().map(|(&v, _)| v).collect();
+                self.two_sample_data(&treated, &untreated)
+            }
+            (None, None) => self.one_sample_data(x.values()),
+        }
+    }
+
     /// The one-sample t-test of the mean of `x`, as `t.test(x, mu = mu)`;
     /// see the [module](self).
     ///
@@ -156,9 +273,9 @@ impl TTest {
     /// use epistat_stats::ttest::TTest;
     ///
     /// let x = [5.1, 4.9, 5.6, 5.8, 6.0, 5.3, 4.7, 5.5];
-    /// let result = TTest::new().mu(5.0).one_sample(&x)?;
-    /// assert_eq!(result.test.df, Some(7.0));
-    /// assert!(result.estimate.interval.unwrap().contains(5.3625) == Some(true));
+    /// let result = TTest::new().mu(5.0).one_sample_data(&x)?;
+    /// assert_eq!(result.test().df, Some(7.0));
+    /// assert!(result.estimate().interval.unwrap().contains(5.3625) == Some(true));
     /// # Ok::<(), epistat_stats::Error>(())
     /// ```
     ///
@@ -167,7 +284,7 @@ impl TTest {
     /// [`Error::Input`] for fewer than two values, a value that is NaN or
     /// infinite, or a null value that is not finite; [`Error::Constant`] for
     /// essentially constant values.
-    pub fn one_sample(&self, x: &[f64]) -> Result<TTestResult, Error> {
+    pub fn one_sample_data(&self, x: &[f64]) -> Result<TTestResult, Error> {
         check_null(self.mu)?;
         let (m, v) = sample("x", x, 2)?;
         one_sample_of(m, v, x.len(), self)
@@ -181,16 +298,16 @@ impl TTest {
     ///
     /// let before = [140.0, 152.0, 138.0, 147.0, 160.0, 155.0];
     /// let after = [135.0, 150.0, 136.0, 141.0, 152.0, 151.0];
-    /// let result = TTest::new().paired(&before, &after)?;
-    /// assert!((result.estimate.estimate - 4.5).abs() < 1e-12);
+    /// let result = TTest::new().paired_data(&before, &after)?;
+    /// assert!((result.estimate().estimate - 4.5).abs() < 1e-12);
     /// # Ok::<(), epistat_stats::Error>(())
     /// ```
     ///
     /// # Errors
     ///
     /// [`Error::Input`] when `x` and `y` differ in length, and those of
-    /// [`TTest::one_sample`] for the differences.
-    pub fn paired(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
+    /// [`TTest::one_sample_data`] for the differences.
+    pub fn paired_data(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
         if x.len() != y.len() {
             return Err(InputError::Length {
                 what: "y",
@@ -237,17 +354,17 @@ impl TTest {
     /// that is not finite, and too few values: two in each group for Welch's
     /// test, and one in each and three in all for the pooled test;
     /// [`Error::Constant`] for essentially constant values.
-    pub fn two_sample(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
+    pub fn two_sample_data(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
         check_null(self.mu)?;
         let least = match self.variance {
-            Variance::Welch => 2,
-            Variance::Pooled => 1,
+            TTestVariance::Welch => 2,
+            TTestVariance::Pooled => 1,
         };
         let (mx, vx) = sample("x", x, least)?;
         let (my, vy) = sample("y", y, least)?;
         let (nx, ny) = (x.len() as f64, y.len() as f64);
         let (se, df) = match self.variance {
-            Variance::Welch => {
+            TTestVariance::Welch => {
                 let (ax, ay) = (vx / nx, vy / ny);
                 let se2 = ax + ay;
                 (
@@ -255,7 +372,7 @@ impl TTest {
                     se2 * se2 / (ax * ax / (nx - 1.0) + ay * ay / (ny - 1.0)),
                 )
             }
-            Variance::Pooled => {
+            TTestVariance::Pooled => {
                 if x.len() + y.len() < 3 {
                     return Err(InputError::Length {
                         what: "x and y together",
@@ -403,7 +520,7 @@ fn finish(d: f64, se: f64, df: f64, means: Option<(f64, f64)>, options: &TTest) 
             Some(p),
             Scale::Identity,
         ),
-        test: Test::new(Some(statistic), Some(df), Some(p), NullDistribution::StudentT),
+        test: Test::student_t(Some(statistic), df, Some(p)),
         means,
     }
 }

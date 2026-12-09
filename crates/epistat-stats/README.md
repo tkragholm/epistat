@@ -51,8 +51,8 @@ use epistat_stats::ttest::TTest;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = [4.1, 5.0, 5.6, 4.8, 5.3, 6.0, 4.4, 5.1];
-    let result = TTest::new().mu(5.0).one_sample(&x)?;
-    println!("{}, {}", result.estimate, result.test);
+    let result = TTest::new().mu(5.0).one_sample_data(&x)?;
+    println!("{result}");
     Ok(())
 }
 ```

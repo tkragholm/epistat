@@ -74,6 +74,15 @@ pub enum Error {
         /// The quantity whose computation did not converge.
         what: &'static str,
     },
+    /// `unsupported.combination`: the options `first` and `second` were
+    /// both set, and the method takes one or the other.
+    #[error("{first} and {second} cannot both be set")]
+    Conflicting {
+        /// The first option.
+        first: &'static str,
+        /// The second option.
+        second: &'static str,
+    },
     /// `unsupported.option`: `what` is not defined for weights of this
     /// kind, as the weighted variance for sampling weights.
     #[error("{what} is not defined for {kind:?} weights")]
@@ -94,6 +103,7 @@ impl Classify for Error {
             Self::NonPositiveDivisor { .. } | Self::Constant { .. } => Concept::Undefined,
             Self::EmptyCluster { .. } | Self::IterationFailed { .. } => Concept::Numerical,
             Self::UnsupportedWeights { .. } => Concept::UnsupportedOption,
+            Self::Conflicting { .. } => Concept::UnsupportedCombination,
         }
     }
 
