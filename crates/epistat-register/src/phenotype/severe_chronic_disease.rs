@@ -54,7 +54,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use epistat_core::InputError;
+use epistat_core::{DateCol, Day, InputError};
 
 use crate::icd10::{Icd10Chapter, NormalizedDiagnosis, normalize_diagnosis_code};
 
@@ -178,9 +178,9 @@ impl Categories {
 /// A person's case: the earliest qualifying diagnosis and every category met.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FirstDiagnosis {
-    /// The earliest date of a qualifying diagnosis, in days, `None` when no
+    /// The earliest date of a qualifying diagnosis, `None` when no
     /// qualifying diagnosis is dated.
-    pub date: Option<i64>,
+    pub date: Option<Day>,
     /// The ICD-10 chapter of the first qualifying code seen on that date, or
     /// of the first undated one while no dated one is seen.
     pub chapter: Option<Icd10Chapter>,
@@ -189,7 +189,7 @@ pub struct FirstDiagnosis {
 }
 
 impl FirstDiagnosis {
-    fn add(&mut self, date: Option<i64>, category: DiseaseCategory, chapter: Option<Icd10Chapter>) {
+    fn add(&mut self, date: Option<Day>, category: DiseaseCategory, chapter: Option<Icd10Chapter>) {
         match (date, self.date) {
             (Some(date), Some(first)) if date < first => {
                 self.date = Some(date);
@@ -222,7 +222,7 @@ pub struct Counts {
 }
 
 /// The case of each person with a qualifying code, sorted by person, from
-/// rows of `people`, `codes` and `dates` (days).
+/// rows of `people`, `codes` and `dates`.
 ///
 /// # Errors
 ///
@@ -230,7 +230,7 @@ pub struct Counts {
 pub fn first_diagnoses<K, C>(
     people: &[K],
     codes: &[C],
-    dates: &[Option<i64>],
+    dates: &DateCol<'_>,
 ) -> Result<(Vec<(K, FirstDiagnosis)>, Counts), InputError>
 where
     K: Ord + Clone,
@@ -251,7 +251,8 @@ where
     // classified once.
     let mut classified: HashMap<&str, Option<(DiseaseCategory, Option<Icd10Chapter>)>> =
         HashMap::new();
-    for ((person, code), &date) in people.iter().zip(codes).zip(dates) {
+    for (row, (person, code)) in people.iter().zip(codes).enumerate() {
+        let date = dates.day(row);
         let code = code.as_ref();
         if code.trim().is_empty() {
             counts.blank_codes += 1;

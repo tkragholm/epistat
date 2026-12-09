@@ -71,7 +71,7 @@
 //! [`CodeMap`]: crate::codes::CodeMap
 //! [`CodeMap::first_match`]: crate::codes::CodeMap::first_match
 
-use epistat_core::InputError;
+use epistat_core::{DateCol, Day, InputError};
 
 use crate::Error;
 use crate::codes::{CodeMap, CodeSet};
@@ -236,9 +236,9 @@ fn check_prefix(prefix: &str) -> Result<(), Error> {
 pub struct FirstEvent {
     /// The row of the first event, or [`None`] for a person with no event.
     pub row: Option<usize>,
-    /// The date of the first event, in days, or [`None`] when the person has
-    /// no event or an undated one.
-    pub date: Option<i64>,
+    /// The date of the first event, or [`None`] when the person has no event
+    /// or an undated one.
+    pub date: Option<Day>,
     /// Bit `r` set when an event of the person has rank `r`.
     pub categories: u64,
 }
@@ -261,7 +261,7 @@ impl FirstEvent {
 /// events. See the [module](self#summary) for the rule.
 ///
 /// `person` holds each row's person as a number below `persons`, `date` its
-/// date in days or [`None`], and `rank` the position of its category in the
+/// date or a null, and `rank` the position of its category in the
 /// declared order, below 64. Returns one [`FirstEvent`] per person, in the
 /// order of their numbers; a person with no row has no first event.
 ///
@@ -274,15 +274,16 @@ impl FirstEvent {
 /// # Examples
 ///
 /// ```
+/// use epistat_core::{Col, DateCol, Day};
 /// use epistat_register::phenotype::code_list::first_events;
 ///
 /// // Person 0: two events on day 10, the one of rank 0 first.
 /// // Person 1: an undated event, so no first date.
 /// let person = [0, 0, 1, 1];
-/// let date = [Some(10), Some(10), None, Some(3)];
+/// let date = DateCol::unix(Col::from_options(&[Some(10), Some(10), None, Some(3)]))?;
 /// let rank = [2, 0, 1, 1];
 /// let first = first_events(&person, &date, &rank, 3)?;
-/// assert_eq!((first[0].row, first[0].date), (Some(1), Some(10)));
+/// assert_eq!((first[0].row, first[0].date), (Some(1), Day::from_unix_days(10)));
 /// assert!(first[0].has(2));
 /// assert_eq!((first[1].row, first[1].is_case()), (Some(2), false));
 /// assert_eq!(first[2].row, None);
@@ -290,7 +291,7 @@ impl FirstEvent {
 /// ```
 pub fn first_events(
     person: &[u32],
-    date: &[Option<i64>],
+    date: &DateCol<'_>,
     rank: &[u32],
     persons: usize,
 ) -> Result<Vec<FirstEvent>, Error> {
@@ -300,7 +301,7 @@ pub fn first_events(
     row_count("events", n)?;
     let mut out = vec![FirstEvent::default(); persons];
     for row in 0..n {
-        let (who, when, r) = (person[row], date[row], rank[row]);
+        let (who, when, r) = (person[row], date.day(row), rank[row]);
         let Some(first) = out.get_mut(who as usize) else {
             return Err(Error::OutOfRange {
                 what: "person",

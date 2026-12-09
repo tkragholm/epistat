@@ -26,6 +26,8 @@
 //!    Service Register. Scand J Public Health. 2011;39(7 Suppl):34-7.
 //! 3. Statistics Denmark. SAGSART: Sagsart, "Pasning syge børn".
 
+use epistat_core::Day;
+
 use super::RuleMode;
 use crate::person_time::days_from_civil;
 
@@ -111,12 +113,12 @@ impl HealthInsuranceVersion {
 /// Two-digit years of a fee week from this one are 19YY, smaller ones 20YY.
 pub const FEE_WEEK_PIVOT_YEAR: i32 = 50;
 
-/// The first day, in days since 1970-01-01, of a fee week `YYWW`: 1 January of
-/// the year plus seven days for each week after the first, so that week 53 is
-/// one or two days long. `None` unless the text, without surrounding
-/// whitespace, is four ASCII digits with a week from 1 to 53.
+/// The first day of a fee week `YYWW`: 1 January of the year plus seven days
+/// for each week after the first, so that week 53 is one or two days long.
+/// `None` unless the text, without surrounding whitespace, is four ASCII
+/// digits with a week from 1 to 53.
 #[must_use]
-pub fn fee_week_start(text: &str) -> Option<i64> {
+pub fn fee_week_start(text: &str) -> Option<Day> {
     let digits = text.trim().as_bytes();
     if digits.len() != 4 || !digits.iter().all(u8::is_ascii_digit) {
         return None;
@@ -131,7 +133,7 @@ pub fn fee_week_start(text: &str) -> Option<i64> {
     } else {
         2000 + yy
     };
-    Some(days_from_civil(i64::from(year), 1, 1) + 7 * i64::from(week - 1))
+    Day::from_unix_days(days_from_civil(i64::from(year), 1, 1) + 7 * i64::from(week - 1))
 }
 
 /// Case types of the sickness benefit register for caring for a seriously ill

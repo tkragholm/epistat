@@ -12,8 +12,7 @@
 //! unit when a unit below department level has no SHAK code of its own, and
 //! through the organisation register for units the extract does not translate.
 //!
-//! Text is compared trimmed, and a blank value is missing. Dates are day
-//! counts from any fixed epoch.
+//! Text is compared trimmed, and a blank value is missing.
 //!
 //! # Choosing a version
 //!
@@ -29,6 +28,8 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
+
+use epistat_core::Day;
 
 use crate::sep::UnknownLabel;
 
@@ -170,11 +171,11 @@ pub struct SorVersion {
     /// The SOR code of the unit's parent.
     pub parent: Option<String>,
     /// The first day of the version.
-    pub valid_from: Option<i64>,
+    pub valid_from: Option<Day>,
     /// The last day of the version.
-    pub valid_to: Option<i64>,
+    pub valid_to: Option<Day>,
     /// The day the version was last changed.
-    pub last_changed: Option<i64>,
+    pub last_changed: Option<Day>,
 }
 
 /// One row of the organisation register (`organisationer`), with the SHAK
@@ -192,12 +193,12 @@ pub struct OrganisationRow {
     /// The main specialty (`hovedspeciale`).
     pub main_specialty: Option<String>,
     /// The first day of the row.
-    pub valid_from: Option<i64>,
+    pub valid_from: Option<Day>,
     /// The last day of the row.
-    pub valid_to: Option<i64>,
+    pub valid_to: Option<Day>,
     /// The day the unit closed, used as the last day when `valid_to` is
     /// missing.
-    pub closed_date: Option<i64>,
+    pub closed_date: Option<Day>,
 }
 
 /// Which source translated a SOR unit.
@@ -239,7 +240,7 @@ pub struct Translation {
     pub route: SorRoute,
 }
 
-fn valid(day: i64, from: Option<i64>, to: Option<i64>) -> bool {
+fn valid(day: Day, from: Option<Day>, to: Option<Day>) -> bool {
     from.is_none_or(|from| from <= day) && to.is_none_or(|to| day <= to)
 }
 
@@ -260,8 +261,8 @@ fn ascending<T: Ord>(a: Option<T>, b: Option<T>) -> Ordering {
 /// The version that applies on `day`: valid ones first, then `rank`.
 fn choose<T>(
     versions: &[T],
-    day: i64,
-    bounds: impl Fn(&T) -> (Option<i64>, Option<i64>),
+    day: Day,
+    bounds: impl Fn(&T) -> (Option<Day>, Option<Day>),
     rank: impl Fn(&T, &T) -> Ordering,
 ) -> Option<&T> {
     versions.iter().min_by(|a, b| {
@@ -276,9 +277,9 @@ fn choose<T>(
 struct CleanSor {
     shak: Option<String>,
     parent: Option<String>,
-    valid_from: Option<i64>,
-    valid_to: Option<i64>,
-    last_changed: Option<i64>,
+    valid_from: Option<Day>,
+    valid_to: Option<Day>,
+    last_changed: Option<Day>,
 }
 
 struct CleanOrganisation {
@@ -286,8 +287,8 @@ struct CleanOrganisation {
     department: Option<String>,
     is_department_row: bool,
     specialty: Option<String>,
-    valid_from: Option<i64>,
-    valid_to: Option<i64>,
+    valid_from: Option<Day>,
+    valid_to: Option<Day>,
 }
 
 fn owned(value: Option<&str>) -> Option<String> {
@@ -368,7 +369,7 @@ impl SorTranslator {
     /// row's department code, or its hospital code when the row has no
     /// department.
     #[must_use]
-    pub fn translate(&self, unit: &str, day: i64) -> Option<Translation> {
+    pub fn translate(&self, unit: &str, day: Day) -> Option<Translation> {
         let mut code = clean(Some(unit))?;
         for level in 0..=MAX_PARENT_DEPTH {
             let Some(versions) = self.sor.get(code) else {
@@ -429,7 +430,7 @@ impl SorTranslator {
     /// Department rows come first, then rows with a specialty, then by
     /// validity, the latest `valid_from` and the lowest specialty.
     #[must_use]
-    pub fn department_specialty(&self, department: &str, day: i64) -> Option<Option<&str>> {
+    pub fn department_specialty(&self, department: &str, day: Day) -> Option<Option<&str>> {
         let rows = self.by_department.get(department)?;
         let chosen = choose(
             rows,

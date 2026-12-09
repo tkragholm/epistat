@@ -10,23 +10,22 @@
 //! index date as `birth`, ages from 0, and the censoring date as the one exit.
 //!
 //! ```
+//! use epistat_core::Day;
 //! use epistat_register::LeapBirthday;
-//! use epistat_register::person_time::days_from_civil;
-//! use epistat_register::years_of_life::years_of_life;
+//! use epistat_register::years_of_life::{ExitDays, years_of_life};
 //!
-//! let birth = days_from_civil(2000, 2, 29);
-//! let death = days_from_civil(2020, 6, 1);
-//! let years = years_of_life(birth, Some(death), None, 18..=25, LeapBirthday::February28);
+//! let date = |y, m, d| Day::from_civil(y, m, d).expect("a date");
+//! let exits = ExitDays { death: Some(date(2020, 6, 1)), emigration: None };
+//! let years = years_of_life(date(2000, 2, 29), exits, 18..=25, LeapBirthday::February28);
 //! assert_eq!(years.len(), 3); // 18, 19 and 20, the year of the death
-//! assert_eq!(years[0].start, days_from_civil(2018, 2, 28));
+//! assert_eq!(years[0].start, date(2018, 2, 28));
 //! assert_eq!(years[0].interval_days(), 365);
 //! assert!(years[2].died);
 //! ```
 //!
 //! # Rules
 //!
-//! Dates are days since 1970-01-01, and every interval is closed, its days
-//! counted at both ends.
+//! Every interval is closed, its days counted at both ends.
 //!
 //! - Year of life `a` runs from the `a`-th birthday to the day before the
 //!   `a + 1`-th, so it has 365 or 366 days. [`LeapBirthday`] says where the

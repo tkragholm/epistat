@@ -69,6 +69,8 @@
 
 use std::ops::RangeInclusive;
 
+use epistat_core::Day;
+
 use crate::labels::labelled_enum;
 
 pub mod attendance;
@@ -344,16 +346,15 @@ pub fn is_disconfirmed(value: Option<&str>) -> bool {
 }
 
 /// Whether a stay is inpatient by its length: an end at least one calendar day
-/// after the start, or at least one bed-day (`V_SENGDAGE`, LPR2). Days are
-/// counts from any fixed epoch. A missing start or end does not count, and a
-/// missing bed-day count reads as none.
+/// after the start, or at least one bed-day (`V_SENGDAGE`, LPR2). A missing
+/// start or end does not count, and a missing bed-day count reads as none.
 #[must_use]
 pub fn inpatient_by_stay(
-    start_day: Option<i64>,
-    end_day: Option<i64>,
+    start_day: Option<Day>,
+    end_day: Option<Day>,
     bed_days: Option<f64>,
 ) -> bool {
-    let by_dates = matches!((start_day, end_day), (Some(s), Some(e)) if e - s >= 1);
+    let by_dates = matches!((start_day, end_day), (Some(s), Some(e)) if e.days_since(s) >= 1);
     by_dates || bed_days.unwrap_or(0.0) >= 1.0
 }
 
