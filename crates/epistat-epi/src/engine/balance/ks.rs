@@ -5,15 +5,15 @@
 //! distribution functions, taken at the end of each run of tied values. The
 //! exact p-value is the share of the arrangements of the pooled sample into
 //! groups of the two sizes whose statistic is at least the observed one. It
-//! is counted on the lattice of paths from `(0, 0)` to `(m, n)`: a step to the
+//! is counted on the lattice of paths from $(0, 0)$ to $(m, n)$: a step to the
 //! right is a unit of the first sample, a step up a unit of the second, and a
 //! path is an arrangement. A path is excluded when, at the end of a run of
-//! ties, it is at distance `q` or more from the diagonal. The count follows
+//! ties, it is at distance $q$ or more from the diagonal. The count follows
 //! Schroer and Trenkler (1995), and is kept as a probability, so no binomial
 //! coefficient is formed. The asymptotic p-value is the limiting distribution
 //! of Kolmogorov (1933).
 //!
-//! The test is that of R's `ks.test`: exact when `m * n < 10000`, asymptotic
+//! The test is that of R's `ks.test`: exact when $m n \lt 10000$, asymptotic
 //! otherwise.
 //!
 //! # References
@@ -54,7 +54,7 @@ pub fn ks_statistic_sorted(xs: &[f64], ys: &[f64]) -> f64 {
 }
 
 /// The two-sample test of unsorted samples, R's `ks.test(x, y)`: exact below
-/// `m * n = 10000` and asymptotic from there on.
+/// $m n = 10000$ and asymptotic from there on.
 ///
 /// # Errors
 ///
@@ -85,9 +85,9 @@ pub fn ks_test(x: &[f64], y: &[f64]) -> Result<KsTest, Error> {
     }
 }
 
-/// `P(D >= q)` for sample sizes `m` and `n`. `boundary[k]` says whether `k`
-/// units into the pooled sample is the end of a run of ties, for `k` from 0 to
-/// `m + n`.
+/// $\Pr(D \ge q)$ for sample sizes $m$ and $n$. `boundary[k]` says whether $k$
+/// units into the pooled sample is the end of a run of ties, for $k$ from 0 to
+/// $m + n$.
 fn exact_upper(q: f64, m: usize, n: usize, boundary: &[bool]) -> f64 {
     if q <= 0.0 {
         return 1.0;
@@ -125,21 +125,30 @@ fn exact_upper(q: f64, m: usize, n: usize, boundary: &[bool]) -> f64 {
 }
 
 /// The limiting upper tail of the two-sided statistic,
-/// `1 - K(sqrt(m n / (m + n)) q)`.
+/// $1 - K\bigl(\sqrt{m n / (m + n)}\thinspace q\bigr)$.
 fn asymptotic_upper(q: f64, m: usize, n: usize) -> f64 {
     let (m, n) = (m as f64, n as f64);
     let x = (m * n / (m + n)).sqrt() * q;
     kolmogorov_upper(x).clamp(0.0, 1.0)
 }
 
-/// `1 - K(x)`, where `K` is the Kolmogorov distribution function: the
-/// limiting upper tail of `sqrt(m n / (m + n)) D`.
+/// $1 - K(x)$, where $K$ is the Kolmogorov distribution function: the
+/// limiting upper tail of $\sqrt{m n / (m + n)}\thinspace D$.
 ///
-/// Below 1 the theta-function form `K(x) = sqrt(2 pi) / x * sum exp(-(2k-1)^2
-/// pi^2 / (8 x^2))` converges fastest. From 1 the alternating form `1 - K(x) =
-/// 2 sum (-1)^(k-1) exp(-2 k^2 x^2)` does, and is summed on the upper tail
-/// directly so that small tails keep their relative precision. Terms are added
-/// until they fall below `1e-17`.
+/// Below 1 the theta-function form
+///
+/// $$
+/// K(x) = \frac{\sqrt{2 \pi}}{x} \sum_{k=1}^{\infty} \exp\Bigl(-\frac{(2k - 1)^2 \pi^2}{8 x^2}\Bigr)
+/// $$
+///
+/// converges fastest. From 1 the alternating form
+///
+/// $$
+/// 1 - K(x) = 2 \sum_{k=1}^{\infty} (-1)^{k-1} \exp(-2 k^2 x^2)
+/// $$
+///
+/// does, and is summed on the upper tail directly so that small tails keep
+/// their relative precision. Terms are added until they fall below `1e-17`.
 #[must_use]
 pub fn kolmogorov_upper(x: f64) -> f64 {
     if x <= 0.0 {
