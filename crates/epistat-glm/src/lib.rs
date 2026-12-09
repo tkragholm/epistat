@@ -175,7 +175,7 @@
 //! | `sandwich::vcovHC(fit, type = "HC3")` as the table's covariance | [`Glm::vcov`]`(Vcov::Robust)` with [`Glm::sandwich`]`(`[`SandwichType::Hc3`]`)` |
 //! | `predict(fit, newdata, type = "response")` | [`predict`](epistat_core::Predict::predict)`(&new, `[`Prediction::Response`](epistat_core::Prediction::Response)`)` |
 //! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`GlmFit`], then `exp()` on the table |
-//! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`GlmFit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
+//! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`GlmFit::sandwich`] with `Vcov::Robust` or `Vcov::Cluster`, under [`Glm::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`] or [`SandwichType::Hc3`] |
 //! | `glm(..., method = "detect_separation")` of detectseparation | [`separation::check`]`(&data)` |
 //! | `confint(fit)` on a `glm` | [`GlmFit::profile_intervals`]`(&data, &Profile::default())` |
 //! | `logistf(y ~ x)` of logistf | [`Firth::fit`](firth::Firth::fit)`(&data)` on a table |
@@ -192,7 +192,7 @@
 //! | `predict(fit, newdata, se.fit = TRUE)` | [`GlmFit::predictions`] |
 //! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`Anova::new`]`().compare(&m0, &m1, &data)`, [`GlmFit::drop1`]`(&data, test)` on the fit's table |
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`Overdispersion::new`]`().trafo(`[`Trafo::Quadratic`]`).test(&fit, &data)` |
-//! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`GlmFit::wald_test`] with [`WaldVcov::Robust`] |
+//! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`GlmFit::wald_test`] with `Vcov::Robust`, under [`Glm::sandwich`]`(`[`SandwichType::Hc3`]`)` |
 //! | `multcomp::glht(fit, linfct = L)` | [`GlmFit::linear_combinations`] |
 //! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`GlmFit::add1`], [`stepwise::Step::new`]`(model).criterion(Criterion::Bic).select(&data)` |
 //! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |

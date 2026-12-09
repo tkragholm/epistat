@@ -873,7 +873,7 @@ impl FirthFit {
 
     /// `call` on the engine view of `data` bound as the fit bound its
     /// table, under the specification's roles, terms and
-    /// [`Missing`](epistat_core::Missing), with the name of each column.
+    /// [`Missing`], with the name of each column.
     ///
     /// # Errors
     ///

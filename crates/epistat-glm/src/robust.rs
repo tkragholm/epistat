@@ -377,7 +377,7 @@ impl GlmFit {
     /// column $a$ is $n$ times entry $(i, a)$ of
     /// [`influence_functions`](Self::influence_functions), with $n$ the
     /// number of rows. [`Influence::variance`] gives the `ClusterCount`
-    /// sandwich of [`sandwich`](Self::sandwich), clustered by positional
+    /// sandwich of [`sandwich_data`](Self::sandwich_data), clustered by positional
     /// clusters or by clusters from [`Clusters::per_row`]; see the
     /// [module](crate::robust#influence-on-the-per-unit-scale).
     ///

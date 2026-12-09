@@ -18,9 +18,10 @@
 //! statistics to Student's t on the residual degrees of freedom, and the
 //! binomial, Poisson and negative binomial families to the standard normal.
 //! The model-based covariance is the fit's own. A robust covariance needs the
-//! data again, so [`GlmFit::sandwich`] and [`GlmFit::robust_coefficients`] take them
-//! and check that they are the data of the fit; its table refers to the
-//! normal, as `lmtest::coeftest(fit, vcov = sandwich)` does for a `glm`.
+//! data again, so [`GlmFit::sandwich`] and [`GlmFit::robust_coefficients`] take the
+//! fit's table, and their `_data` forms the engine view, and check that
+//! they are the data of the fit; the table refers to the normal, as
+//! `lmtest::coeftest(fit, vcov = sandwich)` does for a `glm`.
 //!
 //! [`Fitted::glance`](epistat_core::Fitted::glance) has the deviance, residual degrees of freedom and
 //! iterations; [`GlmFit::glance_with`] adds R's `logLik`, `AIC` and `BIC`, which
