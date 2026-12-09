@@ -3,46 +3,50 @@
 //!
 //! # Model
 //!
-//! The `τ`-quantile of `y` given `x` is `x'β`, estimated by minimising
+//! The estimand is the coefficient vector $\beta(\tau)$ of the conditional
+//! $\tau$-quantile of $y$ given $x$, $Q_\tau(y \mid x) = x^\top \beta(\tau)$,
+//! estimated by minimising
 //!
-//! ```text
-//! Σ w ρ_τ(y - x'β),      ρ_τ(u) = u (τ - 1{u < 0})
-//! ```
+//! $$
+//! \sum_i w_i \rho_\tau(y_i - x_i^\top \beta), \qquad
+//! \rho_\tau(u) = u \big(\tau - \mathbf{1}(u \lt 0)\big)
+//! $$
 //!
-//! with prior weights `w` (Koenker and Bassett). Weights enter as `rq` takes
-//! them, by scaling the rows of `x` and `y`, which gives the same objective;
+//! with prior weights $w$ (Koenker and Bassett \[1\]). Weights enter as `rq` takes
+//! them, by scaling the rows of $x$ and $y$, which gives the same objective;
 //! rows of weight 0 are left out.
 //!
 //! # Algorithm
 //!
 //! The problem is a linear programme whose dual is
 //!
-//! ```text
-//! max  y'a   subject to   X'a = (1 - τ) X'1,   0 <= a <= 1
-//! ```
+//! $$
+//! \max_a \thickspace y^\top a \quad \text{subject to} \quad
+//! X^\top a = (1 - \tau) X^\top \mathbf{1}, \quad 0 \le a \le 1
+//! $$
 //!
-//! and `β` is its vector of multipliers. The Frisch-Newton interior point
-//! method of Portnoy and Koenker solves it: a primal-dual path-following
-//! method with Mehrotra's predictor-corrector step, from `a = (1 - τ) 1` and
+//! and $\beta$ is its vector of multipliers. The Frisch-Newton interior point
+//! method of Portnoy and Koenker \[3\] solves it: a primal-dual path-following
+//! method with Mehrotra's predictor-corrector step, from $a = (1 - \tau) \mathbf{1}$ and
 //! the dual start of the least-squares fit. Each iteration solves two systems
-//! in `X' diag(q) X`, `q = 1 / (z/a + v/(1 - a))` for the dual slacks `z`, `v`
-//! of the bounds, formed by the deterministic weighted Gram of
-//! epistat-linalg and solved by Cholesky, so it costs `O(n p^2)` and the
-//! number of iterations grows slowly with `n` (20 to 40 here). Steps go 0.99995
+//! in $X^\top \operatorname{diag}(q) X$, $q = 1 / \big(z/a + v/(1 - a)\big)$ for the
+//! dual slacks $z$, $v$ of the bounds, formed by the deterministic weighted Gram of
+//! epistat-linalg and solved by Cholesky, so it costs $O(n p^2)$ and the
+//! number of iterations grows slowly with $n$ (20 to 40 here). Steps go 0.99995
 //! of the way to the boundary. The iteration stops when the duality gap
-//! `z'a + v'(1 - a)` is below the tolerance times `Σ w |y|`.
+//! $z^\top a + v^\top (1 - a)$ is below the tolerance times $\sum_i w_i \lvert y_i \rvert$.
 //!
-//! An optimum of the linear programme lies at a vertex, where `p` residuals
-//! are 0. From the interior solution the first `p` linearly independent rows
-//! in the order of their absolute residuals are taken as a basis, `β` solving
-//! `x_h'β = y_h` on them with the rows in row order, and
+//! An optimum of the linear programme lies at a vertex, where $p$ residuals
+//! are 0. From the interior solution the first $p$ linearly independent rows
+//! in the order of their absolute residuals are taken as a basis $h$, $\beta$ solving
+//! $x_h^\top \beta = y_h$ on them with the rows in row order, and
 //! kept when the subgradient condition below holds there, or when its
 //! objective is no larger than that of the interior solution to the rounding
-//! of the sums, `n ε` relative.
+//! of the sums, $n \varepsilon$ relative.
 //! The vertex is optimal, and then the solution `rq(method = "br")` finds,
-//! when the subgradient condition holds: with `g = Σ_{i not in h} x_i ψ(r_i)`,
-//! `ψ(r) = τ - 1{r < 0}`, the solution `d` of `X_h' d = -g` lies in
-//! `[τ - 1, τ]^p`. [`QuantRegFit::unique`] is true when it lies strictly
+//! when the subgradient condition holds: with $g = \sum_{i \notin h} x_i \psi(r_i)$,
+//! $\psi(r) = \tau - \mathbf{1}(r \lt 0)$, the solution $d$ of $X_h^\top d = -g$ lies in
+//! $\lbrack \tau - 1, \tau \rbrack^p$. [`QuantRegFit::unique`] is true when it lies strictly
 //! inside, with no other residual 0; otherwise other solutions with the same
 //! objective may exist (`rq`'s "Solution may be nonunique"), and only the
 //! objective is determined.
@@ -51,47 +55,61 @@
 //!
 //! Above 5,000 rows the interior point method runs on a reduced problem, by
 //! the preprocessing of Portnoy and Koenker (`rq.fit.pfn`). A fit to
-//! `m = round(sqrt(p) n^(2/3))` rows, every `n / m`-th, gives residuals `r_i`,
-//! scaled by `sqrt(x_i' (X'X)^-1 x_i)`. The rows whose scaled residuals lie
-//! below their quantile at `τ - 0.4 m / n` are fixed below the fit, those
-//! above their quantile at `τ + 0.4 m / n` above it, and each set of fixed
-//! rows enters the reduced problem as one row, the sum of its rows of `x` and
-//! `y`. As `ρ_τ` is subadditive the reduced objective is no larger than the
+//! $m = \operatorname{round}(\sqrt{p} \thinspace n^{2/3})$ rows, every $n / m$-th, gives
+//! residuals $r_i$, scaled by $\sqrt{x_i^\top (X^\top X)^{-1} x_i}$. The rows whose
+//! scaled residuals lie below their quantile at $\tau - 0.4 m / n$ are fixed below
+//! the fit, those above their quantile at $\tau + 0.4 m / n$ above it, and each set
+//! of fixed rows enters the reduced problem as one row, the sum of its rows of $x$
+//! and $y$. As $\rho_\tau$ is subadditive the reduced objective is no larger than the
 //! full one, and equal to it where every fixed row lies on its side, so a
 //! reduced solution that leaves them there solves the full problem. Fixed
 //! rows on the wrong side return to the middle and the reduced problem is
-//! solved again. When they number more than a tenth of `0.8 m`, after 8
-//! rounds, or when a subsample or reduced problem cannot be solved, `m` is
-//! doubled, and from `m >= n` on the full problem is solved. The fits at
-//! `τ ± h` of the `nid` standard errors set their fixed rows from the fit at
-//! `τ` in place of a subsample, and the two run in parallel. The vertex step
+//! solved again. When they number more than a tenth of $0.8 m$, after 8
+//! rounds, or when a subsample or reduced problem cannot be solved, $m$ is
+//! doubled, and from $m \ge n$ on the full problem is solved. The fits at
+//! $\tau \pm h$ of the `nid` standard errors set their fixed rows from the fit at
+//! $\tau$ in place of a subsample, and the two run in parallel. The vertex step
 //! then runs on all rows, so a unique solution has the same bits whether or
 //! not the problem was reduced.
 //!
 //! # Standard errors
 //!
-//! With `X` and `y` scaled by the weights, `n` rows and `p` columns, as
-//! `summary.rq` computes them:
+//! With $X$ and $y$ scaled by the weights, $n$ rows and $p$ columns, as
+//! `summary.rq` computes them \[2\]:
 //!
-//! ```text
-//! iid:  V = τ (1 - τ) s² (X'X)^-1
-//! nid:  V = τ (1 - τ) (X'FX)^-1 X'X (X'FX)^-1,   f_i = max(0, 2h / (x_i'(β_{τ+h} - β_{τ-h}) - ε))
-//! ker:  the same sandwich with f_i = φ(u_i / k) / k
-//! ```
+//! $$
+//! \begin{aligned}
+//! V_{\text{iid}} &= \tau (1 - \tau) s^2 (X^\top X)^{-1} \cr
+//! V_{\text{nid}} &= \tau (1 - \tau) (X^\top F X)^{-1} X^\top X (X^\top F X)^{-1}, \qquad
+//! f_i = \max\Big(0, \frac{2h}{x_i^\top (\hat\beta_{\tau+h} - \hat\beta_{\tau-h}) - \varepsilon}\Big) \cr
+//! V_{\text{ker}} &= \text{the same sandwich with } f_i = \phi(u_i / k) / k
+//! \end{aligned}
+//! $$
 //!
-//! The bandwidth `h` is Hall and Sheather's,
-//! `n^(-1/3) z_{0.975}^(2/3) (1.5 φ(Φ^-1(τ))² / (2 Φ^-1(τ)² + 1))^(1/3)`, or
-//! Bofinger's, `n^(-1/5) (4.5 φ(Φ^-1(τ))⁴ / (2 Φ^-1(τ)² + 1)²)^(1/5)`, halved
-//! until `τ ± h` lies in `(0, 1)`; `ε = sqrt(machine epsilon)`. For `iid` the
-//! sparsity `s` is the slope of the median regression of the sorted residuals
-//! ranked `k + 1` to `k + m + 1` in absolute value on their ranks over
-//! `n - p`, with `k` the residuals that are 0 and `m = max(p + 1, ⌈n h⌉)`.
-//! For `ker` the residuals `u` give the bandwidth
-//! `k = (Φ^-1(τ + h) - Φ^-1(τ - h)) min(sd(u), IQR(u) / 1.34)`. `nid`
-//! refits at `τ ± h`. Rank inversion intervals, the bootstrap and clustered
-//! standard errors are not offered.
+//! with $F = \operatorname{diag}(f)$. The bandwidth $h$ is Hall and Sheather's \[4\],
 //!
-//! Fitted quantiles of several `τ` can cross; [`QuantReg::fit_quantiles`]
+//! $$
+//! h = n^{-1/3} z_{0.975}^{2/3} \Big(\frac{1.5 \thinspace \phi(\Phi^{-1}(\tau))^2}{2 \Phi^{-1}(\tau)^2 + 1}\Big)^{1/3},
+//! $$
+//!
+//! or Bofinger's,
+//!
+//! $$
+//! h = n^{-1/5} \Big(\frac{4.5 \thinspace \phi(\Phi^{-1}(\tau))^4}{(2 \Phi^{-1}(\tau)^2 + 1)^2}\Big)^{1/5},
+//! $$
+//!
+//! halved for `nid` and `ker` until $\tau \pm h$ lies in $(0, 1)$;
+//! $\varepsilon = \sqrt{\epsilon_{\text{machine}}}$. For `iid` the
+//! sparsity $s$ is the slope of the median regression of the sorted residuals
+//! ranked $k + 1$ to $k + m + 1$ in absolute value on their ranks over
+//! $n - p$, with $k$ the residuals below $\varepsilon$ in absolute value and
+//! $m = \max(p + 1, \lceil n h \rceil)$, $h$ not halved.
+//! For `ker` the residuals $u$ give the bandwidth
+//! $k = \big(\Phi^{-1}(\tau + h) - \Phi^{-1}(\tau - h)\big) \min\big(\operatorname{sd}(u), \operatorname{IQR}(u) / 1.34\big)$.
+//! `nid` refits at $\tau \pm h$. Rank inversion intervals, the bootstrap and
+//! clustered standard errors are not offered.
+//!
+//! Fitted quantiles of several $\tau$ can cross; [`QuantReg::fit_quantiles`]
 //! reports the fits as they are.
 //!
 //! # References
@@ -151,7 +169,7 @@ pub enum QrVariance {
     /// Independent, identically distributed errors (`se = "iid"`).
     Iid(Bandwidth),
     /// Errors whose density at the quantile varies with `x`, from the
-    /// difference quotient of fits at `τ ± h` (`se = "nid"`).
+    /// difference quotient of fits at $\tau \pm h$ (`se = "nid"`).
     Nid(Bandwidth),
     /// Powell's kernel estimate of the density (`se = "ker"`).
     Kernel(Bandwidth),
@@ -212,7 +230,7 @@ pub struct QuantRegFit {
     pub(crate) tau: f64,
     /// The coefficients.
     pub(crate) coefficients: Vec<f64>,
-    /// `Σ w ρ_τ(y - x'β)` at the coefficients.
+    /// $\sum_i w_i \rho_\tau(y_i - x_i^\top \beta)$ at the coefficients.
     pub(crate) objective: f64,
     /// Whether the coefficients are a vertex at which the subgradient
     /// condition holds strictly, so that no other solution exists.
@@ -223,7 +241,7 @@ pub struct QuantRegFit {
     /// The covariance the options asked for; every entry undefined for
     /// [`QrVariance::None`] or where a density estimate leaves it singular.
     pub(crate) covariance: Covariance,
-    /// The fitted quantiles `x'β` of the rows.
+    /// The fitted quantiles $x_i^\top \hat\beta$ of the rows.
     pub(crate) fitted: Vec<f64>,
     /// The interior point iterations, summed over the subsample and reduced
     /// problems when the preprocessing solved the fit.
@@ -256,7 +274,7 @@ impl QuantRegFit {
         &self.coefficients
     }
 
-    /// `Σ w ρ_τ(y - x'β)` at the coefficients.
+    /// $\sum_i w_i \rho_\tau(y_i - x_i^\top \beta)$ at the coefficients.
     #[must_use]
     pub const fn objective(&self) -> f64 {
         self.objective
@@ -276,7 +294,7 @@ impl QuantRegFit {
         self.vertex
     }
 
-    /// The fitted quantiles `x'β` of the rows.
+    /// The fitted quantiles $x_i^\top \hat\beta$ of the rows.
     #[must_use]
     pub fn fitted(&self) -> &[f64] {
         &self.fitted
@@ -315,7 +333,7 @@ fn scaled(data: &GlmData<'_>) -> Scaled {
     }
 }
 
-/// `X β`, each row added in column order.
+/// $X \beta$, each row added in column order.
 fn predict(x: MatRef<'_, f64>, beta: &[f64]) -> Vec<f64> {
     let copy = contiguous_copy(x);
     let columns = column_slices(x, &copy);
@@ -333,7 +351,7 @@ fn objective(x: MatRef<'_, f64>, y: &[f64], beta: &[f64], tau: f64) -> f64 {
     y.iter().zip(&fitted).map(|(yi, f)| rho(yi - f, tau)).sum()
 }
 
-/// `M^-1 b` for the symmetric positive definite `M`.
+/// $M^{-1} b$ for the symmetric positive definite $M$.
 fn solve(m: &Mat<f64>, b: &Mat<f64>) -> Result<Vec<f64>, Error> {
     let s = Factor::new(m.as_ref(), &Attempt::SYMMETRIC)?.solve(b.as_ref())?;
     Ok((0..s.nrows()).map(|i| s[(i, 0)]).collect())
@@ -443,7 +461,7 @@ fn weight(p: &Point, q: &mut f64, rhs: &mut f64) {
     *rhs = *q * (p.z - p.v);
 }
 
-/// The duality gap `z'a + v'(1 - a)`, each inner product summed in row
+/// The duality gap $z^\top a + v^\top (1 - a)$, each inner product summed in row
 /// order.
 fn duality_gap(points: &[Point]) -> f64 {
     let (mut za, mut vs) = (-0.0, -0.0);
@@ -593,7 +611,7 @@ enum Side {
     Above,
 }
 
-/// `round(sqrt(p) n^(2/3))`, the subsample size of `rq.fit.pfn`.
+/// $\operatorname{round}(\sqrt{p} \thinspace n^{2/3})$, the subsample size of `rq.fit.pfn`.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -638,7 +656,7 @@ fn reduced(columns: &[&[f64]], y: &[f64], side: &[Side], middle: &[usize]) -> (M
     (x, y)
 }
 
-/// The interior point solution of `x`, `y` on the `m` rows `⌊k n / m⌋`.
+/// The interior point solution of `x`, `y` on the $m$ rows $\lfloor k n / m \rfloor$.
 fn subsample_fit(
     columns: &[&[f64]],
     y: &[f64],
@@ -1204,7 +1222,7 @@ impl QuantReg {
     }
 }
 
-/// `⌈v⌉` of a bandwidth or a quantile level times the rows, a nonnegative
+/// $\lceil v \rceil$ of a bandwidth or a quantile level times the rows, a nonnegative
 /// number below the rows.
 #[expect(
     clippy::cast_possible_truncation,
@@ -1215,7 +1233,7 @@ fn ceiling(v: f64) -> usize {
     v.ceil() as usize
 }
 
-/// `⌊v⌋` of a quantile level times the rows, a nonnegative number below the
+/// $\lfloor v \rfloor$ of a quantile level times the rows, a nonnegative number below the
 /// rows.
 #[expect(
     clippy::cast_possible_truncation,
@@ -1245,8 +1263,8 @@ fn bandwidth(tau: f64, n: usize, rule: Bandwidth) -> f64 {
     }
 }
 
-/// The coefficients with the covariance of the options and `t` statistics
-/// on `n - p` degrees of freedom, as `summary.rq`.
+/// The coefficients with the covariance of the options and $t$ statistics
+/// on $n - p$ degrees of freedom, as `summary.rq`.
 impl Tidy for QuantRegFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         if variance != VarianceKind::ModelBased {
