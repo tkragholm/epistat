@@ -11,16 +11,36 @@
 //! - control post-period outcome contrast,
 //!
 //! together with the locally efficient augmentation terms that arise from the
-//! outcome-regression projections. The ATT is then
+//! outcome-regression projections.
 //!
-//! ```text
-//! ATT = (T_post - T_pre) - (C_post - C_pre) + (E_post - E_pre),
-//! ```
+//! With $w$ the sampling weights scaled to mean one, $\hat p$ the calibrated
+//! propensity score, $t_i$ the trim indicator (zero for a comparator with
+//! $\hat p_i \ge 0.995$), $\hat m_{d,s}$ the outcome regression of arm $d$ in
+//! period $s$, $R_i = Y_i - \hat m_{0,T_i}(X_i)$ and
+//! $\hat\delta_s(X) = \hat m_{1,s}(X) - \hat m_{0,s}(X)$, the weights are
 //!
-//! where each term is formed from the normalized weighted moments described in
-//! Sant'Anna and Zhao (2020, Section 3.2). The influence function mirrors the
-//! same decomposition and is returned explicitly so the shared inference layer
-//! can construct clustered or heteroskedasticity-robust variance estimates.
+//! $$
+//! a_i = w_i D_i, \quad a_{s,i} = a_i \mathbf{1}(T_i = s), \quad
+//! b_{s,i} = t_i w_i \frac{\hat p_i (1 - D_i)}{1 - \hat p_i} \mathbf{1}(T_i = s),
+//! $$
+//!
+//! and for a weight $c$ and a value $v$, $\hat\mu(c, v) = \overline{c v} / \bar c$
+//! with its influence $\phi_i(c, v) = c_i \lbrace v_i - \hat\mu(c, v) \rbrace / \bar c$.
+//! The ATT is
+//!
+//! $$
+//! \begin{aligned}
+//! \widehat{\text{ATT}} = {} & \lbrace \hat\mu(a_1, R) - \hat\mu(a_0, R) \rbrace - \lbrace \hat\mu(b_1, R) - \hat\mu(b_0, R) \rbrace \cr
+//!   & + \lbrace \hat\mu(a, \hat\delta_1) - \hat\mu(a_1, \hat\delta_1) \rbrace - \lbrace \hat\mu(a, \hat\delta_0) - \hat\mu(a_0, \hat\delta_0) \rbrace,
+//! \end{aligned}
+//! $$
+//!
+//! following Sant'Anna and Zhao (2020, Section 3.2). The influence function
+//! $\psi_i$ is the same combination of the $\phi_i$ of the eight means; it
+//! has no term for the estimation of the nuisance models, as in
+//! `DRDID::drdid_imp_rc`. It is returned explicitly so the shared inference
+//! layer can construct clustered or heteroskedasticity-robust variance
+//! estimates.
 //!
 //! Reference:
 //! - Sant'Anna, P. H. C. and Zhao, J. (2020). "Doubly Robust Difference-in-

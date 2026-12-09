@@ -12,15 +12,32 @@ use epistat_stats::sum::lanes;
 const TRIM_LEVEL: f64 = 0.995;
 const SCORE_CAP: f64 = 1.0 - 1e-6;
 
-/// Estimate the improved / locally efficient panel `DR-DiD` ATT.
+/// Estimate the improved, locally efficient panel `DR-DiD` ATT.
 ///
-/// The propensity score is the calibrated score of Sant'Anna and Zhao (2020).
-/// The control outcome regression of the outcome change is weighted by
-/// `w * ps / (1 - ps)`. Comparators with a score of 0.995 or more are trimmed.
+/// The propensity score $\hat p$ is the calibrated score of Sant'Anna and
+/// Zhao (2020), capped at $1 - 10^{-6}$. The comparators' outcome regression
+/// $\hat m$ of the outcome change is weighted by $w \hat p / (1 - \hat p)$,
+/// $w$ the sampling weights scaled to mean one. Comparators with a score of
+/// 0.995 or more are trimmed, $t_i = 0$; every other row has $t_i = 1$. With
+///
+/// $$
+/// s_i = t_i \left( 1 - \frac{1 - D_i}{1 - \hat p_i} \right) \lbrace \Delta Y_i - \hat m(X_i) \rbrace,
+/// $$
+///
+/// the estimate and its influence function are
+///
+/// $$
+/// \widehat{\text{ATT}} = \frac{\sum_i w_i s_i}{\sum_i w_i D_i}, \qquad
+/// \psi_i = \frac{w_i t_i (s_i - D_i \widehat{\text{ATT}})}{n^{-1} \sum_j w_j D_j},
+/// $$
+///
+/// as `DRDID::drdid_imp_panel` forms them; the standard error is
+/// $n^{-1} \sqrt{\sum_i (\psi_i - \bar\psi)^2}$.
 /// `DrDidObservation::covariates` is the finished design, intercept first.
-/// The interval is the normal one, `att +- z se` with `z` the normal quantile
-/// of `config.confidence_level`, and the bootstrap settings are not used.
-/// `DRDID`'s `drdid_imp_panel` forms `att +- 1.96 se` at 95% only.
+/// The interval is the normal one, $\widehat{\text{ATT}} \pm z \thinspace \widehat{\mathrm{se}}$
+/// with $z$ the normal quantile of `config.confidence_level`, and the
+/// bootstrap settings are not used. `DRDID`'s `drdid_imp_panel` forms
+/// $\widehat{\text{ATT}} \pm 1.96 \thinspace \widehat{\mathrm{se}}$ at 95% only.
 ///
 /// # Errors
 ///

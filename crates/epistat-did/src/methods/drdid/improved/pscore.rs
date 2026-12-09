@@ -4,14 +4,16 @@
 //! weighted logit maximum likelihood fit is the starting point. The score is
 //! then the minimiser of the calibration loss
 //!
-//! ```text
-//! L(g) = -mean_i( w_i * (D_i * x_i'g - (1 - D_i) * exp(x_i'g)) ),
-//! ```
+//! $$
+//! L(\gamma) = -\frac{1}{n} \sum_{i=1}^{n} w_i \lbrace D_i x_i^\top \gamma - (1 - D_i) \exp(x_i^\top \gamma) \rbrace,
+//! $$
 //!
 //! which is convex with an analytic gradient and Hessian, so Newton steps with
-//! step halving reach its minimiser. When that iteration does not converge,
-//! the inverse probability tilting loss of Graham, Pinto and Egel (2012), with
-//! its sample-size dependent quadratic extension beyond `ln(n - 1)`, is
+//! step halving reach its minimiser $\hat\gamma$, and the score is
+//! $\operatorname{expit}(x_i^\top \hat\gamma)$. When that iteration does
+//! not converge, the inverse probability tilting loss of Graham, Pinto and
+//! Egel (2012), with its sample-size dependent quadratic extension beyond
+//! $x_i^\top \gamma = \log(n - 1)$, is
 //! minimised from the same start. When that fails as well, the logit
 //! coefficients are used if that fit has converged, and the score is refused
 //! otherwise. Designs are row-major with the intercept in column 0.
@@ -88,7 +90,7 @@ pub(super) fn weighted_least_squares(
     solve_dense_system(&gram_flat, &rhs_flat).map_err(|_| DrDidError::SingularSystem)
 }
 
-/// The fitted values `x_i'b` of every row.
+/// The fitted values $x_i^\top b$ of every row.
 pub(super) fn linear_index(design: &[f64], p: usize, beta: &[f64]) -> Vec<f64> {
     design
         .chunks_exact(p)

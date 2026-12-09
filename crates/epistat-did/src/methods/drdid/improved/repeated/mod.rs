@@ -12,9 +12,10 @@
 //! - [`estimate`], which evaluates the improved score and influence function.
 //!
 //! In the notation of Sant'Anna and Zhao (2020), the nuisance system is
-//! `π(X), m_{0,pre}(X), m_{0,post}(X), m_{1,pre}(X), m_{1,post}(X)`, and the
-//! reported ATT uses the locally efficient repeated-cross-section score from
-//! their Theorem 2.
+//! $\pi(X)$, $m_{0,\text{pre}}(X)$, $m_{0,\text{post}}(X)$,
+//! $m_{1,\text{pre}}(X)$, $m_{1,\text{post}}(X)$, and the reported ATT uses
+//! the locally efficient repeated-cross-section score from their Theorem 2;
+//! [`estimate`] writes it out.
 //!
 //! References:
 //! - Sant'Anna, P. H. C. and Zhao, J. (2020). "Doubly Robust Difference-in-
@@ -32,14 +33,17 @@ use data::prepare_repeated_data;
 use estimate::estimate_improved_repeated_att;
 use nuisance::fit_improved_repeated_nuisance_models;
 
-/// Estimate the improved / locally efficient repeated-cross-section `DR-DiD`
+/// Estimate the improved, locally efficient repeated-cross-section `DR-DiD`
 /// estimator.
 ///
 /// `DrDidRepeatedObservation::covariates` holds the covariates without an
-/// intercept, which the estimator prepends. The interval is the normal one,
-/// `att +- z se` with `z` the normal quantile of `config.confidence_level`,
-/// and the bootstrap settings are not used. `DRDID`'s `drdid_imp_rc` forms
-/// `att +- 1.96 se` at 95% only.
+/// intercept, which the estimator prepends. The standard error is
+/// $n^{-1} \sqrt{\sum_i (\psi_i - \bar\psi)^2}$ for the influence function
+/// $\psi$ of [`estimate`]. The interval is the normal one,
+/// $\widehat{\text{ATT}} \pm z \thinspace \widehat{\mathrm{se}}$ with $z$
+/// the normal quantile of `config.confidence_level`, and the bootstrap
+/// settings are not used. `DRDID`'s `drdid_imp_rc` forms
+/// $\widehat{\text{ATT}} \pm 1.96 \thinspace \widehat{\mathrm{se}}$ at 95% only.
 ///
 /// # Errors
 ///
