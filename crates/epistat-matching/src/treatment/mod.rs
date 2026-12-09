@@ -24,7 +24,7 @@
 //! | subclasses | 6 | `subclass = 6` |
 //! | full matching controls | 0 to no limit | `min.controls = 0`, `max.controls = Inf` |
 //! | discard, reestimate | none, false | `discard = "none"`, `reestimate = FALSE` |
-//! | sampling weights | none; [`TreatmentDataBuilder::sampling_weights`](crate::TreatmentDataBuilder::sampling_weights) | `s.weights = NULL` |
+//! | sampling weights | none; [`TreatmentDataBuilder::weights`](crate::engine::TreatmentDataBuilder::weights) | `s.weights = NULL` |
 //! | genetic search | a population of 100, 100 generations, stop after 4 without improvement | `pop.size = 100`, `max.generations = 100`, `wait.generations = 4` |
 //! | cardinality | ratio 1, tolerance 0.05 standard deviations, 120 seconds a stratum | `ratio = 1`, `tols = .05`, `std.tols = TRUE`, `time = 120` |
 //! | k:k pairs | Mahalanobis distance, data order | `k2k.method = "mahalanobis"` |

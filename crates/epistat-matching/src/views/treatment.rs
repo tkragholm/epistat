@@ -16,7 +16,7 @@ use crate::role_transition::IdRanks;
 /// as `matchit()` reads a data frame.
 ///
 /// The ids are any [`Label`] and are coded once, in the order of
-/// [`TreatmentDataBuilder::id_order`]: integer ids by value and text by its
+/// [`TreatmentDataBuilder::code_order`]: integer ids by value and text by its
 /// bytes unless [`CodeOrder::Text`] is set. A column is entered once, by name;
 /// what it is used for comes from the options of a match.
 ///
