@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Designs and the solves under every model.
+
+- `Terms`, `Factor`, `Spline` and `Knots` build model matrices from typed terms; a column name, a list of names, a factor or a spline converts into `Terms`.
+- `SolveOptions` names its limit `tolerance`, R's `tol`. Failures carry core's `Concept` codes.
+- The prelude holds core's prelude and the design terms. faer's `Col` is no longer re-exported, so `Col` is core's.
+
 ## [0.4.0] - unreleased
 
 The crate has one error type with stable codes, adds restricted and natural cubic splines and a set of small-matrix routines, and no longer offers a `nightly` feature. Results are unchanged from 0.3.1.

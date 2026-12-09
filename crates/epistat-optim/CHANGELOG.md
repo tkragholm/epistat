@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Solvers built with `spec!`.
+
+- A search that did not converge is refused, with the solution inside, unless its policy accepts it; a branch and bound search stopped at a limit is `fit.limit_reached`.
+- `minimize` is `minimise`. The deprecated error aliases are gone.
+
 ## [0.2.0] - unreleased
 
 Every solver now returns one error type with stable codes and refuses non-finite or mismatched input before it computes. The crate gains a one-dimensional root finder, Brent's minimiser and a Frank-Wolfe solver.

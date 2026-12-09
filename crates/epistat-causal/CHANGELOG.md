@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
+
+- Every estimator is a specification on a table: `Aipw::new(estimand, family)`, `Ipw`, `Gps`, `Cbps`, `EntropyBalance`, `Tmle`, `TmleSurvival`, `GFormula`, the IV estimators and the mediation estimators.
+- Nuisance models take `nuisance_policy`; `ResponseWeighting` takes `policy` and `nuisance_policy` and is refused with its weights inside.
+- `balance` and `missing` are `balancing` and `missing_data`. `EfficientOptions::new` takes the outcome family, Gaussian or binomial.
+- Re-exports the design module of epistat-linalg in place of its `Factor`.
+
 ## [0.1.0] - unreleased
 
 First release of `epistat-causal`: augmented inverse probability weighting, targeted maximum likelihood estimation, entropy balancing, the covariate balancing propensity score and the parametric g-formula, with variances that do not depend on the number of threads.

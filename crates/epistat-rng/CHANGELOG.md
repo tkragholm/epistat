@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Seeds and folds.
+
+- Every signature takes `Seed`; `Folds::new(count, seed).strata(..).cluster(..).assign(n)` deals folds.
+- Errors carry core's `Concept` codes, and a serde feature serialises the shared types.
+
 ## [0.2.0] - unreleased
 
 The draws that take parameters now return one error type that carries a stable code, and the crate gains seed derivation and a binomial draw. The streams, the uniforms, the integer draws, the shuffles and the signs return the same numbers as 0.1.3. The draws that take a logarithm, a sine or a cosine move in their last bits and are now the same on every platform (see Changed).

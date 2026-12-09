@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Distributions and small tests.
+
+- `TTest` has a table door and returns a result with accessors; its slice forms are under `engine`.
+- Distributions have `try_` forms that tell a bad argument from non-convergence. `wald` is split into `wald` and `wald_from_log`. Failures carry core's `Concept` codes.
+
 ## [0.3.0] - unreleased
 
 The distribution functions move into a `dist` module, the epidemiological methods move to the new crate `epistat-epi`, and the crate has one error type. The 0.2 paths of the distribution functions are still there and deprecated; the epidemiological modules are not.

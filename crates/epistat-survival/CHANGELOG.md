@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
+
+- `Surv::right("time", "status")` names the outcome; `Cox`, `Survfit`, `FineGray`, `AalenJohansen`, `Multistate` and the other methods are specifications on it.
+- New specifications: `CoxphResponse`, `CloneCensorWeight` and `Initiators`. Curves and tests read as core's `Curve` and `Test`.
+- `Rsadd` takes a `level`; the excess hazard and event-dependent SCCS fits report theirs, and wrapped fits report the level of their Cox fit.
+- `SplitTimes` and `Condense` refuse nulls and have no `missing` setter.
+
 ## [0.4.0] - unreleased
 
 This release moves the crate onto the shared types of the epistat crates (`Level`, `Bootstrap`, `Covariance`, `Influence`, `Estimand` and one typed `Error`), removes the entry points that 0.3.0 deprecated, and adds frailty, flexible parametric, relative survival, case-cohort, nested case-control, self-controlled case series, crossover and target trial emulation methods.

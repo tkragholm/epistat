@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Version 0.5.0 with the other crates. Expected error codes are compared with a concept's code.
+
 ## [0.1.2] - unreleased
 
 The crate gains checks for bad input and for error codes, a small random generator, and a helper that records the hash of a test case. No existing item changes.

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
+
+- Age, as-of joins, spans, Lexis splits, events, exposure periods, comorbidity, PRE2DUP and WTD have table doors, with dates as date columns.
+- The person column is `id` and the birth column `birth_date`. Data operations refuse nulls.
+
 ## [Unreleased]
 
 ### Added

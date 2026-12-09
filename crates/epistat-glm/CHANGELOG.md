@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
+
+- `Glm::binomial(Link::Logit)` and the other families, `NegBin`, `Gee`, `Ordinal`, `Multinom`, `ElasticNet`, `Feols`, `Within`, `ConditionalPoisson`, `QuantReg`, `Firth`, `Hurdle`, `ZeroInfl` and the tests are specifications.
+- `vcov(Vcov)` replaces `robust` and `sandwich`; `exposure` adds the log of a column as offset; Gee's `wave` is `period`.
+- A multinomial fit's long table has a `level` column; its coefficient names stay `class:column`.
+- `ResponseModel::fit` takes a `FitPolicy` and is refused with the model inside. `Influence` is `InfluenceMeasures`.
+
 ## [0.3.0] - unreleased
 
 Models take their data as one checked value instead of five loose arguments, errors are one type with stable codes, and covariances are `Covariance` values. The crate adds negative binomial and quasi families, sandwich covariances, GEE, ordinal regression, attributable fractions, models fitted to rows formed block by block, and fixed-effects least squares.

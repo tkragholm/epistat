@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
+
+- `AttGt`, `TwoPeriod`, `Sunab`, `Etwfe`, `Imputation`, `TwoStage`, `Dcdh`, `TripleDid`, `SynthDid`, `ContDid`, `DidCc`, `MissingDid`, `Twfe` and `Bacon` read panels by `id` and `period` roles.
+- A failed group-time cell is an error unless the specification accepts it.
+- `Folds` is `CrossFitting` and the imputation estimator's `Pretrends` is `PretrendPeriods`, so neither shares a name with another crate's type.
+
 ## [0.1.0] - unreleased
 
 First release of `epistat-did`, which continues `did_methods` (last release 0.2.0 on crates.io). Replace `did_methods` with `epistat-did` in `Cargo.toml`. The HonestDiD sensitivity analysis, which `did_methods` held in its `honest` module, is the separate crate `epistat-honestdid`.

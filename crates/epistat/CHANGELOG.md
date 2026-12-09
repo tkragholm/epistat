@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+The umbrella's front page has a tour with one example per area, the error model and a table from R functions to specifications.
+
+- The feature `arrow` turns on epistat-arrow, and `all` turns on every crate.
+- No two crates export one name for different types, and the prelude withholds nothing.
+
 ## [0.1.0] - unreleased
 
 First release. The crate gathers the epistat crates behind one feature each.

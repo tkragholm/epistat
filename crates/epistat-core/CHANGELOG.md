@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+The shared surface every crate builds on.
+
+- `Table` and `Table::builder()` with one `col` method, `unix_days` for dates and typed reads of columns back.
+- `Specification` and the `spec!` macro, whose `SETTERS` list each setter with its type, R argument and default.
+- `Estimator`, `Fitted`, `Tidy` and `Predict`; `Fitted::to_table` turns any result into a table.
+- `FitError`, `Refusal`, `FitPolicy` and `Acceptances`: a refused fit holds the fit, and a policy accepts non-convergence or separation ahead of time.
+- `Concept`, one code per failure such as `input.no_column` or `fit.not_converged`, with `Concept::ALL`; `Classify::code` reads it from any error.
+- `Test`, `NullDistribution` and `Curve` read through accessors. `Coefficients::stacked_table` takes the name of the column that tells its parts apart.
+
 ## [0.1.0] - unreleased
 
 First release. The crate holds the types the other epistat crates share, so that results pass between them without conversion.

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
+
+- `Sensitivity`, `JointPath` and `Pretrends` are specifications with a status per row.
+- `Calibration` is `JointCalibration`, so it does not share a name with survival's calibration.
+
 ## [0.1.0] - unreleased
 
 First release of `epistat-honestdid`. It holds the HonestDiD sensitivity analysis that `did_methods` (last release 0.2.0 on crates.io) kept in its `honest` module, which `epistat-did` continues without. Take an `epistat_core::EventStudy` from `epistat-did` or any other estimator.

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
+
+- `MatchGroups` and `RiskSet` are specifications; `MatchOutcome` gives the effect in the matched sample.
+- Balance rows, matched sets, weights and result tables have private fields.
+
 ## [0.3.0] - unreleased
 
 This release adds a new front door, `treatment::match_groups` as `matchit()` and `risk_set::match_cases` as `ccwc()`, both returning `Matched`, and deprecates the entry points it replaces. It also gives the crate one `Error`, a smaller public surface, case and control naming throughout, and the shared `Estimand`, `Bootstrap` and `Level` types. Nothing that 0.2.0 computed changes in value, apart from the last bits of the effect bootstrap.

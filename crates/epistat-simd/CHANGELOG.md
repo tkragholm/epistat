@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Version 0.5.0 with the other crates; no change to the kernels.
+
 ## [0.1.0] - unreleased
 
 The first release: vector kernels compiled for each instruction set and chosen at run time, with the same bits at every one.

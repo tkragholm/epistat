@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0] - unreleased
+
+Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
+
+- `SandwichType` is the one small-sample sandwich choice; a test's reference distribution is core's `NullDistribution`.
+- `Pooled` and `MultiTest` have private fields and print.
+
 ## [0.4.0] - unreleased
 
 Confidence levels, bootstrap settings and errors now use the shared types of `epistat-core`. The crate adds influence functions with clustered variances, p-value adjustment, a contrast curve with simultaneous bands, and pooling of vectors and transformed estimates.
