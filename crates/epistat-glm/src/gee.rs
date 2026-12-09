@@ -193,6 +193,31 @@ pub enum RobustVariance {
     ManclDeRouen,
 }
 
+/// The scale of a GEE: estimated from the residuals, or held fixed.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum GeeScale {
+    /// Estimated from the Pearson residuals, geepack's default.
+    #[default]
+    Estimated,
+    /// Held at the value given, such as 1 for the Poisson and binomial
+    /// families, geepack's `scale.fix = TRUE` with `scale.value`.
+    Fixed(f64),
+}
+
+impl GeeScale {
+    /// The value held fixed, `None` for an estimated scale.
+    #[must_use]
+    pub const fn fixed(self) -> Option<f64> {
+        match self {
+            Self::Estimated => None,
+            Self::Fixed(value) => Some(value),
+        }
+    }
+}
+
 epistat_core::spec! {
     /// A generalised estimating equations model, as `geepack::geeglm`: the
     /// family, link and working correlation, the outcome, weights, offset,
@@ -214,8 +239,11 @@ epistat_core::spec! {
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// The estimator of the association parameters.
             association / get_association: Association = Association::YanFine, r "std.err";
-            /// The robust covariance reported in [`GeeFit::covariance`].
-            vcov / get_vcov: RobustVariance = RobustVariance::Sandwich, r "std.err";
+            /// The robust covariance reported in [`GeeFit::covariance`]: the
+            /// sandwich over the clusters, or its bias-corrected form.
+            variance / get_variance: RobustVariance = RobustVariance::Sandwich, r "std.err";
+            /// The scale: estimated, or held fixed.
+            scale / get_scale: GeeScale = GeeScale::Estimated, r "scale.fix";
             /// The largest relative change of a parameter at which the fit
             /// has converged.
             tolerance / get_tolerance: f64 = 1e-8, r "control";
@@ -235,9 +263,6 @@ epistat_core::spec! {
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
-            /// A scale held fixed instead of estimated, such as 1 for the
-            /// Poisson and binomial families.
-            fix_scale / get_fix_scale: f64, r "scale.fix";
             /// The column of the outcome.
             outcome / get_outcome: String as into, r "formula";
             /// The column of the prior weights.
@@ -310,9 +335,8 @@ impl Gee {
         )
         .names(&names);
         if let Some(weights) = bound.weights() {
-            builder = builder.weights(
-                CaseWeights::of_kind(weights, bound.weight_kind).map_err(Error::from)?,
-            );
+            builder = builder
+                .weights(CaseWeights::of_kind(weights, bound.weight_kind).map_err(Error::from)?);
         }
         if let Some(offset) = &bound.offset {
             builder = builder.offset(offset.values());
@@ -627,7 +651,7 @@ impl Gee {
         let total = panel.moments(&rows, &working, true);
         let information = symmetric(&total.information, q);
         let inverse = invert(&information)?;
-        let robust = match self.vcov {
+        let robust = match self.variance {
             RobustVariance::Sandwich => Some(sandwich_with_inverse(
                 inverse.as_ref(),
                 symmetric(&total.meat, q).as_ref(),
@@ -681,8 +705,8 @@ impl Gee {
             });
         }
         crate::error::tolerance("tolerance", self.tolerance)?;
-        if let Some(scale) = self.fix_scale {
-            crate::error::tolerance("fix_scale", scale)?;
+        if let Some(scale) = self.scale.fixed() {
+            crate::error::tolerance("scale", scale)?;
         }
         if self.correlation == Correlation::Unstructured && wave.is_none() {
             return Err(Error::Unsupported {
@@ -745,15 +769,16 @@ impl Gee {
         let phi_n = ssq / sum_w;
         let phi_np = ssq / (panel.n - q.min(panel.n)) as f64;
         let scale = self
-            .fix_scale
+            .scale
+            .fixed()
             .unwrap_or(if moment { phi_np } else { phi_n });
-        let phi =
-            self.fix_scale
-                .unwrap_or(if moment && self.correlation == Correlation::Exchangeable {
-                    phi_np
-                } else {
-                    phi_n
-                });
+        let phi = self.scale.fixed().unwrap_or(
+            if moment && self.correlation == Correlation::Exchangeable {
+                phi_np
+            } else {
+                phi_n
+            },
+        );
         let sums = panel.association_sums(self.correlation, &rows.s, &panel.w);
         let alpha = match self.correlation {
             Correlation::Independence => Vec::new(),

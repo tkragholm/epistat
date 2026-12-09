@@ -260,7 +260,7 @@ pub use error::Error;
 pub use family::{Family, Link};
 pub use feols::{Feols, FeolsCovariance, FeolsFit, FeolsVcov, GDf, KFixef, Ssc};
 pub use fit::{ConvergenceRule, Glm, GlmFit, StepHalving};
-pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
+pub use gee::{Association, Correlation, Gee, GeeFit, GeeScale, RobustVariance};
 pub use hypotheses::{RobustReference, WaldReference, WaldVcov};
 pub use logbinomial::{LogBinomial, LogBinomialFit};
 pub use multinom::{Multinom, MultinomFit};

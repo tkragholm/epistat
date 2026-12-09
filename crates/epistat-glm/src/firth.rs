@@ -29,7 +29,7 @@
 //!
 //! The estimate is found by the scoring steps `β_F <- β_F + (A_FF)^-1 U*_F`
 //! on the free coefficients `F`, with the step scaled down to at most
-//! [`Firth::max_step`] in every coefficient and halved while it lowers
+//! [`Firth::step_max`] in every coefficient and halved while it lowers
 //! `l*` by more than `64 ε |l*|`, until the largest step, the change of `l*`
 //! and the largest modified score are below [`Firth::tolerance`].
 //!
@@ -139,7 +139,7 @@ epistat_core::spec! {
             /// penalised log-likelihood counting as below it.
             tolerance / get_tolerance: f64 = 1e-10, r "xconv";
             /// The largest change of any coefficient in one step.
-            max_step / get_max_step: f64 = 5.0, r "maxstep";
+            step_max / get_step_max: f64 = 5.0, r "maxstep";
             /// What the fit accepts of a result it flags: a fit or a null
             /// fit that did not converge is refused unless accepted here.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
@@ -490,7 +490,7 @@ impl Firth {
     }
 
     fn check(&self) -> Result<(), Error> {
-        for (what, value) in [("tolerance", self.tolerance), ("max_step", self.max_step)] {
+        for (what, value) in [("tolerance", self.tolerance), ("step_max", self.step_max)] {
             if !(value.is_finite() && value > 0.0) {
                 return Err(InputError::Domain {
                     what,
@@ -559,8 +559,8 @@ impl Firth {
                 .sum();
             let mut fraction = 1.0;
             let largest = step.iter().fold(0.0_f64, |m, s| m.max(s.abs()));
-            if largest > self.max_step {
-                let shrink = self.max_step / largest;
+            if largest > self.step_max {
+                let shrink = self.step_max / largest;
                 fraction = shrink;
                 for s in &mut step {
                     *s *= shrink;
