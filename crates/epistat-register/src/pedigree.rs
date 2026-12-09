@@ -66,8 +66,8 @@
 //! pairs and a corrupt record would give millions.
 //!
 //! Family clusters follow the links the caller names in [`FamilyLinks`]: a
-//! shared parent, by [`connected_components`] over the mother and father
-//! columns, or every person-to-parent link, by a disjoint-set forest over all
+//! shared parent, by the components of the mother and father columns as in
+//! [`connected_components`](crate::relations::connected_components), or every person-to-parent link, by a disjoint-set forest over all
 //! nodes whose roots are the smallest node, so that the root of a person's
 //! set is a person and the numbering is by first row.
 //!
@@ -103,9 +103,10 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::Error;
+use crate::dates;
 use crate::error::{PedigreeProblem, length, row_count};
-use crate::relations::{DisjointSets, connected_components};
-use epistat_core::InputError;
+use crate::relations::{DisjointSets, components_of_codes};
+use epistat_core::{Col, DateCol, InputError};
 
 /// How [`consensus_parents`] picks one parent from the rows of a person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -370,16 +371,16 @@ pub struct MultipleBirths {
 /// `tolerance_days` of the first birth of the run.
 fn deliveries(
     mother: &[Option<u64>],
-    birth_day: &[Option<i64>],
+    birth_day: &Col<'_, i64>,
     tolerance_days: u32,
 ) -> (Vec<u32>, Vec<u32>) {
     // The keys are copied next to the row so the sort compares contiguous
     // values; the row makes the order total, so an unstable sort is enough.
     let mut keyed: Vec<(u64, i64, u32)> = mother
         .iter()
-        .zip(birth_day)
+        .zip(birth_day.iter())
         .zip(0_u32..)
-        .filter_map(|((&m, &d), r)| Some((m?, d?, r)))
+        .filter_map(|((&m, d), r)| Some((m?, d?, r)))
         .collect();
     keyed.sort_unstable();
     let rows: Vec<u32> = keyed.iter().map(|&(_, _, r)| r).collect();
@@ -420,12 +421,13 @@ fn deliveries(
 /// than `u32::MAX` rows.
 pub fn multiple_birth_groups(
     mother: &[Option<u64>],
-    birth_day: &[Option<i64>],
+    birth_day: &DateCol<'_>,
     tolerance_days: u32,
 ) -> Result<MultipleBirths, Error> {
+    let birth_day = dates::nullable(birth_day);
     let n = mother.len();
     check_rows(n, birth_day.len())?;
-    let (rows, delivery) = deliveries(mother, birth_day, tolerance_days);
+    let (rows, delivery) = deliveries(mother, &birth_day, tolerance_days);
     let groups = delivery.last().map_or(0, |&d| d as usize + 1);
     let mut head = vec![u32::MAX; groups];
     let mut count = vec![0_u32; groups];
@@ -466,12 +468,13 @@ pub fn multiple_birth_groups(
 /// than `u32::MAX` rows.
 pub fn delivery_order(
     mother: &[Option<u64>],
-    birth_day: &[Option<i64>],
+    birth_day: &DateCol<'_>,
     tolerance_days: u32,
 ) -> Result<Vec<Option<u32>>, Error> {
+    let birth_day = dates::nullable(birth_day);
     let n = mother.len();
     check_rows(n, birth_day.len())?;
-    let (rows, delivery) = deliveries(mother, birth_day, tolerance_days);
+    let (rows, delivery) = deliveries(mother, &birth_day, tolerance_days);
     let mut out = vec![None; n];
     let mut first_of_mother = 0_u32;
     for (k, &r) in rows.iter().enumerate() {
@@ -670,20 +673,15 @@ impl Pedigree {
     /// suits rows that hold parents and children together, or a cluster that
     /// should keep cousins together; the first suits rows of children only,
     /// clustered on their sibship.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Input`] if the pedigree is too large for
-    /// [`connected_components`], which cannot happen for one built by
-    /// [`Pedigree::new`].
-    pub fn family_clusters(&self, links: FamilyLinks) -> Result<Vec<u32>, Error> {
+    #[must_use]
+    pub fn family_clusters(&self, links: FamilyLinks) -> Vec<u32> {
         match links {
             FamilyLinks::SharedParents => self.sibship_clusters(),
-            FamilyLinks::ParentsAndChildren => Ok(self.pedigree_components()),
+            FamilyLinks::ParentsAndChildren => self.pedigree_components(),
         }
     }
 
-    fn sibship_clusters(&self) -> Result<Vec<u32>, Error> {
+    fn sibship_clusters(&self) -> Vec<u32> {
         // The same code in the mother and the father column is two parents, and
         // a column holds at most one distinct parent per person, so each
         // column is renumbered from 0 and stays below the number of rows.
@@ -705,7 +703,7 @@ impl Pedigree {
                 .collect()
         };
         let (m, f) = (dense(&self.mother), dense(&self.father));
-        connected_components(&[&m, &f])
+        components_of_codes(&[&m, &f], self.persons)
     }
 
     /// Components of the graph of nodes joined by person-to-parent links. The

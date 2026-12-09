@@ -1,18 +1,20 @@
 //! Connected components of rows that share a key.
 //!
-//! Each row carries one code in each of several key columns, or none. Two rows
-//! with the same code in the same column are joined, and the joins are
-//! transitive, so a component is a connected component of that graph. A code in
-//! one column is unrelated to the same code in another, so a caller keeps two
-//! kinds of link apart by putting them in two columns. For siblings, the rows
+//! Each row carries one label in each of several key columns, or none. Two rows
+//! with the same label in the same column are joined, and the joins are
+//! transitive, so a component is a connected component of that graph. A label
+//! in one column is unrelated to the same label in another, so a caller keeps
+//! two kinds of link apart by putting them in two columns. For siblings, the rows
 //! are people and the columns their mother and their father, and two people who
 //! share either parent end up in one group.
 //!
 //! # Algorithm
 //!
-//! A disjoint-set forest over the row indices \[1\] with path halving \[2\].
-//! Each column is scanned once. The first row seen with a code is remembered
-//! and every later row with the same code is joined to it. A union points the
+//! Each column's labels are coded as their positions among the column's
+//! distinct labels, sorted. A disjoint-set forest over the row indices \[1\]
+//! with path halving \[2\] then scans each column once. The first row seen
+//! with a code is remembered and every later row with the same code is joined
+//! to it. A union points the
 //! larger root at the smaller, and path halving only moves a row's parent to an
 //! ancestor, so `parent[row] <= row` throughout, and the root of a set is its
 //! first row. The work is near-linear in the number of rows and columns.
@@ -25,9 +27,7 @@
 //!
 //! # Edge cases
 //!
-//! - A row with no code in a column joins nothing through that column.
-//! - A code must be below the number of rows, which is what makes the first-seen
-//!   table a dense array.
+//! - A row with no label in a column joins nothing through that column.
 //! - No rows give no components. No key columns, columns of different lengths
 //!   and more than `u32::MAX` rows are refused.
 //!
@@ -119,20 +119,32 @@ impl DisjointSets {
     }
 }
 
-/// The component of each row, joining rows that share a code in a key column.
+/// The component of each row, joining rows that share a label in a key
+/// column.
 ///
-/// `keys` holds one or more columns, each with one entry per row. An entry is a
-/// code in `0..n`, where `n` is the number of rows, or `None` for no key.
-/// Returns one component number per row. Components are numbered from 0 in
-/// order of their first row, so a row whose component has not appeared at an
-/// earlier row starts the next number.
+/// `keys` holds one or more columns, each with one entry per row: a label,
+/// or `None` for no key. Returns one component number per row. Components
+/// are numbered from 0 in order of their first row, so a row whose component
+/// has not appeared at an earlier row starts the next number. The numbers do
+/// not depend on the labels' values, only on which rows share them.
 ///
 /// # Errors
 ///
-/// [`Error::Input`] when there are no key columns, when the columns
-/// differ in length or when there are more than `u32::MAX` rows, and
-/// [`Error::OutOfRange`] when a code is not below the number of rows.
-pub fn connected_components(keys: &[&[Option<u32>]]) -> Result<Vec<u32>, Error> {
+/// [`Error::Input`] when there are no key columns, when the columns differ in
+/// length or when there are more than `u32::MAX` rows.
+///
+/// # Examples
+///
+/// ```
+/// use epistat_register::relations::connected_components;
+///
+/// // Rows 0 and 2 share a mother, rows 2 and 3 a father.
+/// let mother = [Some("m1"), Some("m2"), Some("m1"), None];
+/// let father = [None, None, Some("f1"), Some("f1")];
+/// assert_eq!(connected_components(&[&mother, &father])?, [0, 1, 0, 0]);
+/// # Ok::<(), epistat_register::Error>(())
+/// ```
+pub fn connected_components<L: Ord>(keys: &[&[Option<L>]]) -> Result<Vec<u32>, Error> {
     let Some(first_column) = keys.first() else {
         return Err(InputError::Empty { what: "keys" }.into());
     };
@@ -141,7 +153,31 @@ pub fn connected_components(keys: &[&[Option<u32>]]) -> Result<Vec<u32>, Error> 
         length("key column", n, column.len())?;
     }
     row_count("key column", n)?;
+    let coded: Vec<Vec<Option<u32>>> = keys.iter().map(|column| sorted_codes(column)).collect();
+    let columns: Vec<&[Option<u32>]> = coded.iter().map(Vec::as_slice).collect();
+    Ok(components_of_codes(&columns, n))
+}
 
+/// Codes each label of `column` as its position among the column's distinct
+/// labels, sorted.
+fn sorted_codes<L: Ord>(column: &[Option<L>]) -> Vec<Option<u32>> {
+    let mut distinct: Vec<&L> = column.iter().flatten().collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    column
+        .iter()
+        .map(|label| {
+            label.as_ref().map(|label| {
+                // Every label of the column is among the distinct labels.
+                distinct.binary_search(&label).unwrap_or_else(|at| at) as u32
+            })
+        })
+        .collect()
+}
+
+/// [`connected_components`] on columns of `n` rows whose codes are below
+/// `n`.
+pub(crate) fn components_of_codes(keys: &[&[Option<u32>]], n: usize) -> Vec<u32> {
     let mut sets = DisjointSets::new(n);
     // The first row seen with each code, reused across columns.
     let mut first_row = vec![u32::MAX; n];
@@ -149,14 +185,7 @@ pub fn connected_components(keys: &[&[Option<u32>]]) -> Result<Vec<u32>, Error> 
         first_row.fill(u32::MAX);
         for (row, code) in column.iter().enumerate() {
             let Some(code) = *code else { continue };
-            let Some(slot) = first_row.get_mut(code as usize) else {
-                return Err(Error::OutOfRange {
-                    what: "key code",
-                    row: Some(row),
-                    value: u64::from(code),
-                    limit: n as u64,
-                });
-            };
+            let slot = &mut first_row[code as usize];
             if *slot == u32::MAX {
                 *slot = row as u32;
             } else {
@@ -177,7 +206,7 @@ pub fn connected_components(keys: &[&[Option<u32>]]) -> Result<Vec<u32>, Error> 
             component[root as usize]
         };
     }
-    Ok(component)
+    component
 }
 
 /// Each person's canonical parents, sibling group and bootstrap cluster, from
@@ -325,7 +354,7 @@ pub fn sibling_groups<'a>(
 
     let mothers = dense_codes(&out.mother);
     let fathers = dense_codes(&out.father);
-    let component = connected_components(&[&mothers, &fathers])?;
+    let component = components_of_codes(&[&mothers, &fathers], out.person.len());
     let mut size = vec![0_u32; out.person.len()];
     for &c in &component {
         size[c as usize] += 1;
@@ -414,7 +443,7 @@ pub fn consistent_clusters<'a>(
 
     let units = dense_codes(&pairs.iter().map(|&(u, _)| Some(u)).collect::<Vec<_>>());
     let clusters = dense_codes(&pairs.iter().map(|&(_, c)| Some(c)).collect::<Vec<_>>());
-    let component = connected_components(&[&units, &clusters])?;
+    let component = components_of_codes(&[&units, &clusters], pairs.len());
     let mut label: Vec<Option<&'a str>> = vec![None; pairs.len()];
     for (&c, &(_, cluster)) in component.iter().zip(&pairs) {
         let slot = &mut label[c as usize];
