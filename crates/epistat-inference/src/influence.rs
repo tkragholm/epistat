@@ -681,7 +681,7 @@ fn rule_factor(rule: ClusterRule, groups: usize) -> f64 {
 /// # Errors
 ///
 /// [`InputError::Empty`] for no values, [`InputError::NotFinite`] for a value
-/// that is not finite, [`Error::Undefined`] for a single value, and
+/// that is not finite, [`InputError::TooFew`] for a single value, and
 /// [`Error::NotFinite`] for a variance that overflows.
 pub fn se(psi: &[f64]) -> Result<f64, Error> {
     single_se(psi, None)
@@ -710,7 +710,7 @@ pub fn se(psi: &[f64]) -> Result<f64, Error> {
 ///
 /// # Errors
 ///
-/// As [`se`], with [`Error::Undefined`] for fewer than two clusters,
+/// As [`se`], with [`InputError::TooFew`] for fewer than two clusters,
 /// [`Error::KeyMismatch`] for clusters keyed by unit codes,
 /// [`InputError::Length`] for positional clusters of another length, and
 /// [`InputError::Domain`] for a row the keyed clusters do not cover.
@@ -726,10 +726,11 @@ fn single_se(psi: &[f64], clusters: Option<&Clusters>) -> Result<f64, Error> {
     let clusters = clusters.as_deref();
     let groups = clusters.map_or(n, Clusters::count);
     if groups < 2 {
-        return Err(Error::Undefined {
-            what: "the standard error",
-            reason: "fewer than two clusters",
-        });
+        return Err(Error::Input(InputError::TooFew {
+            what: "clusters",
+            found: groups,
+            needed: 2,
+        }));
     }
     let sizes = clusters.map(cluster_sizes);
     let centred = centred(psi, clusters.zip(sizes.as_deref()));

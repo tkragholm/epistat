@@ -59,6 +59,16 @@ pub enum InputError {
         /// The argument.
         what: &'static str,
     },
+    /// `input.empty`: fewer rows, clusters or groups than the method needs,
+    /// as a clustered standard error from one cluster.
+    TooFew {
+        /// What there are too few of, such as `"clusters"`.
+        what: &'static str,
+        /// How many there are.
+        found: usize,
+        /// How many the method needs at least.
+        needed: usize,
+    },
     /// `input.not_finite`: an argument holds NaN or an infinity at `row`, and
     /// in `column` when the argument has several.
     NotFinite {
@@ -246,6 +256,11 @@ impl fmt::Display for InputError {
                 found,
             } => write!(f, "{what} has length {found}, expected {expected}"),
             Self::Empty { what } => write!(f, "{what} is empty"),
+            Self::TooFew {
+                what,
+                found,
+                needed,
+            } => write!(f, "{found} {what}, fewer than the {needed} needed"),
             Self::NotFinite {
                 what,
                 row,
@@ -359,7 +374,7 @@ impl Classify for InputError {
     fn code(&self) -> Concept {
         match self {
             Self::Length { .. } => Concept::Length,
-            Self::Empty { .. } => Concept::Empty,
+            Self::Empty { .. } | Self::TooFew { .. } => Concept::Empty,
             Self::NotFinite { .. } => Concept::NotFinite,
             Self::Domain { .. }
             | Self::NotBelow { .. }

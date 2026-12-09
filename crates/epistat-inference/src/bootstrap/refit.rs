@@ -259,14 +259,15 @@ impl Replicates<f64> {
     /// # Errors
     ///
     /// [`InputError::NotFinite`] for a draw that is NaN or infinite, at its
-    /// replicate, and [`Error::Undefined`] for fewer than two draws.
+    /// replicate, and [`InputError::TooFew`] for fewer than two draws.
     pub fn se(&self) -> Result<f64, Error> {
         let draws = self.finite_draws()?;
         if draws.len() < 2 {
-            return Err(Error::Undefined {
-                what: "the bootstrap standard error",
-                reason: "fewer than two replicates did not fail",
-            });
+            return Err(Error::Input(InputError::TooFew {
+                what: "replicates that did not fail",
+                found: draws.len(),
+                needed: 2,
+            }));
         }
         #[expect(clippy::cast_precision_loss, reason = "replicate counts are far below 2^53")]
         let r = draws.len() as f64;

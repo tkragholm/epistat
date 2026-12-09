@@ -56,7 +56,7 @@
 //!   [`InputError::Length`], and an estimate that is not finite is
 //!   [`InputError::NotFinite`].
 //! - A function that is not finite at the estimates, or near them where the
-//!   gradient evaluates it, is [`Error::Undefined`].
+//!   gradient evaluates it, is [`Error::Numerical`].
 //! - An undefined covariance entry that a non-zero pair of gradient entries
 //!   multiplies, or a negative quadratic form from a covariance that is not
 //!   positive semidefinite, leaves the standard error, the limits and the
@@ -96,7 +96,7 @@ const UNSTABLE: f64 = 1e-20;
 ///
 /// [`InputError::Empty`] for no estimates, [`InputError::Length`] when the
 /// covariance has another dimension, [`InputError::NotFinite`] for an
-/// estimate that is not finite, and [`Error::Undefined`] when `g` is not
+/// estimate that is not finite, and [`Error::Numerical`] when `g` is not
 /// finite at the estimates or near them.
 pub fn delta_method(
     estimates: &[f64],
@@ -178,7 +178,7 @@ pub fn with_gradient(
 /// # Errors
 ///
 /// [`InputError::Empty`] for no coordinates, [`InputError::NotFinite`] for a
-/// coordinate that is not finite, and [`Error::Undefined`] when `g` is not
+/// coordinate that is not finite, and [`Error::Numerical`] when `g` is not
 /// finite at `at` or at a point a difference evaluates.
 pub fn gradient(at: &[f64], g: impl Fn(&[f64]) -> f64) -> Result<Vec<f64>, Error> {
     if at.is_empty() {
@@ -186,7 +186,7 @@ pub fn gradient(at: &[f64], g: impl Fn(&[f64]) -> f64) -> Result<Vec<f64>, Error
     }
     check::finite("estimates", at)?;
     if !g(at).is_finite() {
-        return Err(Error::Undefined {
+        return Err(Error::Numerical {
             what: "the delta method",
             reason: "the function is not finite at the estimates",
         });
@@ -208,7 +208,7 @@ pub fn gradient(at: &[f64], g: impl Fn(&[f64]) -> f64) -> Result<Vec<f64>, Error
                 point[j] = x;
                 let difference = (up - down) / (2.0 * h);
                 if !difference.is_finite() {
-                    return Err(Error::Undefined {
+                    return Err(Error::Numerical {
                         what: "the gradient",
                         reason: "the function is not finite near the estimates",
                     });

@@ -160,13 +160,14 @@ pub enum Error {
     /// The input cannot be used.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `fit.undefined`: the result is NaN or infinite.
+    /// `fit.numerical`: the result is NaN or infinite.
     #[error("the result is not finite")]
     NotFinite,
-    /// `fit.undefined`: the quantity asked for is not defined on this input,
-    /// as a standard error from fewer than two clusters.
-    #[error("{what} is undefined: {reason}")]
-    Undefined {
+    /// `fit.numerical`: the quantity asked for could not be computed on
+    /// this input, as a delta method whose function is not finite at the
+    /// estimates.
+    #[error("{what} could not be computed: {reason}")]
+    Numerical {
         /// The quantity.
         what: &'static str,
         /// Why it is undefined.
@@ -217,7 +218,7 @@ impl Classify for Error {
     fn code(&self) -> Concept {
         match self {
             Self::Input(error) => error.code(),
-            Self::NotFinite | Self::Undefined { .. } => Concept::Undefined,
+            Self::NotFinite | Self::Numerical { .. } => Concept::Numerical,
             Self::NotSymmetric | Self::KeyMismatch { .. } => Concept::Domain,
             Self::Imputations { .. } => Concept::Length,
             Self::Solve(error) => error.code(),
