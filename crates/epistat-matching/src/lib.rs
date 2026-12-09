@@ -198,18 +198,12 @@
 //! | `MatchedSample::from_match_data`, `from_long_matches` | [`effects::MatchedSample::from_matched`]; deprecated |
 //! | `sensitivity::matched_sets` | [`sensitivity::matched_sets_from`]; deprecated |
 //! | `imputation::match_imputed`, `estimate_pooled` | the door on each completed set and [`imputation::pooled_from_matched`]; deprecated |
-//! | `arrow::ArrowRecords` | [`TreatmentData::from_record_batch`] (feature `arrow`), or [`Col::from_arrow`](epistat_core::Col::from_arrow) with the views' builders; deprecated |
+//! | `arrow::ArrowRecords` | [`Col::from_arrow`](epistat_core::Col::from_arrow) with the views' builders |
 //! | [`MatchJob`] and the record traits | unchanged, for record types of the caller's own and custom constraints; [`Matched::from_outcome`] reads its outcome and [`Matched::from_outcome_on`] ties it to a view for [`Matched::balance`] |
 //! | the methods' functions (`match_optimal`, `match_full`, `cem_strata` and the rest) | unchanged, behind [`treatment::Method`] |
 //!
 //! The deprecated items work for this release, are hidden from these pages,
 //! and are removed in 0.4.0.
-//!
-//! ## Arrow input
-//!
-//! With the cargo feature `arrow`, a [`Col`] borrows an Arrow array's values
-//! and null buffer, and the module `arrow` builds the engine's records or a
-//! [`Cohort`] from Arrow arrays.
 #![warn(missing_docs)]
 
 // ---------------------------------------------------------------------------
@@ -408,8 +402,6 @@ pub(crate) const fn days_from_ce(day: Day) -> f64 {
 }
 
 pub mod abadie_imbens;
-#[cfg(feature = "arrow")]
-pub mod arrow;
 mod balance;
 mod cohort;
 pub mod constraints;

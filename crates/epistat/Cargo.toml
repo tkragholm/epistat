@@ -74,7 +74,7 @@ parallel = [
 # to matching and survival, serde for core's shared types and register's
 # ICD-10 chapters, Statistics Denmark's price index in register, and rand's
 # traits on rng's streams.
-arrow = ["epistat-matching?/arrow"]
+arrow = []
 serde = ["epistat-core/serde", "epistat-register?/serde"]
 denmark = ["epistat-register?/denmark"]
 rand = ["epistat-rng?/rand"]

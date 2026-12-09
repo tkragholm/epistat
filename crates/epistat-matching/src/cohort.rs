@@ -273,8 +273,7 @@ enum Covariate {
 /// # Values
 ///
 /// A row is the record that the same values make through the owned records'
-/// constructors and setters, or through `ArrowRecords::balance_records` with
-/// the `arrow` feature:
+/// constructors and setters:
 ///
 /// - a stratum without a value is a stratum the record does not have;
 /// - a numeric field without a value is a field the record does not have, and a

@@ -59,8 +59,7 @@ impl TreatmentData {
     }
 
     /// The builder of ids that are read once and a treatment column of its
-    /// own, for columns that are not slices, as Arrow's text is not.
-    #[cfg(feature = "arrow")]
+    /// own, for columns that are not slices.
     pub(crate) fn builder_owning<'a, L: Label>(
         ids: &[L],
         treated: Vec<bool>,
