@@ -69,7 +69,10 @@
 //! quasi-complete separation sends a coefficient to infinity: the information
 //! becomes singular, which is [`Error::Separation`] when an observed
 //! category has probability within ten machine epsilons of 1 or 0, or the
-//! iteration reaches its limit with [`OrdinalFit::converged`] false. The null
+//! iteration reaches its limit with [`OrdinalFit::converged`] false. Such a
+//! fit is refused unless the specification's policy accepts
+//! non-convergence, and also separation when an observed category's
+//! probability is at the boundary. The null
 //! log-likelihood is that of the thresholds alone, without covariates or
 //! offset. In the partial model the probabilities of a category can be
 //! negative for covariate values away from the data, and
@@ -115,18 +118,25 @@
 
 #![expect(clippy::float_cmp, reason = "a constant column holds one exact value")]
 
-use epistat_core::{Covariance, Test};
+use epistat_core::role::Role;
+use epistat_core::{
+    CaseWeights, CodeOrder, Column, Covariance, Diagnostics, Estimator, FitError, FitPolicy,
+    InputError, Level, Missing, Table, Test, WeightKind, Weights,
+};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_inference::wald;
-use epistat_linalg::design::independent_columns;
+use epistat_linalg::design::{Design, Intercept, Terms, independent_columns};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method, weighted_gram};
 use epistat_stats::dist::normal;
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
+use crate::bind::{self, Roles, Settle, settle};
 use crate::fit::covariance;
 use crate::{Error, Family, Glm, GlmData, Link, OrdinalData, expit};
+
+settle!(OrdinalFit);
 
 /// Rows per block of the sums.
 const ROWS: usize = 1024;
@@ -134,6 +144,8 @@ const ROWS: usize = 1024;
 /// The distribution function `F` of the cumulative link model.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum OrdinalLink {
     /// The logistic distribution: the proportional odds model.
     Logit,
@@ -210,26 +222,52 @@ impl OrdinalLink {
     }
 }
 
-/// Fitting controls for the cumulative link model.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Ordinal {
-    /// The distribution function.
-    pub link: OrdinalLink,
-    /// The largest step, relative to `1 + max |parameter|`, at which the fit
-    /// has converged.
-    pub tolerance: f64,
-    /// The most Newton iterations.
-    pub max_iterations: usize,
-}
-
-impl Ordinal {
-    /// A model with tolerance `1e-10` and 100 iterations.
-    #[must_use]
-    pub const fn new(link: OrdinalLink) -> Self {
-        Self {
-            link,
-            tolerance: 1e-10,
-            max_iterations: 100,
+epistat_core::spec! {
+    /// A cumulative link model of an ordered outcome, as `MASS::polr` and
+    /// `ordinal::clm`: the link, the columns of the categories, weights,
+    /// offset and clusters by name, the terms and the category-specific
+    /// terms, and the controls of the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Ordinal {
+        required {
+            /// The distribution function.
+            link / get_link: OrdinalLink, r "method";
+        }
+        optional {
+            /// The covariates, built into the design without a column of
+            /// ones: the thresholds are the intercepts.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The category-specific covariates, with a coefficient for
+            /// each threshold: the partial proportional odds model.
+            nominal / get_nominal: Terms = Terms::new(), r "nominal";
+            /// The largest Newton step, relative to $1 + \max |\theta|$ over
+            /// the parameters, at which the fit has converged.
+            tolerance / get_tolerance: f64 = 1e-10, r _;
+            /// The most Newton iterations.
+            max_iterations / get_max_iterations: usize = 100, r "maxIter";
+            /// What the fit accepts of a result it flags: non-convergence and
+            /// separation are refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the categories: integers, ordered by value, or
+            /// a factor, ordered by its levels. Text has no order of its own
+            /// and is refused.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the prior weights.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor.
+            offset / get_offset: String, r "offset";
+            /// The column of the clusters of the robust covariance.
+            cluster / get_cluster: String, r _;
         }
     }
 }
@@ -237,7 +275,6 @@ impl Ordinal {
 /// A fitted cumulative link model.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct OrdinalFit {
     /// The link of the fit.
     pub link: OrdinalLink,
@@ -273,28 +310,24 @@ pub struct OrdinalFit {
     pub ordering_violations: usize,
     /// The names of the columns of `x`.
     pub(crate) names: Vec<String>,
+    /// The names of the category-specific columns, for a fit from a table.
+    pub(crate) nominal_names: Option<Vec<String>>,
+    /// The labels of the categories in order, for a fit from a table.
+    pub(crate) labels: Option<Vec<String>>,
     /// The rows of the data.
     pub(crate) n_rows: usize,
     /// How the fit was reached and what it accepts.
-    pub(crate) diagnostics: epistat_core::Diagnostics,
+    pub(crate) diagnostics: Diagnostics,
+    pub(crate) level: Level,
 }
 
 impl OrdinalFit {
-    /// The fit, if it converged; one that stopped at its iteration limit is
-    /// otherwise returned with `converged` false.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the iterations run.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
+    /// The labels of the categories in order, for a fit from a table;
+    /// `None` for a fit made by [`fit_data`](Ordinal::fit_data), whose
+    /// categories are their numbers.
+    #[must_use]
+    pub fn category_labels(&self) -> Option<&[String]> {
+        self.labels.as_deref()
     }
 
     /// The standard errors of all parameters in the order of
@@ -648,24 +681,143 @@ fn inverse_of(information: &[f64], t: usize) -> Result<Mat<f64>, Error> {
 }
 
 impl Ordinal {
-    /// Fits the cumulative link model of the categories of `data` (numbered
-    /// `0..K`) on the columns of its design, which must not hold an
-    /// intercept. With category-specific columns in the data it is the
-    /// partial proportional odds model, in which those columns have a
-    /// coefficient for each threshold. Case weights are 1 when the data have
-    /// none, the offset is added to the linear predictor, and clusters, if
-    /// given, sum the scores of the robust covariance.
+    /// Fits the model to `data`: the categories read from the outcome
+    /// column, the prior weights, offset and clusters from theirs, and the
+    /// designs of the terms and the category-specific terms, built without a
+    /// column of ones. The thresholds are named by the category labels,
+    /// `1|2`, `2|3`, as `polr` names them.
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a tolerance that is not positive and finite,
-    /// [`Error::Invalid`] for fewer than two categories,
-    /// [`Error::EmptyClass`] for a category without a row of positive
-    /// weight, [`Error::Intercept`] for a constant column, [`Error::Aliased`]
-    /// for a category-specific column that is a combination of the other
-    /// columns, and [`Error::Separation`] or [`Error::Singular`] when the
-    /// information is singular.
-    pub fn fit(&self, data: &OrdinalData<'_>) -> Result<OrdinalFit, Error> {
+    /// [`FitError::Refused`] with the fit when it did not converge or an
+    /// observed category is separated and the policy does not accept it;
+    /// [`FitError::Failed`] with [`Error::Input`] for an outcome role that
+    /// is not set, a column that is missing, of the wrong kind (text for the
+    /// outcome) or null; [`Error::Unsupported`] for frequency or sampling
+    /// weights; [`Error::Design`] when a design cannot be built, such as for
+    /// a constant column; and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<OrdinalFit, FitError<OrdinalFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<OrdinalFit, FitError<OrdinalFit, Error>> {
+        let name = self
+            .outcome
+            .as_deref()
+            .ok_or(Error::from(InputError::RoleNotSet { role: "outcome" }))?;
+        let roles = Roles {
+            outcome: Some(name),
+            weights: self.weights.as_ref(),
+            offset: self.offset.as_deref(),
+            cluster: None,
+            cluster_order: self.cluster_order,
+            terms: &self.terms,
+            intercept: Intercept::Absorbed,
+        };
+        let mut columns = roles.columns();
+        columns.extend(self.nominal.columns());
+        columns.extend(self.cluster.as_deref());
+        let kept = bind::Kept::rows(data, &columns, self.missing, counts)?;
+        let (data, counts) = (kept.table(data), kept.counts(counts));
+        let role = Role::new("outcome", name);
+        let column = role.column(data).map_err(Error::from)?;
+        if let Column::Text(_) = column {
+            return Err(Error::from(InputError::ColumnKind {
+                role: "outcome",
+                name: name.to_owned(),
+                found: column.kind(),
+                expected: "integers or a factor, whose order is the order of the categories",
+            })
+            .into());
+        }
+        let categories = role.code(data, CodeOrder::Natural).map_err(Error::from)?;
+        let bound = bind::covariates(&roles, data, counts)?;
+        let nominal = (!self.nominal.is_empty())
+            .then(|| Design::build(&self.nominal, data, Intercept::Absorbed))
+            .transpose()
+            .map_err(Error::Design)?;
+        let clusters = self
+            .cluster
+            .as_deref()
+            .map(|cluster| Role::new("cluster", cluster).code(data, self.cluster_order))
+            .transpose()
+            .map_err(Error::from)?;
+        // Resample counts multiply prior weights and give the same
+        // likelihood, so they enter as prior weights.
+        let kind = match (counts, self.weights.as_ref()) {
+            (Some(_), None) => WeightKind::Prior,
+            _ => bound.weight_kind,
+        };
+        let names = bound.names();
+        let mut builder =
+            OrdinalData::builder(bound.design.x(), categories.codes().values()).names(&names);
+        if let Some(weights) = bound.weights() {
+            builder = builder.case_weights(CaseWeights::of_kind(weights, kind).map_err(Error::from)?);
+        }
+        if let Some(offset) = &bound.offset {
+            builder = builder.offset(offset.values());
+        }
+        if let Some(nominal) = &nominal {
+            builder = builder.nominal(nominal.x());
+        }
+        if let Some(clusters) = &clusters {
+            builder = builder.clusters(clusters.codes().values());
+        }
+        let labels: Vec<String> = (0..categories.n_codes())
+            .map(|code| {
+                u32::try_from(code)
+                    .ok()
+                    .and_then(|code| categories.label(code))
+                    .map_or_else(String::new, |label| label.to_string())
+            })
+            .collect();
+        bind::finish(self.fit_data(&builder.build()?), |mut fit| {
+            fit.labels = Some(labels);
+            fit.nominal_names = nominal.as_ref().map(|design| design.names().to_vec());
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// Fits the cumulative link model of the categories of `data` (numbered
+    /// `0..K`) on the columns of its design, which must not hold an
+    /// intercept, the engine of [`fit`](Self::fit); the specification's
+    /// roles and terms are not read. With category-specific columns in the
+    /// data it is the partial proportional odds model, in which those
+    /// columns have a coefficient for each threshold. Case weights are 1
+    /// when the data have none, the offset is added to the linear
+    /// predictor, and clusters, if given, sum the scores of the robust
+    /// covariance.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge or an
+    /// observed category is separated and the policy does not accept it.
+    /// [`FitError::Failed`] with [`Error::Input`] for a tolerance that is
+    /// not positive and finite, [`Error::Invalid`] for fewer than two
+    /// categories, [`Error::EmptyClass`] for a category without a row of
+    /// positive weight, [`Error::Intercept`] for a constant column,
+    /// [`Error::Aliased`] for a category-specific column that is a
+    /// combination of the other columns, and [`Error::Separation`] or
+    /// [`Error::Singular`] when the information is singular.
+    pub fn fit_data(
+        &self,
+        data: &OrdinalData<'_>,
+    ) -> Result<OrdinalFit, FitError<OrdinalFit, Error>> {
+        let mut fit = self.fit_unchecked(data)?;
+        fit.level = self.level;
+        if !fit.converged && fit.fitted_at_boundary {
+            fit.diagnostics = core::mem::take(&mut fit.diagnostics).with_separation(Vec::new());
+        }
+        fit.settle(self.policy)
+    }
+
+    /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.
+    fn fit_unchecked(&self, data: &OrdinalData<'_>) -> Result<OrdinalFit, Error> {
         let (x, nominal, y) = (data.x(), data.nominal(), data.y());
         let (weights, offset, cluster) = (data.weights(), data.offset(), data.clusters());
         let n = x.nrows();
@@ -853,8 +1005,12 @@ impl Ordinal {
             fitted_at_boundary: boundary(&spec, &theta),
             ordering_violations: violations,
             names: crate::tidy::names_of(data.names(), p_in),
+            nominal_names: None,
+            labels: None,
             n_rows: data.x().nrows(),
-            diagnostics: crate::fitted::iterative(converged, iterations),
+            diagnostics: crate::fitted::iterative(converged, iterations)
+                .with_fitted_at_boundary(rows_at_boundary(&spec, &theta)),
+            level: Level::P95,
         })
     }
 
@@ -923,16 +1079,45 @@ impl Ordinal {
 /// Whether an observed category has a probability within ten machine epsilons
 /// of 0 or 1.
 fn boundary(spec: &Spec<'_>, theta: &[f64]) -> bool {
-    (0..spec.n()).any(|i| {
-        spec.weight[i] > 0.0
-            && match spec.row(i, theta, false) {
-                None => true,
-                Some(row) => {
-                    let p = (row.log_probability / spec.weight[i]).exp();
-                    !(p > 10.0 * f64::EPSILON && p < 1.0 - 10.0 * f64::EPSILON)
-                }
+    (0..spec.n()).any(|i| row_at_boundary(spec, theta, i))
+}
+
+/// The rows whose observed category has a probability within ten machine
+/// epsilons of 0 or 1.
+fn rows_at_boundary(spec: &Spec<'_>, theta: &[f64]) -> usize {
+    (0..spec.n())
+        .filter(|&i| row_at_boundary(spec, theta, i))
+        .count()
+}
+
+/// Whether row `i` is of positive weight and its observed category has a
+/// probability within ten machine epsilons of 0 or 1.
+fn row_at_boundary(spec: &Spec<'_>, theta: &[f64], i: usize) -> bool {
+    spec.weight[i] > 0.0
+        && match spec.row(i, theta, false) {
+            None => true,
+            Some(row) => {
+                let p = (row.log_probability / spec.weight[i]).exp();
+                !(p > 10.0 * f64::EPSILON && p < 1.0 - 10.0 * f64::EPSILON)
             }
-    })
+        }
+}
+
+impl Estimator for Ordinal {
+    type Fit = OrdinalFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<OrdinalFit, FitError<OrdinalFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<OrdinalFit, FitError<OrdinalFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
 }
 
 /// The rows at which some category has a negative probability.

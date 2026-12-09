@@ -509,7 +509,8 @@ impl core::fmt::Display for NegBinFit {
 /// The thresholds `0|1`, `1|2`, ..., then the coefficients by name, then the
 /// category-specific coefficients `w{j}:{k}|{k+1}`, in the order of the
 /// covariance, as `summary(polr)` lists them; cumulative log odds ratios for
-/// the logit link.
+/// the logit link. A fit from a table names the categories by their labels
+/// and the category-specific columns by the design's names.
 impl Tidy for OrdinalFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let covariance = match variance {
@@ -518,9 +519,18 @@ impl Tidy for OrdinalFit {
         };
         let k1 = self.thresholds.len();
         let q = self.nominal.len().checked_div(k1).unwrap_or(0);
-        let mut names: Vec<String> = (0..k1).map(|k| format!("{k}|{}", k + 1)).collect();
+        let category = |k: usize| match &self.labels {
+            Some(labels) => labels[k].clone(),
+            None => k.to_string(),
+        };
+        let column = |j: usize| match &self.nominal_names {
+            Some(names) => names[j].clone(),
+            None => format!("w{j}"),
+        };
+        let threshold = |k: usize| format!("{}|{}", category(k), category(k + 1));
+        let mut names: Vec<String> = (0..k1).map(threshold).collect();
         names.extend(self.names.iter().cloned());
-        names.extend((0..k1).flat_map(|k| (0..q).map(move |j| format!("w{j}:{k}|{}", k + 1))));
+        names.extend((0..k1).flat_map(|k| (0..q).map(move |j| format!("{}:{}", column(j), threshold(k)))));
         let mut estimates: Vec<Option<f64>> = self.thresholds.iter().map(|&t| Some(t)).collect();
         estimates.extend(self.coefficients.iter().copied());
         estimates.extend(self.nominal.iter().map(|&t| Some(t)));
@@ -536,7 +546,7 @@ impl Tidy for OrdinalFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 

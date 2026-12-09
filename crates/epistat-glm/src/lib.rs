@@ -156,7 +156,7 @@
 //! | the same objective without glmnet's scalings | `.scaling(ResponseScaling::None).penalty_scaling(PenaltyFactors::AsGiven)` |
 //! | `fixest::feols(y ~ x \| fe, cluster = ~g)` | [`Feols`]`::new().outcome("y").terms(t).fixed_effects(vec!["fe".into()]).cluster("g").fit(&data)` |
 //! | `fwildclusterboot::boottest(fit, param = "x", clustid = "g", B = 9999)` | [`FeolsFit::wild_bootstrap`] or [`GlmFit::wild_bootstrap`] with [`wild::Hypothesis::Coefficient`] and [`wild::WildBootstrap::new`] |
-//! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).fit(&data)` on an [`OrdinalData`] |
+//! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).outcome("y").terms(t).fit(&data)` |
 //! | `nnet::multinom(y ~ x)` | [`Multinom::new`]`().outcome("y").terms(t).fit(&data)` |
 //! | `residuals(fit, type = "pearson")`, `hatvalues(fit)`, `rstudent(fit)`, `cooks.distance(fit)` | [`GlmFit::residuals`], [`GlmFit::leverages`], [`GlmFit::influence`] |
 //! | `predict(fit, newdata, se.fit = TRUE)` | [`GlmFit::predictions`] |

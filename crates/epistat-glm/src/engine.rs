@@ -12,7 +12,7 @@
 //! |---|---|
 //! | [`GlmData`] | [`Glm::fit_data`](crate::Glm::fit_data), and the models built on it |
 //! | [`GeeData`] | [`Gee::fit`](crate::Gee::fit) |
-//! | [`OrdinalData`] | [`Ordinal::fit`](crate::Ordinal::fit) |
+//! | [`OrdinalData`] | [`Ordinal::fit_data`](crate::Ordinal::fit_data) |
 //! | [`MultinomData`] | [`Multinom::fit_data`](crate::Multinom::fit_data) |
 //!
 //! Each view is checked once when built. The engine has no promise beyond
