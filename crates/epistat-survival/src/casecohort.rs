@@ -10,69 +10,70 @@
 //!
 //! # Notation
 //!
-//! `N` is the cohort size, `n_c` the subcohort size, `n_d` the number of cases
-//! and `n_cd` the cases inside the subcohort. A row is a subcohort non-case
+//! $N$ is the cohort size, $n_c$ the subcohort size, $n_d$ the number of cases
+//! and $n_{cd}$ the cases inside the subcohort. A row is a subcohort non-case
 //! (`cc = 0`), a subcohort case (`cc = 1`) or a case outside the subcohort
-//! (`cc = 2`). `delta` is half the smallest gap between two distinct failure
+//! (`cc = 2`). $\delta$ is half the smallest gap between two distinct failure
 //! times.
 //!
 //! # Algorithm
 //!
 //! Every method is a sequence of [`cox::fit`](crate::cox::fit) calls on
 //! rearranged rows, followed by a few cross-products of the `dfbeta` or score
-//! residuals. A row of the Cox data is `(entry, exit, event)`, and a row that
-//! `cch` gives offset `-100` is one that must enter no denominator while still
+//! residuals. A row of the Cox data is (entry, exit, event), and a row that
+//! `cch` gives offset $-100$ is one that must enter no denominator while still
 //! providing its event.
 //!
 //! - Prentice \[1\]. The coefficients are those of a Cox fit on all rows where
-//!   a case outside the subcohort enters at `exit - delta`, so it is in the risk
+//!   a case outside the subcohort enters at $\text{exit} - \delta$, so it is in the risk
 //!   set at its own failure time only. The variance is that of a second fit on
-//!   stacked rows, all cases as events with offset `-100` (so they contribute
+//!   stacked rows, all cases as events with offset $-100$ (so they contribute
 //!   an event and nothing to a denominator) followed by the subcohort as
 //!   non-events with offset 0, started at the first fit's coefficients. With
-//!   `V_m` the model-based covariance of the second fit and `db_i` the `dfbeta`
+//!   $V_m$ the model-based covariance of the second fit and $b_i$ the `dfbeta`
 //!   of its subcohort rows,
 //!
-//!   ```text
-//!   phase2 = (1 - n_c / N) * sum_i db_i db_i'
-//!   V      = V_m + phase2
-//!   ```
+//!   $$
+//!   V_2 = \Bigl(1 - \frac{n_c}{N}\Bigr) \sum_i b_i b_i^\top, \qquad V = V_m + V_2.
+//!   $$
 //!
 //! - Self-Prentice \[2\]. The second fit gives the coefficients as well, so the
-//!   risk sets hold the subcohort members at risk and nothing else. `phase2` and
-//!   `V` are as for Prentice.
-//! - Lin-Ying \[3\]. One fit on all rows with offset `log w`, `w = (N - n_d) /
-//!   (n_c - n_cd)` for subcohort non-cases and 1 for cases. With `db` the
-//!   `dfbeta` of the rows, `db0` those of the non-cases centred at their mean,
+//!   risk sets hold the subcohort members at risk and nothing else. $V_2$ and
+//!   $V$ are as for Prentice.
+//! - Lin-Ying \[3\]. One fit on all rows with offset $\log w$,
+//!   $w = (N - n_d) / (n_c - n_{cd})$ for subcohort non-cases and 1 for cases.
+//!   With $b_i$ the `dfbeta` of the rows, $V_m$ the model-based covariance of
+//!   the fit and $B_0$ the matrix whose rows are the $b_i$ of the non-cases
+//!   centred at their mean,
 //!
-//!   ```text
-//!   phase2 = (1 - (n_c - n_cd) / (N - n_d)) * db0' db0
-//!   V      = V_m + phase2,     or Barlow     V = sum_i db_i db_i' / w_i + phase2
-//!   ```
+//!   $$
+//!   V_2 = \Bigl(1 - \frac{n_c - n_{cd}}{N - n_d}\Bigr) B_0^\top B_0, \qquad
+//!   V = V_m + V_2 \quad \text{or, Barlow,} \quad V = \sum_i \frac{b_i b_i^\top}{w_i} + V_2.
+//!   $$
 //!
 //!   The robust form is Barlow's \[4\] variance for the sampling of the first
 //!   phase as well.
-//! - Borgan I and II \[5\]. Subcohort stratum `j` has cohort size `N_j`, `m_j`
-//!   members of which `m_0j` are non-cases, and `d_j` cases. Method I is the
-//!   Self-Prentice rows with weight `N_j / m_j` on the subcohort rows and 1 on
-//!   the cases. Method II is the Lin-Ying rows with weight `(N_j - d_j) / m_0j`
-//!   on the non-cases and 1 on the cases, and no offset. With `V_n` the
-//!   model-based covariance of the weighted fit, `S_j` the covariance of the
+//! - Borgan I and II \[5\]. Subcohort stratum $j$ has cohort size $N_j$, $m_j$
+//!   members of which $m_{0j}$ are non-cases, and $d_j$ cases. Method I is the
+//!   Self-Prentice rows with weight $N_j / m_j$ on the subcohort rows and 1 on
+//!   the cases. Method II is the Lin-Ying rows with weight $(N_j - d_j) / m_{0j}$
+//!   on the non-cases and 1 on the cases, and no offset. With $V_n$ the
+//!   model-based covariance of the weighted fit, $S_j$ the covariance of the
 //!   unweighted score residuals of the subcohort rows (the non-cases for II)
-//!   within the stratum, centred at the stratum mean and divided by `m_j - 1`
-//!   (`m_0j - 1` for II), and `w_j` the weight of the stratum,
+//!   within the stratum, centred at the stratum mean and divided by $m_j - 1$
+//!   ($m_{0j} - 1$ for II), and $w_j$ the weight of the stratum,
 //!
-//!   ```text
-//!   D = sum_j (w_j - 1) N_j S_j      (N_j - d_j for II)
-//!   phase2 = V_n D V_n,              V = V_n + phase2
-//!   ```
+//!   $$
+//!   D = \sum_j (w_j - 1) N_j S_j, \qquad V_2 = V_n D V_n, \qquad V = V_n + V_2,
+//!   $$
 //!
-//!   The proportions `N_j sqrt(diag(V_n S_j V_n))`, scaled to sum to 1 over the
+//!   with $N_j - d_j$ in place of $N_j$ for II.
+//!   The proportions $N_j \sqrt{\operatorname{diag}(V_n S_j V_n)}$, scaled to sum to 1 over the
 //!   strata, are returned as `optimal_allocation`, the `opt` of `cch`.
 //!
-//! The entry of a case outside the subcohort at `exit - delta` is a device of
+//! The entry of a case outside the subcohort at $\text{exit} - \delta$ is a device of
 //! `cch`: such a case must be in the risk set at its own failure time and a
-//! start-stop row cannot start where it stops. `delta` is half the smallest gap
+//! start-stop row cannot start where it stops. $\delta$ is half the smallest gap
 //! between two distinct failure times, so the entry is after every earlier
 //! failure and before its own, in any time unit. Only Prentice's method uses it.
 //!
@@ -81,9 +82,9 @@
 //! - `cch` warns and goes on for `robust` with a stratified method and for
 //!   `stratum` with an unstratified one. Both are an error here, since the
 //!   request has no effect.
-//! - With one distinct failure time `cch` uses `delta = 1`. Prentice's method
+//! - With one distinct failure time `cch` uses $\delta = 1$. Prentice's method
 //!   has no estimate there, and is an error here. The other methods do not use
-//!   `delta` and are unaffected.
+//!   $\delta$ and are unaffected.
 //! - A stratum of Borgan's methods with one member gives `0/0` in `cch`. Here
 //!   its term is 0 when its weight is 1, which is the exact answer when the
 //!   whole stratum is sampled, and an error otherwise. A stratum without
@@ -91,7 +92,7 @@
 //! - In the stacked rows of Self-Prentice, of Prentice's variance and of Borgan I
 //!   a case outside the subcohort provides an event, and the risk set is the
 //!   subcohort at risk. When no subcohort member is at risk at its time, `cch`
-//!   forms the risk set from the other cases, whose offsets are all `-100` and
+//!   forms the risk set from the other cases, whose offsets are all $-100$ and
 //!   which therefore count as fully as any, and adds a term for it, an artefact
 //!   of the offset. Here such a case is not an event and adds nothing, as the
 //!   estimator is defined. It does not arise when every failure time has a
@@ -103,7 +104,7 @@
 //!
 //! # Scale
 //!
-//! Each fit is a Cox fit on at most `n_c + n_d` rows, plus a product of
+//! Each fit is a Cox fit on at most $n_c + n_d$ rows, plus a product of
 //! `dfbeta` matrices linear in the rows. The cohort is never read, only its
 //! size.
 //!
@@ -171,7 +172,7 @@ pub enum CaseCohortMethod {
     /// `"SelfPrentice"`: the subcohort members at risk only.
     SelfPrentice,
     /// `"LinYing"`: all subcohort members and all cases at risk, the
-    /// subcohort non-cases weighted by `(N - n_d) / (n_c - n_cd)`.
+    /// subcohort non-cases weighted by $(N - n_d) / (n_c - n_{cd})$.
     LinYing,
     /// `"I.Borgan"`: Self-Prentice for a stratified subcohort.
     BorganI,
@@ -610,7 +611,7 @@ impl Sample<'_> {
     }
 
     /// Whether a subcohort member is at risk at the failure time of row `i`:
-    /// some subcohort row with `start < t <= stop`. A case in the subcohort is
+    /// some subcohort row with $\text{start} < t \le \text{stop}$. A case in the subcohort is
     /// its own member.
     fn subcohort_at_risk(&self) -> impl Fn(usize) -> bool {
         let mut stops: Vec<f64> = Vec::new();
@@ -650,7 +651,7 @@ impl Sample<'_> {
     }
 }
 
-/// A dense `q * q` matrix over the columns kept, row-major.
+/// A dense $q \times q$ matrix over the columns kept, row-major.
 type Dense = Vec<f64>;
 
 fn mat_mul(a: &[f64], b: &[f64], q: usize) -> Dense {
@@ -666,7 +667,7 @@ fn mat_mul(a: &[f64], b: &[f64], q: usize) -> Dense {
     out
 }
 
-/// `sum_i f_i row_i row_i'` over the rows of `rows`, a `q`-vector each.
+/// $\sum_i f_i r_i r_i^\top$ over the rows $r_i$ of `rows`, a `q`-vector each.
 fn weighted_crossproduct(rows: &[Vec<f64>], factor: impl Fn(usize) -> f64, q: usize) -> Dense {
     let mut out = vec![0.0; q * q];
     for (i, row) in rows.iter().enumerate() {
@@ -722,7 +723,7 @@ fn kept_columns(model: &CoxModelFit) -> Vec<usize> {
         .collect()
 }
 
-/// A `q * q` matrix on the kept columns as a `p * p` one with `None` elsewhere.
+/// A $q \times q$ matrix on the kept columns as a $p \times p$ one with `None` elsewhere.
 fn embed(matrix: &[f64], kept: &[usize], p: usize) -> Vec<Option<f64>> {
     let mut out = vec![None; p * p];
     let q = kept.len();
