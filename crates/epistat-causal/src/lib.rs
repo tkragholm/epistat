@@ -206,6 +206,7 @@ pub mod aipw;
 pub mod balance;
 mod bind;
 mod choices;
+pub mod counterfactual;
 pub mod crossfit;
 mod dual;
 pub mod engine;
