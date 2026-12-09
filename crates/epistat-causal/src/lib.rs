@@ -152,7 +152,7 @@
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`EntropyBalance`](balance::EntropyBalance) |
 //! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`Cbps`](balance::Cbps) with [`Identification`](balance::Identification) |
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
-//! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`Gps`](gps::Gps), then [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) |
+//! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`Gps`](gps::Gps), then [`GpsOutcome`](gps::GpsOutcome); [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) on a design given as a matrix |
 //! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`TwoSls`](iv::TwoSls) |
 //! | `ivreg(y ~ a \| z)` with a binary `z` | [`WaldIv`](iv::WaldIv), with the Fieller set |
 //! | `ivmodel::AR.test(ivmodel(y, a, z, x))`, `ivmodel::CLR` | [`AndersonRubin`](weak_iv::AndersonRubin), [`Clr`](weak_iv::Clr) |
@@ -286,7 +286,7 @@ pub mod prelude {
     pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
     pub use crate::ipw::{self, Ipw, IpwFit};
     pub use crate::positivity::{self, CellInput, OverlapInput, OverlapOptions};
-    pub use crate::gps::{self, Gps, GpsEstimand, GpsWeights};
+    pub use crate::gps::{self, Gps, GpsEstimand, GpsOutcome, GpsWeights};
     pub use crate::iv::{self, Tsri, TwoSls, WaldIv};
     pub use crate::mediation::{
         self, ExposureLevels, MediateInterventional, MediateRegression, MediateWeighting,

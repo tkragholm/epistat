@@ -108,7 +108,7 @@ use epistat_stats::sum::Compensated;
 use crate::balance::{
     GroupSummary, WeightVariance, WeightedRegression, summarise, summarise_levels,
 };
-use crate::bind::{Kept, WeightRole, columns, design, numeric, required};
+use crate::bind::{Kept, WeightRole, columns, design, numeric, outcome_column, required};
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
     case_weights, check_design, check_finite, check_intercept, check_len, compensated, fit_glm,
@@ -618,6 +618,108 @@ impl GpsWeights {
                 }
             })
             .collect())
+    }
+}
+
+epistat_core::spec! {
+    /// The outcome model fitted with the weights of [`Gps`], as
+    /// `WeightIt::glm_weightit(y ~ a, weightit = W)`: the outcome and
+    /// clusters by name, the terms of the model and its family.
+    ///
+    /// [`fit`](Self::fit) builds the design from the terms with an
+    /// intercept on the rows the weights were fitted to, and fits the model
+    /// with [`GpsWeights::weighted_glm`], the variance that of the stacked
+    /// estimating equations of the treatment model and the outcome model.
+    /// The coefficients are named by the terms.
+    ///
+    /// ```
+    /// use epistat_causal::Family;
+    /// use epistat_causal::gps::{Gps, GpsEstimand, GpsOutcome};
+    /// use epistat_core::{FitPolicy, Table, Tidy};
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 300;
+    /// let x: Vec<f64> = (0..n).map(|i| ((i * 37) % 100) as f64 / 50.0 - 1.0).collect();
+    /// let a: Vec<i32> = (0..n).map(|i| ((i * 7 + usize::from(x[i] > 0.0)) % 3) as i32).collect();
+    /// let y: Vec<f64> = (0..n).map(|i| f64::from(a[i]) + x[i] + ((i * 11) % 7) as f64 / 7.0).collect();
+    /// let cohort = Table::builder().f64("x", &x).i32("drug", &a).f64("y", &y).build()?;
+    /// let weights = Gps::new(GpsEstimand::Ate)
+    ///     .treatment("drug")
+    ///     .terms(Terms::new().numeric("x"))
+    ///     .nuisance_policy(FitPolicy::strict().accept_non_convergence())
+    ///     .fit(&cohort)?;
+    /// let fit = GpsOutcome::new(Family::Gaussian)
+    ///     .outcome("y")
+    ///     .terms(Terms::new().factor("drug"))
+    ///     .fit(&weights, &cohort)?;
+    /// assert!(fit.estimate("drug[2]").is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct GpsOutcome {
+        required {
+            /// The family of the model, with its canonical link: Gaussian,
+            /// binomial or Poisson.
+            family / get_family: Family, r "family";
+        }
+        optional {
+            /// The terms of the model: the treatment and, for a conditional
+            /// effect, covariates; the intercept is added.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// What the variance takes into account: the estimation of the
+            /// weights by default, or the weights taken as known.
+            variance / get_variance: WeightVariance = WeightVariance::Estimated, r _;
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the clusters; every person their own cluster
+            /// when unset.
+            cluster / get_cluster: String, r "cluster";
+        }
+    }
+}
+
+impl GpsOutcome {
+    /// The model fitted with `weights` on `data`, the table the weights
+    /// were fitted from; the rows the weights left out are left out here
+    /// too.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read, a null in a row of
+    /// the model and a table of another number of rows than the weights';
+    /// [`Error::Linalg`] for a design that cannot be built; and the errors
+    /// of [`GpsWeights::weighted_glm`].
+    pub fn fit(
+        &self,
+        weights: &GpsWeights,
+        data: &Table<'_>,
+    ) -> core::result::Result<WeightedRegression, FitError<WeightedRegression, Error>> {
+        let selected;
+        let table = match weights.rows() {
+            Some(rows) => {
+                selected = data.select(rows).map_err(Error::from)?;
+                &selected
+            }
+            None => data,
+        };
+        epistat_core::check::same_length("table", weights.weights().len(), table.n_rows())
+            .map_err(Error::from)?;
+        let outcome = outcome_column(table, required("outcome", self.outcome.as_deref())?)?;
+        let x = design(table, &self.terms, Intercept::Included, Model::Outcome)?;
+        let cluster = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
+        let fit = weights.weighted_glm(
+            outcome.values(),
+            x.x(),
+            self.family,
+            cluster.as_ref().map(|c| c.codes().values()),
+            self.variance,
+        )?;
+        Ok(fit.with_coding(x.coding().clone()))
     }
 }
 
