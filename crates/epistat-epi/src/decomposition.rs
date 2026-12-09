@@ -60,7 +60,7 @@
 //! so it does not depend on the order of the strata. In [`kitagawa`] a term with
 //! a share of exactly 0 is left out, even where its rate is NaN, since a
 //! stratum without members has no rate. Any other term that is not finite makes
-//! the result `None`. [`kitagawa_parts`] applies the same rule to each part:
+//! the decomposition undefined. [`kitagawa_parts`] applies the same rule to each part:
 //! the gap needs the shares and rates of both populations, the composition part
 //! needs the share gaps and the reference rates, and the rate part needs the
 //! shares and the rate gaps. A part whose terms are all skipped or finite is
@@ -70,11 +70,13 @@
 //!
 //! # Edge cases
 //!
-//! `None` when the four slices differ in length, are empty, or a term used is
-//! NaN or infinite. [`kitagawa_parts`] returns all three parts `None` for
-//! slices that differ in length or are empty, and otherwise `None` only for the
-//! part with a term that is not finite. [`shares`] returns `None` when the weights do not have a
-//! positive finite total, or one is NaN or negative.
+//! Columns that differ in length or are empty, and a weight that is NaN,
+//! infinite or negative, are [`Error::Input`]. A decomposition that a term
+//! used leaves undefined, NaN or infinite, or a population without weight, is
+//! [`Error::Undefined`]. [`kitagawa_parts`] instead reports each part on its
+//! own, `None` only for the part with a term that is not finite. [`shares`]
+//! is [`Error::Undefined`] when the weights do not have a positive finite
+//! total.
 //!
 //! In [`kitagawa_cluster_bootstrap`] a replicate whose draw gives a
 //! population no weight has no decomposition, and is `None` among the
@@ -126,12 +128,14 @@
 //! 3. Efron B, Tibshirani RJ. An Introduction to the Bootstrap. New York:
 //!    Chapman & Hall; 1993.
 
-use epistat_core::{Bootstrap, Estimate, InputError, Level, check};
+use epistat_core::{Bootstrap, Estimate, InputError, Level, Per, TimeUnit, check};
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
 use epistat_stats::sum::exact;
 use epistat_stats::wald;
 
 use crate::Error;
+use crate::error::undefined;
+use crate::rates::StrataPair;
 
 /// A gap split into its two parts.
 #[non_exhaustive]
@@ -158,6 +162,77 @@ pub struct DecompositionParts {
     pub rate: Option<f64>,
 }
 
+/// Two populations over the same strata: in stratum `i`, A has the share
+/// `shares[i]` of its weight and the rate `rates[i]`, and the reference B
+/// has `reference_shares[i]` and `reference_rates[i]`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Populations<'a> {
+    /// A's share of its weight in each stratum.
+    pub shares: &'a [f64],
+    /// A's rate in each stratum.
+    pub rates: &'a [f64],
+    /// B's share of its weight in each stratum.
+    pub reference_shares: &'a [f64],
+    /// B's rate in each stratum.
+    pub reference_rates: &'a [f64],
+}
+
+impl Populations<'_> {
+    /// The four columns, checked to be of one length with at least one row.
+    fn columns(&self) -> Result<[&[f64]; 4], Error> {
+        check_columns([
+            ("shares", self.shares),
+            ("rates", self.rates),
+            ("reference_shares", self.reference_shares),
+            ("reference_rates", self.reference_rates),
+        ])
+    }
+}
+
+/// Two populations whose strata need not be the same: in stratum `i`, A has
+/// the weight `weights[i]` and the mean rate `rates[i]`, and the reference B
+/// `reference_weights[i]` and `reference_rates[i]`. A weight of 0 means the
+/// population does not hold the stratum, and its rate is not read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LevelRates<'a> {
+    /// A's weight in each stratum.
+    pub weights: &'a [f64],
+    /// A's mean rate in each stratum.
+    pub rates: &'a [f64],
+    /// B's weight in each stratum.
+    pub reference_weights: &'a [f64],
+    /// B's mean rate in each stratum.
+    pub reference_rates: &'a [f64],
+}
+
+/// The shares of two populations and the variances of their rates, over the
+/// same strata, for [`kitagawa_variance`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RateVariances<'a> {
+    /// A's share of its weight in each stratum.
+    pub shares: &'a [f64],
+    /// The variance of A's rate in each stratum.
+    pub variances: &'a [f64],
+    /// B's share of its weight in each stratum.
+    pub reference_shares: &'a [f64],
+    /// The variance of B's rate in each stratum.
+    pub reference_variances: &'a [f64],
+}
+
+/// Four named columns, checked to be of one length with at least one row.
+fn check_columns<'a>(columns: [(&'static str, &'a [f64]); 4]) -> Result<[&'a [f64]; 4], Error> {
+    crate::error::columns(&columns.map(|(what, values)| (what, values.len())))?;
+    Ok(columns.map(|(_, values)| values))
+}
+
+/// The error of a decomposition with a term that is not finite.
+const fn not_finite_term() -> Error {
+    undefined(
+        "the decomposition",
+        "a term it uses is not finite, as a rate where the share is positive",
+    )
+}
+
 /// The sum of `left * right` over the strata, skipping a zero `left`, or
 /// `None` when a term that is used is not finite.
 fn sum_products(left: &[f64], right: &[f64]) -> Option<f64> {
@@ -176,9 +251,23 @@ fn sum_products(left: &[f64], right: &[f64]) -> Option<f64> {
 }
 
 /// The shares `w_i / sum(w)` of non-negative weights, the total taken as a
-/// correctly rounded sum. `None` for the cases in the module documentation.
-#[must_use]
-pub fn shares(weights: &[f64]) -> Option<Vec<f64>> {
+/// correctly rounded sum.
+///
+/// # Errors
+///
+/// [`Error::Input`] for a weight that is NaN, infinite or negative, and
+/// [`Error::Undefined`] when the weights do not have a positive finite total.
+pub fn shares(weights: &[f64]) -> Result<Vec<f64>, Error> {
+    check::weights("weights", weights)?;
+    share_values(weights).ok_or(undefined(
+        "the shares",
+        "the weights have no positive finite total",
+    ))
+}
+
+/// [`shares`] of weights already checked, `None` without a positive finite
+/// total.
+fn share_values(weights: &[f64]) -> Option<Vec<f64>> {
     if weights.iter().any(|&w| !(w >= 0.0 && w.is_finite())) {
         return None;
     }
@@ -186,26 +275,40 @@ pub fn shares(weights: &[f64]) -> Option<Vec<f64>> {
     (total > 0.0 && total.is_finite()).then(|| weights.iter().map(|&w| w / total).collect())
 }
 
-fn same_length(slices: [&[f64]; 4]) -> bool {
-    let n = slices[0].len();
-    n > 0 && slices.iter().all(|s| s.len() == n)
-}
-
 /// The decomposition of the gap between A and the reference B, with B's rates
 /// as the standard: `composition = sum((a - b) q)` and `rate = sum(a (r -
 /// q))`. The gap is `sum(a r) - sum(b q)`.
 ///
-/// `None` for the cases in the module documentation.
-#[must_use]
-pub fn kitagawa(
+/// ```
+/// use epistat_epi::decomposition::{Populations, kitagawa};
+///
+/// let d = kitagawa(Populations {
+///     shares: &[0.75, 0.25],
+///     rates: &[8.0, 16.0],
+///     reference_shares: &[0.5, 0.5],
+///     reference_rates: &[4.0, 12.0],
+/// })?;
+/// assert_eq!(d.gap, 2.0);
+/// assert_eq!(d.composition + d.rate, d.gap);
+/// # Ok::<(), epistat_epi::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Input`] when the columns differ in length or are empty, and
+/// [`Error::Undefined`] when a term used is not finite.
+pub fn kitagawa(populations: Populations<'_>) -> Result<Decomposition, Error> {
+    let [shares, rates, reference_shares, reference_rates] = populations.columns()?;
+    reference_split(shares, rates, reference_shares, reference_rates).ok_or(not_finite_term())
+}
+
+/// The arithmetic of [`kitagawa`] on columns already checked.
+fn reference_split(
     shares: &[f64],
     rates: &[f64],
     reference_shares: &[f64],
     reference_rates: &[f64],
 ) -> Option<Decomposition> {
-    if !same_length([shares, rates, reference_shares, reference_rates]) {
-        return None;
-    }
     let own = sum_products(shares, rates)?;
     let reference = sum_products(reference_shares, reference_rates)?;
     let share_gap: Vec<f64> = shares
@@ -229,53 +332,49 @@ pub fn kitagawa(
 /// composition part and the rate part `None` on its own when a term it uses is
 /// not finite. A term with a share or share gap of exactly 0 is left out.
 ///
-/// Where [`kitagawa`] is `Some`, every part here is `Some` and equal to it bit
-/// for bit. All three are `None` when the slices differ in length or are empty.
-#[must_use]
-pub fn kitagawa_parts(
-    shares: &[f64],
-    rates: &[f64],
-    reference_shares: &[f64],
-    reference_rates: &[f64],
-) -> DecompositionParts {
-    if !same_length([shares, rates, reference_shares, reference_rates]) {
-        return DecompositionParts {
-            gap: None,
-            composition: None,
-            rate: None,
-        };
-    }
+/// Where [`kitagawa`] is `Ok`, every part here is `Some` and equal to it bit
+/// for bit.
+///
+/// # Errors
+///
+/// [`Error::Input`] when the columns differ in length or are empty.
+pub fn kitagawa_parts(populations: Populations<'_>) -> Result<DecompositionParts, Error> {
+    let [shares, rates, reference_shares, reference_rates] = populations.columns()?;
     let gaps = |a: &[f64], b: &[f64]| -> Vec<f64> { a.iter().zip(b).map(|(x, y)| x - y).collect() };
     let gap = sum_products(shares, rates)
         .zip(sum_products(reference_shares, reference_rates))
         .map(|(own, reference)| own - reference);
-    DecompositionParts {
+    Ok(DecompositionParts {
         gap,
         composition: sum_products(&gaps(shares, reference_shares), reference_rates),
         rate: sum_products(shares, &gaps(rates, reference_rates)),
-    }
+    })
 }
 
 /// The decomposition with both parts weighted at the average of A and B:
 /// `composition = sum((a - b) (r + q) / 2)` and `rate = sum((r - q) (a + b) /
 /// 2)`. The gap is `sum(a r) - sum(b q)`.
 ///
-/// `None` when the slices differ in length or are empty, or any term is not
-/// finite.
-#[must_use]
+/// # Errors
+///
+/// [`Error::Input`] when the columns differ in length or are empty, and
+/// [`Error::Undefined`] when a term is not finite.
+pub fn kitagawa_symmetric(populations: Populations<'_>) -> Result<Decomposition, Error> {
+    let [shares, rates, reference_shares, reference_rates] = populations.columns()?;
+    symmetric_split(shares, rates, reference_shares, reference_rates).ok_or(not_finite_term())
+}
+
+/// The arithmetic of [`kitagawa_symmetric`] on columns already checked.
 #[expect(
     clippy::manual_midpoint,
     reason = "the average is (x + y) / 2, as in the Python it reproduces"
 )]
-pub fn kitagawa_symmetric(
+fn symmetric_split(
     shares: &[f64],
     rates: &[f64],
     reference_shares: &[f64],
     reference_rates: &[f64],
 ) -> Option<Decomposition> {
-    if !same_length([shares, rates, reference_shares, reference_rates]) {
-        return None;
-    }
     let n = shares.len();
     let mut own = Vec::with_capacity(n);
     let mut reference = Vec::with_capacity(n);
@@ -335,9 +434,7 @@ pub struct LevelDecomposition {
 /// The Kitagawa decomposition of two weighted means whose populations need
 /// not hold the same strata.
 ///
-/// Stratum `i` has the weight `weights[i]` and mean `rates[i]` in A, and
-/// `reference_weights[i]` and `reference_rates[i]` in B; a weight of 0 means
-/// the population does not hold the stratum, and its rate is not read. The
+/// The strata are those of [`LevelRates`]. The
 /// shares are each population's weights over its own total, so the gap is
 /// `sum(a r) - sum(b q)` over all strata. The composition and rate parts are
 /// formed over the strata both hold, at B's rates and at A's, and the strata
@@ -345,21 +442,37 @@ pub struct LevelDecomposition {
 /// what remains of the gap. Every sum is correctly rounded, as in
 /// [`kitagawa`].
 ///
-/// `None` when the slices differ in length or are empty, a weight is NaN,
-/// infinite or negative, a population has no weight, or a term used is not
-/// finite.
-#[must_use]
-pub fn kitagawa_levels(
+/// # Errors
+///
+/// [`Error::Input`] when the columns differ in length or are empty, or a
+/// weight is NaN, infinite or negative, and [`Error::Undefined`] when a
+/// population has no weight or a term used is not finite.
+pub fn kitagawa_levels(levels: LevelRates<'_>) -> Result<LevelDecomposition, Error> {
+    let [weights, rates, reference_weights, reference_rates] = check_columns([
+        ("weights", levels.weights),
+        ("rates", levels.rates),
+        ("reference_weights", levels.reference_weights),
+        ("reference_rates", levels.reference_rates),
+    ])?;
+    check::weights("weights", weights)?;
+    check::weights("reference_weights", reference_weights)?;
+    if share_values(weights).is_none() || share_values(reference_weights).is_none() {
+        return Err(undefined("the decomposition", "a population has no weight"));
+    }
+    level_split(weights, rates, reference_weights, reference_rates).ok_or(not_finite_term())
+}
+
+/// The arithmetic of [`kitagawa_levels`] on columns of one length, `None`
+/// for a population without weight, a weight that is not finite and
+/// non-negative, or a term that is not finite.
+fn level_split(
     weights: &[f64],
     rates: &[f64],
     reference_weights: &[f64],
     reference_rates: &[f64],
 ) -> Option<LevelDecomposition> {
-    if !same_length([weights, rates, reference_weights, reference_rates]) {
-        return None;
-    }
-    let a = shares(weights)?;
-    let b = shares(reference_weights)?;
+    let a = share_values(weights)?;
+    let b = share_values(reference_weights)?;
     let gap = sum_products(&a, rates)? - sum_products(&b, reference_rates)?;
     let both: Vec<usize> = (0..a.len()).filter(|&i| a[i] > 0.0 && b[i] > 0.0).collect();
     let held = (0..a.len()).filter(|&i| a[i] > 0.0 || b[i] > 0.0).count();
@@ -411,15 +524,28 @@ fn rates_of(weights: &[f64], sums: &[f64]) -> Vec<f64> {
 /// [`kitagawa_levels`] of the weights and the mean rates of `totals`. A
 /// stratum's rate is its weighted sum divided by its weight, in one division.
 ///
-/// `None` as for [`kitagawa_levels`].
-#[must_use]
-pub fn kitagawa_totals(totals: LevelTotals<'_>) -> Option<LevelDecomposition> {
-    if totals.weights.len() != totals.weighted_sums.len()
-        || totals.reference_weights.len() != totals.reference_weighted_sums.len()
-    {
-        return None;
-    }
-    kitagawa_levels(
+/// # Errors
+///
+/// As [`kitagawa_levels`].
+pub fn kitagawa_totals(totals: LevelTotals<'_>) -> Result<LevelDecomposition, Error> {
+    check_columns([
+        ("weights", totals.weights),
+        ("weighted_sums", totals.weighted_sums),
+        ("reference_weights", totals.reference_weights),
+        ("reference_weighted_sums", totals.reference_weighted_sums),
+    ])?;
+    kitagawa_levels(LevelRates {
+        weights: totals.weights,
+        rates: &rates_of(totals.weights, totals.weighted_sums),
+        reference_weights: totals.reference_weights,
+        reference_rates: &rates_of(totals.reference_weights, totals.reference_weighted_sums),
+    })
+}
+
+/// [`kitagawa_totals`] on columns of one length, `None` where it is
+/// undefined or the weights are not finite and non-negative.
+fn totals_split(totals: LevelTotals<'_>) -> Option<LevelDecomposition> {
+    level_split(
         totals.weights,
         &rates_of(totals.weights, totals.weighted_sums),
         totals.reference_weights,
@@ -446,12 +572,12 @@ pub fn composition_share(gap: f64, split: &LevelSplit, cancellation: f64) -> Opt
 }
 
 /// [`kitagawa_cluster_bootstrap`]: the decomposition at the point and in each
-/// replicate, `None` where it is undefined.
+/// replicate, `None` in a replicate where it is undefined.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct LevelBootstrap {
     /// The decomposition of the point totals.
-    pub point: Option<LevelDecomposition>,
+    pub point: LevelDecomposition,
     /// The decomposition of each replicate's totals, in replicate order.
     pub replicates: Vec<Option<LevelDecomposition>>,
 }
@@ -463,7 +589,7 @@ impl LevelBootstrap {
     #[must_use]
     pub fn replicated(&self, part: impl Fn(&LevelDecomposition) -> f64) -> Replicated {
         Replicated::new(
-            self.point.as_ref().map(&part),
+            Some(part(&self.point)),
             self.replicates
                 .iter()
                 .map(|replicate| replicate.as_ref().map(&part))
@@ -492,16 +618,15 @@ impl LevelBootstrap {
 /// [`InputError::Length`] when `clusters` does not hold one entry per
 /// stratum of `point` or its columns differ in length, [`InputError::Empty`]
 /// for no strata, [`InputError::NotFinite`] for a cluster total that is not
-/// finite, and [`InputError::Domain`] for a negative cluster weight.
+/// finite, and [`InputError::Domain`] for a negative cluster weight; those of
+/// [`kitagawa_totals`] for the point.
 pub fn kitagawa_cluster_bootstrap(
     point: LevelTotals<'_>,
     clusters: &[LevelTotals<'_>],
     bootstrap: Bootstrap,
 ) -> Result<LevelBootstrap, Error> {
+    let point_decomposition = kitagawa_totals(point)?;
     let strata = point.weights.len();
-    if strata == 0 {
-        return Err(InputError::Empty { what: "strata" }.into());
-    }
     check::same_length("strata of the cluster totals", strata, clusters.len())?;
     let mut columns: Vec<&[f64]> = Vec::with_capacity(4 * strata);
     for totals in clusters {
@@ -526,7 +651,7 @@ pub fn kitagawa_cluster_bootstrap(
             let column =
                 |offset: usize| -> Vec<f64> { (0..strata).map(|i| row[4 * i + offset]).collect() };
             let (w, s, rw, rs) = (column(0), column(1), column(2), column(3));
-            kitagawa_totals(LevelTotals {
+            totals_split(LevelTotals {
                 weights: &w,
                 weighted_sums: &s,
                 reference_weights: &rw,
@@ -535,7 +660,7 @@ pub fn kitagawa_cluster_bootstrap(
         })
         .collect();
     Ok(LevelBootstrap {
-        point: kitagawa_totals(point),
+        point: point_decomposition,
         replicates,
     })
 }
@@ -587,30 +712,50 @@ fn weighted_variances(coefficients: &[f64], variances: &[f64]) -> Option<f64> {
 /// ```
 ///
 /// A term with a coefficient of exactly 0 is left out, as in [`kitagawa`],
-/// and the sums are correctly rounded. `None` when the slices differ in
-/// length or are empty, a variance is negative, or a term used is not finite.
-#[must_use]
+/// and the sums are correctly rounded.
+///
+/// # Errors
+///
+/// [`Error::Input`] when the columns differ in length or are empty or a
+/// variance is negative, and [`Error::Undefined`] when a term used is not
+/// finite.
+pub fn kitagawa_variance(columns: RateVariances<'_>, split: Split) -> Result<PartVariances, Error> {
+    let [shares, variances, reference_shares, reference_variances] = check_columns([
+        ("shares", columns.shares),
+        ("variances", columns.variances),
+        ("reference_shares", columns.reference_shares),
+        ("reference_variances", columns.reference_variances),
+    ])?;
+    for (what, values) in [
+        ("variances", variances),
+        ("reference_variances", reference_variances),
+    ] {
+        if let Some(row) = values.iter().position(|&v| v < 0.0) {
+            return Err(InputError::Domain {
+                what,
+                value: values[row],
+                domain: "[0, inf)",
+                row: Some(row),
+            }
+            .into());
+        }
+    }
+    part_variances(shares, variances, reference_shares, reference_variances, split)
+        .ok_or(not_finite_term())
+}
+
+/// The arithmetic of [`kitagawa_variance`] on columns already checked.
 #[expect(
     clippy::manual_midpoint,
     reason = "the average is (x + y) / 2, as in kitagawa_symmetric"
 )]
-pub fn kitagawa_variance(
+fn part_variances(
     shares: &[f64],
     variances: &[f64],
     reference_shares: &[f64],
     reference_variances: &[f64],
     split: Split,
 ) -> Option<PartVariances> {
-    if !same_length([shares, variances, reference_shares, reference_variances]) {
-        return None;
-    }
-    if variances
-        .iter()
-        .chain(reference_variances)
-        .any(|&v| v < 0.0)
-    {
-        return None;
-    }
     let map = |f: &dyn Fn(f64, f64) -> f64| -> Vec<f64> {
         shares
             .iter()
@@ -678,31 +823,32 @@ pub struct PoissonDecomposition {
 /// and normal intervals at `level`.
 ///
 /// The shares are each population's shares of its person-time, from
-/// [`shares`], and the rates `per d / y`, so the gap is the difference of
-/// the crude rates times `per`. The estimates are those of [`kitagawa`] or
+/// [`shares`], and the rates `m d / y` with `m` the multiplier of `per` for
+/// the person-time's `unit`, so the gap is the difference of the crude rates
+/// expressed `per` person-time. The estimates are those of [`kitagawa`] or
 /// [`kitagawa_symmetric`], bit for bit. The person-time is taken as fixed and
-/// the counts as Poisson, so a rate has the variance `per^2 d / y^2` and the
+/// the counts as Poisson, so a rate has the variance `m^2 d / y^2` and the
 /// variances are those of [`kitagawa_variance`]; they are exact for the
 /// linear parts and estimated from the counts, so a stratum without events
 /// adds nothing to them.
 ///
-/// `None` when a population has no person-time, or a rate that is used is
-/// undefined: a stratum without person-time in one population and with it in
-/// the other has no rate where one is needed.
-///
 /// # Errors
 ///
-/// [`crate::Error::Input`] when the slices differ in length or are empty, a
-/// count or a person-time is negative or not finite, or `per` is not
-/// positive and finite, and [`crate::Error::Invalid`] for a stratum with
-/// events and no person-time.
+/// [`crate::Error::Input`] when the slices differ in length or are empty, or
+/// a count or a person-time is negative or not finite,
+/// [`crate::Error::Invalid`] for a stratum with events and no person-time,
+/// and [`crate::Error::Undefined`] when a population has no person-time, or a
+/// rate that is used is undefined: a stratum without person-time in one
+/// population and with it in the other has no rate where one is needed.
 pub fn kitagawa_poisson(
-    group: crate::rates::Strata<'_>,
-    reference: crate::rates::Strata<'_>,
+    groups: StrataPair<'_>,
     split: Split,
     level: Level,
-    per: f64,
-) -> Result<Option<PoissonDecomposition>, Error> {
+    per: Per,
+    unit: TimeUnit,
+) -> Result<PoissonDecomposition, Error> {
+    let StrataPair { group, reference } = groups;
+    let per = per.multiplier(unit);
     let n = group.events.len();
     crate::error::columns(&[
         ("events", n),
@@ -710,15 +856,6 @@ pub fn kitagawa_poisson(
         ("reference events", reference.events.len()),
         ("reference person-time", reference.time.len()),
     ])?;
-    if !(per > 0.0 && per.is_finite()) {
-        return Err(InputError::Domain {
-            what: "per",
-            value: per,
-            domain: "(0, inf)",
-            row: None,
-        }
-        .into());
-    }
     for (what, values) in [
         ("events", group.events),
         ("person-time", group.time),
@@ -746,8 +883,9 @@ pub fn kitagawa_poisson(
             rule: "has events without person-time",
         });
     }
-    let (Some(share_a), Some(share_b)) = (shares(group.time), shares(reference.time)) else {
-        return Ok(None);
+    let (Some(share_a), Some(share_b)) = (share_values(group.time), share_values(reference.time))
+    else {
+        return Err(undefined("the decomposition", "a population has no person-time"));
     };
     let rates = |events: &[f64], time: &[f64]| -> (Vec<f64>, Vec<f64>) {
         events
@@ -759,24 +897,20 @@ pub fn kitagawa_poisson(
     let (rate_a, var_a) = rates(group.events, group.time);
     let (rate_b, var_b) = rates(reference.events, reference.time);
     let d = match split {
-        Split::Reference => kitagawa(&share_a, &rate_a, &share_b, &rate_b),
-        Split::Symmetric => kitagawa_symmetric(&share_a, &rate_a, &share_b, &rate_b),
-    };
-    let Some(d) = d else {
-        return Ok(None);
-    };
-    let Some(v) = kitagawa_variance(&share_a, &var_a, &share_b, &var_b, split) else {
-        return Ok(None);
-    };
+        Split::Reference => reference_split(&share_a, &rate_a, &share_b, &rate_b),
+        Split::Symmetric => symmetric_split(&share_a, &rate_a, &share_b, &rate_b),
+    }
+    .ok_or(not_finite_term())?;
+    let v = part_variances(&share_a, &var_a, &share_b, &var_b, split).ok_or(not_finite_term())?;
     let part = |estimate: f64, variance: f64| {
         wald(estimate, Some(variance.sqrt()), level)
     };
-    Ok(Some(PoissonDecomposition {
+    Ok(PoissonDecomposition {
         gap: part(d.gap, v.gap),
         composition: part(d.composition, v.composition),
         rate: part(d.rate, v.rate),
         covariance: v.covariance,
-    }))
+    })
 }
 
 #[cfg(test)]
