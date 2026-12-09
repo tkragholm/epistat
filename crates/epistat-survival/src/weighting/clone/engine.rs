@@ -162,7 +162,7 @@ pub fn clone_censor(input: &CloneInput<'_>, strategies: &[Strategy]) -> Result<C
 /// models are fitted by [`Glm::fit_rows`], which forms the rows at risk block
 /// by block, and the numerator probabilities are formed where the weights are,
 /// so the memory beyond the clones and the designs is the weights and the
-/// probabilities. The fits read their rows about `p^2` times for `p` columns.
+/// probabilities. The fits read their rows about $p^2$ times for $p$ columns.
 /// `case_weight` weights the rows in the fits, for the resamples of a
 /// bootstrap, and is `None` otherwise.
 ///

@@ -17,26 +17,26 @@
 //! # Cloning and censoring
 //!
 //! The data has one row for each person and period, the periods numbered from 0
-//! at time zero. The treatment `a_j` of a period is the treatment at its start
-//! and the outcome `y_j` happens during it. A clone of a strategy takes the rows
+//! at time zero. The treatment $a_j$ of a period is the treatment at its start
+//! and the outcome $y_j$ happens during it. A clone of a strategy takes the rows
 //! of its person in order. A row is the first deviation of the clone, and the
 //! clone is censored at the start of it, when
 //!
-//! - for [`Strategy::InitiateBetween`] with `first = f` and `last = m`: the
-//!   person has not started treatment before the row and either `a_j = 1` and
-//!   `j < f` (started too early) or `a_j = 0` and `j = m` (the period `m` is
+//! - for [`Strategy::InitiateBetween`] with `first` $= f$ and `last` $= m$: the
+//!   person has not started treatment before the row and either $a_j = 1$ and
+//!   $j < f$ (started too early) or $a_j = 0$ and $j = m$ (the period $m$ is
 //!   the last in which starting is allowed); or the person started in period
-//!   `s` and the adherence forbids stopping in the row while `a_j = 0`:
+//!   $s$ and the adherence forbids stopping in the row while $a_j = 0$:
 //!   [`Adherence::Continuous`] in every row after the start,
-//!   [`Adherence::For`] with `d` in the rows `s < j < s + d`, and
-//!   [`Adherence::None`] in none. [`Strategy::InitiateWithin`] with `grace = m`
-//!   is `f = 0`;
-//! - for [`Strategy::InitiateWhen`] with `grace = g`: as `InitiateBetween` with
-//!   `f = k` and `m = k + g`, where `k` is the first period in which the
-//!   trigger holds on the covariate of the row. Before `k` every period is one
+//!   [`Adherence::For`] with $d$ in the rows $s < j < s + d$, and
+//!   [`Adherence::None`] in none. [`Strategy::InitiateWithin`] with `grace` $= m$
+//!   is $f = 0$;
+//! - for [`Strategy::InitiateWhen`] with `grace` $= g$: as `InitiateBetween` with
+//!   $f = k$ and $m = k + g$, where $k$ is the first period in which the
+//!   trigger holds on the covariate of the row. Before $k$ every period is one
 //!   in which starting deviates, and a person in whom the trigger never holds
 //!   follows the strategy untreated;
-//! - for [`Strategy::NeverInitiate`] with `until = u`: `a_j = 1` and `j <= u`, or
+//! - for [`Strategy::NeverInitiate`] with `until` $= u$: $a_j = 1$ and $j \le u$, or
 //!   at any period without `until`.
 //!
 //! A clone ends at the row of its first outcome. The row of a deviation is kept
@@ -51,25 +51,25 @@
 //! in the periods before the first allowed start and in the last allowed one
 //! before treatment is started, in the periods after the start that the
 //! adherence constrains, and for `NeverInitiate` in every period it covers. The
-//! deviation in a row at risk is a binary variable `d_j`. For
-//! each strategy a pooled logistic model of `d_j` is fitted on the rows at risk of
-//! the clones of the strategy, with a denominator design `z` of the covariates
+//! deviation in a row at risk is a binary variable $d_j$. For
+//! each strategy a pooled logistic model of $d_j$ is fitted on the rows at risk of
+//! the clones of the strategy, with a denominator design $z$ of the covariates
 //! and the time, and optionally a numerator design that stabilises the weights.
 //! The weight of a row is the product over the rows of the clone up to and
 //! including it of
 //!
-//! ```text
-//! (1 - p_n(j)) / (1 - p_d(j))     in a row at risk,
-//! 1                               otherwise,
-//! ```
+//! $$
+//! \frac{1 - p_n(j)}{1 - p_d(j)} \text{ in a row at risk}, \qquad 1 \text{ otherwise},
+//! $$
 //!
-//! with the numerator probability `p_n` equal to 0 without stabilisation. This is
+//! with $p_d(j)$ the probability of deviation in row $j$ from the denominator model
+//! and the numerator probability $p_n(j)$ equal to 0 without stabilisation. This is
 //! the inverse of the probability of remaining uncensored through the row given
 //! the history in the model. In a strategy with a grace period the clones that
 //! start treatment within the period are not at risk of the deviation of period
-//! `m`, so they carry the weight of their adherence only, and the persons who
-//! have not started at `m` are the clones whose censoring the weights account
-//! for through their covariates before `m`. For this to be valid the covariates
+//! $m$, so they carry the weight of their adherence only, and the persons who
+//! have not started at $m$ are the clones whose censoring the weights account
+//! for through their covariates before $m$. For this to be valid the covariates
 //! of the denominator model must contain everything that predicts both the
 //! starting of treatment and the outcome; for a dynamic strategy that includes
 //! the covariate of its trigger, which decides the rows at risk.
