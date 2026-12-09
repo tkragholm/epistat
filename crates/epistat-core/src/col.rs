@@ -31,6 +31,7 @@
 
 use core::fmt;
 use core::iter::FusedIterator;
+use std::sync::Arc;
 
 use crate::check::InputError;
 
@@ -46,6 +47,9 @@ use crate::check::InputError;
 /// [`get`](Self::get) and [`iter`](Self::iter) read a row as an
 /// `Option<T>`. A loop that must go faster reads [`values`](Self::values)
 /// and [`validity`](Self::validity) separately.
+///
+/// A column either borrows its buffers or owns them behind a reference
+/// count, so a clone never copies the values.
 ///
 /// A view or an estimator takes a nullable column as `Col<'a, T>`, or as
 /// `impl Into<Col<'a, T>>`, where it would take `&'a [Option<T>]`. A call
@@ -65,18 +69,17 @@ use crate::check::InputError;
 /// ```
 pub struct Col<'a, T> {
     values: Buf<'a, T>,
-    validity: Option<Bitmap<'a>>,
-    null_count: usize,
+    validity: Validity<'a>,
 }
 
-/// A slice borrowed from the caller or copied into the column.
-enum Buf<'a, T> {
+/// A slice borrowed from the caller, or owned and shared by reference count.
+pub(crate) enum Buf<'a, T> {
     Borrowed(&'a [T]),
-    Owned(Box<[T]>),
+    Owned(Arc<Vec<T>>),
 }
 
 impl<T> Buf<'_, T> {
-    fn as_slice(&self) -> &[T] {
+    pub(crate) fn as_slice(&self) -> &[T] {
         match self {
             Self::Borrowed(values) => values,
             Self::Owned(values) => values,
@@ -84,26 +87,151 @@ impl<T> Buf<'_, T> {
     }
 }
 
-impl<T: Clone> Clone for Buf<'_, T> {
+impl<T: Clone> Buf<'_, T> {
+    /// The values as a vector: moved out when owned and not shared, copied
+    /// otherwise.
+    fn into_vec(self) -> Vec<T> {
+        match self {
+            Self::Borrowed(values) => values.to_vec(),
+            Self::Owned(values) => Arc::try_unwrap(values).unwrap_or_else(|shared| (*shared).clone()),
+        }
+    }
+}
+
+impl<T> Clone for Buf<'_, T> {
     fn clone(&self) -> Self {
         match self {
             Self::Borrowed(values) => Self::Borrowed(values),
-            Self::Owned(values) => Self::Owned(values.clone()),
+            Self::Owned(values) => Self::Owned(Arc::clone(values)),
         }
     }
 }
 
 /// Validity bits from `offset` on, at least as many as the column has rows.
 #[derive(Clone)]
-struct Bitmap<'a> {
+pub(crate) struct Bitmap<'a> {
     bytes: Buf<'a, u8>,
     offset: usize,
 }
 
-impl Bitmap<'_> {
-    fn is_set(&self, row: usize) -> bool {
+impl<'a> Bitmap<'a> {
+    /// The bits of `bytes` from bit `offset` on, checked to hold `len` bits.
+    pub(crate) fn borrowed(
+        what: &'static str,
+        bytes: &'a [u8],
+        offset: usize,
+        len: usize,
+    ) -> Result<Self, InputError> {
+        let end = offset.checked_add(len).ok_or(InputError::TooLarge {
+            what,
+            limit: (usize::MAX - len) as u64,
+            found: offset as u64,
+        })?;
+        let needed = end.div_ceil(8);
+        if bytes.len() < needed {
+            return Err(InputError::Length {
+                what,
+                expected: needed,
+                found: bytes.len(),
+            });
+        }
+        Ok(Self {
+            bytes: Buf::Borrowed(bytes),
+            offset,
+        })
+    }
+
+    /// The bits of `flags`, packed into an owned bitmap.
+    pub(crate) fn from_flags(flags: impl ExactSizeIterator<Item = bool>) -> Self {
+        let mut bytes = vec![0_u8; flags.len().div_ceil(8)];
+        for (i, flag) in flags.enumerate() {
+            if flag {
+                bytes[i / 8] |= 1 << (i % 8);
+            }
+        }
+        Self {
+            bytes: Buf::Owned(Arc::new(bytes)),
+            offset: 0,
+        }
+    }
+
+    pub(crate) fn is_set(&self, row: usize) -> bool {
         let bit = self.offset + row;
         self.bytes.as_slice()[bit / 8] >> (bit % 8) & 1 == 1
+    }
+
+    /// The number of bits set among the first `len`.
+    pub(crate) fn count_set(&self, len: usize) -> usize {
+        count_set(self.bytes.as_slice(), self.offset, len)
+    }
+
+    pub(crate) fn parts(&self) -> (&[u8], usize) {
+        (self.bytes.as_slice(), self.offset)
+    }
+}
+
+/// Which of a column's rows have a value: no bitmap when every row does.
+#[derive(Clone)]
+pub(crate) struct Validity<'a> {
+    bits: Option<Bitmap<'a>>,
+    null_count: usize,
+}
+
+impl<'a> Validity<'a> {
+    /// Every row has a value.
+    pub(crate) const fn all() -> Self {
+        Self {
+            bits: None,
+            null_count: 0,
+        }
+    }
+
+    /// The validity of `len` rows read from Arrow's null buffer, `None` when
+    /// the array has none. A bitmap with every bit set is dropped.
+    pub(crate) fn from_arrow(
+        bytes: Option<&'a [u8]>,
+        offset: usize,
+        len: usize,
+    ) -> Result<Self, InputError> {
+        let Some(bytes) = bytes else {
+            return Ok(Self::all());
+        };
+        let bits = Bitmap::borrowed("validity", bytes, offset, len)?;
+        Ok(Self::from_bitmap(bits, len))
+    }
+
+    /// The validity a bitmap of `len` rows gives.
+    pub(crate) fn from_bitmap(bits: Bitmap<'a>, len: usize) -> Self {
+        let null_count = len - bits.count_set(len);
+        Self {
+            bits: (null_count > 0).then_some(bits),
+            null_count,
+        }
+    }
+
+    /// The validity of rows whose flag is `true` where they have a value.
+    pub(crate) fn from_flags(flags: impl ExactSizeIterator<Item = bool>) -> Self {
+        let len = flags.len();
+        Self::from_bitmap(Bitmap::from_flags(flags), len)
+    }
+
+    pub(crate) const fn null_count(&self) -> usize {
+        self.null_count
+    }
+
+    /// Whether `row` has a value; the caller checks `row` against the length.
+    pub(crate) fn is_valid(&self, row: usize) -> bool {
+        self.bits.as_ref().is_none_or(|bits| bits.is_set(row))
+    }
+
+    /// The first of `len` rows that is null.
+    pub(crate) fn first_null(&self, len: usize) -> Option<usize> {
+        let bits = self.bits.as_ref()?;
+        (0..len).find(|&row| !bits.is_set(row))
+    }
+
+    pub(crate) fn parts(&self) -> Option<(&[u8], usize)> {
+        self.bits.as_ref().map(Bitmap::parts)
     }
 }
 
@@ -142,9 +270,38 @@ impl<'a, T> Col<'a, T> {
     pub const fn new(values: &'a [T]) -> Self {
         Self {
             values: Buf::Borrowed(values),
-            validity: None,
-            null_count: 0,
+            validity: Validity::all(),
         }
+    }
+
+    /// A column that owns `values`, in which no row is null. The vector is
+    /// moved in, not copied, and clones of the column share it.
+    ///
+    /// ```
+    /// use epistat_core::Col;
+    ///
+    /// let counts = Col::from_vec(vec![2_u32, 0, 1]);
+    /// assert!(!counts.is_borrowed());
+    /// assert_eq!(counts.clone().values(), [2, 0, 1]);
+    /// ```
+    #[must_use]
+    pub fn from_vec(values: Vec<T>) -> Self {
+        Self {
+            values: Buf::Owned(Arc::new(values)),
+            validity: Validity::all(),
+        }
+    }
+
+    pub(crate) const fn from_parts(values: Buf<'a, T>, validity: Validity<'a>) -> Self {
+        Self { values, validity }
+    }
+
+    pub(crate) const fn validity_parts(&self) -> &Validity<'a> {
+        &self.validity
+    }
+
+    pub(crate) fn into_buf(self) -> Buf<'a, T> {
+        self.values
     }
 
     /// A column over an Arrow array's parts, checked once. Nothing is
@@ -188,31 +345,9 @@ impl<'a, T> Col<'a, T> {
                 found: values.len(),
             });
         }
-        let Some(bytes) = validity else {
-            return Ok(Self::new(values));
-        };
-        let end = offset.checked_add(len).ok_or(InputError::TooLarge {
-            what: "validity offset",
-            limit: (usize::MAX - len) as u64,
-            found: offset as u64,
-        })?;
-        let needed = end.div_ceil(8);
-        if bytes.len() < needed {
-            return Err(InputError::Length {
-                what: "validity",
-                expected: needed,
-                found: bytes.len(),
-            });
-        }
-        let null_count = len - count_set(bytes, offset, len);
-        let validity = (null_count > 0).then_some(Bitmap {
-            bytes: Buf::Borrowed(bytes),
-            offset,
-        });
         Ok(Self {
             values: Buf::Borrowed(values),
-            validity,
-            null_count,
+            validity: Validity::from_arrow(validity, offset, len)?,
         })
     }
 
@@ -231,7 +366,27 @@ impl<'a, T> Col<'a, T> {
     /// The number of null rows, counted when the column was made.
     #[must_use]
     pub const fn null_count(&self) -> usize {
-        self.null_count
+        self.validity.null_count()
+    }
+
+    /// The first null row, `None` when no row is null.
+    ///
+    /// ```
+    /// use epistat_core::Col;
+    ///
+    /// assert_eq!(Col::from_options(&[Some(1), None, None]).first_null(), Some(1));
+    /// assert_eq!(Col::new(&[1]).first_null(), None);
+    /// ```
+    #[must_use]
+    pub fn first_null(&self) -> Option<usize> {
+        self.validity.first_null(self.len())
+    }
+
+    /// Whether the values are borrowed from the caller's buffer rather than
+    /// owned by the column.
+    #[must_use]
+    pub const fn is_borrowed(&self) -> bool {
+        matches!(self.values, Buf::Borrowed(_))
     }
 
     /// Whether row `row` has a value.
@@ -242,7 +397,7 @@ impl<'a, T> Col<'a, T> {
     #[must_use]
     pub fn is_valid(&self, row: usize) -> bool {
         assert!(row < self.len(), "row {row} of a column of {}", self.len());
-        self.validity.as_ref().is_none_or(|bits| bits.is_set(row))
+        self.validity.is_valid(row)
     }
 
     /// The values, one per row. What a null row holds is unspecified: read
@@ -266,9 +421,80 @@ impl<'a, T> Col<'a, T> {
     /// ```
     #[must_use]
     pub fn validity(&self) -> Option<(&[u8], usize)> {
-        self.validity
-            .as_ref()
-            .map(|bits| (bits.bytes.as_slice(), bits.offset))
+        self.validity.parts()
+    }
+}
+
+impl<T: Clone> Col<'_, T> {
+    /// The values as a vector, one per row, null rows holding what they
+    /// hold. An owned column that no clone shares gives up its vector;
+    /// any other column is copied.
+    ///
+    /// ```
+    /// use epistat_core::Col;
+    ///
+    /// assert_eq!(Col::from_vec(vec![1.5, 2.0]).into_values(), [1.5, 2.0]);
+    /// ```
+    #[must_use]
+    pub fn into_values(self) -> Vec<T> {
+        self.values.into_vec()
+    }
+}
+
+impl<'a, T: Copy> Col<'a, T> {
+    /// A column of the same validity whose valid rows are `convert` of
+    /// this column's, owned; a null row holds `U::default()`. The first
+    /// error `convert` returns, in row order, is returned.
+    pub(crate) fn try_convert<U: Default>(
+        &self,
+        mut convert: impl FnMut(usize, T) -> Result<U, InputError>,
+    ) -> Result<Col<'a, U>, InputError> {
+        let values = self
+            .values()
+            .iter()
+            .enumerate()
+            .map(|(row, &value)| {
+                if self.validity.is_valid(row) {
+                    convert(row, value)
+                } else {
+                    Ok(U::default())
+                }
+            })
+            .collect::<Result<Vec<U>, InputError>>()?;
+        Ok(Col {
+            values: Buf::Owned(Arc::new(values)),
+            validity: self.validity.clone(),
+        })
+    }
+
+    /// A column of the same validity whose valid rows are `convert` of
+    /// this column's, owned; a null row holds `U::default()`.
+    pub(crate) fn map_valid<U: Default>(&self, mut convert: impl FnMut(T) -> U) -> Col<'a, U> {
+        let values = self
+            .values()
+            .iter()
+            .enumerate()
+            .map(|(row, &value)| {
+                if self.validity.is_valid(row) {
+                    convert(value)
+                } else {
+                    U::default()
+                }
+            })
+            .collect();
+        Col {
+            values: Buf::Owned(Arc::new(values)),
+            validity: self.validity.clone(),
+        }
+    }
+
+    /// The first valid row, in row order, for which `refuse` is true.
+    pub(crate) fn find_valid(&self, mut refuse: impl FnMut(T) -> bool) -> Option<usize> {
+        self.values()
+            .iter()
+            .enumerate()
+            .find(|&(row, &value)| self.validity.is_valid(row) && refuse(value))
+            .map(|(row, _)| row)
     }
 }
 
@@ -343,24 +569,10 @@ impl<T: Copy + Default> Col<'_, T> {
     /// ```
     #[must_use]
     pub fn from_options(rows: &[Option<T>]) -> Self {
-        let values: Box<[T]> = rows.iter().map(|row| row.unwrap_or_default()).collect();
-        let mut bytes = vec![0_u8; rows.len().div_ceil(8)];
-        let mut null_count = 0;
-        for (i, row) in rows.iter().enumerate() {
-            if row.is_some() {
-                bytes[i / 8] |= 1 << (i % 8);
-            } else {
-                null_count += 1;
-            }
-        }
-        let validity = (null_count > 0).then(|| Bitmap {
-            bytes: Buf::Owned(bytes.into_boxed_slice()),
-            offset: 0,
-        });
+        let values: Vec<T> = rows.iter().map(|row| row.unwrap_or_default()).collect();
         Self {
-            values: Buf::Owned(values),
-            validity,
-            null_count,
+            values: Buf::Owned(Arc::new(values)),
+            validity: Validity::from_flags(rows.iter().map(Option::is_some)),
         }
     }
 }
@@ -397,12 +609,11 @@ impl<T: Copy + Default, const N: usize> From<&[Option<T>; N]> for Col<'_, T> {
     }
 }
 
-impl<T: Clone> Clone for Col<'_, T> {
+impl<T> Clone for Col<'_, T> {
     fn clone(&self) -> Self {
         Self {
             values: self.values.clone(),
             validity: self.validity.clone(),
-            null_count: self.null_count,
         }
     }
 }
@@ -411,7 +622,7 @@ impl<T> fmt::Debug for Col<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Col")
             .field("len", &self.len())
-            .field("null_count", &self.null_count)
+            .field("null_count", &self.null_count())
             .finish_non_exhaustive()
     }
 }
