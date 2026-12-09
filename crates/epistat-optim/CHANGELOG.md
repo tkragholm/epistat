@@ -6,6 +6,7 @@ Solvers built with `spec!`.
 
 - A search that did not converge is refused, with the solution inside, unless its policy accepts it; a branch and bound search stopped at a limit is `fit.limit_reached`.
 - `minimize` is `minimise`. The deprecated error aliases are gone.
+- Each solver is a specification with a solve method: `root::bisect` is `Bisection::solve`, `root::itp` is `Itp::solve`, `brent::minimize` is `Brent::minimise`, `branch_and_bound::solve` with `Options` is `BranchAndBound::solve`, and `FrankWolfeOptions` is `FrankWolfe`. `require_converged` is gone; the refusal takes its place.
 
 ## [0.2.0] - unreleased
 
