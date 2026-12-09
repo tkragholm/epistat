@@ -339,6 +339,7 @@ pub use flexpar::{FlexParFit, Flexpar};
 pub use frailty::lognormal::{LogNormalFit, LogNormalFrailty};
 pub use frailty::{Frailty, FrailtyFit};
 pub use informative::{Informative, InformativeSets};
+pub use lexis::rates::{LexisRates, LexisRatesFit};
 pub use markov::{Markov, MarkovTest};
 pub use metrics::brier::{Brier, BrierScore};
 pub use metrics::calibration::{Calibration, CalibrationGroups};

@@ -94,6 +94,8 @@ use epistat_stats::dist::normal;
 use crate::error::{Error, Result};
 
 pub(crate) mod engine;
+mod spec;
+pub use spec::{LexisRates, LexisRatesFit, Scale};
 pub(crate) use engine::*;
 
 impl Default for RateOptions {
