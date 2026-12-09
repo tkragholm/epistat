@@ -142,6 +142,7 @@ pub mod permutation;
 pub mod policy;
 pub mod probability;
 pub mod refusal;
+pub mod spec;
 pub mod time;
 pub mod weights;
 
