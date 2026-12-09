@@ -11,9 +11,134 @@ use crate::error::{Error, Result};
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
+/// Whether the covariance matrix of all the transition probabilities is
+/// given at each time, `covariance` of `probtrans`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum TransitionCovariance {
+    /// Not given, `covariance = FALSE`.
+    #[default]
+    Omit,
+    /// Given, `covariance = TRUE`; the standard errors come with it.
+    Keep,
+}
+
+impl TransitionCovariance {
+    /// Whether the matrices are given.
+    #[must_use]
+    pub const fn kept(self) -> bool {
+        matches!(self, Self::Keep)
+    }
+}
+
+epistat_core::spec! {
+    /// The transition probabilities of cumulative hazards by the product
+    /// integral, R's `mstate::probtrans(object, predt, direction, variance,
+    /// covariance)`, with its `method` of the variance.
+    ///
+    /// [`apply`](Self::apply) gives a [`ProbTrans`] for the
+    /// [`CumulativeHazards`] of one profile from [`Msfit`](super::Msfit).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Probtrans {
+        required {
+            /// The time the probabilities start from, or end at for a fixed
+            /// horizon.
+            predt / get_predt: f64, r "predt";
+        }
+        optional {
+            /// The direction of the product.
+            direction / get_direction: ProbTransDirection = ProbTransDirection::Forward, r "direction";
+            /// The form of the variance.
+            method / get_method: ProbTransMethod = ProbTransMethod::Aalen, r "method";
+            /// Whether to give the standard errors.
+            se / get_se: StandardErrors = StandardErrors::Compute, r "variance";
+            /// Whether to give the covariance matrices of the probabilities.
+            covariance / get_covariance: TransitionCovariance = TransitionCovariance::Omit, r "covariance";
+        }
+    }
+}
+
+impl Probtrans {
+    /// The transition probabilities of `hazards`.
+    ///
+    /// # Errors
+    ///
+    /// As [`engine::msreg::probtrans`](crate::engine::msreg::probtrans).
+    pub fn apply(&self, hazards: &CumulativeHazards) -> Result<ProbTrans> {
+        probtrans(
+            hazards,
+            *self.get_predt(),
+            &ProbTransOptions {
+                se: *self.get_se(),
+                method: *self.get_method(),
+                direction: *self.get_direction(),
+                covariance: *self.get_covariance(),
+            },
+        )
+    }
+}
+
+impl ProbTrans {
+    /// One row per time and pair of states: `time`, `from`, `to`,
+    /// `probability` and `se`, null without standard errors. States are
+    /// numbered from 1.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> epistat_core::Table<'static> {
+        let n = self.n_states;
+        let mut time = Vec::new();
+        let mut from = Vec::new();
+        let mut to = Vec::new();
+        for &t in &self.time {
+            for a in 0..n {
+                for b in 0..n {
+                    time.push(t);
+                    from.push(a as u64 + 1);
+                    to.push(b as u64 + 1);
+                }
+            }
+        }
+        let se = self.se.clone().unwrap_or_else(|| vec![None; self.probability.len()]);
+        epistat_core::Table::builder()
+            .col("time", time)
+            .col("from", from)
+            .col("to", to)
+            .col("probability", self.probability.clone())
+            .col("se", epistat_core::Col::from_options(&se))
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl core::fmt::Display for ProbTrans {
+    /// The matrix of probabilities at the last time.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let n = self.n_states;
+        write!(f, "Transition probabilities, {n} states, predt {}", self.predt)?;
+        if let Some(&last) = self.time.last() {
+            let base = (self.time.len() - 1) * n * n;
+            write!(f, "\nat time {last}:")?;
+            for a in 0..n {
+                write!(f, "\n ")?;
+                for b in 0..n {
+                    write!(f, " {:.4}", self.probability[base + a * n + b])?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The form of the variance of the transition probabilities, `method` of
 /// `probtrans`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum ProbTransMethod {
     /// The recursion of Andersen et al., `method = "aalen"`. It evaluates the
@@ -27,6 +152,8 @@ pub enum ProbTransMethod {
 
 /// The direction of the product, `direction` of `probtrans`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum ProbTransDirection {
     /// `P(predt, t)` for the times `t` after `predt`: the probabilities of
@@ -46,7 +173,7 @@ impl Default for ProbTransOptions {
             se: StandardErrors::Compute,
             method: ProbTransMethod::Aalen,
             direction: ProbTransDirection::Forward,
-            covariance: false,
+            covariance: TransitionCovariance::Omit,
         }
     }
 }
@@ -340,7 +467,7 @@ fn forward(
     let mut time = vec![predt];
     let mut probability = identity(s);
     let mut std_err: Option<Vec<Option<f64>>> = variance.then(|| vec![Some(0.0); n]);
-    let mut covariance: Option<Vec<f64>> = opts.covariance.then(|| vec![0.0; n * n]);
+    let mut covariance: Option<Vec<f64>> = opts.covariance.kept().then(|| vec![0.0; n * n]);
     let mut p = probability.clone();
     let mut var_p = vec![0.0; n * n];
     let mut cov_before = if variance && first > 0 {
@@ -464,7 +591,7 @@ fn fixed_horizon(
     let mut time = Vec::with_capacity(last + 2);
     let mut probability = Vec::with_capacity((last + 2) * n);
     let mut std_err: Option<Vec<Option<f64>>> = variance.then(Vec::new);
-    let mut covariance: Option<Vec<f64>> = opts.covariance.then(Vec::new);
+    let mut covariance: Option<Vec<f64>> = opts.covariance.kept().then(Vec::new);
     for k in 0..last {
         time.push(if k == 0 { 0.0 } else { h.time[k - 1] });
         probability.extend_from_slice(&probability_rows[k]);

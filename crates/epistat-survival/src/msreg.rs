@@ -212,8 +212,16 @@ pub(crate) mod hazard;
 pub(crate) mod probtrans;
 mod stack;
 
-use epistat_core::Vcov;
+use core::fmt;
+
+use epistat_core::{
+    CodeOrder, Diagnostics, FitError, FitPolicy, Fitted, Glance, Missing, Table, Vcov, Weights,
+};
+use epistat_linalg::design::{Coding, Terms};
 use epistat_linalg::{Mat, MatRef};
+
+use crate::bind::{self, Kept, Roles};
+use crate::surv::Surv;
 
 use crate::cox::{Cox, CoxModelFit, CoxTies};
 use crate::error::{Error, Result};
@@ -221,15 +229,224 @@ use crate::surv::{SurvBuf, SurvData};
 use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
-pub use hazard::{CumulativeHazards, MsProfile, MsVarType};
+pub use hazard::{CumulativeHazards, MsProfile, MsVarType, Msfit};
 #[allow(unused_imports)]
 pub(crate) use hazard::{MsFitOptions};
-pub use probtrans::{ProbTrans, ProbTransDirection, ProbTransMethod};
+pub use probtrans::{ProbTrans, ProbTransDirection, ProbTransMethod, Probtrans, TransitionCovariance};
 #[allow(unused_imports)]
 pub(crate) use probtrans::{ProbTransOptions, probtrans, probtrans_many};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+epistat_core::spec! {
+    /// The transition-specific Cox models of a multi-state process, the
+    /// model `mstate` fits with `coxph(Surv(Tstart, Tstop, status) ~ terms +
+    /// strata(trans), data = msprep(...))`, here from the rows of the
+    /// process directly: the outcome, the subject, the state a row starts
+    /// in and the covariates by column name.
+    ///
+    /// [`fit`](Self::fit) gives an [`MsregFit`], refused with the fit
+    /// inside when it did not converge or its likelihood is monotone and the
+    /// policy does not accept it. [`Msfit`] and [`Probtrans`] take it on to
+    /// the cumulative hazards and the transition probabilities of a profile.
+    /// See the [module documentation](self).
+    ///
+    /// ```no_run
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::msreg::{Msfit, Msreg, Probtrans};
+    ///
+    /// # let data = Table::builder().build()?;
+    /// # let profile = Table::builder().build()?;
+    /// let fit = Msreg::new(Surv::right("stop", "state").entry("start"), "id")
+    ///     .terms("age")
+    ///     .istate("from")
+    ///     .fit(&data)?;
+    /// let hazards = Msfit::new().apply(&fit, &profile)?;
+    /// let p = Probtrans::new(0.0).apply(&hazards[0])?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Msreg {
+        required {
+            /// The outcome: the entry and exit times of each row and the
+            /// state it ends in, 0 for censored.
+            surv / get_surv: Surv, r "formula";
+            /// The column of the subject.
+            id / get_id: String as into, r "id";
+        }
+        optional {
+            /// The coefficients: separate per transition, common, or custom
+            /// over the columns of the terms.
+            coefficients / get_coefficients: MsTerms = MsTerms::Separate, r _;
+            /// The baseline hazards of the transitions.
+            baseline / get_baseline: MsBaseline = MsBaseline::Separate, r _;
+            /// The covariance of the coefficients.
+            vcov / get_vcov: Vcov = Vcov::Cluster, r _;
+            /// How tied events enter the partial likelihood.
+            ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// The largest number of trial points.
+            max_iterations / get_max_iterations: usize = 20, r "iter.max";
+            /// The relative change of the log partial likelihood at which
+            /// the iteration stops.
+            tolerance / get_tolerance: f64 = 1e-9, r "eps";
+            /// What the fit accepts: non-convergence and a monotone
+            /// likelihood.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the codes of a text column are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The covariates, built without an intercept. Without them the
+            /// model is the baseline hazards only.
+            terms / get_terms: Terms as into, r "formula";
+            /// The column of the state each row starts in.
+            istate / get_istate: String as into, r "istate";
+            /// The transitions of the model, from state and to state; those
+            /// the data has by default.
+            transitions / get_transitions: Vec<(u32, u32)> as list, r "tmat";
+            /// The starting values of the coefficients, one per term.
+            start / get_start: Vec<f64> as list, r "init";
+            /// The case weights.
+            weights / get_weights: Weights as into, r "weights";
+            /// The column of the clusters of the robust covariance; the
+            /// subject by default.
+            cluster / get_cluster: String as into, r "cluster";
+        }
+    }
+}
+
+impl Msreg {
+    fn options(&self) -> MsOptions {
+        MsOptions {
+            ties: *self.get_ties(),
+            timefix: *self.get_timefix(),
+            transitions: self.get_transitions().cloned(),
+            terms: self.get_coefficients().clone(),
+            baseline: self.get_baseline().clone(),
+            vcov: *self.get_vcov(),
+            start: self.get_start().cloned(),
+            max_iterations: *self.get_max_iterations(),
+            tolerance: *self.get_tolerance(),
+        }
+    }
+
+    /// The multi-state model of `data`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge or its
+    /// likelihood is monotone and the policy does not accept it.
+    /// [`FitError::Failed`] for a column that is missing, of the wrong kind
+    /// or null, and the errors of the engine form
+    /// [`engine::msreg::fit`](crate::engine::msreg::fit).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<MsregFit, FitError<MsregFit, Error>> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            cluster: self.get_cluster().map(String::as_str),
+            id: Some(self.get_id()),
+            istate: self.get_istate().map(String::as_str),
+            order: *self.get_code_order(),
+            terms: self.get_terms(),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let surv = bound.data()?;
+        let empty = Mat::<f64>::zeros(table.n_rows(), 0);
+        let x = bound.design().map_or(empty.as_ref(), |d| d.x());
+        let model = fit(&surv, x, &self.options())?;
+        let result = MsregFit {
+            model,
+            coding: bound.design().map(|d| d.coding().clone()),
+        };
+        let result = bind::settle(result, |f| &mut f.model.fit.diagnostics, *self.get_policy());
+        bind::finish(result, |mut fit| {
+            kept.record(&mut fit.model.fit.diagnostics);
+            Ok(fit)
+        })
+    }
+}
+
+/// A multi-state model fitted by [`Msreg`], with the coding of its terms
+/// for the profiles of [`Msfit`].
+#[derive(Debug, Clone)]
+pub struct MsregFit {
+    model: MsModel,
+    coding: Option<Coding>,
+}
+
+impl MsregFit {
+    /// The model, as the engine form gives it.
+    #[must_use]
+    pub const fn model(&self) -> &MsModel {
+        &self.model
+    }
+
+    /// The covariate profile of each row of `new`, in the columns of the
+    /// terms.
+    pub(crate) fn profiles(&self, new: &Table<'_>) -> Result<Vec<Vec<f64>>> {
+        let Some(coding) = &self.coding else {
+            return Ok(vec![Vec::new(); new.n_rows()]);
+        };
+        let (x, complete) = coding.apply_with_nulls(new)?;
+        if let Some(row) = complete.iter().position(|&c| !c) {
+            return Err(epistat_core::InputError::Domain {
+                what: "new",
+                value: f64::NAN,
+                domain: "rows with a value in every column of the terms",
+                row: Some(row),
+            }
+            .into());
+        }
+        Ok((0..x.nrows())
+            .map(|i| (0..x.ncols()).map(|j| x[(i, j)]).collect())
+            .collect())
+    }
+}
+
+impl Fitted for MsregFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.model.fit.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        self.model.fit.glance()
+    }
+
+    /// The coefficients of the terms, as [`Tidy`](epistat_core::Tidy) of
+    /// the model gives them.
+    fn to_table(&self) -> Table<'static> {
+        epistat_core::Tidy::tidy_table(&self.model)
+    }
+}
+
+impl fmt::Display for MsregFit {
+    /// The transitions and the Cox fit of the stacked rows.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Multi-state model, {} states, {} transitions, {} subjects",
+            self.model.n_states,
+            self.model.transitions.len(),
+            self.model.n_ids
+        )?;
+        for t in &self.model.transitions {
+            write!(f, "\n  {} -> {}: {} events", t.from, t.to, t.n_events)?;
+        }
+        write!(f, "\n{}", self.model.fit)
+    }
+}
 
 /// One transition of the model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

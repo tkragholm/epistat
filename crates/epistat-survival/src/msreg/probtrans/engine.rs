@@ -15,9 +15,9 @@ pub struct ProbTransOptions {
     /// The direction of the product.
     pub direction: ProbTransDirection,
     /// Whether to give the covariance matrix of all the transition
-    /// probabilities at each time, `covariance` of `probtrans`. As there, it
-    /// implies the standard errors.
-    pub covariance: bool,
+    /// probabilities at each time, `covariance` of `probtrans`. As there,
+    /// [`TransitionCovariance::Keep`] implies the standard errors.
+    pub covariance: TransitionCovariance,
 }
 
 /// The transition probabilities of the cumulative hazards by the product
@@ -47,7 +47,7 @@ pub fn probtrans(h: &CumulativeHazards, predt: f64, opts: &ProbTransOptions) -> 
             row: None,
         }));
     }
-    let variance = opts.se.computed() || opts.covariance;
+    let variance = opts.se.computed() || opts.covariance.kept();
     if variance && h.covariance.is_none() {
         return Err(Error::fit(
             "se: the cumulative hazards have no covariances; ask `msfit` for them or set `se` false",

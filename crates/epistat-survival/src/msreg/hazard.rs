@@ -17,6 +17,104 @@ use crate::timefix::TimeFix;
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
+epistat_core::spec! {
+    /// The cumulative hazards of every transition for covariate profiles,
+    /// R's `mstate::msfit(object, newdata, variance, vartype)`: one profile
+    /// per row of a table with the columns of the terms of an
+    /// [`MsregFit`](super::MsregFit).
+    ///
+    /// [`apply`](Self::apply) gives one [`CumulativeHazards`] per row.
+    #[derive(Clone, Debug, PartialEq, Default)]
+    pub struct Msfit {
+        optional {
+            /// Whether to give the variances and covariances.
+            se / get_se: StandardErrors = StandardErrors::Compute, r "variance";
+            /// The form of the variance of the cumulative hazards.
+            vartype / get_vartype: MsVarType = MsVarType::Aalen, r "vartype";
+            /// The covariance of the coefficients the variances use.
+            coefficient_covariance / get_coefficient_covariance: CoxVariance = CoxVariance::Model, r _;
+        }
+        maybe {
+            /// The form of the baseline hazard at tied events; that of the
+            /// fit's ties by default.
+            ties / get_ties: CoxHazardType, r _;
+        }
+    }
+}
+
+impl Msfit {
+    /// The cumulative hazards of each row of `new`, in order.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column of the terms that is missing, of the
+    /// wrong kind or null in `new`, a level of a factor the fit did not
+    /// have, and the errors of
+    /// [`MsModel::msfit`](crate::engine::msreg::MsModel::msfit).
+    pub fn apply(&self, fit: &super::MsregFit, new: &epistat_core::Table<'_>) -> Result<Vec<CumulativeHazards>> {
+        let profiles = fit.profiles(new)?;
+        let profiles: Vec<MsProfile<'_>> = profiles.iter().map(|p| MsProfile::Same(p)).collect();
+        fit.model().msfit_many(
+            &profiles,
+            &MsFitOptions {
+                hazard: self.get_ties().copied(),
+                variance: *self.get_coefficient_covariance(),
+                se: *self.get_se(),
+                vartype: *self.get_vartype(),
+                offset: 0.0,
+            },
+        )
+    }
+}
+
+impl CumulativeHazards {
+    /// One row per time and transition: `time`, `from`, `to`,
+    /// `cumulative_hazard` and its variance `variance`, null without
+    /// covariances.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> epistat_core::Table<'static> {
+        let mut time = Vec::new();
+        let mut from = Vec::new();
+        let mut to = Vec::new();
+        let mut value = Vec::new();
+        let mut variance = Vec::new();
+        for (k, &t) in self.time.iter().enumerate() {
+            for (j, &(a, b)) in self.transitions.iter().enumerate() {
+                time.push(t);
+                from.push(u64::from(a));
+                to.push(u64::from(b));
+                value.push(self.cumulative_hazard[j][k]);
+                variance.push(self.covariance.as_ref().and_then(|c| c[k].get(j, j)));
+            }
+        }
+        epistat_core::Table::builder()
+            .col("time", time)
+            .col("from", from)
+            .col("to", to)
+            .col("cumulative_hazard", value)
+            .col("variance", epistat_core::Col::from_options(&variance))
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl core::fmt::Display for CumulativeHazards {
+    /// The cumulative hazard of each transition at the last time.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Cumulative hazards of {} transitions at {} times", self.transitions.len(), self.time.len())?;
+        for (j, &(a, b)) in self.transitions.iter().enumerate() {
+            if let Some(last) = self.cumulative_hazard[j].last() {
+                write!(f, "\n  {a} -> {b}: {last:.4}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
 
 impl Default for MsFitOptions {
     fn default() -> Self {
@@ -32,6 +130,8 @@ impl Default for MsFitOptions {
 
 /// The form of the variance of the cumulative hazards of [`MsModel::msfit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum MsVarType {
     /// The variance of the Cox baseline hazard and the coefficients, the
