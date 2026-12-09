@@ -1,6 +1,12 @@
 //! Bootstrap replicates whose draws depend only on the seed and the
 //! replicate number.
 //!
+//! [`bootstrap`] is the bootstrap of any estimator: it refits a
+//! specification on resampled rows or clusters ([`Resample`]) and collects
+//! a statistic of each fit as [`Replicates`], with its standard error and
+//! percentile interval. The other functions are bootstraps of particular
+//! statistics that need no refit.
+//!
 //! Each function takes a [`Bootstrap`], the number of replicates and a root
 //! seed. Replicate `r` draws from the stream seeded with
 //! [`replicate_seed`]`(seed, r)`, so a replicate is the same whichever thread
@@ -95,6 +101,9 @@ use crate::{Error, check_length, empty};
 
 mod cluster_sums;
 pub use cluster_sums::{ClusterSums, mean_difference};
+
+mod refit;
+pub use refit::{Replicates, Resample, bootstrap};
 
 mod replicated;
 pub use replicated::{Replicated, p_value};

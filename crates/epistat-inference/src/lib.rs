@@ -6,8 +6,9 @@
 //! for one estimate its standard error by [`influence::se`]; [`one_step`]
 //! corrects a plug-in estimate by the mean of its influence function.
 //! [`sandwich`] gives the M-estimator sandwich covariance and its
-//! small-sample factors. [`bootstrap`] draws multiplier and cluster bootstrap
-//! replicates and unit resampling counts.
+//! small-sample factors. [`bootstrap()`] refits any estimator on resampled
+//! rows or clusters, and the [`bootstrap`](mod@bootstrap) module also draws
+//! multiplier and cluster bootstrap replicates of particular statistics.
 //! [`delta`] gives the standard error of a function of estimates by the delta
 //! method, with a numerical gradient. [`interval`] turns an estimate and
 //! a standard error, or a set of replicates, into a confidence interval.
@@ -91,6 +92,7 @@
 //! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = FALSE)` | [`sandwich::SandwichAdjustment::None`] |
 //! | `stats::p.adjust(p, "holm")` | [`multiplicity::adjust`]`(&p, Adjustment::Holm, None)` |
 //! | `mice::pool(fit)` for one coefficient | [`pooling::rubin`] with a [`Dfcom`] |
+//! | `boot::boot(data, statistic, R)` refitting a model | [`bootstrap()`] with [`Resample::rows`] |
 //! | `car::deltaMethod(fit, "b1 / b2")`, `msm::deltamethod` | [`delta_method`] |
 //! | `numDeriv::grad(f, x)` | [`delta::gradient`] |
 //! | `sd(psi) / sqrt(length(psi))` | [`influence::se`] |
@@ -121,6 +123,7 @@ pub mod simulation;
 pub mod simultaneous;
 pub mod wald;
 
+pub use bootstrap::{Replicates, Resample, bootstrap};
 pub use clusters::Clusters;
 pub use delta::delta_method;
 pub use pooling::{Dfcom, rubin};
@@ -276,7 +279,8 @@ mod tests {
     }
 }
 
-/// The names a first program uses: the delta method, Rubin's rules, the influence function and its clusters, the modules that
+/// The names a first program uses: the bootstrap driver, the delta method,
+/// Rubin's rules, the influence function and its clusters, the modules that
 /// turn them into variances and intervals, the main result types, and the
 /// `epistat_core` types their signatures take.
 ///
@@ -299,8 +303,10 @@ pub mod prelude {
     pub use crate::simultaneous::MultiplierBands;
     pub use crate::{
         ClusterRule, Clusters, CovarianceInput, Dfcom, Influence, InfluenceScale, KeyedBy, Keys,
-        bootstrap, curve, delta, delta_method, influence, interval, multiplicity, pooling, rubin,
-        sandwich, simultaneous, wald,
+        Replicates, Resample, bootstrap, curve, delta, delta_method, influence, interval,
+        multiplicity, pooling, rubin, sandwich, simultaneous, wald,
     };
-    pub use epistat_core::{Bootstrap, Covariance, Estimate, Interval, Level, Seed, Test};
+    pub use epistat_core::{
+        Bootstrap, CellFailure, CodeOrder, Covariance, Estimate, Interval, Level, Seed, Test,
+    };
 }

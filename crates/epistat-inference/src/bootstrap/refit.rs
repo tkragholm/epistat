@@ -1,0 +1,447 @@
+//! The bootstrap of any estimator, by refitting it on resampled rows or
+//! clusters.
+//!
+//! [`bootstrap`] fits a specification to the table, then refits it once per
+//! replicate with each row counted as often as the replicate draws it, through
+//! [`Estimator::fit_resampled`], and applies a statistic to every fit.
+//! [`Resample`] says what is drawn: rows, or the clusters of a column, all of a
+//! cluster's rows together.
+//!
+//! # Seeds and order
+//!
+//! Replicate $r$ of a [`Bootstrap`] with root seed $s$ draws $G$ of the $G$
+//! units with replacement from `epistat_rng::resample_counts(G,
+//! replicate_seed(s, r))`, the counts that [`unit_counts_of`](super::unit_counts_of)
+//! gives. Clusters are numbered by the column's labels in the [`CodeOrder`]
+//! of the [`Resample`], natural order unless set, so the draws depend on
+//! the labels and not on the order of the rows. Replicates run in parallel and
+//! are collected in replicate order, so the result is the same, to the bit, on
+//! any number of threads.
+//!
+//! # Failed replicates
+//!
+//! A replicate whose refit fails, or is refused under the specification's own
+//! policy, or whose statistic fails, is a failed replicate. By default one is
+//! enough to refuse the whole result: the call returns
+//! [`FitError::Refused`] with the replicates inside, the failed ones listed
+//! in its diagnostics. With [`CellFailure::Skip`] on the [`Resample`] the
+//! failed replicates are left out of [`Replicates::se`] and
+//! [`Replicates::percentile`], and the result keeps the list.
+//!
+//! ```
+//! use core::fmt;
+//!
+//! use epistat_core::{
+//!     Acceptances, Bootstrap, Col, Diagnostics, Estimator, FitError, Fitted, Glance,
+//!     InputError, Level, Seed, Table,
+//! };
+//! use epistat_inference::bootstrap::{Resample, bootstrap};
+//! use epistat_inference::interval::Percentile;
+//!
+//! /// The mean of the column `y`, weighted by the resample counts.
+//! struct Mean;
+//!
+//! struct MeanFit {
+//!     mean: f64,
+//!     diagnostics: Diagnostics,
+//! }
+//!
+//! impl fmt::Display for MeanFit {
+//!     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+//!         write!(f, "mean {}", self.mean)
+//!     }
+//! }
+//!
+//! impl Fitted for MeanFit {
+//!     type Error = InputError;
+//!     fn diagnostics(&self) -> &Diagnostics {
+//!         &self.diagnostics
+//!     }
+//!     fn glance(&self) -> Glance {
+//!         Glance::new(0, 0, true)
+//!     }
+//!     fn to_table(&self) -> Table<'static> {
+//!         Table::builder().f64("mean", Col::from_vec(vec![self.mean])).build().expect("one column")
+//!     }
+//! }
+//!
+//! impl Estimator for Mean {
+//!     type Fit = MeanFit;
+//!     type Error = InputError;
+//!     fn fit(&self, data: &Table<'_>) -> Result<MeanFit, FitError<MeanFit, InputError>> {
+//!         self.fit_resampled(data, &vec![1; data.n_rows()])
+//!     }
+//!     fn fit_resampled(
+//!         &self,
+//!         data: &Table<'_>,
+//!         counts: &[u32],
+//!     ) -> Result<MeanFit, FitError<MeanFit, InputError>> {
+//!         let y = epistat_core::role::Role::new("outcome", "y").numeric(data)?;
+//!         let (mut sum, mut n) = (0.0, 0.0);
+//!         for (&v, &k) in y.values().iter().zip(counts) {
+//!             sum += f64::from(k) * v;
+//!             n += f64::from(k);
+//!         }
+//!         let diagnostics = Diagnostics::new(Acceptances::none());
+//!         Ok(MeanFit { mean: sum / n, diagnostics })
+//!     }
+//! }
+//!
+//! let y = [2.0, 4.0, 3.0, 7.0, 5.0, 3.0];
+//! let family = [1_i64, 1, 2, 2, 3, 3];
+//! let data = Table::builder().f64("y", &y).i64("family", &family).build()?;
+//! let replicates = bootstrap(
+//!     &Mean,
+//!     &data,
+//!     Resample::clusters("family"),
+//!     Bootstrap::new(199, Seed(20_381)),
+//!     |fit| Ok(fit.mean),
+//! )?;
+//! assert_eq!(*replicates.point(), 4.0);
+//! let se = replicates.se()?;
+//! let interval = replicates.percentile(Level::P95, Percentile::Type7)?;
+//! assert!(se > 0.0 && interval.lower < Some(4.0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use core::fmt;
+
+use epistat_core::role::Role;
+use epistat_core::{
+    Acceptances, Bootstrap, CellFailure, Classify, CodeOrder, Concept, Diagnostics, Estimator,
+    FitError, InputError, Interval, Level, Refusal, SkippedCell, Table,
+};
+use epistat_rng::{replicate_seed, resample_counts};
+use epistat_stats::sum::lanes;
+use rayon::prelude::*;
+
+use crate::interval::{self, Percentile};
+use crate::{Error, ORIGIN};
+
+/// What a bootstrap draws, and what it does with a replicate that fails.
+///
+/// ```
+/// use epistat_core::{CellFailure, CodeOrder};
+/// use epistat_inference::bootstrap::Resample;
+///
+/// let plan = Resample::clusters("family")
+///     .order(CodeOrder::FirstSeen)
+///     .failed(CellFailure::Skip);
+/// assert_eq!(plan.get_cluster(), Some("family"));
+/// assert_eq!(plan.to_string(), "clusters of family");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Resample<'n> {
+    cluster: Option<&'n str>,
+    order: CodeOrder,
+    failed: CellFailure,
+}
+
+impl<'n> Resample<'n> {
+    /// Rows drawn with replacement, each row its own unit.
+    #[must_use]
+    pub const fn rows() -> Self {
+        Self {
+            cluster: None,
+            order: CodeOrder::Natural,
+            failed: CellFailure::Error,
+        }
+    }
+
+    /// The clusters of the column `column` drawn with replacement, each
+    /// drawn cluster with all its rows. A null in the column is an error.
+    #[must_use]
+    pub const fn clusters(column: &'n str) -> Self {
+        Self {
+            cluster: Some(column),
+            order: CodeOrder::Natural,
+            failed: CellFailure::Error,
+        }
+    }
+
+    /// The order the clusters are numbered in, which decides which cluster
+    /// each draw picks: [`CodeOrder::Natural`] unless set. Another order
+    /// reproduces draws made with clusters numbered that way.
+    #[must_use]
+    pub const fn order(mut self, order: CodeOrder) -> Self {
+        self.order = order;
+        self
+    }
+
+    /// What a failed replicate does: [`CellFailure::Error`], the default,
+    /// refuses the result, and [`CellFailure::Skip`] leaves the replicate
+    /// out and lists it in the result's diagnostics.
+    #[must_use]
+    pub const fn failed(mut self, failed: CellFailure) -> Self {
+        self.failed = failed;
+        self
+    }
+
+    /// The cluster column, `None` when rows are drawn.
+    #[must_use]
+    pub const fn get_cluster(&self) -> Option<&'n str> {
+        self.cluster
+    }
+
+    /// The order the clusters are numbered in.
+    #[must_use]
+    pub const fn get_order(&self) -> CodeOrder {
+        self.order
+    }
+
+    /// What a failed replicate does.
+    #[must_use]
+    pub const fn get_failed(&self) -> CellFailure {
+        self.failed
+    }
+}
+
+impl fmt::Display for Resample<'_> {
+    /// `rows`, or `clusters of family`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.cluster {
+            None => f.write_str("rows"),
+            Some(column) => write!(f, "clusters of {column}"),
+        }
+    }
+}
+
+/// A statistic at the point fit and in each bootstrap replicate, in replicate
+/// order, from [`bootstrap`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Replicates<T> {
+    point: T,
+    draws: Vec<Option<T>>,
+    bootstrap: Bootstrap,
+    units: usize,
+    diagnostics: Diagnostics,
+}
+
+impl<T> Replicates<T> {
+    /// The statistic of the fit to the whole table.
+    #[must_use]
+    pub const fn point(&self) -> &T {
+        &self.point
+    }
+
+    /// The statistic of each replicate, in replicate order, `None` for a
+    /// failed replicate.
+    #[must_use]
+    pub fn draws(&self) -> &[Option<T>] {
+        &self.draws
+    }
+
+    /// The statistics of the replicates that did not fail, in replicate
+    /// order.
+    pub fn defined(&self) -> impl Iterator<Item = &T> + '_ {
+        self.draws.iter().flatten()
+    }
+
+    /// The failed replicates, keyed `replicate r`, with the concept and the
+    /// message of each failure.
+    #[must_use]
+    pub fn skipped(&self) -> &[SkippedCell] {
+        self.diagnostics.skipped()
+    }
+
+    /// The failed replicates and whether they were accepted.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    /// The number of replicates and the root seed.
+    #[must_use]
+    pub const fn bootstrap(&self) -> Bootstrap {
+        self.bootstrap
+    }
+
+    /// The number of units each replicate draws: rows, or clusters.
+    #[must_use]
+    pub const fn units(&self) -> usize {
+        self.units
+    }
+
+    /// The same replicates with `f` applied to the point and to each draw,
+    /// such as one coefficient of a statistic that holds several.
+    #[must_use]
+    pub fn map<U>(&self, f: impl Fn(&T) -> U) -> Replicates<U> {
+        Replicates {
+            point: f(&self.point),
+            draws: self.draws.iter().map(|draw| draw.as_ref().map(&f)).collect(),
+            bootstrap: self.bootstrap,
+            units: self.units,
+            diagnostics: self.diagnostics.clone(),
+        }
+    }
+}
+
+impl Replicates<f64> {
+    /// The bootstrap standard error: the standard deviation of the draws
+    /// that did not fail, with the divisor $R - 1$ for $R$ draws, as R's
+    /// `sd(boot$t)`.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotFinite`] for a draw that is NaN or infinite, at its
+    /// replicate, and [`Error::Undefined`] for fewer than two draws.
+    pub fn se(&self) -> Result<f64, Error> {
+        let draws = self.finite_draws()?;
+        if draws.len() < 2 {
+            return Err(Error::Undefined {
+                what: "the bootstrap standard error",
+                reason: "fewer than two replicates did not fail",
+            });
+        }
+        #[expect(clippy::cast_precision_loss, reason = "replicate counts are far below 2^53")]
+        let r = draws.len() as f64;
+        let mean = lanes::sum(&draws) / r;
+        Ok((lanes::centred_squares(&draws, mean) / (r - 1.0)).sqrt())
+    }
+
+    /// The percentile interval at `level` of the draws that did not fail,
+    /// read by `rule`, as [`interval::percentile`].
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotFinite`] for a draw that is NaN or infinite, at its
+    /// replicate, and [`InputError::Empty`] when every replicate failed.
+    pub fn percentile(&self, level: Level, rule: Percentile) -> Result<Interval, Error> {
+        let mut draws = self.finite_draws()?;
+        interval::percentile(&mut draws, level, rule)
+    }
+
+    /// The draws that did not fail, each checked finite.
+    fn finite_draws(&self) -> Result<Vec<f64>, Error> {
+        let mut out = Vec::with_capacity(self.draws.len());
+        for (row, draw) in self.draws.iter().enumerate() {
+            if let Some(value) = *draw {
+                if !value.is_finite() {
+                    return Err(InputError::NotFinite {
+                        what: "bootstrap replicates",
+                        row,
+                        column: None,
+                    }
+                    .into());
+                }
+                out.push(value);
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl<T> fmt::Display for Replicates<T> {
+    /// `199 replicates from seed 20381 of 3 units`, with a line for the
+    /// failed replicates when there are any.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} of {} units", self.bootstrap, self.units)?;
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+/// The bootstrap of `statistic` over refits of `spec`: the statistic of the
+/// fit to `data`, and of a refit in each replicate of `bootstrap`, which
+/// draws the units `resample` names. See the module for the seeds, the order
+/// and failed replicates.
+///
+/// The point fit is [`Estimator::fit`] of `data`, and each replicate is
+/// [`Estimator::fit_resampled`] with the counts of its draw, a row of a
+/// cluster drawn $k$ times counted $k$ times.
+///
+/// # Errors
+///
+/// [`FitError::Failed`] with the specification's error for a table with no
+/// rows, a cluster column that is missing, of a kind that is not labels or
+/// with a null, a point fit that fails or is refused (fit it with
+/// [`Estimator::fit`] to keep the refused fit), and a statistic that fails
+/// at the point fit. [`FitError::Refused`], with the replicates, for a
+/// failed replicate under [`CellFailure::Error`].
+pub fn bootstrap<S, T, F>(
+    spec: &S,
+    data: &Table<'_>,
+    resample: Resample<'_>,
+    bootstrap: Bootstrap,
+    statistic: F,
+) -> Result<Replicates<T>, FitError<Replicates<T>, S::Error>>
+where
+    S: Estimator + Sync + ?Sized,
+    S::Error: From<InputError> + From<Refusal> + Send,
+    F: Fn(&S::Fit) -> Result<T, S::Error> + Sync,
+    T: Send,
+{
+    let n = data.n_rows();
+    if n == 0 {
+        return Err(FitError::Failed(InputError::Empty { what: "data" }.into()));
+    }
+    let coded = match resample.cluster {
+        None => None,
+        Some(column) => Some(
+            Role::new("cluster", column)
+                .code(data, resample.order)
+                .map_err(|error| FitError::Failed(error.into()))?,
+        ),
+    };
+    let codes = coded.as_ref().map(|coded| coded.codes().values());
+    let units = coded.as_ref().map_or(n, |coded| coded.n_codes());
+
+    let point = match spec.fit(data) {
+        Ok(fit) => statistic(&fit).map_err(FitError::Failed)?,
+        Err(FitError::Refused(refused)) => {
+            let (_, refusal) = refused.into_parts();
+            return Err(FitError::Failed(refusal.into()));
+        }
+        Err(FitError::Failed(error)) => return Err(FitError::Failed(error)),
+    };
+
+    let outcomes: Vec<Result<T, SkippedCell>> = (0..bootstrap.replicates)
+        .into_par_iter()
+        .map(|r| {
+            let drawn = resample_counts(units, replicate_seed(bootstrap.seed, r as u64));
+            let counts = match codes {
+                None => drawn,
+                Some(codes) => codes.iter().map(|&code| drawn[code as usize]).collect(),
+            };
+            let failure = |concept: Concept, reason: String| {
+                SkippedCell::new(format!("replicate {r}"), concept, reason)
+            };
+            match spec.fit_resampled(data, &counts) {
+                Ok(fit) => {
+                    statistic(&fit).map_err(|error| failure(error.code(), error.to_string()))
+                }
+                Err(FitError::Refused(refused)) => Err(failure(
+                    refused.refusal().code(),
+                    refused.refusal().to_string(),
+                )),
+                Err(FitError::Failed(error)) => Err(failure(error.code(), error.to_string())),
+            }
+        })
+        .collect();
+
+    let mut diagnostics = Diagnostics::new(Acceptances::none().with_cells(resample.failed));
+    let mut draws = Vec::with_capacity(outcomes.len());
+    for outcome in outcomes {
+        match outcome {
+            Ok(value) => draws.push(Some(value)),
+            Err(cell) => {
+                draws.push(None);
+                diagnostics = diagnostics.with_skipped(cell);
+            }
+        }
+    }
+    let refusal = Refusal::of(ORIGIN, &diagnostics);
+    let replicates = Replicates {
+        point,
+        draws,
+        bootstrap,
+        units,
+        diagnostics,
+    };
+    match refusal {
+        None => Ok(replicates),
+        Some(refusal) => Err(FitError::refused(replicates, refusal)),
+    }
+}
