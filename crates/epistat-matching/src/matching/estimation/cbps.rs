@@ -37,20 +37,42 @@ const PROBABILITY_BOUND: f64 = 1e-6;
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct CbpsFit {
+    j_statistic: f64,
+    logistic_j_statistic: f64,
+    start_scale: f64,
+    newton_step: f64,
+}
+
+impl CbpsFit {
     /// `J`, the over-identified objective `gbar' W gbar` at the fitted
     /// coefficients, with the weight matrix `W` fixed at the starting value.
     /// Without the factor `n` of the test statistic. It is also reported for
     /// the exact estimator.
-    pub j_statistic: f64,
+    #[must_use]
+    pub const fn j_statistic(&self) -> f64 {
+        self.j_statistic
+    }
+
     /// `J` at the logistic fit, with the same weight matrix.
-    pub logistic_j_statistic: f64,
+    #[must_use]
+    pub const fn logistic_j_statistic(&self) -> f64 {
+        self.logistic_j_statistic
+    }
+
     /// The scale factor of the logistic fit that gave the starting value.
-    pub start_scale: f64,
+    #[must_use]
+    pub const fn start_scale(&self) -> f64 {
+        self.start_scale
+    }
+
     /// The Euclidean norm of the change in the linear predictors that one more
     /// Newton step from the fit would make: the distance of the fit from the
     /// exact minimum, or from the root of the balance conditions for the
     /// exact estimator, to first order.
-    pub newton_step: f64,
+    #[must_use]
+    pub const fn newton_step(&self) -> f64 {
+        self.newton_step
+    }
 }
 
 /// Fits the covariate balancing propensity score to the design `matrix` and

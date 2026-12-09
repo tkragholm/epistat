@@ -498,59 +498,146 @@ impl MatchDiagnostics {
 #[non_exhaustive]
 #[derive(Clone, Serialize, Deserialize)]
 pub struct MatchDiagnostics {
+    pub(crate) total_cases_evaluated: usize,
+    pub(crate) cases_with_no_controls: usize,
+    pub(crate) cases_below_required_ratio: usize,
+    #[serde(default)]
+    pub(crate) cases_on_lower_tier: usize,
+    pub(crate) matched_cases: usize,
+    pub(crate) pairs_selected: usize,
+    pub(crate) exclusion_counts: BTreeMap<ExclusionReason, usize>,
+    #[serde(default = "default_estimand")]
+    pub(crate) requested_estimand: Estimand,
+    #[serde(default = "default_estimand")]
+    pub(crate) realized_estimand: Estimand,
+    #[serde(default)]
+    pub(crate) common_support_trimmed_cases: usize,
+    #[serde(default)]
+    pub(crate) common_support_trimmed_controls: usize,
+    #[serde(default)]
+    pub(crate) common_support_trimmed_ids: TrimmedUnits,
+    #[serde(default)]
+    pub(crate) common_support_overlap: Option<(f64, f64)>,
+    #[serde(default)]
+    pub(crate) common_support_policy: Option<CommonSupport>,
+    #[serde(default)]
+    pub(crate) common_support_case_score_bounds: Option<(f64, f64)>,
+    #[serde(default)]
+    pub(crate) common_support_control_score_bounds: Option<(f64, f64)>,
+    #[serde(default)]
+    pub(crate) estimand_drift_reasons: Vec<EstimandDriftReason>,
+}
+
+impl MatchDiagnostics {
     /// Total cases evaluated by the engine.
-    pub total_cases_evaluated: usize,
+    #[must_use]
+    pub const fn total_cases_evaluated(&self) -> usize {
+        self.total_cases_evaluated
+    }
+
     /// Cases with no eligible controls after filtering.
-    pub cases_with_no_controls: usize,
+    #[must_use]
+    pub const fn cases_with_no_controls(&self) -> usize {
+        self.cases_with_no_controls
+    }
+
     /// Cases that did not get the ratio asked for and have no declared
     /// fallback tier to account for it: without fallback tiers, the cases
     /// with some controls but fewer than the ratio, and with them, the
     /// cases with fewer controls than the lowest tier, which get none. An
     /// case matched on a declared lower tier is not counted here; see
     /// [`Self::cases_on_lower_tier`].
-    pub cases_below_required_ratio: usize,
+    #[must_use]
+    pub const fn cases_below_required_ratio(&self) -> usize {
+        self.cases_below_required_ratio
+    }
+
     /// With declared fallback tiers, the cases matched on a tier below the
     /// primary ratio.
-    #[serde(default)]
-    pub cases_on_lower_tier: usize,
+    #[must_use]
+    pub const fn cases_on_lower_tier(&self) -> usize {
+        self.cases_on_lower_tier
+    }
+
     /// Matched case count.
-    pub matched_cases: usize,
+    #[must_use]
+    pub const fn matched_cases(&self) -> usize {
+        self.matched_cases
+    }
+
     /// Number of selected pairs.
-    pub pairs_selected: usize,
+    #[must_use]
+    pub const fn pairs_selected(&self) -> usize {
+        self.pairs_selected
+    }
+
     /// Count of exclusions by reason.
-    pub exclusion_counts: BTreeMap<ExclusionReason, usize>,
+    #[must_use]
+    pub const fn exclusion_counts(&self) -> &BTreeMap<ExclusionReason, usize> {
+        &self.exclusion_counts
+    }
+
     /// Requested estimand from criteria.
-    #[serde(default = "default_estimand")]
-    pub requested_estimand: Estimand,
+    #[must_use]
+    pub const fn requested_estimand(&self) -> Estimand {
+        self.requested_estimand
+    }
+
     /// Realized estimand after trimming/matching exclusions.
-    #[serde(default = "default_estimand")]
-    pub realized_estimand: Estimand,
+    #[must_use]
+    pub const fn realized_estimand(&self) -> Estimand {
+        self.realized_estimand
+    }
+
     /// Number of cases discarded by common-support trimming.
-    #[serde(default)]
-    pub common_support_trimmed_cases: usize,
+    #[must_use]
+    pub const fn common_support_trimmed_cases(&self) -> usize {
+        self.common_support_trimmed_cases
+    }
+
     /// Number of controls discarded by common-support trimming.
-    #[serde(default)]
-    pub common_support_trimmed_controls: usize,
+    #[must_use]
+    pub const fn common_support_trimmed_controls(&self) -> usize {
+        self.common_support_trimmed_controls
+    }
+
     /// Ids of the units that common-support trimming discarded. The debug
     /// rendering leaves them out, since the counts above say how many there
     /// are.
-    #[serde(default)]
-    pub common_support_trimmed_ids: TrimmedUnits,
+    #[must_use]
+    pub const fn common_support_trimmed_ids(&self) -> &TrimmedUnits {
+        &self.common_support_trimmed_ids
+    }
+
     /// Applied overlap interval from common-support trimming when available.
-    #[serde(default)]
-    pub common_support_overlap: Option<(f64, f64)>,
+    #[must_use]
+    pub fn common_support_overlap(&self) -> Option<&(f64, f64)> {
+        self.common_support_overlap.as_ref()
+    }
+
     /// Applied common-support policy when configured.
-    #[serde(default)]
-    pub common_support_policy: Option<CommonSupport>,
+    #[must_use]
+    pub const fn common_support_policy(&self) -> Option<CommonSupport> {
+        self.common_support_policy
+    }
+
     /// Case score bounds used to compute common-support overlap when available.
-    #[serde(default)]
-    pub common_support_case_score_bounds: Option<(f64, f64)>,
+    #[must_use]
+    pub fn common_support_case_score_bounds(&self) -> Option<&(f64, f64)> {
+        self.common_support_case_score_bounds.as_ref()
+    }
+
     /// Control score bounds used to compute common-support overlap when available.
-    #[serde(default)]
-    pub common_support_control_score_bounds: Option<(f64, f64)>,
+    #[must_use]
+    pub fn common_support_control_score_bounds(&self) -> Option<&(f64, f64)> {
+        self.common_support_control_score_bounds.as_ref()
+    }
+
     /// Structured machine-readable drift reasons.
-    #[serde(default)]
-    pub estimand_drift_reasons: Vec<EstimandDriftReason>,
+    #[must_use]
+    pub fn estimand_drift_reasons(&self) -> &[EstimandDriftReason] {
+        &self.estimand_drift_reasons
+    }
 }
 
 /// Empty diagnostics, with the ATT as the requested and the realised

@@ -423,6 +423,7 @@ pub mod constraints;
 mod door;
 pub use door::{EffectFit, MatchGroups, MatchOutcome, MatchedEffect};
 pub use risk_set::{ControlReuse, RiskSet};
+pub use effects::EffectEstimates;
 pub use treatment::Nearest;
 pub mod effects;
 mod error;
