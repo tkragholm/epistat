@@ -8,17 +8,17 @@
 //!
 //! # Algorithm
 //!
-//! The observed sequences carry weights `w_i`. All draws use one stream
-//! seeded with `seed`, in the order stated, and a weighted choice among
-//! symbols with weights `v_a` is
+//! The observed sequences carry weights $w_i$. All draws use one stream
+//! seeded with `seed`, in the order stated. A weighted choice among symbols
+//! with weights $v_a$ draws $u$ uniform on $[0, 1)$ and takes
 //!
-//! ```text
-//! target = u * sum_a v_a,    u uniform on [0, 1)
-//! choice = the first symbol a, in rank order, with target <= sum_{b <= a} v_b
-//! ```
+//! $$
+//! \min \Bigl\lbrace a : u \sum_b v_b \le \sum_{b \le a} v_b \Bigr\rbrace,
+//! $$
 //!
-//! over the symbols with `v_a > 0`, and the last such symbol if no cumulative
-//! weight reaches the target. A target on a boundary takes the earlier symbol.
+//! the first symbol in rank order whose cumulative weight reaches the target
+//! $u \sum_b v_b$. All sums run over the symbols with $v_a > 0$, and the last
+//! such symbol is taken if no cumulative weight reaches the target. A target on a boundary takes the earlier symbol.
 //! Each draw consumes one uniform.
 //!
 //! - [`NullModel::StateIndependence`]. For each sequence in turn and each
