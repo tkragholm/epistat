@@ -138,7 +138,21 @@ fn build_curve(
         let Some(last) = s.rows.last() else {
             continue;
         };
-        curve.series(&s.group, s.state, 0.0, last.time)?;
+        let end = last.time;
+        curve.series(&s.group, s.state, 0.0, end)?;
+        if s.rows[0].time > 0.0 {
+            // Every series starts at time 0 with nothing yet happened, as
+            // survfit's curves start at their origin.
+            let start = match measure {
+                Measure::Survival => 1.0,
+                _ => 0.0,
+            };
+            curve.row(
+                CurveRow::new(0.0, start)
+                    .with_se(Some(0.0))
+                    .with_interval(Some(start), Some(start)),
+            )?;
+        }
         for row in s.rows {
             curve.row(row)?;
         }
