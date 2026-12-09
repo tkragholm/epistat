@@ -10,25 +10,36 @@
 //!
 //! # Method
 //!
-//! Let `T_i` be the time of row `i`, `d_i` its status (1 for the event, 0 for
-//! censored), `w_i` its case weight divided by the total weight, `p_i(t)` its
-//! predicted probability of the event by `t` and `p_0(t)` one minus the
-//! Kaplan-Meier estimate of survival. `G` is the Kaplan-Meier estimate of the
-//! censoring distribution, weighted by `w`. At time `t` a row is given the
-//! weight and the squared error
+//! Let $T_i$ be the time of row $i$, $d_i$ its status (1 for the event, 0 for
+//! censored), $w_i$ its case weight divided by the total weight, $p_i(t)$ its
+//! predicted probability of the event by $t$ and $p_0(t)$ one minus the
+//! Kaplan-Meier estimate of survival. $G$ is the Kaplan-Meier estimate of the
+//! censoring distribution, weighted by $w$. At time $t$ a row is given the
+//! weight $v_i$ and the squared error $e_i$,
 //!
-//! ```text
-//! v_i = 0                          if T_i < t and d_i = 0
-//!     = w_i / G(min(T_i, t))       otherwise
-//! e_i = p_i(t)^2                   if T_i > t
-//!     = (d_i - p_i(t))^2           if T_i <= t
-//! ```
+//! $$
+//! v_i = \begin{cases}
+//! 0 & T_i < t \text{ and } d_i = 0 \cr
+//! w_i / G\bigl(\min(T_i, t)\bigr) & \text{otherwise}
+//! \end{cases}
+//! \qquad
+//! e_i = \begin{cases}
+//! p_i(t)^2 & T_i > t \cr
+//! \bigl(d_i - p_i(t)\bigr)^2 & T_i \le t
+//! \end{cases}
+//! $$
 //!
-//! and the score is `B(t) = sum v_i e_i / sum v_i`. The score of the
-//! Kaplan-Meier model, `B_0(t)`, is the same with `p_0` in place of `p_i`,
-//! `rsquared = 1 - B(t) / B_0(t)`, and `eff_n = 1 / sum v_i^2` is the number of
+//! and the score is $B(t) = \sum_i v_i e_i / \sum_i v_i$. The score of the
+//! Kaplan-Meier model, $B_0(t)$, is the same with $p_0$ in place of $p_i$,
+//! $R^2 = 1 - B(t) / B_0(t)$ (`rsquared`), and
+//! $n_{\mathrm{eff}} = 1 / \sum_i v_i^2$ (`eff_n`) is the number of
 //! rows that equal weights would have to carry for the same variance of the
 //! weighted mean. `survival` calls this the effective sample size.
+//!
+//! The estimand is the expected squared difference between the event
+//! indicator by $t$ and the predicted probability, $\mathbb{E}\bigl[(\mathbf{1}(T \le t) - p(t))^2\bigr]$,
+//! with inverse probability of censoring weights $v_i$ for the censored
+//! rows. No variance of $B(t)$ is estimated.
 //!
 //! With `ties`, every censoring time is moved right by half the smallest gap
 //! between distinct times before the censoring distribution is estimated, and
@@ -55,11 +66,11 @@
 //!
 //! # Errors of the computed numbers
 //!
-//! `G` is a product of at most `m` rounded factors, so a weight has a relative
-//! error of at most `(m + 3) eps`. The score is a ratio of two sums of `n`
-//! non-negative terms, each with that error, so `B` has a relative error of at
-//! most `(2 (m + 3) + 2 n) eps` including a second implementation's, and
-//! `rsquared` inherits it multiplied by `B / B_0 / (1 - B / B_0)`.
+//! $G$ is a product of at most $m$ rounded factors, so a weight has a relative
+//! error of at most $(m + 3)\varepsilon$. The score is a ratio of two sums of $n$
+//! non-negative terms, each with that error, so $B$ has a relative error of at
+//! most $\bigl(2(m + 3) + 2n\bigr)\varepsilon$ including a second implementation's, and
+//! `rsquared` inherits it multiplied by $(B / B_0) / (1 - B / B_0)$.
 //!
 //! # References
 //!
