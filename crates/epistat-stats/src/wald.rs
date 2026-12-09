@@ -5,7 +5,7 @@
 //! round:
 //!
 //! - [`wald`] takes an estimate $b$ on its own scale, such as a difference;
-//! - [`wald_from_log`] takes the log of a ratio, $\beta = \ln b$, such as a
+//! - [`wald_from_log`] takes the log of a ratio, $\beta = \log b$, such as a
 //!   Cox or logistic coefficient, with the standard error of $\beta$, and
 //!   returns the ratio $e^\beta$ with its interval.
 //!
@@ -15,15 +15,15 @@
 //! quantile of the standard normal,
 //!
 //! $$
-//! \text{identity:}\quad b \pm z s, \qquad p = 2\Phi(-|b / s|),
+//! \text{identity:}\quad b \pm z s, \qquad p = 2\Phi(-\lvert b / s \rvert),
 //! $$
 //!
 //! $$
-//! \text{log:}\quad e^{\beta - z s},\ e^{\beta + z s}, \qquad p = 2\Phi(-|\beta / s|).
+//! \text{log:}\quad e^{\beta - z s}, \thickspace e^{\beta + z s}, \qquad p = 2\Phi(-\lvert \beta / s \rvert).
 //! $$
 //!
 //! The p-value tests $b = 0$ on the identity scale and $e^\beta = 1$ on the
-//! log scale. $\Phi(-|t|)$ is the lower tail, computed directly, so a small
+//! log scale. $\Phi(-\lvert t \rvert)$ is the lower tail, computed directly, so a small
 //! p-value keeps its relative precision.
 //!
 //! The interval is `None` without a finite, non-negative standard error or
@@ -108,19 +108,20 @@ pub fn wald_from_log(log_estimate: f64, se: Option<f64>, level: Level) -> Estima
 
 /// The coefficient table of a fit from its coefficients and their
 /// covariance: each term's Wald interval at `level` and its p-value, the
-/// statistic `b / se`, referred to the standard normal or, with `df`, to
+/// statistic $b / \mathrm{se}$, referred to the standard normal or, with `df`, to
 /// Student's t on `df` degrees of freedom.
 ///
 /// The standard errors are the square roots of the covariance's diagonal,
 /// `None` where it is undefined or negative. A coefficient that is `None`,
 /// such as an aliased column, gives a term without an estimate. With the
 /// normal reference each term is [`wald`]`(b, se, level)`;
-/// with a t reference the quantile and p-value are those of `t`:
+/// with a t reference on $\nu$ = `df` degrees of freedom the quantile and
+/// p-value are those of $t_\nu$: with $q$ its quantile at the level's upper
+/// probability,
 ///
-/// ```text
-/// interval = b -+ q se,   q = t quantile at the level's upper probability on df,
-/// p        = 2 P(T_df > |b / se|).
-/// ```
+/// $$
+/// b \pm q \thinspace \mathrm{se}, \qquad p = 2 \Pr(T_\nu > \lvert b / \mathrm{se} \rvert).
+/// $$
 ///
 /// This is the table a fit's `Tidy::coefficients` returns, built in one
 /// place so that every fit forms it the same way.

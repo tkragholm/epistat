@@ -3,43 +3,46 @@
 //!
 //! # Method
 //!
-//! With `n` values, order statistics `x(1) <= ... <= x(n)`, a share `t` in
-//! `[0, 1/2)` trimmed from each end and `g = floor(n t)`, the trimmed mean
-//! is the mean of the values left after dropping the `g` smallest and the
-//! `g` largest, R's `mean(x, trim = t)`:
+//! With $n$ values, order statistics $x_{(1)} \le \dots \le x_{(n)}$, a share $t$ in
+//! $[0, 1/2)$ trimmed from each end and $g = \lfloor n t \rfloor$, the trimmed mean
+//! is the mean of the values left after dropping the $g$ smallest and the
+//! $g$ largest, R's `mean(x, trim = t)`:
 //!
-//! ```text
-//! mean_t = sum_{i = g+1}^{n-g} x(i) / (n - 2 g)
-//! ```
+//! $$
+//! \bar x_t = \frac{1}{n - 2 g} \sum_{i=g+1}^{n-g} x_{(i)}.
+//! $$
 //!
-//! Winsorising replaces each value below `x(g+1)` by `x(g+1)` and each above
-//! `x(n-g)` by `x(n-g)`. With `w_i` the winsorised values, `w_bar` their
-//! mean and `s_w^2` their variance with the `n - 1` divisor, the standard
+//! It estimates the trimmed mean $\mu_t$ of the distribution, the mean of its
+//! middle $1 - 2t$ share.
+//!
+//! Winsorising replaces each value below $x_{(g+1)}$ by $x_{(g+1)}$ and each above
+//! $x_{(n-g)}$ by $x_{(n-g)}$. With $w_i$ the winsorised values, $\bar w$ their
+//! mean and $s_w^2$ their variance with the $n - 1$ divisor, the standard
 //! error is that of Tukey and McLaughlin \[1\], R's `WRS2::trimse`:
 //!
-//! ```text
-//! se = s_w / ((1 - 2 t) sqrt(n))
-//! ```
+//! $$
+//! \mathrm{se} = \frac{s_w}{(1 - 2 t) \sqrt{n}}.
+//! $$
 //!
 //! The influence function of the trimmed mean at a distribution is the
-//! winsorised value, centred and divided by `1 - 2 t` \[2\]. Evaluated at
+//! winsorised value, centred and divided by $1 - 2 t$ \[2\]. Evaluated at
 //! the sample, per unit in the order of the input,
 //!
-//! ```text
-//! psi_i = (w_i - w_bar) / (1 - 2 t)
-//! ```
+//! $$
+//! \psi_i = \frac{w_i - \bar w}{1 - 2 t}
+//! $$
 //!
-//! on the scale `mean_t - mu_t ~ sum psi_i / n` of
-//! `epistat_inference::influence`, whose variance with the `n - 1` divisor
-//! (`ClusterRule::SmallSample` there) is `se^2` above.
+//! on the scale $\bar x_t - \mu_t \approx \frac{1}{n} \sum_i \psi_i$ of
+//! `epistat_inference::influence`, whose variance with the $n - 1$ divisor
+//! (`ClusterRule::SmallSample` there) is $\mathrm{se}^2$ above.
 //!
 //! The sums run over the fixed lanes of [`crate::sum::lanes`], so the
 //! results do not depend on the platform or the number of threads.
 //!
 //! # Edge cases
 //!
-//! No values, a value that is not finite and a share outside `[0, 1/2)` are
-//! errors. With one value the standard error is `None`. With `t = 0` the
+//! No values, a value that is not finite and a share outside $[0, 1/2)$ are
+//! errors. With one value the standard error is `None`. With $t = 0$ the
 //! trimmed mean is the mean, and the standard error that of the mean.
 //!
 //! # References
@@ -65,14 +68,14 @@ use crate::sum::lanes;
 pub struct TrimmedMean {
     /// The trimmed mean.
     pub estimate: f64,
-    /// The share `t` trimmed from each end.
+    /// The share $t$ trimmed from each end.
     pub share: f64,
-    /// The number of values `g = floor(n t)` dropped from each end.
+    /// The number of values $g = \lfloor n t \rfloor$ dropped from each end.
     pub trimmed: usize,
-    /// The variance of the winsorised values, with the `n - 1` divisor;
+    /// The variance of the winsorised values, with the $n - 1$ divisor;
     /// `None` for one value.
     pub winsorised_variance: Option<f64>,
-    /// The standard error `s_w / ((1 - 2 t) sqrt(n))`; `None` for one value.
+    /// The standard error $s_w / ((1 - 2 t) \sqrt{n})$; `None` for one value.
     pub se: Option<f64>,
     /// The influence function, one value per input value in its order, on
     /// the per-unit scale.
@@ -98,7 +101,7 @@ pub struct TrimmedMean {
 ///
 /// [`InputError::Empty`] for no values, [`InputError::NotFinite`] for a value
 /// that is not finite, and [`InputError::Domain`] for a share outside
-/// `[0, 1/2)`.
+/// $[0, 1/2)$.
 pub fn trimmed_mean(values: &[f64], share: f64) -> Result<TrimmedMean, Error> {
     check::non_empty("values", values.len())?;
     check::finite("values", values)?;
