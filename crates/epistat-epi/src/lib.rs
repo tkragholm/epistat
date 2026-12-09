@@ -140,9 +140,10 @@ pub use tables::{Counts2x2, PersonTime, PersonTime2};
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{Classify, ErrorKind, InputError};
 
-/// The names a first program uses: the tables, the modules of measures, the
-/// options and result types of the main functions, and the `epistat_core`
-/// types their signatures take.
+/// The names a first program uses: the tables, the modules of measures, and
+/// the specifications and result types of the main functions, with core's
+/// prelude, which holds the shared traits and the types their signatures
+/// take.
 ///
 /// ```
 /// use epistat_epi::prelude::*;
@@ -157,14 +158,17 @@ pub use epistat_core::{Classify, ErrorKind, InputError};
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 pub mod prelude {
+    pub use epistat_core::prelude::*;
+
+    pub use crate::balance::{BalanceTable, KolmogorovSmirnov};
     pub use crate::bias::{
         ByExposure, ByOutcome, Corrected, Dist, ExposureMisclass, OutcomeMisclass, ProbOptions,
         ProbResult, SeSp, Selection,
     };
     pub use crate::decomposition::Decomposition;
+    pub use crate::evalue::{EValues, EffectMeasure, Outcome};
     pub use crate::exact_logistic::{ExactFit, ExactLogistic};
     pub use crate::fisher::{Fisher, FisherTest};
-    pub use crate::evalue::{EValues, EffectMeasure, Outcome};
     pub use crate::mantel_haenszel::{BreslowDay, Continuity};
     pub use crate::rates::{RatioInterval, Standardised, Strata};
     pub use crate::rosenbaum::{WilcoxonBounds, WilcoxonDistribution};
@@ -173,9 +177,5 @@ pub mod prelude {
         Counts2x2, PersonTime, PersonTime2, balance, bias, bounds, crude, decomposition, evalue,
         exact_logistic, fisher, mantel_haenszel, rates, rosenbaum, signed_rank, sir, standardisation,
         tables,
-    };
-    pub use epistat_core::{
-        Bootstrap, CaseWeights, Estimate, Interval, Level, Per, Probability, Scale, Seed, Table,
-        Test, TimeUnit,
     };
 }
