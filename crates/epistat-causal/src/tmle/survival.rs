@@ -174,7 +174,7 @@ pub struct SurvivalInput<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SurvivalOptions {
     /// The interval `t` by whose end the risk is estimated, at least 1.
-    pub horizon: usize,
+    pub horizon_index: usize,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
     /// The lower bound `b` of `g_a G(k - 1)`. The default is none.
@@ -501,9 +501,9 @@ pub(crate) fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -
     if n == 0 {
         return Err(empty("treatment"));
     }
-    let t = opts.horizon;
+    let t = opts.horizon_index;
     if t == 0 {
-        return Err(domain("horizon", 0.0, "at least 1"));
+        return Err(domain("horizon_index", 0.0, "at least 1"));
     }
     check_len("time", input.time.len(), n)?;
     check_len("event", input.event.len(), n)?;
@@ -776,7 +776,7 @@ pub(crate) fn tmle_survival_glm(
     let sum = compensated(raw.iter().copied());
     let w: Vec<f64> = raw.iter().map(|&x| x / sum * n as f64).collect();
     let last = input.time.iter().copied().max().unwrap_or(0);
-    let t = opts.horizon;
+    let t = opts.horizon_index;
     let mut event_rows = Vec::new();
     let mut censoring_rows = Vec::new();
     for i in 0..n {
@@ -979,7 +979,7 @@ epistat_core::spec! {
         required {
             /// The interval by whose end the risk is estimated, at least 1
             /// and at most the last interval observed.
-            horizon / get_horizon: usize, r "t0";
+            horizon_index / get_horizon_index: usize, r "t0";
             /// How the hazard models depend on the interval: an indicator
             /// per interval, or the interval number as one column.
             interval / get_interval: IntervalForm, r "glm.ftime";
@@ -1022,7 +1022,7 @@ epistat_core::spec! {
 impl TmleSurvival {
     fn options(&self) -> SurvivalOptions {
         SurvivalOptions {
-            horizon: self.horizon,
+            horizon_index: self.horizon_index,
             level: self.level,
             propensity_rule: self.propensity_rule,
             max_iterations: self.max_iterations,
@@ -1090,8 +1090,8 @@ impl TmleSurvival {
         let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
         let clusters = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
         let last = time.iter().copied().max().unwrap_or(0);
-        if self.horizon > last {
-            return Err(Error::invalid("horizon", "at most the last interval observed").into());
+        if self.horizon_index > last {
+            return Err(Error::invalid("horizon_index", "at most the last interval observed").into());
         }
         let event = event.values();
         let censored = (0..time.len()).any(|i| time[i] < last && !event[i]);

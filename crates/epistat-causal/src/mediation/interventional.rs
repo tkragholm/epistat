@@ -149,9 +149,9 @@ pub(crate) struct InterventionalOptions {
     pub reference: f64,
     /// The mediator level of the controlled direct effect, by default 0.
     pub mediator_level: f64,
-    /// The nodes of the Gauss-Hermite rule over a normal variable, 1 to 100,
+    /// The quadrature nodes of the Gauss-Hermite rule over a normal variable, 1 to 100,
     /// by default 32.
-    pub nodes: usize,
+    pub quadrature_nodes: usize,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
     /// What the models accept of a fit they flag.
@@ -457,8 +457,8 @@ pub(crate) fn mediate_interventional(
     }
     let k = phi.len();
     #[expect(clippy::cast_precision_loss, reason = "the value is reported only")]
-    let nodes = epistat_mixed::quadrature::gauss_hermite(opts.nodes)
-        .map_err(|_| domain("nodes", opts.nodes as f64, "1 to 100"))?;
+    let nodes = epistat_mixed::quadrature::gauss_hermite(opts.quadrature_nodes)
+        .map_err(|_| domain("quadrature_nodes", opts.quadrature_nodes as f64, "1 to 100"))?;
     let parameters = Parameters {
         phi: &phi,
         k,
@@ -587,9 +587,9 @@ epistat_core::spec! {
             interaction / get_interaction: bool = true, r "EMint";
             /// The mediator level of the controlled direct effect.
             mediator_level / get_mediator_level: f64 = 0.0, r "mval";
-            /// The nodes of the Gauss-Hermite rule over a normal variable, 1
+            /// The quadrature nodes of the Gauss-Hermite rule over a normal variable, 1
             /// to 100.
-            nodes / get_nodes: usize = 32, r _;
+            quadrature_nodes / get_quadrature_nodes: usize = 32, r _;
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
             /// What the confounder, mediator and outcome models accept of a
@@ -693,7 +693,7 @@ impl MediateInterventional {
             exposed: self.levels.exposed,
             reference: self.levels.reference,
             mediator_level: self.mediator_level,
-            nodes: self.nodes,
+            quadrature_nodes: self.quadrature_nodes,
             level: self.level,
             policy: self.nuisance_policy,
         };
