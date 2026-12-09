@@ -1,6 +1,6 @@
 //! The efficient `ATT(g,t)` of Chen, Sant'Anna and Xie, which combines every
 //! pre-treatment baseline, under parallel trends in all periods (`PT-All`) with
-//! never-treated controls: [`Estimator::Efficient`](super::Estimator).
+//! never-treated controls: [`CellEstimator::Efficient`](super::CellEstimator).
 //!
 //! # Algorithm
 //!
@@ -61,7 +61,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use epistat_core::CellFailure;
 use epistat_linalg::matmul;
 use epistat_linalg::{Accum, Attempt as SolveAttempt, Mat, MatRef, Method, Par, Ridge, solve};
 
@@ -75,7 +74,7 @@ use super::preprocess::row_code;
 use super::rows::Rows;
 use super::{
     AttGtSample, Attempt, BasePeriod, CellFit, Comparison, Config, EfficientBaseline,
-    EfficientWeights, Output, SkipReason,
+    DroppedBaseline, EfficientWeights, Output, SkipReason,
 };
 use epistat_stats::sum::{compensated, lanes};
 
@@ -202,7 +201,7 @@ pub(super) fn estimate_panel(rows: &Rows<'_>, level: f64) -> Result<Output, Erro
 /// # Errors
 /// [`Error::NoNeverTreated`] under the never-treated comparison group without
 /// never-treated rows, [`Error::CellFailed`] for a baseline pair that cannot
-/// be fitted (or that has an empty arm when cells are not skipped),
+/// be fitted,
 /// [`Error::Singular`] when the weighting system cannot be solved, and
 /// [`Error::NoEstimableCells`] if no cell is fitted.
 pub(super) fn estimate_repeated(rows: &Rows<'_>, config: Config) -> Result<Output, Error> {
@@ -229,6 +228,7 @@ pub(super) fn estimate_repeated(rows: &Rows<'_>, config: Config) -> Result<Outpu
 
     let mut attempts = Vec::new();
     let mut influence = Vec::new();
+    let mut dropped = Vec::new();
     for &group in &treated_groups {
         let all_pre_treatment_times = all_times
             .iter()
@@ -242,7 +242,13 @@ pub(super) fn estimate_repeated(rows: &Rows<'_>, config: Config) -> Result<Outpu
                 continue;
             }
             let base = baselines.last().copied().unwrap_or(group);
-            let result = estimate_group_time_efficient_dr(rows, (group, time), &baselines, config)?;
+            let result = estimate_group_time_efficient_dr(
+                rows,
+                (group, time),
+                &baselines,
+                config,
+                &mut dropped,
+            )?;
             let attempt = match result {
                 Some(combined) => {
                     influence.extend_from_slice(&combined.influence);
@@ -276,7 +282,9 @@ pub(super) fn estimate_repeated(rows: &Rows<'_>, config: Config) -> Result<Outpu
         cohorts: treated_groups,
         ..AttGtSample::default()
     };
-    super::finish(attempts, influence, sample)
+    let mut output = super::finish(attempts, influence, sample)?;
+    output.dropped_baselines = dropped;
+    Ok(output)
 }
 
 fn baseline_times_for_pair_efficient_dr(
@@ -326,8 +334,10 @@ fn estimate_group_time_efficient_dr(
     (group, time): (i64, i64),
     baselines: &[i64],
     config: Config,
+    dropped: &mut Vec<DroppedBaseline>,
 ) -> Result<Option<Combined>, Error> {
-    let baseline_samples = collect_dr_baseline_samples(rows, (group, time), baselines, config)?;
+    let baseline_samples =
+        collect_dr_baseline_samples(rows, (group, time), baselines, config, dropped)?;
     if baseline_samples.samples.is_empty() {
         return Ok(None);
     }
@@ -367,11 +377,15 @@ fn estimate_group_time_efficient_dr(
     }))
 }
 
+/// The baseline pairs of cell `(group, time)` with their estimates. A pair
+/// missing one of its four arm and period cells is left out and recorded in
+/// `dropped`; the fit is refused for it unless failed cells are skipped.
 fn collect_dr_baseline_samples(
     rows: &Rows<'_>,
     (group, time): (i64, i64),
     baselines: &[i64],
     config: Config,
+    dropped: &mut Vec<DroppedBaseline>,
 ) -> Result<BaselineSamples, Error> {
     let full_n = rows.len();
     let mut baseline_samples = Vec::new();
@@ -380,15 +394,13 @@ fn collect_dr_baseline_samples(
         let cell = (group, time, baseline_time);
         let (pair_rows, pair_indices) = build_pair_rows(rows, cell, config);
         if let Some(reason) = missing_pair_cell(&pair_rows) {
-            if matches!(config.cells, CellFailure::Skip) {
-                continue;
-            }
-            return Err(Error::CellFailed {
+            dropped.push(DroppedBaseline {
                 group,
                 time,
                 base: baseline_time,
                 reason,
             });
+            continue;
         }
 
         let estimate =

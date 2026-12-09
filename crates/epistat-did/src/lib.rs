@@ -336,7 +336,7 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 pub mod prelude {
     pub use crate::att_gt::{
-        self, AggteOptions, AggteType, AttGt, BasePeriod, Comparison, Estimator, EventStudyOptions,
+        self, AggteOptions, AggteType, AttGt, BasePeriod, CellEstimator, Comparison, EventStudyOptions,
         Inference,
     };
     pub use crate::{

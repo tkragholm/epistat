@@ -35,7 +35,7 @@
 //! formed the panel is pre-processed as `did` 2.5.1 does it
 //! ([`AttGtSample`]). The efficient estimator of Chen, Sant'Anna and Xie
 //! \[3\] combines every pre-treatment baseline by generalised least squares
-//! instead ([`Estimator::Efficient`]).
+//! instead ([`CellEstimator::Efficient`]).
 //!
 //! # Inference
 //!
@@ -79,7 +79,8 @@ use std::fmt;
 
 use epistat_core::{
     Acceptances, Bootstrap, CellFailure, CodeOrder, Concept, Covariance, Diagnostics, Estimate,
-    EventStudy, FitError, FitPolicy, InputError, Level, SkippedCell, Table, check,
+    Estimator, EventStudy, FitError, FitPolicy, InputError, Labels, Level, SkippedCell, Table,
+    WeightKind, check,
 };
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::design::Terms;
@@ -87,13 +88,13 @@ use epistat_linalg::design::Terms;
 use crate::error::{Error, ORIGIN};
 use crate::inference::did_clusters::standard_error;
 use crate::inference::normal_interval;
+use crate::methods::bind::{BoundPanel, PanelRoles};
 use crate::methods::staggered::StaggeredPanel;
 use crate::types::DrDidConfig;
 
 mod aggregation;
 pub mod aggte;
 mod bands;
-mod bind;
 mod efficient;
 mod overlap;
 mod pair_estimators;
@@ -221,7 +222,7 @@ pub enum OverlapDesign {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Estimator {
+pub enum CellEstimator {
     /// `"dr"`, `did`'s default: `DRDID::drdid_panel` on a panel and the
     /// locally efficient `DRDID::drdid_rc` on a repeated cross-section, which
     /// also fits the cells of an unbalanced panel under
@@ -292,7 +293,7 @@ epistat_core::spec! {
         }
         optional {
             /// The estimator of each cell.
-            estimator / get_estimator: Estimator = Estimator::DoublyRobust, r "est_method";
+            estimator / get_estimator: CellEstimator = CellEstimator::DoublyRobust, r "est_method";
             /// The base period.
             base_period / get_base_period: BasePeriod = BasePeriod::Varying, r "base_period";
             /// Periods before first treatment in which effects may already
@@ -322,10 +323,13 @@ epistat_core::spec! {
             refuse_poor_overlap / get_refuse_poor_overlap: bool = true, r _;
             /// The covariates of that logistic regression.
             overlap_design / get_overlap_design: OverlapDesign = OverlapDesign::Full, r _;
-            /// The nuisance models of the two-period estimators, with what
-            /// their propensity fits accept. Setting them sets that policy
-            /// too, so [`nuisance_policy`](Self::nuisance_policy) comes after.
-            nuisance / get_nuisance: NuisanceOptions = NuisanceOptions::default(), r _;
+            /// The nuisance models of the two-period estimators.
+            nuisance / get_nuisance: NuisanceOptions = NuisanceOptions::new(), r _;
+            /// What the propensity fits of the cells accept: a design that
+            /// separates the arms and a fit that has not converged. Strict,
+            /// the default, makes either a failed cell, with the reason
+            /// `fit.separation` or `fit.propensity`.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The confidence level of the cells' intervals, `1 - alp`.
             level / get_level: Level = Level::P95, r "alp";
             /// Whether the influence function, `n_units x n_cells` values, is
@@ -374,23 +378,14 @@ epistat_core::spec! {
 
 impl AttGt {
     /// The efficient ATT(g,t) of Chen, Sant'Anna and Xie:
-    /// [`Estimator::Efficient`] against the never treated without
+    /// [`CellEstimator::Efficient`] against the never treated without
     /// anticipation, which is what it takes on a panel. The panel must have
     /// no covariates; repeated cross-sections may.
     #[must_use]
     pub fn efficient() -> Self {
-        Self::new(Comparison::NeverTreated).estimator(Estimator::Efficient)
+        Self::new(Comparison::NeverTreated).estimator(CellEstimator::Efficient)
     }
 
-    /// What the propensity fits of the cells accept: a design that
-    /// separates the arms and a fit that has not converged. Strict, the
-    /// default, makes either a failed cell, with the reason
-    /// `fit.separation` or `fit.propensity`.
-    #[must_use]
-    pub const fn nuisance_policy(mut self, policy: FitPolicy) -> Self {
-        self.nuisance.policy = policy;
-        self
-    }
 }
 
 /// Why the two-period fit of a cell failed.
@@ -655,6 +650,8 @@ pub struct AttGtFit {
     influence: Option<Influence>,
     sample: AttGtSample,
     clusters: Option<Vec<u32>>,
+    unit_labels: Option<Labels>,
+    design: Design,
     anticipation: i64,
     base_period: BasePeriod,
     pub(crate) level: Level,
@@ -683,6 +680,30 @@ impl AttGtFit {
     #[must_use]
     pub const fn sample(&self) -> &AttGtSample {
         &self.sample
+    }
+
+    /// The label of each unit code of [`AttGtSample::units`], from the unit
+    /// column of the table a panel was fitted from: the label of code `k` is
+    /// `labels.get(k)`. `None` for a fit of a view, of repeated
+    /// cross-sections, whose positions are rows, or of resampled rows,
+    /// whose copies of a unit have codes of their own.
+    #[must_use]
+    pub const fn unit_labels(&self) -> Option<&Labels> {
+        self.unit_labels.as_ref()
+    }
+
+    /// The fit with the labels of its unit codes.
+    fn with_unit_labels(mut self, labels: Option<Labels>) -> Self {
+        if self.sample.units.is_empty() || self.influence_units_are_rows() {
+            return self;
+        }
+        self.unit_labels = labels;
+        self
+    }
+
+    /// Whether the positions of the influence function are rows.
+    fn influence_units_are_rows(&self) -> bool {
+        self.design == Design::RepeatedCrossSection
     }
 
     /// The cluster code of each position of the influence function, from the
@@ -830,8 +851,29 @@ impl AttGt {
     /// written as a design matrix; otherwise as
     /// [`fit_panel`](Self::fit_panel).
     pub fn fit(&self, table: &Table<'_>) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
-        let bound = bind::Bound::read(self, table)?;
-        self.fit_panel(&bound.view()?)
+        let bound = BoundPanel::read(&self.panel_roles(), table, &[])?;
+        let fit = self.fit_panel(&bound.view()?);
+        let labels = bound.unit_labels;
+        match fit {
+            Ok(fit) => Ok(fit.with_unit_labels(labels)),
+            Err(error) => Err(error.map_fit(|fit| fit.with_unit_labels(labels))),
+        }
+    }
+
+    /// The columns the roles name.
+    fn panel_roles(&self) -> PanelRoles<'_> {
+        PanelRoles {
+            unit: self.unit.as_ref(),
+            period: self.period.as_ref(),
+            first_treated: self.first_treated.as_ref(),
+            outcome: self.outcome.as_ref(),
+            covariates: self.covariates.as_ref(),
+            weights: self.weights.as_ref(),
+            cluster: self.cluster.as_ref(),
+            cluster_order: self.cluster_order,
+            comparison_cohort: self.comparison_cohort.as_ref(),
+            weight_kind: WeightKind::Sampling,
+        }
     }
 
     /// ATT(g,t) of the panel, `did::att_gt`; the roles are not read.
@@ -848,8 +890,11 @@ impl AttGt {
     ///
     /// Each cell that cannot be estimated is kept with its reason in
     /// [`AttGtCell::skipped`] and listed in the diagnostics as a skipped
-    /// key, `cohort(g):period(t)`. Under [`CellFailure::Error`], the
-    /// default, a fit with such a cell is refused.
+    /// key, `cohort(g):period(t)`. The efficient estimator on repeated
+    /// cross-sections leaves out a baseline pair that lacks one of its four
+    /// arm and period cells and lists it as `cohort(g):period(t):base(b)`.
+    /// Under [`CellFailure::Error`], the default, a fit with either is
+    /// refused, with the fit inside the error.
     ///
     /// ```
     /// use epistat_core::CellFailure;
@@ -895,9 +940,9 @@ impl AttGt {
         let design = panel.design();
         validate(panel, self, design)?;
         let rows = Rows::new(panel);
-        let config = Config::new(self);
+        let config = Config::new(self)?;
         let output = match (self.estimator, design) {
-            (Estimator::Efficient, Design::Panel) => {
+            (CellEstimator::Efficient, Design::Panel) => {
                 let unsupported = if rows.n_covariates() > 0 {
                     Some("the efficient estimator on a panel with covariates")
                 } else if self.comparison != Comparison::NeverTreated {
@@ -914,10 +959,10 @@ impl AttGt {
                 }
                 efficient::estimate_panel(&rows, config.drdid.confidence_level)?
             }
-            (Estimator::Efficient, Design::RepeatedCrossSection) => {
+            (CellEstimator::Efficient, Design::RepeatedCrossSection) => {
                 efficient::estimate_repeated(&rows, config)?
             }
-            (Estimator::TraditionalDoublyRobust, Design::Panel) => {
+            (CellEstimator::TraditionalDoublyRobust, Design::Panel) => {
                 return Err(Error::Unsupported {
                     what: "the traditional doubly robust estimator on a panel",
                 }
@@ -925,23 +970,23 @@ impl AttGt {
             }
             (estimator, Design::Panel) => {
                 let estimator = match estimator {
-                    Estimator::InverseProbabilityWeighting => {
+                    CellEstimator::InverseProbabilityWeighting => {
                         panel_pairs::Estimator::InverseProbabilityWeighting
                     }
-                    Estimator::OutcomeRegression => panel_pairs::Estimator::OutcomeRegression,
+                    CellEstimator::OutcomeRegression => panel_pairs::Estimator::OutcomeRegression,
                     _ => panel_pairs::Estimator::DoublyRobust,
                 };
                 panel_pairs::estimate(&rows, config, estimator)?
             }
             (estimator, Design::RepeatedCrossSection) => {
                 let estimator = match estimator {
-                    Estimator::TraditionalDoublyRobust => {
+                    CellEstimator::TraditionalDoublyRobust => {
                         pair_estimators::Estimator::TraditionalDoublyRobust
                     }
-                    Estimator::InverseProbabilityWeighting => {
+                    CellEstimator::InverseProbabilityWeighting => {
                         pair_estimators::Estimator::InverseProbabilityWeighting
                     }
-                    Estimator::OutcomeRegression => pair_estimators::Estimator::OutcomeRegression,
+                    CellEstimator::OutcomeRegression => pair_estimators::Estimator::OutcomeRegression,
                     _ => pair_estimators::Estimator::DoublyRobust,
                 };
                 pair_estimators::estimate(&rows, config, estimator)?
@@ -949,6 +994,29 @@ impl AttGt {
         };
         let fit = assemble(panel, self, design, output)?;
         FitError::check(fit, ORIGIN)
+    }
+}
+
+impl Estimator for AttGt {
+    type Fit = AttGtFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with row `i` of `data` counted `counts[i]` times. On a panel
+    /// the counts must be the same on every row of a unit, as a resample of
+    /// units or of clusters of units gives them, and each copy of a unit is
+    /// a unit of its own in the same cluster; the fit then has no unit
+    /// labels. On repeated cross-sections each copy of a row is a row.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
+        let bound = BoundPanel::read_resampled(&self.panel_roles(), data, &[], counts)?;
+        self.fit_panel(&bound.view()?)
     }
 }
 
@@ -1047,6 +1115,7 @@ fn assemble(
         attempts,
         influence,
         sample,
+        dropped_baselines,
     } = output;
     let n = sample.units.len();
     let clusters = position_clusters(panel, design, &sample.units);
@@ -1092,18 +1161,31 @@ fn assemble(
         })
         .collect();
     let accepted = Acceptances::none()
-        .with_policy(spec.nuisance.policy)
+        .with_policy(spec.nuisance_policy)
         .with_cells(spec.cells);
-    let diagnostics = cells
+    let skipped_cells = cells
         .iter()
         .filter_map(|cell: &AttGtCell| cell.skipped.map(|reason| (cell, reason)))
-        .fold(Diagnostics::new(accepted), |diagnostics, (cell, reason)| {
-            diagnostics.with_skipped(SkippedCell::new(
+        .map(|(cell, reason)| {
+            SkippedCell::new(
                 format!("cohort({}):period({})", cell.group, cell.time),
                 reason.concept(),
                 reason.code(),
-            ))
+            )
         });
+    let skipped_baselines = dropped_baselines.iter().map(|pair| {
+        SkippedCell::new(
+            format!(
+                "cohort({}):period({}):base({})",
+                pair.group, pair.time, pair.base
+            ),
+            pair.reason.concept(),
+            pair.reason.code(),
+        )
+    });
+    let diagnostics = skipped_cells
+        .chain(skipped_baselines)
+        .fold(Diagnostics::new(accepted), Diagnostics::with_skipped);
     let influence = if spec.keep_influence {
         Some(Influence::from_values(
             influence,
@@ -1120,6 +1202,8 @@ fn assemble(
         influence,
         sample,
         clusters,
+        unit_labels: None,
+        design,
         anticipation: spec.anticipation,
         base_period: spec.base_period,
         level: spec.level,
@@ -1136,10 +1220,6 @@ pub(super) struct Config {
     pub base_period: BasePeriod,
     pub anticipation: i64,
     pub unbalanced: UnbalancedPanel,
-    /// Read by the efficient estimator on repeated cross-sections, which
-    /// drops a baseline pair missing one of its four cells under
-    /// [`CellFailure::Skip`] and fails otherwise.
-    pub cells: CellFailure,
     pub refuse_small_never_treated: bool,
     pub refuse_poor_overlap: bool,
     pub overlap_design: OverlapDesign,
@@ -1147,18 +1227,19 @@ pub(super) struct Config {
 }
 
 impl Config {
-    fn new(spec: &AttGt) -> Self {
-        Self {
+    fn new(spec: &AttGt) -> Result<Self, Error> {
+        Ok(Self {
             comparison_group: spec.comparison,
             base_period: spec.base_period,
             anticipation: spec.anticipation,
             unbalanced: spec.unbalanced,
-            cells: spec.cells,
             refuse_small_never_treated: spec.refuse_small_never_treated,
             refuse_poor_overlap: spec.refuse_poor_overlap,
             overlap_design: spec.overlap_design,
-            drdid: spec.nuisance.config(spec.level, spec.bootstrap),
-        }
+            drdid: spec
+                .nuisance
+                .config(spec.level, spec.bootstrap, spec.nuisance_policy)?,
+        })
     }
 }
 
@@ -1193,6 +1274,17 @@ pub(super) struct Output {
     pub attempts: Vec<Attempt>,
     pub influence: Vec<f64>,
     pub sample: AttGtSample,
+    /// The baseline pairs the efficient estimator left out.
+    pub dropped_baselines: Vec<DroppedBaseline>,
+}
+
+/// A baseline pair of an efficient cell on repeated cross-sections that
+/// lacks one of its four arm and period cells and is left out of the cell.
+pub(super) struct DroppedBaseline {
+    pub group: i64,
+    pub time: i64,
+    pub base: i64,
+    pub reason: SkipReason,
 }
 
 /// The attempt of cell `(group, time, base)`, with its influence vector
@@ -1231,6 +1323,7 @@ pub(super) fn finish(
         attempts,
         influence,
         sample,
+        dropped_baselines: Vec::new(),
     })
 }
 

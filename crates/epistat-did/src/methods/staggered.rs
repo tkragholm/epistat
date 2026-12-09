@@ -81,6 +81,7 @@ pub struct StaggeredPanel<'a> {
     outcome: &'a [f64],
     weights: Option<&'a [f64]>,
     covariates: Option<MatRef<'a, f64>>,
+    covariate_names: Option<&'a [String]>,
     clusters: Option<&'a [u32]>,
     comparison_cohort: Option<Vec<Option<i64>>>,
 }
@@ -95,6 +96,7 @@ pub struct StaggeredPanelBuilder<'a> {
     outcome: &'a [f64],
     weights: Option<&'a [f64]>,
     covariates: Option<MatRef<'a, f64>>,
+    covariate_names: Option<&'a [String]>,
     clusters: Option<&'a [u32]>,
     comparison_cohort: Option<Vec<Option<i64>>>,
 }
@@ -123,6 +125,7 @@ impl<'a> StaggeredPanel<'a> {
             outcome,
             weights: None,
             covariates: None,
+            covariate_names: None,
             clusters: None,
             comparison_cohort: None,
         }
@@ -157,6 +160,7 @@ impl<'a> StaggeredPanel<'a> {
             outcome,
             weights: None,
             covariates: None,
+            covariate_names: None,
             clusters: None,
             comparison_cohort: None,
         }
@@ -240,6 +244,13 @@ impl<'a> StaggeredPanel<'a> {
         self.covariates
     }
 
+    /// The names of the covariates' columns, `None` when the builder was
+    /// given none; the fits then name them `x0`, `x1`, ...
+    #[must_use]
+    pub const fn covariate_names(&self) -> Option<&'a [String]> {
+        self.covariate_names
+    }
+
     /// The cluster code of each row, `None` when each unit is its own
     /// cluster.
     #[must_use]
@@ -300,6 +311,13 @@ impl<'a> StaggeredPanelBuilder<'a> {
         self
     }
 
+    /// The names of the covariates' columns, one per column, as the fits
+    /// name their coefficients.
+    pub const fn covariate_names(mut self, names: &'a [String]) -> Self {
+        self.covariate_names = Some(names);
+        self
+    }
+
     /// Cluster codes, one per row and, on a panel, constant within a unit.
     pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
         self.clusters = Some(clusters);
@@ -355,6 +373,10 @@ impl<'a> StaggeredPanelBuilder<'a> {
             }
         }
         check_r_never_treated(self.period, &self.first_treated)?;
+        if let Some(names) = self.covariate_names {
+            let columns = self.covariates.map_or(0, |x| x.ncols());
+            check::same_length("covariate_names", columns, names.len())?;
+        }
         if let Some(clusters) = self.clusters {
             check::same_length("clusters", n, clusters.len())?;
         }
@@ -377,6 +399,7 @@ impl<'a> StaggeredPanelBuilder<'a> {
             outcome: self.outcome,
             weights: self.weights,
             covariates: self.covariates,
+            covariate_names: self.covariate_names,
             clusters: self.clusters,
             comparison_cohort: self.comparison_cohort,
         })

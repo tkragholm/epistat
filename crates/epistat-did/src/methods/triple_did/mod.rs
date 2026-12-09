@@ -1,11 +1,12 @@
 //! Doubly robust triple differences, after Ortiz-Villavicencio and
 //! Sant'Anna \[1\], as R's `triplediff::ddd` estimates them with two periods.
 //!
-//! [`estimate`] takes a [`TripleDidData`], the group `S` (whether the unit is
-//! in the group that is treated, such as an enabled region), the partition
-//! `Q` (whether it is eligible, such as an eligible age group), the outcome
-//! change and optional weights, covariates and clusters, and returns a
-//! [`TripleDid`].
+//! The specification [`TripleDid`] fits a panel of two periods from a table,
+//! or a [`TripleDidData`]: the group `S` (whether the unit is in the group
+//! that is treated, such as an enabled region), the partition `Q` (whether
+//! it is eligible, such as an eligible age group), the outcome change and
+//! optional weights, covariates and clusters. It returns a
+//! [`TripleDidFit`].
 //!
 //! # Algorithm
 //!
@@ -30,12 +31,14 @@
 //! 1. Ortiz-Villavicencio M, Sant'Anna PHC. Better understanding triple
 //!    differences estimators. Working paper, 2025.
 
-use epistat_core::{Acceptances, Diagnostics};
+use epistat_core::{Acceptances, CodeOrder, Diagnostics, FitError, FitPolicy, Table};
+use epistat_linalg::design::Terms;
 use epistat_core::{Bootstrap, CaseWeights, Estimate, InputError, Level, check};
 use epistat_inference::{Clusters, Influence};
 use epistat_linalg::MatRef;
 
 use crate::error::Error;
+use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::inference::did_clusters::standard_error;
 use crate::inference::{estimate_from, normal_interval, standard_error_from_influence};
 use crate::methods::drdid::panel::estimate_drdid_panel;
@@ -201,23 +204,62 @@ impl<'a> TripleDidDataBuilder<'a> {
     }
 }
 
-/// The options of [`estimate`].
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct TripleDidOptions {
-    /// The nuisance models of the three doubly robust comparisons.
-    pub nuisance: NuisanceOptions,
-    /// The confidence level of the interval.
-    pub level: Level,
-    /// A multiplier bootstrap for the interval, as
-    /// [`TwoPeriodOptions::bootstrap`](crate::two_period::TwoPeriodOptions::bootstrap);
-    /// `None`, the default, gives the normal interval. Not with clusters.
-    pub bootstrap: Option<Bootstrap>,
+epistat_core::spec! {
+    /// The doubly robust triple difference of `triplediff::ddd` with two
+    /// periods.
+    ///
+    /// [`fit`](Self::fit) reads a table in long form, one row per unit and
+    /// period: the unit; the period, with exactly two distinct values, the
+    /// later the post-treatment period; the group `S` and the partition
+    /// `Q`, constant within a unit; the outcome; and optionally covariates,
+    /// read at the earlier period, prior weights and clusters, constant
+    /// within a unit. [`fit_data`](Self::fit_data) takes a [`TripleDidData`]
+    /// and ignores the roles.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct TripleDid {
+        optional {
+            /// The nuisance models of the three doubly robust comparisons.
+            nuisance / get_nuisance: NuisanceOptions = NuisanceOptions::new(), r _;
+            /// What the propensity fits of the three comparisons accept: a
+            /// design that separates the arms and a fit that has not
+            /// converged. Strict, the default, refuses either.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The confidence level of the interval.
+            level / get_level: Level = Level::P95, r "alpha";
+            /// How the cluster labels are numbered.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the unit.
+            unit / get_unit: String, r "idname";
+            /// The column of the period, with two distinct values.
+            period / get_period: String, r "tname";
+            /// The column of whether the unit is in the group that is
+            /// treated, `S`.
+            group / get_group: String, r "gname";
+            /// The column of whether the unit is in the eligible partition,
+            /// `Q`.
+            partition / get_partition: String, r "pname";
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "yname";
+            /// The covariates, without the intercept.
+            covariates / get_covariates: Terms, r "xformla";
+            /// The column of the prior weights, positive.
+            weights / get_weights: String, r "weightsname";
+            /// The column of the clusters.
+            cluster / get_cluster: String, r "cluster";
+            /// A multiplier bootstrap for the interval, as
+            /// [`TwoPeriod::bootstrap`](crate::two_period::TwoPeriod::bootstrap);
+            /// unset, the interval is normal. Not with clusters.
+            bootstrap / get_bootstrap: Bootstrap, r "boot";
+        }
+    }
 }
 
 /// A triple-difference ATT.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct TripleDid {
+pub struct TripleDidFit {
     /// The ATT of the focal group `S = 1, Q = 1` against the three comparison
     /// groups, with its standard error, interval and normal p-value.
     pub estimate: Estimate,
@@ -230,19 +272,73 @@ pub struct TripleDid {
     pub(crate) diagnostics: Diagnostics,
 }
 
-/// The doubly robust triple-difference ATT of `data`.
-///
-/// # Errors
-///
-/// [`Error::Input`] for a nuisance option outside its domain or a bootstrap
-/// without replicates; [`Error::Unsupported`] for a bootstrap with clusters;
-/// and the errors of the three panel doubly robust fits, as
-/// [`two_period::estimate`](crate::two_period::estimate): [`Error::NoTreated`]
-/// without a focal unit, [`Error::NoComparison`] for an empty comparison
-/// subgroup, [`Error::PropensityFit`] for a propensity score that is not at
-/// the maximum of its likelihood and [`Error::Singular`] for another nuisance
-/// model that cannot be fitted.
-pub fn estimate(data: &TripleDidData<'_>, options: &TripleDidOptions) -> Result<TripleDid, Error> {
+impl TripleDid {
+    /// The triple-difference ATT of the columns of `table` that the roles
+    /// name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null, a period
+    /// column without exactly two values, a repeated unit and period, or a
+    /// group, partition, weight or cluster that changes within a unit;
+    /// [`Error::Unbalanced`] for a unit without both periods; and otherwise
+    /// as [`fit_data`](Self::fit_data).
+    pub fn fit(&self, table: &Table<'_>) -> Result<TripleDidFit, FitError<TripleDidFit, Error>> {
+        let group = required(self.group.as_ref(), "group").map_err(Error::from)?;
+        let partition = required(self.partition.as_ref(), "partition").map_err(Error::from)?;
+        required(self.unit.as_ref(), "unit").map_err(Error::from)?;
+        let roles = TwoPeriodRoles {
+            unit: self.unit.as_ref(),
+            period: self.period.as_ref(),
+            outcome: self.outcome.as_ref(),
+            arms: Arms::Triple { group, partition },
+            covariates: self.covariates.as_ref(),
+            weights: self.weights.as_ref(),
+            cluster: self.cluster.as_ref(),
+            cluster_order: self.cluster_order,
+            missing_pre: false,
+        };
+        let bound = BoundTwoPeriods::read(&roles, table)?;
+        let (group, partition, change) = (bound.treated(), bound.partition(), bound.changes());
+        let mut builder = TripleDidData::builder(&group, &partition, &change);
+        if let Some(weights) = &bound.weights {
+            builder = builder.weights(CaseWeights::new(weights).map_err(Error::from)?);
+        }
+        if let Some(x) = &bound.covariates {
+            builder = builder.covariates(x.as_ref());
+        }
+        if let Some(clusters) = &bound.clusters {
+            builder = builder.clusters(clusters);
+        }
+        self.fit_data(&builder.build()?)
+    }
+
+    /// The doubly robust triple-difference ATT of `data`; the roles are not
+    /// read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a nuisance option
+    /// outside its domain or a bootstrap without replicates;
+    /// [`Error::Unsupported`] for a bootstrap with clusters or a propensity
+    /// rule other than a symmetric truncation; and the errors of the three
+    /// panel doubly robust fits, as
+    /// [`TwoPeriod::fit_data`](crate::two_period::TwoPeriod::fit_data):
+    /// [`Error::NoTreated`] without a focal unit, [`Error::NoComparison`]
+    /// for an empty comparison subgroup, [`Error::PropensityFit`] and
+    /// [`Error::Separation`] for a propensity score the nuisance policy
+    /// refuses and [`Error::Singular`] for another nuisance model that
+    /// cannot be fitted.
+    pub fn fit_data(
+        &self,
+        data: &TripleDidData<'_>,
+    ) -> Result<TripleDidFit, FitError<TripleDidFit, Error>> {
+        Ok(estimate(data, self)?)
+    }
+}
+
+fn estimate(data: &TripleDidData<'_>, options: &TripleDid) -> Result<TripleDidFit, Error> {
     options.nuisance.validate()?;
     if let Some(bootstrap) = options.bootstrap {
         if bootstrap.replicates == 0 {
@@ -254,7 +350,9 @@ pub fn estimate(data: &TripleDidData<'_>, options: &TripleDidOptions) -> Result<
             });
         }
     }
-    let config = options.nuisance.config(options.level, options.bootstrap);
+    let config = options
+        .nuisance
+        .config(options.level, options.bootstrap, options.nuisance_policy)?;
     let n = data.len();
     let full_sample_n = crate::util::usize_to_f64(n);
 
@@ -304,9 +402,9 @@ pub fn estimate(data: &TripleDidData<'_>, options: &TripleDidOptions) -> Result<
             crate::methods::drdid::confidence_interval(att_ddd, se, &influence_function, config);
         (se, ci)
     };
-    Ok(TripleDid {
+    Ok(TripleDidFit {
         level: options.level,
-        diagnostics: Diagnostics::new(Acceptances::none()),
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(options.nuisance_policy)),
         estimate: estimate_from(att_ddd, se, ci, options.level),
         influence: row_influence(influence_function)?,
     })
@@ -325,7 +423,7 @@ mod tests {
             .build()
             .unwrap();
         assert_eq!(
-            estimate(&data, &TripleDidOptions::default()).unwrap_err(),
+            estimate(&data, &TripleDid::new()).unwrap_err(),
             Error::NoComparison
         );
     }

@@ -29,7 +29,7 @@
 //!   and no covariance between them. Its kind is
 //!   [`VarianceKind::Replicate`], the variance over the jackknife,
 //!   placebo or bootstrap replicates.
-//! - [`TwoPeriod`], [`TripleDid`] and [`DidCc`]: the term `att`, on its
+//! - [`TwoPeriodFit`], [`TripleDidFit`] and [`DidCcFit`]: the term `att`, on its
 //!   influence-function variance.
 //! - [`BaconDecomposition`]: each 2x2 estimate, named
 //!   `treated(g):untreated(h)` or `treated(g):never`, and `within`, without
@@ -53,16 +53,16 @@ use crate::inference::did_variance;
 use crate::methods::att_gt::{Aggte, AggteType, AttGtFit};
 use crate::methods::bacon::BaconDecomposition;
 use crate::methods::dcdh::Dcdh;
-use crate::methods::did_cc::DidCc;
+use crate::methods::did_cc::DidCcFit;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
 use crate::methods::fe_output::{covariate_names, relative_period_name};
 use crate::methods::fitted::{display, tidy_table};
 use crate::methods::imputation::{Imputation, ImputationTerm};
 use crate::methods::sunab::SunabFit;
 use crate::methods::synthdid::SynthDid;
-use crate::methods::triple_did::TripleDid;
+use crate::methods::triple_did::TripleDidFit;
 use crate::methods::twfe::TwfeFit;
-use crate::methods::two_period::TwoPeriod;
+use crate::methods::two_period::TwoPeriodFit;
 use crate::methods::two_stage::TwoStage;
 
 fn value(estimate: Option<&epistat_core::Estimate>) -> Option<f64> {
@@ -771,14 +771,14 @@ macro_rules! att_fit {
     };
 }
 
-att_fit!(TwoPeriod, "Two-period difference-in-differences", |fit| fit
+att_fit!(TwoPeriodFit, "Two-period difference-in-differences", |fit| fit
     .n_treated
     + fit.n_control);
-att_fit!(TripleDid, "Triple difference-in-differences", |fit| fit
+att_fit!(TripleDidFit, "Triple difference-in-differences", |fit| fit
     .influence
     .n_units());
 att_fit!(
-    DidCc,
+    DidCcFit,
     "Difference-in-differences under compositional changes",
     |fit| fit.n_treated_post + fit.n_treated_pre + fit.n_control_post + fit.n_control_pre
 );

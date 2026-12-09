@@ -20,7 +20,7 @@
 
 pub use crate::methods::drdid::panel::{NuisanceFit, Propensity};
 
-use epistat_core::Level;
+use epistat_core::{FitPolicy, Level};
 
 use super::{NuisanceOptions, TwoPeriodData, domain};
 use crate::error::Error;
@@ -46,19 +46,27 @@ pub enum Pruning {
 /// logistic propensity score by maximum likelihood, and the weighted least
 /// squares outcome regression among the comparators with `options.ridge` on
 /// its diagonal. The standard errors are computed here and play no part in
-/// the ATT; neither accounts for clusters.
+/// the ATT; neither accounts for clusters. `policy` says what the propensity
+/// fit accepts, as an estimator's nuisance policy does.
 ///
 /// # Errors
 ///
 /// [`Error::Input`] for an option outside its domain, [`Error::Unsupported`]
-/// for a repeated cross-section, [`Error::NoTreated`] and
+/// for a repeated cross-section or a propensity rule other than a symmetric
+/// truncation, [`Error::Separation`] and [`Error::PropensityFit`] for a
+/// propensity fit that `policy` refuses, [`Error::NoTreated`] and
 /// [`Error::NoComparison`] for an arm without rows, and [`Error::Singular`]
 /// for a fit, or an information matrix behind the standard errors, that
 /// cannot be solved.
-pub fn fit(data: &TwoPeriodData<'_>, options: &NuisanceOptions) -> Result<NuisanceFit, Error> {
+pub fn fit(
+    data: &TwoPeriodData<'_>,
+    options: &NuisanceOptions,
+    policy: FitPolicy,
+) -> Result<NuisanceFit, Error> {
     options.validate()?;
+    let config = options.config(Level::default(), None, policy)?;
     with_input(data, |input| {
-        fit_drdid_panel_nuisance(input, options.config(Level::default(), None)).map_err(Error::from)
+        fit_drdid_panel_nuisance(input, config).map_err(Error::from)
     })
 }
 
@@ -74,11 +82,12 @@ pub fn fit(data: &TwoPeriodData<'_>, options: &NuisanceOptions) -> Result<Nuisan
 pub fn propensity(
     data: &TwoPeriodData<'_>,
     options: &NuisanceOptions,
+    policy: FitPolicy,
 ) -> Result<Propensity, Error> {
     options.validate()?;
+    let config = options.config(Level::default(), None, policy)?;
     with_input(data, |input| {
-        fit_drdid_panel_propensity_coefficients(input, options.config(Level::default(), None))
-            .map_err(Error::from)
+        fit_drdid_panel_propensity_coefficients(input, config).map_err(Error::from)
     })
 }
 

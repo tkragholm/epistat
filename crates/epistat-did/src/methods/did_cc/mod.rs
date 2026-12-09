@@ -1,9 +1,9 @@
 //! Difference-in-differences with compositional changes in repeated
 //! cross-sections, after Sant'Anna and Xu \[1\].
 //!
-//! [`estimate`] takes a repeated cross-section [`TwoPeriodData`] and
-//! [`DidCcOptions`] and returns a [`DidCc`]; [`test()`] compares the two
-//! estimators with a Hausman test.
+//! The specification [`DidCc`] fits a table of repeated cross-sections, or
+//! a repeated cross-section [`TwoPeriodData`], and returns a [`DidCcFit`];
+//! [`DidCc::test`] compares the two estimators with a Hausman test.
 //!
 //! # Algorithm
 //!
@@ -17,15 +17,15 @@
 //! Sant'Anna-Zhao weighting with a pooled propensity score of the arm. Each
 //! estimate fits only the propensity model it uses. When that logit cannot
 //! be fitted on the covariates the estimate is an error, unless
-//! [`DidCcOptions::propensity_fallback`] is set: then the logit is fitted on
+//! [`DidCc::propensity_fallback`] is set: then the logit is fitted on
 //! the intercept alone, and failing that the shares are used, and
-//! [`DidCc::propensity_fallbacks`] says which fallback each model took. With
-//! [`DidCcOptions::cross_fitting`] each row's nuisance values come from the
+//! [`DidCcFit::propensity_fallbacks`] says which fallback each model took. With
+//! [`DidCc::cross_fitting`] each row's nuisance values come from the
 //! models fitted on the other folds, the folds drawn within each cell.
 //!
 //! The influence function is the centred score, the standard error
 //! `sqrt(mean(psi^2) / n)`, and the interval normal or, with
-//! [`DidCcOptions::bootstrap`], the multiplier bootstrap percentile interval.
+//! [`DidCc::bootstrap`], the multiplier bootstrap percentile interval.
 //! The Hausman statistic is `(theta_s - theta_r)^2 / se^2`, with `se` from
 //! the difference of the two influence functions, against a chi-square
 //! distribution with one degree of freedom.
@@ -35,7 +35,8 @@
 //! 1. Sant'Anna PHC, Xu Q. Difference-in-differences with compositional
 //!    changes. Working paper, 2023.
 
-use epistat_core::{Acceptances, Diagnostics};
+use epistat_core::{Acceptances, CaseWeights, CodeOrder, Diagnostics, FitError, FitPolicy, Table};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 use epistat_rng::Folds;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
@@ -60,6 +61,7 @@ use epistat_core::{Bootstrap, Estimate, InputError, Level, Seed};
 use epistat_inference::Influence;
 
 use crate::error::Error;
+use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::methods::two_period::{
     Design, NuisanceOptions, TwoPeriodData, domain, repeated_rows, row_influence,
 };
@@ -68,6 +70,8 @@ use epistat_stats::sum::lanes;
 /// The identifying assumption of the estimate.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Assumption {
     /// Robust to changes in the composition of the sample between the
     /// periods.
@@ -79,6 +83,7 @@ pub enum Assumption {
 
 /// The folds of cross-fitting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CrossFitting {
     /// The number of folds, at least 2.
     pub folds: usize,
@@ -114,36 +119,67 @@ pub struct PropensityFallback {
     pub fallback: Fallback,
 }
 
-/// The options of [`estimate`] and [`test()`].
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct DidCcOptions {
-    /// The identifying assumption of [`estimate`]; [`test()`] forms both.
-    pub assumption: Assumption,
-    /// The nuisance models: the clip of the propensity scores, the ridge of
-    /// the outcome regressions and the iterations of the logits. The legacy
-    /// switch is not read.
-    pub nuisance: NuisanceOptions,
-    /// The confidence level of the intervals.
-    pub level: Level,
-    /// A multiplier bootstrap for the intervals: the percentile interval of
-    /// Rademacher draws of the influence function. `None`, the default, gives
-    /// normal intervals.
-    pub bootstrap: Option<Bootstrap>,
-    /// Cross-fitting of the nuisance models; `None`, the default, fits them
-    /// on every row.
-    pub cross_fitting: Option<CrossFitting>,
-    /// Whether a propensity logit that cannot be fitted on the covariates
-    /// falls back to the logit on the intercept alone and, failing that, to
-    /// the shares of [`Fallback::Shares`], each use reported in
-    /// [`DidCc::propensity_fallbacks`]. Off, the default, such a fit is
-    /// [`Error::PropensityFit`].
-    pub propensity_fallback: bool,
+epistat_core::spec! {
+    /// Difference-in-differences under compositional changes in repeated
+    /// cross-sections, after Sant'Anna and Xu.
+    ///
+    /// [`fit`](Self::fit) reads a table with one row per observation: the
+    /// period, with exactly two distinct values, the later the
+    /// post-treatment period; whether the row is treated; the outcome; and
+    /// optionally covariates and prior weights. [`fit_data`](Self::fit_data)
+    /// takes a repeated cross-section [`TwoPeriodData`] and ignores the
+    /// roles. Clusters are refused: the folds of cross-fitting are drawn by
+    /// row within the four cells, so the rows of one cluster could fall in
+    /// different folds.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct DidCc {
+        optional {
+            /// The identifying assumption of [`fit`](Self::fit);
+            /// [`test`](Self::test) forms both.
+            assumption / get_assumption: Assumption = Assumption::Robust, r _;
+            /// The nuisance models: the treatment of extreme propensity
+            /// scores, the ridge of the outcome regressions and the
+            /// iterations of the logits. The legacy switch is not read.
+            nuisance / get_nuisance: NuisanceOptions = NuisanceOptions::new(), r _;
+            /// What the propensity logits accept: a design that separates
+            /// the cells and a fit that has not converged. Strict, the
+            /// default, refuses either.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The confidence level of the intervals.
+            level / get_level: Level = Level::P95, r _;
+            /// Whether a propensity logit that cannot be fitted on the
+            /// covariates falls back to the logit on the intercept alone
+            /// and, failing that, to the shares of [`Fallback::Shares`],
+            /// each use reported in [`DidCcFit::propensity_fallbacks`]. Off,
+            /// the default, such a fit is [`Error::PropensityFit`].
+            propensity_fallback / get_propensity_fallback: bool = false, r _;
+        }
+        maybe {
+            /// The column of the period, with two distinct values.
+            period / get_period: String, r _;
+            /// The column of whether the row is treated.
+            treated / get_treated: String, r _;
+            /// The column of the outcome.
+            outcome / get_outcome: String, r _;
+            /// The covariates, without the intercept.
+            covariates / get_covariates: Terms, r _;
+            /// The column of the prior weights, positive.
+            weights / get_weights: String, r _;
+            /// A multiplier bootstrap for the intervals: the percentile
+            /// interval of Rademacher draws of the influence function.
+            /// Unset, the intervals are normal.
+            bootstrap / get_bootstrap: Bootstrap, r _;
+            /// Cross-fitting of the nuisance models; unset, they are fitted
+            /// on every row.
+            cross_fitting / get_cross_fitting: CrossFitting, r _;
+        }
+    }
 }
 
 /// An ATT under compositional changes.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct DidCc {
+pub struct DidCcFit {
     /// The assumption it was formed under.
     pub assumption: Assumption,
     /// The ATT with its standard error, interval and normal p-value.
@@ -163,7 +199,7 @@ pub struct DidCc {
     pub influence: Influence,
     /// The propensity models behind the estimate that took a fallback, in
     /// fold order: empty when every model was fitted on the covariates, as
-    /// it always is without [`DidCcOptions::propensity_fallback`].
+    /// it always is without [`DidCc::propensity_fallback`].
     pub propensity_fallbacks: Vec<PropensityFallback>,
     /// The level of the interval.
     pub(crate) level: Level,
@@ -176,9 +212,9 @@ pub struct DidCc {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DidCcTest {
     /// The composition-robust estimate.
-    pub robust: DidCc,
+    pub robust: DidCcFit,
     /// The estimate under stationarity.
-    pub stationary: DidCc,
+    pub stationary: DidCcFit,
     /// The stationary estimate minus the robust one.
     pub difference: f64,
     /// The standard error of the difference, from the difference of the two
@@ -194,53 +230,127 @@ pub struct DidCcTest {
     pub p_value: f64,
 }
 
-/// The ATT of the repeated cross-section `data` under `options.assumption`.
-///
-/// # Errors
-///
-/// [`Error::Input`] for a nuisance option outside its domain, a bootstrap
-/// without replicates or fewer than two folds; [`Error::Unsupported`] for a
-/// panel or clusters; [`Error::NoTreated`] or [`Error::NoComparison`] for an
-/// arm without rows in a period; [`Error::CrossFitCell`] for a cell with
-/// fewer rows than folds; [`Error::PropensityFit`] for a propensity logit
-/// that cannot be fitted on the covariates without
-/// [`DidCcOptions::propensity_fallback`]; [`Error::Singular`] for an
-/// outcome regression that cannot be solved; and [`Error::NuisanceFit`] for
-/// a local-linear outcome model that cannot be fitted.
-pub fn estimate(data: &TwoPeriodData<'_>, options: &DidCcOptions) -> Result<DidCc, Error> {
-    let (rows, config) = prepare(data, options)?;
-    let fit = match options.assumption {
-        Assumption::Robust => robust(&rows, config),
-        Assumption::Stationary => stationary(&rows, config),
+impl DidCc {
+    /// The repeated cross-section the roles name in `table`.
+    fn bind(&self, table: &Table<'_>) -> Result<BoundTwoPeriods, Error> {
+        let treated = required(self.treated.as_ref(), "treated")?;
+        let roles = TwoPeriodRoles {
+            unit: None,
+            period: self.period.as_ref(),
+            outcome: self.outcome.as_ref(),
+            arms: Arms::Treated(treated),
+            covariates: self.covariates.as_ref(),
+            weights: self.weights.as_ref(),
+            cluster: None,
+            cluster_order: CodeOrder::Natural,
+            missing_pre: false,
+        };
+        BoundTwoPeriods::read(&roles, table)
     }
-    .map_err(Error::from)?;
-    result(options.assumption, fit, options.level)
+
+    /// The ATT of the columns of `table` that the roles name, under
+    /// [`assumption`](Self::assumption).
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null, or a period
+    /// column without exactly two values; otherwise as
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(&self, table: &Table<'_>) -> Result<DidCcFit, FitError<DidCcFit, Error>> {
+        let bound = self.bind(table)?;
+        let treated = bound.treated();
+        let outcome: Vec<f64> = bound.pre.iter().map(|y| y.unwrap_or(f64::NAN)).collect();
+        let post = bound.post.as_deref().unwrap_or_default();
+        self.fit_data(&bound_data(&bound, &treated, post, &outcome)?)
+    }
+
+    /// The ATT of the repeated cross-section `data` under
+    /// [`assumption`](Self::assumption); the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a nuisance option
+    /// outside its domain, a bootstrap without replicates or fewer than two
+    /// folds; [`Error::Unsupported`] for a panel, clusters or a propensity
+    /// rule other than a symmetric truncation; [`Error::NoTreated`] or
+    /// [`Error::NoComparison`] for an arm without rows in a period;
+    /// [`Error::CrossFitCell`] for a cell with fewer rows than folds;
+    /// [`Error::PropensityFit`] for a propensity logit that cannot be fitted
+    /// on the covariates without [`propensity_fallback`](Self::propensity_fallback);
+    /// [`Error::Singular`] for an outcome regression that cannot be solved;
+    /// and [`Error::NuisanceFit`] for a local-linear outcome model that
+    /// cannot be fitted.
+    pub fn fit_data(
+        &self,
+        data: &TwoPeriodData<'_>,
+    ) -> Result<DidCcFit, FitError<DidCcFit, Error>> {
+        let (rows, config) = prepare(data, self)?;
+        let fit = match self.assumption {
+            Assumption::Robust => robust(&rows, config),
+            Assumption::Stationary => stationary(&rows, config),
+        }
+        .map_err(Error::from)?;
+        Ok(result(self.assumption, fit, self)?)
+    }
+
+    /// The Hausman test of stationarity on the columns of `table`: both
+    /// estimates of [`fit`](Self::fit) and the test of their difference.
+    /// [`assumption`](Self::assumption) is not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), and [`Error::DegenerateVariance`] when the
+    /// difference has no positive variance.
+    pub fn test(&self, table: &Table<'_>) -> Result<DidCcTest, Error> {
+        let bound = self.bind(table)?;
+        let treated = bound.treated();
+        let outcome: Vec<f64> = bound.pre.iter().map(|y| y.unwrap_or(f64::NAN)).collect();
+        let post = bound.post.as_deref().unwrap_or_default();
+        self.test_data(&bound_data(&bound, &treated, post, &outcome)?)
+    }
+
+    /// The Hausman test of stationarity on `data`; the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit_data`](Self::fit_data), and [`Error::DegenerateVariance`]
+    /// when the difference has no positive variance.
+    pub fn test_data(&self, data: &TwoPeriodData<'_>) -> Result<DidCcTest, Error> {
+        let (rows, config) = prepare(data, self)?;
+        let fit = hausman(&rows, config).map_err(Error::from)?;
+        Ok(DidCcTest {
+            robust: result(Assumption::Robust, fit.robust, self)?,
+            stationary: result(Assumption::Stationary, fit.stationary, self)?,
+            difference: fit.difference,
+            se: fit.difference_se,
+            statistic: fit.statistic,
+            df: 1,
+            p_value: fit.p_value,
+        })
+    }
 }
 
-/// The Hausman test of stationarity: both estimates of [`estimate`] and the
-/// test of their difference. `options.assumption` is not read.
-///
-/// # Errors
-///
-/// As [`estimate`], and [`Error::DegenerateVariance`] when the difference
-/// has no positive variance.
-pub fn test(data: &TwoPeriodData<'_>, options: &DidCcOptions) -> Result<DidCcTest, Error> {
-    let (rows, config) = prepare(data, options)?;
-    let fit = hausman(&rows, config).map_err(Error::from)?;
-    Ok(DidCcTest {
-        robust: result(Assumption::Robust, fit.robust, options.level)?,
-        stationary: result(Assumption::Stationary, fit.stationary, options.level)?,
-        difference: fit.difference,
-        se: fit.difference_se,
-        statistic: fit.statistic,
-        df: 1,
-        p_value: fit.p_value,
-    })
+/// The repeated cross-section of a bound table.
+fn bound_data<'a>(
+    bound: &'a BoundTwoPeriods,
+    treated: &'a [bool],
+    post: &'a [bool],
+    outcome: &'a [f64],
+) -> Result<TwoPeriodData<'a>, Error> {
+    let mut builder = TwoPeriodData::repeated_cross_section(treated, post, outcome);
+    if let Some(weights) = &bound.weights {
+        builder = builder.weights(CaseWeights::new(weights)?);
+    }
+    if let Some(x) = &bound.covariates {
+        builder = builder.covariates(x.as_ref());
+    }
+    builder.build()
 }
 
 fn prepare(
     data: &TwoPeriodData<'_>,
-    options: &DidCcOptions,
+    options: &DidCc,
 ) -> Result<(Vec<DrDidRepeatedObservation>, DidCcConfig), Error> {
     options.nuisance.validate()?;
     let Design::RepeatedCrossSection { post, outcome } = data.design() else {
@@ -270,7 +380,9 @@ fn prepare(
         .into());
     }
     let config = DidCcConfig {
-        drdid: options.nuisance.config(options.level, options.bootstrap),
+        drdid: options
+            .nuisance
+            .config(options.level, options.bootstrap, options.nuisance_policy)?,
         bootstrap_confidence_intervals: options.bootstrap.is_some(),
         cross_fit_folds: options.cross_fitting.map_or(1, |cross| cross.folds),
         cross_fit_seed: options.cross_fitting.map_or(0, |cross| cross.seed.value()),
@@ -279,10 +391,11 @@ fn prepare(
     Ok((repeated_rows(data, post, outcome), config))
 }
 
-fn result(assumption: Assumption, fit: DidCcEstimate, level: Level) -> Result<DidCc, Error> {
-    Ok(DidCc {
+fn result(assumption: Assumption, fit: DidCcEstimate, spec: &DidCc) -> Result<DidCcFit, Error> {
+    let level = spec.level;
+    Ok(DidCcFit {
         level,
-        diagnostics: Diagnostics::new(Acceptances::none()),
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(spec.nuisance_policy)),
         assumption,
         estimate: crate::inference::estimate_from(
             fit.att,

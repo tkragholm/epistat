@@ -1,17 +1,18 @@
 //! The two-period difference-in-differences estimators of `DRDID`.
 //!
-//! [`estimate`] takes a [`TwoPeriodData`], a panel of outcome changes or a
-//! repeated cross-section of outcomes, and [`TwoPeriodOptions`], and returns
-//! a [`TwoPeriod`]: the ATT as an [`Estimate`], the counts of the arms and the
-//! influence function. The estimator is an option:
+//! The specification [`TwoPeriod`] fits a table in long form, or a
+//! [`TwoPeriodData`], a panel of outcome changes or a repeated cross-section
+//! of outcomes, and returns a [`TwoPeriodFit`]: the ATT as an [`Estimate`],
+//! the counts of the arms and the influence function. The estimator is an
+//! option:
 //!
-//! | [`Estimator`] | panel | repeated cross-section |
+//! | [`TwoPeriodEstimator`] | panel | repeated cross-section |
 //! |---|---|---|
-//! | [`Estimator::Improved`], the default | `drdid_imp_panel` | `drdid_imp_rc` |
-//! | [`Estimator::DoublyRobust`] | `drdid_panel` | `drdid_rc` |
-//! | [`Estimator::TraditionalDoublyRobust`] | refused | `drdid_rc1` |
-//! | [`Estimator::InverseProbabilityWeighting`] | `std_ipw_did_panel` | `std_ipw_did_rc` |
-//! | [`Estimator::OutcomeRegression`] | `reg_did_panel` | `reg_did_rc` |
+//! | [`TwoPeriodEstimator::Improved`], the default | `drdid_imp_panel` | `drdid_imp_rc` |
+//! | [`TwoPeriodEstimator::DoublyRobust`] | `drdid_panel` | `drdid_rc` |
+//! | [`TwoPeriodEstimator::TraditionalDoublyRobust`] | refused | `drdid_rc1` |
+//! | [`TwoPeriodEstimator::InverseProbabilityWeighting`] | `std_ipw_did_panel` | `std_ipw_did_rc` |
+//! | [`TwoPeriodEstimator::OutcomeRegression`] | `reg_did_panel` | `reg_did_rc` |
 //!
 //! The covariates are given without an intercept and every estimator adds it
 //! as the first column of its design. The nuisance models of the panel
@@ -39,7 +40,7 @@
 //! probability weighting drops `m`, and outcome regression drops the weights
 //! `w_0`. The design is pruned to the columns each fit can identify: a
 //! column constant within an arm, or a combination of the columns before it,
-//! is dropped and counted in [`TwoPeriod::columns_dropped`].
+//! is dropped and counted in [`TwoPeriodFit::columns_dropped`].
 //!
 //! # Propensity scores that do not converge
 //!
@@ -65,7 +66,7 @@
 //! one value per row, and includes the estimation of the nuisance models. The
 //! standard error is `sqrt(mean((psi - mean(psi))^2) / n)`, `DRDID`'s
 //! `sd(psi) sqrt(n - 1) / n`, and the interval is `att +- z se` at
-//! [`TwoPeriodOptions::level`]; with [`TwoPeriodOptions::bootstrap`] it is the
+//! [`TwoPeriod::level`]; with [`TwoPeriod::bootstrap`] it is the
 //! percentile interval of Rademacher multiplier draws of `psi`, `DRDID`'s
 //! `boot = TRUE` with `boot.type = "multiplier"`. The improved estimators
 //! always give the normal interval, where `DRDID` forms `att +- 1.96 se` at
@@ -89,13 +90,15 @@ pub mod nuisance;
 
 pub use data::{Design, TwoPeriodData, TwoPeriodDataBuilder};
 
-use epistat_core::{Acceptances, Diagnostics};
-use epistat_core::{Bootstrap, Estimate, FitPolicy, InputError, Level, check};
+use epistat_core::{Acceptances, CaseWeights, CodeOrder, Diagnostics, FitError, Table};
+use epistat_linalg::design::Terms;
+use epistat_core::{Bootstrap, Estimate, FitPolicy, InputError, Level, OpenProbability, check};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
 use crate::inference::did_clusters::standard_error;
 use crate::inference::{estimate_from, normal_interval};
+use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::methods::drdid;
 use crate::types::{
     DrDidConfig, DrDidError, DrDidEstimate, DrDidObservation, DrDidRepeatedObservation,
@@ -104,7 +107,9 @@ use crate::types::{
 /// The two-period estimator, `DRDID`'s estimator functions.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum Estimator {
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum TwoPeriodEstimator {
     /// The improved, locally efficient doubly robust estimator with the
     /// calibrated propensity score, `drdid_imp_panel` and `drdid_imp_rc`,
     /// `DRDID::drdid`'s default `estMethod = "imp"`.
@@ -124,57 +129,146 @@ pub enum Estimator {
     OutcomeRegression,
 }
 
-/// The nuisance models of the two-period estimators.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// What is done with propensity scores near 0 or 1 before they enter an
+/// estimate.
+///
+/// Truncation keeps every unit and moves a score outside the bounds to the
+/// nearer bound, so the estimate is consistent only when the outcome model
+/// is right. Trimming would remove the units whose score is outside the
+/// bounds, and the estimate would refer to the units kept. The bounds are
+/// $0 < \text{lower} < \text{upper} < 1$.
+///
+/// The estimators of this crate truncate, with bounds symmetric about
+/// one half: the doubly robust and weighting estimators cap the comparison
+/// odds $p / (1 - p)$ at $p = \text{upper}$, and the traditional repeated
+/// cross-section and compositional-change estimators clip each score to
+/// $[\text{lower}, \text{upper}]$. They refuse [`None`](Self::None), whose
+/// odds can be infinite, [`Trim`](Self::Trim), and bounds that are not
+/// symmetric, with [`Error::Unsupported`]. The comparators that `DRDID`
+/// trims at a score of 0.995 are trimmed whatever the rule.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct NuisanceOptions {
-    /// Propensity scores are clipped to `[propensity_clip, 1 - propensity_clip]`;
-    /// in `(0, 0.5)`. The default is 1e-6.
-    pub propensity_clip: f64,
-    /// Ridge penalty on the diagonal of the outcome regressions' normal
-    /// equations, finite and not negative. The default is 1e-8.
-    pub ridge: f64,
-    /// Iterations of the propensity fit, at least 1. `glm`'s `maxit` is 25;
-    /// the default of 200 lets a fit near separation finish. The estimators
-    /// refuse a score that has not converged by then.
-    pub max_iterations: usize,
-    /// Convergence tolerance of the propensity fit, positive, `glm`'s
-    /// `epsilon`. The default is 1e-8, `glm`'s.
-    pub tolerance: f64,
-    /// Whether the traditional repeated cross-section doubly robust estimator,
-    /// and the efficient ATT(g,t) estimator on a repeated cross-section, which
-    /// uses it, compute as `epistat-did` 0.1 and `did_methods` 0.2 did, for
-    /// reproducing results made with them: the propensity score fitted
-    /// without the sampling weights and clipped, no trimming, and an influence
-    /// function without the estimation of the nuisance models. Off, the
-    /// default, the estimator is `DRDID::drdid_rc1`. The other estimators
-    /// ignore it.
-    pub legacy_repeated_cross_section: bool,
-    /// What the propensity fits accept. Strict, the default, refuses a
-    /// design that separates the arms and a fit that has not converged, and
-    /// a cell of ATT(g,t) that meets either fails with its reason.
-    pub policy: FitPolicy,
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum PropensityRule {
+    /// The scores as they are.
+    None,
+    /// Each score moved into `[lower, upper]`.
+    Truncate {
+        /// The lower bound.
+        lower: OpenProbability,
+        /// The upper bound.
+        upper: OpenProbability,
+    },
+    /// The units with a score outside `[lower, upper]` removed.
+    Trim {
+        /// The lower bound.
+        lower: OpenProbability,
+        /// The upper bound.
+        upper: OpenProbability,
+    },
+}
+
+impl PropensityRule {
+    /// Truncation at `[bound, 1 - bound]`.
+    #[must_use]
+    pub fn truncate_symmetric(bound: OpenProbability) -> Self {
+        Self::Truncate {
+            lower: bound,
+            upper: bound.complement(),
+        }
+    }
+
+    /// Trimming at `[bound, 1 - bound]`.
+    #[must_use]
+    pub fn trim_symmetric(bound: OpenProbability) -> Self {
+        Self::Trim {
+            lower: bound,
+            upper: bound.complement(),
+        }
+    }
+
+    /// The default of the estimators: truncation at $[10^{-6}, 1 - 10^{-6}]$.
+    #[must_use]
+    pub fn did_default() -> Self {
+        Self::truncate_symmetric(
+            OpenProbability::new(1e-6).expect("1e-6 lies in (0, 1)"),
+        )
+    }
+
+    /// The lower bound of a symmetric truncation below one half, the clip
+    /// of the estimators.
+    pub(crate) fn clip(self) -> Result<f64, Error> {
+        match self {
+            Self::Truncate { lower, upper } => {
+                let (lower, upper) = (lower.value(), upper.value());
+                if !(lower < 0.5 && upper > 0.5) {
+                    return Err(domain("propensity truncation", lower, "lower < 0.5 < upper"));
+                }
+                if upper.to_bits() != (1.0 - lower).to_bits() {
+                    return Err(Error::Unsupported {
+                        what: "propensity truncation bounds that are not [b, 1 - b]",
+                    });
+                }
+                Ok(lower)
+            }
+            Self::None => Err(Error::Unsupported {
+                what: "propensity scores without truncation; their odds can be infinite",
+            }),
+            Self::Trim { .. } => Err(Error::Unsupported {
+                what: "propensity trimming in the difference-in-differences estimators",
+            }),
+        }
+    }
+}
+
+epistat_core::spec! {
+    /// The nuisance models of the two-period estimators: the treatment of
+    /// extreme propensity scores, the ridge of the outcome regressions and
+    /// the iterations of the propensity fit. What the propensity fits
+    /// accept is the `nuisance_policy` of each estimator's specification.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct NuisanceOptions {
+        optional {
+            /// What is done with extreme propensity scores; truncation at
+            /// $[10^{-6}, 1 - 10^{-6}]$ by default.
+            propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::did_default(), r _;
+            /// Ridge penalty on the diagonal of the outcome regressions'
+            /// normal equations, finite and not negative. The default is
+            /// 1e-8.
+            ridge / get_ridge: f64 = 1e-8, r _;
+            /// Iterations of the propensity fit, at least 1. `glm`'s `maxit`
+            /// is 25; the default of 200 lets a fit near separation finish.
+            /// The estimators refuse a score that has not converged by then
+            /// unless the nuisance policy accepts it.
+            max_iterations / get_max_iterations: usize = 200, r "maxit";
+            /// Convergence tolerance of the propensity fit, positive. The
+            /// default is 1e-8, `glm`'s.
+            tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
+            /// Whether the traditional repeated cross-section doubly robust
+            /// estimator, and the efficient ATT(g,t) estimator on a repeated
+            /// cross-section, which uses it, compute as `epistat-did` 0.1 and
+            /// `did_methods` 0.2 did, for reproducing results made with them:
+            /// the propensity score fitted without the sampling weights and
+            /// clipped, no trimming, and an influence function without the
+            /// estimation of the nuisance models. Off, the default, the
+            /// estimator is `DRDID::drdid_rc1`. The other estimators ignore
+            /// it.
+            legacy_repeated_cross_section / get_legacy_repeated_cross_section: bool = false, r _;
+        }
+    }
 }
 
 impl Default for NuisanceOptions {
     fn default() -> Self {
-        Self {
-            propensity_clip: 1e-6,
-            ridge: 1e-8,
-            max_iterations: 200,
-            tolerance: 1e-8,
-            legacy_repeated_cross_section: false,
-            policy: FitPolicy::strict(),
-        }
+        Self::new()
     }
 }
 
 impl NuisanceOptions {
     /// The options as an error when one is outside its domain.
     pub(crate) fn validate(&self) -> Result<(), Error> {
-        if !(self.propensity_clip > 0.0 && self.propensity_clip < 0.5) {
-            return Err(domain("propensity_clip", self.propensity_clip, "(0, 0.5)"));
-        }
+        self.propensity_rule.clip()?;
         if !(self.ridge.is_finite() && self.ridge >= 0.0) {
             return Err(domain("ridge", self.ridge, "[0, inf)"));
         }
@@ -188,22 +282,27 @@ impl NuisanceOptions {
     }
 
     /// The internal configuration of the estimators at `level`, with
-    /// `bootstrap` for their intervals.
-    pub(crate) fn config(&self, level: Level, bootstrap: Option<Bootstrap>) -> DrDidConfig {
+    /// `bootstrap` for their intervals and `policy` for the propensity fits.
+    pub(crate) fn config(
+        &self,
+        level: Level,
+        bootstrap: Option<Bootstrap>,
+        policy: FitPolicy,
+    ) -> Result<DrDidConfig, Error> {
         let (replicates, seed) = bootstrap.map_or((0, 0), |bootstrap| {
             (bootstrap.replicates, bootstrap.seed.value())
         });
-        DrDidConfig {
+        Ok(DrDidConfig {
             confidence_level: level.confidence_value(),
-            propensity_clip: self.propensity_clip,
+            propensity_clip: self.propensity_rule.clip()?,
             ridge: self.ridge,
             max_iter: self.max_iterations,
             tol: self.tolerance,
             bootstrap_reps: replicates,
             bootstrap_seed: seed,
             legacy_repeated_cross_section: self.legacy_repeated_cross_section,
-            nuisance: self.policy,
-        }
+            nuisance: policy,
+        })
     }
 }
 
@@ -217,35 +316,78 @@ pub(crate) fn domain(what: &'static str, value: f64, domain: &'static str) -> Er
     .into()
 }
 
-/// The options of [`estimate`], with `DRDID::drdid`'s defaults.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct TwoPeriodOptions {
-    /// The estimator, `estMethod` and the estimator functions.
-    pub estimator: Estimator,
-    /// The nuisance models.
-    pub nuisance: NuisanceOptions,
-    /// The confidence level of the interval, 95% by default. Every
-    /// estimator's normal interval uses the normal quantile of this level;
-    /// `DRDID`'s `drdid_imp_panel` and `drdid_imp_rc` form `att +- 1.96 se`
-    /// at 95% only.
-    pub level: Level,
-    /// A multiplier bootstrap for the interval, `boot = TRUE` with
-    /// `boot.type = "multiplier"`: the percentile interval of Rademacher
-    /// draws of the influence function, replicate `r` seeded with
-    /// `replicate_seed(seed, r)`. `None`, the default, gives the normal
-    /// interval. Not with clusters, and not used by the improved estimators.
-    pub bootstrap: Option<Bootstrap>,
+epistat_core::spec! {
+    /// The two-period ATT of `DRDID::drdid`, with its defaults except that
+    /// a propensity fit that separates the arms or does not converge is
+    /// refused unless the nuisance policy accepts it.
+    ///
+    /// [`fit`](Self::fit) reads a table in long form, one row per unit and
+    /// period, as `drdid` does: the period, with exactly two distinct
+    /// values, the later the post-treatment period; whether the row's unit
+    /// is treated; the outcome; and optionally covariates, weights and
+    /// clusters. With a unit the rows are a panel: each unit has one row in
+    /// each period, its treatment, weight and cluster are the same in both,
+    /// and its covariates are read at the earlier period. Without a unit
+    /// each row is its own observation, `panel = FALSE`.
+    /// [`fit_data`](Self::fit_data) takes a [`TwoPeriodData`] instead and
+    /// ignores the roles.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct TwoPeriod {
+        optional {
+            /// The estimator.
+            estimator / get_estimator: TwoPeriodEstimator = TwoPeriodEstimator::Improved, r "estMethod";
+            /// The nuisance models.
+            nuisance / get_nuisance: NuisanceOptions = NuisanceOptions::new(), r _;
+            /// What the propensity fits accept: a design that separates the
+            /// arms and a fit that has not converged. Strict, the default,
+            /// refuses either with [`Error::Separation`] or
+            /// [`Error::PropensityFit`].
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The confidence level of the interval. Every estimator's
+            /// normal interval uses the normal quantile of this level;
+            /// `DRDID`'s `drdid_imp_panel` and `drdid_imp_rc` form
+            /// `att +- 1.96 se` at 95% only.
+            level / get_level: Level = Level::P95, r _;
+            /// How the cluster labels are numbered.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the unit; unset for repeated cross-sections.
+            unit / get_unit: String, r "idname";
+            /// The column of the period, with two distinct values.
+            period / get_period: String, r "tname";
+            /// The column of whether the row's unit is treated.
+            treated / get_treated: String, r "dname";
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "yname";
+            /// The covariates, without the intercept, which the estimators
+            /// add.
+            covariates / get_covariates: Terms, r "xformla";
+            /// The column of the prior weights, positive.
+            weights / get_weights: String, r "weightsname";
+            /// The column of the clusters, which make the standard error
+            /// that of `did` with `clustervars`.
+            cluster / get_cluster: String, r _;
+            /// A multiplier bootstrap for the interval, `boot = TRUE` with
+            /// `boot.type = "multiplier"`: the percentile interval of
+            /// Rademacher draws of the influence function, replicate `r`
+            /// seeded with `replicate_seed(seed, r)`. Unset, the interval is
+            /// normal. Not with clusters, and not used by the improved
+            /// estimators.
+            bootstrap / get_bootstrap: Bootstrap, r "boot";
+        }
+    }
 }
 
 /// A two-period ATT.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct TwoPeriod {
+pub struct TwoPeriodFit {
     /// The estimator that formed it.
-    pub estimator: Estimator,
+    pub estimator: TwoPeriodEstimator,
     /// The ATT with its standard error, interval and normal p-value; a part
     /// that is not finite is `None`. The interval is at
-    /// [`TwoPeriodOptions::level`].
+    /// [`TwoPeriod::level`].
     pub estimate: Estimate,
     /// Treated rows.
     pub n_treated: usize,
@@ -257,8 +399,9 @@ pub struct TwoPeriod {
     /// them: constant within an arm, or a combination of the columns before
     /// them. Zero for a full-rank design.
     pub columns_dropped: usize,
-    /// The influence function, one value per row, under
-    /// [`ClusterRule::NoSmallSample`], the rule of `DRDID` and `did`.
+    /// The influence function, one value per row of the data (per unit of a
+    /// panel read from a table, in the natural order of the unit labels),
+    /// under [`ClusterRule::NoSmallSample`], the rule of `DRDID` and `did`.
     pub influence: Influence,
     /// The level of the interval.
     pub(crate) level: Level,
@@ -266,42 +409,112 @@ pub struct TwoPeriod {
     pub(crate) diagnostics: Diagnostics,
 }
 
-/// The two-period ATT of `data` by `options.estimator`.
-///
-/// ```
-/// use epistat_core::Level;
-/// use epistat_did::two_period::{self, Estimator, TwoPeriodData, TwoPeriodOptions};
-///
-/// // Two periods of a repeated cross-section, the treated rising by 2 more.
-/// let treated = [true, true, true, true, false, false, false, false];
-/// let post = [false, false, true, true, false, false, true, true];
-/// let y = [1.0, 1.2, 4.1, 3.9, 1.1, 0.9, 2.0, 2.1];
-/// let data = TwoPeriodData::repeated_cross_section(&treated, &post, &y).build()?;
-/// let fit = two_period::estimate(&data, &TwoPeriodOptions {
-///     estimator: Estimator::OutcomeRegression,
-///     level: Level::confidence(0.9)?,
-///     ..TwoPeriodOptions::default()
-/// })?;
-/// // The default ridge of 1e-8 moves it by about 5e-9.
-/// assert!((fit.estimate.estimate - 1.85).abs() < 1e-6);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// - [`Error::Input`] for a nuisance option outside its domain, or a
-///   bootstrap without replicates.
-/// - [`Error::Unsupported`] for the traditional doubly robust estimator on a
-///   panel, and a bootstrap with clusters.
-/// - [`Error::NoTreated`] and [`Error::NoComparison`] for an arm without rows,
-///   or one that the trim leaves without weight, and [`Error::EmptyCell`] for
-///   a repeated cross-section without rows in one arm and period.
-/// - [`Error::PropensityFit`] for a propensity score that is not at the
-///   maximum of its likelihood, and [`Error::Singular`] for another nuisance
-///   model that cannot be fitted.
-pub fn estimate(data: &TwoPeriodData<'_>, options: &TwoPeriodOptions) -> Result<TwoPeriod, Error> {
-    options.nuisance.validate()?;
-    if let Some(bootstrap) = options.bootstrap {
+impl TwoPeriod {
+    /// The columns the roles name.
+    fn roles(&self) -> TwoPeriodRoles<'_> {
+        TwoPeriodRoles {
+            unit: self.unit.as_ref(),
+            period: self.period.as_ref(),
+            outcome: self.outcome.as_ref(),
+            arms: Arms::Treated(required(self.treated.as_ref(), "treated").unwrap_or_default()),
+            covariates: self.covariates.as_ref(),
+            weights: self.weights.as_ref(),
+            cluster: self.cluster.as_ref(),
+            cluster_order: self.cluster_order,
+            missing_pre: false,
+        }
+    }
+
+    /// The two-period ATT of the columns of `table` that the roles name.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_did::two_period::{TwoPeriod, TwoPeriodEstimator};
+    ///
+    /// // Two periods of a repeated cross-section, the treated rising by 2 more.
+    /// let table = Table::builder()
+    ///     .bool("treated", &[true, true, true, true, false, false, false, false][..])
+    ///     .i64("year", vec![1_i64, 1, 2, 2, 1, 1, 2, 2])
+    ///     .f64("y", vec![1.0, 1.2, 4.1, 3.9, 1.1, 0.9, 2.0, 2.1])
+    ///     .build()?;
+    /// let fit = TwoPeriod::new()
+    ///     .estimator(TwoPeriodEstimator::OutcomeRegression)
+    ///     .period("year")
+    ///     .treated("treated")
+    ///     .outcome("y")
+    ///     .fit(&table)?;
+    /// // The default ridge of 1e-8 moves it by about 5e-9.
+    /// assert!((fit.estimate.estimate - 1.85).abs() < 1e-6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null, a period
+    /// column without exactly two values, a repeated unit and period, or a
+    /// treatment, weight or cluster that changes within a unit;
+    /// [`Error::Unbalanced`] for a unit of a panel without both periods; and
+    /// otherwise as [`fit_data`](Self::fit_data).
+    pub fn fit(&self, table: &Table<'_>) -> Result<TwoPeriodFit, FitError<TwoPeriodFit, Error>> {
+        required(self.treated.as_ref(), "treated").map_err(Error::from)?;
+        let bound = BoundTwoPeriods::read(&self.roles(), table)?;
+        let treated = bound.treated();
+        let changes;
+        let outcome: Vec<f64>;
+        let mut builder = match &bound.post {
+            None => {
+                changes = bound.changes();
+                TwoPeriodData::panel(&treated, &changes)
+            }
+            Some(post) => {
+                outcome = bound.pre.iter().map(|y| y.unwrap_or(f64::NAN)).collect();
+                TwoPeriodData::repeated_cross_section(&treated, post, &outcome)
+            }
+        };
+        if let Some(weights) = &bound.weights {
+            builder = builder.weights(CaseWeights::new(weights).map_err(Error::from)?);
+        }
+        if let Some(x) = &bound.covariates {
+            builder = builder.covariates(x.as_ref());
+        }
+        if let Some(clusters) = &bound.clusters {
+            builder = builder.clusters(clusters);
+        }
+        self.fit_data(&builder.build()?)
+    }
+
+    /// The two-period ATT of `data`; the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with:
+    ///
+    /// - [`Error::Input`] for a nuisance option outside its domain, or a
+    ///   bootstrap without replicates.
+    /// - [`Error::Unsupported`] for the traditional doubly robust estimator
+    ///   on a panel, a propensity rule other than a symmetric truncation,
+    ///   and a bootstrap with clusters.
+    /// - [`Error::NoTreated`] and [`Error::NoComparison`] for an arm without
+    ///   rows, or one that the trim leaves without weight, and
+    ///   [`Error::EmptyCell`] for a repeated cross-section without rows in
+    ///   one arm and period.
+    /// - [`Error::PropensityFit`] for a propensity score that is not at the
+    ///   maximum of its likelihood and [`Error::Separation`] for a separated
+    ///   one, unless the nuisance policy accepts them, and [`Error::Singular`]
+    ///   for another nuisance model that cannot be fitted.
+    pub fn fit_data(
+        &self,
+        data: &TwoPeriodData<'_>,
+    ) -> Result<TwoPeriodFit, FitError<TwoPeriodFit, Error>> {
+        Ok(estimate(data, self)?)
+    }
+}
+
+/// The two-period ATT of `data` under `spec`.
+fn estimate(data: &TwoPeriodData<'_>, spec: &TwoPeriod) -> Result<TwoPeriodFit, Error> {
+    spec.nuisance.validate()?;
+    if let Some(bootstrap) = spec.bootstrap {
         if bootstrap.replicates == 0 {
             return Err(domain("bootstrap replicates", 0.0, "[1, inf)"));
         }
@@ -311,14 +524,16 @@ pub fn estimate(data: &TwoPeriodData<'_>, options: &TwoPeriodOptions) -> Result<
             });
         }
     }
-    let config = options.nuisance.config(options.level, options.bootstrap);
+    let config = spec
+        .nuisance
+        .config(spec.level, spec.bootstrap, spec.nuisance_policy)?;
     let fit = match data.design() {
-        Design::Panel { change } => panel(data, change, options.estimator, config)?,
+        Design::Panel { change } => panel(data, change, spec.estimator, config)?,
         Design::RepeatedCrossSection { post, outcome } => {
-            repeated(data, (post, outcome), options.estimator, config)?
+            repeated(data, (post, outcome), spec.estimator, config)?
         }
     };
-    finish(data, options.estimator, fit, options.level)
+    finish(data, spec, fit)
 }
 
 /// The canonical 2x2 difference in means of a repeated cross-section without
@@ -353,7 +568,7 @@ pub fn two_by_two(data: &TwoPeriodData<'_>, level: Level) -> Result<Estimate, Er
 fn panel(
     data: &TwoPeriodData<'_>,
     change: &[f64],
-    estimator: Estimator,
+    estimator: TwoPeriodEstimator,
     config: DrDidConfig,
 ) -> Result<DrDidEstimate, Error> {
     let weights = data.weight_column();
@@ -366,12 +581,12 @@ fn panel(
         feature_count,
     };
     let fit = match estimator {
-        Estimator::DoublyRobust => drdid::panel::estimate_drdid_panel_flat(input, config),
-        Estimator::InverseProbabilityWeighting => {
+        TwoPeriodEstimator::DoublyRobust => drdid::panel::estimate_drdid_panel_flat(input, config),
+        TwoPeriodEstimator::InverseProbabilityWeighting => {
             drdid::ipw_or::estimate_ipw_did_panel_flat(input, config)
         }
-        Estimator::OutcomeRegression => drdid::ipw_or::estimate_or_did_panel_flat(input, config),
-        Estimator::Improved => {
+        TwoPeriodEstimator::OutcomeRegression => drdid::ipw_or::estimate_or_did_panel_flat(input, config),
+        TwoPeriodEstimator::Improved => {
             let rows: Vec<DrDidObservation> = (0..data.len())
                 .map(|i| DrDidObservation {
                     treated: data.treated()[i],
@@ -382,7 +597,7 @@ fn panel(
                 .collect();
             drdid::improved::estimate_drdid_improved_panel(&rows, config)
         }
-        Estimator::TraditionalDoublyRobust => {
+        TwoPeriodEstimator::TraditionalDoublyRobust => {
             return Err(Error::Unsupported {
                 what: "the traditional doubly robust estimator on a panel",
             });
@@ -394,24 +609,24 @@ fn panel(
 fn repeated(
     data: &TwoPeriodData<'_>,
     (post, outcome): (&[bool], &[f64]),
-    estimator: Estimator,
+    estimator: TwoPeriodEstimator,
     config: DrDidConfig,
 ) -> Result<DrDidEstimate, Error> {
     let rows = repeated_rows(data, post, outcome);
     let fit = match estimator {
-        Estimator::Improved => {
+        TwoPeriodEstimator::Improved => {
             drdid::improved::estimate_drdid_improved_repeated_cross_section(&rows, config)
         }
-        Estimator::DoublyRobust => {
+        TwoPeriodEstimator::DoublyRobust => {
             drdid::repeated_efficient::estimate_drdid_repeated_efficient(&rows, config)
         }
-        Estimator::TraditionalDoublyRobust => {
+        TwoPeriodEstimator::TraditionalDoublyRobust => {
             drdid::repeated::estimate_drdid_repeated_cross_section(&rows, config)
         }
-        Estimator::InverseProbabilityWeighting => {
+        TwoPeriodEstimator::InverseProbabilityWeighting => {
             drdid::ipw_or::estimate_ipw_did_repeated_cross_section(&rows, config)
         }
-        Estimator::OutcomeRegression => {
+        TwoPeriodEstimator::OutcomeRegression => {
             drdid::ipw_or::estimate_or_did_repeated_cross_section(&rows, config)
         }
     };
@@ -473,10 +688,10 @@ pub(crate) fn clustered(
 
 fn finish(
     data: &TwoPeriodData<'_>,
-    estimator: Estimator,
+    spec: &TwoPeriod,
     fit: DrDidEstimate,
-    level: Level,
-) -> Result<TwoPeriod, Error> {
+) -> Result<TwoPeriodFit, Error> {
+    let level = spec.level;
     let (se, ci) = clustered(
         data,
         fit.att,
@@ -485,10 +700,10 @@ fn finish(
         &fit.influence_function,
         level,
     );
-    Ok(TwoPeriod {
+    Ok(TwoPeriodFit {
         level,
-        diagnostics: Diagnostics::new(Acceptances::none()),
-        estimator,
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(spec.nuisance_policy)),
+        estimator: spec.estimator,
         estimate: estimate_from(fit.att, se, ci, level),
         n_treated: fit.treated_n,
         n_control: fit.control_n,
