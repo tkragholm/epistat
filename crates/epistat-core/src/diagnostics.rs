@@ -360,18 +360,28 @@ impl Diagnostics {
     /// The option values that accept `concern`, and with them, when
     /// `concern` is not accepted, those of every other concern not accepted,
     /// so that a refusal names all a caller must accept: such as
-    /// `Separation::Accept with NonConvergence::Accept`.
+    /// `FitPolicy::accept_separation() with FitPolicy::accept_non_convergence()`.
+    /// The two concerns a [`FitPolicy`](crate::FitPolicy) carries are named
+    /// by its setter, the others by the option value.
     pub(crate) fn acceptance(&self, concern: Concern) -> String {
-        let mut values = vec![self.acceptance_one(concern)];
+        let mut values = vec![self.refusal_acceptance(concern)];
         if !self.is_accepted(concern) {
             values.extend(
                 self.unaccepted_all()
                     .into_iter()
                     .filter(|&other| other != concern)
-                    .map(|other| self.acceptance_one(other)),
+                    .map(|other| self.refusal_acceptance(other)),
             );
         }
         values.join(" with ")
+    }
+
+    fn refusal_acceptance(&self, concern: Concern) -> String {
+        match concern {
+            Concern::NonConvergence => "FitPolicy::accept_non_convergence()".to_owned(),
+            Concern::Separation => "FitPolicy::accept_separation()".to_owned(),
+            _ => self.acceptance_one(concern),
+        }
     }
 
     /// The line for `concern` without its acceptance, and, when `concern`
@@ -423,18 +433,19 @@ impl Diagnostics {
                 }
                 match self.limit_reached {
                     0 => {}
-                    1 => cases.push("1 search stopped at a limit before proving optimality".to_owned()),
+                    1 => cases
+                        .push("1 search stopped at a limit before proving optimality".to_owned()),
                     n => cases.push(format!(
                         "{n} searches stopped at a limit before proving optimality"
                     )),
                 }
                 cases.join(", ")
             }
-            Concern::Missing => format!(
-                "{} left out for a null",
-                count(self.rows_dropped, "row")
+            Concern::Missing => format!("{} left out for a null", count(self.rows_dropped, "row")),
+            Concern::OffTable => format!(
+                "{} of follow-up time, in the unit of the data's time, off the rate table",
+                self.off_table
             ),
-            Concern::OffTable => format!("{} of follow-up time off the rate table", self.off_table),
         })
     }
 }
@@ -477,15 +488,15 @@ impl fmt::Display for Diagnostics {
             iterations,
         }) = self.convergence
         {
-            line(f, &format!("converged in {}", count(iterations, "iteration")))?;
+            line(
+                f,
+                &format!("converged in {}", count(iterations, "iteration")),
+            )?;
         }
         if self.at_boundary > 0 {
             line(
                 f,
-                &format!(
-                    "{} fitted at the boundary",
-                    count(self.at_boundary, "row")
-                ),
+                &format!("{} fitted at the boundary", count(self.at_boundary, "row")),
             )?;
         }
         for concern in self.flagged() {

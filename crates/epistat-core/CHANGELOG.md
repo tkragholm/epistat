@@ -8,6 +8,7 @@ The shared surface every crate builds on.
 - `Specification` and the `spec!` macro, whose `SETTERS` list each setter with its type, R argument and default.
 - `Estimator`, `Fitted`, `Tidy` and `Predict`; `Fitted::to_table` turns any result into a table.
 - `FitError`, `Refusal`, `FitPolicy` and `Acceptances`: a refused fit holds the fit, and a policy accepts non-convergence or separation ahead of time.
+- A refusal names the setter that accepts it, such as `FitPolicy::accept_separation()`, and states time off a rate table in the unit of the data's time. `CoefficientError` is in the prelude.
 - `Concept`, one code per failure such as `input.no_column` or `fit.not_converged`, with `Concept::ALL`; `Classify::code` reads it from any error.
 - `Test`, `NullDistribution` and `Curve` read through accessors. `Coefficients::stacked_table` takes the name of the column that tells its parts apart.
 

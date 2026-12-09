@@ -26,7 +26,7 @@
 //! assert_eq!(error.code(), Concept::NotConverged);
 //! assert_eq!(
 //!     error.to_string(),
-//!     "the fit did not converge after 25 iterations; NonConvergence::Accept accepts it",
+//!     "the fit did not converge after 25 iterations; FitPolicy::accept_non_convergence() accepts it",
 //! );
 //! match error {
 //!     FitError::Refused(refused) => assert_eq!(refused.fit().beta, 0.4),
@@ -128,8 +128,8 @@ impl Refusal {
 }
 
 impl fmt::Display for Refusal {
-    /// `the fit did not converge after 25 iterations; NonConvergence::Accept
-    /// accepts it`.
+    /// `the fit did not converge after 25 iterations;
+    /// FitPolicy::accept_non_convergence() accepts it`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let what = self
             .diagnostics
@@ -246,11 +246,7 @@ impl<F, E> FitError<F, E> {
     ///
     /// [`FitError::Refused`] with `fit` when a concern present is not
     /// accepted.
-    pub fn check_with(
-        fit: F,
-        origin: &'static str,
-        diagnostics: &Diagnostics,
-    ) -> Result<F, Self> {
+    pub fn check_with(fit: F, origin: &'static str, diagnostics: &Diagnostics) -> Result<F, Self> {
         match Refusal::of(origin, diagnostics) {
             None => Ok(fit),
             Some(refusal) => Err(Self::refused(fit, refusal)),
