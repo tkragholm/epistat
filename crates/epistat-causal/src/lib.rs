@@ -102,8 +102,9 @@
 //! has the Cox and censoring models it needs. The [`prelude`] holds the names
 //! a first program needs.
 //!
-//! An average treatment effect by AIPW from fitted logistic models of the
-//! outcome and the treatment, the roles read from a table by name:
+//! An average treatment effect by AIPW and by inverse probability
+//! weighting, the roles read from a table by name. Each prints the two
+//! means, their difference and their ratio:
 //!
 //! ```
 //! use epistat_causal::prelude::*;
@@ -114,18 +115,32 @@
 //! let mace: Vec<bool> = (0..n)
 //!     .map(|i| (i * 13) % 10 < 4 + usize::from(statin[i]) * 2)
 //!     .collect();
+//! let clinic: Vec<i64> = (0..n).map(|i| (i % 20) as i64).collect();
 //! let cohort = Table::builder()
 //!     .col("age", &age)
 //!     .col("statin", &statin)
 //!     .col("mace", &mace)
+//!     .col("clinic", &clinic)
 //!     .build()?;
-//! let x = Terms::new().numeric("age");
-//! let fit = Aipw::new(Estimand::Ate, Family::Binomial)
+//!
+//! // AIPW with logistic outcome and propensity models of age.
+//! let aipw = Aipw::new(Estimand::Ate, Family::Binomial)
 //!     .outcome("mace")
 //!     .treatment("statin")
-//!     .terms(x)
+//!     .terms(["age"])
 //!     .fit(&cohort)?;
-//! assert!(fit.difference().se.is_some());
+//! println!("{aipw}");
+//! let contrast = aipw.contrast();
+//! assert!(contrast.difference.se.is_some());
+//!
+//! // Inverse probability weighting, standard errors clustered by clinic.
+//! let ipw = Ipw::new(Estimand::Ate)
+//!     .outcome("mace")
+//!     .treatment("statin")
+//!     .terms(["age"])
+//!     .cluster("clinic")
+//!     .fit(&cohort)?;
+//! println!("{ipw}");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

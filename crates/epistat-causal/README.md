@@ -4,25 +4,38 @@
 use epistat_causal::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // A cohort with a covariate, a treatment and a binary outcome.
     let n = 200;
     let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
     let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
     let mace: Vec<bool> = (0..n)
         .map(|i| (i * 13) % 10 < 4 + usize::from(statin[i]) * 2)
         .collect();
+    let clinic: Vec<i64> = (0..n).map(|i| (i % 20) as i64).collect();
     let cohort = Table::builder()
         .col("age", &age)
         .col("statin", &statin)
         .col("mace", &mace)
+        .col("clinic", &clinic)
         .build()?;
-    let x = Terms::new().numeric("age");
-    let fit = Aipw::new(DrEstimand::Ate, Family::Binomial)
+
+    // AIPW with logistic outcome and propensity models of age.
+    let aipw = Aipw::new(Estimand::Ate, Family::Binomial)
         .outcome("mace")
         .treatment("statin")
-        .terms(x)
+        .terms(["age"])
         .fit(&cohort)?;
-    println!("risk difference {}", fit.difference());
+    println!("{aipw}");
+    let contrast = aipw.contrast();
+    assert!(contrast.difference.se.is_some());
+
+    // Inverse probability weighting, standard errors clustered by clinic.
+    let ipw = Ipw::new(Estimand::Ate)
+        .outcome("mace")
+        .treatment("statin")
+        .terms(["age"])
+        .cluster("clinic")
+        .fit(&cohort)?;
+    println!("{ipw}");
     Ok(())
 }
 ```
