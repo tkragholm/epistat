@@ -191,9 +191,16 @@ pub use epistat_survival as survival;
 ///
 /// | name | items | crates |
 /// |---|---|---|
-/// | `Attempt` | `linalg::Attempt`, `sequences::Attempt` | `linalg`, `sequences` |
 /// | `balance` | `epi::balance`, `causal::balance` | `epi`, `causal` |
-/// | `Variance` | `semicontinuous::Variance`, `stats::ttest::Variance` | `semicontinuous`, `stats` |
+/// | `Band` | `did::Band`, `inference::curve::Band` | `did`, `inference` |
+/// | `missing` | `causal::missing`, `did::missing` | `causal`, `did` |
+/// | `Regularisation` | `linalg::Regularisation`, `semicontinuous::Regularisation` | `linalg`, `semicontinuous` |
+///
+/// The shared traits, acceptances, units and result types are core's,
+/// named once whichever crates are on: `Estimator`, `Fitted`, `Tidy`,
+/// `Predict`, `FitError`, `FitPolicy`, `Missing`, `Curve`, `Test`, `Vcov`,
+/// `StandardErrors`, `Weights`, `Table` and the others of
+/// `epistat::core::prelude`.
 ///
 /// `Factor` is the factor of a design, `linalg::design::Factor`, and
 /// `Terms` the terms it belongs to. No crate's `Error` is in the prelude.
@@ -253,15 +260,18 @@ pub mod prelude {
 
     // A private name shadows the glob re-exports of the same name, so the
     // prelude does not export it. Both lints name exactly that.
-    #[cfg(any(feature = "linalg", feature = "sequences"))]
-    #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
-    use self::Withheld as Attempt;
     #[cfg(any(feature = "epi", feature = "causal"))]
     #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
     use self::Withheld as balance;
-    #[cfg(any(feature = "semicontinuous", feature = "stats"))]
+    #[cfg(any(feature = "did", feature = "inference"))]
     #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
-    use self::Withheld as Variance;
+    use self::Withheld as Band;
+    #[cfg(any(feature = "causal", feature = "did"))]
+    #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
+    use self::Withheld as missing;
+    #[cfg(any(feature = "linalg", feature = "semicontinuous"))]
+    #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
+    use self::Withheld as Regularisation;
 
     /// Stands in for the names left out of the prelude.
     #[expect(dead_code, reason = "it only shadows names")]
