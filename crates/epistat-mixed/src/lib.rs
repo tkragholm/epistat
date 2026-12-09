@@ -35,8 +35,9 @@
 //! - [`Lmm`] fits a linear mixed model with a random intercept and
 //!   optionally one random slope, by REML or ML, as `lme4::lmer`. With one
 //!   grouping factor every matrix of `lme4`'s formulation is block diagonal,
-//!   so each evaluation of the profiled criterion costs `O(G q p²)` for `G`
-//!   clusters, after sums over the rows taken once, and its gradient is
+//!   so each evaluation of the profiled criterion costs $O(G q p^2)$ for $G$
+//!   clusters, $p$ fixed effects and $q$ random effects per cluster, after
+//!   sums over the rows taken once, and its gradient is
 //!   closed form. The method is in [`lmm`].
 //! - [`Glmm`] fits a binomial (logit) or Poisson (log) model with a random
 //!   intercept by the Laplace approximation or adaptive Gauss-Hermite

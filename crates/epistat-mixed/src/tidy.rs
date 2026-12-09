@@ -122,7 +122,7 @@ impl Fitted for LmmFit {
         self.diagnostics_ref()
     }
 
-    /// The parameters counted are the fixed effects, `θ` and `σ`.
+    /// The parameters counted are the fixed effects, $\theta$ and $\sigma$.
     fn glance(&self) -> Glance {
         let k = self.estimates().len() + self.theta().len() + 1;
         summary(self.n_rows(), self.log_likelihood(), k, self.diagnostics_ref())
@@ -190,7 +190,7 @@ impl Fitted for GlmmFit {
         self.diagnostics_ref()
     }
 
-    /// The parameters counted are the fixed effects and `θ`.
+    /// The parameters counted are the fixed effects and $\theta$.
     fn glance(&self) -> Glance {
         let k = self.estimates().len() + 1;
         summary(self.n_rows(), self.log_likelihood(), k, self.diagnostics_ref())
