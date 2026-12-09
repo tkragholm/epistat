@@ -23,9 +23,9 @@ pub struct KmOptions {
 /// and the variance is the infinitesimal jackknife of `survfit(robust = TRUE)`.
 /// With propensity weights alone, the variance stacks the propensity model
 /// with the curves. Otherwise each model of the weights adds its term to the
-/// influence of a unit, as for [`cox::fit`](super::cox::fit); for propensity
+/// influence of a unit, as for [`Cox::fit`](crate::cox::Cox::fit); for propensity
 /// weights the two agree up to rounding. The units are those of
-/// [`cox::fit`](super::cox::fit). With estimated weights `data` must carry no
+/// [`Cox::fit`](crate::cox::Cox::fit). With estimated weights `data` must carry no
 /// case weights.
 ///
 /// # Errors

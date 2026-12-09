@@ -2,7 +2,7 @@
 //! `survival::royston` reports beside it.
 //!
 //! [`estimate`] takes the linear predictor of a Cox model, one value per row,
-//! and [`from_fit`] takes a fit of [`cox::fit`](crate::cox::fit) and the design
+//! and [`from_fit`] takes a fit of [`Cox::fit`](crate::cox::Cox::fit) and the design
 //! it was fitted on. Both refit a Cox model on the normal scores of the
 //! predictor, as `royston` does, and return D, its standard error, the
 //! explained variation `R.D`, the measure `R.KO` of Kent and O'Quigley and the

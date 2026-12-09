@@ -11,7 +11,7 @@
 //! marginal probability of being complete), 0 for an
 //! incomplete person, and a sample weight $s_i$. [`cox_fit`] gives every row
 //! of the data the weight $s_i w_i$ of its person and fits the weighted Cox
-//! model with [`crate::cox::fit`]. The rows of incomplete persons have
+//! model with [`Cox::fit`](crate::cox::Cox::fit). The rows of incomplete persons have
 //! weight 0 and leave the fit, so their covariates may hold any finite
 //! value.
 //!

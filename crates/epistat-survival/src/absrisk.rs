@@ -3,7 +3,7 @@
 //!
 //! One Cox model is fitted for every cause, with the other causes as
 //! censoring and a design matrix of its own ([`CauseSpecificCox::fit`], which
-//! is [`cox::fit`](crate::cox::fit) once per cause). The absolute risk of a
+//! is [`Cox::fit`](crate::cox::Cox::fit) once per cause). The absolute risk of a
 //! cause `k` for a subject with covariates `x` is read from the baseline
 //! hazards of all the models ([`CauseSpecificCox::predict`]).
 //!
@@ -725,7 +725,7 @@ impl<'a> CauseSpecificCox<'a> {
     ///
     /// # Errors
     ///
-    /// An input error as for [`cox::fit`](crate::cox::fit), for a number of
+    /// An input error as for [`Cox::fit`](crate::cox::Cox::fit), for a number of
     /// designs other than the models need, for a data set with a single event
     /// code, and for a cause outside the codes.
     pub fn fit(
@@ -746,7 +746,7 @@ impl<'a> CauseSpecificCox<'a> {
     }
 
     /// The models from fits made elsewhere, for example from
-    /// [`cox::fit`](crate::cox::fit), with coefficients and covariances that
+    /// [`Cox::fit`](crate::cox::Cox::fit), with coefficients and covariances that
     /// are not the ones [`fit`](Self::fit) would give.
     ///
     /// `fits` is in the order of the designs, as for [`fit`](Self::fit), and

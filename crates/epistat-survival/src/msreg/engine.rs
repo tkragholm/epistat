@@ -56,14 +56,14 @@ pub fn observed_transitions(data: &SurvData<'_>, timefix: TimeFix) -> Result<Vec
 ///
 /// `data` has an id, `n_codes` states and, usually, a start column and an
 /// `istate`. `x` has one row for each row of `data` and the covariates in its
-/// columns. See the [module documentation](self) for the model, the rows and
+/// columns. See the [module documentation](crate::msreg) for the model, the rows and
 /// the terms.
 ///
 /// Without covariates and without terms, which is `x` with no column and
 /// [`MsTerms::Separate`] or [`MsTerms::Common`], the model is the baseline
 /// hazards only, and the predictions are the Nelson-Aalen type estimates of
 /// each transition. [`MsModel::estimates`] is then empty, and `fit` is the
-/// [`crate::cox::fit`] of a design without columns.
+/// [`Cox::fit`](crate::cox::Cox::fit) of a design without columns.
 ///
 /// # Errors
 ///
@@ -75,7 +75,7 @@ pub fn observed_transitions(data: &SurvData<'_>, timefix: TimeFix) -> Result<Vec
 /// duplicate or leaves and enters one state, when a term names a column or a
 /// transition that does not exist or two terms give one covariate in one
 /// transition two coefficients, when `baseline` or `start` have the
-/// wrong length, and as [`crate::cox::fit`] for its options.
+/// wrong length, and as [`Cox::fit`](crate::cox::Cox::fit) for its options.
 pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &MsOptions) -> Result<MsModel> {
     stack::fit(data, x, opts)
 }

@@ -6,7 +6,7 @@ use super::*;
 
 /// Fit the Cox model of `data` on `x` weighted by the inverse probability of
 /// response weights of `response`, and give the variance that accounts for
-/// the response model being estimated; see the [module](self).
+/// the response model being estimated; see the [module](crate::weighting::response).
 ///
 /// `subject` is the person of each row, a position in `response`, or `None`
 /// when the rows are the persons. The rows of incomplete persons have weight
@@ -20,7 +20,7 @@ use super::*;
 ///
 /// [`FitError::Refused`] with the fit when it did not converge and the
 /// policy of `opts` does not accept it. [`FitError::Failed`] for the
-/// invalid input of [`crate::cox::fit`], for data with case weights, for
+/// invalid input of [`Cox::fit`](crate::cox::Cox::fit), for data with case weights, for
 /// `subject` of the wrong length or naming an unknown person, or `None`
 /// when the rows are not the persons, for rows of one person in several
 /// clusters, and for exact ties; [`crate::Error::IterationFailed`] and

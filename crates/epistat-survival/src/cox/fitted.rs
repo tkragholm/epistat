@@ -26,9 +26,9 @@ use epistat_core::TimeUnit;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CoxModel {
-    /// The Cox model of [`fit`](super::fit), for one event code or one cause.
+    /// The Cox model of [`Cox::fit`](crate::cox::Cox::fit), for one event code or one cause.
     Cox,
-    /// The Fine-Gray model of [`fine_gray::fit`](crate::fine_gray::fit) for a
+    /// The Fine-Gray model of [`FineGray::fit`](crate::fine_gray::FineGray::fit) for a
     /// cause: its coefficients are log subdistribution hazard ratios, and it
     /// has no baseline hazard of the cause-specific kind.
     FineGray {

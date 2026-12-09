@@ -11,7 +11,7 @@
 //! column of the [`SurvData`], which is required. Strata give each stratum
 //! its own $h_0$ with the log frailties shared across strata, entry times make
 //! rows (start, stop] intervals of a counting process, and case weights and an
-//! offset enter as in [`crate::cox::fit`].
+//! offset enter as in [`Cox::fit`](crate::cox::Cox::fit).
 //!
 //! # Penalised partial likelihood
 //!

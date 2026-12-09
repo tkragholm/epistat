@@ -49,7 +49,7 @@
 //! weight), `log_partial_likelihood` is the conditional log likelihood at the
 //! estimate and `null_log_partial_likelihood` the same at zero, which are the
 //! two numbers of `loglik` of the fit. The tests, aliased columns and the
-//! meaning of `None` are those of [`Cox`](crate::cox::Cox). Its
+//! meaning of `None` are those of [`Cox`]. Its
 //! [`model`](CoxModelFit::model) is [`CoxModel::ConditionalLogit`], so that
 //! its coefficient table is of log odds ratios and labels their exponents
 //! OR.

@@ -1,7 +1,7 @@
 //! Cox regression: the partial likelihood fit, its tests, residuals and
 //! predictions, as `survival::coxph` and its methods.
 //!
-//! [`fit`] fits a design matrix on a [`SurvData`](crate::engine::SurvData) with
+//! [`Cox::fit`](crate::cox::Cox::fit) fits a design matrix on a [`SurvData`](crate::engine::SurvData) with
 //! Breslow, Efron or exact ties, delayed entry, strata, case weights, offsets
 //! and a cluster-robust variance, following `coxph` in its iteration; it is
 //! documented in the [`design`] module. [`residuals`](mod@residuals) and
@@ -74,7 +74,7 @@ pub enum CoxTies {
     /// The exact partial likelihood, the discrete-time conditional logistic
     /// likelihood: the $d$ tied events at a time are one of the equally
     /// likely sets of $d$ rows from the risk set, each weighted by the product
-    /// of its risk scores. It is available in [`fit`] only, for case weights
+    /// of its risk scores. It is available in [`Cox::fit`](crate::cox::Cox::fit) only, for case weights
     /// of 1, without clusters, and without score residuals, as in `coxph`.
     /// The cost at a time with $d$ tied events among $n$ at risk is
     /// proportional to $d n$ times the square of the number of covariates.

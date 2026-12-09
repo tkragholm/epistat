@@ -25,12 +25,12 @@ pub struct PathData<'a> {
 /// One survival curve per subject from its covariate path, as `survfit.coxph`
 /// with a counting-process `newdata` and `id`. See the module documentation.
 ///
-/// The options are those of [`survfit`](super::survfit): the form of the
+/// The options are those of [`survfit`](crate::engine::cox::survfit): the form of the
 /// survival, the confidence limits, `start_time` and `censor_times`.
 ///
 /// # Errors
 ///
-/// An input error as for [`survfit`](super::survfit), and when the lengths of
+/// An input error as for [`survfit`](crate::engine::cox::survfit), and when the lengths of
 /// the columns of `paths` differ, a start or stop is not finite, a start is not
 /// before its stop, or the intervals of a subject are out of order or overlap.
 pub fn survfit_paths(

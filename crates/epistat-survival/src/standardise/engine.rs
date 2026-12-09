@@ -26,7 +26,7 @@ pub struct StandardiseOptions {
 /// over the persons, with `ate` of riskRegression as the reference.
 ///
 /// `data`, `design`, `fit` and `options` are those of
-/// [`cox::fit`](crate::cox::fit). `levels` have one model. See the module
+/// [`Cox::fit`](crate::cox::Cox::fit). `levels` have one model. See the module
 /// documentation for the estimate and the standard error.
 ///
 /// # Errors

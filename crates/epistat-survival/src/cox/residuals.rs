@@ -16,7 +16,7 @@
 //! interval $(a_i, t_i]$ and an event indicator $\delta_i$. At an event time $t$
 //! of a stratum, the risk set $R(t)$ is the rows of the stratum with
 //! $a_j < t \le t_j$, and the terms of the partial likelihood are those of
-//! [`fit`](super::fit): Breslow's \[1\] one term with the weight sum of the
+//! [`Cox::fit`](crate::cox::Cox::fit): Breslow's \[1\] one term with the weight sum of the
 //! events, Efron's \[2\] $d$ terms with the mean weight $u$ of the events and
 //! the risk set less $k / d$ of the events, $k = 0, \dots, d - 1$. A term has the
 //! denominators $D_0 = \sum_{j \in R} w_j \theta_j$ and $D_1 = \sum_{j \in R} w_j \theta_j x_j$ over its

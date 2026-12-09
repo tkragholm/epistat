@@ -86,7 +86,7 @@ pub fn anova(fits: &[&CoxModelFit]) -> Result<AnovaTable> {
 ///
 /// `groups` lists the columns of each term, in the order they are added, and
 /// every column of `x` that is in no group is left out. Each model is fitted
-/// with [`fit`] on the data and `opts`. The log likelihood of the first row is
+/// with [`Cox::fit`](crate::cox::Cox::fit) on the data and `opts`. The log likelihood of the first row is
 /// that of the null model, taken from the fit of the first group, and so
 /// includes the offset of `opts`. A group whose columns are all aliased adds no
 /// degrees of freedom and has no p-value.
@@ -96,7 +96,7 @@ pub fn anova(fits: &[&CoxModelFit]) -> Result<AnovaTable> {
 /// An input error when there are no groups, a group is empty, a column is not
 /// in `x` or is in two groups, when `opts.start` is given (starting values of
 /// the full model do not apply to its sub-models), when a fit has no log
-/// likelihood or has not converged, and as [`fit`] does.
+/// likelihood or has not converged, and as [`Cox::fit`](crate::cox::Cox::fit) does.
 pub fn anova_terms(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,

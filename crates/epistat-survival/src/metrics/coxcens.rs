@@ -51,7 +51,7 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
-/// A Cox model for the censoring times, fitted by [`fit`](crate::cox::fit).
+/// A Cox model for the censoring times, fitted by [`Cox::fit`](crate::cox::Cox::fit).
 #[derive(Debug, Clone)]
 pub struct CoxCensoring<'a> {
     /// The covariates of the censoring model, one row per row of the data in

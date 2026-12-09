@@ -18,7 +18,7 @@
 //!
 //! # Algorithm
 //!
-//! Every method is a sequence of [`cox::fit`](crate::cox::fit) calls on
+//! Every method is a sequence of [`Cox::fit`](crate::cox::Cox::fit) calls on
 //! rearranged rows, followed by a few cross-products of the `dfbeta` or score
 //! residuals. A row of the Cox data is (entry, exit, event), and a row that
 //! `cch` gives offset $-100$ is one that must enter no denominator while still

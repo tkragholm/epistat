@@ -1,7 +1,7 @@
 //! The weights of an outcome model when they come from estimated models: of
 //! treatment, of censoring, or of both.
 //!
-//! A [`OutcomeWeights`] names the models. [`cox::fit`](super::cox::fit) and
+//! A [`OutcomeWeights`] names the models. [`Cox::fit`](crate::cox::Cox::fit) and
 //! [`km::estimate`](super::km::estimate) weight the rows of the data with their
 //! product and give the variance that accounts for every model being
 //! estimated. [`OutcomeWeights::known`] names none: the case weights of the data are

@@ -5,7 +5,7 @@
 //! evaluated, for example $x \log t$ for a hazard ratio that drifts with log
 //! time \[1\]. The value of $g$ is not a property of the row, so the data cannot
 //! be fitted as they stand. [`fit_tt`] expands them as `coxph` does and fits the
-//! expansion with [`fit`].
+//! expansion with [`Cox::fit`](crate::cox::Cox::fit).
 //!
 //! # Algorithm
 //!
@@ -60,7 +60,7 @@
 //! $8 p + 8$ bytes for the covariates and the exit time, 4 for its stratum, 4
 //! for the index of its source row, 4 for the status, and 8 more for each of a
 //! weight, a cluster code and an offset when present. The expansion is built in
-//! memory and not streamed, because [`fit`] reads its design matrix many times.
+//! memory and not streamed, because [`Cox::fit`](crate::cox::Cox::fit) reads its design matrix many times.
 //! At register scale, coarsen the times first (by calendar month, for
 //! example) or sample the risk sets, which this function does not do.
 //!
@@ -171,7 +171,7 @@ pub struct CoxTtFit {
 impl CoxTtFit {
     /// The fit of the expansion. `n_rows` and `n_used` count the rows of the
     /// data, not of the expansion. `n_events` and every other field is as in
-    /// [`fit`].
+    /// [`Cox::fit`](crate::cox::Cox::fit).
     #[must_use]
     pub const fn fit(&self) -> &CoxModelFit {
         &self.fit

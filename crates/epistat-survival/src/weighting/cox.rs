@@ -8,7 +8,7 @@
 //! estimated treatment weights, and the hazard ratio $\exp(\beta)$.
 //!
 //! [`fit`] gives every row the weight of its subject and fits the weighted Cox
-//! model with [`crate::cox::fit`]. The coefficients $\beta$ solve the weighted
+//! model with [`Cox::fit`](crate::cox::Cox::fit). The coefficients $\beta$ solve the weighted
 //! score equation $U(\beta; w) = 0$. With $V$ the inverse of the information,
 //! $r_k$ the score residuals of the rows (they contain the case weight, see
 //! [`crate::cox::score_residuals`]), and a unit being a subject or, with a
@@ -37,7 +37,7 @@
 //!   through the risk-set averages and the baseline hazard, whose dependence on
 //!   the weight of row $k$ the residual contains.
 //!
-//! The ties are Breslow or Efron as in [`crate::cox::fit`]; the derivative of the
+//! The ties are Breslow or Efron as in [`Cox::fit`](crate::cox::Cox::fit); the derivative of the
 //! score with respect to a weight is that of the likelihood the fit maximises.
 //!
 //! # Where it differs from `coxph_weightit`
@@ -239,7 +239,7 @@ impl EstimatedCox {
         &self.coefficients
     }
 
-    /// The weighted fit of [`crate::cox::fit`].
+    /// The weighted fit of [`Cox::fit`](crate::cox::Cox::fit).
     #[must_use]
     pub const fn fit(&self) -> &CoxModelFit {
         &self.fit

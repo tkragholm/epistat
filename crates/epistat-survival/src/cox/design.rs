@@ -10,7 +10,7 @@
 //!
 //! # The data and the entry points
 //!
-//! [`fit`] and [`score_residuals`] take a [`SurvData`], which holds the exit
+//! [`Cox::fit`](crate::cox::Cox::fit) and [`score_residuals`] take a [`SurvData`], which holds the exit
 //! time, the optional entry time, the status, the case weight, the strata and
 //! the clusters, a design matrix with one row per row of the data, and a
 //! [`Cox`]. The data type checks its columns once when it is built. The
@@ -342,7 +342,7 @@
 //!
 //! # Agreement with R
 //!
-//! The tests run [`fit`] and [`score_residuals`] with the default tie rule, as
+//! The tests run [`Cox::fit`](crate::cox::Cox::fit) and [`score_residuals`] with the default tie rule, as
 //! `coxph` has it, and compare coefficients, both standard errors, both covariance
 //! matrices, the score residuals with and without the case weight, the log
 //! partial likelihood and the iteration count with `survival::coxph` for
@@ -442,12 +442,12 @@ pub(crate) const EPS: f64 = 1e-9;
 const TOLER_CHOL: f64 = 1.818_989_403_545_856_5e-12;
 
 /// One Cox fit on a design matrix, or the Fine-Gray fit, which has the same
-/// parts. See [`fit`] for when entries are `None`.
+/// parts. See [`Cox::fit`](crate::cox::Cox::fit) for when entries are `None`.
 ///
 /// The parts are read through methods: the fit is taken back by
 /// [`residuals`](fn@super::residuals), [`zph`](fn@super::zph),
 /// [`anova`](fn@super::anova) and [`FittedModel::new`](super::FittedModel::new),
-/// which rely on it being what [`fit`] returned for the data and design they
+/// which rely on it being what [`Cox::fit`](crate::cox::Cox::fit) returned for the data and design they
 /// are given, and a caller cannot edit it. [`vcov`](Self::vcov) and
 /// [`se`](Self::se) give the covariance and standard errors of either kind,
 /// [`variance_used`](Self::variance_used) the kind reported by default, and
@@ -810,7 +810,7 @@ epistat_core::spec! {
             /// R's `strata()` term.
             strata / get_strata: String as into, r "strata";
             /// The column of the clusters of the robust variance, which it
-            /// makes the default of [`Tidy::tidy`], R's `cluster`.
+            /// makes the default of [`Tidy::tidy`](epistat_core::Tidy::tidy), R's `cluster`.
             cluster / get_cluster: String as into, r "cluster";
             /// The column of the case weights and what they mean. Sampling
             /// weights have no model-based variance and need a cluster role.
@@ -1011,7 +1011,7 @@ impl Cox {
     ///
     /// The coefficients are named by the design (`age`, `sex[M]`,
     /// `ns(bmi)[2]`). A cluster role, or sampling weights, which need one,
-    /// make the robust covariance the default of [`Tidy::tidy`]. The times
+    /// make the robust covariance the default of [`Tidy::tidy`](epistat_core::Tidy::tidy). The times
     /// are passed through [`timefix`](Self::timefix) first, and rows of
     /// weight 0 are left out of the fit; see the
     /// [module documentation](self) for the method.

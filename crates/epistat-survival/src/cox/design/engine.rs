@@ -17,14 +17,14 @@ use super::*;
 /// `coefficients` is normally `CoxModelFit::estimates`. Any other value is
 /// the residual at that point, with a column left out where it is `None`. The
 /// clusters of `data` are not used. `data`, `x` and `opts` are read as in
-/// [`fit`], so the residuals are those of the model that `fit` estimates.
+/// [`Cox::fit`](crate::cox::Cox::fit), so the residuals are those of the model that `fit` estimates.
 ///
 /// The residuals contain the case weight; see the module documentation for
 /// how they relate to `residuals(fit, "score")` of `survival`.
 ///
 /// # Errors
 ///
-/// An input error for the invalid input of [`fit`], for `coefficients` of
+/// An input error for the invalid input of [`Cox::fit`](crate::cox::Cox::fit), for `coefficients` of
 /// another length than `x` has columns, for a coefficient that is not finite,
 /// and for coefficients at which a risk score or the denominator of a
 /// partial-likelihood term is not finite and positive.

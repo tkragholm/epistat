@@ -29,7 +29,7 @@ pub struct ZphOptions {
 ///
 /// An input error when `data`, `x` or the ties, tie rule or cause of
 /// `opts.cox` are not those of the fit, for a Fine-Gray fit, for the invalid
-/// input of [`fit`](super::fit), for a fit
+/// input of [`Cox::fit`](crate::cox::Cox::fit), for a fit
 /// without a coefficient or without an event, for ties other than Breslow and
 /// Efron, for `groups` that name a column outside the design, name a column
 /// twice or hold an empty term, for the `Log` transform with an event time that

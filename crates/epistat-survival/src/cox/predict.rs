@@ -1,7 +1,7 @@
 //! The baseline hazard, predictions and predicted survival curves of a Cox fit,
 //! as `basehaz`, `predict.coxph` and `survfit.coxph` of `survival`.
 //!
-//! All three read the fit of [`fit`](super::fit) together with the data and the
+//! All three read the fit of [`Cox::fit`](crate::cox::Cox::fit) together with the data and the
 //! design matrix it was fitted on, which a [`FittedModel`] holds. None of them
 //! changes the fit. The tie rule of `Cox::timefix`, the event code, the
 //! offset and the weights are those of the fit. Rows of weight zero are left
@@ -240,7 +240,7 @@ pub(crate) mod engine;
 pub(crate) use engine::*;
 
 impl<'a> FittedModel<'a> {
-    /// The fit `fit` of [`fit`](super::fit) with the data and the design it
+    /// The fit `fit` of [`Cox::fit`](crate::cox::Cox::fit) with the data and the design it
     /// was made on.
     ///
     /// # Errors

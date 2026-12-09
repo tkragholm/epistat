@@ -32,7 +32,7 @@ pub struct ResidualOptions {
 ///
 /// An input error when `data` or `x` are not those of the fit, for a fit
 /// that keeps no record of its options, for a Fine-Gray fit, for the invalid
-/// input of [`fit`](super::fit), for a fit
+/// input of [`Cox::fit`](crate::cox::Cox::fit), for a fit
 /// whose coefficients or covariance matrix do not have the shape of `x`, for a
 /// fit without a coefficient, for ties other than Breslow and Efron, for
 /// `collapse` of the Schoenfeld kinds, for `collapse` by cluster or id on data

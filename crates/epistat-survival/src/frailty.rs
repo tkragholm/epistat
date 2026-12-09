@@ -13,7 +13,7 @@
 //! \[6\]. Clusters are the cluster column of the [`SurvData`], which is
 //! required. Strata give each stratum its own $h_0$ with the frailties shared
 //! across strata, entry times make rows (start, stop] intervals of a counting
-//! process, and case weights and an offset enter as in [`crate::cox::fit`].
+//! process, and case weights and an offset enter as in [`Cox::fit`](crate::cox::Cox::fit).
 //!
 //! # Penalised partial likelihood
 //!
@@ -172,7 +172,7 @@
 //! Andersen, $\tfrac12 \sum_i \bigl[(D_i - \Lambda_i)^2 - D_i\bigr]$ from the Cox fit \[10\]
 //! (`score_at_zero`). The bracketing follows the sign of this score from
 //! $\theta = 1$, and the estimate is its root on $\log\theta$ by the ITP method
-//! ([`epistat_optim::root::itp`]). The estimate is 0 (`ThetaStatus::Boundary`)
+//! (`epistat_optim::root::itp`). The estimate is 0 (`ThetaStatus::Boundary`)
 //! when the score at 0 is at most 0 and $c$ is not higher at the smallest
 //! $\theta$ of the bracketing than at 0; when the score at 0 is positive and the
 //! score is negative down to that $\theta$, the root lies between 0 and it and is
@@ -206,7 +206,7 @@
 //!
 //! # EM
 //!
-//! [`FrailtyMethod::Em`] alternates a Cox fit of [`crate::cox::fit`] with the offset
+//! [`FrailtyMethod::Em`] alternates a Cox fit of [`Cox::fit`](crate::cox::Cox::fit) with the offset
 //! $o_j + \log z_i$ (the M-step for $\beta$ and the Breslow $h_0$) and the E-step
 //! $z_i = (\nu + D_i) / (\nu + \Lambda_i)$ \[2\] \[3\], and computes the marginal
 //! likelihood above from the gamma integral, on the scale of $c$. It stops when

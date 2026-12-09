@@ -4,24 +4,24 @@
 //!
 //! The model is the weighted Cox model on rows built from the data \[1\]:
 //! `coxph` on the rows of `survival::finegray` in R. [`rows`] and
-//! [`risk_rows`] build those rows. [`fit`] fits the model without building
+//! [`risk_rows`] build those rows. [`FineGray::fit`] fits the model without building
 //! them, by a sweep over the event times that forms the sums of the rows'
 //! risk sets from running sums over the individuals, and gives the result of
 //! the Cox fit, a [`CoxModelFit`]: coefficients, model-based and robust
 //! covariance, and the Wald, score and likelihood ratio tests, by the same
-//! Newton iteration as [`crate::cox::fit`].
+//! Newton iteration as [`Cox::fit`](crate::cox::Cox::fit).
 //!
 //! # Input
 //!
-//! [`rows`], [`risk_rows`] and [`fit`] take a [`SurvData`]. Its status is the
+//! [`rows`], [`risk_rows`] and [`FineGray::fit`] take a [`SurvData`]. Its status is the
 //! cause code, with 0 for censoring, the cause of interest is a code in
 //! `1..=n_codes`, and every other nonzero code is a competing event. Its
-//! stop is the time, its weight the case weight and, for [`fit`], its cluster
+//! stop is the time, its weight the case weight and, for [`FineGray::fit`], its cluster
 //! the cluster of the robust variance, as the dense codes the type holds. Its
 //! stratum column is read as the censoring strata only when the options say
 //! so with [`CensoringStrata::ByStratum`]; otherwise a stratum column is
 //! refused, since in a Cox model the same column would stratify the baseline
-//! hazard, which this model does not do. The covariates of [`fit`] are the
+//! hazard, which this model does not do. The covariates of [`FineGray::fit`] are the
 //! columns of a matrix with one row per row of the data. The model follows
 //! every individual from time 0, so data with a start column is an error.
 //!
@@ -32,7 +32,7 @@
 //! subdistribution hazard. Without a stratum the censoring distribution is
 //! estimated from everyone.
 //!
-//! The tie rule of [`FineGrayOptions::timefix`] and [`RowsOptions::timefix`]
+//! The tie rule of [`FineGray::timefix`] and [`RowsOptions::timefix`]
 //! is applied to the times first. It defaults to the rule of
 //! `survival::aeqSurv`, which `finegray` and `coxph` apply, so times that
 //! differ by rounding error are one time. Integer times are unaffected.
@@ -41,7 +41,7 @@
 //! before the censoring distribution is estimated, so they have no rows and no
 //! say in $G$ or in the last time the rows run to. The rows keep the row
 //! numbers of the data. The fit reports the rows of the data in `n_rows` and
-//! those of positive weight in `n_used`, as [`crate::cox::fit`] does.
+//! those of positive weight in `n_used`, as [`Cox::fit`](crate::cox::Cox::fit) does.
 //!
 //! # The model
 //!
@@ -226,7 +226,7 @@
 //!   censoring distribution. The robust standard error here is the sandwich
 //!   of `coxph` on the rows, which treats the weights as known, and does not.
 //!
-//! The unit tests compare [`fit`] with [`crate::cox::fit`] on the rows of
+//! The unit tests compare [`FineGray::fit`] with [`Cox::fit`](crate::cox::Cox::fit) on the rows of
 //! [`rows`], on random data with ties, fractional weights with zeros,
 //! censoring strata and clusters, for both approximations: coefficients,
 //! standard errors, covariance, robust covariance and log partial likelihood
@@ -1324,9 +1324,9 @@ mod tests {
 
     /// The fit as a weighted Cox fit on the rows of [`rows`], or with
     /// `collapsed` on those of [`risk_rows`] with the distinct rows of `x` as
-    /// levels, by [`crate::cox::fit`]. The rows of a competing event are
+    /// levels, by [`Cox::fit`](crate::cox::Cox::fit). The rows of a competing event are
     /// clustered by individual through the cluster of the data. This is the
-    /// definition the sweep of [`fit`] is checked against.
+    /// definition the sweep of [`FineGray::fit`] is checked against.
     fn reference_fit(
         data: &SurvData<'_>,
         x: MatRef<'_, f64>,

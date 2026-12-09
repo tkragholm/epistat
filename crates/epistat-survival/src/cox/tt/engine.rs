@@ -32,7 +32,7 @@ pub struct TtOptions {
 /// names a column that does not exist or names one twice, when a transform
 /// gives a value that is not finite, when the expansion would have more rows
 /// than `max_expanded_rows` or than a `u32` addresses, when `opts.cox.offset`
-/// has another length than `data`, and for every reason that [`fit`] refuses.
+/// has another length than `data`, and for every reason that [`Cox::fit`](crate::cox::Cox::fit) refuses.
 pub fn fit_tt(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,

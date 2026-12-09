@@ -23,7 +23,7 @@
 //!
 //! With $V(t)$ the weighted covariance of $x$ over the risk set at an event
 //! time, summed over the terms of Breslow's or Efron's likelihood as in
-//! [`fit`](super::fit), the information of the extended model at its null is the
+//! [`Cox::fit`](crate::cox::Cox::fit), the information of the extended model at its null is the
 //! $2p$ by $2p$ matrix with blocks
 //!
 //! $$

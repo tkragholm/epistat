@@ -7,7 +7,7 @@ use super::*;
 /// The net survival of age groups standardised to `weights`, at `times`.
 ///
 /// `curves` holds one curve per age group, such as the strata of
-/// [`super::net_survival`] by age group, and `weights` one weight per curve,
+/// [`net_survival`](crate::engine::relsurv::net_survival) by age group, and `weights` one weight per curve,
 /// such as a row of [`ICSS`], scaled to sum to 1. The curve of group `k` at
 /// `t` is its estimate at its last reported time at or before `t`, 1 with no
 /// variance before its first, and undefined after its last, since the group
