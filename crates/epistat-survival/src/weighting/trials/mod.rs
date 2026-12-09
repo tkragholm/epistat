@@ -88,7 +88,7 @@
 //!    object-oriented implementation of clustered covariances in R. J Stat Softw
 //!    2020;95(1):1-36.
 
-use epistat_core::{Covariance, InputError, Panel, check};
+use epistat_core::{Covariance, FitPolicy, InputError, Panel, check};
 use epistat_glm::robust::SandwichType;
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Family, Glm, Link};
@@ -202,7 +202,10 @@ fn fit_logistic(
         )));
     }
     let subset = Subset { x, y, rows, case };
+    // A fit that did not converge is refused by `full_rank` as the failure
+    // of the model named.
     let fit = Glm::new(Family::Binomial, Link::Logit)
+        .policy(FitPolicy::strict().accept_non_convergence())
         .fit_rows(&subset)
         .map_err(Error::model(what))?;
     let coefficients = crate::logistic::full_rank(&fit, what)?;
@@ -907,7 +910,10 @@ pub(crate) fn fit_msm_rows(rows: &(impl Rows + Clustered), columns: usize) -> Re
     if !finite {
         return Err(Error::value("design: a value is not finite"));
     }
-    let model = Glm::new(Family::Binomial, Link::Logit);
+    // A fit that did not converge is refused by `full_rank` as the failure
+    // of the outcome model.
+    let model = Glm::new(Family::Binomial, Link::Logit)
+        .policy(FitPolicy::strict().accept_non_convergence());
     let fit = model
         .fit_rows(rows)
         .map_err(Error::model("outcome model"))?;

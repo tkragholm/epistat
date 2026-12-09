@@ -105,7 +105,7 @@
 //!    effectiveness of dynamic treatment regimes: an application of the
 //!    parametric g-formula. Stat Biosci 2011;3(1):119-43.
 
-use epistat_core::{InputError, Panel, check};
+use epistat_core::{FitPolicy, InputError, Panel, check};
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::{MatRef, ROW_BLOCK};
@@ -906,7 +906,10 @@ fn fit_deviation_rows(
             "{what}: the rows at risk need both deviations and rows that are not"
         )));
     }
+    // A fit that did not converge is refused by `full_rank` as the failure
+    // of the model named.
     let fit = Glm::new(Family::Binomial, Link::Logit)
+        .policy(FitPolicy::strict().accept_non_convergence())
         .fit_rows(&AtRiskRows { at_risk, design })
         .map_err(Error::model(what))?;
     let coef = crate::logistic::full_rank(&fit, what)?;

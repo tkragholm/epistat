@@ -408,24 +408,6 @@ pub struct ElasticNetFit {
     pub(crate) level: Level,
 }
 
-impl ElasticNetFit {
-    /// The fit, if it met the stopping rule within its limits.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the IRLS steps taken.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
-    }
-}
-
 /// Soft-thresholding, `S(a, t)`.
 fn soft_threshold(value: f64, threshold: f64) -> f64 {
     if value > threshold {

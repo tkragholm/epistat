@@ -59,7 +59,7 @@
 //! 2. Golub GH, Van Loan CF. Matrix Computations. 4th ed. Baltimore: Johns
 //!    Hopkins University Press; 2013. Section 5.2.8, modified Gram-Schmidt.
 
-use epistat_core::Covariance;
+use epistat_core::{Covariance, Diagnostics, FitError};
 use epistat_inference::sandwich::sandwich_with_inverse;
 use epistat_linalg::{
     Attempt, BlockSum, Factor, Mat, MatMut, MatRef, ROW_BLOCK, block_scaled_gram, block_xtv,
@@ -71,6 +71,7 @@ use crate::error::weight_error;
 use crate::fit::{covariance, screened_columns};
 use crate::robust::{SandwichType, place};
 use crate::working::{Inputs, Outputs, Summary, rows_at};
+use crate::error::ORIGIN;
 use crate::{Error, Glm};
 
 /// The blocks formed at once.
@@ -172,7 +173,6 @@ enum Source {
 /// have one value per row.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct RowsFit {
     /// The coefficients, `None` for an aliased column.
     pub coefficients: Vec<Option<f64>>,
@@ -184,7 +184,8 @@ pub struct RowsFit {
     pub deviance: f64,
     /// The number of IRLS iterations.
     pub iterations: usize,
-    /// Whether the deviance converged within the iteration limit.
+    /// Whether the deviance converged within the iteration limit; a fit
+    /// that did not is returned only when the model's policy accepts it.
     pub converged: bool,
     /// Whether a step was halved in the last iteration.
     pub boundary: bool,
@@ -193,6 +194,7 @@ pub struct RowsFit {
     /// `dispersion * (X'WX + ridge)^-1`, `p x p`, as
     /// [`GlmFit::covariance`](crate::GlmFit::covariance).
     pub covariance: Covariance,
+    diagnostics: Diagnostics,
     model: Glm,
     columns: Vec<usize>,
     beta: Vec<f64>,
@@ -291,8 +293,18 @@ impl Glm {
     ///
     /// # Errors
     ///
-    /// As [`Glm::fit`].
-    pub fn fit_rows(&self, rows: &dyn Rows) -> Result<RowsFit, Error> {
+    /// [`FitError::Refused`], with the fit, when it did not converge and the
+    /// model's [`policy`](Glm::policy) does not accept it.
+    /// [`FitError::Failed`] as [`Glm::fit`]; the classes are not checked
+    /// for separation.
+    pub fn fit_rows(&self, rows: &dyn Rows) -> Result<RowsFit, FitError<RowsFit, Error>> {
+        let fit = self.fit_rows_unchecked(rows)?;
+        let diagnostics = fit.diagnostics.clone();
+        FitError::check_with(fit, ORIGIN, &diagnostics)
+    }
+
+    /// [`fit_rows`](Self::fit_rows) without the policy's verdict.
+    fn fit_rows_unchecked(&self, rows: &dyn Rows) -> Result<RowsFit, Error> {
         let p = rows.n_columns();
         epistat_core::check::non_empty("x", rows.n_rows())?;
         // The first invalid weight, design row and response, the rows of
@@ -526,6 +538,8 @@ impl Glm {
             boundary,
             dispersion,
             covariance,
+            diagnostics: Diagnostics::new((*self.get_policy()).into())
+                .with_convergence(converged, iterations),
             model: self.clone(),
             columns,
             beta,
@@ -776,21 +790,10 @@ fn sums(
 }
 
 impl RowsFit {
-    /// The fit, if it converged; one that stopped at its iteration limit is
-    /// otherwise returned with `converged` false.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the iterations run.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
+    /// How the fit was reached and what its policy accepts.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
 
     /// The fitted mean of each row, as [`GlmFit::fitted`](crate::GlmFit::fitted).

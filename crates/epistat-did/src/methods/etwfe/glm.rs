@@ -3,7 +3,7 @@
 //! effects and the covariances.
 
 use epistat_core::Covariance;
-use epistat_core::{Acceptances, Diagnostics};
+use epistat_core::{Acceptances, Diagnostics, FitPolicy};
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Error as GlmError, Family, Glm, Link};
 use epistat_inference::sandwich;
@@ -248,10 +248,13 @@ pub(super) fn fit(
         columns,
         rows,
     };
+    // A fit that did not converge is recorded in the result's diagnostics
+    // and settled there by the specification's policy.
     let model = Glm::new(family, link)
         .tolerance(options.tolerance)
-        .max_iterations(options.max_iterations);
-    let fit = model.fit_rows(&design).map_err(|e| match e {
+        .max_iterations(options.max_iterations)
+        .policy(FitPolicy::strict().accept_non_convergence());
+    let fit = model.fit_rows(&design).map_err(|e| match GlmError::from(e) {
         GlmError::Response { row, value } => glm_error(GlmError::Response {
             row: design.rows.get(row).copied().unwrap_or(row),
             value,
