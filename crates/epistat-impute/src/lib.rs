@@ -20,24 +20,40 @@
 //! imputation given as numbers, and the [`prelude`] the names a first program
 //! needs.
 //!
-//! Imputing one column from another, then pooling a regression:
+//! Imputing a column ten times, then pooling a logistic regression as
+//! `mice::pool(with(imp, glm(admitted ~ bmi + age, family = binomial)))`:
 //!
 //! ```
 //! use epistat_impute::prelude::*;
 //! use epistat_glm::{Glm, Link};
-//! use epistat_linalg::design::Terms;
 //!
-//! let x: Vec<f64> = (0..40).map(f64::from).collect();
-//! let y: Vec<Option<f64>> = x
-//!     .iter()
-//!     .enumerate()
-//!     .map(|(i, v)| (i % 5 != 0).then(|| 2.0 * v + (v * 0.7).sin()))
+//! let n = 120;
+//! let age: Vec<f64> = (0..n).map(|i| 40.0 + f64::from(i % 30)).collect();
+//! let bmi: Vec<Option<f64>> = (0..n)
+//!     .map(|i| (i % 6 != 0).then(|| 22.0 + f64::from(i % 9) + 0.05 * age[i as usize]))
 //!     .collect();
-//! let data = Table::builder().col("x", &x).col("y", &y).build()?;
-//! let imputed = Impute::new(Seed(2026)).apply(&data)?;
-//! let model = Glm::gaussian(Link::Identity).outcome("y").terms(Terms::new().numeric("x"));
-//! let pooled = imputed.pool_fits(&model, Dfcom::residual(40, 2))?;
-//! assert!(pooled.get("x").is_some());
+//! let admitted: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 3).collect();
+//! let clinic: Vec<i32> = (0..n).map(|i| i % 4).collect();
+//! let data = Table::builder()
+//!     .col("age", &age)
+//!     .col("bmi", &bmi)
+//!     .col("admitted", &admitted)
+//!     .col("clinic", &clinic)
+//!     .build()?;
+//!
+//! // mice(data, m = 10, seed = 2026), the integer clinic code a factor.
+//! let imputed = Impute::new(Seed(2026))
+//!     .m(10)
+//!     .columns(["admitted", "bmi", "age", "clinic"])
+//!     .kind("clinic", VariableKind::Nominal)
+//!     .apply(&data)?;
+//!
+//! let model = Glm::binomial(Link::Logit)
+//!     .outcome("admitted")
+//!     .terms(["bmi", "age"]);
+//! let pooled = imputed.pool_fits(&model, Dfcom::residual(n as usize, 3))?;
+//! println!("{pooled}");
+//! assert!(pooled.get("bmi").is_some());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
