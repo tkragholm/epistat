@@ -32,6 +32,9 @@
 //! Callaway B, Sant'Anna PHC. Difference-in-differences with multiple time
 //! periods. J Econom 2021;225(2):200-30. R package `did` 2.5.1, `att_gt`.
 
+use core::fmt;
+
+use epistat_core::{NullDistribution, Test};
 use epistat_inference::wald::test as wald;
 use epistat_linalg::{Attempt, Mat, Method, solve};
 
@@ -41,19 +44,63 @@ use crate::inference::did_clusters::standard_error;
 use crate::inference::did_variance;
 use epistat_inference::Clusters;
 
-/// The result of [`AttGtFit::pretest`].
+/// The result of [`AttGtFit::pretest`]: a chi-square [`Test`] and the
+/// cells it used.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct PretrendWald {
+    test: Test,
+    statistic: f64,
+    df: usize,
+    p_value: f64,
+    cells: Vec<(i64, i64)>,
+}
+
+impl PretrendWald {
+    /// The chi-square test.
+    #[must_use]
+    pub const fn test(&self) -> &Test {
+        &self.test
+    }
+
     /// The Wald statistic.
-    pub statistic: f64,
+    #[must_use]
+    pub const fn statistic(&self) -> f64 {
+        self.statistic
+    }
+
     /// Degrees of freedom, the number of pre-treatment cells used.
-    pub df: usize,
-    /// Upper tail probability of the statistic under chi-square with `df`
-    /// degrees of freedom.
-    pub p_value: f64,
+    #[must_use]
+    pub const fn df(&self) -> usize {
+        self.df
+    }
+
+    /// Upper tail probability of the statistic under chi-square with
+    /// [`df`](Self::df) degrees of freedom.
+    #[must_use]
+    pub const fn p_value(&self) -> f64 {
+        self.p_value
+    }
+
     /// The cohort and period of each cell used, in the order of the cells.
-    pub cells: Vec<(i64, i64)>,
+    #[must_use]
+    pub fn cells(&self) -> &[(i64, i64)] {
+        &self.cells
+    }
+}
+
+impl AsRef<Test> for PretrendWald {
+    fn as_ref(&self) -> &Test {
+        &self.test
+    }
+}
+
+impl fmt::Display for PretrendWald {
+    /// The test with the number of cells it used.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "Wald pre-test of parallel trends")?;
+        write!(f, "{}", self.test)
+    }
 }
 
 /// [`AttGtFit::pretest`].
@@ -86,7 +133,15 @@ pub(super) fn pretest(fit: &AttGtFit) -> Result<PretrendWald, Error> {
     let (Some(statistic), Some(p_value)) = (test.statistic(), test.p_value()) else {
         return Err(Error::NotFinite);
     };
+    #[allow(clippy::cast_precision_loss)]
+    let degrees = k as f64;
     Ok(PretrendWald {
+        test: Test::new(
+            Some(statistic),
+            Some(degrees),
+            Some(p_value),
+            NullDistribution::ChiSquare,
+        ),
         statistic,
         df: k,
         p_value,
