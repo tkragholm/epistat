@@ -285,8 +285,7 @@ acceptance! {
 /// convergence and separation. Both refuse by default.
 ///
 /// Every iterative model takes one as `.policy(..)`. An estimator that fits
-/// models inside takes one per role, as `.nuisance_policy(..)` or
-/// `.propensity_policy(..)`.
+/// models inside takes one more for them, `.nuisance_policy(..)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default, deny_unknown_fields))]

@@ -18,7 +18,7 @@
 //! | code | kind | meaning |
 //! |---|---|---|
 //! | `input.length` | input | an argument or column has the wrong number of rows |
-//! | `input.empty` | input | no rows where at least one is needed |
+//! | `input.empty` | input | no rows where at least one is needed, or fewer rows, clusters or groups than the method needs |
 //! | `input.missing` | input | a null in a column whose role gives nulls no meaning |
 //! | `input.not_finite` | input | NaN or an infinity |
 //! | `input.domain` | input | a value outside the set it must lie in |
@@ -34,7 +34,7 @@
 //! | `fit.almost_solved` | refused | a program ended almost, not fully, solved |
 //! | `fit.limit_reached` | refused | a search stopped at a node or time limit before proving its solution optimal |
 //! | `fit.off_table` | refused | follow-up time lies off a rate table |
-//! | `fit.undefined` | undefined | the whole estimand is undefined, as with no events |
+//! | `fit.undefined` | undefined | the whole estimand is undefined, as with no events or no treated units |
 //! | `fit.singular` | numerical | a singular or aliased system |
 //! | `fit.infeasible` | numerical | a program with no feasible point |
 //! | `fit.numerical` | numerical | the computation broke down on accepted input, as a value that overflowed, a NaN mid-search or a search direction that does not descend |
@@ -50,6 +50,39 @@
 //! new concept is added to this list, not invented in a crate. A variant
 //! that wraps a lower crate's error reports that error's code, and its
 //! origin is the crate that raised it.
+//!
+//! # Which concept a failure is
+//!
+//! Each kind of failure has one concept in every crate, and each variant of
+//! a crate's error names one concept, or several only where its payload
+//! says which. The rules, in the order to apply them:
+//!
+//! - A refused result is [`Refusal::code`](crate::Refusal::code), and only a
+//!   [`FitError::Refused`](crate::FitError) holding the result carries a
+//!   refused concept. Non-convergence, separation, failed cells, an almost
+//!   solved program, a search stopped at a limit and time off a rate table
+//!   are refusals: a crate's error has no variant of its own for them.
+//!   The refusal of an inner fit, such as a nuisance model, travels as that
+//!   fit's refusal, with its code.
+//! - An inner search that fails where the caller has no acceptance, such
+//!   as a line search that does not descend or a root finder in a fixed
+//!   step of a method, is `fit.numerical`, not `fit.not_converged`.
+//! - A NaN or an infinity in the caller's input is `input.not_finite`; one
+//!   that arises in the computation is `fit.numerical`. A non-finite number
+//!   is never `fit.undefined`.
+//! - Too few rows, clusters or groups for the method is `input.empty`. An
+//!   empty group that the estimand itself needs, as no events, no
+//!   person-time, no treated or no comparison units, is `fit.undefined`.
+//! - A singular, aliased, rank-deficient, collinear or ill-conditioned
+//!   system, of the model or of a covariance, is `fit.singular`.
+//! - An option the method does not offer, alone or for this input, is
+//!   `unsupported.option`; two or more options that each work alone but
+//!   not together are `unsupported.combination`. A crate whose one
+//!   `Unsupported` variant covers both says which by its payload.
+//! - A role whose column is missing, of the wrong kind or not set is
+//!   `input.no_column`, `input.column_kind` or `input.role`, through
+//!   [`InputError`](crate::InputError), never restated in a crate's own
+//!   variant.
 
 use core::fmt;
 use core::str::FromStr;
@@ -124,7 +157,8 @@ pub enum Concept {
     /// `input.length`: an argument or column has the wrong number of rows.
     #[cfg_attr(feature = "serde", serde(rename = "input.length"))]
     Length,
-    /// `input.empty`: no rows where at least one is needed.
+    /// `input.empty`: no rows where at least one is needed, or fewer rows,
+    /// clusters or groups than the method needs.
     #[cfg_attr(feature = "serde", serde(rename = "input.empty"))]
     Empty,
     /// `input.missing`: a null in a column whose role gives nulls no meaning.
