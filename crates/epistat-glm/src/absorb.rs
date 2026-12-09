@@ -183,6 +183,8 @@ const LEVELS_PER_TASK: usize = 4096;
 /// What to do with levels that have one row.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Singletons {
     /// Remove their rows, repeatedly, as `fixest` does by default.
     Remove,
@@ -195,6 +197,8 @@ pub enum Singletons {
 /// carries the same bound on the error.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum AbsorbMethod {
     /// Preconditioned conjugate gradients on the equations of the factors
     /// other than the largest, which is eliminated exactly. Much faster on
@@ -206,6 +210,7 @@ pub enum AbsorbMethod {
 
 /// The controls of the iteration.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Absorb {
     /// The criterion: every weighted level mean of the residual at most
     /// `tolerance` times the root mean square of the centred column.

@@ -111,6 +111,8 @@ pub const ALIAS_TOLERANCE: f64 = 1e-9;
 /// Which rows share an absorbed intercept.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Centre {
     /// Each cluster has its own intercept: the within-cluster estimator.
     Groups,

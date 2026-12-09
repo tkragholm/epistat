@@ -97,27 +97,71 @@
 //!    clustering. J Bus Econ Stat. 2011;29(2):238-49.
 //!    doi:10.1198/jbes.2010.07136
 
-use epistat_core::Covariance;
+use epistat_core::role::Role;
+use epistat_core::{
+    CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, InputError, Level,
+    Table, Tidy, VarianceKind, WeightKind, Weights,
+};
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
+use epistat_linalg::design::{Coding, Intercept, Terms};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, ROW_BLOCK, matvec_into, row_scaled_gram, xtv};
 use rayon::prelude::*;
 
 use epistat_stats::sum::lanes;
 
 use crate::Error;
-use crate::absorb::{Absorb, Demeaned, FixedEffectValues, FixedEffects, blocked_total};
+use crate::absorb::{Absorb, Demeaned, FixedEffectValues, FixedEffects, Singletons, blocked_total};
+use crate::bind::{self, Roles};
 use crate::error::length;
 use crate::fit::covariance;
 
 /// The share of a covariate's centred norm below which it is aliased.
 const ALIAS_TOLERANCE: f64 = 1e-7;
 
-/// The controls of a fit.
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
-pub struct Feols {
-    /// The controls of the demeaning.
-    pub absorb: Absorb,
+epistat_core::spec! {
+    /// A linear model with absorbed fixed effects, as `fixest::feols`: the
+    /// outcome, weights and clusters by name, the covariates as terms, and
+    /// the factors whose effects are absorbed.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Feols {
+        optional {
+            /// The covariates, built into the design without a column of
+            /// ones, which the fixed effects absorb.
+            terms / get_terms: Terms = Terms::new(), r "fml";
+            /// The columns of the factors whose effects are absorbed, the
+            /// part of `fml` after `|`.
+            fixed_effects / get_fixed_effects: Vec<String> = Vec::new(), r "fml";
+            /// Whether the rows of levels with one row are removed.
+            singletons / get_singletons: Singletons = Singletons::Remove, r "fixef.rm";
+            /// The controls of the demeaning.
+            absorb / get_absorb: Absorb = Absorb::new(), r "fixef.tol";
+            /// The heteroskedasticity-robust covariance as the default of
+            /// the fit's table when there is no cluster role.
+            heteroskedastic / get_heteroskedastic: bool = false, r "vcov";
+            /// The small-sample correction of the robust covariance.
+            ssc / get_ssc: Ssc = Ssc::new(), r "ssc";
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "level";
+            /// The order in which the factor and cluster roles number their
+            /// labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "fml";
+            /// The column of the prior or frequency weights.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters of the default covariance.
+            cluster / get_cluster: String, r "cluster";
+        }
+    }
+}
+
+impl Default for Feols {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// A linear fit with absorbed fixed effects.
@@ -162,6 +206,16 @@ pub struct FeolsFit {
     alpha: Vec<Vec<f64>>,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
+    /// The coefficient names of the design, for a fit from a table.
+    names: Option<Vec<String>>,
+    /// The coding of the design, for a fit from a table.
+    coding: Option<Coding>,
+    /// The fixed effects of a fit from a table.
+    fixed: Option<FixedEffects>,
+    /// The robust covariance and its degrees of freedom, under a cluster
+    /// role or a heteroskedastic specification.
+    robust: Option<(Covariance, Option<f64>)>,
+    level: Level,
 }
 
 /// The covariance to compute.
@@ -178,6 +232,8 @@ pub enum Vcov<'c> {
 /// How the fixed effects enter `K`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum KFixef {
     /// Not at all.
     None,
@@ -191,6 +247,8 @@ pub enum KFixef {
 /// variables.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum GDf {
     /// The smallest number of clusters, for the whole covariance.
     Min,
@@ -200,6 +258,7 @@ pub enum GDf {
 
 /// The small-sample correction, as `fixest::ssc`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Ssc {
     /// The factor `(n - 1)/(n - K)`.
     pub k_adj: bool,
@@ -351,16 +410,124 @@ fn independent_columns(x: MatRef<'_, f64>, w: Option<&[f64]>, reference: &[f64])
 }
 
 impl Feols {
-    /// Fits `y` on the columns of `x` with the fixed effects `fe`. `x` and
-    /// `y` have one row per input row of `fe`; only the rows that enter are
-    /// read.
+    /// Fits the model to `data`: the outcome, weights and clusters read from
+    /// the columns the specification names, the design built from its terms
+    /// without a column of ones, and the factors of its fixed effects coded
+    /// from their columns. The fit keeps the fixed effects, so that
+    /// [`FeolsFit::vcov`] and [`FeolsFit::fixed_effects`] can be given
+    /// [`FeolsFit::absorbed`]. A cluster role makes the clustered covariance
+    /// with the specification's [`ssc`](Self::ssc) the default of the fit's
+    /// table, referred to $t$ on $G - 1$ degrees of freedom, as `fixest`
+    /// does.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for an outcome role or fixed effects that are not
+    /// set, a column that is missing, of the wrong kind or null, and
+    /// sampling weights; [`Error::Design`] when the design cannot be built,
+    /// such as for a constant covariate; and the errors of
+    /// [`FixedEffects::new`], [`fit_owned`](Self::fit_owned) and
+    /// [`FeolsFit::vcov`].
+    pub fn fit(&self, data: &Table<'_>) -> Result<FeolsFit, FitError<FeolsFit, Error>> {
+        Ok(self.fit_counted(data, None)?)
+    }
+
+    fn fit_counted(&self, data: &Table<'_>, counts: Option<&[u32]>) -> Result<FeolsFit, Error> {
+        let roles = Roles {
+            outcome: self.outcome.as_deref(),
+            weights: self.weights.as_ref(),
+            offset: None,
+            cluster: None,
+            cluster_order: self.code_order,
+            terms: &self.terms,
+            intercept: Intercept::Absorbed,
+        };
+        if self.fixed_effects.is_empty() {
+            return Err(InputError::RoleNotSet {
+                role: "fixed effects",
+            }
+            .into());
+        }
+        let bound = bind::bind(&roles, data, counts)?;
+        if bound.weight_kind == WeightKind::Sampling {
+            return Err(Error::Unsupported {
+                what: "sampling weights in a fixed-effects regression",
+            });
+        }
+        let factors: Vec<_> = self
+            .fixed_effects
+            .iter()
+            .map(|name| Role::new("fixed effect", name).code(data, self.code_order))
+            .collect::<Result<_, _>>()?;
+        let codes: Vec<&[u32]> = factors.iter().map(|f| f.codes().values()).collect();
+        let fe = FixedEffects::new(&codes, bound.weights(), self.singletons)?;
+        let names = bound.design.names().to_vec();
+        let cluster = self
+            .cluster
+            .as_deref()
+            .map(|name| Role::new("cluster", name).code(data, self.code_order))
+            .transpose()?;
+        let (x, coding) = bound.design.into_parts();
+        let mut fit = self.fit_owned(x, bound.outcome.values(), &fe)?;
+        fit.robust = match &cluster {
+            Some(cluster) => {
+                let ways = [cluster.codes().values()];
+                let v = fit.vcov(&fe, Vcov::Cluster(&ways), self.ssc)?;
+                let df = v
+                    .min_clusters
+                    .and_then(|g| g.checked_sub(1))
+                    .map(|d| d as f64);
+                Some((v.matrix, df))
+            }
+            None if self.heteroskedastic => {
+                let v = fit.vcov(&fe, Vcov::Hetero, self.ssc)?;
+                let n = fit.residuals.len();
+                Some((v.matrix, n.checked_sub(fit.n_parameters).map(|d| d as f64)))
+            }
+            None => None,
+        };
+        fit.names = Some(names);
+        fit.coding = Some(coding);
+        fit.fixed = Some(fe);
+        fit.level = self.level;
+        Ok(fit)
+    }
+}
+
+impl Estimator for Feols {
+    type Fit = FeolsFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<FeolsFit, FitError<FeolsFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<FeolsFit, FitError<FeolsFit, Error>> {
+        Ok(self.fit_counted(data, Some(counts))?)
+    }
+}
+
+impl Feols {
+    /// Fits `y` on the columns of `x` with the fixed effects `fe`, the
+    /// engine of [`fit`](Self::fit). `x` and `y` have one row per input row
+    /// of `fe`; only the rows that enter are read. The specification's roles,
+    /// terms and fixed effects are not read.
     ///
     /// # Errors
     ///
     /// [`Error::Input`] for inputs of the wrong length, the errors of
     /// [`FixedEffects::demean`], and [`Error::Solve`] when the normal
     /// equations cannot be solved.
-    pub fn fit(&self, x: MatRef<'_, f64>, y: &[f64], fe: &FixedEffects) -> Result<FeolsFit, Error> {
+    pub fn fit_data(
+        &self,
+        x: MatRef<'_, f64>,
+        y: &[f64],
+        fe: &FixedEffects,
+    ) -> Result<FeolsFit, Error> {
         let n_input = fe.n_input();
         length("x", n_input, x.nrows())?;
         length("y", n_input, y.len())?;
@@ -393,13 +560,13 @@ impl Feols {
         Self::solve(fe, matrix, &y_tilde, demeaned)
     }
 
-    /// [`Feols::fit`] with the design taken by value and demeaned in its own
+    /// [`Feols::fit_data`] with the design taken by value and demeaned in its own
     /// storage, so that no demeaned copy is made: the peak memory is about
     /// half that of `fit`. The results are those of `fit` to the bit.
     ///
     /// # Errors
     ///
-    /// As [`Feols::fit`].
+    /// As [`Feols::fit_data`].
     pub fn fit_owned(
         &self,
         mut x: Mat<f64>,
@@ -512,6 +679,11 @@ impl Feols {
             bread,
             alpha,
             diagnostics: crate::fitted::iterative(true, demeaned_in),
+            names: None,
+            coding: None,
+            fixed: None,
+            robust: None,
+            level: Level::P95,
         };
         let k = fit.n_parameters();
         fit.sigma2 = (n > k).then(|| rss / (n - k) as f64);
@@ -519,54 +691,76 @@ impl Feols {
     }
 }
 
-/// The coefficients with the iid covariance `sigma2 (X~'WX~)^-1`, the
-/// `vcov = "iid"` of `fixest::feols` with its default small-sample
-/// correction, referred to t on `n - K` degrees of freedom; a clustered or
-/// heteroskedastic covariance needs the fixed effects again, through
-/// [`FeolsFit::vcov`].
-impl epistat_core::Tidy for FeolsFit {
-    fn coefficients(
-        &self,
-        level: epistat_core::Level,
-        variance: epistat_core::VarianceKind,
-    ) -> Result<epistat_core::Coefficients, Error> {
-        if variance != epistat_core::VarianceKind::ModelBased {
-            return Err(Error::Unsupported {
-                what: "a robust table without the fixed effects; use FeolsFit::vcov",
-            });
-        }
+/// The coefficients with the iid covariance $\sigma^2 (\tilde X' W \tilde X)^{-1}$,
+/// the `vcov = "iid"` of `fixest::feols` with its default small-sample
+/// correction, referred to $t$ on $n - K$ degrees of freedom; or, for a fit
+/// from a table with a cluster role or a heteroskedastic specification, that
+/// robust covariance, which is then the default. Another covariance needs
+/// the fixed effects again, through [`FeolsFit::vcov`].
+impl Tidy for FeolsFit {
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let p = self.coefficients.len();
-        let mut values = vec![None; p * p];
-        if let Some(s) = self.sigma2 {
-            for (a, &i) in self.columns.iter().enumerate() {
-                for (b, &j) in self.columns.iter().enumerate() {
-                    values[i * p + j] = Some(s * self.bread[(a, b)]);
-                }
-            }
-        }
         let n = self.residuals.len();
-        let df = n
-            .checked_sub(self.n_parameters)
-            .filter(|&d| d > 0)
-            .map(|d| d as f64);
-        epistat_stats::coefficients(
-            epistat_core::Coefficients::positional_names(p),
+        let (matrix, df) = match variance {
+            VarianceKind::ModelBased => {
+                let mut values = vec![None; p * p];
+                if let Some(s) = self.sigma2 {
+                    for (a, &i) in self.columns.iter().enumerate() {
+                        for (b, &j) in self.columns.iter().enumerate() {
+                            values[i * p + j] = Some(s * self.bread[(a, b)]);
+                        }
+                    }
+                }
+                let df = n
+                    .checked_sub(self.n_parameters)
+                    .filter(|&d| d > 0)
+                    .map(|d| d as f64);
+                (covariance(p, values)?, df)
+            }
+            VarianceKind::Robust => match &self.robust {
+                Some((matrix, df)) => (matrix.clone(), df.filter(|&d| d > 0.0)),
+                None => {
+                    return Err(Error::Unsupported {
+                        what: "a robust table without the fixed effects; use FeolsFit::vcov",
+                    });
+                }
+            },
+            _ => {
+                return Err(Error::Unsupported {
+                    what: "a replicate covariance of a fixed-effects regression",
+                });
+            }
+        };
+        let names = self
+            .names
+            .clone()
+            .unwrap_or_else(|| Coefficients::positional_names(p));
+        let table = epistat_stats::coefficients(
+            names,
             &self.coefficients,
-            covariance(p, values)?,
+            matrix,
             level,
             variance,
-            epistat_core::EffectScale::Identity,
+            EffectScale::Identity,
             df,
         )
-        .map_err(Error::Table)
+        .map_err(Error::Table)?;
+        match &self.coding {
+            Some(coding) => Ok(table.with_groups(coding.groups())?),
+            None => Ok(table),
+        }
     }
 
-    fn default_variance(&self) -> epistat_core::VarianceKind {
-        epistat_core::VarianceKind::ModelBased
+    fn default_variance(&self) -> VarianceKind {
+        if self.robust.is_some() {
+            VarianceKind::Robust
+        } else {
+            VarianceKind::ModelBased
+        }
     }
 
-    fn level(&self) -> epistat_core::Level {
-        epistat_core::Level::P95
+    fn level(&self) -> Level {
+        self.level
     }
 }
 
@@ -592,11 +786,18 @@ impl epistat_core::Fitted for FeolsFit {
 
 impl core::fmt::Display for FeolsFit {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::fitted::display(self, "FeolsFit", f)
+        crate::fitted::display(self, "Linear model with absorbed fixed effects", f)
     }
 }
 
 impl FeolsFit {
+    /// The fixed effects of a fit from a table, `None` for a fit made by
+    /// [`Feols::fit_data`] or [`Feols::fit_owned`].
+    #[must_use]
+    pub const fn absorbed(&self) -> Option<&FixedEffects> {
+        self.fixed.as_ref()
+    }
+
     /// The number of parameters `fixest` reports as `nparams`: the covariates
     /// that are not aliased and `sum G_q - (Q - 1)` fixed effects.
     #[must_use]
@@ -629,7 +830,7 @@ impl FeolsFit {
     /// let fe = FixedEffects::new(&[&group], None, Singletons::Remove)?;
     /// let x = Mat::from_fn(5, 1, |i, _| i as f64 * i as f64);
     /// let y = [1.0, 2.0, 2.0, 5.0, 3.0];
-    /// let fit = Feols::default().fit(x.as_ref(), &y, &fe)?;
+    /// let fit = Feols::default().fit_data(x.as_ref(), &y, &fe)?;
     /// let by_row = fit.residuals_by_row();
     /// assert_eq!(by_row.len(), 5);
     /// assert_eq!(by_row[4], None);
@@ -727,7 +928,7 @@ impl FeolsFit {
     /// let fe = FixedEffects::new(&[&group], None, Singletons::Remove)?;
     /// let x = Mat::from_fn(9, 1, |i, _| (i * i % 7) as f64);
     /// let y = [1.0, 2.0, 2.5, 5.0, 3.0, 4.5, 2.0, 1.0, 3.5];
-    /// let fit = Feols::default().fit(x.as_ref(), &y, &fe)?;
+    /// let fit = Feols::default().fit_data(x.as_ref(), &y, &fe)?;
     /// let influence = fit.coefficient_influence(&fe)?;
     /// let cluster = [0, 0, 1, 1, 2, 2, 3, 3, 3];
     /// let from_influence = influence.variance(Some(&Clusters::per_row(&cluster)?))?;

@@ -145,7 +145,7 @@
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
 //! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
 //! | the same objective without glmnet's scalings | `scaling: ResponseScaling::None` and `penalty_scaling: PenaltyFactors::AsGiven` |
-//! | `fixest::feols(y ~ x \| fe)` | [`Feols`]`::default().fit(x, &y, &fixed_effects)` with [`FixedEffects`] |
+//! | `fixest::feols(y ~ x \| fe, cluster = ~g)` | [`Feols`]`::new().outcome("y").terms(t).fixed_effects(vec!["fe".into()]).cluster("g").fit(&data)` |
 //! | `fwildclusterboot::boottest(fit, param = "x", clustid = "g", B = 9999)` | [`FeolsFit::wild_bootstrap`] or [`GlmFit::wild_bootstrap`] with [`wild::Hypothesis::Coefficient`] and [`wild::WildBootstrap::new`] |
 //! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).fit(&data)` on an [`OrdinalData`] |
 //! | `nnet::multinom(y ~ x)` | [`Multinom::default`]`().fit(&data)` on a [`MultinomData`] |

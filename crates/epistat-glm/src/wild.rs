@@ -270,7 +270,7 @@ impl FeolsFit {
     /// let x = Mat::from_fn(40, 1, |i, _| ((i * 7) % 11) as f64);
     /// let y: Vec<f64> = (0..40).map(|i| 0.5 * x[(i, 0)] + ((i * 5) % 9) as f64).collect();
     /// let fe = FixedEffects::new(&[&firm], None, Singletons::Remove)?;
-    /// let fit = Feols::default().fit(x.as_ref(), &y, &fe)?;
+    /// let fit = Feols::default().fit_data(x.as_ref(), &y, &fe)?;
     /// let null = Hypothesis::Coefficient { column: 0, value: 0.0 };
     /// let test = fit.wild_bootstrap(&fe, &state, &null, &WildBootstrap::new(Bootstrap::new(999, Seed(1))))?;
     /// // Five clusters: every one of the 32 sign patterns is used.
