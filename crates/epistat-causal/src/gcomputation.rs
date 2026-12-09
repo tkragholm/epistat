@@ -6,16 +6,17 @@
 //!
 //! # Estimators
 //!
-//! With treatment `A`, outcome `Y`, case weights `w` and a generalised
-//! linear model `mu(x) = g^-1(x' beta)` of the outcome, `x1_i` and `x0_i` are
-//! person `i`'s row of the design with the treatment set to 1 and to 0, so
-//! that a product of the treatment and a covariate moves with it, and the
-//! model is fitted on the observed rows, `x1_i` for the treated and `x0_i`
-//! for the controls. The standardised mean under treatment `a` is
+//! With treatment $A$, outcome $Y$, case weights $w$ and a generalised
+//! linear model $\mu(x) = g^{-1}(x^\top \beta)$ of the outcome, $x_{1i}$ and
+//! $x_{0i}$ are person $i$'s row of the design with the treatment set to 1 and
+//! to 0, so that a product of the treatment and a covariate moves with it,
+//! and the model is fitted on the observed rows, $x_{1i}$ for the treated and
+//! $x_{0i}$ for the controls. The standardised mean under treatment $a$ is
 //!
-//! ```text
-//! theta_a = sum w_i D_i mu(xa_i) / sum w_i D_i,     D = 1 (ATE), A (ATT), 1 - A (ATC)
-//! ```
+//! $$
+//! \hat\theta_a = \frac{\sum_i w_i D_i \mu(x_{ai})}{\sum_i w_i D_i},
+//! \qquad D = 1 \text{ (ATE)}, \quad A \text{ (ATT)}, \quad 1 - A \text{ (ATC)},
+//! $$
 //!
 //! the mean of the predictions over everyone, over the treated or over the
 //! controls (Robins 1986; Snowden, Rose and Mortimer 2011). It is the
@@ -23,16 +24,15 @@
 //! controls) and of `riskRegression::ate(estimator = "GFORMULA")`. It is
 //! consistent when the outcome model is right.
 //!
-//! [`Gcomputation::doubly_robust`] adds a logistic propensity model `e(z) = P(A = 1 |
-//! z)`, and the outcome model is then fitted in one of two ways that make the
-//! standardised means doubly robust, consistent when either model is right
-//! (Kang and Schafer 2007; Bang and Robins 2005):
+//! [`Gcomputation::doubly_robust`] adds a logistic propensity model
+//! $e(z) = \Pr(A = 1 \mid z)$, and the outcome model is then fitted in one of
+//! two ways that make the standardised means doubly robust, consistent when
+//! either model is right (Kang and Schafer 2007; Bang and Robins 2005):
 //!
-//! ```text
-//!                    ATE                       ATT                       ATC
-//! weighted           A / e + (1 - A)/(1 - e)   A + (1 - A) e / (1 - e)   A (1 - e) / e + (1 - A)
-//! clever covariates  A / e,  (1 - A)/(1 - e)   (1 - A) e / (1 - e)       A (1 - e) / e
-//! ```
+//! | Form | ATE | ATT | ATC |
+//! | --- | --- | --- | --- |
+//! | weighted | $A / e + (1 - A) / (1 - e)$ | $A + (1 - A) e / (1 - e)$ | $A (1 - e) / e + (1 - A)$ |
+//! | clever covariates | $A / e$, $(1 - A) / (1 - e)$ | $(1 - A) e / (1 - e)$ | $A (1 - e) / e$ |
 //!
 //! [`RegressionForm::Weighted`] fits the outcome model with the case weights
 //! times the inverse probability weights of the estimand in the first row.
@@ -42,8 +42,8 @@
 //! condition under which the standardised mean is the augmented estimator.
 //! [`RegressionForm::CleverCovariates`] adds the columns of the second row to
 //! the design, each a covariate of one arm, 0 in the other. A prediction under
-//! treatment `a` takes the arm's covariate at its value for that treatment:
-//! `1 / e` and 0 under treatment for the ATE, 0 and `1 / (1 - e)` under
+//! treatment $a$ takes the arm's covariate at its value for that treatment:
+//! $1 / e$ and 0 under treatment for the ATE, 0 and $1 / (1 - e)$ under
 //! control. For the ATT and the ATC the target arm's covariate is its
 //! indicator, which the design is to span itself.
 //!
@@ -51,35 +51,40 @@
 //!
 //! The means are solutions of estimating equations stacked with the score
 //! equations of the fitted models, as in [`crate::aipw`]. On the dfbeta scale
-//! the influence of person `i` on `theta_a` is
+//! the influence of person $i$ on $\hat\theta_a$ is
 //!
-//! ```text
-//! IF_i = w_i D_i (mu(xa_i) - theta_a) / S  +  G_beta' IF_beta,i  +  G_gamma' IF_gamma,i
-//! G_beta = sum_j w_j D_j mu'(xa_j' beta) xa_j / S,     S = sum w D
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{IF}_ i &= w_i D_i (\mu(x_{ai}) - \hat\theta_a) / S + G_\beta^\top \mathrm{IF}_ {\beta,i} + G_\gamma^\top \mathrm{IF}_ {\gamma,i} \cr
+//! G_\beta &= \textstyle\sum_j w_j D_j \thinspace \mu^{\prime}(x_{aj}^\top \beta) \thinspace x_{aj} / S, \qquad S = \textstyle\sum w D
+//! \end{aligned}
+//! $$
 //!
-//! with `IF_beta,i` the influence of the outcome model's coefficients, from
+//! with $\mathrm{IF}_ {\beta,i}$ the influence of the outcome model's coefficients, from
 //! `epistat_glm::GlmFit::influence_functions` (`sandwich::estfun` times `bread`,
 //! with the working weights of the last iteration). The model is fitted by
 //! R's rule and on until its coefficients stop moving, so that the variance is
 //! evaluated at the root of the score equations: at R's rule alone a
-//! standard error can differ from that at the root by `1e-5` relative.
-//! `IF_gamma,i` is the influence of the propensity model's coefficients, and
-//! `G_gamma` is 0 for g-computation. The first term is the variation of the
+//! standard error can differ from that at the root by $10^{-5}$ relative.
+//! $\mathrm{IF}_ {\gamma,i}$ is the influence of the propensity model's
+//! coefficients, and $G_\gamma$ is 0 for g-computation. The first term is the variation of the
 //! covariates over the population, the others that of the fitted models
 //! (Stefanski and Boos 2002).
 //!
-//! The weights of the weighted form depend on `gamma`, so its outcome
-//! coefficients carry `H^-1 sum_j U_j dlog w_j' IF_gamma,i`, which is `sum_j
-//! IF_beta,j dlog w_j' IF_gamma,i` with the derivatives `dlog w` of
-//! [`crate::ipw`]. The clever covariates depend on `gamma` too: the outcome
-//! coefficients carry `H^-1 B IF_gamma,i`, with `H = X' W X` the information
-//! and `B = sum_j [w_j r_j dx_j / dgamma - W_j x_j deta_j / dgamma]` the
-//! derivative of the score, and the predictions under each treatment move with
-//! the covariate, which `G_gamma` holds. The variance is
+//! The weights of the weighted form depend on $\gamma$, so its outcome
+//! coefficients carry
+//! $H^{-1} \sum_j U_j \thinspace d_j^\top \mathrm{IF}_ {\gamma,i}$, which is
+//! $\sum_j \mathrm{IF}_ {\beta,j} \thinspace d_j^\top \mathrm{IF}_ {\gamma,i}$
+//! with the derivatives $d_j = \partial \log w_j / \partial \gamma$ of
+//! [`crate::ipw`]. The clever covariates depend on $\gamma$ too: the outcome
+//! coefficients carry $H^{-1} B \thinspace \mathrm{IF}_ {\gamma,i}$, with
+//! $H = X^\top W X$ the information and
+//! $B = \sum_j [w_j r_j \thinspace \partial x_j / \partial \gamma - W_j x_j \thinspace \partial \eta_j / \partial \gamma]$
+//! the derivative of the score, and the predictions under each treatment move
+//! with the covariate, which $G_\gamma$ holds. The variance is
 //! `Influence::variance` of the per-unit influences, with the crate's rule:
-//! the `n` divisor without clusters, and the factor `G / (G - 1)` for `G`
-//! clusters. `stdReg::stdGlm` has the divisor `n - 1` and, with clusters, the
+//! the $n$ divisor without clusters, and the factor $G / (G - 1)$ for $G$
+//! clusters. `stdReg::stdGlm` has the divisor $n - 1$ and, with clusters, the
 //! same factor.
 //!
 //! # Edge cases
@@ -673,12 +678,12 @@ struct Standardised {
     theta: [f64; 2],
     /// The predictions under treatment and under control.
     mu: [Vec<f64>; 2],
-    /// `w_i D_i (mu_a,i - theta_a) / S`, `n x 2`.
+    /// $w_i D_i (\mu_{a,i} - \hat\theta_a) / S$, $n \times 2$.
     terms: Mat<f64>,
-    /// `G_beta'`, `2 x p`: the derivative of the means with respect to the
+    /// $G_\beta^\top$, $2 \times p$: the derivative of the means with respect to the
     /// outcome model's coefficients.
     derivative: Mat<f64>,
-    /// `S = sum w D`.
+    /// $S = \sum w D$.
     size: f64,
 }
 
@@ -827,9 +832,9 @@ fn product(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
 }
 
 /// The derivative of the propensity's inverse-weight covariate of an arm with
-/// respect to the logistic model's linear predictor, `e (1 - e) dh / de`:
-/// `-(1 - e) / e` for `1 / e` and `(1 - e) / e`, and `e / (1 - e)` for
-/// `1 / (1 - e)` and `e / (1 - e)`.
+/// respect to the logistic model's linear predictor,
+/// $e (1 - e) \thinspace \partial h / \partial e$: $-(1 - e) / e$ for $1 / e$
+/// and $(1 - e) / e$, and $e / (1 - e)$ for $1 / (1 - e)$ and $e / (1 - e)$.
 fn covariate_slope(treated: bool, e: f64) -> f64 {
     if treated {
         -(1.0 - e) / e
