@@ -86,7 +86,7 @@ use crate::role_transition::IdOrder;
 use crate::types::{CovariateRef, CovariateValue};
 use crate::types::{MatchOutcome, RoleTransitionRecord};
 use epistat_core::Day;
-use epistat_core::{Extensible, Seed};
+use epistat_core::Seed;
 use epistat_core::{InputError, Panel, check};
 use rapidhash::RapidHashMap;
 use rayon::prelude::*;
@@ -311,9 +311,6 @@ pub struct TrialOptions {
     /// follow-up runs to the last period, as in an intention-to-treat
     /// analysis. The period of the deviation is reported either way.
     pub censor_at_deviation: bool,
-    #[doc(hidden)]
-    #[serde(skip)]
-    pub _extensible: Extensible,
 }
 
 impl Default for TrialOptions {
@@ -324,7 +321,6 @@ impl Default for TrialOptions {
             control_reuse: ControlReuse::AcrossTrials,
             initiators_as_earlier_controls: true,
             censor_at_deviation: true,
-            _extensible: Extensible::NEW,
         }
     }
 }

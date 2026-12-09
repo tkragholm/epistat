@@ -26,7 +26,6 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::io::Write;
 
-use epistat_core::Extensible;
 use serde::{Deserialize, Serialize};
 
 use super::report::{RecordWeights, balance_summary_by_position};
@@ -84,9 +83,6 @@ pub struct BalanceOptions {
     /// `bal.tab()`'s thresholds, whose balance table and tallies `Display`
     /// prints when one is set. Default none.
     pub thresholds: Thresholds,
-    #[doc(hidden)]
-    #[serde(skip)]
-    pub _extensible: Extensible,
 }
 
 impl Default for BalanceOptions {
@@ -99,7 +95,6 @@ impl Default for BalanceOptions {
             improvement: false,
             binary: BinaryDifference::Standardised,
             thresholds: Thresholds::default(),
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -132,9 +127,6 @@ pub struct Thresholds {
     pub variance_ratio: Option<f64>,
     /// The largest Kolmogorov-Smirnov statistic, `ks`.
     pub ks: Option<f64>,
-    #[doc(hidden)]
-    #[serde(skip)]
-    pub _extensible: Extensible,
 }
 
 impl Thresholds {

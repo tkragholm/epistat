@@ -1,7 +1,7 @@
 //! Configuration for covariate encoding, propensity estimation and Mahalanobis preparation.
 
 use crate::types::{DistanceCaliper, Estimand};
-use epistat_core::{Extensible, Seed};
+use epistat_core::Seed;
 use rapidhash::RapidHashMap;
 
 /// Missing-value handling for in-crate covariate preprocessing.
@@ -26,8 +26,6 @@ pub struct CovariateEncodingConfig {
     pub drop_first_categorical_level: bool,
     /// Missing-value policy.
     pub missing_value_policy: MissingValuePolicy,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for CovariateEncodingConfig {
@@ -37,7 +35,6 @@ impl Default for CovariateEncodingConfig {
             include_intercept: false,
             drop_first_categorical_level: true,
             missing_value_policy: MissingValuePolicy::Error,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -71,8 +68,6 @@ pub struct LogisticRegressionConfig {
     pub tolerance: f64,
     /// The link between the propensity score and the linear predictor.
     pub link: PropensityLink,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for LogisticRegressionConfig {
@@ -81,7 +76,6 @@ impl Default for LogisticRegressionConfig {
             max_iter: 25,
             tolerance: 1e-8,
             link: PropensityLink::Logit,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -126,8 +120,6 @@ pub struct ElasticNetLogisticConfig {
     /// true is compared through the cross-validated fit
     /// (`tests/effects/r_cv_glmnet.rs`), which uses the same fitting code.
     pub standardize: bool,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for ElasticNetLogisticConfig {
@@ -139,7 +131,6 @@ impl Default for ElasticNetLogisticConfig {
             alpha: 0.5,
             probability_clip: 1e-8,
             standardize: false,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -254,8 +245,6 @@ pub struct CbpsConfig {
     pub max_iter: usize,
     /// Gradient norm at which an optimisation has converged.
     pub gradient_tolerance: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for CbpsConfig {
@@ -265,7 +254,6 @@ impl Default for CbpsConfig {
             method: CbpsMethod::default(),
             max_iter: 1000,
             gradient_tolerance: f64::EPSILON.powf(2.0 / 3.0),
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -321,8 +309,6 @@ pub struct PropensityScoreConfig {
     /// and [`estimate_propensity_and_match`](super::estimate_propensity_and_match)
     /// take from the caller and the matching criteria.
     pub reestimate: bool,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for PropensityScoreConfig {
@@ -338,7 +324,6 @@ impl Default for PropensityScoreConfig {
             caliper: None,
             sampling_weights: None,
             reestimate: false,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -352,8 +337,6 @@ pub struct MahalanobisPreparationConfig {
     pub covariance_strategy: MahalanobisCovarianceStrategy,
     /// Optional covariate transformation before covariance estimation.
     pub transform: MahalanobisTransform,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for MahalanobisPreparationConfig {
@@ -362,7 +345,6 @@ impl Default for MahalanobisPreparationConfig {
             encoding: CovariateEncodingConfig::default(),
             covariance_strategy: MahalanobisCovarianceStrategy::PooledByDegreesOfFreedom,
             transform: MahalanobisTransform::Raw,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -430,6 +412,4 @@ pub struct EuclideanPreparationConfig {
     pub encoding: CovariateEncodingConfig,
     /// Scaling of the columns.
     pub scale: EuclideanScale,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }

@@ -89,7 +89,6 @@ use super::exact::{SubclassedUnits, stratum_numbers, unit_ids};
 use super::records::MatchingRecord;
 use super::subclassification::build_subclass_summaries;
 use crate::Error;
-use epistat_core::Extensible;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -131,9 +130,6 @@ pub struct QuickMatchOptions {
     pub caliper: Option<f64>,
     /// How seeds are chosen.
     pub seed_method: SeedMethod,
-    #[doc(hidden)]
-    #[serde(skip)]
-    pub _extensible: Extensible,
 }
 
 impl Default for QuickMatchOptions {
@@ -144,7 +140,6 @@ impl Default for QuickMatchOptions {
             size: None,
             caliper: None,
             seed_method: SeedMethod::default(),
-            _extensible: Extensible::NEW,
         }
     }
 }

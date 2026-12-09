@@ -115,7 +115,7 @@ impl RandomSelection {
     pub fn seeded(seed: Seed) -> Self {
         Self {
             seed,
-            rng: Stream::seeded(seed.value()),
+            rng: Stream::seeded(seed),
         }
     }
 
@@ -142,7 +142,7 @@ impl<R: MatchingRecord> SelectionStrategy<R> for RandomSelection {
     }
 
     fn for_unit(&self, index: usize) -> Self {
-        Self::seeded(Seed(replicate_seed(self.seed.value(), index as u64)))
+        Self::seeded(replicate_seed(self.seed, index as u64))
     }
 
     fn as_random(&mut self) -> Option<&mut RandomSelection> {

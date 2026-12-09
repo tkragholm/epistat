@@ -19,7 +19,7 @@ use crate::output::{
     match_data_from_weights,
 };
 use crate::types::{Estimand, MatchDiagnostics, MatchOutcome, MatchedPair, MatchingCriteria};
-use epistat_core::Seed;
+use epistat_core::{Seed, Solver};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
@@ -178,6 +178,8 @@ pub struct CardinalitySpec {
     pub time: Option<f64>,
     /// Relaxations the search of each stratum may solve. `None` for no limit.
     pub nodes: Option<u64>,
+    /// What a search stopped by a limit gives; see [`CardinalityLimits::solver`].
+    pub solver: Solver,
     /// Sampling weights by unit id, for profile matching.
     pub sampling_weights: Option<BTreeMap<u32, f64>>,
 }
@@ -193,6 +195,7 @@ impl Default for CardinalitySpec {
             mahvars: Vec::new(),
             time: limits.time.map(|time| time.as_secs_f64()),
             nodes: limits.nodes,
+            solver: limits.solver,
             sampling_weights: None,
         }
     }
@@ -770,6 +773,7 @@ pub(super) fn run_cardinality<R: MatchingRecord + CovariateRecord>(
                 )
             })?,
         nodes: options.nodes,
+        solver: options.solver,
     };
     let outcome = match_cardinality(&request)?;
     Ok(SpecOutput::Cardinality(Box::new(CardinalityMatch {

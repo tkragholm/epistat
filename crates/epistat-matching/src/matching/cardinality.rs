@@ -52,12 +52,16 @@
 //! units near its margin, and branch and bound by objective level, not a
 //! general solver. On the large cohorts where balance binds, the relaxation's
 //! bound rounded down to a multiple of `1 + ratio` is usually reached by the
-//! repair search at the root, which proves the optimum after one relaxation. Its limits are the node and time limits of
-//! [`CardinalityRequest`]. A stratum whose search stops at a limit returns the
-//! best subset found, [`StratumReport::proven_optimal`] is false, and
-//! [`StratumReport::bound`] is the largest objective the search could not rule
-//! out. `MatchIt`'s default time limit is 120 seconds, and this is the default
-//! here.
+//! repair search at the root, which proves the optimum after one relaxation.
+//! Its limits are the node and time limits of [`CardinalityRequest`]. A
+//! stratum whose search stops at a limit is refused with
+//! [`Error::Refused`](crate::Error::Refused) unless
+//! [`CardinalityLimits::solver`] is [`Solver::AcceptLimitReached`]. The
+//! stratum then gives the best subset found,
+//! [`StratumReport::proven_optimal`] is false, and [`StratumReport::bound`]
+//! is the largest objective the search could not rule out. `MatchIt`'s
+//! default time limit is 120 seconds, and this is the default here; `MatchIt`
+//! returns the best subset found with a warning.
 //!
 //! The columns of one binary program are dense: for 10^6 units and 30 rows the
 //! matrix takes 240 MB.
@@ -120,9 +124,8 @@ use crate::Error;
 use crate::types::Estimand;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_optim::Error as OptimError;
-use epistat_optim::branch_and_bound::{
-    MixedBinaryProgram, Options as SolverOptions, Status as SolverStatus, solve,
-};
+use epistat_core::{FitError, Solver};
+use epistat_optim::branch_and_bound::{BranchAndBound, MixedBinaryProgram, Status as SolverStatus};
 use epistat_optim::min_cost_flow::MinCostFlow;
 use epistat_stats::sum::compensated;
 use epistat_stats::sum::lanes;
@@ -170,6 +173,10 @@ pub struct CardinalityLimits {
     pub time: Option<Duration>,
     /// The most relaxations for one stratum. `None` is no limit.
     pub nodes: Option<u64>,
+    /// What a search stopped by a limit before it proved its subset optimal
+    /// gives: an error with the subset inside by default, the best subset
+    /// found with [`Solver::AcceptLimitReached`].
+    pub solver: Solver,
 }
 
 impl Default for CardinalityLimits {
@@ -177,6 +184,7 @@ impl Default for CardinalityLimits {
         Self {
             time: Some(Duration::from_secs(120)),
             nodes: None,
+            solver: Solver::Error,
         }
     }
 }
@@ -533,15 +541,20 @@ fn solve_stratum(
         binary: &binary,
         integer: &integer,
     };
-    let options = SolverOptions {
-        node_limit: limits.nodes,
-        time_limit: limits.time,
-        ..SolverOptions::default()
-    };
-    let solution = solve(&program, &options).map_err(|e| match e {
-        OptimError::Infeasible => Error::InfeasibleBalance { stratum: key },
-        OptimError::NoSolution { .. } => Error::NoSolutionInTime { stratum: key },
-        other => Error::Solver(other.to_string()),
+    let mut search = BranchAndBound::new().solver(limits.solver);
+    if let Some(nodes) = limits.nodes {
+        search = search.node_limit(nodes);
+    }
+    if let Some(time) = limits.time {
+        search = search.time_limit(time);
+    }
+    let solution = search.solve(&program).map_err(|e| match e {
+        FitError::Refused(refused) => Error::Refused(refused.into_parts().1),
+        FitError::Failed(OptimError::Infeasible) => Error::InfeasibleBalance { stratum: key },
+        FitError::Failed(OptimError::NoSolution { .. }) => {
+            Error::NoSolutionInTime { stratum: key }
+        }
+        FitError::Failed(other) => Error::Solver(other.to_string()),
     })?;
 
     let mut selected = vec![false; nu];

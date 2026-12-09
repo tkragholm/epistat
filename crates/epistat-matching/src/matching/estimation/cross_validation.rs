@@ -29,7 +29,7 @@
 //! the defaults of `glmnet.control()`: `devmax`, `fdev` and `mnlam`.
 //!
 //! The folds. The rows are put in a random order from the seed and dealt to
-//! `nfolds` folds in turn, by `epistat_rng::assign_folds`. For each fold the model is
+//! `nfolds` folds in turn, by `epistat_rng::Folds`. For each fold the model is
 //! fitted on the other folds along a path of the fold's own, built as above from
 //! the training rows with the columns scaled by them. `cv.glmnet` does the same
 //! when it is not given a `lambda`, which is what MatchIt does. The fold's
@@ -77,7 +77,7 @@ use super::encoding::CovariateMatrix;
 use super::logistic::{LogisticFit, NetProblem, NetSettings, penalty_factors};
 use crate::Error;
 use epistat_core::Seed;
-use epistat_rng::{FoldOptions, assign_folds};
+use epistat_rng::Folds;
 use epistat_stats::sum::compensated;
 use rayon::prelude::*;
 
@@ -141,7 +141,7 @@ impl CrossValidation {
 }
 
 /// The fold of each of `n` rows, from 0 to `nfolds - 1`, from
-/// [`epistat_rng::assign_folds`]: the rows are put in a random order from
+/// [`epistat_rng::Folds`]: the rows are put in a random order from
 /// `seed` and dealt to the folds in turn, so the fold sizes differ by at most
 /// one. The rows are those of the design matrix, the cases first and then the
 /// controls.
@@ -151,7 +151,8 @@ impl CrossValidation {
 /// Returns [`Error::InvalidCrossValidation`] for fewer than 2 folds or more
 /// folds than rows.
 pub fn cross_validation_folds(n: usize, nfolds: usize, seed: Seed) -> Result<Vec<usize>, Error> {
-    assign_folds(n, nfolds, seed, &FoldOptions::default())
+    Folds::new(nfolds, seed)
+        .assign(n)
         .map(|folds| folds.fold)
         .map_err(|_| Error::InvalidCrossValidation)
 }

@@ -552,11 +552,11 @@ pub fn cem_k2k_pairs<R: MatchingRecord>(
     // distance, in the drawn order.
     let mut tie_rank: Vec<usize> = (0..candidates.len()).collect();
     if metric.is_none() {
-        Stream::seeded(seed.value()).shuffle(&mut tie_rank);
+        Stream::seeded(seed).shuffle(&mut tie_rank);
     }
     let anchor_rank: Vec<usize> = if order == MatchOrder::Random {
         let mut ids: Vec<usize> = (0..anchors.len()).collect();
-        Stream::seeded(seed.value().wrapping_add(1)).shuffle(&mut ids);
+        Stream::seeded(Seed(seed.value().wrapping_add(1))).shuffle(&mut ids);
         let mut rank = vec![0; anchors.len()];
         for (position, index) in ids.into_iter().enumerate() {
             rank[index] = position;

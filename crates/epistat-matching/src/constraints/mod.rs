@@ -557,8 +557,9 @@ impl ResidenceSpell {
         let rows = spells.from.len();
         epistat_core::check::same_length("to", rows, spells.to.len())?;
         epistat_core::check::csr_offsets("person offsets", &spells.person_offsets, rows)?;
-        let date = |column: &str, row: usize, day: i64, shift: i64| {
-            day.checked_add(shift)
+        let date = |column: &str, row: usize, day: Day, shift: i64| {
+            day.unix_days()
+                .checked_add(shift)
                 .and_then(Day::from_unix_days)
                 .ok_or_else(|| crate::Error::DateOutOfRange {
                     column: column.to_string(),

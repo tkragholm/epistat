@@ -283,10 +283,10 @@ impl GeneticProblem {
             }
             vec![1.0; p]
         };
-        let mut stream = Stream::seeded(search.seed.value());
+        let mut stream = Stream::seeded(search.seed);
         let seed_of = |generation: usize, index: usize| {
             replicate_seed(
-                replicate_seed(search.seed.value(), generation as u64),
+                replicate_seed(search.seed, generation as u64),
                 index as u64,
             )
         };

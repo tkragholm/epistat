@@ -94,7 +94,6 @@ use crate::constraints::{ConstraintContext, ConstraintGroup, UsedControlsVec};
 use crate::types::{
     ControlIdx, Estimand, MatchDiagnostics, MatchOutcome, MatchedPair, MatchingCriteria,
 };
-use epistat_core::Extensible;
 use epistat_optim::Error as OptimError;
 use epistat_optim::min_cost_flow::MinCostFlow;
 use rapidhash::RapidHashMap;
@@ -132,9 +131,6 @@ pub struct FullMatchConfig {
     pub max_controls: f64,
     /// How many controls are used.
     pub retain: Retain,
-    #[doc(hidden)]
-    #[serde(skip)]
-    pub _extensible: Extensible,
 }
 
 impl Default for FullMatchConfig {
@@ -143,7 +139,6 @@ impl Default for FullMatchConfig {
             min_controls: 0.0,
             max_controls: f64::INFINITY,
             retain: Retain::All,
-            _extensible: Extensible::NEW,
         }
     }
 }

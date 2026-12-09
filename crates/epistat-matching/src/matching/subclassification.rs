@@ -45,7 +45,6 @@ use super::exact::unit_ids;
 use super::records::MatchingRecord;
 use crate::Error;
 use crate::types::Estimand;
-use epistat_core::Extensible;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -89,9 +88,6 @@ pub struct SubclassificationConfig {
     /// When some group has fewer than `min_n` units per subclass in total, the
     /// request cannot be met and every unit is dropped.
     pub min_n: usize,
-    #[doc(hidden)]
-    #[serde(skip)]
-    pub _extensible: Extensible,
 }
 
 impl Default for SubclassificationConfig {
@@ -100,7 +96,6 @@ impl Default for SubclassificationConfig {
             subclasses: 6,
             reference_group: None,
             min_n: 1,
-            _extensible: Extensible::NEW,
         }
     }
 }

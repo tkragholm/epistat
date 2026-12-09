@@ -89,7 +89,7 @@ mod ks;
 mod search;
 
 use crate::Error;
-use epistat_core::{Extensible, Seed};
+use epistat_core::Seed;
 
 use epistat_rng::Stream;
 use rayon::prelude::*;
@@ -116,8 +116,6 @@ pub struct GeneticMatchOptions {
     /// Pairs `(focal, control)`, by position in the input, that must not be
     /// matched.
     pub forbidden: Vec<(usize, usize)>,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for GeneticMatchOptions {
@@ -128,7 +126,6 @@ impl Default for GeneticMatchOptions {
             calipers: Vec::new(),
             exact: Vec::new(),
             forbidden: Vec::new(),
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -744,15 +741,15 @@ impl GeneticProblem {
         seed: Seed,
     ) -> Result<GeneticLoss, Error> {
         self.check_weights(weights)?;
-        Ok(self.loss_unchecked(weights, fit, seed.value()))
+        Ok(self.loss_unchecked(weights, fit, seed))
     }
 
-    fn loss_unchecked(&self, weights: &[f64], fit: &GeneticFit, seed: u64) -> GeneticLoss {
+    fn loss_unchecked(&self, weights: &[f64], fit: &GeneticFit, seed: Seed) -> GeneticLoss {
         let pairs = self.pairs_by_row(&self.effective_weights(weights));
         self.loss_of_pairs(&pairs, fit, seed)
     }
 
-    fn loss_of_pairs(&self, pairs: &[(usize, usize)], fit: &GeneticFit, seed: u64) -> GeneticLoss {
+    fn loss_of_pairs(&self, pairs: &[(usize, usize)], fit: &GeneticFit, seed: Seed) -> GeneticLoss {
         let q = self.balance_focal.len();
         if pairs.is_empty() {
             return balance::worst_loss(fit, q);

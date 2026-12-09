@@ -113,7 +113,6 @@
 //!    Econometrica. 2016;84(2):781-807.
 
 use crate::Error;
-use epistat_core::Extensible;
 
 use epistat_linalg::{Attempt, Factor, Mat, Method, solve, weighted_gram, weighted_xtz};
 use rayon::prelude::*;
@@ -151,8 +150,6 @@ pub struct AbadieImbensSpec {
     /// Distances within this of the `M`-th nearest also match, `distance.tolerance`
     /// in `Match`.
     pub distance_tolerance: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl AbadieImbensSpec {
@@ -167,7 +164,6 @@ impl AbadieImbensSpec {
             var_calc: 0,
             weight: DistanceWeight::Diagonal,
             distance_tolerance: 1e-5,
-            _extensible: Extensible::NEW,
         }
     }
 }

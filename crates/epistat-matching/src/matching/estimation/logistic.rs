@@ -1,17 +1,38 @@
 //! Binomial propensity models: the generalised linear model by IRLS, and the
 //! elastic net by coordinate descent.
 
-#![expect(
-    deprecated,
-    reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
-)]
-
 use super::config::{ElasticNetLogisticConfig, LogisticRegressionConfig, PropensityLink};
 use super::cross_validation::CrossValidation;
 use super::encoding::CovariateMatrix;
 use crate::Error;
+use epistat_core::{CaseWeights, FitPolicy};
+use epistat_glm::engine::GlmData;
 use epistat_glm::{ElasticNet, Family, Glm, Link};
 use epistat_linalg::MatRef;
+
+/// What the propensity fits accept of their own: everything, since the
+/// estimate records non-convergence and probabilities at the boundary, and
+/// the match refuses them by its own policy.
+const ENGINE_POLICY: FitPolicy = FitPolicy::strict()
+    .accept_non_convergence()
+    .accept_separation();
+
+/// The binomial view of a design, a response and prior weights.
+fn view<'a>(
+    design: MatRef<'a, f64>,
+    y: &'a [f64],
+    weights: Option<&'a [f64]>,
+    start: Option<&'a [f64]>,
+) -> Result<GlmData<'a>, Error> {
+    let mut builder = GlmData::builder(design, y);
+    if let Some(weights) = weights {
+        builder = builder.case_weights(CaseWeights::new(weights)?);
+    }
+    if let Some(start) = start {
+        builder = builder.start(start);
+    }
+    builder.build().map_err(Error::Glm)
+}
 use epistat_stats::sum::compensated;
 
 #[derive(Debug, Clone)]
@@ -58,26 +79,27 @@ pub(super) fn fit_glm(
         PropensityLink::Probit => Link::Probit,
         PropensityLink::Cloglog => Link::Cloglog,
     };
-    let mut model = Glm::new(Family::Binomial, link);
-    model.tolerance = config.tolerance;
-    model.max_iterations = config.max_iter;
+    let model = Glm::new(Family::Binomial, link)
+        .tolerance(config.tolerance)
+        .max_iterations(config.max_iter)
+        .policy(ENGINE_POLICY);
     let design = MatRef::from_row_major_slice(&matrix.values, matrix.n_rows, matrix.n_cols);
     let fit = model
-        .fit_slices(design, labels, weights, None, None)
-        .map_err(Error::Glm)?;
+        .fit_data(&view(design, labels, weights, None)?)
+        .map_err(|error| Error::Glm(error.into_error()))?;
     let aliased_columns = fit
-        .coefficients
+        .estimates()
         .iter()
         .zip(&matrix.column_names)
         .filter(|(coefficient, _)| coefficient.is_none())
         .map(|(_, name)| name.clone())
         .collect();
     Ok(LogisticFit {
-        coefficients: fit.coefficients,
-        linear_predictor: fit.linear_predictor,
-        probabilities: fit.fitted,
-        converged: fit.converged,
-        iterations: fit.iterations,
+        coefficients: fit.estimates().to_vec(),
+        linear_predictor: fit.linear_predictor().to_vec(),
+        probabilities: fit.fitted().to_vec(),
+        converged: fit.converged(),
+        iterations: fit.iterations(),
         aliased_columns,
         lambda: None,
         cross_validation: None,
@@ -206,25 +228,14 @@ impl NetProblem {
         start: Option<&[f64]>,
     ) -> Result<epistat_glm::ElasticNetFit, Error> {
         let design = MatRef::from_row_major_slice(&self.values, self.n_rows, self.n_cols);
-        let model = ElasticNet {
-            family: Family::Binomial,
-            lambda,
-            alpha: settings.alpha,
-            tolerance: settings.tolerance,
-            max_iterations: settings.max_iter,
-            probability_clip: settings.probability_clip,
-            ..ElasticNet::default()
-        };
-        model
-            .fit_slices(
-                design,
-                &self.y,
-                self.weights.as_deref(),
-                None,
-                Some(penalty),
-                start,
-            )
-            .map_err(Error::Glm)
+        ElasticNet::new(Family::Binomial, lambda, settings.alpha)
+            .tolerance(settings.tolerance)
+            .max_iterations(settings.max_iter)
+            .probability_clip(settings.probability_clip)
+            .penalty_factor(penalty.to_vec())
+            .policy(ENGINE_POLICY)
+            .fit_data(&view(design, &self.y, self.weights.as_deref(), start)?)
+            .map_err(|error| Error::Glm(error.into_error()))
     }
 
     /// Coefficients on the scale of the original covariates.

@@ -55,7 +55,7 @@ use crate::types::{
     MatchingCriteria, RoleTransitionOptions, UniqueValueId,
 };
 use epistat_core::Day;
-use epistat_register::{AgeRule, LeapBirthday, age_in_years};
+use epistat_register::{AgeRule, LeapBirthday, age_at};
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
 use rapidhash::RapidHashMap;
@@ -1379,9 +1379,9 @@ pub(crate) fn is_case_before_age_limit<R: RoleIndexedRecord>(
         return true;
     };
     // An event before birth is below any age limit.
-    age_in_years(
-        row.birth_date().unix_days(),
-        event_date.unix_days(),
+    age_at(
+        row.birth_date(),
+        event_date,
         AgeRule::CivilYears(LeapBirthday::February28),
     )
     .is_none_or(|age| age < u32::from(age_limit_years))

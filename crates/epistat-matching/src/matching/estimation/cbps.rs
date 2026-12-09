@@ -1,12 +1,12 @@
 //! The covariate balancing propensity score of Imai and Ratkovic \[1\], as
 //! MatchIt's `distance = "cbps"` fits it with `CBPS::CBPS()`.
 //!
-//! The fit is [`epistat_causal::balance::cbps`] with the package's start of the
+//! The fit is [`epistat_causal::balance::Cbps`] with the package's start of the
 //! two-step estimator ([`TwoStepStart::Package`]): the logistic fit scaled by
 //! the factor in `[0.8, 1.1]` that minimises the continuously updated
 //! objective fixes the weighting matrix, and the over-identified objective is
 //! minimised from that start and from the just identified solution. The
-//! module documentation of `epistat_causal::balance::cbps` gives the moment
+//! module documentation of `epistat_causal::balance::Cbps` gives the moment
 //! conditions and the solvers.
 //!
 //! Before the fit, a column other than the intercept that has the same value
@@ -25,7 +25,8 @@ use super::config::{CbpsConfig, CbpsMethod};
 use super::encoding::CovariateMatrix;
 use super::logistic::LogisticFit;
 use crate::Error;
-use epistat_causal::balance::{CbpsInput, CbpsOptions, Identification, TwoStepStart, cbps};
+use epistat_causal::DrEstimand;
+use epistat_causal::balance::{Cbps, CbpsInput, Identification, TwoStepStart};
 use epistat_core::{CaseWeights, Estimand};
 use epistat_linalg::Mat;
 
@@ -97,33 +98,32 @@ pub(super) fn fit_cbps(
     });
     let treatment: Vec<bool> = labels.iter().map(|&label| label > 0.5).collect();
     let sample_weight = weights.map(CaseWeights::new).transpose()?;
-    let fit = cbps(
-        &CbpsInput {
+    let estimand = match config.estimand {
+        Estimand::Att => DrEstimand::Att,
+        Estimand::Ate => DrEstimand::Ate,
+        other => {
+            return Err(Error::UnsupportedEstimand {
+                estimand: other,
+                method: "the covariate balancing propensity score",
+            });
+        }
+    };
+    let identification = match config.method {
+        CbpsMethod::Over => Identification::Over,
+        CbpsMethod::Exact => Identification::Exact,
+    };
+    let fit = Cbps::new(estimand)
+        .identification(identification)
+        .two_step(true)
+        .start(TwoStepStart::Package)
+        .tolerance(config.gradient_tolerance)
+        .max_iterations(config.max_iter)
+        .fit_data(&CbpsInput {
             treatment: &treatment,
             design: design.as_ref(),
             sample_weight,
-        },
-        &CbpsOptions {
-            estimand: match config.estimand {
-                Estimand::Att | Estimand::Ate => config.estimand,
-                other => {
-                    return Err(Error::UnsupportedEstimand {
-                        estimand: other,
-                        method: "the covariate balancing propensity score",
-                    });
-                }
-            },
-            identification: match config.method {
-                CbpsMethod::Over => Identification::Over,
-                CbpsMethod::Exact => Identification::Exact,
-            },
-            two_step: true,
-            start: TwoStepStart::Package,
-            tolerance: config.gradient_tolerance,
-            max_iterations: config.max_iter,
-            ..CbpsOptions::default()
-        },
-    )?;
+        })
+        .map_err(|error| Error::Causal(error.into_error()))?;
     let mut coefficients = vec![None; matrix.n_cols];
     for (&column, &value) in columns.iter().zip(&fit.coefficients) {
         coefficients[column] = Some(value);

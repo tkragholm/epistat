@@ -1889,7 +1889,7 @@ pub(crate) fn match_nearest<R: MatchingRecord, G: ConstraintGroup<R> + ?Sized>(
             .flat_map(|group| group.1.iter().copied())
             .collect();
         ids.sort_unstable();
-        Stream::seeded(nearest.seed.value()).shuffle(&mut ids);
+        Stream::seeded(nearest.seed).shuffle(&mut ids);
         let mut rank = vec![0_usize; request.anchors.len()];
         for (position, idx) in ids.into_iter().enumerate() {
             rank[idx] = position;

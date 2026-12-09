@@ -57,7 +57,7 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
-use epistat_inference::pooling::{Pooled, dfcom_residual, rubin};
+use epistat_inference::pooling::{Dfcom, Pooled, rubin_values};
 
 use crate::constraints::ConstraintGroup;
 use crate::effects::{
@@ -268,16 +268,15 @@ fn average_scores<R: MatchingRecord>(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CompleteDataDf {
     /// The smallest over the sets of the rows of the fit less the number of
-    /// coefficients, at least 1 ([`dfcom_residual`]).
+    /// coefficients, at least 1 ([`Dfcom::residual`]).
     Residual,
     /// The smallest over the sets of the rows of the fit less the number of
     /// coefficients, not limited below. A set with no more rows than
-    /// coefficients makes the pooling fail with
-    /// [`Error::Inference`].
+    /// coefficients makes the pooling fail with [`Error::Input`].
     RowsLessCoefficients,
     /// A value of the caller's, for a model whose information is not in its
     /// rows (the events of a Cox model, see
-    /// [`epistat_inference::pooling::dfcom_events`]), or `None` for infinite
+    /// [`Dfcom::events`]), or `None` for infinite
     /// degrees of freedom.
     Given(Option<f64>),
 }
@@ -288,7 +287,9 @@ impl CompleteDataDf {
             estimates.iter().map(df).fold(f64::INFINITY, f64::min)
         };
         match self {
-            Self::Residual => Some(smallest(|e| dfcom_residual(e.rows, e.coefficients.len()))),
+            Self::Residual => Some(smallest(|e| {
+                e.rows.saturating_sub(e.coefficients.len()).max(1) as f64
+            })),
             Self::RowsLessCoefficients => {
                 Some(smallest(|e| e.rows as f64 - e.coefficients.len() as f64))
             }
@@ -361,7 +362,11 @@ pub fn pool_effects(
             q.push(effect.estimate);
             u.push(se * se);
         }
-        Ok(Some(rubin(&q, &u, dfcom)?))
+        let dfcom = match dfcom {
+            Some(df) => Dfcom::finite(df)?,
+            None => Dfcom::INFINITE,
+        };
+        Ok(Some(rubin_values(&q, &u, dfcom)?))
     };
     Ok(PooledEffects {
         difference: pool(|e| Some(e.difference))?,

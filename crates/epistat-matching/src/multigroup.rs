@@ -70,7 +70,6 @@
 )]
 
 use crate::Error;
-use epistat_core::Extensible;
 use epistat_core::Seed;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -90,6 +89,7 @@ use crate::{
     BalanceReport, BalanceReportOptions, BalanceWeights, DistanceConfig, MatchJob, balance_summary,
 };
 use epistat_core::Estimand;
+use epistat_glm::engine::MultinomData;
 use rapidhash::RapidHashMap;
 
 /// How the generalised propensity score is fitted.
@@ -99,8 +99,6 @@ pub struct GpsConfig {
     pub encoding: CovariateEncodingConfig,
     /// The multinomial fit controls.
     pub fit: Multinom,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for GpsConfig {
@@ -111,7 +109,6 @@ impl Default for GpsConfig {
                 ..CovariateEncodingConfig::default()
             },
             fit: Multinom::default(),
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -180,7 +177,13 @@ pub fn generalised_propensity_score<R: CovariateRecord>(
     let x = Mat::from_fn(matrix.n_rows, matrix.n_cols, |i, j| {
         matrix.values[i * matrix.n_cols + j]
     });
-    let fit = config.fit.fit_slices(x.as_ref(), groups, n_groups, None)?;
+    let data = MultinomData::builder(x.as_ref(), groups, n_groups)
+        .build()
+        .map_err(Error::Glm)?;
+    let fit = config
+        .fit
+        .fit_data(&data)
+        .map_err(|error| Error::Glm(error.into_error()))?;
     Ok(GeneralisedPropensityScore {
         groups: n_groups,
         ids: matrix.row_ids,

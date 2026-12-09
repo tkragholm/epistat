@@ -1,7 +1,6 @@
 //! Balance report, threshold and diagnostic types.
 
 use super::records::CovariateValue;
-use epistat_core::Extensible;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -272,9 +271,6 @@ pub struct BalanceReportOptions {
     /// Optional supplemental covariates for balance-only diagnostics.
     #[serde(default)]
     pub supplemental_covariates: SupplementalBalanceCovariates,
-    #[doc(hidden)]
-    #[serde(skip)]
-    pub _extensible: Extensible,
 }
 
 impl Default for BalanceReportOptions {
@@ -282,7 +278,6 @@ impl Default for BalanceReportOptions {
         Self {
             numeric_transforms: NumericBalanceTransform::None,
             supplemental_covariates: SupplementalBalanceCovariates::default(),
-            _extensible: Extensible::NEW,
         }
     }
 }

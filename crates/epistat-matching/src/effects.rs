@@ -110,11 +110,6 @@
 //!    object-oriented implementation of clustered covariances in R. J Stat
 //!    Softw. 2020;95(1):1-36.
 
-#![expect(
-    deprecated,
-    reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
-)]
-
 use crate::{Error, Matched, Role};
 use epistat_core::Estimand;
 use epistat_stats::sum::compensated;
@@ -122,6 +117,8 @@ use epistat_stats::sum::lanes;
 use std::collections::HashMap;
 
 use epistat_core::{Bootstrap, Interval, Level};
+use epistat_core::{CaseWeights, FitError, FitPolicy};
+use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, Link, expit};
 use epistat_inference::Clusters;
 use epistat_inference::interval::{self, Percentile};
@@ -668,27 +665,26 @@ fn fit_model(sample: &MatchedSample, spec: &EffectSpec) -> Result<Fitted, Error>
     // A tight tolerance puts the iteration error well below the tolerances
     // of the comparison with R, whose default stops at a relative deviance
     // change of 1e-8.
-    let mut glm = Glm::new(family, link);
-    glm.tolerance = 1e-12;
-    glm.max_iterations = 100;
-    let fit = glm.fit_slices(
-        x.as_ref(),
-        &sample.outcome,
-        Some(&sample.weight),
-        None,
-        None,
-    )?;
-    if !fit.converged {
+    let glm = Glm::new(family, link)
+        .tolerance(1e-12)
+        .max_iterations(100_usize)
+        .policy(FitPolicy::strict().accept_non_convergence().accept_separation());
+    let data = GlmData::builder(x.as_ref(), &sample.outcome)
+        .case_weights(CaseWeights::new(&sample.weight)?)
+        .build()?;
+    let fit = glm.fit_data(&data).map_err(FitError::into_error)?;
+    if !fit.converged() {
         return Err(Error::NotConverged);
     }
     let beta = fit
-        .coefficients
+        .estimates()
         .iter()
         .map(|c| c.ok_or(Error::Aliased))
         .collect::<Result<Vec<_>, _>>()?;
+    let means = fit.fitted().to_vec();
     Ok(Fitted {
         beta,
-        means: fit.fitted,
+        means,
         design: x,
     })
 }
@@ -931,7 +927,7 @@ pub fn estimate_effects(
 pub fn cluster_resamples(n_clusters: usize, bootstrap: Bootstrap) -> Vec<Vec<usize>> {
     (0..bootstrap.replicates)
         .map(|r| {
-            let mut stream = Stream::seeded(replicate_seed(bootstrap.seed.value(), r as u64));
+            let mut stream = Stream::seeded(replicate_seed(bootstrap.seed, r as u64));
             (0..n_clusters).map(|_| stream.below(n_clusters)).collect()
         })
         .collect()
@@ -944,8 +940,6 @@ pub struct BootstrapOptions {
     pub bootstrap: Bootstrap,
     /// The level of the two intervals.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl BootstrapOptions {
@@ -956,7 +950,6 @@ impl BootstrapOptions {
         Self {
             bootstrap,
             level: Level::alpha(0.05).unwrap_or_default(),
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -1042,7 +1035,7 @@ pub fn bootstrap(
     let points: Vec<Contrasts> = (0..settings.bootstrap.replicates)
         .into_par_iter()
         .map(|index| {
-            let counts = resample_counts(g, replicate_seed(seed.value(), index as u64));
+            let counts = resample_counts(g, replicate_seed(seed, index as u64));
             let rows: Vec<usize> = counts
                 .iter()
                 .zip(&members)
