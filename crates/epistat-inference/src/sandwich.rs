@@ -1,76 +1,73 @@
 //! Sandwich covariances for M-estimators.
 //!
-//! An M-estimator solves `sum_i psi(z_i; theta) = 0`. Under regularity
-//! conditions its covariance is `A^-1 M A^-T`, the form of Huber \[1\] and
-//! White \[2\], where `A` is the derivative of the summed score (the
-//! information) and `M` is the variance of the summed score (the meat).
-//! The functions here build `M`, form the sandwich and read standard errors
-//! from it. The caller supplies `A`, the rows `x_i` and the score residuals.
+//! An M-estimator solves $\sum_i \psi(z_i; \theta) = 0$. Under regularity
+//! conditions its covariance is $A^{-1} M A^{-\top}$, the form of Huber \[1\] and
+//! White \[2\], where $A$ is the derivative of the summed score (the
+//! information) and $M$ is the variance of the summed score (the meat).
+//! The functions here build $M$, form the sandwich and read standard errors
+//! from it. The caller supplies $A$, the rows $x_i$ and the score residuals.
 //!
 //! # Method
 //!
-//! For a score `r_i x_i`, where `r_i` is the residual of row `i` and `x_i` its
+//! For a score $r_i x_i$, where $r_i$ is the residual of row $i$ and $x_i$ its
 //! row of the design matrix, [`meat`] without clusters is the
 //! heteroskedasticity-robust form \[2\]:
 //!
-//! ```text
-//! M = sum_i r_i^2 x_i x_i'
-//! ```
+//! $$
+//! M = \sum_i r_i^2 x_i x_i^\top.
+//! $$
 //!
-//! With clusters it sums the scores within each cluster `g` first, as in \[3\]
+//! With clusters it sums the scores within each cluster $g$ first, as in \[3\]
 //! and \[4\]:
 //!
-//! ```text
-//! s_g = sum_{i in g} r_i x_i
-//! M   = sum_g s_g s_g'
-//! ```
+//! $$
+//! s_g = \sum_{i \in g} r_i x_i, \qquad M = \sum_g s_g s_g^\top.
+//! $$
 //!
 //! No small-sample factor is applied. [`sandwich`] returns
 //!
-//! ```text
-//! V = A^-1 M A^-T
-//! ```
+//! $$
+//! V = A^{-1} M A^{-\top}
+//! $$
 //!
-//! by two solves. It factorises `A` and solves `A L = M`, then factorises
-//! `A'` and solves `A' R = L'`, so that `R'` is `L A^-T`. `A` is never
+//! by two solves with one factorisation of $A$. It solves $A L = M$ and then
+//! $A R = L^\top$, so that $R = A^{-1} M^\top A^{-\top}$, which is $V$ for a
+//! symmetric meat. $A$ is never
 //! inverted explicitly. The factorisation is tried with the given `attempts`,
-//! in order. The two solves round differently, so `R'` is symmetric only up to
-//! rounding, and the function returns the midpoint of `R'` and `R`. That matrix
-//! is exactly symmetric, its diagonal equals that of `R'` to the bit, and its
-//! off-diagonal entries differ from `R'` in the last bits.
+//! in order. The two solves round differently, so $R$ is symmetric only up to
+//! rounding, and the function returns the midpoint of $R$ and $R^\top$. That matrix
+//! is exactly symmetric, its diagonal equals that of $R$ to the bit, and its
+//! off-diagonal entries differ from $R$ in the last bits.
 //!
-//! [`sandwich_with_inverse`] forms the same `V = A^-1 M A^-T` from an inverse
-//! the caller already has, by two products, for a symmetric `A`.
+//! [`sandwich_with_inverse`] forms the same $V = A^{-1} M A^{-\top}$ from an inverse
+//! the caller already has, by two products, for a symmetric $A$.
 //!
 //! [`SandwichType`] is the small-sample form of the sandwich, the `sandwich`
 //! setter of every specification that offers one. Its
-//! [`factor`](SandwichType::factor) is the factor `c` that scales `V`, with
-//! `N` rows, a model of rank `K` and `G` clusters, and the call in R's
+//! [`factor`](SandwichType::factor) is the factor $c$ that scales $V$, with
+//! $N$ rows, a model of rank $K$ and $G$ clusters, and the call in R's
 //! `sandwich` package and in Stata that applies the same factor:
 //!
-//! ```text
-//! form           no clusters    clusters                         R                                   Stata
-//! Unadjusted     1              1                                vcovHC(type = "HC0"),               -
-//!                                                                vcovCL(type = "HC0", cadjust = FALSE)
-//! ClusterCount   N / (N - 1)    G / (G - 1)                      vcovCL(type = "HC0", cadjust = TRUE) -
-//! Hc1            N / (N - K)    G / (G - 1) (N - 1) / (N - K)    vcovHC(type = "HC1"),               vce(robust), vce(cluster g)
-//!                                                                vcovCL(type = "HC1", cadjust = TRUE)
-//! Hc3            1              not defined                      vcovHC(type = "HC3")                vce(hc3)
-//! ```
+//! | form | no clusters | clusters | R | Stata |
+//! |---|---|---|---|---|
+//! | `Unadjusted` | $1$ | $1$ | `vcovHC(type = "HC0")`, `vcovCL(type = "HC0", cadjust = FALSE)` | - |
+//! | `ClusterCount` | $N / (N - 1)$ | $G / (G - 1)$ | `vcovCL(type = "HC0", cadjust = TRUE)` | - |
+//! | `Hc1` | $N / (N - K)$ | $\frac{G}{G - 1} \cdot \frac{N - 1}{N - K}$ | `vcovHC(type = "HC1")`, `vcovCL(type = "HC1", cadjust = TRUE)` | `vce(robust)`, `vce(cluster g)` |
+//! | `Hc3` | $1$ | not defined | `vcovHC(type = "HC3")` | `vce(hc3)` |
 //!
 //! Without clusters `ClusterCount` puts every row in its own cluster. The
 //! factor does not exist, and is `None`, where a denominator is not positive.
-//! `Hc3` divides each row's score by `1 - h_i`, its leverage; that division
+//! `Hc3` divides each row's score by $1 - h_i$, $h_i$ its leverage; that division
 //! is the caller's, and its factor is 1.
 //!
 //! The default is `None`, no factor. The variance of an influence function
 //! has its own rule, [`ClusterRule`](crate::ClusterRule), whose default
-//! `SmallSample` applies `G / (G - 1)`, the factor of `ClusterCount`: the two
+//! `SmallSample` applies $G / (G - 1)$, the factor of `ClusterCount`: the two
 //! defaults differ, and an estimator documents which it uses.
 //!
-//! [`defined_standard_errors`] is `sqrt(V_ii)`, `None` for a negative or NaN
+//! [`defined_standard_errors`] is $\sqrt{V_{ii}}$, `None` for a negative or NaN
 //! diagonal entry, as `epistat_core::Covariance::standard_errors` reads one:
-//! rounding can make a diagonal entry negative when `V` is near singular,
+//! rounding can make a diagonal entry negative when $V$ is near singular,
 //! and its standard error is then undefined. [`covariance`] returns the sandwich as an
 //! `epistat_core::Covariance`, the type the tests and intervals of the
 //! workspace take.
@@ -113,10 +110,10 @@ use epistat_core::InputError;
 
 use crate::{Clusters, Error, check_length};
 
-/// The meat `M` from per-row score residuals `r_i = residual(i)`.
+/// The meat $M$ from per-row score residuals $r_i$, `residual(i)`.
 ///
-/// Without clusters it is `sum_i r_i^2 x_i x_i'`. With clusters it is
-/// `sum_g s_g s_g'` with `s_g = sum_{i in g} r_i x_i`, the score sums formed in
+/// Without clusters it is $\sum_i r_i^2 x_i x_i^\top$. With clusters it is
+/// $\sum_g s_g s_g^\top$ with $s_g = \sum_{i \in g} r_i x_i$, the score sums formed in
 /// row order.
 ///
 /// # Errors
@@ -162,7 +159,7 @@ pub fn meat(
 /// cache while the columns are read.
 const MEAT_BLOCK: usize = 4096;
 
-/// `sums[of[i]] += r[i] * column[i]` for each row `i` in order.
+/// `sums[of[i]] += r[i] * column[i]` for each row $i$ in order.
 fn add_scaled(sums: &mut [f64], of: &[u32], r: &[f64], column: &[f64]) {
     for ((&cluster, &r), &v) in of.iter().zip(r).zip(column) {
         sums[cluster as usize] += r * v;
@@ -201,12 +198,12 @@ pub enum SandwichType {
     /// No factor: `HC0`, and `CR0` with clusters.
     #[default]
     Unadjusted,
-    /// `N / (N - K)` without clusters, `G / (G - 1) (N - 1) / (N - K)` with
+    /// $N / (N - K)$ without clusters, $\frac{G}{G - 1} \cdot \frac{N - 1}{N - K}$ with
     /// them: `HC1`, Stata's `vce(robust)` and `vce(cluster)`.
     Hc1,
-    /// Each score divided by `1 - h_i`, `HC3`. Not defined with clusters.
+    /// Each score divided by $1 - h_i$, `HC3`. Not defined with clusters.
     Hc3,
-    /// `G / (G - 1)` for `G` clusters, `N / (N - 1)` without them:
+    /// $G / (G - 1)$ for $G$ clusters, $N / (N - 1)$ without them:
     /// `vcovCL(type = "HC0", cadjust = TRUE)`.
     ClusterCount,
 }
@@ -231,7 +228,7 @@ impl SandwichType {
     /// The factor for `rows` rows, a model of rank `rank` and `clusters`
     /// clusters (`None` without clusters), or `None` where it does not exist:
     /// fewer than two clusters, or no more rows than the rank. `Hc3` has the
-    /// factor 1; its division by `1 - h_i` is the caller's.
+    /// factor 1; its division by $1 - h_i$ is the caller's.
     ///
     /// The arithmetic is `g / (g - 1) * (n - 1) / (n - k)` from left to right
     /// for `Hc1` with clusters, as `sandwich::vcovCL` writes it.
@@ -258,17 +255,17 @@ pub fn scaled(covariance: MatRef<'_, f64>, factor: f64) -> Mat<f64> {
     })
 }
 
-/// `A^-1 M A^-T` for a symmetric meat `M`, by two solves with one
-/// factorisation of `A` through `attempts`, averaged with its transpose so that
+/// $A^{-1} M A^{-\top}$ for a symmetric meat $M$, by two solves with one
+/// factorisation of $A$ through `attempts`, averaged with its transpose so that
 /// the result is exactly symmetric.
 ///
-/// `A` need not be symmetric: the bread of a stacked M-estimator is not. With
-/// `L = A^-1 M`, the sandwich is `L A^-T`, whose transpose is `A^-1 L'`, so the
-/// second solve is with `A` again.
+/// $A$ need not be symmetric: the bread of a stacked M-estimator is not. With
+/// $L = A^{-1} M$, the sandwich is $L A^{-\top}$, whose transpose is $A^{-1} L^\top$, so the
+/// second solve is with $A$ again.
 ///
 /// # Errors
 ///
-/// [`Error::Solve`] when `A` cannot be factorised or a solve is not finite.
+/// [`Error::Solve`] when $A$ cannot be factorised or a solve is not finite.
 pub fn sandwich(
     information: MatRef<'_, f64>,
     meat: MatRef<'_, f64>,
@@ -283,13 +280,13 @@ pub fn sandwich(
     }))
 }
 
-/// `V M V'` for a symmetric inverse `V = A^-1` already in hand and a symmetric
-/// meat `M`, averaged with its transpose so that the result is exactly
+/// $V M V^\top$ for a symmetric inverse $V = A^{-1}$ already in hand and a symmetric
+/// meat $M$, averaged with its transpose so that the result is exactly
 /// symmetric.
 ///
 /// Use it where the inverse is formed anyway, for the model-based covariance.
-/// Each entry is a sum over the shared index in ascending order, first `V M`
-/// and then `(V M) V`, and entry `(i, j)` of the result is the midpoint of
+/// Each entry is a sum over the shared index in ascending order, first $V M$
+/// and then $(V M) V$, and entry `(i, j)` of the result is the midpoint of
 /// entries `(i, j)` and `(j, i)` of that product. [`sandwich`] solves instead
 /// of multiplying and rounds differently.
 ///
