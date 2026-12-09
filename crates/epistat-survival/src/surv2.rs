@@ -87,7 +87,10 @@
 //! the `survival` package, Therneau T. M., Grambsch P. M. (2000) Modeling
 //! Survival Data, Springer.
 
-use epistat_core::InputError;
+use core::fmt;
+
+use epistat_core::role::Role;
+use epistat_core::{Col, CodeOrder, InputError, Table};
 use rayon::slice::ParallelSliceMut;
 
 use crate::check::{check_lengths, check_row_count};
@@ -96,8 +99,122 @@ use crate::error::{Error, Result};
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
+epistat_core::spec! {
+    /// Timeline data, one row per observation of a subject, turned into
+    /// counting-process intervals, R's `Surv2(time, event)` with `id`, as
+    /// `coxph` and `survfit` read it: the subject, the time and the status
+    /// by column name, what the status holds, and the covariates carried.
+    ///
+    /// [`apply`](Self::apply) gives the intervals as [`Counting`], each
+    /// with the rows of the table it begins and ends at. A null status is
+    /// a missing observation and a null covariate a missing value, as the
+    /// [module documentation](self) says; a null subject or time is
+    /// refused.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::surv2::{StatusKind, Surv2};
+    ///
+    /// let data = Table::builder()
+    ///     .col("id", [1, 1, 1, 2, 2])
+    ///     .col("day", [0.0, 3.0, 5.0, 0.0, 4.0])
+    ///     .col("status", [0, 0, 1, 0, 0])
+    ///     .build()?;
+    /// let counting = Surv2::new("id", "day", "status", StatusKind::Binary).apply(&data)?;
+    /// assert_eq!(counting.stop, [3.0, 5.0, 4.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Surv2 {
+        required {
+            /// The column of the subject.
+            id / get_id: String as into, r "id";
+            /// The column of the time of each observation.
+            time / get_time: String as into, r "time";
+            /// The column of the status observed, 0 for no event.
+            event / get_event: String as into, r "event";
+            /// What the status holds: an event or one of several states.
+            kind / get_kind: StatusKind, r _;
+        }
+        optional {
+            /// What a repeated status means.
+            repeated / get_repeated: Repeated = Repeated::Collapse, r "repeated";
+            /// Whether a covariate's last value is carried forward over a
+            /// missing one, the last value carried forward of
+            /// `fromtimeline`.
+            keep_last_value / get_keep_last_value: bool = true, r _;
+        }
+        maybe {
+            /// The covariate columns carried to the intervals, numeric.
+            columns / get_columns: Vec<String> as list, r _;
+        }
+    }
+}
+
+impl Surv2 {
+    /// The intervals of the timeline in `data`, whose rows are rows of
+    /// `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing or of the wrong kind, a
+    /// null subject or time, and the errors of [`fit_data`](Self::fit_data).
+    pub fn apply(&self, data: &Table<'_>) -> Result<Counting> {
+        let id = Role::new("id", self.get_id()).code(data, CodeOrder::FirstSeen)?;
+        let time = Role::new("time", self.get_time()).numeric(data)?;
+        let status = Role::new("event", self.get_event())
+            .keep_nulls()
+            .event(data)?
+            .into_status();
+        let covariates = self
+            .get_columns()
+            .map(|names| {
+                names
+                    .iter()
+                    .map(|name| {
+                        let col = Role::new("columns", name).keep_nulls().numeric(data)?;
+                        Ok((0..col.len())
+                            .map(|i| if col.is_valid(i) { col.values()[i] } else { f64::NAN })
+                            .collect::<Vec<f64>>())
+                    })
+                    .collect::<Result<Vec<Vec<f64>>>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
+        let slices: Vec<&[f64]> = covariates.iter().map(Vec::as_slice).collect();
+        self.fit_data(&Timeline {
+            id: id.codes().values(),
+            time: time.values(),
+            status,
+            covariates: &slices,
+        })
+    }
+
+    /// The intervals of a timeline given as codes and slices, the engine
+    /// of [`apply`](Self::apply). The specification's columns are not read.
+    ///
+    /// # Errors
+    ///
+    /// An input error when the columns differ in length, there are more
+    /// rows than `u32::MAX`, a time is not finite, a status is outside its
+    /// range, a subject has two observations at one time, the subjects
+    /// disagree on having an initial state, or a binary status has one.
+    pub fn fit_data(&self, timeline: &Timeline<'_>) -> Result<Counting> {
+        counting(
+            timeline,
+            &TimelineOptions {
+                status: *self.get_kind(),
+                repeated: *self.get_repeated(),
+                lvcf: *self.get_keep_last_value(),
+            },
+        )
+    }
+}
+
 /// What the status column of a timeline holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum StatusKind {
     /// 0 for no event at that time and 1 for an event, `Surv2(time, 0/1)`.
@@ -109,6 +226,8 @@ pub enum StatusKind {
 
 /// What a repeated status means, `repeated` of `Surv2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Repeated {
     /// Every repeat of a status is a new event, `repeated = TRUE`.
@@ -176,7 +295,52 @@ impl Counting {
     }
 }
 
+impl fmt::Display for Counting {
+    /// The number of intervals and whether they start at a time of their
+    /// own and in a state.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} intervals", self.len())?;
+        if self.start.is_none() {
+            f.write_str(", each from time 0")?;
+        }
+        if self.istate.is_some() {
+            f.write_str(", with an initial state")?;
+        }
+        Ok(())
+    }
+}
+
 impl Counting {
+    /// One row per interval: `row` and `stop_row`, the rows it begins and
+    /// ends at, `start` when the intervals have one, `stop`, `status`,
+    /// `istate` when the subjects have one, and the covariates as
+    /// `covariate_1`, `covariate_2` and so on, null where missing.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let mut builder = Table::builder()
+            .col("row", self.row.clone())
+            .col("stop_row", self.stop_row.clone());
+        if let Some(start) = &self.start {
+            builder = builder.col("start", start.clone());
+        }
+        builder = builder
+            .col("stop", self.stop.clone())
+            .col("status", Col::from_options(&self.status));
+        if let Some(istate) = &self.istate {
+            builder = builder.col("istate", istate.clone());
+        }
+        for (k, column) in self.covariates.iter().enumerate() {
+            builder = builder.col(format!("covariate_{}", k + 1), Col::from_options(column));
+        }
+        builder
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+
     /// The number of intervals.
     #[must_use]
     pub fn len(&self) -> usize {
