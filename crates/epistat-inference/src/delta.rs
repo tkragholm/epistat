@@ -5,13 +5,13 @@
 //! the estimate of $g(\theta)$ and its variance as
 //!
 //! $$
-//! \widehat{\mathrm{var}}\, g(\hat\theta) = \nabla g(\hat\theta)^\top V \, \nabla g(\hat\theta)
+//! \widehat{\operatorname{Var}} \thinspace g(\hat\theta) = \nabla g(\hat\theta)^\top V \thinspace \nabla g(\hat\theta)
 //! $$
 //!
-//! \[1\]. [`delta_method`] takes $g$ as a closure and finds its gradient
+//! \[1\]. [`delta_method()`] takes $g$ as a closure and finds its gradient
 //! numerically, by [`gradient`]; [`with_gradient`] takes a gradient the
 //! caller has worked out. Both return an [`Estimate`] with the normal
-//! interval $g(\hat\theta) \pm z_{1 - \alpha/2}\, \widehat{\mathrm{se}}$ at the
+//! interval $g(\hat\theta) \pm z_{1 - \alpha/2} \thinspace \widehat{\mathrm{se}}$ at the
 //! level asked for and the two-sided p-value of $g(\theta) = 0$.
 //!
 //! The ratio of two coefficients and its 95% interval:
@@ -34,9 +34,14 @@
 //!
 //! [`gradient`] is the Richardson extrapolation of central differences of R's
 //! `numDeriv::grad` with its default settings \[2\]. Coordinate $j$ is
-//! stepped by $h_j = 10^{-4} |\theta_j|$, or by $10^{-4}$ when
-//! $|\theta_j| < \sqrt{\epsilon / (7 \cdot 10^{-7})}$ with $\epsilon$ the
-//! machine epsilon. With the central differences
+//! stepped by
+//!
+//! $$
+//! h_j = 10^{-4} \lvert\theta_j\rvert + 10^{-4} \thinspace \mathbf{1}\bigl(\lvert\theta_j\rvert \lt \sqrt{\epsilon / (7 \cdot 10^{-7})}\bigr),
+//! $$
+//!
+//! with $\epsilon$ the machine epsilon, so a coordinate near zero is stepped
+//! by at least $10^{-4}$. With the central differences
 //!
 //! $$
 //! A_{k,j} = \frac{g(\theta + h_j 2^{-k} e_j) - g(\theta - h_j 2^{-k} e_j)}{2 h_j 2^{-k}},

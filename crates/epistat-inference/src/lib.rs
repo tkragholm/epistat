@@ -56,7 +56,8 @@
 //! # Conventions
 //!
 //! - Influence functions are on one scale, per unit, with
-//!   `theta_hat - theta ~ sum(psi_i) / n` and variance `sum(psi_i^2) / n^2`.
+//!   $\hat\theta - \theta \approx \sum_i \psi_i / n$ and variance
+//!   $\sum_i \psi_i^2 / n^2$.
 //!   [`Influence`] records the [`ClusterRule`] its estimator used.
 //! - A confidence level is an `epistat_core::Level` and an interval an
 //!   `epistat_core::Interval`, which carries its level.
@@ -98,7 +99,7 @@
 //! | `mice::pool(fit)` for one coefficient | [`pooling::rubin`] with a [`Dfcom`] |
 //! | `boot::boot(data, statistic, R)` refitting a model | [`bootstrap()`] with [`Resample::rows`] |
 //! | `boot::boot(data, statistic, R)` with a statistic of one's own | [`bootstrap_with`] |
-//! | `car::deltaMethod(fit, "b1 / b2")`, `msm::deltamethod` | [`delta_method`] |
+//! | `car::deltaMethod(fit, "b1 / b2")`, `msm::deltamethod` | [`delta_method()`] |
 //! | `numDeriv::grad(f, x)` | [`delta::gradient`] |
 //! | `stdReg::stdGlm(fit, data, X = "a")` for one value of `a` | [`standardise`] with an [`Intervention`] |
 //! | `sd(psi) / sqrt(length(psi))` | [`influence::se`] |

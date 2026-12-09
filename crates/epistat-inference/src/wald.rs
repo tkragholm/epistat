@@ -2,18 +2,18 @@
 //!
 //! # Method
 //!
-//! For `k` estimates `b` with covariance `V`, the statistic is
+//! For $k$ estimates $b$ with covariance $V$, the statistic is
 //!
-//! ```text
-//! W = b' V^-1 b,
-//! ```
+//! $$
+//! W = b^\top V^{-1} b,
+//! $$
 //!
-//! which under `b = 0` is asymptotically chi-square with `k` degrees of
-//! freedom. `V^-1 b` comes from a full-pivot LU solve. A covariance whose
+//! which under $b = 0$ is asymptotically $\chi^2_k$. $V^{-1} b$ comes from a
+//! full-pivot LU solve. A covariance whose
 //! estimated reciprocal condition number is below the machine epsilon is
 //! refused, the rule of R's `solve`, since the statistic of such a system has
-//! no correct digits: `[[1, 1], [1, 1 + 2^-52]]` would otherwise give a
-//! statistic near `10^16` and a p-value of 0. A covariance R accepts is
+//! no correct digits: $\begin{pmatrix} 1 & 1 \cr 1 & 1 + 2^{-52} \end{pmatrix}$ would otherwise give a
+//! statistic near $10^{16}$ and a p-value of 0. A covariance R accepts is
 //! accepted. The p-value is the chi-square survival function, computed
 //! directly rather than as one minus the distribution function, so small
 //! p-values keep their relative precision.
@@ -41,13 +41,13 @@ use crate::{CovarianceInput, Error, check_length, empty};
 
 /// Tests that all of `estimates` are zero, given their covariance matrix.
 ///
-/// The result is a chi-square [`Test`] on `k` degrees of freedom, `k` the
+/// The result is a chi-square [`Test`] on $k$ degrees of freedom, $k$ the
 /// number of estimates, with its statistic and p-value always defined.
 ///
 /// # Errors
 ///
 /// [`InputError::Empty`] for no estimates, [`InputError::Length`] when the
-/// covariance is not `k x k`, [`InputError::NotFinite`] for an entry of the
+/// covariance is not $k \times k$, [`InputError::NotFinite`] for an entry of the
 /// covariance or an estimate that is NaN, infinite or undefined, [`Error::Solve`]
 /// with `epistat_linalg::Error::IllConditioned` for a covariance whose
 /// reciprocal condition number is below the machine epsilon and with
