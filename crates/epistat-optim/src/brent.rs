@@ -56,7 +56,7 @@ use crate::Termination;
 use crate::error::{Error, domain};
 use crate::termination::{diagnostics, settle};
 
-/// The result of [`Brent::minimize`].
+/// The result of [`Brent::minimise`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Minimum {
@@ -129,7 +129,7 @@ impl Brent {
     /// [`Error::NonFinite`] when `f` returns NaN or `-inf`, and with any error
     /// `f` returns. [`FitError::Refused`], with the result inside, when the
     /// iteration limit ended the search and the policy does not accept it.
-    pub fn minimize<E: From<Error>>(
+    pub fn minimise<E: From<Error>>(
         &self,
         f: impl FnMut(f64) -> Result<f64, E>,
         lower: f64,
@@ -142,7 +142,7 @@ impl Brent {
     }
 }
 
-/// The search of [`Brent::minimize`], with its diagnostics left empty.
+/// The search of [`Brent::minimise`], with its diagnostics left empty.
 #[expect(
     clippy::float_cmp,
     reason = "points equal to the best one are compared exactly"

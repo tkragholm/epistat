@@ -36,12 +36,12 @@ pub enum Error {
     DualInfeasible,
     /// `fit.singular`: a basis could not be factorised.
     Singular,
-    /// `fit.not_converged`: the pivot budget ran out.
+    /// `fit.limit_reached`: the pivot budget ran out.
     IterationLimit,
-    /// `fit.not_converged`: the deadline passed.
+    /// `fit.limit_reached`: the deadline passed.
     TimeLimit,
-    /// `fit.not_converged`: a limit ended branch and bound before any integer
-    /// solution was found.
+    /// `fit.limit_reached`: a limit ended branch and bound before any
+    /// integer solution was found, so there is no solution to accept.
     NoSolution {
         /// How the search ended.
         status: Status,
@@ -140,7 +140,7 @@ impl Classify for Error {
             | Self::NonFinite { .. }
             | Self::Unordered => Concept::Numerical,
             Self::IterationLimit | Self::TimeLimit | Self::NoSolution { .. } => {
-                Concept::NotConverged
+                Concept::LimitReached
             }
         }
     }

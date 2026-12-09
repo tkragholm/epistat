@@ -12,7 +12,7 @@
 //!     let value = (p[0] - 3.0).powi(2) + 2.0 * (p[1] + 1.0).powi(2);
 //!     (value, vec![2.0 * (p[0] - 3.0), 4.0 * (p[1] + 1.0)])
 //! };
-//! let minimum = Bfgs::new().minimize(&[0.0, 0.0], f, None)?;
+//! let minimum = Bfgs::new().minimise(&[0.0, 0.0], f, None)?;
 //! assert!((minimum.x[0] - 3.0).abs() < 1e-6 && (minimum.x[1] + 1.0).abs() < 1e-6);
 //! # Ok::<(), epistat_optim::Error>(())
 //! ```
@@ -23,11 +23,11 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `optim(x0, fn, gr, method = "BFGS")` | `Bfgs::new().minimize(&x0, f, None)?`, where `f` returns the value and the gradient |
-//! | `optim(x0, fn)`, Nelder-Mead | `NelderMead::new().minimize(simplex, f)?`, from a starting simplex |
+//! | `optim(x0, fn, gr, method = "BFGS")` | `Bfgs::new().minimise(&x0, f, None)?`, where `f` returns the value and the gradient |
+//! | `optim(x0, fn)`, Nelder-Mead | `NelderMead::new().minimise(simplex, f)?`, from a starting simplex |
 //! | `optim(...)$convergence == 0` | `Ok`; a search that did not converge is `FitError::Refused`, or `Ok` with `minimum.converged()` false under `.policy(FitPolicy::strict().accept_non_convergence())` |
 //! | `optim(..., control = list(maxit = 50))` | `Bfgs::new().max_iterations(50)` |
-//! | `optimize(f, c(lo, hi))` | `Brent::new().minimize(\|x\| Ok::<_, epistat_optim::Error>(f(x)), lo, hi)?` |
+//! | `optimize(f, c(lo, hi))` | `Brent::new().minimise(\|x\| Ok::<_, epistat_optim::Error>(f(x)), lo, hi)?` |
 //! | `uniroot(f, c(lo, hi))` | `Itp::new().solve(f, lo, hi)?` |
 //!
 //! - [`bfgs`]: BFGS with the line search of Moré and Thuente, for smooth
@@ -97,7 +97,7 @@ pub use epistat_core::{
 ///
 /// let root = Itp::new().solve(|x| x * x - 2.0, 0.0, 2.0)?;
 /// assert!((root.x - 2.0_f64.sqrt()).abs() < 1e-3);
-/// let best = Brent::new().minimize(|x| Ok::<_, epistat_optim::Error>((x - 1.0).powi(2)), -5.0, 5.0)?;
+/// let best = Brent::new().minimise(|x| Ok::<_, epistat_optim::Error>((x - 1.0).powi(2)), -5.0, 5.0)?;
 /// assert!((best.x - 1.0).abs() < 1e-3);
 /// # Ok::<(), epistat_optim::Error>(())
 /// ```
@@ -109,9 +109,10 @@ pub mod prelude {
     pub use crate::nelder_mead::NelderMead;
     pub use crate::root::{Bisection, Itp};
     pub use crate::{
-        FitPolicy, Termination, bfgs, bounded_simplex, branch_and_bound, brent, frank_wolfe, min_cost_flow,
+        Termination, bfgs, bounded_simplex, branch_and_bound, brent, frank_wolfe, min_cost_flow,
         multistart, nelder_mead, root, simplex,
     };
+    pub use epistat_core::prelude::*;
 }
 
 #[cfg(doctest)]

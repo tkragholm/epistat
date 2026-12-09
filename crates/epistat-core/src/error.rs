@@ -63,7 +63,9 @@
 //!   solved program, a search stopped at a limit and time off a rate table
 //!   are refusals: a crate's error has no variant of its own for them.
 //!   The refusal of an inner fit, such as a nuisance model, travels as that
-//!   fit's refusal, with its code.
+//!   fit's refusal, with its code. The one refused concept without a result
+//!   inside is `fit.limit_reached` for a search that a node, pivot or time
+//!   limit stopped before it found anything to return.
 //! - An inner search that fails where the caller has no acceptance, such
 //!   as a line search that does not descend or a root finder in a fixed
 //!   step of a method, is `fit.numerical`, not `fit.not_converged`.

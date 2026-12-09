@@ -9,7 +9,7 @@
 //! # Algorithm
 //!
 //! The iterate is `x`, the gradient `g`, and `H` the inverse Hessian estimate. `H`
-//! starts as the identity, or as the matrix passed to [`Bfgs::minimize`]. Each
+//! starts as the identity, or as the matrix passed to [`Bfgs::minimise`]. Each
 //! iteration takes the direction
 //!
 //! ```text
@@ -286,7 +286,7 @@ impl Bfgs {
     /// with no evaluations, and with [`Error::NotDescent`] when a direction
     /// does not descend. [`FitError::Refused`], with the result inside, when
     /// no tolerance was met and the policy does not accept it.
-    pub fn minimize(
+    pub fn minimise(
         &self,
         x0: &[f64],
         mut f: impl FnMut(&[f64]) -> (f64, Vec<f64>),
@@ -732,7 +732,7 @@ mod tests {
             cost_tolerance: 1e-9,
             ..Bfgs::default()
         };
-        let minimum = solver.minimize(&start, rounded_up, None).unwrap();
+        let minimum = solver.minimise(&start, rounded_up, None).unwrap();
         assert!(minimum.converged);
         assert_eq!(minimum.termination, Termination::CostTolerance);
         assert_eq!(minimum.x, start);
@@ -744,7 +744,7 @@ mod tests {
             max_iterations: 200,
             ..Bfgs::default()
         };
-        let minimum = solver.minimize(&[-1.2, 1.0], rosenbrock, None).unwrap();
+        let minimum = solver.minimise(&[-1.2, 1.0], rosenbrock, None).unwrap();
         assert!(minimum.converged);
         assert!(minimum.termination.is_converged());
         let minimum = minimum.require_converged().unwrap();
@@ -762,7 +762,7 @@ mod tests {
             max_iterations: 200,
             ..Bfgs::default()
         }
-        .minimize(
+        .minimise(
             &[-1.2, 1.0],
             |p| {
                 calls += 1;
@@ -785,7 +785,7 @@ mod tests {
                 vec![ax[0] - 1.0, ax[1] - 1.0],
             )
         };
-        let minimum = Bfgs::default().minimize(&[5.0, -3.0], f, None).unwrap();
+        let minimum = Bfgs::default().minimise(&[5.0, -3.0], f, None).unwrap();
         assert!((minimum.x[0] - 0.2).abs() < 1e-8 && (minimum.x[1] - 0.4).abs() < 1e-8);
         assert!(minimum.iterations <= 10);
     }
@@ -794,7 +794,7 @@ mod tests {
     fn a_given_inverse_hessian_is_used() {
         let f = |p: &[f64]| (4.0 * p[0] * p[0], vec![8.0 * p[0]]);
         let minimum = Bfgs::default()
-            .minimize(&[1.0], f, Some(vec![0.125]))
+            .minimise(&[1.0], f, Some(vec![0.125]))
             .unwrap();
         assert!(minimum.x[0].abs() < 1e-12);
         assert_eq!(minimum.iterations, 1);
@@ -814,7 +814,7 @@ mod tests {
             }
         };
         let minimum = Bfgs::default()
-            .minimize(&[5.0], f, Some(vec![1e6]))
+            .minimise(&[5.0], f, Some(vec![1e6]))
             .unwrap();
         assert!(minimum.value.is_finite() && minimum.x[0] > -1.0);
         eprintln!(
@@ -829,7 +829,7 @@ mod tests {
             max_iterations: 2,
             ..Bfgs::default()
         };
-        let minimum = solver.minimize(&[-1.2, 1.0], rosenbrock, None).unwrap();
+        let minimum = solver.minimise(&[-1.2, 1.0], rosenbrock, None).unwrap();
         assert!(!minimum.converged);
         assert_eq!(minimum.termination, Termination::MaxIterations);
         assert_eq!(
@@ -841,7 +841,7 @@ mod tests {
         );
         // A gradient that points the wrong way: every step raises the cost.
         let wrong = |p: &[f64]| (p[0] * p[0], vec![-1.0]);
-        let rejected = Bfgs::default().minimize(&[1.0], wrong, None).unwrap();
+        let rejected = Bfgs::default().minimise(&[1.0], wrong, None).unwrap();
         assert_eq!(rejected.termination, Termination::StepRejected);
         assert!(!rejected.converged);
         assert_eq!(rejected.x, [1.0]);
@@ -851,12 +851,12 @@ mod tests {
     fn errors() {
         let f = |p: &[f64]| (p[0], vec![1.0]);
         assert_eq!(
-            Bfgs::default().minimize(&[], f, None).unwrap_err(),
+            Bfgs::default().minimise(&[], f, None).unwrap_err(),
             Error::Input(InputError::Empty { what: "x0" })
         );
         assert_eq!(
             Bfgs::default()
-                .minimize(&[1.0], f, Some(vec![1.0, 0.0]))
+                .minimise(&[1.0], f, Some(vec![1.0, 0.0]))
                 .unwrap_err(),
             Error::Input(InputError::Length {
                 what: "inverse_hessian",
@@ -866,7 +866,7 @@ mod tests {
         );
         let nan = |_: &[f64]| (f64::NAN, vec![0.0]);
         assert!(matches!(
-            Bfgs::default().minimize(&[1.0], nan, None).unwrap_err(),
+            Bfgs::default().minimise(&[1.0], nan, None).unwrap_err(),
             Error::Input(InputError::Domain {
                 what: "cost at x0",
                 ..
@@ -876,7 +876,7 @@ mod tests {
         let g = |p: &[f64]| (p[0] * p[0], vec![2.0 * p[0]]);
         assert_eq!(
             Bfgs::default()
-                .minimize(&[1.0], g, Some(vec![-1.0]))
+                .minimise(&[1.0], g, Some(vec![-1.0]))
                 .unwrap_err(),
             Error::NotDescent
         );

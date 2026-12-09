@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (value, vec![2.0 * (p[0] - 3.0), 4.0 * (p[1] + 1.0)])
     };
     // A search that does not converge is an error that carries its result.
-    let minimum = Bfgs::new().minimize(&[0.0, 0.0], f, None)?;
+    let minimum = Bfgs::new().minimise(&[0.0, 0.0], f, None)?;
     println!("minimum {:.4} at {:?}", minimum.value, minimum.x);
     Ok(())
 }
