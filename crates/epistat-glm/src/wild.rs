@@ -104,7 +104,7 @@
 //!    approximate symmetry assumption. Econometrica. 2017;85(3):1013-30.
 //!    doi:10.3982/ECTA13081
 
-use epistat_core::{Bootstrap, Interval, Level};
+use epistat_core::{Bootstrap, Interval, Level, Test};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, row_scaled_gram};
 use epistat_rng::Stream;
 use rayon::prelude::*;
@@ -209,22 +209,77 @@ impl WildBootstrap {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct WildTest {
+    estimate: f64,
+    std_error: f64,
+    test: Test,
+    interval: Interval,
+    statistics: Vec<f64>,
+    enumerated: bool,
+    clusters: usize,
+}
+
+impl WildTest {
     /// `a'β^`.
-    pub estimate: f64,
+    #[must_use]
+    pub const fn estimate(&self) -> f64 {
+        self.estimate
+    }
+
     /// The CRV1 standard error of the estimate.
-    pub std_error: f64,
-    /// `(a'β^ - r)/std_error` at the hypothesis.
-    pub statistic: f64,
-    /// The bootstrap p-value at the hypothesis.
-    pub p_value: f64,
+    #[must_use]
+    pub const fn std_error(&self) -> f64 {
+        self.std_error
+    }
+
+    /// The statistic `(a'β^ - r)/std_error` at the hypothesis and its
+    /// bootstrap p-value, referred to the bootstrap distribution.
+    #[must_use]
+    pub const fn test(&self) -> &Test {
+        &self.test
+    }
+
     /// The values of `r` the test does not reject at the level.
-    pub interval: Interval,
+    #[must_use]
+    pub const fn interval(&self) -> &Interval {
+        &self.interval
+    }
+
     /// The bootstrap statistics at the hypothesis, one per replicate.
-    pub statistics: Vec<f64>,
+    #[must_use]
+    pub fn statistics(&self) -> &[f64] {
+        &self.statistics
+    }
+
     /// Whether every pattern of weights was used once.
-    pub enumerated: bool,
+    #[must_use]
+    pub const fn is_enumerated(&self) -> bool {
+        self.enumerated
+    }
+
     /// The clusters.
-    pub clusters: usize,
+    #[must_use]
+    pub const fn clusters(&self) -> usize {
+        self.clusters
+    }
+}
+
+impl AsRef<Test> for WildTest {
+    fn as_ref(&self) -> &Test {
+        &self.test
+    }
+}
+
+impl core::fmt::Display for WildTest {
+    /// The estimate with its standard error, the test, and the interval.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        writeln!(
+            f,
+            "estimate: {:.4} (se {:.4}), {} clusters",
+            self.estimate, self.std_error, self.clusters
+        )?;
+        writeln!(f, "{}", self.test)?;
+        write!(f, "interval: {}", self.interval)
+    }
 }
 
 /// A weighted least-squares fit over the rows that enter it and its
@@ -274,7 +329,7 @@ impl FeolsFit {
     /// let null = Hypothesis::Coefficient { column: 0, value: 0.0 };
     /// let test = fit.wild_bootstrap(&fe, &state, &null, &WildBootstrap::new(Bootstrap::new(999, Seed(1))))?;
     /// // Five clusters: every one of the 32 sign patterns is used.
-    /// assert!(test.enumerated && test.statistics.len() == 32);
+    /// assert!(test.is_enumerated() && test.statistics().len() == 32);
     /// # Ok::<(), epistat_glm::Error>(())
     /// ```
     ///
@@ -358,8 +413,8 @@ impl GlmFit {
     /// };
     /// let null = Hypothesis::Coefficient { column: 1, value: 0.0 };
     /// let test = fit.wild_bootstrap(&data, &school, &null, &options)?;
-    /// assert!(!test.enumerated && test.statistics.len() == 9_999);
-    /// assert!(test.interval.lower.is_some_and(|l| l < test.estimate));
+    /// assert!(!test.is_enumerated() && test.statistics().len() == 9_999);
+    /// assert!(test.interval().lower.is_some_and(|l| l < test.estimate()));
     /// # Ok::<(), epistat_glm::Error>(())
     /// ```
     ///
@@ -814,8 +869,7 @@ fn run(
     Ok(WildTest {
         estimate,
         std_error,
-        statistic,
-        p_value,
+        test: Test::exact(Some(statistic), Some(p_value)),
         interval: Interval::new(lower, upper, options.level),
         statistics,
         enumerated: enumeration.is_some(),
