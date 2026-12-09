@@ -30,7 +30,7 @@ pub fn rmst2_adjusted(
 /// code being 0. `covariates` has one row per row of the data and is
 /// given without an intercept. The horizon, the tie rule and the confidence
 /// level are those of [`Rmst`]. The weighted fit uses `glm.control`'s
-/// defaults, 1e-8 and 25 iterations, as `rmst2` does. See the [module
+/// defaults, $10^{-8}$ and 25 iterations, as `rmst2` does. See the [module
 /// documentation](self) for the equations and the covariance.
 ///
 /// # Errors

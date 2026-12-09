@@ -4,32 +4,42 @@
 //!
 //! # Algorithm
 //!
-//! Each group has a Kaplan-Meier curve `S`. Its restricted mean survival time
-//! up to the horizon `tau` is the area under the curve, and the restricted
-//! mean time lost is the area above it,
+//! Each group has a Kaplan-Meier curve $\hat S$. The estimand is its restricted
+//! mean survival time up to the horizon $\tau$, the area under the curve, and
+//! the restricted mean time lost is $\tau$ less that area,
 //!
-//! ```text
-//! RMST = integral of S(t) dt from the origin to tau,     RMTL = tau - RMST.
-//! ```
+//! $$
+//! \mathrm{RMST} = \int_{t_0}^{\tau} \hat S(t) \thinspace dt, \qquad \mathrm{RMTL} = \tau - \mathrm{RMST},
+//! $$
 //!
-//! The variance of the area is the one of [`GroupCurve::rmean`] \[1\]\[2\]. It is
+//! with $t_0$ the origin of the curve, which is 0 for times that are not
+//! negative.
+//!
+//! The variance of the area is the one of [`GroupCurve::rmean`] \[1\]\[2\],
+//!
+//! $$
+//! v = \sum_i A_i^2 \frac{d_i}{Y_i (Y_i - d_i)},
+//! $$
+//!
+//! where $A_i$ is the area under the curve from the $i$-th event time to $\tau$,
+//! $d_i$ the events and $Y_i$ the number at risk at that time. It is
 //! the same for the time lost, whose confidence limits are those of the mean
-//! turned around `tau`. The two groups are independent, so for group 1 against
-//! group 0, with the variances `v1` and `v0`,
+//! turned around $\tau$. The two groups are independent, so for group 1 against
+//! group 0, with the variances $v_1$ and $v_0$,
 //!
-//! ```text
-//! difference     RMST1 - RMST0,        standard error sqrt(v1 + v0)
-//! ratio          RMST1 / RMST0,        standard error of its log
-//!                                      sqrt(v1 / RMST1^2 + v0 / RMST0^2)
-//! loss ratio     RMTL1 / RMTL0,        standard error of its log
-//!                                      sqrt(v1 / RMTL1^2 + v0 / RMTL0^2)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{difference} &= \mathrm{RMST}_ 1 - \mathrm{RMST}_ 0, & \mathrm{se} &= \sqrt{v_1 + v_0} \cr
+//! \text{ratio} &= \mathrm{RMST}_ 1 / \mathrm{RMST}_ 0, & \mathrm{se}(\log) &= \sqrt{v_1 / \mathrm{RMST}_ 1^2 + v_0 / \mathrm{RMST}_ 0^2} \cr
+//! \text{loss ratio} &= \mathrm{RMTL}_ 1 / \mathrm{RMTL}_ 0, & \mathrm{se}(\log) &= \sqrt{v_1 / \mathrm{RMTL}_ 1^2 + v_0 / \mathrm{RMTL}_ 0^2}
+//! \end{aligned}
+//! $$
 //!
-//! The limits of the difference are `est -+ z se`, those of a ratio are
-//! `exp(log est -+ z se)`, and the p-value of each is the two-sided normal one
+//! The limits of the difference are $\text{est} \pm z \thinspace \mathrm{se}$, those of a ratio are
+//! $\exp(\log \text{est} \pm z \thinspace \mathrm{se})$, and the p-value of each is the two-sided normal one
 //! for the estimate over its standard error, on the log scale for a ratio \[3\].
 //! An undefined value is `None`: a ratio with a restricted mean or time lost of
-//! zero in either group, and a p-value of `0 / 0`.
+//! zero in either group, and a p-value of $0 / 0$.
 //!
 //! # The horizon
 //!
@@ -38,9 +48,9 @@
 //! rule of `rmst2` when it is given no `tau`: the largest horizon up to which
 //! both curves are determined by the data. A curve is determined to its last
 //! time, and beyond it only when every row at the last time has the event, so
-//! that the curve is zero from there on. With `U` that limit of each group and
-//! `L` the last time of each, the largest horizon is the smaller of `U` of the
-//! two groups, and at most the larger of the two last times. A horizon above
+//! that the curve is zero from there on. With $U$ that limit of each group and
+//! $L$ the last time of each, the largest horizon is the smaller of the $U$ of the
+//! two groups, and at most the larger of the two $L$. A horizon above
 //! the largest is an error, as in `rmst2`, since the curve beyond it would
 //! be carried forward by assumption.
 //!
@@ -69,33 +79,35 @@
 //!
 //! [`Rmst::fit_adjusted`] fits the regression of the restricted mean on the arm
 //! and covariates by inverse probability of censoring weighting \[4\]. With
-//! `Y = min(T, tau)`, `D = 1` for an event or when `Y = tau` and `0` otherwise,
-//! and `G` the Kaplan-Meier estimate of the censoring distribution of the
+//! $Y = \min(T, \tau)$, $D = 1$ for an event or when $Y = \tau$ and $0$ otherwise,
+//! and $G$ the Kaplan-Meier estimate of the censoring distribution of the
 //! subject's own arm, with the censorings at a time counted as if they came
-//! after the events at it, so that `G(Y)` includes them, the coefficients
+//! after the events at it, so that $G(Y)$ includes them, the coefficients
 //! solve
 //!
-//! ```text
-//! sum over subjects of  D / G(Y)  x  (Y - g^-1(x' beta)) = 0,
-//! ```
+//! $$
+//! \sum_i \frac{D_i}{G(Y_i)} x_i \bigl( Y_i - g^{-1}(x_i^\top \beta) \bigr) = 0,
+//! $$
 //!
-//! with `x` the intercept, the arm and the covariates. The link is the identity
+//! the sum running over subjects, with $x$ the intercept, the arm and the covariates. The link $g$ is the identity
 //! for a difference, the log for a ratio of restricted means, where the
 //! equation is that of the quasi-Poisson model, and the log again for a ratio of
-//! restricted times lost, with `tau - Y` for `Y`. The covariance is `A^-1 S A^-1`,
-//! with `A` the sum of `x x'` over all subjects, times `exp(x' beta)` for a log
-//! link, and `S` the sum over subjects of the products of
+//! restricted times lost, with $\tau - Y$ for $Y$. The covariance is $A^{-1} S A^{-1}$,
+//! with $A$ the sum of $x_i x_i^\top$ over all subjects, times $\exp(x_i^\top \beta)$ for a log
+//! link, and $S$ the sum over subjects of the products $\kappa_i \kappa_i^\top$ of
 //!
-//! ```text
-//! kappa_i = s_i + (1 - D_i) q(Y_i) / R(Y_i) - sum over k with Y_k <= Y_i of (1 - D_k) q(Y_k) / R(Y_k)^2,
-//! s_i = D_i / G(Y_i) x_i e_i,     q(u) = sum of s_j over subjects with Y_j >= u,
-//! ```
+//! $$
+//! \begin{aligned}
+//! \kappa_i &= s_i + (1 - D_i) \frac{q(Y_i)}{R(Y_i)} - \sum_{k : Y_k \le Y_i} (1 - D_k) \frac{q(Y_k)}{R(Y_k)^2}, \cr
+//! s_i &= \frac{D_i}{G(Y_i)} x_i e_i, \qquad q(u) = \sum_{j : Y_j \ge u} s_j,
+//! \end{aligned}
+//! $$
 //!
-//! `e_i` the residual and `R(u)` the number of subjects of the arm with
-//! `Y >= u`. The third term is the effect of estimating `G`. The limits and the
-//! p-value are Wald, `exp` of the limits for a ratio, and the p-value is the
-//! normal one, `2 Phi(-|z|)`, where `rmst2` forms `1 - pchisq(z^2, 1)`, which
-//! is 0 below about `1e-16` and cannot show a smaller one.
+//! with $e_i$ the residual and $R(u)$ the number of subjects of the arm with
+//! $Y \ge u$, and $q$ and the sum over $k$ taken within the arm of subject $i$. The third term is the effect of estimating $G$. The limits and the
+//! p-value are Wald, $\exp$ of the limits for a ratio, and the p-value is the
+//! normal one, $2 \Phi(-\lvert z \rvert)$, where `rmst2` forms $1 - \text{pchisq}(z^2, 1)$, which
+//! is 0 below about $10^{-16}$ and cannot show a smaller one.
 //!
 //! # References
 //!
@@ -134,7 +146,7 @@ use crate::timefix::TimeFix;
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-/// The horizon of the restricted means, `tau` of `rmst2`.
+/// The horizon $\tau$ of the restricted means, `tau` of `rmst2`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -772,7 +784,7 @@ impl RmstRegression {
         &self.se
     }
 
-    /// The covariance matrix, `p` by `p`.
+    /// The covariance matrix, $p$ by $p$.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
