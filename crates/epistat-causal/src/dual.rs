@@ -44,7 +44,7 @@ impl Dual {
         self.map(p, p * (1.0 - p))
     }
 
-    /// `log(1 + exp(x))`, whose derivative is `expit(x)`.
+    /// $\log(1 + e^x)$, whose derivative is $\operatorname{expit}(x)$.
     pub fn softplus(&self) -> Self {
         let x = self.value;
         let value = if x > 0.0 {

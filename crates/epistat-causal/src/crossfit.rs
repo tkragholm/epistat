@@ -4,11 +4,11 @@
 //! # What it computes
 //!
 //! [`crate::aipw::Aipw::fit_predictions`] and [`crate::tmle::Tmle::fit_predictions`] take the predictions
-//! `mu1(x) = E[Y | A = 1, X = x]`, `mu0(x)` and the propensity `e(x) = P(A =
-//! 1 | X = x)` and give a variance that treats them as fixed. That variance
+//! $\mu_1(x) = \mathbb{E}[Y \mid A = 1, X = x]$, $\mu_0(x)$ and the
+//! propensity $e(x) = \Pr(A = 1 \mid X = x)$ and give a variance that treats them as fixed. That variance
 //! is right when the models are fitted to data other than the person's own,
 //! and cross-fitting makes it so without a second sample (Chernozhukov et al.
-//! 2018; Zheng and van der Laan 2010): the persons are divided into `V`
+//! 2018; Zheng and van der Laan 2010): the persons are divided into $V$
 //! folds, and the predictions of a person come from models fitted to the
 //! other folds. A flexible learner then does not overfit the person's own
 //! outcome into the estimate, and the estimators keep their influence
@@ -30,7 +30,7 @@
 //! ```
 //!
 //! The outcome learner fits the family the options name, binomial for an
-//! outcome in `[0, 1]` or Gaussian; the treatment is the last column of the
+//! outcome in $[0, 1]$ or Gaussian; the treatment is the last column of the
 //! pooled model's covariates. Case weights go to every fit.
 //!
 //! [`FoldAssignment::Seeded`] deals the persons to the folds stratified by the

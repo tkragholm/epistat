@@ -37,7 +37,7 @@ pub(crate) fn sandwich_form(sandwich: SandwichType) -> Result<SandwichType> {
     }
 }
 
-/// The bounds `[lower, upper]` with `lower < upper`.
+/// The bounds `[lower, upper]` with $\text{lower} \lt \text{upper}$.
 fn bounds(
     what: &'static str,
     lower: OpenProbability,

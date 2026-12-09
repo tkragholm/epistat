@@ -40,11 +40,14 @@
 //!
 //! # Effects and errors
 //!
-//! ```text
-//! pure_direct     y(1, 0) - y(0, 0)        total_direct    y(1, 1) - y(0, 1)
-//! total_indirect  y(1, 1) - y(1, 0)        pure_indirect   y(0, 1) - y(0, 0)
-//! total           y(1, 1) - y(0, 0)        proportion      total_indirect / total
-//! ```
+//! | Effect | Contrast |
+//! | --- | --- |
+//! | `pure_direct` | $y(1, 0) - y(0, 0)$ |
+//! | `total_indirect` | $y(1, 1) - y(1, 0)$ |
+//! | `total_direct` | $y(1, 1) - y(0, 1)$ |
+//! | `pure_indirect` | $y(0, 1) - y(0, 0)$ |
+//! | `total` | $y(1, 1) - y(0, 0)$ |
+//! | `proportion` | `total_indirect / total` |
 //!
 //! at each reported period. Each has the Monte Carlo standard error of the
 //! persons' values (of their differences for an effect, and of the ratio as
