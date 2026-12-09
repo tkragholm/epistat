@@ -91,9 +91,9 @@
 //! bound is the upper normal tail of the deviate.
 //!
 //! The scores can instead be divided by `m - 1` and by the number of sets
-//! (`treated_on_treated`), the form of the "treatment-on-the-treated"
-//! statistic with `b` infinite, which is the mean difference between the
-//! treated unit and its controls.
+//! ([`ScoreEstimand::TreatedOnTreated`]), the form of the
+//! "treatment-on-the-treated" statistic with `b` infinite, which is the mean
+//! difference between the treated unit and its controls.
 //!
 //! # Other outcomes
 //!
@@ -156,7 +156,7 @@
 
 use crate::Error;
 use crate::error::finite_set;
-use epistat_core::{Level, Seed, check};
+use epistat_core::{Level, OpenProbability, Seed, check};
 use std::fmt::{Display, Formatter};
 
 mod binary;
@@ -730,13 +730,30 @@ epistat_core::spec! {
             /// The outer trim `b`; infinite for no trimming. Default 2.5.
             trim / get_trim: f64 = 2.5, r "trim";
             /// The quantile of the differences within sets that sets the
-            /// scale, in the open interval (0, 1). Default 0.5.
-            lambda / get_lambda: f64 = 0.5, r "lambda";
-            /// Scores for the mean difference between the treated unit and
-            /// its controls instead. Default false.
-            treated_on_treated / get_treated_on_treated: bool = false, r "TonT";
+            /// scale. Default 1/2, the median.
+            lambda / get_lambda: OpenProbability = OpenProbability::HALF, r "lambda";
+            /// What the scores estimate. Default Huber's m-statistic.
+            estimand / get_estimand: ScoreEstimand = ScoreEstimand::Huber, r "TonT";
         }
     }
+}
+
+/// What the scores of an m-statistic estimate, R's `TonT`.
+///
+/// In a set of `m` units, unit `j`'s sum of `psi` over the other units is
+/// divided by `m` for Huber's m-statistic and by `m - 1` and the number of
+/// sets for the treatment-on-the-treated statistic.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum ScoreEstimand {
+    /// Huber's m-statistic, a constant additive effect. R's `TonT = FALSE`.
+    #[default]
+    Huber,
+    /// The effect on the treated: with `b` infinite, the mean over sets of
+    /// the difference between the treated unit and its controls. R's
+    /// `TonT = TRUE`.
+    TreatedOnTreated,
 }
 
 impl Default for MScore {
@@ -753,9 +770,6 @@ impl Default for MScore {
 /// that is not finite or a parameter of `spec` out of range, and
 /// [`Error::ZeroScale`] when the scale of the differences is zero.
 pub fn m_scores(sets: &[Vec<f64>], spec: &MScore) -> Result<Vec<Vec<f64>>, Error> {
-    if !(spec.lambda > 0.0 && spec.lambda < 1.0) {
-        return Err(SensitivityError::Parameter("lambda").into());
-    }
     if !(spec.inner >= 0.0 && spec.inner <= spec.trim) {
         return Err(SensitivityError::Parameter("inner trim").into());
     }
@@ -780,7 +794,7 @@ pub fn m_scores(sets: &[Vec<f64>], spec: &MScore) -> Result<Vec<Vec<f64>>, Error
                 }
             }
         }
-        let h = type7_unsorted(&mut all, spec.lambda).ok_or(SensitivityError::NotFinite)?;
+        let h = type7_unsorted(&mut all, spec.lambda.value()).ok_or(SensitivityError::NotFinite)?;
         if h > 0.0 {
             h
         } else {
@@ -823,10 +837,9 @@ pub fn m_scores(sets: &[Vec<f64>], spec: &MScore) -> Result<Vec<Vec<f64>>, Error
                             sum += psi(a - b);
                         }
                     }
-                    if spec.treated_on_treated {
-                        sum / (m - 1.0) / n_sets
-                    } else {
-                        sum / m
+                    match spec.estimand {
+                        ScoreEstimand::Huber => sum / m,
+                        ScoreEstimand::TreatedOnTreated => sum / (m - 1.0) / n_sets,
                     }
                 })
                 .collect()
