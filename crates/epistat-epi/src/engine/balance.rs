@@ -3,8 +3,12 @@
 //! through [`BalanceTable`](crate::balance::BalanceTable) and
 //! [`KolmogorovSmirnov`](crate::balance::KolmogorovSmirnov).
 //!
-//! Each function returns `None` when the statistic is undefined: an empty
-//! group, or a pooled variance that is not positive.
+//! Each function returns [`Error::Undefined`] when the statistic is
+//! undefined, as for an empty group or a pooled variance that is not
+//! positive, and [`Error::Input`] for weights that are negative or not
+//! finite and groups whose lengths differ. A caller that fills a table of
+//! several statistics keeps an undefined one as a null by matching
+//! [`Concept::Undefined`](epistat_core::Concept::Undefined).
 //!
 //! # Formulas
 //!
@@ -66,8 +70,11 @@
 
 mod ks;
 
+use epistat_core::{InputError, check};
 use epistat_stats::quantile;
 use epistat_stats::sum::lanes;
+
+use crate::error::{Error, undefined};
 
 pub use ks::{kolmogorov_upper, ks_statistic, ks_statistic_sorted, ks_test};
 
@@ -98,35 +105,71 @@ impl Moments {
 
 /// Standardised mean difference of a continuous variable between groups `a`
 /// and `b`, the difference in means over the square root of the mean of the
-/// two variances (Cohen 1988); `None` when that mean is not positive.
+/// two variances (Cohen 1988).
 ///
 /// ```
 /// use epistat_epi::engine::balance::{Moments, smd};
 ///
 /// let treated = Moments::from_sd(52.0, 10.0);
 /// let control = Moments { mean: 50.0, variance: 100.0 };
-/// assert_eq!(smd(treated, control), Some(0.2));
+/// assert_eq!(smd(treated, control)?, 0.2);
+/// # Ok::<(), epistat_epi::Error>(())
 /// ```
-#[must_use]
-pub fn smd(a: Moments, b: Moments) -> Option<f64> {
+///
+/// # Errors
+///
+/// [`Error::Input`] for a mean or variance that is not finite, and
+/// [`Error::Undefined`] when the mean of the variances is not positive.
+pub fn smd(a: Moments, b: Moments) -> Result<f64, Error> {
+    check::finite("moments", &[a.mean, a.variance, b.mean, b.variance])?;
     let pooled = f64::midpoint(a.variance, b.variance);
-    (pooled > 0.0).then(|| (a.mean - b.mean) / pooled.sqrt())
+    if pooled > 0.0 {
+        Ok((a.mean - b.mean) / pooled.sqrt())
+    } else {
+        Err(undefined(
+            "the standardised mean difference",
+            "the mean of the two variances is not positive",
+        ))
+    }
 }
 
 /// Standardised mean difference of a binary variable from its two
 /// proportions (Austin 2009).
-#[must_use]
-pub fn smd_proportion(p_a: f64, p_b: f64) -> Option<f64> {
+///
+/// # Errors
+///
+/// [`Error::Input`] for a proportion outside `[0, 1]`, and
+/// [`Error::Undefined`] when both proportions are 0 or 1.
+pub fn smd_proportion(p_a: f64, p_b: f64) -> Result<f64, Error> {
+    check::probability("p_a", p_a)?;
+    check::probability("p_b", p_b)?;
     let pooled = f64::midpoint(p_a * (1.0 - p_a), p_b * (1.0 - p_b));
-    (pooled > 0.0).then(|| (p_a - p_b) / pooled.sqrt())
+    if pooled > 0.0 {
+        Ok((p_a - p_b) / pooled.sqrt())
+    } else {
+        Err(undefined(
+            "the standardised mean difference",
+            "both proportions are 0 or 1",
+        ))
+    }
 }
 
-/// `variance_a / variance_b`, for finite variances with `variance_b`
-/// positive.
-#[must_use]
-pub fn variance_ratio(variance_a: f64, variance_b: f64) -> Option<f64> {
-    (variance_a.is_finite() && variance_b.is_finite() && variance_a >= 0.0 && variance_b > 0.0)
-        .then(|| variance_a / variance_b)
+/// `variance_a / variance_b`.
+///
+/// # Errors
+///
+/// [`Error::Input`] for a variance that is negative or not finite, and
+/// [`Error::Undefined`] when `variance_b` is 0.
+pub fn variance_ratio(variance_a: f64, variance_b: f64) -> Result<f64, Error> {
+    check::weights("variances", &[variance_a, variance_b])?;
+    if variance_b > 0.0 {
+        Ok(variance_a / variance_b)
+    } else {
+        Err(undefined(
+            "the variance ratio",
+            "the second variance is 0",
+        ))
+    }
 }
 
 /// The mean and the maximum absolute difference between the two empirical
@@ -134,17 +177,20 @@ pub fn variance_ratio(variance_a: f64, variance_b: f64) -> Option<f64> {
 /// maximum is the Kolmogorov-Smirnov statistic.
 ///
 /// Non-finite values are ignored.
-#[must_use]
-pub fn ecdf_distance(a: &[f64], b: &[f64]) -> Option<(f64, f64)> {
-    let a = sorted_finite(a)?;
-    let b = sorted_finite(b)?;
+///
+/// # Errors
+///
+/// [`Error::Undefined`] when a group has no finite value.
+pub fn ecdf_distance(a: &[f64], b: &[f64]) -> Result<(f64, f64), Error> {
+    let a = sorted_finite(a).ok_or_else(empty_group)?;
+    let b = sorted_finite(b).ok_or_else(empty_group)?;
     let (mut sum, mut max, mut points) = (0.0_f64, 0.0_f64, 0usize);
     for gap in ecdf_gaps_sorted(&a, &b) {
         sum += gap;
         max = max.max(gap);
         points += 1;
     }
-    Some((sum / points as f64, max))
+    Ok((sum / points as f64, max))
 }
 
 /// The absolute difference between the two empirical distribution functions
@@ -173,8 +219,7 @@ pub fn ecdf_gaps_sorted<'a>(a: &'a [f64], b: &'a [f64]) -> impl Iterator<Item = 
 }
 
 /// The mean and the maximum absolute difference between two weighted
-/// empirical distribution functions, `None` when a group has no positive
-/// weight, or when there are more than `u32::MAX` points.
+/// empirical distribution functions.
 ///
 /// Each point is a value, whether it belongs to the first group, and a
 /// non-negative weight. The two distribution functions are evaluated at every
@@ -182,11 +227,14 @@ pub fn ecdf_gaps_sorted<'a>(a: &'a [f64], b: &'a [f64]) -> impl Iterator<Item = 
 /// group's weights are scaled to sum to one. A point of weight zero adds an
 /// evaluation point and no mass. Negative and positive zero are one value.
 /// This is the definition in the documentation of MatchIt's `summary.matchit()`.
-#[must_use]
-pub fn ecdf_distance_weighted(points: &[(f64, bool, f64)]) -> Option<(f64, f64)> {
-    let mut order = (0..points.len())
-        .map(|idx| u32::try_from(idx).ok())
-        .collect::<Option<Vec<_>>>()?;
+///
+/// # Errors
+///
+/// As [`ecdf_distance_weighted_ordered`], and [`Error::Input`] for more
+/// than `u32::MAX` points.
+pub fn ecdf_distance_weighted(points: &[(f64, bool, f64)]) -> Result<(f64, f64), Error> {
+    let n = check::fits_u32("points", points.len())?;
+    let mut order: Vec<u32> = (0..n).collect();
     order.sort_by(|&left, &right| points[left as usize].0.total_cmp(&points[right as usize].0));
     ecdf_distance_weighted_ordered(points, &order)
 }
@@ -195,11 +243,18 @@ pub fn ecdf_distance_weighted(points: &[(f64, bool, f64)]) -> Option<(f64, f64)>
 /// indices of `points` in ascending order of value under `f64::total_cmp`,
 /// units that tie in their original order. The same order serves any weights
 /// on the same values.
-#[must_use]
+///
+/// # Errors
+///
+/// [`Error::Input`] for a weight that is negative or not finite, and
+/// [`Error::Undefined`] when a group has no positive weight.
 pub fn ecdf_distance_weighted_ordered(
     points: &[(f64, bool, f64)],
     order: &[u32],
-) -> Option<(f64, f64)> {
+) -> Result<(f64, f64), Error> {
+    if let Some(row) = points.iter().position(|p| !p.2.is_finite() || p.2 < 0.0) {
+        return Err(weight_error(points[row].2, row));
+    }
     let total = |first: bool| {
         points
             .iter()
@@ -209,7 +264,7 @@ pub fn ecdf_distance_weighted_ordered(
     };
     let (total_first, total_second) = (total(true), total(false));
     if !(total_first > 0.0 && total_second > 0.0) {
-        return None;
+        return Err(empty_group());
     }
 
     let (mut cumulative_first, mut cumulative_second) = (0.0_f64, 0.0_f64);
@@ -233,7 +288,7 @@ pub fn ecdf_distance_weighted_ordered(
         max = max.max(gap);
         distinct += 1;
     }
-    Some((sum / distinct as f64, max))
+    Ok((sum / distinct as f64, max))
 }
 
 /// The mean and the maximum absolute difference between the two empirical
@@ -242,10 +297,13 @@ pub fn ecdf_distance_weighted_ordered(
 /// Groups of equal size compare their order statistics. Otherwise both are
 /// read at `max(n_a, n_b)` evenly spaced probabilities from 0 to 1 by R's
 /// type 7 quantile. Non-finite values are ignored.
-#[must_use]
-pub fn eqq_distance(a: &[f64], b: &[f64]) -> Option<(f64, f64)> {
-    let a = sorted_finite(a)?;
-    let b = sorted_finite(b)?;
+///
+/// # Errors
+///
+/// [`Error::Undefined`] when a group has no finite value.
+pub fn eqq_distance(a: &[f64], b: &[f64]) -> Result<(f64, f64), Error> {
+    let a = sorted_finite(a).ok_or_else(empty_group)?;
+    let b = sorted_finite(b).ok_or_else(empty_group)?;
     let gaps: Vec<f64> = if a.len() == b.len() {
         a.iter().zip(&b).map(|(x, y)| (x - y).abs()).collect()
     } else {
@@ -259,7 +317,7 @@ pub fn eqq_distance(a: &[f64], b: &[f64]) -> Option<(f64, f64)> {
             .collect()
     };
     let max = gaps.iter().fold(0.0_f64, |m, &g| m.max(g));
-    Some((lanes::sum(&gaps) / gaps.len() as f64, max))
+    Ok((lanes::sum(&gaps) / gaps.len() as f64, max))
 }
 
 /// The mean and the maximum absolute difference between the two weighted
@@ -287,15 +345,17 @@ pub fn eqq_distance(a: &[f64], b: &[f64]) -> Option<(f64, f64)> {
 /// reach it. That is a defect in `MatchIt` 4.8.2, and this function does not
 /// reproduce it.
 ///
-/// `None` when a group has no unit of positive weight, or the lengths of a
-/// group's values and weights differ, or a weight is negative or not finite.
-#[must_use]
+/// # Errors
+///
+/// [`Error::Input`] when the lengths of a group's values and weights differ
+/// or a weight is negative or not finite, and [`Error::Undefined`] when a
+/// group has no unit of positive weight.
 pub fn eqq_distance_weighted(
     a: &[f64],
     weights_a: &[f64],
     b: &[f64],
     weights_b: &[f64],
-) -> Option<(f64, f64)> {
+) -> Result<(f64, f64), Error> {
     let group_a = QuantileGroup::new(a, weights_a)?;
     let group_b = QuantileGroup::new(b, weights_b)?;
     eqq_distance_of_groups(&group_a, &group_b)
@@ -310,9 +370,11 @@ pub fn eqq_distance_weighted(
 /// [`eqq_distance_weighted`] on the unsorted group, bit for bit. This lets a
 /// caller that needs the distance under several weightings sort once.
 ///
-/// `None` when a group has no unit of positive weight, or the lengths of a
-/// group's values and weights differ, or a weight is negative or not finite.
-#[must_use]
+/// # Errors
+///
+/// [`Error::Input`] when the lengths of a group's values and weights differ
+/// or a weight is negative or not finite, and [`Error::Undefined`] when a
+/// group has no unit of positive weight.
 pub fn eqq_distance_weighted_sorted(
     a: &[f64],
     weights_a: &[f64],
@@ -320,7 +382,7 @@ pub fn eqq_distance_weighted_sorted(
     b: &[f64],
     weights_b: &[f64],
     total_b: f64,
-) -> Option<(f64, f64)> {
+) -> Result<(f64, f64), Error> {
     let group_a = QuantileGroup::from_sorted(a, weights_a, total_a)?;
     let group_b = QuantileGroup::from_sorted(b, weights_b, total_b)?;
     eqq_distance_of_groups(&group_a, &group_b)
@@ -330,9 +392,12 @@ pub fn eqq_distance_weighted_sorted(
     clippy::float_cmp,
     reason = "values are compared for being the same sample value"
 )]
-fn eqq_distance_of_groups(group_a: &QuantileGroup, group_b: &QuantileGroup) -> Option<(f64, f64)> {
+fn eqq_distance_of_groups(
+    group_a: &QuantileGroup,
+    group_b: &QuantileGroup,
+) -> Result<(f64, f64), Error> {
     if group_a.values.is_empty() || group_b.values.is_empty() {
-        return None;
+        return Err(empty_group());
     }
     let mut pooled: Vec<f64> = group_a
         .all_values
@@ -371,7 +436,7 @@ fn eqq_distance_of_groups(group_a: &QuantileGroup, group_b: &QuantileGroup) -> O
             .collect()
     };
     let max = gaps.iter().fold(0.0_f64, |m, &g| m.max(g));
-    Some((lanes::sum(&gaps) / gaps.len() as f64, max))
+    Ok((lanes::sum(&gaps) / gaps.len() as f64, max))
 }
 
 /// Cumulative sums of the weights scaled to end at one.
@@ -397,10 +462,8 @@ struct QuantileGroup {
 }
 
 impl QuantileGroup {
-    fn new(values: &[f64], weights: &[f64]) -> Option<Self> {
-        if values.len() != weights.len() || weights.iter().any(|w| !w.is_finite() || *w < 0.0) {
-            return None;
-        }
+    fn new(values: &[f64], weights: &[f64]) -> Result<Self, Error> {
+        check_group(values, weights)?;
         let mut units: Vec<(f64, f64)> = values
             .iter()
             .copied()
@@ -415,16 +478,14 @@ impl QuantileGroup {
         units.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap_or(std::cmp::Ordering::Equal));
         let sorted_values: Vec<f64> = units.iter().map(|u| u.0).collect();
         let sorted_weights: Vec<f64> = units.iter().map(|u| u.1).collect();
-        Some(Self::scaled(sorted_values, &sorted_weights, total))
+        Ok(Self::scaled(sorted_values, &sorted_weights, total))
     }
 
     /// The group from values that are finite and already ascending, with the
     /// total weight summed in the original order.
-    fn from_sorted(values: &[f64], weights: &[f64], total: f64) -> Option<Self> {
-        if values.len() != weights.len() || weights.iter().any(|w| !w.is_finite() || *w < 0.0) {
-            return None;
-        }
-        Some(Self::scaled(values.to_vec(), weights, total))
+    fn from_sorted(values: &[f64], weights: &[f64], total: f64) -> Result<Self, Error> {
+        check_group(values, weights)?;
+        Ok(Self::scaled(values.to_vec(), weights, total))
     }
 
     fn scaled(all_values: Vec<f64>, weights: &[f64], total: f64) -> Self {
@@ -498,26 +559,25 @@ impl QuantileGroup {
 ///
 /// With weights of one it is [`cramers_v`] on counts, and it does not depend
 /// on the scale of the weights. Categories without weight in both groups are
-/// skipped. `None` when the total weight is not positive, or a weight is
-/// negative or not finite, or the slices differ in length.
+/// skipped.
 ///
 /// MatchIt and cobalt have no Cramér's V, so there is no R reference. The
 /// weighted form treats the weights as counts.
-#[must_use]
-pub fn cramers_v_weighted(weights_a: &[f64], weights_b: &[f64]) -> Option<f64> {
-    if weights_a.len() != weights_b.len()
-        || weights_a
-            .iter()
-            .chain(weights_b)
-            .any(|w| !w.is_finite() || *w < 0.0)
-    {
-        return None;
-    }
+///
+/// # Errors
+///
+/// [`Error::Input`] when the slices differ in length or a weight is
+/// negative or not finite, and [`Error::Undefined`] when the total weight is
+/// 0.
+pub fn cramers_v_weighted(weights_a: &[f64], weights_b: &[f64]) -> Result<f64, Error> {
+    check::same_length("weights_b", weights_a.len(), weights_b.len())?;
+    check::weights("weights_a", weights_a)?;
+    check::weights("weights_b", weights_b)?;
     let total_a = lanes::sum(weights_a);
     let total_b = lanes::sum(weights_b);
     let n = total_a + total_b;
     if n <= 0.0 {
-        return None;
+        return Err(no_total());
     }
     let mut chi2 = 0.0;
     for (&ca, &cb) in weights_a.iter().zip(weights_b) {
@@ -534,21 +594,25 @@ pub fn cramers_v_weighted(weights_a: &[f64], weights_b: &[f64]) -> Option<f64> {
             chi2 += (cb - expected_b).powi(2) / expected_b;
         }
     }
-    Some((chi2 / n).sqrt())
+    Ok((chi2 / n).sqrt())
 }
 
 /// Cramér's V of a categorical variable across two groups, from the count of
 /// each category in each group.
 ///
-/// Categories absent from both groups are skipped. Returns `None` when both
-/// groups are empty.
-#[must_use]
-pub fn cramers_v(counts_a: &[usize], counts_b: &[usize]) -> Option<f64> {
+/// Categories absent from both groups are skipped.
+///
+/// # Errors
+///
+/// [`Error::Input`] when the slices differ in length, and
+/// [`Error::Undefined`] when both groups are empty.
+pub fn cramers_v(counts_a: &[usize], counts_b: &[usize]) -> Result<f64, Error> {
+    check::same_length("counts_b", counts_a.len(), counts_b.len())?;
     let total_a: usize = counts_a.iter().sum();
     let total_b: usize = counts_b.iter().sum();
     let total = total_a + total_b;
     if total == 0 {
-        return None;
+        return Err(no_total());
     }
     let (na, nb, n) = (total_a as f64, total_b as f64, total as f64);
     let mut chi2 = 0.0;
@@ -568,7 +632,43 @@ pub fn cramers_v(counts_a: &[usize], counts_b: &[usize]) -> Option<f64> {
     }
     // Two groups, so min(rows - 1, columns - 1) is 1 for two or more
     // categories.
-    Some((chi2 / n).sqrt())
+    Ok((chi2 / n).sqrt())
+}
+
+/// The error of a statistic with a group that has no value or no weight.
+const fn empty_group() -> Error {
+    undefined("the distance between the groups", "a group is empty")
+}
+
+/// The error of Cramér's V over groups without weight.
+const fn no_total() -> Error {
+    undefined("Cramér's V", "both groups are empty")
+}
+
+/// The error of a weight that is negative or not finite, at `row`.
+const fn weight_error(value: f64, row: usize) -> Error {
+    if value.is_finite() {
+        Error::Input(InputError::Domain {
+            what: "weight",
+            value,
+            domain: "[0, inf)",
+            row: Some(row),
+        })
+    } else {
+        Error::Input(InputError::NotFinite {
+            what: "weight",
+            row,
+            column: None,
+        })
+    }
+}
+
+/// A group's values and weights of one length, the weights finite and not
+/// negative.
+fn check_group(values: &[f64], weights: &[f64]) -> Result<(), Error> {
+    check::same_length("weights", values.len(), weights.len())?;
+    check::weights("weights", weights)?;
+    Ok(())
 }
 
 fn sorted_finite(values: &[f64]) -> Option<Vec<f64>> {

@@ -17,7 +17,7 @@ pub fn benchmark_ecdf_distance_stats(
     case_values: &[f64],
     control_values: &[f64],
 ) -> Option<(f64, f64)> {
-    epistat_epi::engine::balance::ecdf_distance(case_values, control_values)
+    epistat_epi::engine::balance::ecdf_distance(case_values, control_values).ok()
 }
 
 #[cfg(feature = "bench-internals")]
@@ -26,5 +26,5 @@ pub fn benchmark_eqq_distance_stats(
     case_values: &[f64],
     control_values: &[f64],
 ) -> Option<(f64, f64)> {
-    epistat_epi::engine::balance::eqq_distance(case_values, control_values)
+    epistat_epi::engine::balance::eqq_distance(case_values, control_values).ok()
 }

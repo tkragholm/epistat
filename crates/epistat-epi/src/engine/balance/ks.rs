@@ -27,20 +27,24 @@
 
 use epistat_core::Test;
 
-use super::ecdf_gaps_sorted;
+use super::{ecdf_gaps_sorted, empty_group};
 use crate::balance::KsTest;
+use crate::error::Error;
 
-/// The statistic of two unsorted samples, or `None` when either is empty.
-#[must_use]
-pub fn ks_statistic(x: &[f64], y: &[f64]) -> Option<f64> {
+/// The statistic of two unsorted samples.
+///
+/// # Errors
+///
+/// [`Error::Undefined`] when either sample is empty.
+pub fn ks_statistic(x: &[f64], y: &[f64]) -> Result<f64, Error> {
     if x.is_empty() || y.is_empty() {
-        return None;
+        return Err(empty_group());
     }
     let mut xs = x.to_vec();
     let mut ys = y.to_vec();
     xs.sort_by(f64::total_cmp);
     ys.sort_by(f64::total_cmp);
-    Some(ks_statistic_sorted(&xs, &ys))
+    Ok(ks_statistic_sorted(&xs, &ys))
 }
 
 /// The statistic of two sorted, non-empty samples without NaN.
@@ -50,14 +54,16 @@ pub fn ks_statistic_sorted(xs: &[f64], ys: &[f64]) -> f64 {
 }
 
 /// The two-sample test of unsorted samples, R's `ks.test(x, y)`: exact below
-/// `m * n = 10000` and asymptotic from there on. `None` when either sample is
-/// empty.
-#[must_use]
+/// `m * n = 10000` and asymptotic from there on.
+///
+/// # Errors
+///
+/// [`Error::Undefined`] when either sample is empty.
 #[expect(
     clippy::float_cmp,
     reason = "runs of tied values are runs of equal floats"
 )]
-pub fn ks_test(x: &[f64], y: &[f64]) -> Option<KsTest> {
+pub fn ks_test(x: &[f64], y: &[f64]) -> Result<KsTest, Error> {
     let d = ks_statistic(x, y)?;
     let (m, n) = (x.len(), y.len());
     if (m as f64) * (n as f64) < 10_000.0 {
@@ -67,12 +73,12 @@ pub fn ks_test(x: &[f64], y: &[f64]) -> Option<KsTest> {
             .chain(pooled.windows(2).map(|pair| pair[0] != pair[1]))
             .chain(std::iter::once(true))
             .collect();
-        Some(KsTest::new(
+        Ok(KsTest::new(
             Test::kolmogorov(Some(d), Some(exact_upper(d, m, n, &boundary))),
             true,
         ))
     } else {
-        Some(KsTest::new(
+        Ok(KsTest::new(
             Test::kolmogorov(Some(d), Some(asymptotic_upper(d, m, n))),
             false,
         ))

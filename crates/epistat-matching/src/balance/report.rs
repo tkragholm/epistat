@@ -43,7 +43,7 @@ use crate::types::{
     CategoricalLevelBalance, CovariateRef, CovariateValue, Estimand, GroupSampleSizes, MatchedPair,
     NumericBalance, NumericBalanceTransform, PairDistance, SampleSizeTable,
 };
-use epistat_core::CaseWeights;
+use epistat_core::{CaseWeights, Classify, Concept};
 use epistat_epi::engine::balance::{
     cramers_v_weighted, ecdf_distance_weighted_ordered, eqq_distance_weighted_sorted,
     variance_ratio,
@@ -1046,7 +1046,7 @@ fn summarize_numeric_feature<R: CovariateRecord>(
         } else {
             case.variance
                 .zip(control.variance)
-                .and_then(|(a, b)| variance_ratio(a, b))
+                .and_then(|(a, b)| statistic(variance_ratio(a, b)))
         }
     };
 
@@ -1060,7 +1060,10 @@ fn summarize_numeric_feature<R: CovariateRecord>(
                 .iter()
                 .map(|unit| (unit.value, unit.is_case, unit.weight(matched)))
                 .collect_vec();
-            split_pair(ecdf_distance_weighted_ordered(&points, &sorted.ecdf))
+            split_pair(statistic(ecdf_distance_weighted_ordered(
+                &points,
+                &sorted.ecdf,
+            )))
         } else {
             let gap = difference(case, control).map(f64::abs);
             (gap, gap)
@@ -1072,14 +1075,14 @@ fn summarize_numeric_feature<R: CovariateRecord>(
                 SortedUnits::group_in_order(&units, &sorted.cases, true, matched);
             let (control_values, control_weights, control_total) =
                 SortedUnits::group_in_order(&units, &sorted.controls, false, matched);
-            split_pair(eqq_distance_weighted_sorted(
+            split_pair(statistic(eqq_distance_weighted_sorted(
                 &case_values,
                 &case_weights,
                 case_total,
                 &control_values,
                 &control_weights,
                 control_total,
-            ))
+            )))
         } else {
             let gap = difference(case, control).map(f64::abs);
             (gap, gap)
@@ -1300,8 +1303,8 @@ fn summarize_categorical_feature<R: CovariateRecord>(
     let balance = CategoricalBalance {
         name: key.to_string(),
         levels: level_balances,
-        cramers_v_pre: cramers_v_weighted(&mass_case_pre, &mass_control_pre),
-        cramers_v_post: cramers_v_weighted(&mass_case_post, &mass_control_post),
+        cramers_v_pre: statistic(cramers_v_weighted(&mass_case_pre, &mass_control_pre)),
+        cramers_v_post: statistic(cramers_v_weighted(&mass_case_post, &mass_control_post)),
     };
     (balance, distances)
 }
@@ -1379,6 +1382,21 @@ fn numeric_covariate<R: CovariateRecord>(
         Some(CovariateRef::Numeric(value)) if value.is_finite() => Some(value),
         _ => None,
     }
+}
+
+/// A statistic of the report, `None` where it is undefined. The values and
+/// weights are the report's own, checked when they were read, so an
+/// undefined statistic is the only error left.
+fn statistic<T>(result: Result<T, epistat_epi::Error>) -> Option<T> {
+    debug_assert!(
+        result
+            .as_ref()
+            .err()
+            .is_none_or(|error| error.code() == Concept::Undefined),
+        "a balance statistic failed on checked input: {:?}",
+        result.as_ref().err()
+    );
+    result.ok()
 }
 
 fn split_pair(pair: Option<(f64, f64)>) -> (Option<f64>, Option<f64>) {

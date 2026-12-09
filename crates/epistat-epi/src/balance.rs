@@ -69,7 +69,7 @@
 use core::fmt;
 
 use epistat_core::{
-    CodeOrder, Coded, Col, Column, InputError, Missing, Role, Table, Test, WeightColumn,
+    Classify, CodeOrder, Coded, Col, Column, Concept, InputError, Missing, Role, Table, Test, WeightColumn,
     WeightKind, Weights,
 };
 use epistat_linalg::design::{Terms, Variable};
@@ -77,6 +77,7 @@ use epistat_stats::moments::{self, Divisor};
 use epistat_stats::sum::lanes;
 
 use crate::Error;
+use crate::error::defined;
 use crate::engine::balance::{self as engine, Moments};
 
 /// A two-sample Kolmogorov-Smirnov test.
@@ -206,7 +207,10 @@ impl KolmogorovSmirnov {
         let x = Role::new("outcome", outcome).numeric(data)?;
         let arm = Role::new("treatment", treatment).binary(data)?;
         let (treated, untreated) = split(x.values(), arm.values());
-        engine::ks_test(&treated, &untreated).ok_or_else(no_arm)
+        engine::ks_test(&treated, &untreated).map_err(|error| match error.code() {
+            Concept::Undefined => no_arm(),
+            _ => error,
+        })
     }
 }
 
@@ -318,8 +322,8 @@ impl BalanceTable {
         for variable in variables {
             let column = variable.column();
             match covariate(variable, data)? {
-                Covariate::Numeric(values) => rows.push(groups.numeric(column, values.values())),
-                Covariate::Factor(coded) => groups.factor(column, &coded, &mut rows),
+                Covariate::Numeric(values) => rows.push(groups.numeric(column, values.values())?),
+                Covariate::Factor(coded) => groups.factor(column, &coded, &mut rows)?,
             }
         }
         Ok(Balances {
@@ -736,7 +740,7 @@ impl<'a> Groups<'a> {
         }
     }
 
-    fn numeric(&self, name: &str, values: &[f64]) -> CovariateRow {
+    fn numeric(&self, name: &str, values: &[f64]) -> Result<CovariateRow, Error> {
         let (treated, untreated) = split(values, self.treated);
         let weights = self.split_weights();
         let (first, second) = match &weights {
@@ -759,7 +763,7 @@ impl<'a> Groups<'a> {
                     mean: Some(mean_b),
                     variance: Some(variance_b),
                 },
-            ) => engine::smd(
+            ) => defined(engine::smd(
                 Moments {
                     mean: mean_a,
                     variance: variance_a,
@@ -768,11 +772,11 @@ impl<'a> Groups<'a> {
                     mean: mean_b,
                     variance: variance_b,
                 },
-            ),
+            ))?,
             _ => None,
         };
         let variance_ratio = match (first.variance, second.variance) {
-            (Some(a), Some(b)) => engine::variance_ratio(a, b),
+            (Some(a), Some(b)) => defined(engine::variance_ratio(a, b))?,
             _ => None,
         };
         let (ecdf, eqq) = match (&weights, self.weights) {
@@ -784,16 +788,16 @@ impl<'a> Groups<'a> {
                     .map(|((&x, &t), &weight)| (x, t, weight))
                     .collect();
                 (
-                    engine::ecdf_distance_weighted(&points),
-                    engine::eqq_distance_weighted(&treated, wt, &untreated, wu),
+                    defined(engine::ecdf_distance_weighted(&points))?,
+                    defined(engine::eqq_distance_weighted(&treated, wt, &untreated, wu))?,
                 )
             }
             _ => (
-                engine::ecdf_distance(&treated, &untreated),
-                engine::eqq_distance(&treated, &untreated),
+                defined(engine::ecdf_distance(&treated, &untreated))?,
+                defined(engine::eqq_distance(&treated, &untreated))?,
             ),
         };
-        CovariateRow {
+        Ok(CovariateRow {
             name: name.to_owned(),
             kind: BalanceRowKind::Numeric,
             means: Some((first.mean, second.mean)),
@@ -802,12 +806,17 @@ impl<'a> Groups<'a> {
             ecdf,
             eqq,
             cramers_v: None,
-        }
+        })
     }
 
     /// A row per level of the factor and one for the factor, pushed onto
     /// `rows`.
-    fn factor(&self, name: &str, coded: &Coded<'_>, rows: &mut Vec<CovariateRow>) {
+    fn factor(
+        &self,
+        name: &str,
+        coded: &Coded<'_>,
+        rows: &mut Vec<CovariateRow>,
+    ) -> Result<(), Error> {
         let levels = coded.n_codes();
         let codes = coded.codes().values();
         let mut weight_treated = vec![0.0_f64; levels];
@@ -836,7 +845,7 @@ impl<'a> Groups<'a> {
             let p_untreated =
                 (total_untreated > 0.0).then(|| weight_untreated[level] / total_untreated);
             let smd = match (p_treated, p_untreated) {
-                (Some(a), Some(b)) => engine::smd_proportion(a, b),
+                (Some(a), Some(b)) => defined(engine::smd_proportion(a, b))?,
                 _ => None,
             };
             rows.push(CovariateRow {
@@ -850,11 +859,11 @@ impl<'a> Groups<'a> {
                 cramers_v: None,
             });
         }
-        let cramers_v = if self.weights.is_some() {
+        let cramers_v = defined(if self.weights.is_some() {
             engine::cramers_v_weighted(&weight_treated, &weight_untreated)
         } else {
             engine::cramers_v(&count_treated, &count_untreated)
-        };
+        })?;
         rows.push(CovariateRow {
             name: name.to_owned(),
             kind: BalanceRowKind::Factor,
@@ -865,5 +874,6 @@ impl<'a> Groups<'a> {
             eqq: None,
             cramers_v,
         });
+        Ok(())
     }
 }
