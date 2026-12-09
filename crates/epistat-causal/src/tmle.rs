@@ -6,128 +6,142 @@
 //!
 //! # Algorithm
 //!
-//! With treatment `A`, outcome `Y`, the outcome regressions `Q_a(x) = E[Y | A =
-//! a, X = x]` and the propensity score `g(x) = P(A = 1 | X = x)`, the estimator
-//! starts from the predictions of the two models and moves the outcome
-//! predictions along a path chosen so that the efficient influence function of
-//! the target has mean 0 at the end. The estimate is then the mean of the moved
-//! predictions, a plug-in, and stays inside the range of the outcome.
+//! With treatment $A$, outcome $Y$, the outcome regressions
+//! $Q_a(x) = \mathbb{E}[Y \mid A = a, X = x]$ and the propensity score
+//! $g(x) = \Pr(A = 1 \mid X = x)$, the estimator starts from the predictions of
+//! the two models and moves the outcome predictions along a path chosen so
+//! that the efficient influence function of the target has mean 0 at the end.
+//! The estimate is then the mean of the moved predictions, a plug-in, and
+//! stays inside the range of the outcome.
 //!
-//! Scale. The outcome is mapped to `[0, 1]` by `Y* = (Y - l) / (u - l)`, with
-//! `[l, u]` the observed range of `Y` ([`OutcomeRange::Observed`], as `tmle`)
-//! or a known one ([`OutcomeRange::Known`]), and so are the predictions, which
-//! are then bounded to `[delta, 1 - delta]` with `delta` =
-//! [`Tmle::outcome_bound`] (`1 - alpha` of `tmle`, by default 0.0005).
-//! A binary outcome has `l = 0` and `u = 1`. Estimates and influences are mapped
-//! back by `u - l`.
+//! Scale. The outcome is mapped to $[0, 1]$ by $Y^\ast = (Y - l) / (u - l)$,
+//! with $[l, u]$ the observed range of $Y$ ([`OutcomeRange::Observed`], as
+//! `tmle`) or a known one ([`OutcomeRange::Known`]), and so are the
+//! predictions, which are then bounded to $[\delta, 1 - \delta]$ with
+//! $\delta$ = [`Tmle::outcome_bound`] ($1 - \alpha$ of `tmle`, by default
+//! 0.0005). A binary outcome has $l = 0$ and $u = 1$. Estimates and influences
+//! are mapped back by $u - l$.
 //!
-//! Propensity bound. With the truncation bounds `[b_l, b_u]` of
-//! [`Tmle::propensity_rule`], `g1 = max(g, b_l)` and
-//! `g0 = max(1 - g, 1 - b_u)`, as `tmle`'s `gbound`, with `b = b_l` for both
-//! when the bounds are symmetric about 1/2 (`b_u = 1 - b_l`). `tmle`'s
-//! default is `b = 5 / (sqrt(n) ln n)`, here [`default_propensity_bound`]; the
-//! default here is no bound, so a comparison with `tmle` at its defaults
+//! Propensity bound. With the truncation bounds $[b_l, b_u]$ of
+//! [`Tmle::propensity_rule`], $g_1 = \max(g, b_l)$ and
+//! $g_0 = \max(1 - g, 1 - b_u)$, as `tmle`'s `gbound`, with $b = b_l$ for both
+//! when the bounds are symmetric about 1/2 ($b_u = 1 - b_l$). `tmle`'s
+//! default is $b = 5 / (\sqrt{n} \log n)$, here [`default_propensity_bound`];
+//! the default here is no bound, so a comparison with `tmle` at its defaults
 //! sets `PropensityRule::truncate_symmetric(default_propensity_bound(n)?)`.
 //! Trimming is refused.
 //!
 //! Predictions. For a binary outcome, every outcome 0 or 1, the predictions
-//! given to [`Tmle::fit_predictions`] are probabilities, and one outside `[0, 1]`, such as a log
+//! given to [`Tmle::fit_predictions`] are probabilities, and one outside $[0, 1]$, such as a log
 //! odds or a percent, is refused rather than moved into the range. Predictions
 //! of a continuous outcome outside its range are bounded with the others, as
 //! `tmle` bounds them by its `Qbounds`.
 //!
 //! The effect in the population ([`Estimand::Ate`]). Logistic fluctuation with
-//! the two clever covariates `H0 = (1 - A) / g0` and `H1 = A / g1`:
+//! the two clever covariates $H_0 = (1 - A) / g_0$ and $H_1 = A / g_1$, a
+//! logistic fit with offset and case weights:
 //!
-//! ```text
-//! logit Q*(A, x) = logit Q(A, x) + e0 H0 + e1 H1      (logistic fit with offset, case weights)
-//! logit Q*_1(x)  = logit Q_1(x) + e1 / g1
-//! logit Q*_0(x)  = logit Q_0(x) + e0 / g0
-//! mean_a = sum w Q*_a / sum w
-//! IF_1,i = w_i [ A_i / g1_i (Y_i - Q*_1,i) + Q*_1,i - mean_1 ] / sum w
-//! IF_0,i = w_i [ (1 - A_i) / g0_i (Y_i - Q*_0,i) + Q*_0,i - mean_0 ] / sum w
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{logit} Q^\ast(A, x) &= \operatorname{logit} Q(A, x) + \epsilon_0 H_0 + \epsilon_1 H_1 \cr
+//! \operatorname{logit} Q^\ast_1(x) &= \operatorname{logit} Q_1(x) + \epsilon_1 / g_1 \cr
+//! \operatorname{logit} Q^\ast_0(x) &= \operatorname{logit} Q_0(x) + \epsilon_0 / g_0 \cr
+//! \hat\theta_a &= \textstyle\sum w Q^\ast_a / \sum w \cr
+//! \mathrm{IF}_ {1,i} &= w_i \bigl[ A_i / g_{1,i} \thinspace (Y_i - Q^\ast_{1,i}) + Q^\ast_{1,i} - \hat\theta_1 \bigr] / \textstyle\sum w \cr
+//! \mathrm{IF}_ {0,i} &= w_i \bigl[ (1 - A_i) / g_{0,i} \thinspace (Y_i - Q^\ast_{0,i}) + Q^\ast_{0,i} - \hat\theta_0 \bigr] / \textstyle\sum w
+//! \end{aligned}
+//! $$
 //!
-//! The fit of `(e0, e1)` solves the score equations `sum w H_a (Y* - Q*) = 0`,
-//! which are the means of the augmentation terms, so the plug-in equals the
-//! augmented estimator of [`crate::aipw`] at `Q*`. The two covariates target each
-//! mean separately; the single covariate `H1 - H0` would target the difference
-//! only. The fit stops at R's `glm` rule, so the equations hold to its
-//! tolerance, which [`TmleFit::score`] reports.
+//! The fit of $(\epsilon_0, \epsilon_1)$ solves the score equations
+//! $\sum w H_a (Y^\ast - Q^\ast) = 0$, which are the means of the augmentation
+//! terms, so the plug-in equals the augmented estimator of [`crate::aipw`] at
+//! $Q^\ast$. The two covariates target each mean separately; the single
+//! covariate $H_1 - H_0$ would target the difference only. The fit stops at
+//! R's `glm` rule, so the equations hold to its tolerance, which
+//! [`TmleFit::score`] reports.
 //!
 //! Solving the score equations. No person has both covariates, so the fit
 //! is two separate one-coefficient fits, and each arm's score
-//! `U_a(e_a) = sum w H_a (Y* - expit(logit Q_a + e_a H_a))` falls in `e_a`.
-//! When the clever covariates run into the hundreds, as under poor overlap,
-//! the iteratively reweighted least squares of the logistic fit can fail to
-//! converge, or stop by its deviance rule far from the root with a
-//! coefficient that sends the arm's predictions to 0 or 1. So each arm's
-//! score is checked after the fit against the tolerance
+//! $U_a(\epsilon_a) = \sum w H_a (Y^\ast - \operatorname{expit}(\operatorname{logit} Q_a + \epsilon_a H_a))$
+//! falls in $\epsilon_a$. When the clever covariates run into the hundreds, as
+//! under poor overlap, the iteratively reweighted least squares of the
+//! logistic fit can fail to converge, or stop by its deviance rule far from
+//! the root with a coefficient that sends the arm's predictions to 0 or 1. So
+//! each arm's score is checked after the fit against the tolerance
 //!
-//! ```text
-//! |S_a| <= max( se_a / (sqrt(n) ln n), n eps sum |w H_a (Y* - Q*_a)| / sum w ),
-//! S_a  = sum w H_a (Y* - Q*_a) / sum w,
-//! se_a = sqrt( sum IF_a,i^2 ),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \lvert S_a \rvert &\le \max\Bigl( \frac{\mathrm{se}_ a}{\sqrt{n} \log n}, \thinspace n \epsilon_{\text{mach}} \frac{\sum \lvert w H_a (Y^\ast - Q^\ast_a) \rvert}{\sum w} \Bigr), \cr
+//! S_a &= \textstyle\sum w H_a (Y^\ast - Q^\ast_a) / \sum w, \cr
+//! \mathrm{se}_ a &= \sqrt{\textstyle\sum_i \mathrm{IF}_ {a,i}^2},
+//! \end{aligned}
+//! $$
 //!
-//! with `IF_a` the influence function below on the scale of `Y*`. The first
-//! term is the rule of `survtmle` and `tmle3` for an equation that is solved
-//! well enough not to move the estimate against its standard error; the
-//! second is the rounding of the sum, below which no solution can go. Where
-//! the fit did not converge, or an arm's score is above the tolerance, the
-//! arm's coefficient is the root of its equation, bracketed by stepping out
-//! from 0 and located by the ITP method ([`TmleFit::fluctuation_root`]). The
-//! root solves the equation to the rounding of the score, and a root that
-//! still misses the tolerance is an error, so no reported fluctuation leaves
-//! its score away from 0.
+//! with $\mathrm{IF}_ a$ the influence function below on the scale of
+//! $Y^\ast$. The first term is the rule of `survtmle` and `tmle3` for an
+//! equation that is solved well enough not to move the estimate against its
+//! standard error; the second is the rounding of the sum, below which no
+//! solution can go. Where the fit did not converge, or an arm's score is above
+//! the tolerance, the arm's coefficient is the root of its equation, bracketed
+//! by stepping out from 0 and located by the ITP method
+//! ([`TmleFit::fluctuation_root`]). The root solves the equation to the
+//! rounding of the score, and a root that still misses the tolerance is an
+//! error, so no reported fluctuation leaves its score away from 0.
 //!
 //! The weighted fluctuation ([`Fluctuation::Weighted`]), the targeting step
 //! of `ltmle`, moves each arm by an intercept fitted with the clever
 //! covariate as a case weight:
 //!
-//! ```text
-//! logit Q*_a(x) = logit Q_a(x) + e_a,     sum_{A = a} w H_a (Y* - Q*_a) = 0,
-//! ```
+//! $$
+//! \operatorname{logit} Q^\ast_a(x) = \operatorname{logit} Q_a(x) + \epsilon_a,
+//! \qquad \sum_{A = a} w H_a (Y^\ast - Q^\ast_a) = 0,
+//! $$
 //!
 //! the same score equation as the covariate form, so the plug-in equals the
-//! augmented estimator at `Q*` and keeps its double robustness and its
+//! augmented estimator at $Q^\ast$ and keeps its double robustness and its
 //! influence function. Every person's prediction moves by the same amount on
 //! the logit scale, where the covariate form moves a person with a large
 //! clever covariate the most, which makes it steadier under poor overlap
-//! (Robins et al. 2007). Each `e_a` is the bracketed root above.
+//! (Robins et al. 2007). Each $\epsilon_a$ is the bracketed root above.
 //!
 //! The effect on the treated ([`Estimand::Att`]). The one-step estimator of van der
 //! Laan and Gruber (2016) along the universal least favourable path, which moves
-//! both `Q` and `g` in steps of size `h` ([`Tmle::step`]), as `tmle`'s
-//! `oneStepATT`. With `q = mean(w A)`, the target is `psi = mean(w (Q_1 - Q_0) g1)
-//! / q` and the efficient influence function `IC = w [ (A - (1 - A) g1 / g0)(Y* -
-//! Q(A)) + A (Q_1 - Q_0 - psi) ] / q`. The sign of `h` is that of `-mean(q IC)`.
+//! both $Q$ and $g$ in steps of size $h$ ([`Tmle::step`]), as `tmle`'s
+//! `oneStepATT`. With $q = \operatorname{mean}(w A)$, the target is
+//! $\psi = \operatorname{mean}(w (Q_1 - Q_0) g_1) / q$ and the efficient
+//! influence function
+//! $\mathrm{IC} = w [ (A - (1 - A) g_1 / g_0)(Y^\ast - Q(A)) + A (Q_1 - Q_0 - \psi) ] / q$.
+//! The sign of $h$ is that of $-\operatorname{mean}(q \thinspace \mathrm{IC})$.
 //! Each step is
 //!
-//! ```text
-//! logit g   <- logit g - h (Q_1 - Q_0 - psi')
-//! logit Q(A) <- logit Q(A) - h (A - (1 - A) g / (1 - g))
-//! logit Q_0 <- logit Q_0 + h g / (1 - g)
-//! logit Q_1 <- logit Q_1 - h
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{logit} g &\leftarrow \operatorname{logit} g - h (Q_1 - Q_0 - \psi^{\prime}) \cr
+//! \operatorname{logit} Q(A) &\leftarrow \operatorname{logit} Q(A) - h \bigl(A - (1 - A) g / (1 - g)\bigr) \cr
+//! \operatorname{logit} Q_0 &\leftarrow \operatorname{logit} Q_0 + h g / (1 - g) \cr
+//! \operatorname{logit} Q_1 &\leftarrow \operatorname{logit} Q_1 - h
+//! \end{aligned}
+//! $$
 //!
-//! with `Q` bounded to `[delta, 1 - delta]` and `g1`, `g0` bounded below by `b`
-//! after the step, and `psi'` the target two steps back (one step back at the
-//! first step), as `tmle` computes it. The steps continue while the loss `-mean(w
-//! [Y* ln Q(A) + (1 - Y*) ln(1 - Q(A)) + A ln g1 + (1 - A) ln g0])` falls; the
-//! estimate is the one before the first step that does not lower it. At most
-//! `max(1000, 2 / h)` steps are taken. As `h` goes to 0 the mean of `IC` at the
-//! estimate ([`TmleFit::score`]) tends to `psi (q - mean(w g1)) / q` and not to 0:
-//! the derivative of the loss along the path has `(A - g)(Q_1 - Q_0 - psi)`
-//! where `IC` has `A (Q_1 - Q_0 - psi)`, and the plug-in divides by `q` and not
-//! by the mean of the moved `g`. The remainder is of the order of the movement
-//! of `g`; it is `tmle`'s estimator and is kept for agreement with it. The
+//! with $Q$ bounded to $[\delta, 1 - \delta]$ and $g_1$, $g_0$ bounded below by
+//! $b$ after the step, and $\psi^{\prime}$ the target two steps back (one step
+//! back at the first step), as `tmle` computes it. The steps continue while
+//! the loss
+//! $-\operatorname{mean}(w [Y^\ast \log Q(A) + (1 - Y^\ast) \log(1 - Q(A)) + A \log g_1 + (1 - A) \log g_0])$
+//! falls; the estimate is the one before the first step that does not lower
+//! it. At most $\max(1000, 2 / h)$ steps are taken. As $h$ goes to 0 the mean
+//! of $\mathrm{IC}$ at the estimate ([`TmleFit::score`]) tends to
+//! $\psi (q - \operatorname{mean}(w g_1)) / q$ and not to 0: the derivative of
+//! the loss along the path has $(A - g)(Q_1 - Q_0 - \psi)$ where $\mathrm{IC}$
+//! has $A (Q_1 - Q_0 - \psi)$, and the plug-in divides by $q$ and not by the
+//! mean of the moved $g$. The remainder is of the order of the movement
+//! of $g$; it is `tmle`'s estimator and is kept for agreement with it. The
 //! effect on the controls ([`Estimand::Atc`]) is minus the effect on the
 //! treated with the roles of the arms swapped. The influence of the difference
-//! is `IC (u - l)` per person over the `m` persons used. The mean of the
-//! treated arm is the weighted mean of `Y` among the treated, and that of the
-//! other arm is it minus the effect, with the influences that follow (for the
-//! controls the other way round).
+//! is $\mathrm{IC} \thinspace (u - l)$ per person over the $m$ persons used.
+//! The mean of the treated arm is the weighted mean of $Y$ among the treated,
+//! and that of the other arm is it minus the effect, with the influences that
+//! follow (for the controls the other way round).
 //!
 //! Support of the effect on the treated. With
 //! [`Support::Restrict`], as `tmle`: the controls whose propensity is
@@ -135,26 +149,29 @@
 //! and the treated above the largest of the controls out of the effect on the
 //! controls, when more than 10 controls and more than 10 treated remain in those
 //! two sets. The propensity of the persons used is then recalibrated: when at
-//! least 90 percent of the arm that loses persons remain, by the intercept `c` of
-//! an unweighted logistic regression of `A` with offset `logit g` among them,
-//! `logit g <- c + logit g`. Otherwise `tmle` refits its learners on the
-//! covariates and `g` among them, which [`Tmle::fit`] does with a logistic model
-//! on the propensity design and `g`, and [`Tmle::fit_predictions`], which has no covariates, with
-//! the intercept as above. Case weights are rescaled to mean 1 among the persons
+//! least 90 percent of the arm that loses persons remain, by the intercept $c$ of
+//! an unweighted logistic regression of $A$ with offset $\operatorname{logit} g$
+//! among them, $\operatorname{logit} g \leftarrow c + \operatorname{logit} g$.
+//! Otherwise `tmle` refits its learners on the covariates and $g$ among them,
+//! which [`Tmle::fit`] does with a logistic model on the propensity design and
+//! $g$, and [`Tmle::fit_predictions`], which has no covariates, with the
+//! intercept as above. Case weights are rescaled to mean 1 among the persons
 //! used.
 //!
 //! # Variance
 //!
 //! The variance of the efficient influence function with the fitted models
 //! taken as given, from [`TmleFit::influence`]: the influences of the rows of a
-//! cluster summed first, centred, with the factor `G / (G - 1)` for `G`
+//! cluster summed first, centred, with the factor $G / (G - 1)$ for $G$
 //! clusters (`ClusterRule::SmallSample`), every person used its own cluster
-//! when there are none. The rule is `tmle`'s, whose `var.psi` is `var(IC) /
-//! n.id` with R's `n - 1` divisor. Without clusters this is `var(n IF) / n`
-//! over the persons used. With clusters `tmle` reports the variance of the
-//! cluster means of `n IF` over `G`, the same for clusters of equal size and
-//! different for clusters of unequal size by the weighting of the clusters. The
-//! ratio has the delta-method standard error `(IF_1 - ratio IF_0) / mean_0`.
+//! when there are none. The rule is `tmle`'s, whose `var.psi` is
+//! `var(IC) / n.id` with R's $n - 1$ divisor. Without clusters this is
+//! $\operatorname{var}(n \thinspace \mathrm{IF}) / n$ over the persons used.
+//! With clusters `tmle` reports the variance of the cluster means of
+//! $n \thinspace \mathrm{IF}$ over $G$, the same for clusters of equal size and
+//! different for clusters of unequal size by the weighting of the clusters.
+//! The ratio $r = \hat\theta_1 / \hat\theta_0$ has the delta-method influence
+//! $(\mathrm{IF}_ 1 - r \thinspace \mathrm{IF}_ 0) / \hat\theta_0$.
 //! Clusters without a person used do not count. For the one-step path the
 //! influence function does not have mean 0 (see [`TmleFit::score`]), and the
 //! centring removes its mean.
@@ -175,7 +192,7 @@
 //!
 //! [`TmleFit::initial`] is the plug-in estimate from the predictions before
 //! targeting: the weighted means of the bounded predictions for the effect in
-//! the population, and the target `psi` at the start of the one-step path for
+//! the population, and the target $\psi$ at the start of the one-step path for
 //! the effect on an arm.
 //!
 //! # Edge cases
@@ -265,7 +282,7 @@ pub enum OutcomeRange {
     },
 }
 
-/// The bound `b = 5 / (sqrt(n) ln n)` of `g` that `tmle` uses by default for
+/// The bound $b = 5 / (\sqrt{n} \log n)$ of $g$ that `tmle` uses by default for
 /// `n` persons, for [`PropensityRule::truncate_symmetric`].
 ///
 /// # Errors
@@ -516,7 +533,7 @@ impl Tmle {
     /// the designs and read the roles itself. The specification's roles and
     /// terms are not read.
     ///
-    /// The outcome model is fitted to the scaled outcome `Y*`, logistic for
+    /// The outcome model is fitted to the scaled outcome $Y^\ast$, logistic for
     /// [`Family::Binomial`] and linear for [`Family::Gaussian`], as `tmle`
     /// with `Q.SL.library = "SL.glm"` and `cvQinit = FALSE`, in the form of
     /// [`outcome_model`](Self::outcome_model). Both designs need a constant
@@ -637,12 +654,13 @@ pub(crate) struct Settings {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Fluctuation {
-    /// `logit Q*_a = logit Q_a + e_a H_a`, a logistic fit with the clever
-    /// covariates, as `tmle`.
+    /// $\operatorname{logit} Q^\ast_a = \operatorname{logit} Q_a + \epsilon_a H_a$,
+    /// a logistic fit with the clever covariates, as `tmle`.
     #[default]
     Covariate,
-    /// `logit Q*_a = logit Q_a + e_a`, an intercept fitted in each arm with the
-    /// case weights `w H_a`, as `ltmle`.
+    /// $\operatorname{logit} Q^\ast_a = \operatorname{logit} Q_a + \epsilon_a$,
+    /// an intercept fitted in each arm with the case weights $w H_a$, as
+    /// `ltmle`.
     Weighted,
 }
 
@@ -759,14 +777,14 @@ impl TmleFit {
         &self.influence
     }
 
-    /// The targeted prediction `Q*_1` of each person on the scale of the
+    /// The targeted prediction $Q^\ast_1$ of each person on the scale of the
     /// outcome, `None` for persons not used.
     #[must_use]
     pub fn targeted1(&self) -> &[Option<f64>] {
         &self.targeted1
     }
 
-    /// The targeted prediction `Q*_0` of each person.
+    /// The targeted prediction $Q^\ast_0$ of each person.
     #[must_use]
     pub fn targeted0(&self) -> &[Option<f64>] {
         &self.targeted0
@@ -815,7 +833,7 @@ impl TmleFit {
         self.propensity_bound.as_ref()
     }
 
-    /// The number of persons used whose `g` or `1 - g` was below the bound.
+    /// The number of persons used whose $g$ or $1 - g$ was below the bound.
     #[must_use]
     pub const fn n_truncated(&self) -> usize {
         self.n_truncated
@@ -920,7 +938,7 @@ struct Prepared<'a> {
     width: f64,
     /// The lower bound of `g`, 0 without one.
     bound: f64,
-    /// The lower bound of `1 - g`, 0 without one.
+    /// The lower bound of $1 - g$, 0 without one.
     bound0: f64,
     bounds: Option<ProbabilityBounds>,
     delta: f64,
@@ -1112,11 +1130,11 @@ fn targeted(
 /// targeting: the bounded propensities and logits of each arm, the
 /// coefficients and the targeted predictions.
 struct Fluctuated {
-    /// `g_0` and `g_1`, bounded.
+    /// $g_0$ and $g_1$, bounded.
     g: [Vec<f64>; 2],
     /// The coefficients of the controls and of the treated.
     epsilon: [f64; 2],
-    /// `Q*_0` and `Q*_1` of every person, on `[0, 1]`.
+    /// $Q^\ast_0$ and $Q^\ast_1$ of every person, on $[0, 1]$.
     targeted: [Vec<f64>; 2],
     /// Which coefficients are the bracketed root.
     root: [bool; 2],
@@ -1335,9 +1353,9 @@ fn population_result(
 /// of the targeting.
 struct ArmData<'a> {
     p: &'a Prepared<'a>,
-    /// `logit Q_a` of every person.
+    /// $\operatorname{logit} Q_a$ of every person.
     logit: &'a [f64],
-    /// `g_a` of every person, bounded.
+    /// $g_a$ of every person, bounded.
     g: &'a [f64],
     treated: bool,
     /// The weighted form, with the coefficient as an intercept.
@@ -1345,8 +1363,10 @@ struct ArmData<'a> {
 }
 
 impl ArmData<'_> {
-    /// `Q*_a = expit(logit Q_a + e / g_a)` of every person, or `expit(logit
-    /// Q_a + e)` for the weighted form.
+    /// $Q^\ast_a = \operatorname{expit}(\operatorname{logit} Q_a + \epsilon / g_a)$
+    /// of every person, or
+    /// $\operatorname{expit}(\operatorname{logit} Q_a + \epsilon)$ for the
+    /// weighted form, with $\epsilon$ the value `e`.
     fn targeted(&self, e: f64) -> Vec<f64> {
         let (l, g) = (self.logit, self.g);
         if self.weighted {
@@ -1362,10 +1382,11 @@ impl ArmData<'_> {
     }
 
     /// Whether the targeted predictions `q` solve the arm's score equation
-    /// to the tolerance of the module documentation: the mean `S_a` of `w H_a
-    /// (Y* - Q*_a)` is at most `se_a / (sqrt(n) ln n)`, or the rounding bound
-    /// `n eps sum |w H_a (Y* - Q*_a)| / sum w` of its sum where that is
-    /// larger.
+    /// to the tolerance of the module documentation: the mean $S_a$ of
+    /// $w H_a (Y^\ast - Q^\ast_a)$ is at most
+    /// $\mathrm{se}_ a / (\sqrt{n} \log n)$, or the rounding bound
+    /// $n \epsilon_{\text{mach}} \sum \lvert w H_a (Y^\ast - Q^\ast_a) \rvert / \sum w$
+    /// of its sum where that is larger.
     fn solves(&self, q: &[f64]) -> bool {
         let p = self.p;
         let n = q.len();
@@ -1502,7 +1523,7 @@ fn intercept(rows: &[usize], a: &[f64], g: &[f64]) -> Result<Vec<f64>> {
 /// The state of the one-step path.
 #[derive(Clone)]
 struct State {
-    /// `Q(A)`, `Q_0`, `Q_1`.
+    /// $Q(A)$, $Q_0$, $Q_1$.
     q: [Vec<f64>; 3],
     g1: Vec<f64>,
     g0: Vec<f64>,
@@ -1517,7 +1538,7 @@ struct OneStep {
     initial: f64,
 }
 
-/// The one-step estimator of the effect on the arm `a = 1`, on scaled data.
+/// The one-step estimator of the effect on the arm $a = 1$, on scaled data.
 fn one_step(
     y: &[f64],
     a: &[f64],
@@ -1855,7 +1876,7 @@ fn tmle(input: &TmleInput<'_>, opts: &Settings) -> Result<TmleFit> {
 /// estimating equations stacked with the estimator's
 /// ([`Tmle::variance`]).
 ///
-/// The outcome model is fitted to the scaled outcome `Y*`, logistic for
+/// The outcome model is fitted to the scaled outcome $Y^\ast$, logistic for
 /// [`Family::Binomial`] and linear for [`Family::Gaussian`], as `tmle` with
 /// `Q.SL.library = "SL.glm"` and `cvQinit = FALSE`, in the form of
 /// [`Tmle::outcome_model`]; [`OutcomeModel::Pooled`] is `tmle`'s

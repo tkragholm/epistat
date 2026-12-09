@@ -100,7 +100,7 @@
 //! then fits all three models to the persons kept, as `PSweight` refits its
 //! propensity model; [`Aipw::fit_predictions`] selects them by the propensities given. The
 //! standard errors take the persons kept as given. `PSweight` keeps a
-//! propensity strictly inside `(delta, 1 - delta)`, which differs from the
+//! propensity strictly inside $(\delta, 1 - \delta)$, which differs from the
 //! bounds here only for a propensity exactly at a bound. All
 //! persons in one arm, a target group of weight 0, and a fitted model with
 //! an aliased column or a propensity model with fitted probabilities
@@ -285,9 +285,9 @@ pub struct AipwInput<'a> {
 /// set to each arm.
 #[derive(Debug, Clone, Copy)]
 pub struct ArmPredictions<'a> {
-    /// `E[Y | A = 1, X]` of each person.
+    /// $\mathbb{E}[Y \mid A = 1, X]$ of each person.
     pub treated: &'a [f64],
-    /// `E[Y | A = 0, X]` of each person.
+    /// $\mathbb{E}[Y \mid A = 0, X]$ of each person.
     pub control: &'a [f64],
 }
 
@@ -563,7 +563,7 @@ pub struct Trimmed {
 }
 
 impl Trimmed {
-    /// The bounds: a person is kept when `lower <= e <= upper`.
+    /// The bounds: a person is kept when $\text{lower} \le e \le \text{upper}$.
     #[must_use]
     pub const fn bounds(&self) -> &ProbabilityBounds {
         &self.bounds
@@ -657,7 +657,7 @@ struct Core {
     /// The propensity used, after truncation.
     e: Vec<f64>,
     clipped: Vec<bool>,
-    /// The sum of the weights of the target, `sum w D`.
+    /// The sum of the weights of the target, $\sum w D$.
     size: f64,
     theta: [f64; 2],
     /// The influences of the means 1 and 0, on the dfbeta scale.
@@ -752,7 +752,7 @@ fn core(input: &AipwInput<'_>, opts: &Settings) -> Result<Core> {
     })
 }
 
-/// Bounds with `0 < lower < upper < 1`, or none.
+/// Bounds with $0 \lt \text{lower} \lt \text{upper} \lt 1$, or none.
 fn check_bounds(what: &'static str, bounds: Option<ProbabilityBounds>) -> Result<()> {
     match bounds {
         Some(b) if !(0.0 < b.lower() && b.lower() < b.upper() && b.upper() < 1.0) => Err(
@@ -1007,7 +1007,7 @@ pub struct GlmInput<'a> {
     pub cluster: Option<&'a [u32]>,
 }
 
-/// The variance function of a family, `V(mu)`.
+/// The variance function of a family, $V(\mu)$.
 pub(crate) type VarianceFunction = fn(f64) -> f64;
 
 /// The canonical link and variance function of an outcome family: Gaussian,

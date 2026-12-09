@@ -681,7 +681,7 @@ impl Problem {
         e
     }
 
-    /// `exp(eta)` and, for the ATE, `exp(-eta)`, empty for the ATT.
+    /// $e^{\eta}$ and, for the ATE, $e^{-\eta}$, empty for the ATT.
     fn exps(&self, eta: &[f64]) -> (Vec<f64>, Vec<f64>) {
         let mut up = vec![0.0; eta.len()];
         math::exp_into(eta, &mut up);
@@ -708,7 +708,7 @@ impl Problem {
             .collect()
     }
 
-    /// `d wt / d eta`, never positive.
+    /// $\partial \mathrm{wt} / \partial \eta$, never positive.
     fn dwbal(&self, e: &[f64]) -> Vec<f64> {
         (0..e.len())
             .map(|i| {
@@ -830,7 +830,7 @@ impl Problem {
         }
     }
 
-    /// The derivatives with respect to `eta` of [`Problem::vparts`].
+    /// The derivatives with respect to $\eta$ of [`Problem::vparts`].
     fn dvparts(&self, e: &[f64]) -> [Vec<f64>; 3] {
         let m = e.len();
         let da: Vec<f64> = (0..m)
@@ -855,7 +855,7 @@ impl Problem {
         }
     }
 
-    /// The second derivatives with respect to `eta` of [`Problem::vparts`].
+    /// The second derivatives with respect to $\eta$ of [`Problem::vparts`].
     fn d2vparts(&self, e: &[f64]) -> [Vec<f64>; 3] {
         let m = e.len();
         let d2a: Vec<f64> = (0..m)
@@ -1238,9 +1238,9 @@ impl Problem {
         Ok((beta, opts.max_iterations, false))
     }
 
-    /// `J` at `beta` for a fixed weighting matrix.
-    /// The factor `a` in `[0.8, 1.1]` that minimises the continuously updated
-    /// `J(a beta)`, by Brent's method with the tolerance of R's `optimize()`.
+    /// $J$ at $\beta$ for a fixed weighting matrix.
+    /// The factor $a$ in $[0.8, 1.1]$ that minimises the continuously updated
+    /// $J(a \beta)$, by Brent's method with the tolerance of R's `optimize()`.
     /// A factor at which the weighting matrix cannot be formed counts as
     /// `+inf`, and the search runs to its end; the first such error is then
     /// returned, since the start would rest on a search that met it.
@@ -1926,8 +1926,8 @@ mod tests {
     /// order $h^2 f^{\prime\prime\prime} / 6$ and a rounding error of order
     /// $u \lvert \nabla f \rvert / h$, $u$ the unit roundoff. Over $h$ from 1e-3
     /// to 1e-6 the deviation from the exact matrix falls as $h^2$ to 2e-7 of the
-    /// largest entry at `h = 1e-4` and then
-    /// rises with rounding, so 1e-6 of the largest entry at `h = 1e-4` accepts
+    /// largest entry at $h = 10^{-4}$ and then
+    /// rises with rounding, so 1e-6 of the largest entry at $h = 10^{-4}$ accepts
     /// the difference's error and rejects a wrong term, which is of order one.
     #[test]
     fn the_exact_hessian_is_the_jacobian_of_the_gradient() {

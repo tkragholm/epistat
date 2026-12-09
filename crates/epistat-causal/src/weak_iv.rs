@@ -180,7 +180,7 @@ pub enum ConfidenceSet {
     Above(f64),
     /// `(-infinity, upper]`.
     Below(f64),
-    /// `(-infinity, lower] and [upper, infinity)`, with `lower < upper`.
+    /// $(-\infty, \text{lower}] \cup [\text{upper}, \infty)$, with $\text{lower} \lt \text{upper}$.
     TwoRays {
         /// The end of the lower ray.
         lower: f64,

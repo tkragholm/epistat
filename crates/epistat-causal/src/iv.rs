@@ -360,13 +360,13 @@ impl TwoSlsFit {
         self.sigma
     }
 
-    /// The residual degrees of freedom, `n - k`.
+    /// The residual degrees of freedom, $n - k$.
     #[must_use]
     pub const fn df_residual(&self) -> usize {
         self.df_residual
     }
 
-    /// The residuals `y - X beta` of every person, with the observed
+    /// The residuals $y - X \hat\beta$ of every person, with the observed
     /// regressors.
     #[must_use]
     pub fn residuals(&self) -> &[f64] {
@@ -395,7 +395,7 @@ impl TwoSlsFit {
 
     /// The estimated reciprocal condition number of $\hat X^\top \Omega \hat X$,
     /// which a weak instrument makes small; the error of the coefficients is
-    /// about `eps / rcond` relative.
+    /// about $\epsilon / \mathrm{rcond}$ relative.
     #[must_use]
     pub const fn rcond(&self) -> f64 {
         self.rcond
@@ -532,7 +532,7 @@ fn weighted_cross(d: MatRef<'_, f64>, omega: &[f64], y: MatRef<'_, f64>) -> Mat<
     out
 }
 
-/// `y - d b`, each entry a sum over the columns of `d` in order.
+/// $y - d b$, each entry a sum over the columns of $d$ in order.
 fn residuals(d: MatRef<'_, f64>, b: MatRef<'_, f64>, y: MatRef<'_, f64>) -> Mat<f64> {
     Mat::from_fn(y.nrows(), y.ncols(), |i, j| {
         let fitted: f64 = (0..d.ncols()).map(|r| d[(i, r)] * b[(r, j)]).sum();
@@ -540,7 +540,7 @@ fn residuals(d: MatRef<'_, f64>, b: MatRef<'_, f64>, y: MatRef<'_, f64>) -> Mat<
     })
 }
 
-/// The residuals `y - d b`, `n x m`, of the weighted least squares fit of
+/// The residuals $y - d b$, $n \times m$, of the weighted least squares fit of
 /// the columns of `y` on `d`.
 fn project(
     d: MatRef<'_, f64>,
@@ -560,7 +560,7 @@ pub(crate) struct LeastSquares {
     pub coefficients: Mat<f64>,
     /// The residuals, `n x m`.
     pub residuals: Mat<f64>,
-    /// The Cholesky factor of `d' Omega d`.
+    /// The Cholesky factor of $d^\top \Omega d$.
     pub factor: Factor,
 }
 
@@ -585,7 +585,7 @@ pub(crate) fn least_squares(
     })
 }
 
-/// The F test of `(a - b) / df1` against `b / df2`, with its statistic `None`
+/// The F test of $(a - b) / \mathrm{df}_ 1$ against $b / \mathrm{df}_ 2$, with its statistic `None`
 /// where `df2` is 0 or `b` is not positive.
 fn f_test(restricted: f64, full: f64, df1: usize, df2: usize) -> Test {
     let (d1, d2) = (df1 as f64, df2 as f64);
@@ -874,12 +874,12 @@ fn product(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
     })
 }
 
-/// `(m + m') / 2`, exactly symmetric.
+/// $(m + m^\top) / 2$, exactly symmetric.
 fn symmetric(m: &Mat<f64>) -> Mat<f64> {
     Mat::from_fn(m.nrows(), m.ncols(), |a, b| m[(a, b)].midpoint(m[(b, a)]))
 }
 
-/// The solution of the normal equations `g c = rhs`, or `None` when `g` is
+/// The solution of the normal equations $g c = \mathrm{rhs}$, or `None` when $g$ is
 /// singular, as for a diagnostic whose regression is singular.
 fn solve_gram(g: &Mat<f64>, rhs: &Mat<f64>) -> Option<Mat<f64>> {
     let (factor, _) = gram_factor(g.as_ref(), Model::Outcome).ok()?;
@@ -1064,13 +1064,13 @@ impl WaldIvFit {
         self.effect.as_ref()
     }
 
-    /// `ybar_1 - ybar_0`, the intention-to-treat effect of the instrument.
+    /// $\bar y_1 - \bar y_0$, the intention-to-treat effect of the instrument.
     #[must_use]
     pub const fn outcome_difference(&self) -> &Estimate {
         &self.outcome_difference
     }
 
-    /// `abar_1 - abar_0`, the effect of the instrument on the exposure.
+    /// $\bar a_1 - \bar a_0$, the effect of the instrument on the exposure.
     #[must_use]
     pub const fn exposure_difference(&self) -> &Estimate {
         &self.exposure_difference
@@ -1202,7 +1202,7 @@ pub(crate) fn wald_iv(input: &WaldInput<'_>, opts: &WaldOptions) -> Result<WaldI
     })
 }
 
-/// The Fieller set of `dy / da` at `level` from the influence of the two
+/// The Fieller set of $\Delta_y / \Delta_a$ at `level` from the influence of the two
 /// differences.
 fn fieller(
     influence: &Influence,
@@ -1474,7 +1474,7 @@ pub(crate) fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<TsriFit> {
     })
 }
 
-/// The Wald chi-square of `b = 0` for the coefficients from position `start`
+/// The Wald chi-square of $b = 0$ for the coefficients from position `start`
 /// on, with their block of `covariance`; `None` where the block is undefined
 /// or too ill-conditioned to invert.
 fn residual_test(b: &[f64], covariance: &Covariance, start: usize) -> Test {
