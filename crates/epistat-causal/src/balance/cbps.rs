@@ -199,7 +199,7 @@ use epistat_core::check;
 
 use crate::bind::{Kept, WeightRole, binary, columns, design, required};
 use crate::choices::DrEstimand;
-use crate::error::{Error, Model, Result, empty};
+use crate::error::{Error, Model, ORIGIN, Result, empty};
 use crate::shared::{check_design, check_estimand, fit_glm, glm_data};
 
 /// The bracket of the factor that scales the logistic fit to the package's
@@ -276,6 +276,9 @@ pub(crate) struct CbpsOptions {
     pub tolerance: f64,
     /// The most iterations of each solver. The default is 200.
     pub max_iterations: usize,
+    /// What a fit whose iterations stopped before the tolerance does:
+    /// refused unless accepted.
+    pub policy: FitPolicy,
 }
 
 
@@ -333,6 +336,9 @@ epistat_core::spec! {
             tolerance / get_tolerance: f64 = 1e-10, r _;
             /// The most iterations of each solver.
             max_iterations / get_max_iterations: usize = 200, r "iterations";
+            /// What a fit whose iterations stopped before the tolerance
+            /// does: refused by default, the fit inside the error.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of the intervals of the outcome estimates that use
             /// the weights.
             level / get_level: Level = Level::P95, r _;
@@ -361,6 +367,7 @@ impl Cbps {
             standardise: self.standardise,
             tolerance: self.tolerance,
             max_iterations: self.max_iterations,
+            policy: self.policy,
         }
     }
 
@@ -377,6 +384,14 @@ impl Cbps {
     /// the errors of [`fit_data`](Self::fit_data).
     pub fn fit(&self, data: &Table<'_>) -> core::result::Result<CbpsFit, FitError<CbpsFit, Error>> {
         self.fit_counted(data, None)
+    }
+
+    /// The weights before the policy is applied.
+    fn compute(&self, input: &CbpsInput<'_>) -> Result<CbpsFit> {
+        let mut fit = cbps(input, &self.options())?;
+        fit.weights = fit.weights.with_level(self.level);
+        fit.spec = Some(self.clone());
+        Ok(fit)
     }
 
     fn fit_counted(
@@ -396,10 +411,10 @@ impl Cbps {
             design: x.x(),
             sample_weight: weights.case_weights()?,
         };
-        let mut fit = self.fit_data(&input)?;
+        let mut fit = self.compute(&input)?;
         fit.diagnostics = kept.record(fit.diagnostics);
         fit.rows = kept.rows().map(<[usize]>::to_vec);
-        Ok(fit)
+        FitError::check(fit, ORIGIN)
     }
 
     /// The weights for the treatment and design of `input`, the engine of
@@ -414,16 +429,15 @@ impl Cbps {
     /// [`Error::Singular`] for a design with an aliased column;
     /// [`Error::Separation`] for a fitted probability numerically 0 or 1;
     /// [`Error::Infeasible`] when the balance conditions have no solution;
-    /// and [`Error::NotConverged`] when the logistic fit or an iteration does
-    /// not reach its tolerance.
+    /// and [`Error::NotConverged`] when the logistic fit that starts the
+    /// search does not converge. [`FitError::Refused`] with the fit at the
+    /// point the iterations reached when they stop before the tolerance and
+    /// the policy does not accept it.
     pub fn fit_data(
         &self,
         input: &CbpsInput<'_>,
     ) -> core::result::Result<CbpsFit, FitError<CbpsFit, Error>> {
-        let mut fit = cbps(input, &self.options())?;
-        fit.weights = fit.weights.with_level(self.level);
-        fit.spec = Some(self.clone());
-        Ok(fit)
+        FitError::check(self.compute(input)?, ORIGIN)
     }
 }
 
@@ -1068,14 +1082,18 @@ impl Problem {
         ((0..self.k()).map(|j| b[(j, 0)] / self.n).collect(), e)
     }
 
-    fn just_identified(&self, start: &[f64], opts: &CbpsOptions) -> Result<(Vec<f64>, usize)> {
+    /// Newton's method on the balance conditions from `start`: the point,
+    /// the iterations and whether the conditions met the tolerance. A point
+    /// at the iteration limit or where no step is accepted is returned as
+    /// not converged.
+    fn just_identified(&self, start: &[f64], opts: &CbpsOptions) -> Result<(Vec<f64>, usize, bool)> {
         let k = self.k();
         let mut beta = start.to_vec();
         let mut f = self.potential(&beta);
         for iteration in 0..=opts.max_iterations {
             let (g, _) = self.balance(&beta);
             if max_abs(&g) <= opts.tolerance {
-                return Ok((beta, iteration));
+                return Ok((beta, iteration, true));
             }
             if iteration == opts.max_iterations {
                 break;
@@ -1120,10 +1138,7 @@ impl Problem {
                 t *= 0.5;
             }
             if !accepted {
-                return Err(Error::NotConverged {
-                    model: Model::Balance,
-                    iterations: None,
-                });
+                return Ok((beta, iteration, false));
             }
             if beta.iter().any(|b| b.abs() > 1e4) {
                 return Err(Error::Infeasible {
@@ -1132,10 +1147,7 @@ impl Problem {
                 });
             }
         }
-        Err(Error::NotConverged {
-            model: Model::Balance,
-            iterations: Some(opts.max_iterations),
-        })
+        Ok((beta, opts.max_iterations, false))
     }
 
     /// `J` at `beta` for a fixed weighting matrix.
@@ -1186,13 +1198,16 @@ impl Problem {
     }
 
     /// Newton minimisation of `J` for a fixed weighting matrix, with the
-    /// Gauss-Newton matrix where the Hessian is not positive definite.
+    /// Gauss-Newton matrix where the Hessian is not positive definite: the
+    /// point, `J`, the iterations and whether the gradient met the
+    /// tolerance. A point at the iteration limit or where no step is
+    /// accepted is returned as not converged.
     fn newton_fixed(
         &self,
         w: &Mat<f64>,
         start: &[f64],
         opts: &CbpsOptions,
-    ) -> Result<(Vec<f64>, f64, usize)> {
+    ) -> Result<(Vec<f64>, f64, usize, bool)> {
         let k = self.k();
         let mut beta = start.to_vec();
         let mut j = self.j_fixed(w, &beta)?;
@@ -1205,7 +1220,7 @@ impl Problem {
                 .map(|c| 2.0 * compensated((0..2 * k).map(|r| gj[(r, c)] * v[r])))
                 .collect();
             if max_abs(&grad) <= opts.tolerance {
-                return Ok((beta, j, iteration));
+                return Ok((beta, j, iteration, true));
             }
             if iteration == opts.max_iterations {
                 break;
@@ -1267,16 +1282,10 @@ impl Problem {
                 t *= 0.5;
             }
             if !accepted {
-                return Err(Error::NotConverged {
-                    model: Model::Balance,
-                    iterations: None,
-                });
+                return Ok((beta, j, iteration, false));
             }
         }
-        Err(Error::NotConverged {
-            model: Model::Balance,
-            iterations: Some(opts.max_iterations),
-        })
+        Ok((beta, j, opts.max_iterations, false))
     }
 
     /// Newton steps on the gradient of the continuously updated `J` from a BFGS
@@ -1362,8 +1371,9 @@ impl Problem {
 /// [`Error::Aliased`] or [`Error::Singular`] for a design with an aliased
 /// column; [`Error::Separation`] for a fitted probability numerically 0 or 1;
 /// [`Error::Infeasible`] when the balance conditions have no solution; and
-/// [`Error::NotConverged`] when the logistic fit or an iteration does not
-/// reach its tolerance.
+/// [`Error::NotConverged`] when the logistic fit does not converge. A search
+/// that stops before its tolerance gives the fit at the point it reached,
+/// marked as not converged in its diagnostics.
 #[expect(
     clippy::too_many_lines,
     reason = "one pass from the data to the weights and the influence functions"
@@ -1454,27 +1464,36 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
         .transpose()?;
 
     let mut iterations = 0;
-    let (beta, objective, objective_logistic, start) = match opts.identification {
+    let (beta, objective, objective_logistic, start, converged) = match opts.identification {
         Identification::Exact => {
-            let (b, it) = prob.just_identified(&ml, opts)?;
+            let (b, it, converged) = prob.just_identified(&ml, opts)?;
             iterations += it;
             let jl = w_fixed
                 .as_ref()
                 .map(|w0| prob.j_fixed(w0, &logistic_at))
                 .transpose()?;
-            (b, None, jl, None)
+            (b, None, jl, None, converged)
         }
         Identification::Over => {
-            let exact = prob.just_identified(&ml, opts).ok();
+            // The just identified solution is a start only where it solves
+            // the balance conditions.
+            let exact = prob
+                .just_identified(&ml, opts)
+                .ok()
+                .filter(|&(_, _, converged)| converged);
             let mut starts = vec![(
                 Start::Logistic,
                 fixed_at.clone().unwrap_or_else(|| ml.clone()),
             )];
-            if let Some((b, it)) = exact {
+            if let Some((b, it, _)) = exact {
                 iterations += it;
                 starts.push((Start::JustIdentified, b));
             }
+            // The smallest `J` among the searches that converged; among
+            // those that stopped before the tolerance only when none did.
             let mut best: Option<(Start, Vec<f64>, f64)> = None;
+            let mut best_stopped: Option<(Start, Vec<f64>, f64)> = None;
+            let mut stopped_iterations = 0;
             let mut last_err = None;
             for (which, s0) in starts {
                 let run = if let Some(w0) = &w_fixed {
@@ -1492,45 +1511,50 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
                             model: Model::Balance,
                             iterations: None,
                         })
-                        .and_then(|m| {
+                        .map(|m| {
                             let converged = m.converged();
                             let (x, value, gradient, steps) =
                                 prob.polish_cu(m.x, m.value, m.gradient, opts.tolerance);
-                            let iterations = m.iterations + steps;
-                            if converged
+                            let converged = converged
                                 || max_abs(&gradient) <= opts.tolerance
-                                || gradient.iter().all(|g| g.abs() <= 1e-7)
-                            {
-                                Ok((x, value, iterations))
-                            } else {
-                                Err(Error::NotConverged {
-                                    model: Model::Balance,
-                                    iterations: Some(iterations),
-                                })
-                            }
+                                || gradient.iter().all(|g| g.abs() <= 1e-7);
+                            (x, value, m.iterations + steps, converged)
                         })
                 };
                 match run {
-                    Ok((b, j, it)) => {
+                    Ok((b, j, it, true)) => {
                         iterations += it;
                         if best.as_ref().is_none_or(|(_, _, jb)| j < *jb) {
                             best = Some((which, b, j));
                         }
                     }
+                    Ok((b, j, it, false)) => {
+                        stopped_iterations += it;
+                        if best_stopped.as_ref().is_none_or(|(_, _, jb)| j < *jb) {
+                            best_stopped = Some((which, b, j));
+                        }
+                    }
                     Err(e) => last_err = Some(e),
                 }
             }
-            let (which, b, j) = best.ok_or_else(|| {
-                last_err.unwrap_or(Error::NotConverged {
-                    model: Model::Balance,
-                    iterations: None,
-                })
-            })?;
+            let ((which, b, j), converged) = match (best, best_stopped) {
+                (Some(found), _) => (found, true),
+                (None, Some(stopped)) => {
+                    iterations += stopped_iterations;
+                    (stopped, false)
+                }
+                (None, None) => {
+                    return Err(last_err.unwrap_or(Error::NotConverged {
+                        model: Model::Balance,
+                        iterations: None,
+                    }));
+                }
+            };
             let jl = match &w_fixed {
                 Some(w0) => prob.j_fixed(w0, &logistic_at)?,
                 None => prob.cu(&ml).0,
             };
-            (b, Some(j), Some(jl), Some(which))
+            (b, Some(j), Some(jl), Some(which), converged)
         }
     };
 
@@ -1798,7 +1822,8 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
         newton_step,
         objective_fixed: w_fixed.as_ref().map(|w| quad(w, &prob.moments(&e)).0),
         max_imbalance,
-        diagnostics: Diagnostics::new(Acceptances::none()).with_convergence(true, iterations),
+        diagnostics: Diagnostics::new(Acceptances::from(opts.policy))
+            .with_convergence(converged, iterations),
         rows: None,
         spec: None,
     })
