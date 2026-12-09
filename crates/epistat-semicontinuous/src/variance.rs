@@ -15,9 +15,9 @@ use crate::data::CostData;
 /// sandwich is HC0 without clusters and CR0, the clusters' score sums
 /// without a small-sample factor, with them, as `sandwich::vcovCL(type =
 /// "HC0", cadjust = FALSE)`. Clustered rows or sampling weights make the
-/// model-based covariance wrong, so [`Variance::Auto`] chooses the sandwich
+/// model-based covariance wrong, so [`CostVariance::Auto`] chooses the sandwich
 /// for them; a caller who wants the model-based one on clustered data says so
-/// with [`Variance::ModelBased`].
+/// with [`CostVariance::ModelBased`].
 ///
 /// A converged fit stands when its covariance is undefined. When the
 /// information matrix at the estimate has no inverse, or a model-based
@@ -31,7 +31,7 @@ use crate::data::CostData;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Variance {
+pub enum CostVariance {
     /// The sandwich when the data carry clusters or sampling weights, the
     /// model-based covariance otherwise.
     #[default]
@@ -45,12 +45,12 @@ pub enum Variance {
     None,
 }
 
-impl Variance {
+impl CostVariance {
     /// The covariance this choice gives for `data`, `None` for none.
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for [`Variance::ModelBased`] with sampling
+    /// [`Error::Unsupported`] for [`CostVariance::ModelBased`] with sampling
     /// weights.
     pub(crate) fn resolve(self, data: &CostData<'_>) -> Result<Inference, Error> {
         let sampling = data

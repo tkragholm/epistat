@@ -7,9 +7,9 @@ use epistat_stats::dist::gamma::ln_gamma;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct MtpPriors {
-    /// Variance for Normal(0, variance) prior on binary coefficients.
+    /// CostVariance for Normal(0, variance) prior on binary coefficients.
     pub alpha_variance: f64,
-    /// Variance for Normal(0, variance) prior on mean coefficients.
+    /// CostVariance for Normal(0, variance) prior on mean coefficients.
     pub beta_variance: f64,
     /// Lower bound for uniform prior on skewness parameter kappa.
     pub kappa_lower: f64,
@@ -23,9 +23,9 @@ pub struct MtpPriors {
     pub random_effects_df: f64,
     /// Diagonal scale entry for inverse-Wishart covariance prior scale matrix.
     pub random_effects_scale_diag: f64,
-    /// Variance for Normal(0, variance) prior on family-level binary intercept effects.
+    /// CostVariance for Normal(0, variance) prior on family-level binary intercept effects.
     pub family_binary_variance: f64,
-    /// Variance for Normal(0, variance) prior on family-level mean intercept effects.
+    /// CostVariance for Normal(0, variance) prior on family-level mean intercept effects.
     pub family_mean_variance: f64,
 }
 

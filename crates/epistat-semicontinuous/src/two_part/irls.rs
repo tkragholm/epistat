@@ -6,7 +6,7 @@ use epistat_glm::{ElasticNet, Family, Link, PenaltyFactors, ResponseScaling};
 use epistat_linalg::{Mat, MatRef};
 
 use super::elastic_net::elastic_net_wls;
-use super::{InterceptOnly, Regularization, TwoPartOptions};
+use super::{InterceptOnly, Regularisation, TwoPartOptions};
 use crate::Error;
 use crate::glm_part::{self, Control, Fitted, Rows};
 use crate::utils::{exp_clamped_in_place, linear_predictor};
@@ -91,7 +91,7 @@ pub(crate) fn separation(
     if options.intercept_only_when_sparse && minority <= columns {
         return Ok(Some(InterceptOnly::Sparse { minority, columns }));
     }
-    if options.regularization.is_active() {
+    if options.regularisation.is_active() {
         return Ok(None);
     }
     let data = GlmData::builder(x, y)
@@ -122,11 +122,11 @@ pub(crate) fn prevalence_coefficients(
 }
 
 /// The ridge of a penalty other than the elastic net.
-pub(crate) fn ridge(regularization: Regularization) -> f64 {
-    match regularization {
-        Regularization::None | Regularization::ElasticNet { .. } => 0.0,
-        Regularization::Ridge { lambda } => lambda,
-        Regularization::BayesianRidge { prior_scale } => 1.0 / (prior_scale * prior_scale),
+pub(crate) fn ridge(regularisation: Regularisation) -> f64 {
+    match regularisation {
+        Regularisation::None | Regularisation::ElasticNet { .. } => 0.0,
+        Regularisation::Ridge { lambda } => lambda,
+        Regularisation::BayesianRidge { prior_scale } => 1.0 / (prior_scale * prior_scale),
     }
 }
 
@@ -146,13 +146,13 @@ pub(super) fn fit_logit(
             reason,
         });
     }
-    if let Regularization::ElasticNet { lambda, alpha } = options.regularization {
+    if let Regularisation::ElasticNet { lambda, alpha } = options.regularisation {
         return elastic_net_logit(x, y, weights.as_slice(), lambda, alpha, options);
     }
     let control = Control {
         family: Family::Binomial,
         link: Link::Logit,
-        ridge: ridge(options.regularization),
+        ridge: ridge(options.regularisation),
         max_iterations: options.max_iterations,
         tolerance: options.tolerance,
         eta_bound: f64::INFINITY,
@@ -169,13 +169,13 @@ pub(super) fn fit_gamma(
     options: TwoPartOptions,
     warm: Option<&[f64]>,
 ) -> Result<PartEstimate, Error> {
-    if let Regularization::ElasticNet { .. } = options.regularization {
+    if let Regularisation::ElasticNet { .. } = options.regularisation {
         return elastic_net_gamma(x, y, weights.as_slice(), options, warm);
     }
     let control = Control {
         family: Family::Gamma,
         link: Link::Log,
-        ridge: ridge(options.regularization),
+        ridge: ridge(options.regularisation),
         max_iterations: options.max_iterations,
         tolerance: options.tolerance,
         eta_bound: GAMMA_LOG_LINK_ETA_CLAMP,
@@ -306,7 +306,7 @@ fn elastic_net_gamma(
     let mut deviance = gamma_deviance(y, &mu, weights);
     for iteration in 1..=options.max_iterations {
         let z = Mat::from_fn(n, 1, |i, _| eta[i] + (y[i] - mu[i]) / mu[i]);
-        let step = elastic_net_wls(x, weight_column, z.as_ref(), options.regularization)?;
+        let step = elastic_net_wls(x, weight_column, z.as_ref(), options.regularisation)?;
         let previous = std::mem::replace(&mut beta, step.col_as_slice(0).to_vec());
         eta = eta_at(&beta);
         mu = mean_of(&eta);

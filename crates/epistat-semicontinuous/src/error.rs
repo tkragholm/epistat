@@ -8,7 +8,7 @@
 //! computation on accepted input. [`Classify`] gives a binding the concept
 //! and the crate that raised it.
 //!
-//! Under [`FitStrategy::Relaxed`](crate::FitStrategy::Relaxed) a fit that ends
+//! Under [`Retry::Ridge`](crate::Retry::Ridge) a fit that ends
 //! in [`Error::NotConverged`], [`Error::Saturated`], [`Error::Singular`] or
 //! [`Error::NotFinite`] is
 //! retried with a stronger ridge; every other error ends the fit at once.
@@ -92,10 +92,9 @@ pub enum Error {
         /// The fewest draws any chain kept.
         found: usize,
     },
-    /// `fit.separation`: the logit part of a two-part model has no
-    /// finite maximum-likelihood estimate, for the reason given, and the
-    /// options do not ask for the intercept-only fallback
-    /// ([`SeparatedLogit::InterceptOnly`](crate::two_part::SeparatedLogit::InterceptOnly)).
+    /// `fit.separation`: the logit part of a compact refit has no finite
+    /// maximum-likelihood estimate, for the reason given, and the policy
+    /// does not accept separation.
     #[error("the logit part has no finite estimate: {reason:?}")]
     Separation {
         /// Why the logit cannot be fitted.
@@ -104,7 +103,7 @@ pub enum Error {
     /// `unsupported.option`: a coefficient table asked for a
     /// covariance the fit did not compute, such as the sandwich from a fit with
     /// a model-based covariance, any covariance from a fit with
-    /// [`Variance::None`](crate::Variance::None), or a covariance that is
+    /// [`CostVariance::None`](crate::CostVariance::None), or a covariance that is
     /// undefined at the estimate.
     #[error("the fit has no {asked} covariance")]
     NoCovariance {
@@ -133,7 +132,7 @@ pub enum Error {
 
 impl Error {
     /// Whether a stronger ridge can be expected to help: the failures that
-    /// [`FitStrategy::Relaxed`](crate::FitStrategy::Relaxed) retries.
+    /// [`Retry::Ridge`](crate::Retry::Ridge) retries.
     pub(crate) const fn is_retryable(&self) -> bool {
         matches!(
             self,

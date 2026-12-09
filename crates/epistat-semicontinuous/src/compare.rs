@@ -87,7 +87,7 @@ use crate::tweedie::{
 };
 use crate::two_part::{TwoPartFit, log_likelihood as two_part_log_likelihood};
 use crate::utils::column_mat;
-use crate::variance::Variance;
+use crate::variance::CostVariance;
 use crate::{Error, lognormal, tweedie, two_part};
 use epistat_core::Seed;
 
@@ -900,7 +900,7 @@ fn classic_park_test(x: MatRef<'_, f64>, y: MatRef<'_, f64>) -> Option<ParkTest>
     let y_pos = select_values_ref(y, &positive_indices);
 
     let options = TweedieOptions {
-        variance: Variance::None,
+        variance: CostVariance::None,
         ..TweedieOptions::default()
     };
     let none = crate::variance::Inference {
@@ -1029,7 +1029,7 @@ fn fold_rows(
     };
     let mut assignment = Folds::new(folds, seed);
     if let Some(clusters) = clusters {
-        assignment = assignment.clusters(clusters);
+        assignment = assignment.cluster(clusters);
     }
     // The data hold one cluster per row, so the count is the one refusal.
     let assigned = assignment.assign(data.n_rows()).map_err(|_| {
@@ -1415,7 +1415,7 @@ mod tests {
         let (_, folds) = fold_rows(&data, 4, FoldRule::Rows, Seed(1)).expect("folds");
         assert_eq!(folds.len(), 4);
     }
-    use crate::two_part::Regularization;
+    use crate::two_part::Regularisation;
     use crate::utils::usize_to_f64;
     use epistat_core::InputError;
     use std::collections::BTreeSet;
@@ -1622,7 +1622,7 @@ mod tests {
         let s = sample_input(80);
         let options = CompareOptions {
             two_part_elastic_net: Some(TwoPartOptions {
-                regularization: Regularization::ElasticNet {
+                regularisation: Regularisation::ElasticNet {
                     lambda: 0.05,
                     alpha: 0.5,
                 },

@@ -28,7 +28,7 @@
 //! The model-based covariance is glm's, `s^2 (X' W X + R)^-1` with the
 //! residual variance `s^2 = sum w_i e_i^2 / (n - k)` on the positive rows, as
 //! R's `summary.lm`; the sandwich is glm's HC0 on the positive rows, summed
-//! within clusters first when cluster labels are given \[2\]. [`Variance`] chooses, the sandwich by
+//! within clusters first when cluster labels are given \[2\]. [`CostVariance`] chooses, the sandwich by
 //! default for clustered data. Both tables refer the Wald statistics to
 //! Student's t on `n - k` degrees of freedom, as `lmtest::coeftest` does for
 //! a linear model.
@@ -50,13 +50,13 @@ use epistat_stats::sum::lanes;
 
 use crate::data::CostData;
 use crate::fit::{
-    AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
+    AttemptDiagnostics, FitMetadata, Retry, Model, SolverKind, run_with_retries,
 };
 use crate::glm_part::{self, Control, GLM_MAX_ITERATIONS, GLM_TOLERANCE, Rows};
 use crate::matrix_ops::select_rows_ref;
 use crate::tidy::{TableParts, table};
 use crate::utils::{column_mat, linear_predictor};
-use crate::variance::{Inference, Variance, standard_errors};
+use crate::variance::{Inference, CostVariance, standard_errors};
 use crate::{Error, check_columns};
 use epistat_glm::diagnostics::residual_df;
 use epistat_simd::math;
@@ -70,17 +70,17 @@ pub(crate) struct LogNormalOptions {
     pub l2_penalty: f64,
     /// The covariance; by default the sandwich for clustered data or
     /// sampling weights and the model-based covariance otherwise.
-    pub variance: Variance,
+    pub variance: CostVariance,
     /// What a fit that fails does.
-    pub strategy: FitStrategy,
+    pub strategy: Retry,
 }
 
 impl Default for LogNormalOptions {
     fn default() -> Self {
         Self {
             l2_penalty: 0.0,
-            variance: Variance::Auto,
-            strategy: FitStrategy::Strict,
+            variance: CostVariance::Auto,
+            strategy: Retry::None,
         }
     }
 }
@@ -99,7 +99,7 @@ pub struct LogNormalFit {
     /// Duan's smearing factor, the weighted mean of the exponentiated residuals.
     pub smearing_factor: f64,
     /// The covariance of the coefficients, `None` when the options asked for
-    /// none ([`Variance::None`]) and when it is undefined ([`Variance`]).
+    /// none ([`CostVariance::None`]) and when it is undefined ([`CostVariance`]).
     pub covariance: Option<Covariance>,
     /// The standard errors, the roots of the covariance's diagonal; `None`
     /// where the variance is undefined or negative, and for every coefficient
@@ -135,7 +135,7 @@ pub struct LogNormalReport {
     /// The number of clusters of a clustered sandwich, `None` otherwise.
     pub cluster_count: Option<usize>,
     /// The failed attempts before the one that succeeded, under
-    /// [`FitStrategy::Relaxed`].
+    /// [`Retry::Ridge`].
     pub attempts: Vec<AttemptDiagnostics>,
 }
 
@@ -533,7 +533,7 @@ mod tests {
             .build()
             .expect("data");
         let options = LogNormalOptions {
-            variance: Variance::Sandwich,
+            variance: CostVariance::Sandwich,
             ..LogNormalOptions::default()
         };
         let model = fit(&data, &options).expect("fit");
@@ -551,8 +551,8 @@ mod tests {
 
         let options = LogNormalOptions {
             l2_penalty: 0.0,
-            strategy: FitStrategy::Relaxed {
-                fallback_lambda: 1.0,
+            strategy: Retry::Ridge {
+                lambda: 1.0,
                 max_retries: 1,
             },
             ..LogNormalOptions::default()
@@ -688,7 +688,7 @@ mod tests {
         let without = fit(
             &data,
             &LogNormalOptions {
-                variance: Variance::None,
+                variance: CostVariance::None,
                 ..LogNormalOptions::default()
             },
         )
@@ -713,7 +713,7 @@ mod tests {
             .build()
             .expect("data");
         let model_based = LogNormalOptions {
-            variance: Variance::ModelBased,
+            variance: CostVariance::ModelBased,
             ..LogNormalOptions::default()
         };
         assert!(matches!(

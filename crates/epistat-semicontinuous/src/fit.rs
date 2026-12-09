@@ -53,7 +53,7 @@ pub struct FitMetadata {
     pub converged: bool,
     /// The algorithm used.
     pub solver: SolverKind,
-    /// The attempt that succeeded under [`FitStrategy::Relaxed`], 0 for the first.
+    /// The attempt that succeeded under [`Retry::Ridge`], 0 for the first.
     pub fallback_attempts: usize,
 }
 
@@ -68,26 +68,26 @@ impl Default for FitMetadata {
     }
 }
 
-/// What a fit does when it fails to converge.
+/// Whether a fit that fails is retried with a ridge.
 ///
-/// The default refuses: a fit that does not converge, ends at the bound of
-/// the log link or meets a singular system returns the error. The relaxed
-/// strategy is a repair and must be asked for; every attempt it makes is
-/// reported in the fit's `attempts` and the attempt that succeeded in
-/// [`FitMetadata::fallback_attempts`].
+/// The default does not retry: a fit that does not converge, ends at the
+/// bound of the log link or meets a singular system returns the error.
+/// [`Ridge`](Self::Ridge) is a repair and must be asked for; every attempt it
+/// makes is reported in the fit's `attempts` and the attempt that succeeded
+/// in [`FitMetadata::fallback_attempts`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum FitStrategy {
+pub enum Retry {
     /// Fail on the first failure.
     #[default]
-    Strict,
-    /// Retry a failed fit with a ridge of `fallback_lambda`, then ten times
-    /// that, and so on, up to `max_retries` retries.
-    Relaxed {
+    None,
+    /// Retry a failed fit with a ridge of `lambda`, then ten times that, and
+    /// so on, up to `max_retries` retries.
+    Ridge {
         /// The ridge of the first retry.
-        fallback_lambda: f64,
+        lambda: f64,
         /// The most retries. Each retry starts from the caller's starting
         /// values, not from the failed attempt.
         max_retries: usize,
@@ -102,7 +102,7 @@ pub enum AttemptOutcome {
     Diverged,
 }
 
-/// One failed attempt of a fit under [`FitStrategy::Relaxed`].
+/// One failed attempt of a fit under [`Retry::Ridge`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttemptDiagnostics {
@@ -122,8 +122,8 @@ pub(crate) struct RetriedFit<T> {
     pub attempt_idx: usize,
 }
 
-/// Run `fit` once under [`FitStrategy::Strict`], or up to `1 + max_retries` times under
-/// [`FitStrategy::Relaxed`].
+/// Run `fit` once under [`Retry::None`], or up to `1 + max_retries` times under
+/// [`Retry::Ridge`].
 ///
 /// Attempt `k > 0` fits with `relax(base, fallback_lambda, 10^(k-1))`. A retryable
 /// failure ([`Error::is_retryable`]) is recorded as `Diverged` with
@@ -131,14 +131,14 @@ pub(crate) struct RetriedFit<T> {
 /// once. If every attempt fails, the last retryable error is returned.
 pub(crate) fn run_with_retries<O: Copy, T>(
     base: O,
-    strategy: FitStrategy,
+    strategy: Retry,
     relax: impl Fn(O, f64, f64) -> O,
     lambda_used: impl Fn(&O) -> f64,
     mut fit: impl FnMut(O) -> Result<T, Error>,
 ) -> Result<RetriedFit<T>, Error> {
     let max_attempts = match strategy {
-        FitStrategy::Strict => 1,
-        FitStrategy::Relaxed { max_retries, .. } => 1 + max_retries,
+        Retry::None => 1,
+        Retry::Ridge { max_retries, .. } => 1 + max_retries,
     };
     let mut current = base;
     let mut attempts = Vec::new();
@@ -146,8 +146,9 @@ pub(crate) fn run_with_retries<O: Copy, T>(
 
     for attempt_idx in 0..max_attempts {
         if attempt_idx > 0
-            && let FitStrategy::Relaxed {
-                fallback_lambda, ..
+            && let Retry::Ridge {
+                lambda: fallback_lambda,
+                ..
             } = strategy
         {
             let scale = 10.0f64.powi(i32::try_from(attempt_idx - 1).unwrap_or(0));

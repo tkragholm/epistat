@@ -36,7 +36,7 @@
 //!   not positive, or a column of a two-part design is constant among the rows with a
 //!   positive outcome. The caller uses the dense fit for every replicate.
 //! - A fit returns an [`Error`] when it cannot give a reliable answer for these
-//!   weights, such as [`Error::IllConditioned`]. It makes one attempt, without the retries of [`FitStrategy::Relaxed`], and
+//!   weights, such as [`Error::IllConditioned`]. It makes one attempt, without the retries of [`Retry::Ridge`], and
 //!   refuses an information matrix that is close to singular, where the outcome would
 //!   depend on rounding. The caller runs the dense fit for that replicate, which applies
 //!   its own stabilisation and retries.
@@ -61,7 +61,7 @@
 //! use epistat_core::CaseWeights;
 //! use epistat_linalg::Mat;
 //! use epistat_semicontinuous::engine::{CostData, PreparedGammaDesign, PreparedScratch};
-//! use epistat_semicontinuous::{Tweedie, Variance};
+//! use epistat_semicontinuous::{Tweedie, CostVariance};
 //!
 //! let n = 2_000;
 //! let x = Mat::from_fn(n, 3, |i, j| match j {
@@ -84,7 +84,7 @@
 //!         let replicate = data.with_weights(weights)?;
 //!         let replicate_model = model
 //!             .clone()
-//!             .variance(Variance::None)
+//!             .variance(CostVariance::None)
 //!             .start(point.coefficients.clone());
 //!         replicate_model.fit_data(&replicate)?.coefficients
 //!     }
@@ -93,7 +93,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`FitStrategy::Relaxed`]: crate::FitStrategy::Relaxed
+//! [`Retry::Ridge`]: crate::Retry::Ridge
 
 mod batch;
 
@@ -113,7 +113,7 @@ use crate::tweedie::LINEAR_PREDICTOR_CLIP;
 use crate::two_part::irls::{
     GAMMA_LOG_LINK_ETA_CLAMP, gamma_deviance, prevalence_coefficients, ridge, separation,
 };
-use crate::two_part::{InterceptOnly, Regularization, TwoPartOptions, TwoPartWarmStart};
+use crate::two_part::{InterceptOnly, Regularisation, TwoPartOptions, TwoPartWarmStart};
 use crate::utils::{add_ridge_to_diagonal, exp_clamped_in_place, inverse_logit_in_place};
 use crate::{Tweedie, TwoPart};
 use epistat_glm::fit::{coefficient_change, falls_short, kept_columns, promised_decrease};
@@ -779,7 +779,7 @@ impl PreparedTwoPartDesign {
         if options.intercept_only_when_sparse && minority <= columns {
             return Ok(Some(InterceptOnly::Sparse { minority, columns }));
         }
-        if options.regularization.is_active() {
+        if options.regularisation.is_active() {
             return Ok(None);
         }
         let separable = self.separable.ok_or(Error::Unsupported {
@@ -810,7 +810,7 @@ impl PreparedTwoPartDesign {
     ///
     /// They take the steps of [`TwoPart::fit_data`](crate::TwoPart::fit_data), which are those
     /// of [`epistat_glm::Glm::fit`], reading `max_iterations`, `tolerance`,
-    /// `min_prevalence`, `separation` and `regularization` from `options`. It makes one
+    /// `min_prevalence`, `policy` and `regularisation` from `options`. It makes one
     /// attempt and computes no covariance.
     ///
     /// # Errors
@@ -825,19 +825,19 @@ impl PreparedTwoPartDesign {
         scratch: &mut PreparedScratch,
     ) -> Result<PreparedTwoPartFit, Error> {
         let options = model.controls();
-        if let Regularization::ElasticNet { .. } = options.regularization {
+        if let Regularisation::ElasticNet { .. } = options.regularisation {
             return Err(Error::Unsupported {
                 what: "an elastic net in a compact design",
             });
         }
-        let ridge = ridge(options.regularization);
+        let ridge = ridge(options.regularisation);
 
         let weights = check_weights(weights, self.all.n)?;
         let (beta_logit, iterations_logit, logit_intercept_only) =
             self.fit_logit(weights, &warm.logit, ridge, options, scratch)?;
         match logit_intercept_only {
             Some(InterceptOnly::AllZero) => return Err(Error::NoPositiveOutcome),
-            Some(reason) if reason.is_refused(options.separation) => {
+            Some(reason) if reason.is_refused(options.policy) => {
                 return Err(Error::Separation { reason });
             }
             _ => {}
@@ -869,7 +869,7 @@ impl PreparedTwoPartDesign {
     ) -> [Result<PreparedTwoPartFit, Error>; BATCH] {
         let options = &model.controls();
         let (n, p) = (self.all.n, self.all.p);
-        let side_by_side = !matches!(options.regularization, Regularization::ElasticNet { .. })
+        let side_by_side = !matches!(options.regularisation, Regularisation::ElasticNet { .. })
             && self.full_support(options) == Ok(None)
             && warm.logit.len() == p
             && warm.gamma.len() == p
@@ -878,7 +878,7 @@ impl PreparedTwoPartDesign {
                 .all(|w| check_weights(*w, n).is_ok_and(|w| w.iter().all(|&w| w > 0.0)));
         let (mut logit, mut gamma) = ([const { None }; BATCH], [const { None }; BATCH]);
         if side_by_side {
-            let ridge = ridge(options.regularization);
+            let ridge = ridge(options.regularisation);
             let mut columns = batch::BatchWeights {
                 columns: weights.each_ref().map(CaseWeights::as_slice),
                 rows: None,

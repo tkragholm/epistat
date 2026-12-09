@@ -2,20 +2,18 @@
 //! the design, and the controls of the fit.
 
 use epistat_core::role::Weights;
-use epistat_core::{Estimator, FitError, Level, Missing, Table};
+use epistat_core::{Estimator, FitError, FitPolicy, Level, Missing, Table};
 use epistat_linalg::design::{Intercept, Terms};
 
 use crate::Error;
 use crate::bind::Roles;
 use crate::data::CostData;
 use crate::error::ORIGIN;
-use crate::fit::FitStrategy;
+use crate::fit::Retry;
 use crate::lognormal::{self, LogNormalFit, LogNormalOptions};
 use crate::tweedie::{self, TweedieFit, TweedieOptions};
-use crate::two_part::{
-    self, Regularization, SeparatedLogit, TwoPartFit, TwoPartOptions, TwoPartWarmStart,
-};
-use crate::variance::Variance;
+use crate::two_part::{self, Regularisation, TwoPartFit, TwoPartOptions, TwoPartWarmStart};
+use crate::variance::CostVariance;
 
 epistat_core::spec! {
     /// A two-part model of a semicontinuous outcome such as a cost: a logit
@@ -46,26 +44,29 @@ epistat_core::spec! {
             /// converged, $|D - D_{old}| / (|D| + 0.1)$; for the gamma part
             /// also the bound on the change of its coefficients.
             tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
-            /// The intercept-only prevalence of
-            /// [`SeparatedLogit::InterceptOnly`] is kept in
-            /// $[\epsilon, 1 - \epsilon]$ for this $\epsilon$.
+            /// The intercept-only prevalence that replaces a separated logit
+            /// is kept in $[\epsilon, 1 - \epsilon]$ for this $\epsilon$.
             min_prevalence / get_min_prevalence: f64 = 1e-6, r _;
             /// The penalty of both parts.
-            regularization / get_regularization: Regularization = Regularization::None, r _;
+            regularisation / get_regularization: Regularisation = Regularisation::None, r _;
             /// The covariance of each part: by default the sandwich for
             /// clustered data or sampling weights and the model-based
             /// covariance otherwise.
-            variance / get_variance: Variance = Variance::Auto, r _;
-            /// What a logit without a finite estimate does: refused by
-            /// default.
-            separation / get_separation: SeparatedLogit = SeparatedLogit::Refuse, r _;
+            vcov / get_vcov: CostVariance = CostVariance::Auto, r "vcov";
+            /// What the fit accepts of a result it flags. A logit without a
+            /// finite estimate, separated classes or an outcome positive on
+            /// every row, is replaced by the intercept-only prevalence model
+            /// and the fit refused with [`FitError::Refused`] unless
+            /// [`FitPolicy::accept_separation`] accepts it. A part that does
+            /// not converge fails with [`Error::NotConverged`] after the
+            /// retries of [`retry`](Self::retry), whatever the policy says.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// Whether a logit whose smaller class has no more rows than the
             /// design has columns is replaced by the intercept-only
-            /// prevalence model, whatever [`separation`](Self::separation)
-            /// says.
+            /// prevalence model, whatever [`policy`](Self::policy) says.
             intercept_only_when_sparse / get_intercept_only_when_sparse: bool = false, r _;
-            /// What a fit that fails does.
-            strategy / get_strategy: FitStrategy = FitStrategy::Strict, r _;
+            /// Whether a fit that fails is retried with a ridge.
+            retry / get_retry: Retry = Retry::None, r _;
         }
         maybe {
             /// The column of the outcome, non-negative.
@@ -115,9 +116,9 @@ epistat_core::spec! {
             ridge / get_ridge: f64 = 0.0, r _;
             /// The covariance: by default the sandwich for clustered data or
             /// sampling weights and the model-based covariance otherwise.
-            variance / get_variance: Variance = Variance::Auto, r _;
-            /// What a fit that fails does.
-            strategy / get_strategy: FitStrategy = FitStrategy::Strict, r _;
+            vcov / get_vcov: CostVariance = CostVariance::Auto, r "vcov";
+            /// Whether a fit that fails is retried with a ridge.
+            retry / get_retry: Retry = Retry::None, r _;
         }
         maybe {
             /// The column of the outcome, non-negative.
@@ -154,9 +155,9 @@ epistat_core::spec! {
             ridge / get_ridge: f64 = 0.0, r _;
             /// The covariance: by default the sandwich for clustered data or
             /// sampling weights and the model-based covariance otherwise.
-            variance / get_variance: Variance = Variance::Auto, r _;
-            /// What a fit that fails does.
-            strategy / get_strategy: FitStrategy = FitStrategy::Strict, r _;
+            vcov / get_vcov: CostVariance = CostVariance::Auto, r "vcov";
+            /// Whether a fit that fails is retried with a ridge.
+            retry / get_retry: Retry = Retry::None, r _;
         }
         maybe {
             /// The column of the outcome, non-negative.
@@ -181,21 +182,21 @@ impl Default for LogNormal {
     }
 }
 
-/// The relaxed strategy of [`TwoPart::stable`] and [`LogNormal::stable`]:
-/// from a ridge of `1e-3`, up to three retries.
-const STABLE_STRATEGY: FitStrategy = FitStrategy::Relaxed {
-    fallback_lambda: 1e-3,
+/// The retries of [`TwoPart::stable`] and [`LogNormal::stable`]: from a
+/// ridge of `1e-3`, up to three retries.
+const STABLE_RETRY: Retry = Retry::Ridge {
+                lambda: 1e-3,
     max_retries: 3,
 };
 
 impl TwoPart {
-    /// A ridge of `1e-4` on both parts, with the relaxed strategy from a
-    /// ridge of `1e-3` and up to three retries.
+    /// A ridge of `1e-4` on both parts, retried from a ridge of `1e-3` up
+    /// to three times.
     #[must_use]
     pub fn stable() -> Self {
         Self::new()
-            .regularization(Regularization::Ridge { lambda: 1e-4 })
-            .strategy(STABLE_STRATEGY)
+            .regularisation(Regularisation::Ridge { lambda: 1e-4 })
+            .retry(STABLE_RETRY)
     }
 
     /// The controls of the fit.
@@ -204,11 +205,11 @@ impl TwoPart {
             max_iterations: self.max_iterations,
             tolerance: self.tolerance,
             min_prevalence: self.min_prevalence,
-            regularization: self.regularization,
-            variance: self.variance,
-            separation: self.separation,
+            regularisation: self.regularisation,
+            variance: self.vcov,
+            policy: self.policy,
             intercept_only_when_sparse: self.intercept_only_when_sparse,
-            strategy: self.strategy,
+            strategy: self.retry,
         }
     }
 
@@ -246,13 +247,13 @@ impl TwoPart {
     /// # Errors
     ///
     /// [`Error::Input`] for a penalty outside its domain
-    /// ([`Regularization`]); [`Error::Unsupported`] for a model-based
+    /// ([`Regularisation`]); [`Error::Unsupported`] for a model-based
     /// covariance with sampling weights; [`Error::NoPositiveOutcome`] when no
-    /// outcome with a positive weight is positive; [`Error::Separation`] for
-    /// a logit without a finite estimate under [`SeparatedLogit::Refuse`];
-    /// [`Error::NotConverged`], [`Error::Saturated`], [`Error::NotFinite`]
-    /// or [`Error::Singular`] when a part fails and the strategy does not
-    /// recover it.
+    /// outcome with a positive weight is positive; [`Error::NotConverged`],
+    /// [`Error::Saturated`], [`Error::NotFinite`] or [`Error::Singular`] when
+    /// a part fails and the retries do not recover it; all inside
+    /// [`FitError::Failed`]. [`FitError::Refused`] with the fit when the logit
+    /// is separated and the policy does not accept it.
     pub fn fit_data(&self, data: &CostData<'_>) -> Result<TwoPartFit, FitError<TwoPartFit, Error>> {
         FitError::check(self.fit_unchecked(data)?, ORIGIN)
     }
@@ -284,8 +285,8 @@ impl Tweedie {
             max_iterations: self.max_iterations,
             tolerance: self.tolerance,
             l2_penalty: self.ridge,
-            variance: self.variance,
-            strategy: self.strategy,
+            variance: self.vcov,
+            strategy: self.retry,
         }
     }
 
@@ -326,7 +327,7 @@ impl Tweedie {
     /// for a model-based covariance with sampling weights, and for a ridge on
     /// a design whose first column is not a constant intercept;
     /// [`Error::NotConverged`], [`Error::Saturated`], [`Error::NotFinite`]
-    /// or [`Error::Singular`] when the fit fails and the strategy does not
+    /// or [`Error::Singular`] when the fit fails and the retries do not
     /// recover it.
     pub fn fit_data(&self, data: &CostData<'_>) -> Result<TweedieFit, FitError<TweedieFit, Error>> {
         FitError::check(self.fit_unchecked(data)?, ORIGIN)
@@ -353,19 +354,18 @@ impl Tweedie {
 }
 
 impl LogNormal {
-    /// A ridge of `1e-4`, with the relaxed strategy from a ridge of `1e-3`
-    /// and up to three retries.
+    /// A ridge of `1e-4`, retried from a ridge of `1e-3` up to three times.
     #[must_use]
     pub fn stable() -> Self {
-        Self::new().ridge(1e-4).strategy(STABLE_STRATEGY)
+        Self::new().ridge(1e-4).retry(STABLE_RETRY)
     }
 
     /// The controls of the fit.
     pub(crate) const fn controls(&self) -> LogNormalOptions {
         LogNormalOptions {
             l2_penalty: self.ridge,
-            variance: self.variance,
-            strategy: self.strategy,
+            variance: self.vcov,
+            strategy: self.retry,
         }
     }
 
@@ -406,7 +406,7 @@ impl LogNormal {
     /// covariance with them, and for a ridge on a design whose first column
     /// is not a constant intercept; [`Error::NoPositiveOutcome`] without a
     /// positive outcome; [`Error::NotFinite`] or [`Error::Singular`] when the
-    /// fit fails and the strategy does not recover it.
+    /// fit fails and the retries do not recover it.
     pub fn fit_data(
         &self,
         data: &CostData<'_>,

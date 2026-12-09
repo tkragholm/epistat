@@ -10,7 +10,7 @@ use crate::TwoPart;
 use crate::data::CostData;
 use crate::matrix_ops::select_rows_ref;
 use crate::utils::usize_to_f64;
-use crate::variance::Variance;
+use crate::variance::CostVariance;
 
 /// The coefficients of the replicates of [`bootstrap`].
 #[non_exhaustive]
@@ -70,7 +70,7 @@ pub fn bootstrap(
         });
     }
     let options = model.controls();
-    let inference = Variance::None.resolve(data)?;
+    let inference = CostVariance::None.resolve(data)?;
     let (x, y) = (data.x(), data.y());
     let n = data.n_rows();
     let p = data.n_columns();

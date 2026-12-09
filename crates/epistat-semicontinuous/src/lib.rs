@@ -48,8 +48,8 @@
 //! | `glm(y > 0 ~ x, family = binomial)` and `glm(y ~ x, family = Gamma(link = "log"), subset = y > 0)` | [`TwoPart::new`]`().outcome("y").terms(..).fit(&data)`, the parts in `logit` and `gamma` |
 //! | `glm(y ~ x, family = statmod::tweedie(var.power = p, link.power = 0))` | [`Tweedie::new`]`(p).outcome("y").terms(..).fit(&data)` |
 //! | `lm(log(y) ~ x, subset = y > 0)` with Duan's smearing | [`LogNormal::new`]`().outcome("y").terms(..).fit(&data)` |
-//! | `glm(..., weights = w, start = s)`, `sandwich::vcovCL(fit, cluster = g, type = "HC0")` | [`TwoPart::weights`] with [`Weights`](epistat_core::Weights), [`TwoPart::start`], [`TwoPart::cluster`] and [`Variance`] |
-//! | `glmnet::glmnet(x, y, alpha, lambda)` in each part | [`TwoPart::regularization`] with [`Regularization`](two_part::Regularization) |
+//! | `glm(..., weights = w, start = s)`, `sandwich::vcovCL(fit, cluster = g, type = "HC0")` | [`TwoPart::weights`] with [`Weights`](epistat_core::Weights), [`TwoPart::start`], [`TwoPart::cluster`] and [`CostVariance`] |
+//! | `glmnet::glmnet(x, y, alpha, lambda)` in each part | [`TwoPart::regularisation`] with [`Regularisation`](two_part::Regularisation) |
 //! | `AIC(fit)`, `BIC(fit)`, cross-validation with `caret` | [`compare::Compare::fit`], [`compare::CrossValidate::fit`], [`compare::select`] |
 //! | `brms::brm(bf(y ~ x, hu ~ x), family = hurdle_lognormal())` with subject effects | [`mtp::Mtp`]`::new(seed).outcome("y").id("person").period("year").terms(..).fit(&data)` |
 //!
@@ -63,7 +63,7 @@
 //! without them: the two parts of a two-part model each
 //! ([`two_part::PartFit`]), the logit part on the log odds ratio scale and
 //! the gamma part on the log mean ratio scale, the Tweedie and log-normal
-//! models on the log mean ratio scale. [`Variance`] chooses the covariance of
+//! models on the log mean ratio scale. [`CostVariance`] chooses the covariance of
 //! each fit; clustered data get the sandwich unless the model-based
 //! covariance is chosen.
 //!
@@ -89,8 +89,8 @@
 //! Tweedie and log-normal fits unless the sandwich was asked for, replaced a
 //! logit whose smaller class had no more rows than the design has columns by
 //! the intercept-only model without an error, and cut the cross-validation
-//! folds from rows. The defaults here are [`Variance::Auto`],
-//! [`SeparatedLogit::Refuse`](two_part::SeparatedLogit::Refuse) and
+//! folds from rows. The defaults here are [`CostVariance::Auto`], a
+//! separated logit refused by [`FitPolicy::strict`] and
 //! [`FoldRule::Clusters`](compare::FoldRule::Clusters). Each earlier choice
 //! is an explicit setting:
 //!
@@ -107,11 +107,11 @@
 //! let data = CostData::builder(x.as_ref(), &y).cluster(&clusters).build()?;
 //!
 //! let two_part = TwoPart::new()
-//!     .variance(Variance::ModelBased)
-//!     .separation(SeparatedLogit::InterceptOnly)
+//!     .vcov(CostVariance::ModelBased)
+//!     .policy(FitPolicy::strict().accept_separation())
 //!     .intercept_only_when_sparse(true);
-//! let tweedie = Tweedie::new(1.5).variance(Variance::None);
-//! let lognormal = LogNormal::new().variance(Variance::None);
+//! let tweedie = Tweedie::new(1.5).vcov(CostVariance::None);
+//! let lognormal = LogNormal::new().vcov(CostVariance::None);
 //! let comparison = Compare::new(Seed(42))
 //!     .two_part(two_part.clone())
 //!     .tweedie(tweedie.clone())
@@ -157,9 +157,9 @@ pub(crate) mod utils;
 
 pub(crate) use data::check_columns;
 pub use error::Error;
-pub use fit::{AttemptDiagnostics, AttemptOutcome, FitMetadata, FitStrategy, Model, SolverKind};
+pub use fit::{AttemptDiagnostics, AttemptOutcome, FitMetadata, Retry, Model, SolverKind};
 pub use spec::{LogNormal, Tweedie, TwoPart};
-pub use variance::Variance;
+pub use variance::CostVariance;
 
 /// The data given as numbers, which the specifications' `fit_data` takes,
 /// and the compact designs a bootstrap refits under many weight columns.
@@ -209,12 +209,12 @@ pub mod prelude {
     pub use crate::mtp::{self, Mtp, MtpFit};
     pub use crate::tweedie::{self, TweedieFit};
     pub use crate::two_part::{
-        self, PartFit, Regularization, SeparatedLogit, TwoPartFit, TwoPartWarmStart,
+        self, PartFit, Regularisation, TwoPartFit, TwoPartWarmStart,
     };
-    pub use crate::{FitStrategy, LogNormal, Model, Tweedie, TwoPart, Variance};
+    pub use crate::{Retry, LogNormal, Model, Tweedie, TwoPart, CostVariance};
     pub use epistat_core::{
-        CaseWeights, Coefficients, Covariance, FitError, Fitted, Level, Missing, Seed, Table, Tidy,
-        Weights,
+        CaseWeights, Coefficients, Covariance, FitError, FitPolicy, Fitted, Level, Missing, Seed,
+        Table, Tidy, Weights,
     };
     pub use epistat_linalg::design::{Intercept, Terms};
     pub use epistat_linalg::{Mat, MatRef};

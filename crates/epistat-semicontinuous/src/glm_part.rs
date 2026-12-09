@@ -25,7 +25,7 @@
 //!   coefficients and covariances are mapped back to the design as given;
 //! - a fit that does not converge, or whose linear predictor reaches the
 //!   bound of a log link, is refused with the crate's retryable errors, which
-//!   [`FitStrategy::Relaxed`](crate::FitStrategy) retries;
+//!   [`Retry::Ridge`](crate::Retry) retries;
 //! - an aliased column, for which R reports `NA`, has the coefficient 0, as it
 //!   enters R's predictions, and the fit then has no covariance;
 //! - an undefined covariance, such as one without residual degrees of

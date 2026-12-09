@@ -6,7 +6,7 @@ use epistat_glm::engine::GlmData;
 use epistat_glm::{ElasticNet, Family, PenaltyFactors, ResponseScaling};
 use epistat_linalg::{Mat, MatRef};
 
-use super::Regularization;
+use super::Regularisation;
 use crate::Error;
 
 /// The bound on the largest variance-weighted squared coefficient change.
@@ -27,9 +27,9 @@ pub(super) fn elastic_net_wls(
     x: MatRef<'_, f64>,
     weights: MatRef<'_, f64>,
     z: MatRef<'_, f64>,
-    regularization: Regularization,
+    regularisation: Regularisation,
 ) -> Result<Mat<f64>, Error> {
-    let Regularization::ElasticNet { lambda, alpha } = regularization else {
+    let Regularisation::ElasticNet { lambda, alpha } = regularisation else {
         return Err(Error::Singular);
     };
 
@@ -106,7 +106,7 @@ mod tests {
                 x.as_ref(),
                 weights.as_ref(),
                 z.as_ref(),
-                Regularization::ElasticNet {
+                Regularisation::ElasticNet {
                     lambda: case.lambda,
                     alpha: case.alpha,
                 },

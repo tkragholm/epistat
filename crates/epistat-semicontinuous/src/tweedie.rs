@@ -99,7 +99,7 @@
 //! first when cluster labels are given \[3\]. Its inverse is taken by the
 //! symmetric factorisations and then by LU with a ridge of `1e-10` growing
 //! tenfold up to eight times, and the sandwich is `None` when none gives a
-//! finite one. [`Variance`] chooses, the sandwich by default for clustered
+//! finite one. [`CostVariance`] chooses, the sandwich by default for clustered
 //! data. The fit agrees with R's `glm` with `statmod::tweedie(var.power = p,
 //! link.power = 0)` and with that sandwich computed in R
 //! (`tests/it/tweedie_reference.rs`).
@@ -121,13 +121,13 @@ use epistat_linalg::{Mat, MatRef};
 use crate::covariance::score_meat;
 use crate::data::CostData;
 use crate::fit::{
-    AttemptDiagnostics, FitMetadata, FitStrategy, Model, SolverKind, run_with_retries,
+    AttemptDiagnostics, FitMetadata, Retry, Model, SolverKind, run_with_retries,
 };
 use crate::glm_part::{self, Control, Rows};
 use crate::tidy::{TableParts, table};
 use crate::utils::{add_ridge_to_diagonal, col_slice, linear_predictor, weighted_xtx_ref};
 use crate::utils::{column_mat, column_values, exp_clamped_in_place, solve_linear_system};
-use crate::variance::{Inference, Variance, standard_errors, to_covariance};
+use crate::variance::{Inference, CostVariance, standard_errors, to_covariance};
 use crate::{Error, check_columns};
 use epistat_core::{
     Acceptances, Coefficients, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Table,
@@ -160,9 +160,9 @@ pub(crate) struct TweedieOptions {
     pub l2_penalty: f64,
     /// The covariance; by default the sandwich for clustered data or
     /// sampling weights and the model-based covariance otherwise.
-    pub variance: Variance,
+    pub variance: CostVariance,
     /// What a fit that fails does.
-    pub strategy: FitStrategy,
+    pub strategy: Retry,
 }
 
 impl Default for TweedieOptions {
@@ -171,8 +171,8 @@ impl Default for TweedieOptions {
             max_iterations: 50,
             tolerance: 1e-8,
             l2_penalty: 0.0,
-            variance: Variance::Auto,
-            strategy: FitStrategy::Strict,
+            variance: CostVariance::Auto,
+            strategy: Retry::None,
         }
     }
 }
@@ -190,7 +190,7 @@ pub struct TweedieFit {
     /// The Tweedie power `p`.
     pub power: f64,
     /// The covariance of the coefficients, `None` when the options asked for
-    /// none ([`Variance::None`]) and when it is undefined ([`Variance`]).
+    /// none ([`CostVariance::None`]) and when it is undefined ([`CostVariance`]).
     pub covariance: Option<Covariance>,
     /// The standard errors, the roots of the covariance's diagonal; `None`
     /// where the variance is undefined or negative, and for every coefficient
@@ -227,7 +227,7 @@ pub struct TweedieReport {
     /// The number of clusters of a clustered sandwich, `None` otherwise.
     pub cluster_count: Option<usize>,
     /// The failed attempts before the one that succeeded, under
-    /// [`FitStrategy::Relaxed`].
+    /// [`Retry::Ridge`].
     pub attempts: Vec<AttemptDiagnostics>,
 }
 
@@ -970,7 +970,7 @@ mod tests {
             .map(|i| u32::try_from(i / 4).expect("small"))
             .collect();
         let options = TweedieOptions {
-            variance: Variance::Sandwich,
+            variance: CostVariance::Sandwich,
             ..TweedieOptions::default()
         };
         let model =
@@ -1005,7 +1005,7 @@ mod tests {
             .collect();
         let slope_se = |scale: f64| {
             let options = TweedieOptions {
-                variance: Variance::Sandwich,
+                variance: CostVariance::Sandwich,
                 ..TweedieOptions::default()
             };
             fit_tweedie(
@@ -1038,8 +1038,8 @@ mod tests {
 
         let options = TweedieOptions {
             max_iterations: 1, // Force early failure
-            strategy: FitStrategy::Relaxed {
-                fallback_lambda: 1.0,
+            strategy: Retry::Ridge {
+                lambda: 1.0,
                 max_retries: 2,
             },
             ..TweedieOptions::default()
@@ -1203,7 +1203,7 @@ mod tests {
             &data,
             1.5,
             &TweedieOptions {
-                variance: Variance::None,
+                variance: CostVariance::None,
                 ..TweedieOptions::default()
             },
             None,
@@ -1262,7 +1262,7 @@ mod tests {
             .build()
             .expect("data");
         let model_based = TweedieOptions {
-            variance: Variance::ModelBased,
+            variance: CostVariance::ModelBased,
             ..TweedieOptions::default()
         };
         assert!(matches!(
