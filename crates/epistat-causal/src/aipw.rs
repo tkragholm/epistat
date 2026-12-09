@@ -288,8 +288,8 @@ impl Aipw {
         Ok(Settings {
             estimand: self.estimand.into(),
             level: self.level,
-            truncation: self.propensity_rule.truncation()?,
-            trim: self.propensity_rule.trimming()?,
+            truncation: crate::choices::truncation(self.propensity_rule)?,
+            trim: crate::choices::trimming(self.propensity_rule)?,
             clamp_predictions: self.predictions.clamps(),
             policy: self.nuisance_policy,
         })

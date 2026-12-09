@@ -22,6 +22,8 @@
 //! | [`EventStudy`] | event-study coefficients, their covariance and the reference period |
 //! | [`Bootstrap`], [`Seed`] | the replicates and root seed of a randomised call |
 //! | [`Estimand`] | the population an average treatment effect is averaged over |
+//! | [`Intervention`], [`Setting`] | one column of a table set to one value, for a counterfactual |
+//! | [`PropensityRule`] | what an estimator does with propensities near 0 or 1 |
 //! | [`Codes`] | labels as dense `u32` codes in sorted order, and back |
 //! | [`Panel`] | the validated unit-and-period key of person-period data |
 //! | [`Permutation`] | a reordering of rows, applied to each column alike |
@@ -93,12 +95,14 @@ pub mod estimator;
 pub mod event_study;
 mod format;
 pub mod hypothesis;
+pub mod intervention;
 pub mod level;
 pub mod matrix;
 pub mod panel;
 pub mod permutation;
 pub mod policy;
 pub mod probability;
+pub mod propensity;
 pub mod refusal;
 pub mod spec;
 pub mod time;
@@ -130,6 +134,7 @@ pub use estimate::{Contrast, Coverage, Estimate, Interval, Scale};
 pub use estimator::{Estimator, Fitted, Predict, Prediction, Tidy};
 pub use event_study::EventStudy;
 pub use hypothesis::{Reference, Test};
+pub use intervention::{Intervention, Setting};
 pub use level::Level;
 pub use matrix::Matrix;
 pub use panel::Panel;
@@ -139,6 +144,7 @@ pub use policy::{
     Solver,
 };
 pub use probability::{OpenProbability, Probability};
+pub use propensity::PropensityRule;
 pub use refusal::{FitError, Refusal, Refused};
 pub use time::{Horizon, Per, TimeUnit};
 pub use weights::{CaseWeights, WeightKind};

@@ -1,7 +1,7 @@
 //! Standard errors, covariances, confidence intervals and tests for
 //! estimators.
 //!
-//! The crate has fourteen parts. [`influence`] gives covariances from an
+//! The crate has fifteen parts. [`influence`] gives covariances from an
 //! influence function, with or without clusters, through [`Influence`], and
 //! for one estimate its standard error by [`influence::se`]; [`one_step`]
 //! corrects a plug-in estimate by the mean of its influence function.
@@ -21,7 +21,9 @@
 //! simultaneous bands. [`ranks`] gives confidence sets for the ranks of
 //! several estimates and their empirical Bayes shrinkage. [`simulation`]
 //! summarises the performance of an estimator over the replicates of a
-//! simulation study. The [`prelude`] holds the names a first program uses.
+//! simulation study. [`counterfactual`] averages the predictions of any
+//! fit under an intervention on one column ([`standardise`]). The
+//! [`prelude`] holds the names a first program uses.
 //!
 //! The influence function of a mean, its variance with units clustered in
 //! pairs, and a 95% interval:
@@ -95,6 +97,7 @@
 //! | `boot::boot(data, statistic, R)` refitting a model | [`bootstrap()`] with [`Resample::rows`] |
 //! | `car::deltaMethod(fit, "b1 / b2")`, `msm::deltamethod` | [`delta_method`] |
 //! | `numDeriv::grad(f, x)` | [`delta::gradient`] |
+//! | `stdReg::stdGlm(fit, data, X = "a")` for one value of `a` | [`standardise`] with an [`Intervention`] |
 //! | `sd(psi) / sqrt(length(psi))` | [`influence::se`] |
 //! | `mice::D1(fit1, fit0)` | [`pooling::d1`] |
 //! | `quantile(x, c(0.025, 0.975), type = 7)` | [`interval::percentile`] with [`interval::Percentile::Type7`] |
@@ -109,6 +112,7 @@ struct ReadmeDoctests;
 
 pub mod bootstrap;
 mod clusters;
+pub mod counterfactual;
 pub mod curve;
 pub mod delta;
 pub mod influence;
@@ -125,6 +129,7 @@ pub mod wald;
 
 pub use bootstrap::{Replicates, Resample, bootstrap};
 pub use clusters::Clusters;
+pub use counterfactual::standardise;
 pub use delta::delta_method;
 pub use pooling::{Dfcom, rubin};
 pub use influence::{ClusterRule, Influence, InfluenceScale, KeyedBy, Keys};
@@ -133,6 +138,7 @@ pub use input::CovarianceInput;
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{Classify, Concept, ErrorKind, FitError, InputError, Refusal};
+pub use epistat_core::{Intervention, Prediction, Setting};
 pub use epistat_linalg::basis::Basis;
 pub use epistat_linalg::{Attempt, Error as LinalgError, Mat, MatRef};
 
