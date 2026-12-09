@@ -21,7 +21,7 @@ use crate::comorbidity::{
 use crate::error::length;
 use crate::events::{EventRows, Lookback, Outcomes, PersonWindows, PriorStatus, Rule, evaluate};
 use crate::exposure::{
-    Assumption, Dispensings, DoseRule, Periods, Stock, Supply, exposure_periods,
+    Assumption, Dispensings, DoseRule, Pauses, Periods, Stock, Supply, exposure_periods,
 };
 use crate::icd10::normalise_diagnosis_code;
 use crate::lexis::{Cuts, Labels, Split, labels, split_at};
@@ -1054,6 +1054,12 @@ epistat_core::spec! {
             dose_rule / get_dose_rule: DoseRule = DoseRule::Default, r _;
             /// What becomes of supply that overlaps the next dispensing.
             stock / get_stock: Stock = Stock::CarryForward, r _;
+            /// The column of the first paused day of each pause, in the
+            /// pauses table.
+            pause_start / get_pause_start: String as into = String::from("pause_start"), r _;
+            /// The column of the first day after each pause, in the pauses
+            /// table.
+            pause_end / get_pause_end: String as into = String::from("pause_end"), r _;
         }
         maybe {
             /// The column of the group of each dispensing, a `u32` code that
@@ -1065,7 +1071,7 @@ epistat_core::spec! {
 }
 
 impl ExposurePeriods {
-    /// The exposure periods of `table`.
+    /// The exposure periods of `table`, with no pauses.
     ///
     /// # Errors
     ///
@@ -1073,6 +1079,27 @@ impl ExposurePeriods {
     /// and a quantity that is not positive and finite; and those of
     /// [`exposure_periods`].
     pub fn apply(&self, table: &Table<'_>) -> Result<Episodes, Error> {
+        self.run(table, None)
+    }
+
+    /// The exposure periods of `table`, with the spans `[pause_start,
+    /// pause_end)` of `pauses`, such as hospital stays, in which supply is
+    /// not consumed. The pauses table holds the person column too; pauses
+    /// of persons without dispensings are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`apply`](Self::apply), and [`Error::Input`] for a missing column
+    /// or a null in the pauses.
+    pub fn apply_with_pauses(
+        &self,
+        table: &Table<'_>,
+        pauses: &Table<'_>,
+    ) -> Result<Episodes, Error> {
+        self.run(table, Some(pauses))
+    }
+
+    fn run(&self, table: &Table<'_>, pauses: Option<&Table<'_>>) -> Result<Episodes, Error> {
         let who = codes(table, "person", self.get_person())?;
         let day = table.date(self.get_day())?;
         let quantity = table.f64(self.get_quantity())?;
@@ -1100,6 +1127,21 @@ impl ExposurePeriods {
         let days = days_of("day", self.get_day(), day)?;
         let sorted_day = DateCol::of_days(order.iter().map(|&row| days[row]).collect::<Vec<_>>());
         let sorted_quantity: Vec<f64> = order.iter().map(|&row| quantity.values()[row]).collect();
+        let pause_rows = match pauses {
+            Some(pauses) => Some(pause_rows(
+                pauses,
+                self.get_person(),
+                self.get_pause_start(),
+                self.get_pause_end(),
+                &persons,
+            )?),
+            None => None,
+        };
+        let pauses = pause_rows.as_ref().map(|(offsets, start, end)| Pauses {
+            person_offsets: offsets,
+            start: DateCol::of_days(start.as_slice()),
+            end: DateCol::of_days(end.as_slice()),
+        });
         let periods = exposure_periods(
             &Dispensings {
                 person_offsets: &person_offsets,
@@ -1111,7 +1153,7 @@ impl ExposurePeriods {
                 assumptions: self.get_assumptions(),
                 rule: *self.get_dose_rule(),
                 stock: *self.get_stock(),
-                pauses: None,
+                pauses: pauses.as_ref(),
             },
         )?;
         Ok(Episodes { persons, periods })
