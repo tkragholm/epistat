@@ -133,15 +133,18 @@ pub fn linear_fit(x: MatRef<'_, f64>, y: &[f64], column: usize) -> Result<Linear
     })
 }
 
-/// The fit of a regression, with a fit refused for not converging as
-/// [`Error::NotConverged`] of `column`.
+/// The fit of a regression, with a refused fit, one that did not converge,
+/// as [`Error::Refused`] of `column` with its refusal.
 fn converged(
     result: std::result::Result<epistat_glm::GlmFit, FitError<epistat_glm::GlmFit, epistat_glm::Error>>,
     column: usize,
 ) -> Result<epistat_glm::GlmFit> {
     match result {
         Ok(fit) => Ok(fit),
-        Err(FitError::Refused(_)) => Err(Error::NotConverged { column }),
+        Err(FitError::Refused(refused)) => Err(Error::Refused {
+            column,
+            refusal: refused.into_parts().1,
+        }),
         Err(FitError::Failed(error)) => Err(Error::Glm(error)),
     }
 }
@@ -465,7 +468,8 @@ pub struct LogisticFit {
 ///
 /// # Errors
 ///
-/// [`Error::NotConverged`] and the regression's own errors.
+/// [`Error::Refused`] for a regression that did not converge, and the
+/// regression's own errors.
 pub fn logistic_fit(
     x: MatRef<'_, f64>,
     y: &[f64],

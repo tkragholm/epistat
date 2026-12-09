@@ -8,7 +8,7 @@
 //! [`Classify`] gives a binding the concept and the crate that raised the
 //! error.
 
-use epistat_core::{Classify, CoefficientError, Concept, InputError, VarianceKind};
+use epistat_core::{Classify, CoefficientError, Concept, InputError, Refusal, VarianceKind};
 use epistat_glm::Error as GlmError;
 use epistat_inference::Error as InferenceError;
 
@@ -132,11 +132,15 @@ pub enum Error {
         /// The column.
         column: usize,
     },
-    /// `fit.not_converged`: a regression did not converge.
-    #[error("column {column}: the regression did not converge")]
-    NotConverged {
+    /// The regression of column `column` was refused, as one that did not
+    /// converge is; its concept and origin are those of the
+    /// [`Refusal`].
+    #[error("column {column}: {refusal}")]
+    Refused {
         /// The column.
         column: usize,
+        /// Why the regression was refused.
+        refusal: Refusal,
     },
     /// `fit.numerical`: a predicted value or a draw was not finite.
     #[error("column {column}: a predicted value is not finite")]
@@ -218,6 +222,7 @@ impl Classify for Error {
             Self::Pooling(error) => error.code(),
             Self::Fit { error, .. } => error.code(),
             Self::Coefficient(error) => error.code(),
+            Self::Refused { refusal, .. } => refusal.code(),
             Self::Variance { .. } => Concept::UnsupportedOption,
             Self::Value { .. }
             | Self::Levels { .. }
@@ -233,7 +238,6 @@ impl Classify for Error {
             Self::UnknownColumn { .. } => Concept::NoColumn,
             Self::DuplicateName { .. } => Concept::Duplicate,
             Self::TooFewObserved { .. } => Concept::Singular,
-            Self::NotConverged { .. } => Concept::NotConverged,
             Self::Covariance { .. } | Self::NotFinite { .. } | Self::Analysis { .. } => {
                 Concept::Numerical
             }
@@ -242,8 +246,8 @@ impl Classify for Error {
         }
     }
 
-    /// `"epistat-impute"`, or for a wrapped error of another crate the
-    /// crate that raised it.
+    /// `"epistat-impute"`, or for a wrapped error of another crate or a
+    /// refusal the crate that raised it.
     fn origin(&self) -> &'static str {
         match self {
             Self::Glm(error) | Self::Multinom(error) => error.origin(),
@@ -251,6 +255,7 @@ impl Classify for Error {
             Self::Pooling(error) => error.origin(),
             Self::Fit { error, .. } => error.origin(),
             Self::Coefficient(error) => error.origin(),
+            Self::Refused { refusal, .. } => refusal.origin(),
             _ => ORIGIN,
         }
     }
@@ -285,7 +290,7 @@ impl Error {
             | Self::TooFewObserved { column, .. }
             | Self::Passive { column }
             | Self::Covariance { column }
-            | Self::NotConverged { column }
+            | Self::Refused { column, .. }
             | Self::NotFinite { column } => Some(*column),
             _ => None,
         }
