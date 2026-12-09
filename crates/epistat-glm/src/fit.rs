@@ -678,6 +678,14 @@ pub const fn converges(
 /// coefficient table: with the robust covariance where the specification
 /// has a cluster role or sampling weights, as the table says, and the
 /// model-based covariance of R's `summary.glm` otherwise.
+///
+/// [`estimates`](Self::estimates) are the coefficients as numbers, R's
+/// `coef`; [`coefficient`](Self::coefficient) reads one by name, and
+/// `Tidy::coefficients` is the table. [`covariance`](Self::covariance) is
+/// R's `vcov`, [`robust_covariance`](Self::robust_covariance) the
+/// sandwich formed at the fit, and [`dispersion`](Self::dispersion) the
+/// dispersion of `summary.glm`. [`sandwich`](Self::sandwich) forms another
+/// sandwich from the fit's table.
 #[derive(Clone, Debug)]
 pub struct GlmFit {
     pub(crate) coefficients: Vec<Option<f64>>,
@@ -802,6 +810,16 @@ impl GlmFit {
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
+    }
+
+    /// The sandwich covariance formed when the fit was made from a table
+    /// under a robust or cluster [`vcov`](Glm::vcov), the default with a
+    /// cluster role or sampling weights, in the specification's
+    /// [`sandwich`](Glm::sandwich) form; `None` otherwise. The coefficient
+    /// table uses it where it is formed.
+    #[must_use]
+    pub const fn robust_covariance(&self) -> Option<&Covariance> {
+        self.robust.as_ref()
     }
 
     /// The square roots of the covariance diagonal, `None` for an aliased

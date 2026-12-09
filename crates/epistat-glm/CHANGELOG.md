@@ -8,6 +8,12 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - `vcov(Vcov)` replaces `robust` and `sandwich`; `exposure` adds the log of a column as offset; Gee's `wave` is `period`.
 - A multinomial fit's long table has a `level` column; its coefficient names stay `class:column`.
 - `ResponseModel::fit` takes a `FitPolicy` and is refused with the model inside. `Influence` is `InfluenceMeasures`.
+- Separation is checked for the log-link count families as well as the binomial: Poisson, quasi-Poisson, negative binomial, Tweedie with power in $[1, 2)$, and the count parts of `Hurdle` and `ZeroInfl`. A separated fit is refused as `fit.separation`, with the fit inside, unless `FitPolicy::accept_separation()` accepts it. A converged fit whose estimates bound the separating directions away is passed without the linear programme, so the check costs about 1% of a fit of 2,500 rows and 501 columns. A ridge fit is checked only for an intercept at the bound, since the penalty keeps every other coefficient finite.
+- `Glm::separation(&data)` checks a table for separation before a fit, as `detectseparation`; `separation_data` is its engine form.
+- The `GlmFit` methods that took a `GlmData` take the fit's table: `sandwich`, `robust_coefficients`, `robust_coefficients_with`, `glance_with`, `wald_test`, `linear_hypothesis`, `linear_combinations`, `goodness_of_fit`, `pearson_chi_square`, `hosmer_lemeshow` and `wild_bootstrap`, with the covariance chosen by `Vcov` and the clusters and sandwich form from the specification. The forms on a `GlmData` are the same names with `_data`. `GlmFit::on_table` calls any engine method on the fit's table.
+- `FirthFit::likelihood_ratio_test`, `profile_interval`, `profile_intervals`, `flic` and `flac` take the fit's table and coefficient names; the forms on a `GlmData` end in `_data`, and `FirthFit::on_table` binds a table as the fit did.
+- `GlmFit::robust_covariance` is the sandwich formed at the fit. The coefficients as numbers are `estimates()`, the workspace's name; `coefficients()` is the table, from `Tidy`.
+- `Hurdle` and `ZeroInfl` take `exposure`, the log of a column as offset of the count part.
 
 ## [0.3.0] - unreleased
 
