@@ -17,8 +17,8 @@
 //!   2763-2791.
 
 use crate::sensitivity::EngineError;
-use epistat_linalg::Mat;
 use epistat_core::Seed;
+use epistat_linalg::Mat;
 use epistat_rng::{Stream, replicate_seed};
 use rayon::prelude::*;
 

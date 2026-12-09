@@ -725,11 +725,7 @@ impl fmt::Display for SensitivitySummary {
             first.method,
             self.level
         )?;
-        writeln!(
-            f,
-            "{:>10} {:>12} {:>12}  status",
-            "value", "lower", "upper"
-        )?;
+        writeln!(f, "{:>10} {:>12} {:>12}  status", "value", "lower", "upper")?;
         let end = |value: Option<f64>| value.map_or_else(|| "NA".to_owned(), |v| format!("{v:.6}"));
         for row in &self.rows {
             let (lower, upper) = match (row.interval, row.identified) {
@@ -1573,15 +1569,20 @@ impl fmt::Display for JointPathRegion {
         )?;
         let end = |value: Option<f64>| value.map_or_else(|| "NA".to_owned(), |v| format!("{v:.6}"));
         for (i, point) in self.points.iter().enumerate() {
-            let label = point
-                .period
-                .map_or_else(|| format!("direction {}", i + 1), |period| format!("period {period}"));
+            let label = point.period.map_or_else(
+                || format!("direction {}", i + 1),
+                |period| format!("period {period}"),
+            );
             writeln!(
                 f,
                 "{label:>14} {:>12} {:>12}{}",
                 end(point.robust.lower),
                 end(point.robust.upper),
-                if point.robustly_significant { "  *" } else { "" }
+                if point.robustly_significant {
+                    "  *"
+                } else {
+                    ""
+                }
             )?;
         }
         let lines = self.diagnostics.to_string();
@@ -1729,7 +1730,10 @@ impl JointPath {
         if self.method == JointMethod::Flci {
             let sets = directions.unwrap_or_else(|| unit_directions(n_post));
             let periods = matches!(self.directions, Directions::Periods);
-            if !matches!(self.directions, Directions::Periods | Directions::Weights(_)) {
+            if !matches!(
+                self.directions,
+                Directions::Periods | Directions::Weights(_)
+            ) {
                 return Err(Error::Unsupported {
                     what: "the FLCI on the optimisation surface",
                 });

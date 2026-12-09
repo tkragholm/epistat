@@ -1,6 +1,6 @@
 use crate::sensitivity::EngineError;
-use epistat_optim::nelder_mead::NelderMead;
 use epistat_core::{FitPolicy, Seed};
+use epistat_optim::nelder_mead::NelderMead;
 use epistat_rng::Stream;
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;

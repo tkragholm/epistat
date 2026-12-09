@@ -801,13 +801,7 @@ pub fn build_smoothness_multi_flci_problem(
     inference: InferenceConfig,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<SmoothnessMultiFlciProblem, EngineError> {
-    build_smoothness_multi_flci_problem_counted(
-        input,
-        post_weight_sets,
-        m,
-        inference,
-        counter,
-    )
+    build_smoothness_multi_flci_problem_counted(input, post_weight_sets, m, inference, counter)
 }
 
 pub(in crate::sensitivity) fn build_smoothness_multi_flci_problem_counted(
@@ -942,12 +936,7 @@ pub(crate) fn compute_smoothness_multi_flci_with_config(
     joint_config: HonestJointPathConfig,
     counter: &crate::sensitivity::SolverCounter,
 ) -> Result<SmoothnessMultiFlciResult, EngineError> {
-    compute_smoothness_multi_flci_with_config_counted(
-        problem,
-        config,
-        joint_config,
-        counter,
-    )
+    compute_smoothness_multi_flci_with_config_counted(problem, config, joint_config, counter)
 }
 
 pub(in crate::sensitivity) fn compute_smoothness_multi_flci_with_config_counted(
