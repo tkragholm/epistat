@@ -1,6 +1,6 @@
-//! `sum_i c_i x_i` and the lower triangle of `sum_i c_i x_i x_i'` over a run
-//! of rows, added to running sums: the moment sums of a Cox risk set, an
-//! information matrix built row by row, a weighted Gram matrix.
+//! $\sum_i c_i x_i$ and the lower triangle of $\sum_i c_i x_i x_i^\top$ over a
+//! run of rows $x_i$, added to running sums: the moment sums of a Cox risk
+//! set, an information matrix built row by row, a weighted Gram matrix.
 //!
 //! Added one row at a time, each row loads and stores the whole lower
 //! triangle. Here a run of rows is added in one call, and for up to
@@ -13,12 +13,15 @@
 //!
 //! # Order of operations
 //!
-//! For each row `i` of the run in order, with `p` columns:
+//! For each row $i$ of the run in order, with $p$ columns, $f_a$ the entry
+//! `first[a]` and $S_{ab}$ the entry `second[a * p + b]`:
 //!
-//! ```text
-//! first[a]          += c_i * x_ia                 a < p
-//! second[a * p + b] += (c_i * x_ia) * x_ib        b <= a < p
-//! ```
+//! $$
+//! \begin{aligned}
+//! f_a &\leftarrow f_a + c_i x_{ia}, && 0 \le a \lt p, \cr
+//! S_{ab} &\leftarrow S_{ab} + (c_i x_{ia}) \thinspace x_{ib}, && 0 \le b \le a \lt p,
+//! \end{aligned}
+//! $$
 //!
 //! each product rounded before it is added, as a loop over the rows that
 //! calls `first[a] += c * x[a]` and `second[a * p + b] += (c * x[a]) * x[b]`
@@ -70,11 +73,11 @@ impl Run<'_> {
     }
 }
 
-/// Adds `c_i x_i` to `first` and `c_i x_i x_i'` to the lower triangle of
-/// `second` for every row `i` of the row-major `x`, which has `p` columns and
-/// one row per entry of `c`, in row order (see the [module](self)). `first`
-/// has `p` entries, or none to leave out the first moment; `second` has
-/// `p * p` entries, row-major, or none to leave out the second.
+/// Adds $c_i x_i$ to `first` and $c_i x_i x_i^\top$ to the lower triangle of
+/// `second` for every row $x_i$ of the row-major `x`, which has $p$ columns
+/// and one row per entry of `c`, in row order (see the [module](self)).
+/// `first` has $p$ entries, or none to leave out the first moment; `second`
+/// has $p^2$ entries, row-major, or none to leave out the second.
 ///
 /// ```
 /// use epistat_simd::rank_one::add_rows;
@@ -274,8 +277,9 @@ fn row_by_row(p: usize, x: &[f64], c: &[f64], run: Run<'_>, first: &mut [f64], s
 }
 
 /// The run with the triangle of `P` columns in `f64x4` accumulators, `CHUNKS`
-/// of them per row: row `a` uses `a / 4 + 1`, over columns `0..4 (a / 4 + 1)`,
-/// of which those above the diagonal are computed and dropped. Up to
+/// of them per row: row $a$ uses $\lfloor a/4 \rfloor + 1$ of them, over
+/// columns $0$ to $4(\lfloor a/4 \rfloor + 1) - 1$, of which those above the
+/// diagonal are computed and dropped. Up to
 /// [`IN_REGISTERS`] columns they fit in the vector registers; above, the
 /// compiler keeps them in a fixed place on the stack.
 #[inline(always)]
@@ -351,11 +355,11 @@ fn fixed_columns<S: Simd, const P: usize, const CHUNKS: usize>(
     }
 }
 
-/// The run with the triangle of `p` columns copied into `scratch`, row `a` at
-/// `a * q` for `q` the multiple of four at or above `p`, followed by the
-/// first moments and the current row, each `q` long. Row `a` of the triangle
-/// is added in `a / 4 + 1` chunks of four, of which the cells above the
-/// diagonal are computed and dropped.
+/// The run with the triangle of $p$ columns copied into `scratch`, row $a$ at
+/// offset $aq$ for $q$ the multiple of four at or above $p$, followed by the
+/// first moments and the current row, each $q$ long. Row $a$ of the triangle
+/// is added in $\lfloor a/4 \rfloor + 1$ chunks of four, of which the cells
+/// above the diagonal are computed and dropped.
 #[inline(always)]
 #[expect(
     clippy::too_many_arguments,
