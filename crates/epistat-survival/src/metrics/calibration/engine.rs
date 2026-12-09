@@ -29,7 +29,7 @@ pub struct CalibrationOptions {
 /// An input error when the data is interval-censored, has a start column or
 /// a weight other than 0 and 1, has no row of positive weight, or `cause` is
 /// outside the event codes; when the horizon is given in a unit; when `risk` has another
-/// length than the data or a value outside `[0, 1]`; when the number of
+/// length than the data or a value outside $[0, 1]$; when the number of
 /// groups is 0, or the breaks are not finite or do not cover every prediction.
 pub fn estimate(
     data: &SurvData<'_>,
