@@ -1,7 +1,10 @@
 //! Multinomial logistic regression, the generalised propensity score model.
 //!
 //! [`Multinom::fit`] fits the model of R's `nnet::multinom()` without a
-//! penalty: with classes `0, ..., K - 1`, class 0 is the baseline, and the
+//! penalty from a table: the classes are read from the outcome column and
+//! numbered in the specification's class order, whose first class is the
+//! baseline. [`Multinom::fit_data`] fits the same model to a built design.
+//! With classes `0, ..., K - 1`, class 0 is the baseline, and the
 //! probability of class `k` for a row `x` is
 //!
 //! ```text
@@ -34,7 +37,10 @@
 //! [`Error::Separation`], or the iteration stops at its limit with
 //! [`MultinomFit::converged`] false and [`MultinomFit::fitted_at_boundary`]
 //! true, which is the case when a fitted probability lies within ten machine
-//! epsilons of 0 or 1.
+//! epsilons of 0 or 1. Such a fit records both non-convergence and
+//! separation in its diagnostics and is refused unless the specification's
+//! policy accepts both; a fit that stopped at its limit without a fitted
+//! probability at the boundary records non-convergence alone.
 //!
 //! Sums run over the rows in order, so results do not depend on the number of
 //! threads.
@@ -43,37 +49,69 @@
 //! fitted probabilities, residual deviance and the standard errors of
 //! `summary()`.
 
-use epistat_core::Covariance;
 use std::ops::Range;
 
+use epistat_core::role::Role;
+use epistat_core::{
+    CaseWeights, CodeOrder, Covariance, Diagnostics, Estimator, FitError, FitPolicy, InputError,
+    Level, Missing, Table, WeightKind, Weights,
+};
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method};
 use rayon::prelude::*;
 
+use crate::bind::{self, Roles, Settle, settle};
 use crate::{Error, MultinomData};
 
-/// Fitting controls for the multinomial logit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Multinom {
-    /// The largest step, relative to `1 + max |b|`, at which the fit has
-    /// converged.
-    pub tolerance: f64,
-    /// The most Newton iterations.
-    pub max_iterations: usize,
-}
-
-impl Default for Multinom {
-    fn default() -> Self {
-        Self {
-            tolerance: 1e-10,
-            max_iterations: 100,
+epistat_core::spec! {
+    /// A multinomial logit, as `nnet::multinom`: the column of the classes
+    /// and of the weights by name, the terms, and the controls of the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Multinom {
+        optional {
+            /// The covariates, built into the design.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// The largest Newton step, relative to $1 + \max_j |b_j|$, at
+            /// which the fit has converged.
+            tolerance / get_tolerance: f64 = 1e-10, r _;
+            /// The most Newton iterations.
+            max_iterations / get_max_iterations: usize = 100, r "maxit";
+            /// What the fit accepts of a result it flags: non-convergence and
+            /// separation are refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the classes are numbered; the first is the
+            /// baseline. A factor's levels keep their order, as R's first
+            /// level is the baseline.
+            class_order / get_class_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the classes: integers, text or a factor.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the prior weights.
+            weights / get_weights: Weights, r "weights";
         }
     }
 }
 
+impl Default for Multinom {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+settle!(MultinomFit);
+
 /// A fitted multinomial logit.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct MultinomFit {
     /// The number of classes `K`.
     pub classes: usize,
@@ -100,26 +138,20 @@ pub struct MultinomFit {
     pub fitted_at_boundary: bool,
     /// The names of the columns of the design.
     pub(crate) names: Vec<String>,
+    /// The labels of the classes in their order, for a fit from a table.
+    pub(crate) labels: Option<Vec<String>>,
     /// How the fit was reached and what it accepts.
-    pub(crate) diagnostics: epistat_core::Diagnostics,
+    pub(crate) diagnostics: Diagnostics,
+    pub(crate) level: Level,
 }
 
 impl MultinomFit {
-    /// The fit, if it converged; one that stopped at its iteration limit is
-    /// otherwise returned with `converged` false.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the iterations run.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
+    /// The labels of the classes in the order of their numbers, the
+    /// baseline first, for a fit from a table; `None` for a fit made by
+    /// [`fit_data`](Multinom::fit_data), whose classes are their numbers.
+    #[must_use]
+    pub fn class_labels(&self) -> Option<&[String]> {
+        self.labels.as_deref()
     }
 
     /// The coefficient of column `j` for class `k`, with `k` in
@@ -166,18 +198,111 @@ impl MultinomFit {
 }
 
 impl Multinom {
-    /// Fits the model to the class labels of `data` on the columns of its
-    /// design, which holds the intercept if the model has one. Case weights
-    /// are 1 when the data have none; rows of weight 0 do not enter.
+    /// Fits the model to `data`: the classes read from the outcome column,
+    /// numbered in the specification's class order, the prior weights from
+    /// the weights column, and the design built from the terms. Coefficients
+    /// are named `{class}:{column}` by the class labels and the design's
+    /// names.
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a tolerance that is not positive and finite,
-    /// [`Error::EmptyClass`] for a class without a row of positive weight,
-    /// [`Error::Separation`] when the covariates separate the classes,
+    /// [`FitError::Refused`] with the fit when it did not converge or the
+    /// classes are separated and the policy does not accept it;
+    /// [`FitError::Failed`] with [`Error::Input`] for an outcome role that
+    /// is not set, a column that is missing, of the wrong kind or null;
+    /// [`Error::Unsupported`] for frequency or sampling weights;
+    /// [`Error::Design`] when the design cannot be built; and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<MultinomFit, FitError<MultinomFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<MultinomFit, FitError<MultinomFit, Error>> {
+        let name = self
+            .outcome
+            .as_deref()
+            .ok_or(Error::from(InputError::RoleNotSet { role: "outcome" }))?;
+        let roles = Roles {
+            outcome: Some(name),
+            weights: self.weights.as_ref(),
+            offset: None,
+            cluster: None,
+            cluster_order: CodeOrder::Natural,
+            terms: &self.terms,
+            intercept: self.intercept,
+        };
+        let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
+        let (data, counts) = (kept.table(data), kept.counts(counts));
+        let classes = Role::new("outcome", name)
+            .code(data, self.class_order)
+            .map_err(Error::from)?;
+        let bound = bind::covariates(&roles, data, counts)?;
+        // Resample counts multiply prior weights and give the same
+        // likelihood, so they enter as prior weights.
+        let kind = match (counts, self.weights.as_ref()) {
+            (Some(_), None) => WeightKind::Prior,
+            _ => bound.weight_kind,
+        };
+        let y: Vec<usize> = classes
+            .codes()
+            .values()
+            .iter()
+            .map(|&code| code as usize)
+            .collect();
+        let names = bound.names();
+        let mut builder =
+            MultinomData::builder(bound.design.x(), &y, classes.n_codes()).names(&names);
+        if let Some(weights) = bound.weights() {
+            builder = builder.case_weights(CaseWeights::of_kind(weights, kind).map_err(Error::from)?);
+        }
+        let labels: Vec<String> = (0..classes.n_codes())
+            .map(|code| {
+                classes
+                    .label(code as u32)
+                    .map_or_else(String::new, |label| label.to_string())
+            })
+            .collect();
+        bind::finish(self.fit_data(&builder.build()?), |mut fit| {
+            fit.labels = Some(labels);
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// Fits the model to the class labels of `data` on the columns of its
+    /// design, which holds the intercept if the model has one, the engine of
+    /// [`fit`](Self::fit); the specification's roles and terms are not read.
+    /// Case weights are 1 when the data have none; rows of weight 0 do not
+    /// enter.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge or the
+    /// classes are separated and the policy does not accept it.
+    /// [`FitError::Failed`] with [`Error::Input`] for a tolerance that is
+    /// not positive and finite, [`Error::EmptyClass`] for a class without a
+    /// row of positive weight, [`Error::Separation`] when the covariates
+    /// separate the classes so that the information is singular,
     /// [`Error::Singular`] for a collinear design, and [`Error::Solve`] when
     /// a Newton step cannot be solved.
-    pub fn fit(&self, data: &MultinomData<'_>) -> Result<MultinomFit, Error> {
+    pub fn fit_data(
+        &self,
+        data: &MultinomData<'_>,
+    ) -> Result<MultinomFit, FitError<MultinomFit, Error>> {
+        let mut fit = self.fit_unchecked(data)?;
+        fit.level = self.level;
+        if !fit.converged && fit.fitted_at_boundary {
+            fit.diagnostics = core::mem::take(&mut fit.diagnostics).with_separation(Vec::new());
+        }
+        fit.settle(self.policy)
+    }
+
+    /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.
+    fn fit_unchecked(&self, data: &MultinomData<'_>) -> Result<MultinomFit, Error> {
         let (x, y, classes) = (data.x(), data.y(), data.classes());
         let (n, p) = (x.nrows(), x.ncols());
         let ones = vec![1.0; n];
@@ -247,6 +372,10 @@ impl Multinom {
             .collect();
         let covariance = crate::fit::covariance(q, values)?;
         let boundary = at_boundary(&probs);
+        let rows_at_boundary = probs
+            .chunks(classes)
+            .filter(|row| at_boundary(row))
+            .count();
         Ok(MultinomFit {
             classes,
             columns: p,
@@ -259,8 +388,28 @@ impl Multinom {
             converged,
             fitted_at_boundary: boundary,
             names: crate::tidy::names_of(data.names(), p),
-            diagnostics: crate::fitted::iterative(converged, iterations),
+            labels: None,
+            diagnostics: crate::fitted::iterative(converged, iterations)
+                .with_fitted_at_boundary(rows_at_boundary),
+            level: Level::P95,
         })
+    }
+}
+
+impl Estimator for Multinom {
+    type Fit = MultinomFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<MultinomFit, FitError<MultinomFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<MultinomFit, FitError<MultinomFit, Error>> {
+        self.fit_counted(data, Some(counts))
     }
 }
 

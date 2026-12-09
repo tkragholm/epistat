@@ -176,6 +176,21 @@ pub(crate) fn bind<'t>(
         .outcome
         .ok_or(InputError::RoleNotSet { role: "outcome" })?;
     let outcome = outcome(table, name)?;
+    Ok(Bound {
+        outcome,
+        ..covariates(roles, table, counts)?
+    })
+}
+
+/// The roles of `roles` other than the outcome read from `table`, as
+/// [`bind`] reads them, for a model whose outcome is not a number, such as
+/// classes or ordered categories. The outcome of the result has no rows.
+pub(crate) fn covariates<'t>(
+    roles: &Roles<'_>,
+    table: &Table<'t>,
+    counts: Option<&[u32]>,
+) -> Result<Bound<'t>, Error> {
+    let outcome = Col::from_vec(Vec::new());
     let design = Design::build(roles.terms, table, roles.intercept).map_err(Error::Design)?;
     let read: Option<WeightColumn<'t>> = roles.weights.map(|w| w.read(table)).transpose()?;
     let weight_kind = read.as_ref().map_or(WeightKind::Prior, WeightColumn::kind);

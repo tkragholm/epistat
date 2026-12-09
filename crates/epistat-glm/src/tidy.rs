@@ -573,15 +573,23 @@ impl core::fmt::Display for OrdinalFit {
 }
 
 /// The coefficients of each class after the baseline, named
-/// `{class}:{column}`, log odds ratios against the baseline class as
+/// `{class}:{column}` by the class's label for a fit from a table and its
+/// number otherwise, log odds ratios against the baseline class as
 /// `nnet::multinom` gives them; AIC is the deviance plus twice their number.
 impl Tidy for MultinomFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         if variance != VarianceKind::ModelBased {
             return Err(NO_ROBUST);
         }
+        let class_name = |class: usize| match &self.labels {
+            Some(labels) => labels[class].clone(),
+            None => class.to_string(),
+        };
         let names = (1..self.classes)
-            .flat_map(|class| self.names.iter().map(move |n| format!("{class}:{n}")))
+            .flat_map(|class| {
+                let label = class_name(class);
+                self.names.iter().map(move |n| format!("{label}:{n}"))
+            })
             .collect();
         let estimates: Vec<Option<f64>> = self.coefficients.iter().map(|&b| Some(b)).collect();
         table_of(
@@ -599,7 +607,7 @@ impl Tidy for MultinomFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 

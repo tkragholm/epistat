@@ -157,7 +157,7 @@
 //! | `fixest::feols(y ~ x \| fe, cluster = ~g)` | [`Feols`]`::new().outcome("y").terms(t).fixed_effects(vec!["fe".into()]).cluster("g").fit(&data)` |
 //! | `fwildclusterboot::boottest(fit, param = "x", clustid = "g", B = 9999)` | [`FeolsFit::wild_bootstrap`] or [`GlmFit::wild_bootstrap`] with [`wild::Hypothesis::Coefficient`] and [`wild::WildBootstrap::new`] |
 //! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).fit(&data)` on an [`OrdinalData`] |
-//! | `nnet::multinom(y ~ x)` | [`Multinom::default`]`().fit(&data)` on a [`MultinomData`] |
+//! | `nnet::multinom(y ~ x)` | [`Multinom::new`]`().outcome("y").terms(t).fit(&data)` |
 //! | `residuals(fit, type = "pearson")`, `hatvalues(fit)`, `rstudent(fit)`, `cooks.distance(fit)` | [`GlmFit::residuals`], [`GlmFit::leverages`], [`GlmFit::influence`] |
 //! | `predict(fit, newdata, se.fit = TRUE)` | [`GlmFit::predictions`] |
 //! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`compare`], [`GlmFit::drop1`] with [`GlmDataBuilder::terms`] |
