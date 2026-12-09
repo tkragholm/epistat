@@ -556,17 +556,7 @@ pub struct VariableRatio {
     pub max: usize,
 }
 
-/// How focal units that each take several matches share the other group.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Assignment {
-    /// Each focal unit takes all its matches before the next starts.
-    Sequential,
-    /// Every focal unit takes a first match before any takes a second, as
-    /// `matchit()` does.
-    Rounds,
-}
+pub use crate::matching::Assignment;
 
 /// `m.order` of nearest neighbour matching.
 #[non_exhaustive]

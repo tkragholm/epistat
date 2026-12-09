@@ -2,18 +2,23 @@ use super::nearest::NearestSelection;
 use super::records::MatchingRecord;
 use epistat_core::Seed;
 use epistat_rng::{Stream, replicate_seed};
+use serde::{Deserialize, Serialize};
 
-/// How cases share the controls when each takes more than one.
+/// How focal units that each take several matches share the other group:
+/// treated units their controls, or cases theirs.
 ///
-/// Without replacement and with a ratio above 1, the order in which cases
-/// receive their controls decides who is left short when controls run out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Without replacement and with a ratio above 1, the order in which focal
+/// units receive their matches decides who is left short when the other
+/// group runs out.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Assignment {
-    /// Each case takes all its controls before the next case starts.
+    /// Each focal unit takes all its matches before the next starts.
     #[default]
     Sequential,
-    /// Every case takes a first control before any takes a second, and so on
-    /// up to the ratio, as `matchit()` does.
+    /// Every focal unit takes a first match before any takes a second, and
+    /// so on up to the ratio, as `matchit()` does.
     Rounds,
 }
 
