@@ -12,15 +12,16 @@
 //! # Method
 //!
 //! [`bootstrap_selection`] runs the caller's procedure on the data and on
-//! each of `B` resamples. Replicate `r` draws `n` rows with replacement by
+//! each of $B$ resamples. Replicate $r$ draws $n$ rows with replacement by
 //! [`epistat_inference::bootstrap::unit_counts_of`], so that a row drawn
-//! `k` times appears `k` times, in the order of the data, with its weight,
-//! offset and starting coefficients. With `s_rt = 1` when replicate `r`
-//! selects term `t` and `R` the replicates whose procedure succeeded:
+//! $k$ times appears $k$ times, in the order of the data, with its weight,
+//! offset and starting coefficients. With $s_{rt} = 1$ when replicate $r$
+//! selects term $t$, and 0 otherwise, and $R$ the replicates whose procedure
+//! succeeded, the inclusion frequency of term $t$ is
 //!
-//! ```text
-//! inclusion frequency of t = Σ_r s_rt / R
-//! ```
+//! $$
+//! \frac{1}{R} \sum_r s_{rt}.
+//! $$
 //!
 //! The coefficient named by the caller is, in each replicate, the
 //! coefficient of that column of the selected fit ([`Draw::Estimate`]),

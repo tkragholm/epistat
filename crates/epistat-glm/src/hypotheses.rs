@@ -4,17 +4,17 @@
 //!
 //! # Covariance
 //!
-//! [`WaldVcov`] chooses the covariance `V` of the coefficients: the fit's own
+//! [`WaldVcov`] chooses the covariance $V$ of the coefficients: the fit's own
 //! model-based one, or a sandwich of [`GlmFit::sandwich`] (HC0, HC1, HC3, or
 //! clustered), which needs the fit's data again.
 //!
 //! # Linear combinations
 //!
-//! A combination is a list of coefficient names with a weight each, `c`, and
-//! estimates `c'β` with the standard error `sqrt(c' V c)`
+//! A combination is a list of coefficient names with a weight each, $c$, and
+//! estimates $c^\top \hat\beta$ with the standard error $\sqrt{c^\top V c}$
 //! ([`GlmFit::linear_combinations`]), as `multcomp::glht` and
 //! `car::linearHypothesis` do for one row of a hypothesis matrix. The
-//! interval and the p-value of `c'β = 0` refer to Student's t on the residual
+//! interval and the p-value of $c^\top \beta = 0$ refer to Student's t on the residual
 //! degrees of freedom when the covariance is the model-based one of a family
 //! whose dispersion is estimated, as the coefficient table does, and to the
 //! standard normal otherwise. Several combinations are each tested alone,
@@ -22,19 +22,19 @@
 //!
 //! # Joint tests
 //!
-//! For `q` combinations stacked as the rows of `L`, the Wald statistic of
-//! `Lβ = 0` is
+//! For $q$ combinations stacked as the rows of $L$, the Wald statistic of
+//! $L\beta = 0$ is
 //!
-//! ```text
-//! W = (Lβ)' (L V L')^-1 (Lβ)
-//! ```
+//! $$
+//! W = (L\hat\beta)^\top (L V L^\top)^{-1} (L\hat\beta)
+//! $$
 //!
-//! referred to the chi-square on `q` degrees of freedom, or `F = W / q` to the
-//! F on `q` and the residual degrees of freedom of the fit
-//! ([`GlmFit::linear_hypothesis`]). [`GlmFit::wald_test`] takes the rows of `L` to
+//! referred to the chi-square on $q$ degrees of freedom, or $F = W / q$ to the
+//! F on $q$ and the residual degrees of freedom of the fit
+//! ([`GlmFit::linear_hypothesis`]). [`GlmFit::wald_test`] takes the rows of $L$ to
 //! be the named coefficients, the test of `lmtest::waldtest(m1, m0, vcov =
 //! V)` for the fit `m0` without them, and of `car::linearHypothesis(m1,
-//! names, vcov. = V)`. `(L V L')^-1 Lβ` is solved by
+//! names, vcov. = V)`. $(L V L^\top)^{-1} L\hat\beta$ is solved by
 //! `epistat_inference::wald::test`, which refuses a covariance whose
 //! reciprocal condition number is below the machine epsilon, as R's `solve`.
 //!
@@ -160,7 +160,7 @@ impl GlmFit {
         Ok(c)
     }
 
-    /// The linear combinations `c'β` of the coefficients, each a list of
+    /// The linear combinations $c^\top \hat\beta$ of the coefficients, each a list of
     /// coefficient names with their weights, with standard errors from
     /// `variance` and intervals at `level`; see the
     /// [module](crate::hypotheses#linear-combinations).
@@ -244,7 +244,7 @@ impl GlmFit {
     }
 
     /// The joint Wald test that every combination of `combinations` is 0,
-    /// `Lβ = 0`, with the covariance `variance` and the reference
+    /// $L\beta = 0$, with the covariance `variance` and the reference
     /// `reference`; see the [module](crate::hypotheses#joint-tests).
     ///
     /// # Errors
@@ -253,7 +253,7 @@ impl GlmFit {
     /// [`Error::Input`] for no combinations; [`Error::Undefined`] when the
     /// covariance of the combinations is undefined or, for the F reference,
     /// the fit has no residual degrees of freedom; and [`Error::Inference`]
-    /// when `L V L'` is singular or too ill-conditioned to invert.
+    /// when $L V L^\top$ is singular or too ill-conditioned to invert.
     pub fn linear_hypothesis(
         &self,
         data: &GlmData<'_>,

@@ -12,22 +12,24 @@
 //! assumes: each column of the smaller design that is not aliased is
 //! projected on the columns of the larger that are not aliased, over the
 //! rows of positive weight, by modified Gram-Schmidt with a second pass, and
-//! must leave a residual below `1e-7` of its norm. That is the tolerance of
+//! must leave a residual below $10^{-7}$ of its norm. That is the tolerance of
 //! R's pivoted QR, under which a fit with both designs side by side would
 //! report the column as aliased; Gram-Schmidt with two passes computes the
-//! residual to about `k ε` of the norm, far below it.
+//! residual to about $k\varepsilon$ of the norm, far below it.
 //!
-//! With deviances `D_0 > D_1`, ranks `p_0 < p_1`, `q = p_1 - p_0` and `φ_1`
+//! With deviances $D_0 > D_1$, ranks $p_0 \lt p_1$, $q = p_1 - p_0$ and $\phi_1$
 //! the dispersion of the larger fit (1 for the binomial, Poisson and negative
 //! binomial families, the Pearson estimate otherwise), as `anova.glm`:
 //!
-//! ```text
-//! chi-square   X = (D_0 - D_1) / φ_1          on q df
-//! F            F = (D_0 - D_1) / (q φ_1)      on q and n_1 df
-//! ```
+//! $$
+//! \begin{aligned}
+//! X &= (D_0 - D_1) / \phi_1 &&\text{chi-square on } q \text{ df} \cr
+//! F &= (D_0 - D_1) / (q \phi_1) &&\text{F on } q \text{ and } n_1 \text{ df}
+//! \end{aligned}
+//! $$
 //!
-//! with `n_1` the residual degrees of freedom of the larger fit. For a family
-//! whose dispersion is fixed, `X` is the likelihood ratio statistic of
+//! with $n_1$ the residual degrees of freedom of the larger fit. For a family
+//! whose dispersion is fixed, $X$ is the likelihood ratio statistic of
 //! `lmtest::lrtest`. The F test is for a family whose dispersion is
 //! estimated, and is refused for the others, where R warns that it assumes a
 //! quasi family. A negative difference of deviances, which a fit that did not
@@ -42,23 +44,25 @@
 //! drop it. Nor is a term contained in another term of the model, such as
 //! `a` in the presence of `a:b`, the parts of a label between colons being
 //! its factors, as R's `drop.scope` leaves it out. Each refit starts from the full fit's coefficients of the
-//! columns it keeps, with the full fit's controls. With `D_j` and `p_j` the
-//! deviance and rank without term `j`, `q_j = p - p_j` and `n` the rows of
+//! columns it keeps, with the full fit's controls. With $D_j$ and $p_j$ the
+//! deviance and rank without term $j$, $q_j = p - p_j$ and $n$ the rows of
 //! positive weight, the statistics are those of R's `drop1.glm`:
 //!
-//! ```text
-//! ℓ_j          n ln(D_j / n)        Gaussian
-//!              D_j / φ              other families
-//! chi-square   ℓ_j - ℓ              on q_j df
-//! F            ((D_j - D) / q_j) / (D / n_r)    on q_j and n_r df
-//! AIC_j        AIC + (ℓ_j + 2 p_j) - (ℓ + 2 p)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \ell_j &= n \log(D_j / n) &&\text{Gaussian} \cr
+//! \ell_j &= D_j / \phi &&\text{other families} \cr
+//! X_j &= \ell_j - \ell &&\text{chi-square on } q_j \text{ df} \cr
+//! F_j &= \frac{(D_j - D) / q_j}{D / n_r} &&\text{F on } q_j \text{ and } n_r \text{ df} \cr
+//! \mathrm{AIC}_ j &= \mathrm{AIC} + (\ell_j + 2 p_j) - (\ell + 2 p)
+//! \end{aligned}
+//! $$
 //!
-//! with `ℓ`, `D` and `p` those of the full fit and `n_r` its residual degrees
+//! with $\ell$, $D$, $p$ and $\phi$ those of the full fit and $n_r$ its residual degrees
 //! of freedom. The Gaussian chi-square is thus the likelihood ratio with the
 //! variance estimated in each fit, and the F denominator is the deviance
 //! mean square, not the Pearson dispersion of [`Anova`]; the two agree for
-//! the Gaussian family. R counts every row in `n`, those of weight 0
+//! the Gaussian family. R counts every row in $n$, those of weight 0
 //! included; here only those of positive weight count. The AIC is that of
 //! [`GlmFit::glance_with`] and `None` where it is. Negative statistics are
 //! taken as 0, as R does.
@@ -546,9 +550,9 @@ impl GlmFit {
         ))
     }
 
-    /// The `-2 ln L` of a fit of this family by its deviance, up to a
-    /// constant, as R's `drop1` and `add1` take it: `n ln(D / n)` for the
-    /// Gaussian family with `n` the rows of positive weight, `D / φ`
+    /// The $-2 \log L$ of a fit of this family by its deviance, up to a
+    /// constant, as R's `drop1` and `add1` take it: $n \log(D / n)$ for the
+    /// Gaussian family with $n$ the rows of positive weight, $D / \phi$
     /// otherwise.
     pub(crate) fn deviance_scale(&self, dispersion: f64) -> impl Fn(f64) -> f64 {
         let gaussian = self.family() == crate::Family::Gaussian;

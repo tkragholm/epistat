@@ -27,17 +27,20 @@
 //!
 //! [`GlmFit::add1`] refits the model with each term of a larger design that it
 //! lacks, starting from the fit's coefficients with 0 for the new columns.
-//! With `D_0`, `p_0`, `φ_0` the deviance, rank and dispersion of the fit,
-//! `n_0` its residual degrees of freedom, and `D_j`, `p_j` those with term
-//! `j` and `q_j = p_j - p_0`, the statistics are those of R's `add1.glm`:
+//! With $D_0$, $p_0$, $\phi_0$ the deviance, rank and dispersion of the fit,
+//! $n_0$ its residual degrees of freedom, $\mathrm{AIC}_ 0 = \mathrm{AIC} + (k - 2) p_0$
+//! the criterion $C$ of the next section, and $D_j$, $p_j$ those with term
+//! $j$ and $q_j = p_j - p_0$, the statistics are those of R's `add1.glm`:
 //!
-//! ```text
-//! ℓ_j          n ln(D_j / n)        Gaussian, n the rows of positive weight
-//!              D_j / φ_0            other families
-//! chi-square   ℓ_0 - ℓ_j                              on q_j df
-//! F            ((D_0 - D_j) / q_j) / (D_j / (n_0 - q_j))   on q_j and n_0 - q_j df
-//! AIC_j        AIC_0 + (ℓ_j + k p_j) - (ℓ_0 + k p_0)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \ell_j &= n \log(D_j / n) &&\text{Gaussian, } n \text{ the rows of positive weight} \cr
+//! \ell_j &= D_j / \phi_0 &&\text{other families} \cr
+//! X_j &= \ell_0 - \ell_j &&\text{chi-square on } q_j \text{ df} \cr
+//! F_j &= \frac{(D_0 - D_j) / q_j}{D_j / (n_0 - q_j)} &&\text{F on } q_j \text{ and } n_0 - q_j \text{ df} \cr
+//! \mathrm{AIC}_ j &= \mathrm{AIC}_ 0 + (\ell_j + k p_j) - (\ell_0 + k p_0)
+//! \end{aligned}
+//! $$
 //!
 //! Negative statistics are taken as 0, and a term that adds no parameter
 //! has no test.
@@ -46,23 +49,23 @@
 //!
 //! [`Step`] follows R's `step`. The criterion of a fit is `extractAIC`'s
 //!
-//! ```text
-//! C = AIC + (k - 2) p
-//! ```
+//! $$
+//! C = \mathrm{AIC} + (k - 2) p
+//! $$
 //!
-//! with the AIC of [`GlmFit::glance_with`], `p` the rank and `k` 2 for the AIC
-//! or `ln n` for the BIC, `n` the rows of positive weight or the sum of
+//! with the AIC of [`GlmFit::glance_with`], $p$ the rank and $k$ 2 for the AIC
+//! or $\log n$ for the BIC, $n$ the rows of positive weight or the sum of
 //! frequency weights. Each step forms the table of [`GlmFit::drop1`] for the
 //! terms that may be dropped and, going forward, of [`GlmFit::add1`] for those
-//! that may be added, each row with the criterion of its refit, `AIC_j`
-//! above with penalty `k`. A term that removes no parameter, being aliased,
+//! that may be added, each row with the criterion of its refit, $\mathrm{AIC}_ j$
+//! above with penalty $k$. A term that removes no parameter, being aliased,
 //! is dropped first without a comparison. Otherwise the row of the smallest
 //! criterion is taken if it is below the current fit's, rows of equal
 //! criterion in the order no change, deletions, additions, each in the
 //! order of the terms' first columns. The new fit is the refit of that row,
 //! which started from the coefficients of the fit before it. The search
 //! stops when no row improves on the current fit, when the new fit's own
-//! criterion is `1e-7` or more above the old, or after
+//! criterion is $10^{-7}$ or more above the old, or after
 //! [`Step::max_steps`] steps. In that second case R keeps the new fit; here
 //! the old one is kept.
 //!
@@ -122,13 +125,13 @@ pub enum Direction {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Criterion {
-    /// Akaike's, `k = 2`.
+    /// Akaike's, $k = 2$.
     #[default]
     Aic,
-    /// Schwarz's, `k = ln n` with `n` the rows of positive weight or the
+    /// Schwarz's, $k = \log n$ with $n$ the rows of positive weight or the
     /// sum of frequency weights.
     Bic,
-    /// A penalty `k` of the caller's.
+    /// A penalty $k$ of the caller's.
     Penalty(f64),
 }
 

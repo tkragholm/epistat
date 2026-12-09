@@ -4,7 +4,7 @@
 //!
 //! # Weights
 //!
-//! The propensity $e_i = P(A_i = 1 \mid z_i) = \operatorname{expit}(z_i'\gamma)$
+//! The propensity $e_i = \Pr(A_i = 1 \mid z_i) = \operatorname{expit}(z_i^\top\gamma)$
 //! is the fit of a logistic regression of the treatment on the design $z$,
 //! with the case weights $s_i$ when there are any. The weight of person $i$
 //! for the estimand is
@@ -30,7 +30,9 @@
 //! Mitnik \[3\] is, over the candidates in increasing order among the sorted
 //! values of $e$ and $1 - e$ below one half, the first with
 //!
-//! $$2\alpha(1 - \alpha) \cdot \operatorname{mean}\{1 / (e_i (1 - e_i)) : e_i (1 - e_i) \ge \alpha (1 - \alpha)\} \ge 1,$$
+//! $$
+//! 2\alpha(1 - \alpha) \cdot \operatorname{mean}\lbrace 1 / (e_i (1 - e_i)) : e_i (1 - e_i) \ge \alpha (1 - \alpha)\rbrace \ge 1,
+//! $$
 //!
 //! as `WeightIt` computes it, 0 if none qualifies; candidates within
 //! $10^{-8}$ of the previous are skipped, as there.
@@ -47,7 +49,9 @@
 //! $\sum_i \psi_i(\gamma) = 0$ of the propensity model. The influence of
 //! person $i$ on $\beta$ that includes the estimation of $\gamma$ is
 //!
-//! $$\mathrm{IF}_i = H^{-1} \Big(U_i + \Big(\sum_j \frac{\partial U_j}{\partial \log w_j} \frac{\partial \log w_j}{\partial \gamma'}\Big) \phi_i\Big),$$
+//! $$
+//! \mathrm{IF}_ i = H^{-1} \Big(U_i + \Big(\sum_j \frac{\partial U_j}{\partial \log w_j} \frac{\partial \log w_j}{\partial \gamma^\top}\Big) \phi_i\Big),
+//! $$
 //!
 //! with $\phi_i$ the influence of $\gamma$
 //! ([`PropensityWeights::influence`]) and
@@ -637,7 +641,7 @@ impl PropensityWeights {
         &self.kappa
     }
 
-    /// $\partial \log w_i / \partial \gamma'$, $n \times q$: row $i$ is
+    /// $\partial \log w_i / \partial \gamma^\top$, $n \times q$: row $i$ is
     /// $\kappa_i z_i$.
     #[must_use]
     pub fn log_weight_derivative(&self) -> Mat<f64> {
