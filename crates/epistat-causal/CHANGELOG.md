@@ -7,7 +7,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - Every estimator is a specification on a table: `Aipw::new(estimand, family)`, `Ipw`, `Gps`, `Cbps`, `EntropyBalance`, `Tmle`, `TmleSurvival`, `GFormula`, the IV estimators and the mediation estimators.
 - Nuisance models take `nuisance_policy`; `ResponseWeighting` takes `policy` and `nuisance_policy` and is refused with its weights inside.
 - `balance` and `missing` are `balancing` and `missing_data`. `EfficientOptions::new` takes the outcome family, Gaussian or binomial.
-- Re-exports the design module of epistat-linalg in place of its `Factor`.
+- Re-exports the design module of epistat-linalg in place of its `Factor`, and `SandwichType` and `Vcov`, which the IV specifications take.
 - The covariates of the mediation estimators and `TmleSurvival`, and the endogenous regressors and instruments of the IV estimators, code each factor and bool against its reference level, as R's formulas do with an intercept: a bool covariate is one column, not a pair aliased with the models' intercept.
 - `GFormula` reads bool baseline, time-varying and outcome columns as 0 and 1.
 - `GFormula` regimes take dynamic rules, `RegimeAction::Dynamic` with a `RegimeValue` for where a condition on the history holds and where it does not, as gfoRmula's dynamic interventions.

@@ -275,11 +275,12 @@ pub use weak_iv::{AndersonRubin, Clr};
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{
     Classify, Coefficients, Concept, Covariance, FitError, FitPolicy, Glance, InputError, Interval,
-    Matrix, Missing, OpenProbability, Table, VarianceKind, Weights,
+    Matrix, Missing, OpenProbability, Table, VarianceKind, Vcov, Weights,
 };
 pub use epistat_glm::Error as GlmError;
 pub use epistat_glm::{Family, Link};
 pub use epistat_inference::Error as InferenceError;
+pub use epistat_inference::sandwich::SandwichType;
 pub use epistat_linalg::Error as LinalgError;
 pub use epistat_linalg::design::{self, Knots, Spline, Terms};
 
