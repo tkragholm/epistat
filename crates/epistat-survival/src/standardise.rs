@@ -113,12 +113,15 @@
 
 use std::ops::Range;
 
-use epistat_core::{Covariance, Horizon, InputError, Level as ConfidenceLevel};
+use epistat_core::{
+    Covariance, FitError, Horizon, InputError, Intervention, Level as ConfidenceLevel, Table,
+};
 
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
 
 use crate::absrisk::{CscOptions, SurvType, overall_data};
+use crate::bind::{self, Kept};
 use crate::check::{check_lengths, refuse_non_finite};
 use crate::covariance;
 use crate::cox::{Cox, CoxModelFit};
@@ -399,6 +402,94 @@ fn inference(estimate: &[Option<f64>], se: &[Option<f64>], null: f64, z: f64) ->
         lower,
         upper,
         p_value,
+    }
+}
+
+epistat_core::spec! {
+    /// The standardised risks of the event by the g-formula from one Cox
+    /// model fitted to a table, `ate` of riskRegression with
+    /// `estimator = "GFORMULA"`: the model, one [`Intervention`] per level
+    /// of the exposure, and the horizons.
+    ///
+    /// [`fit`](Self::fit) fits the model to the table, applies each
+    /// intervention to the rows the model used, rebuilds the design from
+    /// them with the model's coding, and standardises as [`cox`](fn@cox)
+    /// does, with the influence-function standard errors. For the point
+    /// estimate alone of any model that predicts,
+    /// `epistat_inference::standardise` averages the predictions of a
+    /// fitted model under an intervention; for a Cox model fitted to a table
+    /// with [`Prediction::Risk`](epistat_core::Prediction::Risk) it gives the
+    /// same risks up to the order of the sums.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Standardise {
+        required {
+            /// The Cox model of the outcome, by column name.
+            model / get_model: Cox, r "object";
+            /// The exposure levels compared, one intervention each.
+            interventions / get_interventions: Vec<Intervention>, r "treatment";
+            /// The horizons of the risks, ascending, in the data's unit or
+            /// in a unit of their own when the outcome has one.
+            horizons / get_horizons: Vec<Horizon>, r "times";
+        }
+        optional {
+            /// Whether to give standard errors and limits.
+            se / get_se: bool = true, r "se";
+            /// The confidence level of the limits.
+            level / get_level: ConfidenceLevel = ConfidenceLevel::P95, r "level";
+        }
+    }
+}
+
+impl Standardise {
+    /// The standardised risks of `data` under each intervention at each
+    /// horizon. See the [module documentation](self) for the estimate and
+    /// the standard error.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the Cox fit when the model's policy
+    /// refuses it. [`FitError::Failed`] with the errors of the model's fit,
+    /// of [`Intervention::apply`], of rebuilding the design from an
+    /// intervened table, as for a level the model did not see, a horizon in
+    /// a unit when the outcome has none, and the errors of [`cox`](fn@cox).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<Standardised, FitError<CoxModelFit, Error>> {
+        let model = self.get_model();
+        let fit = model.fit(data)?;
+        let roles = model.roles();
+        let kept = Kept::rows(data, &roles.columns(), *model.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let design = bound
+            .design()
+            .ok_or_else(|| Error::internal("a Cox specification has terms"))?;
+        let surv = bound.data()?;
+        let coding = design.coding();
+        let counterfactual = self
+            .get_interventions()
+            .iter()
+            .map(|intervention| {
+                let intervened = intervention.apply(table).map_err(Error::from)?;
+                coding.apply(&intervened).map_err(Error::from)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let levels: Vec<ExposureLevel<'_>> = counterfactual
+            .iter()
+            .map(|x| ExposureLevel::single(Counterfactual::Design(x.as_ref())))
+            .collect();
+        let times = self
+            .get_horizons()
+            .iter()
+            .map(|&h| crate::check::horizon_time(h, bound.unit()))
+            .collect::<Result<Vec<f64>>>()?;
+        let opts = StandardiseOptions {
+            se: *self.get_se(),
+            level: *self.get_level(),
+            ..StandardiseOptions::default()
+        };
+        Ok(cox(&surv, design.x(), &fit, model, &levels, &times, &opts)?)
     }
 }
 

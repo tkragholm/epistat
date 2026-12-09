@@ -218,7 +218,7 @@
 //! | `pyears(Surv(t, d) ~ age + year)` | [`pyears::estimate`] |
 //! | `survSplit`, `survcondense`, `survcheck` | [`split::expand`], [`condense::apply`], [`survcheck::check`] |
 //! | `pseudo(survfit(...), times)`, `eventglm` | [`pseudo::estimate`], [`pseudo::regression`] |
-//! | `riskRegression::ate(...)` | [`aipw`], [`standardise::cox`] |
+//! | `riskRegression::ate(...)` | [`aipw`], [`standardise::Standardise`], [`standardise::cox`] |
 //! | `adjustedCurves::adjusted_rmst(adjustedsurv(...), to)` | [`standardise::cox_rmst`], [`aipw::AipwSurv::rmst`] |
 //! | `Epi::apc.fit(data, parm = "ACP")` | [`apc::apc_fit`] |
 //! | `coxph(... + frailty(id))` | [`Frailty`](frailty::Frailty)`::new(surv, "id").terms(..).fit(&data)` |
