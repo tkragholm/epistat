@@ -69,9 +69,9 @@ use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich};
 use epistat_linalg::{Attempt, Mat, MatRef, inverse};
 
+use epistat_glm::PropensityWeights;
 use super::estimated::{OutcomeWeights, Prepared, prepare};
-use super::iptw::Iptw;
-use super::stack::{GENERAL, check_subjects, units, with_weights};
+use super::stack::{GENERAL, check_subjects, units, with_weights, Stacked, stackable};
 use crate::covariance;
 use crate::cox::{Cox, CoxModelFit, fit as cox_fit, score_residuals};
 use crate::error::{Error, Result};
@@ -128,14 +128,15 @@ fn fit_iptw(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     opts: &Cox,
-    iptw: &Iptw,
+    iptw: &PropensityWeights,
     subject: Option<&[u32]>,
 ) -> Result<EstimatedCox> {
     let n = data.n_rows();
-    let n_subjects = iptw.len();
+    let n_subjects = iptw.n_subjects();
+    stackable(iptw)?;
     check_subjects(n, n_subjects, subject)?;
     let subj = |row: usize| subject.map_or(row, |s| s[row] as usize);
-    let weight: Vec<f64> = (0..n).map(|row| iptw.weights[subj(row)]).collect();
+    let weight: Vec<f64> = (0..n).map(|row| iptw.weights()[subj(row)]).collect();
     let buf = with_weights(data, weight)?;
     let weighted = buf.as_data();
     let model = cox_fit(&weighted, x, opts)?;

@@ -58,10 +58,10 @@ use epistat_linalg::{Factor, Mat};
 use epistat_stats::sum::Compensated;
 use epistat_stats::{wald, wald_from_log};
 
+use epistat_glm::PropensityWeights;
 use super::adjust::Nuisance;
 use super::estimated::{OutcomeWeights, prepare};
-use super::iptw::Iptw;
-use super::stack::{GENERAL, check_subjects, units, with_weights};
+use super::stack::{GENERAL, check_subjects, units, with_weights, Stacked, stackable};
 use crate::check::refuse_non_finite;
 use crate::covariance;
 use crate::error::{Error, Result};
@@ -350,7 +350,7 @@ pub struct KmDifference {
 
 /// What the variance needs of the estimated weights.
 struct Correction<'a> {
-    iptw: &'a Iptw,
+    iptw: &'a PropensityWeights,
     /// The influence of the parameters of the weights, one row per unit.
     influence: Mat<f64>,
     /// The subject of each row.
@@ -397,14 +397,15 @@ fn estimate_iptw(
     data: &SurvData<'_>,
     times: &[f64],
     opts: &KmOptions,
-    iptw: &Iptw,
+    iptw: &PropensityWeights,
     subject: Option<&[u32]>,
 ) -> Result<WeightedKm> {
     let n = data.n_rows();
-    let n_subjects = iptw.len();
+    let n_subjects = iptw.n_subjects();
+    stackable(iptw)?;
     check_subjects(n, n_subjects, subject)?;
     let subj = |row: usize| subject.map_or(row, |s| s[row] as usize);
-    let weight: Vec<f64> = (0..n).map(|row| iptw.weights[subj(row)]).collect();
+    let weight: Vec<f64> = (0..n).map(|row| iptw.weights()[subj(row)]).collect();
     let buf = with_weights(data, weight)?;
     let weighted = buf.as_data().with_timefix(opts.timefix)?;
     let (unit_of_subject, n_units) = units(n_subjects, &subj, data.cluster(), data.n_clusters())?;

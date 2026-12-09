@@ -19,12 +19,12 @@
 //! preference, the clusters of the data, the subjects of the propensity weights
 //! (`subject`), the `id` of the data, and the rows.
 
+use epistat_glm::PropensityWeights;
 use super::adjust::{IptwNuisance, Nuisance, PooledNuisance, WeightAt};
 use super::censoring::ProcessNuisance;
 use super::ipcw::{CensoringModel, IpcwOptions};
-use super::iptw::Iptw;
 use super::pooled::PooledIpcw;
-use super::stack::{check_subjects, units};
+use super::stack::{check_subjects, units, Stacked, stackable};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
@@ -64,7 +64,7 @@ pub enum OutcomeCensoring<'a> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OutcomeWeights<'a> {
     /// The propensity weights of the subjects, `None` for none.
-    pub iptw: Option<&'a Iptw>,
+    pub iptw: Option<&'a PropensityWeights>,
     /// The subject of each row, a position in the weights of `iptw`. `None` when
     /// the rows are the subjects. A subject may have several rows, and a subject
     /// may have none. It needs `iptw`.
@@ -89,7 +89,7 @@ impl<'a> OutcomeWeights<'a> {
     /// (a position in the weights of `iptw`), or `None` when the rows are the
     /// subjects.
     #[must_use]
-    pub const fn iptw(iptw: &'a Iptw, subject: Option<&'a [u32]>) -> Self {
+    pub const fn iptw(iptw: &'a PropensityWeights, subject: Option<&'a [u32]>) -> Self {
         Self {
             iptw: Some(iptw),
             subject,
@@ -138,9 +138,10 @@ pub(super) fn prepare<'a>(data: &SurvData<'_>, est: &OutcomeWeights<'a>) -> Resu
     let id = data.id();
     let (n_subjects, subject_of_row): (usize, Vec<u32>) = match (est.iptw, id) {
         (Some(iptw), _) => {
-            check_subjects(n, iptw.len(), est.subject)?;
+            stackable(iptw)?;
+            check_subjects(n, iptw.n_subjects(), est.subject)?;
             (
-                iptw.len(),
+                iptw.n_subjects(),
                 est.subject
                     .map_or_else(|| (0..n as u32).collect(), <[u32]>::to_vec),
             )
@@ -156,7 +157,7 @@ pub(super) fn prepare<'a>(data: &SurvData<'_>, est: &OutcomeWeights<'a>) -> Resu
     let mut nuisances: Vec<Box<dyn Nuisance + 'a>> = Vec::new();
     if let Some(iptw) = est.iptw {
         for (row, w) in weight.iter_mut().enumerate() {
-            *w *= iptw.weights[subj(row)];
+            *w *= iptw.weights()[subj(row)];
         }
         nuisances.push(Box::new(IptwNuisance::new(
             iptw,

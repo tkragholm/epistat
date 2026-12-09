@@ -11,21 +11,25 @@
 //! d w_i / d alpha = w_i c_i z_i          d w_i / d pi = w_i (a_i / pi - (1 - a_i) / (1 - pi))
 //! ```
 //!
-//! and `c_i` is `-(1 - p_i)` for a treated and `p_i` for a control subject
-//! under the average treatment effect, 1 for a control subject under the
-//! effect on the treated, `-1` for a treated subject under the effect on the
-//! controls, `-p_i` for a treated and `1 - p_i` for a control subject under overlap
-//! weights, `-1` for a treated subject with `p_i > 1/2` and 1 for a control subject
-//! with `p_i < 1/2` under matching weights, as the average treatment effect inside
-//! the optimal subset and 0 outside it, and 0 otherwise.
+//! and `c_i` is [`PropensityWeights::kappa`]: `-(1 - p_i)` for a treated and
+//! `p_i` for a control subject under the average treatment effect, 1 for a
+//! control subject under the effect on the treated, `-1` for a treated subject
+//! under the effect on the controls, `-p_i` for a treated and `1 - p_i` for a
+//! control subject under overlap weights, `-1` for a treated subject with
+//! `p_i > 1/2` and 1 for a control subject with `p_i < 1/2` under matching
+//! weights, as the average treatment effect inside the optimal subset and 0
+//! outside it, and 0 otherwise.
+//!
+//! The equations are those of propensity weights without case weights, which
+//! [`stackable`] checks.
 
 use epistat_core::InputError;
+use epistat_glm::PropensityWeights;
+use epistat_glm::propensity::Stabilisation;
 use epistat_linalg::{Attempt, Mat, Method, weighted_gram};
 
-use super::iptw::Iptw;
 use crate::error::{Error, Result};
 use crate::surv::{SurvBuf, SurvData};
-use epistat_core::Estimand;
 
 /// The attempts for the stacked matrices, which are not symmetric.
 pub(super) const GENERAL: [Attempt; 2] = [
@@ -33,52 +37,73 @@ pub(super) const GENERAL: [Attempt; 2] = [
     Attempt::plain(Method::FullPivLu),
 ];
 
-impl Iptw {
-    /// The number of parameters of the weights.
-    pub(super) fn n_params(&self) -> usize {
-        self.design.ncols() + usize::from(self.stabilised)
+/// Refuses propensity weights fitted with case weights, whose estimating
+/// equations the stacked variance does not hold.
+pub(super) fn stackable(iptw: &PropensityWeights) -> Result<()> {
+    if iptw.case_weights().is_some() {
+        return Err(Error::not_applicable(
+            "weights: the stacked variance takes propensity weights fitted without case weights",
+        ));
     }
+    Ok(())
+}
 
-    /// `c_i`, the derivative of the log weight with respect to the linear
-    /// predictor.
-    fn log_slope(&self, i: usize) -> f64 {
-        let (a, p) = (self.treatment[i], self.propensity[i]);
-        match (self.estimand, a) {
-            (Estimand::Ate, true) if self.weights[i] != 0.0 => -(1.0 - p),
-            (Estimand::Ate, false) if self.weights[i] != 0.0 => p,
-            (Estimand::Att, false) => 1.0,
-            (Estimand::Atc, true) => -1.0,
-            (Estimand::Ato, true) => -p,
-            (Estimand::Ato, false) => 1.0 - p,
-            (Estimand::Atm, true) if p > 0.5 => -1.0,
-            (Estimand::Atm, false) if p < 0.5 => 1.0,
-            _ => 0.0,
-        }
-    }
+/// The estimating equations of propensity weights, stacked under those of an
+/// outcome model.
+pub(super) trait Stacked {
+    /// The number of subjects.
+    fn n_subjects(&self) -> usize;
+
+    /// The number of parameters of the weights.
+    fn n_params(&self) -> usize;
 
     /// The estimating function of subject `i`, `n_params` values.
-    pub(super) fn score_into(&self, i: usize, out: &mut [f64]) {
-        let p = self.design.ncols();
-        let r = f64::from(u8::from(self.treatment[i])) - self.propensity[i];
-        for (j, o) in out.iter_mut().enumerate().take(p) {
-            *o = self.design[(i, j)] * r;
-        }
-        if let Some(pi) = self.marginal {
-            out[p] = f64::from(u8::from(self.treatment[i])) - pi;
-        }
-    }
+    fn score_into(&self, i: usize, out: &mut [f64]);
 
     /// The derivative of the weight of subject `i` with respect to the
     /// parameters, `n_params` values.
-    pub(super) fn weight_gradient_into(&self, i: usize, out: &mut [f64]) {
-        let p = self.design.ncols();
-        let w = self.weights[i];
-        let f = w * self.log_slope(i);
+    fn weight_gradient_into(&self, i: usize, out: &mut [f64]);
+
+    /// The derivative of the log weight of subject `i` with respect to the
+    /// parameters, `n_params` values.
+    fn log_weight_gradient_into(&self, i: usize, out: &mut [f64]);
+
+    /// The derivative of the summed estimating functions, block diagonal.
+    fn bread(&self) -> Result<Mat<f64>>;
+}
+
+impl Stacked for PropensityWeights {
+    fn n_subjects(&self) -> usize {
+        self.weights().len()
+    }
+
+    fn n_params(&self) -> usize {
+        self.design().ncols() + usize::from(self.stabilisation() == Stabilisation::Marginal)
+    }
+
+    fn score_into(&self, i: usize, out: &mut [f64]) {
+        let design = self.design();
+        let p = design.ncols();
+        let a = self.treatment()[i];
+        let r = f64::from(u8::from(a)) - self.propensity()[i];
         for (j, o) in out.iter_mut().enumerate().take(p) {
-            *o = f * self.design[(i, j)];
+            *o = design[(i, j)] * r;
         }
-        if let Some(pi) = self.marginal {
-            out[p] = if self.treatment[i] {
+        if let Some(pi) = self.marginal() {
+            out[p] = f64::from(u8::from(a)) - pi;
+        }
+    }
+
+    fn weight_gradient_into(&self, i: usize, out: &mut [f64]) {
+        let design = self.design();
+        let p = design.ncols();
+        let w = self.weights()[i];
+        let f = w * self.kappa()[i];
+        for (j, o) in out.iter_mut().enumerate().take(p) {
+            *o = f * design[(i, j)];
+        }
+        if let Some(pi) = self.marginal() {
+            out[p] = if self.treatment()[i] {
                 w / pi
             } else {
                 -w / (1.0 - pi)
@@ -86,16 +111,15 @@ impl Iptw {
         }
     }
 
-    /// The derivative of the log weight of subject `i` with respect to the
-    /// parameters, `n_params` values.
-    pub(super) fn log_weight_gradient_into(&self, i: usize, out: &mut [f64]) {
-        let p = self.design.ncols();
-        let f = self.log_slope(i);
+    fn log_weight_gradient_into(&self, i: usize, out: &mut [f64]) {
+        let design = self.design();
+        let p = design.ncols();
+        let f = self.kappa()[i];
         for (j, o) in out.iter_mut().enumerate().take(p) {
-            *o = f * self.design[(i, j)];
+            *o = f * design[(i, j)];
         }
-        if let Some(pi) = self.marginal {
-            out[p] = if self.treatment[i] {
+        if let Some(pi) = self.marginal() {
+            out[p] = if self.treatment()[i] {
                 1.0 / pi
             } else {
                 -1.0 / (1.0 - pi)
@@ -103,11 +127,10 @@ impl Iptw {
         }
     }
 
-    /// The derivative of the summed estimating functions, block diagonal.
-    pub(super) fn bread(&self) -> Result<Mat<f64>> {
-        let (n, p) = (self.len(), self.design.ncols());
-        let var: Vec<f64> = self.propensity.iter().map(|&q| q * (1.0 - q)).collect();
-        let gram = weighted_gram(self.design.as_ref(), &var)?;
+    fn bread(&self) -> Result<Mat<f64>> {
+        let (n, p) = (self.n_subjects(), self.design().ncols());
+        let var: Vec<f64> = self.propensity().iter().map(|&q| q * (1.0 - q)).collect();
+        let gram = weighted_gram(self.design(), &var)?;
         let k = self.n_params();
         Ok(Mat::from_fn(k, k, |i, j| {
             if i < p && j < p {

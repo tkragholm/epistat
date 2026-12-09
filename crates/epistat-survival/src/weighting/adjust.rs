@@ -28,9 +28,9 @@
 
 use epistat_linalg::{Factor, Mat, MatRef, weighted_gram};
 
-use super::iptw::Iptw;
+use epistat_glm::PropensityWeights;
 use super::pooled::PooledIpcw;
-use super::stack::GENERAL;
+use super::stack::{GENERAL, Stacked};
 use crate::error::{Error, Result};
 
 /// Which weight of a row an outcome model uses.
@@ -64,7 +64,7 @@ fn influence_matrix(factor: &Factor, k: &Mat<f64>) -> Result<Mat<f64>> {
 
 /// The propensity model of treatment weights.
 pub(super) struct IptwNuisance<'a> {
-    pub iptw: &'a Iptw,
+    pub iptw: &'a PropensityWeights,
     pub subject_of_row: Vec<u32>,
     pub unit_of_subject: Vec<usize>,
     factor: Factor,
@@ -72,7 +72,7 @@ pub(super) struct IptwNuisance<'a> {
 
 impl<'a> IptwNuisance<'a> {
     pub fn new(
-        iptw: &'a Iptw,
+        iptw: &'a PropensityWeights,
         subject_of_row: Vec<u32>,
         unit_of_subject: Vec<usize>,
     ) -> Result<Self> {

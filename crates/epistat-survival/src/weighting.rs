@@ -1,12 +1,13 @@
 //! Inverse probability weights for treatment and for censoring, and weighted
 //! outcome models whose variance accounts for the estimated weights.
 //!
-//! - [`iptw`] fits a logistic propensity model with `epistat-glm` and returns
-//!   the weights of the average treatment effect, of the treated or of the
-//!   controls, unstabilised or stabilised, as `WeightIt::weightit(method =
-//!   "glm")`, and the overlap, matching and optimal-subset weights of `estimand
-//!   = "ATO"`, `"ATM"` and `"ATOS"`, with the summary of the weights that
-//!   `summary.weightit` gives.
+//! - The treatment weights are [`PropensityWeights`] from `epistat-glm`'s
+//!   [`Propensity`]: the logistic propensity model and the weights of the
+//!   average treatment effect, of the treated or of the controls,
+//!   unstabilised or stabilised, as `WeightIt::weightit(method = "glm")`, and
+//!   the overlap, matching and optimal-subset weights of `estimand = "ATO"`,
+//!   `"ATM"` and `"ATOS"`. [`cox`] and [`km`] stack its estimating equations
+//!   under their own when it is fitted without case weights.
 //! - [`ipcw`] gives inverse probability of censoring weights for time-to-event
 //!   data from a Kaplan-Meier or Cox model of the censoring hazard, with
 //!   counting-process rows and covariates that change over time.
@@ -159,7 +160,6 @@ pub mod clone;
 pub mod cox;
 pub mod estimated;
 pub mod ipcw;
-pub mod iptw;
 pub mod km;
 pub mod pooled;
 pub mod response;
@@ -169,5 +169,5 @@ pub mod trials;
 
 pub use adjust::WeightAt;
 pub use estimated::{OutcomeCensoring, OutcomeWeights};
-pub use iptw::{Iptw, IptwOptions, IptwSummary, OptimalSubset};
+pub use epistat_glm::propensity::{OptimalSubset, Propensity, PropensityWeights, Stabilisation};
 pub use summary::WeightSummary;
