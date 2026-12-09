@@ -1,53 +1,60 @@
 //! Fixed-length confidence intervals (FLCIs) for the smoothness restriction
-//! `Delta^SD(M)`, as `HonestDiD`'s `findOptimalFLCI`.
+//! $\Delta^{SD}(M)$, as `HonestDiD`'s `findOptimalFLCI`.
 //!
 //! # Formulas
 //!
-//! The interval is built on an affine estimator `a' beta_hat` of
-//! `theta = l' tau_post`, with `a = (l_pre, l)` and the pre-period weights
-//! written through `w` as `l_pre,1 = w_1` and `l_pre,k = w_k - w_{k-1}`. Over
-//! `Delta^SD(M)` the estimator's worst-case bias is finite exactly when
-//! `sum_k w_k = sum_t t l_t`, and is then `M b(w)` with
+//! The interval is built on an affine estimator $a^\top \hat\beta$ of
+//! $\theta = l^\top \tau_{\text{post}}$, with $a = (l_{\text{pre}}, l)$ and
+//! the pre-period weights written through $w$ as $l_{\text{pre},1} = w_1$ and
+//! $l_{\text{pre},k} = w_k - w_{k-1}$. Over $\Delta^{SD}(M)$ the estimator's
+//! worst-case bias is finite exactly when $\sum_k w_k = \sum_t t l_t$, and is
+//! then $M b(w)$ with
 //!
-//! ```text
-//! b(w) = c(l) + sum_{k=1..K} |w_1 + ... + w_k|
-//! c(l) = sum_{s=1..T} |sum_{j=1..s} j l_{T-s+j}| - sum_{t=1..T} t l_t
-//! ```
+//! $$
+//! \begin{aligned}
+//! b(w) &= c(l) + \sum_{k=1}^{K} \lvert w_1 + \dots + w_k \rvert, \cr
+//! c(l) &= \sum_{s=1}^{T} \Bigl\lvert \sum_{j=1}^{s} j \thinspace l_{T-s+j} \Bigr\rvert - \sum_{t=1}^{T} t \thinspace l_t,
+//! \end{aligned}
+//! $$
 //!
-//! for `K` pre and `T` post periods. With `Sigma = L L'` its standard deviation
-//! is `sd(w) = ||L' a||`, linear in `w` inside the norm. An interval
-//! `a' beta_hat +/- chi(M b / h) h` with `sd(w) <= h` covers at level
-//! `1 - alpha`, where `chi(mu)` is the `1 - alpha` quantile of `|N(mu, 1)|`.
+//! for $K$ pre and $T$ post periods. With $\Sigma = L L^\top$ its standard
+//! deviation is $\mathrm{sd}(w) = \lVert L^\top a \rVert$, linear in $w$
+//! inside the norm. An interval
+//! $a^\top \hat\beta \pm \chi(M b / h) \thinspace h$ with
+//! $\mathrm{sd}(w) \le h$ covers at level $1 - \alpha$, where $\chi(\mu)$ is
+//! the $1 - \alpha$ quantile of $\lvert N(\mu, 1) \rvert$.
 //!
 //! # Algorithm
 //!
-//! 1. `h_min`: the smallest `sd(w)` under the sum constraint, a second-order
-//!    cone program.
-//! 2. `h_0`: `sd(w)` of the weights of smallest bias, all of the sum on the
-//!    last pre period.
-//! 3. On `num_grid_points` equally spaced `h` from `h_min` to `h_0`, the
-//!    smallest `b(w)` with `sd(w) <= h`, a second-order cone program with
-//!    `u_k >= |w_1 + ... + w_k|` carried as linear constraints, and its
-//!    half-length `chi(M b / h) h`.
-//! 4. The interval of the `h` with the shortest half-length.
+//! 1. $h_{\min}$: the smallest $\mathrm{sd}(w)$ under the sum constraint, in
+//!    closed form as the minimum of the variance on the plane of the
+//!    constraint, or by a second-order cone program when the pre-period block
+//!    of the covariance is not positive definite.
+//! 2. $h_0$: $\mathrm{sd}(w)$ of the weights of smallest bias, all of the sum
+//!    on the last pre period.
+//! 3. On `num_grid_points` equally spaced $h$ from $h_{\min}$ to $h_0$, the
+//!    smallest $b(w)$ with $\mathrm{sd}(w) \le h$, a second-order cone
+//!    program with $u_k \ge \lvert w_1 + \dots + w_k \rvert$ carried as
+//!    linear constraints, and its half-length $\chi(M b / h) \thinspace h$.
+//! 4. The interval of the $h$ with the shortest half-length.
 //!
-//! Steps 1 to 3 up to `b(w)` depend on neither `M` nor the level, and
-//! [`FlciFrontier`] keeps them for the intervals of one functional on a grid of
-//! `M`.
+//! Steps 1 to 3 up to $b(w)$ depend on neither $M$ nor the level, and
+//! [`FlciFrontier`] keeps them for the intervals of one functional on a grid
+//! of $M$.
 //!
-//! `HonestDiD` searches `h` by bisection on a numerical derivative and takes
-//! `chi` from 10^6 normal draws; here the grid is fixed and `chi` is
+//! `HonestDiD` searches $h$ by bisection on a numerical derivative and takes
+//! $\chi$ from $10^6$ normal draws; here the grid is fixed and $\chi$ is
 //! [`epistat_stats::dist::normal::folded_quantile`]. The two agree to the Monte
 //! Carlo error of `HonestDiD`'s quantile once the grid is fine.
 //!
 //! # References
 //!
-//! - Rambachan, A. and Roth, J. (2023). "A More Credible Approach to Parallel
-//!   Trends". *Review of Economic Studies* 90(5), 2555-2591.
-//! - Armstrong, T. B. and Kolesar, M. (2018). "Optimal Inference in a Class
-//!   of Regression Models". *Econometrica* 86(2), 655-683.
-//! - `HonestDiD` 0.2.8, `flci.R`: `.createObjectiveObjectForBias`,
-//!   `.findLowestH`, `.findHForMinimumBias`, `.findWorstCaseBiasGivenH`.
+//! 1. Rambachan A, Roth J. A more credible approach to parallel trends. Rev
+//!    Econ Stud 2023;90(5):2555-91. doi:10.1093/restud/rdad018
+//! 2. Armstrong TB, Kolesár M. Optimal inference in a class of regression
+//!    models. Econometrica 2018;86(2):655-83. doi:10.3982/ECTA14434
+//! 3. `HonestDiD` 0.2.8, `flci.R`: `.createObjectiveObjectForBias`,
+//!    `.findLowestH`, `.findHForMinimumBias`, `.findWorstCaseBiasGivenH`.
 
 use crate::sensitivity::EngineError;
 use clarabel::algebra::CscMatrix;
@@ -179,8 +186,8 @@ fn full_estimator_vec(num_pre: usize, post_weights: &[f64], w: &[f64]) -> Vec<f6
     out
 }
 
-/// The constant `c(l)` of the worst-case bias at `M = 1`,
-/// `sum_{s=1..T} |sum_{j=1..s} j l_{T-s+j}| - sum_t t l_t`, as in
+/// The constant $c(l)$ of the worst-case bias at $M = 1$,
+/// $\sum_{s=1}^{T} \lvert \sum_{j=1}^{s} j \thinspace l_{T-s+j} \rvert - \sum_t t \thinspace l_t$, as in
 /// `HonestDiD`'s `.createObjectiveObjectForBias`.
 fn bias_objective_constant(post_weights: &[f64]) -> f64 {
     let num_post = post_weights.len();
@@ -195,8 +202,8 @@ fn bias_objective_constant(post_weights: &[f64]) -> f64 {
     sum_abs - weighted_post_sum(post_weights)
 }
 
-/// `b(w) = c(l) + sum_k |w_1 + ... + w_k|`, the worst-case bias at `M = 1` of
-/// the weights `w`.
+/// $b(w) = c(l) + \sum_k \lvert w_1 + \dots + w_k \rvert$, the worst-case
+/// bias at $M = 1$ of the weights $w$.
 fn bias_at_m_one(post_weights: &[f64], w: &[f64]) -> f64 {
     let mut partial = 0.0;
     let mut total = Compensated::default();
@@ -217,9 +224,13 @@ fn lower_triangular_ones(num_pre: usize) -> Vec<Vec<f64>> {
     out
 }
 
-/// The estimator's standard deviation as a norm, `sd(w) = ||d + T w||`, with
-/// `d = L_post' l` and `T w = L_pre' l_pre(w)`. The rows returned are `-T`, so
-/// that a cone row `b - A x` with right-hand side `d` holds `d + T w`.
+/// The estimator's standard deviation as a norm,
+/// $\mathrm{sd}(w) = \lVert d + T w \rVert$, with
+/// $d = L_{\text{post}}^\top l$ and $T w = L_{\text{pre}}^\top l_{\text{pre}}(w)$,
+/// where $L_{\text{pre}}$ and $L_{\text{post}}$ are the rows of the Cholesky
+/// factor $L$ of the pre- and post-period coefficients. The rows returned are
+/// $-T$, so that a cone row $b - A x$ with right-hand side $d$ holds
+/// $d + T w$.
 fn build_variance_soc_terms(
     input: &HonestEventStudyInput,
     post_weights: &[f64],
@@ -381,14 +392,15 @@ fn find_lowest_h(
 /// The weights of smallest standard deviation under the sum constraint, and
 /// that standard deviation, in closed form.
 ///
-/// With `l_pre = D w`, the constraint `sum_k w_k = s` is `c' l_pre = s` with
-/// `c_j = K - j + 1`, and the variance is
-/// `l_pre' S_pp l_pre + 2 l_pre' S_pq l + l' S_qq l`. Its minimum over the
-/// plane is at
+/// With $l_{\text{pre}} = D w$, the constraint $\sum_k w_k = s$ is
+/// $c^\top l_{\text{pre}} = s$ with $c_j = K - j + 1$, and the variance is
+/// $l_{\text{pre}}^\top S_{pp} l_{\text{pre}} + 2 l_{\text{pre}}^\top S_{pq} l + l^\top S_{qq} l$.
+/// Its minimum over the plane is at
 ///
-/// ```text
-/// l_pre = -S_pp^-1 S_pq l + mu S_pp^-1 c,   mu = (s + c' S_pp^-1 S_pq l) / (c' S_pp^-1 c)
-/// ```
+/// $$
+/// l_{\text{pre}} = -S_{pp}^{-1} S_{pq} l + \mu S_{pp}^{-1} c, \qquad
+/// \mu = \frac{s + c^\top S_{pp}^{-1} S_{pq} l}{c^\top S_{pp}^{-1} c}.
+/// $$
 ///
 /// The minimiser of a strictly convex quadratic on a plane is unique and moves
 /// continuously with the covariance, where the minimiser of the norm by a cone
@@ -1013,8 +1025,10 @@ mod tests {
         }
     }
 
-    /// `sup a' delta` over `|second differences of (delta_pre, 0, delta_post)| <= 1`,
-    /// by a linear program that does not use the closed form of the bias.
+    /// $\sup_\delta a^\top \delta$ over the $\delta$ whose second
+    /// differences of $(\delta_{\text{pre}}, 0, \delta_{\text{post}})$ are at
+    /// most 1 in absolute value, by a linear program that does not use the
+    /// closed form of the bias.
     fn worst_case_bias_at_m_one(num_pre: usize, num_post: usize, a: &[f64]) -> f64 {
         let rows = build_smoothness_constraint_matrix(num_pre, num_post, false);
         let rhs = vec![1.0; rows.len()];

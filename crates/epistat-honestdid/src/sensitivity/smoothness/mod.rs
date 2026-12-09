@@ -1,25 +1,26 @@
 //! Smoothness-based `HonestDiD` sensitivity analysis for event-study designs.
 //!
-//! The smoothness class `\Delta^{SD}(M)` bounds adjacent changes in slope of
-//! the latent parallel-trends violation. Equivalently, if `\delta_t` denotes
+//! The smoothness class $\Delta^{SD}(M)$ bounds adjacent changes in slope of
+//! the latent parallel-trends violation. Equivalently, if $\delta_t$ denotes
 //! the violation path over event time, then the class constrains discrete
 //! second differences:
 //!
-//! ```text
-//! |\delta_t - 2 \delta_{t-1} + \delta_{t-2}| \le M.
-//! ```
+//! $$
+//! \lvert \delta_t - 2 \delta_{t-1} + \delta_{t-2} \rvert \le M.
+//! $$
 //!
 //! This module exposes both identified sets and conditional confidence sets
 //! for linear functionals of post-treatment coefficients, together with the
 //! auxiliary moment-system builders needed for ARP, least-favorable, and
 //! conditional-FLCI hybrids.
 //!
-//! References:
-//! - Rambachan, A. and Roth, J. (2023). "A More Credible Approach to Parallel
-//!   Trends". *Review of Economic Studies* 90(5), 2555-2591.
-//! - Andrews, I., Roth, J., and Pakes, A. (2023). "Inference for Linear
-//!   Conditional Moment Inequalities". *Review of Economic Studies* 90(6),
-//!   2763-2791.
+//! # References
+//!
+//! 1. Rambachan A, Roth J. A more credible approach to parallel trends. Rev
+//!    Econ Stud 2023;90(5):2555-91. doi:10.1093/restud/rdad018
+//! 2. Andrews I, Roth J, Pakes A. Inference for linear conditional moment
+//!    inequalities. Rev Econ Stud 2023;90(6):2763-91.
+//!    doi:10.1093/restud/rdad004
 
 pub mod least_favorable_intervals;
 
@@ -816,13 +817,15 @@ pub(in crate::sensitivity) fn compute_honest_linear_sensitivity_conditional_cs_f
 }
 
 /// Compute the exact identified set under the smoothness restriction
-/// `\Delta^{SD}(M)`.
+/// $\Delta^{SD}(M)$.
 ///
-/// The set is the range of `l' (beta_post - delta_post)` over the violation
-/// paths whose pre-period part equals the pre-period coefficients and whose
-/// second differences, with `delta_0 = 0`, are at most `M`. When a second
-/// difference of the pre-period coefficients and the reference period's 0
-/// exceeds `M` no path qualifies, the set is empty and both bounds are NaN.
+/// The set is the range of
+/// $l^\top (\hat\beta_{\text{post}} - \delta_{\text{post}})$ over the
+/// violation paths whose pre-period part equals the pre-period coefficients
+/// and whose second differences, with $\delta_0 = 0$, are at most $M$ in
+/// absolute value. When a second difference of the pre-period coefficients
+/// and the reference period's 0 exceeds $M$ in absolute value no path
+/// qualifies, the set is empty and both bounds are NaN.
 /// `HonestDiD`'s `.compute_IDset_DeltaSD` returns the point estimate there,
 /// with a warning that its solver found no optimum.
 ///
@@ -867,7 +870,7 @@ pub(in crate::sensitivity) fn compute_smoothness_identified_set_counted(
     )
 }
 
-/// Compute a `ΔSD(M)` conditional confidence set using the default
+/// Compute a $\Delta^{SD}(M)$ conditional confidence set using the default
 /// conditional-FLCI hybrid path.
 ///
 /// # Errors
@@ -909,7 +912,7 @@ pub(in crate::sensitivity) fn compute_smoothness_confidence_set_counted(
     )
 }
 
-/// Compute a `ΔSD(M)` conditional confidence set with an explicit hybrid
+/// Compute a $\Delta^{SD}(M)$ conditional confidence set with an explicit hybrid
 /// configuration.
 ///
 /// # Errors
@@ -935,7 +938,7 @@ pub(crate) fn compute_smoothness_confidence_set_with_config(
     )
 }
 
-/// Compute a `ΔSD(M)` conditional confidence set with an explicit hybrid
+/// Compute a $\Delta^{SD}(M)$ conditional confidence set with an explicit hybrid
 /// configuration and explicit least-favorable simulation settings.
 ///
 /// # Errors
