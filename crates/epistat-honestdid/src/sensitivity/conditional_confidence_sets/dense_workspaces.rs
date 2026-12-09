@@ -17,11 +17,13 @@ use super::dense_simplex::{DenseSimplex, LpError};
 use super::dual_geometry::solve_dual_max_with_clarabel_fallback;
 
 /// Reusable workspace for the ARP auxiliary LP,
-/// `min η  s.t.  sd_i η + x_i'δ ≥ y_i`, with `(η, δ)` free.
+/// $\min \eta$ subject to $\mathrm{sd}_ i \thinspace \eta + x_i^\top \delta \ge y_i$,
+/// with $(\eta, \delta)$ free.
 ///
 /// Solved in the multiplier space: the columns of the simplex are the scaled
-/// rows `(sd_i, x_i) / scale`, its costs are `y / scale`, and its equality
-/// right-hand side is `e_0`. Its duals are `(η*, δ*)` and its `λ` are the
+/// rows $(\mathrm{sd}_ i, x_i) / \text{scale}$, its costs are
+/// $y / \text{scale}$, and its equality right-hand side is $e_0$. Its duals
+/// are $(\eta^\ast, \delta^\ast)$ and its $\lambda$ are the
 /// nonnegative row multipliers the conditional test reads. Only the costs
 /// change between solves, so every solve after the first starts from the
 /// previous basis.
@@ -137,7 +139,7 @@ impl ConditionalMomentLpWorkspace {
 /// [`DualMaxLpWorkspace::solve_for_c`].
 const DUAL_PIECES: usize = 64;
 
-/// One basis of the dual max program with the interval of `c` on which it is
+/// One basis of the dual max program with the interval of $c$ on which it is
 /// optimal for the current affine cost family.
 #[derive(Clone)]
 struct Piece {
@@ -148,14 +150,15 @@ struct Piece {
 }
 
 /// Reusable workspace for the dual max LP,
-/// `max f'x  s.t.  W' x = e_0,  x ≥ 0`, which is the simplex's own form.
+/// $\max f^\top x$ subject to $W^\top x = e_0$, $x \ge 0$, which is the
+/// simplex's own form.
 pub(in crate::sensitivity) struct DualMaxLpWorkspace<'a> {
     lp: DenseSimplex,
     /// Read only when the simplex fails, to hand the Clarabel fallback its
     /// equalities.
     w_t: &'a [Vec<f64>],
     f_scratch: Vec<f64>,
-    /// The affine family `f = f0 + c f1` the pieces belong to. A call with a
+    /// The affine family $f = f_0 + c f_1$ the pieces belong to. A call with a
     /// different family clears them.
     f0: Vec<f64>,
     f1: Vec<f64>,
@@ -195,14 +198,15 @@ impl<'a> DualMaxLpWorkspace<'a> {
         })
     }
 
-    /// The optimum `f' x` for `f = s_t + c σ_γ / σ_b²`.
+    /// The optimum $f^\top x$ for $f = s_t + c \thinspace \sigma_\gamma / \sigma_b^2$.
     ///
     /// The bisection above calls this twenty-odd times per acceptance test with
-    /// the same `s_t`, `σ_γ` and `σ_b²` and a moving `c`, so the cost vector is
-    /// affine in `c` and the optimum is convex piecewise-linear in it. Each
+    /// the same $s_t$, $\sigma_\gamma$ and $\sigma_b^2$ and a moving $c$, so the
+    /// cost vector is affine in $c$ and the optimum is convex piecewise-linear
+    /// in it. Each
     /// solve therefore records the basis it ended on together with the interval
-    /// of `c` on which that basis stays optimal, read off two reduced-cost
-    /// vectors. A later `c` inside a recorded interval is answered from that
+    /// of $c$ on which that basis stays optimal, read off two reduced-cost
+    /// vectors. A later $c$ inside a recorded interval is answered from that
     /// basis's values with no solve, and with the same arithmetic the solve
     /// would have used, so the number is the same one.
     pub(in crate::sensitivity) fn solve_for_c(

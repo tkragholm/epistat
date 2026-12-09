@@ -7,55 +7,66 @@
 //!
 //! # Formulas
 //!
-//! With `T` post-treatment periods, let row `t` of the `T x T` matrix `D` be
-//! the change of the violation that pair `t` bounds, first or second
-//! differences, and let moments `t+` and `t-` have the post-treatment
-//! coefficients `D_t` and `-D_t`. `D` is lower triangular. For the target
-//! `θ = l'τ` the test statistic is
+//! With $T$ post-treatment periods, let row $t$ of the $T \times T$ matrix
+//! $D$ be the change of the violation that pair $t$ bounds, first or second
+//! differences, and let moments $t+$ and $t-$ have the post-treatment
+//! coefficients $D_t$ and $-D_t$. $D$ is lower triangular. For the target
+//! $\theta = l^\top \tau$ the test statistic is
 //!
-//! ```text
-//! η*(y) = min η   s.t.  y_i - x_i'δ ≤ η sd_i
-//!       = max y'λ s.t.  sd'λ = 1,  X'λ = 0,  λ ≥ 0
-//! ```
+//! $$
+//! \begin{aligned}
+//! \eta^\ast(y) &= \min \eta \quad \text{s.t.} \quad y_i - x_i^\top \delta \le \eta \thinspace \mathrm{sd}_ i \cr
+//! &= \max y^\top \lambda \quad \text{s.t.} \quad \mathrm{sd}^\top \lambda = 1, \quad X^\top \lambda = 0, \quad \lambda \ge 0
+//! \end{aligned}
+//! $$
 //!
-//! with the columns of `X` spanning `(D, -D)'` applied to the `τ` with
-//! `l'τ = 0`. Then `X'λ = 0` says that `λ_{t+} - λ_{t-} = μ w_t` for one
-//! number `μ`, where `D'w = l`. Writing `λ_{t±} = (μ w_t)^± + ρ_t`, with
-//! `ρ_t ≥ 0`, leaves
+//! with the columns of $X$ spanning $(D, -D)^\top$ applied to the $\tau$
+//! with $l^\top \tau = 0$. Then $X^\top \lambda = 0$ says that
+//! $\lambda_{t+} - \lambda_{t-} = \mu w_t$ for one number $\mu$, where
+//! $D^\top w = l$. Writing $\lambda_{t\pm} = (\mu w_t)^{\pm} + \rho_t$, with
+//! $\rho_t \ge 0$, leaves
 //!
-//! ```text
-//! |μ| S_sign(μ) + Σ_t ρ_t (sd_{t+} + sd_{t-}) = 1
-//! S_+ = Σ_{w_t>0} w_t sd_{t+} + Σ_{w_t<0} |w_t| sd_{t-}
-//! S_- = Σ_{w_t>0} w_t sd_{t-} + Σ_{w_t<0} |w_t| sd_{t+}
-//! ```
+//! $$
+//! \begin{aligned}
+//! \lvert \mu \rvert S_{\operatorname{sign}(\mu)} + \sum_t \rho_t (\mathrm{sd}_ {t+} + \mathrm{sd}_ {t-}) &= 1, \cr
+//! S_+ &= \sum_{w_t > 0} w_t \thinspace \mathrm{sd}_ {t+} + \sum_{w_t \lt 0} \lvert w_t \rvert \thinspace \mathrm{sd}_ {t-}, \cr
+//! S_- &= \sum_{w_t > 0} w_t \thinspace \mathrm{sd}_ {t-} + \sum_{w_t \lt 0} \lvert w_t \rvert \thinspace \mathrm{sd}_ {t+},
+//! \end{aligned}
+//! $$
 //!
-//! so that the vertices are the `T` points with one `ρ_t > 0`, which put
-//! `1 / (sd_{t+} + sd_{t-})` on both moments of a pair, and the two points
-//! with `ρ = 0`, which put `|w_t| / S_±` on one moment of each pair. A linear
-//! function attains its maximum over the set at one of these `T + 2` vertices.
-//! The first `T` do not depend on the target.
+//! so that the vertices are the $T$ points with one $\rho_t > 0$, which put
+//! $1 / (\mathrm{sd}_ {t+} + \mathrm{sd}_ {t-})$ on both moments of a pair, and
+//! the two points with $\rho = 0$, which put $\lvert w_t \rvert / S_\pm$ on
+//! one moment of each pair. A linear function attains its maximum over the
+//! set at one of these $T + 2$ vertices. The first $T$ do not depend on the
+//! target.
 //!
 //! # Algorithm
 //!
-//! 1. The statistic at `θ` is the largest of the `T + 2` values
-//!    `v_k'(y - aθ)`, each affine in `θ`. The moments of a pair have opposite
-//!    target coefficients, so the first `T` values are constant.
-//! 2. The conditional test at the vertex `γ` that attains it needs the `c`
-//!    with `max_k v_k'(s + c Σγ / γ'Σγ) = c`, `s = y - Σγ γ'y / γ'Σγ`. The
-//!    `v_k'Σγ / γ'Σγ` do not depend on `θ` and are kept per vertex. Each
-//!    vertex then excludes a half-line of `c`.
-//! 3. The least-favourable critical value is a quantile of `η*(-ξ)` over draws
-//!    `ξ = Lz ~ N(0, Σ)`, and `v_k'(-ξ) = -(L'v_k)'z`. The normals `z` are the
-//!    same for every covariance of one dimension, and the largest of the first
-//!    `T` values of a draw is the same for every target.
+//! 1. The statistic at $\theta$ is the largest of the $T + 2$ values
+//!    $v_k^\top (y - a\theta)$, each affine in $\theta$. The moments of a
+//!    pair have opposite target coefficients, so the first $T$ values are
+//!    constant.
+//! 2. The conditional test at the vertex $\gamma$ that attains it needs the
+//!    $c$ with
+//!    $\max_k v_k^\top (s + c \thinspace \Sigma\gamma / \gamma^\top \Sigma \gamma) = c$,
+//!    $s = y - \Sigma\gamma \thinspace \gamma^\top y / \gamma^\top \Sigma \gamma$.
+//!    The $v_k^\top \Sigma \gamma / \gamma^\top \Sigma \gamma$ do not depend
+//!    on $\theta$ and are kept per vertex. Each vertex then excludes a
+//!    half-line of $c$.
+//! 3. The least-favourable critical value is a quantile of $\eta^\ast(-\xi)$
+//!    over draws $\xi = L z \sim N(0, \Sigma)$, and
+//!    $v_k^\top (-\xi) = -(L^\top v_k)^\top z$. The normals $z$ are the same
+//!    for every covariance of one dimension, and the largest of the first $T$
+//!    values of a draw is the same for every target.
 //!
 //! # References
 //!
-//! - Andrews, I., Roth, J., and Pakes, A. (2023). "Inference for Linear
-//!   Conditional Moment Inequalities". *Review of Economic Studies* 90(6),
-//!   2763-2791.
-//! - Rambachan, A. and Roth, J. (2023). "A More Credible Approach to Parallel
-//!   Trends". *Review of Economic Studies* 90(5), 2555-2591.
+//! 1. Andrews I, Roth J, Pakes A. Inference for linear conditional moment
+//!    inequalities. Rev Econ Stud 2023;90(6):2763-91.
+//!    doi:10.1093/restud/rdad004
+//! 2. Rambachan A, Roth J. A more credible approach to parallel trends. Rev
+//!    Econ Stud 2023;90(5):2555-91. doi:10.1093/restud/rdad018
 
 use super::dual_geometry::DualAcceptanceRegion;
 use super::dual_geometry::{DUAL_FEASIBILITY_TOL, dual_bounds};
@@ -68,8 +79,8 @@ const SMALLEST_SD_SHARE: f64 = 1e-8;
 /// A vertex of the dual set: its nonzero multipliers, as `(moment, value)`.
 pub(in crate::sensitivity) type Vertex = Vec<(usize, f64)>;
 
-/// The moments `t+` and `t-` of each post-treatment period, with the rows of
-/// `D`.
+/// The moments $t+$ and $t-$ of each post-treatment period, with the rows
+/// of $D$.
 pub(in crate::sensitivity) struct PairedRows {
     pairs: Vec<(usize, usize)>,
     steps: Vec<Vec<f64>>,
@@ -77,8 +88,8 @@ pub(in crate::sensitivity) struct PairedRows {
 
 impl PairedRows {
     /// The pairs of `rows`, the post-treatment coefficients of each moment.
-    /// `None` when the rows are not `T` pairs of opposite rows that form a
-    /// lower-triangular `D`.
+    /// `None` when the rows are not $T$ pairs of opposite rows that form a
+    /// lower-triangular $D$.
     pub(in crate::sensitivity) fn find(rows: &[Vec<f64>]) -> Option<Self> {
         let periods = rows.first()?.len();
         if periods == 0 || rows.len() != 2 * periods {
@@ -114,7 +125,7 @@ impl PairedRows {
         })
     }
 
-    /// The `T` vertices that do not depend on the target. `None` when a pair
+    /// The $T$ vertices that do not depend on the target. `None` when a pair
     /// has next to no variance.
     pub(in crate::sensitivity) fn pair_vertices(&self, sd: &[f64]) -> Option<Vec<Vertex>> {
         let smallest = SMALLEST_SD_SHARE * sd.iter().copied().fold(0.0, f64::max);
@@ -181,23 +192,24 @@ fn apply(vertex: &Vertex, moments: &[f64]) -> f64 {
         .sum()
 }
 
-/// `v_k'Σγ / γ'Σγ` over the vertices `k`, for the vertex `γ`.
+/// $v_k^\top \Sigma \gamma / \gamma^\top \Sigma \gamma$ over the vertices
+/// $k$, for the vertex $\gamma$.
 struct Conditioning {
     sigma_b2: f64,
     slopes: Vec<f64>,
 }
 
-/// The test of one target on paired moments, at any value `θ` of the target.
+/// The test of one target on paired moments, at any value $\theta$ of the target.
 pub(in crate::sensitivity) struct VertexProgram<'a> {
     sigma: &'a [Vec<f64>],
     pairs: &'a [Vertex],
     target: &'a [Vertex; 2],
-    /// `v_k'y` and `-v_k'a`.
+    /// $v_k^\top y$ and $-v_k^\top a$.
     levels: Vec<f64>,
     slopes: Vec<f64>,
     best_pair: usize,
     conditioning: Vec<Option<Conditioning>>,
-    /// The `θ`, the vertex and the statistic of the last solve.
+    /// The $\theta$, the vertex and the statistic of the last solve.
     solved: (f64, usize, f64),
 }
 

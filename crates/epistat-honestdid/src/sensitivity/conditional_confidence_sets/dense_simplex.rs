@@ -1,6 +1,7 @@
 //! The dense primal simplex behind the ARP test, from `epistat-optim`.
 //!
-//! The solver maximises `c'λ` subject to `A λ = g`, `λ ≥ 0`. Both LP
+//! The solver maximises $c^\top \lambda$ subject to $A \lambda = g$,
+//! $\lambda \ge 0$. Both LP
 //! workspaces in this module are instances of it. The tests here check it
 //! against the `clarabel` interior-point solver, which the shared crate does
 //! not depend on.
@@ -19,7 +20,8 @@ mod tests {
     use super::super::super::linear_algebra::build_clarabel_matrix;
     use super::{DenseSimplex, LpError};
 
-    /// `max c'λ s.t. A λ = g, λ ≥ 0` by interior point, as the oracle.
+    /// $\max c^\top \lambda$ subject to $A \lambda = g$, $\lambda \ge 0$, by
+    /// interior point, as the oracle.
     fn clarabel_reference(columns: &[Vec<f64>], g: &[f64], c: &[f64]) -> Option<f64> {
         let n = columns.len();
         let m = g.len();
@@ -61,8 +63,8 @@ mod tests {
         }
     }
 
-    /// Costs that keep `max c'λ` bounded on these columns: each `c_j` sits
-    /// below `a_j'y` for one `y`, so `y` is dual feasible.
+    /// Costs that keep $\max c^\top \lambda$ bounded on these columns: each
+    /// $c_j$ sits below $a_j^\top y$ for one $y$, so $y$ is dual feasible.
     fn bounded_cost(rng: &mut Stream, columns: &[Vec<f64>], m: usize) -> Vec<f64> {
         let y: Vec<f64> = (0..m).map(|_| rng.random_range(-1.0..1.0)).collect();
         columns

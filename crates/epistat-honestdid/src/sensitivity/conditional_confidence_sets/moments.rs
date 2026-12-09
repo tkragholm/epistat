@@ -25,8 +25,8 @@ struct Paired {
     vertices: Vec<Vertex>,
 }
 
-/// The moments `y ~ N(Aβ - d, sigma)` of a restriction, with `a_post` the
-/// post-treatment columns of `A`.
+/// The moments $y \sim N(A\beta - d, \Sigma_y)$ of a restriction, with
+/// $\Sigma_y$ in `sigma` and `a_post` the post-treatment columns of $A$.
 pub(in crate::sensitivity) struct Moments {
     a_post: Vec<Vec<f64>>,
     y: Vec<f64>,

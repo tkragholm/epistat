@@ -97,7 +97,7 @@ impl NormalDraws {
         self.dim
     }
 
-    /// The draws `-ξ`, `ξ = L z ~ N(0, L L')`, draw after draw.
+    /// The draws $-\xi$, $\xi = L z \sim N(0, L L^\top)$, draw after draw.
     fn negated_errors(&self, lower: &Mat<f64>) -> Vec<f64> {
         let mut draws = vec![0.0; self.sims * self.dim];
         if self.dim == 0 {
@@ -251,7 +251,7 @@ fn simulate_vertices(
     Ok(statistics.iter_mut().map(UpperQuantile::value).collect())
 }
 
-/// `c'z` for each of the vectors of a block.
+/// $c^\top z$ for each of the vectors of a block.
 #[expect(
     clippy::inline_always,
     reason = "compiled under the instruction set of its caller"
@@ -278,8 +278,9 @@ fn raise(largest: &mut [f64; LANES], values: &[f64; LANES]) {
     }
 }
 
-/// The `1 - κ` quantile of `n` values, the order statistic nearest to position
-/// `(1 - κ)(n - 1)` with halves away from zero, from the values above it.
+/// The $1 - \kappa$ quantile of $n$ values, the order statistic nearest to
+/// position $(1 - \kappa)(n - 1)$ with halves away from zero, from the values
+/// above it.
 ///
 /// With `rank` the position counted from the top, it keeps at most `2 rank`
 /// values and drops the smaller half when they are full, after which no value
@@ -356,7 +357,7 @@ impl UpperQuantile {
 mod tests {
     use super::*;
 
-    /// The serial arm one draw at a time, each entry of `L z` a chain of
+    /// The serial arm one draw at a time, each entry of $L z$ a chain of
     /// `f64::mul_add` over the columns in order, below dimension 16.
     fn draw_by_draw(sigma: &[Vec<f64>], sims: usize, seed: u64) -> Vec<f64> {
         let chol = cholesky_lower(sigma).expect("positive definite");
