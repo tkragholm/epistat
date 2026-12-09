@@ -152,7 +152,7 @@ use core::fmt;
 
 use epistat_core::{
     Bootstrap, CaseWeights, CodeOrder, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted,
-    Glance, Horizon, Level, Measure, Missing, Point, Seed, Table,
+    Glance, Horizon, Level, Measure, Missing, Point, Seed, StandardErrors, Table, TimeUnit,
 };
 use epistat_inference::Influence;
 use epistat_rng::{dirichlet_weights, replicate_seed};
@@ -451,6 +451,7 @@ fn risk_with_entry(
 #[derive(Clone, Debug, PartialEq)]
 pub struct AalenJohansenFit {
     curve: Curve,
+    curves: Curves,
     n_rows: usize,
     n_used: usize,
     n_events: usize,
@@ -487,10 +488,17 @@ impl AalenJohansenFit {
         self.curve.states()
     }
 
-    /// The labels of the groups, `"all"` without groups.
+    /// The labels of the groups, `"all"` without strata.
     #[must_use]
     pub fn groups(&self) -> &[String] {
         self.curve.groups()
+    }
+
+    /// The curves of the engine: every exit time, cause and group with
+    /// its counts.
+    #[must_use]
+    pub const fn curves(&self) -> &Curves {
+        &self.curves
     }
 }
 
@@ -583,7 +591,7 @@ epistat_core::spec! {
             /// Whether the curve has standard errors and intervals, by the
             /// infinitesimal jackknife over the clusters that `survfit`
             /// reports.
-            variance / get_variance: bool = true, r "se.fit";
+            se / get_se: StandardErrors = StandardErrors::Compute, r "se.fit";
             /// The transformation of the confidence limits.
             conf_type / get_conf_type: ConfType = ConfType::Log, r "conf.type";
             /// The level of the confidence limits.
@@ -593,13 +601,13 @@ epistat_core::spec! {
             timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
             /// What a null in a column a role reads does.
             missing / get_missing: Missing = Missing::Error, r "na.action";
-            /// The order in which the groups, clusters and ids are numbered;
-            /// the series of the curve follow the group order.
+            /// The order in which the strata, clusters and ids are numbered;
+            /// the series of the curve follow the strata order.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
-            /// The column of the groups, one set of curves each.
-            groups / get_groups: String as into, r "formula";
+            /// The column of the strata, one set of curves each.
+            strata / get_strata: String as into, r "formula";
             /// The column of the case weights and what they mean.
             weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of the variance; each row is its
@@ -620,8 +628,8 @@ impl AalenJohansen {
         }
     }
 
-    /// The cumulative incidence of every cause in every group of `data`, as
-    /// one curve. A series starts at the origin of follow-up, the smaller
+    /// The cumulative incidence of every cause in every stratum of `data`,
+    /// as one curve. A series starts at the origin of follow-up, the smaller
     /// of 0 and every time, with incidence 0, and ends at the group's last
     /// exit time. Its rows are the distinct exit times of the group, with
     /// the weighted number at risk. Each series is labelled by its group's
@@ -645,8 +653,7 @@ impl AalenJohansen {
         let roles = Roles {
             surv: Some(self.get_surv()),
             weights: self.get_weights(),
-            strata: self.get_groups().map(String::as_str),
-            strata_role: "groups",
+            strata: self.get_strata().map(String::as_str),
             cluster: self.get_cluster().map(String::as_str),
             id: self.get_id().map(String::as_str),
             order: *self.get_code_order(),
@@ -655,21 +662,35 @@ impl AalenJohansen {
         let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
         let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let surv = bound.data()?;
+        let strata = bound.strata();
+        let label = |group: u32| crate::survfit::group_label(strata, group);
+        let mut fit = self.fit_bound(&surv, &label, bound.unit())?;
+        kept.record(&mut fit.diagnostics);
+        Ok(fit)
+    }
+
+    /// The fit on bound data whose stratum column holds the strata, each
+    /// series labelled by `label` of its stratum's code.
+    fn fit_bound(
+        &self,
+        surv: &SurvData<'_>,
+        label: &dyn Fn(u32) -> String,
+        unit: Option<TimeUnit>,
+    ) -> Result<AalenJohansenFit> {
         let options = self.options();
-        let curves = by_strata(&surv, &options)?;
-        let se = if *self.get_variance() {
+        let curves = by_strata(surv, &options)?;
+        let se = if self.get_se().computed() {
             let (variance, _) =
-                variance_dfbeta(&surv, &options, &AalenJohansenVarianceOptions::default())?;
+                variance_dfbeta(surv, &options, &AalenJohansenVarianceOptions::default())?;
             Some(variance.se_cif)
         } else {
             None
         };
         let fixed = surv.clone().with_timefix(*self.get_timefix())?;
         let origin = crate::survfit::used_origin(&fixed, fixed.followup());
-        let strata = bound.strata();
         let z = epistat_stats::dist::normal::quantile(self.get_level().upper_probability());
         let mut curve = Curve::builder(Measure::CumulativeIncidence, *self.get_level());
-        if let Some(unit) = bound.unit() {
+        if let Some(unit) = unit {
             curve.unit(unit);
         }
         let n = curves.time.len();
@@ -680,7 +701,7 @@ impl AalenJohansen {
                 .take_while(|&i| curves.group[i] == group)
                 .last()
                 .unwrap_or(first);
-            let label = crate::survfit::group_label(strata, group);
+            let label = label(group);
             for (c, cause) in curves.causes.iter().enumerate() {
                 curve.series(&label, &cause.to_string(), origin, curves.time[last])?;
                 if curves.time[first] > origin {
@@ -719,33 +740,34 @@ impl AalenJohansen {
             }
             first = last + 1;
         }
-        let mut diagnostics = Diagnostics::default();
-        kept.record(&mut diagnostics);
         Ok(AalenJohansenFit {
             curve: curve.build()?,
+            curves,
             n_rows: surv.n_rows(),
             n_used: surv.n_used(),
             n_events: surv
                 .used_rows()
                 .filter(|&row| surv.followup().status()[row as usize] != 0)
                 .count(),
-            diagnostics,
+            diagnostics: Diagnostics::default(),
         })
     }
 
     /// The weighted Aalen-Johansen estimate of `data` for every group, as
-    /// `survfit(Surv(time, cause) ~ group)` with a factor status.
+    /// `survfit(Surv(time, cause) ~ group)` with a factor status, the engine
+    /// of [`fit`](Self::fit), giving the same [`AalenJohansenFit`].
     ///
     /// Status 0 is censoring and a code `k` in `1..=n_codes` is an event of
     /// cause `k`. `groups` holds one code per row of `data`, any `u32`
-    /// values, and the result carries them. Without groups there is one
-    /// group, coded 0. A start time is the delayed-entry time: a row is at
+    /// values, and the series are labelled by them. Without groups there is
+    /// one group, labelled `all`. A start time is the delayed-entry time: a row is at
     /// risk on `(start, stop]`. The tie rule is applied to the times first.
     /// Rows of weight 0 are not used. They are counted in `n_rows` and not
     /// in `n_used`, and a time that only they carry does not appear. The
     /// specification's column names are not read.
     ///
-    /// Every cause from 1 to `n_codes` has a column in [`Curves::cif`],
+    /// Every cause from 1 to `n_codes` has a series, and a column in
+    /// [`Curves::cif`] of [`AalenJohansenFit::curves`],
     /// whether it is observed or not. A cause that is never observed has an
     /// incidence of 0.
     ///
@@ -755,8 +777,20 @@ impl AalenJohansen {
     /// `groups`), `groups` has another length than `data`, the tie rule
     /// fails, see [`SurvData::with_timefix`], or `n_codes` does not fit an
     /// `i32`.
-    pub fn fit_data(&self, data: &SurvData<'_>, groups: Option<&[u32]>) -> Result<Curves> {
-        estimate(data, groups, &self.options())
+    pub fn fit_data(
+        &self,
+        data: &SurvData<'_>,
+        groups: Option<&[u32]>,
+    ) -> Result<AalenJohansenFit> {
+        let data = data.with_groups(groups, "aalen_johansen", "groups")?;
+        let label = |group: u32| {
+            if groups.is_some() {
+                group.to_string()
+            } else {
+                "all".to_owned()
+            }
+        };
+        self.fit_bound(&data, &label, None)
     }
 }
 

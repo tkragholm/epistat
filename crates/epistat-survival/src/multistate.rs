@@ -158,7 +158,12 @@
 use std::borrow::Cow;
 
 use epistat_core::role::Weights;
-use epistat_core::{CodeOrder, Curve, CurveRow, Level, Measure, Missing, Seed, Table};
+use core::fmt;
+
+use epistat_core::{
+    CodeOrder, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted, Glance, Level, Measure,
+    Missing, Seed, StandardErrors, Table, TimeUnit,
+};
 use epistat_inference::Influence;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use epistat_stats::sum::compensated;
@@ -710,8 +715,9 @@ epistat_core::spec! {
     /// state a row ends in; the states are the codes from 1 to the largest.
     /// The outcome needs an entry time, the start of each row. See the
     /// [module documentation](self) for the data and the checks.
-    /// [`fit`](Self::fit) gives one [`Curve`] of state occupation with a
-    /// series per state.
+    /// [`fit`](Self::fit) gives a [`MultistateFit`], one [`Curve`] of state
+    /// occupation with a series per state; [`fit_data`](Self::fit_data) is
+    /// the engine path on bound data.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Multistate {
         required {
@@ -725,7 +731,7 @@ epistat_core::spec! {
             /// Whether the curve has standard errors and intervals, by the
             /// infinitesimal jackknife over the clusters that `survfit`
             /// reports.
-            variance / get_variance: bool = true, r "se.fit";
+            se / get_se: StandardErrors = StandardErrors::Compute, r "se.fit";
             /// The transformation of the confidence limits.
             conf_type / get_conf_type: ConfType = ConfType::Log, r "conf.type";
             /// The level of the confidence limits.
@@ -763,10 +769,18 @@ impl Multistate {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a role that is not set, a column that is
-    /// missing, of the wrong kind or null, and the errors of [`estimate`]
-    /// and [`variance`].
-    pub fn fit(&self, data: &Table<'_>) -> Result<Curve> {
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null, and the
+    /// errors of [`fit_data`](Self::fit_data). A curve is never refused.
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<MultistateFit, FitError<MultistateFit, Error>> {
+        Ok(self.fit_counted(data, None)?)
+    }
+
+    /// [`fit`](Self::fit) with row `i` counted `counts[i]` times when given.
+    fn fit_counted(&self, data: &Table<'_>, counts: Option<&[u32]>) -> Result<MultistateFit> {
         let roles = Roles {
             surv: Some(self.get_surv()),
             weights: self.get_weights(),
@@ -776,9 +790,28 @@ impl Multistate {
             order: *self.get_code_order(),
             ..Roles::default()
         };
-        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
-        let bound = bind::bind(&roles, kept.table(data), None)?;
-        let fixed = bound.data()?.with_timefix(*self.get_timefix())?;
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
+        let mut fit = self.fit_bound(&bound.data()?, bound.unit())?;
+        kept.record(&mut fit.diagnostics);
+        Ok(fit)
+    }
+
+    /// The occupation probabilities on bound data, the engine of
+    /// [`fit`](Self::fit), giving the same [`MultistateFit`]. `data` holds
+    /// the id column, and the starting states and clusters when used; the
+    /// specification's column names are not read.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`estimate`] and [`variance`].
+    pub fn fit_data(&self, data: &SurvData<'_>) -> Result<MultistateFit> {
+        self.fit_bound(data, None)
+    }
+
+    /// The fit on bound data, its curve in `unit` when given.
+    fn fit_bound(&self, data: &SurvData<'_>, unit: Option<TimeUnit>) -> Result<MultistateFit> {
+        let fixed = data.clone().with_timefix(*self.get_timefix())?;
         let surv = fixed.followup();
         let mut times: Vec<f64> = fixed
             .used_rows()
@@ -794,7 +827,7 @@ impl Multistate {
             initial: self.get_initial().cloned(),
         };
         let estimate = estimate(&fixed, &times, &options)?;
-        let se = if *self.get_variance() {
+        let se = if self.get_se().computed() {
             Some(variance(
                 &fixed,
                 &times,
@@ -825,7 +858,7 @@ impl Multistate {
         let states = estimate.n_states;
         let end = times.last().copied().unwrap_or(origin);
         let mut curve = Curve::builder(Measure::StateOccupation, *self.get_level());
-        if let Some(unit) = bound.unit() {
+        if let Some(unit) = unit {
             curve.unit(unit);
         }
         for s in 0..states {
@@ -843,7 +876,97 @@ impl Multistate {
                 )?;
             }
         }
-        Ok(curve.build()?)
+        Ok(MultistateFit {
+            curve: curve.build()?,
+            n_rows: fixed.n_rows(),
+            n_used: fixed.n_used(),
+            n_events: fixed
+                .used_rows()
+                .filter(|&row| fixed.followup().status()[row as usize] != 0)
+                .count(),
+            diagnostics: Diagnostics::default(),
+        })
+    }
+}
+
+impl Estimator for Multistate {
+    type Fit = MultistateFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<MultistateFit, FitError<MultistateFit, Error>> {
+        Ok(self.fit_counted(data, None)?)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<MultistateFit, FitError<MultistateFit, Error>> {
+        Ok(self.fit_counted(data, Some(counts))?)
+    }
+}
+
+/// The state occupation curves of a [`Multistate`] fit: one [`Curve`] with
+/// a series per state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MultistateFit {
+    curve: Curve,
+    n_rows: usize,
+    n_used: usize,
+    n_events: usize,
+    diagnostics: Diagnostics,
+}
+
+impl MultistateFit {
+    /// The curves as one [`Curve`], a series per state.
+    #[must_use]
+    pub const fn curve(&self) -> &Curve {
+        &self.curve
+    }
+
+    /// The curves as one [`Curve`], taken out of the fit.
+    #[must_use]
+    pub fn into_curve(self) -> Curve {
+        self.curve
+    }
+
+    /// The labels of the states, `"1"` to the largest code.
+    #[must_use]
+    pub fn states(&self) -> &[String] {
+        self.curve.states()
+    }
+}
+
+impl fmt::Display for MultistateFit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.curve)?;
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+impl Fitted for MultistateFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    /// The rows given and used, and the rows that end in a state as the
+    /// events.
+    fn glance(&self) -> Glance {
+        let mut glance = Glance::new(self.n_rows, self.n_used);
+        glance.n_events = Some(self.n_events);
+        glance
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        self.curve.to_table()
     }
 }
 

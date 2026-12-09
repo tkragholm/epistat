@@ -172,7 +172,7 @@ use core::fmt;
 use epistat_core::role::Weights;
 use epistat_core::{
     CodeOrder, Coded, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted, Glance, Horizon,
-    InputError, Level, Measure, Missing, Point, Table, TimeUnit,
+    InputError, Level, Measure, Missing, Point, Table, TimeUnit, Vcov,
 };
 
 use crate::bind::{self, Kept, Roles};
@@ -292,7 +292,7 @@ epistat_core::spec! {
     /// // survfit(Surv(time, status == 1) ~ arm): code 2 censored.
     /// let km = Survfit::new(Surv::right("time", "status"))
     ///     .cause(1)
-    ///     .groups("arm")
+    ///     .strata("arm")
     ///     .fit(&data)?;
     /// assert_eq!(km.at(5.0)?.len(), 2);
     /// let medians = km.median()?;
@@ -322,13 +322,14 @@ epistat_core::spec! {
             timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
             /// What a null in a column a role reads does.
             missing / get_missing: Missing = Missing::Error, r "na.action";
-            /// The order in which the groups, clusters and ids are numbered;
-            /// the series of the curve follow the group order.
+            /// The order in which the strata, clusters and ids are numbered;
+            /// the series of the curve follow the strata order.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
-            /// The column of the groups, one curve each.
-            groups / get_groups: String as into, r "formula";
+            /// The column of the strata, one curve each, R's `strata`
+            /// of the fit.
+            strata / get_strata: String as into, r "formula";
             /// The event code to model, the rows with another code censored,
             /// as R's `Surv(time, status == cause)`. Required when the event
             /// column has several codes; with one code it may be left unset.
@@ -343,10 +344,12 @@ epistat_core::spec! {
             cluster / get_cluster: String as into, r "cluster";
             /// The column of the subject ids of counting-process data.
             id / get_id: String as into, r "id";
-            /// `true` for the infinitesimal jackknife variance and `false`
-            /// for the model-based one; unset, `survfit`'s rule chooses, see
-            /// the [module documentation](self).
-            robust / get_robust: bool, r "robust";
+            /// The variance of the standard errors: [`Vcov::ModelBased`]
+            /// for Greenwood's, [`Vcov::Robust`] for the infinitesimal
+            /// jackknife over ids or rows, and [`Vcov::Cluster`] for the
+            /// jackknife over the [`cluster`](Self::cluster) role. Unset,
+            /// `survfit`'s rule chooses, see the [module documentation](self).
+            vcov / get_vcov: Vcov, r "robust";
         }
     }
 }
@@ -384,8 +387,7 @@ impl Survfit {
             surv: Some(self.get_surv()),
             cause: self.get_cause().copied(),
             weights: self.get_weights(),
-            strata: self.get_groups().map(String::as_str),
-            strata_role: "groups",
+            strata: self.get_strata().map(String::as_str),
             cluster: self.get_cluster().map(String::as_str),
             id: self.get_id().map(String::as_str),
             order: *self.get_code_order(),
@@ -411,10 +413,12 @@ impl Survfit {
         })
     }
 
-    /// The curves of `data`, one per group, with every count, the
-    /// cumulative hazard and the variance they came from. `groups` holds one
-    /// code per row of `data`, any `u32` values, and the curves are
-    /// labelled by them; without groups there is one curve, coded 0. Rows of
+    /// The curves of `data`, one per group, the engine of
+    /// [`fit`](Self::fit), giving the same [`SurvfitFit`] with every count,
+    /// the cumulative hazard and the variance in
+    /// [`SurvfitFit::curves`]. `groups` holds one code per row of `data`,
+    /// any `u32` values, and the curves are labelled by them; without
+    /// groups there is one curve, labelled `all`. Rows of
     /// weight 0 are not used. They count in `n_rows` and not in `n_used`.
     ///
     /// The id column gives the subjects of a counting-process data set. It
@@ -428,11 +432,26 @@ impl Survfit {
     /// An input error when `data` has a stratum column (pass the groups as
     /// `groups`), `groups` has another length than `data`, `data` has more
     /// than one event code, no row has positive weight, the tie rule fails
-    /// (see [`SurvData::with_timefix`]), `robust` is `false` with a cluster
-    /// column, or `true` for counting-process data with neither a cluster
-    /// nor an id column.
-    pub fn fit_data(&self, data: &SurvData<'_>, groups: Option<&[u32]>) -> Result<SurvfitCurves> {
-        by_strata(&data.with_groups(groups, "survfit", "groups")?, self)
+    /// (see [`SurvData::with_timefix`]), [`vcov`](Self::vcov) is model
+    /// based with a cluster column, or robust for counting-process data
+    /// with neither a cluster nor an id column.
+    pub fn fit_data(&self, data: &SurvData<'_>, groups: Option<&[u32]>) -> Result<SurvfitFit> {
+        let curves = by_strata(&data.with_groups(groups, "survfit", "groups")?, self)?;
+        let label = |group: u32| {
+            if groups.is_some() {
+                group.to_string()
+            } else {
+                "all".to_owned()
+            }
+        };
+        let labels = curves.groups.iter().map(|group| label(group.group)).collect();
+        let curve = curves.curve(label, None)?;
+        Ok(SurvfitFit {
+            curve,
+            curves,
+            labels,
+            diagnostics: Diagnostics::default(),
+        })
     }
 }
 
@@ -877,7 +896,10 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &Survfit) -> Result<SurvfitCu
     let counting = surv.start().is_some();
     let has_cluster = data.cluster().is_some();
     let has_id = data.id().is_some();
-    let robust = match opts.get_robust().copied() {
+    if opts.get_vcov() == Some(&Vcov::Cluster) && !has_cluster {
+        return Err(InputError::RoleNotSet { role: "cluster" }.into());
+    }
+    let robust = match opts.get_vcov().map(|&vcov| vcov != Vcov::ModelBased) {
         Some(true) => {
             if counting && !has_cluster && !has_id {
                 return Err(Error::missing(
@@ -889,7 +911,7 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &Survfit) -> Result<SurvfitCu
         Some(false) => {
             if has_cluster {
                 return Err(Error::options(
-                    "a cluster column needs the jackknife variance, but robust is false",
+                    "a cluster column needs the jackknife variance, but vcov is model based",
                 ));
             }
             false
