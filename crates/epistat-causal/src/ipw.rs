@@ -59,7 +59,7 @@
 //! weight, a design without an intercept, and a propensity model that does
 //! not converge, has an aliased column or has fitted probabilities
 //! numerically 0 or 1 are errors. The weights are not truncated.
-//! [`crate::positivity::propensity_overlap`] describes how far the
+//! [`engine::propensity_overlap`](crate::engine::propensity_overlap) describes how far the
 //! propensities of the two arms overlap.
 //!
 //! # References

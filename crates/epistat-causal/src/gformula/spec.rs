@@ -22,8 +22,7 @@ use super::{
 use crate::bind::Kept;
 use crate::error::{Error, Result};
 
-/// One term of a model's linear predictor, naming the columns it reads, as
-/// [`Term`] does by position.
+/// One term of a model's linear predictor, naming the columns it reads by name.
 ///
 /// A baseline variable does not change within a person; a time-varying one is
 /// a column the covariate models simulate, and a model may read the current

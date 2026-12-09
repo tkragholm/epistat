@@ -1,12 +1,12 @@
 //! The parametric g-formula for time-varying treatments and confounders on
 //! person-period data.
 //!
-//! [`gformula`] simulates each strategy and gives its risks or means.
-//! [`GFormulaData`] reads its person-period table from a
-//! [`Table`](epistat_core::Table) by the names of the columns and gives the
+//! [`GFormula`] simulates each strategy and gives its risks or means.
+//! [`PersonPeriods`] reads its person-period table from a
+//! [`Table`] by the names of the columns and gives the
 //! positions of the variables the models' terms and the strategies' rules
 //! take.
-//! [`gformula_mediation`] simulates the mediators under one strategy and the
+//! [`engine::gformula_mediation`](crate::engine::gformula_mediation) simulates the mediators under one strategy and the
 //! outcome under another for natural direct and indirect effects; its own
 //! documentation describes them.
 //!
@@ -19,7 +19,7 @@
 //! a competing event $D_k$. A person's rows end at the first event or at
 //! censoring. Write $H_{kj}$ for the history that variable $j$ of period $k$
 //! may depend on: $V$, every variable of earlier periods and variables
-//! $1, \dots, j - 1$ of period $k$, through the terms of [`Term`] (lags,
+//! $1, \dots, j - 1$ of period $k$, through the terms of [`ModelTerm`] (lags,
 //! cumulative averages, lagged cumulative averages, products).
 //!
 //! Models, fitted by [`epistat_glm`] as gfoRmula fits them with `glm`:
@@ -105,7 +105,7 @@
 //! (type 7 quantiles, gfoRmula's default) or
 //! $\hat\theta \mp z \thinspace \mathrm{se}$. A replicate in
 //! which a model cannot be fitted is left out and counted in
-//! [`GFormula::failed_replicates`].
+//! [`GFormulaFit::failed_replicates`].
 //!
 //! The nonparametric observed risk, against which the natural course is
 //! checked, is $\mathrm{risk}_ k = \mathrm{risk}_ {k-1} + h_k (1 - d_k) S_{k-1}$
@@ -216,7 +216,7 @@ pub enum CovariateKind {
     /// One of `levels` classes coded `0, 1, ..., levels - 1`, by multinomial
     /// logistic regression with class 0 the reference (gfoRmula's
     /// `categorical`, fitted by `nnet::multinom`). Terms read its classes
-    /// through [`Term::Is`].
+    /// through [`ModelTerm::Is`].
     Categorical(usize),
 }
 
@@ -517,7 +517,7 @@ impl SimulatedCourse {
     }
 }
 
-/// The result of [`gformula`].
+/// The result of [`GFormula::fit`].
 ///
 /// It has no [`Tidy`](epistat_core::Tidy) table: its estimates are simulated,
 /// with Monte Carlo and bootstrap errors in [`SimulatedEstimate`] rather than

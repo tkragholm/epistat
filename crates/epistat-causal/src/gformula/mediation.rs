@@ -9,7 +9,7 @@
 //! the mean of the outcome simulated under strategy $e$ with every mediator
 //! taking the value it takes under strategy $m$. For each simulated person
 //! the mediators are simulated under $m$ in a world of their own, every
-//! variable drawn as under [`gformula`](super::gformula), from the stream of
+//! variable drawn as under [`GFormula`](super::GFormula), from the stream of
 //! `replicate_seed` of the person's seed and 1; the outcome world is then
 //! simulated under $e$ from the person's own stream, as `gformula` simulates
 //! strategy $e$, with each mediator set to its value in the mediator world
@@ -51,7 +51,7 @@
 //!
 //! at each reported period. Each has the Monte Carlo standard error of the
 //! persons' values (of their differences for an effect, and of the ratio as
-//! for [`gformula`](super::gformula)), and with a bootstrap the standard
+//! for [`GFormula`](super::GFormula)), and with a bootstrap the standard
 //! deviation and interval of the replicates, each replicate refitting the
 //! models and simulating all strategies again as `gformula` does.
 //!
@@ -243,7 +243,7 @@ impl GFormulaMediation {
 }
 
 /// Natural (or interventional) direct and indirect effects by the parametric
-/// g-formula: fits the models as [`gformula`](super::gformula) does,
+/// g-formula: fits the models as [`GFormula`](super::GFormula) does,
 /// simulates the outcome under each of the two exposure strategies of
 /// `effects` with the mediators drawn under each, and gives the nested means
 /// and effects with Monte Carlo errors and, with
@@ -254,7 +254,7 @@ impl GFormulaMediation {
 ///
 /// # Errors
 ///
-/// As [`gformula`](super::gformula), and [`Error::Invalid`] for effects that
+/// As [`GFormula`](super::GFormula), and [`Error::Invalid`] for effects that
 /// name an intervention that does not exist, the same strategy for both
 /// exposure levels, no mediator, a mediator variable that does not exist, or
 /// mediators at no period simulated.

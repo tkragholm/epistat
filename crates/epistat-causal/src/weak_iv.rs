@@ -287,7 +287,7 @@ impl AndersonRubinFit {
         &self.test
     }
 
-    /// The values the test does not reject at [`AndersonRubinFit::level`];
+    /// The values the test does not reject at [`AndersonRubin::level`];
     /// `None` where the statistic is undefined and with the robust variance
     /// and more than one instrument.
     #[must_use]
@@ -343,7 +343,7 @@ impl ClrFit {
         self.qt
     }
 
-    /// The values the test does not reject at [`ClrFit::level`]; `None` without
+    /// The values the test does not reject at [`Clr::level`]; `None` without
     /// residual degrees of freedom.
     #[must_use]
     pub fn set(&self) -> Option<&ConfidenceSet> {

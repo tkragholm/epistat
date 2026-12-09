@@ -17,11 +17,11 @@
 //! probabilities or by models of the exposure, and from
 //! [`MediateInterventional`], the interventional effects by g-computation
 //! when a confounder of the mediator and the outcome is affected by the
-//! exposure, and from [`mediate_efficient`], the efficient one-step and
+//! exposure, and from [`engine::mediate_efficient`](crate::engine::mediate_efficient), the efficient one-step and
 //! targeted estimators of the interventional or natural effects from
 //! cross-fitted learners. Each returns a [`MarginalMediation`]. The parametric g-formula
 //! gives the natural effects by simulation with
-//! [`gformula_mediation`](crate::gformula::gformula_mediation).
+//! [`engine::gformula_mediation`](crate::engine::gformula_mediation).
 //!
 //! # Models
 //!

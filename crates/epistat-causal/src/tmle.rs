@@ -596,7 +596,7 @@ impl Tmle {
 
     /// The cross-validated targeted estimator of the effect in the
     /// population on out-of-fold predictions, `fold` the fold of each person
-    /// numbered from 0, as [`cross_validated`] describes.
+    /// numbered from 0.
     ///
     /// # Errors
     ///

@@ -87,7 +87,7 @@
 //! standard error, which takes the truncated propensity as the truth, does not
 //! include the bias it brings otherwise: intervals then cover less than their
 //! level, the more so the more persons sit at the bounds.
-//! [`crate::positivity::propensity_overlap`] counts the persons beyond given
+//! [`engine::propensity_overlap`](crate::engine::propensity_overlap) counts the persons beyond given
 //! bounds.
 //!
 //! [`PropensityRule::Trim`] removes the persons whose propensity is outside

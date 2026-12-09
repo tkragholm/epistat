@@ -10,7 +10,7 @@
 //! - [`balancing`]: entropy balancing and the covariate balancing propensity score,
 //!   weights that balance the covariates directly, with outcome estimates whose
 //!   variance accounts for the estimation of the weights.
-//! - [`crossfit`]: cross-fitted predictions of the outcome and propensity
+//! - `crossfit`, as [`engine::cross_fit`]: cross-fitted predictions of the outcome and propensity
 //!   models from any learner, for [`Aipw::fit_predictions`](aipw::Aipw::fit_predictions)
 //!   and [`Tmle::fit_predictions`](tmle::Tmle::fit_predictions), and for
 //!   cross-validated TMLE ([`Tmle::fit_cross_validated`](tmle::Tmle::fit_cross_validated)).
@@ -32,34 +32,34 @@
 //!   a competing event) or the mean at the end of follow-up, with Monte Carlo
 //!   errors and a bootstrap over persons. It also gives natural direct and
 //!   indirect effects, the mediator simulated under one strategy while the
-//!   outcome sees another ([`gformula::gformula_mediation`]). The
+//!   outcome sees another ([`engine::gformula_mediation`]). The
 //!   person-period table is read by column names through
-//!   [`GFormulaData`](gformula::GFormulaData).
+//!   [`PersonPeriods`](gformula::PersonPeriods)(gformula::GFormulaData).
 //! - [`gps`]: weights from the generalised propensity score of a treatment with
 //!   several levels (a multinomial logistic model) or of a continuous treatment
 //!   (a normal linear model, stabilised by the marginal density), for the ATE
 //!   or the ATT of a focal level, with outcome models whose variance accounts
 //!   for the estimation of the weights and balance diagnostics
-//!   ([`Gps`](gps::Gps)).
+//!   ([`Gps`]).
 //! - [`ipw`]: inverse probability of treatment weights from a logistic
 //!   propensity model for the ATE, ATT, ATC and overlap population, with the
 //!   Hájek means, their difference and ratio, and weighted outcome models,
 //!   whose variance includes the propensity model or takes the weights as
 //!   known ([`ipw::Ipw`], on `epistat_glm::propensity`).
 //! - [`iv`]: instrumental variable estimators: the Wald estimator for a binary
-//!   instrument ([`WaldIv`](iv::WaldIv)), two-stage least squares with its model-based,
+//!   instrument ([`WaldIv`]), two-stage least squares with its model-based,
 //!   robust and clustered covariances and the weak-instrument, Wu-Hausman and
-//!   Sargan diagnostics ([`TwoSls`](iv::TwoSls)), and two-stage residual inclusion
-//!   with the covariance of both stages ([`Tsri`](iv::Tsri)).
+//!   Sargan diagnostics ([`TwoSls`]), and two-stage residual inclusion
+//!   with the covariance of both stages ([`Tsri`]).
 //! - [`mediation`]: natural direct and indirect effects and the controlled
 //!   direct effect by the regression formulas of Valeri and VanderWeele, for a
 //!   linear or logistic mediator and outcome with an exposure-mediator
 //!   interaction, with the delta-method (model-based or robust) or bootstrap
-//!   variance ([`MediateRegression`](mediation::MediateRegression)); the marginal natural
+//!   variance ([`MediateRegression`]); the marginal natural
 //!   effects by weighting, with the ratio of mediator probabilities or models
-//!   of the exposure ([`MediateWeighting`](mediation::MediateWeighting)); and interventional
+//!   of the exposure ([`MediateWeighting`]); and interventional
 //!   effects by g-computation when the exposure affects a confounder of the
-//!   mediator and the outcome ([`MediateInterventional`](mediation::MediateInterventional)), both
+//!   mediator and the outcome ([`MediateInterventional`]), both
 //!   with the variance of the stacked estimating equations; and the
 //!   efficient one-step and targeted estimators of the interventional effects
 //!   with a binary such confounder, or of the natural effects without one,
@@ -67,21 +67,21 @@
 //! - [`missing_data`]: inverse probability weighting for missing covariates, the
 //!   complete cases weighted by the inverse of their fitted probability of
 //!   being complete, with outcome models whose variance accounts for the
-//!   estimation of that probability ([`missing_data::response_weights`]).
+//!   estimation of that probability ([`engine::response_weights`]).
 //! - [`msm`]: marginal structural models for a treatment over periods:
 //!   plain and stabilised weights from a person-period table with a pooled
-//!   treatment model or one per period ([`MsmWeights`](msm::MsmWeights)), outcome
+//!   treatment model or one per period ([`MsmWeights`]), outcome
 //!   models whose variance stacks every treatment model
-//!   ([`MsmOutcome`](msm::MsmOutcome)), and the balance of
+//!   ([`MsmOutcome`]), and the balance of
 //!   the covariates by period.
 //! - [`positivity`]: diagnostics of positivity, the propensities of each arm
 //!   with their quantiles, the persons beyond given bounds and outside the
-//!   common support ([`positivity::propensity_overlap`]), and the covariate
-//!   cells with no one in an arm ([`positivity::empty_cells`]).
+//!   common support ([`engine::propensity_overlap`]), and the covariate
+//!   cells with no one in an arm ([`engine::empty_cells`]).
 //! - [`snm`]: structural nested mean models by g-estimation, the effect of a
 //!   binary treatment at one or more stages modified by the history before
 //!   it, on the linear, log or logit scale, with a variance that stacks every
-//!   stage and treatment model ([`GEstimation`](snm::GEstimation)).
+//!   stage and treatment model ([`GEstimation`]).
 //! - [`superlearner`]: the super learner of `SuperLearner`, a library of
 //!   learners (the mean, generalised linear models with main terms, pairwise
 //!   products or natural splines, the elastic net, or the caller's own)
@@ -91,12 +91,12 @@
 //!   generalised linear models or on given predictions ([`tmle::Tmle`]), with
 //!   the variance of the efficient influence function;
 //!   and [`tmle::survival`], the risk by a time with right censoring in discrete
-//!   time ([`TmleSurvival`](tmle::survival::TmleSurvival)).
+//!   time ([`TmleSurvival`]).
 //! - [`weak_iv`]: inference on the coefficient of one endogenous regressor
 //!   that holds with weak instruments: the Anderson-Rubin test and set,
-//!   homoskedastic or robust ([`AndersonRubin`](weak_iv::AndersonRubin)), and the
+//!   homoskedastic or robust ([`AndersonRubin`]), and the
 //!   conditional likelihood ratio test of Moreira and its set
-//!   ([`Clr`](weak_iv::Clr)).
+//!   ([`Clr`]).
 //!
 //! The risk by a time with right censoring is in `epistat_survival::aipw`, which
 //! has the Cox and censoring models it needs. The [`prelude`] holds the names
@@ -150,35 +150,35 @@
 //! | R | epistat |
 //! |---|---|
 //! | `riskRegression::ate(event = glm(y ~ x), treatment = glm(a ~ x), estimator = "AIPTW")` | [`Aipw::fit`](aipw::Aipw::fit); [`Aipw::fit_predictions`](aipw::Aipw::fit_predictions) on given predictions |
-//! | `PSweight::PStrim(data, ps.formula, delta = d)`, then `riskRegression::ate` on the data kept | [`Aipw`](aipw::Aipw) with [`PropensityRule::trim_symmetric`]`(d)` |
+//! | `PSweight::PStrim(data, ps.formula, delta = d)`, then `riskRegression::ate` on the data kept | [`Aipw`] with [`PropensityRule::trim_symmetric`]`(d)` |
 //! | `tmle::tmle(Y, A, W, Q.SL.library = "SL.glm", g.SL.library = "SL.glm")` | [`Tmle::fit`](tmle::Tmle::fit); [`Tmle::fit_predictions`](tmle::Tmle::fit_predictions) on given predictions |
-//! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`TmleSurvival`](tmle::survival::TmleSurvival); [`TmleSurvival::fit_predictions`](tmle::survival::TmleSurvival::fit_predictions) on given hazards |
+//! | `survtmle::survtmle(ftime, ftype, trt, adjustVars, t0)` | [`TmleSurvival`]; [`TmleSurvival::fit_predictions`](tmle::survival::TmleSurvival::fit_predictions) on given hazards |
 //! | `SuperLearner::SuperLearner(Y, X, SL.library = ..., method = "method.NNLS", cvControl = list(validRows = ...))` | [`SuperLearner::train`](superlearner::SuperLearner::train) with [`FoldAssignment::Given`](superlearner::FoldAssignment::Given); `"method.NNloglik"` is [`Combination::LogLikelihood`](superlearner::Combination::LogLikelihood) |
-//! | `tmle3::tmle3(tmle_ATE(1, 0), ...)` with CV-TMLE | [`crossfit::cross_fit`], then [`Tmle::fit_cross_validated`](tmle::Tmle::fit_cross_validated) |
+//! | `tmle3::tmle3(tmle_ATE(1, 0), ...)` with CV-TMLE | [`engine::cross_fit`], then [`Tmle::fit_cross_validated`](tmle::Tmle::fit_cross_validated) |
 //! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`Gcomputation::fit`](gcomputation::Gcomputation::fit), the treatment set by name; [`counterfactual::standardise`] over any fit that predicts |
-//! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`Gcomputation`](gcomputation::Gcomputation) with [`doubly_robust`](gcomputation::Gcomputation::doubly_robust) |
+//! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`Gcomputation`] with [`doubly_robust`](gcomputation::Gcomputation::doubly_robust) |
 //! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`Ipw::fit`](ipw::Ipw::fit), then [`IpwFit::weighted_glm`](ipw::IpwFit::weighted_glm) |
-//! | `ipw::ipwtm(exposure, family = "binomial", numerator, denominator, id, timevar, type)` | [`MsmWeights`](msm::MsmWeights) with [`ModelForm::Pooled`](msm::ModelForm::Pooled) |
-//! | `WeightIt::weightitMSM(list(a1 ~ x1, a2 ~ x2 + a1), method = "glm", stabilize = TRUE)`, then `glm_weightit(y ~ a1 + a2)` | [`MsmWeights`](msm::MsmWeights) with [`ModelForm::PerPeriod`](msm::ModelForm::PerPeriod), then [`MsmOutcome`](msm::MsmOutcome) |
+//! | `ipw::ipwtm(exposure, family = "binomial", numerator, denominator, id, timevar, type)` | [`MsmWeights`] with [`ModelForm::Pooled`](msm::ModelForm::Pooled) |
+//! | `WeightIt::weightitMSM(list(a1 ~ x1, a2 ~ x2 + a1), method = "glm", stabilize = TRUE)`, then `glm_weightit(y ~ a1 + a2)` | [`MsmWeights`] with [`ModelForm::PerPeriod`](msm::ModelForm::PerPeriod), then [`MsmOutcome`] |
 //! | `cobalt::bal.tab(weightitMSM(...))` | [`PeriodWeights::balance`](msm::PeriodWeights::balance) |
-//! | `quantile(e[a == 1])`, `sum(e < l)`, `matchit(a ~ x, distance = e, discard = "both")` | [`positivity::propensity_overlap`] |
-//! | `table(interaction(x), a)` | [`positivity::empty_cells`] |
+//! | `quantile(e[a == 1])`, `sum(e < l)`, `matchit(a ~ x, distance = e, discard = "both")` | [`engine::propensity_overlap`] |
+//! | `table(interaction(x), a)` | [`engine::empty_cells`] |
 //! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balancing::WeightVariance::Fixed) in the [`OutcomeOptions`](balancing::OutcomeOptions) |
-//! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`EntropyBalance`](balancing::EntropyBalance) |
-//! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`Cbps`](balancing::Cbps) with [`Identification`](balancing::Identification) |
-//! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
-//! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`Gps`](gps::Gps), then [`GpsOutcome`](gps::GpsOutcome); [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) on a design given as a matrix |
-//! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`TwoSls`](iv::TwoSls) |
-//! | `ivreg(y ~ a \| z)` with a binary `z` | [`WaldIv`](iv::WaldIv), with the Fieller set |
-//! | `ivmodel::AR.test(ivmodel(y, a, z, x))`, `ivmodel::CLR` | [`AndersonRubin`](weak_iv::AndersonRubin), [`Clr`](weak_iv::Clr) |
-//! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`Tsri`](iv::Tsri), with the covariance of both stages |
-//! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`MediateRegression`](mediation::MediateRegression) |
-//! | `CMAverse::cmest(model = "wb")`, the weighting estimator of the nested means | [`MediateWeighting`](mediation::MediateWeighting) with [`WeightingForm`](mediation::WeightingForm) |
-//! | `CMAverse::cmest(model = "gformula", postc = "l")` with a confounder affected by the exposure | [`MediateInterventional`](mediation::MediateInterventional) for exact g-computation, [`gformula::gformula_mediation`] by simulation |
+//! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`EntropyBalance`] |
+//! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`Cbps`] with [`Identification`](balancing::Identification) |
+//! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`GFormula`](gformula::GFormula) on [`PersonPeriods`](gformula::PersonPeriods) |
+//! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`Gps`], then [`GpsOutcome`]; [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) on a design given as a matrix |
+//! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`TwoSls`] |
+//! | `ivreg(y ~ a \| z)` with a binary `z` | [`WaldIv`], with the Fieller set |
+//! | `ivmodel::AR.test(ivmodel(y, a, z, x))`, `ivmodel::CLR` | [`AndersonRubin`], [`Clr`] |
+//! | `glm(y ~ a + x + residuals(lm(a ~ z + x)), binomial)` | [`Tsri`], with the covariance of both stages |
+//! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`MediateRegression`] |
+//! | `CMAverse::cmest(model = "wb")`, the weighting estimator of the nested means | [`MediateWeighting`] with [`WeightingForm`](mediation::WeightingForm) |
+//! | `CMAverse::cmest(model = "gformula", postc = "l")` with a confounder affected by the exposure | [`MediateInterventional`] for exact g-computation, [`engine::gformula_mediation`] by simulation |
 //! | `medoutcon::medoutcon(W, A, Z, M, Y, estimator = "tmle")`, `Z = NULL` for the natural effects | [`engine::mediate_efficient`] with [`EfficientLearners`](engine::EfficientLearners) and [`EfficientOptions::new(family, folds)`](engine::EfficientOptions::new) |
-//! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing_data::response_weights`], then [`weighted_glm`](missing_data::ResponseWeights::weighted_glm) |
-//! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`GEstimation`](snm::GEstimation), with [`WeightVariance::Fixed`](balancing::WeightVariance::Fixed) for `DTRreg`'s variance |
-//! | `gesttools::gestSingle(type = 3 or 4)` for a binary outcome | [`GEstimation`](snm::GEstimation) with [`BlipScale::Log`](snm::BlipScale::Log) and the fitted probabilities times the blip design among the treatment-free columns |
+//! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`engine::response_weights`], then [`weighted_glm`](missing_data::ResponseWeights::weighted_glm) |
+//! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`GEstimation`], with [`WeightVariance::Fixed`](balancing::WeightVariance::Fixed) for `DTRreg`'s variance |
+//! | `gesttools::gestSingle(type = 3 or 4)` for a binary outcome | [`GEstimation`] with [`BlipScale::Log`](snm::BlipScale::Log) and the fitted probabilities times the blip design among the treatment-free columns |
 //! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |
 //!
 //! # Results
