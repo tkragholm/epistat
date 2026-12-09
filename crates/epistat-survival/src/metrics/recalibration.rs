@@ -97,7 +97,7 @@ use epistat_linalg::Mat;
 
 use super::prepare::{check_times, sort_rows};
 use crate::error::{Error, Result};
-use crate::pseudo::regression::{self, PseudoRegressionOptions};
+use crate::pseudo::regression::{self, Settings};
 use crate::pseudo::{PseudoMethod, PseudoOptions, Target};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
@@ -550,7 +550,8 @@ struct Gee {
 }
 
 /// The regression of the pseudo-values on the predictions on the scale of
-/// `link`, one row per subject, by [`regression::fit`] with every row its own
+/// `link`, one row per subject, by the estimating equations of
+/// [`PseudoGlm`](crate::pseudo::PseudoGlm) with every row its own
 /// cluster and the sandwich of Liang and Zeger.
 fn gee(
     x: &Mat<f64>,
@@ -577,23 +578,28 @@ fn gee(
             })
         })
         .collect::<Result<_>>()?;
-    let options = PseudoRegressionOptions {
+    let options = Settings {
         tolerance: opts.tolerance,
         max_iterations: opts.max_iterations,
-        ..PseudoRegressionOptions::new(link)
+        ..Settings::new(link)
     };
     let fit = regression::fit(
         &regression::PseudoData::builder(x.as_ref(), y, &cluster).build()?,
+        None,
         &options,
     )?;
+    let convergence = fit
+        .diagnostics
+        .convergence()
+        .ok_or_else(|| Error::internal("the estimating equations record their convergence"))?;
     let a = &fit.information;
     Ok(Gee {
         beta: [fit.coefficients[0], fit.coefficients[1]],
         covariance: fit.covariance,
         information: [a[0], a[1], a[2], a[3]],
         condition: fit.information_condition,
-        converged: fit.converged,
-        iterations: fit.iterations,
+        converged: convergence.converged,
+        iterations: convergence.iterations,
     })
 }
 

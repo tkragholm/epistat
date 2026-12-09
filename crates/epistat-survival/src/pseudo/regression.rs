@@ -87,16 +87,25 @@
 //!    covariance matrix estimators with improved finite sample properties,
 //!    J Econometrics 29: 305-325.
 
-use epistat_core::check;
+use epistat_core::{
+    Diagnostics, Estimator, FitError, FitPolicy, Horizon, Level, Missing, Table, check,
+};
 use epistat_glm::robust::SandwichType;
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram};
 
 use crate::check::{refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
+use crate::bind::{self, Roles};
 use crate::error::{Error, Result};
+use crate::fitted::Naming;
+use crate::surv::Surv;
+use crate::timefix::TimeFix;
+
+use super::{PseudoMethod, PseudoOptions, Target};
 
 /// Whether the mean `mu` lies in the range of `link`, for the links the
 /// regression takes: identity, log, logit and complementary log-log.
@@ -109,40 +118,232 @@ fn admits(link: Link, mu: f64) -> Option<bool> {
     }
 }
 
-/// What [`fit`] does besides the data.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PseudoRegressionOptions {
-    /// The link: identity, log, logit or complementary log-log, as
-    /// `eventglm`'s `link`. It has no default.
-    pub link: Link,
-    /// The sandwich: [`SandwichType::Unadjusted`], Liang and Zeger's with no
-    /// small-sample correction, the one of `geese`, or [`SandwichType::Hc3`],
-    /// each score divided by one less the leverage of its observation, as
-    /// `sandwich::vcovHC(type = "HC3")`, which needs one observation in each
-    /// cluster. The default is `Unadjusted`.
-    pub covariance: SandwichType,
-    /// A step of Fisher scoring smaller than this, relative to the larger of 1
-    /// and the largest coefficient, ends the iteration.
-    pub tolerance: f64,
-    /// The most steps taken.
-    pub max_iterations: usize,
-    /// The coefficients the iteration starts from, one per column of the
-    /// design, in place of the start from the mean. `None` by default.
-    pub start: Option<Vec<f64>>,
+/// How the times of a regression on pseudo-observations enter its design.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum TimeEffects {
+    /// An indicator of each time after the first, as `eventglm`'s
+    /// `factor(time)`.
+    Factor,
+    /// One intercept shared by every time.
+    Shared,
 }
 
-impl PseudoRegressionOptions {
-    /// Options for a link with the tolerance of `glm.control`, `1e-8`, and its
-    /// 25 iterations.
-    #[must_use]
-    pub const fn new(link: Link) -> Self {
+epistat_core::spec! {
+    /// A regression on pseudo-observations, as `eventglm::cumincglm` and
+    /// `rmeanglm`: the pseudo-values of the target at each time, one per
+    /// person, regressed on the terms by generalised estimating equations
+    /// with the person as the cluster.
+    ///
+    /// [`fit`](Self::fit) reads one row per person from a [`Table`], makes
+    /// the pseudo-values at the [`times`](Self::times) by
+    /// [`estimate`](super::estimate), and fits them on an intercept, an
+    /// effect of each time and the design of [`terms`](Self::terms). The
+    /// coefficients are named `(Intercept)`, `time[2]` and so on for the
+    /// second and later times, and by the design. A fit that did not
+    /// converge is refused with the fit inside the error unless
+    /// [`policy`](Self::policy) accepts it. [`fit_data`](Self::fit_data)
+    /// fits stacked pseudo-values the caller has made.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PseudoGlm {
+        required {
+            /// The outcome: the exit time, the entry time and the event
+            /// status.
+            surv / get_surv: Surv, r "formula";
+            /// What is estimated at each time.
+            target / get_target: Target, r "type";
+            /// The link: identity, log, logit or complementary log-log.
+            link / get_link: Link, r "link";
+            /// The times of the pseudo-values, ascending, in the data's unit
+            /// or in a unit of their own when the outcome has one.
+            times / get_times: Vec<Horizon>, r "time";
+        }
+        optional {
+            /// The covariates, built into the design after the intercept and
+            /// the time effects.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// How the times enter the design.
+            time_effects / get_time_effects: TimeEffects = TimeEffects::Factor, r _;
+            /// How the pseudo-values are made.
+            method / get_method: PseudoMethod = PseudoMethod::InfinitesimalJackknife, r "model.censoring";
+            /// How near-equal times are treated.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// The sandwich: [`SandwichType::Unadjusted`], Liang and Zeger's
+            /// with no small-sample correction, the one of `geese`, or
+            /// [`SandwichType::Hc3`], each score divided by one less the
+            /// leverage of its observation, which needs one observation in
+            /// each cluster.
+            covariance / get_covariance: SandwichType = SandwichType::Unadjusted, r _;
+            /// A step of Fisher scoring smaller than this, relative to the
+            /// larger of 1 and the largest coefficient, ends the iteration.
+            tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
+            /// The most steps taken.
+            max_iterations / get_max_iterations: usize = 25, r "maxit";
+            /// What the fit accepts of a result it flags.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The coefficients the iteration starts from, one per column of
+            /// the design, in place of the start from the mean.
+            start / get_start: Vec<f64>, r "start";
+        }
+    }
+}
+
+/// The settings of the estimating equations.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Settings {
+    pub link: Link,
+    pub covariance: SandwichType,
+    pub tolerance: f64,
+    pub max_iterations: usize,
+}
+
+impl Settings {
+    /// The settings of a link with the tolerance of `glm.control`, `1e-8`,
+    /// and its 25 iterations, and the unadjusted sandwich.
+    pub(crate) const fn new(link: Link) -> Self {
         Self {
             link,
             covariance: SandwichType::Unadjusted,
             tolerance: 1e-8,
             max_iterations: 25,
-            start: None,
         }
+    }
+
+    fn of(spec: &PseudoGlm) -> Self {
+        Self {
+            link: *spec.get_link(),
+            covariance: *spec.get_covariance(),
+            tolerance: *spec.get_tolerance(),
+            max_iterations: *spec.get_max_iterations(),
+        }
+    }
+}
+
+impl PseudoGlm {
+    /// Fits the regression to `data`, one row per person. See the
+    /// [module documentation](self) for the equations and the covariance.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge, unless
+    /// the [`policy`](Self::policy) accepts it. [`FitError::Failed`] for a
+    /// role that is not set, a column that is missing, of the wrong kind or
+    /// null, a design that cannot be built, a time given in a unit when the
+    /// outcome has none, the errors of [`estimate`](super::estimate), and
+    /// those of [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<PseudoRegression, FitError<PseudoRegression, Error>> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
+        };
+        bind::fit_table(
+            &roles,
+            *self.get_missing(),
+            data,
+            None,
+            |bound, surv, design| {
+                let times = self
+                    .get_times()
+                    .iter()
+                    .map(|&h| crate::check::horizon_time(h, bound.unit()))
+                    .collect::<Result<Vec<f64>>>()?;
+                let pseudo = super::estimate(
+                    surv,
+                    &times,
+                    &PseudoOptions {
+                        method: *self.get_method(),
+                        timefix: *self.get_timefix(),
+                        ..PseudoOptions::new(*self.get_target())
+                    },
+                )?;
+                let time_effects = *self.get_time_effects() == TimeEffects::Factor;
+                let stacked = pseudo.stacked(Some(design.x()), time_effects)?;
+                let x = epistat_linalg::convert::to_mat(&stacked.x);
+                let rows = PseudoData::builder(x.as_ref(), &stacked.y, &stacked.cluster).build()?;
+                let mut names = vec!["(Intercept)".to_owned()];
+                if time_effects {
+                    names.extend((2..=times.len()).map(|k| format!("time[{k}]")));
+                }
+                names.extend(design.names().iter().cloned());
+                self.fit_named(&rows, Naming::of(design).with_names(names))
+            },
+            |fit| &mut fit.diagnostics,
+        )
+    }
+
+    /// Fits the regression of the response of `data` on the rows of its
+    /// design, the rows of one cluster being the observations of one
+    /// subject: the engine of [`fit`](Self::fit). The prior weights and
+    /// offset of `data` enter the fit, and [`start`](Self::start) replaces
+    /// the start from the mean. The coefficients are named `x0, x1, ..`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] as for [`fit`](Self::fit). [`FitError::Failed`]
+    /// with an input error when the start has another length than the
+    /// design has columns, there are fewer rows than columns, the tolerance
+    /// is not positive and finite, no iteration is allowed, the mean of `y`
+    /// is outside the range of the link and no start is given, the design is
+    /// rank deficient, the iteration leaves the range of the link and cannot
+    /// return, or [`SandwichType::Hc3`] is asked with a cluster of more than
+    /// one observation or an observation of leverage 1;
+    /// [`Error::Unsupported`] for a link other than identity, log, logit and
+    /// complementary log-log, or a sandwich other than `Hc0` and `Hc3`.
+    pub fn fit_data(
+        &self,
+        data: &PseudoData<'_>,
+    ) -> core::result::Result<PseudoRegression, FitError<PseudoRegression, Error>> {
+        self.fit_named(data, Naming::default())
+    }
+
+    fn fit_named(
+        &self,
+        data: &PseudoData<'_>,
+        naming: Naming,
+    ) -> core::result::Result<PseudoRegression, FitError<PseudoRegression, Error>> {
+        let mut fit = fit(data, self.get_start().map(Vec::as_slice), &Settings::of(self))?;
+        fit.naming = naming;
+        fit.level = *self.get_level();
+        bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
+    }
+}
+
+impl Estimator for PseudoGlm {
+    type Fit = PseudoRegression;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<PseudoRegression, FitError<PseudoRegression, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// Refused: the pseudo-values of a resample are not those of the
+    /// persons resampled, so the regression is not refitted by counts.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> core::result::Result<PseudoRegression, FitError<PseudoRegression, Error>> {
+        Err(Error::unsupported(
+            "fit_resampled",
+            "a regression on pseudo-observations is not refitted by resample counts: the \
+             pseudo-values depend on every person in the sample",
+        )
+        .into())
     }
 }
 
@@ -237,10 +438,6 @@ pub struct PseudoRegression {
     pub covariance: epistat_core::Covariance,
     /// The fitted means.
     pub fitted: Vec<f64>,
-    /// Whether the iteration stopped on its tolerance.
-    pub converged: bool,
-    /// The number of steps taken.
-    pub iterations: usize,
     /// The number of observations, which are the rows of the design.
     pub n_obs: usize,
     /// The number of clusters.
@@ -256,6 +453,10 @@ pub struct PseudoRegression {
     /// The leverage of each observation, `w mu'^2 x' A^-1 x`, when the
     /// covariance is [`SandwichType::Hc3`], which divides each score by one less it.
     pub leverage: Option<Vec<f64>>,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+    /// Whether the iteration stopped on its tolerance, and its steps.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl PseudoRegression {
@@ -271,16 +472,12 @@ impl PseudoRegression {
     }
 }
 
-/// Fits the regression of the response of `data` on the rows of its design,
-/// the rows of one cluster being the observations of one subject.
-///
-/// The prior weights and offset of `data` enter the fit, and
-/// [`PseudoRegressionOptions::start`] replaces the start from the mean. See
-/// the [module documentation](self) for the equations and the covariance.
+/// Fits the regression of the response of `data` on the rows of its design
+/// with no refusal, the engine of [`PseudoGlm::fit_data`].
 ///
 /// # Errors
 ///
-/// An input error when `opts.start` has another length than the design has
+/// An input error when `start` has another length than the design has
 /// columns, there are fewer rows than columns, the tolerance is not positive and finite, no iteration is allowed, the mean of `y` is
 /// outside the range of the link and no start is given, the design is rank
 /// deficient, the iteration leaves the range of the link and cannot return, or
@@ -288,14 +485,18 @@ impl PseudoRegression {
 /// observation of leverage 1; [`Error::Unsupported`] for a link other than
 /// identity, log, logit and complementary log-log, or a sandwich other than
 /// `Hc0` and `Hc3`.
-pub fn fit(data: &PseudoData<'_>, opts: &PseudoRegressionOptions) -> Result<PseudoRegression> {
+pub(crate) fn fit(
+    data: &PseudoData<'_>,
+    start: Option<&[f64]>,
+    opts: &Settings,
+) -> Result<PseudoRegression> {
     fit_parts(
         data.x,
         data.y,
         data.cluster,
         data.weights,
         data.offset,
-        opts.start.as_deref(),
+        start,
         opts,
     )
 }
@@ -308,7 +509,7 @@ fn fit_parts(
     weights: Option<&[f64]>,
     offset: Option<&[f64]>,
     start: Option<&[f64]>,
-    opts: &PseudoRegressionOptions,
+    opts: &Settings,
 ) -> Result<PseudoRegression> {
     let (n, p) = (x.nrows(), x.ncols());
     check::non_empty("x", n)?;
@@ -514,13 +715,14 @@ fn fit_parts(
         coefficients: beta,
         covariance: covariance::from_values(p, &row_major(&covariance))?,
         fitted,
-        converged,
-        iterations,
         n_obs: n,
         n_clusters: clusters.count(),
         link,
         information_condition: one_norm(&a) * one_norm(&a_inverse),
         leverage,
         information: row_major(&a),
+        naming: Naming::default(),
+        level: Level::P95,
+        diagnostics: Diagnostics::default().with_convergence(converged, iterations),
     })
 }

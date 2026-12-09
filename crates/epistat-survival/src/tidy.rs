@@ -507,7 +507,8 @@ impl Tidy for PseudoRegression {
             Link::Logit => EffectScale::LogOddsRatio,
             _ => EffectScale::Identity,
         };
-        table(
+        named(
+            &self.naming,
             &defined(&self.coefficients),
             self.covariance.clone(),
             level,
@@ -521,14 +522,14 @@ impl Tidy for PseudoRegression {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
 impl PseudoRegression {
     /// The one-row summary of the fit.
     pub(crate) fn summary(&self) -> Glance {
-        Glance::new(self.n_obs, self.n_obs).with_iterations(Some(self.iterations))
+        Glance::new(self.n_obs, self.n_obs).with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 
@@ -574,12 +575,12 @@ fitted_with_diagnostics! {
     FlexParFit => "Flexible parametric survival model",
     CaseCohortFit => "Cox model of a case-cohort study",
     SccsFit => "Self-controlled case series",
+    PseudoRegression => "Regression on pseudo-observations",
 }
 
 fitted_without_diagnostics! {
     EventDependentFit => "Self-controlled case series for event-dependent exposures",
     ExcessFit => "Excess hazard model",
-    PseudoRegression => "Regression on pseudo-observations",
     RmstRegression => "Regression of the restricted mean survival time",
 }
 

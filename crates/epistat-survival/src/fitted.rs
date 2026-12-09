@@ -33,6 +33,13 @@ impl Naming {
         }
     }
 
+    /// The same naming with `names` for the coefficients, for a fit that
+    /// adds columns of its own before those of the design.
+    pub(crate) fn with_names(mut self, names: Vec<String>) -> Self {
+        self.names = Some(names);
+        self
+    }
+
     /// The names of `p` coefficients: the design's, or `x0, x1, ..`.
     pub(crate) fn names(&self, p: usize) -> Vec<String> {
         match &self.names {

@@ -180,12 +180,14 @@ use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
 pub use ipcw::{IpcwMethod, PseudoIpcwOptions, pseudo_ipcw};
-pub use regression::{PseudoData, PseudoDataBuilder, PseudoRegression, PseudoRegressionOptions};
+pub use regression::{PseudoData, PseudoDataBuilder, PseudoGlm, PseudoRegression, TimeEffects};
 
 pub use states::{StateEstimate, StateOptions, StatePseudo, StateTarget, pseudo_states};
 
 /// What is estimated at each time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Target {
     /// The event-free probability, `pstate` of `survival::pseudo`. Every cause
@@ -229,6 +231,8 @@ impl Target {
 
 /// How the pseudo-values are made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum PseudoMethod {
     /// The infinitesimal jackknife, as `survival::pseudo`.
@@ -553,23 +557,23 @@ impl Pseudo {
     }
 
     /// The regression of the pseudo-observations on `covariates`, an
-    /// intercept and, for several times, an effect of each time. See
-    /// [`stacked`](Self::stacked) for the design and [`regression`] for the fit.
+    /// intercept and, for several times, an effect of each time, by the
+    /// estimating equations of `spec`, whose roles, terms and times are not
+    /// read. See [`stacked`](Self::stacked) for the design and
+    /// [`PseudoGlm::fit_data`] for the fit.
     ///
     /// # Errors
     ///
-    /// As [`stacked`](Self::stacked) and [`regression::fit`].
+    /// As [`stacked`](Self::stacked) and [`PseudoGlm::fit_data`].
     pub fn regress(
         &self,
         covariates: Option<MatRef<'_, f64>>,
-        time_effects: bool,
-        opts: &PseudoRegressionOptions,
-    ) -> Result<PseudoRegression> {
-        let s = self.stacked(covariates, time_effects)?;
+        time_effects: TimeEffects,
+        spec: &PseudoGlm,
+    ) -> core::result::Result<PseudoRegression, epistat_core::FitError<PseudoRegression, Error>>
+    {
+        let s = self.stacked(covariates, time_effects == TimeEffects::Factor)?;
         let x = epistat_linalg::convert::to_mat(&s.x);
-        regression::fit(
-            &regression::PseudoData::builder(x.as_ref(), &s.y, &s.cluster).build()?,
-            opts,
-        )
+        spec.fit_data(&regression::PseudoData::builder(x.as_ref(), &s.y, &s.cluster).build()?)
     }
 }
