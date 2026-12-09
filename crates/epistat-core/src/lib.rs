@@ -116,7 +116,9 @@ pub use table::{Table, TableBuilder};
 pub use bootstrap::{Bootstrap, Seed};
 pub use check::InputError;
 pub use codes::Codes;
-pub use coefficients::{Coefficients, EffectScale, Glance, Term, TidyRow, VarianceKind};
+pub use coefficients::{
+    CoefficientError, Coefficients, EffectScale, Glance, Term, TermGroup, TidyRow, VarianceKind,
+};
 pub use col::Col;
 pub use covariance::Covariance;
 pub use curve::{Curve, CurveBuilder, CurveError, CurveRow, Measure, Point};

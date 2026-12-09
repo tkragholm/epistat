@@ -18,6 +18,16 @@
 //! identity-scale table has no `exp`, so a difference in means cannot be
 //! exponentiated by accident.
 //!
+//! # Names and terms
+//!
+//! A coefficient is read by its name: [`Coefficients::estimate`] on the
+//! coefficient scale and [`Coefficients::ratio`] exponentiated, each an
+//! error that says why when the name is unknown, the coefficient was not
+//! estimated or the scale has no ratio. Names follow the design that wrote
+//! the columns: `age`, `sex[M]`, `ns(bmi)[2]`, `exposed:sex[M]`. A
+//! [`TermGroup`] gathers the coefficients of one term, with a factor's
+//! reference level, as the design recorded them.
+//!
 //! # Variance
 //!
 //! The standard errors come from one covariance, model-based or robust, as
@@ -184,6 +194,140 @@ impl Term {
     }
 }
 
+/// The coefficients of one term of a model: the columns a design wrote for
+/// a variable, a spline or an interaction, as R's `assign` attribute groups
+/// them.
+///
+/// A factor coded against a reference level names it, so a table can print
+/// the reference row and a joint test can take the term as one.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct TermGroup {
+    /// The term's label, such as `sex`, `ns(bmi)` or `exposed:sex`.
+    pub label: String,
+    /// The names of its coefficients, in the order of the design's columns,
+    /// such as `sex[M]`.
+    pub names: Vec<String>,
+    /// The reference level of a factor term coded against one, `None` for
+    /// any other term.
+    pub reference: Option<String>,
+}
+
+impl TermGroup {
+    /// The term `label` with the coefficients `names` and the factor's
+    /// `reference` level.
+    #[must_use]
+    pub fn new(
+        label: impl Into<String>,
+        names: Vec<String>,
+        reference: Option<String>,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            names,
+            reference,
+        }
+    }
+}
+
+/// Why a coefficient asked for by name cannot be given.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoefficientError {
+    /// `input.no_column`: the table has no coefficient of this name.
+    NoTerm {
+        /// The name asked for.
+        name: String,
+        /// The names the table has, in order.
+        names: Vec<String>,
+    },
+    /// `fit.singular`: the fit gave the coefficient no estimate, as for a
+    /// column aliased with others.
+    NotEstimated {
+        /// The coefficient's name.
+        name: String,
+    },
+    /// `unsupported.option`: a ratio was asked of a table on the identity
+    /// scale, which has none.
+    NoRatio {
+        /// The coefficient's name.
+        name: String,
+    },
+    /// `unsupported.option`: a coefficient was asked of a table whose
+    /// estimates are already ratios; the table it came from has them.
+    Exponentiated {
+        /// The coefficient's name.
+        name: String,
+    },
+}
+
+impl fmt::Display for CoefficientError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoTerm { name, names } => {
+                write!(f, "no coefficient is named \"{name}\"; the names are ")?;
+                for (at, known) in names.iter().enumerate() {
+                    if at > 0 {
+                        f.write_str(", ")?;
+                    }
+                    f.write_str(known)?;
+                }
+                if names.is_empty() {
+                    f.write_str("none")?;
+                }
+                Ok(())
+            }
+            Self::NotEstimated { name } => write!(
+                f,
+                "the fit gave {name} no estimate: the column is aliased with others or could \
+                 not be estimated"
+            ),
+            Self::NoRatio { name } => write!(
+                f,
+                "{name} is on the identity scale, where a coefficient is a difference and has \
+                 no ratio; use estimate"
+            ),
+            Self::Exponentiated { name } => write!(
+                f,
+                "{name} is a ratio in this table; ask the table before exp for the coefficient"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CoefficientError {}
+
+impl crate::error::Classify for CoefficientError {
+    fn code(&self) -> crate::error::Concept {
+        use crate::error::Concept;
+        match self {
+            Self::NoTerm { .. } => Concept::NoColumn,
+            Self::NotEstimated { .. } => Concept::Singular,
+            Self::NoRatio { .. } | Self::Exponentiated { .. } => Concept::UnsupportedOption,
+        }
+    }
+
+    fn origin(&self) -> &'static str {
+        "epistat-core"
+    }
+}
+
+/// `exp` of a coefficient: the estimate and interval exponentiated, the
+/// standard error kept on the log scale.
+fn exponentiate(e: Estimate) -> Estimate {
+    Estimate::new(
+        e.estimate.exp(),
+        e.se,
+        e.interval.map(|i| {
+            Interval::new(i.lower.map(f64::exp), i.upper.map(f64::exp), i.level)
+                .with_coverage(i.coverage)
+        }),
+        e.p_value,
+        Scale::Log,
+    )
+}
+
 /// A coefficient table: named estimates with standard errors on one
 /// covariance, at one level, on one effect scale.
 ///
@@ -204,6 +348,7 @@ pub struct Coefficients {
     reference: Reference,
     df: Option<f64>,
     exponentiated: bool,
+    groups: Vec<TermGroup>,
 }
 
 #[derive(Clone, Debug)]
@@ -217,6 +362,8 @@ struct CoefficientsParts {
     reference: Reference,
     df: Option<f64>,
     exponentiated: bool,
+    #[cfg_attr(feature = "serde", serde(default))]
+    groups: Vec<TermGroup>,
 }
 
 impl TryFrom<CoefficientsParts> for Coefficients {
@@ -246,8 +393,10 @@ impl TryFrom<CoefficientsParts> for Coefficients {
             reference: Reference::Normal,
             df: None,
             exponentiated: parts.exponentiated,
+            groups: Vec::new(),
         }
-        .with_reference(parts.reference, parts.df)
+        .with_reference(parts.reference, parts.df)?
+        .with_groups(parts.groups)
     }
 }
 
@@ -316,6 +465,7 @@ impl From<Coefficients> for CoefficientsParts {
             reference: table.reference,
             df: table.df,
             exponentiated: table.exponentiated,
+            groups: table.groups,
         }
     }
 }
@@ -352,6 +502,7 @@ impl Coefficients {
             reference: Reference::Normal,
             df: None,
             exponentiated: false,
+            groups: Vec::new(),
         })
     }
 
@@ -417,18 +568,7 @@ impl Coefficients {
             .iter()
             .map(|term| Term {
                 name: term.name.clone(),
-                estimate: term.estimate.map(|e| {
-                    Estimate::new(
-                        e.estimate.exp(),
-                        e.se,
-                        e.interval.map(|i| {
-                            Interval::new(i.lower.map(f64::exp), i.upper.map(f64::exp), i.level)
-                                .with_coverage(i.coverage)
-                        }),
-                        e.p_value,
-                        Scale::Log,
-                    )
-                }),
+                estimate: term.estimate.map(exponentiate),
                 statistic: term.statistic,
             })
             .collect();
@@ -478,6 +618,119 @@ impl Coefficients {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.terms.is_empty()
+    }
+
+    /// The same table with the terms its design wrote, so that each
+    /// coefficient is known by the term it belongs to.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Domain`] for a group that names a coefficient the
+    /// table does not have, and [`InputError::Duplicate`] for a coefficient
+    /// in two groups or a label used twice, with the later group's position.
+    pub fn with_groups(mut self, groups: Vec<TermGroup>) -> Result<Self, InputError> {
+        let mut seen = vec![false; self.terms.len()];
+        for (row, group) in groups.iter().enumerate() {
+            if groups[..row].iter().any(|earlier| earlier.label == group.label) {
+                return Err(InputError::Duplicate {
+                    what: "term group labels",
+                    row,
+                });
+            }
+            for name in &group.names {
+                let Some(at) = self.position(name) else {
+                    return Err(InputError::Domain {
+                        what: "term group",
+                        value: f64::from(u32::try_from(row).unwrap_or(u32::MAX)),
+                        domain: "groups of the table's own coefficient names",
+                        row: Some(row),
+                    });
+                };
+                if seen[at] {
+                    return Err(InputError::Duplicate {
+                        what: "coefficients in term groups",
+                        row,
+                    });
+                }
+                seen[at] = true;
+            }
+        }
+        self.groups = groups;
+        Ok(self)
+    }
+
+    /// The terms of the design the coefficients came from, empty when the
+    /// fit's crate gave none.
+    #[must_use]
+    pub fn groups(&self) -> &[TermGroup] {
+        &self.groups
+    }
+
+    /// The term labelled `label`, such as `sex` or `ns(bmi)`.
+    #[must_use]
+    pub fn group(&self, label: &str) -> Option<&TermGroup> {
+        self.groups.iter().find(|group| group.label == label)
+    }
+
+    /// The term a coefficient belongs to.
+    #[must_use]
+    pub fn group_of(&self, name: &str) -> Option<&TermGroup> {
+        self.groups
+            .iter()
+            .find(|group| group.names.iter().any(|known| known == name))
+    }
+
+    fn defined(&self, name: &str) -> Result<Estimate, CoefficientError> {
+        let term = self.get(name).ok_or_else(|| CoefficientError::NoTerm {
+            name: name.to_owned(),
+            names: self.names().map(str::to_owned).collect(),
+        })?;
+        term.estimate.ok_or_else(|| CoefficientError::NotEstimated {
+            name: name.to_owned(),
+        })
+    }
+
+    /// The coefficient named `name` on the coefficient scale: a log hazard
+    /// ratio, a log odds ratio, or a difference on the identity scale, with
+    /// its standard error, interval and p-value.
+    ///
+    /// # Errors
+    ///
+    /// [`CoefficientError::NoTerm`] with the names the table has,
+    /// [`CoefficientError::NotEstimated`] for a coefficient the fit could not
+    /// estimate, and [`CoefficientError::Exponentiated`] on a table that
+    /// [`exp`](Self::exp) made.
+    pub fn estimate(&self, name: &str) -> Result<Estimate, CoefficientError> {
+        let estimate = self.defined(name)?;
+        if self.exponentiated {
+            return Err(CoefficientError::Exponentiated {
+                name: name.to_owned(),
+            });
+        }
+        Ok(estimate)
+    }
+
+    /// The coefficient named `name` exponentiated: a hazard, odds, risk or
+    /// rate ratio, with its interval, on [`Scale::Log`], as
+    /// [`exp`](Self::exp) gives it.
+    ///
+    /// # Errors
+    ///
+    /// [`CoefficientError::NoTerm`] and [`CoefficientError::NotEstimated`]
+    /// as [`estimate`](Self::estimate), and [`CoefficientError::NoRatio`] on
+    /// the identity scale.
+    pub fn ratio(&self, name: &str) -> Result<Estimate, CoefficientError> {
+        let estimate = self.defined(name)?;
+        if !self.effect.is_log() {
+            return Err(CoefficientError::NoRatio {
+                name: name.to_owned(),
+            });
+        }
+        Ok(if self.exponentiated {
+            estimate
+        } else {
+            exponentiate(estimate)
+        })
     }
 
     /// The covariance of the coefficients, on the coefficient scale.
@@ -559,7 +812,7 @@ impl Coefficients {
     }
 }
 
-/// One row of [`Coefficients::tidy`], broom's columns.
+/// One row of [`Coefficients::rows`], broom's columns.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
