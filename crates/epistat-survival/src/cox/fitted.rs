@@ -36,7 +36,7 @@ pub enum CoxModel {
         cause: u32,
     },
     /// The conditional logistic regression of
-    /// [`clogit::fit`](crate::clogit::fit): a Cox fit of the matched sets as
+    /// [`Clogit`](crate::clogit::Clogit): a Cox fit of the matched sets as
     /// strata, whose coefficients are log odds ratios.
     ConditionalLogit,
 }

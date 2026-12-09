@@ -99,12 +99,12 @@
     reason = "the row counts are checked to fit in u32"
 )]
 
-use epistat_core::InputError;
+use epistat_core::{FitError, InputError};
 use epistat_linalg::MatRef;
 
 use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::cox::{
-    BaselineOptions, Centring, Cox, CoxModelFit, FittedModel, basehaz, fit as cox_fit,
+    BaselineOptions, Centring, Cox, CoxModelFit, FittedModel, basehaz,
 };
 use crate::error::{Error, Result};
 use crate::surv::SurvData;

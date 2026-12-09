@@ -11,7 +11,7 @@
 
 use epistat_core::role::{Role, WeightColumn, Weights};
 use epistat_core::{
-    CaseWeights, CodeOrder, Coded, Col, Column, Diagnostics, FitError, FitPolicy, Fitted,
+    CaseWeights, CodeOrder, Coded, Col, Column, Diagnostics, FitError, FitPolicy,
     InputError, Missing, Table, TimeUnit, WeightKind,
 };
 use epistat_linalg::design::{Design, Intercept, Terms};
@@ -499,8 +499,9 @@ pub(crate) fn finish<F, G>(
 }
 
 /// `fit` with `policy`'s acceptances recorded in `diagnostics`, refused when
-/// a concern its diagnostics hold is not accepted.
-pub(crate) fn settle<F: Fitted>(
+/// a concern its diagnostics hold is not accepted. The diagnostics may be
+/// those of a fit inside `fit`, as the Cox fit inside a weighted estimate.
+pub(crate) fn settle<F>(
     fit: F,
     diagnostics: impl FnOnce(&mut F) -> &mut Diagnostics,
     policy: FitPolicy,
@@ -510,7 +511,8 @@ pub(crate) fn settle<F: Fitted>(
     let taken = core::mem::take(slot);
     let accepted = taken.accepted().with_policy(policy);
     *slot = taken.with_accepted(accepted);
-    FitError::check(fit, ORIGIN)
+    let recorded = slot.clone();
+    FitError::check_with(fit, ORIGIN, &recorded)
 }
 
 /// Fits a specification with a follow-up outcome to `data`: the rows kept

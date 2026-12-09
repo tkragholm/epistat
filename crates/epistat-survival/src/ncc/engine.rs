@@ -140,23 +140,26 @@ pub fn weights(
 /// `(entry, exit]` and the status, `x` their covariates and `weights` the
 /// weights of [`weights`] for those rows. `data` may have strata, which are
 /// strata of the Cox model, but no weights or clusters. A row of weight 0 is
-/// left out. The result is that of [`cox::fit`](crate::cox::fit) with
-/// `robust_covariance` and `robust_se` set, one cluster per row.
+/// left out. The result is that of [`Cox::fit_data`] with
+/// `robust_covariance` and `robust_se` set, one cluster per row; `opts`
+/// gives the ties, controls, policy and level.
 ///
 /// # Errors
 ///
-/// An input error for the invalid input of the Cox fit, for `data` with
-/// weights or clusters, and for weights of another length than the data or
-/// that are not finite.
+/// [`FitError::Refused`] with the fit when it did not converge or the
+/// likelihood is monotone in a column, unless the policy of `opts` accepts
+/// it. [`FitError::Failed`] with an input error for the invalid input of the
+/// Cox fit, for `data` with weights or clusters, and for weights of another
+/// length than the data or that are not finite.
 pub fn fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     weights: &[f64],
     opts: &Cox,
-) -> Result<CoxModelFit> {
+) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
     let clusters: Vec<u32> = (0..data.n_rows() as u32).collect();
     let weighted = weighted_data(data, weights, &clusters)?;
-    cox_fit(&weighted, x, opts)
+    opts.fit_data(&weighted, x)
 }
 
 /// The baseline hazard of the weighted fit of [`fit_weighted`], at the

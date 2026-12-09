@@ -1046,7 +1046,7 @@ impl Cox {
         self.fit_named(data, x, &names)
     }
 
-    fn fit_named(
+    pub(crate) fn fit_named(
         &self,
         data: &SurvData<'_>,
         x: MatRef<'_, f64>,

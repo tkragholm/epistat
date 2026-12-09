@@ -48,12 +48,15 @@
 //! dependent censoring using surrogate markers. In: AIDS Epidemiology,
 //! Birkhauser 1992:297-331.
 
-use epistat_core::{Covariance, InputError};
+use epistat_core::{
+    Coefficients, Covariance, Diagnostics, FitError, FitPolicy, InputError, Stabilisation,
+};
 use epistat_linalg::MatRef;
 
 use crate::cox::{
     BaselineOptions, Centring, Cox, CoxTies, CoxVariance, FittedModel, basehaz, fit as cox_fit,
 };
+use crate::cox::design::diagnostics_of;
 use crate::error::{Error, Result};
 use crate::step::Steps;
 use crate::surv::{SurvBuf, SurvData};
@@ -68,9 +71,10 @@ pub(crate) use engine::*;
 impl Default for IpcwOptions {
     fn default() -> Self {
         Self {
-            stabilise: false,
+            stabilisation: Stabilisation::None,
             ties: CoxTies::Efron,
             timefix: TimeFix::default(),
+            policy: FitPolicy::strict(),
         }
     }
 }
@@ -88,6 +92,9 @@ pub struct Ipcw {
     /// The coefficients of the Cox model of censoring, `None` for the
     /// Kaplan-Meier model and for an aliased column.
     pub coefficients: Option<Vec<Option<f64>>>,
+    /// The convergence of the Cox model of censoring and what the policy
+    /// accepted of it; clean for the Kaplan-Meier model.
+    pub diagnostics: Diagnostics,
 }
 
 
@@ -208,6 +215,7 @@ pub(super) fn fit_parts<'a>(
     // of the earlier rows of the subject and the part of the row up to a time.
     let mut coefficients = None;
     let mut covariance = None;
+    let mut diagnostics = Diagnostics::default();
     let mut risk = vec![1.0; n];
     let mut baseline: Vec<Steps> = Vec::new();
     if let CensoringModel::Cox { x } = model {
@@ -220,11 +228,8 @@ pub(super) fn fit_parts<'a>(
         }
         let cox_opts = Cox::engine().ties(opts.ties).timefix(TimeFix::Exact);
         let model_fit = cox_fit(&process, x, &cox_opts)?;
-        if !model_fit.converged {
-            return Err(Error::NotConverged {
-                iterations: model_fit.iterations as usize,
-            });
-        }
+        let names = Coefficients::positional_names(x.ncols());
+        diagnostics = diagnostics_of(&model_fit, *cox_opts.get_max_iterations(), &names);
         let zero = vec![0.0; x.ncols()];
         let base = basehaz(
             &FittedModel::trusted(&process, x, &model_fit, cox_opts.clone()),
@@ -306,7 +311,7 @@ pub(super) fn fit_parts<'a>(
                 -(k.at(s) - k.at(entry[r])),
             )
         };
-        let (num_stop, num_start) = if opts.stabilise {
+        let (num_stop, num_start) = if opts.stabilisation == Stabilisation::Marginal {
             let k = &km_steps[g];
             (
                 -(k.before(stop[r]) - k.at(entry[r])),
@@ -341,7 +346,7 @@ pub(super) fn fit_parts<'a>(
         coefficients: coefficients.clone(),
         covariance,
         ties: opts.ties,
-        stabilise: opts.stabilise,
+        stabilise: opts.stabilisation == Stabilisation::Marginal,
         entry,
         subject: (0..n).map(|r| id.map_or(r, |id| id[r] as usize)).collect(),
         order,
@@ -352,6 +357,10 @@ pub(super) fn fit_parts<'a>(
             weight_at_start,
             censored,
             coefficients,
+            diagnostics: {
+                let accepted = diagnostics.accepted().with_policy(opts.policy);
+                diagnostics.with_accepted(accepted)
+            },
         },
         parts,
     ))

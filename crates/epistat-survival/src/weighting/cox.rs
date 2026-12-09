@@ -64,7 +64,7 @@
 //! robust inference for the Cox proportional hazards model. J Am Stat Assoc
 //! 1989;84:1074-8.
 
-use epistat_core::Covariance;
+use epistat_core::{Coefficients, Covariance, FitError};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich};
 use epistat_linalg::{Attempt, Mat, MatRef, inverse};
@@ -73,11 +73,22 @@ use epistat_glm::PropensityWeights;
 use super::estimated::{OutcomeWeights, Prepared, prepare};
 use super::stack::{GENERAL, check_subjects, units, with_weights, Stacked, stackable};
 use crate::covariance;
+use crate::bind;
+use crate::cox::design::diagnostics_of;
 use crate::cox::{Cox, CoxModelFit, fit as cox_fit, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
 pub(crate) mod engine;
+
+/// The weighted Cox fit with its diagnostics, which [`fit`] settles
+/// against the policy of `opts` once the variance is formed.
+fn cox_model(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Cox) -> Result<CoxModelFit> {
+    let mut model = cox_fit(data, x, opts)?;
+    let names = Coefficients::positional_names(x.ncols());
+    model.diagnostics = diagnostics_of(&model, *opts.get_max_iterations(), &names);
+    Ok(model)
+}
 #[allow(unused_imports)]
 pub(crate) use engine::*;
 
@@ -99,12 +110,7 @@ fn fit_iptw(
     let weight: Vec<f64> = (0..n).map(|row| iptw.weights()[subj(row)]).collect();
     let buf = with_weights(data, weight)?;
     let weighted = buf.as_data();
-    let model = cox_fit(&weighted, x, opts)?;
-    if !model.converged {
-        return Err(Error::NotConverged {
-            iterations: model.iterations as usize,
-        });
-    }
+    let model = cox_model(&weighted, x, opts)?;
     let p = x.ncols();
     let coefficients: Vec<f64> = model
         .coefficients
@@ -254,12 +260,7 @@ pub(super) fn fit_prepared(
     let n = data.n_rows();
     let buf = with_weights(data, prepared.weight.clone())?;
     let weighted = buf.as_data();
-    let model = cox_fit(&weighted, x, opts)?;
-    if !model.converged {
-        return Err(Error::NotConverged {
-            iterations: model.iterations as usize,
-        });
-    }
+    let model = cox_model(&weighted, x, opts)?;
     let p = x.ncols();
     let coefficients: Vec<f64> = model
         .coefficients

@@ -25,26 +25,29 @@ use super::*;
 ///
 /// # Errors
 ///
-/// An input error for the invalid input of [`crate::cox::fit`] and of the models
-/// of the weights, for data with case weights, for [`OutcomeWeights::known`], which
-/// [`crate::cox::fit`] fits with its robust variance, for `subject` without
-/// propensity weights or with the wrong length or an unknown subject, for rows of
-/// one subject in several clusters, and for exact ties; [`Error::NotConverged`]
-/// and [`Error::Aliased`] for a fit that does not converge or has an aliased
-/// column, and the errors of a solve that fails.
+/// [`FitError::Refused`] with the estimate when the Cox fit did not converge,
+/// unless the policy of `opts` accepts it. [`FitError::Failed`] with an input
+/// error for the invalid input of [`Cox`] and of the models of the weights,
+/// for data with case weights, for [`OutcomeWeights::known`], which [`Cox`]
+/// fits with its robust variance, for `subject` without propensity weights or
+/// with the wrong length or an unknown subject, for rows of one subject in
+/// several clusters, and for exact ties; [`Error::Aliased`] for an aliased
+/// column or a monotone likelihood, and the errors of a solve that fails.
 pub fn fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     opts: &Cox,
     weights: &OutcomeWeights<'_>,
-) -> Result<EstimatedCox> {
+) -> core::result::Result<EstimatedCox, FitError<EstimatedCox, Error>> {
     if weights.is_known() {
         return Err(Error::not_applicable(
-            "weights: no model of the weights is given; cox::fit takes case weights as known",
-        ));
+            "weights: no model of the weights is given; Cox takes case weights as known",
+        )
+        .into());
     }
-    match (weights.iptw, weights.censoring) {
+    let estimated = match (weights.iptw, weights.censoring) {
         (Some(iptw), None) => fit_iptw(data, x, opts, iptw, weights.subject),
         _ => fit_general(data, x, opts, weights),
-    }
+    }?;
+    bind::settle(estimated, |e| &mut e.fit.diagnostics, *opts.get_policy())
 }

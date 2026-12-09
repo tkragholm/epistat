@@ -55,6 +55,7 @@
 //! sum over rows of `a_k` times the derivative of `l_k` with respect to the
 //! coefficients.
 
+use epistat_core::Refusal;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::Compensated;
 
@@ -193,10 +194,14 @@ impl<'a> ProcessNuisance<'a> {
             Ipcw {
                 weight_at_stop,
                 weight_at_start,
+                diagnostics,
                 ..
             },
             parts,
         ) = fit_parts(data, model, opts)?;
+        if let Some(refusal) = Refusal::of(crate::error::ORIGIN, &diagnostics) {
+            return Err(Error::Refused(refusal));
+        }
         let weights = match at {
             WeightAt::Stop => weight_at_stop,
             WeightAt::Start => weight_at_start,
