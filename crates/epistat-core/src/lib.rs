@@ -10,7 +10,8 @@
 //! |---|---|
 //! | [`Level`] | a confidence level, kept as the confidence or alpha the caller gave |
 //! | [`Interval`], [`Coverage`], [`Estimate`], [`Scale`], [`Contrast`] | how an estimator reports a number |
-//! | [`Coefficients`], [`Term`], [`Glance`], [`Tidy`] | a fit's coefficient table and summary, and the trait fits implement |
+//! | [`Coefficients`], [`Term`], [`Glance`] | a fit's coefficient table and summary |
+//! | [`Estimator`], [`Fitted`], [`Tidy`], [`Predict`] | the traits every specification and fit implement |
 //! | [`Col`] | a column with null rows, as Arrow holds it: values and a validity bitmap |
 //! | [`Covariance`] | a covariance matrix that knows its dimension |
 //! | [`Matrix`] | a rectangular matrix of results, row-major |
@@ -85,6 +86,7 @@ pub mod diagnostics;
 pub mod error;
 pub mod estimand;
 pub mod estimate;
+pub mod estimator;
 pub mod event_study;
 mod format;
 pub mod hypothesis;
@@ -111,7 +113,7 @@ pub use table::{Table, TableBuilder};
 pub use bootstrap::{Bootstrap, Seed};
 pub use check::InputError;
 pub use codes::Codes;
-pub use coefficients::{Coefficients, EffectScale, Glance, Term, Tidy, TidyRow, VarianceKind};
+pub use coefficients::{Coefficients, EffectScale, Glance, Term, TidyRow, VarianceKind};
 pub use col::Col;
 pub use covariance::Covariance;
 pub use curve::{Curve, CurveBuilder, CurveError, CurveRow, Measure, Point};
@@ -120,6 +122,7 @@ pub use diagnostics::{Convergence, Diagnostics, SkippedCell};
 pub use error::{Classify, Concept, ErrorKind, UnknownConcept};
 pub use estimand::Estimand;
 pub use estimate::{Contrast, Coverage, Estimate, Interval, Scale};
+pub use estimator::{Estimator, Fitted, Predict, Prediction, Tidy};
 pub use event_study::EventStudy;
 pub use hypothesis::{Reference, Test};
 pub use level::Level;

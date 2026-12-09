@@ -72,6 +72,7 @@ use core::fmt;
 
 use crate::diagnostics::Diagnostics;
 use crate::error::{Classify, Concept};
+use crate::estimator::Fitted;
 use crate::policy::Concern;
 
 /// Why a result was refused: the concern, the crate that refused it and the
@@ -220,7 +221,7 @@ impl<F, E> FitError<F, E> {
         Self::Refused(Box::new(Refused::new(fit, refusal)))
     }
 
-    /// `fit` as it is when its `diagnostics` hold no concern that is not
+    /// `fit` as it is when its diagnostics hold no concern that is not
     /// accepted, and refused by the crate `origin` otherwise: the acceptance
     /// rule, in one place.
     ///
@@ -228,7 +229,28 @@ impl<F, E> FitError<F, E> {
     ///
     /// [`FitError::Refused`] with `fit` when a concern present is not
     /// accepted.
-    pub fn check(fit: F, origin: &'static str, diagnostics: &Diagnostics) -> Result<F, Self> {
+    pub fn check(fit: F, origin: &'static str) -> Result<F, Self>
+    where
+        F: Fitted,
+    {
+        match Refusal::of(origin, fit.diagnostics()) {
+            None => Ok(fit),
+            Some(refusal) => Err(Self::refused(fit, refusal)),
+        }
+    }
+
+    /// As [`check`](Self::check), for a result whose `diagnostics` are kept
+    /// apart from it.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with `fit` when a concern present is not
+    /// accepted.
+    pub fn check_with(
+        fit: F,
+        origin: &'static str,
+        diagnostics: &Diagnostics,
+    ) -> Result<F, Self> {
         match Refusal::of(origin, diagnostics) {
             None => Ok(fit),
             Some(refusal) => Err(Self::refused(fit, refusal)),

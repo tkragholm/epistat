@@ -5,7 +5,8 @@
 //! covariance they came from, and a few numbers about the fit as a whole.
 //! [`Coefficients`] is that table, as R's `summary(fit)$coefficients` and
 //! broom's `tidy(fit, conf.int = TRUE)`; [`Glance`] is the one-row summary,
-//! as broom's `glance(fit)`. A fit implements [`Tidy`] to hand out both.
+//! as broom's `glance(fit)`. A fit implements [`Tidy`](crate::Tidy) to hand out
+//! the table, and [`Fitted`](crate::Fitted) the summary.
 //!
 //! # Scales
 //!
@@ -60,7 +61,6 @@ use core::fmt;
 
 use crate::check::{self, InputError};
 use crate::covariance::Covariance;
-use crate::error::Classify;
 use crate::estimate::{Estimate, Interval, Scale};
 use crate::format;
 use crate::hypothesis::Reference;
@@ -792,84 +792,6 @@ impl fmt::Display for Glance {
             write!(f, " {word} {iterations} {noun}")?;
         }
         Ok(())
-    }
-}
-
-/// A fitted model that hands out its coefficient table and summary.
-///
-/// Each fit's crate implements it, so every fit reads the same way:
-///
-/// ```
-/// use epistat_core::{
-///     Coefficients, Covariance, EffectScale, Glance, InputError, Level, Tidy, VarianceKind,
-/// };
-///
-/// struct Fit;
-///
-/// impl Tidy for Fit {
-///     type Error = InputError;
-///
-///     fn coefficients(
-///         &self,
-///         level: Level,
-///         variance: VarianceKind,
-///     ) -> Result<Coefficients, InputError> {
-///         Coefficients::new(
-///             Vec::new(),
-///             Covariance::new(0, Vec::new())?,
-///             level,
-///             variance,
-///             EffectScale::Identity,
-///         )
-///     }
-///
-///     fn default_variance(&self) -> VarianceKind {
-///         VarianceKind::ModelBased
-///     }
-///
-///     fn glance(&self) -> Glance {
-///         Glance::new(10, 10, true)
-///     }
-/// }
-///
-/// let table = Fit.tidy()?;
-/// assert_eq!(table.variance(), VarianceKind::ModelBased);
-/// assert_eq!(table.level(), Level::P95);
-/// assert!(Fit.glance().converged);
-/// # Ok::<(), InputError>(())
-/// ```
-pub trait Tidy {
-    /// The error of the fit's crate.
-    type Error: Classify;
-
-    /// The coefficient table with intervals at `level` and standard errors
-    /// from the covariance `variance` names.
-    ///
-    /// # Errors
-    ///
-    /// When the fit has no such covariance, such as a robust variance for a
-    /// fit without one, or the table cannot be built.
-    fn coefficients(
-        &self,
-        level: Level,
-        variance: VarianceKind,
-    ) -> Result<Coefficients, Self::Error>;
-
-    /// The covariance this fit reports by default, the one R's `summary`
-    /// prints for the same model; each fit documents its choice.
-    fn default_variance(&self) -> VarianceKind;
-
-    /// The one-row summary of the fit.
-    fn glance(&self) -> Glance;
-
-    /// The coefficient table at the default level, 95%, with the default
-    /// variance.
-    ///
-    /// # Errors
-    ///
-    /// As [`coefficients`](Self::coefficients).
-    fn tidy(&self) -> Result<Coefficients, Self::Error> {
-        self.coefficients(Level::default(), self.default_variance())
     }
 }
 
