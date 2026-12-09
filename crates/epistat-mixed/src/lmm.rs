@@ -1,79 +1,113 @@
 //! Linear mixed models with one grouping factor, as `lme4::lmer` fits them.
 //!
-//! The model for row `j` of cluster `i` is
+//! The model for row $j$ of cluster $i$ is
 //!
-//! ```text
-//! y_ij = x_ij'β + z_ij'b_i + e_ij,     e_ij ~ N(0, σ² / w_ij),     b_i ~ N(0, σ² Λ Λ')
-//! ```
+//! $$
+//! y_{ij} = x_{ij}^\top \beta + z_{ij}^\top b_i + e_{ij}, \qquad
+//! e_{ij} \sim N(0, \sigma^2 / w_{ij}), \qquad
+//! b_i \sim N(0, \sigma^2 \Lambda \Lambda^\top)
+//! $$
 //!
-//! with `z_ij = 1` (a random intercept) or `z_ij = (1, t_ij)` (a random
-//! intercept and one random slope on `t`), prior weights `w` and an offset
-//! subtracted from `y`. `Λ` is the lower triangular relative covariance
-//! factor of `lme4`, with `θ = (Λ_11)` or `θ = (Λ_11, Λ_21, Λ_22)` in `lme4`'s
-//! order. The random effects are `b_i = Λ u_i` with spherical `u_i`.
+//! with $z_{ij} = 1$ (a random intercept) or $z_{ij} = (1, t_{ij})^\top$ (a random
+//! intercept and one random slope on $t$), prior weights $w$ and an offset
+//! subtracted from $y$. $\Lambda$ is the lower triangular relative covariance
+//! factor of `lme4`, with $\theta = (\Lambda_{11})$ or
+//! $\theta = (\Lambda_{11}, \Lambda_{21}, \Lambda_{22})$ in `lme4`'s
+//! order. The random effects are $b_i = \Lambda u_i$ with spherical $u_i$.
+//! The estimands are the fixed effects $\beta$, the residual variance
+//! $\sigma^2$ and the random-effect covariance $\sigma^2 \Lambda \Lambda^\top$.
 //!
 //! # Algorithm
 //!
 //! With one grouping factor the clusters are independent, and every matrix
-//! of `lme4`'s sparse formulation \[2\] is block diagonal. For cluster `i`,
-//! with `S_i = Z_i'W_i Z_i` (`q x q`), `F_i = Z_i'W_i X_i` (`q x p`) and
-//! `g_i = Z_i'W_i y_i`, formed once, and for a given `θ`,
+//! of `lme4`'s sparse formulation \[2\] is block diagonal. For cluster $i$,
+//! with $S_i = Z_i^\top W_i Z_i$ ($q \times q$), $F_i = Z_i^\top W_i X_i$
+//! ($q \times p$) and $g_i = Z_i^\top W_i y_i$, formed once, and for a given
+//! $\theta$,
 //!
-//! ```text
-//! A_i = Λ'S_i Λ + I = L_i L_i'         c_i = L_i^{-1} Λ'g_i,   C_i = L_i^{-1} Λ'F_i
-//! M = X'WX - Σ C_i'C_i = R_X R_X'      m = X'Wy - Σ C_i'c_i
-//! β(θ) = M^{-1} m                      u_i = L_i^{-T} (c_i - C_i β)
-//! r²(θ) = y'Wy - Σ c_i'c_i - m'β      the penalised weighted residual sum of squares
-//! ```
+//! $$
+//! \begin{aligned}
+//! A_i &= \Lambda^\top S_i \Lambda + I = L_i L_i^\top, \qquad
+//! c_i = L_i^{-1} \Lambda^\top g_i, \qquad C_i = L_i^{-1} \Lambda^\top F_i, \cr
+//! M &= X^\top W X - \textstyle\sum_i C_i^\top C_i = R_X R_X^\top, \qquad
+//! m = X^\top W y - \textstyle\sum_i C_i^\top c_i, \cr
+//! \beta(\theta) &= M^{-1} m, \qquad u_i = L_i^{-\top} (c_i - C_i \beta), \cr
+//! r^2(\theta) &= y^\top W y - \textstyle\sum_i c_i^\top c_i - m^\top \beta,
+//! \end{aligned}
+//! $$
 //!
-//! and the profiled criteria of `lme4` are
+//! with $r^2$ the penalised weighted residual sum of squares, and the
+//! profiled criteria of `lme4` are
 //!
-//! ```text
-//! ML:    d(θ) = Σ ln|A_i| + n (1 + ln(2π r² / n)) - Σ ln w
-//! REML:  d(θ) = Σ ln|A_i| + ln|M| + (n - p)(1 + ln(2π r² / (n - p))) - Σ ln w
-//! ```
+//! $$
+//! \begin{aligned}
+//! d_{\text{ML}}(\theta) &= \sum_i \log \lvert A_i \rvert +
+//! n \bigl(1 + \log(2 \pi r^2 / n)\bigr) - \sum_{ij} \log w_{ij}, \cr
+//! d_{\text{REML}}(\theta) &= \sum_i \log \lvert A_i \rvert + \log \lvert M \rvert +
+//! (n - p) \bigl(1 + \log(2 \pi r^2 / (n - p))\bigr) - \sum_{ij} \log w_{ij},
+//! \end{aligned}
+//! $$
 //!
-//! with `σ² = r² / n` or `r² / (n - p)`. Each evaluation costs
-//! `O(G q p²)` for `G` clusters, after the sums, which cost `O(N (p + q)²)`
-//! once: the fit is linear in rows and in clusters.
+//! with $\hat\sigma^2 = r^2 / n$ or $r^2 / (n - p)$. Each evaluation costs
+//! $O(G q p^2)$ for $G$ clusters, after the sums, which cost
+//! $O(n (p + q)^2)$ once: the fit is linear in rows and in clusters.
 //!
-//! The gradient is closed form. Writing `E` for the matrix with a single 1 at
-//! the position `(a, b)` of `Λ` that `θ_k` fills, `B_i = A_i^{-1} Λ'`,
-//! `v_i = g_i - F_i β - S_i Λ u_i` and `Q_i = F_i M^{-1} F_i'`,
+//! The gradient is closed form. Writing $E = \partial \Lambda / \partial \theta_k$
+//! for the matrix with a single 1 at the position $(a, b)$ of $\Lambda$ that
+//! $\theta_k$ fills, $B_i = A_i^{-1} \Lambda^\top$,
+//! $v_i = g_i - F_i \beta - S_i \Lambda u_i$ and $Q_i = F_i M^{-1} F_i^\top$,
 //!
-//! ```text
-//! ∂ Σ ln|A_i| / ∂θ_k = Σ 2 (B_i S_i)_ba
-//! ∂ r² / ∂θ_k        = -2 Σ v_ia u_ib                         (β and u are at their optimum)
-//! ∂ ln|M| / ∂θ_k     = -Σ [ 2 (B_i Q_i)_ba - 2 (S_i Λ B_i Q_i B_i')_ab ]
-//! ```
+//! $$
+//! \begin{aligned}
+//! \frac{\partial}{\partial \theta_k} \sum_i \log \lvert A_i \rvert
+//! &= 2 \sum_i (B_i S_i)_ {ba}, \cr
+//! \frac{\partial r^2}{\partial \theta_k} &= -2 \sum_i v_{ia} u_{ib}, \cr
+//! \frac{\partial \log \lvert M \rvert}{\partial \theta_k}
+//! &= -\sum_i \bigl\lbrack 2 (B_i Q_i)_ {ba} - 2 (S_i \Lambda B_i Q_i B_i^\top)_ {ab} \bigr\rbrack,
+//! \end{aligned}
+//! $$
 //!
-//! `d(θ) / ν`, with `ν = n` or `n - p`, is minimised by BFGS (`epistat-optim`)
-//! from `Λ = I`, as `lme4` starts, over all real `θ`: `d` depends on `Λ`
-//! only through `ΛΛ'`, so a change of sign of a column of `Λ` leaves it
-//! unchanged and the boundary `Λ_jj = 0` of `lme4`'s bounded optimisation is an
-//! interior point. Newton steps follow, with the Hessian from central
-//! differences of the closed-form gradient at steps `1e-5 max(1, |θ_j|)`,
-//! until the step is below [`Lmm::tolerance`] times `max(1, |θ|)`; that last
-//! step is not taken, and the fit has converged. A Newton step is taken only
-//! when it lowers the norm of the gradient. The signs are then made
-//! non-negative on the diagonal. A diagonal entry below `1e-4` in absolute
-//! value, `lme4`'s tolerance for a singular fit, is set to 0 and the other
-//! entries refitted; the boundary fit is kept when its criterion is not above
-//! the interior one by more than `1e-10` of the criterion, far below what a
-//! likelihood ratio resolves.
+//! the second with $\beta$ and $u$ at their optimum. The gradient of $d$ is
+//! the first, plus $\nu / r^2$ times the second, plus the third for REML,
+//! with $\nu = n$ (ML) or $\nu = n - p$ (REML).
 //!
-//! At the estimate, `r²` is recomputed from the residuals, as `lme4` does,
-//! the covariance of `β` is `σ² M^{-1}` (`vcov`), the random-effect
-//! covariance is `σ² ΛΛ'` (`VarCorr`), the conditional modes are `b_i = Λ u_i`
-//! (`ranef`) and their conditional covariances `σ² Λ A_i^{-1} Λ'`
-//! (`ranef(condVar = TRUE)`), which hold `θ`, `β` and `σ` fixed.
+//! $d(\theta) / \nu$ is minimised by BFGS (`epistat-optim`) from
+//! $\Lambda = I$, as `lme4` starts, over all real $\theta$: $d$ depends on
+//! $\Lambda$ only through $\Lambda \Lambda^\top$, so a change of sign of a
+//! column of $\Lambda$ leaves it unchanged and the boundary
+//! $\Lambda_{jj} = 0$ of `lme4`'s bounded optimisation is an interior point.
+//! Newton steps follow, with the Hessian from central differences of the
+//! closed-form gradient at steps $10^{-5} \max(1, \lvert \theta_j \rvert)$,
+//! until the step is below [`Lmm::tolerance`] times
+//! $\max(1, \lVert \theta \rVert)$; that last step is not taken, and the fit
+//! has converged. A Newton step is taken only when it lowers the norm of the
+//! gradient. The signs are then made non-negative on the diagonal. A diagonal
+//! entry below $10^{-4}$ in absolute value, `lme4`'s tolerance for a singular
+//! fit, is set to 0 and the other entries refitted; the boundary fit is kept
+//! when its criterion is not above the interior one by more than
+//! $10^{-10} \max(1, \lvert d \rvert)$, far below what a likelihood ratio
+//! resolves.
 //!
-//! The fit is checked against `lme4` 2.0.6 at fixed `θ` and at the optimum.
+//! At the estimate, $r^2$ is recomputed from the residuals, as `lme4` does,
+//!
+//! $$
+//! r^2 = \sum_i \lVert u_i \rVert^2 +
+//! \sum_{ij} w_{ij} \bigl(y_{ij} - x_{ij}^\top \hat\beta - z_{ij}^\top b_i\bigr)^2.
+//! $$
+//!
+//! The covariance of $\hat\beta$ is $\hat\sigma^2 M^{-1}$ (`vcov`), which
+//! holds $\theta$ at $\hat\theta$, the random-effect covariance is
+//! $\hat\sigma^2 \Lambda \Lambda^\top$ (`VarCorr`), the conditional modes are
+//! $b_i = \Lambda u_i$ (`ranef`) and their conditional covariances
+//! $\hat\sigma^2 \Lambda A_i^{-1} \Lambda^\top$ (`ranef(condVar = TRUE)`),
+//! which hold $\theta$, $\beta$ and $\sigma$ fixed.
+//!
+//! The fit is checked against `lme4` 2.0.6 at fixed $\theta$ and at the optimum.
 //!
 //! # Scope
 //!
 //! One grouping factor, a random intercept and at most one random slope with
-//! an unstructured `2 x 2` covariance. Several grouping factors, nested or
+//! an unstructured $2 \times 2$ covariance. Several grouping factors, nested or
 //! crossed, need the sparse Cholesky factor of the whole random-effects
 //! system that `lme4` uses, and are not fitted. A design without full column
 //! rank is an error, where `lme4` drops columns.
@@ -117,7 +151,7 @@ use crate::data::MixedData;
 /// the order of every sum and is part of the bits of a fit.
 pub(crate) const BLOCK: usize = 512;
 
-/// `lme4`'s tolerance below which a diagonal entry of `Λ` counts as zero.
+/// `lme4`'s tolerance below which a diagonal entry of $\Lambda$ counts as zero.
 const SINGULAR: f64 = 1e-4;
 
 /// The criterion a linear mixed model is fitted by.
@@ -157,9 +191,9 @@ epistat_core::spec! {
             /// What a null in a column the model reads does.
             missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The fit has converged when the Newton step from the returned
-            /// `θ` is below this times `max(1, |θ|)`, Euclidean norms. BFGS
-            /// also stops when the norm of the gradient of the criterion
-            /// divided by `n` (ML) or `n - p` (REML) is below it.
+            /// $\theta$ is below this times $\max(1, \lVert \theta \rVert)$, Euclidean
+            /// norms. BFGS also stops when the norm of the gradient of the
+            /// criterion divided by $n$ (ML) or $n - p$ (REML) is below it.
             tolerance / get_tolerance: f64 = 1e-8, r _;
             /// The most BFGS iterations.
             max_iterations / get_max_iterations: usize = 200, r _;
@@ -218,47 +252,47 @@ impl LmmFit {
         &self.coefficients
     }
 
-    /// The covariance `σ² M^{-1}` of the fixed effects, `p x p`; an entry
+    /// The covariance $\hat\sigma^2 M^{-1}$ of the fixed effects, $p \times p$; an entry
     /// that is not finite is `None`.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
     }
 
-    /// The residual standard deviation `σ`.
+    /// The residual standard deviation $\hat\sigma$.
     #[must_use]
     pub const fn sigma(&self) -> f64 {
         self.sigma
     }
 
-    /// `lme4`'s `θ`, the lower triangle of `Λ` by columns, with a
+    /// `lme4`'s $\theta$, the lower triangle of $\Lambda$ by columns, with a
     /// non-negative diagonal.
     #[must_use]
     pub fn theta(&self) -> &[f64] {
         &self.theta
     }
 
-    /// The covariance `σ² ΛΛ'` of the random effects, `q x q`, the intercept
+    /// The covariance $\hat\sigma^2 \Lambda \Lambda^\top$ of the random effects, $q \times q$, the intercept
     /// first; an entry that is not finite is `None`.
     #[must_use]
     pub const fn random_covariance(&self) -> &Covariance {
         &self.random_covariance
     }
 
-    /// The criterion: `-2` times the REML log likelihood (`REMLcrit`) or
-    /// `-2` times the log likelihood (`deviance`).
+    /// The criterion: $-2$ times the REML log likelihood (`REMLcrit`) or
+    /// $-2$ times the log likelihood (`deviance`).
     #[must_use]
     pub const fn criterion(&self) -> f64 {
         self.criterion
     }
 
-    /// `-criterion / 2`, which is what `logLik` reports.
+    /// $-d / 2$ for the [`criterion`](Self::criterion) $d$, which is what `logLik` reports.
     #[must_use]
     pub const fn log_likelihood(&self) -> f64 {
         self.log_likelihood
     }
 
-    /// The gradient of the criterion with respect to `θ`.
+    /// The gradient of the criterion with respect to $\theta$.
     #[must_use]
     pub fn gradient(&self) -> &[f64] {
         &self.gradient
@@ -277,28 +311,29 @@ impl LmmFit {
         self.groups.len()
     }
 
-    /// The conditional modes `b_i`, row-major `G x q`.
+    /// The conditional modes $b_i$, row-major $G \times q$.
     #[must_use]
     pub fn modes(&self) -> &[f64] {
         &self.modes
     }
 
-    /// Their conditional covariances `σ² Λ A_i^{-1} Λ'`, `G` row-major
-    /// `q x q` blocks.
+    /// Their conditional covariances $\hat\sigma^2 \Lambda A_i^{-1} \Lambda^\top$, $G$ row-major
+    /// $q \times q$ blocks.
     #[must_use]
     pub fn mode_covariances(&self) -> &[f64] {
         &self.mode_covariances
     }
 
-    /// The intraclass correlation `τ² / (τ² + σ²)` of a random-intercept
-    /// model; `None` with a random slope, where it depends on the slope's
+    /// The intraclass correlation $\tau^2 / (\tau^2 + \sigma^2)$ of a random-intercept
+    /// model, with $\tau^2 = \sigma^2 \theta^2$ the variance of the intercepts, so
+    /// $\theta^2 / (1 + \theta^2)$; `None` with a random slope, where it depends on the slope's
     /// variable.
     #[must_use]
     pub const fn icc(&self) -> Option<f64> {
         self.icc
     }
 
-    /// Whether a diagonal entry of `Λ` is 0, so that the random-effect
+    /// Whether a diagonal entry of $\Lambda$ is 0, so that the random-effect
     /// covariance is singular.
     #[must_use]
     pub const fn singular(&self) -> bool {
@@ -480,9 +515,9 @@ impl Lmm {
         Ok(fit)
     }
 
-    /// The fit at a given `θ`, with `β`, `σ` and everything else at their
+    /// The fit at a given $\theta$, with $\beta$, $\sigma$ and everything else at their
     /// profiled values, as `lme4` reports them for a model whose optimiser
-    /// returned `θ`. The fit has no convergence in its diagnostics, since
+    /// returned $\theta$. The fit has no convergence in its diagnostics, since
     /// nothing was optimised.
     ///
     /// # Errors
@@ -605,8 +640,8 @@ impl Lmm {
     }
 }
 
-/// Makes the diagonal of `Λ` non-negative by changing the signs of its
-/// columns, which leaves `ΛΛ'` unchanged.
+/// Makes the diagonal of $\Lambda$ non-negative by changing the signs of its
+/// columns, which leaves $\Lambda \Lambda^\top$ unchanged.
 fn canonical_signs(theta: &mut [f64], q: usize) {
     if theta[0] < 0.0 {
         theta[0] = -theta[0];
@@ -619,7 +654,7 @@ fn canonical_signs(theta: &mut [f64], q: usize) {
     }
 }
 
-/// `Λ`, row-major `q x q` in the first `q²` entries.
+/// $\Lambda$, row-major $q \times q$ in the first $q^2$ entries.
 fn lambda(theta: &[f64], q: usize) -> [f64; 4] {
     if q == 1 {
         [theta[0], 0.0, 0.0, 0.0]
@@ -628,17 +663,17 @@ fn lambda(theta: &[f64], q: usize) -> [f64; 4] {
     }
 }
 
-/// The positions `(a, b)` in `Λ` of the entries of `θ`.
+/// The positions $(a, b)$ in $\Lambda$ of the entries of $\theta$, from 0.
 const POSITIONS: [(usize, usize); 3] = [(0, 0), (1, 0), (1, 1)];
 
-/// The criterion and the profiled quantities at one `θ`.
+/// The criterion and the profiled quantities at one $\theta$.
 struct Evaluation {
     criterion: f64,
     gradient: Vec<f64>,
     beta: Vec<f64>,
-    /// The lower factor of `M`.
+    /// The lower factor of $M$.
     r: Vec<f64>,
-    /// `Σ ln|A_i|`.
+    /// $\sum_i \log \lvert A_i \rvert$.
     log_det: f64,
 }
 
@@ -649,16 +684,16 @@ struct Problem<'a> {
     q: usize,
     reml: bool,
     x: MatRef<'a, f64>,
-    /// `y` less the offset.
+    /// $y$ less the offset.
     y: Vec<f64>,
     slope: Option<&'a [f64]>,
     w: Vec<f64>,
     groups: Groups,
-    /// `S_i`, `G` blocks of `q x q`.
+    /// $S_i$, $G$ blocks of $q \times q$.
     s: Vec<f64>,
-    /// `F_i`, `G` blocks of `q x p`.
+    /// $F_i$, $G$ blocks of $q \times p$.
     f: Vec<f64>,
-    /// `g_i`, `G` blocks of `q`.
+    /// $g_i$, $G$ blocks of $q$.
     g: Vec<f64>,
     sxx: Vec<f64>,
     sxy: Vec<f64>,
@@ -666,7 +701,7 @@ struct Problem<'a> {
     log_w: f64,
 }
 
-/// The Cholesky factor of a `q x q` matrix, `q` at most 2, row-major with
+/// The Cholesky factor of a $q \times q$ matrix, $q$ at most 2, row-major with
 /// stride `q`.
 #[inline]
 fn cholesky_q(t: &[f64; 4], q: usize) -> [f64; 4] {
@@ -679,7 +714,7 @@ fn cholesky_q(t: &[f64; 4], q: usize) -> [f64; 4] {
     [l00, 0.0, l10, l11]
 }
 
-/// `L^{-1} b` for a `q x q` lower factor, in place.
+/// $L^{-1} b$ for a $q \times q$ lower factor, in place.
 #[inline]
 fn forward_q(l: &[f64; 4], q: usize, b: &mut [f64]) {
     b[0] /= l[0];
@@ -688,7 +723,7 @@ fn forward_q(l: &[f64; 4], q: usize, b: &mut [f64]) {
     }
 }
 
-/// `L^{-T} b` for a `q x q` lower factor, in place.
+/// $L^{-\top} b$ for a $q \times q$ lower factor, in place.
 #[inline]
 fn backward_q(l: &[f64; 4], q: usize, b: &mut [f64]) {
     if q == 2 {
@@ -699,11 +734,11 @@ fn backward_q(l: &[f64; 4], q: usize, b: &mut [f64]) {
     }
 }
 
-/// Per-cluster quantities at one `θ`.
+/// Per-cluster quantities at one $\theta$.
 struct Cluster {
-    /// The factor of `A_i`.
+    /// The factor of $A_i$.
     l: [f64; 4],
-    /// `c_i`.
+    /// $c_i$.
     c: [f64; 2],
 }
 
@@ -800,7 +835,7 @@ impl<'a> Problem<'a> {
         })
     }
 
-    /// `n` for ML, `n - p` for REML.
+    /// $\nu$: $n$ for ML, $n - p$ for REML.
     fn nu(&self) -> f64 {
         if self.reml {
             (self.n - self.p) as f64
@@ -809,8 +844,8 @@ impl<'a> Problem<'a> {
         }
     }
 
-    /// `A_i`'s factor and `c_i`, with `C_i` written to `cmat` (`q x p`), for
-    /// `q = Q`.
+    /// $A_i$'s factor and $c_i$, with $C_i$ written to `cmat` ($q \times p$), for
+    /// $q$ = `Q`.
     fn cluster<const Q: usize>(&self, i: usize, lam: &[f64; 4], cmat: &mut [f64]) -> Cluster {
         let (q, p) = (Q, self.p);
         let s = &self.s[i * q * q..(i + 1) * q * q];
@@ -864,7 +899,7 @@ impl<'a> Problem<'a> {
         }
     }
 
-    /// [`Problem::evaluate`] for `q = Q`, so that the loops over the random
+    /// [`Problem::evaluate`] for $q$ = `Q`, so that the loops over the random
     /// effects have a fixed length.
     fn evaluate_with<const Q: usize>(
         &self,
@@ -970,7 +1005,7 @@ impl<'a> Problem<'a> {
         })
     }
 
-    /// The criterion from `Σ ln|A_i|`, the factor of `M` and `r²`.
+    /// The criterion from $\sum_i \log \lvert A_i \rvert$, the factor of $M$ and $r^2$.
     fn criterion(&self, log_det: f64, r: &[f64], r2: f64) -> Result<f64, Error> {
         let nu = self.nu();
         let mut d = log_det + nu * (1.0 + (2.0 * std::f64::consts::PI * r2 / nu).ln()) - self.log_w;
@@ -980,9 +1015,9 @@ impl<'a> Problem<'a> {
         Ok(d)
     }
 
-    /// Adds cluster `i`'s terms of the three gradient sums to `acc`: entries
-    /// `0..3` for `Σ ln|A_i|`, `3..6` for `r²` and `6..9` for `ln|M|`, for
-    /// `q = Q`.
+    /// Adds cluster $i$'s terms of the three gradient sums to `acc`: entries
+    /// `0..3` for $\sum_i \log \lvert A_i \rvert$, `3..6` for $r^2$ and `6..9` for
+    /// $\log \lvert M \rvert$, for $q$ = `Q`.
     fn gradient_terms<const Q: usize>(
         &self,
         i: usize,
@@ -1087,7 +1122,7 @@ impl<'a> Problem<'a> {
         }
     }
 
-    /// [`Problem::at`] for `q = Q`.
+    /// [`Problem::at`] for $q$ = `Q`.
     fn at_with<const Q: usize>(&self, theta: &[f64]) -> Result<LmmFit, Error> {
         let (n, p, q, count) = (self.n, self.p, Q, self.groups.count());
         let e = self.evaluate(theta, true)?;
@@ -1222,7 +1257,7 @@ impl<'a> Problem<'a> {
     }
 }
 
-/// The product of two `q x q` row-major matrices.
+/// The product of two $q \times q$ row-major matrices.
 #[inline]
 fn mul(a: &[f64], b: &[f64], q: usize) -> [f64; 4] {
     let mut out = [0.0; 4];
