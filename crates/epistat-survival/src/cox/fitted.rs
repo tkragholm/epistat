@@ -378,6 +378,16 @@ impl CoxModelFit {
         Ok(self)
     }
 
+    /// Whether the fit holds the baseline hazard that a prediction at a
+    /// horizon needs. A table fit with [`Baseline::Keep`] holds it unless the
+    /// baseline is undefined, as for a fit without an estimate or with a
+    /// diverging coefficient; a resampled or cause-specific fit, and one
+    /// made on bound data, hold none.
+    #[must_use]
+    pub fn has_baseline(&self) -> bool {
+        self.horizon.is_some()
+    }
+
     /// The log partial likelihood at the estimate, `None` when there is no
     /// estimate.
     #[must_use]

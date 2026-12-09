@@ -14,6 +14,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - `EstimatedCox`, the fit of `CoxphWeightit` and `CoxphResponse`, names its coefficients by the terms in `tidy()`, so `estimate("programme")` reads them.
 - `Markov::new` takes the qualifying states as `StateCodes`, from plain integer literals such as `[1, 2]`, a vector, a slice or one code.
 - `FlexParFit::predict_hazard(&new, horizon)` gives the hazard of a table-fitted flexible parametric model, the excess hazard for a fit with `bhazard`; `FlexparPredictOptions` implements `Default`.
+- `CoxModelFit::has_baseline()` says whether a fit holds the baseline hazard a prediction at a horizon needs.
 - `Rsadd` defaults to the tolerance `1e-12` and 100 iterations of `ExcessOptions::new`.
 - The `rmap` setters of `RsSurv`, `Survexp`, `RsDiff`, `CmpRel` and `Rsadd` take pairs of string slices, `[("age", "age"), ("year", "year")]`, as `RmapEntry`.
 - A Cox, Fine-Gray or conditional logistic fit whose likelihood is monotone in a column reports the estimates and standard errors of the other columns, as `coxph` and `clogit` do; the diverging column stays `None`, and predictions, residuals and `zph` of such a fit are refused.

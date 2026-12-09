@@ -106,7 +106,9 @@ pub enum CoxTies {
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Baseline {
-    /// The fit keeps its baseline hazard, so it predicts at a horizon.
+    /// The fit keeps its baseline hazard, so it predicts at a horizon. A fit
+    /// whose baseline is undefined, as one without an estimate, keeps none;
+    /// [`CoxModelFit::has_baseline`] says which.
     Keep,
     /// The fit keeps no baseline hazard and refuses a prediction at a
     /// horizon.
