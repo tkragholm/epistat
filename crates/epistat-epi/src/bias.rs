@@ -1891,8 +1891,8 @@ pub struct ProbMissedExposure {
 /// let r = probabilistic_missed_exposure(&observed, prevalence, &[0.7, 0.8, 0.9], &opts)?;
 /// assert_eq!(r.median_sensitivity, 0.8);
 /// assert_eq!(r.at_median.correct(-0.10), Some(-0.10 * (0.7 / (1.0 - 0.3 / 0.8))));
-/// assert_eq!(r.simulated.n_discarded, 0);
-/// assert!(r.simulated.adjusted_total.is_some());
+/// assert_eq!(r.simulated.n_discarded(), 0);
+/// assert!(r.simulated.adjusted_total().is_some());
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 ///
