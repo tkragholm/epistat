@@ -73,14 +73,164 @@ use super::prepare::sort_rows;
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
-use epistat_core::{Horizon, InputError};
+use core::fmt;
+
+use epistat_core::{Diagnostics, Fitted, Glance, Horizon, InputError, Missing, Table};
 use epistat_stats::cut::Cut;
+
+use crate::bind::{self, Kept, Roles};
+use crate::surv::Surv;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
+epistat_core::spec! {
+    /// Observed against predicted risk in groups of the predictions, as
+    /// `riskRegression::plotCalibration`: the outcome and the column of
+    /// predicted risk by name, the horizon and how the groups are formed.
+    ///
+    /// [`fit`](Self::fit) gives the [`CalibrationGroups`]. The groups have
+    /// no default, since their number has no principled value. See the
+    /// [module documentation](self).
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::metrics::calibration::{Calibration, Groups};
+    ///
+    /// let data = Table::builder()
+    ///     .col("time", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    ///     .col("status", [1, 0, 1, 1, 0, 0])
+    ///     .col("risk", [0.6, 0.5, 0.4, 0.3, 0.2, 0.1])
+    ///     .build()?;
+    /// let groups = Calibration::new(Surv::right("time", "status"), "risk", 4.0, Groups::Quantiles(2))
+    ///     .fit(&data)?;
+    /// assert_eq!(groups.groups.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Calibration {
+        required {
+            /// The outcome: the exit time and the status.
+            surv / get_surv: Surv, r _;
+            /// The column of the predicted risk of the event by the horizon.
+            predictions / get_predictions: String as into, r _;
+            /// The time the risks are for.
+            horizon / get_horizon: Horizon as into, r "times";
+            /// How the rows are divided into groups.
+            bins / get_bins: Groups, r "q";
+        }
+        optional {
+            /// The rule that makes times equal when they differ by rounding
+            /// error; exact by default, as `plotCalibration`.
+            timefix / get_timefix: TimeFix = TimeFix::Exact, r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+        }
+        maybe {
+            /// The event of interest when the status has several codes.
+            cause / get_cause: u32, r "cause";
+        }
+    }
+}
+
+impl Calibration {
+    /// The calibration groups of the predictions in `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, a horizon in a unit the outcome does not state, and the
+    /// errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<CalibrationGroups> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        columns.push(self.get_predictions());
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let risk = epistat_core::role::Role::new("predictions", self.get_predictions()).numeric(table)?;
+        let time = crate::check::horizon_time(*self.get_horizon(), bound.unit())?;
+        let mut groups = estimate(&bound.data()?, risk.values(), time, &self.options())?;
+        kept.record(&mut groups.diagnostics);
+        Ok(groups)
+    }
+
+    /// The calibration groups on bound data, the engine of
+    /// [`fit`](Self::fit): `risk` has one value per row of `data`. The
+    /// specification's columns are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`engine::metrics::calibration::estimate`](crate::engine::metrics::calibration::estimate).
+    pub fn fit_data(&self, data: &SurvData<'_>, risk: &[f64]) -> Result<CalibrationGroups> {
+        estimate(data, risk, *self.get_horizon(), &self.options())
+    }
+
+    fn options(&self) -> CalibrationOptions {
+        CalibrationOptions {
+            timefix: *self.get_timefix(),
+            cause: self.get_cause().copied(),
+            groups: self.get_bins().clone(),
+        }
+    }
+}
+
+impl Fitted for CalibrationGroups {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
+    }
+
+    /// One row per group: `lower`, `upper`, `n`, `predicted` and
+    /// `observed`.
+    fn to_table(&self) -> Table<'static> {
+        let g = &self.groups;
+        Table::builder()
+            .col("lower", g.iter().map(|g| g.lower).collect::<Vec<f64>>())
+            .col("upper", g.iter().map(|g| g.upper).collect::<Vec<f64>>())
+            .col("n", g.iter().map(|g| g.n as u64).collect::<Vec<u64>>())
+            .col("predicted", g.iter().map(|g| g.predicted).collect::<Vec<f64>>())
+            .col(
+                "observed",
+                epistat_core::Col::from_options(&g.iter().map(|g| g.observed).collect::<Vec<_>>()),
+            )
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for CalibrationGroups {
+    /// The predicted and observed risk of each group.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Calibration at time {}, n = {} ({} used)", self.time, self.n_rows, self.n_used)?;
+        for g in &self.groups {
+            let observed = g.observed.map_or_else(|| "NA".to_owned(), |o| format!("{o:.4}"));
+            write!(
+                f,
+                "\n[{}, {}]: n {}, predicted {:.4}, observed {observed}",
+                g.lower, g.upper, g.n, g.predicted
+            )?;
+        }
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
 /// How the rows are divided into groups.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Groups {
     /// This many groups of about equal size, from the quantiles of the
@@ -125,7 +275,7 @@ pub struct RiskGroup {
 /// The result of [`estimate`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Calibration {
+pub struct CalibrationGroups {
     /// The time the risks are for.
     pub time: f64,
     /// The cut points, ascending. Empty when each distinct prediction is a
@@ -137,6 +287,8 @@ pub struct Calibration {
     pub n_rows: usize,
     /// The number of rows of positive weight.
     pub n_used: usize,
+    /// The rows left out and the acceptances in force.
+    diagnostics: Diagnostics,
 }
 
 

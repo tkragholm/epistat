@@ -36,7 +36,7 @@ pub fn estimate(
     risk: &[f64],
     horizon: impl Into<Horizon>,
     opts: &CalibrationOptions,
-) -> Result<Calibration> {
+) -> Result<CalibrationGroups> {
     let sorted = sort_rows(data, opts.timefix, opts.cause)?;
     let time = crate::check::horizon_time(horizon.into(), None)?;
     if risk.len() != sorted.n_rows {
@@ -115,7 +115,7 @@ pub fn estimate(
             observed,
         });
     }
-    Ok(Calibration {
+    Ok(CalibrationGroups {
         time,
         breaks: if cut.by_value() {
             Vec::new()
@@ -125,5 +125,6 @@ pub fn estimate(
         groups,
         n_rows: sorted.n_rows,
         n_used: n,
+        diagnostics: epistat_core::Diagnostics::default(),
     })
 }
