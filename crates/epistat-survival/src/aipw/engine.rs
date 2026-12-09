@@ -31,7 +31,7 @@ pub struct AipwSurvOptions {
     pub timefix: TimeFix,
     /// The confidence level of the limits.
     pub level: Level,
-    /// Whether the weight of an event, `1 / G(T-)`, takes the censoring survival
+    /// Whether the weight of an event, $1 / G(T^-)$, takes the censoring survival
     /// of a Kaplan-Meier model as the product limit or, as `ate` of riskRegression
     /// does by default, as the exponential of minus the sum of the hazard
     /// increments. The integral of the augmentation always has the product limit

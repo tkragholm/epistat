@@ -1,43 +1,69 @@
 //! The influence of the estimated propensity and censoring models on the
 //! weighting estimator, [`super::Nuisance::Estimated`].
 //!
-//! The estimator of [`super::AipwEstimator::Iptw`] is `F_a(t) = sum_i phi_i / n`
-//! with `phi_i = 1(A_i = a) Y_i(t) exp(L_i)` and the log weight `L_i = -log
-//! pi_a(z_i) + Lambda^C_i(T_i-)`, or `-log G_i(T_i-)` with the product limit.
-//! With the nuisance parameters estimated, the influence of a person `u` gains
-//! `sum_i phi_i dL_i / dtheta IF_u(theta) / n` for each of them, with `IF_u`
-//! on the per-unit scale.
+//! The estimator of [`super::AipwEstimator::Iptw`] is
+//! $\hat F_a(t) = \sum_i \phi_i / n$ with
+//! $\phi_i = \mathbf{1}(A_i = a) \thinspace Y_i(t) \exp(L_i)$ and the log weight
+//! $L_i = -\log \pi_a(z_i) + \Lambda^C_i(T_i^-)$, or $-\log G_i(T_i^-)$ with the
+//! product limit. With the nuisance parameters $\theta$ estimated, the
+//! influence of a person $u$ gains
+//! $\sum_i \phi_i \thinspace (\partial L_i / \partial \theta) \thinspace \mathrm{IF}_ u(\theta) / n$
+//! for each of them, with $\mathrm{IF}_ u$ on the per-unit scale.
 //!
-//! The propensity model is logistic with coefficients `alpha`: `d(-log pi_1) /
-//! d alpha = -(1 - pi_1) z` and `d(-log pi_0) / d alpha = pi_1 z`, 0 for a
-//! propensity at a limit of the truncation, and `IF_u(alpha)` is `n` times the
-//! dfbeta of the fit, `estfun %*% bread / n` of sandwich.
+//! The propensity model is logistic with coefficients $\alpha$:
+//! $\partial(-\log \pi_1) / \partial \alpha = -(1 - \pi_1) z$ and
+//! $\partial(-\log \pi_0) / \partial \alpha = \pi_1 z$, 0 for a propensity at a
+//! limit of the truncation, and $\mathrm{IF}_ u(\alpha)$ is $n$ times the dfbeta
+//! of the fit, `estfun %*% bread / n` of sandwich.
 //!
-//! A Kaplan-Meier censoring curve of group `g` has the Nelson-Aalen hazard
-//! `Lambda_g(s-) = sum_{t_l < s} d_l / Y_l` over its censoring times, with
-//! `IF_u = n sum_{t_l < s} [ dN^C_u(t_l) / Y_l - d_l 1(T_u >= t_l) / Y_l^2 ]`
-//! for a person of the group and 0 for another, and `-log G(s-) = -sum log(1 -
-//! d_l / Y_l)` has `1 / (Y_l - d_l)` and `d_l / (Y_l (Y_l - d_l))` in their
-//! place. With `W_l = sum_{i in g, T_i > t_l} phi_i` the term of person `u` is
-//! `sum_l W_l [ dN^C_u(t_l) / Y_l - d_l 1(T_u >= t_l) / Y_l^2 ]`, a suffix sum
-//! over the persons and a prefix sum over the censoring times, so it costs
-//! `O(n + J)` per column.
+//! A Kaplan-Meier censoring curve of group $g$ has the Nelson-Aalen hazard
 //!
-//! A Cox censoring model has `Lambda^C_i(s) = s_i Lambda_0(s)` with `s_i =
-//! exp(x_i' c)` and the Breslow baseline `Lambda_0(s) = sum_{t_l <= s} d_l /
-//! S0_l`, `S0_l = sum_{T_j >= t_l} s_j` and `S1_l = sum_{T_j >= t_l} s_j x_j`.
-//! Then
+//! $$
+//! \Lambda_g(s^-) = \sum_{l: t_l \lt s} \frac{d_l}{Y_l}
+//! $$
 //!
-//! ```text
-//! IF_u(Lambda^C_i(s-)) = s_i [ Lambda_0(s-) x_i' IF_u(c) + IF_u(Lambda_0(s-)) ]
-//! IF_u(Lambda_0(s-))   = n sum_{t_l < s} [ dN^C_u(t_l) / S0_l - d_l 1(T_u >= t_l) s_u / S0_l^2 ]
-//!                        - K(s-)' IF_u(c),       K(s-) = sum_{t_l < s} d_l S1_l / S0_l^2
-//! ```
+//! over its censoring times, with
 //!
-//! with `IF_u(c) = n V r_u`, `V` the model-based covariance of the fit and
-//! `r_u` the score residuals. The baseline part is a suffix and a prefix sum
-//! as above, with `W_l = sum_{T_i > t_l} phi_i s_i`, and the coefficient part
-//! is `D' V r_u` with `D = sum_i phi_i s_i (Lambda_0(T_i-) x_i - K(T_i-))`.
+//! $$
+//! \mathrm{IF}_ u = n \sum_{l: t_l \lt s} \Bigl[ \frac{dN^C_u(t_l)}{Y_l}
+//!   {}- \frac{d_l \thinspace \mathbf{1}(T_u \ge t_l)}{Y_l^2} \Bigr]
+//! $$
+//!
+//! for a person of the group and 0 for another. The term
+//! $-\log G(s^-) = -\sum_{l} \log(1 - d_l / Y_l)$ has $1 / (Y_l - d_l)$ and
+//! $d_l / (Y_l (Y_l - d_l))$ in the place of $1 / Y_l$ and $d_l / Y_l^2$. With
+//! $W_l = \sum_{i \in g,\thinspace T_i \gt t_l} \phi_i$ the term of person $u$ is
+//!
+//! $$
+//! \sum_l W_l \Bigl[ \frac{dN^C_u(t_l)}{Y_l}
+//!   {}- \frac{d_l \thinspace \mathbf{1}(T_u \ge t_l)}{Y_l^2} \Bigr],
+//! $$
+//!
+//! a suffix sum over the persons and a prefix sum over the censoring times, so
+//! it costs $O(n + J)$ per column.
+//!
+//! A Cox censoring model has $\Lambda^C_i(s) = s_i \Lambda_0(s)$ with
+//! $s_i = \exp(x_i^\top c)$ and the Breslow baseline
+//! $\Lambda_0(s) = \sum_{l: t_l \le s} d_l / S_{0l}$, with
+//! $S_{0l} = \sum_{j: T_j \ge t_l} s_j$ and
+//! $S_{1l} = \sum_{j: T_j \ge t_l} s_j x_j$. Then
+//!
+//! $$
+//! \begin{aligned}
+//! \mathrm{IF}_ u(\Lambda^C_i(s^-)) &= s_i \bigl[ \Lambda_0(s^-) \thinspace x_i^\top \mathrm{IF}_ u(c)
+//!   {}+ \mathrm{IF}_ u(\Lambda_0(s^-)) \bigr] \cr
+//! \mathrm{IF}_ u(\Lambda_0(s^-)) &= n \sum_{l: t_l \lt s} \Bigl[ \frac{dN^C_u(t_l)}{S_{0l}}
+//!   {}- \frac{d_l \thinspace \mathbf{1}(T_u \ge t_l) \thinspace s_u}{S_{0l}^2} \Bigr]
+//!   {}- K(s^-)^\top \mathrm{IF}_ u(c) \cr
+//! K(s^-) &= \sum_{l: t_l \lt s} \frac{d_l \thinspace S_{1l}}{S_{0l}^2}
+//! \end{aligned}
+//! $$
+//!
+//! with $\mathrm{IF}_ u(c) = n V r_u$, $V$ the model-based covariance of the
+//! fit, and $r_u$ the score residuals. The baseline part is a suffix and a
+//! prefix sum as above, with $W_l = \sum_{i: T_i \gt t_l} \phi_i s_i$, and the
+//! coefficient part is $D^\top V r_u$ with
+//! $D = \sum_i \phi_i s_i \bigl(\Lambda_0(T_i^-) x_i - K(T_i^-)\bigr)$.
 //! These are the terms of `iidCox` of riskRegression for the Breslow baseline,
 //! which `ate` adds with `known.nuisance = FALSE`.
 
@@ -45,7 +71,7 @@ use epistat_linalg::MatRef;
 
 /// The propensity model's part: the design, the propensity of the treatment,
 /// whether it was truncated, and the dfbeta of its coefficients, row-major
-/// `n x k`.
+/// $n \times k$.
 pub(super) struct Propensity<'a> {
     pub z: MatRef<'a, f64>,
     pub p1: &'a [f64],
@@ -62,7 +88,7 @@ pub(super) enum Censoring<'a> {
     },
     Cox {
         x: MatRef<'a, f64>,
-        /// `exp(x_i' c)` of each person.
+        /// $\exp(x_i^\top c)$ of each person.
         score: &'a [f64],
         /// The model-based covariance of the coefficients, row-major `p x p`.
         covariance: &'a [f64],
@@ -80,7 +106,7 @@ pub(super) struct Persons<'a> {
     pub columns: usize,
 }
 
-/// Add the nuisance terms to `values`, column-major `n x columns` per-unit
+/// Add the nuisance terms to `values`, column-major $n \times \text{columns}$ per-unit
 /// influences.
 pub(super) fn add(
     p: &Persons<'_>,
@@ -197,7 +223,7 @@ impl Process {
         }
     }
 
-    /// `W_l = sum_{T_i > t_l} weight_i` for each censoring time, from the
+    /// $W_l = \sum_{i: T_i \gt t_l} \text{weight}_ i$ for each censoring time, from the
     /// weights of the persons of the process in their order.
     fn suffix(&self, weight: impl Fn(usize) -> f64) -> Vec<f64> {
         let mut bucket = vec![0.0; self.d.len() + 1];

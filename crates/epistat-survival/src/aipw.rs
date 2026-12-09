@@ -4,29 +4,43 @@
 //!
 //! # The estimator
 //!
-//! A person has a binary treatment `A`, covariates `X`, an exit time `T` and
-//! status `D` (1 for the event, 0 for censoring). Three models are fitted: a Cox
-//! model of the event with `S(u | a, x) = exp(-H_0(u) exp(x(a)' b))`, a logistic
-//! model of the treatment with `pi_a(x) = P(A = a | X = x)`, and a model of the
-//! censoring hazard with survival `G(u | a, x)`, a Kaplan-Meier curve (by
-//! groups of the caller) or a Cox model. With `F_a(t | x) = 1 - S(t | a, x)`,
-//! `Y_i(t) = 1(T_i <= t, D_i = 1)`, the censoring counting process
-//! `N^C_i(u) = 1(T_i <= u, D_i = 0)`, its intensity
-//! `Y*_i(u) dLambda^C_i(u)` with `Y*_i(u) = 1(T_i >= u)`, and the martingale
-//! `dM^C_i(u) = dN^C_i(u) - Y*_i(u) dLambda^C_i(u)`, the contribution of
-//! person `i` to the risk had everyone been given `a` is
+//! The estimand is the risk by time $t$ had everyone been given treatment $a$,
+//! $F_a(t) = \Pr(T^a \le t)$ with $T^a$ the potential event time. A person has
+//! a binary treatment $A$, covariates $X$, an exit time $T$ and status $D$ (1
+//! for the event, 0 for censoring). Three models are fitted: a Cox model of the
+//! event with $S(u \mid a, x) = \exp\bigl(-H_0(u) \exp(x(a)^\top b)\bigr)$, a
+//! logistic model of the treatment with $\pi_a(x) = \Pr(A = a \mid X = x)$, and a
+//! model of the censoring hazard with survival $G(u \mid a, x)$, a Kaplan-Meier
+//! curve (by groups of the caller) or a Cox model. With
+//! $F_a(t \mid x) = 1 - S(t \mid a, x)$,
+//! $Y_i(t) = \mathbf{1}(T_i \le t, D_i = 1)$, the censoring counting process
+//! $N^C_i(u) = \mathbf{1}(T_i \le u, D_i = 0)$, its intensity
+//! $Y^\ast_i(u) \thinspace d\Lambda^C_i(u)$ with $Y^\ast_i(u) = \mathbf{1}(T_i \ge u)$,
+//! and the martingale
+//! $dM^C_i(u) = dN^C_i(u) - Y^\ast_i(u) \thinspace d\Lambda^C_i(u)$, the contribution of
+//! person $i$ to the risk had everyone been given $a$ is
 //!
-//! ```text
-//! phi_i,a(t) = F_a(t | x_i) + 1(A_i = a) / pi_a(x_i) *
-//!              ( Y_i(t) / G(T_i- | a, x_i) - F_a(t | x_i) + aug_i(t) )
-//! aug_i(t)   = F_a(t | x_i) * integral_0^(t ^ T_i) dM^C_i(u) / (G(u- ) S(u-))
-//!              - integral_0^(t ^ T_i) F_a(u | x_i) dM^C_i(u) / (G(u-) S(u-))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \phi_{i,a}(t) &= F_a(t \mid x_i) + \frac{\mathbf{1}(A_i = a)}{\pi_a(x_i)}
+//!   \Bigl( \frac{Y_i(t)}{G(T_i^- \mid a, x_i)} - F_a(t \mid x_i) + \mathrm{aug}_ i(t) \Bigr) \cr
+//! \mathrm{aug}_ i(t) &= F_a(t \mid x_i) \int_0^{t \wedge T_i}
+//!   \frac{dM^C_i(u)}{G(u^- \mid a, x_i) \thinspace S(u^- \mid a, x_i)}
+//!   {}- \int_0^{t \wedge T_i} F_a(u \mid x_i)
+//!   \frac{dM^C_i(u)}{G(u^- \mid a, x_i) \thinspace S(u^- \mid a, x_i)}
+//! \end{aligned}
+//! $$
 //!
-//! and the estimate `F_a^(t) = sum phi_i,a(t) / n`. Without censoring `G = 1`,
-//! the integral is 0 and this is the augmented estimator of a binary outcome. The
-//! estimator of [`AipwEstimator::Iptw`] is `sum 1(A_i = a) Y_i(t) / (pi_a G(T_i-)) /
-//! n`. It is consistent if the model of the treatment and that of the censoring
+//! and the estimate $\hat F_a(t) = \sum_i \phi_{i,a}(t) / n$. Without censoring
+//! $G = 1$, the integral is 0 and this is the augmented estimator of a binary
+//! outcome. The estimator of [`AipwEstimator::Iptw`] is
+//!
+//! $$
+//! \hat F_a(t) = \frac{1}{n} \sum_i
+//!   \frac{\mathbf{1}(A_i = a) \thinspace Y_i(t)}{\pi_a(x_i) \thinspace G(T_i^- \mid a, x_i)}.
+//! $$
+//!
+//! It is consistent if the model of the treatment and that of the censoring
 //! are right, or if the models of the event and of the censoring are right, for
 //! [`AipwEstimator::Aiptw`]. Both are the forms of `ate`, which calls
 //! the first "AIPTW,IPCW": the weight of the event is the inverse of the
@@ -35,12 +49,14 @@
 //!
 //! # The standard error
 //!
-//! The influence function of `F_a^(t)` per person, for the nuisance functions
-//! fixed at their estimates, is `psi_i,a(t) = phi_i,a(t) - F_a^(t)`, and the
-//! covariance of the two levels at a time is that of
-//! [`Influence::variance`] without a small-sample factor,
-//! `sum_i (psi_i - mean psi)(psi_i - mean psi)' / n^2`. The mean is zero up to
-//! rounding, so this is the sum of the squares and products of `psi / n`.
+//! The influence function of $\hat F_a(t)$ per person, for the nuisance
+//! functions fixed at their estimates, is
+//! $\psi_{i,a}(t) = \phi_{i,a}(t) - \hat F_a(t)$, and the covariance of the two
+//! levels at a time is that of [`Influence::variance`] without a small-sample
+//! factor,
+//! $\sum_i (\psi_i - \bar\psi)(\psi_i - \bar\psi)^\top / n^2$. The mean is
+//! zero up to rounding, so this is the sum of the squares and products of
+//! $\psi / n$.
 //! This is `ate` with `known.nuisance = TRUE`. For the
 //! augmented estimator it is the variance of the efficient influence function and
 //! it is also the asymptotic variance with the nuisance models estimated, when
@@ -53,8 +69,8 @@
 //! the weights. With [`Nuisance::Estimated`] the influence of a person adds
 //! the influence of the logistic propensity model's coefficients and of the
 //! censoring model, its Nelson-Aalen or product-limit hazard by group, or its
-//! Cox coefficients and Breslow baseline, through the log weight `-log pi_a +
-//! Lambda^C(T-)`. This is `ate` with `known.nuisance = FALSE`; the terms are
+//! Cox coefficients and Breslow baseline, through the log weight
+//! $-\log \pi_a + \Lambda^C(T^-)$. This is `ate` with `known.nuisance = FALSE`; the terms are
 //! written out in the `nuisance` module. It is the standard error to report
 //! for [`AipwEstimator::Iptw`] when the two models are right. For the augmented
 //! estimator the option is refused: the models' terms vanish when they are
@@ -64,50 +80,58 @@
 //!
 //! # Cost: the integral by moment sums
 //!
-//! The integral is a sum over the distinct censoring times `u_j` up to
-//! `T_i ^ t`. Write `theta_i = exp(x_i(a)' b)`, `x_j = H_0(u_j-)`, `h_j =
-//! H_0(u_j)` and `dx_j = h_j - x_j`. The jump of the person's own censoring is
-//! added directly. Of the compensator, the part `dLambda^C_i(u_j) / G(u_j-)` is
-//! `w_j`, the Kaplan-Meier hazard increment over the survival of the person's
-//! group, or `s_i dLambda^C_0(u_j) exp(s_i y_j)` for a Cox model of the
-//! censoring with `s_i = exp(z_i' c)` and `y_j = Lambda^C_0(u_j-)`, and
-//! `1 / S(u_j-) = exp(theta_i x_j)`. The two sums of the augmentation are
+//! The integral is a sum over the distinct censoring times $u_j$ up to
+//! $T_i \wedge t$. Write $\theta_i = \exp(x_i(a)^\top b)$, $x_j = H_0(u_j^-)$,
+//! $h_j = H_0(u_j)$ and $dx_j = h_j - x_j$. The jump of the person's own
+//! censoring is added directly. Of the compensator, the part
+//! $d\Lambda^C_i(u_j) / G(u_j^-)$ is $w_j$, the Kaplan-Meier hazard increment
+//! over the survival of the person's group, or
+//! $s_i \thinspace d\Lambda^C_0(u_j) \exp(s_i y_j)$ for a Cox model of the censoring
+//! with $s_i = \exp(z_i^\top c)$ and $y_j = \Lambda^C_0(u_j^-)$, and
+//! $1 / S(u_j^-) = \exp(\theta_i x_j)$. The two sums of the augmentation are
 //! then
 //!
-//! ```text
-//! A_i(P) = sum_{j < P} w_j exp(theta_i x_j + s_i y_j)
-//! B_i(P) = sum_{j < P} w_j exp(s_i y_j) (exp(theta_i x_j) - exp(-theta_i dx_j))
-//! ```
+//! $$
+//! \begin{aligned}
+//! A_i(P) &= \sum_{j \lt P} w_j \exp(\theta_i x_j + s_i y_j) \cr
+//! B_i(P) &= \sum_{j \lt P} w_j \exp(s_i y_j)
+//!   \bigl( \exp(\theta_i x_j) - \exp(-\theta_i \thinspace dx_j) \bigr)
+//! \end{aligned}
+//! $$
 //!
-//! (with `s_i y_j = 0` for Kaplan-Meier), and a term depends on the person
-//! through `theta_i` and `s_i`, so neither is a running sum over persons.
-//! Summed person by person they cost `O(n J)`, with `J` the number of censoring
-//! times, which grows with `n` for continuous times.
+//! (with $s_i y_j = 0$ for Kaplan-Meier), and a term depends on the person
+//! through $\theta_i$ and $s_i$, so neither is a running sum over persons.
+//! Summed person by person they cost $O(n J)$, with $J$ the number of censoring
+//! times, which grows with $n$ for continuous times.
 //!
-//! The persons are therefore put in bins by `theta` (and by `s` within a
-//! `theta` strip for a Cox censoring model) such that `(theta - theta_0) X <=
-//! r_theta` and `(s - s_0) Y <= r_s` for every person of a bin, with
-//! `(theta_0, s_0)` the lowest values of the bin, `X` and `Y` the largest `h_j`
-//! and `y_j` reached, and `r_theta + r_s = 2`. With `delta = theta - theta_0`
-//! and `epsilon = s - s_0`,
+//! The persons are therefore put in bins by $\theta$ (and by $s$ within a
+//! $\theta$ strip for a Cox censoring model) such that
+//! $(\theta - \theta_0) X \le r_\theta$ and $(s - s_0) Y \le r_s$ for every
+//! person of a bin, with $(\theta_0, s_0)$ the lowest values of the bin, $X$ and
+//! $Y$ the largest $h_j$ and $y_j$ reached, and $r_\theta + r_s = 2$. With
+//! $\delta = \theta - \theta_0$ and $\epsilon = s - s_0$,
 //!
-//! ```text
-//! exp(theta x + s y) = exp(theta_0 x + s_0 y) sum_{m, k} (delta x)^m (epsilon y)^k / (m! k!)
-//! ```
+//! $$
+//! \exp(\theta x + s y) = \exp(\theta_0 x + s_0 y)
+//!   \sum_{m, k} \frac{(\delta x)^m (\epsilon y)^k}{m! \thinspace k!}
+//! $$
 //!
-//! so `A` and `B` are polynomials in `delta` and `epsilon` whose coefficients
+//! so $A$ and $B$ are polynomials in $\delta$ and $\epsilon$ whose coefficients
 //! are running sums over the censoring times, the same for every person of the
 //! bin: one pass over the censoring times per bin, and the value of a person
 //! at each time asked for is read from the running sums as the pass reaches
-//! it. The series stops at the total degree `M` for which `r^(M+1) e^r / (M+1)!
-//! <= 2^-57`, `r` the largest `delta X + epsilon Y` of the bin, which is at most
-//! 25 for `r = 2`. The truncation is then below a sixteenth of the rounding
-//! unit of every term. The terms of `A` and of the coefficients of `B` without
+//! it. The series stops at the total degree $M$ for which
+//! $r^{M+1} e^r / (M+1)! \le 2^{-57}$, $r$ the largest
+//! $\delta X + \epsilon Y$ of the bin, which is at most 25 for $r = 2$. The
+//! truncation is then below a sixteenth of the rounding unit
+//! $\epsilon_{\mathrm{mach}}$ of every term. The terms of $A$ and of the
+//! coefficients of $B$ without
 //! tied event and censoring times are positive, so the sums have the rounding
 //! error of a sum of positive terms, which is that of the sum person by person:
-//! the two agree to `(2 P + 4 M^2) eps` relative to the sum of the absolute
-//! terms. The cost is `O(n log n + B M^2 J)` with `B` the number of bins, which
-//! depends on the spread of `theta H_0(t)` and `s Lambda^C_0(t)` over the persons
+//! the two agree to $(2 P + 4 M^2) \thinspace \epsilon_{\mathrm{mach}}$ relative
+//! to the sum of the absolute terms. The cost is $O(n \log n + B M^2 J)$ with $B$ the
+//! number of bins, which depends on the spread of $\theta H_0(t)$ and
+//! $s \Lambda^C_0(t)$ over the persons
 //! and not on their number. A bin is summed person by person where that costs
 //! less, as for a bin of a few persons.
 //!
@@ -120,11 +144,11 @@
 //!
 //! # The grid
 //!
-//! With `grid = Some(K)` the censoring times are pooled into `K` cells of about
+//! With `grid = Some(K)` the censoring times are pooled into $K$ cells of about
 //! equal numbers of times, cut also at every time asked for, and a person costs
-//! `O(K)`. A cell is used from the first censoring time in it. The compensator
-//! `integral of h(u) dLambda^C_i(u)`, with `h = F_a / (G S)` or `1 / (G S)`, over
-//! a cell is the increment of `Lambda^C_i` over the cell, up to the exit of the
+//! $O(K)$. A cell is used from the first censoring time in it. The compensator
+//! $\int h(u) \thinspace d\Lambda^C_i(u)$, with $h = F_a / (G S)$ or $1 / (G S)$, over
+//! a cell is the increment of $\Lambda^C_i$ over the cell, up to the exit of the
 //! person, times the mean of `h` at the first and the last censoring time of the
 //! cell (the trapezoid rule), and the jump of the person's own censoring is added
 //! at its own time. With a cell for every censoring time it is the exact sum.
@@ -345,7 +369,7 @@ impl AipwSurv {
 
 impl AipwSurv {
     /// The restricted mean survival time of each treatment up to `tau`, the
-    /// area under `1 - F_a` with the risks at [`AipwSurv::times`] taken as
+    /// area under $1 - F_a$ with the risks at [`AipwSurv::times`] taken as
     /// a step function, as `adjusted_rmst` of adjustedCurves with `method =
     /// "aiptw"`. Level 0 is untreated and level 1 treated. See
     /// [`crate::standardise::area`] for the area and its standard error,
@@ -1286,8 +1310,8 @@ impl Model {
         out
     }
 
-    /// The weight `1 / (G(T_i-) S(T_i-))` of the censoring of person `i` at its
-    /// own time, the censoring time `own`, and the risk `F(T_i)` there, as the
+    /// The weight $1 / (G(T_i^-) S(T_i^-))$ of the censoring of person `i` at its
+    /// own time, the censoring time `own`, and the risk $F(T_i)$ there, as the
     /// sum person by person forms them.
     fn own_censoring(&self, i: usize, theta: f64, own: usize) -> (f64, f64) {
         let g = match &self.tables.cens {
@@ -1462,8 +1486,9 @@ impl Model {
     }
 }
 
-/// The dfbeta of a logistic model's coefficients, row-major `n x k`: `I^-1
-/// z_i (y_i - p_i)` with the information `I = sum p (1 - p) z z'` at the
+/// The dfbeta of a logistic model's coefficients, row-major $n \times k$:
+/// $I^{-1} z_i (y_i - p_i)$ with the information
+/// $I = \sum_i p_i (1 - p_i) z_i z_i^\top$ at the
 /// fitted probabilities, which the working weights of the last iteration of
 /// IRLS only approach.
 fn logistic_dfbeta(z: MatRef<'_, f64>, y: &[f64], p: &[f64]) -> Result<Vec<f64>> {
@@ -1540,9 +1565,9 @@ impl Scratch {
     }
 }
 
-/// The largest `delta X + epsilon Y` of a bin of the moment sums.
+/// The largest $\delta X + \epsilon Y$ of a bin of the moment sums.
 const RADIUS: f64 = 2.0;
-/// The bound on the relative truncation of the series of a bin, `2^-57`.
+/// The bound on the relative truncation of the series of a bin, $2^{-57}$.
 const TRUNCATION: f64 = f64::EPSILON / 32.0;
 
 /// How the augmentation of a bin is summed.
@@ -1570,7 +1595,7 @@ const CHUNK: usize = 1024;
 const QUERIES: usize = 8192;
 
 /// The running sums of a bin: the coefficients of `A` and of `B`, row `m` of
-/// the powers of `delta` and column `k` of the powers of `epsilon`.
+/// the powers of $\delta$ and column `k` of the powers of $\epsilon$.
 #[derive(Clone)]
 struct Sums {
     a: Vec<f64>,
@@ -1588,7 +1613,7 @@ impl Sums {
     }
 }
 
-/// The scaled powers `xi^m / m!`, `(-zeta)^m / m!` and `eta^k / k!` of one
+/// The scaled powers $\xi^m / m!$, $(-\zeta)^m / m!$ and $\eta^k / k!$ of one
 /// censoring time.
 struct Powers {
     xi: Vec<f64>,
@@ -1599,7 +1624,7 @@ struct Powers {
 /// What a person of a bin needs at each time.
 struct Person {
     theta: f64,
-    /// The offsets `delta / d_theta` and `epsilon / d_s` in `[0, 1]`.
+    /// The offsets $\delta$ and $\epsilon$ as fractions of the widths of the bin, in $[0, 1]$.
     t: f64,
     v: f64,
     /// The censoring score of a Cox model of the censoring, 1 for Kaplan-Meier.
@@ -1678,7 +1703,7 @@ impl<'a> Series<'a> {
         }
     }
 
-    /// The powers of `epsilon` in row `m`.
+    /// The powers of $\epsilon$ in row `m`.
     fn len(&self, m: usize) -> usize {
         (self.degree - m).min(self.m_s) + 1
     }
@@ -1823,14 +1848,14 @@ struct BinContext<'a> {
     h_tau: &'a [f64],
     /// The censoring times up to each time asked for.
     tau_idx: &'a [usize],
-    /// The largest `H_0(u_j)` and `Lambda^C_0(u_j-)` reached.
+    /// The largest $H_0(u_j)$ and $\Lambda^C_0(u_j^-)$ reached.
     x_top: f64,
     y_top: f64,
 }
 
-/// The total degree at which the series of `exp(z)` for `0 <= z <= r` stops
+/// The total degree at which the series of $\exp(z)$ for $0 \le z \le r$ stops
 /// with a relative truncation below [`TRUNCATION`]: the remainder after degree
-/// `M` is at most `r^(M+1) e^r / (M+1)!` of the value.
+/// $M$ is at most $r^{M+1} e^r / (M+1)!$ of the value.
 fn degree(r: f64) -> usize {
     if r <= 0.0 || !r.is_finite() {
         return 0;
@@ -1891,7 +1916,7 @@ fn cells_of(jump: &[f64], times: &[f64], k: usize) -> Result<Vec<(usize, usize)>
 }
 
 /// The Kaplan-Meier curves of the censoring times by group, on the log scale for
-/// `G(T-)`, with the survival before each jump and the hazard increment there.
+/// $G(T^-)$, with the survival before each jump and the hazard increment there.
 fn km_tables(
     stop: &[f64],
     status: &[i32],
