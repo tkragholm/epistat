@@ -2,7 +2,7 @@
 //! and their average effects. See the [module](crate::etwfe) for the model, the
 //! effects and the covariances.
 
-use epistat_core::Covariance;
+use epistat_core::{Covariance, Vcov};
 use epistat_core::{Acceptances, Diagnostics, FitPolicy};
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Error as GlmError, Family, Glm, Link};
@@ -11,14 +11,14 @@ use epistat_linalg::{MatRef, ROW_BLOCK};
 use rayon::prelude::*;
 
 use super::{
-    Etwfe, EtwfeCoefficient, EtwfeEffect, EtwfeFamily, EtwfeFit, EtwfeTerm, EtwfeVcov,
+    Etwfe, EtwfeCoefficient, EtwfeEffect, EtwfeFamily, EtwfeFit, EtwfeTerm,
     Layout, effect_influence, unit_codes,
 };
 use crate::error::Error;
 use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
-use epistat_core::{EffectScale, VarianceKind};
+use epistat_core::EffectScale;
 
 /// The family and link of a Poisson or logit model, `None` for the linear
 /// one.
@@ -234,8 +234,9 @@ pub(super) fn fit(
     family: Family,
     link: Link,
 ) -> Result<EtwfeFit, Error> {
-    let layout = Layout::new(panel, options.control)?;
+    let layout = Layout::new(panel, options.comparison)?;
     let n = layout.n();
+    let vcov = options.covariance(panel.clusters().is_some())?;
     let way = panel.clusters().unwrap_or(panel.panel_unit()?);
     let columns = Columns::new(&layout);
     let k_all = columns.total;
@@ -318,11 +319,11 @@ pub(super) fn fit(
         }
         (n_fit > k).then(|| numerator as f64 / (n_fit - k) as f64)
     };
-    let covariance_kept: Option<Vec<f64>> = match options.vcov {
-        EtwfeVcov::Iid => {
+    let covariance_kept: Option<Vec<f64>> = match vcov {
+        Vcov::ModelBased => {
             factor_k(n_fit.saturating_sub(1)).map(|f| bread.iter().map(|v| f * v).collect())
         }
-        EtwfeVcov::Hetero => factor_k(n_fit).map(|f| {
+        Vcov::Robust => factor_k(n_fit).map(|f| {
             let meat = blocked_sum(n_fit, q * q, |start, end, out| {
                 let mut entries: Vec<(usize, f64)> = Vec::new();
                 for r in start..end {
@@ -342,7 +343,7 @@ pub(super) fn fit(
             });
             sandwich(&bread, &meat, q).iter().map(|v| f * v).collect()
         }),
-        EtwfeVcov::Clustered => {
+        _ => {
             // Clusters numbered in order of first appearance among the rows.
             let mut number: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
             let codes: Vec<u32> = design
@@ -524,10 +525,7 @@ pub(super) fn fit(
             .with_convergence(fit.converged, fit.iterations),
         table: TableSpec {
             reference: Reference::Normal,
-            variance: match options.vcov {
-                EtwfeVcov::Iid => VarianceKind::ModelBased,
-                _ => VarianceKind::Robust,
-            },
+            variance: vcov.variance_kind(),
             effect: match options.family {
                 EtwfeFamily::Logit => EffectScale::LogOddsRatio,
                 _ => EffectScale::LogRateRatio,

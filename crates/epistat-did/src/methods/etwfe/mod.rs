@@ -20,11 +20,11 @@
 //! first period. The cells `C` and the indicator `D_it` depend on the
 //! controls:
 //!
-//! - [`EtwfeControl::NotYetTreated`] (`cgroup = "notyet"`): `D_it = 1[t >=
+//! - [`EtwfeComparison::NotYetTreated`] (`cgroup = "notyet"`): `D_it = 1[t >=
 //!   g_i]`, so the cells are the treated ones and the untreated rows of every
 //!   cohort are controls. Without never-treated units the last cohort is the
 //!   reference and the rows from its first treated period on are removed.
-//! - [`EtwfeControl::NeverTreated`] (`cgroup = "never"`): `D_it = 1[t != g_i -
+//! - [`EtwfeComparison::NeverTreated`] (`cgroup = "never"`): `D_it = 1[t != g_i -
 //!   1]`, every cell of a treated cohort but the one before treatment, so
 //!   only the never treated are controls and the cells before treatment are
 //!   placebo effects.
@@ -164,11 +164,11 @@
 
 mod glm;
 
-use epistat_core::{Acceptances, Diagnostics, FitError, FitPolicy, Table, WeightKind};
+use epistat_core::{Acceptances, Diagnostics, FitError, FitPolicy, InputError, Table, Vcov, WeightKind};
 use std::collections::BTreeSet;
 
 use epistat_core::{Covariance, Estimate, Level};
-use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov};
+use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov as FeolsVcov};
 use epistat_inference::Influence;
 use epistat_linalg::Mat;
 
@@ -176,7 +176,7 @@ use crate::error::{Error, ORIGIN};
 use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
-use epistat_core::{EffectScale, VarianceKind};
+use epistat_core::EffectScale;
 use epistat_stats::sum::compensated;
 
 /// The family of the regression, each with its canonical link.
@@ -199,7 +199,7 @@ pub enum EtwfeFamily {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum EtwfeControl {
+pub enum EtwfeComparison {
     /// The untreated rows of every cohort (`cgroup = "notyet"`), `etwfe`'s
     /// default.
     NotYetTreated,
@@ -220,21 +220,6 @@ pub enum EtwfeEffects {
     Unit,
 }
 
-/// The covariance of the coefficients.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum EtwfeVcov {
-    /// Homoskedastic (`vcov = "iid"`), `fixest`'s default here.
-    #[default]
-    Iid,
-    /// Heteroskedasticity-robust (`"hetero"`).
-    Hetero,
-    /// Clustered by the panel's clusters, or by unit when it has none.
-    Clustered,
-}
-
 panel_spec! {
     /// Wooldridge's extended two-way fixed-effects regression and its
     /// average effects, as `etwfe::etwfe` and `etwfe::emfx` compute them,
@@ -249,8 +234,8 @@ panel_spec! {
     #[derive(Clone, Debug, PartialEq)]
     pub struct Etwfe {
         required {
-            /// The controls.
-            control / get_control: EtwfeControl, r "cgroup";
+            /// The comparison group.
+            comparison / get_comparison: EtwfeComparison, r "cgroup";
         }
         optional {
             /// The family; by default the linear model.
@@ -258,9 +243,6 @@ panel_spec! {
             /// The fixed effects; by default the cohorts. The Poisson and
             /// logit models take cohort effects only.
             effects / get_effects: EtwfeEffects = EtwfeEffects::Cohort, r "ivar";
-            /// The covariance of the coefficients, from which the standard
-            /// errors of the average effects follow; by default iid.
-            vcov / get_vcov: EtwfeVcov = EtwfeVcov::Iid, r "vcov";
             /// The small-sample correction of the covariance; for the
             /// Poisson and logit models only `k_adj` and `g_adj` apply, as
             /// they have no fixed effects.
@@ -280,6 +262,15 @@ panel_spec! {
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
+        }
+        maybe {
+            /// The covariance of the coefficients, from which the standard
+            /// errors of the average effects follow: [`Vcov::ModelBased`]
+            /// is `vcov = "iid"`, [`Vcov::Robust`] `"hetero"` and
+            /// [`Vcov::Cluster`] clustered by the cluster role, refused
+            /// without one. Unset, clustered when there are clusters and
+            /// otherwise iid, `fixest`'s default.
+            vcov / get_vcov: Vcov, r "vcov";
         }
         weights: WeightKind::Prior, "The prior weights, `Weights::prior(column)`; weights of another kind are refused. The column holds the prior weights of the regression, `etwfe`'s `weights`.";
     }
@@ -479,12 +470,28 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Etwfe) -> Result<EtwfeFit, Err
 }
 
 /// The covariance of the coefficients as `fixest` names it, with the
-/// cluster codes `clusters` for a clustered one.
-const fn vcov<'c>(vcov: EtwfeVcov, ways: &'c [&'c [u32]]) -> Vcov<'c> {
+/// cluster codes `ways` for a clustered one.
+const fn feols_vcov<'c>(vcov: Vcov, ways: &'c [&'c [u32]]) -> FeolsVcov<'c> {
     match vcov {
-        EtwfeVcov::Iid => Vcov::Iid,
-        EtwfeVcov::Hetero => Vcov::Hetero,
-        EtwfeVcov::Clustered => Vcov::Cluster(ways),
+        Vcov::ModelBased => FeolsVcov::Iid,
+        Vcov::Robust => FeolsVcov::Hetero,
+        _ => FeolsVcov::Cluster(ways),
+    }
+}
+
+impl Etwfe {
+    /// The covariance a fit of a panel with or without clusters uses: the
+    /// one set, or by default clustered with clusters and model based
+    /// without.
+    pub(crate) fn covariance(&self, clustered: bool) -> Result<Vcov, Error> {
+        match self.vcov {
+            Some(Vcov::Cluster) if !clustered => {
+                Err(InputError::RoleNotSet { role: "cluster" }.into())
+            }
+            Some(vcov) => Ok(vcov),
+            None if clustered => Ok(Vcov::Cluster),
+            None => Ok(Vcov::ModelBased),
+        }
     }
 }
 
@@ -496,7 +503,7 @@ type Key = Option<i64>;
 /// nonlinear fits.
 struct Layout<'p> {
     panel: &'p StaggeredPanel<'p>,
-    control: EtwfeControl,
+    control: EtwfeComparison,
     /// The number of covariates.
     p: usize,
     /// The period codes of the fixed effects, from 0.
@@ -526,7 +533,7 @@ struct Layout<'p> {
 }
 
 impl<'p> Layout<'p> {
-    fn new(panel: &'p StaggeredPanel<'p>, control: EtwfeControl) -> Result<Self, Error> {
+    fn new(panel: &'p StaggeredPanel<'p>, control: EtwfeComparison) -> Result<Self, Error> {
         let n = panel.len();
         let time = panel.period_codes().ok_or(Error::Periods)?;
         let p = panel.covariates().map_or(0, |x| x.ncols());
@@ -548,7 +555,7 @@ impl<'p> Layout<'p> {
             (None, None)
         } else if let Some(&g) = after.first() {
             (Some(g), None)
-        } else if control == EtwfeControl::NeverTreated {
+        } else if control == EtwfeComparison::NeverTreated {
             return Err(Error::NoNeverTreated);
         } else {
             let last = treated.pop().ok_or(Error::NoTreatment)?;
@@ -707,8 +714,8 @@ impl<'p> Layout<'p> {
         }
         let g = g.unwrap_or(0);
         match self.control {
-            EtwfeControl::NotYetTreated => self.panel.period()[i] >= g,
-            EtwfeControl::NeverTreated => self.panel.period()[i] != g - 1,
+            EtwfeComparison::NotYetTreated => self.panel.period()[i] >= g,
+            EtwfeComparison::NeverTreated => self.panel.period()[i] != g - 1,
         }
     }
 
@@ -744,8 +751,8 @@ impl<'p> Layout<'p> {
     /// Whether row `i` enters the effects overall, by cohort and by period.
     fn effect_row(&self, i: usize) -> bool {
         match self.control {
-            EtwfeControl::NotYetTreated => self.indicator(i),
-            EtwfeControl::NeverTreated => {
+            EtwfeComparison::NotYetTreated => self.indicator(i),
+            EtwfeComparison::NeverTreated => {
                 self.indicator(i)
                     && self.panel.period()[i] >= self.panel.first_treated()[i].unwrap_or(0)
             }
@@ -755,8 +762,8 @@ impl<'p> Layout<'p> {
     /// Whether row `i` enters the effects by event time.
     fn event_row(&self, i: usize) -> bool {
         match self.control {
-            EtwfeControl::NotYetTreated => self.indicator(i),
-            EtwfeControl::NeverTreated => {
+            EtwfeComparison::NotYetTreated => self.indicator(i),
+            EtwfeComparison::NeverTreated => {
                 !self.excluded[i] && self.is_treated(self.panel.first_treated()[i])
             }
         }
@@ -855,7 +862,7 @@ fn unit_codes(unit: &[u32], rows: &[usize]) -> (Vec<u32>, Vec<u32>) {
     reason = "one pass from the layout to the design, the fit and the averages"
 )]
 fn fit_linear(panel: &StaggeredPanel<'_>, options: &Etwfe) -> Result<EtwfeFit, Error> {
-    let layout = Layout::new(panel, options.control)?;
+    let layout = Layout::new(panel, options.comparison)?;
     let n = layout.n();
     let p = layout.p;
     let terms = &layout.terms;
@@ -916,15 +923,13 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &Etwfe) -> Result<EtwfeFit, E
     let fit = Feols::new()
         .absorb(options.absorb)
         .fit_owned(x, panel.outcome(), &fe)?;
+    let vcov_kind = options.covariance(panel.clusters().is_some())?;
     let ways = [panel.clusters().unwrap_or(panel.panel_unit()?)];
-    let cov = fit.vcov(&fe, vcov(options.vcov, &ways), options.ssc)?;
+    let cov = fit.vcov(&fe, feols_vcov(vcov_kind, &ways), options.ssc)?;
     let reference = Reference::fixest_linear(&cov, fe.n_rows());
     let table = TableSpec {
         reference,
-        variance: match options.vcov {
-            EtwfeVcov::Iid => VarianceKind::ModelBased,
-            _ => VarianceKind::Robust,
-        },
+        variance: vcov_kind.variance_kind(),
         effect: EffectScale::Identity,
     };
     let coefficients: Vec<EtwfeCoefficient> = terms

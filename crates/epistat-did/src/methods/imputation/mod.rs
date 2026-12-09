@@ -115,7 +115,7 @@ use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 use std::collections::{BTreeSet, HashMap};
 
 use epistat_core::{Covariance, Estimate, Level, check};
-use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov};
+use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov as FeolsVcov};
 use epistat_inference::{ClusterRule, Clusters, Influence};
 use epistat_linalg::Mat;
 
@@ -785,7 +785,7 @@ fn pretrend_regression(
     let fit = feols.fit_data(x.as_ref(), panel.outcome(), fe)?;
     let codes = panel.clusters().unwrap_or(panel.panel_unit()?);
     let ways = [codes];
-    let cov = fit.vcov(fe, Vcov::Cluster(&ways), Ssc::new())?;
+    let cov = fit.vcov(fe, FeolsVcov::Cluster(&ways), Ssc::new())?;
     let p = k_terms + p_cov;
     let rows_influence = fit.influence(fe)?;
     let n_units = index.units.len();

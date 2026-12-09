@@ -272,8 +272,8 @@ pub use methods::did_cc;
 pub use methods::did_cc::DidCc;
 pub use methods::etwfe;
 pub use methods::etwfe::{
-    EtwfeCoefficient, EtwfeControl, EtwfeEffect, EtwfeEffects, EtwfeFamily, Etwfe, EtwfeFit,
-    EtwfeTerm, EtwfeType, EtwfeVcov,
+    EtwfeCoefficient, EtwfeComparison, EtwfeEffect, EtwfeEffects, EtwfeFamily, Etwfe, EtwfeFit,
+    EtwfeTerm, EtwfeType,
 };
 pub use methods::imputation;
 pub use methods::imputation::{
@@ -288,7 +288,7 @@ pub use methods::missing::{
 pub use methods::staggered::{StaggeredPanel, StaggeredPanelBuilder, StaggeredPanelData};
 pub use methods::sunab;
 pub use methods::sunab::{
-    SunabAggregate, SunabBins, SunabCell, SunabControl, Sunab, SunabFit, SunabReference,
+    SunabAggregate, SunabBins, SunabCell, SunabComparison, Sunab, SunabFit, SunabReference,
     SunabTerm,
 };
 pub use methods::synthdid;

@@ -15,8 +15,8 @@
 //! `{-1}`). The control cohorts carry no indicator: the never treated, the
 //! cohorts with no row from their first treated period on (treated after the
 //! panel, or not observed then), and the cohorts the caller names
-//! ([`SunabControl::Cohorts`], `ref.c` of `sunab`). With
-//! [`SunabControl::LastTreated`] the last treated cohort is the control and
+//! ([`SunabComparison::Cohorts`], `ref.c` of `sunab`). With
+//! [`SunabComparison::LastTreated`] the last treated cohort is the control and
 //! the rows from its first treated period on are removed, Sun and Abraham's
 //! choice when no unit is never treated \[1\]. Cohorts with no row before
 //! their first treated period (always treated) are removed, as `sunab` means
@@ -89,7 +89,7 @@ use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 use epistat_core::{Covariance, Estimate, EventStudy, Level};
-use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov};
+use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov as FeolsVcov};
 use epistat_inference::Influence;
 use epistat_linalg::Mat;
 
@@ -105,7 +105,7 @@ use epistat_stats::sum::compensated;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum SunabControl {
+pub enum SunabComparison {
     /// The never treated and the cohorts without a row from their first
     /// treated period on, as `sunab` by default.
     NeverTreated,
@@ -176,7 +176,7 @@ panel_spec! {
     pub struct Sunab {
         required {
             /// The control cohorts besides the never treated.
-            control / get_control: SunabControl, r "ref.c";
+            comparison / get_comparison: SunabComparison, r "ref.c";
         }
         optional {
             /// The relative periods left out; by default -1.
@@ -278,7 +278,7 @@ pub struct SunabFit {
     /// The rows removed as singletons.
     pub removed_singletons: usize,
     /// The rows removed before the fit: those of always-treated cohorts and,
-    /// with [`SunabControl::LastTreated`], those from the last cohort's first
+    /// with [`SunabComparison::LastTreated`], those from the last cohort's first
     /// treated period on.
     pub excluded_rows: usize,
     /// The names of the covariates, as the coefficient table names them.
@@ -407,12 +407,12 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Sunab) -> Result<SunabFit, Err
     // The rows removed for the last-treated control, then the cohorts.
     let mut excluded = vec![false; n];
     let mut rows = cohort_rows(panel, &excluded)?;
-    let named: &[i64] = match &options.control {
-        SunabControl::Cohorts(c) => c,
+    let named: &[i64] = match &options.comparison {
+        SunabComparison::Cohorts(c) => c,
         _ => &[],
     };
     let mut cutoff = None;
-    if options.control == SunabControl::LastTreated {
+    if options.comparison == SunabComparison::LastTreated {
         let last = rows
             .iter()
             .filter(|&(_, &(pre, post))| pre && post)
@@ -548,7 +548,7 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Sunab) -> Result<SunabFit, Err
         .fit_owned(x, panel.outcome(), &fe)?;
     let clusters = panel.clusters().unwrap_or(panel.panel_unit()?);
     let ways = [clusters];
-    let cov = fit.vcov(&fe, Vcov::Cluster(&ways), options.ssc)?;
+    let cov = fit.vcov(&fe, FeolsVcov::Cluster(&ways), options.ssc)?;
     let p = k_cells + p_cov;
     let se = |j: usize| cov.matrix.as_slice()[j * p + j].map(|v| v.max(0.0).sqrt());
     let reference = Reference::fixest_linear(&cov, fe.n_rows());
