@@ -8,8 +8,8 @@ use epistat_core::Day;
 /// # Panics
 /// Panics if the provided date components are invalid.
 #[must_use]
-pub const fn date(y: i64, m: i64, d: i64) -> Day {
-    Day::from_civil(y, m, d).expect("valid fixed test date")
+pub fn date(y: i64, m: i64, d: i64) -> Day {
+    Day::civil(y, m, d).expect("valid fixed test date")
 }
 
 /// The day `days` after `day`, before it for a negative count.
