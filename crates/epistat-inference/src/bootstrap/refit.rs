@@ -10,7 +10,7 @@
 //! # Standard error and interval
 //!
 //! The estimate is the statistic $\hat\theta$ of the fit to the whole table.
-//! With $\hat\theta_r^{\ast}$ the statistic of replicate $r$ and $R$ the
+//! With $\hat\theta_r^{\ast}$ the statistic of replicate $r$ and $R$ the number of
 //! replicates that did not fail, [`Replicates::se`] is their standard deviation
 //!
 //! $$
