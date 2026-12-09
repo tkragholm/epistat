@@ -89,7 +89,7 @@
 //! says nothing when the window starts before the register began.
 //! [`IndexFlags::history_complete`] says whether the window lies inside the
 //! recorded history, and [`IndexFlags::score`] returns [`None`] instead of a
-//! number for an incomplete window when the strict reading is asked for.
+//! number for an incomplete window under [`IncompleteHistory::Undefined`].
 //!
 //! # Traps
 //!
@@ -448,6 +448,30 @@ pub struct IndexTable<'a> {
     pub history_start: DateCol<'a>,
 }
 
+/// Whether a diagnosis on the index day is in the look-back window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum IndexDay {
+    /// The window ends on the index day, which is in it.
+    Included,
+    /// The window ends the day before the index day.
+    Excluded,
+}
+
+/// The score of an index whose look-back window starts before the recorded
+/// history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum IncompleteHistory {
+    /// The score of what was recorded. A 0 there may mean that nothing could
+    /// be recorded.
+    Score,
+    /// [`None`]: no score where the window is not wholly recorded.
+    Undefined,
+}
+
 /// The flags found for one index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -459,10 +483,11 @@ pub struct IndexFlags {
 }
 
 impl IndexFlags {
-    /// The score after the hierarchy. With `strict` set the score of an index
-    /// whose window starts before the recorded history is [`None`], because a
-    /// score of 0 there would mean that nothing was recorded rather than that
-    /// nothing could be.
+    /// The score after the hierarchy. Under
+    /// [`IncompleteHistory::Undefined`] the score of an index whose window
+    /// starts before the recorded history is [`None`], because a score of 0
+    /// there would mean that nothing was recorded rather than that nothing
+    /// could be.
     ///
     /// # Errors
     ///
@@ -471,18 +496,22 @@ impl IndexFlags {
         &self,
         map: &ComorbidityMap,
         weights: &Weights,
-        strict: bool,
+        incomplete: IncompleteHistory,
     ) -> Result<Option<f64>, Error> {
         let value = map.score(map.apply_hierarchy(self.flags), weights)?;
-        Ok((!strict || self.history_complete).then_some(value))
+        let defined = match incomplete {
+            IncompleteHistory::Score => true,
+            IncompleteHistory::Undefined => self.history_complete,
+        };
+        Ok(defined.then_some(value))
     }
 }
 
 /// The flags of each index: the OR of the masks of the person's diagnoses in
 /// the window from the look-back start up to the index day.
 ///
-/// Diagnoses before `history_start` are not used. With `include_index_day` a
-/// diagnosis on the index day is in the window.
+/// Diagnoses before `history_start` are not used. With
+/// [`IndexDay::Included`] a diagnosis on the index day is in the window.
 ///
 /// # Errors
 ///
@@ -494,15 +523,19 @@ pub fn flags_at_index(
     rows: &EventRows<'_>,
     indices: &IndexTable<'_>,
     lookback: Lookback,
-    include_index_day: bool,
+    index_day: IndexDay,
 ) -> Result<Vec<IndexFlags>, Error> {
+    let window_end = match index_day {
+        IndexDay::Included => 1,
+        IndexDay::Excluded => 0,
+    };
     let row_day = dates::required("day", &rows.day)?;
-    let index_day = dates::required("index day", &indices.day)?;
+    let index_days = dates::required("index day", &indices.day)?;
     let history_start = dates::required("history_start", &indices.history_start)?;
-    let (row_day, index_day, history_start) =
-        (row_day.values(), index_day.values(), history_start.values());
+    let (row_day, index_days, history_start) =
+        (row_day.values(), index_days.values(), history_start.values());
     let n = indices.person.len();
-    length("day", n, index_day.len())?;
+    length("day", n, index_days.len())?;
     length("history_start", n, history_start.len())?;
     if lookback == Lookback::None {
         return Err(Error::Required {
@@ -534,9 +567,9 @@ pub fn flags_at_index(
             }
             .into());
         }
-        let (index, history) = (index_day[i], history_start[i]);
+        let (index, history) = (index_days[i], history_start[i]);
         let start = lookback.start(index, history).unwrap_or(history);
-        let end = index + i64::from(include_index_day);
+        let end = index + window_end;
         let lo = days.partition_point(|&d| d < start.max(history));
         let hi = days.partition_point(|&d| d < end);
         let flags = rows.mask[a..b][lo..hi.max(lo)]
