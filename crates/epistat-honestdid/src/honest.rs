@@ -579,26 +579,63 @@ impl RowStatus {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SensitivityRow {
+    value: f64,
+    interval: Option<Interval>,
+    identified: Option<IdentifiedSet>,
+    method: SensitivityMethod,
+    delta: Delta,
+    status: RowStatus,
+    solver: SolverCounts,
+}
+
+impl SensitivityRow {
     /// The value of `M` or `Mbar`.
-    pub value: f64,
+    #[must_use]
+    pub const fn value(&self) -> f64 {
+        self.value
+    }
+
     /// The robust confidence interval at the analysis' level; `None` under
     /// [`SensitivityMethod::IdentifiedSet`], whose set has no confidence
     /// level and is in [`identified`](Self::identified). An end is `None`
     /// where it is undefined and infinite where the set is unbounded.
-    pub interval: Option<Interval>,
+    #[must_use]
+    pub fn interval(&self) -> Option<&Interval> {
+        self.interval.as_ref()
+    }
+
     /// The identified set: under [`SensitivityMethod::IdentifiedSet`], and
     /// under the relative-magnitude restriction, where the interval is built
     /// around it. Both ends are `None` when the set is empty.
-    pub identified: Option<IdentifiedSet>,
+    #[must_use]
+    pub fn identified(&self) -> Option<&IdentifiedSet> {
+        self.identified.as_ref()
+    }
+
     /// How the row was computed.
-    pub method: SensitivityMethod,
+    #[must_use]
+    pub const fn method(&self) -> SensitivityMethod {
+        self.method
+    }
+
     /// The class of restrictions.
-    pub delta: Delta,
+    #[must_use]
+    pub const fn delta(&self) -> Delta {
+        self.delta
+    }
+
     /// How the programs behind this row ended.
-    pub status: RowStatus,
+    #[must_use]
+    pub const fn status(&self) -> RowStatus {
+        self.status
+    }
+
     /// The programs behind this row that needed a retry or ended
     /// `AlmostSolved`, programs shared with other rows included.
-    pub solver: SolverCounts,
+    #[must_use]
+    pub const fn solver(&self) -> SolverCounts {
+        self.solver
+    }
 }
 
 /// The result of [`Sensitivity::fit`]: one row per value of the
@@ -606,14 +643,26 @@ pub struct SensitivityRow {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SensitivitySummary {
+    rows: Vec<SensitivityRow>,
+    solver: SolverCounts,
+    level: Level,
+    diagnostics: Diagnostics,
+}
+
+impl SensitivitySummary {
     /// The rows.
-    pub rows: Vec<SensitivityRow>,
+    #[must_use]
+    pub fn rows(&self) -> &[SensitivityRow] {
+        &self.rows
+    }
+
     /// The programs of the whole call that needed a retry or ended
     /// `AlmostSolved`. For [`Sensitivity::fit_many`] the call covers every
     /// target.
-    pub solver: SolverCounts,
-    level: Level,
-    diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn solver(&self) -> SolverCounts {
+        self.solver
+    }
 }
 
 /// The breakdown value of a summary, [`SensitivitySummary::breakdown`].
@@ -1464,59 +1513,150 @@ epistat_core::spec! {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct JointPathPoint {
+    period: Option<i64>,
+    weights: Vec<f64>,
+    original: Estimate,
+    robust: Interval,
+    identified: IdentifiedSet,
+    robustly_significant: bool,
+}
+
+impl JointPathPoint {
     /// The relative period, for [`Directions::Periods`].
-    pub period: Option<i64>,
+    #[must_use]
+    pub const fn period(&self) -> Option<i64> {
+        self.period
+    }
+
     /// The weights of the target over the post-treatment coefficients.
-    pub weights: Vec<f64>,
+    #[must_use]
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+
     /// The estimate under exact parallel trends, with its standard error and
     /// its interval at the pointwise level.
-    pub original: Estimate,
+    #[must_use]
+    pub const fn original(&self) -> &Estimate {
+        &self.original
+    }
+
     /// The robust interval at the pointwise level.
-    pub robust: Interval,
+    #[must_use]
+    pub const fn robust(&self) -> &Interval {
+        &self.robust
+    }
+
     /// The identified set.
-    pub identified: IdentifiedSet,
+    #[must_use]
+    pub const fn identified(&self) -> &IdentifiedSet {
+        &self.identified
+    }
+
     /// Whether [`JointPath::null`] lies outside the robust interval.
-    pub robustly_significant: bool,
+    #[must_use]
+    pub const fn robustly_significant(&self) -> bool {
+        self.robustly_significant
+    }
 }
 
 /// What the optimisation surface did.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceDiagnostics {
+    directions: usize,
+    random: usize,
+    iterations: usize,
+    converged: bool,
+}
+
+impl SurfaceDiagnostics {
     /// The directions of the region.
-    pub directions: usize,
+    #[must_use]
+    pub const fn directions(&self) -> usize {
+        self.directions
+    }
+
     /// How many of them are random.
-    pub random: usize,
+    #[must_use]
+    pub const fn random(&self) -> usize {
+        self.random
+    }
+
     /// Iterations run.
-    pub iterations: usize,
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
     /// Whether the pointwise level settled within the tolerance.
-    pub converged: bool,
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
 }
 
 /// The result of [`JointPath::fit`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct JointPathRegion {
+    level: Level,
+    pointwise_level: Level,
+    critical_value: f64,
+    value: f64,
+    points: Vec<JointPathPoint>,
+    surface: Option<SurfaceDiagnostics>,
+    solver: SolverCounts,
+    diagnostics: Diagnostics,
+}
+
+impl JointPathRegion {
     /// The joint level asked for.
-    pub level: Level,
+    #[must_use]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
+
     /// The pointwise confidence level of each interval.
-    pub pointwise_level: Level,
+    #[must_use]
+    pub const fn pointwise_level(&self) -> Level {
+        self.pointwise_level
+    }
+
     /// The critical value of each interval at the pointwise level: the
     /// simulated max-`|t|` critical value under [`Calibration::Gaussian`], and
     /// `z_{1 - alpha / (2 k)}` for `k` targets under
     /// [`Calibration::Bonferroni`], the normal quantile of the pointwise
     /// level. With one target it is `z_{1 - alpha / 2}` under either.
-    pub critical_value: f64,
+    #[must_use]
+    pub const fn critical_value(&self) -> f64 {
+        self.critical_value
+    }
+
     /// The value of `M` or `Mbar`.
-    pub value: f64,
+    #[must_use]
+    pub const fn value(&self) -> f64 {
+        self.value
+    }
+
     /// One point per target.
-    pub points: Vec<JointPathPoint>,
+    #[must_use]
+    pub fn points(&self) -> &[JointPathPoint] {
+        &self.points
+    }
+
     /// For the optimisation surfaces.
-    pub surface: Option<SurfaceDiagnostics>,
+    #[must_use]
+    pub fn surface(&self) -> Option<&SurfaceDiagnostics> {
+        self.surface.as_ref()
+    }
+
     /// The programs of the call that needed a retry or ended
     /// `AlmostSolved`.
-    pub solver: SolverCounts,
-    diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn solver(&self) -> SolverCounts {
+        self.solver
+    }
 }
 
 impl Fitted for JointPathRegion {

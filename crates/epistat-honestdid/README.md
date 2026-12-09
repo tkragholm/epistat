@@ -36,8 +36,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         &HonestOptions::default(),
     )?;
-    for row in &summary.rows {
-        println!("{:?}", row.interval);
+    for row in summary.rows() {
+        println!("{:?}", row.interval());
     }
     Ok(())
 }

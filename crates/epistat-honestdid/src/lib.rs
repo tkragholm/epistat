@@ -38,7 +38,7 @@
 //! .method(SensitivityMethod::ConditionalLeastFavourable(Bootstrap::new(1_000, Seed(0))))
 //! .fit(&study, &target)?;
 //! assert!(original.lower().is_some());
-//! assert_eq!(summary.rows.len(), 3);
+//! assert_eq!(summary.rows().len(), 3);
 //! // The largest Mbar of the grid up to which every interval excludes zero.
 //! let _ = summary.breakdown();
 //! # Ok::<(), Box<dyn std::error::Error>>(())

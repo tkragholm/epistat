@@ -160,29 +160,81 @@ epistat_core::spec! {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PretrendAnalysis {
+    delta: Vec<f64>,
+    slope: Option<Evaluated>,
+    pass_probability: Evaluated,
+    pass_probability_null: Evaluated,
+    power: Evaluated,
+    bayes_factor: Evaluated,
+    likelihood_ratio: f64,
+    mean_pre_after_pretest: Vec<Evaluated>,
+    mean_post_after_pretest: Vec<Evaluated>,
+    post_bias: Vec<Evaluated>,
+}
+
+impl PretrendAnalysis {
     /// The violation the results are for, one entry per coefficient.
-    pub delta: Vec<f64>,
+    #[must_use]
+    pub fn delta(&self) -> &[f64] {
+        &self.delta
+    }
+
     /// The slope of the linear violation, for [`Violation::Power`], with the
     /// error of the power at that slope.
-    pub slope: Option<Evaluated>,
+    #[must_use]
+    pub const fn slope(&self) -> Option<Evaluated> {
+        self.slope
+    }
+
     /// Probability that the pre-test passes under the violation.
-    pub pass_probability: Evaluated,
+    #[must_use]
+    pub const fn pass_probability(&self) -> Evaluated {
+        self.pass_probability
+    }
+
     /// Probability that it passes under parallel trends.
-    pub pass_probability_null: Evaluated,
+    #[must_use]
+    pub const fn pass_probability_null(&self) -> Evaluated {
+        self.pass_probability_null
+    }
+
     /// `1 - pass_probability`.
-    pub power: Evaluated,
+    #[must_use]
+    pub const fn power(&self) -> Evaluated {
+        self.power
+    }
+
     /// `pass_probability / pass_probability_null`.
-    pub bayes_factor: Evaluated,
+    #[must_use]
+    pub const fn bayes_factor(&self) -> Evaluated {
+        self.bayes_factor
+    }
+
     /// Likelihood of the observed pre-period coefficients under the
     /// violation over that under parallel trends.
-    pub likelihood_ratio: f64,
+    #[must_use]
+    pub const fn likelihood_ratio(&self) -> f64 {
+        self.likelihood_ratio
+    }
+
     /// Mean of each pre-period coefficient given that the test passes.
-    pub mean_pre_after_pretest: Vec<Evaluated>,
+    #[must_use]
+    pub fn mean_pre_after_pretest(&self) -> &[Evaluated] {
+        &self.mean_pre_after_pretest
+    }
+
     /// Mean of each post-period coefficient given that the test passes.
-    pub mean_post_after_pretest: Vec<Evaluated>,
+    #[must_use]
+    pub fn mean_post_after_pretest(&self) -> &[Evaluated] {
+        &self.mean_post_after_pretest
+    }
+
     /// The mean after passing minus the violation, the bias of each
     /// post-period coefficient after passing the pre-test.
-    pub post_bias: Vec<Evaluated>,
+    #[must_use]
+    pub fn post_bias(&self) -> &[Evaluated] {
+        &self.post_bias
+    }
 }
 
 impl Pretrends {
