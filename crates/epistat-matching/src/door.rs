@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use epistat_core::{
-    Acceptances, Column, Diagnostics, Estimand, FitPolicy, Refusal, Role, Seed, Table, Weights,
+    Acceptances, Column, Diagnostics, Estimand, FitError, FitPolicy, Level, Refusal, Role, Seed,
+    Table, Weights,
 };
 use epistat_linalg::design::{Terms, Variable};
 
@@ -554,6 +555,10 @@ epistat_core::spec! {
             interactions / get_interactions: bool = false, r _;
             /// The clusters of the variance.
             clustering / get_clustering: Clustering = Clustering::Pair, r "vcov";
+            /// The concerns of the outcome model the estimate accepts.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r "conf_level";
         }
     }
 }
@@ -587,11 +592,29 @@ impl EffectFit<'_> {
     ///
     /// # Errors
     ///
-    /// [`Error::DataMismatch`] for a match not run on a table, or a table
-    /// other than the one matched; [`Error::Input`] for an outcome or
-    /// covariate column the table does not have, of another kind or with a
-    /// null; and those of [`estimate_effects`].
-    pub fn fit(&self, table: &Table<'_>) -> Result<EffectEstimates, Error> {
+    /// [`FitError::Refused`] with the estimates inside for an outcome model
+    /// that did not converge or whose outcome the covariates separate,
+    /// unless the outcome's [`policy`](Outcome::policy) accepts it.
+    /// [`FitError::Failed`] with [`Error::DataMismatch`] for a match not run
+    /// on a table, or a table other than the one matched; [`Error::Input`]
+    /// for an outcome or covariate column the table does not have, of
+    /// another kind or with a null; and the other errors of
+    /// [`estimate_effects`].
+    pub fn fit(
+        &self,
+        table: &Table<'_>,
+    ) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
+        let sample = self.sample(table).map_err(FitError::Failed)?;
+        let mut spec = EffectSpec::new(self.outcome.model, self.matched.estimand().requested);
+        spec.interactions = self.outcome.interactions;
+        spec.clustering = self.outcome.clustering;
+        spec.policy = self.outcome.policy;
+        spec.level = self.outcome.level;
+        estimate_effects(&sample, &spec)
+    }
+
+    /// The matched sample of `table`.
+    fn sample(&self, table: &Table<'_>) -> Result<MatchedSample, Error> {
         let door = self.matched.door().ok_or_else(|| Error::DataMismatch {
             reason: "the match was run on a view; estimate its effect with \
                      effects::estimate_effects"
@@ -612,14 +635,7 @@ impl EffectFit<'_> {
             let values = Role::new("covariate", name).numeric(table)?.into_values();
             units = units.with_covariate(name.clone(), values)?;
         }
-        let sample = MatchedSample::from_matched(self.matched, &units)?;
-        let spec = EffectSpec {
-            model: self.outcome.model,
-            target: self.matched.estimand().requested,
-            interactions: self.outcome.interactions,
-            clustering: self.outcome.clustering,
-        };
-        estimate_effects(&sample, &spec)
+        MatchedSample::from_matched(self.matched, &units)
     }
 }
 

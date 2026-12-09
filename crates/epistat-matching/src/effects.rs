@@ -92,9 +92,24 @@
 //!
 //! # Errors
 //!
-//! A fit that does not converge, an aliased design column, a target group
-//! with no weight, and a replicate whose model cannot be fitted are errors and
-//! are not repaired. A variance needs two clusters and is `None` with fewer.
+//! An outcome model that does not converge, or whose outcome the covariates
+//! separate, is refused unless the [`FitPolicy`] of the [`EffectSpec`]
+//! accepts it; the refusal holds the estimates, with the concern in their
+//! [`Diagnostics`]. A replicate of the bootstrap is refused the same way. An
+//! aliased design column, a target group with no weight, and a replicate
+//! whose model cannot be fitted are errors and are not repaired. A variance
+//! needs two clusters and is `None` with fewer.
+//!
+//! # Coefficients
+//!
+//! [`EffectEstimates`] is a [`Tidy`] fit: its coefficient table is that of
+//! the outcome model, `(Intercept)`, `treated`, the covariates and the
+//! products `treated:x`, with the cluster-robust covariance, on the log odds
+//! scale for the logistic model. The effects themselves are
+//! [`EffectEstimates::difference`], [`EffectEstimates::risk_ratio`] and
+//! [`EffectEstimates::odds_ratio`], with Wald intervals at the level of the
+//! spec; the two ratios are formed on the log scale, as
+//! $\exp(\log r \pm z_{1-\alpha/2}\,\mathrm{se}(\log r))$.
 //!
 //! # References
 //!
@@ -109,10 +124,16 @@
 //!    object-oriented implementation of clustered covariances in R. J Stat
 //!    Softw. 2020;95(1):1-36.
 
+use crate::error::ORIGIN;
 use crate::{Error, Matched, Role};
-use epistat_core::Estimand;
+use core::fmt;
+use epistat_core::{
+    Acceptances, Coefficients, Covariance, Diagnostics, EffectScale, Estimand, Estimate, Glance,
+    Refusal, Table, Tidy, VarianceKind,
+};
 use epistat_stats::sum::compensated;
 use epistat_stats::sum::lanes;
+use epistat_stats::{wald, wald_from_log};
 use std::collections::HashMap;
 
 use epistat_core::{Bootstrap, Interval, Level};
@@ -149,7 +170,8 @@ pub enum Clustering {
 }
 
 /// The model and the variance of an effect estimate.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct EffectSpec {
     /// The outcome model.
     pub model: OutcomeModel,
@@ -160,11 +182,17 @@ pub struct EffectSpec {
     pub interactions: bool,
     /// The clusters of the variance.
     pub clustering: Clustering,
+    /// The concerns of the outcome model the estimate accepts:
+    /// non-convergence and separation.
+    pub policy: FitPolicy,
+    /// The level of the intervals.
+    pub level: Level,
 }
 
 impl EffectSpec {
     /// A model of the outcome and the rows the effect is averaged over,
-    /// with the variance by pair, without interactions.
+    /// with the variance by pair, without interactions, a strict fit policy
+    /// and intervals at 95 percent.
     #[must_use]
     pub const fn new(model: OutcomeModel, target: Estimand) -> Self {
         Self {
@@ -172,6 +200,8 @@ impl EffectSpec {
             target,
             interactions: false,
             clustering: Clustering::Pair,
+            policy: FitPolicy::strict(),
+            level: Level::P95,
         }
     }
 }
@@ -279,6 +309,7 @@ pub struct MatchedSample {
     weight: Vec<f64>,
     outcome: Vec<f64>,
     covariates: Vec<Vec<f64>>,
+    covariate_names: Vec<String>,
     pair: Vec<Option<usize>>,
     unit: Vec<usize>,
 }
@@ -286,7 +317,8 @@ pub struct MatchedSample {
 impl MatchedSample {
     /// A sample from its columns. `unit` numbers the units, so that rows of
     /// the same unit share a number, and `pair` the pairs or subclasses, `None`
-    /// for a row in no pair. `covariates` holds one column per covariate.
+    /// for a row in no pair. `covariates` holds one column per covariate,
+    /// named `x1`, `x2` and on in the coefficient table.
     ///
     /// # Errors
     ///
@@ -327,11 +359,13 @@ impl MatchedSample {
                 row,
             });
         }
+        let covariate_names = (1..=covariates.len()).map(|k| format!("x{k}")).collect();
         Ok(Self {
             treated,
             weight,
             outcome,
             covariates,
+            covariate_names,
             pair,
             unit,
         })
@@ -375,7 +409,7 @@ impl MatchedSample {
     /// let sample = MatchedSample::from_matched(&matched, &units)?;
     /// assert_eq!(sample.len(), 6);
     /// let effect = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att))?;
-    /// assert!(effect.difference.estimate.is_finite());
+    /// assert!(effect.difference().estimate.is_finite());
     /// # Ok::<(), epistat_matching::Error>(())
     /// ```
     ///
@@ -427,7 +461,7 @@ impl MatchedSample {
             pair.push(set.map(|set| set as usize));
             weight.push(w);
         }
-        Self::new(
+        let mut sample = Self::new(
             treated,
             weight,
             kept.iter().map(|&r| units.outcome[r]).collect(),
@@ -438,7 +472,9 @@ impl MatchedSample {
                 .collect(),
             pair,
             kept,
-        )
+        )?;
+        sample.covariate_names.clone_from(&units.covariate_names);
+        Ok(sample)
     }
 
     /// Number of rows.
@@ -464,6 +500,7 @@ impl MatchedSample {
                 .iter()
                 .map(|c| rows.iter().map(|&i| c[i]).collect())
                 .collect(),
+            covariate_names: self.covariate_names.clone(),
             pair: rows.iter().map(|&i| self.pair[i]).collect(),
             unit: rows.iter().map(|&i| self.unit[i]).collect(),
         }
@@ -489,38 +526,204 @@ pub struct Effect {
     pub se: Option<f64>,
 }
 
-/// The effect estimates of one fit.
+/// The effect estimates of one fit of the outcome model, with the model's
+/// coefficients and its diagnostics.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct EffectEstimates {
-    /// The weighted average prediction of the target with everyone treated.
-    pub mean_treated: f64,
-    /// The weighted average prediction of the target with everyone untreated.
-    pub mean_control: f64,
-    /// The difference of the two means.
-    pub difference: Effect,
-    /// Their ratio, for a logistic model with a positive control mean.
-    pub ratio: Option<Effect>,
-    /// The log of the ratio, for a logistic model with positive means.
-    pub log_ratio: Option<Effect>,
-    /// The odds ratio, for a logistic model with both means in `(0, 1)`.
-    pub odds_ratio: Option<Effect>,
-    /// The log of the odds ratio, under the same condition.
-    pub log_odds_ratio: Option<Effect>,
-    /// The coefficients: intercept, treatment, covariates, then the products
-    /// of the treatment with the covariates.
-    pub coefficients: Vec<f64>,
-    /// The covariance of the coefficients, row-major, `None` with fewer than
-    /// two clusters.
-    pub covariance: Option<Vec<f64>>,
-    /// The number of rows of the fit.
-    pub rows: usize,
+    pub(crate) model: OutcomeModel,
+    pub(crate) target: Estimand,
+    pub(crate) level: Level,
+    pub(crate) mean_treated: f64,
+    pub(crate) mean_control: f64,
+    pub(crate) difference: Effect,
+    /// For a logistic model with a positive control mean.
+    pub(crate) ratio: Option<Effect>,
+    /// For a logistic model with positive means.
+    pub(crate) log_ratio: Option<Effect>,
+    /// For a logistic model with both means in `(0, 1)`.
+    pub(crate) odds_ratio: Option<Effect>,
+    pub(crate) log_odds_ratio: Option<Effect>,
+    /// The names of the coefficients, in the order of `coefficients`.
+    pub(crate) names: Vec<String>,
+    /// Intercept, treatment, covariates, then the products of the treatment
+    /// with the covariates.
+    pub(crate) coefficients: Vec<f64>,
+    /// Row-major, `None` with fewer than two clusters.
+    pub(crate) covariance: Option<Vec<f64>>,
+    pub(crate) rows: usize,
+    pub(crate) rows_used: usize,
+    pub(crate) iterations: usize,
+    pub(crate) diagnostics: Diagnostics,
 }
 
-struct Fitted {
+impl EffectEstimates {
+    /// The difference of the average predictions with everyone treated and
+    /// everyone untreated, $m_1 - m_0$, with its Wald interval.
+    #[must_use]
+    pub fn difference(&self) -> Estimate {
+        wald(self.difference.estimate, self.difference.se, self.level)
+    }
+
+    /// The ratio of the average predictions, $m_1 / m_0$, for a logistic
+    /// model with both means positive, with the interval formed on the log
+    /// scale.
+    #[must_use]
+    pub fn risk_ratio(&self) -> Option<Estimate> {
+        self.log_ratio
+            .map(|effect| wald_from_log(effect.estimate, effect.se, self.level))
+    }
+
+    /// The odds ratio of the average predictions,
+    /// $m_1 (1 - m_0) / (m_0 (1 - m_1))$, for a logistic model with both
+    /// means in $(0, 1)$, with the interval formed on the log scale.
+    #[must_use]
+    pub fn odds_ratio(&self) -> Option<Estimate> {
+        self.log_odds_ratio
+            .map(|effect| wald_from_log(effect.estimate, effect.se, self.level))
+    }
+
+    /// The weighted average prediction of the target with everyone treated,
+    /// $m_1$.
+    #[must_use]
+    pub const fn mean_treated(&self) -> f64 {
+        self.mean_treated
+    }
+
+    /// The weighted average prediction of the target with everyone
+    /// untreated, $m_0$.
+    #[must_use]
+    pub const fn mean_control(&self) -> f64 {
+        self.mean_control
+    }
+
+    /// The outcome model.
+    #[must_use]
+    pub const fn model(&self) -> OutcomeModel {
+        self.model
+    }
+
+    /// The rows the effect is averaged over.
+    #[must_use]
+    pub const fn target(&self) -> Estimand {
+        self.target
+    }
+
+    /// The cluster-robust covariance of the coefficients, row-major in the
+    /// order of the coefficient table, `None` with fewer than two clusters.
+    #[must_use]
+    pub fn covariance(&self) -> Option<&[f64]> {
+        self.covariance.as_deref()
+    }
+}
+
+impl Tidy for EffectEstimates {
+    /// The coefficients of the outcome model. Only the cluster-robust
+    /// covariance is estimated.
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        if variance != VarianceKind::Robust {
+            return Err(Error::option(
+                "variance",
+                "the outcome model of an effect estimate has the cluster-robust covariance only",
+            ));
+        }
+        let p = self.coefficients.len();
+        let values = self.covariance.as_ref().map_or_else(
+            || vec![None; p * p],
+            |values| values.iter().copied().map(Some).collect(),
+        );
+        let estimates: Vec<Option<f64>> = self.coefficients.iter().copied().map(Some).collect();
+        let scale = match self.model {
+            OutcomeModel::Linear => EffectScale::Identity,
+            OutcomeModel::Logistic => EffectScale::LogOddsRatio,
+        };
+        Ok(epistat_stats::coefficients(
+            self.names.clone(),
+            &estimates,
+            Covariance::new(p, values)?,
+            level,
+            variance,
+            scale,
+            None,
+        )?)
+    }
+
+    /// The cluster-robust covariance, the one the effects use.
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Robust
+    }
+
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl epistat_core::Fitted for EffectEstimates {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.rows, self.rows_used).with_iterations(Some(self.iterations))
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        self.tidy_table()
+    }
+}
+
+impl fmt::Display for EffectEstimates {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let model = match self.model {
+            OutcomeModel::Linear => "linear",
+            OutcomeModel::Logistic => "logistic",
+        };
+        writeln!(
+            f,
+            "Effect after matching, {model} outcome model, averaged over the {} ({} rows)",
+            self.target, self.rows
+        )?;
+        writeln!(f, "Difference: {}", self.difference())?;
+        if let Some(ratio) = self.risk_ratio() {
+            writeln!(f, "Risk ratio: {ratio}")?;
+        }
+        if let Some(ratio) = self.odds_ratio() {
+            writeln!(f, "Odds ratio: {ratio}")?;
+        }
+        match self.tidy() {
+            Ok(table) => write!(f, "{table}")?,
+            Err(error) => write!(f, "No coefficient table: {error}.")?,
+        }
+        let lines = self.diagnostics.to_string();
+        if !lines.is_empty() {
+            write!(f, "\n{lines}")?;
+        }
+        Ok(())
+    }
+}
+
+/// A fit of the outcome model.
+struct ModelFit {
     beta: Vec<f64>,
     means: Vec<f64>,
     design: Mat<f64>,
+    converged: bool,
+    iterations: usize,
+    separated: Vec<String>,
+}
+
+impl ModelFit {
+    /// The concerns of the fit under `policy`.
+    fn diagnostics(&self, policy: FitPolicy) -> Diagnostics {
+        let diagnostics = Diagnostics::new(Acceptances::none().with_policy(policy))
+            .with_convergence(self.converged, self.iterations);
+        if self.separated.is_empty() {
+            diagnostics
+        } else {
+            diagnostics.with_separation(self.separated.clone())
+        }
+    }
 }
 
 fn check_length(what: &'static str, expected: usize, found: usize) -> Result<(), Error> {
@@ -564,7 +767,7 @@ fn design(
     })
 }
 
-fn fit_model(sample: &MatchedSample, spec: &EffectSpec) -> Result<Fitted, Error> {
+fn fit_model(sample: &MatchedSample, spec: &EffectSpec) -> Result<ModelFit, Error> {
     let weighted = |treated: bool| {
         sample
             .treated
@@ -593,7 +796,8 @@ fn fit_model(sample: &MatchedSample, spec: &EffectSpec) -> Result<Fitted, Error>
     };
     // A tight tolerance puts the iteration error well below the tolerances
     // of the comparison with R, whose default stops at a relative deviance
-    // change of 1e-8.
+    // change of 1e-8. The model returns its fit whatever its concerns, and
+    // the spec's policy judges them.
     let glm = Glm::new(family, link)
         .tolerance(1e-12)
         .max_iterations(100_usize)
@@ -606,19 +810,23 @@ fn fit_model(sample: &MatchedSample, spec: &EffectSpec) -> Result<Fitted, Error>
         .case_weights(CaseWeights::new(&sample.weight)?)
         .build()?;
     let fit = glm.fit_data(&data).map_err(FitError::into_error)?;
-    if !fit.converged() {
-        return Err(Error::NotConverged);
-    }
+    let separated = epistat_core::Fitted::diagnostics(&fit)
+        .separated()
+        .map(<[String]>::to_vec)
+        .unwrap_or_default();
     let beta = fit
         .estimates()
         .iter()
         .map(|c| c.ok_or(Error::Aliased))
         .collect::<Result<Vec<_>, _>>()?;
     let means = fit.fitted().to_vec();
-    Ok(Fitted {
+    Ok(ModelFit {
         beta,
         means,
         design: x,
+        converged: fit.converged(),
+        iterations: fit.iterations(),
+        separated,
     })
 }
 
@@ -736,7 +944,7 @@ fn contrasts(m: &Means, model: OutcomeModel) -> Contrasts {
 fn covariance(
     sample: &MatchedSample,
     spec: &EffectSpec,
-    fitted: &Fitted,
+    fitted: &ModelFit,
 ) -> Result<Option<Mat<f64>>, Error> {
     let n = sample.len();
     let p = fitted.beta.len();
@@ -817,11 +1025,20 @@ fn standard_error(gradient: &[f64], v: Option<&Mat<f64>>) -> Option<f64> {
 ///
 /// # Errors
 ///
-/// See [`Error`].
+/// [`FitError::Refused`] with the estimates inside for an outcome model
+/// that did not converge or whose outcome the covariates separate, unless
+/// the policy of `spec` accepts it; [`FitError::Failed`] with the other
+/// errors, see [`Error`].
 pub fn estimate_effects(
     sample: &MatchedSample,
     spec: &EffectSpec,
-) -> Result<EffectEstimates, Error> {
+) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
+    let estimates = estimates(sample, spec).map_err(FitError::Failed)?;
+    FitError::check(estimates, ORIGIN)
+}
+
+/// The estimates of [`estimate_effects`], before the policy judges them.
+fn estimates(sample: &MatchedSample, spec: &EffectSpec) -> Result<EffectEstimates, Error> {
     let fitted = fit_model(sample, spec)?;
     let m = means(sample, spec, &fitted.beta)?;
     let c = contrasts(&m, spec.model);
@@ -831,7 +1048,20 @@ pub fn estimate_effects(
         se: standard_error(&pair.1, v.as_ref()),
     };
     let p = fitted.beta.len();
+    let mut names = vec!["(Intercept)".to_string(), "treated".to_string()];
+    names.extend(sample.covariate_names.iter().cloned());
+    if spec.interactions {
+        names.extend(
+            sample
+                .covariate_names
+                .iter()
+                .map(|name| format!("treated:{name}")),
+        );
+    }
     Ok(EffectEstimates {
+        model: spec.model,
+        target: spec.target,
+        level: spec.level,
         mean_treated: m.m1,
         mean_control: m.m0,
         difference: effect(&c.difference),
@@ -839,9 +1069,13 @@ pub fn estimate_effects(
         log_ratio: c.log_ratio.as_ref().map(effect),
         odds_ratio: c.odds_ratio.as_ref().map(effect),
         log_odds_ratio: c.log_odds_ratio.as_ref().map(effect),
-        coefficients: fitted.beta,
+        names,
         covariance: v.map(|v| (0..p * p).map(|k| v[(k / p, k % p)]).collect()),
         rows: sample.len(),
+        rows_used: sample.weight.iter().filter(|&&w| w > 0.0).count(),
+        iterations: fitted.iterations,
+        diagnostics: fitted.diagnostics(spec.policy),
+        coefficients: fitted.beta,
     })
 }
 
@@ -905,8 +1139,13 @@ pub struct BootstrapEffects {
     pub odds_ratio: Option<BootstrapStatistic>,
 }
 
+/// The point estimates of a sample, refused as [`estimate_effects`] refuses
+/// them.
 fn point_contrasts(sample: &MatchedSample, spec: &EffectSpec) -> Result<Contrasts, Error> {
     let fitted = fit_model(sample, spec)?;
+    if let Some(refusal) = Refusal::of(ORIGIN, &fitted.diagnostics(spec.policy)) {
+        return Err(Error::Refused(refusal));
+    }
     let m = means(sample, spec, &fitted.beta)?;
     Ok(contrasts(&m, spec.model))
 }
@@ -914,13 +1153,15 @@ fn point_contrasts(sample: &MatchedSample, spec: &EffectSpec) -> Result<Contrast
 /// The cluster bootstrap of the effect over pairs or subclasses.
 ///
 /// Every row must have a pair. At least two replicates are needed, since the
-/// standard error is their standard deviation. The variance settings of
-/// `spec` do not enter.
+/// standard error is their standard deviation. The variance settings and the
+/// level of `spec` do not enter; its policy judges the fit of the sample and
+/// of every replicate.
 ///
 /// # Errors
 ///
 /// [`Error::MissingPair`], [`Error::Bootstrap`] and the errors of
-/// the fit of the sample. A replicate that cannot be fitted is
+/// the fit of the sample, with [`Error::Refused`] for a fit the policy
+/// refuses. A replicate that cannot be fitted or is refused is
 /// [`Error::Replicate`].
 pub fn bootstrap(
     sample: &MatchedSample,

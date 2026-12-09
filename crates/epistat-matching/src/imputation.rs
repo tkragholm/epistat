@@ -38,6 +38,7 @@ use crate::{Error, Matched};
 
 use rayon::prelude::*;
 
+use epistat_core::FitError;
 use epistat_inference::pooling::{Dfcom, Pooled, rubin_values};
 
 use crate::effects::{
@@ -202,6 +203,7 @@ pub fn pooled_from_matched(
             .zip(data)
             .map(|(matched, units)| {
                 estimate_effects(&MatchedSample::from_matched(matched, units)?, spec)
+                    .map_err(FitError::into_error)
             })
             .collect(),
     )?;

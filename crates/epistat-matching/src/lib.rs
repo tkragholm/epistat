@@ -13,7 +13,7 @@
 //! | the data | the task | the door |
 //! |---|---|---|
 //! | one row per unit, a treatment fixed at baseline, covariates | treatment-group matching, `matchit()` | [`MatchGroups`] on a table |
-//! | one row per person; people become cases on a date and controls must be at risk on that date | risk-set matching, `ccwc()` with the rules of a register study | [`risk_set::match_cases`] on an [`engine::RiskSetCohort`] |
+//! | one row per person; people become cases on a date and controls must be at risk on that date | risk-set matching, `ccwc()` with the rules of a register study | [`RiskSet`] on a person table and a table of residence spells |
 //! | people start treatment in periods, one trial per period | sequential trials | [`engine::match_trials`] |
 //!
 //! Ids are numbered in their natural order, integers by value and text by
@@ -57,7 +57,7 @@
 //!
 //! // avg_comparisons(lm(y ~ treat, match.data(m), weights), vcov = ~subclass)
 //! let effect = m.effect(Outcome::linear("y")).fit(&table)?;
-//! assert!(effect.difference.estimate.is_finite());
+//! assert!(effect.difference().estimate.is_finite());
 //!
 //! // matchit(..., ratio = 2, replace = TRUE, caliper = 0.5, exact = ~sex)
 //! let m2 = spec
@@ -78,8 +78,8 @@
 //! the cases the first pass leaves go to the second, with other exact keys.
 //!
 //! ```
+//! use epistat_core::Table;
 //! use epistat_matching::prelude::*;
-//! use epistat_matching::engine::{DateCol, Residence, RiskSetCohort, SpellEnd};
 //! use epistat_matching::risk_set::{Pass, Ratio};
 //!
 //! // Two cases, c1 and c2, and twelve others; days since 1970-01-01.
@@ -95,34 +95,42 @@
 //!     .map(|i| match i { 0 | 2..=4 => "101", 1 => "102", _ => "103" })
 //!     .collect();
 //! let region = vec!["R1"; 14];
-//!
-//! let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth))
-//!     .index_date(DateCol::unix_days(&diagnosis))
-//!     .residence(Residence::until_emigration(DateCol::unix_days(&emigration)))
-//!     .categorical("sex", &sex)
-//!     .categorical("municipality", &municipality)
-//!     .categorical("region", &region)
+//! let persons = Table::builder()
+//!     .text("id", &ids)
+//!     .unix_days("birth", &birth[..])
+//!     .unix_days("diagnosis", &diagnosis[..])
+//!     .unix_days("emigration", &emigration[..])
+//!     .text("sex", &sex)
+//!     .text("municipality", &municipality)
+//!     .text("region", &region)
 //!     .build()?;
 //!
 //! // Up to 4 controls of the same sex born within 30 days, in the case's
 //! // municipality and then in its region; no control drawn twice.
-//! let options = risk_set::Options {
-//!     passes: vec![
+//! let spec = RiskSet::new(Seed(20_261_128), Ratio::up_to(4)?)
+//!     .id("id")
+//!     .birth("birth")
+//!     .index_date("diagnosis")
+//!     .emigration("emigration")
+//!     .passes(vec![
 //!         Pass::new("municipality", ["sex", "municipality"]),
 //!         Pass::new("region", ["sex", "region"]),
-//!     ],
-//!     constraints: vec![Constraint::birth_window(30)],
-//!     ..risk_set::Options::new(Seed(20_261_128), Ratio::up_to(4)?)
-//! };
-//! let matched = risk_set::match_cases(&cohort, &options)?;
+//!     ])
+//!     .constraints(vec![Constraint::birth_window(30)]);
+//! let matched = spec.apply_persons(&persons)?;
 //! println!("{matched}");
 //! let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
 //! assert_eq!(sizes, [3, 4]);
 //!
-//! let balance = matched.balance_data(&cohort, &BalanceOptions::default())?;
+//! let balance = matched.balance(&persons, &BalanceOptions::default())?;
 //! println!("{balance}");
-//! # Ok::<(), epistat_matching::Error>(())
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! With residence spells in a table of their own, name its columns with
+//! [`risk_set::SpellColumns`] and call [`RiskSet::apply`] with both tables.
+//! The engine form is [`risk_set::match_cases`] on an
+//! [`engine::RiskSetCohort`], with the options of [`RiskSet::options`].
 //!
 //! ## From R
 //!
@@ -141,7 +149,7 @@
 //! | `summary(m)` | [`Matched::balance`], printed |
 //! | `summary(m, interactions = TRUE, addlvariables = ~z)` | [`BalanceOptions`] `terms` and `covariates` |
 //! | `cobalt::bal.tab(m, thresholds = c(m = .1), binary = "raw")` | [`BalanceOptions`] with [`Thresholds`] and [`BinaryDifference::Raw`], then [`Balance::threshold_checks`] |
-//! | `Epi::ccwc(entry, exit, fail, controls, match)` | [`risk_set::match_cases`]: `index_date` is `fail`, the ratio is `controls`, the exact keys of a [`risk_set::Pass`] are `match` |
+//! | `Epi::ccwc(entry, exit, fail, controls, match)` | [`RiskSet`]`::new(seed, ratio)`: `entry` is `entry`, `index_date` and `can_be_case` are `exit` and `fail`, the ratio is `controls`, the exact keys of a [`risk_set::Pass`] are `match` |
 //! | `marginaleffects::avg_comparisons(lm(y ~ treat * x, md, weights), vcov = ~subclass)` after `match.data(m)` | [`Matched::effect`] with [`Outcome`], fitted to the table |
 //! | `rbounds::psens(y_treated, y_control, Gamma)` on the matched pairs | [`sensitivity::wilcoxon_bounds`] on [`sensitivity::matched_sets_from`] |
 //! | `MatchThem::matchthem()` and `mice::pool()` of the effects | the door on each completed set and [`imputation::pooled_from_matched`] |
