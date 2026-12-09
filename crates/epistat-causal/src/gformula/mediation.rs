@@ -4,36 +4,36 @@
 //!
 //! # Estimand
 //!
-//! With the exposure strategies `a` and `a*` (two of the interventions) and
-//! the mediators, variables of given periods, the nested mean `y(e, m)` is
-//! the mean of the outcome simulated under strategy `e` with every mediator
-//! taking the value it takes under strategy `m`. For each simulated person
-//! the mediators are simulated under `m` in a world of their own, every
+//! With the exposure strategies $a$ and $a^\ast$ (two of the interventions) and
+//! the mediators, variables of given periods, the nested mean $y(e, m)$ is
+//! the mean of the outcome simulated under strategy $e$ with every mediator
+//! taking the value it takes under strategy $m$. For each simulated person
+//! the mediators are simulated under $m$ in a world of their own, every
 //! variable drawn as under [`gformula`](super::gformula), from the stream of
 //! `replicate_seed` of the person's seed and 1; the outcome world is then
-//! simulated under `e` from the person's own stream, as `gformula` simulates
-//! strategy `e`, with each mediator set to its value in the mediator world
+//! simulated under $e$ from the person's own stream, as `gformula` simulates
+//! strategy $e$, with each mediator set to its value in the mediator world
 //! after its draw and in place of the strategy's rule. The mediators under
-//! `a` and under `a*` share their draws, as the four outcome worlds share
+//! $a$ and under $a^\ast$ share their draws, as the four outcome worlds share
 //! theirs, so the differences have small Monte Carlo errors.
 //!
-//! With a point exposure and mediator and only baseline covariates, `y(e,
-//! m)` is the g-formula of `E[Y(e, M(m))]`, the mediation formula, and the
+//! With a point exposure and mediator and only baseline covariates,
+//! $y(e, m)$ is the g-formula of $\mathbb{E}[Y(e, M(m))]$, the mediation formula, and the
 //! effects are the natural effects under the assumptions of no unmeasured
 //! confounding and cross-world independence (Pearl 2001; Robins and
 //! Greenland 1992). When a time-varying variable between the exposure and
 //! the outcome affects the mediator, the mediator world draws it
 //! independently of the outcome world, so that the mediators are a random
-//! draw from their distribution under `m` given the baseline, and the
+//! draw from their distribution under $m$ given the baseline, and the
 //! effects are the interventional analogues of the natural effects
 //! (VanderWeele, Vansteelandt and Robins 2014; VanderWeele and Tchetgen
-//! Tchetgen 2017; Lin et al. 2017). `y(1, 1) - y(0, 0)` is then the overall
+//! Tchetgen 2017; Lin et al. 2017). $y(1, 1) - y(0, 0)$ is then the overall
 //! effect, which differs from the total effect of the strategies.
 //!
-//! A point exposure `A` and mediator `M` fit the person-period layout as two
-//! periods of one time-varying variable, `A` at period 0 and `M` at period
+//! A point exposure $A$ and mediator $M$ fit the person-period layout as two
+//! periods of one time-varying variable, $A$ at period 0 and $M$ at period
 //! 1, with the exposure strategies setting it at period 0 and the mediator
-//! the variable at period 1; a confounder `L` of the mediator that the
+//! the variable at period 1; a confounder $L$ of the mediator that the
 //! exposure affects is a variable of period 1 before it. The controlled
 //! direct effect is the difference of two ordinary strategies that set the
 //! mediators as well, for example by a schedule.
@@ -104,14 +104,14 @@ pub struct NaturalEffects {
 
 impl NaturalEffects {
     /// The position among the interventions of the strategy with the
-    /// exposure at its exposed level `a`.
+    /// exposure at its exposed level $a$.
     #[must_use]
     pub const fn exposed(&self) -> usize {
         self.exposed
     }
 
     /// The position of the strategy with the exposure at its reference level
-    /// `a*`.
+    /// $a^\ast$.
     #[must_use]
     pub const fn reference(&self) -> usize {
         self.reference
@@ -124,7 +124,7 @@ impl NaturalEffects {
     }
 
     /// The positions of the two strategies of the controlled direct effect,
-    /// the exposure at `a` and at `a*` with the mediators set by both, or
+    /// the exposure at $a$ and at $a^\ast$ with the mediators set by both, or
     /// `None` for no controlled direct effect.
     #[must_use]
     pub fn controlled(&self) -> Option<&[usize; 2]> {
@@ -154,15 +154,15 @@ pub struct GFormulaMediation {
 }
 
 impl GFormulaMediation {
-    /// The periods the values refer to: `0..K` for a survival outcome, `K - 1`
-    /// for an outcome at the end of follow-up.
+    /// The periods the values refer to: $0, \dots, K - 1$ for a survival
+    /// outcome, $K - 1$ for an outcome at the end of follow-up.
     #[must_use]
     pub fn periods(&self) -> &[i64] {
         &self.periods
     }
 
-    /// `y(e, m)` indexed `[e][m]`, the outcome's strategy `e` and the
-    /// mediators' strategy `m`, 1 for the exposed and 0 for the reference
+    /// $y(e, m)$ indexed `[e][m]`, the outcome's strategy $e$ and the
+    /// mediators' strategy $m$, 1 for the exposed and 0 for the reference
     /// strategy, by period.
     #[must_use]
     pub const fn nested(&self) -> &[[Vec<SimulatedEstimate>; 2]; 2] {
@@ -176,31 +176,31 @@ impl GFormulaMediation {
         self.controlled_direct.as_deref()
     }
 
-    /// The pure natural direct effect, `y(1, 0) - y(0, 0)`.
+    /// The pure natural direct effect, $y(1, 0) - y(0, 0)$.
     #[must_use]
     pub fn pure_direct(&self) -> &[SimulatedEstimate] {
         &self.pure_direct
     }
 
-    /// The total natural indirect effect, `y(1, 1) - y(1, 0)`.
+    /// The total natural indirect effect, $y(1, 1) - y(1, 0)$.
     #[must_use]
     pub fn total_indirect(&self) -> &[SimulatedEstimate] {
         &self.total_indirect
     }
 
-    /// The total natural direct effect, `y(1, 1) - y(0, 1)`.
+    /// The total natural direct effect, $y(1, 1) - y(0, 1)$.
     #[must_use]
     pub fn total_direct(&self) -> &[SimulatedEstimate] {
         &self.total_direct
     }
 
-    /// The pure natural indirect effect, `y(0, 1) - y(0, 0)`.
+    /// The pure natural indirect effect, $y(0, 1) - y(0, 0)$.
     #[must_use]
     pub fn pure_indirect(&self) -> &[SimulatedEstimate] {
         &self.pure_indirect
     }
 
-    /// The total (or overall) effect, `y(1, 1) - y(0, 0)`.
+    /// The total (or overall) effect, $y(1, 1) - y(0, 0)$.
     #[must_use]
     pub fn total(&self) -> &[SimulatedEstimate] {
         &self.total

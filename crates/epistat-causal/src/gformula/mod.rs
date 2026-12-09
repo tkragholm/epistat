@@ -12,56 +12,59 @@
 //!
 //! # Algorithm
 //!
-//! The data are one row per person and period `k = 0, 1, ..., K - 1`, with
-//! baseline variables `V`, time-varying variables `L_k = (L_k1, ..., L_kp)` in a
-//! fixed order (covariates and treatments alike), and for a survival outcome an
-//! event indicator `Y_k` and optionally a competing event `D_k`. A person's rows
-//! end at the first event or at censoring. Write `H_kj` for the history that
-//! variable `j` of period `k` may depend on: `V`, every variable of earlier
-//! periods and variables `1..j-1` of period `k`, through the terms of
-//! [`Term`] (lags, cumulative averages, lagged cumulative averages, products).
+//! The data are one row per person and period $k = 0, 1, \dots, K - 1$, with
+//! baseline variables $V$, time-varying variables
+//! $L_k = (L_{k1}, \dots, L_{kp})$ in a fixed order (covariates and treatments
+//! alike), and for a survival outcome an event indicator $Y_k$ and optionally
+//! a competing event $D_k$. A person's rows end at the first event or at
+//! censoring. Write $H_{kj}$ for the history that variable $j$ of period $k$
+//! may depend on: $V$, every variable of earlier periods and variables
+//! $1, \dots, j - 1$ of period $k$, through the terms of [`Term`] (lags,
+//! cumulative averages, lagged cumulative averages, products).
 //!
 //! Models, fitted by [`epistat_glm`] as gfoRmula fits them with `glm`:
 //!
-//! ```text
-//! binary L_kj:   logit P(L_kj = 1 | H_kj) = x(H_kj)' beta_j         rows with k >= 1
-//! normal L_kj:   L_kj = x(H_kj)' beta_j + e,  e ~ N(0, s_j^2)        rows with k >= 1
-//! categorical:   log P(L_kj = c) / P(L_kj = 0) = x(H_kj)' beta_jc    rows with k >= 1
-//! competing D:   logit P(D_k = 1 | H_k)   = x(H_k)' gamma            all rows
-//! outcome Y:     logit P(Y_k = 1 | H_k, D_k = 0) = x(H_k)' alpha     rows with D_k = 0
-//! ```
+//! | Variable | Model | Rows |
+//! | --- | --- | --- |
+//! | binary $L_{kj}$ | $\operatorname{logit} \Pr(L_{kj} = 1 \mid H_{kj}) = x(H_{kj})^\top \beta_j$ | $k \ge 1$ |
+//! | normal $L_{kj}$ | $L_{kj} = x(H_{kj})^\top \beta_j + e$, $e \sim N(0, s_j^2)$ | $k \ge 1$ |
+//! | categorical $L_{kj}$ | $\log \Pr(L_{kj} = c) / \Pr(L_{kj} = 0) = x(H_{kj})^\top \beta_{jc}$ | $k \ge 1$ |
+//! | competing $D$ | $\operatorname{logit} \Pr(D_k = 1 \mid H_k) = x(H_k)^\top \gamma$ | all |
+//! | outcome $Y$ | $\operatorname{logit} \Pr(Y_k = 1 \mid H_k, D_k = 0) = x(H_k)^\top \alpha$ | $D_k = 0$ |
 //!
-//! with `s_j^2 = sum (L - fitted)^2 / n` (the residual mean square over the
-//! number of rows, gfoRmula's `rmse`) and `H_k` the whole history of period
-//! `k`. A [`Restriction`] fits a covariate's model only to the rows where it
+//! with $s_j^2 = \sum (L - \text{fitted})^2 / n$ (the residual mean square over
+//! the number of rows, gfoRmula's `rmse`) and $H_k$ the whole history of
+//! period $k$. A [`Restriction`] fits a covariate's model only to the rows where it
 //! applies. For an outcome at the end of follow-up the outcome model is fitted
 //! to the rows of the last period, logistic for [`Outcome::BinaryEnd`] and
 //! linear for [`Outcome::ContinuousEnd`].
 //!
 //! Simulation. Each simulated person starts from the period-0 row of an
-//! observed person: every person once by default, or `m` persons drawn with
-//! replacement. For each strategy, and `k = 0..K-1`, the variables of period
-//! `k` are taken in order. At `k = 0` a variable keeps its observed value; at
-//! `k >= 1` it is drawn from its model given the simulated history (a binary
+//! observed person: every person once by default, or $m$ persons drawn with
+//! replacement. For each strategy, and $k = 0, \dots, K - 1$, the variables of
+//! period $k$ are taken in order. At $k = 0$ a variable keeps its observed
+//! value; at $k \ge 1$ it is drawn from its model given the simulated history (a binary
 //! variable is 1 when a uniform falls below its probability, a categorical one
 //! is the first class whose cumulative probability exceeds a uniform, a normal
 //! one is its
-//! mean plus `s_j` times a standard normal, cut to the range observed in the
+//! mean plus $s_j$ times a standard normal, cut to the range observed in the
 //! data unless [`GFormulaOptions::truncate`] is off), or set as its
 //! restriction says where the restriction does not apply. The intervention's
 //! rule for the variable, if any at period `k`, then replaces the value: a set
-//! value, a schedule, a threshold `min(max(x, lower), upper)` or a function of
-//! the history and the natural value. For a survival outcome, with `p_d` and
-//! `p_y` the probabilities of the two models on the history of period `k`,
+//! value, a schedule, a threshold $\min(\max(x, \text{lower}), \text{upper})$ or
+//! a function of the history and the natural value. For a survival outcome,
+//! with $p_d$ and $p_y$ the probabilities of the two models on the history of
+//! period $k$,
 //!
-//! ```text
-//! risk_k = risk_{k-1} + p_y,k (1 - p_d,k) S_{k-1},      S_k = S_{k-1} (1 - p_y,k)(1 - p_d,k)
-//! ```
+//! $$
+//! \mathrm{risk}_ k = \mathrm{risk}_ {k-1} + p_{y,k} (1 - p_{d,k}) S_{k-1},
+//! \qquad S_k = S_{k-1} (1 - p_{y,k})(1 - p_{d,k})
+//! $$
 //!
-//! with `risk_{-1} = 0` and `S_{-1} = 1`, and every simulated person is followed
-//! through all `K` periods; this is the risk of the event in the presence of the
-//! competing event (the total effect). For an end-of-follow-up outcome the
-//! person's value is the outcome model's mean at period `K - 1`. The estimate of
+//! with $\mathrm{risk}_ {-1} = 0$ and $S_{-1} = 1$, and every simulated person
+//! is followed through all $K$ periods; this is the risk of the event in the
+//! presence of the competing event (the total effect). For an end-of-follow-up
+//! outcome the person's value is the outcome model's mean at period $K - 1$. The estimate of
 //! a strategy is the mean of its persons' values, and ratios and differences are
 //! taken against a reference strategy, the natural course (no intervention) by
 //! default.
@@ -69,7 +72,7 @@
 //! Every strategy is simulated from the same draws: simulated person `j` of a
 //! run with seed `s` draws from the stream seeded with `replicate_seed(s, j + 2)`
 //! of `epistat_rng`, which every strategy restarts, and every variable takes one
-//! draw at every period `k >= 1` whether or not it is restricted or intervened
+//! draw at every period $k \ge 1$ whether or not it is restricted or intervened
 //! on (a uniform for a binary or categorical variable, a Box-Muller normal for
 //! a normal one).
 //! The draws of a person therefore do not depend on the order in which persons
@@ -80,7 +83,7 @@
 //! The Monte Carlo standard error of an estimate is the standard deviation of
 //! the persons' values over the square root of the number simulated, of the
 //! persons' differences for a difference (the strategies share their draws), and
-//! for a ratio `R = a / b` that of `a_i - R b_i` over `b`. When `m` persons are
+//! for a ratio $R = \bar a / \bar b$ that of $a_i - R b_i$ over $\bar b$. When $m$ persons are
 //! drawn with replacement this is the standard error of the simulation given the
 //! fitted models; when every person is simulated once it is an upper bound, since
 //! the persons' baseline differences are part of the estimand and not of the
@@ -89,31 +92,34 @@
 //! Golub and LeVeque.
 //!
 //! The nonparametric bootstrap resamples persons with replacement
-//! (`epistat_rng::resample_counts` with the seed `replicate_seed(r_b, 0)`, where
-//! `r_b = replicate_seed(bootstrap.seed, b + 1)`), refits every model with the
-//! counts as prior weights, which equals fitting to the resampled rows, and
-//! simulates again from the resampled persons with the seed `r_b`. The point
+//! (`epistat_rng::resample_counts` with the seed that `replicate_seed` gives
+//! for $r_b$ and 0, where $r_b$ is `replicate_seed(bootstrap.seed, b + 1)` for
+//! replicate $b$), refits every model with the counts as prior weights, which
+//! equals fitting to the resampled rows, and simulates again from the
+//! resampled persons with the seed $r_b$. The point
 //! estimate simulates with the seed `replicate_seed(seed, 0)` of
 //! [`GFormulaOptions::seed`], so the bootstrap may share the root seed of the
 //! simulation, and gfoRmula's single `seed` is the same number in both. The cut to the observed range keeps the range of
 //! the original data, as gfoRmula does. The standard error is the standard
 //! deviation of the replicates, and the interval is the percentile interval
-//! (type 7 quantiles, gfoRmula's default) or `estimate -/+ z se`. A replicate in
+//! (type 7 quantiles, gfoRmula's default) or
+//! $\hat\theta \mp z \thinspace \mathrm{se}$. A replicate in
 //! which a model cannot be fitted is left out and counted in
 //! [`GFormula::failed_replicates`].
 //!
 //! The nonparametric observed risk, against which the natural course is
-//! checked, is `risk_k = risk_{k-1} + h_k (1 - d_k) S_{k-1}` with `h_k` the
-//! proportion of events among the rows of period `k` without a competing event
-//! and `d_k` the proportion of competing events among all rows of period `k`;
+//! checked, is $\mathrm{risk}_ k = \mathrm{risk}_ {k-1} + h_k (1 - d_k) S_{k-1}$
+//! with $h_k$ the proportion of events among the rows of period $k$ without a
+//! competing event and $d_k$ the proportion of competing events among all rows
+//! of period $k$;
 //! for an end-of-follow-up outcome it is the mean of the observed outcomes at
 //! the last period.
 //!
 //! With a [`Censoring`] model the observed risk is weighted by the inverse
 //! probability of remaining uncensored, as gfoRmula's "IP weighted risk": a
-//! logistic model of censoring `p_c` is fitted on every row, a row that is not
-//! censored has the weight `w_r = prod over the person's rows s <= r of
-//! 1 / (1 - p_c(s))`, a censored row the weight 0, and `h_k` and `d_k` are the
+//! logistic model of censoring $p_c$ is fitted on every row, a row that is not
+//! censored has the weight $w_r = \prod_{s \le r} 1 / (1 - p_c(s))$ over the
+//! person's rows $s$, a censored row the weight 0, and $h_k$ and $d_k$ are the
 //! weighted proportions among the same rows. A [`WeightCutoff`] cuts the
 //! weights from above at a value or at a quantile of the weights of all rows,
 //! as gfoRmula does. The censored rows leave the
@@ -370,7 +376,7 @@ impl FittedModel {
         &self.coefficients
     }
 
-    /// The residual root mean square `sqrt(sum (y - fitted)^2 / n)`, for normal
+    /// The residual root mean square $\sqrt{\sum (y - \text{fitted})^2 / n}$, for normal
     /// covariates and a continuous outcome.
     #[must_use]
     pub const fn rmse(&self) -> Option<f64> {
@@ -532,8 +538,8 @@ pub struct GFormulaFit {
 }
 
 impl GFormulaFit {
-    /// The periods the values refer to: `0..K` for a survival outcome, `K - 1`
-    /// for an outcome at the end of follow-up.
+    /// The periods the values refer to: $0, \dots, K - 1$ for a survival
+    /// outcome, $K - 1$ for an outcome at the end of follow-up.
     #[must_use]
     pub fn periods(&self) -> &[i64] {
         &self.periods

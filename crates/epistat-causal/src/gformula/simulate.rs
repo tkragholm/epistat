@@ -57,8 +57,8 @@ impl Moments {
 }
 
 /// The Monte Carlo standard error of the ratio of the means of `a` and `b`,
-/// given the moments of `a`, `b` and of `a - b`: that of the mean of
-/// `a_i - R b_i`, over the mean of `b`.
+/// given the moments of $a$, $b$ and of $a - b$: that of the mean of
+/// $a_i - R b_i$, over the mean of $b$.
 pub(super) fn ratio_standard_error(a: &Moments, b: &Moments, d: &Moments) -> Option<f64> {
     let (va, vb, vd) = (a.variance()?, b.variance()?, d.variance()?);
     let q = a.mean / b.mean;
