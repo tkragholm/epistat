@@ -2,65 +2,71 @@
 //! `multipleNCC` (Stoer and Samuelsen), and the absolute risk from the weighted
 //! fit.
 //!
-//! A nested case-control study samples, at the failure time of each case, `m`
+//! A nested case-control study samples, at the failure time of each case, $m$
 //! controls from the other people at risk. The conditional logistic analysis
 //! ([`clogit`](crate::clogit)) uses the matched sets only. Samuelsen's
 //! pseudolikelihood \[1\] gives every sampled person an inclusion probability
-//! `p_i` and fits a Cox model on the cases and the sampled controls over their
-//! whole follow-up with weights `1 / p_i`. It uses more of the information in
+//! $p_i$ and fits a Cox model on the cases and the sampled controls over their
+//! whole follow-up with weights $1 / p_i$. It uses more of the information in
 //! the controls, which can be reused for other outcomes, and it gives a baseline
 //! hazard and so an absolute risk.
 //!
 //! # Inclusion probabilities
 //!
-//! The risk set of the case `j` at its time `t_j` is
-//! `R_j = {i : entry_i < t_j <= exit_i}`, of the case's matching stratum when
-//! there is one, with `n_j` people. A person `i` who is not the case `j` is
-//! sampled for it with probability `q_j = m / (n_j - 1)`. The probability that
-//! `i` is sampled for at least one case is
+//! The risk set of the case $j$ at its time $t_j$ is
+//! $R_j = \lbrace i : \text{entry}_ i < t_j \le \text{exit}_ i \rbrace$, of the case's
+//! matching stratum when
+//! there is one, with $n_j$ people. A person $i$ who is not the case $j$ is
+//! sampled for it with probability $q_j = m / (n_j - 1)$. The probability that
+//! $i$ is sampled for at least one case is
 //!
-//! ```text
-//! p_i = 1 - prod over j with i in R_j, j != i, of (1 - q_j),    w_i = 1 / p_i
-//! ```
+//! $$
+//! p_i = 1 - \prod_{j \thinspace : \thinspace i \in R_j, \thinspace j \ne i} (1 - q_j), \qquad w_i = 1 / p_i
+//! $$
 //!
-//! for a control, and a case has `p_i = 1` and `w_i = 1`. The weighted Cox model
+//! for a control, and a case has $p_i = 1$ and $w_i = 1$. The weighted Cox model
 //! of the sampled controls and the cases, with a cluster per person, is
 //! [`fit_weighted`], and its robust variance is that of `multipleNCC`'s
-//! `variance = "robust"`. It does not account for `p_i` being known from the
+//! `variance = "robust"`. It does not account for $p_i$ being known from the
 //! design with sampling that is not independent between cases, and the
 //! variance of Samuelsen's paper with that correction (`"Modelbased"`) is not
 //! provided.
 //!
 //! The risk-set sizes are computed here, since the matching engine reports the
 //! controls and not the size of the set they were drawn from. With the case
-//! times of a stratum sorted, `n_j` is the number of exits at or after `t_j`
-//! less the number of entries at or after `t_j`, each from a binary search in a
-//! sorted array. The product over cases is the sum of `log(1 - q_j)` over the
-//! cases whose time lies in `(entry_i, exit_i]`, a contiguous range of the sorted
-//! case times, so a prefix sum gives it in `O(log K)` per person. The whole
-//! computation is `O(N log N)` in time and `O(N)` in memory, with no loop of
+//! times of a stratum sorted, $n_j$ is the number of exits at or after $t_j$
+//! less the number of entries at or after $t_j$, each from a binary search in a
+//! sorted array. The product over cases is the sum of $\log(1 - q_j)$ over the
+//! cases whose time lies in $(\text{entry}_ i, \text{exit}_ i]$, a contiguous range of the sorted
+//! case times, so a prefix sum gives it in $O(\log K)$ per person for $K$ cases. The whole
+//! computation is $O(N \log N)$ in time and $O(N)$ in memory for $N$ people, with no loop of
 //! people over cases.
 //!
 //! # Numerical choices
 //!
 //! The prefix sums are held in double-double (a sum and its rounding error, by
 //! two-sum), so that the difference of two prefix sums for a short range is
-//! accurate to its own size and not to the size of the whole prefix. `p_i` is
-//! `-expm1(sum)`, which is accurate for small `p_i`. A case with `n_j - 1 = m` is
-//! sampled with probability 1 and gives `p_i = 1` to everyone in its risk set,
-//! which is counted separately because `log(0)` is not a number. A case whose
-//! risk set holds fewer than `m + 1` people cannot have had `m` controls, and
+//! accurate to its own size and not to the size of the whole prefix. $p_i$ is
+//! $-\operatorname{expm1}(\text{sum})$, which is accurate for small $p_i$. A case with $n_j - 1 = m$ is
+//! sampled with probability 1 and gives $p_i = 1$ to everyone in its risk set,
+//! which is counted separately because $\log 0$ is not a number. A case whose
+//! risk set holds fewer than $m + 1$ people cannot have had $m$ controls, and
 //! is an error.
 //!
 //! # Absolute risk
 //!
-//! The Breslow hazard of the weighted fit is
-//! `dLambda_0(t_j) = 1 / sum over sampled i in R_j of w_i exp(x_i' beta)`, and the
-//! absolute risk of covariates `x` by `t` is `1 - exp(-Lambda_0(t) exp(x' beta))`.
+//! The Breslow hazard of the weighted fit at the time of a case alone at its time is
+//!
+//! $$
+//! d\Lambda_0(t_j) = \frac{1}{\sum_{i \in R_j \text{ sampled}} w_i \exp(x_i^\top \hat\beta)},
+//! $$
+//!
+//! and the absolute risk of covariates $x$ by $t$ is
+//! $1 - \exp\bigl(-\Lambda_0(t) \exp(x^\top \hat\beta)\bigr)$, with $\Lambda_0$ at $x = 0$.
 //! [`baseline`] reads the cumulative hazard from [`cox::basehaz`](crate::cox::basehaz)
 //! of the weighted fit, so it follows the ties of the fit, and [`absolute_risk`]
 //! evaluates the risk of covariate profiles. The estimate of Langholz and Borgan
-//! \[2\], which scales the sampled risk set by `n_j / (m + 1)` instead of
+//! \[2\], which scales the sampled risk set by $n_j / (m + 1)$ instead of
 //! weighting, and a variance of the absolute risk are not provided.
 //!
 //! # Not covered
@@ -240,14 +246,14 @@ impl InclusionProbabilities {
         &self.case_rows
     }
 
-    /// The size `n_j` of the risk set of each case, in the order of
+    /// The size $n_j$ of the risk set of each case, in the order of
     /// `case_rows`, the case itself included.
     #[must_use]
     pub fn risk_set_size(&self) -> &[usize] {
         &self.risk_set_size
     }
 
-    /// The probability `m / (n_j - 1)` that a given other member of the risk set
+    /// The probability $m / (n_j - 1)$ that a given other member of the risk set
     /// is sampled for each case, in the order of `case_rows`.
     #[must_use]
     pub fn sampling_probability(&self) -> &[f64] {

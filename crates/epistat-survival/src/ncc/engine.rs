@@ -8,8 +8,8 @@ use super::*;
 #[derive(Debug, Clone, Copy)]
 pub struct NccDesign<'a> {
     /// The entry time of each person of the whole cohort, `None` when everyone
-    /// is at risk from the start. A person is at risk at `t` when
-    /// `entry < t <= exit`.
+    /// is at risk from the start. A person is at risk at $t$ when
+    /// $\text{entry} < t \le \text{exit}$.
     pub entry: Option<&'a [f64]>,
     /// The exit time of each person: the failure time of a case, the
     /// censoring time of the others.
@@ -95,7 +95,7 @@ pub fn inclusion_probabilities(design: &NccDesign<'_>) -> Result<InclusionProbab
     })
 }
 
-/// The weight of each person of the cohort: 1 for a case, `1 / p` for a
+/// The weight of each person of the cohort: 1 for a case, $1 / p$ for a
 /// sampled control and 0 for a control that was not sampled.
 ///
 /// # Errors
@@ -218,7 +218,7 @@ pub fn baseline(
     })
 }
 
-/// The absolute risk `1 - exp(-Lambda_0(t) exp(x' beta))` of each covariate
+/// The absolute risk $1 - \exp(-\Lambda_0(t) \exp(x^\top \hat\beta))$ of each covariate
 /// profile at each time.
 ///
 /// `new_x` has one profile per row on the design of the fit, and `times` are the
