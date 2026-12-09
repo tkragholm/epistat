@@ -1065,6 +1065,35 @@ impl<'r> Expected<'r> {
         let diagnostics = fit.diagnostics.clone();
         FitError::check_with(fit, ORIGIN, &diagnostics)
     }
+
+    /// The population hazard of each row of the cohort `data` along its
+    /// follow-up, as [`ExpectedHazard::from_table`](crate::relsurv::ExpectedHazard::from_table)
+    /// builds it from the columns the map names. Row `i` is the `i`-th row
+    /// kept under [`missing`](Self::missing). The follow-up is put in the
+    /// table's unit, so the times [`ExpectedHazard::hazard`](crate::relsurv::ExpectedHazard::hazard)
+    /// and [`ExpectedHazard::cumulative`](crate::relsurv::ExpectedHazard::cumulative)
+    /// take, and the hazards they give, are in that unit. Case weights are
+    /// not read: a row of weight 0 still has its hazard.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit) for the roles and columns, and an error for
+    /// follow-up off the table whatever [`off_table`](Self::off_table) says,
+    /// since a hazard off the table is not defined.
+    pub fn hazards(&self, data: &Table<'_>) -> Result<crate::relsurv::ExpectedHazard> {
+        let surv = self
+            .follow_up
+            .as_ref()
+            .ok_or(Error::Input(InputError::RoleNotSet { role: "follow_up" }))?;
+        let on = on_table(self.table, surv, &self.map, None, self.missing, &[], data)?;
+        let on_scale = on.data(None)?;
+        crate::relsurv::ExpectedHazard::from_table(
+            self.table,
+            &on_scale,
+            &on.origins(),
+            &on.levels(),
+        )
+    }
 }
 
 /// A cohort read onto a rate table by [`on_table`]: the kept rows, the
