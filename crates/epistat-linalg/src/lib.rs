@@ -38,7 +38,7 @@
 //!
 //! R's `solve` refuses a matrix whose reciprocal condition number is below
 //! machine epsilon. [`solve_with`] does the same with
-//! `SolveOptions::new().max_condition(1.0 / f64::EPSILON)`.
+//! `SolveOptions::new().tolerance(f64::EPSILON)`.
 //!
 //! [`Mat`], [`MatRef`] and [`Col`] are faer's matrix and column types,
 //! re-exported so that a crate that takes or returns them need not depend on
@@ -93,7 +93,7 @@
 //! | a small matrix whose bits must not depend on faer's kernels | [`cholesky::cholesky_lower`] and [`small`] | fixed loops on row-major slices |
 //! | the same for a large matrix | [`cholesky::cholesky_lower_in_place`] | the same bits, by tiles in place and on the rayon pool |
 //! | a square system that needs faer's LU or Cholesky itself | [`solve::lu_partial`], [`solve::llt`] | the faer call, on one thread |
-//! | the same, refusing an ill-conditioned matrix | [`solve_with`] with a [`SolveOptions`] `max_condition` | [`Error::IllConditioned`] below the reciprocal condition asked for |
+//! | the same, refusing an ill-conditioned matrix | [`solve_with`] with a [`SolveOptions`] `tolerance` | [`Error::IllConditioned`] below the reciprocal condition asked for |
 //! | least squares | [`solve::least_squares`], or [`solve::least_squares_rank`] for the rank too | column-pivoted QR |
 //!
 //! # Threads

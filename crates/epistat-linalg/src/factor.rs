@@ -60,7 +60,7 @@
 //! estimators do: Hager's method \[4\] with Higham's refinements \[3\],
 //! which needs a few solves with the factor and its transpose and is
 //! usually within a factor of 3 of the exact value. [`solve_with`] refuses a
-//! solution whose `rcond` is below `1 / max_condition` with
+//! solution whose `rcond` is below its `tolerance` with
 //! [`Error::IllConditioned`]; by default there is no limit, as in [`solve`].
 //! R's `solve` refuses below an `rcond` of the machine epsilon.
 //!
@@ -216,16 +216,16 @@ epistat_core::spec! {
     /// use epistat_linalg::SolveOptions;
     ///
     /// // The rule of R's `solve`.
-    /// let options = SolveOptions::new().max_condition(1.0 / f64::EPSILON);
-    /// assert_eq!(options.get_max_condition(), Some(&(1.0 / f64::EPSILON)));
+    /// let options = SolveOptions::new().tolerance(f64::EPSILON);
+    /// assert_eq!(options.get_tolerance(), Some(&f64::EPSILON));
     /// ```
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct SolveOptions {
         maybe {
-            /// The largest condition number accepted, `1 / rcond`. Unset, it
-            /// accepts any finite solution. `1.0 / f64::EPSILON` is the rule
-            /// of R's `solve`.
-            max_condition / get_max_condition: f64, r _;
+            /// The smallest reciprocal condition number `rcond` accepted, R's
+            /// `tol`. Unset, it accepts any finite solution. `f64::EPSILON`
+            /// is the rule of R's `solve`.
+            tolerance / get_tolerance: f64, r "tol";
         }
     }
 }
@@ -254,8 +254,8 @@ pub fn solve(
 /// # Errors
 ///
 /// As [`solve`], and [`Error::IllConditioned`] when the solution's `rcond`
-/// is below `1 / max_condition`, or [`Error::Input`] when `max_condition` is
-/// not a number of at least 1.
+/// is below `tolerance`, or [`Error::Input`] when `tolerance` is not a
+/// number in `[0, 1]`.
 pub fn solve_with(
     a: MatRef<'_, f64>,
     b: MatRef<'_, f64>,
@@ -263,13 +263,13 @@ pub fn solve_with(
     options: &SolveOptions,
 ) -> Result<Solution, Error> {
     check_shape(a, b.nrows())?;
-    if let Some(limit) = options.max_condition
-        && (limit.is_nan() || limit < 1.0)
+    if let Some(limit) = options.tolerance
+        && !(0.0..=1.0).contains(&limit)
     {
         return Err(Error::Input(InputError::Domain {
-            what: "max_condition",
+            what: "tolerance",
             value: limit,
-            domain: "[1, inf]",
+            domain: "[0, 1]",
             row: None,
         }));
     }
@@ -283,12 +283,12 @@ pub fn solve_with(
                 && let Ok(x) = factor.solve(b)
             {
                 let rcond = factor.rcond();
-                if let Some(limit) = options.max_condition
-                    && rcond < 1.0 / limit
+                if let Some(limit) = options.tolerance
+                    && rcond < limit
                 {
                     return Err(Error::IllConditioned {
                         rcond,
-                        limit: 1.0 / limit,
+                        limit,
                     });
                 }
                 return Ok(Solution {
