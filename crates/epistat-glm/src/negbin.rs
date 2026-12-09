@@ -101,11 +101,19 @@ use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::gamma::{digamma, ln_gamma, trigamma};
 use rayon::prelude::*;
 
-use crate::{Error, Family, Glm, GlmData, GlmFit, Link};
+use epistat_core::{CodeOrder, Estimator, FitError, FitPolicy, Level, Table, Weights};
+use epistat_linalg::design::{Intercept, Terms};
+
+use crate::bind::{self, Roles, Settle, settle};
+use crate::{Error, Family, Glm, GlmData, GlmFit, Link, SandwichType};
+
+settle!(NegBinFit);
 
 /// How `θ` is located.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ThetaRule {
     /// The loops and stopping rules of `MASS::glm.nb` and `MASS::theta.ml`.
     RParity,
@@ -113,55 +121,50 @@ pub enum ThetaRule {
     Tight,
 }
 
-impl NegBinFit {
-    /// The fit, if it converged; one that stopped at its iteration limit is
-    /// otherwise returned with `converged` false. `converged` holds when the
-    /// alternation, the fits of `β` and the location of `θ` all converged.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the iterations run.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.alternations,
-                column: None,
-            })
+epistat_core::spec! {
+    /// A negative binomial regression of type 2, as `MASS::glm.nb`: the
+    /// count outcome, weights, offset and clusters by name, the terms, and
+    /// the controls of the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct NegBin {
+        optional {
+            /// The link: [`Link::Log`] or [`Link::Identity`].
+            link / get_link: Link = Link::Log, r "link";
+            /// The covariates, built into the design.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// R's `epsilon`, for the fits of `β` and, under
+            /// [`ThetaRule::RParity`], the alternation.
+            tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
+            /// R's `maxit`: iterations of each fit of `β`, steps of
+            /// `theta.ml` and alternations.
+            max_iterations / get_max_iterations: usize = 25, r "maxit";
+            /// How `θ` is located.
+            theta_rule / get_theta_rule: ThetaRule = ThetaRule::Tight, r _;
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "level";
+            /// The small-sample form of the sandwich under a cluster role.
+            sandwich / get_sandwich: SandwichType = SandwichType::ClusterCount, r "type";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
         }
-    }
-}
-
-/// The controls of a negative binomial fit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct NegBin {
-    /// The link: [`Link::Log`] or [`Link::Identity`].
-    pub link: Link,
-    /// R's `epsilon`, for the fits of `β` and, under [`ThetaRule::RParity`],
-    /// the alternation.
-    pub tolerance: f64,
-    /// R's `maxit`: iterations of each fit of `β`, steps of `theta.ml` and
-    /// alternations.
-    pub max_iterations: usize,
-    /// A starting `θ`, so that the first fit is negative binomial instead of
-    /// Poisson, as `init.theta`.
-    pub init_theta: Option<f64>,
-    /// How `θ` is located.
-    pub theta_rule: ThetaRule,
-}
-
-impl NegBin {
-    /// A log link, R's tolerance 1e-8 and 25 iterations, no starting `θ` and
-    /// the tight rule.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            link: Link::Log,
-            tolerance: 1e-8,
-            max_iterations: 25,
-            init_theta: None,
-            theta_rule: ThetaRule::Tight,
+        maybe {
+            /// A starting `θ`, so that the first fit is negative binomial
+            /// instead of Poisson.
+            init_theta / get_init_theta: f64, r "init.theta";
+            /// The column of the counts.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the prior weights.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor.
+            offset / get_offset: String, r "offset";
+            /// The column of the clusters of the robust covariance, which
+            /// then is the default of the fit's table.
+            cluster / get_cluster: String, r "cluster";
         }
     }
 }
@@ -172,10 +175,81 @@ impl Default for NegBin {
     }
 }
 
+impl NegBin {
+    /// The roles of the specification.
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            outcome: self.outcome.as_deref(),
+            weights: self.weights.as_ref(),
+            offset: self.offset.as_deref(),
+            cluster: self.cluster.as_deref(),
+            cluster_order: self.cluster_order,
+            terms: &self.terms,
+            intercept: self.intercept,
+        }
+    }
+
+    /// Fits the model to `data`, the counts, weights, offset and clusters
+    /// read from the columns the specification names and the design built
+    /// from its terms. A cluster role adds the sandwich covariance of the
+    /// coefficients given $\theta$, as `sandwich::vcovCL` on a `glm.nb`,
+    /// and makes it the default of the fit's table.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it; [`FitError::Failed`] with the errors of
+    /// reading the roles and building the design, as in
+    /// [`Glm::fit`], and of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
+        let bound = bind::bind(&self.roles(), data, counts)?;
+        let names = bound.names();
+        let view = bind::view(&bound, &names, None)?;
+        bind::finish(self.fit_data(&view), |mut fit| {
+            if bound.clusters.is_some() {
+                fit.glm.robust = Some(crate::robust::sandwich_of_finite(
+                    self.link,
+                    &fit.glm,
+                    view.x(),
+                    view.y(),
+                    bound.clusters.as_ref(),
+                    self.sandwich,
+                )?);
+            }
+            fit.glm.coding = Some(bound.design.coding().clone());
+            Ok(fit)
+        })
+    }
+}
+
+impl Estimator for NegBin {
+    type Fit = NegBinFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
 /// A fitted negative binomial model.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct NegBinFit {
     /// The fit of the coefficients, with the dispersion fixed at 1 and the
     /// covariance given `θ`. When there is no `θ` it is the Poisson fit.
@@ -200,6 +274,7 @@ pub struct NegBinFit {
     pub lr_vs_poisson: Option<(f64, f64)>,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
+    pub(crate) level: Level,
 }
 
 const THETA_MAX: f64 = 1e7;
@@ -438,7 +513,8 @@ fn theta_tight(y: &[f64], mu: &[f64], w: &[f64], start: f64) -> Located {
 
 impl NegBin {
     /// Fits the model to the counts, the response of `data`, on the columns
-    /// of its design.
+    /// of its design, the engine of [`fit`](Self::fit). The specification's
+    /// roles and terms are not read.
     ///
     /// Prior weights enter the likelihood as frequencies, so `θ` is estimated
     /// as if each row were repeated. The offset is added to the linear
@@ -449,17 +525,20 @@ impl NegBin {
     ///
     /// # Errors
     ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it. [`FitError::Failed`] with
     /// [`Error::Unsupported`] for a link other than log or identity,
     /// [`Error::Input`] for a tolerance that is not positive and finite, no
     /// iterations or an `init_theta` that is not finite and positive, and the
     /// errors of [`Glm::fit`], such as [`Error::Response`] for a negative count
     /// and [`Error::NoValidStart`] when the first fit leaves the domain of the
     /// link.
-    pub fn fit(&self, data: &GlmData<'_>) -> Result<NegBinFit, Error> {
+    pub fn fit_data(&self, data: &GlmData<'_>) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
         if !matches!(self.link, Link::Log | Link::Identity) {
             return Err(Error::Unsupported {
                 what: "a negative binomial link other than log or identity",
-            });
+            }
+            .into());
         }
         data.prior_weights_only("frequency or sampling weights for a negative binomial fit")?;
         crate::error::tolerance("tolerance", self.tolerance)?;
@@ -496,6 +575,7 @@ impl NegBin {
             poisson_limit: true,
             lr_vs_poisson: None,
             diagnostics: crate::fitted::iterative(true, 0),
+            level: self.level,
         };
 
         let mut mu = first.fitted.clone();
@@ -507,7 +587,7 @@ impl NegBin {
                 let eps = f64::EPSILON.powf(0.25);
                 let initial = theta_ml(y, &mu, w, n_w, self.max_iterations, eps);
                 if no_estimate(&initial, y, &mu, w) {
-                    return Ok(poisson_limit(first));
+                    return poisson_limit(first).settle(self.policy);
                 }
                 let (mut th, mut info) = (initial.theta, initial.information);
                 converged &= !initial.limit_reached;
@@ -530,7 +610,7 @@ impl NegBin {
                     let previous = th;
                     let update = theta_ml(y, &mu, w, n_w, self.max_iterations, eps);
                     if no_estimate(&update, y, &mu, w) {
-                        return Ok(poisson_limit(first));
+                        return poisson_limit(first).settle(self.policy);
                     }
                     th = update.theta;
                     info = update.information;
@@ -550,7 +630,7 @@ impl NegBin {
                 let tight_tolerance = self.tolerance.max(1e-10);
                 let start = moment_start(y, &mu, w, n_w);
                 let (mut th, mut info) = match theta_tight(y, &mu, w, start) {
-                    Located::Limit => return Ok(poisson_limit(first)),
+                    Located::Limit => return poisson_limit(first).settle(self.policy),
                     Located::Finite(th, info, ok) => {
                         converged &= ok;
                         (th, info)
@@ -567,7 +647,7 @@ impl NegBin {
                     converged &= fit.converged;
                     mu.clone_from(&fit.fitted);
                     let (new_th, new_info) = match theta_tight(y, &mu, w, th) {
-                        Located::Limit => return Ok(poisson_limit(first)),
+                        Located::Limit => return poisson_limit(first).settle(self.policy),
                         Located::Finite(t, i, ok) => {
                             converged &= ok;
                             (t, i)
@@ -600,7 +680,7 @@ impl NegBin {
             };
             (statistic, p_value)
         });
-        Ok(NegBinFit {
+        NegBinFit {
             glm: fit,
             theta: Some(theta),
             theta_se: (information > 0.0).then(|| (1.0 / information).sqrt()),
@@ -610,7 +690,9 @@ impl NegBin {
             poisson_limit: false,
             lr_vs_poisson,
             diagnostics: crate::fitted::iterative(converged, alternations),
-        })
+            level: self.level,
+        }
+        .settle(self.policy)
     }
 }
 

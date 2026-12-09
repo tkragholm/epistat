@@ -463,12 +463,14 @@ impl Tidy for NegBinFit {
         self.glm.coefficients(level, variance)
     }
 
+    /// The sandwich under a cluster role, else the model-based covariance
+    /// given $\theta$.
     fn default_variance(&self) -> VarianceKind {
-        VarianceKind::ModelBased
+        self.glm.default_variance()
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
@@ -500,7 +502,7 @@ impl epistat_core::Fitted for NegBinFit {
 
 impl core::fmt::Display for NegBinFit {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::fitted::display(self, "NegBinFit", f)
+        crate::fitted::display(self, "Negative binomial regression", f)
     }
 }
 
