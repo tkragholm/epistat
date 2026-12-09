@@ -773,7 +773,7 @@ impl epistat_core::Fitted for FeolsFit {
 
     fn glance(&self) -> epistat_core::Glance {
         let n = self.residuals.len();
-        epistat_core::Glance::new(self.shape.0, n, true).with_deviance(
+        epistat_core::Glance::new(self.shape.0, n).with_deviance(
             Some(self.rss),
             n.checked_sub(self.n_parameters).map(|d| d as f64),
         )

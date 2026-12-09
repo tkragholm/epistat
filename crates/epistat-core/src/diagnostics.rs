@@ -1,5 +1,6 @@
 //! What a result records about how it was reached: convergence, separation,
-//! skipped cells, dropped rows, and the acceptances in force.
+//! fitted values at the boundary, skipped cells, dropped rows, and the
+//! acceptances in force.
 //!
 //! Every fit carries one [`Diagnostics`]. A method fills in the concerns it
 //! has and the [`Acceptances`] its options set. A concern that is present
@@ -98,6 +99,7 @@ impl fmt::Display for SkippedCell {
 pub struct Diagnostics {
     convergence: Option<Convergence>,
     separation: Option<Vec<String>>,
+    at_boundary: usize,
     skipped: Vec<SkippedCell>,
     rows_dropped: usize,
     almost_solved: usize,
@@ -113,6 +115,7 @@ impl Diagnostics {
         Self {
             convergence: None,
             separation: None,
+            at_boundary: 0,
             skipped: Vec::new(),
             rows_dropped: 0,
             almost_solved: 0,
@@ -134,6 +137,17 @@ impl Diagnostics {
     #[must_use]
     pub fn with_separation(mut self, columns: Vec<String>) -> Self {
         self.separation = Some(columns);
+        self
+    }
+
+    /// The same diagnostics with `rows` rows whose fitted value lies on the
+    /// boundary of the family's range, such as a fitted probability that is
+    /// 0 or 1 to machine precision, where R warns "fitted probabilities
+    /// numerically 0 or 1 occurred". This is recorded, not refused: it often
+    /// comes with separation, which is a concern of its own.
+    #[must_use]
+    pub const fn with_fitted_at_boundary(mut self, rows: usize) -> Self {
+        self.at_boundary = rows;
         self
     }
 
@@ -205,6 +219,13 @@ impl Diagnostics {
     #[must_use]
     pub fn separated(&self) -> Option<&[String]> {
         self.separation.as_deref()
+    }
+
+    /// The rows whose fitted value lies on the boundary of the family's
+    /// range, 0 where the method does not count them.
+    #[must_use]
+    pub const fn fitted_at_boundary(&self) -> usize {
+        self.at_boundary
     }
 
     /// The cells that failed or were refused, in the order the method
@@ -383,7 +404,8 @@ fn count(n: usize, noun: &str) -> String {
 
 impl fmt::Display for Diagnostics {
     /// One line per concern present, each saying whether it was accepted,
-    /// after a line on convergence where the fit iterated.
+    /// after a line on convergence where the fit iterated and a line on
+    /// fitted values at the boundary where there are any.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut first = true;
         let mut line = |f: &mut fmt::Formatter<'_>, text: &str| {
@@ -399,6 +421,15 @@ impl fmt::Display for Diagnostics {
         }) = self.convergence
         {
             line(f, &format!("converged in {}", count(iterations, "iteration")))?;
+        }
+        if self.at_boundary > 0 {
+            line(
+                f,
+                &format!(
+                    "{} fitted at the boundary",
+                    count(self.at_boundary, "row")
+                ),
+            )?;
         }
         for concern in self.flagged() {
             let text = self.describe(concern).unwrap_or_default();

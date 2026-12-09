@@ -941,16 +941,16 @@ pub struct Glance {
     /// The residual degrees of freedom.
     pub df_residual: Option<f64>,
     /// The iterations the fit took, `None` for a fit in closed form.
+    /// Whether they converged is in the fit's
+    /// [`Diagnostics`](crate::Diagnostics).
     pub iterations: Option<usize>,
-    /// Whether the fit converged; a fit in closed form has.
-    pub converged: bool,
 }
 
 impl Glance {
-    /// The summary of a fit on `n` rows, `n_used` of them used, that did or
-    /// did not converge; every other number undefined until set.
+    /// The summary of a fit on `n` rows, `n_used` of them used; every other
+    /// number undefined until set.
     #[must_use]
-    pub const fn new(n: usize, n_used: usize, converged: bool) -> Self {
+    pub const fn new(n: usize, n_used: usize) -> Self {
         Self {
             n,
             n_used,
@@ -962,7 +962,6 @@ impl Glance {
             deviance: None,
             df_residual: None,
             iterations: None,
-            converged,
         }
     }
 
@@ -1008,7 +1007,7 @@ impl Glance {
 
 impl fmt::Display for Glance {
     /// `n = 100 (98 used), 40 events; log-likelihood -123.4 (null -130.2);
-    /// AIC 250.8; converged in 5 iterations`, leaving out what is undefined.
+    /// AIC 250.8; 5 iterations`, leaving out what is undefined.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "n = {}", self.n)?;
         if self.n_used != self.n {
@@ -1036,19 +1035,13 @@ impl fmt::Display for Glance {
                 write!(f, " on {} df", format::Trimmed(df, 6))?;
             }
         }
-        f.write_str(if self.converged {
-            "; converged"
-        } else {
-            "; did not converge"
-        })?;
         if let Some(iterations) = self.iterations {
             let noun = if iterations == 1 {
                 "iteration"
             } else {
                 "iterations"
             };
-            let word = if self.converged { "in" } else { "after" };
-            write!(f, " {word} {iterations} {noun}")?;
+            write!(f, "; {iterations} {noun}")?;
         }
         Ok(())
     }

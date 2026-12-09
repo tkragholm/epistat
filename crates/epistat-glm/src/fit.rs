@@ -836,7 +836,7 @@ impl GlmFit {
     /// The rows whose fitted mean lies within $10\varepsilon$ of 0 or 1 for
     /// a binomial family, or of 0 for a Poisson family: R's warning
     /// "fitted probabilities numerically 0 or 1 occurred", which separation
-    /// usually causes.
+    /// usually causes. The fit's diagnostics record the same count.
     #[must_use]
     pub const fn fitted_at_bounds(&self) -> usize {
         self.at_bounds
@@ -1302,7 +1302,8 @@ impl Glm {
             coding: None,
             robust: None,
             diagnostics: Diagnostics::new(self.policy.into())
-                .with_convergence(converged, iterations),
+                .with_convergence(converged, iterations)
+                .with_fitted_at_boundary(at_bounds),
         })
     }
 

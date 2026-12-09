@@ -540,7 +540,7 @@ impl Fitted for WithinFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(0, 0, true)
+        Glance::new(0, 0)
     }
 
     fn to_table(&self) -> Table<'static> {

@@ -1128,7 +1128,7 @@ impl epistat_core::Fitted for QuantRegFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.fitted.len(), self.n_used, self.converged)
+        Glance::new(self.fitted.len(), self.n_used)
             .with_iterations(Some(self.iterations))
     }
 

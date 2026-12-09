@@ -549,7 +549,7 @@ impl epistat_core::Fitted for LogBinomialFit {
     fn glance(&self) -> Glance {
         let k = self.coefficients.len() as f64;
         let ll = self.log_likelihood;
-        Glance::new(self.fitted.len(), self.n_used, self.converged)
+        Glance::new(self.fitted.len(), self.n_used)
             .with_log_likelihood(Some(ll), None)
             .with_information(
                 Some(2.0 * k - 2.0 * ll),

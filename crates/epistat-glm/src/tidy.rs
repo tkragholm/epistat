@@ -352,7 +352,7 @@ impl epistat_core::Fitted for GlmFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.fitted.len(), self.n_used(), self.converged)
+        Glance::new(self.fitted.len(), self.n_used())
             .with_deviance(Some(self.deviance), Some(self.residual_df as f64))
             .with_iterations(Some(self.iterations))
     }
@@ -440,7 +440,7 @@ impl epistat_core::Fitted for GeeFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.fitted.len(), self.fitted.len(), self.converged)
+        Glance::new(self.fitted.len(), self.fitted.len())
             .with_iterations(Some(self.iterations))
     }
 
@@ -552,7 +552,7 @@ impl epistat_core::Fitted for OrdinalFit {
         let k = self.thresholds.len()
             + self.coefficients.iter().filter(|c| c.is_some()).count()
             + self.nominal.len();
-        Glance::new(self.n_rows, self.n_rows, self.converged)
+        Glance::new(self.n_rows, self.n_rows)
             .with_log_likelihood(Some(ll), Some(self.null_log_likelihood))
             .with_information(
                 Some(likelihood::aic(ll, k)),
@@ -617,7 +617,7 @@ impl epistat_core::Fitted for MultinomFit {
             .checked_div(self.classes)
             .unwrap_or(0);
         let k = self.coefficients.len() as f64;
-        Glance::new(n, n, self.converged)
+        Glance::new(n, n)
             .with_log_likelihood(Some(self.log_likelihood), None)
             .with_deviance(Some(self.deviance), None)
             .with_information(
@@ -678,7 +678,7 @@ impl epistat_core::Fitted for ElasticNetFit {
 
     fn glance(&self) -> Glance {
         let n = self.fitted.len();
-        Glance::new(n, n, self.converged).with_iterations(Some(self.iterations))
+        Glance::new(n, n).with_iterations(Some(self.iterations))
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {

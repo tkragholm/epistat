@@ -903,7 +903,7 @@ impl Fitted for FirthFit {
 
     fn glance(&self) -> Glance {
         let n = self.hat.len();
-        Glance::new(n, n, true).with_log_likelihood(Some(self.loglik), Some(self.null_loglik))
+        Glance::new(n, n).with_log_likelihood(Some(self.loglik), Some(self.null_loglik))
     }
 
     fn to_table(&self) -> Table<'static> {

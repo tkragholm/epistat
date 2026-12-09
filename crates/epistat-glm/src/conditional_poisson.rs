@@ -570,7 +570,7 @@ impl epistat_core::Fitted for ConditionalPoissonFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_used, self.converged)
+        Glance::new(self.n_rows, self.n_used)
             .with_log_likelihood(Some(self.log_likelihood), None)
             .with_iterations(Some(self.iterations))
     }
