@@ -71,7 +71,7 @@ struct Field {
     min: i64,
     /// The position of its lowest bit.
     shift: u32,
-    /// `2^bits - 1`.
+    /// $2^{\text{bits}} - 1$.
     mask: i128,
 }
 
@@ -108,7 +108,7 @@ fn reach(n: u64, x: i64) -> Option<(i64, i64)> {
     Some((total.min(0), total.max(0)))
 }
 
-/// `ln(e^a + e^b)` without overflow.
+/// $\log(e^a + e^b)$ without overflow.
 fn ln_add(a: f64, b: f64) -> f64 {
     let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
     hi + (lo - hi).exp().ln_1p()
@@ -621,12 +621,13 @@ type Factor = (i64, Vec<(i64, f64)>, u64);
 /// scale over the stratum's groups. Its `k`th power is a binomial expansion
 /// for a polynomial of two points and repeated squaring otherwise, and the
 /// powers are multiplied in the order of the compositions. The relative
-/// error of every weight is then at most `u` times the sum, over the
-/// products taken, of their numbers of terms, plus `3 k + 2 ⌈log2 k⌉ + 2` for
-/// each binomial expansion, plus that of each stratum's polynomial on the
-/// log scale, about `(|l| + 2) u` for a log weight `l` of one stratum; see
+/// error of every weight is then at most $u$ times the sum, over the
+/// products taken, of their numbers of terms, plus
+/// $3 k + 2 \lceil \log_2 k \rceil + 2$ for each binomial expansion, plus
+/// that of each stratum's polynomial on the log scale, about
+/// $(\lvert l \rvert + 2) u$ for a log weight $l$ of one stratum; see
 /// [`super::extended`]. The log-scale path instead adds a rounding of about
-/// `|l| u`, with `l` the log weight of the whole product so far, at each
+/// $\lvert l \rvert u$, with $l$ the log weight of the whole product so far, at each
 /// stratum.
 fn collapsed(
     layout: &Layout,
