@@ -103,11 +103,9 @@ use epistat_core::role::Role;
 use epistat_core::{CodeOrder, FitError, InputError, Table};
 use epistat_linalg::MatRef;
 
-use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
-use crate::cox::{
-    BaselineOptions, Centring, Cox, CoxModelFit, FittedModel, basehaz,
-};
 use crate::bind::{self, Kept, Roles};
+use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
+use crate::cox::{BaselineOptions, Centring, Cox, CoxModelFit, FittedModel, basehaz};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
@@ -181,7 +179,9 @@ impl Ncc {
         let surv = bound.data()?;
         let followup = surv.followup();
         let case: Vec<bool> = followup.status().iter().map(|&s| s != 0).collect();
-        let sampled = Role::new("sampled", self.get_sampled()).binary(cohort).map_err(Error::from)?;
+        let sampled = Role::new("sampled", self.get_sampled())
+            .binary(cohort)
+            .map_err(Error::from)?;
         let matching = self
             .get_matching()
             .map(|name| Role::new("matching", name).code(cohort, *self.get_code_order()))
@@ -214,8 +214,6 @@ impl Ncc {
         })
     }
 }
-
-
 
 /// The risk-set sizes and inclusion probabilities of a design.
 #[derive(Debug, Clone, PartialEq)]
@@ -291,7 +289,6 @@ fn quick_two_sum(a: f64, b: f64) -> (f64, f64) {
     (s, b - (s - a))
 }
 
-
 /// The probabilities of the people of one stratum, and the risk set of each of
 /// its cases.
 fn stratum_probabilities(
@@ -365,7 +362,6 @@ fn stratum_probabilities(
     Ok(())
 }
 
-
 /// The data with the weights and one cluster per row.
 fn weighted_data<'a>(
     data: &'a SurvData<'a>,
@@ -392,7 +388,6 @@ fn weighted_data<'a>(
     }
     builder.build()
 }
-
 
 /// The cumulative baseline hazard of a weighted fit, for the subject whose
 /// covariates are all 0.
@@ -424,6 +419,3 @@ impl NccBaseline {
         self.last_time
     }
 }
-
-
-

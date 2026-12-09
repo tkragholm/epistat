@@ -188,10 +188,10 @@ use rayon::prelude::*;
 
 use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, refuse_non_finite};
-use crate::fitted::StrataLabels;
-use crate::surv::Surv;
 use crate::cox::{Cox, CoxModelFit, CoxTies};
 use crate::error::{Error, Result};
+use crate::fitted::StrataLabels;
+use crate::surv::Surv;
 use crate::surv::{SurvBuf, SurvData};
 use crate::timefix::TimeFix;
 
@@ -440,17 +440,21 @@ impl CscFit {
             .strata
             .as_ref()
             .map(|labels| {
-                labels.codes(new)?.into_iter().enumerate().map(|(row, code)| {
-                    code.ok_or_else(|| {
-                        Error::from(InputError::Domain {
-                            what: "strata",
-                            value: f64::NAN,
-                            domain: "a stratum of the fit",
-                            row: Some(row),
+                labels
+                    .codes(new)?
+                    .into_iter()
+                    .enumerate()
+                    .map(|(row, code)| {
+                        code.ok_or_else(|| {
+                            Error::from(InputError::Domain {
+                                what: "strata",
+                                value: f64::NAN,
+                                domain: "a stratum of the fit",
+                                row: Some(row),
+                            })
                         })
                     })
-                })
-                .collect::<Result<Vec<u32>>>()
+                    .collect::<Result<Vec<u32>>>()
             })
             .transpose()?;
         let new_designs = vec![x.as_ref(); self.fits.len()];
@@ -517,7 +521,11 @@ impl Fitted for CscFit {
 impl fmt::Display for CscFit {
     /// Each model in turn.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Cause-specific Cox models, n = {} ({} used)", self.n_rows, self.n_used)?;
+        write!(
+            f,
+            "Cause-specific Cox models, n = {} ({} used)",
+            self.n_rows, self.n_used
+        )?;
         for (m, fit) in self.fits.iter().enumerate() {
             write!(f, "\n\nModel {}:\n{fit}", m + 1)?;
         }
@@ -531,7 +539,11 @@ impl fmt::Display for CscFit {
 impl fmt::Display for AbsoluteRisk {
     /// The shape of the prediction.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Absolute risk of {} rows at {} times", self.n_rows, self.n_times)
+        write!(
+            f,
+            "Absolute risk of {} rows at {} times",
+            self.n_rows, self.n_times
+        )
     }
 }
 
@@ -551,8 +563,14 @@ impl AbsoluteRisk {
             epistat_core::Col::from_options(v.as_ref().unwrap_or(&none))
         };
         Table::builder()
-            .col("row", (0..n).map(|k| (k / width) as u64).collect::<Vec<u64>>())
-            .col("time", (0..n).map(|k| (k % width) as u64).collect::<Vec<u64>>())
+            .col(
+                "row",
+                (0..n).map(|k| (k / width) as u64).collect::<Vec<u64>>(),
+            )
+            .col(
+                "time",
+                (0..n).map(|k| (k % width) as u64).collect::<Vec<u64>>(),
+            )
             .col("risk", epistat_core::Col::from_options(&self.risk))
             .col("se", col(&self.se))
             .col("lower", col(&self.lower))
@@ -580,7 +598,6 @@ pub enum SurvType {
         cause: u32,
     },
 }
-
 
 impl Default for CscOptions {
     fn default() -> Self {
@@ -622,7 +639,6 @@ pub struct NewRows<'a> {
     /// without an offset.
     pub offset: Option<&'a [f64]>,
 }
-
 
 impl Default for RiskOptions {
     fn default() -> Self {
@@ -787,7 +803,10 @@ impl<'a> CauseSpecificCox<'a> {
             .map(|r| ctx.row(r, new, times, influence.as_ref()))
             .collect();
         let mut risk = Vec::with_capacity(n_rows * n_times);
-        let mut std_err = opts.se.computed().then(|| Vec::with_capacity(n_rows * n_times));
+        let mut std_err = opts
+            .se
+            .computed()
+            .then(|| Vec::with_capacity(n_rows * n_times));
         for row in &per_row {
             risk.extend_from_slice(&row.risk);
             if let Some(out) = std_err.as_mut() {

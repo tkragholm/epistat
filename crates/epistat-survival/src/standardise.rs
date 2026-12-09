@@ -172,7 +172,6 @@ impl<'a> ExposureLevel<'a> {
     }
 }
 
-
 impl Default for StandardiseOptions {
     fn default() -> Self {
         Self {
@@ -586,9 +585,6 @@ impl Standardise {
         }
     }
 }
-
-
-
 
 /// Check that each fit is the Cox fit of its model: of its design, on the
 /// data as given or as the model reads it, for the model's cause and ties.

@@ -178,7 +178,6 @@ impl fmt::Display for Condensed {
     }
 }
 
-
 impl Default for CondenseOptions {
     /// Merging over events, as `survcondense` does.
     fn default() -> Self {
@@ -272,5 +271,3 @@ impl Condensed {
 fn order_index(i: usize) -> u32 {
     i as u32
 }
-
-

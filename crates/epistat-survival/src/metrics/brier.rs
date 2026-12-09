@@ -182,12 +182,7 @@ impl Brier {
         let bound = bind::bind(&roles, table, None)?;
         let predicted = bind::matrix(table, "predictions", self.get_predictions())?;
         let times = bind::horizon_times(self.get_horizons(), bound.unit())?;
-        let mut score = estimate(
-            &bound.data()?,
-            predicted.as_ref(),
-            &times,
-            &self.options(),
-        )?;
+        let mut score = estimate(&bound.data()?, predicted.as_ref(), &times, &self.options())?;
         kept.record(&mut score.diagnostics);
         Ok(score)
     }
@@ -274,8 +269,6 @@ pub enum CensoringTies {
     Keep,
 }
 
-
-
 impl Default for BrierOptions {
     fn default() -> Self {
         Self {
@@ -297,7 +290,7 @@ pub struct BrierScore {
     pub(crate) eff_n: Vec<f64>,
     pub(crate) n_rows: usize,
     pub(crate) n_used: usize,
-/// The rows left out and the acceptances in force.
+    /// The rows left out and the acceptances in force.
     diagnostics: Diagnostics,
 }
 
@@ -352,7 +345,6 @@ impl BrierScore {
     }
 }
 
-
 /// One minus the weighted Kaplan-Meier estimate at each of `times`, with
 /// events before censorings at a tied time. `time` is ascending. The estimate
 /// is the product limit of the events, which [`CensoringKm`] computes for the
@@ -361,5 +353,3 @@ fn km_risk(time: &[f64], event: &[bool], weight: &[f64], times: &[f64]) -> Vec<f
     let km = CensoringKm::new(time, event, weight, false);
     times.iter().map(|&t| 1.0 - km.at(t)).collect()
 }
-
-

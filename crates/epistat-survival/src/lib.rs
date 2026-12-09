@@ -351,16 +351,16 @@ pub use pseudo::{Pseudo, PseudoGlm, PseudoRegression, PseudoValues};
 pub use pyears::{Pyears, PyearsTable};
 pub use ratetable::{Expected, RateTable};
 pub use relsurv::{CmpRel, CmpRelFit, RsDiff, RsSurv, RsSurvFit, Rsadd, Survexp, SurvexpFit};
-pub use sccs::{Sccs, SccsFit};
-pub use standardise::{Standardise, Standardised};
 pub use rmst::{Rmst, Rmst2};
+pub use sccs::{Sccs, SccsFit};
 pub use split::{Split, SplitTimes};
+pub use standardise::{Standardise, Standardised};
+pub use surv::{Followup, IntervalCensored, OutcomeKind, Surv};
 pub use surv2::Surv2;
 pub use survcheck::{Survcheck, SurvcheckReport};
 pub use survdiff::{OneSample, Survdiff, SurvdiffTest};
 pub use survfit::{Survfit, SurvfitFit};
 pub use survreg::{Survreg, SurvregFit};
-pub use surv::{Followup, IntervalCensored, OutcomeKind, Surv};
 pub use tmerge::{Tmerge, TmergeRows};
 pub use weighting::ipcw::{Ipcw, IpcwWeights};
 pub use weighting::pooled::{Ipwtm, PooledIpcw};
@@ -398,6 +398,7 @@ pub use epistat_stats::weighted::ProbabilityBounds;
 pub mod prelude {
     pub use epistat_core::prelude::*;
 
+    pub use crate::Surv;
     pub use crate::aalen_johansen::{self, AalenJohansen, AalenJohansenFit};
     pub use crate::cox::{self, Baseline, Cox, CoxModelFit, CoxTies};
     pub use crate::fine_gray::{self, FineGray};
@@ -406,7 +407,6 @@ pub mod prelude {
     pub use crate::rmst::{self, Rmst, Rmst2};
     pub use crate::survdiff::{self, Survdiff, SurvdiffTest};
     pub use crate::survfit::{self, Survfit, SurvfitFit};
-    pub use crate::Surv;
     pub use crate::{clogit, pseudo, pyears, survreg, timefix, weighting};
     pub use epistat_linalg::design::{Factor, Terms};
 }

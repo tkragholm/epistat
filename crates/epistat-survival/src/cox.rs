@@ -30,17 +30,24 @@ pub use anova::{AnovaRow, AnovaTable};
 #[allow(unused_imports)]
 pub(crate) use anova::{anova, anova_terms};
 pub(crate) use design::fit;
-pub use design::{ChiSquareTest, Cox, CoxModelFit, CoxTests};
 #[allow(unused_imports)]
-pub(crate) use design::{score_residuals};
+pub(crate) use design::score_residuals;
+pub use design::{ChiSquareTest, Cox, CoxModelFit, CoxTests};
 pub use fitted::CoxModel;
 #[allow(unused_imports)]
-pub(crate) use predict::{predict_expected_martingale};
-pub use predict::{BaselineHazard, Centring, ConfType, CoxHazardType, CoxPredictType, CoxPrediction, CoxVariance, CurveTimes, CurveType, PathCurve, PathCurves, PredictReference, RowCurve, StratumBaseline, SurvCurves, TermsPrediction};
+pub(crate) use predict::predict_expected_martingale;
+pub use predict::{
+    BaselineHazard, Centring, ConfType, CoxHazardType, CoxPredictType, CoxPrediction, CoxVariance,
+    CurveTimes, CurveType, PathCurve, PathCurves, PredictReference, RowCurve, StratumBaseline,
+    SurvCurves, TermsPrediction,
+};
+#[allow(unused_imports)]
+pub(crate) use predict::{
+    BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict,
+    predict_terms, reference_means, reference_offset, survfit,
+};
 #[allow(unused_imports)]
 pub(crate) use predict::{PathData, survfit_paths};
-#[allow(unused_imports)]
-pub(crate) use predict::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, predict_terms, reference_means, reference_offset, survfit};
 pub use residuals::{Collapse, CoxResidualKind, CoxResiduals};
 #[allow(unused_imports)]
 pub(crate) use residuals::{ResidualOptions, residuals};

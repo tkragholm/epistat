@@ -60,10 +60,10 @@ use epistat_linalg::design::{Design, Intercept, Terms};
 use crate::bind::{self, Kept, Roles};
 use crate::surv::Surv;
 
+use crate::cox::design::diagnostics_of;
 use crate::cox::{
     BaselineOptions, Centring, Cox, CoxTies, CoxVariance, FittedModel, basehaz, fit as cox_fit,
 };
-use crate::cox::design::diagnostics_of;
 use crate::error::{Error, Result};
 use crate::step::Steps;
 use crate::surv::{SurvBuf, SurvData};
@@ -164,8 +164,8 @@ impl Ipcw {
             timefix: *self.get_timefix(),
             policy: *self.get_policy(),
         };
-        let rows = (kept.dropped() > 0)
-            .then(|| (0..table.n_rows()).map(|i| kept.source_row(i)).collect());
+        let rows =
+            (kept.dropped() > 0).then(|| (0..table.n_rows()).map(|i| kept.source_row(i)).collect());
         bind::finish(fit(&surv, model, &opts), |mut weights| {
             kept.record(&mut weights.diagnostics);
             weights.rows = rows;
@@ -221,7 +221,9 @@ impl fmt::Display for IpcwWeights {
         let (lo, hi) = self
             .weight_at_stop
             .iter()
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &w| (lo.min(w), hi.max(w)));
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &w| {
+                (lo.min(w), hi.max(w))
+            });
         write!(
             f,
             "Censoring weights of {} rows, {} censored, weights from {lo:.4} to {hi:.4}",
@@ -234,8 +236,6 @@ impl fmt::Display for IpcwWeights {
         Ok(())
     }
 }
-
-
 
 impl Default for IpcwOptions {
     fn default() -> Self {
@@ -257,7 +257,7 @@ pub struct IpcwWeights {
     pub(crate) censored: Vec<bool>,
     pub(crate) coefficients: Option<Vec<Option<f64>>>,
     pub(crate) diagnostics: Diagnostics,
-/// The source row of each row, when rows with a null were left out.
+    /// The source row of each row, when rows with a null were left out.
     rows: Option<Vec<usize>>,
 }
 
@@ -287,7 +287,6 @@ impl IpcwWeights {
         self.coefficients.as_deref()
     }
 }
-
 
 /// What the variance of an outcome that uses the weights needs besides the
 /// weights.

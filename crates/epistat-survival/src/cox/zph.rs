@@ -112,7 +112,6 @@ pub enum ZphTransform {
     Log,
 }
 
-
 impl Default for ZphOptions {
     fn default() -> Self {
         Self {
@@ -425,5 +424,3 @@ fn terms_of(groups: Option<&[Vec<usize>]>, keep: &[usize], columns: usize) -> Re
     }
     Ok((by_position, by_column))
 }
-
-

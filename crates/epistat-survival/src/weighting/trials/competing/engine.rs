@@ -199,7 +199,8 @@ pub fn cumulative_incidence_competing(
         out.risk.push(f_sum[t] / nf);
         out.competing_risk.push(c_sum[t] / nf);
         let g: Vec<f64> = f_grad[t * k..(t + 1) * k].iter().map(|v| v / nf).collect();
-        out.se.push(super::super::root(quadratic_form(&g, &covariance)));
+        out.se
+            .push(super::super::root(quadratic_form(&g, &covariance)));
         let g: Vec<f64> = c_grad[t * k..(t + 1) * k].iter().map(|v| v / nf).collect();
         out.competing_se
             .push(super::super::root(quadratic_form(&g, &covariance)));

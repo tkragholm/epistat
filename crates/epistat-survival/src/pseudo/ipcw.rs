@@ -87,7 +87,6 @@ pub enum IpcwMethod {
     Hajek,
 }
 
-
 impl PseudoIpcwOptions {
     /// Options for a target with `eventglm`'s Binder form and `survival`'s tie
     /// rule.
@@ -110,5 +109,3 @@ enum Outcome {
     RestrictedMean,
     TimeLost,
 }
-
-

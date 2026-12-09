@@ -48,7 +48,6 @@ use crate::error::{Error, Result};
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
 /// The curve of one subject, at the baseline times inside its intervals.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -156,5 +155,3 @@ impl PathCurves {
         &self.curves
     }
 }
-
-

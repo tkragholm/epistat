@@ -236,7 +236,9 @@ use epistat_linalg::MatRef;
 use epistat_linalg::design::{Intercept, Terms};
 use newton::{Control, Problem, factorise, newton};
 
-pub use predict::{Dfbeta, SurvregPredictType, SurvregPrediction, SurvregResidualKind, TermsReference};
+pub use predict::{
+    Dfbeta, SurvregPredictType, SurvregPrediction, SurvregResidualKind, TermsReference,
+};
 #[allow(unused_imports)]
 pub(crate) use predict::{DfbetaOptions, SurvregPredictOptions};
 
@@ -464,7 +466,10 @@ impl Survreg {
     /// missing, of the wrong kind or null; [`Error::Linalg`] when the
     /// design cannot be built; and the errors of
     /// [`fit_data`](Self::fit_data).
-    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
         self.fit_counted(data, None)
     }
 
@@ -577,7 +582,10 @@ impl Estimator for Survreg {
     type Fit = SurvregFit;
     type Error = Error;
 
-    fn fit(&self, data: &Table<'_>) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
         Self::fit(self, data)
     }
 
@@ -613,16 +621,16 @@ pub struct SurvregFit {
     pub(crate) n_used: usize,
     pub(crate) distribution: Distribution,
     pub(crate) n_strata: usize,
-/// Whether the data had a cluster column, which makes the robust
-/// variance the default.
+    /// Whether the data had a cluster column, which makes the robust
+    /// variance the default.
     pub(crate) clustered: bool,
-/// Whether the case weights were sampling weights, which have no
-/// model-based variance.
+    /// Whether the case weights were sampling weights, which have no
+    /// model-based variance.
     pub(crate) sampling: bool,
     pub(crate) naming: Naming,
     pub(crate) level: Level,
     pub(crate) diagnostics: Diagnostics,
-/// What a fit made from a table keeps to predict for new rows.
+    /// What a fit made from a table keeps to predict for new rows.
     pub(crate) basis: Option<Box<TableBasis>>,
 }
 

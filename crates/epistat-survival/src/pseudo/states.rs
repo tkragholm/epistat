@@ -87,7 +87,6 @@ pub enum StateTarget {
     CumulativeHazard,
 }
 
-
 impl StateOptions {
     /// Options for a target and the starting time, with the initial
     /// distribution from the data, `survival`'s tie rule and no bound.
@@ -216,7 +215,6 @@ impl StatePseudo {
         self.n_used
     }
 }
-
 
 /// The rows of `rows` as a data set of their own, with the times already fixed
 /// and the grouping columns given by the caller's codes.

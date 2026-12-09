@@ -39,7 +39,6 @@ pub enum FlexparContrast {
     SurvivalDifference,
 }
 
-
 /// An estimate at a time with its delta-method standard error and limits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
@@ -198,8 +197,6 @@ fn survival_gradient(scale: FlexparScale, p: &Point) -> (f64, Vec<f64>) {
     let (_, h1, _) = link::cumulative(scale, p.eta);
     (s, p.z.iter().map(|z| -s * h1 * z).collect())
 }
-
-
 
 fn wald(time: f64, estimate: f64, se: f64, z: f64) -> FlexparPrediction {
     FlexparPrediction {

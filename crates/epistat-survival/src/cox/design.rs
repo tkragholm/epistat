@@ -1053,8 +1053,7 @@ impl Cox {
                 fit.record.table = Some(Box::new(self.clone()));
             }
             if counts.is_none() && self.get_cause().is_none() && fit.baseline == Baseline::Keep {
-                fit.horizon = HorizonBasis::of(&fit, &surv, design.x(), &bound, self)
-                    .map(Box::new);
+                fit.horizon = HorizonBasis::of(&fit, &surv, design.x(), &bound, self).map(Box::new);
             }
             kept.record(&mut fit.diagnostics);
             Ok(fit)
@@ -2557,7 +2556,6 @@ fn on_input_scale(
         })
         .collect()
 }
-
 
 fn score_residuals_checked(
     data: &Input<'_>,

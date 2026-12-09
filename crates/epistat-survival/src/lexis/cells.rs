@@ -40,7 +40,6 @@ use crate::error::{Error, Result};
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
 /// The cells of an aggregation.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -97,7 +96,6 @@ impl Cells {
         self.length.is_empty()
     }
 }
-
 
 /// The cells with the given combined keys, their codes decoded.
 pub(crate) fn finish(

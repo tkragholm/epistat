@@ -19,7 +19,6 @@ use crate::error::{Error, Result};
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
 /// Where chosen times fall among the times of a curve.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurveIndex {

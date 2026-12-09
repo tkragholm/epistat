@@ -159,13 +159,11 @@ fn compare(smaller: (f64, usize), larger: (f64, usize)) -> Result<(f64, usize, O
     Ok((chisq, df, p))
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::SurvData;
     use crate::cox::{Cox, fit};
+    use crate::engine::SurvData;
     use epistat_linalg::Mat;
 
     /// A larger model whose log likelihood is below the smaller one's is not

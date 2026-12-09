@@ -69,15 +69,15 @@ use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich};
 use epistat_linalg::{Attempt, Mat, MatRef, inverse};
 
-use epistat_glm::PropensityWeights;
 use super::estimated::{OutcomeWeights, Prepared, prepare};
-use super::stack::{GENERAL, check_subjects, units, with_weights, Stacked, stackable};
-use crate::covariance;
+use super::stack::{GENERAL, Stacked, check_subjects, stackable, units, with_weights};
 use crate::bind;
+use crate::covariance;
 use crate::cox::design::diagnostics_of;
 use crate::cox::{Cox, CoxModelFit, fit as cox_fit, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
+use epistat_glm::PropensityWeights;
 
 pub(crate) mod engine;
 
@@ -91,7 +91,6 @@ fn cox_model(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Cox) -> Result<CoxM
 }
 #[allow(unused_imports)]
 pub(crate) use engine::*;
-
 
 /// The fit weighted by the propensity weights of `iptw` alone, with the
 /// stacked variance.

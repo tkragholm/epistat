@@ -50,8 +50,6 @@ use epistat_core::Seed;
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
-
 /// Who may serve as the control of a case event on day `t`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -141,7 +139,6 @@ struct Group {
     first: Vec<i64>,
 }
 
-
 /// `k` distinct members of `pool` that pass `ok`, uniformly, or all that pass
 /// when fewer do.
 fn draw(pool: &[usize], k: usize, ok: &impl Fn(usize) -> bool, seed: Seed) -> Vec<usize> {
@@ -196,5 +193,3 @@ impl CaseTimeControlWindows {
         &self.case_group
     }
 }
-
-

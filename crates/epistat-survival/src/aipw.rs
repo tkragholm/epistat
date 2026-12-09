@@ -159,9 +159,9 @@
 //!    differences in restricted mean lifetimes in observational studies.
 //!    Biometrics 2012;68(4):999-1009.
 
-use epistat_core::{Covariance, Horizon, OpenProbability, Probability, PropensityRule};
 use epistat_core::InputError;
 use epistat_core::Level;
+use epistat_core::{Covariance, Horizon, OpenProbability, Probability, PropensityRule};
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Mat, MatRef};
@@ -243,8 +243,6 @@ pub enum AipwCensoring<'a> {
     },
 }
 
-
-
 impl Default for AipwSurvOptions {
     fn default() -> Self {
         Self {
@@ -278,8 +276,7 @@ fn truncation(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {
                      order"
                 )));
             }
-            let probability =
-                |p: OpenProbability| Probability::new(p.value()).map_err(Error::from);
+            let probability = |p: OpenProbability| Probability::new(p.value()).map_err(Error::from);
             ProbabilityBounds::new(probability(lower)?, probability(upper)?)
                 .map(Some)
                 .map_err(|_| {
@@ -402,7 +399,6 @@ impl AipwSurv {
         })
     }
 }
-
 
 /// A one-dimensional table of a step function over the censoring times.
 struct Tables {
@@ -757,7 +753,13 @@ impl Model {
                     }
                     None => vec![0; n],
                 };
-                km_tables(&stop, &status, &group, &jump, opts.product_limit == EventFree::ProductLimit)
+                km_tables(
+                    &stop,
+                    &status,
+                    &group,
+                    &jump,
+                    opts.product_limit == EventFree::ProductLimit,
+                )
             }
             AipwCensoring::Cox { x } => {
                 check_design("censoring x", x, n)?;

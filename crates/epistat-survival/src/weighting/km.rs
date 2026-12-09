@@ -58,19 +58,18 @@ use epistat_linalg::{Factor, Mat};
 use epistat_stats::sum::Compensated;
 use epistat_stats::{wald, wald_from_log};
 
-use epistat_glm::PropensityWeights;
 use super::adjust::Nuisance;
 use super::estimated::{OutcomeWeights, prepare};
-use super::stack::{GENERAL, check_subjects, units, with_weights, Stacked, stackable};
+use super::stack::{GENERAL, Stacked, check_subjects, stackable, units, with_weights};
 use crate::check::refuse_non_finite;
 use crate::covariance;
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
+use epistat_glm::PropensityWeights;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
-
 
 /// The weighted curves at the chosen times.
 #[derive(Debug, Clone, PartialEq)]
@@ -410,7 +409,6 @@ struct Correction<'a> {
     /// The subject of each row.
     subject: Vec<u32>,
 }
-
 
 /// The curves weighted by `iptw`, with the stacked variance.
 fn estimate_iptw(

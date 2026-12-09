@@ -51,7 +51,11 @@ impl Msfit {
     /// wrong kind or null in `new`, a level of a factor the fit did not
     /// have, and the errors of
     /// [`MsModel::msfit`](crate::engine::msreg::MsModel::msfit).
-    pub fn apply(&self, fit: &super::MsregFit, new: &epistat_core::Table<'_>) -> Result<Vec<CumulativeHazards>> {
+    pub fn apply(
+        &self,
+        fit: &super::MsregFit,
+        new: &epistat_core::Table<'_>,
+    ) -> Result<Vec<CumulativeHazards>> {
         let profiles = fit.profiles(new)?;
         let profiles: Vec<MsProfile<'_>> = profiles.iter().map(|p| MsProfile::Same(p)).collect();
         fit.model().msfit_many(
@@ -105,7 +109,12 @@ impl CumulativeHazards {
 impl core::fmt::Display for CumulativeHazards {
     /// The cumulative hazard of each transition at the last time.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "Cumulative hazards of {} transitions at {} times", self.transitions.len(), self.time.len())?;
+        write!(
+            f,
+            "Cumulative hazards of {} transitions at {} times",
+            self.transitions.len(),
+            self.time.len()
+        )?;
         for (j, &(a, b)) in self.transitions.iter().enumerate() {
             if let Some(last) = self.cumulative_hazard[j].last() {
                 write!(f, "\n  {a} -> {b}: {last:.4}")?;
@@ -114,7 +123,6 @@ impl core::fmt::Display for CumulativeHazards {
         Ok(())
     }
 }
-
 
 impl Default for MsFitOptions {
     fn default() -> Self {

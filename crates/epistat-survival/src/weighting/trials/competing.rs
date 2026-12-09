@@ -123,7 +123,6 @@ impl MsmCompeting {
     }
 }
 
-
 /// `a b` by sums in the order of the inner index, without fused operations.
 fn product(a: &Mat<f64>, b: &Mat<f64>) -> Mat<f64> {
     Mat::from_fn(a.nrows(), b.ncols(), |i, j| {
@@ -188,7 +187,6 @@ impl CompetingIncidence {
         &self.competing_se
     }
 }
-
 
 /// The `2p * 2p` covariance of `(beta, gamma)` in row order, from the
 /// covariances of the two models and the `p * p` cross-covariance `cross` of

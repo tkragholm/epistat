@@ -1,8 +1,8 @@
 //! The stacked data of a multi-state model: one copy of each row for every
 //! transition that leaves the state the row starts in.
 
-use epistat_core::Vcov;
 use epistat_core::InputError;
+use epistat_core::Vcov;
 use epistat_linalg::{Mat, MatRef};
 
 use super::{MsBaseline, MsModel, MsOptions, MsTerm, MsTerms, MsTransition, resolve};

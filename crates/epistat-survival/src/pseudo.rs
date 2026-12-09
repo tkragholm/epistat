@@ -184,7 +184,7 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
-pub use ipcw::{IpcwMethod};
+pub use ipcw::IpcwMethod;
 #[allow(unused_imports)]
 pub(crate) use ipcw::{PseudoIpcwOptions, pseudo_ipcw};
 pub use regression::{PseudoData, PseudoDataBuilder, PseudoGlm, PseudoRegression, TimeEffects};
@@ -284,7 +284,11 @@ impl Pseudo {
             Some(coded) => values
                 .subject
                 .iter()
-                .map(|&code| coded.label(code).map_or_else(String::new, |l| l.to_string()))
+                .map(|&code| {
+                    coded
+                        .label(code)
+                        .map_or_else(String::new, |l| l.to_string())
+                })
                 .collect(),
             None => values
                 .subject
@@ -333,12 +337,24 @@ impl PseudoValues {
                 .map_or_else(|| self.subject[i].to_string(), |l| l[i].clone())
         };
         Table::builder()
-            .col("subject", (0..n * width).map(|k| label(k / width)).collect::<Vec<String>>())
+            .col(
+                "subject",
+                (0..n * width)
+                    .map(|k| label(k / width))
+                    .collect::<Vec<String>>(),
+            )
             .col(
                 "group",
-                (0..n * width).map(|k| u64::from(self.group[k / width])).collect::<Vec<u64>>(),
+                (0..n * width)
+                    .map(|k| u64::from(self.group[k / width]))
+                    .collect::<Vec<u64>>(),
             )
-            .col("time", (0..n * width).map(|k| self.times[k % width]).collect::<Vec<f64>>())
+            .col(
+                "time",
+                (0..n * width)
+                    .map(|k| self.times[k % width])
+                    .collect::<Vec<f64>>(),
+            )
             .col("value", self.values.clone())
             .build()
             .expect("the columns have one length and distinct names")
@@ -357,7 +373,11 @@ impl fmt::Display for PseudoValues {
             self.n_used
         )?;
         for g in &self.groups {
-            write!(f, "\n  group {}: {} subjects, estimate", g.group, g.n_subjects)?;
+            write!(
+                f,
+                "\n  group {}: {} subjects, estimate",
+                g.group, g.n_subjects
+            )?;
             for e in &g.estimate {
                 write!(f, " {e:.4}")?;
             }
@@ -424,7 +444,6 @@ pub enum PseudoMethod {
     Jackknife,
 }
 
-
 impl PseudoOptions {
     /// Options for a target, with the infinitesimal jackknife, `survival`'s tie
     /// rule and no bound on memory.
@@ -487,7 +506,7 @@ pub struct PseudoValues {
     pub(crate) groups: Vec<GroupEstimate>,
     pub(crate) n_rows: usize,
     pub(crate) n_used: usize,
-/// The label of each subject, when the values come from a table.
+    /// The label of each subject, when the values come from a table.
     pub(crate) labels: Option<Vec<String>>,
 }
 
@@ -536,7 +555,6 @@ impl PseudoValues {
         self.n_used
     }
 }
-
 
 /// The rows of a regression on pseudo-observations: one row for each subject
 /// and time.

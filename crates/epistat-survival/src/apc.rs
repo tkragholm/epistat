@@ -242,7 +242,14 @@ impl Apc {
         events: &[f64],
         time: &[f64],
     ) -> core::result::Result<ApcFit, FitError<ApcFit, Error>> {
-        let fit = apc_fit(age, period, events, time, &self.options(), *self.get_level())?;
+        let fit = apc_fit(
+            age,
+            period,
+            events,
+            time,
+            &self.options(),
+            *self.get_level(),
+        )?;
         crate::bind::settle(fit, |f| &mut f.diagnostics, *self.get_policy())
     }
 }
@@ -286,7 +293,6 @@ pub enum DriftWeights {
     /// The same weight for every cell.
     Equal,
 }
-
 
 impl Default for ApcOptions {
     /// Five knots on each scale, references at the medians, person-time
@@ -459,14 +465,14 @@ impl Deviances {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApcFit {
-/// Whether the Poisson fits converged, the acceptances in force and the
-/// rows left out.
+    /// Whether the Poisson fits converged, the acceptances in force and the
+    /// rows left out.
     diagnostics: Diagnostics,
-/// The number of cells given.
+    /// The number of cells given.
     n_cells: usize,
-/// The number of cells the full model used.
+    /// The number of cells the full model used.
     n_used: usize,
-/// The events of the cells.
+    /// The events of the cells.
     n_events: f64,
     pub(crate) parametrisation: Parametrisation,
     pub(crate) age: ApcCurve,
@@ -544,7 +550,6 @@ impl ApcFit {
     }
 }
 
-
 impl Fitted for ApcFit {
     type Error = Error;
 
@@ -573,13 +578,27 @@ impl Fitted for ApcFit {
         let mut estimate = Vec::new();
         let mut lower = Vec::new();
         let mut upper = Vec::new();
-        for (name, curve) in [("age", &self.age), ("period", &self.period), ("cohort", &self.cohort)] {
+        for (name, curve) in [
+            ("age", &self.age),
+            ("period", &self.period),
+            ("cohort", &self.cohort),
+        ] {
             for (&x, value) in curve.at.iter().zip(&curve.values) {
                 effect.push(name);
                 at.push(x);
                 estimate.push(value.as_ref().map(|e| e.estimate));
-                lower.push(value.as_ref().and_then(|e| e.interval).and_then(|i| i.lower));
-                upper.push(value.as_ref().and_then(|e| e.interval).and_then(|i| i.upper));
+                lower.push(
+                    value
+                        .as_ref()
+                        .and_then(|e| e.interval)
+                        .and_then(|i| i.lower),
+                );
+                upper.push(
+                    value
+                        .as_ref()
+                        .and_then(|e| e.interval)
+                        .and_then(|i| i.upper),
+                );
             }
         }
         Table::builder()
@@ -609,7 +628,11 @@ impl fmt::Display for ApcFit {
             ("Age-period", d.age_period),
             ("Age-period-cohort", d.age_period_cohort),
         ] {
-            writeln!(f, "{name}: deviance {:.3} on {} df", m.deviance, m.residual_df)?;
+            writeln!(
+                f,
+                "{name}: deviance {:.3} on {} df",
+                m.deviance, m.residual_df
+            )?;
         }
         if !self.diagnostics.is_clean() {
             write!(f, "{}", self.diagnostics)?;

@@ -196,8 +196,11 @@ impl Survdiff {
         let bound = bind::bind(&roles, table, None)?;
         let coded = Role::new("groups", groups).code(table, *self.get_code_order())?;
         let strata = bound.strata();
-        let group_label =
-            |code: u32| coded.label(code).map_or_else(|| code.to_string(), |l| l.to_string());
+        let group_label = |code: u32| {
+            coded
+                .label(code)
+                .map_or_else(|| code.to_string(), |l| l.to_string())
+        };
         let stratum_label = |code: u32| {
             strata
                 .and_then(|s| s.label(code))
@@ -250,11 +253,9 @@ impl Survdiff {
     /// `(0, 1]`, since a subject cannot have died under an expected
     /// survival of 0.
     pub fn one_sample(&self, data: &Table<'_>) -> Result<OneSample> {
-        let expected = self
-            .get_expected_survival()
-            .ok_or(InputError::RoleNotSet {
-                role: "expected_survival",
-            })?;
+        let expected = self.get_expected_survival().ok_or(InputError::RoleNotSet {
+            role: "expected_survival",
+        })?;
         let roles = Roles {
             strata: None,
             ..self.roles()
@@ -721,7 +722,6 @@ struct Block {
     event_times: usize,
 }
 
-
 /// One stratum, with its rows ordered by time. Adds to `observed`, `expected`
 /// and `variance`, and returns the number of event times.
 #[expect(clippy::too_many_arguments, reason = "the pieces of one pass")]
@@ -810,5 +810,3 @@ fn quadratic_form(v: &[f64], d: &[f64], event_times: usize) -> (Option<f64>, usi
         None => (None, 0),
     }
 }
-
-

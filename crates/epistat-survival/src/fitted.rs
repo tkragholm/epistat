@@ -145,11 +145,15 @@ impl StrataLabels {
             let label = coded
                 .label(u32::try_from(k).unwrap_or(u32::MAX))
                 .map_or_else(String::new, |l| l.to_string());
-            let found = self.labels.iter().position(|l| *l == label).ok_or_else(|| {
-                crate::Error::value(format!(
-                    "strata: the level {label} is not a stratum of the fit"
-                ))
-            })?;
+            let found = self
+                .labels
+                .iter()
+                .position(|l| *l == label)
+                .ok_or_else(|| {
+                    crate::Error::value(format!(
+                        "strata: the level {label} is not a stratum of the fit"
+                    ))
+                })?;
             fit_code.push(u32::try_from(found).unwrap_or(u32::MAX));
         }
         let codes = coded.codes();

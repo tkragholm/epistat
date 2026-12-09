@@ -62,5 +62,3 @@ impl core::fmt::Display for NetSurvivalTest {
         write!(f, "{}", self.test)
     }
 }
-
-

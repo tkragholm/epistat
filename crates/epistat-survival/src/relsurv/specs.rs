@@ -302,7 +302,11 @@ impl Fitted for RsSurvFit {
     }
 
     fn glance(&self) -> Glance {
-        let n = self.curves.iter().map(|c| c.n_at_risk.first().copied().unwrap_or(0.0)).sum::<f64>();
+        let n = self
+            .curves
+            .iter()
+            .map(|c| c.n_at_risk.first().copied().unwrap_or(0.0))
+            .sum::<f64>();
         Glance::new(n as usize, n as usize)
     }
 
@@ -406,9 +410,10 @@ impl Survexp {
             SurvexpMethod::EdererI => ExpectedMethod::EdererI,
             SurvexpMethod::Conditional => ExpectedMethod::Conditional,
             SurvexpMethod::Hakulinen => ExpectedMethod::Hakulinen {
-                potential: cohort.potential.as_deref().ok_or(
-                    epistat_core::InputError::RoleNotSet { role: "potential" },
-                )?,
+                potential: cohort
+                    .potential
+                    .as_deref()
+                    .ok_or(epistat_core::InputError::RoleNotSet { role: "potential" })?,
             },
         };
         let curves = expected_survival(&surv, &hazard, &times, method)?;
@@ -475,7 +480,11 @@ impl Fitted for SurvexpFit {
     }
 
     fn glance(&self) -> Glance {
-        let n = self.curves.iter().map(|c| c.n.first().copied().unwrap_or(0)).sum();
+        let n = self
+            .curves
+            .iter()
+            .map(|c| c.n.first().copied().unwrap_or(0))
+            .sum();
         Glance::new(n, n)
     }
 
@@ -706,9 +715,17 @@ impl Fitted for CmpRelFit {
     }
 
     fn glance(&self) -> Glance {
-        let n = self.curves.iter().map(|c| c.n_at_risk.first().copied().unwrap_or(0.0)).sum::<f64>();
-        Glance::new(n as usize, n as usize)
-            .with_events(Some(self.curves.iter().map(|c| c.events.iter().sum::<f64>()).sum::<f64>() as usize))
+        let n = self
+            .curves
+            .iter()
+            .map(|c| c.n_at_risk.first().copied().unwrap_or(0.0))
+            .sum::<f64>();
+        Glance::new(n as usize, n as usize).with_events(Some(
+            self.curves
+                .iter()
+                .map(|c| c.events.iter().sum::<f64>())
+                .sum::<f64>() as usize,
+        ))
     }
 
     fn to_table(&self) -> Table<'static> {
@@ -721,7 +738,8 @@ impl fmt::Display for CmpRelFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Crude probabilities of death")?;
         for (label, c) in self.groups() {
-            if let (Some(t), Some(d), Some(o)) = (c.times.last(), c.disease.last(), c.other.last()) {
+            if let (Some(t), Some(d), Some(o)) = (c.times.last(), c.disease.last(), c.other.last())
+            {
                 write!(f, "\n  {label}: disease {d:.4}, other causes {o:.4} at {t}")?;
             }
         }
@@ -817,7 +835,11 @@ impl Rsadd {
         let design =
             Design::build(self.get_terms(), table, Intercept::Absorbed).map_err(Error::from)?;
         let empty = Mat::<f64>::zeros(table.n_rows(), 0);
-        let x = if design.x().ncols() == 0 { empty.as_ref() } else { design.x() };
+        let x = if design.x().ncols() == 0 {
+            empty.as_ref()
+        } else {
+            design.x()
+        };
         let opts = ExcessOptions {
             cuts: self.get_int().clone(),
             aggregate: *self.get_aggregation() == ExcessCells::Aggregated,

@@ -6,8 +6,8 @@ use core::fmt;
 
 use epistat_core::curve::{CurveRow, Measure};
 use epistat_core::{
-    CodeOrder, Curve, Diagnostics, FitError, FitPolicy, Fitted, Glance, Horizon, InputError,
-    Level, Missing, Table,
+    CodeOrder, Curve, Diagnostics, FitError, FitPolicy, Fitted, Glance, Horizon, InputError, Level,
+    Missing, Table,
 };
 use epistat_glm::PropensityWeights;
 use epistat_linalg::design::Terms;
@@ -24,7 +24,11 @@ use crate::timefix::TimeFix;
 /// The person of the propensity weights of each kept row: `None` when the
 /// rows are the persons in order, otherwise the position of the row among
 /// the rows the propensity model read.
-fn persons(kept: &Kept<'_>, n_rows: usize, weights: &PropensityWeights) -> Result<Option<Vec<u32>>> {
+fn persons(
+    kept: &Kept<'_>,
+    n_rows: usize,
+    weights: &PropensityWeights,
+) -> Result<Option<Vec<u32>>> {
     let n_persons = weights.weights().len();
     let identity = kept.dropped() == 0 && weights.rows().is_none() && n_rows == n_persons;
     if identity {
@@ -244,7 +248,11 @@ impl IptwKm {
                 let (lower, upper) = se.map_or((None, None), |se| {
                     (Some((s - z * se).max(0.0)), Some((s + z * se).min(1.0)))
                 });
-                curve.row(CurveRow::new(time, s).with_se(se).with_interval(lower, upper))?;
+                curve.row(
+                    CurveRow::new(time, s)
+                        .with_se(se)
+                        .with_interval(lower, upper),
+                )?;
             }
         }
         let mut diagnostics = Diagnostics::default();

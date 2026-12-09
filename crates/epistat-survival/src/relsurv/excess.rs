@@ -29,7 +29,6 @@ const WAVE: usize = 64;
 /// at convergence is the slope of [`Pass::slope`].
 const BOUNDARY: f64 = 1e-10;
 
-
 impl ExcessOptions {
     /// The cut points given, records not aggregated, a tolerance of `1e-12`
     /// and at most 100 iterations.
@@ -58,8 +57,8 @@ pub struct ExcessFit {
     pub(crate) covariance: Option<Covariance>,
     pub(crate) log_likelihood: f64,
     pub(crate) deviance: f64,
-/// Whether the decrement fell below the tolerance, and the iterations
-/// used.
+    /// Whether the decrement fell below the tolerance, and the iterations
+    /// used.
     pub(crate) diagnostics: Diagnostics,
     pub(crate) n_cells: usize,
     pub(crate) events: Vec<f64>,
@@ -471,7 +470,6 @@ fn reduced(info: &[f64], fixed: &[bool], q: usize) -> Vec<f64> {
     }
     a
 }
-
 
 /// [`excess_hazard`] with no refusal.
 fn excess_unchecked(

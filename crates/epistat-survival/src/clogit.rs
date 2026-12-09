@@ -316,8 +316,9 @@ impl Clogit {
         if let Some(weight) = sets.weight {
             builder = match kind {
                 None => builder.prior_weight(weight),
-                Some(kind) => builder
-                    .weights(CaseWeights::of_kind(weight, kind).map_err(Error::from)?),
+                Some(kind) => {
+                    builder.weights(CaseWeights::of_kind(weight, kind).map_err(Error::from)?)
+                }
             };
         }
         if let Some(cluster) = sets.cluster {

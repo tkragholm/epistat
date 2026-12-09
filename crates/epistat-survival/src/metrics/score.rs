@@ -195,7 +195,9 @@ use crate::bind::{self, Kept, Roles};
 use crate::concordance::RowInfluence;
 use crate::cox::Cox;
 use crate::surv::Surv;
-use epistat_core::{Diagnostics, Fitted, Glance, Horizon, InputError, Missing, StandardErrors, Table};
+use epistat_core::{
+    Diagnostics, Fitted, Glance, Horizon, InputError, Missing, StandardErrors, Table,
+};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{Mat, MatRef};
@@ -348,9 +350,9 @@ impl Score {
         let mut columns = roles.columns();
         columns.extend(self.get_predictions().iter().map(String::as_str));
         if *self.get_cens_model() == CensModel::Cox {
-            let terms = self
-                .get_censoring_terms()
-                .ok_or(InputError::RoleNotSet { role: "censoring_terms" })?;
+            let terms = self.get_censoring_terms().ok_or(InputError::RoleNotSet {
+                role: "censoring_terms",
+            })?;
             columns.extend(terms.columns());
         }
         let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
@@ -502,7 +504,11 @@ impl fmt::Display for ScoreFit {
     /// each time.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let na = |v: Option<f64>| v.map_or_else(|| "NA".to_owned(), |v| format!("{v:.4}"));
-        write!(f, "Scores, n = {} ({} used)", self.model.n_rows, self.model.n_used)?;
+        write!(
+            f,
+            "Scores, n = {} ({} used)",
+            self.model.n_rows, self.model.n_used
+        )?;
         for k in 0..self.model.times.len() {
             write!(
                 f,
@@ -520,9 +526,6 @@ impl fmt::Display for ScoreFit {
         Ok(())
     }
 }
-
-
-
 
 impl<'a> Predictions<'a> {
     /// The probabilities of the event by each time, one row per row of the
@@ -597,7 +600,6 @@ pub enum HorizonRule {
     /// A row at exactly the time is neither a case nor a control, `timeROC`.
     Exclusive,
 }
-
 
 impl Default for ScoreOptions {
     fn default() -> Self {
@@ -884,7 +886,8 @@ impl<'a> Core<'a> {
     fn uses_censoring_term(&self, opts: &ScoreOptions, t: f64) -> bool {
         self.supplied.is_none()
             && opts.conservative == CensoringUncertainty::Included
-            && opts.se.computed() && t < self.sorted.max_time
+            && opts.se.computed()
+            && t < self.sorted.max_time
     }
 
     /// The influence of the Kaplan-Meier estimate of `G` on a metric, for the
@@ -1061,9 +1064,6 @@ fn collect_score(
     })
 }
 
-
-
-
 /// What one time of the area returns.
 struct AucColumn {
     auc: Option<f64>,
@@ -1207,5 +1207,3 @@ fn auc_column(
     let se = se_of(&influence, &core.units)?;
     Ok(counts(Some(auc), se, Some(influence)))
 }
-
-

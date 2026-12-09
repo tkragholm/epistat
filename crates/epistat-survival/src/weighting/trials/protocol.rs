@@ -9,7 +9,6 @@ use crate::error::Result;
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
 /// The rows of the models of the switch weights, from [`protocol_rows`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtocolRows {
@@ -35,7 +34,6 @@ impl ProtocolRows {
         &self.previous
     }
 }
-
 
 /// The state machine of `censor_func` over the used rows `first..=last` of one
 /// person.

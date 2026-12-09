@@ -20,7 +20,6 @@ pub(crate) use engine::*;
 
 const CENSORED: i32 = 0;
 
-
 impl StratumWeightOptions {
     /// Options with `places` decimals and `survival`'s tie rule. The places
     /// have no default: they decide the rounding of the stratum sums, so the
@@ -250,7 +249,6 @@ impl Design<'_> {
         Ok(out)
     }
 }
-
 
 #[cfg(test)]
 mod tests {

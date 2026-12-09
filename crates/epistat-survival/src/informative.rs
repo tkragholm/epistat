@@ -123,7 +123,8 @@ impl Informative {
         match (self.get_outcome(), self.get_surv()) {
             (Some(outcome), None) => {
                 let case = Role::new("outcome", outcome).binary(table)?;
-                let set = Role::new("strata", self.get_strata()).code(table, *self.get_code_order())?;
+                let set =
+                    Role::new("strata", self.get_strata()).code(table, *self.get_code_order())?;
                 let weights = self.get_weights().map(|w| w.read(table)).transpose()?;
                 let design = Design::build(self.get_terms(), table, Intercept::Absorbed)?;
                 let case: Vec<bool> = case.values().to_vec();
@@ -262,8 +263,6 @@ impl InformativeSets {
     }
 }
 
-
-
 impl fmt::Display for InformativeSets {
     /// The informative sets of all, with their rows and cases.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -291,12 +290,23 @@ impl InformativeSets {
         let sets = &self.sets;
         Table::builder()
             .col("set", sets.iter().map(|s| s.set).collect::<Vec<u32>>())
-            .col("rows", sets.iter().map(|s| s.rows as u64).collect::<Vec<u64>>())
-            .col("cases", sets.iter().map(|s| s.cases as u64).collect::<Vec<u64>>())
-            .col("varies", sets.iter().map(|s| s.varies).collect::<Vec<bool>>())
+            .col(
+                "rows",
+                sets.iter().map(|s| s.rows as u64).collect::<Vec<u64>>(),
+            )
+            .col(
+                "cases",
+                sets.iter().map(|s| s.cases as u64).collect::<Vec<u64>>(),
+            )
+            .col(
+                "varies",
+                sets.iter().map(|s| s.varies).collect::<Vec<bool>>(),
+            )
             .col(
                 "informative",
-                sets.iter().map(SetInformation::is_informative).collect::<Vec<bool>>(),
+                sets.iter()
+                    .map(SetInformation::is_informative)
+                    .collect::<Vec<bool>>(),
             )
             .build()
             .expect("the columns have one length and distinct names")

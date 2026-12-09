@@ -86,7 +86,6 @@ pub enum Grid {
     Width(f64),
 }
 
-
 impl Default for NetOptions {
     fn default() -> Self {
         Self {
@@ -287,7 +286,6 @@ fn check(data: &SurvData<'_>, expected: &ExpectedHazard, opts: &NetOptions) -> R
     }
     Ok(())
 }
-
 
 fn exact(
     rows: &[usize],

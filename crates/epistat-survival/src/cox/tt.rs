@@ -149,7 +149,6 @@ pub struct TtColumn<'a> {
     pub transform: TimeTransform<'a>,
 }
 
-
 impl Default for TtOptions {
     /// The Cox fit's defaults, and no limit on the rows.
     fn default() -> Self {
@@ -199,7 +198,6 @@ struct Plan {
     time: f64,
     size: usize,
 }
-
 
 /// Write the transform of column `j` for every row of the expansion.
 fn transform_column(

@@ -103,7 +103,10 @@ impl ProbTrans {
                 }
             }
         }
-        let se = self.se.clone().unwrap_or_else(|| vec![None; self.probability.len()]);
+        let se = self
+            .se
+            .clone()
+            .unwrap_or_else(|| vec![None; self.probability.len()]);
         epistat_core::Table::builder()
             .col("time", time)
             .col("from", from)
@@ -119,7 +122,11 @@ impl core::fmt::Display for ProbTrans {
     /// The matrix of probabilities at the last time.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let n = self.n_states;
-        write!(f, "Transition probabilities, {n} states, predt {}", self.predt)?;
+        write!(
+            f,
+            "Transition probabilities, {n} states, predt {}",
+            self.predt
+        )?;
         if let Some(&last) = self.time.last() {
             let base = (self.time.len() - 1) * n * n;
             write!(f, "\nat time {last}:")?;
@@ -165,7 +172,6 @@ pub enum ProbTransDirection {
     /// state at `t`.
     FixedHorizon,
 }
-
 
 impl Default for ProbTransOptions {
     fn default() -> Self {
@@ -458,7 +464,6 @@ fn std_errs(var_p: &[f64], s: usize) -> impl Iterator<Item = Option<f64>> + '_ {
     })
 }
 
-
 /// Refuse cumulative hazards whose parts do not agree: a transition from or
 /// to a state outside `1..=n_states`, or hazards and covariances that are not
 /// one for each transition and time.
@@ -487,7 +492,6 @@ fn check_hazards(h: &CumulativeHazards) -> Result<()> {
     }
     Ok(())
 }
-
 
 fn forward(
     h: &CumulativeHazards,

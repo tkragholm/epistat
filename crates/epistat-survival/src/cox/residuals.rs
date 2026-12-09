@@ -169,7 +169,6 @@ pub enum Collapse {
     Id,
 }
 
-
 impl ResidualOptions {
     /// The residuals of `kind`, with the defaults of `residuals.coxph` for
     /// `weighted` and `collapse`.
@@ -578,7 +577,6 @@ pub(crate) fn prepare(
         n_used,
     })
 }
-
 
 /// [`residuals`] for a fit a step of the crate made on these data.
 pub(crate) fn residuals_trusted(

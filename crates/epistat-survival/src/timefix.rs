@@ -141,7 +141,6 @@ impl FixedTimes {
     }
 }
 
-
 /// Whether the values are integers small enough that no two can be tied.
 ///
 /// This is the fast path proved in the module documentation.

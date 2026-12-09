@@ -1,8 +1,8 @@
 //! Predictions and residuals of a [`SurvregFit`], as `predict.survreg` and
 //! `residuals.survreg`.
 
-use epistat_core::{StandardErrors, Vcov};
 use epistat_core::{Predict, Prediction, Table, Tidy, VarianceKind, check};
+use epistat_core::{StandardErrors, Vcov};
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
 
@@ -63,7 +63,6 @@ pub enum TermsReference {
     Zero,
 }
 
-
 /// Predictions, row-major: `width` values for each row of the design, that is
 /// one value, or one for each probability of a quantile prediction.
 #[derive(Debug, Clone, PartialEq)]
@@ -119,7 +118,6 @@ pub enum SurvregResidualKind {
     /// scale.
     LdShape,
 }
-
 
 /// The dfbeta residuals: for each row (or group of rows), the approximate
 /// change in each parameter if the row were dropped, with the sign of
@@ -787,15 +785,15 @@ impl Predict for SurvregFit {
             if self.scale_estimated && z.is_finite() {
                 grad[p + s] = -z;
             }
-            let z_se = if z.is_finite() { quad(&grad) } else { Some(0.0) };
+            let z_se = if z.is_finite() {
+                quad(&grad)
+            } else {
+                Some(0.0)
+            };
             let survival = base.tail(z).sf;
             let density = if z.is_finite() { base.tail(z).pdf } else { 0.0 };
-            let limits = z_se.map(|s| {
-                (
-                    base.tail(z + z_level * s).sf,
-                    base.tail(z - z_level * s).sf,
-                )
-            });
+            let limits =
+                z_se.map(|s| (base.tail(z + z_level * s).sf, base.tail(z - z_level * s).sf));
             let risk = matches!(what, Prediction::Risk(_));
             estimate.push(Some(if risk { 1.0 - survival } else { survival }));
             se.push(z_se.map(|s| density * s));

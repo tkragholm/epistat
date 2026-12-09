@@ -147,8 +147,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use epistat_core::role::Weights;
 use core::fmt;
+use epistat_core::role::Weights;
 
 use epistat_core::{
     Bootstrap, CaseWeights, CodeOrder, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted,
@@ -178,7 +178,7 @@ pub(crate) mod stratum_weights;
 pub use case_mix::{CaseMix, CaseMixRow, Group, Standardisation};
 #[allow(unused_imports)]
 pub(crate) use case_mix::{CaseMixData, CaseMixOptions, case_mix};
-pub use stratum_weights::{StratumWeightDraws};
+pub use stratum_weights::StratumWeightDraws;
 #[allow(unused_imports)]
 pub(crate) use stratum_weights::{StratumWeightOptions, stratum_weight_bootstrap};
 
@@ -857,7 +857,6 @@ impl AalenJohansen {
     }
 }
 
-
 /// [`AalenJohansen::fit_data`] with the tie rule of `opts`, for the steps
 /// of other estimators.
 pub(crate) fn estimate(
@@ -905,7 +904,6 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &AalenJohansenOptions) -> Res
     out.n_used = data.n_used();
     Ok(out)
 }
-
 
 /// The influence part of [`AalenJohansenVariance`] that is not one row per time: one entry
 /// for each group.
@@ -1090,7 +1088,6 @@ impl AalenJohansenVariance {
         self.n_used
     }
 }
-
 
 /// [`variance`] with the influence of each group as the recursion writes it,
 /// cluster by influence time by state on the dfbeta scale, beside a result
@@ -1656,7 +1653,6 @@ impl Scratch {
     }
 }
 
-
 impl RowWindows {
     /// `label` names the arguments in an error, as `{label}_rows` and
     /// `{label}_offsets`. `n_rows` is the number of rows of the frame the
@@ -1729,7 +1725,6 @@ impl RowWindows {
 /// `(exposed, comparator, estimable)`, as [`bootstrap`] returns them.
 pub type ArmDraws = (Vec<f64>, Vec<f64>, Vec<bool>);
 
-
 impl BootstrapOptions {
     /// Options with the given draw and `survival`'s tie rule. The draw has no
     /// default: it decides what is resampled, so the caller states it.
@@ -1741,7 +1736,6 @@ impl BootstrapOptions {
         }
     }
 }
-
 
 /// The columns of a frame, one value per row.
 struct Frame<'a> {
@@ -2028,8 +2022,6 @@ impl CellIncidence {
         &self.draws
     }
 }
-
-
 
 /// The horizon of one arm of a cell: `None` without rows, its last exit when
 /// a censoring falls then, and unbounded otherwise.

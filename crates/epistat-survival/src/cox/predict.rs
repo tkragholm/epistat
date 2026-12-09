@@ -225,7 +225,6 @@ use crate::survfit::confint::{self, Scale};
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
 impl<'a> FittedModel<'a> {
     /// The fit `fit` of [`fit`](super::fit) with the data and the design it
     /// was made on.
@@ -350,7 +349,6 @@ pub enum CoxPredictType {
     Survival,
 }
 
-
 impl<'a> NewData<'a> {
     /// Rows with covariates only.
     #[must_use]
@@ -364,8 +362,6 @@ impl<'a> NewData<'a> {
         }
     }
 }
-
-
 
 impl Default for CoxPredictOptions {
     fn default() -> Self {
@@ -393,7 +389,6 @@ pub enum CurveType {
     /// `hazard` must be `None`.
     KalbfleischPrentice,
 }
-
 
 impl Default for CoxSurvfitOptions {
     fn default() -> Self {
@@ -570,8 +565,8 @@ impl BaselineHazard {
     ) -> Result<(f64, f64)> {
         let p = self.centre.len();
         let z: Vec<f64> = x.iter().zip(&self.centre).map(|(v, c)| v - c).collect();
-        let eta = z.iter().zip(&self.beta).map(|(v, b)| v * b).sum::<f64>() + offset
-            - self.offset_centre;
+        let eta =
+            z.iter().zip(&self.beta).map(|(v, b)| v * b).sum::<f64>() + offset - self.offset_centre;
         let theta = eta.exp();
         if !theta.is_finite() {
             return Err(Error::undefined(
@@ -588,7 +583,8 @@ impl BaselineHazard {
         let g: Vec<f64> = (0..p)
             .map(|a| h0 * z[a] - base.cumulative_xbar[(k - 1) * p + a])
             .collect();
-        let variance = (base.cumulative_variance[k - 1] + quad(&self.variance, p, &g)) * theta * theta;
+        let variance =
+            (base.cumulative_variance[k - 1] + quad(&self.variance, p, &g)) * theta * theta;
         Ok((h0 * theta, variance.max(0.0).sqrt()))
     }
 }
@@ -707,7 +703,7 @@ pub struct RowCurve {
     pub(crate) se: Option<Vec<f64>>,
     pub(crate) lower: Option<Vec<Option<f64>>>,
     pub(crate) upper: Option<Vec<Option<f64>>>,
-/// The position of the stratum in [`SurvCurves::strata`].
+    /// The position of the stratum in [`SurvCurves::strata`].
     slot: usize,
 }
 
@@ -1486,9 +1482,6 @@ fn baseline_of(
     )
 }
 
-
-
-
 // -- predict
 
 fn expected_parts(
@@ -1515,8 +1508,6 @@ fn expected_parts(
     };
     (at(k2) - at(k1), var(k2) - var(k1), k1, k2)
 }
-
-
 
 // -- survival curves
 
@@ -1604,8 +1595,6 @@ fn curve_baseline(m: &Model<'_>, opts: &CoxSurvfitOptions) -> Result<BaselineHaz
         },
     )
 }
-
-
 
 #[cfg(test)]
 #[expect(

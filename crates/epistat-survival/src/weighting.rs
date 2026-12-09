@@ -169,7 +169,7 @@ mod summary;
 pub mod trials;
 
 pub use adjust::WeightAt;
-pub use estimated::{OutcomeCensoring, OutcomeWeights};
 pub use epistat_glm::propensity::{OptimalSubset, Propensity, PropensityWeights, Stabilisation};
+pub use estimated::{OutcomeCensoring, OutcomeWeights};
 pub use specs::{CoxphWeightit, IptwKm, IptwKmFit};
 pub use summary::WeightSummary;

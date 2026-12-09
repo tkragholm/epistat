@@ -151,14 +151,14 @@ pub(crate) mod event_dependent;
 pub(crate) mod sample_size;
 pub(crate) mod semiparametric;
 
-pub use event_dependent::{EventDependentFit};
+pub use event_dependent::EventDependentFit;
 #[allow(unused_imports)]
 pub(crate) use event_dependent::{EventDependentOptions, EventDependentSpec, fit_event_dependent};
 #[allow(unused_imports)]
 pub(crate) use sample_size::{SampleSizeSpec, sample_size};
-pub use semiparametric::{SemiparametricPieces};
+pub use semiparametric::SemiparametricPieces;
 #[allow(unused_imports)]
-pub(crate) use semiparametric::{semiparametric_pieces};
+pub(crate) use semiparametric::semiparametric_pieces;
 
 use epistat_core::role::Role;
 use epistat_core::{
@@ -168,9 +168,9 @@ use epistat_core::{
 use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{Mat, MatRef, congruence};
 
+use crate::bind::{self, Kept};
 use crate::check::{check_ascending, check_lengths};
 use crate::covariance;
-use crate::bind::{self, Kept};
 use crate::error::{Error, Result};
 use crate::fitted::Naming;
 use crate::ldl;
@@ -344,7 +344,12 @@ impl Sccs {
         } else {
             Diagnostics::default()
                 .with_convergence(true, fit.iterations)
-                .with_separation(fit.monotone_columns.iter().map(|&j| names[j].clone()).collect())
+                .with_separation(
+                    fit.monotone_columns
+                        .iter()
+                        .map(|&j| names[j].clone())
+                        .collect(),
+                )
         };
         fit.diagnostics = diagnostics;
         fit.naming = naming;
@@ -1097,11 +1102,6 @@ fn sandwich(inverse: &[f64], meat: &[f64], p: usize) -> Result<Vec<f64>> {
     Ok((0..p * p).map(|k| out[(k / p, k % p)]).collect())
 }
 
-
-
-
-
-
 /// A column of [`Pieces::design`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -1670,7 +1670,6 @@ fn cut_person(spec: &PieceSpec<'_>, i: usize, out: &mut Pieces) -> Result<()> {
     }
     Ok(())
 }
-
 
 fn empty(spec: &PieceSpec<'_>) -> Pieces {
     let (n_seasons, n_periods) = spec.calendar.map_or((1, 1), |cal| {

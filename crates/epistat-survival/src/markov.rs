@@ -524,7 +524,6 @@ fn run(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[Seed]) -> Res
     Ok(titman_putter(stays, grid, qualifying, seeds))
 }
 
-
 epistat_core::spec! {
     /// The Titman-Putter landmark test of the Markov property for one
     /// transition of a multi-state process: the outcome, the subject and
@@ -662,10 +661,15 @@ impl MarkovTest {
         let width = self.qualifying.len().max(1);
         let n = self.trace.len();
         Table::builder()
-            .col("landmark", (0..n).map(|k| (k / width) as u64).collect::<Vec<u64>>())
+            .col(
+                "landmark",
+                (0..n).map(|k| (k / width) as u64).collect::<Vec<u64>>(),
+            )
             .col(
                 "state",
-                (0..n).map(|k| self.qualifying[k % width]).collect::<Vec<u32>>(),
+                (0..n)
+                    .map(|k| self.qualifying[k % width])
+                    .collect::<Vec<u32>>(),
             )
             .col("trace", self.trace.clone())
             .col("variance", self.variance.clone())
@@ -780,7 +784,6 @@ impl MarkovTest {
         self.n_used
     }
 }
-
 
 #[cfg(test)]
 mod tests {

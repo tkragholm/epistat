@@ -79,8 +79,6 @@ use crate::error::{Error, Result};
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
-
 impl Default for EventDependentOptions {
     fn default() -> Self {
         Self {
@@ -102,11 +100,11 @@ pub struct EventDependentFit {
     pub(crate) n_cases: usize,
     pub(crate) n_doses_after_event: usize,
     pub(crate) n_strata_by_level: Vec<usize>,
-/// The outer iterations.
+    /// The outer iterations.
     pub(crate) iterations: usize,
-/// Whether the outer iteration met its tolerance within the limit.
+    /// Whether the outer iteration met its tolerance within the limit.
     pub(crate) converged: bool,
-/// The convergence of the outer iteration and of the last fit.
+    /// The convergence of the outer iteration and of the last fit.
     pub(crate) diagnostics: Diagnostics,
 }
 
@@ -291,7 +289,6 @@ fn cut(spec: &EventDependentSpec<'_>, i: usize) -> (Vec<Piece>, usize) {
     }
     (out, dropped)
 }
-
 
 /// [`fit_event_dependent`] with no refusal.
 #[expect(

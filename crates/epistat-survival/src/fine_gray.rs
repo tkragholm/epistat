@@ -260,9 +260,9 @@ use epistat_linalg::{Mat, MatRef};
 
 use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite_matrix};
+pub use crate::cox::Baseline;
 use crate::cox::design::{DenseClusters, Newton, Stepping, newton};
 use crate::cox::fitted::{CoxModel, HorizonBasis, Record, RecordedOptions};
-pub use crate::cox::Baseline;
 use crate::cox::{Cox, CoxModelFit, CoxTies};
 use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
@@ -685,7 +685,6 @@ pub enum CensoringStrata {
     ByStratum,
 }
 
-
 epistat_core::spec! {
     /// The Fine-Gray model of the subdistribution hazard of one cause,
     /// R's `cmprsk::crr`, or `coxph` on the rows of `survival::finegray`
@@ -962,8 +961,6 @@ fn original_rows(mut rows: FineGrayRows, index: Option<&[u32]>) -> FineGrayRows 
     }
     rows
 }
-
-
 
 /// The Fine-Gray fit of `x` on `data` under `opts`, with no diagnostics and
 /// no refusal. The stratum column of `data`, if any, is the censoring

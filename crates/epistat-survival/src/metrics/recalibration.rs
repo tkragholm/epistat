@@ -117,7 +117,6 @@ pub enum Bandwidth {
     Smooth,
 }
 
-
 impl SmoothOptions {
     /// The options with the given bandwidth and the defaults of `Score` and
     /// `plotCalibration` for the others.
@@ -267,7 +266,6 @@ fn round_like_r(x: f64, digits: i32) -> f64 {
     if negative { -r } else { r }
 }
 
-
 fn check_risk(risk: &[f64], n_rows: usize, open: bool) -> Result<()> {
     if risk.len() != n_rows {
         if risk.is_empty() {
@@ -324,7 +322,6 @@ impl RecalibrationScale {
         }
     }
 }
-
 
 impl RecalibrationOptions {
     /// The options for a scale with the defaults of `glm.control`.
@@ -441,7 +438,6 @@ impl Recalibration {
         self.covariance.get(1, 1).map(|v| v.max(0.0).sqrt())
     }
 }
-
 
 struct Gee {
     beta: [f64; 2],

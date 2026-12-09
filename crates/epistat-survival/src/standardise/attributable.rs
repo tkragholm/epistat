@@ -129,6 +129,5 @@ impl AfCurve {
     }
 }
 
-
 #[cfg(test)]
 mod tests;

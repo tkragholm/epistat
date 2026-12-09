@@ -180,11 +180,11 @@ use crate::error::{Error, Result};
 use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
 
-pub(crate) use rmean::restricted_mean;
 pub use rmean::RestrictedMean;
-pub use times::{CurveAt, CurveIndex};
+pub(crate) use rmean::restricted_mean;
 #[allow(unused_imports)]
-pub(crate) use times::{ReadOptions};
+pub(crate) use times::ReadOptions;
+pub use times::{CurveAt, CurveIndex};
 
 /// The estimator of the survival curve, `stype` in `survfit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -444,7 +444,11 @@ impl Survfit {
                 "all".to_owned()
             }
         };
-        let labels = curves.groups.iter().map(|group| label(group.group)).collect();
+        let labels = curves
+            .groups
+            .iter()
+            .map(|group| label(group.group))
+            .collect();
         let curve = curves.curve(label, None)?;
         Ok(SurvfitFit {
             curve,
@@ -675,7 +679,10 @@ impl Estimator for Survfit {
     type Fit = SurvfitFit;
     type Error = Error;
 
-    fn fit(&self, data: &Table<'_>) -> core::result::Result<SurvfitFit, FitError<SurvfitFit, Error>> {
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<SurvfitFit, FitError<SurvfitFit, Error>> {
         Ok(self.fit_counted(data, None)?)
     }
 

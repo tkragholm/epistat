@@ -202,7 +202,11 @@ pub fn net_survival_test(
     }
     let statistic: f64 = y.iter().map(|v| v * v).sum();
     Ok(NetSurvivalTest {
-        test: Test::chi_square(Some(statistic), r as f64, Some(chi_square_sf(statistic, r as f64))),
+        test: Test::chi_square(
+            Some(statistic),
+            r as f64,
+            Some(chi_square_sf(statistic, r as f64)),
+        ),
         z,
         covariance: covariance::from_values(g, &covariance)?,
     })

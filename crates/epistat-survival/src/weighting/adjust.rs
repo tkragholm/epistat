@@ -28,10 +28,10 @@
 
 use epistat_linalg::{Factor, Mat, MatRef, weighted_gram};
 
-use epistat_glm::PropensityWeights;
 use super::pooled::PooledIpcw;
 use super::stack::{GENERAL, Stacked};
 use crate::error::{Error, Result};
+use epistat_glm::PropensityWeights;
 
 /// Which weight of a row an outcome model uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

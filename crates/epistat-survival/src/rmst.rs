@@ -114,19 +114,19 @@ use core::fmt;
 
 use epistat_core::role::Role;
 use epistat_core::{
-    CodeOrder, Contrast, Covariance, Estimate, Horizon, InputError, Interval, Level, Missing, Scale,
-    Table,
+    CodeOrder, Contrast, Covariance, Estimate, Horizon, InputError, Interval, Level, Missing,
+    Scale, Table,
 };
-use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::sandwich::sandwich;
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{Attempt, Mat, MatRef, weighted_gram};
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::refuse_non_finite_matrix;
 use crate::covariance;
 use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
-use crate::bind::{self, Kept, Roles};
 use crate::surv::{Surv, SurvData};
 use crate::survfit::{ConfType, GroupCurve, Survfit, by_strata};
 use crate::timefix::TimeFix;
@@ -160,7 +160,6 @@ impl From<f64> for RmstHorizon {
         Self::At(Horizon::from(time))
     }
 }
-
 
 epistat_core::spec! {
     /// Restricted mean survival time in two arms, R's
@@ -258,7 +257,10 @@ impl Rmst {
         let table = kept.table(data);
         let bound = bind::bind(&roles, table, None)?;
         let arm = Role::new("treatment", treatment).code(table, *self.get_code_order())?;
-        let label = |code: u32| arm.label(code).map_or_else(|| code.to_string(), |l| l.to_string());
+        let label = |code: u32| {
+            arm.label(code)
+                .map_or_else(|| code.to_string(), |l| l.to_string())
+        };
         estimate(&bound.data()?, arm.codes().values(), self, &label)
     }
 
@@ -626,7 +628,11 @@ pub(crate) fn contrast(
             .with_se(defined(se))
             .with_interval(Some(interval))
             .with_p_value(p_value)
-            .with_scale(if exponentiate { Scale::Log } else { Scale::Identity }),
+            .with_scale(if exponentiate {
+                Scale::Log
+            } else {
+                Scale::Identity
+            }),
     )
 }
 
@@ -634,7 +640,11 @@ pub(crate) fn contrast(
 fn mean_estimate(group: &GroupRmst, level: Level) -> Estimate {
     Estimate::point(group.rmst)
         .with_se(group.se)
-        .with_interval(Some(Interval::new(group.rmst_lower, group.rmst_upper, level)))
+        .with_interval(Some(Interval::new(
+            group.rmst_lower,
+            group.rmst_upper,
+            level,
+        )))
 }
 
 /// The restricted mean survival time and time lost of two arms, and their
@@ -660,8 +670,7 @@ fn estimate(
     let difference = {
         let estimate = group1.rmst - group0.rmst;
         let se = (v1 + v0).sqrt();
-        contrast(estimate, se, z, false, level)
-            .unwrap_or_else(|| Estimate::point(estimate))
+        contrast(estimate, se, z, false, level).unwrap_or_else(|| Estimate::point(estimate))
     };
     let log_ratio = |a: f64, b: f64| {
         if a > 0.0 && b > 0.0 {
@@ -721,8 +730,8 @@ pub struct RmstRegression {
     pub(crate) level: Level,
     pub(crate) n_used: usize,
     pub(crate) n_rows: usize,
-/// The convergence of the weighted fit, which a fit that did not
-/// converge never reaches.
+    /// The convergence of the weighted fit, which a fit that did not
+    /// converge never reaches.
     pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
@@ -835,6 +844,3 @@ impl AdjustedRmst {
         &self.loss_ratio
     }
 }
-
-
-

@@ -116,12 +116,12 @@ use epistat_core::{InputError, Missing, Table};
 use epistat_linalg::{Mat, MatRef};
 use rayon::prelude::*;
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite};
 use crate::cox::predict::{CoxPredictOptions, CoxPredictType, FittedModel, predict};
 use crate::cox::{Cox, CoxModelFit, CoxTies, fit};
 use crate::error::{Error, Result};
 use crate::order::par_sort_by_key;
-use crate::bind::{self, Kept, Roles};
 use crate::surv::{Surv, SurvBuf, SurvData};
 use crate::timefix::TimeFix;
 use epistat_stats::dist::normal;
@@ -173,7 +173,6 @@ pub enum Overfitting {
     /// coefficients of the fit.
     Correct,
 }
-
 
 epistat_core::spec! {
     /// Royston and Sauerbrei's D and the explained variation beside it for
@@ -302,7 +301,6 @@ impl RoystonAdjustment {
     }
 }
 
-
 impl Default for RoystonOptions {
     fn default() -> Self {
         Self {
@@ -396,7 +394,6 @@ impl RoystonFit {
     }
 }
 
-
 impl Default for FitOptions {
     fn default() -> Self {
         Self {
@@ -406,8 +403,6 @@ impl Default for FitOptions {
         }
     }
 }
-
-
 
 fn sign(x: f64) -> f64 {
     if x > 0.0 {

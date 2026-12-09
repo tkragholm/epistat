@@ -172,9 +172,9 @@ use epistat_core::InputError;
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use rayon::prelude::*;
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, refuse_non_finite};
 use crate::error::{Error, Result};
-use crate::bind::{self, Kept, Roles};
 use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
 
@@ -216,7 +216,6 @@ pub enum RowInfluence {
     /// the variance, which must be computed.
     Keep,
 }
-
 
 epistat_core::spec! {
     /// The concordance of a numeric score with a survival outcome, R's
@@ -382,7 +381,6 @@ pub enum TimeWeight {
     /// `1 / n(t)`: the log-rank weight.
     I,
 }
-
 
 impl Default for ConcordanceOptions {
     fn default() -> Self {
@@ -614,7 +612,6 @@ struct Swept {
     counts: [f64; 6],
     partners: Option<Vec<[f64; 3]>>,
 }
-
 
 fn counts_of(sums: &[f64; 6], reverse: bool) -> PairCounts {
     let (concordant, discordant) = if reverse {

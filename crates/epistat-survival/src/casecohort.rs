@@ -435,8 +435,8 @@ pub struct CaseCohortFit {
     pub(crate) n_cases_outside: usize,
     pub(crate) naming: Naming,
     pub(crate) level: Level,
-/// The trial points of the fit that gives the coefficients, and whether
-/// every fit stopped on the convergence limit.
+    /// The trial points of the fit that gives the coefficients, and whether
+    /// every fit stopped on the convergence limit.
     pub(crate) diagnostics: Diagnostics,
 }
 
@@ -912,11 +912,7 @@ struct Counts {
 }
 
 /// The checks that do not read the status.
-fn check_inputs(
-    data: &SurvData<'_>,
-    stratum: Option<&[u32]>,
-    opts: &Settings,
-) -> Result<()> {
+fn check_inputs(data: &SurvData<'_>, stratum: Option<&[u32]>, opts: &Settings) -> Result<()> {
     let rows = data.n_rows();
     if opts.ties == CoxTies::Exact {
         return Err(Error::unsupported(

@@ -97,9 +97,9 @@ use epistat_inference::sandwich::{meat, sandwich};
 use epistat_linalg::design::Terms;
 use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram};
 
+use crate::bind::{self, Roles};
 use crate::check::{refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
-use crate::bind::{self, Roles};
 use crate::error::{Error, Result};
 use crate::fitted::Naming;
 use crate::surv::Surv;
@@ -313,7 +313,11 @@ impl PseudoGlm {
         data: &PseudoData<'_>,
         naming: Naming,
     ) -> core::result::Result<PseudoRegression, FitError<PseudoRegression, Error>> {
-        let mut fit = fit(data, self.get_start().map(Vec::as_slice), &Settings::of(self))?;
+        let mut fit = fit(
+            data,
+            self.get_start().map(Vec::as_slice),
+            &Settings::of(self),
+        )?;
         fit.naming = naming;
         fit.level = *self.get_level();
         bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
@@ -443,7 +447,7 @@ pub struct PseudoRegression {
     pub(crate) leverage: Option<Vec<f64>>,
     pub(crate) naming: Naming,
     pub(crate) level: Level,
-/// Whether the iteration stopped on its tolerance, and its steps.
+    /// Whether the iteration stopped on its tolerance, and its steps.
     pub(crate) diagnostics: Diagnostics,
 }
 

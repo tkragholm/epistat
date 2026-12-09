@@ -19,14 +19,14 @@
 //! preference, the clusters of the data, the subjects of the propensity weights
 //! (`subject`), the `id` of the data, and the rows.
 
-use epistat_glm::PropensityWeights;
 use super::adjust::{IptwNuisance, Nuisance, PooledNuisance, WeightAt};
 use super::censoring::ProcessNuisance;
 use super::ipcw::{CensoringModel, IpcwOptions};
 use super::pooled::PooledIpcw;
-use super::stack::{check_subjects, units, Stacked, stackable};
+use super::stack::{Stacked, check_subjects, stackable, units};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
+use epistat_glm::PropensityWeights;
 
 /// The model of censoring whose weights an outcome uses.
 #[derive(Debug, Clone, Copy)]

@@ -148,8 +148,6 @@ pub(crate) use engine::*;
 /// Rows per parallel chunk. A constant, so the work is the same on any pool.
 const CHUNK: usize = 8192;
 
-
-
 /// The pieces of a split, as columns of equal length.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -293,7 +291,6 @@ struct Piece {
     status: i32,
 }
 
-
 /// Blocks of rows whose tables are held at once in [`split_cells`].
 const WAVE: usize = 32;
 
@@ -303,7 +300,6 @@ struct Table {
     events: Vec<f64>,
     count: Vec<u64>,
 }
-
 
 struct ChunkOut<'a> {
     first: usize,

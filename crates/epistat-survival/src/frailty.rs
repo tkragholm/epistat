@@ -278,8 +278,8 @@
 //!     Lifetime Data Anal. 1995;1(2):145-56.
 
 mod em;
-mod penalised;
 pub mod lognormal;
+mod penalised;
 
 use std::borrow::Cow;
 
@@ -492,7 +492,10 @@ impl Frailty {
     /// for a role that is not set, a column that is missing, of the wrong
     /// kind or null; [`Error::Linalg`] when the design cannot be built; and
     /// the errors of [`fit_data`](Self::fit_data).
-    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
         self.fit_counted(data, None)
     }
 
@@ -568,7 +571,10 @@ impl Estimator for Frailty {
     type Fit = FrailtyFit;
     type Error = Error;
 
-    fn fit(&self, data: &Table<'_>) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
         Self::fit(self, data)
     }
 
@@ -696,8 +702,8 @@ pub struct FrailtyFit {
     pub(crate) n_clusters: usize,
     pub(crate) naming: Naming,
     pub(crate) level: Level,
-/// The convergence of the final fit, in trial points (Newton) or EM
-/// steps, recorded as not converged also when theta is unbounded.
+    /// The convergence of the final fit, in trial points (Newton) or EM
+    /// steps, recorded as not converged also when theta is unbounded.
     pub(crate) diagnostics: Diagnostics,
 }
 
@@ -1765,7 +1771,13 @@ pub(crate) fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Frailty) -> Re
     refuse_non_finite_matrix(x, "x")?;
     check_options(opts, data)?;
     let ties = *opts.get_ties();
-    let prepared = prepare(data, x, ties, *opts.get_timefix(), opts.get_cause().copied())?;
+    let prepared = prepare(
+        data,
+        x,
+        ties,
+        *opts.get_timefix(),
+        opts.get_cause().copied(),
+    )?;
     let Prepared {
         data,
         layout,

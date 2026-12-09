@@ -191,7 +191,7 @@ impl Survcheck {
 pub struct Flagged {
     pub(crate) rows: Vec<u32>,
     pub(crate) ids: Vec<u32>,
-/// The id code of the subject of the first row, as the caller gave it.
+    /// The id code of the subject of the first row, as the caller gave it.
     first_id: u32,
 }
 
@@ -388,8 +388,17 @@ impl SurvcheckReport {
     pub fn to_table(&self) -> DataTable<'static> {
         let count: Vec<u64> = self.transitions.iter().map(|t| t.count as u64).collect();
         DataTable::builder()
-            .col("from", self.transitions.iter().map(|t| t.from).collect::<Vec<u32>>())
-            .col("to", self.transitions.iter().map(|t| t.to).collect::<Vec<u32>>())
+            .col(
+                "from",
+                self.transitions
+                    .iter()
+                    .map(|t| t.from)
+                    .collect::<Vec<u32>>(),
+            )
+            .col(
+                "to",
+                self.transitions.iter().map(|t| t.to).collect::<Vec<u32>>(),
+            )
             .col("count", count)
             .build()
             .expect("the columns have one length and distinct names")
@@ -420,7 +429,6 @@ impl Policy {
         }
     }
 }
-
 
 /// How a row relates to the row before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

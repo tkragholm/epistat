@@ -152,7 +152,8 @@ impl Calibration {
         let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
         let table = kept.table(data);
         let bound = bind::bind(&roles, table, None)?;
-        let risk = epistat_core::role::Role::new("predictions", self.get_predictions()).numeric(table)?;
+        let risk =
+            epistat_core::role::Role::new("predictions", self.get_predictions()).numeric(table)?;
         let time = crate::check::horizon_time(*self.get_horizon(), bound.unit())?;
         let mut groups = estimate(&bound.data()?, risk.values(), time, &self.options())?;
         kept.record(&mut groups.diagnostics);
@@ -198,7 +199,10 @@ impl Fitted for CalibrationGroups {
             .col("lower", g.iter().map(|g| g.lower).collect::<Vec<f64>>())
             .col("upper", g.iter().map(|g| g.upper).collect::<Vec<f64>>())
             .col("n", g.iter().map(|g| g.n as u64).collect::<Vec<u64>>())
-            .col("predicted", g.iter().map(|g| g.predicted).collect::<Vec<f64>>())
+            .col(
+                "predicted",
+                g.iter().map(|g| g.predicted).collect::<Vec<f64>>(),
+            )
             .col(
                 "observed",
                 epistat_core::Col::from_options(&g.iter().map(|g| g.observed).collect::<Vec<_>>()),
@@ -211,9 +215,15 @@ impl Fitted for CalibrationGroups {
 impl fmt::Display for CalibrationGroups {
     /// The predicted and observed risk of each group.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Calibration at time {}, n = {} ({} used)", self.time, self.n_rows, self.n_used)?;
+        write!(
+            f,
+            "Calibration at time {}, n = {} ({} used)",
+            self.time, self.n_rows, self.n_used
+        )?;
         for g in &self.groups {
-            let observed = g.observed.map_or_else(|| "NA".to_owned(), |o| format!("{o:.4}"));
+            let observed = g
+                .observed
+                .map_or_else(|| "NA".to_owned(), |o| format!("{o:.4}"));
             write!(
                 f,
                 "\n[{}, {}]: n {}, predicted {:.4}, observed {observed}",
@@ -239,7 +249,6 @@ pub enum Groups {
     /// The cut points, which must cover every prediction.
     Breaks(Vec<f64>),
 }
-
 
 impl CalibrationOptions {
     /// The options with the given groups and the defaults of the others.
@@ -308,7 +317,7 @@ pub struct CalibrationGroups {
     pub(crate) groups: Vec<RiskGroup>,
     pub(crate) n_rows: usize,
     pub(crate) n_used: usize,
-/// The rows left out and the acceptances in force.
+    /// The rows left out and the acceptances in force.
     diagnostics: Diagnostics,
 }
 
@@ -344,5 +353,3 @@ impl CalibrationGroups {
         self.n_used
     }
 }
-
-

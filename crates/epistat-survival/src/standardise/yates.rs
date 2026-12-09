@@ -197,7 +197,6 @@ pub enum YatesTest {
     VersusMean,
 }
 
-
 /// One Wald test of a contrast of the PMMs.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -269,7 +268,6 @@ impl Yates {
         &self.tests
     }
 }
-
 
 /// The mean and its gradient for one level.
 fn one_level(
@@ -400,7 +398,6 @@ fn one_level(
     let grad = sums[1..].iter().map(|v| v / total_weight).collect();
     Ok((mean, grad))
 }
-
 
 /// `chi^2 = (C m)' (C S C')^+ (C m)`.
 fn wald(label: String, c: &[Vec<f64>], estimate: &[f64], cov: &[f64]) -> WaldTest {

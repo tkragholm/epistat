@@ -90,7 +90,7 @@
 use core::fmt;
 
 use epistat_core::role::Role;
-use epistat_core::{Col, CodeOrder, InputError, Table};
+use epistat_core::{CodeOrder, Col, InputError, Table};
 use rayon::slice::ParallelSliceMut;
 
 use crate::check::{check_lengths, check_row_count};
@@ -174,7 +174,13 @@ impl Surv2 {
                     .map(|name| {
                         let col = Role::new("columns", name).keep_nulls().numeric(data)?;
                         Ok((0..col.len())
-                            .map(|i| if col.is_valid(i) { col.values()[i] } else { f64::NAN })
+                            .map(|i| {
+                                if col.is_valid(i) {
+                                    col.values()[i]
+                                } else {
+                                    f64::NAN
+                                }
+                            })
                             .collect::<Vec<f64>>())
                     })
                     .collect::<Result<Vec<Vec<f64>>>>()
@@ -240,7 +246,6 @@ pub enum Repeated {
     First,
 }
 
-
 impl TimelineOptions {
     /// The options for a status of kind `status`, which has no default since
     /// it says what the column holds, with the defaults of `Surv2` and
@@ -255,7 +260,6 @@ impl TimelineOptions {
         }
     }
 }
-
 
 /// The intervals of a timeline, as columns of equal length.
 #[derive(Debug, Clone, PartialEq)]
@@ -429,7 +433,6 @@ impl Counting {
 fn index_u32(i: usize) -> u32 {
     i as u32
 }
-
 
 fn take<T: Copy>(v: &[T], perm: &[u32]) -> Vec<T> {
     perm.iter().map(|&i| v[i as usize]).collect()

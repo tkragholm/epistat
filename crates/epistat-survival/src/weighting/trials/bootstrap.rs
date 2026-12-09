@@ -80,7 +80,6 @@ fn distinct(ids: &[u32]) -> Vec<u32> {
     persons
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

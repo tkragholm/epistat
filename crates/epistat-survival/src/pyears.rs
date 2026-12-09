@@ -228,7 +228,9 @@ impl Pyears {
         for cut in self.get_cuts() {
             match cut {
                 PyearsCut::Factor(name) => {
-                    let coded = factor.next().ok_or_else(|| Error::internal("a factor per cut"))?;
+                    let coded = factor
+                        .next()
+                        .ok_or_else(|| Error::internal("a factor per cut"))?;
                     let levels: Vec<String> = (0..coded.n_codes())
                         .map(|k| {
                             coded
@@ -243,7 +245,9 @@ impl Pyears {
                     labels.push((name.clone(), levels));
                 }
                 PyearsCut::Time { origin: name, cuts } => {
-                    let values = origin.next().ok_or_else(|| Error::internal("an origin per cut"))?;
+                    let values = origin
+                        .next()
+                        .ok_or_else(|| Error::internal("an origin per cut"))?;
                     dims.push(Dimension::Time {
                         origin: values.values(),
                         cuts,
@@ -301,7 +305,6 @@ pub enum Dimension<'a> {
     },
 }
 
-
 impl Default for PyearsOptions {
     fn default() -> Self {
         Self {
@@ -323,8 +326,8 @@ pub struct PyearsTable {
     pub(crate) offtable: f64,
     pub(crate) n_rows: usize,
     pub(crate) n_used: usize,
-/// The name and the label of each cell of every dimension, for a table
-/// made by [`Pyears`]; empty on the engine path.
+    /// The name and the label of each cell of every dimension, for a table
+    /// made by [`Pyears`]; empty on the engine path.
     labels: Vec<(String, Vec<String>)>,
 }
 
@@ -418,7 +421,9 @@ impl PyearsTable {
                 ),
                 None => builder.col(
                     format!("dim_{}", j + 1),
-                    (0..cells).map(|cell| coordinate(cell) as u64).collect::<Vec<u64>>(),
+                    (0..cells)
+                        .map(|cell| coordinate(cell) as u64)
+                        .collect::<Vec<u64>>(),
                 ),
             };
             stride *= size.max(1);
@@ -502,7 +507,6 @@ impl<'a> Walker<'a> {
         Some((above - 1) * self.stride)
     }
 }
-
 
 /// The checked data and dimensions of a table.
 pub(crate) struct Layout<'d, 'x> {

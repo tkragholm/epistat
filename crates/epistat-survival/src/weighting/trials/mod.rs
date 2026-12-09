@@ -105,20 +105,19 @@ pub(crate) mod competing;
 mod limits;
 pub(crate) mod protocol;
 
-pub use bootstrap::{PersonCounts};
+pub use bootstrap::PersonCounts;
 #[allow(unused_imports)]
-pub(crate) use bootstrap::{bootstrap_trials};
+pub(crate) use bootstrap::bootstrap_trials;
 pub use competing::{CompetingIncidence, MsmCompeting};
 #[allow(unused_imports)]
 pub(crate) use competing::{cumulative_incidence_competing, fit_msm_competing};
 pub use limits::WeightLimits;
-pub use protocol::{ProtocolRows};
+pub use protocol::ProtocolRows;
 #[allow(unused_imports)]
 pub(crate) use protocol::{ProtocolPanel, protocol_rows};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
-
 
 impl PersonPeriod<'_> {
     fn check(&self) -> Result<usize> {
@@ -131,7 +130,6 @@ impl PersonPeriod<'_> {
         Ok(n)
     }
 }
-
 
 /// How the models of a weight are fitted over the values of the previous
 /// treatment.
@@ -258,7 +256,6 @@ impl Rows for Subset<'_> {
     }
 }
 
-
 impl WeightRows<'_> {
     fn check(&self, n: usize) -> Result<()> {
         if let Some(f) = self.fitted
@@ -355,11 +352,6 @@ fn ratio_weights(
     })
 }
 
-
-
-
-
-
 /// The outcome model of the stacked trials.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -409,7 +401,6 @@ impl Msm {
     }
 }
 
-
 impl<'a> From<MsmInput<'a>> for MsmRows<'a> {
     fn from(input: MsmInput<'a>) -> Self {
         Self::Design(input)
@@ -427,7 +418,6 @@ impl<'a> From<CloneDesign<'a>> for MsmRows<'a> {
         Self::Clones(clones)
     }
 }
-
 
 /// [`fit_msm`] on a design built in full.
 fn fit_design(input: &MsmInput<'_>) -> Result<Msm> {
@@ -795,7 +785,6 @@ impl CumulativeIncidence {
     }
 }
 
-
 impl std::fmt::Debug for Population<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -850,7 +839,6 @@ impl<'a> Population<'a> {
         }
     }
 }
-
 
 /// The entries of `covariance`, row-major, refusing an undefined one.
 /// The standard error of a variance, `None` for a negative one.

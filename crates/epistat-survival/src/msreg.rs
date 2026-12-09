@@ -229,10 +229,12 @@ use crate::surv::{SurvBuf, SurvData};
 use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
-pub use hazard::{CumulativeHazards, MsProfile, MsVarType, Msfit};
 #[allow(unused_imports)]
-pub(crate) use hazard::{MsFitOptions};
-pub use probtrans::{ProbTrans, ProbTransDirection, ProbTransMethod, Probtrans, TransitionCovariance};
+pub(crate) use hazard::MsFitOptions;
+pub use hazard::{CumulativeHazards, MsProfile, MsVarType, Msfit};
+pub use probtrans::{
+    ProbTrans, ProbTransDirection, ProbTransMethod, Probtrans, TransitionCovariance,
+};
 #[allow(unused_imports)]
 pub(crate) use probtrans::{ProbTransOptions, probtrans, probtrans_many};
 
@@ -346,7 +348,10 @@ impl Msreg {
     /// [`FitError::Failed`] for a column that is missing, of the wrong kind
     /// or null, and the errors of the engine form
     /// [`engine::msreg::fit`](crate::engine::msreg::fit).
-    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<MsregFit, FitError<MsregFit, Error>> {
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<MsregFit, FitError<MsregFit, Error>> {
         let roles = Roles {
             surv: Some(self.get_surv()),
             weights: self.get_weights(),
@@ -549,7 +554,6 @@ pub enum MsBaseline {
     Groups(Vec<u32>),
 }
 
-
 impl Default for MsOptions {
     fn default() -> Self {
         let cox = Cox::engine();
@@ -642,7 +646,6 @@ impl MsModel {
     }
 }
 
-
 /// The data with the tie rule applied and the state each row starts in.
 fn resolve<'a>(data: &SurvData<'a>, timefix: TimeFix) -> Result<(SurvData<'a>, Vec<u32>)> {
     let data = data.clone().with_timefix(timefix)?;
@@ -657,5 +660,3 @@ fn resolve<'a>(data: &SurvData<'a>, timefix: TimeFix) -> Result<(SurvData<'a>, V
     check.enforce(Policy::Strict)?;
     Ok((data, check.istate))
 }
-
-

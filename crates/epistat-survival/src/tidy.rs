@@ -62,7 +62,14 @@ fn table(
     variance: VarianceKind,
     effect: EffectScale,
 ) -> Result<Coefficients> {
-    named(&Naming::default(), estimates, covariance, level, variance, effect)
+    named(
+        &Naming::default(),
+        estimates,
+        covariance,
+        level,
+        variance,
+        effect,
+    )
 }
 
 /// The coefficient table with the names and term groups of `naming`.
@@ -530,7 +537,8 @@ impl Tidy for PseudoRegression {
 impl PseudoRegression {
     /// The one-row summary of the fit.
     pub(crate) fn summary(&self) -> Glance {
-        Glance::new(self.n_obs, self.n_obs).with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
+        Glance::new(self.n_obs, self.n_obs)
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 

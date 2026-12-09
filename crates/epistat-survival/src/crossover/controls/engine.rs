@@ -190,11 +190,7 @@ pub fn case_time_control_windows(
         ])?;
     }
     let day: Vec<Day> = case_day.iter().chain(&controls.day).copied().collect();
-    let person: Vec<u32> = case_person
-        .iter()
-        .chain(&controls.id)
-        .copied()
-        .collect();
+    let person: Vec<u32> = case_person.iter().chain(&controls.id).copied().collect();
     let (start, end): (Vec<Day>, Vec<Day>) = match case_observation {
         Some(o) => (
             o.start.iter().chain(&controls.start).copied().collect(),

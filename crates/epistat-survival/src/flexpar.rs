@@ -162,8 +162,8 @@ use epistat_core::{
     CodeOrder, Covariance, Diagnostics, Estimator, FitError, FitPolicy, InputError, Level, Missing,
     Table, WeightKind, check,
 };
-use epistat_linalg::design::Terms;
 use epistat_inference::sandwich::sandwich_with_inverse;
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef, row_scaled_gram};
 
 use self::design::{Design, Spline, TvcTerm};
@@ -176,7 +176,7 @@ use crate::fitted::{Naming, TableBasis};
 use crate::ldl;
 use crate::surv::{Surv, SurvData};
 
-pub use self::predict::{FlexparContrast, FlexparPrediction, FlexparPredictType};
+pub use self::predict::{FlexparContrast, FlexparPredictType, FlexparPrediction};
 #[allow(unused_imports)]
 pub(crate) use self::predict::{FlexparPredictOptions, contrast, predict};
 
@@ -320,7 +320,10 @@ impl Flexpar {
     /// missing, of the wrong kind or null, a design that cannot be built, a
     /// time-varying effect of a coefficient the design does not have, and
     /// the errors of [`fit_data`](Self::fit_data).
-    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
         self.fit_counted(data, None)
     }
 
@@ -423,7 +426,10 @@ impl Estimator for Flexpar {
     type Fit = FlexParFit;
     type Error = Error;
 
-    fn fit(&self, data: &Table<'_>) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
         Self::fit(self, data)
     }
 
@@ -499,10 +505,10 @@ pub struct FlexParFit {
     pub(crate) sampling: bool,
     pub(crate) naming: Naming,
     pub(crate) level: Level,
-/// The convergence of the Newton iterations, with those after a BFGS
-/// run, and a diverging fit as separation.
+    /// The convergence of the Newton iterations, with those after a BFGS
+    /// run, and a diverging fit as separation.
     pub(crate) diagnostics: Diagnostics,
-/// What a fit made from a table keeps to predict for new rows.
+    /// What a fit made from a table keeps to predict for new rows.
     pub(crate) basis: Option<Box<TableBasis>>,
 }
 

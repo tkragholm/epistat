@@ -196,7 +196,11 @@ impl Rttright {
         let weights = epistat_core::Matrix::from_fn(
             data.n_rows(),
             kept_weights.weights.n_columns(),
-            |i, j| position[i].and_then(|k| kept_weights.weights.get(k, j)).unwrap_or(0.0),
+            |i, j| {
+                position[i]
+                    .and_then(|k| kept_weights.weights.get(k, j))
+                    .unwrap_or(0.0)
+            },
         )?;
         Ok(RttrightWeights {
             weights,
@@ -261,7 +265,6 @@ impl RttrightWeights {
     }
 }
 
-
 impl Default for RttrightOptions {
     fn default() -> Self {
         Self {
@@ -301,7 +304,6 @@ impl RttrightWeights {
         self.n_used
     }
 }
-
 
 /// The rows of one subject, in time order, and what its last row says.
 struct Subject {

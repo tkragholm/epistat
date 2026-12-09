@@ -24,7 +24,6 @@ const WAVE: usize = 64;
 /// The most pairs of a person in the set and a time point a sweep visits.
 pub(crate) const SWEEP_LIMIT: f64 = 3e8;
 
-
 /// The expected survival of one stratum at the times asked for.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -116,7 +115,6 @@ pub(crate) fn rows_by_stratum(
     }
     Ok(groups)
 }
-
 
 /// Ederer I: the mean of `exp(-H*_i(t))` over the rows, each walked to the
 /// last time.

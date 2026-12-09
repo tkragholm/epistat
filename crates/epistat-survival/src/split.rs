@@ -159,7 +159,6 @@ impl SplitTimes {
     }
 }
 
-
 impl Default for SplitOptions {
     /// `survSplit`'s defaults: `zero = 0` and the `aeqSurv` tie rule.
     fn default() -> Self {
@@ -297,7 +296,6 @@ impl Split {
         self.stop.is_empty()
     }
 }
-
 
 /// The refusal of `found` entries of `what`, more than a `u32` numbers.
 fn too_large(what: &'static str, found: usize) -> Error {

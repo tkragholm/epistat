@@ -12,15 +12,15 @@ use epistat_linalg::MatRef;
 use epistat_stats::likelihood;
 use rayon::prelude::*;
 
-use super::{Baseline, CoxTies};
 use super::design::{Cox, CoxModelFit, CoxTests};
 use super::predict::{BaselineHazard, BaselineOptions, FittedModel, basehaz};
+use super::{Baseline, CoxTies};
 use crate::bind::Bound;
-use crate::fitted::StrataLabels;
-use epistat_core::TimeUnit;
 use crate::error::{Error, Result};
+use crate::fitted::StrataLabels;
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
+use epistat_core::TimeUnit;
 
 /// The model a [`CoxModelFit`] is a fit of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

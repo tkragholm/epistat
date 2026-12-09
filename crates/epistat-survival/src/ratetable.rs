@@ -1021,7 +1021,15 @@ impl<'r> Expected<'r> {
             .follow_up
             .as_ref()
             .ok_or(Error::Input(InputError::RoleNotSet { role: "follow_up" }))?;
-        let on = on_table(self.table, surv, &self.map, self.weights.as_ref(), self.missing, &[], data)?;
+        let on = on_table(
+            self.table,
+            surv,
+            &self.map,
+            self.weights.as_ref(),
+            self.missing,
+            &[],
+            data,
+        )?;
         let on_scale = on.data(None)?;
         let origin_slices = on.origins();
         let level_slices = on.levels();
@@ -1133,18 +1141,16 @@ pub(crate) fn on_table<'t>(
     })?;
     for (dimension, _) in map {
         if !named.names.contains(dimension) {
-            return Err(Error::value(format!(
-                "map: the rate table has no dimension {dimension}"
-            ))
-            .into());
+            return Err(
+                Error::value(format!("map: the rate table has no dimension {dimension}")).into(),
+            );
         }
     }
     let columns: Vec<&str> = named
         .names
         .iter()
         .map(|name| {
-            map
-                .iter()
+            map.iter()
                 .find(|(dimension, _)| dimension == name)
                 .map(|(_, column)| column.as_str())
                 .ok_or_else(|| {
@@ -1188,7 +1194,9 @@ pub(crate) fn on_table<'t>(
     for (d, column) in columns.iter().enumerate() {
         match &named.labels[d] {
             None if is_date(column) => {
-                let days = Role::new("map", *column).date(cohort).map_err(Error::Input)?;
+                let days = Role::new("map", *column)
+                    .date(cohort)
+                    .map_err(Error::Input)?;
                 let values = if named.kinds[d] == DimKind::Calendar {
                     calendar_of_dates(days.values(), named.unit)?
                 } else {
@@ -1277,7 +1285,11 @@ fn calendar_of_dates(days: &[i64], unit: TimeUnit) -> Result<Vec<f64>> {
             .map(|&d| {
                 let year = day::year_of(d);
                 let first = day::from_civil(year, 1, 1);
-                let length = if day::is_leap_year(year) { 366.0 } else { 365.0 };
+                let length = if day::is_leap_year(year) {
+                    366.0
+                } else {
+                    365.0
+                };
                 year as f64 + (d - first) as f64 / length
             })
             .collect()),

@@ -47,7 +47,6 @@ use crate::error::{Error, Result};
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
 /// The difference between two models at each time.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -104,8 +103,6 @@ impl ScoreContrast {
         self.n_used
     }
 }
-
-
 
 fn contrast(
     times: &[f64],

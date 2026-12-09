@@ -104,9 +104,9 @@
 
 pub(crate) mod controls;
 
-pub use controls::{CaseTimeControlWindows, ControlRule, Controls};
 #[allow(unused_imports)]
 pub(crate) use controls::{Candidates, CaseEvents, case_time_control_windows, sample_controls};
+pub use controls::{CaseTimeControlWindows, ControlRule, Controls};
 
 use core::fmt;
 
@@ -210,7 +210,9 @@ impl Crossover {
             *self.get_hazard_days(),
             *self.get_lag_days(),
             *self.get_referent(),
-            observed.as_ref().map(|(start, end)| Observation { start, end }),
+            observed
+                .as_ref()
+                .map(|(start, end)| Observation { start, end }),
         )
     }
 
@@ -330,8 +332,6 @@ pub enum Referent {
         spacing: i64,
     },
 }
-
-
 
 /// The windows of a set of events, grouped by set, the hazard window first.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -460,7 +460,6 @@ pub enum Measure {
     Indicator,
 }
 
-
 /// Events per task of the construction.
 const BLOCK: usize = 1024;
 
@@ -528,8 +527,6 @@ fn shifts(t: i64, referent: Referent) -> Vec<i64> {
         }
     }
 }
-
-
 
 fn check_unit(unit: StratumUnit) -> Result<()> {
     match unit {
@@ -664,8 +661,6 @@ fn build_with(
     }
     Ok(out)
 }
-
-
 
 #[cfg(test)]
 mod tests {

@@ -103,5 +103,3 @@ impl Nuisance for ResponseNuisance<'_> {
         Ok(())
     }
 }
-
-

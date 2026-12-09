@@ -64,5 +64,3 @@ impl StandardisedNet {
         &self.upper
     }
 }
-
-

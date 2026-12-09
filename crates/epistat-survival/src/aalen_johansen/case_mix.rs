@@ -20,8 +20,6 @@ use crate::surv::SurvData;
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
-
 /// Whether and why a level has the standardised estimates.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -356,7 +354,6 @@ impl CellArms {
         Replicated::new(self.point[age][arm], draws)
     }
 }
-
 
 #[cfg(test)]
 mod tests {

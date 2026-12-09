@@ -11,8 +11,8 @@
 
 use epistat_core::role::{Role, WeightColumn, Weights};
 use epistat_core::{
-    CaseWeights, CodeOrder, Coded, Col, Column, Diagnostics, FitError, FitPolicy,
-    InputError, Missing, Table, TimeUnit, WeightKind,
+    CaseWeights, CodeOrder, Coded, Col, Column, Diagnostics, FitError, FitPolicy, InputError,
+    Missing, Table, TimeUnit, WeightKind,
 };
 use epistat_linalg::design::{Design, Intercept, Terms};
 
@@ -130,8 +130,7 @@ impl<'t> Bound<'t> {
         }
         let common = &self.common;
         if let Some(weights) = &common.weights {
-            builder =
-                builder.weights(CaseWeights::of_kind(weights.values(), common.weight_kind)?);
+            builder = builder.weights(CaseWeights::of_kind(weights.values(), common.weight_kind)?);
         }
         if let Some(offset) = &common.offset {
             builder = builder.offset(offset.values());
@@ -336,7 +335,11 @@ fn status<'t>(
     let code = i32::try_from(cause).map_err(|_| {
         Error::out_of_range(format!("cause: {cause} is above the largest status code"))
     })?;
-    let recoded = status.values().iter().map(|&s| i32::from(s == code)).collect();
+    let recoded = status
+        .values()
+        .iter()
+        .map(|&s| i32::from(s == code))
+        .collect();
     Ok((Col::from_vec(recoded), 1))
 }
 
@@ -504,7 +507,13 @@ pub(crate) fn bind_interval<'t>(
         let name = name.ok_or(InputError::RoleNotSet { role })?;
         let col = Role::new(role, name).keep_nulls().numeric(table)?;
         Ok((0..col.len())
-            .map(|i| if col.is_valid(i) { col.values()[i] } else { null })
+            .map(|i| {
+                if col.is_valid(i) {
+                    col.values()[i]
+                } else {
+                    null
+                }
+            })
             .collect())
     };
     Ok(IntervalBound {
@@ -620,7 +629,9 @@ impl Subjects {
         let mut by_label: Vec<(String, u32)> = (0..coded.n_codes())
             .map(|k| {
                 let code = u32::try_from(k).unwrap_or(u32::MAX);
-                let label = coded.label(code).map_or_else(String::new, |l| l.to_string());
+                let label = coded
+                    .label(code)
+                    .map_or_else(String::new, |l| l.to_string());
                 (label, code)
             })
             .collect();
@@ -644,12 +655,21 @@ impl Subjects {
                     .map_or(u32::MAX, |at| self.by_label[at].1)
             })
             .collect();
-        coded.codes().values().iter().map(|&c| own[c as usize]).collect()
+        coded
+            .codes()
+            .values()
+            .iter()
+            .map(|&c| own[c as usize])
+            .collect()
     }
 }
 
 /// The date column `name` of `table` as days.
-pub(crate) fn days(table: &Table<'_>, role: &'static str, name: &str) -> Result<Vec<epistat_core::Day>> {
+pub(crate) fn days(
+    table: &Table<'_>,
+    role: &'static str,
+    name: &str,
+) -> Result<Vec<epistat_core::Day>> {
     let col = Role::new(role, name).date(table)?;
     col.values()
         .iter()

@@ -157,8 +157,8 @@
 
 use std::borrow::Cow;
 
-use epistat_core::role::Weights;
 use core::fmt;
+use epistat_core::role::Weights;
 
 use epistat_core::{
     CodeOrder, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted, Glance, Horizon, Level,
@@ -871,8 +871,7 @@ impl Multistate {
                 let se = se.as_ref().map(|v| v.se[i * states + s]);
                 let n_at_risk = estimate.at_risk_by_state.get(i * states + s).copied();
                 curve.row(
-                    row(time, estimate.probabilities[i * states + s], se)
-                        .with_n_at_risk(n_at_risk),
+                    row(time, estimate.probabilities[i * states + s], se).with_n_at_risk(n_at_risk),
                 )?;
             }
         }
@@ -969,7 +968,6 @@ impl Fitted for MultistateFit {
         self.curve.to_table()
     }
 }
-
 
 /// The tolerance of the leaving-rate check: the one given, checked, or the
 /// rounding bound of [`MultistateOptions::rate_tolerance`] for `rows` rows and `states`
@@ -1249,7 +1247,6 @@ struct Columns<'a> {
     weights: Cow<'a, [f64]>,
 }
 
-
 /// A given initial distribution: one entry per state, none negative or not a
 /// number, summing to 1 to within the rounding of its entries.
 fn check_distribution(initial: &[f64], states: usize) -> Result<()> {
@@ -1274,8 +1271,6 @@ fn check_distribution(initial: &[f64], states: usize) -> Result<()> {
     }
     Ok(())
 }
-
-
 
 impl OccupationVarianceOptions {
     /// Options with the given starting time and nothing else requested.
@@ -1451,7 +1446,6 @@ pub(crate) fn snapshot_positions(times: &[f64], at: &[f64]) -> Vec<Option<usize>
         .map(|&t| times.partition_point(|&x| x <= t).checked_sub(1))
         .collect()
 }
-
 
 /// [`variance`] with the influence as the recursion writes it, cluster by
 /// influence time by state on the dfbeta scale, beside a result whose

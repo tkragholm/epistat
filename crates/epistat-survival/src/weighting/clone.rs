@@ -213,7 +213,6 @@ pub enum Strategy {
     },
 }
 
-
 /// The clones of all persons under all strategies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -337,7 +336,6 @@ impl Cloned {
         Ok(self.person.iter().map(|&p| by_person[p as usize]).collect())
     }
 }
-
 
 /// Whether the row of period `j`, with treatment `a`, deviates from a
 /// strategy that starts treatment in one of the periods `first..=last` and
@@ -579,7 +577,6 @@ impl DeviationWeights {
         &self.coefficients
     }
 }
-
 
 /// Refuse clones whose columns differ in length from `row`.
 fn check_columns(cloned: &Cloned) -> Result<()> {

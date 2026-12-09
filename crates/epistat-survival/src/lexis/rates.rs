@@ -94,7 +94,6 @@ use crate::error::{Error, Result};
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
-
 impl Default for RateOptions {
     /// `glm.control`'s defaults: `1e-8` and 25 iterations.
     fn default() -> Self {
@@ -297,7 +296,6 @@ fn not_a_count(what: &'static str, value: f64, row: usize) -> InputError {
         }
     }
 }
-
 
 /// The columns that are 0 on every piece of `keep` with events and of one
 /// sign, not all 0, on the others, in ascending order. Each one found takes

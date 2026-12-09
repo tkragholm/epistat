@@ -107,7 +107,6 @@ impl CrudeMortality {
     }
 }
 
-
 fn one(
     stratum: u32,
     rows: &[usize],

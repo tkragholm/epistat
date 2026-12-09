@@ -104,9 +104,9 @@ use epistat_stats::weighted::{
 };
 
 use super::summary::WeightSummary;
+use crate::bind::{self, Kept, Roles};
 use crate::check::refuse_non_finite_matrix;
 use crate::error::{Error, Result};
-use crate::bind::{self, Kept, Roles};
 use crate::surv::{Surv, SurvData};
 
 pub(crate) mod engine;
@@ -321,17 +321,17 @@ pub struct PooledIpcw {
     pub(crate) numerator_coefficients: Option<Vec<f64>>,
     pub(crate) summary: Option<WeightSummary>,
     pub(super) numerator_probability: Option<Vec<f64>>,
-/// Whether the weight through each row, and before it, was set to a limit of
-/// the truncation.
+    /// Whether the weight through each row, and before it, was set to a limit of
+    /// the truncation.
     pub(super) clamped: Option<(Vec<bool>, Vec<bool>)>,
-/// The lower and upper limit of the truncation.
+    /// The lower and upper limit of the truncation.
     pub(super) limits: Option<[QuantileLimit; 2]>,
     pub(super) subject: Vec<u32>,
-/// The rows in the order of their subject and stop.
+    /// The rows in the order of their subject and stop.
     pub(super) order: Vec<u32>,
     pub(super) design: Mat<f64>,
     pub(super) numerator_design: Option<Mat<f64>>,
-/// The source row of each row, when rows with a null were left out.
+    /// The source row of each row, when rows with a null were left out.
     pub(super) rows: Option<Vec<usize>>,
 }
 
@@ -500,8 +500,3 @@ fn fit_model(
     }
     Ok((coefficients, probability))
 }
-
-
-
-
-

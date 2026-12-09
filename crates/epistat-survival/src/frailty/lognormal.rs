@@ -212,9 +212,9 @@ use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
 use super::penalised::{Determinant, Failure};
 use super::{
-    BoundaryTest, Distribution, FrailtyMethod, Prepared, Problem, Search, ThetaStatus,
-    check_iteration, check_offset, expand, failure, prepare, profile, profile_interval, singletons,
-    ThetaInterval, sampling_refused, standard_errors,
+    BoundaryTest, Distribution, FrailtyMethod, Prepared, Problem, Search, ThetaInterval,
+    ThetaStatus, check_iteration, check_offset, expand, failure, prepare, profile,
+    profile_interval, sampling_refused, singletons, standard_errors,
 };
 use crate::bind::{self, Roles};
 use crate::check::{check_lengths, refuse_non_finite_matrix};
@@ -518,8 +518,8 @@ pub struct LogNormalFit {
     pub(crate) n_clusters: usize,
     pub(crate) naming: Naming,
     pub(crate) level: Level,
-/// The convergence of the final fit in Newton trial points, recorded as
-/// not converged also when the variance is unbounded.
+    /// The convergence of the final fit in Newton trial points, recorded as
+    /// not converged also when the variance is unbounded.
     pub(crate) diagnostics: Diagnostics,
 }
 
@@ -777,8 +777,8 @@ pub(crate) fn fit(
         .find(|f| f.theta == 0.0)
         .and_then(|f| f.marginal)
         .expect("every fit starts with the Cox model");
-    let level = (*opts.get_variance_interval() == ThetaInterval::Profile)
-        .then_some(*opts.get_level());
+    let level =
+        (*opts.get_variance_interval() == ThetaInterval::Profile).then_some(*opts.get_level());
     let variance_interval = match (estimated, level, status) {
         (true, Some(level), ThetaStatus::Interior | ThetaStatus::Boundary) => {
             let theta_hat = (status == ThetaStatus::Interior).then(|| search.fits[chosen].theta);

@@ -331,13 +331,11 @@ impl Classify for Error {
             Self::Inconsistent(_) => Concept::NotConstant,
             Self::NoInformation(_) | Self::NotIdentified { .. } => Concept::Undefined,
             Self::Unsupported { .. } => Concept::UnsupportedOption,
-                        Self::Aliased { .. } | Self::Singular => Concept::Singular,
+            Self::Aliased { .. } | Self::Singular => Concept::Singular,
             Self::Undefined { .. }
             | Self::NotPositiveDefinite { .. }
             | Self::IterationFailed { .. }
-            | Self::Internal(_) => {
-                Concept::Numerical
-            }
+            | Self::Internal(_) => Concept::Numerical,
             Self::Model { source, .. } | Self::Glm(source) => source.code(),
             Self::Linalg(error) => error.code(),
             Self::Inference(error) => error.code(),
