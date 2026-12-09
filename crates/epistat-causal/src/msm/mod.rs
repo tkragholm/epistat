@@ -37,7 +37,7 @@
 //!
 //! [`PeriodWeights::weights`] are the stabilised weights when a numerator
 //! design is given and the plain weights otherwise, as `ipwtm`'s
-//! `ipw.weights`. Truncation ([`MsmWeights::propensity_rule`], `ipwtm`'s
+//! `ipw.weights`. Truncation ([`MsmWeights::weight_truncation`], `ipwtm`'s
 //! `trunc`) sets those below the `lower` and above the `upper` type 7
 //! quantile over every row to the quantile.
 //!

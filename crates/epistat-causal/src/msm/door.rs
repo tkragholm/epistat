@@ -3,9 +3,10 @@
 
 use epistat_core::{
     Acceptances, CaseWeights, Col, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance,
-    FitPolicy, Level, Missing, Panel, PropensityRule, Role, Table, WeightKind, Weights,
+    FitPolicy, Level, Missing, Panel, Probability, Role, Table, WeightKind, Weights,
 };
 use epistat_glm::Family;
+use epistat_stats::weighted::ProbabilityBounds;
 use epistat_linalg::design::{Intercept, Terms};
 
 use super::{
@@ -94,12 +95,6 @@ epistat_core::spec! {
             /// non-convergence and separation are refused unless accepted
             /// here.
             nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
-            /// What is done with extreme weights: none by default, or
-            /// [`PropensityRule::Truncate`] with `lower` and `upper`, the
-            /// weights moved into the type 7 quantiles of those
-            /// probabilities over every row, as `ipwtm(trunc = t)` with
-            /// `lower = t` and `upper = 1 - t`. Trimming is refused.
-            propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r "trunc";
             /// What a null in a column a role or term reads does: refused by
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the diagnostics.
@@ -119,6 +114,10 @@ epistat_core::spec! {
             /// The column of the case weights and what they mean, the same in
             /// each row of a unit; frequency weights are refused.
             weights / get_weights: Weights as into, r _;
+            /// The truncation of the weights at their type 7 quantiles `t`
+            /// and `1 - t` over every row, as `ipwtm(trunc = t)`; `t` at
+            /// most one half. It moves the weights, not the propensities.
+            weight_truncation / get_weight_truncation: Probability, r "trunc";
         }
     }
 }
@@ -209,8 +208,8 @@ impl MsmWeights {
     /// [`FitError::Failed`] with [`Error::Input`] for a treatment or a design
     /// of another number of rows than the key, a design without columns or
     /// with a value that is not finite, and sample weights of another length
-    /// than the number of units; [`Error::Invalid`] for truncation limits
-    /// that are not `0 < lower < upper < 1`, a design without an intercept column in the rows of a
+    /// than the number of units; [`Error::Invalid`] for a truncation above
+    /// one half, a design without an intercept column in the rows of a
     /// model, a model whose rows lack treated or untreated units of positive
     /// weight (with the period's position among the periods for a model per
     /// period) and, for an absorbing treatment, an untreated row after a
@@ -222,13 +221,14 @@ impl MsmWeights {
         &self,
         input: &PeriodInput<'_>,
     ) -> core::result::Result<PeriodWeights, FitError<PeriodWeights, Error>> {
-        if matches!(self.propensity_rule, PropensityRule::Trim { .. }) {
-            return Err(Error::Unsupported {
-                what: "trimming the weights of a marginal structural model",
-            }
-            .into());
-        }
-        let truncation = crate::choices::truncation(self.propensity_rule)?;
+        let truncation = self
+            .weight_truncation
+            .map(|t| {
+                ProbabilityBounds::new(t, t.complement()).map_err(|_| {
+                    Error::invalid("weight_truncation", "a quantile of at most one half")
+                })
+            })
+            .transpose()?;
         let opts = PeriodOptions {
             models: self.models,
             history: self.history,
