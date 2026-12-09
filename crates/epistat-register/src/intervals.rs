@@ -1,7 +1,7 @@
 //! Intersection, difference, complement and clipping of interval sets per key.
 //!
 //! A [`SpanSet`] holds, for each key (a person), a sorted list of disjoint
-//! half-open intervals `[start, end)` of integer days, in CSR layout: the
+//! half-open intervals $[\text{start}, \text{end})$ of integer days, in CSR layout: the
 //! intervals of key `k` are `key_offsets[k]..key_offsets[k + 1]`. Follow-up,
 //! residence, exposure and enrolment are such sets, and the operations here
 //! answer "follow-up within residence" ([`intersect`]), "exposure outside
@@ -10,12 +10,13 @@
 //!
 //! # Convention
 //!
-//! Every function here takes half-open intervals, so a day belongs to
-//! `[start, end)` when `start <= day < end`, the length is `end - start`, and
-//! two intervals that share only an endpoint do not overlap. The closed
-//! intervals of [`crate::spans::merge_sorted_spans`] and
+//! Every function here takes half-open intervals, so a day $t$ belongs to
+//! $[\text{start}, \text{end})$ when $\text{start} \le t \lt \text{end}$, the
+//! length is $\text{end} - \text{start}$, and two intervals that share only an
+//! endpoint do not overlap. The closed intervals of
+//! [`crate::spans::merge_sorted_spans`] and
 //! [`crate::person_time::calendar_year_overlaps`] convert with
-//! [`closed_to_half_open`] (`end + 1`) and [`half_open_to_closed`], and a
+//! [`closed_to_half_open`] ($\text{end} + 1$) and [`half_open_to_closed`], and a
 //! [`SpanSet`] is built from closed ends with [`SpanSet::from_closed`].
 //!
 //! A set is malformed when its columns differ in length or its offsets are
@@ -28,52 +29,57 @@
 //!
 //! | Form | Day `t` is inside when | Into a [`SpanSet`] |
 //! | --- | --- | --- |
-//! | Residence spell | `from <= t <= to`, open ends `None` | [`crate::residence::Spells::span_set`] |
-//! | Closed interval, open ends | `start <= t <= last` | [`SpanSet::from_closed_within`] |
-//! | Merged span | `start <= t <= last` | [`SpanSet::from_merged_spans`] |
-//! | Exposure period | `start <= t < end`, `end` real | [`crate::exposure::Periods::span_set`] |
-//! | Follow-up row | `tstart < time <= tstop`, real | [`SpanSet::switches`], [`SpanSet::follow_up_rows`] |
+//! | Residence spell | $\text{from} \le t \le \text{to}$, open ends `None` | [`crate::residence::Spells::span_set`] |
+//! | Closed interval, open ends | $\text{start} \le t \le \text{last}$ | [`SpanSet::from_closed_within`] |
+//! | Merged span | $\text{start} \le t \le \text{last}$ | [`SpanSet::from_merged_spans`] |
+//! | Exposure period | $\text{start} \le t \lt \text{end}$, $\text{end}$ real | [`crate::exposure::Periods::span_set`] |
+//! | Follow-up row | $t_{\text{start}} \lt t \le t_{\text{stop}}$, real | [`SpanSet::switches`], [`SpanSet::follow_up_rows`] |
 //!
-//! An open end becomes the edge of the key's window, a closed last day `d`
-//! the half-open end `d + 1`, and a real end of supply `e` the first whole day
-//! not covered, `ceil(e)`. On the real time scale of a follow-up row, day `t`
-//! counted from an origin `o` is the interval `(t - o, t - o + 1]`, so the
-//! days `[start, end)` are `(start - o, end - o]` and an event on day `t` has
-//! the time `t - o + 1`.
+//! An open end becomes the edge of the key's window, a closed last day $d$
+//! the half-open end $d + 1$, and a real end of supply $e$ the first whole day
+//! not covered, $\lceil e \rceil$. On the real time scale of a follow-up row,
+//! day $t$ counted from an origin $o$ is the interval $(t - o, t - o + 1]$, so
+//! the days $[\text{start}, \text{end})$ are
+//! $(\text{start} - o, \text{end} - o]$ and an event on day $t$ has the time
+//! $t - o + 1$.
 //!
 //! # Algorithm
 //!
 //! For one key, `a` and `b` are sorted and disjoint, so both are walked once
-//! with a pointer in each.
+//! with a pointer in each. Let $[s_a, e_a)$ and $[s_b, e_b)$ be the intervals
+//! of `a` and `b` under the pointers.
 //!
-//! - [`intersect`] emits `[max(a.start, b.start), min(a.end, b.end))` when it
-//!   is not empty, then advances the pointer whose interval ends first (both
-//!   when they end together). Each emitted piece lies in one `a` interval and
-//!   one `b` interval, and every common day is in exactly one piece.
-//! - [`subtract`] keeps a cursor `c`, the first day of the current `a` interval
-//!   not yet decided. It skips the `b` intervals that end at or before `c`,
-//!   emits `[c, b.start)` when `b.start > c`, moves `c` to `b.end`, and emits
-//!   what remains of the `a` interval when no `b` interval reaches it.
+//! - [`intersect`] emits $[\max(s_a, s_b), \min(e_a, e_b))$ when it is not
+//!   empty, then advances the pointer whose interval ends first (both when
+//!   they end together). Each emitted piece lies in one `a` interval and one
+//!   `b` interval, and every common day is in exactly one piece.
+//! - [`subtract`] keeps a cursor $c$, the first day of the current `a`
+//!   interval not yet decided. It skips the `b` intervals with $e_b \le c$,
+//!   emits $[c, s_b)$ when $s_b > c$, moves $c$ to $e_b$, and emits what
+//!   remains of the `a` interval when no `b` interval reaches it.
 //! - [`complement_within`] is the difference of the window, one interval per
 //!   key, and the set.
-//! - [`clip`] intersects each interval with the key's `[lo, hi)`.
+//! - [`clip`] intersects each interval with the key's $[\text{lo}, \text{hi})$.
 //!
-//! The work is `O(|a| + |b|)` per key and the output is in key and time order.
-//! Pieces that touch, such as `[1, 5)` and `[5, 8)` produced from two input
+//! The work is $O(\lvert a \rvert + \lvert b \rvert)$ per key, with
+//! $\lvert a \rvert$ the number of intervals of the key in `a`, and the
+//! output is in key and time order. Pieces that touch, such as $[1, 5)$ and
+//! $[5, 8)$ produced from two input
 //! intervals that touched, are not joined: the input structure is kept.
 //!
 //! # Edge cases
 //!
-//! - An input set must have every interval non-empty (`start < end`), sorted,
-//!   and not overlapping its predecessor (`start >= previous end`). Anything
+//! - An input set must have every interval non-empty
+//!   ($\text{start} \lt \text{end}$), sorted, and not overlapping its
+//!   predecessor ($\text{start}$ at least the previous end). Anything
 //!   else is refused with the key, because a result computed on it would not
 //!   mean what the caller thinks. [`validate_intervals`] counts missing,
 //!   inverted and empty rows in raw columns so a caller can raise, drop or
 //!   warn before building a set.
 //! - Two sets must have the same number of keys. A key with no interval is
 //!   an empty list, not an error.
-//! - A window or clip bound with `hi < lo` is refused. `hi == lo` is an empty
-//!   window.
+//! - A window or clip bound with $\text{hi} \lt \text{lo}$ is refused.
+//!   $\text{hi} = \text{lo}$ is an empty window.
 //! - Days are [`Day`]s, and a last day of [`Day::MAX`], whose half-open end
 //!   is not a day, is refused in a conversion from closed ends.
 
@@ -155,8 +161,8 @@ impl SpanSet {
     ///
     /// Key `k` has the intervals `key_offsets[k]..key_offsets[k + 1]` and the
     /// window `[window_start[k], window_end[k])`. A missing start is the start
-    /// of the window, a missing last day the end of the window, a last day `d`
-    /// becomes the half-open end `d + 1`, and each interval is clipped to the
+    /// of the window, a missing last day the end of the window, a last day $d$
+    /// becomes the half-open end $d + 1$, and each interval is clipped to the
     /// window. An interval that lies outside the window is dropped, and a key
     /// with no interval inside it is empty.
     ///
@@ -397,13 +403,13 @@ fn days_of(col: &Col<'_, i64>) -> Vec<Day> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct IntervalCounts {
-    /// Rows with both ends present and `start < end`.
+    /// Rows with both ends present and $\text{start} \lt \text{end}$.
     pub valid: usize,
     /// Rows with a missing start or end.
     pub missing: usize,
-    /// Rows with `end < start`.
+    /// Rows with $\text{end} \lt \text{start}$.
     pub inverted: usize,
-    /// Rows with `end == start`: nothing in a half-open interval.
+    /// Rows with $\text{end} = \text{start}$: nothing in a half-open interval.
     pub empty: usize,
 }
 
@@ -457,7 +463,7 @@ impl Builder {
     }
 
     /// [`Builder::push`] of Unix days, which are [`Day`]s whenever
-    /// `start < end`: both lie between days of the input.
+    /// $\text{start} \lt \text{end}$: both lie between days of the input.
     fn push_days(&mut self, start: i64, end: i64) {
         if let (true, Some(start), Some(end)) = (
             start < end,
@@ -560,12 +566,13 @@ pub fn complement_within(
     subtract(&window, a)
 }
 
-/// The part of each interval of `a` inside the key's `[lo, hi)`.
+/// The part of each interval of `a` inside the key's $[\text{lo}, \text{hi})$.
 ///
 /// # Errors
 ///
 /// [`Error::Input`] when `a` is malformed or `lo` and `hi` do not have
-/// one entry per key of `a`, and [`Error::EndBeforeStart`] when `hi < lo`.
+/// one entry per key of `a`, and [`Error::EndBeforeStart`] when
+/// $\text{hi} \lt \text{lo}$.
 pub fn clip(a: &SpanSet, lo: &DateCol<'_>, hi: &DateCol<'_>) -> Result<SpanSet, Error> {
     let window = window_set(lo, hi, a.n_keys())?;
     intersect(a, &window)
@@ -621,7 +628,8 @@ pub struct Switches {
 }
 
 /// Follow-up rows that tile a window, each inside or outside a set, in the
-/// counting-process form `(tstart, tstop]` of `tmerge` and `SurvData`.
+/// counting-process form $(t_{\text{start}}, t_{\text{stop}}]$ of `tmerge`
+/// and `SurvData`.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct FollowUpRows {
@@ -639,12 +647,13 @@ impl SpanSet {
     /// The switches on and off of the indicator of the set, with times in days
     /// since `origin[k]` for key `k`.
     ///
-    /// Day `t` is the interval `(t - origin, t - origin + 1]` of the real time
-    /// scale, so the days `[start, end)` of an interval are
-    /// `(start - origin, end - origin]`: the covariate switches on at
-    /// `start - origin` and off at `end - origin`, and an event on day `t` has
-    /// the time `t - origin + 1`. Intervals of a key that touch, `end` of one
-    /// equal to `start` of the next, give no switch between them.
+    /// With $o$ the origin of the key, day $t$ is the interval
+    /// $(t - o, t - o + 1]$ of the real time scale, so the days
+    /// $[\text{start}, \text{end})$ of an interval are
+    /// $(\text{start} - o, \text{end} - o]$: the covariate switches on at
+    /// $\text{start} - o$ and off at $\text{end} - o$, and an event on day $t$
+    /// has the time $t - o + 1$. Intervals of a key that touch, the end of one
+    /// equal to the start of the next, give no switch between them.
     ///
     /// # Errors
     ///
@@ -684,10 +693,11 @@ impl SpanSet {
     }
 
     /// Rows that tile each key's window `[window_start, window_end)` of days,
-    /// alternately inside and outside the set, as `(tstart, tstop]` in days
-    /// since `origin`.
+    /// alternately inside and outside the set, as
+    /// $(t_{\text{start}}, t_{\text{stop}}]$ in days since `origin`.
     ///
-    /// The days `[a, b)` of a row are `(a - origin, b - origin]` on the real
+    /// With $o$ the origin of the key, the days $[a, b)$ of a row are
+    /// $(a - o, b - o]$ on the real
     /// scale, as in [`SpanSet::switches`]. Parts of the set outside the window
     /// are not used, touching intervals give one row, and an empty window
     /// gives no row. A key whose set is empty in its window has one row
