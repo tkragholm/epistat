@@ -8,13 +8,17 @@
 //!
 //! # Order of operations
 //!
-//! For `n` terms, the first `n - n mod 8` are added into the lanes, lane `j`
-//! taking the terms at positions `j`, `j + 8`, `j + 16` and so on in order.
-//! The lanes are folded onto each other, lane `j` gaining lane `j + 4`, then
-//! `j + 2`, then `j + 1`, so the total is
-//! `((l0 + l4) + (l2 + l6)) + ((l1 + l5) + (l3 + l7))`. The last `n mod 8`
-//! terms are added to a separate total from left to right, and the result is
-//! the lane total plus that tail. With fewer than 8 terms the lanes hold zero
+//! For $n$ terms, the first $n - (n \bmod 8)$ are added into the lanes, lane
+//! $j$ taking the terms at positions $j$, $j + 8$, $j + 16$ and so on in
+//! order. The lanes are folded onto each other, lane $j$ gaining lane $j + 4$,
+//! then $j + 2$, then $j + 1$, so the total of the lanes $l_0, \dots, l_7$ is
+//!
+//! $$
+//! ((l_0 + l_4) + (l_2 + l_6)) + ((l_1 + l_5) + (l_3 + l_7)).
+//! $$
+//!
+//! The last $n \bmod 8$ terms are added to a separate total from left to
+//! right, and the result is the lane total plus that tail. With fewer than 8 terms the lanes hold zero
 //! and the result is the sequential sum. The terms of a map are rounded one by
 //! one before they are added, and no product is fused with an addition.
 //!
@@ -222,8 +226,9 @@ pub fn dot(a: &[f64], b: &[f64]) -> f64 {
     sum_map2(a, b, |x, y| x * y)
 }
 
-/// `out[j] = dot(a_j, x)` for each column `a_j` of the column-major `a`, which
-/// has `x.len()` rows and `out.len()` columns: the product `A' x`. Each entry
+/// `out[j]` is $a_j^\top x$ for each column $a_j$ of the column-major matrix
+/// $A$ held in `a`, which has `x.len()` rows and `out.len()` columns: the
+/// product $A^\top x$. Each entry
 /// is [`dot`] of its column and `x`, in the order of the [module](self), so
 /// the bits are those of [`dot`] column by column. Four columns are taken per
 /// pass over `x`, and the level is chosen once for the whole product.

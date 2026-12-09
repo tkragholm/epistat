@@ -9,12 +9,12 @@
 //!
 //! | module | kernels |
 //! |---|---|
-//! | [`lanes`] | sums, sums of a map and dot products over eight fixed lanes, and `A' x` column by column |
+//! | [`lanes`] | sums, sums of a map and dot products over eight fixed lanes, and $A^\top x$ column by column |
 //! | [`math`] | `exp`, `ln`, `ln_1p`, `exp_m1`, `log1p_exp`, `expit` and the sine and cosine of an angle in turns, over a slice or one value |
 //! | [`finite`] | the position of the first value that is not finite, or fails a test |
 //! | [`signs`] | sums of values with signs from random bits, one lane per replicate |
 //! | [`tiles`] | the panel solve and trailing update of a tiled Cholesky factorisation |
-//! | [`rank_one`] | `sum_i c_i x_i` and the lower triangle of `sum_i c_i x_i x_i'` over a run of rows |
+//! | [`rank_one`] | $\sum_i c_i x_i$ and the lower triangle of $\sum_i c_i x_i x_i^\top$ over a run of rows |
 //! | [`triangular`] | a lower-triangular matrix times many vectors, each entry a chain of fused multiply-adds |
 //!
 //! # The same bits at every level
@@ -39,8 +39,9 @@
 //! a few values runs its body without a choice, since the choice would cost
 //! more than it saves; that body is the same code, so the bits are the same.
 //!
-//! For each kernel `f` there is a hidden `f_at`, which takes the level as its
-//! first argument. It is for tests: a caller uses `f`.
+//! For each kernel there is a hidden twin whose name ends in `_at`, such as
+//! `lanes::sum_map_at` for [`lanes::sum_map`], which takes the level as its
+//! first argument. It is for tests: a caller uses the kernel.
 //!
 //! [`run`] compiles a closure for a level, for a crate whose loop is plain
 //! Rust that needs no vector type of its own, such as eight lanes held in an
