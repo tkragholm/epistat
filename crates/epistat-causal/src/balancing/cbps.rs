@@ -2,169 +2,182 @@
 //!
 //! # Algorithm
 //!
-//! With sample weights `s_i`, `n = sum s_i`, treatment `t_i`, a design `x_i` and
-//! `e_i = expit(x_i' beta)`, the propensity score model has the score
-//! conditions `sum s_i x_i (t_i - e_i) = 0`. The weights for the average effect
-//! in the population (ATE) are `1 / e_i` for the treated and `1 / (1 - e_i)` for
-//! the controls, and they balance the design when
+//! With sample weights $s_i$, $n = \sum_i s_i$, treatment $t_i$, a design $x_i$
+//! and $e_i = \operatorname{expit}(x_i^\top \beta)$, the propensity score model
+//! has the score conditions $\sum_i s_i x_i (t_i - e_i) = 0$. The weights for
+//! the average effect in the population (ATE) are $1 / e_i$ for the treated and
+//! $1 / (1 - e_i)$ for the controls, and they balance the design when
 //!
-//! ```text
-//! sum_i s_i x_i  wt_i = 0,    wt_i = t_i / e_i - (1 - t_i) / (1 - e_i).
-//! ```
+//! $$
+//! \sum_i s_i x_i \thinspace \mathrm{wt}_ i = 0, \qquad \mathrm{wt}_ i = \frac{t_i}{e_i} - \frac{1 - t_i}{1 - e_i}.
+//! $$
 //!
-//! For the effect on the treated (ATT) the controls get the odds `e / (1 - e)`,
-//! the treated 1, and the balance condition is `sum s_i x_i (n / n_t) (t_i - e_i)
-//! / (1 - e_i) = 0`, with `n_t = sum s_i t_i`. The effect on the controls (ATC)
-//! is the ATT of the flipped treatment, and its coefficients are reported for the
-//! original treatment. Imai and Ratkovic (2014) choose `beta` so that the balance
+//! For the effect on the treated (ATT) the controls get the odds
+//! $e / (1 - e)$, the treated 1, and the balance condition is
+//! $\sum_i s_i x_i (n / n_t) (t_i - e_i) / (1 - e_i) = 0$, with
+//! $n_t = \sum_i s_i t_i$. The effect on the controls (ATC) is the ATT of the
+//! flipped treatment, and its coefficients are reported for the original
+//! treatment. Imai and Ratkovic (2014) choose $\beta$ so that the balance
 //! condition holds, or, over-identified, so that both the score and the balance
 //! conditions hold as well as possible.
 //!
-//! The design is rotated to `x~ = L^-1 x` with `L L' = n^-1 sum s_i x_i x_i'`, so
-//! that the iterations work with columns of unit mean square that are
-//! uncorrelated under the sample weights. The fit does not change under this
-//! transformation, and the coefficients are returned for the design as given.
+//! The design is rotated to $\tilde x = L^{-1} x$ with
+//! $L L^\top = n^{-1} \sum_i s_i x_i x_i^\top$, so that the iterations work with
+//! columns of unit mean square that are uncorrelated under the sample weights.
+//! The fit does not change under this transformation, and the coefficients are
+//! returned for the design as given.
 //!
 //! ## Just identified
 //!
 //! The balance condition is the gradient of a strictly concave function of the
-//! linear predictor `eta`:
+//! linear predictor $\eta$:
 //!
-//! ```text
-//! ATE  F = sum s [ (2t - 1) eta - t exp(-eta) - (1 - t) exp(eta) ]
-//! ATT  F = sum s [ t eta - (1 - t) exp(eta) ]
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{ATE:} \quad F &= \textstyle\sum s \bigl[ (2t - 1) \eta - t e^{-\eta} - (1 - t) e^{\eta} \bigr] \cr
+//! \text{ATT:} \quad F &= \textstyle\sum s \bigl[ t \eta - (1 - t) e^{\eta} \bigr]
+//! \end{aligned}
+//! $$
 //!
-//! (ATT without the constant factor `n / n_t`, which does not change the root).
-//! `F` has a maximum if and only if the balance condition has a solution. It is
+//! (ATT without the constant factor $n / n_t$, which does not change the root).
+//! $F$ has a maximum if and only if the balance condition has a solution. It is
 //! found by Newton's method from the logistic maximum likelihood fit, with the
-//! exact Hessian `-sum s h x x'`, `h = t exp(-eta) + (1 - t) exp(eta)` for the ATE
-//! and `(1 - t) exp(eta)` for the ATT, and a step halved until `F` rises by the
-//! Armijo amount plus eight units of rounding. The iteration stops when the
-//! largest entry of `n^-1 sum s x~ wt` is at most the tolerance. When `F` has no
-//! maximum, the coefficients grow without bound and [`Error::Infeasible`] is
-//! returned.
+//! exact Hessian $-\sum s h x x^\top$, $h = t e^{-\eta} + (1 - t) e^{\eta}$ for
+//! the ATE and $(1 - t) e^{\eta}$ for the ATT, and a step halved until $F$ rises
+//! by the Armijo amount plus eight units of rounding. The iteration stops when
+//! the largest entry of $n^{-1} \sum s \tilde x \mathrm{wt}$ is at most the
+//! tolerance. When $F$ has no maximum, the coefficients grow without bound and
+//! [`Error::Infeasible`] is returned.
 //!
 //! ## Over-identified
 //!
-//! With `psi_i = s_i (x_i (t_i - e_i), x_i wt_i)` of dimension `2k`, the
-//! moment vector is `g(beta) = n^-1 sum psi_i`, and the estimate minimises `J =
-//! g' W g`. `W` is the inverse of the model's expectation of `n^-1 sum psi psi'`,
+//! With $\psi_i = s_i (x_i (t_i - e_i), x_i \mathrm{wt}_ i)$ of dimension $2k$, the
+//! moment vector is $g(\beta) = n^{-1} \sum_i \psi_i$, and the estimate
+//! minimises $J = g^\top W g$. $W$ is the inverse of the model's expectation of
+//! $n^{-1} \sum_i \psi_i \psi_i^\top$,
 //!
-//! ```text
-//! ATE  V = n^-1 sum s [ e(1-e) xx'   xx'              ]
-//!                     [ xx'          xx' / (e(1-e))   ]
-//! ATT  V = n^-1 sum s [ e(1-e) xx'          (n/n_t) e xx'                ]
-//!                     [ (n/n_t) e xx'       (n/n_t)^2 e/(1-e) xx'        ]
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{ATE:} \quad V &= n^{-1} \sum s \begin{bmatrix} e(1-e) x x^\top & x x^\top \cr x x^\top & x x^\top / (e(1-e)) \end{bmatrix} \cr
+//! \text{ATT:} \quad V &= n^{-1} \sum s \begin{bmatrix} e(1-e) x x^\top & (n/n_t) e x x^\top \cr (n/n_t) e x x^\top & (n/n_t)^2 e/(1-e) x x^\top \end{bmatrix}
+//! \end{aligned}
+//! $$
 //!
 //! as in the `CBPS` package. With [`TwoStepStart::Package`] or [`TwoStepStart::Logistic`] as
-//! [`Cbps::start`], `W` is fixed at a start. [`TwoStepStart::Package`], the
+//! [`Cbps::start`], $W$ is fixed at a start. [`TwoStepStart::Package`], the
 //! default, is the start of `CBPS::CBPS`: the logistic fit of `epistat_glm`,
-//! `beta_0`, scaled by the factor `a` in `[0.8, 1.1]` that minimises the
-//! continuously updated `J(a beta_0)`, found by Brent's method with tolerance
-//! `eps^(1/4)` as R's `optimize()` finds it, and `W = V(a beta_0)^-1`. The
-//! weighting matrix, and with it the minimum, are those of the package. A
-//! scale at which `V` cannot be inverted counts as worse than every other.
-//! [`TwoStepStart::Logistic`] takes `W = V(beta_0)^-1` at the logistic fit
-//! itself, polished by Newton steps to a score of at most 1e-14, since the fit
-//! stops at a deviance change of 1e-8 and would leave `W` imprecise. Its
-//! minimum differs from the package's in the fourth digit. With
-//! [`TwoStepStart::Updated`], `W = V(beta)^-1` is updated at every `beta`, which is the
-//! continuously updated estimator.
+//! $\beta_0$, scaled by the factor $a$ in $[0.8, 1.1]$ that minimises the
+//! continuously updated $J(a \beta_0)$, found by Brent's method with tolerance
+//! $\epsilon^{1/4}$ as R's `optimize()` finds it, and
+//! $W = V(a \beta_0)^{-1}$. The weighting matrix, and with it the minimum, are
+//! those of the package. A scale at which $V$ cannot be inverted counts as
+//! worse than every other. [`TwoStepStart::Logistic`] takes
+//! $W = V(\beta_0)^{-1}$ at the logistic fit itself, polished by Newton steps
+//! to a score of at most 1e-14, since the fit stops at a deviance change of
+//! 1e-8 and would leave $W$ imprecise. Its minimum differs from the package's
+//! in the fourth digit. With [`TwoStepStart::Updated`], $W = V(\beta)^{-1}$ is
+//! updated at every $\beta$, which is the continuously updated estimator.
 //!
-//! `J` is not convex, so it is minimised from two starts, as the package does:
+//! $J$ is not convex, so it is minimised from two starts, as the package does:
 //! the logistic fit and the just identified solution (when it exists). The one
-//! with the smaller `J` is returned, with its [`Start`]. With a fixed `W`, `J` is
-//! minimised by Newton steps with the exact Hessian `2 (G'WG + C)`, `G = dg/dbeta`,
-//! `C = sum_m v_m d^2 g_m / dbeta^2`, `v = W g`, and the Gauss-Newton matrix `G'WG`
-//! where the Hessian is not positive definite. The step is halved until `J` falls
-//! by the Armijo amount plus rounding, and the iteration stops when the largest
-//! entry of the gradient `2 G'W g` is at most the tolerance. The continuously updated `J` is
+//! with the smaller $J$ is returned, with its [`Start`]. With a fixed $W$, $J$
+//! is minimised by Newton steps with the exact Hessian
+//! $2 (G^\top W G + C)$, $G = \partial g / \partial \beta$,
+//! $C = \sum_m v_m \partial^2 g_m / \partial \beta^2$, $v = W g$, and the
+//! Gauss-Newton matrix $G^\top W G$ where the Hessian is not positive definite.
+//! The step is halved until $J$ falls by the Armijo amount plus rounding, and
+//! the iteration stops when the largest entry of the gradient
+//! $2 G^\top W g$ is at most the tolerance. The continuously updated $J$ is
 //! minimised by BFGS from `epistat_optim` with its analytic gradient
 //!
-//! ```text
-//! dJ/dbeta_j = 2 (dg/dbeta_j)' v - v' (dV/dbeta_j) v,    v = W g.
-//! ```
+//! $$
+//! \frac{\partial J}{\partial \beta_j} = 2 \Bigl(\frac{\partial g}{\partial \beta_j}\Bigr)^\top v - v^\top \frac{\partial V}{\partial \beta_j} v, \qquad v = W g.
+//! $$
 //!
-//! BFGS searches along a line on `J`, and near the minimum `J` changes by less
-//! than its rounding over a range of `beta` of about `sqrt(2 u J / lambda)`, `u`
-//! the unit roundoff and `lambda` the smallest curvature, which reaches 1e-8 for
-//! the flat objectives of the tests. Where the search stops in that range depends
-//! on the last bits of `exp` and so on the platform. The gradient keeps falling
-//! there, so the BFGS result is finished by Newton steps on the gradient, with
-//! the exact Hessian `2 H`, with `H` as defined under Variance. A step is taken
-//! while it reduces the largest entry of the gradient, until that entry is at
-//! most the tolerance, for at most 20 steps.
+//! BFGS searches along a line on $J$, and near the minimum $J$ changes by less
+//! than its rounding over a range of $\beta$ of about
+//! $\sqrt{2 u J / \lambda}$, $u$ the unit roundoff and $\lambda$ the smallest
+//! curvature, which reaches 1e-8 for the flat objectives of the tests. Where the
+//! search stops in that range depends on the last bits of `exp` and so on the
+//! platform. The gradient keeps falling there, so the BFGS result is finished
+//! by Newton steps on the gradient, with the exact Hessian $2 H$, with $H$ as
+//! defined under Variance. A step is taken while it reduces the largest entry
+//! of the gradient, until that entry is at most the tolerance, for at most 20
+//! steps.
 //!
 //! ## Weights
 //!
-//! The weights are `1/e` and `1/(1-e)` (ATE), `n/n_t` and `(n/n_t) e/(1-e)`
-//! (ATT), each divided by their sum `sum s wt` over its group when
+//! The weights are $1/e$ and $1/(1-e)$ (ATE), $n/n_t$ and $(n/n_t) e/(1-e)$
+//! (ATT), each divided by their sum $\sum s \mathrm{wt}$ over its group when
 //! [`Cbps::standardise`] is set, which is the default of the package.
-//! Standardised weights sum to 1 in each group and the person counts as `s w`.
+//! Standardised weights sum to 1 in each group and the person counts as $s w$.
 //!
 //! # Variance
 //!
-//! The coefficients have the influence `phi_i = -n^-1 A^-1 G'W psi_i` with `A =
-//! G'WG`, `G` the derivative of `g`: the influence function of a GMM estimator
-//! with weighting matrix `W`, valid for any positive definite `W`. For the just
-//! identified estimator it is `-n^-1 G_b^-1 psi_bal,i`, with `G_b` the balance
-//! block of `G`.
+//! The coefficients have the influence
+//! $\phi_i = -n^{-1} A^{-1} G^\top W \psi_i$ with $A = G^\top W G$, $G$ the
+//! derivative of $g$: the influence function of a GMM estimator with weighting
+//! matrix $W$, valid for any positive definite $W$. For the just identified
+//! estimator it is $-n^{-1} G_b^{-1} \psi_{\text{bal},i}$, with $G_b$ the
+//! balance block of $G$.
 //!
 //! For the two-step estimator the influence is instead the exact derivative of the
 //! minimiser with respect to the case weight of the person (the infinitesimal
 //! jackknife), with the weighting matrix held where its start put it:
 //!
-//! ```text
-//! phi_i = -n^-1 A^-1 [ G'W (psi_i - s_i kappa_i g) + s_i (E_i - a_1 - kappa_i a_2) ]
-//! ```
+//! $$
+//! \phi_i = -n^{-1} A^{-1} \bigl[ G^\top W (\psi_i - s_i \kappa_i g) + s_i (E_i - a_1 - \kappa_i a_2) \bigr]
+//! $$
 //!
-//! with `A = G'WG + C`, half the Hessian of `J`, where that is positive definite
-//! and else `G'WG`. The terms differ from the first form by multiples of `g`, which
-//! is of order `n^-1/2` at a correct model, so the two are asymptotically the same.
-//! They arise because the normalisation of the moments by `n`, or by `n_t` for the
-//! ATT balance block, and the derivative `G` change with the weight of a person.
-//! `kappa_i` is 1 for the ATE and `n / n_t` for a treated person of the ATT in the
-//! balance block, and 1 in the score block. `E_i = G_i' v` with `v = W g` and `G_i`
-//! the derivative of the moments of person `i` alone, and `a_1` and `a_2` are the
-//! contributions of the score and balance blocks to `G' v`.
+//! with $A = G^\top W G + C$, half the Hessian of $J$, where that is positive
+//! definite and else $G^\top W G$. The terms differ from the first form by
+//! multiples of $g$, which is of order $n^{-1/2}$ at a correct model, so the two
+//! are asymptotically the same. They arise because the normalisation of the
+//! moments by $n$, or by $n_t$ for the ATT balance block, and the derivative
+//! $G$ change with the weight of a person. $\kappa_i$ is 1 for the ATE and
+//! $n / n_t$ for a treated person of the ATT in the balance block, and 1 in the
+//! score block. $E_i = G_i^\top v$ with $v = W g$ and $G_i$ the derivative of
+//! the moments of person $i$ alone, and $a_1$ and $a_2$ are the contributions
+//! of the score and balance blocks to $G^\top v$.
 //!
 //! For the continuously updated estimator the influence is also the exact
-//! derivative of the minimiser. With `v = W g`, `r_i = (x_i' v_1, x_i' v_2)` for
-//! the score and balance halves of `v`, the score and balance terms `u = t - e`
-//! and `wt`, the blocks `a, b, c` of `V` per person and primes for derivatives
-//! in `eta`, half the gradient of `J` is `Q = n^-1 sum s_i x_i f_i` with
+//! derivative of the minimiser. With $v = W g$,
+//! $r_i = (x_i^\top v_1, x_i^\top v_2)$ for the score and balance halves of
+//! $v$, the score and balance terms $u = t - e$ and $\mathrm{wt}$, the blocks
+//! $a, b, c$ of $V$ per person and primes for derivatives in $\eta$, half the
+//! gradient of $J$ is $Q = n^{-1} \sum_i s_i x_i f_i$ with
 //!
-//! ```text
-//! f = u' r_1 + wt' r_2 - (a' r_1^2 + 2 b' r_1 r_2 + c' r_2^2) / 2,
-//! ```
+//! $$
+//! f = u^{\prime} r_1 + \mathrm{wt}^{\prime} r_2 - (a^{\prime} r_1^2 + 2 b^{\prime} r_1 r_2 + c^{\prime} r_2^2) / 2,
+//! $$
 //!
-//! and with `p = u' - a' r_1 - b' r_2`, `m = wt' - b' r_1 - c' r_2` and
-//! `D = n^-1 sum s_i [x_i p_i; x_i m_i] x_i'`, half its Hessian is `H = n^-1
-//! sum s_i (d f_i / d eta) x_i x_i' + D'WD`. The weighting matrix moves with
-//! the case weight of person `i` as `v` does, by `n^-1 W (psi_i - M_i v)` with
-//! `psi_i` the moments of the person at unit weight and `M_i` its block of `V`,
-//! so the influence of the coefficients is
+//! and with $p = u^{\prime} - a^{\prime} r_1 - b^{\prime} r_2$,
+//! $m = \mathrm{wt}^{\prime} - b^{\prime} r_1 - c^{\prime} r_2$ and
+//! $D = n^{-1} \sum_i s_i [x_i p_i; x_i m_i] x_i^\top$, half its Hessian is
+//! $H = n^{-1} \sum_i s_i (\partial f_i / \partial \eta) x_i x_i^\top + D^\top W D$.
+//! The weighting matrix moves with the case weight of person $i$ as $v$ does,
+//! by $n^{-1} W (\psi_i - M_i v)$ with $\psi_i$ the moments of the person at
+//! unit weight and $M_i$ its block of $V$, so the influence of the coefficients
+//! is
 //!
-//! ```text
-//! phi_i = -n^-1 s_i H^-1 [ x_i f_i - Q + D'W (psi_i - M_i v) ].
-//! ```
+//! $$
+//! \phi_i = -n^{-1} s_i H^{-1} \bigl[ x_i f_i - Q + D^\top W (\psi_i - M_i v) \bigr].
+//! $$
 //!
-//! For the ATT the balance moments and their rows of `V` carry the factor `n /
-//! n_t`, which cancels in `J`, so it does not enter. Where `H` is not positive
-//! definite the first form is used.
+//! For the ATT the balance moments and their rows of $V$ carry the factor
+//! $n / n_t$, which cancels in $J$, so it does not enter. Where $H$ is not
+//! positive definite the first form is used.
 //!
-//! The derivative of the log weight is `-(1-e) x` for a treated person and `e x`
-//! for a control (ATE), 0 for the treated and `x` for the controls (ATT).
+//! The derivative of the log weight is $-(1-e) x$ for a treated person and
+//! $e x$ for a control (ATE), 0 for the treated and $x$ for the controls (ATT).
 //! Standardising divides the weights of a group by their sum, which is estimated
 //! too: it is added to the parameters, so the standardised weights of a group
-//! `wt / (n lambda)` have the parameter `lambda` with the influence given in the
-//! source.
+//! $\mathrm{wt} / (n \lambda)$ have the parameter $\lambda$ with the influence given
+//! in the source.
 //!
 //! # Limits
 //!
-//! `J` can have several minima, which is why the result states the start it came
+//! $J$ can have several minima, which is why the result states the start it came
 //! from. The variances of the just identified, two-step and continuously updated
 //! estimators are checked against the infinitesimal jackknife of the whole
 //! procedure. The treatment is binary. A continuous treatment, the non-parametric
@@ -643,7 +656,7 @@ struct Problem {
     s: Vec<f64>,
     att: bool,
     n: f64,
-    /// `n / n_t` for the ATT, else 1.
+    /// $n / n_t$ for the ATT, else 1.
     c: f64,
 }
 
@@ -713,7 +726,7 @@ impl Problem {
             .collect()
     }
 
-    /// `d^2 wt / d eta^2`.
+    /// $\partial^2 \mathrm{wt} / \partial \eta^2$.
     fn d2wbal(&self, e: &[f64]) -> Vec<f64> {
         (0..e.len())
             .map(|i| {
@@ -732,7 +745,7 @@ impl Problem {
             .collect()
     }
 
-    /// `sum_i h_i x_i x_i'` for weights `h` of either sign, divided by `n`.
+    /// $\sum_i h_i x_i x_i^\top$ for weights $h$ of either sign, divided by $n$.
     fn signed_gram(&self, h: &[f64]) -> Mat<f64> {
         let k = self.k();
         let pos: Vec<f64> = h.iter().map(|&v| v.max(0.0)).collect();
@@ -742,8 +755,8 @@ impl Problem {
         Mat::from_fn(k, k, |r, c| (gp[(r, c)] - gn[(r, c)]) / self.n)
     }
 
-    /// `sum_m v_m d^2 g_m / dbeta^2`, the part of half the Hessian of `J` that
-    /// the Gauss-Newton matrix leaves out, for `v = W g`.
+    /// $\sum_m v_m \partial^2 g_m / \partial \beta^2$, the part of half the
+    /// Hessian of $J$ that the Gauss-Newton matrix leaves out, for $v = W g$.
     fn second_order(&self, e: &[f64], v: &[f64]) -> Mat<f64> {
         let k = self.k();
         let (r1, r2) = (self.eta(&v[..k]), self.eta(&v[k..]));
@@ -1020,12 +1033,14 @@ fn check_probs(e: &[f64]) -> Result<()> {
 /// weights.
 ///
 /// With raw weights the parameters are the coefficients. Standardised weights
-/// `wt / D_g`, `D_g = sum_g s wt`, divide by a quantity that is itself estimated.
-/// Writing `D_g = n lambda_g`, `lambda_g` solves `sum_i s_i (1[i in g] wt_i -
-/// lambda_g) = 0`. A constant factor common to the groups leaves a weighted least
-/// squares fit unchanged, so the weights are `wt / lambda_g` and `lambda_g` joins
-/// the coefficients as a parameter, with influence
-/// `n^-1 (s_i (1[i in g] wt_i - lambda_g) + M_g' phi_i)`, `M_g = sum_g s wt dlog wt`.
+/// $\mathrm{wt} / D_g$, $D_g = \sum_{i \in g} s_i \mathrm{wt}_ i$, divide by a
+/// quantity that is itself estimated. Writing $D_g = n \lambda_g$, $\lambda_g$
+/// solves $\sum_i s_i (\mathbf{1}(i \in g) \mathrm{wt}_ i - \lambda_g) = 0$. A
+/// constant factor common to the groups leaves a weighted least squares fit
+/// unchanged, so the weights are $\mathrm{wt} / \lambda_g$ and $\lambda_g$
+/// joins the coefficients as a parameter, with influence
+/// $n^{-1} (s_i (\mathbf{1}(i \in g) \mathrm{wt}_ i - \lambda_g) + M_g^\top \phi_i)$,
+/// $M_g = \sum_{i \in g} s_i \mathrm{wt}_ i \thinspace \partial \log \mathrm{wt}_ i / \partial \beta$.
 fn nuisance(
     standardise: bool,
     prob: &Problem,
@@ -1142,7 +1157,7 @@ impl Problem {
         }))
     }
 
-    /// The balance condition `n^-1 sum s x wt`, without the factor `c`.
+    /// The balance condition $n^{-1} \sum s x \thinspace \mathrm{wt}$, without the factor $c$.
     fn balance(&self, beta: &[f64]) -> (Vec<f64>, Vec<f64>) {
         let e = self.probs(beta);
         let mut w = self.wbal(&e);
@@ -1908,9 +1923,10 @@ mod tests {
 
     /// Twice `cu_second(..).half` is the Jacobian of the gradient of `cu`. A
     /// central difference of the gradient at step `h` has a truncation error of
-    /// order `h^2 f'''/6` and a rounding error of order `u |grad| / h`, `u` the
-    /// unit roundoff. Over `h` from 1e-3 to 1e-6 the deviation from the exact
-    /// matrix falls as `h^2` to 2e-7 of the largest entry at `h = 1e-4` and then
+    /// order $h^2 f^{\prime\prime\prime} / 6$ and a rounding error of order
+    /// $u \lvert \nabla f \rvert / h$, $u$ the unit roundoff. Over $h$ from 1e-3
+    /// to 1e-6 the deviation from the exact matrix falls as $h^2$ to 2e-7 of the
+    /// largest entry at `h = 1e-4` and then
     /// rises with rounding, so 1e-6 of the largest entry at `h = 1e-4` accepts
     /// the difference's error and rejects a wrong term, which is of order one.
     #[test]
