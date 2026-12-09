@@ -11,40 +11,50 @@
 //!
 //! # Algorithm
 //!
-//! With `R_i = 1` for a complete person, the sample weights `s_i` and the
-//! design `z_i`, the response model is the logistic regression of `R` on `z`
-//! fitted with the weights `s`, by [`Glm::fit`] until the coefficients stop
+//! With $R_i = 1$ for a complete person, the sample weights $s_i$ and the
+//! design $z_i$, the response model is the logistic regression of $R$ on $z$
+//! fitted with the weights $s$, by [`Glm::fit`] until the coefficients stop
 //! moving (a change below `1e-10`, [`Glm::coefficient_tolerance`]), so that
 //! the stacked equations are at their root, and
 //!
-//! ```text
-//! p_i = expit(z_i' alpha)
-//! w_i = R_i / p_i                               unstabilised
-//! w_i = R_i pi / p_i,  pi = sum s R / sum s     stabilised
-//! ```
+//! $$
+//! p_i = \operatorname{expit}(z_i^\top \alpha)
+//! $$
 //!
-//! An outcome model fitted with the weights `s w` leaves out the incomplete
-//! persons, whose weight is 0. The parameters of the weights are `theta =
-//! (alpha)`, or `(alpha, pi)` when stabilised. Their influence functions on
-//! their own scale, one row per person, are [`GlmFit::influence_functions`] for `alpha`,
-//! `(X'WX)^-1 z_i s_i (R_i - p_i)`, and `s_i (R_i - pi) / sum s` for `pi`.
-//! The derivative of the log weight of a complete person is
+//! and the weights are $w_i = R_i / p_i$ unstabilised, and
 //!
-//! ```text
-//! d log w / d alpha = -(1 - p) z,    d log w / d pi = 1 / pi
-//! ```
+//! $$
+//! w_i = R_i \pi / p_i, \qquad \pi = \frac{\sum_i s_i R_i}{\sum_i s_i}
+//! $$
 //!
-//! and that of an incomplete person is 0: its weight is 0 whatever `theta`
-//! is, and it is not formed as a quotient. An outcome estimate `beta` with
-//! the scores `U_i` and the inverse `H^-1` of the derivative of their sum
+//! stabilised.
+//!
+//! An outcome model fitted with the weights $s w$ leaves out the incomplete
+//! persons, whose weight is 0. The parameters of the weights are
+//! $\theta = (\alpha)$, or $(\alpha, \pi)$ when stabilised. Their influence
+//! functions on their own scale, one row per person, are
+//! [`GlmFit::influence_functions`] for $\alpha$,
+//! $(X^\top W X)^{-1} z_i s_i (R_i - p_i)$, and
+//! $s_i (R_i - \pi) / \sum_j s_j$ for $\pi$. The derivative of the log weight
+//! of a complete person is
+//!
+//! $$
+//! \frac{\partial \log w}{\partial \alpha} = -(1 - p) z, \qquad
+//! \frac{\partial \log w}{\partial \pi} = \frac{1}{\pi}
+//! $$
+//!
+//! and that of an incomplete person is 0: its weight is 0 whatever $\theta$
+//! is, and it is not formed as a quotient. An outcome estimate $\beta$ with
+//! the scores $U_i$ and the inverse $H^{-1}$ of the derivative of their sum
 //! then has the influence functions
 //!
-//! ```text
-//! IF_i = H^-1 (U_i + B phi_i),    B = sum_j U_j (d log w_j / d theta)'
-//! ```
+//! $$
+//! \mathrm{IF}_i = H^{-1} (U_i + B \phi_i), \qquad
+//! B = \sum_j U_j \Big(\frac{\partial \log w_j}{\partial \theta}\Big)^\top
+//! $$
 //!
-//! with `phi_i` the influence of `theta` (Newey and McFadden \[3\], section
-//! 6). An incomplete person adds `B phi_i` through the response model alone.
+//! with $\phi_i$ the influence of $\theta$ (Newey and McFadden \[3\], section
+//! 6). An incomplete person adds $B \phi_i$ through the response model alone.
 //!
 //! # Edge cases
 //!
@@ -257,7 +267,7 @@ impl ResponseModel {
         &self.fit
     }
 
-    /// The coefficients `alpha` of the response model.
+    /// The coefficients $\alpha$ of the response model.
     #[must_use]
     pub fn coefficients(&self) -> &[f64] {
         &self.coefficients
@@ -288,14 +298,14 @@ impl ResponseModel {
         &self.complete
     }
 
-    /// The weighted proportion of complete persons `pi` for stabilised
+    /// The weighted proportion of complete persons $\pi$ for stabilised
     /// weights, `None` otherwise.
     #[must_use]
     pub const fn marginal(&self) -> Option<f64> {
         self.marginal
     }
 
-    /// The number of parameters of the weights: the coefficients, and `pi`
+    /// The number of parameters of the weights: the coefficients, and $\pi$
     /// when stabilised.
     #[must_use]
     pub fn n_params(&self) -> usize {

@@ -4,33 +4,34 @@
 //!
 //! # Method
 //!
-//! For a new row `x` with offset `o`, the linear predictor is
-//! `η = x'β + o`, formed as [`Glm::linear_predictor`](crate::Glm::linear_predictor)
-//! forms it, so that on the rows of the fit it is the fit's own. With `V` a
+//! For a new row $x$ with offset $o$, the linear predictor is
+//! $\eta = x^\top \hat\beta + o$, formed as [`Glm::linear_predictor`](crate::Glm::linear_predictor)
+//! forms it, so that on the rows of the fit it is the fit's own. With $V$ a
 //! covariance of the coefficients, by default the fit's
-//! `φ (X'WX)^-1`, the standard error of `η` is
+//! $\hat\phi (X^\top W X)^{-1}$, the standard error of $\eta$ is
 //!
-//! ```text
-//! se(η) = sqrt(x' V x)
-//! ```
+//! $$
+//! \mathrm{se}(\eta) = \sqrt{x^\top V x}
+//! $$
 //!
-//! over the columns that are not aliased; an aliased coefficient enters `η`
+//! over the columns that are not aliased; an aliased coefficient enters $\eta$
 //! as 0 and its column is left out of the form, as R's `predict.lm` does for
 //! a fit that is not of full rank. The interval is formed on the scale of
 //! the link and carried to the scale of the response by the inverse link,
 //!
-//! ```text
-//! [g⁻¹(η - q se(η)),  g⁻¹(η + q se(η))]
-//! ```
+//! $$
+//! \bigl\lbrack g^{-1}(\eta - q \thinspace \mathrm{se}(\eta)), \thickspace g^{-1}(\eta + q \thinspace \mathrm{se}(\eta)) \bigr\rbrack
+//! $$
 //!
 //! which keeps it inside the range of the mean (a probability inside
-//! `(0, 1)`, a rate above 0), where an interval formed on the scale of the
+//! $(0, 1)$, a rate above 0), where an interval formed on the scale of the
 //! mean need not stay. Every link of the crate is increasing, so the limits
-//! keep their order. `q` is the quantile of Student's t on the residual
+//! keep their order. $q$ is the quantile of Student's t on the residual
 //! degrees of freedom when the dispersion is estimated and the covariance is
 //! the fit's, as the coefficient table refers its statistics, and of the
 //! standard normal otherwise. The standard error of the mean is that of the
-//! delta method, `|μ'(η)| se(η)`, R's `se.fit` for `type = "response"`.
+//! delta method, $\lvert \mu^{\prime}(\eta) \rvert \thinspace \mathrm{se}(\eta)$,
+//! R's `se.fit` for `type = "response"`.
 //!
 //! A covariance that is undefined, as the model-based one of a fit under
 //! sampling weights, gives standard errors and intervals of `None`.
@@ -54,15 +55,16 @@ use crate::{Error, GlmFit};
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Predictions {
-    /// The linear predictor `η = x'β + o`.
+    /// The linear predictor $\eta = x^\top \hat\beta + o$.
     pub link: Vec<f64>,
-    /// The standard error of `η`, `None` where the covariance is undefined.
+    /// The standard error of $\eta$, `None` where the covariance is undefined.
     pub link_se: Vec<Option<f64>>,
-    /// The mean `μ = g⁻¹(η)`.
+    /// The mean $\mu = g^{-1}(\eta)$.
     pub mean: Vec<f64>,
-    /// The standard error of `μ` by the delta method, `|μ'(η)| se(η)`.
+    /// The standard error of $\mu$ by the delta method,
+    /// $\lvert \mu^{\prime}(\eta) \rvert \thinspace \mathrm{se}(\eta)$.
     pub mean_se: Vec<Option<f64>>,
-    /// The interval of the mean, the interval of `η` carried through the
+    /// The interval of the mean, the interval of $\eta$ carried through the
     /// inverse link.
     pub interval: Vec<Option<Interval>>,
 }
