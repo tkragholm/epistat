@@ -10,7 +10,7 @@
 //! | [`Role::binary`] | treatment, a binary outcome | `Bool`, integers or `F64` that are 0 or 1 | `Col<bool>` |
 //! | [`Role::binary_f64`] | a binary outcome a model reads as a number | as `binary` | `Col<f64>` of 0 and 1 |
 //! | [`Role::event`] | event status, competing causes | `Bool`, whole numbers from 0 | [`Events`]: 0 censored, 1 to k the cause |
-//! | [`Role::code`] | cluster, stratum, id, group, unit | integers, whole `F64`, text, factor | [`Coded`], by a [`CodeOrder`] |
+//! | [`Role::code`] | cluster, stratum, id, group, unit | integers, whole `F64`, text, factor, `Bool` | [`Coded`], by a [`CodeOrder`] |
 //! | [`Role::date`] | entry, exit, birth | `Date` only | `Col<i64>`, days since 1970-01-01 |
 //! | [`Weights::read`] | case weights | as `numeric`, with the kind named | [`WeightColumn`] |
 //!
@@ -331,19 +331,20 @@ impl<'n> Role<'n> {
     }
 
     /// A code role: the column's labels as dense `u32` codes, numbered in
-    /// `order` (see [`CodeOrder`]). Integer, whole `F64`, text and factor
-    /// columns are read. A factor's unused levels get no code, so the
-    /// number of codes is the number of labels present.
+    /// `order` (see [`CodeOrder`]). Integer, whole `F64`, text, factor and
+    /// `Bool` columns are read; a bool column is two labels, `false` before
+    /// `true` in natural and text order. A factor's unused levels get no
+    /// code, so the number of codes is the number of labels present.
     ///
     /// # Errors
     ///
     /// Those of [`column`](Self::column); [`InputError::ColumnKind`] for a
-    /// `Bool` or date column; [`InputError::Domain`], inside
+    /// date column; [`InputError::Domain`], inside
     /// [`InputError::InColumn`], for an `F64` that is not a whole number of
     /// at most `2^53` in size; and [`InputError::TooLarge`] for more labels
     /// than `u32` codes number.
     pub fn code<'a>(&self, table: &Table<'a>, order: CodeOrder) -> Result<Coded<'a>, InputError> {
-        const EXPECTED: &str = "integers, whole f64, text or a factor";
+        const EXPECTED: &str = "integers, whole f64, text, a factor or bool";
         let column = self.column(table)?;
         let integers = |col: &Col<'a, i64>| -> Result<Coded<'a>, InputError> {
             let (codes, labels) = self.code_rows(col, order, |&label| label.to_string())?;
@@ -372,6 +373,11 @@ impl<'n> Role<'n> {
             }
             Column::Text(col) => self.code_text(col, order),
             Column::Factor(col) => self.code_factor(col, order),
+            Column::Bool(col) => {
+                // false sorts before true, as text "false" before "true".
+                let (codes, labels) = self.code_rows(&col.to_col(), order, |&label| label)?;
+                Ok(Coded::new(codes, Labels::Bool(labels)))
+            }
             other => Err(self.wrong_kind(other.kind(), EXPECTED)),
         }
     }

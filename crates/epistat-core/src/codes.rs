@@ -153,7 +153,7 @@ impl<L> Codes<L> {
 /// use epistat_core::role::Role;
 ///
 /// let ids = [10_i64, 9, 10, 2];
-/// let table = Table::builder().i64("id", &ids).build()?;
+/// let table = Table::builder().col("id", &ids).build()?;
 /// let id = Role::new("id", "id");
 /// assert_eq!(id.code(&table, CodeOrder::Natural)?.codes().values(), [2, 1, 2, 0]);
 /// assert_eq!(id.code(&table, CodeOrder::FirstSeen)?.codes().values(), [0, 1, 0, 2]);
@@ -186,6 +186,8 @@ pub enum Labels {
     Unsigned(Vec<u64>),
     /// Text, from a text column or a factor's levels.
     Text(Vec<String>),
+    /// `false` and `true`, from a bool column.
+    Bool(Vec<bool>),
 }
 
 impl Labels {
@@ -196,6 +198,7 @@ impl Labels {
             Self::Integers(labels) => labels.len(),
             Self::Unsigned(labels) => labels.len(),
             Self::Text(labels) => labels.len(),
+            Self::Bool(labels) => labels.len(),
         }
     }
 
@@ -213,11 +216,13 @@ impl Labels {
             Self::Integers(labels) => labels.get(at).copied().map(Label::Integer),
             Self::Unsigned(labels) => labels.get(at).copied().map(Label::Unsigned),
             Self::Text(labels) => labels.get(at).map(|label| Label::Text(label)),
+            Self::Bool(labels) => labels.get(at).copied().map(Label::Bool),
         }
     }
 }
 
 /// One label of [`Labels`], printed as the caller wrote it.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Label<'l> {
     /// A signed integer.
@@ -226,6 +231,8 @@ pub enum Label<'l> {
     Unsigned(u64),
     /// Text.
     Text(&'l str),
+    /// A bool.
+    Bool(bool),
 }
 
 impl fmt::Display for Label<'_> {
@@ -234,6 +241,7 @@ impl fmt::Display for Label<'_> {
             Self::Integer(label) => write!(f, "{label}"),
             Self::Unsigned(label) => write!(f, "{label}"),
             Self::Text(label) => f.write_str(label),
+            Self::Bool(label) => write!(f, "{label}"),
         }
     }
 }
