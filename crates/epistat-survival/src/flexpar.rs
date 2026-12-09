@@ -172,7 +172,7 @@ use crate::bind::{self, Roles};
 use crate::check::refuse_non_finite_matrix;
 use crate::covariance;
 use crate::error::{Error, Result};
-use crate::fitted::Naming;
+use crate::fitted::{Naming, TableBasis};
 use crate::ldl;
 use crate::surv::{Surv, SurvData};
 
@@ -349,6 +349,12 @@ impl Flexpar {
             Naming::of(design),
         );
         bind::finish(result, |mut fit| {
+            fit.basis = Some(Box::new(TableBasis {
+                coding: design.coding().clone(),
+                offset: self.get_offset().cloned(),
+                strata: None,
+                unit: self.get_surv().get_unit(),
+            }));
             kept.record(&mut fit.diagnostics);
             Ok(fit)
         })
@@ -495,6 +501,8 @@ pub struct FlexParFit {
     /// The convergence of the Newton iterations, with those after a BFGS
     /// run, and a diverging fit as separation.
     pub(crate) diagnostics: Diagnostics,
+    /// What a fit made from a table keeps to predict for new rows.
+    pub(crate) basis: Option<Box<TableBasis>>,
 }
 
 impl FlexParFit {
@@ -866,6 +874,7 @@ pub(crate) fn fit(
         naming: Naming::default(),
         level: Level::P95,
         diagnostics,
+        basis: None,
     };
     let d = result.dimension();
     result.covariance = inverse

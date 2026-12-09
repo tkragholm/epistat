@@ -1,6 +1,6 @@
 //! Predictions and contrasts with delta-method intervals.
 
-use epistat_core::{Covariance, InputError, Level};
+use epistat_core::{Covariance, InputError, Level, Prediction, Table, Tidy, VarianceKind};
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
 
@@ -8,6 +8,7 @@ use super::link;
 use super::{FlexParFit, FlexparScale};
 use crate::check::{refuse_non_finite, refuse_non_finite_matrix};
 use crate::error::{Error, Result};
+use crate::fitted::prediction_table;
 
 /// What [`predict`] returns for a covariate row at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -346,4 +347,99 @@ fn wald(time: f64, estimate: f64, se: f64, z: f64) -> FlexparPrediction {
 /// `value`, or `None` where it is NaN.
 fn defined(value: f64) -> Option<f64> {
     Some(value).filter(|v| !v.is_nan())
+}
+
+impl epistat_core::Predict for FlexParFit {
+    /// The probability of being event-free ([`Prediction::Survival`]) or of
+    /// the event ([`Prediction::Risk`]) by a horizon, of each row of `new`,
+    /// with its standard error and interval at the fit's level from the
+    /// fit's default covariance, as [`predict`] gives them for
+    /// [`Predict::Survival`]: the interval is normal on the scale of the
+    /// linear predictor, so it stays in $[0, 1]$. The design is rebuilt with
+    /// the fit's coding, and the offset is read from `new` when the model has
+    /// one. The risk is one less the survival. For an excess hazard model
+    /// these are of the relative survival.
+    ///
+    /// A row with a null in a column the model reads is null; standard
+    /// errors and intervals are null where the covariance is not defined.
+    /// The columns are `estimate`, `se`, `lower` and `upper`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a fit not made from a table and for a
+    /// prediction other than these two, which need a time; an error for a
+    /// fit whose spline is not increasing on the data, whose curves are not
+    /// survivor functions; an input error for a horizon that is not
+    /// positive; [`Error::Linalg`] for a column that is missing or of
+    /// another kind, or a level the fit did not see; [`Error::Missing`] for
+    /// a horizon in a unit when the fit's time has none.
+    fn predict(&self, new: &Table<'_>, what: Prediction) -> Result<Table<'static>> {
+        let basis = self.basis.as_deref().ok_or_else(|| {
+            Error::unsupported(
+                "predict",
+                "predict: a prediction from a table needs a fit made from a table",
+            )
+        })?;
+        let time = match what {
+            Prediction::Risk(h) | Prediction::Survival(h) => {
+                crate::check::horizon_time(h, basis.unit)?
+            }
+            _ => {
+                return Err(Error::unsupported(
+                    "predict",
+                    "predict: a flexible parametric model gives the risk and survival at a \
+                     horizon",
+                ));
+            }
+        };
+        check_times(&[time])?;
+        if !self.monotone_on_data {
+            return Err(Error::fit(
+                "the fitted spline is not increasing on the data, so its curves are not \
+                 survivor functions",
+            ));
+        }
+        let cov = match self.default_variance() {
+            VarianceKind::Robust => self.robust_covariance.as_ref(),
+            _ => self.covariance.as_ref(),
+        }
+        .map(Covariance::as_slice);
+        let (x, offset, complete) = basis.rows(new)?;
+        let z = normal::quantile(self.level.upper_probability());
+        let risk = matches!(what, Prediction::Risk(_));
+        let n = new.n_rows();
+        let mut estimate = Vec::with_capacity(n);
+        let mut se = Vec::with_capacity(n);
+        let mut lower = Vec::with_capacity(n);
+        let mut upper = Vec::with_capacity(n);
+        for i in 0..n {
+            if !complete[i] {
+                estimate.push(None);
+                se.push(None);
+                lower.push(None);
+                upper.push(None);
+                continue;
+            }
+            let mut p = point(self, x.as_ref(), i, time);
+            p.eta += offset[i];
+            let (s, grad) = survival_gradient(self.scale, &p);
+            let (h, h1, _) = link::cumulative(self.scale, p.eta);
+            let (s_se, limits) = match cov {
+                Some(cov) => {
+                    let eta_se = variance(self, cov, &p.z).sqrt();
+                    let factor = (z * h1 / h * eta_se).exp();
+                    (
+                        defined(variance(self, cov, &grad).sqrt()),
+                        defined((-h * factor).exp()).zip(defined((-h / factor).exp())),
+                    )
+                }
+                None => (None, None),
+            };
+            estimate.push(Some(if risk { 1.0 - s } else { s }));
+            se.push(s_se);
+            lower.push(limits.map(|(lo, hi)| if risk { 1.0 - hi } else { lo }));
+            upper.push(limits.map(|(lo, hi)| if risk { 1.0 - lo } else { hi }));
+        }
+        prediction_table(&estimate, &se, &lower, &upper)
+    }
 }
