@@ -28,7 +28,7 @@
 //! | `qr.solve(a, b)` | `solve::least_squares(a.as_ref(), b.as_ref())?` |
 //! | `crossprod(x)` | `gram(x.as_ref())` |
 //! | `crossprod(x, y)` | `xtv(x.as_ref(), &y)` |
-//! | `MASS::ginv(m)` | `eigen::pinv(&m, k, tolerance)`, for a symmetric `k x k` matrix |
+//! | `MASS::ginv(m)` | `eigen::pinv(&m, k, tolerance)`, for a symmetric $k \times k$ matrix |
 //! | `Hmisc::rcspline.eval(x, knots)` | `basis::RestrictedCubic::new(&knots, true)?` |
 //! | `splines::ns(x, knots = k, Boundary.knots = b)` | `basis::NaturalSpline::new(&k, b, false)?` |
 //! | `model.matrix(~ age + sex, data)` | `design::Design::build(&Terms::new().numeric("age").factor("sex"), &data, Intercept::Included)?` |

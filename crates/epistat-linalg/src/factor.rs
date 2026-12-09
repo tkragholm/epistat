@@ -240,7 +240,7 @@ epistat_core::spec! {
     }
 }
 
-/// Solves `a x = b`, trying each attempt in turn until one factorises `a`
+/// Solves $A x = b$ for $A$ = `a`, trying each attempt in turn until one factorises `a`
 /// and gives a finite solution.
 ///
 /// The [`Solution`] reports the reciprocal condition number of the matrix
