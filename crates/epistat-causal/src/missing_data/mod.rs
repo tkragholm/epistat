@@ -14,32 +14,36 @@
 //!
 //! The response model and its weights are those of
 //! `epistat_glm::response`, which the weighted Cox model of
-//! `epistat-survival` uses too. With `R_i = 1` for a complete person, the
-//! response model is a logistic regression of `R` on the design `z`, fitted
-//! to everyone with the sample
-//! weights `s`, and
+//! `epistat-survival` uses too. With $R_i = 1$ for a complete person, the
+//! response model is a logistic regression of $R$ on the design $z$, fitted
+//! to everyone with the sample weights $s$, and
 //!
-//! ```text
-//! p_i = P(R_i = 1 | z_i) = expit(z_i' alpha)
-//! w_i = R_i / p_i                          unstabilised
-//! w_i = R_i pi / p_i,  pi = sum s R / sum s    stabilised
-//! ```
+//! $$
+//! \begin{aligned}
+//! p_i &= \Pr(R_i = 1 \mid z_i) = \operatorname{expit}(z_i^\top \alpha) \cr
+//! w_i &= R_i / p_i && \text{unstabilised} \cr
+//! w_i &= R_i \pi / p_i, \quad \pi = \textstyle\sum s R / \sum s && \text{stabilised}
+//! \end{aligned}
+//! $$
 //!
 //! The outcome model, a weighted least squares or generalised linear model, is
-//! fitted with the weights `s w`, so an incomplete person, whose weight is 0,
+//! fitted with the weights $s w$, so an incomplete person, whose weight is 0,
 //! does not enter it and its covariates may hold any finite value. The variance
-//! stacks the estimating equations of `alpha` (and `pi`) and the outcome model,
-//! as in [`crate::balancing`]: `IF_i = H^-1 (U_i + B phi_i)` with `B = sum_j U_j
-//! dlog_j'`, where for a complete person
+//! stacks the estimating equations of $\alpha$ (and $\pi$) and the outcome
+//! model, as in [`crate::balancing`]:
+//! $\mathrm{IF}_ i = H^{-1} (U_i + B \phi_i)$ with $B = \sum_j U_j d_j^\top$
+//! and $d = \partial \log w / \partial (\alpha, \pi)$, where for a complete
+//! person
 //!
-//! ```text
-//! dlog w / d alpha = -(1 - p) z,    dlog w / d pi = 1 / pi
-//! ```
+//! $$
+//! \partial \log w / \partial \alpha = -(1 - p) z, \qquad
+//! \partial \log w / \partial \pi = 1 / \pi
+//! $$
 //!
 //! and an incomplete person has no outcome score, so no derivative is formed
-//! for it. Its influence on `alpha` still enters through `phi_i`. Without
-//! clusters the rule is the `n` divisor; with clusters the factor `G / (G -
-//! 1)`, as the rest of the crate.
+//! for it. Its influence on $\alpha$ still enters through $\phi_i$. Without
+//! clusters the rule is the $n$ divisor; with clusters the factor
+//! $G / (G - 1)$, as the rest of the crate.
 //!
 //! # Edge cases
 //!
