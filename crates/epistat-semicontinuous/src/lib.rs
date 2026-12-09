@@ -10,8 +10,9 @@
 //! | two-part model | [`TwoPart`] | a [`Table`](epistat_core::Table) | [`two_part::TwoPartFit`] |
 //! | Tweedie GLM | [`Tweedie`] | a [`Table`](epistat_core::Table) | [`tweedie::TweedieFit`] |
 //! | log-normal with smearing | [`LogNormal`] | a [`Table`](epistat_core::Table) | [`lognormal::LogNormalFit`] |
-//! | marginalised two-part model | [`mtp::Mtp`] | [`engine::LongitudinalData`] | [`mtp::MtpFit`] |
-//! | comparison, cross-validation, selection | [`compare::Compare`], [`compare::CrossValidate`], [`compare::select`] | [`engine::CostData`] | [`compare::ModelComparison`], [`compare::CrossValidation`], [`compare::Selection`] |
+//! | marginalised two-part model | [`mtp::Mtp`] | a [`Table`](epistat_core::Table) | [`mtp::MtpFit`] |
+//! | comparison, cross-validation | [`compare::Compare`], [`compare::CrossValidate`] | a [`Table`](epistat_core::Table) | [`compare::ModelComparison`], [`compare::CrossValidation`] |
+//! | selection of a Tweedie power | [`compare::select`] | [`engine::CostData`] | [`compare::Selection`] |
 //!
 //! Each module explains its method. A specification names the columns of
 //! the table it reads, the outcome, the weights and the clusters, and the
@@ -49,8 +50,8 @@
 //! | `lm(log(y) ~ x, subset = y > 0)` with Duan's smearing | [`LogNormal::new`]`().outcome("y").terms(..).fit(&data)` |
 //! | `glm(..., weights = w, start = s)`, `sandwich::vcovCL(fit, cluster = g, type = "HC0")` | [`TwoPart::weights`] with [`Weights`](epistat_core::Weights), [`TwoPart::start`], [`TwoPart::cluster`] and [`Variance`] |
 //! | `glmnet::glmnet(x, y, alpha, lambda)` in each part | [`TwoPart::regularization`] with [`Regularization`](two_part::Regularization) |
-//! | `AIC(fit)`, `BIC(fit)`, cross-validation with `caret` | [`compare::compare`], [`compare::cross_validate`], [`compare::select`] |
-//! | `brms::brm(bf(y ~ x, hu ~ x), family = hurdle_lognormal())` with subject effects | [`mtp::Mtp::fit_data`] on a [`engine::LongitudinalData`] |
+//! | `AIC(fit)`, `BIC(fit)`, cross-validation with `caret` | [`compare::Compare::fit`], [`compare::CrossValidate::fit`], [`compare::select`] |
+//! | `brms::brm(bf(y ~ x, hu ~ x), family = hurdle_lognormal())` with subject effects | [`mtp::Mtp`]`::new(seed).outcome("y").id("person").period("year").terms(..).fit(&data)` |
 //!
 //! # Results
 //!
@@ -121,7 +122,7 @@
 //! assert_eq!(fit.report.variance, Some(VarianceKind::ModelBased));
 //! let tweedie = tweedie.fit_data(&data)?;
 //! assert!(tweedie.covariance.is_none());
-//! let comparison = compare::compare(&data, &comparison)?;
+//! let comparison = comparison.fit_data(&data)?;
 //! assert!(!comparison.in_sample.is_empty());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

@@ -1,11 +1,16 @@
 //! Comparison, cross-validation and selection of the cost models.
 //!
-//! [`compare`] fits the two-part model, the Tweedie model and the log-normal
+//! [`Compare`] fits the two-part model, the Tweedie model and the log-normal
 //! model to one sample and reports, for each, in-sample metrics, information
 //! criteria and K-fold cross-validated metrics, with the Tweedie powers ranked
-//! on their own. [`cross_validate`] runs the cross-validation alone and
+//! on their own. [`CrossValidate`] runs the cross-validation alone and
 //! [`select`] fits a grid of Tweedie powers and the log-normal model, with the
 //! classic Park test. Each names the models by [`Candidate`].
+//!
+//! [`Compare`] and [`CrossValidate`] read the outcome, the covariates, the
+//! weights and the clusters from a table by the names their setters give, as
+//! the model specifications do, and every model is fitted with those roles;
+//! `fit_data` takes the same data given as numbers.
 //!
 //! # What is compared with what
 //!
@@ -60,12 +65,15 @@
 //!
 //! Every fit uses the weights and clusters of the data.
 
-use epistat_core::{CaseWeights, WeightKind, check};
+use epistat_core::role::Weights;
+use epistat_core::{Acceptances, CaseWeights, Diagnostics, Missing, Table, WeightKind, check};
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Mat, MatRef};
 use epistat_rng::Folds;
 use epistat_stats::likelihood;
 use rayon::prelude::*;
 
+use crate::bind::Roles;
 use crate::data::{CostData, column};
 use crate::fit::Model;
 use crate::lognormal::{
@@ -265,12 +273,14 @@ pub struct ComparisonModels {
 
 epistat_core::spec! {
     /// A comparison of the two-part, Tweedie and log-normal models of one
-    /// cost by [`compare`]: in-sample metrics, information criteria and
-    /// cross-validated metrics over folds dealt from a seed.
+    /// cost: in-sample metrics, information criteria and cross-validated
+    /// metrics over folds dealt from a seed.
     ///
-    /// The seed has no default; the controls of each model are those of
-    /// its specification, whose roles and starting values the comparison
-    /// does not read. Each Tweedie fit takes its power from
+    /// The outcome, covariates, weights and clusters are the comparison's
+    /// own roles, read from the table as [`TwoPart`] reads them. The seed
+    /// has no default; the controls of each model are those of its
+    /// specification, whose roles and starting values the comparison does
+    /// not read. Each Tweedie fit takes its power from
     /// [`tweedie_powers`](Self::tweedie_powers), the comparison's model
     /// 1.5 when listed, else the first.
     #[derive(Clone, Debug, PartialEq)]
@@ -280,6 +290,12 @@ epistat_core::spec! {
             seed / get_seed: Seed, r "seed";
         }
         optional {
+            /// The covariates of every model.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// What a null in a column the comparison reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The Tweedie powers to fit.
             tweedie_powers / get_tweedie_powers: Vec<f64> = vec![1.2, 1.5, 1.8], r _;
             /// The controls of the two-part fit.
@@ -302,6 +318,13 @@ epistat_core::spec! {
             include_lognormal / get_include_lognormal: bool = true, r _;
         }
         maybe {
+            /// The column of the outcome, non-negative.
+            outcome / get_outcome: String, r "formula";
+            /// The weights of every model, of their kind.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters, which the folds keep whole under
+            /// [`FoldRule::Clusters`] and the sandwiches use.
+            cluster / get_cluster: String, r "cluster";
             /// The controls of a second two-part fit with an elastic-net
             /// penalty.
             two_part_elastic_net / get_two_part_elastic_net: TwoPart, r _;
@@ -348,14 +371,18 @@ pub struct ModelComparison {
     /// The number of cross-validation folds whose held-out outcome is
     /// constant, which have no `r2` and are left out of its mean.
     pub constant_folds: usize,
+    /// The rows left out under [`Missing::DropRows`] and the acceptance
+    /// that left them out.
+    pub diagnostics: Diagnostics,
 }
 
 epistat_core::spec! {
     /// A K-fold cross-validation of the two-part model, the Tweedie model
-    /// at each power and the log-normal model by [`cross_validate`].
+    /// at each power and the log-normal model.
     ///
-    /// The seed has no default; the controls of each model are those of
-    /// its specification, whose roles and starting values the
+    /// The outcome, covariates, weights and clusters are its own roles, as
+    /// [`Compare`]'s. The seed has no default; the controls of each model
+    /// are those of its specification, whose roles and starting values the
     /// cross-validation does not read, and the power of the Tweedie
     /// specification is replaced by each power cross-validated.
     #[derive(Clone, Debug, PartialEq)]
@@ -365,6 +392,15 @@ epistat_core::spec! {
             seed / get_seed: Seed, r "seed";
         }
         optional {
+            /// The covariates of every model.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// What a null in a column the cross-validation reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The Tweedie powers to cross-validate; none leaves the Tweedie
+            /// model out.
+            tweedie_powers / get_tweedie_powers: Vec<f64> = vec![1.2, 1.5, 1.8], r _;
             /// The number of folds, at least 2 and at most the number of
             /// rows, or of clusters when whole clusters go to folds. The
             /// units are dealt to the folds in a random order, so the folds'
@@ -383,10 +419,19 @@ epistat_core::spec! {
             /// Whether to cross-validate the log-normal model.
             include_lognormal / get_include_lognormal: bool = true, r _;
         }
+        maybe {
+            /// The column of the outcome, non-negative.
+            outcome / get_outcome: String, r "formula";
+            /// The weights of every model, of their kind.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters, which the folds keep whole under
+            /// [`FoldRule::Clusters`] and the sandwiches use.
+            cluster / get_cluster: String, r "cluster";
+        }
     }
 }
 
-/// The result of [`cross_validate`].
+/// The result of [`CrossValidate`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CrossValidation {
@@ -404,6 +449,9 @@ pub struct CrossValidation {
     /// Cross-validated metrics of the log-normal model on the held-out
     /// positive outcomes, when included and some fold held one.
     pub lognormal_metrics: Option<ModelFitMetrics>,
+    /// The rows left out under [`Missing::DropRows`] and the acceptance
+    /// that left them out.
+    pub diagnostics: Diagnostics,
 }
 
 impl CrossValidation {
@@ -463,13 +511,98 @@ pub struct Selection {
     pub recommended_by_bic: Option<Candidate>,
 }
 
+/// The roles of a comparison or cross-validation, as the model
+/// specifications give theirs.
+macro_rules! roles {
+    ($spec:expr) => {
+        Roles {
+            outcome: $spec.outcome.as_deref(),
+            weights: $spec.weights.as_ref(),
+            cluster: $spec.cluster.as_deref(),
+            terms: &$spec.terms,
+            intercept: $spec.intercept,
+            missing: $spec.missing,
+        }
+    };
+}
+
+/// No rows dropped and nothing accepted.
+fn no_diagnostics() -> Diagnostics {
+    Diagnostics::new(Acceptances::none())
+}
+
+impl Compare {
+    /// Compare the models on the columns of `data` the setters name.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when the outcome is not set, a column is missing or
+    /// of the wrong kind, or a null is met under [`Missing::Error`]; the
+    /// errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<ModelComparison, Error> {
+        let roles = roles!(self);
+        let kept = roles.kept(data, None)?;
+        let bound = roles.bind(kept.table(data), None)?;
+        let names = bound.names();
+        let mut comparison = compare(&bound.view(&names)?, self)?;
+        comparison.diagnostics = kept.record(comparison.diagnostics);
+        Ok(comparison)
+    }
+
+    /// Compare the models on the data given as numbers, the engine's path;
+    /// the roles of the specification are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a Tweedie power that is not finite; the error of
+    /// a full-sample fit or of a fold.
+    pub fn fit_data(&self, data: &CostData<'_>) -> Result<ModelComparison, Error> {
+        compare(data, self)
+    }
+}
+
+impl CrossValidate {
+    /// Cross-validate the models on the columns of `data` the setters name.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when the outcome is not set, a column is missing or
+    /// of the wrong kind, or a null is met under [`Missing::Error`]; the
+    /// errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<CrossValidation, Error> {
+        let roles = roles!(self);
+        let kept = roles.kept(data, None)?;
+        let bound = roles.bind(kept.table(data), None)?;
+        let names = bound.names();
+        let mut validation = cross_validate(&bound.view(&names)?, &self.tweedie_powers, self)?;
+        validation.diagnostics = kept.record(validation.diagnostics);
+        Ok(validation)
+    }
+
+    /// Cross-validate the models on the data given as numbers, the
+    /// engine's path; the roles of the specification are not read.
+    ///
+    /// The rows are dealt to the folds in a random order from the seed by
+    /// [`epistat_rng::Folds`], so the fold sizes differ by at most one.
+    /// Under [`FoldRule::Clusters`], for data with clusters, the clusters
+    /// are dealt the same way, and a fold holds every row of its clusters.
+    /// Each model is fitted to the other folds and scored on the fold, the
+    /// log-normal model on the fold's positive outcomes; the folds run in
+    /// parallel and are averaged in fold order. A fold whose held-out
+    /// outcome is constant has no `r2`; the cross-validated `r2` is the
+    /// mean over the other folds.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for fewer than 2 folds or more folds than rows (or
+    /// clusters), or a power that is not finite; the error of a fold's fit.
+    pub fn fit_data(&self, data: &CostData<'_>) -> Result<CrossValidation, Error> {
+        cross_validate(data, &self.tweedie_powers, self)
+    }
+}
+
 /// Compare the two-part, Tweedie and log-normal models on `data`.
-///
-/// # Errors
-///
-/// [`Error::Input`] for a Tweedie power that is not finite; the error of a
-/// full-sample fit or of a fold.
-pub fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Error> {
+fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Error> {
     check::finite("tweedie_powers", &options.tweedie_powers)?;
     let x = data.x();
     let y = data.y_column();
@@ -596,28 +729,14 @@ pub fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison
             lognormal: lognormal_model,
         },
         constant_folds: cv_default.constant_folds,
+        diagnostics: no_diagnostics(),
     })
 }
 
 /// K-fold cross-validation of the two-part model, the Tweedie model at each
-/// of `powers` and the log-normal model.
-///
-/// The rows are dealt to `folds` folds in a random order from
-/// `options.seed` by [`epistat_rng::Folds`], so the fold sizes differ
-/// by at most one. Under [`FoldRule::Clusters`], for data with clusters, the
-/// clusters are dealt the same way, and a fold holds every row of its
-/// clusters.
-/// Each model is fitted to the other folds and scored on the fold, the
-/// log-normal model on the fold's positive outcomes; the folds run in
-/// parallel and are averaged in fold order. A fold whose held-out outcome is
-/// constant has no `r2`; the cross-validated `r2` is the mean over the other
-/// folds.
-///
-/// # Errors
-///
-/// [`Error::Input`] for fewer than 2 folds or more folds than rows (or
-/// clusters), or a power that is not finite; the error of a fold's fit.
-pub fn cross_validate(
+/// of `powers` and the log-normal model, as [`CrossValidate::fit_data`]
+/// describes.
+fn cross_validate(
     data: &CostData<'_>,
     powers: &[f64],
     options: &CrossValidate,
@@ -706,6 +825,7 @@ pub fn cross_validate(
         two_part_metrics,
         tweedie_candidates,
         lognormal_metrics,
+        diagnostics: no_diagnostics(),
     })
 }
 
