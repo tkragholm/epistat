@@ -840,13 +840,13 @@ fn result_matrix(m: &Mat<f64>) -> Result<Matrix> {
 /// How the hazard and censoring models of [`TmleSurvival`] depend on the
 /// interval.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum IntervalForm {
     /// An indicator for each interval after the first, `factor(t)`: a
-    /// baseline hazard of its own in each interval.
-    #[default]
+    /// baseline hazard of its own in each interval, as `survtmle` writes
+    /// `glm.ftime = "factor(t)"`.
     Factor,
     /// The interval number `k` as one column, `t`: a baseline log odds
     /// linear in the interval, for intervals with few events.
@@ -925,12 +925,11 @@ epistat_core::spec! {
     /// let data = Table::builder()
     ///     .i64("t", &time).bool("d", &event).bool("a", &a).f64("x", &x)
     ///     .build()?;
-    /// let fit = TmleSurvival::new(3)
+    /// let fit = TmleSurvival::new(3, IntervalForm::Linear)
     ///     .time("t")
     ///     .event("d")
     ///     .treatment("a")
     ///     .covariates(Terms::new().numeric("x"))
-    ///     .interval(IntervalForm::Linear)
     ///     .fit(&data)?;
     /// assert!(fit.tmle.contrast.difference.se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -941,13 +940,13 @@ epistat_core::spec! {
             /// The interval by whose end the risk is estimated, at least 1
             /// and at most the last interval observed.
             horizon / get_horizon: usize, r "t0";
+            /// How the hazard models depend on the interval: an indicator
+            /// per interval, or the interval number as one column.
+            interval / get_interval: IntervalForm, r "glm.ftime";
         }
         optional {
             /// The baseline covariates of the three models.
             covariates / get_covariates: Terms = Terms::new(), r "adjustVars";
-            /// How the hazard models depend on the interval: an indicator
-            /// per interval by default.
-            interval / get_interval: IntervalForm = IntervalForm::Factor, r "glm.ftime";
             /// The lower bound `b` of `g_a G(k - 1)`; none by default.
             propensity_bound / get_propensity_bound: PropensityBound = PropensityBound::None, r "gtol";
             /// The largest number of targeting rounds of each arm.
