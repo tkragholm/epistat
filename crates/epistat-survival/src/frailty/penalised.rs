@@ -43,9 +43,9 @@ pub(super) struct StratumLayout {
 
 /// The rows of the fit, in the order of the sweep.
 ///
-/// Event times of a stratum are numbered from the latest, `k = 0`, to the
-/// earliest. A row is at risk at the event times with index in `[e, s)`, where
-/// `e` counts the event times after its exit and `s` those after its entry.
+/// Event times of a stratum are numbered from the latest, $k = 0$, to the
+/// earliest. A row is at risk at the event times with index in $[e, s)$, where
+/// $e$ counts the event times after its exit and $s$ those after its entry.
 /// Rows never at risk at an event time are left out of the layout.
 pub(super) struct Layout {
     /// Columns of the design that are fitted.
@@ -267,10 +267,10 @@ impl Layout {
 pub(super) enum Penalty {
     /// No frailty: the log frailties are held at zero.
     None,
-    /// Gamma frailty with variance `theta = 1 / nu`.
+    /// Gamma frailty with variance $\theta = 1 / \nu$.
     Gamma { nu: f64 },
-    /// Normal log frailties with variance `1 / precision`, the penalty
-    /// `precision w'w / 2`.
+    /// Normal log frailties with variance $1 / \text{precision}$, the penalty
+    /// $\text{precision} \cdot w^\top w / 2$.
     Gaussian { precision: f64 },
 }
 
@@ -352,7 +352,7 @@ struct Sweep {
 /// The factorised preconditioner, the information with its frailty block
 /// replaced by the diagonal.
 pub(super) struct Preconditioner {
-    /// `A - B' diag(1 / hdiag) B`, factorised by `ldl`.
+    /// $A - B^\top \operatorname{diag}(1 / \text{hdiag}) B$, factorised by `ldl`.
     schur: Vec<f64>,
     rank: usize,
 }
@@ -611,8 +611,8 @@ impl Layout {
     }
 
     /// The diagonal of the quadratic part of the frailty block: for each
-    /// cluster the sum over event times of `k1 R^2 - 2 k2 R E + k3 E^2`, with
-    /// `R` the cluster's risk total and `E` its total over the events at the
+    /// cluster the sum over event times of $k_1 R^2 - 2 k_2 R E + k_3 E^2$, with
+    /// $R$ the cluster's risk total and $E$ its total over the events at the
     /// time, from the change points of the cluster's risk total.
     fn squared_totals(&self, risk: &[f64], k1p: &[f64], k2: &[f64], k3: &[f64], out: &mut [f64]) {
         for (group, &s) in self.group_stratum.iter().enumerate() {
@@ -664,7 +664,7 @@ impl Layout {
         }
     }
 
-    /// `out = H v` for the whole information `H` at `ev`, `v` and `out` of
+    /// `out` $= H v$ for the whole information $H$ at `ev`, `v` and `out` of
     /// length `p + g`.
     fn multiply(&self, ev: &Eval, v: &[f64], out: &mut [f64], sweep: &mut Sweep) {
         let (p, g) = (self.p, self.g);
@@ -689,7 +689,7 @@ impl Layout {
         self.subtract_quadratic(ev, vw, ow, sweep);
     }
 
-    /// `out -= F v` for the quadratic part `F` of the frailty block at `ev`,
+    /// `out` is reduced by $F v$ for the quadratic part $F$ of the frailty block at `ev`,
     /// by a sweep over the event times; `v` and `out` of length `g`.
     fn subtract_quadratic(&self, ev: &Eval, vw: &[f64], ow: &mut [f64], sweep: &mut Sweep) {
         let n = self.n();
@@ -758,7 +758,7 @@ impl Layout {
         })
     }
 
-    /// `z = M^-1 r` for the preconditioner `M`.
+    /// $z = M^{-1} r$ for the preconditioner $M$.
     fn precondition(&self, ev: &Eval, m: &Preconditioner, r: &[f64], z: &mut [f64]) {
         let (p, g) = (self.p, self.g);
         debug_assert_eq!(m.rank, p);
@@ -783,7 +783,7 @@ impl Layout {
         }
     }
 
-    /// Solve `H x = rhs` by conjugate gradients preconditioned by `m`.
+    /// Solve $H x = \text{rhs}$ by conjugate gradients preconditioned by `m`.
     /// Returns the solution and whether the residual fell below the
     /// tolerance.
     pub(super) fn solve(&self, ev: &Eval, m: &Preconditioner, rhs: &[f64]) -> (Vec<f64>, bool) {
@@ -828,9 +828,9 @@ impl Layout {
 
 impl Layout {
     /// The Breslow cumulative hazard of each cluster with its frailty left
-    /// out, and the sum over the events of `x'beta + o + ln dH_0`, where `dH_0`
+    /// out, and the sum over the events of $x^\top\beta + o + \log dH_0$, where $dH_0$
     /// is the Breslow increment with the frailties in the risk scores, less
-    /// `sum_k (d_k ln d_k - d_k)` over the event times, which puts the
+    /// $\sum_k (d_k \log d_k - d_k)$ over the event times, which puts the
     /// likelihood on the scale of the partial likelihood.
     pub(super) fn breslow_cluster_hazards(&self, state: &State) -> Option<(Vec<f64>, f64)> {
         let (p, n) = (self.p, self.n());
@@ -895,7 +895,7 @@ impl Layout {
     }
 }
 
-/// The result of the Newton iteration at one theta.
+/// The result of the Newton iteration at one $\theta$.
 pub(super) struct Inner {
     pub(super) state: State,
     pub(super) eval: Eval,
@@ -913,7 +913,7 @@ pub(super) enum Failure {
 }
 
 impl Layout {
-    /// The Newton direction at `ev`: `H^-1 grad` and whether the solve met its
+    /// The Newton direction at `ev`: $H^{-1}$`grad` and whether the solve met its
     /// tolerance. Without frailty the coefficient block is solved directly.
     fn direction(&self, ev: &Eval, penalty: Penalty) -> Result<(Vec<f64>, bool), Failure> {
         let p = self.p;
@@ -933,8 +933,8 @@ impl Layout {
     }
 
     /// Maximise the penalised partial likelihood from `start` by Newton's
-    /// method with step halving. Converged when the decrement `grad' H^-1
-    /// grad` at the last accepted point is at most `tolerance`; the step that
+    /// method with step halving. Converged when the decrement
+    /// $\text{grad}^\top H^{-1} \text{grad}$ at the last accepted point is at most `tolerance`; the step that
     /// it predicts is then taken and the iteration stops.
     pub(super) fn maximise(
         &self,
@@ -1008,7 +1008,7 @@ impl Layout {
 pub(super) struct Covariances {
     /// The coefficient block of the inverse of the whole information.
     pub(super) exact: Option<Vec<f64>>,
-    /// `exact` less `Y' P Y`, with `Y` the frailty rows of the inverse and `P`
+    /// `exact` less $Y^\top P Y$, with $Y$ the frailty rows of the inverse and $P$
     /// the penalty's curvature, `var2` of `coxph`.
     pub(super) exact_sandwich: Option<Vec<f64>>,
     /// The same two with the frailty block taken as its diagonal.
@@ -1092,7 +1092,7 @@ impl Layout {
     }
 }
 
-/// The sum of the logarithms of the pivots of an `L D L'` factor of side `p`.
+/// The sum of the logarithms of the pivots of an $LDL^\top$ factor of side `p`.
 fn pivot_log_sum(factor: &[f64], p: usize) -> f64 {
     (0..p).map(|j| factor[j * p + j].ln()).sum()
 }
@@ -1131,7 +1131,7 @@ fn symmetrise(m: &mut [f64], p: usize) {
     }
 }
 
-/// `V - Y' diag(curvature) Y`, made exactly symmetric.
+/// $V - Y^\top \operatorname{diag}(\text{curvature}) Y$, made exactly symmetric.
 fn sandwich(v: &[f64], y: &[f64], curvature: &[f64], p: usize, g: usize) -> Vec<f64> {
     let mut out = v.to_vec();
     for i in 0..g {
@@ -1154,19 +1154,19 @@ pub(super) enum Determinant {
     Exact,
     /// The diagonal of the block only.
     Diagonal,
-    /// The whole block as a dense `g` by `g` matrix.
+    /// The whole block as a dense $G \times G$ matrix.
     Clusters,
-    /// The whole block through the `T'` by `T'` matrix of its low-rank part.
+    /// The whole block through the $T^{\prime} \times T^{\prime}$ matrix of its low-rank part.
     LowRank,
 }
 
 impl Layout {
-    /// `ln det S` for the Schur complement `S = A - B' H_ww^-1 B` of the
+    /// $\log\det S$ for the Schur complement $S = A - B^\top H_{ww}^{-1} B$ of the
     /// frailty block in the information at `ev`, the information of the
     /// coefficients with the log frailties integrated out: the coefficient
-    /// block `A` itself without frailty, from the preconditioner with the
-    /// diagonal form of `H_ww`, and as `-ln det V` from the coefficient block
-    /// `V` of the inverse of the whole information otherwise. `None` when a
+    /// block $A$ itself without frailty, from the preconditioner with the
+    /// diagonal form of $H_{ww}$, and as $-\log\det V$ from the coefficient block
+    /// $V$ of the inverse of the whole information otherwise. `None` when a
     /// matrix is not positive definite or a conjugate gradient solve does not
     /// meet its tolerance.
     pub(super) fn coefficient_log_det(
@@ -1191,7 +1191,7 @@ impl Layout {
         Some(sign * pivot_log_sum(&matrix, p))
     }
 
-    /// The columns `alpha R(t) + beta E(t)` of a factor `A` with `F = A A'`,
+    /// The columns $\alpha R(t) + \beta E(t)$ of a factor $A$ with $F = A A^\top$,
     /// one or two per event time: `(time, alpha, beta)`.
     fn low_rank_columns(&self, ev: &Eval) -> Vec<(usize, f64, f64)> {
         let mut columns = Vec::with_capacity(self.n_times);
@@ -1206,9 +1206,9 @@ impl Layout {
         columns
     }
 
-    /// `ln det(variance H_ww)` for the frailty block `H_ww` of the information
-    /// at `ev` with the Gaussian penalty of this variance, that is
-    /// `ln det(I + variance I_ww)` with `I_ww` the block without the penalty.
+    /// $\log\det(\sigma^2 H_{ww})$ for the frailty block $H_{ww}$ of the information
+    /// at `ev` with the Gaussian penalty of the variance $\sigma^2$ (`variance`), that is
+    /// $\log\det(I + \sigma^2 I_{ww})$ with $I_{ww}$ the block without the penalty.
     /// `None` when the matrix is not positive definite.
     pub(super) fn frailty_log_det(
         &self,
@@ -1256,8 +1256,8 @@ impl Layout {
         }
     }
 
-    /// `D = I + variance diag(I_ww + F)` of [`Layout::low_rank_log_det`] and
-    /// `ln det D`, or `None` when a diagonal entry is not above 0.
+    /// $D = I + \sigma^2 \operatorname{diag}(I_{ww} + F)$ of [`Layout::low_rank_log_det`] and
+    /// $\log\det D$, or `None` when a diagonal entry is not above 0.
     fn low_rank_diagonal(&self, ev: &Eval, variance: f64) -> Option<(Vec<f64>, f64)> {
         let mut diagonal = vec![0.0; self.g];
         let mut total = 0.0;
@@ -1272,8 +1272,8 @@ impl Layout {
         Some((diagonal, total))
     }
 
-    /// `ln det(D - variance A A')` with `D = I + variance diag(I_ww + F)` and
-    /// `F = A A'`, as `ln det D + ln det(I - variance A' D^-1 A)`.
+    /// $\log\det(D - \sigma^2 A A^\top)$ with $D = I + \sigma^2 \operatorname{diag}(I_{ww} + F)$ and
+    /// $F = A A^\top$, as $\log\det D + \log\det(I - \sigma^2 A^\top D^{-1} A)$.
     fn low_rank_log_det(&self, ev: &Eval, variance: f64) -> Option<f64> {
         let (diagonal, total) = self.low_rank_diagonal(ev, variance)?;
         let columns = self.low_rank_columns(ev);
@@ -1283,33 +1283,36 @@ impl Layout {
         Some(total + log_det_from_cholesky(&k_matrix, m).ok()?)
     }
 
-    /// The lower triangle of `I - variance A' D^-1 A`, row-major, for the
-    /// columns `alpha R(t) + beta E(t)` of `A`.
+    /// The lower triangle of $I - \sigma^2 A^\top D^{-1} A$, row-major, for the
+    /// columns $\alpha R(t) + \beta E(t)$ of $A$.
     ///
-    /// Entry `(r, c)` is formed from three sums over the clusters at the
-    /// event times `t` and `u` of the two columns,
+    /// Entry $(r, c)$ is formed from three sums over the clusters at the
+    /// event times $t$ and $u$ of the two columns,
     ///
-    /// ```text
-    /// RR(t, u) = sum_i R_i(t) R_i(u) / D_i,  RE(t, u) = sum_i R_i(t) E_i(u) / D_i,
-    /// EE(t, u) = sum_i E_i(t) E_i(u) / D_i,
-    /// ```
+    /// $$
+    /// \begin{aligned}
+    /// RR(t, u) &= \sum_i R_i(t) R_i(u) / D_{ii}, \cr
+    /// RE(t, u) &= \sum_i R_i(t) E_i(u) / D_{ii}, \cr
+    /// EE(t, u) &= \sum_i E_i(t) E_i(u) / D_{ii},
+    /// \end{aligned}
+    /// $$
     ///
-    /// the last two only at the times with a column with `beta != 0`. A
-    /// cluster's risk total `R_i` is a step function of the event times,
-    /// held as its changes at its rows' exits and entries, so `RR` is the
+    /// the last two only at the times with a column with $\beta \ne 0$. A
+    /// cluster's risk total $R_i$ is a step function of the event times,
+    /// held as its changes at its rows' exits and entries, so $RR$ is the
     /// two-dimensional prefix sum, within each pair of strata, of the
-    /// products of the cluster's changes at pairs of times, and `RE` the
+    /// products of the cluster's changes at pairs of times, and $RE$ the
     /// prefix sum in `t` of the products of its changes and its event
-    /// totals. A cluster with `c` changes adds `c^2` products, at most the
+    /// totals. A cluster with $c$ changes adds $c^2$ products, at most the
     /// square of the number of event times, so the matrix costs
-    /// `O(sum_i c_i^2 + T^2)` and does not grow with the rows beyond that.
+    /// $O(\sum_i c_i^2 + T^2)$ and does not grow with the rows beyond that.
     ///
     /// The sums are formed one event time `t` at a time, in time order
-    /// within each stratum: the row `t` of `RR` and `RE` from the clusters
-    /// that change at `t` and the rows above it, the row of `EE` and the
-    /// column of `RE` at `t` from the clusters with an event at `t`. The
-    /// entries of the columns at `t` are then complete, so beside the matrix
-    /// only `O(T)` is held.
+    /// within each stratum: the row $t$ of $RR$ and $RE$ from the clusters
+    /// that change at $t$ and the rows above it, the row of $EE$ and the
+    /// column of $RE$ at $t$ from the clusters with an event at $t$. The
+    /// entries of the columns at $t$ are then complete, so beside the matrix
+    /// only $O(T)$ is held.
     fn low_rank_matrix(
         &self,
         ev: &Eval,
@@ -1564,10 +1567,10 @@ impl Layout {
     }
 
     /// The bound on the rounding error of entry `(r, c)` of either form in
-    /// [`Layout::low_rank_matrices`]: `variance` times the sum of the
+    /// [`Layout::low_rank_matrices`]: $\sigma^2$ (`variance`) times the sum of the
     /// absolute values of the products the entry adds, each product of two
     /// rows of a cluster counted at most four times, at the corners of its
-    /// rectangle, times `eps` and the longest chain of additions, the
+    /// rectangle, times $\varepsilon$ and the longest chain of additions, the
     /// products of pairs of rows and two passes over the event times.
     #[cfg(test)]
     pub(super) fn low_rank_bounds(&self, ev: &Eval, variance: f64) -> Vec<f64> {
