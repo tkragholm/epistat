@@ -146,10 +146,10 @@ pub(crate) fn view<'b>(
 
 /// `result` with `finish` applied to its fit, accepted or refused; a
 /// failure of `finish` is the call's failure.
-pub(crate) fn finish<F>(
+pub(crate) fn finish<F, G>(
     result: Result<F, FitError<F, Error>>,
-    finish: impl FnOnce(F) -> Result<F, Error>,
-) -> Result<F, FitError<F, Error>> {
+    finish: impl FnOnce(F) -> Result<G, Error>,
+) -> Result<G, FitError<G, Error>> {
     match result {
         Ok(fit) => Ok(finish(fit)?),
         Err(FitError::Refused(refused)) => {

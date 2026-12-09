@@ -107,6 +107,11 @@
 //! Wald and profile penalised likelihood intervals, penalised likelihood
 //! ratio tests, and the FLIC and FLAC corrections of the intercept.
 //!
+//! [`propensity`] gives inverse probability of treatment weights from a
+//! logistic propensity model for the ATE, ATT, ATC, ATO, ATM and an optimal
+//! subset, with what the variance of a weighted outcome estimate needs to
+//! include the estimation of the model.
+//!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
 //! [`GlmFit::sandwich`], the robust covariance from the fit and its data.
@@ -194,6 +199,7 @@ pub mod overdispersion;
 pub mod park;
 pub mod prediction;
 pub mod profile;
+pub mod propensity;
 pub mod quantreg;
 pub mod response;
 pub mod robust;
@@ -230,6 +236,7 @@ pub use nested::{Comparison, Deletion, Drop1, NestedTest, compare};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use overdispersion::{Alternative, DispersionTest, Trafo, dispersion_test};
 pub use prediction::Predictions;
+pub use propensity::{Propensity, PropensityWeights};
 pub use quantreg::{Bandwidth, QrVariance, QuantReg, QuantRegFit};
 pub use robust::{CheckedFit, RiskFit, RiskRegression, RiskScale, SandwichType};
 pub use within::{Centre, Within, WithinFit};
