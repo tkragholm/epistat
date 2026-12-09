@@ -1,29 +1,31 @@
 //! Gauss-Hermite quadrature for the standard normal distribution.
 //!
-//! [`gauss_hermite`] returns `k` nodes `z_i` and weights `w_i` with
+//! [`gauss_hermite`] returns $k$ nodes $z_i$ and weights $w_i$ with
 //!
-//! ```text
-//! ∫ f(z) φ(z) dz ≈ Σ_i w_i f(z_i),     φ(z) = exp(-z²/2) / sqrt(2π)
-//! ```
+//! $$
+//! \int f(z) \thinspace \phi(z) \thinspace dz \approx \sum_{i=1}^{k} w_i f(z_i),
+//! \qquad \phi(z) = \exp(-z^2/2) / \sqrt{2\pi},
+//! $$
 //!
-//! exact for polynomials of degree up to `2k - 1`. These are the nodes and
+//! exact for polynomials of degree up to $2k - 1$. These are the nodes and
 //! weights of `lme4::GHrule(k)`, the "probabilists'" form, whose nodes are
-//! `sqrt(2)` times those of the physicists' rule for `exp(-x²)`.
+//! $\sqrt{2}$ times those of the physicists' rule for $\exp(-x^2)$.
 //!
 //! # Algorithm
 //!
-//! The orthonormal polynomials of `φ` satisfy
+//! The orthonormal polynomials of $\phi$ satisfy
 //!
-//! ```text
-//! p_0 = 1,   p_1(z) = z,   sqrt(j + 1) p_{j+1}(z) = z p_j(z) - sqrt(j) p_{j-1}(z)
-//! ```
+//! $$
+//! p_0 = 1, \qquad p_1(z) = z, \qquad
+//! \sqrt{j + 1} \thinspace p_{j+1}(z) = z \thinspace p_j(z) - \sqrt{j} \thinspace p_{j-1}(z),
+//! $$
 //!
 //! so the nodes are the eigenvalues of the symmetric tridiagonal Jacobi matrix
-//! with zero diagonal and off-diagonal `sqrt(1), ..., sqrt(k - 1)` (Golub and
+//! with zero diagonal and off-diagonal $\sqrt{1}, \dots, \sqrt{k - 1}$ (Golub and
 //! Welsch \[1\]). Those eigenvalues, from the Jacobi rotations of
-//! `epistat_linalg::eigen`, start a Newton iteration on `p_k`, with
-//! `p_k'(z) = sqrt(k) p_{k-1}(z)`, which stops when a step no longer shrinks.
-//! The weights are the Christoffel numbers `w_i = 1 / Σ_{j<k} p_j(z_i)²`, a sum
+//! `epistat_linalg::eigen`, start a Newton iteration on $p_k$, with
+//! $p_k^{\prime}(z) = \sqrt{k} \thinspace p_{k-1}(z)$, which stops when a step no longer shrinks.
+//! The weights are the Christoffel numbers $w_i = 1 / \sum_{j=0}^{k-1} p_j(z_i)^2$, a sum
 //! of positive terms that keeps the relative accuracy of the small weights in
 //! the tails, which the squared first components of the eigenvectors do not.
 //! The rule is made exactly symmetric: the nodes of the positive half are
@@ -84,7 +86,7 @@ pub fn gauss_hermite(k: usize) -> Result<(Vec<f64>, Vec<f64>), Error> {
     Ok((nodes, weights))
 }
 
-/// `(p_k(z), p_{k-1}(z))` for the orthonormal polynomials of the normal
+/// $\bigl(p_k(z), p_{k-1}(z)\bigr)$ for the orthonormal polynomials of the normal
 /// density.
 fn orthonormal(z: f64, k: usize) -> (f64, f64) {
     let (mut previous, mut current) = (0.0_f64, 1.0_f64);
@@ -96,7 +98,7 @@ fn orthonormal(z: f64, k: usize) -> (f64, f64) {
     (current, previous)
 }
 
-/// Newton's method on `p_k` from `z`, stopping when a step does not shrink.
+/// Newton's method on $p_k$ from $z$, stopping when a step does not shrink.
 fn refine(mut z: f64, k: usize) -> f64 {
     let mut last = f64::INFINITY;
     for _ in 0..100 {
@@ -118,7 +120,7 @@ fn refine(mut z: f64, k: usize) -> f64 {
     z
 }
 
-/// `1 / Σ_{j<k} p_j(z)²`.
+/// $1 / \sum_{j=0}^{k-1} p_j(z)^2$.
 fn christoffel(z: f64, k: usize) -> f64 {
     let (mut previous, mut current) = (0.0_f64, 1.0_f64);
     let mut sum = 1.0;
