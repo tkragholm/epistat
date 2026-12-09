@@ -30,7 +30,8 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use epistat_core::{InputError, check};
+use epistat_core::role::Role;
+use epistat_core::{CodeOrder, InputError, Table, check};
 
 use crate::{Error, KeyedBy};
 
@@ -169,6 +170,32 @@ impl Clusters {
             keys: Some((KeyedBy::Rows, (0..n).collect())),
             ..Self::from_codes(cluster)
         })
+    }
+
+    /// The cluster of each row of `table`, from the labels of its column
+    /// `column` numbered in `order`, keyed by row as [`Clusters::per_row`]
+    /// keys them. [`CodeOrder::Natural`] numbers integers by value and text
+    /// by its bytes, so the numbering does not depend on the row order.
+    ///
+    /// ```
+    /// use epistat_core::{CodeOrder, Table};
+    /// use epistat_inference::Clusters;
+    ///
+    /// let family = [10_i64, 9, 10, 2];
+    /// let table = Table::builder().i64("family", &family).build()?;
+    /// let clusters = Clusters::of_column(&table, "family", CodeOrder::Natural)?;
+    /// assert_eq!(clusters.of(), [2, 1, 2, 0]);
+    /// # Ok::<(), epistat_inference::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The errors of a code role (`epistat_core::role::Role::code`): a
+    /// column that is missing, of a kind that is not labels, or with a null;
+    /// and [`InputError::Empty`] for a table with no rows.
+    pub fn of_column(table: &Table<'_>, column: &str, order: CodeOrder) -> Result<Self, Error> {
+        let coded = Role::new("cluster", column).code(table, order)?;
+        Self::per_row(coded.codes().values())
     }
 
     /// The clusters of `keys`, looked up in clusters built by
