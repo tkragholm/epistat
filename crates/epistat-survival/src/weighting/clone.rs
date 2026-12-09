@@ -117,8 +117,11 @@ use crate::error::{Error, Result};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+mod spec;
+pub use spec::{CloneCensorWeight, CloneCensorWeightFit};
 
 /// Whether a person who has started treatment must stay on it.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Adherence {
@@ -133,6 +136,7 @@ pub enum Adherence {
 }
 
 /// When a covariate sets off a dynamic strategy.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Trigger {
@@ -169,6 +173,7 @@ impl Trigger {
 }
 
 /// A treatment strategy.
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Strategy {

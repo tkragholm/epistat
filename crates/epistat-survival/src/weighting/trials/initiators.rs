@@ -60,7 +60,7 @@ pub enum TimeTrend {
 
 impl TimeTrend {
     /// The number of columns the time takes in the design.
-    const fn columns(self) -> usize {
+    pub(crate) const fn columns(self) -> usize {
         match self {
             Self::None => 0,
             Self::Linear => 1,
@@ -69,7 +69,7 @@ impl TimeTrend {
     }
 
     /// Writes the columns of time `t` at the start of `out`.
-    fn write(self, t: f64, out: &mut [f64]) {
+    pub(crate) fn write(self, t: f64, out: &mut [f64]) {
         if self.columns() >= 1 {
             out[0] = t;
         }
@@ -79,7 +79,7 @@ impl TimeTrend {
     }
 
     /// The names of the columns of the time `name`, as R prints them.
-    fn names(self, name: &str) -> Vec<String> {
+    pub(crate) fn names(self, name: &str) -> Vec<String> {
         [name.to_owned(), format!("I({name}^2)")]
             .into_iter()
             .take(self.columns())
