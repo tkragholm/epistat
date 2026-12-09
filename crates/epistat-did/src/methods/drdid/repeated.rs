@@ -15,38 +15,44 @@ use crate::types::{DidCell, DrDidConfig, DrDidError, DrDidEstimate, DrDidRepeate
 
 /// Estimate ATT in a repeated cross-section `DR-DiD` design.
 ///
-/// This implements the repeated cross-section doubly robust moment in Eq. (2.8)
-/// of Callaway & Sant'Anna (2020), using control-group outcome models and
-/// propensity-score reweighting.
+/// This is the traditional doubly robust repeated cross-section estimator of
+/// Sant'Anna and Zhao \[1\], with control-group outcome models and propensity
+/// score weighting. Let $D_i$ be treatment status and $T_i$ the post-period
+/// indicator. The nuisance functions are
 ///
-/// Let `D_i` be treatment status and `T_i` the post-period indicator. The
-/// repeated-cross-section ATT is identified from the moment condition
+/// - the propensity score $\pi(X_i) = \Pr(D_i = 1 \mid X_i)$,
+/// - $m_{0,\text{pre}}(X_i) = \mathbb{E}[Y_i \mid D_i = 0, T_i = 0, X_i]$,
+/// - $m_{0,\text{post}}(X_i) = \mathbb{E}[Y_i \mid D_i = 0, T_i = 1, X_i]$.
 ///
-/// ```text
-/// E[ ψ(W_i; ATT, η) ] = 0
-/// ```
+/// With the residual $R_i = Y_i - \hat m_{0,T_i}(X_i)$ of the row's own
+/// period, $a_i = w_i D_i$ and $b_i = w_i \hat\pi(X_i) (1 - D_i) / \lbrace 1 - \hat\pi(X_i) \rbrace$
+/// split by period into $a_1, a_0, b_1, b_0$, and
+/// $\hat\mu_c = \overline{c R} / \bar c$ for each of them,
 ///
-/// where `η` collects the nuisance functions:
-///
-/// - `π(X_i) = P(D_i = 1 | X_i)`,
-/// - `m_{0,pre}(X_i) = E[Y_i | D_i = 0, T_i = 0, X_i]`,
-/// - `m_{0,post}(X_i) = E[Y_i | D_i = 0, T_i = 1, X_i]`.
+/// $$
+/// \widehat{\text{ATT}} = (\hat\mu_{a_1} - \hat\mu_{a_0}) - (\hat\mu_{b_1} - \hat\mu_{b_0}).
+/// $$
 ///
 /// This is `DRDID::drdid_rc1`: the propensity score is fitted with the
 /// sampling weights, comparators with a score of 0.995 or more are trimmed,
 /// and the influence function includes the estimation of the propensity score
-/// and of both outcome regressions. With
+/// and of both outcome regressions; the
+/// [`ipw_or`](super::ipw_or) module writes it out. With
 /// [`DrDidConfig::legacy_repeated_cross_section`] it is the computation of
 /// `epistat-did` 0.1 instead: an unweighted propensity score clipped to
 /// `[propensity_clip, 1 - propensity_clip]`, no trimming, and only the
-/// cell-mean terms in the influence function. The improved estimator is
-/// in `improved::repeated`.
+/// cell-mean terms
+/// $\phi_{a_1,i} - \phi_{a_0,i} - \phi_{b_1,i} + \phi_{b_0,i}$,
+/// $\phi_{c,i} = c_i (R_i - \hat\mu_c) / \bar c$, in the influence function.
+/// The improved estimator is in `improved::repeated`.
 ///
-/// References:
-/// - Callaway, B. and Sant'Anna, P. H. C. (2021). "Difference-in-Differences
-///   with Multiple Time Periods". *Journal of Econometrics*.
-/// - Sant'Anna, P. H. C. and Zhao, J. (2020). "Doubly Robust Difference-in-
-///   Differences Estimators". *Journal of Econometrics*.
+/// # References
+///
+/// 1. Sant'Anna PHC, Zhao J. Doubly robust difference-in-differences
+///    estimators. J Econom 2020;219(1):101-22.
+///    doi:10.1016/j.jeconom.2020.06.003
+/// 2. Callaway B, Sant'Anna PHC. Difference-in-differences with multiple time
+///    periods. J Econom 2021;225(2):200-30. doi:10.1016/j.jeconom.2020.12.001
 ///
 /// # Errors
 ///
