@@ -87,7 +87,7 @@
 //! 2. Starting values come from the mean and variance of the times (the
 //!    midpoint of an interval): a location and a scale by moments,
 //!    refined for the intercept alone by Newton iteration with at most 20
-//!    trial points, and for `beta` by one weighted least-squares step on the
+//!    trial points, and for $\beta$ by one weighted least-squares step on the
 //!    working response $\eta - g_\eta / g_{\eta\eta}$ at the times.
 //! 3. Newton-Raphson on the log likelihood $l$, with the score
 //!    $u = \partial l / \partial\theta$ and the observed information

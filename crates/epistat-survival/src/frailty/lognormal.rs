@@ -3,88 +3,95 @@
 //!
 //! # The model
 //!
-//! Row `j` of cluster `i` has the hazard `h_0(t) exp(x_j' beta + o_j + b_i)`,
-//! where the log frailties `b_i` are independent normal with mean 0 and
-//! variance `sigma^2`, shared by the rows of the cluster \[1\] \[2\]. The
-//! coefficients are conditional on the cluster. Clusters are the cluster
+//! Row $j$ of cluster $i$ has the hazard $h_0(t) \exp(x_j^\top \beta + o_j + b_i)$,
+//! where the log frailties $b_i$ are independent normal with mean 0 and
+//! variance $\sigma^2$, shared by the rows of the cluster \[1\] \[2\]. The
+//! estimands are the coefficients $\beta$, conditional on the cluster, and
+//! $\sigma^2$. Clusters are the cluster
 //! column of the [`SurvData`], which is required. Strata give each stratum
-//! its own `h_0` with the log frailties shared across strata, entry times make
+//! its own $h_0$ with the log frailties shared across strata, entry times make
 //! rows (start, stop] intervals of a counting process, and case weights and an
 //! offset enter as in [`crate::cox::fit`].
 //!
 //! # Penalised partial likelihood
 //!
-//! At a given `sigma^2` the fit maximises
+//! At a given $\sigma^2$ the fit maximises
 //!
-//! ```text
-//! PPL(beta, b) = l(beta, b) - b'b / (2 sigma^2),
-//! ```
+//! $$
+//! \mathrm{PPL}(\beta, b) = l(\beta, b) - \frac{b^\top b}{2 \sigma^2},
+//! $$
 //!
-//! with `l` the Cox partial log likelihood (Breslow or Efron) with linear
-//! predictor `x_j' beta + o_j + b_{i(j)}` \[2\] \[3\]. `l` does not change when
-//! the same constant is added to every `b_i`, and the penalty is smallest when
-//! the `b_i` have mean 0, so after every step they are shifted to mean 0,
+//! with $l$ the Cox partial log likelihood (Breslow or Efron) with linear
+//! predictor $x_j^\top \beta + o_j + b_{i(j)}$ \[2\] \[3\]. $l$ does not change when
+//! the same constant is added to every $b_i$, and the penalty is smallest when
+//! the $b_i$ have mean 0, so after every step they are shifted to mean 0,
 //! where the maximum lies. The score, the information and the Newton
 //! iteration are those of the gamma frailty in [`crate::frailty`], with the
-//! penalty's gradient `-b_i / sigma^2` and curvature `1 / sigma^2` in place of
-//! the gamma's: Newton's method on all `p + G` parameters, its step solved by
+//! penalty's gradient $-b_i / \sigma^2$ and curvature $1 / \sigma^2$ in place of
+//! the gamma's: Newton's method on all $p + G$ parameters, its step solved by
 //! conjugate gradients preconditioned by the information with its frailty
-//! block replaced by the diagonal, so that no `G` by `G` matrix is formed.
+//! block replaced by the diagonal, so that no $G \times G$ matrix is formed.
 //!
 //! # The Laplace approximation
 //!
-//! The likelihood of `beta` and `sigma^2` integrates the partial likelihood
-//! over the normal density of `b`. Replacing `PPL` by its second-order Taylor
-//! series in `b` about the maximum `(beta_hat, b_hat)` gives the integrated
+//! The likelihood of $\beta$ and $\sigma^2$ integrates the partial likelihood
+//! over the normal density of $b$. Replacing $\mathrm{PPL}$ by its second-order Taylor
+//! series in $b$ about the maximum $(\hat\beta, \hat b)$ gives the integrated
 //! partial log likelihood of `coxme` \[4\] \[5\],
 //!
-//! ```text
-//! IPL(sigma^2) = PPL(beta_hat, b_hat) - (G/2) ln sigma^2 - (1/2) ln det H_bb
-//!              = PPL(beta_hat, b_hat) - (1/2) ln det(I + sigma^2 I_bb),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{IPL}(\sigma^2) &= \mathrm{PPL}(\hat\beta, \hat b) - \frac{G}{2} \log\sigma^2 - \frac12 \log\det H_{bb} \cr
+//! &= \mathrm{PPL}(\hat\beta, \hat b) - \frac12 \log\det(I + \sigma^2 I_{bb}),
+//! \end{aligned}
+//! $$
 //!
-//! with `H_bb = I_bb + I / sigma^2` the frailty block of the information of
-//! `PPL` and `I_bb` that of `l`. The second form has no cancellation as
-//! `sigma^2` goes to 0, where `IPL` is the Cox partial log likelihood. It is
-//! `coxme`'s `Integrated` log likelihood; `PPL` is its `Penalized` one and
-//! `l` its `Fitted` one.
+//! with $H_{bb} = I_{bb} + I / \sigma^2$ the frailty block of the information of
+//! $\mathrm{PPL}$ and $I_{bb}$ that of $l$. The second form has no cancellation as
+//! $\sigma^2$ goes to 0, where $\mathrm{IPL}$ is the Cox partial log likelihood. It is
+//! `coxme`'s `Integrated` log likelihood; $\mathrm{PPL}$ is its `Penalized` one and
+//! $l$ its `Fitted` one.
 //!
 //! # The log determinant
 //!
-//! With the notation of [`crate::frailty`], the frailty block of `l` is
+//! With the notation of [`crate::frailty`], the frailty block of $l$ is
 //!
-//! ```text
-//! I_bb = Delta - F,     F = sum_t ( k1 R R' - k2 (R E' + E R') + k3 E E' ),
-//! ```
+//! $$
+//! I_{bb} = \Delta - F, \qquad
+//! F = \sum_t \bigl( k_1 R R^\top - k_2 (R E^\top + E R^\top) + k_3 E E^\top \bigr),
+//! $$
 //!
-//! `Delta` diagonal and `R = R(t)`, `E = E(t)` the vectors of the clusters'
-//! risk-set totals and event totals at event time `t`. The 2 by 2 matrix
-//! `[[k1, -k2], [-k2, k3]]` is positive semidefinite, so `F = A A'` with one
-//! column `sqrt(k1) R - (k2 / sqrt(k1)) E` per event time and a second,
-//! `sqrt(k3 - k2^2 / k1) E`, at a time of tied events with Efron's
-//! approximation; with `T'` columns in all, `F` has rank at most `T'`. Of
+//! $\Delta$ diagonal and $R = R(t)$, $E = E(t)$ the vectors of the clusters'
+//! risk-set totals and event totals at event time $t$. The $2 \times 2$ matrix
+//! $\begin{pmatrix} k_1 & -k_2 \cr -k_2 & k_3 \end{pmatrix}$ is positive semidefinite, so
+//! $F = A A^\top$ with one
+//! column $\sqrt{k_1} R - (k_2 / \sqrt{k_1}) E$ per event time and a second,
+//! $\sqrt{k_3 - k_2^2 / k_1} E$, at a time of tied events with Efron's
+//! approximation; with $T^{\prime}$ columns in all, $F$ has rank at most $T^{\prime}$. Of
 //! the two dense forms the smaller is factorised by Cholesky:
 //!
-//! ```text
-//! G <= T':  ln det(I + sigma^2 I_bb), the G by G matrix formed one column at a time
-//! G >  T':  ln det D + ln det(I - sigma^2 A' D^-1 A),   D = I + sigma^2 Delta,
-//! ```
+//! $$
+//! \begin{aligned}
+//! G \le T^{\prime}: &\quad \log\det(I + \sigma^2 I_{bb}), \text{ the } G \times G \text{ matrix formed one column at a time} \cr
+//! G > T^{\prime}: &\quad \log\det D + \log\det(I - \sigma^2 A^\top D^{-1} A), \qquad D = I + \sigma^2 \Delta,
+//! \end{aligned}
+//! $$
 //!
-//! the second by the matrix determinant lemma \[6\]. The `G` by `G` matrix
+//! the second by the matrix determinant lemma \[6\]. The $G \times G$ matrix
 //! is formed one column at a time, each column a sweep over the rows and the
-//! event times, at `O(G (n + T))`. In the `T'` by `T'` matrix, entry `(r, c)`
+//! event times, at $O(G (n + T))$. In the $T^{\prime} \times T^{\prime}$ matrix, entry $(r, c)$
 //! is a sum over the clusters of products of their risk and event totals at
 //! the event times of the two columns. A cluster's risk total changes only
 //! where one of its rows leaves or enters the risk sets, so each pair of its
 //! changes adds its product over a rectangle of pairs of event times, and
 //! the matrix is the two-dimensional prefix sums of those products, at
-//! `O(sum_i c_i^2 + T^2)` with `c_i` the number of event times at which the
-//! risk total of cluster `i` changes, at most twice its rows and at most
-//! `T`. Either matrix, of side `m = min(G, T')`, is factorised in place by
-//! a Cholesky factorisation in tiles at `m^3 / 3` multiplications, with
-//! memory `m^2`. With many clusters and many distinct event times the
+//! $O(\sum_i c_i^2 + T^2)$ with $c_i$ the number of event times at which the
+//! risk total of cluster $i$ changes, at most twice its rows and at most
+//! $T$. Either matrix, of side $m = \min(G, T^{\prime})$, is factorised in place by
+//! a Cholesky factorisation in tiles at $m^3 / 3$ multiplications, with
+//! memory $m^2$. With many clusters and many distinct event times the
 //! exact determinant is the cost of the fit.
-//! [`LogDeterminant::Diagonal`] keeps only the diagonal of `I_bb`, at `O(G)`.
+//! [`LogDeterminant::Diagonal`] keeps only the diagonal of $I_{bb}$, at $O(G)$.
 //! This is `coxme`'s sparse approximation, which it uses for a grouping with
 //! at least 50 levels, for the levels holding less than 2% of the rows; with
 //! no level that large, the diagonal form reproduces `coxme`'s default fit.
@@ -93,15 +100,15 @@
 //!
 //! # The variance of the frailty
 //!
-//! [`Variance::Estimated`] maximises the criterion, `IPL` unless
-//! [`Criterion::Restricted`] is asked for, over `ln sigma^2` by Brent's method ([`epistat_optim::brent`]), as the gamma frailty with Efron
-//! ties does: from `sigma^2 = 0`, 1 and 1/4, by steps of factors of 4 until
+//! [`Variance::Estimated`] maximises the criterion, $\mathrm{IPL}$ unless
+//! [`Criterion::Restricted`] is asked for, over $\log\sigma^2$ by Brent's method ([`epistat_optim::brent`]), as the gamma frailty with Efron
+//! ties does: from $\sigma^2 = 0$, 1 and $1/4$, by steps of factors of 4 until
 //! the maximum is bracketed, down to about `4e-6`, where the estimate is 0
 //! (`ThetaStatus::Boundary`), and up to `1e4` (`ThetaStatus::Unbounded`).
-//! Each fit starts from the fit at the nearest `sigma^2` already fitted. The
-//! profile-likelihood interval of `sigma^2` is the two roots of
-//! `IPL(sigma^2) - IPL(sigma_hat^2) + q / 2`, `q` the chi-square quantile on
-//! one degree of freedom, and the likelihood ratio test of `sigma^2 = 0` uses
+//! Each fit starts from the fit at the nearest $\sigma^2$ already fitted. The
+//! profile-likelihood interval of $\sigma^2$ is the two roots of
+//! $\mathrm{IPL}(\sigma^2) - \mathrm{IPL}(\hat\sigma^2) + q / 2$, $q$ the chi-square quantile on
+//! one degree of freedom, and the likelihood ratio test of $\sigma^2 = 0$ uses
 //! the 50:50 mixture of 0 and chi-square on one degree of freedom of Self and
 //! Liang \[7\]. `coxme`'s own search, BFGS with a relative tolerance of
 //! `1e-5`, is less precise; to reproduce a `coxme` fit, pass its variance as
@@ -115,35 +122,37 @@
 //! [`Criterion::Restricted`] integrates the coefficients out
 //! as well, with a flat prior, which takes the loss of degrees of freedom to
 //! their estimation into account as REML does in the linear mixed model
-//! \[8\]. The Laplace approximation is then taken in `(beta, b)` together,
+//! \[8\]. The Laplace approximation is then taken in $(\beta, b)$ together,
 //!
-//! ```text
-//! IPL_R(sigma^2) = PPL(beta_hat, b_hat) - (G/2) ln sigma^2 - (1/2) ln det H
-//!                = IPL(sigma^2) - (1/2) ln det(A - B' H_bb^-1 B),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{IPL}_ R(\sigma^2) &= \mathrm{PPL}(\hat\beta, \hat b) - \frac{G}{2} \log\sigma^2 - \frac12 \log\det H \cr
+//! &= \mathrm{IPL}(\sigma^2) - \frac12 \log\det\bigl(A - B^\top H_{bb}^{-1} B\bigr),
+//! \end{aligned}
+//! $$
 //!
-//! with `H` the whole information, `A` its coefficient block and `B` the
+//! with $H$ the whole information, $A$ its coefficient block and $B$ the
 //! cross block. The Schur complement is the inverse of `covariance`, from
 //! `p` conjugate gradient solves at each variance, or with the diagonal form
 //! the factorised preconditioner. At a variance of 0 it is the information
 //! of the Cox model. `coxme` has no such criterion; the tests compute it from
 //! the factor of `H` that `coxme` returns. The search, the interval and the
-//! test of a variance of 0 are those above, on `IPL_R`.
+//! test of a variance of 0 are those above, on $\mathrm{IPL}_ R$.
 //!
 //! # Covariance matrices
 //!
 //! `covariance` is the coefficient block of the inverse of the whole
-//! information of `PPL`, by `p` conjugate gradient solves, `vcov` of `coxme`
+//! information of $\mathrm{PPL}$, by $p$ conjugate gradient solves, `vcov` of `coxme`
 //! when it does not use its sparse approximation, and `diagonal_covariance`
 //! that with the frailty block replaced by its diagonal, `vcov` of `coxme`'s
 //! default fit for many clusters. `frailty_variances` are the diagonal of the
 //! frailty block of the inverse of the information in its diagonal form. All
-//! condition on `sigma^2` and ignore its uncertainty.
+//! condition on $\sigma^2$ and ignore its uncertainty.
 //!
 //! # Case weights
 //!
 //! With case weights `l` is the weighted partial log likelihood, as in
-//! `coxme`, and `IPL` is then a criterion rather than a likelihood.
+//! `coxme`, and $\mathrm{IPL}$ is then a criterion rather than a likelihood.
 //!
 //! # Results that are not numbers, and invalid input
 //!
@@ -156,8 +165,8 @@
 //!
 //! # Scale
 //!
-//! A fit at one `sigma^2` costs what the gamma frailty's does, `O(n p^2)` per
-//! Newton iteration and `O(n + G p)` per conjugate gradient iteration, plus
+//! A fit at one $\sigma^2$ costs what the gamma frailty's does, $O(n p^2)$ per
+//! Newton iteration and $O(n + G p)$ per conjugate gradient iteration, plus
 //! the log determinant above. The work is serial and in a fixed order but
 //! for the Cholesky factorisation of the exact log determinant, which runs
 //! on the rayon pool in fixed tiles, each entry of the factor computed by
@@ -233,7 +242,7 @@ use crate::timefix::TimeFix;
 pub enum Variance {
     /// A given variance, finite and not negative. Zero is the Cox model.
     Fixed(f64),
-    /// The maximum of the criterion on `ln sigma^2`, to within
+    /// The maximum of the criterion on $\log\sigma^2$, to within
     /// [`LogNormalFrailty::variance_tolerance`].
     ///
     /// The maximum is located only to within that tolerance. A change in the
@@ -263,12 +272,12 @@ pub enum Criterion {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum LogDeterminant {
-    /// The whole frailty block of the information, at `O(m^3)` with `m` the
+    /// The whole frailty block of the information, at $O(m^3)$ with $m$ the
     /// smaller of the number of clusters and of the columns of its low-rank
     /// part, plus the forming of the matrix described in the module
     /// documentation.
     Exact,
-    /// Its diagonal only, at `O(G)`: `coxme`'s sparse approximation.
+    /// Its diagonal only, at $O(G)$: `coxme`'s sparse approximation.
     Diagonal,
 }
 
@@ -310,11 +319,11 @@ epistat_core::spec! {
             /// How the log determinant is computed.
             log_determinant / get_log_determinant: LogDeterminant = LogDeterminant::Exact, r "sparse";
             /// The Newton iteration has converged when the decrement
-            /// `U' H^-1 U` is at most this; positive.
+            /// $U^\top H^{-1} U$ is at most this; positive.
             tolerance / get_tolerance: f64 = 1e-10, r _;
             /// The most Newton trial points at one variance.
             max_iterations / get_max_iterations: usize = 50, r _;
-            /// The tolerance on `ln sigma^2` of Brent's method.
+            /// The tolerance on $\log\sigma^2$ of Brent's method.
             variance_tolerance / get_variance_tolerance: f64 = 1e-6, r _;
             /// Whether the profile-likelihood interval of the variance is
             /// given when it is estimated.
@@ -558,7 +567,7 @@ impl LogNormalFit {
         &self.diagonal_covariance
     }
 
-    /// The log frailty `b_i` of each cluster of the data, `ranef` of
+    /// The log frailty $b_i$ of each cluster of the data, `ranef` of
     /// `coxme`, with mean 0. `None` for a cluster whose rows all have weight
     /// zero.
     #[must_use]
@@ -573,7 +582,7 @@ impl LogNormalFit {
         &self.frailty_variances
     }
 
-    /// The variance `sigma^2` of the log frailty.
+    /// The variance $\sigma^2$ of the log frailty.
     #[must_use]
     pub const fn variance(&self) -> f64 {
         self.variance
@@ -600,14 +609,14 @@ impl LogNormalFit {
 
     /// The integrated partial log likelihood at `variance`, `coxme`'s
     /// `Integrated`; with [`Criterion::Restricted`] the restricted criterion
-    /// `IPL_R`, which does not compare models with other coefficients.
+    /// $\mathrm{IPL}_ R$, which does not compare models with other coefficients.
     #[must_use]
     pub const fn integrated_log_likelihood(&self) -> f64 {
         self.integrated_log_likelihood
     }
 
     /// The same criterion at a variance of 0: the partial log likelihood of
-    /// the Cox model without frailty, less `(1/2) ln det` of its information
+    /// the Cox model without frailty, less $\tfrac12 \log\det$ of its information
     /// for the restricted criterion.
     #[must_use]
     pub const fn cox_log_likelihood(&self) -> f64 {
@@ -988,7 +997,7 @@ mod tests {
     /// The two dense forms of the exact log determinant agree, for Breslow
     /// and Efron ties: both are Cholesky factorisations of matrices of side
     /// at most 40 with entries of order 1, so they agree to a small multiple
-    /// of `40 eps` relative.
+    /// of $40\varepsilon$ relative.
     #[test]
     fn the_two_exact_determinants_agree() {
         let (buf, x) = data();
