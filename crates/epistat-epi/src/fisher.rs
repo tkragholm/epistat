@@ -65,7 +65,7 @@
 
 use core::fmt;
 
-use epistat_core::{InputError, Interval, Level, Reference, Test};
+use epistat_core::{InputError, Interval, Level, NullDistribution, Test};
 use epistat_stats::dist::Hypergeometric;
 pub use epistat_stats::ttest::Alternative;
 
@@ -141,7 +141,7 @@ impl FisherTest {
             Some(exposed_cases),
             None,
             Some(self.p_value),
-            Reference::Exact,
+            NullDistribution::Exact,
         )
     }
 }

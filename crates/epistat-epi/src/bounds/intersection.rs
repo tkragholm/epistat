@@ -142,7 +142,7 @@ use epistat_rng::Stream;
 
 use crate::bounds::instrument::{self, Shares};
 use crate::bounds::stratum::{self, Candidate};
-use crate::bounds::{BoundsOptions, StratumWeights, stratum_weights};
+use crate::bounds::{BoundsOptions, StratumShares, stratum_weights};
 use crate::{Counts2x2, Error};
 
 /// The most functions [`ate_intersection`] forms for one end.
@@ -452,8 +452,8 @@ pub fn ate_intersection(
     bounds: &BoundsOptions<'_>,
     options: &ClrOptions<'_>,
 ) -> Result<ClrBounds, Error> {
-    let (w, persons) = stratum_weights(strata, bounds.weights)?;
-    let shares = matches!(bounds.weights, StratumWeights::Shares);
+    let (w, persons) = stratum_weights(strata, bounds.shares)?;
+    let shares = matches!(bounds.shares, StratumShares::Observed);
     let kept: Vec<usize> = (0..strata.len()).filter(|&s| w[s] > 0.0).collect();
     let total: f64 = kept.iter().map(|&s| persons[s]).sum();
     let candidates: Vec<[Vec<Candidate>; stratum::ENDS]> = kept

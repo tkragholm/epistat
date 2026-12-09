@@ -140,7 +140,7 @@ mod network;
 use core::fmt;
 use std::collections::BTreeMap;
 
-use epistat_core::{Estimate, InputError, Interval, Level, Reference, Scale, Test};
+use epistat_core::{Estimate, InputError, Interval, Level, NullDistribution, Scale, Test};
 use epistat_linalg::eigen::pinv;
 use epistat_stats::dist::tilted::Tilted;
 
@@ -630,9 +630,9 @@ fn exact_tests(
             Some(q_observed),
             None,
             Some(score.min(1.0)),
-            Reference::Exact,
+            NullDistribution::Exact,
         ),
-        Test::new(Some(p_observed), None, Some(probability), Reference::Exact),
+        Test::new(Some(p_observed), None, Some(probability), NullDistribution::Exact),
     ))
 }
 
@@ -705,9 +705,9 @@ fn term(name: &str, joint: &Joint, k: usize, level: Level) -> Result<ExactTerm, 
         median_unbiased: None,
         p_less: None,
         p_greater: None,
-        sufficient: Test::new(Some(t_observed), None, None, Reference::Exact),
-        probability: Test::new(None, None, None, Reference::Exact),
-        score: Test::new(None, None, None, Reference::Exact),
+        sufficient: Test::new(Some(t_observed), None, None, NullDistribution::Exact),
+        probability: Test::new(None, None, None, NullDistribution::Exact),
+        score: Test::new(None, None, None, NullDistribution::Exact),
         null,
     };
     if lo == hi {
@@ -742,7 +742,7 @@ fn term(name: &str, joint: &Joint, k: usize, level: Level) -> Result<ExactTerm, 
     result.median_unbiased = median;
     result.p_less = Some(p_less);
     result.p_greater = Some(p_greater);
-    result.sufficient = Test::new(Some(t_observed), None, Some(sufficient), Reference::Exact);
+    result.sufficient = Test::new(Some(t_observed), None, Some(sufficient), NullDistribution::Exact);
     if let Some((score, probability)) = tests {
         result.score = score;
         result.probability = probability;

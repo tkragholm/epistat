@@ -18,7 +18,7 @@
 //! `(n_u / n_t) (1 - r_t)` by the cases of arm `t` and `-(n_u / n_t) r_t` by
 //! its non-cases.
 
-use crate::bounds::{Assumptions, Bounds, End, Ends, Monotone, StratumWeights};
+use crate::bounds::{Assumptions, Bounds, End, Ends, Monotone, StratumShares};
 use crate::{Counts2x2, Error};
 
 /// The case cell and the non-case cell of arm 0 and of arm 1.
@@ -317,12 +317,12 @@ pub(super) const ENDS: usize = 6;
 /// stratum with weight.
 pub(super) fn bounds(
     strata: &[Counts2x2],
-    weights: StratumWeights<'_>,
+    weights: StratumShares<'_>,
     rule: Rule,
 ) -> Result<Option<(Bounds, Vec<usize>)>, Error> {
     let (w, persons) = super::stratum_weights(strata, weights)?;
     let total: f64 = persons.iter().sum();
-    let shares = matches!(weights, StratumWeights::Shares);
+    let shares = matches!(weights, StratumShares::Observed);
     let mut value = [0.0; ENDS];
     // The sum of the variance terms, and whether every end had one.
     let mut spread = [Some(0.0); ENDS];

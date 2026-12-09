@@ -60,7 +60,7 @@
 use epistat_core::InputError;
 
 use crate::bounds::stratum::{self, Rule};
-use crate::bounds::{Bounds, StratumWeights, stratum_weights};
+use crate::bounds::{Bounds, StratumShares, stratum_weights};
 use crate::{Counts2x2, Error};
 
 /// The bounds on the average effect of the treatment of the tables
@@ -70,7 +70,7 @@ use crate::{Counts2x2, Error};
 ///
 /// ```
 /// use epistat_epi::Counts2x2;
-/// use epistat_epi::bounds::StratumWeights;
+/// use epistat_epi::bounds::StratumShares;
 /// use epistat_epi::bounds::sensitivity::sensitivity_bounds;
 ///
 /// let table = Counts2x2 {
@@ -79,10 +79,10 @@ use crate::{Counts2x2, Error};
 ///     unexposed_cases: 40.0,
 ///     unexposed_noncases: 260.0,
 /// };
-/// let exchangeable = sensitivity_bounds(&[table], 0.0, StratumWeights::Shares)?;
+/// let exchangeable = sensitivity_bounds(&[table], 0.0, StratumShares::Observed)?;
 /// let crude = 0.3 - 40.0 / 300.0;
 /// assert!((exchangeable.effect.lower.value - crude).abs() < 1e-12);
-/// let wider = sensitivity_bounds(&[table], 0.05, StratumWeights::Shares)?;
+/// let wider = sensitivity_bounds(&[table], 0.05, StratumShares::Observed)?;
 /// assert!((wider.effect.lower.value - (crude - 0.05)).abs() < 1e-12);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
@@ -94,7 +94,7 @@ use crate::{Counts2x2, Error};
 pub fn sensitivity_bounds(
     strata: &[Counts2x2],
     delta: f64,
-    weights: StratumWeights<'_>,
+    weights: StratumShares<'_>,
 ) -> Result<Bounds, Error> {
     if !delta.is_finite() {
         return Err(Error::Input(InputError::NotFinite {
@@ -156,7 +156,7 @@ impl Line {
 ///
 /// ```
 /// use epistat_epi::Counts2x2;
-/// use epistat_epi::bounds::StratumWeights;
+/// use epistat_epi::bounds::StratumShares;
 /// use epistat_epi::bounds::sensitivity::{sensitivity_bounds, tipping_point};
 ///
 /// let table = Counts2x2 {
@@ -165,10 +165,10 @@ impl Line {
 ///     unexposed_cases: 40.0,
 ///     unexposed_noncases: 260.0,
 /// };
-/// let delta = tipping_point(&[table], StratumWeights::Shares)?;
+/// let delta = tipping_point(&[table], StratumShares::Observed)?;
 /// // The crude difference, 1/6, over the unit by which the lower end falls.
 /// assert!((delta - 1.0 / 6.0).abs() < 1e-12);
-/// let at = sensitivity_bounds(&[table], delta, StratumWeights::Shares)?;
+/// let at = sensitivity_bounds(&[table], delta, StratumShares::Observed)?;
 /// assert!(at.effect.lower.value.abs() < 1e-12);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
@@ -176,7 +176,7 @@ impl Line {
 /// # Errors
 ///
 /// As [`sensitivity_bounds`].
-pub fn tipping_point(strata: &[Counts2x2], weights: StratumWeights<'_>) -> Result<f64, Error> {
+pub fn tipping_point(strata: &[Counts2x2], weights: StratumShares<'_>) -> Result<f64, Error> {
     let (w, persons) = stratum_weights(strata, weights)?;
     let mut lines = Vec::new();
     let mut breaks = vec![1.0];

@@ -62,8 +62,8 @@
 //!
 //! Given strata of covariates, the assumptions hold within each stratum, the
 //! bounds are formed in each stratum and averaged with the stratum weights:
-//! the shares of the strata in the data ([`StratumWeights::Shares`]), or
-//! weights given for a target population ([`StratumWeights::Given`]). A
+//! the shares of the strata in the data ([`StratumShares::Observed`]), or
+//! weights given for a target population ([`StratumShares::Given`]). A
 //! stratum with persons in one arm only has no observed risk in the other,
 //! so the selection assumption, which compares the two arms, restricts
 //! nothing there; [`AteBounds::one_arm`] lists those strata.
@@ -145,13 +145,13 @@ pub struct Assumptions {
     pub selection: Option<Monotone>,
 }
 
-/// The weights with which the bounds of the strata are averaged.
+/// The shares with which the bounds of the strata are averaged.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum StratumWeights<'a> {
+pub enum StratumShares<'a> {
     /// Each stratum's share of the persons, which gives the bounds in the
     /// population the tables were sampled from.
     #[default]
-    Shares,
+    Observed,
     /// One weight per stratum, finite and not negative, scaled to sum to 1:
     /// the stratum mix of a target population, taken as known.
     Given(&'a [f64]),
@@ -163,7 +163,7 @@ pub enum StratumWeights<'a> {
 /// the fields.
 ///
 /// ```
-/// use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumWeights};
+/// use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumShares};
 ///
 /// let weights = [0.25, 0.75];
 /// let options = BoundsOptions::new()
@@ -171,13 +171,13 @@ pub enum StratumWeights<'a> {
 ///         response: Some(Monotone::Increasing),
 ///         selection: None,
 ///     })
-///     .weights(StratumWeights::Given(&weights));
-/// assert_eq!(options.get_weights(), StratumWeights::Given(&weights));
+///     .shares(StratumShares::Given(&weights));
+/// assert_eq!(options.get_shares(), StratumShares::Given(&weights));
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BoundsOptions<'a> {
     assumptions: Assumptions,
-    weights: StratumWeights<'a>,
+    shares: StratumShares<'a>,
 }
 
 impl<'a> BoundsOptions<'a> {
@@ -190,7 +190,7 @@ impl<'a> BoundsOptions<'a> {
                 response: None,
                 selection: None,
             },
-            weights: StratumWeights::Shares,
+            shares: StratumShares::Observed,
         }
     }
 
@@ -201,10 +201,11 @@ impl<'a> BoundsOptions<'a> {
         self
     }
 
-    /// The weights of the strata. Default: their shares of the persons.
+    /// The share each stratum has in the average. Default: its share of the
+    /// persons.
     #[must_use]
-    pub const fn weights(mut self, weights: StratumWeights<'a>) -> Self {
-        self.weights = weights;
+    pub const fn shares(mut self, shares: StratumShares<'a>) -> Self {
+        self.shares = shares;
         self
     }
 
@@ -214,10 +215,10 @@ impl<'a> BoundsOptions<'a> {
         self.assumptions
     }
 
-    /// The value of [`weights`](Self::weights).
+    /// The value of [`shares`](Self::shares).
     #[must_use]
-    pub const fn get_weights(&self) -> StratumWeights<'a> {
-        self.weights
+    pub const fn get_shares(&self) -> StratumShares<'a> {
+        self.shares
     }
 }
 
@@ -311,7 +312,7 @@ pub fn ate_bounds(
 ) -> Result<Option<AteBounds>, Error> {
     let rule = stratum::Rule::Assume(options.assumptions);
     Ok(
-        stratum::bounds(strata, options.weights, rule)?.map(|(bounds, one_arm)| AteBounds {
+        stratum::bounds(strata, options.shares, rule)?.map(|(bounds, one_arm)| AteBounds {
             bounds,
             assumptions: options.assumptions,
             one_arm,
@@ -323,7 +324,7 @@ pub fn ate_bounds(
 /// persons of each.
 pub(crate) fn stratum_weights(
     strata: &[Counts2x2],
-    weights: StratumWeights<'_>,
+    weights: StratumShares<'_>,
 ) -> Result<(Vec<f64>, Vec<f64>), Error> {
     check::non_empty("strata", strata.len())?;
     let mut persons = Vec::with_capacity(strata.len());
@@ -340,8 +341,8 @@ pub(crate) fn stratum_weights(
             .push(t.exposed_cases + t.exposed_noncases + t.unexposed_cases + t.unexposed_noncases);
     }
     let raw: Vec<f64> = match weights {
-        StratumWeights::Shares => persons.clone(),
-        StratumWeights::Given(w) => {
+        StratumShares::Observed => persons.clone(),
+        StratumShares::Given(w) => {
             check::same_length("weights", strata.len(), w.len())?;
             check::weights("weights", w)?;
             if let Some(s) = (0..w.len()).find(|&s| w[s] > 0.0 && persons[s] == 0.0) {
