@@ -57,7 +57,7 @@
 //!    Thousand Oaks: Sage; 2019. Section 5.3.
 
 use epistat_core::{
-    Coefficients, Covariance, Estimate, InputError, Interval, Level, Reference, Scale, Test,
+    Coefficients, Covariance, Estimate, InputError, Interval, Level, NullDistribution, Scale, Test,
     VarianceKind,
 };
 use epistat_inference::Clusters;
@@ -316,7 +316,7 @@ impl GlmFit {
                     Some(fvalue),
                     Some(q),
                     Some(f::sf(fvalue, q, df2)),
-                    Reference::F { df2 },
+                    NullDistribution::F { df2 },
                 )
             }
         })
@@ -377,7 +377,7 @@ impl GlmFit {
     /// see the [module](crate::hypotheses#the-robust-table).
     ///
     /// ```
-    /// use epistat_core::{Level, Reference};
+    /// use epistat_core::{Level, NullDistribution};
     /// use epistat_glm::hypotheses::RobustReference;
     /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType, from_columns};
     ///
@@ -392,7 +392,7 @@ impl GlmFit {
     ///     Level::P95,
     ///     RobustReference::ResidualT,
     /// )?;
-    /// assert_eq!(table.reference(), Reference::StudentT);
+    /// assert_eq!(table.reference(), NullDistribution::StudentT);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///

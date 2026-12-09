@@ -760,7 +760,7 @@ mod tests {
         ];
         for (family, y, [ll, aic, bic]) in cases {
             let data = GlmData::builder(x.as_ref(), &y)
-                .case_weights(epistat_core::CaseWeights::new(&W).unwrap())
+                .weights(epistat_core::CaseWeights::new(&W).unwrap())
                 .build()
                 .unwrap();
             let fit = Glm::new(family, family.canonical_link())
@@ -807,7 +807,7 @@ mod tests {
         let x = from_columns(&[&X], true).unwrap();
         let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
         let data = GlmData::builder(x.as_ref(), &y)
-            .case_weights(epistat_core::CaseWeights::new(&W).unwrap())
+            .weights(epistat_core::CaseWeights::new(&W).unwrap())
             .build()
             .unwrap();
         let model = Glm::new(Family::Binomial, Link::Logit);
@@ -846,7 +846,7 @@ mod tests {
             };
             let yye: Vec<f64> = expanded.iter().map(|&i| yy[i]).collect();
             let data = GlmData::builder(x.as_ref(), &yy)
-                .case_weights(epistat_core::CaseWeights::frequency(&W).unwrap())
+                .weights(epistat_core::CaseWeights::frequency(&W).unwrap())
                 .build()
                 .unwrap();
             let long = GlmData::builder(xe.as_ref(), &yye).build().unwrap();
@@ -870,11 +870,11 @@ mod tests {
         let x = from_columns(&[&X], true).unwrap();
         let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
         let sampled = GlmData::builder(x.as_ref(), &y)
-            .case_weights(epistat_core::CaseWeights::sampling(&W).unwrap())
+            .weights(epistat_core::CaseWeights::sampling(&W).unwrap())
             .build()
             .unwrap();
         let prior = GlmData::builder(x.as_ref(), &y)
-            .case_weights(epistat_core::CaseWeights::new(&W).unwrap())
+            .weights(epistat_core::CaseWeights::new(&W).unwrap())
             .build()
             .unwrap();
         let model = Glm::new(Family::Binomial, Link::Logit);

@@ -146,7 +146,7 @@ impl Bound<'_> {
             builder = builder.slope(slope.values());
         }
         if let Some(weights) = &self.weights {
-            builder = builder.case_weights(CaseWeights::of_kind(weights.values(), weights.kind())?);
+            builder = builder.weights(CaseWeights::of_kind(weights.values(), weights.kind())?);
         }
         if let Some(offset) = &self.offset {
             builder = builder.offset(offset.values());

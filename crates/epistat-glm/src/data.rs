@@ -8,7 +8,7 @@
 //! | view | models | columns |
 //! |---|---|---|
 //! | [`GlmData`] | [`Glm`](crate::Glm), [`NegBin`](crate::NegBin), [`ElasticNet`](crate::ElasticNet) | design, response, weights, offset, starting coefficients |
-//! | [`GeeData`] | [`Gee`](crate::Gee) | design, response, clusters, waves, weights, offset |
+//! | [`GeeData`] | [`Gee`](crate::Gee) | design, response, clusters, periods, weights, offset |
 //! | [`OrdinalData`] | [`Ordinal`](crate::Ordinal) | design, category-specific design, categories, weights, offset, clusters |
 //! | [`MultinomData`] | [`Multinom`](crate::Multinom) | design, class labels, weights |
 //!
@@ -176,7 +176,7 @@ impl<'a> GlmData<'a> {
     }
 
     /// What the weights mean: [`WeightKind::Prior`] unless the view was
-    /// built with [`case_weights`](GlmDataBuilder::case_weights).
+    /// built with [`weights`](GlmDataBuilder::weights).
     #[must_use]
     pub const fn weight_kind(&self) -> WeightKind {
         self.common.kind
@@ -300,7 +300,7 @@ impl<'a> GlmDataBuilder<'a> {
     /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0]], true)?;
     /// let (y, count) = ([1.1, 1.9, 3.2, 3.9], [2.0, 1.0, 3.0, 2.0]);
     /// let data = GlmData::builder(x.as_ref(), &y)
-    ///     .case_weights(CaseWeights::frequency(&count)?)
+    ///     .weights(CaseWeights::frequency(&count)?)
     ///     .build()?;
     /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
     /// assert_eq!(fit.residual_df, 6);
@@ -308,7 +308,7 @@ impl<'a> GlmDataBuilder<'a> {
     /// ```
     ///
     /// [`Glm::fit`]: crate::Glm::fit
-    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+    pub const fn weights(mut self, weights: CaseWeights<'a>) -> Self {
         self.data.common.weights = Some(weights.as_slice());
         self.data.common.kind = weights.kind();
         self
@@ -378,16 +378,16 @@ impl<'a> GlmDataBuilder<'a> {
 }
 
 /// The data of a GEE: a design, a response, the cluster of each row and
-/// optional waves, prior weights and offset.
+/// optional periods, prior weights and offset.
 ///
-/// The rows of a cluster need not be adjacent. Without waves the rows of a
+/// The rows of a cluster need not be adjacent. Without periods the rows of a
 /// cluster are ordered as given.
 #[derive(Clone, Copy, Debug)]
 pub struct GeeData<'a> {
     common: Common<'a>,
     y: &'a [f64],
     clusters: &'a [u32],
-    waves: Option<&'a [u32]>,
+    periods: Option<&'a [u32]>,
 }
 
 /// The builder of [`GeeData`].
@@ -415,7 +415,7 @@ impl<'a> GeeData<'a> {
                 },
                 y,
                 clusters,
-                waves: None,
+                periods: None,
             },
         }
     }
@@ -444,10 +444,10 @@ impl<'a> GeeData<'a> {
         self.clusters
     }
 
-    /// The wave of each row, its time or position within its cluster.
+    /// The period of each row, its time or position within its cluster.
     #[must_use]
-    pub const fn waves(&self) -> Option<&'a [u32]> {
-        self.waves
+    pub const fn periods(&self) -> Option<&'a [u32]> {
+        self.periods
     }
 
     /// The prior weights, 1 for every row when `None`.
@@ -464,17 +464,17 @@ impl<'a> GeeData<'a> {
 }
 
 impl<'a> GeeDataBuilder<'a> {
-    /// The wave of each row, which orders the rows of a cluster and indexes
-    /// the unstructured correlation.
-    pub const fn waves(mut self, waves: &'a [u32]) -> Self {
-        self.data.waves = Some(waves);
+    /// The period of each row, which orders the rows of a cluster and
+    /// indexes the unstructured correlation.
+    pub const fn periods(mut self, periods: &'a [u32]) -> Self {
+        self.data.periods = Some(periods);
         self
     }
 
     /// Prior weights, from [`CaseWeights::new`], which scale the variance of a
     /// row by `1 / w`. A GEE takes no other kind: `build` refuses frequency
     /// and sampling weights.
-    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+    pub const fn weights(mut self, weights: CaseWeights<'a>) -> Self {
         self.data.common.weights = Some(weights.as_slice());
         self.data.common.kind = weights.kind();
         self
@@ -509,8 +509,8 @@ impl<'a> GeeDataBuilder<'a> {
         length("y", n, data.y.len())?;
         finite("y", data.y)?;
         length("clusters", n, data.clusters.len())?;
-        if let Some(w) = data.waves {
-            length("waves", n, w.len())?;
+        if let Some(w) = data.periods {
+            length("periods", n, w.len())?;
         }
         Ok(GeeData { common, ..data })
     }
@@ -609,7 +609,7 @@ impl<'a> OrdinalDataBuilder<'a> {
     /// Prior weights, from [`CaseWeights::new`]: a row of weight 0 does not
     /// enter. An ordinal model takes no other kind: `build` refuses frequency
     /// and sampling weights.
-    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+    pub const fn weights(mut self, weights: CaseWeights<'a>) -> Self {
         self.data.common.weights = Some(weights.as_slice());
         self.data.common.kind = weights.kind();
         self
@@ -623,7 +623,7 @@ impl<'a> OrdinalDataBuilder<'a> {
 
     /// The cluster of each row, which sums the scores of the robust
     /// covariance within a cluster.
-    pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
+    pub const fn cluster(mut self, clusters: &'a [u32]) -> Self {
         self.data.clusters = Some(clusters);
         self
     }
@@ -734,7 +734,7 @@ impl<'a> MultinomDataBuilder<'a> {
     /// Prior weights, from [`CaseWeights::new`]: a row of weight 0 does not
     /// enter. A multinomial logit takes no other kind: `build` refuses
     /// frequency and sampling weights.
-    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+    pub const fn weights(mut self, weights: CaseWeights<'a>) -> Self {
         self.data.common.weights = Some(weights.as_slice());
         self.data.common.kind = weights.kind();
         self

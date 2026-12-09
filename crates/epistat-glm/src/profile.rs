@@ -779,7 +779,7 @@ impl Unseparated {
             builder = builder.offset(offset);
         }
         if let Some(w) = &self.weights {
-            builder = builder.case_weights(CaseWeights::of_kind(w, data.weight_kind())?);
+            builder = builder.weights(CaseWeights::of_kind(w, data.weight_kind())?);
         }
         builder.build()
     }
@@ -827,7 +827,7 @@ impl<'a> Constrained<'a> {
             builder = builder.start(start);
         }
         if let Some(w) = self.data.weights() {
-            builder = builder.case_weights(CaseWeights::of_kind(w, self.data.weight_kind())?);
+            builder = builder.weights(CaseWeights::of_kind(w, self.data.weight_kind())?);
         }
         model.fit_inner(&builder.build()?)
     }

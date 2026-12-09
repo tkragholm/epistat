@@ -529,7 +529,7 @@ mod tests {
             .collect();
         let y: Vec<f64> = (0..n).map(|i| y[(i, 0)]).collect();
         let data = CostData::builder(x.as_ref(), &y)
-            .clusters(&clusters)
+            .cluster(&clusters)
             .build()
             .expect("data");
         let options = LogNormalOptions {

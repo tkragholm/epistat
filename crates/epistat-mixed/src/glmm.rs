@@ -1319,7 +1319,7 @@ impl Glmm {
         let mut start = GlmData::builder(data.x(), data.y());
         if let Some(weights) = data.weights() {
             let weights = CaseWeights::new(weights).map_err(epistat_glm::Error::from)?;
-            start = start.case_weights(weights);
+            start = start.weights(weights);
         }
         if let Some(offset) = data.offset() {
             start = start.offset(offset);

@@ -151,7 +151,7 @@ impl ResponseModel {
             ));
         }
         let data = GlmData::builder(design, &r)
-            .case_weights(CaseWeights::new(&s)?)
+            .weights(CaseWeights::new(&s)?)
             .build()?;
         let glm = Glm::new(Family::Binomial, Link::Logit)
             .convergence(ConvergenceRule::DevianceAndCoefficients(1e-10));

@@ -104,7 +104,7 @@
 //!     .map(|i| if i % 3 == 0 { 0.0 } else { 1.0 + 0.1 * i as f64 })
 //!     .collect();
 //! let clusters: Vec<u32> = (0..n as u32).map(|i| i / 3).collect();
-//! let data = CostData::builder(x.as_ref(), &y).clusters(&clusters).build()?;
+//! let data = CostData::builder(x.as_ref(), &y).cluster(&clusters).build()?;
 //!
 //! let two_part = TwoPart::new()
 //!     .variance(Variance::ModelBased)

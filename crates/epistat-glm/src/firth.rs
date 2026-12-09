@@ -834,7 +834,7 @@ fn maximum_likelihood(
     tolerance: f64,
 ) -> Result<Vec<f64>, Error> {
     let data = GlmData::builder(x, y)
-        .case_weights(epistat_core::CaseWeights::new(weights)?)
+        .weights(epistat_core::CaseWeights::new(weights)?)
         .offset(offset)
         .start(start)
         .build()?;

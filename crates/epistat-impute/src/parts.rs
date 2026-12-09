@@ -473,7 +473,7 @@ pub fn logistic_fit(
     column: usize,
 ) -> Result<LogisticFit> {
     let data = GlmData::builder(x, y)
-        .case_weights(CaseWeights::new(weights).map_err(epistat_glm::Error::from)?)
+        .weights(CaseWeights::new(weights).map_err(epistat_glm::Error::from)?)
         .build()?;
     // The augmented rows of `mice:::augment` stand in for a separation
     // check: a fit that did not converge is still refused.
@@ -536,7 +536,7 @@ pub fn multinomial_fit(
     let reduced = select_columns(x, &active);
     let weights = CaseWeights::new(weights).map_err(|e| Error::Multinom(e.into()))?;
     let data = MultinomData::builder(reduced.as_ref(), y, classes)
-        .case_weights(weights)
+        .weights(weights)
         .build()
         .map_err(Error::Multinom)?;
     // `mice`'s polyreg uses its multinomial fit as it ends; the augmented

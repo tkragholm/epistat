@@ -72,7 +72,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use epistat_core::{Reference, Test, WeightKind};
+use epistat_core::{NullDistribution, Test, WeightKind};
 use epistat_linalg::MatRef;
 use epistat_linalg::design::select_columns;
 use epistat_stats::dist::{chi_square, f};
@@ -292,7 +292,7 @@ pub fn compare(
             let df2 = larger.residual_df as f64;
             let statistic = change / df / dispersion;
             let p = (statistic >= 0.0 && df2 > 0.0).then(|| f::sf(statistic, df, df2));
-            Test::new(Some(statistic), Some(df), p, Reference::F { df2 })
+            Test::new(Some(statistic), Some(df), p, NullDistribution::F { df2 })
         }
     };
     Ok(Comparison {
@@ -429,8 +429,8 @@ impl GlmFit {
             };
             let test = if df < 1e-4 {
                 let reference = match test {
-                    NestedTest::ChiSquare => Reference::ChiSquare,
-                    NestedTest::F => Reference::F { df2: residual_df },
+                    NestedTest::ChiSquare => NullDistribution::ChiSquare,
+                    NestedTest::F => NullDistribution::F { df2: residual_df },
                 };
                 Test::new(None, Some(df), None, reference)
             } else {
@@ -442,7 +442,7 @@ impl GlmFit {
                         Some(statistic),
                         Some(df),
                         Some(f::sf(statistic, df, residual_df)),
-                        Reference::F { df2: residual_df },
+                        NullDistribution::F { df2: residual_df },
                     ),
                 }
             };

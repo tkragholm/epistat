@@ -89,7 +89,7 @@
 //! 3. Harrell FE. Regression Modeling Strategies. 2nd ed. Cham: Springer;
 //!    2015. Section 4.3.
 
-use epistat_core::{Reference, Test, WeightKind};
+use epistat_core::{NullDistribution, Test, WeightKind};
 use epistat_linalg::MatRef;
 use epistat_linalg::design::select_columns;
 use epistat_stats::dist::{chi_square, f};
@@ -503,8 +503,8 @@ fn additions(
         let df2 = residual_df - df;
         let test = if df < 1e-4 {
             let reference = match test {
-                NestedTest::ChiSquare => Reference::ChiSquare,
-                NestedTest::F => Reference::F { df2 },
+                NestedTest::ChiSquare => NullDistribution::ChiSquare,
+                NestedTest::F => NullDistribution::F { df2 },
             };
             Test::new(None, Some(df), None, reference)
         } else {
@@ -517,7 +517,7 @@ fn additions(
                     let gain = ((fit.deviance - refit.deviance) / df).max(0.0);
                     let statistic = gain / (refit.deviance / df2);
                     let p = (df2 > 0.0).then(|| f::sf(statistic, df, df2));
-                    Test::new(Some(statistic), Some(df), p, Reference::F { df2 })
+                    Test::new(Some(statistic), Some(df), p, NullDistribution::F { df2 })
                 }
             }
         };

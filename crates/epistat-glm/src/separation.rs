@@ -756,7 +756,7 @@ mod tests {
             let (x, y, w) = design(3000, seed, separated);
             let weights = epistat_core::CaseWeights::new(&w).unwrap();
             let data = GlmData::builder(x.as_ref(), &y)
-                .case_weights(weights)
+                .weights(weights)
                 .build()
                 .unwrap();
             let few = Signed::collapsed(&data, rows, true).unwrap();

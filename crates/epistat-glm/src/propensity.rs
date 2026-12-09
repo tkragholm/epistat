@@ -647,7 +647,7 @@ impl PropensityWeights {
             .collect();
         let mut builder = GlmData::builder(self.design.as_ref(), &y);
         if let Some(s) = &self.case_weights {
-            builder = builder.case_weights(CaseWeights::of_kind(s, self.weight_kind)?);
+            builder = builder.weights(CaseWeights::of_kind(s, self.weight_kind)?);
         }
         self.model.influence_functions_data(&builder.build()?)
     }

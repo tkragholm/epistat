@@ -1916,7 +1916,7 @@ mod tests {
     fn folds_of_clustered_data_hold_whole_clusters() {
         let (s, clusters) = clustered_sample();
         let data = CostData::builder(s.x.as_ref(), &s.y)
-            .clusters(&clusters)
+            .cluster(&clusters)
             .build()
             .expect("data");
         let (rule, sets) = fold_rows(&data, 5, FoldRule::Clusters, SEED).expect("folds");
@@ -1963,7 +1963,7 @@ mod tests {
     fn cross_validation_reports_its_fold_rule_and_refuses_more_folds_than_clusters() {
         let (s, clusters) = clustered_sample();
         let clustered = CostData::builder(s.x.as_ref(), &s.y)
-            .clusters(&clusters)
+            .cluster(&clusters)
             .build()
             .expect("data");
         let options = CrossValidationOptions::new(SEED);

@@ -183,7 +183,7 @@ impl Bound<'_> {
             (None, None) => {}
         }
         if let Some(clusters) = &self.clusters {
-            builder = builder.clusters(clusters.codes().values());
+            builder = builder.cluster(clusters.codes().values());
         }
         builder.build()
     }

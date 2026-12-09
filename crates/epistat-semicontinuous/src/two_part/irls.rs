@@ -95,7 +95,7 @@ pub(crate) fn separation(
         return Ok(None);
     }
     let data = GlmData::builder(x, y)
-        .case_weights(CaseWeights::new(weights)?)
+        .weights(CaseWeights::new(weights)?)
         .build()?;
     let separated = epistat_glm::separation::check(&data)?.separated();
     Ok(separated.then_some(InterceptOnly::Separable { minority, columns }))
@@ -242,7 +242,7 @@ fn elastic_net_logit(
                 .accept_separation(),
         );
     let data = GlmData::builder(x, y)
-        .case_weights(CaseWeights::new(weights)?)
+        .weights(CaseWeights::new(weights)?)
         .build()
         .map_err(glm_part::glm_error)?;
     let fit = model

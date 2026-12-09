@@ -123,7 +123,7 @@ fn data<'a>(
     rows: Rows<'a>,
     start: Option<&'a [f64]>,
 ) -> Result<GlmData<'a>, Error> {
-    let builder = GlmData::builder(x, rows.y).case_weights(rows.weights);
+    let builder = GlmData::builder(x, rows.y).weights(rows.weights);
     let builder = match start {
         Some(start) => builder.start(start),
         None => builder,

@@ -797,7 +797,7 @@ mod tests {
         let y: Vec<f64> = (0..y.nrows()).map(|i| y[(i, 0)]).collect();
         let builder = CostData::builder(x, &y);
         let data = match clusters {
-            Some(clusters) => builder.clusters(clusters),
+            Some(clusters) => builder.cluster(clusters),
             None => builder,
         }
         .build()?;

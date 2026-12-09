@@ -196,7 +196,7 @@ pub enum RobustVariance {
 epistat_core::spec! {
     /// A generalised estimating equations model, as `geepack::geeglm`: the
     /// family, link and working correlation, the outcome, weights, offset,
-    /// clusters and waves by name, the terms, and the controls of the fit.
+    /// clusters and periods by name, the terms, and the controls of the fit.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Gee {
         required {
@@ -215,7 +215,7 @@ epistat_core::spec! {
             /// The estimator of the association parameters.
             association / get_association: Association = Association::YanFine, r "std.err";
             /// The robust covariance reported in [`GeeFit::covariance`].
-            variance / get_variance: RobustVariance = RobustVariance::Sandwich, r "std.err";
+            vcov / get_vcov: RobustVariance = RobustVariance::Sandwich, r "std.err";
             /// The largest relative change of a parameter at which the fit
             /// has converged.
             tolerance / get_tolerance: f64 = 1e-8, r "control";
@@ -230,7 +230,7 @@ epistat_core::spec! {
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the fit's diagnostics.
             missing / get_missing: Missing = Missing::Error, r "na.action";
-            /// The order in which the cluster and wave roles number their
+            /// The order in which the cluster and period roles number their
             /// labels.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
         }
@@ -246,8 +246,9 @@ epistat_core::spec! {
             offset / get_offset: String as into, r "offset";
             /// The column of the clusters.
             cluster / get_cluster: String as into, r "id";
-            /// The column of the waves, which order the rows of a cluster.
-            wave / get_wave: String as into, r "waves";
+            /// The column of the period of each row, its time or position within
+            /// its cluster, which orders the rows of a cluster.
+            period / get_period: String as into, r "waves";
         }
     }
 }
@@ -288,7 +289,7 @@ impl Gee {
             .ok_or(Error::from(InputError::RoleNotSet { role: "cluster" }))?;
         let mut columns = roles.columns();
         columns.push(cluster);
-        columns.extend(self.wave.as_deref());
+        columns.extend(self.period.as_deref());
         let kept = bind::Kept::rows(data, &columns, self.missing, counts)?;
         let (data, counts) = (kept.table(data), kept.counts(counts));
         let bound = bind::bind(&roles, data, counts)?;
@@ -296,9 +297,9 @@ impl Gee {
             .code(data, self.code_order)
             .map_err(Error::from)?;
         let waves = self
-            .wave
+            .period
             .as_deref()
-            .map(|wave| Role::new("wave", wave).code(data, self.code_order))
+            .map(|period| Role::new("period", period).code(data, self.code_order))
             .transpose()
             .map_err(Error::from)?;
         let names = bound.names();
@@ -309,7 +310,7 @@ impl Gee {
         )
         .names(&names);
         if let Some(weights) = bound.weights() {
-            builder = builder.case_weights(
+            builder = builder.weights(
                 CaseWeights::of_kind(weights, bound.weight_kind).map_err(Error::from)?,
             );
         }
@@ -317,7 +318,7 @@ impl Gee {
             builder = builder.offset(offset.values());
         }
         if let Some(waves) = &waves {
-            builder = builder.waves(waves.codes().values());
+            builder = builder.periods(waves.codes().values());
         }
         bind::finish(self.fit_data(&builder.build()?), |mut fit| {
             kept.record(&mut fit.diagnostics);
@@ -496,7 +497,7 @@ impl Gee {
     }
 
     fn fit_unchecked(&self, data: &GeeData<'_>) -> Result<GeeFit, Error> {
-        let (x, y, cluster, wave) = (data.x(), data.y(), data.clusters(), data.waves());
+        let (x, y, cluster, wave) = (data.x(), data.y(), data.clusters(), data.periods());
         let (weights, offset) = (data.weights(), data.offset());
         let (n, p) = (x.nrows(), x.ncols());
         self.check(p, wave, weights)?;
@@ -559,7 +560,7 @@ impl Gee {
         let total = panel.moments(&rows, &working, true);
         let information = symmetric(&total.information, q);
         let inverse = invert(&information)?;
-        let robust = match self.variance {
+        let robust = match self.vcov {
             RobustVariance::Sandwich => Some(sandwich_with_inverse(
                 inverse.as_ref(),
                 symmetric(&total.meat, q).as_ref(),

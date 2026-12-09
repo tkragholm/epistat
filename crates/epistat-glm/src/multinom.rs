@@ -258,7 +258,7 @@ impl Multinom {
         let mut builder =
             MultinomData::builder(bound.design.x(), &y, classes.n_codes()).names(&names);
         if let Some(weights) = bound.weights() {
-            builder = builder.case_weights(CaseWeights::of_kind(weights, kind).map_err(Error::from)?);
+            builder = builder.weights(CaseWeights::of_kind(weights, kind).map_err(Error::from)?);
         }
         let labels: Vec<String> = (0..classes.n_codes())
             .map(|code| {

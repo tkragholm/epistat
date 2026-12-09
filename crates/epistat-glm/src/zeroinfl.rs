@@ -299,7 +299,7 @@ fn fit_table(
     let zero_names: Vec<&str> = zero_design.names().iter().map(String::as_str).collect();
     let mut zero_view = GlmData::builder(zero_design.x(), count_view.y()).names(&zero_names);
     if let Some(weights) = bound.weights() {
-        zero_view = zero_view.case_weights(
+        zero_view = zero_view.weights(
             epistat_core::CaseWeights::of_kind(weights, bound.weight_kind).map_err(Error::from)?,
         );
     }

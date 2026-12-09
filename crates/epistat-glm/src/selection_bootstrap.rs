@@ -206,7 +206,7 @@ impl Resample {
                 WeightKind::Sampling => CaseWeights::sampling(w)?,
                 _ => CaseWeights::new(w)?,
             };
-            builder = builder.case_weights(weights);
+            builder = builder.weights(weights);
         }
         if let Some(o) = &self.offset {
             builder = builder.offset(o);

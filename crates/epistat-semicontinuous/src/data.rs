@@ -286,7 +286,7 @@ impl<'a> CostDataBuilder<'a> {
     }
 
     /// The cluster code of each row, for cluster-robust standard errors.
-    pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
+    pub const fn cluster(mut self, clusters: &'a [u32]) -> Self {
         self.data.clusters = Some(clusters);
         self
     }
@@ -539,7 +539,7 @@ mod tests {
             }
         );
         assert_eq!(
-            refused(CostData::builder(x.as_ref(), &y).clusters(&[1, 2]).build()),
+            refused(CostData::builder(x.as_ref(), &y).cluster(&[1, 2]).build()),
             Refusal::Length {
                 what: "clusters",
                 expected: 3,

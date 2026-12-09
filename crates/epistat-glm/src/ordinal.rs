@@ -757,7 +757,7 @@ impl Ordinal {
         let mut builder =
             OrdinalData::builder(bound.design.x(), categories.codes().values()).names(&names);
         if let Some(weights) = bound.weights() {
-            builder = builder.case_weights(CaseWeights::of_kind(weights, kind).map_err(Error::from)?);
+            builder = builder.weights(CaseWeights::of_kind(weights, kind).map_err(Error::from)?);
         }
         if let Some(offset) = &bound.offset {
             builder = builder.offset(offset.values());
@@ -766,7 +766,7 @@ impl Ordinal {
             builder = builder.nominal(nominal.x());
         }
         if let Some(clusters) = &clusters {
-            builder = builder.clusters(clusters.codes().values());
+            builder = builder.cluster(clusters.codes().values());
         }
         let labels: Vec<String> = (0..categories.n_codes())
             .map(|code| {

@@ -52,7 +52,7 @@ pub(super) fn elastic_net_wls(
         .policy(FitPolicy::strict().accept_non_convergence());
     let weights = CaseWeights::new(&w).map_err(|_| Error::Singular)?;
     let data = GlmData::builder(x, &target)
-        .case_weights(weights)
+        .weights(weights)
         .build()
         .map_err(|_| Error::Singular)?;
     let fit = model.fit_data(&data).map_err(|_| Error::Singular)?;

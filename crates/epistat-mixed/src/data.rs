@@ -168,7 +168,7 @@ impl<'a> MixedDataBuilder<'a> {
 
     /// Prior weights, as R's `weights`: 1 when not given. `build` refuses
     /// weights of another kind.
-    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+    pub const fn weights(mut self, weights: CaseWeights<'a>) -> Self {
         self.data.weights = Some(weights);
         self
     }

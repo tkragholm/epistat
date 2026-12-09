@@ -1380,7 +1380,7 @@ mod tests {
             .map(|i| u32::try_from(i / 6).expect("small"))
             .collect();
         let data = CostData::builder(x.as_ref(), &y)
-            .clusters(&clusters)
+            .cluster(&clusters)
             .build()
             .expect("data");
         let auto = fit(&data, &TwoPartOptions::default(), None).expect("auto");
@@ -1579,7 +1579,7 @@ mod tests {
         let x = Mat::from_fn(4, 1, |_, _| 1.0);
         let y = [0.0, 1.0, 2.0, 3.0];
         let data = CostData::builder(x.as_ref(), &y)
-            .clusters(&[1, 1, 2, 2])
+            .cluster(&[1, 1, 2, 2])
             .build()
             .expect("data");
         let options = TwoPartOptions::default();
@@ -1715,7 +1715,7 @@ mod tests {
             ..TwoPartOptions::default()
         };
         let data = CostData::builder(x.as_ref(), &y)
-            .clusters(&clusters)
+            .cluster(&clusters)
             .build()
             .expect("data");
         let model = fit(&data, &options, None).expect("fit");

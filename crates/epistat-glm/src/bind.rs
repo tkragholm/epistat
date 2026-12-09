@@ -215,7 +215,7 @@ pub(crate) fn covariates<'t>(
         (Some(_), None) => WeightKind::Frequency,
         _ => weight_kind,
     };
-    let offset = offset(roles.offset, roles.exposure, table, Nulls::Refuse)?;
+    let offset = offset(roles.offset, roles.exposure, table, Nulls::Error)?;
     let clusters = roles
         .cluster
         .map(|name| Clusters::of_column(table, name, roles.cluster_order))
@@ -294,7 +294,7 @@ pub(crate) fn view<'b>(
 ) -> Result<GlmData<'b>, Error> {
     let mut builder = GlmData::builder(bound.design.x(), bound.outcome.values()).names(names);
     if let Some(weights) = bound.weights() {
-        builder = builder.case_weights(CaseWeights::of_kind(weights, bound.weight_kind)?);
+        builder = builder.weights(CaseWeights::of_kind(weights, bound.weight_kind)?);
     }
     if let Some(offset) = &bound.offset {
         builder = builder.offset(offset.values());
