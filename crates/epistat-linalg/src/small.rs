@@ -2,29 +2,31 @@
 //! order of operations with no fused multiply-add, so that the bits of a
 //! result are defined by the code below and not by a library's kernels.
 //!
-//! A matrix of side `k` is a slice of `k * k` values, row `i` at
-//! `i * k..(i + 1) * k`. The factor is the lower `L` of `A = L L'` from
+//! A matrix of side $k$ is a slice of `k * k` values, row $i$ at
+//! `i * k..(i + 1) * k`. The factor is the lower $L$ of $A = L L^\top$ from
 //! [`cholesky_lower`](crate::cholesky::cholesky_lower), with zeros above the
 //! diagonal; the functions read only its lower triangle.
 //!
 //! # Algorithm
 //!
-//! [`forward_solve`] overwrites `b` with `L^-1 b` and [`backward_solve`] with
-//! `L'^-1 b`, by substitution:
+//! [`forward_solve`] overwrites `b` with $L^{-1} b$ and [`backward_solve`] with
+//! $(L^\top)^{-1} b$, by substitution. Forward, for $i = 0, \dots, k - 1$, and
+//! backward, for $i = k - 1, \dots, 0$:
 //!
-//! ```text
-//! forward:   y_i = (b_i - sum_{j<i} l_ij y_j) / l_ii,     i = 0, ..., k - 1
-//! backward:  x_i = (y_i - sum_{j>i} l_ji x_j) / l_ii,     i = k - 1, ..., 0
-//! ```
+//! $$
+//! y_i = \frac{1}{l_{ii}} \Bigl( b_i - \sum_{j=0}^{i-1} l_{ij} y_j \Bigr),
+//! \qquad
+//! x_i = \frac{1}{l_{ii}} \Bigl( y_i - \sum_{j=i+1}^{k-1} l_{ji} x_j \Bigr),
+//! $$
 //!
-//! each sum taken in increasing `j` as a running subtraction. Then
+//! each sum taken in increasing $j$ as a running subtraction. Then
 //!
-//! - [`cholesky_solve`] is the two in turn, `A^-1 b`;
+//! - [`cholesky_solve`] is the two in turn, $A^{-1} b$;
 //! - [`cholesky_inverse`] solves against each column of the identity and
-//!   copies the lower triangle to the upper, so `A^-1` is exactly symmetric;
-//! - [`log_det_from_cholesky`] is `ln det A = 2 sum_i ln l_ii`, summed in
+//!   copies the lower triangle to the upper, so $A^{-1}$ is exactly symmetric;
+//! - [`log_det_from_cholesky`] is $\log \det A = 2 \sum_i \log l_{ii}$, summed in
 //!   order;
-//! - [`quadratic_form_inverse`] is `x' A^-1 x = |L^-1 x|^2`, the squares
+//! - [`quadratic_form_inverse`] is $x^\top A^{-1} x = \lVert L^{-1} x \rVert^2$, the squares
 //!   added in order as the forward substitution produces them;
 //! - [`solve_dropping_aliased`] solves the normal equations of a design whose
 //!   columns may be collinear, leaving out each column whose Cholesky pivot,
@@ -54,7 +56,7 @@ fn check(l: &[f64], k: usize, b: usize) -> Result<(), Error> {
     check_length("b", b, k)
 }
 
-/// `L^-1 b` in place, for the row-major lower factor `l` of side `k`.
+/// $L^{-1} b$ in place, for the row-major lower factor `l` of side $k$.
 ///
 /// # Errors
 ///
@@ -65,7 +67,7 @@ pub fn forward_solve(l: &[f64], k: usize, b: &mut [f64]) -> Result<(), Error> {
     Ok(())
 }
 
-/// `L'^-1 b` in place, for the row-major lower factor `l` of side `k`.
+/// $(L^\top)^{-1} b$ in place, for the row-major lower factor `l` of side $k$.
 ///
 /// # Errors
 ///
@@ -76,7 +78,7 @@ pub fn backward_solve(l: &[f64], k: usize, b: &mut [f64]) -> Result<(), Error> {
     Ok(())
 }
 
-/// `A^-1 b` in place for `A = L L'`.
+/// $A^{-1} b$ in place for $A = L L^\top$.
 ///
 /// # Errors
 ///
@@ -88,7 +90,7 @@ pub fn cholesky_solve(l: &[f64], k: usize, b: &mut [f64]) -> Result<(), Error> {
     Ok(())
 }
 
-/// `A^-1` for `A = L L'`, row-major and exactly symmetric.
+/// $A^{-1}$ for $A = L L^\top$, row-major and exactly symmetric.
 ///
 /// # Errors
 ///
@@ -115,7 +117,7 @@ pub fn cholesky_inverse(l: &[f64], k: usize) -> Result<Vec<f64>, Error> {
     Ok(inverse)
 }
 
-/// `ln det A = 2 sum_i ln l_ii` for `A = L L'`.
+/// $\log \det A = 2 \sum_i \log l_{ii}$ for $A = L L^\top$.
 ///
 /// # Errors
 ///
@@ -129,7 +131,7 @@ pub fn log_det_from_cholesky(l: &[f64], k: usize) -> Result<f64, Error> {
     Ok(2.0 * sum)
 }
 
-/// `x' A^-1 x` for `A = L L'`, as the squared norm of `L^-1 x`.
+/// $x^\top A^{-1} x$ for $A = L L^\top$, as the squared norm of $L^{-1} x$.
 ///
 /// # Errors
 ///
@@ -150,13 +152,14 @@ pub fn quadratic_form_inverse(l: &[f64], k: usize, x: &[f64]) -> Result<f64, Err
     Ok(q)
 }
 
-/// The solution of `A x = b` for the symmetric positive semidefinite `A` of
-/// side `k`, such as the normal equations of a regression, with the columns
+/// The solution of $A x = b$ for the symmetric positive semidefinite $A$ of
+/// side $k$, such as the normal equations of a regression, with the columns
 /// that are linear combinations of earlier ones left out.
 ///
-/// The columns are taken in order. Column `i` is kept when its pivot, the
-/// diagonal entry of the Cholesky factorisation of the kept columns and `i`
-/// before its square root is taken, exceeds `tolerance * max(a_ii, 1)`: the
+/// The columns are taken in order. Column $i$ is kept when its pivot, the
+/// diagonal entry of the Cholesky factorisation of the kept columns and $i$
+/// before its square root is taken, exceeds $\tau \max(a_{ii}, 1)$ with
+/// $\tau$ = `tolerance`: the
 /// part of the column not explained by the columns kept before it is not
 /// negligible against the column itself. The first `always_keep` columns are
 /// kept without the test, and the system has no solution when one of them
@@ -246,7 +249,7 @@ mod tests {
 
     const A: [f64; 9] = [4.0, 2.0, 0.4, 2.0, 3.0, 0.5, 0.4, 0.5, 2.0];
 
-    /// The cross products `X'X` and `X'y` of the columns of a design.
+    /// The cross products $X^\top X$ and $X^\top y$ of the columns of a design.
     fn normal_equations(columns: &[&[f64]], y: &[f64]) -> (Vec<f64>, Vec<f64>) {
         let k = columns.len();
         let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, z)| x * z).sum::<f64>();
