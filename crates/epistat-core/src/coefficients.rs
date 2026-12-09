@@ -540,7 +540,7 @@ impl Coefficients {
 
     /// The table as broom's tidy rows, one per term.
     #[must_use]
-    pub fn tidy(&self) -> Vec<TidyRow> {
+    pub fn rows(&self) -> Vec<TidyRow> {
         self.terms
             .iter()
             .map(|term| {
@@ -619,7 +619,7 @@ impl fmt::Display for Coefficients {
         );
         let header = [first, second, stat, p, lower.as_str(), upper.as_str()];
         let rows: Vec<(String, Vec<String>)> = self
-            .tidy()
+            .rows()
             .into_iter()
             .map(|row| {
                 let cell = |value| format::optional(value, 4, decimals);
