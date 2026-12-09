@@ -2,7 +2,7 @@
 //!
 //! [`Compare`] fits the two-part model, the Tweedie model and the log-normal
 //! model to one sample and reports, for each, in-sample metrics, information
-//! criteria and K-fold cross-validated metrics, with the Tweedie powers ranked
+//! criteria and $K$-fold cross-validated metrics, with the Tweedie powers ranked
 //! on their own. [`CrossValidate`] runs the cross-validation alone and
 //! [`select`] fits a grid of Tweedie powers and the log-normal model, with the
 //! classic Park test. Each names the models by [`Candidate`].
@@ -15,11 +15,11 @@
 //! # What is compared with what
 //!
 //! The two-part and Tweedie models predict the mean of the outcome over every
-//! row, `E[y | x]`; the log-normal model is fitted to the positive outcomes
-//! and predicts their mean, `E[y | y > 0, x]`. Its metrics are those of the
+//! row, $\mathbb{E}[y \mid x]$; the log-normal model is fitted to the positive
+//! outcomes and predicts their mean, $\mathbb{E}[y \mid y > 0, x]$. Its metrics are those of the
 //! positive rows, reported apart ([`ModelComparison::lognormal`],
 //! [`CrossValidation::lognormal_metrics`]), and it is not ranked with the
-//! models of `E[y | x]`: scoring it against every row, zeros included, would
+//! models of $\mathbb{E}[y \mid x]$: scoring it against every row, zeros included, would
 //! penalise it for a quantity it does not predict.
 //!
 //! An information criterion compares models of one likelihood only
@@ -29,11 +29,20 @@
 //!
 //! # Metrics
 //!
-//! For outcomes `y_i` and predicted means `m_i` on `n` rows: the RMSE and MAE,
-//! the RMSLE `sqrt(mean((ln(1 + y) - ln(1 + m))^2))`, `r2 = 1 - SSE / SST`,
-//! and a deviance, the Tweedie deviance for a Tweedie model and the mean
-//! squared error otherwise. `r2` is `None` when the outcome does not vary,
-//! where `SST` is 0 and the ratio is undefined.
+//! For outcomes $y_i$ and predicted means $m_i$ on $n$ rows, unweighted,
+//!
+//! $$
+//! \begin{aligned}
+//! \mathrm{RMSE} &= \sqrt{\frac{1}{n} \sum_i (y_i - m_i)^2}, & \mathrm{MAE} &= \frac{1}{n} \sum_i \lvert y_i - m_i \rvert, \cr
+//! \mathrm{RMSLE} &= \sqrt{\frac{1}{n} \sum_i \left( \log(1 + y_i) - \log(1 + m_i) \right)^2}, & R^2 &= 1 - \frac{\mathrm{SSE}}{\mathrm{SST}} = 1 - \frac{\sum_i (y_i - m_i)^2}{\sum_i (y_i - \bar y)^2},
+//! \end{aligned}
+//! $$
+//!
+//! with a negative $y_i$ or $m_i$ taken as 0 in the RMSLE, and a deviance: the
+//! Tweedie deviance $D$ for a Tweedie model and the mean squared error
+//! $\mathrm{RMSE}^2$ otherwise. $R^2$, the field `r2`, is `None` when the
+//! outcome does not vary, where $\mathrm{SST}$ is 0 and the ratio is
+//! undefined.
 //!
 //! The cross-validated metrics are the means of the fold metrics, except
 //! `r2`, which is the mean over the folds where it is defined and `None` when
@@ -45,10 +54,14 @@
 //!
 //! # Information criteria
 //!
-//! `AIC = 2k - 2 loglik` and `BIC = k ln n - 2 loglik`, with `k` the number of
-//! coefficients (twice the columns for the two-part model). The Tweedie
-//! log-likelihood is the quasi-likelihood `-D / 2`, the log-normal one is that
-//! of the positive outcomes, with `n` the positive rows that entered the fit,
+//! $$
+//! \mathrm{AIC} = 2k - 2\ell, \qquad \mathrm{BIC} = k \log n - 2\ell,
+//! $$
+//!
+//! with $\ell$ the log-likelihood, $k$ the number of coefficients (twice the
+//! columns for the two-part model) and $n$ the rows. The Tweedie
+//! log-likelihood is the quasi-likelihood $-D / 2$, the log-normal one is that
+//! of the positive outcomes, with $n$ the positive rows that entered the fit,
 //! and the two-part one is the binomial plus the gamma log-likelihood at the
 //! moment estimate of the dispersion.
 //!
@@ -190,9 +203,9 @@ pub struct ModelFitMetrics {
 pub struct InformationCriteria {
     /// The log-likelihood.
     pub loglik: f64,
-    /// Akaike's information criterion, `2k - 2 loglik`.
+    /// Akaike's information criterion, $2k - 2\ell$.
     pub aic: f64,
-    /// The Bayesian information criterion, `k ln n - 2 loglik`.
+    /// The Bayesian information criterion, $k \log n - 2\ell$.
     pub bic: f64,
 }
 
@@ -214,9 +227,9 @@ pub enum Likelihood {
     /// The binomial likelihood of the logit part plus the gamma likelihood of
     /// the positive outcomes, on every row.
     TwoPart,
-    /// The Tweedie quasi-likelihood `-D / 2`, on every row.
+    /// The Tweedie quasi-likelihood $-D / 2$, on every row.
     TweedieQuasi,
-    /// The normal likelihood of `ln y` with its Jacobian, on the positive
+    /// The normal likelihood of $\log y$ with its Jacobian, on the positive
     /// rows only.
     LogNormalPositive,
 }
@@ -387,18 +400,18 @@ pub struct PositiveScore {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct ModelComparison {
-    /// Metrics of each model of `E[y | x]` in the full sample.
+    /// Metrics of each model of $\mathbb{E}[y \mid x]$ in the full sample.
     pub in_sample: Vec<ModelScore>,
     /// Information criteria of each model in the full sample; compare only
     /// rows of one [`Likelihood`].
     pub information_criteria: Vec<ModelInformationCriteria>,
-    /// Cross-validated metrics of each model of `E[y | x]`.
+    /// Cross-validated metrics of each model of $\mathbb{E}[y \mid x]$.
     pub cv_summary: Vec<ModelScore>,
-    /// The cross-validated metrics of the models of `E[y | x]` ordered from
+    /// The cross-validated metrics of the models of $\mathbb{E}[y \mid x]$ ordered from
     /// best to worst.
     pub cv_ranking: Vec<ModelScore>,
     /// The log-normal model's metrics on the positive outcomes, when it was
-    /// included; it predicts `E[y | y > 0, x]` and is not in the rankings.
+    /// included; it predicts $\mathbb{E}[y \mid y > 0, x]$ and is not in the rankings.
     pub lognormal: Option<PositiveScore>,
     /// How the folds were cut: [`FoldRule::Rows`] for data without clusters.
     pub fold_rule: FoldRule,
@@ -495,10 +508,10 @@ pub struct CrossValidation {
 }
 
 impl CrossValidation {
-    /// The model of `E[y | x]` with the smallest cross-validated RMSE, the
+    /// The model of $\mathbb{E}[y \mid x]$ with the smallest cross-validated RMSE, the
     /// first in the order two-part, Tweedie powers on a tie; `None` when no
     /// RMSE is below infinity. The log-normal model, which predicts
-    /// `E[y | y > 0, x]`, is not a candidate.
+    /// $\mathbb{E}[y \mid y > 0, x]$, is not a candidate.
     #[must_use]
     pub fn best(&self) -> Option<Candidate> {
         let mut best: Option<Candidate> = None;
@@ -521,8 +534,8 @@ impl CrossValidation {
     }
 }
 
-/// The classic Park test: the slope of `ln (y - mu)^2` on `ln mu` from a
-/// gamma fit of the positive outcomes, an estimate of the power of the mean in
+/// The classic Park test: the slope of $\log (y - \hat\mu)^2$ on $\log \hat\mu$
+/// from a gamma fit of the positive outcomes, an estimate of the power of the mean in
 /// the variance.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -779,7 +792,7 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
     })
 }
 
-/// K-fold cross-validation of the two-part model, the Tweedie model at each
+/// $K$-fold cross-validation of the two-part model, the Tweedie model at each
 /// of `powers` and the log-normal model, as [`CrossValidate::fit_data`]
 /// describes.
 fn cross_validate(
@@ -933,8 +946,8 @@ pub fn select(data: &CostData<'_>, powers: &[f64]) -> Result<Selection, Error> {
 }
 
 /// Park's (1966) test of the variance function: a gamma fit of the positive outcomes
-/// on `x` with a log link, then the least-squares regression of `ln (y - mu)^2` on
-/// `ln mu`. The regression is `epistat_glm::engine::classic_park_test`. It is biased where
+/// on `x` with a log link, then the least-squares regression of
+/// $\log (y - \hat\mu)^2$ on $\log \hat\mu$. The regression is `epistat_glm::engine::classic_park_test`. It is biased where
 /// Manning and Mullahy's (2001) modified test, `epistat_glm::engine::modified_park_test`, is
 /// not, and is kept for comparison.
 fn classic_park_test(x: MatRef<'_, f64>, y: MatRef<'_, f64>) -> Option<ParkTest> {
@@ -1238,22 +1251,23 @@ fn build_cv_summary(
 ///
 /// Something is implausible once it exceeds its reference scale by 50x. Here the
 /// reference is the trivial mean predictor, whose RMSE is the outcome's own spread and
-/// whose r2 is 0 by definition, so `rmse > 50 * rmse_mean` is exactly `r2 < -2499`.
-/// Without an r2, where every fold's outcome was constant, there is no spread to
+/// whose $R^2$ is 0 by definition, so an RMSE above 50 times that of the mean
+/// predictor is exactly $R^2 < -2499$, since $R^2 = 1 - (\mathrm{RMSE} / \mathrm{RMSE}_ {\text{mean}})^2$.
+/// Without an $R^2$, where every fold's outcome was constant, there is no spread to
 /// compare with and only the RMSE being finite is judged.
 const CV_MAGNITUDE_GUARD_K: f64 = 50.0;
 
 /// Whether a cross-validated score can be compared with the others at all.
 ///
-/// A model that generalises badly still has a score: `two_part` at r2 = -0.06
-/// and a Tweedie at r2 = -3.7 are poor fits, and ranking them is meaningful.
+/// A model that generalises badly still has a score: `two_part` at
+/// $R^2 = -0.06$ and a Tweedie at $R^2 = -3.7$ are poor fits, and ranking them is meaningful.
 /// A model whose held-out RMSE is ten orders of magnitude above the outcome
 /// scale has not produced a score, it has failed, and putting it in a ranked
 /// list says it came last when what happened is that it did not run.
 ///
-/// The r2 judged is the mean over the folds where it is defined. A constant
-/// fold counted as r2 = 0 would pull that mean toward 0 and let a failed fit
-/// pass, which is why such a fold has no r2.
+/// The $R^2$ judged is the mean over the folds where it is defined. A constant
+/// fold counted as $R^2 = 0$ would pull that mean toward 0 and let a failed fit
+/// pass, which is why such a fold has no $R^2$.
 fn cv_score_is_comparable(metrics: &ModelFitMetrics) -> bool {
     metrics.rmse.is_finite()
         && metrics.r2.is_none_or(|r2| {

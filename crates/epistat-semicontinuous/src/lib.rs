@@ -75,7 +75,7 @@
 //! | `dispersion` | the Pearson dispersion of a GLM part |
 //! | `df_residual` | the rows that entered less the coefficients |
 //! | `n`, `n_used` | the rows fitted to, and those with a positive weight |
-//! | `mean`, `mean_positive`, `prob_positive` | predictions of `E[y]`, `E[y \| y > 0]` and `Pr(y > 0)` |
+//! | `mean`, `mean_positive`, `prob_positive` | predictions of $\mathbb{E}[y]$, $\mathbb{E}[y \mid y > 0]$ and $\Pr(y > 0)$ |
 //!
 //! No computation uses fused multiply-add, and results are the same on any
 //! number of threads. Between platforms the last bits can differ, through the
