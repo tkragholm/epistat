@@ -98,7 +98,24 @@ pub enum Column<'a> {
     Date(DateCol<'a>),
 }
 
-impl Column<'_> {
+impl<'a> Column<'a> {
+    /// The rows `rows`, in their order, copied into an owned column with
+    /// their nulls. A factor's levels are shared, not copied. Every row must
+    /// be below the length.
+    pub(crate) fn take(&self, rows: &[usize]) -> Self {
+        match self {
+            Self::F64(col) => Self::F64(col.take(rows)),
+            Self::I32(col) => Self::I32(col.take(rows)),
+            Self::I64(col) => Self::I64(col.take(rows)),
+            Self::U32(col) => Self::U32(col.take(rows)),
+            Self::U64(col) => Self::U64(col.take(rows)),
+            Self::Bool(col) => Self::Bool(col.take(rows)),
+            Self::Text(col) => Self::Text(col.take(rows)),
+            Self::Factor(col) => Self::Factor(col.take(rows)),
+            Self::Date(col) => Self::Date(col.take(rows)),
+        }
+    }
+
     /// The kind of the column.
     #[must_use]
     pub const fn kind(&self) -> ColumnKind {
@@ -358,6 +375,21 @@ impl<'a> BoolCol<'a> {
     /// The rows in order, each `None` where it is null.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<bool>> + '_ {
         (0..self.len).map(|row| self.validity.is_valid(row).then(|| self.raw(row)))
+    }
+
+    /// The rows `rows`, in their order, copied with their nulls.
+    fn take(&self, rows: &[usize]) -> Self {
+        let values: Vec<bool> = rows.iter().map(|&row| self.raw(row)).collect();
+        let validity = if self.validity.null_count() == 0 {
+            Validity::all()
+        } else {
+            Validity::from_flags(rows.iter().map(|&row| self.validity.is_valid(row)))
+        };
+        Self {
+            values: Bools::Bytes(Buf::Owned(Arc::new(values))),
+            validity,
+            len: rows.len(),
+        }
     }
 
     /// The column as one byte a row, with its nulls: borrowed when it holds
@@ -739,6 +771,32 @@ impl<'a> TextCol<'a> {
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<&str>> + '_ {
         (0..self.len).map(|row| self.validity.is_valid(row).then(|| self.text_of(row)))
     }
+
+    /// The rows `rows`, in their order, copied with their nulls.
+    fn take(&self, rows: &[usize]) -> Self {
+        let (values, validity) = if self.validity.null_count() == 0 {
+            let values = rows.iter().map(|&row| self.text_of(row).to_owned()).collect();
+            (values, Validity::all())
+        } else {
+            let values = rows
+                .iter()
+                .map(|&row| {
+                    if self.validity.is_valid(row) {
+                        self.text_of(row).to_owned()
+                    } else {
+                        String::new()
+                    }
+                })
+                .collect();
+            let validity = Validity::from_flags(rows.iter().map(|&row| self.validity.is_valid(row)));
+            (values, validity)
+        };
+        Self {
+            text: Text::Owned(Arc::new(values)),
+            validity,
+            len: rows.len(),
+        }
+    }
 }
 
 /// An offset already checked to lie within the bytes, as a position.
@@ -1012,6 +1070,18 @@ impl<'a> FactorCol<'a> {
         self.code(row).and_then(|code| self.levels.get(code as usize))
     }
 
+    /// The rows `rows`, in their order: the codes copied, the levels shared.
+    fn take(&self, rows: &[usize]) -> Self {
+        let codes = match &self.codes {
+            Codes::U32(codes) => Codes::U32(codes.take(rows)),
+            Codes::I32(codes) => Codes::I32(codes.take(rows)),
+        };
+        Self {
+            codes,
+            levels: self.levels.clone(),
+        }
+    }
+
     /// The levels, in their order.
     #[must_use]
     pub const fn levels(&self) -> &TextCol<'a> {
@@ -1146,6 +1216,18 @@ impl<'a> DateCol<'a> {
             days: Days::I64(days),
             epoch,
         })
+    }
+
+    /// The rows `rows`, in their order, copied with their nulls.
+    fn take(&self, rows: &[usize]) -> Self {
+        let days = match &self.days {
+            Days::I32(days) => Days::I32(days.take(rows)),
+            Days::I64(days) => Days::I64(days.take(rows)),
+        };
+        Self {
+            days,
+            epoch: self.epoch,
+        }
     }
 
     /// The epoch the counts start from.

@@ -534,6 +534,21 @@ impl<'a, T: Copy> Col<'a, T> {
     }
 }
 
+impl<'a, T: Copy> Col<'a, T> {
+    /// The rows `rows`, in their order, copied into an owned column with
+    /// their nulls. Every row must be below the length.
+    pub(crate) fn take(&self, rows: &[usize]) -> Self {
+        let values = self.values();
+        let taken = rows.iter().map(|&row| values[row]).collect();
+        let validity = if self.null_count() == 0 {
+            Validity::all()
+        } else {
+            Validity::from_flags(rows.iter().map(|&row| self.validity.is_valid(row)))
+        };
+        Self::owned_with(taken, validity)
+    }
+}
+
 impl<T: Copy> Col<'_, T> {
     /// Row `row`, `None` where it is null.
     ///

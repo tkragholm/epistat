@@ -214,6 +214,71 @@ impl<'a> Table<'a> {
         Self { columns, n_rows }
     }
 
+    /// The rows `rows` of every column, in the order given, as a table that
+    /// owns them. Only the selected rows are copied; a factor's levels are
+    /// shared. A row may be given more than once.
+    ///
+    /// With [`complete_rows`](Self::complete_rows), it leaves out the rows
+    /// with a null, as [`Missing::DropRows`](crate::Missing::DropRows) asks:
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    ///
+    /// let age = [Some(40.0), None, Some(61.0)];
+    /// let sex = [Some("F"), Some("M"), None];
+    /// let data = Table::builder()
+    ///     .f64("age", &age)
+    ///     .text("sex", &sex)
+    ///     .i32("id", &[1, 2, 3])
+    ///     .build()?;
+    /// let complete = data.complete_rows(&["age"])?;
+    /// assert_eq!(complete, [0, 2]);
+    /// let kept = data.select(&complete)?;
+    /// assert_eq!(kept.n_rows(), 2);
+    /// assert_eq!(data.complete_rows(&["age", "sex"])?, [0]);
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Domain`] for a row that is not below
+    /// [`n_rows`](Self::n_rows), with its position in `rows`.
+    pub fn select(&self, rows: &[usize]) -> Result<Self, InputError> {
+        if let Some(position) = rows.iter().position(|&row| row >= self.n_rows) {
+            return Err(InputError::Domain {
+                what: "selected row",
+                value: rows[position] as f64,
+                domain: "the rows of the table",
+                row: Some(position),
+            });
+        }
+        let columns = self
+            .columns
+            .iter()
+            .map(|(name, column)| (Arc::clone(name), column.take(rows)))
+            .collect();
+        let n_rows = if self.columns.is_empty() { 0 } else { rows.len() };
+        Ok(Self { columns, n_rows })
+    }
+
+    /// The rows at which every column of `names` has a value, in order.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NoColumn`] for a name the table does not have.
+    pub fn complete_rows(&self, names: &[&str]) -> Result<Vec<usize>, InputError> {
+        let mut with_nulls = Vec::with_capacity(names.len());
+        for name in names {
+            let column = self.column("complete rows", name)?;
+            if column.null_count() > 0 {
+                with_nulls.push(column);
+            }
+        }
+        Ok((0..self.n_rows)
+            .filter(|&row| with_nulls.iter().all(|column| column.is_valid(row)))
+            .collect())
+    }
+
     /// The columns with their names, in order, consuming the table.
     pub fn into_columns(self) -> impl ExactSizeIterator<Item = (Arc<str>, Column<'a>)> {
         self.columns.into_iter()
