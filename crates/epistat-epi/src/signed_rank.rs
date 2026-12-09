@@ -4,34 +4,34 @@
 //! the sum of the ranks of the absolute differences over the pairs whose
 //! difference is positive. Without hidden bias each pair is positive with
 //! probability one half, and the distribution is the usual one. When the
-//! odds of treatment within a pair may differ by up to a factor `gamma`
+//! odds of treatment within a pair may differ by up to a factor $\Gamma$
 //! between the two units, each pair is positive with a probability between
-//! `1 / (1 + gamma)` and `gamma / (1 + gamma)` \[1\].
+//! $1 / (1 + \Gamma)$ and $\Gamma / (1 + \Gamma)$ \[1\].
 //!
 //! # Algorithm
 //!
 //! [`average_ranks`] ranks a sample, giving tied values the mean of their
 //! ranks. Every average rank is a multiple of one half, so twice a rank is an
-//! integer. [`exact_upper_tail`] computes `P(sum r_i B_i >= t)` for
-//! independent Bernoulli(`p`) variables `B_i` and ranks `r_i`, by the
+//! integer. [`exact_upper_tail`] computes $\Pr(\sum_i r_i B_i \ge t)$ for
+//! independent Bernoulli($p$) variables $B_i$ and ranks $r_i$, by the
 //! recursion over the pairs
 //!
-//! ```text
+//! $$
 //! f_k(s) = (1 - p) f_{k-1}(s) + p f_{k-1}(s - 2 r_k)
-//! ```
+//! $$
 //!
-//! on the integer grid of twice the sum, which is exact up to rounding of the
+//! on the integer grid $s$ of twice the sum, which is exact up to rounding of the
 //! probabilities and handles ties among the ranks. The table has
-//! `2 sum r_i + 1` cells and the recursion `n` passes over it, so the
+//! $2 \sum_i r_i + 1$ cells and the recursion $n$ passes over it, so the
 //! computation stops at [`MAX_TABLE_WORK`] cells in all. [`normal_upper_tail`]
-//! is the large-sample approximation, with mean `p sum r_i` and variance
-//! `p (1 - p) sum r_i^2`.
+//! is the large-sample approximation, with mean $p \sum_i r_i$ and variance
+//! $p (1 - p) \sum_i r_i^2$.
 //!
 //! # Validation
 //!
-//! The exact tail at `p = 1/2` agrees with R's `psignrank` for samples
-//! without ties, and at other `p` with a brute-force enumeration over all
-//! `2^n` sign patterns; both are in the tests of `epistat-matching`
+//! The exact tail at $p = 1/2$ agrees with R's `psignrank` for samples
+//! without ties, and at other $p$ with a brute-force enumeration over all
+//! $2^n$ sign patterns; both are in the tests of `epistat-matching`
 //! (`r_sensitivity`) and of this module.
 //!
 //! # References
@@ -43,7 +43,7 @@ use epistat_core::check;
 use epistat_stats::dist::normal;
 use epistat_stats::sum::lanes;
 
-/// The largest `n * (2 sum r_i + 1)` [`exact_upper_tail`] works through.
+/// The largest $n (2 \sum_i r_i + 1)$ [`exact_upper_tail`] works through.
 pub const MAX_TABLE_WORK: f64 = 2.0e9;
 
 /// What goes wrong in the signed rank computations.
@@ -101,8 +101,8 @@ pub fn average_ranks(values: &[f64]) -> Result<Vec<f64>, Error> {
     Ok(ranks)
 }
 
-/// `P(sum r_i B_i >= observed)` for independent Bernoulli(`p`) variables
-/// `B_i`, with the ranks `r_i` multiples of one half.
+/// $\Pr(\sum_i r_i B_i \ge t)$, $t$ = `observed`, for independent
+/// Bernoulli($p$) variables $B_i$, with the ranks $r_i$ multiples of one half.
 ///
 /// A rank that is not a multiple of one half is rounded to the nearest
 /// one, so the ranks of [`average_ranks`] are exact.
@@ -163,9 +163,10 @@ pub fn exact_upper_tail(ranks: &[f64], observed: f64, p: f64) -> Result<f64, Err
     Ok(sum.min(1.0))
 }
 
-/// The large-sample upper tail of `sum r_i B_i`, `1 - Phi(z)` with the mean
-/// `p sum r_i` and the variance `p (1 - p) sum r_i^2`. `None` when the
-/// variance is zero.
+/// The large-sample upper tail of $\sum_i r_i B_i$ at $t$ = `observed`,
+/// $1 - \Phi(z)$ with $z = (t - \mu) / \sigma$, the mean $\mu = p \sum_i r_i$
+/// and the variance $\sigma^2 = p (1 - p) \sum_i r_i^2$, without a continuity
+/// correction. `None` when the variance is zero.
 #[must_use]
 pub fn normal_upper_tail(ranks: &[f64], observed: f64, p: f64) -> Option<f64> {
     let mean = p * lanes::sum(ranks);
