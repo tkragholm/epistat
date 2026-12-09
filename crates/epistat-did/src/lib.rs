@@ -153,7 +153,7 @@
 //! | `att_gt(..., base_period = "universal", anticipation = 1)` | the setters [`base_period`](att_gt::AttGt::base_period) and [`anticipation`](att_gt::AttGt::anticipation) |
 //! | `att_gt(..., panel = FALSE)` | no [`id`](att_gt::AttGt::id) |
 //! | `aggte(fit, type = "dynamic")` | [`AttGtFit::aggregate`](att_gt::AttGtFit::aggregate) with [`Aggregation::dynamic`](att_gt::Aggregation::dynamic)`()` |
-//! | `aggte(..., bstrap = TRUE, cband = TRUE)` | [`Aggregation::bootstrap`](att_gt::Aggregation::bootstrap)`(Bootstrap::new(999, Seed(s))).band(Band::Uniform)` |
+//! | `aggte(..., bstrap = TRUE, cband = TRUE)` | [`Aggregation::bootstrap`](att_gt::Aggregation::bootstrap)`(Bootstrap::new(999, Seed(s))).cband(Band::Uniform)` |
 //! | `HonestDiD::honest_did(es)` | [`AttGtFit::event_study`](att_gt::AttGtFit::event_study), then `epistat_honestdid::honest::Sensitivity` |
 //! | `DRDID::drdid_panel`, `drdid_rc`, `drdid_imp_panel` | [`two_period::TwoPeriod`] |
 //! | `fixest::feols(y ~ i(rel, ref = -1) \| id + t)` | [`Twfe`] |
@@ -259,7 +259,7 @@ pub(crate) mod types;
 pub(crate) mod util;
 
 pub use error::Error;
-pub use methods::CrossFitting;
+pub use methods::Folds;
 pub use methods::att_gt;
 pub use methods::att_gt::{Aggregation, Aggte, AttGt, AttGtFit};
 pub use methods::bacon;
@@ -268,7 +268,7 @@ pub use methods::continuous;
 pub use methods::continuous::ContDid;
 pub use methods::dcdh;
 pub use methods::dcdh::{
-    Dcdh, DcdhAvgTimePeriods, DcdhBootstrap, DcdhBootstrapTerm, DcdhDesign, DcdhEffectsEqual, DcdhFit,
+    Dcdh, DcdhAverageTimePeriods, DcdhBootstrap, DcdhBootstrapTerm, DcdhDesign, DcdhEffectsEqual, DcdhFit,
     DcdhHeterogeneity, DcdhPath, DcdhPathResult, DcdhSubgroup, DcdhSwitchDate,
     DcdhSwitchDates, DcdhSwitchers, DcdhTerm,
 };
@@ -281,7 +281,7 @@ pub use methods::etwfe::{
 };
 pub use methods::imputation;
 pub use methods::imputation::{
-    Imputation, ImputationEffect, ImputationFit, ImputationHorizons, ImputationPretrends,
+    Imputation, ImputationEffect, ImputationFit, ImputationPretrends,
     ImputationTerm, PretrendTerm, Pretrends,
 };
 pub use methods::missing;
@@ -349,8 +349,8 @@ pub use epistat_linalg::MatRef;
 pub use epistat_optim::Error as OptimError;
 pub use epistat_stats::Error as StatsError;
 
-/// The names a first program needs: the specifications, the entry
-/// modules, and the `epistat_core` types their signatures use.
+/// The names a first program needs: the specifications, their option
+/// types, the entry modules, and core's prelude.
 ///
 /// ```
 /// use epistat_did::prelude::*;
@@ -360,7 +360,8 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 pub mod prelude {
     pub use crate::att_gt::{
-        self, Aggregation, AggteType, AttGt, BasePeriod, CellEstimator, Comparison, Band,
+        self, Aggregation, AggteType, AttGt, Band, BasePeriod, CellEstimator, CellWeights,
+        Comparison, PoorOverlap, SmallNeverTreated,
     };
     pub use crate::continuous::ContDid;
     pub use crate::did_cc::DidCc;
@@ -373,10 +374,8 @@ pub mod prelude {
         TwoStageForm, bacon, continuous, dcdh, did_cc, etwfe, imputation, missing, sunab,
         synthdid, triple_did, twfe, two_period, two_stage,
     };
-    pub use epistat_core::{
-        Bootstrap, CaseWeights, CellFailure, Covariance, Estimate, Estimator, EventStudy,
-        FitPolicy, Fitted, Interval, Level, OpenProbability, PropensityRule, Seed, Table, Tidy,
-    };
+    pub use crate::Folds;
+    pub use epistat_core::prelude::*;
 }
 
 #[cfg(doctest)]

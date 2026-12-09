@@ -1,7 +1,7 @@
 //! Two summaries of the switchers' treatment changes: the weights of the
 //! normalised effects on the lags of the treatment (`normalized_weights`),
 //! and the average number of periods over which a dose of treatment
-//! accumulates (`avg_time_periods`).
+//! accumulates (`average_time_periods`).
 
 #![expect(
     clippy::float_cmp,
@@ -10,7 +10,7 @@
 
 use super::core::DirectionTerms;
 use super::panel::Panel;
-use super::{DcdhAvgTimePeriods, Dcdh, DcdhSwitchers, DcdhTerm};
+use super::{DcdhAverageTimePeriods, Dcdh, DcdhSwitchers, DcdhTerm};
 
 /// `normalized_weights`: the weight of lag `k` in normalised effect `l` is
 ///
@@ -62,7 +62,7 @@ pub(super) fn lag_weights(
         .collect()
 }
 
-/// `avg_time_periods`, as `avg_cumul_cpp` of `DIDmultiplegtDYN` 2.4.0.
+/// `average_time_periods`, as `avg_cumul_cpp` of `DIDmultiplegtDYN` 2.4.0.
 ///
 /// A switcher `g` contributes when its outcome is observed at `F_g - 1`.
 /// Its horizon `T'_g` is the last period `P` in `F_g..=T_g` at which its
@@ -73,7 +73,7 @@ pub(super) fn lag_weights(
 /// `|D_{g,F_g+k} - D_g1| (M_g - k)` to the numerator and
 /// `|D_{g,F_g+k} - D_g1|` to the denominator. With `same_switchers` only
 /// switchers with `M_g = L` contribute.
-pub(super) fn time_periods(panel: &Panel, l: usize, options: &Dcdh) -> DcdhAvgTimePeriods {
+pub(super) fn time_periods(panel: &Panel, l: usize, options: &Dcdh) -> DcdhAverageTimePeriods {
     let nt = panel.nt;
     let gn = panel.n_grid_groups();
     let observed = |c: usize| !panel.y[c].is_nan();
@@ -153,7 +153,7 @@ pub(super) fn time_periods(panel: &Panel, l: usize, options: &Dcdh) -> DcdhAvgTi
             *slot += panel.n_gt[c];
         }
     }
-    DcdhAvgTimePeriods {
+    DcdhAverageTimePeriods {
         average: (denominator != 0.0).then(|| numerator / denominator),
         numerator,
         denominator,

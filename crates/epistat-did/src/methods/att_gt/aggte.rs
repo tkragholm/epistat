@@ -155,7 +155,7 @@ pub enum Band {
 }
 
 /// How the standard errors and intervals of a summary are formed, from
-/// [`Aggregation::bootstrap`] and [`Aggregation::band`].
+/// [`Aggregation::bootstrap`] and [`Aggregation::cband`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Inference {
     /// Analytic standard errors from the influence function and pointwise
@@ -188,7 +188,7 @@ epistat_core::spec! {
     /// defaults except that the inference is analytic and pointwise: R
     /// bootstraps and prints a uniform band, which needs a seed, and none is
     /// chosen for the caller. Set
-    /// `.bootstrap(Bootstrap::new(1_000, seed)).band(Band::Uniform)`
+    /// `.bootstrap(Bootstrap::new(1_000, seed)).cband(Band::Uniform)`
     /// for R's printed table. The summary is required:
     /// [`dynamic`](Self::dynamic), [`group`](Self::group),
     /// [`calendar`](Self::calendar) and [`simple`](Self::simple) name it.
@@ -203,7 +203,7 @@ epistat_core::spec! {
             cell_weights / get_cell_weights: CellWeights = CellWeights::Estimated, r _;
             /// Pointwise intervals or a uniform band; a uniform band needs
             /// [`bootstrap`](Self::bootstrap).
-            band / get_band: Band = Band::Pointwise, r "cband";
+            cband / get_cband: Band = Band::Pointwise, r "cband";
         }
         maybe {
             /// The multiplier bootstrap of the standard errors, `bstrap =
@@ -293,7 +293,7 @@ impl Aggregation {
 
     /// The inference that the bootstrap and the band give.
     pub(crate) fn inference(&self) -> Result<Inference, Error> {
-        match (self.bootstrap, self.band) {
+        match (self.bootstrap, self.cband) {
             (None, Band::Pointwise) => Ok(Inference::Analytic),
             (None, Band::Uniform) => Err(Error::Unsupported {
                 what: "a uniform band without a bootstrap",

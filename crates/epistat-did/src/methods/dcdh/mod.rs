@@ -75,7 +75,7 @@
 //!   coefficients specific to each period. The switchers' cohorts use the
 //!   indicator of having switched times the direction of the switch, and
 //!   the normalisation and the average total effect the treatment itself.
-//! - [`DcdhFit::normalized_weights`] and [`DcdhFit::avg_time_periods`]
+//! - [`DcdhFit::normalized_weights`] and [`DcdhFit::average_time_periods`]
 //!   describe the switchers' treatment changes. [`Dcdh::design`],
 //!   [`Dcdh::first_switch_dates`], [`Dcdh::heterogeneity`],
 //!   [`Dcdh::fit_by`] and [`Dcdh::fit_by_path`] are the package's
@@ -177,7 +177,7 @@
 //! - The normalised weights of an effect are over its switchers. With
 //!   `switchers` in or out the package also counts the switchers of the
 //!   other direction, and with `same_switchers` those that lack a horizon.
-//! - `avg_time_periods` with `continuous` takes the treatment itself; the
+//! - `average_time_periods` with `continuous` takes the treatment itself; the
 //!   package takes its recoded indicator.
 //! - `by_path` gives each path the switchers on it and the not-yet switchers
 //!   of the same baseline from the input rows. The package matches the
@@ -200,7 +200,7 @@
 //! periods for each effect and placebo, times the number of controls, with
 //! one sort for the cluster counts. `same_switchers` adds a pass per effect
 //! and placebo, `trends_lin` runs `L` passes of up to `L` effects, and
-//! `avg_time_periods` counts controls over pairs of periods, `T^2` per
+//! `average_time_periods` counts controls over pairs of periods, `T^2` per
 //! group. Nothing is parallel except the bootstrap's replicates, which do
 //! not share draws, so the results do not depend on the number of
 //! threads.
@@ -345,8 +345,8 @@ epistat_core::spec! {
             /// option).
             less_conservative_se / get_less_conservative_se: bool = false,
                 r "less_conservative_se";
-            /// Compute [`DcdhFit::avg_time_periods`].
-            avg_time_periods / get_avg_time_periods: bool = false, r _;
+            /// Compute [`DcdhFit::average_time_periods`].
+            average_time_periods / get_average_time_periods: bool = false, r _;
             /// How the cluster labels are numbered.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
             /// What a null in a column a role reads does:
@@ -590,9 +590,9 @@ pub struct DcdhFit {
     /// entry `k` of row `l - 1` is the weight of lag `k`, for `k < l`.
     /// `None` for an effect without a normalisation.
     pub normalized_weights: Vec<Option<Vec<f64>>>,
-    /// With [`Dcdh::avg_time_periods`], the average number of periods
+    /// With [`Dcdh::average_time_periods`], the average number of periods
     /// over which a dose of treatment affects the outcome.
-    pub avg_time_periods: Option<DcdhAvgTimePeriods>,
+    pub average_time_periods: Option<DcdhAverageTimePeriods>,
     /// `G`, the number of units that divides every estimate.
     pub n_units: usize,
     /// The codes of those units, increasing: every unit left after the
@@ -633,13 +633,13 @@ impl DcdhFit {
     }
 }
 
-/// The `avg_time_periods` output: over the switchers' changes in treatment
+/// The `average_time_periods` output: over the switchers' changes in treatment
 /// at `F_g + k`, the mean of `M_g - k`, the number of periods from `F_g + k`
 /// to the last effect the switcher contributes to, weighted by the size of
 /// the change.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct DcdhAvgTimePeriods {
+pub struct DcdhAverageTimePeriods {
     /// The weighted mean, `None` when no switcher changes treatment.
     pub average: Option<f64>,
     /// Its numerator.
@@ -1223,8 +1223,8 @@ fn assemble(
     } else {
         Vec::new()
     };
-    let avg_time_periods = options
-        .avg_time_periods
+    let average_time_periods = options
+        .average_time_periods
         .then(|| time_periods(panel, l, options));
     let units: Vec<u32> = panel
         .counted_ids
@@ -1259,7 +1259,7 @@ fn assemble(
         placebo_normalization,
         delta_d_avg_total,
         normalized_weights,
-        avg_time_periods,
+        average_time_periods,
         n_units: units.len(),
         clusters: counted_clusters(data, &units),
         units,

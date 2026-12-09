@@ -130,19 +130,6 @@ use crate::methods::staggered::StaggeredPanel;
 use epistat_core::{EffectScale, VarianceKind};
 use epistat_stats::sum::lanes;
 
-/// The horizons `t - g >= 0` whose effects [`Imputation::horizons`]
-/// estimates, one mean per horizon.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum ImputationHorizons {
-    /// Every horizon of the panel, `horizon = TRUE`.
-    All,
-    /// These horizons, each at least 0.
-    Given(Vec<i64>),
-}
-
 /// What the imputed effects are averaged into.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) enum ImputationTarget {
@@ -194,10 +181,12 @@ panel_spec! {
             level / get_level: Level = Level::P95, r _;
         }
         maybe {
-            /// One effect per horizon; unset, and without
+            /// One effect per horizon `t - g`, each at least 0, `horizon =
+            /// c(..)`; an empty list is every horizon of the panel,
+            /// `horizon = TRUE`. Unset, and without
             /// [`target_weights`](Self::target_weights), the static effect
             /// over every treated row, the package's default.
-            horizons / get_horizons: ImputationHorizons, r "horizon";
+            horizons / get_horizons: Vec<i64> as list, r "horizon";
             /// One effect per column of the caller's weights, read from the
             /// table by [`Imputation::fit`]: one value per row, read on the
             /// treated rows and zero on the untreated ones. Not with
@@ -519,10 +508,8 @@ impl Imputation {
             (Some(_), Some(_)) => Err(Error::Unsupported {
                 what: "horizons and target weights together",
             }),
-            (Some(ImputationHorizons::All), None) => Ok(ImputationTarget::Horizons(None)),
-            (Some(ImputationHorizons::Given(h)), None) => {
-                Ok(ImputationTarget::Horizons(Some(h.clone())))
-            }
+            (Some(h), None) if h.is_empty() => Ok(ImputationTarget::Horizons(None)),
+            (Some(h), None) => Ok(ImputationTarget::Horizons(Some(h.clone()))),
             (None, Some(names)) => Ok(ImputationTarget::Weights(names.clone())),
             (None, None) => Ok(ImputationTarget::Static),
         }

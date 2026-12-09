@@ -43,7 +43,7 @@ use epistat_core::{
 };
 use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
-use epistat_rng::Folds;
+use epistat_rng::Folds as FoldAssignment;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
 use crate::estimators::outcome::nonparametric::{LocalLinearOutcome, LocalLinearScratch};
@@ -86,7 +86,7 @@ pub enum Assumption {
     Stationary,
 }
 
-pub use crate::methods::CrossFitting;
+pub use crate::methods::Folds;
 
 /// How far a propensity model falls back when its logit cannot be fitted on
 /// the covariates: as the option [`DidCc::propensity_fallback`], the last
@@ -184,7 +184,7 @@ epistat_core::spec! {
             bootstrap / get_bootstrap: Bootstrap, r _;
             /// The folds of cross-fitting of the nuisance models, drawn
             /// within each cell; unset, the models are fitted on every row.
-            folds / get_folds: CrossFitting, r _;
+            folds / get_folds: Folds, r _;
         }
     }
 }
@@ -297,6 +297,12 @@ impl epistat_core::Fitted for DidCcTest {
             .col("p_value", one(test.p_value))
             .build()
             .expect("five columns of one row with distinct names")
+    }
+}
+
+impl AsRef<Test> for DidCcTest {
+    fn as_ref(&self) -> &Test {
+        &self.test
     }
 }
 
@@ -473,11 +479,11 @@ fn prepare(
         return Err(domain("bootstrap replicates", 0.0, "[1, inf)"));
     }
     if let Some(cross) = options.folds
-        && cross.folds < 2
+        && cross.count < 2
     {
         return Err(InputError::Domain {
             what: "cross-fitting folds",
-            value: crate::util::usize_to_f64(cross.folds),
+            value: crate::util::usize_to_f64(cross.count),
             domain: "[2, inf)",
             row: None,
         }
@@ -488,7 +494,7 @@ fn prepare(
             .nuisance
             .config(options.level, options.bootstrap, options.nuisance_policy)?,
         bootstrap_confidence_intervals: options.bootstrap.is_some(),
-        cross_fit_folds: options.folds.map_or(1, |cross| cross.folds),
+        cross_fit_folds: options.folds.map_or(1, |cross| cross.count),
         cross_fit_seed: options.folds.map_or(0, |cross| cross.seed.value()),
         propensity_fallback: options.propensity_fallback,
     };
@@ -1015,7 +1021,7 @@ fn assign_cross_fit_folds(
         .map(|&class| u32::try_from(class).unwrap_or(u32::MAX))
         .collect();
     // Every cell holds at least `folds` rows, so the count is in range.
-    let assigned = Folds::new(folds, Seed(seed))
+    let assigned = FoldAssignment::new(folds, Seed(seed))
         .strata(&strata)
         .assign(strata.len())
         .map_err(|_| DidCcError::InvalidCrossFitFolds)?;

@@ -3,6 +3,7 @@
 //! squares by the normal equations, fitted on a subset of the units and
 //! predicting for another.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashMap;
 
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
@@ -12,7 +13,7 @@ use epistat_rng::{Folds, Seed};
 use epistat_stats::logistic::expit;
 use rayon::prelude::*;
 
-use epistat_core::InputError;
+use epistat_core::{InputError, NonConvergence};
 
 use super::{
     MissingAssumption, MissingData, MissingNuisance, MissingDid, NestedOutcome,
@@ -256,6 +257,7 @@ fn logistic(
     fit_rows: &[bool],
     options: &MissingDid,
     model: &'static str,
+    unconverged: &AtomicBool,
 ) -> Result<Vec<f64>, Error> {
     let n = y.len();
     let p = design.cols;
@@ -342,6 +344,10 @@ fn logistic(
             return Ok(beta);
         }
     }
+    if options.nuisance_policy.get_non_convergence() == NonConvergence::Accept {
+        unconverged.store(true, Ordering::Relaxed);
+        return Ok(beta);
+    }
     Err(Error::NuisanceFit {
         model,
         reason: "Newton's method did not converge, possibly because of separation",
@@ -361,6 +367,9 @@ struct Roles {
 /// The designs of the models, each distinct set of columns built once.
 struct Designs {
     store: Vec<Design>,
+    /// Whether a logistic fit stopped at its iteration limit, which the
+    /// nuisance policy accepted.
+    unconverged: AtomicBool,
     propensity: usize,
     missingness: usize,
     pre: usize,
@@ -408,6 +417,7 @@ impl Designs {
         };
         Ok(Self {
             store,
+            unconverged: AtomicBool::new(false),
             propensity,
             missingness,
             pre,
@@ -461,7 +471,7 @@ pub(super) fn fold_assignment(
 pub(super) fn fit_nuisance(
     data: &MissingData<'_>,
     options: &MissingDid,
-) -> Result<(MissingNuisance, usize), Error> {
+) -> Result<(MissingNuisance, usize, bool), Error> {
     let assumption = options.assumption;
     let n = data.treated.len();
     let roles = Roles {
@@ -499,9 +509,9 @@ pub(super) fn fit_nuisance(
         None => {
             let all = vec![true; n];
             fit_fold(&roles, &designs, &all, None, &all, options, &mut out)?;
-            Ok((out, 1))
+            Ok((out, 1, !designs.unconverged.load(Ordering::Relaxed)))
         }
-        Some(super::CrossFitting { folds, seed }) => {
+        Some(super::Folds { count: folds, seed }) => {
             let (fold, half) = fold_assignment(n, data.clusters(), folds, seed.value())?;
             for j in 0..folds {
                 let train: Vec<bool> = fold.iter().map(|&f| f != j).collect();
@@ -516,7 +526,7 @@ pub(super) fn fit_nuisance(
                     &mut out,
                 )?;
             }
-            Ok((out, folds))
+            Ok((out, folds, !designs.unconverged.load(Ordering::Relaxed)))
         }
     }
 }
@@ -534,6 +544,7 @@ fn missingness(
     arm: bool,
     options: &MissingDid,
     model: &'static str,
+    unconverged: &AtomicBool,
 ) -> Result<Option<Vec<f64>>, Error> {
     let rows = and(train, |i| roles.treated[i] == arm);
     if !(0..rows.len()).any(|i| rows[i] && roles.observed[i]) {
@@ -545,7 +556,7 @@ fn missingness(
     if (0..rows.len()).all(|i| !rows[i] || roles.observed[i]) {
         return Ok(None);
     }
-    logistic(design, &roles.r, &rows, options, model).map(Some)
+    logistic(design, &roles.r, &rows, options, model, unconverged).map(Some)
 }
 
 /// Fits every model on `train` and writes the predictions for `eval`. Under
@@ -562,7 +573,14 @@ fn fit_fold(
     out: &mut MissingNuisance,
 ) -> Result<(), Error> {
     let n = train.len();
-    let propensity = logistic(designs.propensity(), &roles.a, train, options, "propensity")?;
+    let propensity = logistic(
+        designs.propensity(),
+        &roles.a,
+        train,
+        options,
+        "propensity",
+        &designs.unconverged,
+    )?;
     let gamma1 = missingness(
         roles,
         designs.missingness(),
@@ -570,6 +588,7 @@ fn fit_fold(
         true,
         options,
         "missingness among the treated",
+        &designs.unconverged,
     )?;
     let gamma0 = missingness(
         roles,
@@ -578,6 +597,7 @@ fn fit_fold(
         false,
         options,
         "missingness among the controls",
+        &designs.unconverged,
     )?;
     let pre1 = least_squares(
         designs.pre(),
@@ -638,6 +658,7 @@ fn fit_fold(
                 false,
                 options,
                 "missingness among the controls of the nested split",
+                &designs.unconverged,
             )?;
             (pre0, gamma0, and(train, |i| half[i] && !roles.treated[i]))
         }

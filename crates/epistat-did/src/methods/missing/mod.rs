@@ -187,7 +187,7 @@ pub(crate) mod data;
 pub(crate) use data::{MissingData, MissingPredictions};
 
 use epistat_core::{
-    Acceptances, CodeOrder, Diagnostics, Estimate, FitError, InputError, Level, Missing,
+    Acceptances, CodeOrder, Diagnostics, Estimate, FitError, FitPolicy, InputError, Level, Missing,
     PropensityRule, Table, check,
 };
 use epistat_linalg::design::Terms;
@@ -234,7 +234,7 @@ pub struct NuisanceModels {
     pub nested: Option<Vec<usize>>,
 }
 
-pub use crate::methods::CrossFitting;
+pub use crate::methods::Folds;
 
 /// The response of the nested regression under [`MissingAssumption::MarXY1`].
 #[non_exhaustive]
@@ -263,8 +263,6 @@ epistat_core::spec! {
     /// ignores the roles; [`fit_predictions`](Self::fit_predictions) takes
     /// nuisance predictions made elsewhere.
     ///
-    /// The logistic fits of the nuisance models refuse a fit that has not
-    /// converged, so there is no nuisance policy.
     #[derive(Debug, Clone, PartialEq)]
     pub struct MissingDid {
         optional {
@@ -297,6 +295,12 @@ epistat_core::spec! {
             /// The largest number of Newton steps of a logistic fit. By
             /// default 50.
             max_iterations / get_max_iterations: usize = 50, r _;
+            /// What the logistic fits of the nuisance models accept. By
+            /// default nothing: a fit that does not converge within
+            /// [`max_iterations`](Self::max_iterations) is
+            /// [`Error::NuisanceFit`]; with the non-convergence accepted its
+            /// last coefficients are used and the diagnostics record it.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// How the cluster labels are numbered.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
             /// What a null in a column a role reads does:
@@ -310,7 +314,7 @@ epistat_core::spec! {
             /// The folds of cross-fitting: the units, or the clusters, are
             /// dealt to them; unset, every model is fitted on all units.
             /// Not used by [`fit_predictions`](Self::fit_predictions).
-            folds / get_folds: CrossFitting, r _;
+            folds / get_folds: Folds, r _;
             /// The column of the unit.
             id / get_id: String as into, r _;
             /// The column of the period, with two distinct values.
@@ -530,7 +534,7 @@ pub struct MissingDidFit {
 fn estimate(data: &MissingData<'_>, options: &MissingDid) -> Result<MissingDidFit, Error> {
     validate_options(options)?;
     check_arms(data)?;
-    let (nuisance, fold_count) = fit::fit_nuisance(data, options)?;
+    let (nuisance, fold_count, converged) = fit::fit_nuisance(data, options)?;
     let predictions = MissingPredictions {
         propensity: &nuisance.propensity,
         gamma_treated: &nuisance.gamma_treated,
@@ -541,7 +545,14 @@ fn estimate(data: &MissingData<'_>, options: &MissingDid) -> Result<MissingDidFi
         nested_control: nuisance.nested_control.as_deref(),
     };
     let core = estimate_core(data, &predictions, options)?;
-    core.finish(fold_count, nuisance, options.level)
+    let mut fit = core.finish(fold_count, nuisance, options.level)?;
+    let diagnostics = Diagnostics::new(Acceptances::none().with_policy(options.nuisance_policy));
+    fit.diagnostics = if converged {
+        diagnostics
+    } else {
+        diagnostics.with_convergence(false, options.max_iterations)
+    };
+    Ok(fit)
 }
 
 /// The ATT of `data` from given predictions.

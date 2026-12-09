@@ -310,8 +310,10 @@ panel_spec! {
             zeta_omega / get_zeta_omega: f64, r "zeta.omega";
             /// `zeta.lambda`; unset, `eta_lambda * noise_level`.
             zeta_lambda / get_zeta_lambda: f64, r "zeta.lambda";
-            /// `min.decrease`; unset, `1e-5 * noise_level`.
-            min_decrease / get_min_decrease: f64, r "min.decrease";
+            /// The tolerance of the Frank-Wolfe runs, `min.decrease`: a run
+            /// stops when the objective falls by less than its square.
+            /// Unset, `1e-5 * noise_level`.
+            tolerance / get_tolerance: f64, r "min.decrease";
         }
         weights: none;
     }
@@ -629,8 +631,8 @@ pub(crate) fn resolve(
         Some(v) => positive(v, "zeta_lambda")?,
         None => eta_lambda * noise,
     };
-    let min_decrease = match options.min_decrease {
-        Some(v) => positive(v, "min_decrease")?,
+    let min_decrease = match options.tolerance {
+        Some(v) => positive(v, "tolerance")?,
         None => 1e-5 * noise,
     };
     if options.max_iterations == 0 {
