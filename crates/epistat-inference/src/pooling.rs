@@ -834,6 +834,20 @@ impl MultiTest {
     }
 }
 
+/// `D1: F = 3.20 on 2 and 30 df, p = 0.054, riv = 0.12`, with
+/// `(truncated)` when a negative statistic or relative increase was set to 0.
+impl core::fmt::Display for MultiTest {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{:?}: ", self.method)?;
+        core::fmt::Display::fmt(&self.test, f)?;
+        write!(f, ", riv = {:.2}", self.riv)?;
+        if self.truncated {
+            f.write_str(" (truncated)")?;
+        }
+        Ok(())
+    }
+}
+
 impl AsRef<Test> for MultiTest {
     fn as_ref(&self) -> &Test {
         &self.test
