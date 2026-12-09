@@ -12,8 +12,7 @@ reproduced exactly in another language. Draws that take a logarithm, a sine
 or a cosine use those of `epistat_simd::math`, which are the same on every
 platform but can differ in the last bit from another language's maths library.
 Replicate seeds come from `replicate_seed(base, r)`, with the base a `Seed`,
-so a replicate draws the
-same values whichever thread runs it.
+so a replicate draws the same values whichever thread runs it.
 
 The streams are not those of R: nothing here reproduces what `set.seed()`
 gives, since R's default generator is Mersenne Twister.
