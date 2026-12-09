@@ -66,7 +66,8 @@
 //!
 //! For the $p$ quantile $q$ of a distribution with density $f$, the
 //! influence function is $(p - \mathbf{1}(x \le q)) / f(q)$ \[3\]. [`quantile_influence`]
-//! evaluates it at the type 7 quantile $\hat q$ of the sample, with $\hat f(\hat q)$ the kernel
+//! evaluates it at the type 7 quantile $\hat q$ of the sample, the estimate of
+//! $q$, with $\hat f(\hat q)$ the kernel
 //! density at $\hat q$:
 //!
 //! $$
@@ -76,7 +77,7 @@
 //!
 //! on the scale $\hat q - q \approx \frac{1}{n} \sum_i \psi_i$ of `epistat_inference::influence`.
 //! The standard error is that of `summary(quantreg::rq(x ~ 1, tau = p), se =
-//! "ker")` when $\hat f(\hat q)$ uses the same bandwidth; the variance of the influence
+//! "ker")` \[4\] when $\hat f(\hat q)$ uses the same bandwidth; the variance of the influence
 //! values themselves differs from its square by the gap between the share of
 //! values at or below $\hat q$ and $p$, at most $1/n$.
 //!

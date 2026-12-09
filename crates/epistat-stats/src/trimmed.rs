@@ -18,7 +18,7 @@
 //! Winsorising replaces each value below $x_{(g+1)}$ by $x_{(g+1)}$ and each above
 //! $x_{(n-g)}$ by $x_{(n-g)}$. With $w_i$ the winsorised values, $\bar w$ their
 //! mean and $s_w^2$ their variance with the $n - 1$ divisor, the standard
-//! error is that of Tukey and McLaughlin \[1\], R's `WRS2::trimse`:
+//! error is that of Tukey and McLaughlin \[1\], R's `WRS2::trimse` \[3\]:
 //!
 //! $$
 //! \mathrm{se} = \frac{s_w}{(1 - 2 t) \sqrt{n}}.
