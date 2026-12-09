@@ -107,9 +107,10 @@
 //! is a sum over positions and symbols in the order the symbols were first met
 //! scanning members in ascending index, which is not the order of the ranks.
 //! Where a result is the same in exact arithmetic by two routes, such as the
-//! Hamming cost $W - f_p(c_p)$ against the sum over the other symbols, the code
-//! follows the route stated in each function, because the medoid is chosen by
-//! comparing these values and the two routes differ in the last bit. Where a
+//! Hamming cost $W_C - f_{C,t}(i_t)$ of [`positionwise`] against the sum over
+//! the other symbols, the code follows the route stated in each function,
+//! because the medoid is chosen by comparing these values and the two routes
+//! differ in the last bit. Where a
 //! sum is compensated it is [`epistat_stats::sum::compensated`].
 //!
 //! # Edge cases

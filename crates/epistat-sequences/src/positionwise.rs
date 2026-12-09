@@ -1,7 +1,7 @@
 //! Hamming and dynamic Hamming distance: the distances that factorise, and
 //! k-medoids and the silhouette over them without a distance matrix.
 //!
-//! Both compare position `t` of one sequence with position `t` of the other and
+//! Both compare position $t$ of one sequence with position $t$ of the other and
 //! never shift a sequence in time, so they are defined on sequences of one
 //! length. That is what lets the medoid update and the silhouette reduce to
 //! per-position symbol-weight tables, so nothing here is superlinear in the
@@ -9,36 +9,36 @@
 //!
 //! # Algorithm
 //!
-//! With a substitution cost `c_t(a, b)` at position `t`, the distance of
-//! sequences `x` and `y` of length `T` is
+//! With a substitution cost $c_t(a, b)$ at position $t$, the distance of
+//! sequences $x$ and $y$ of length $T$ is
 //!
-//! ```text
-//! d(x, y) = sum_{t : x_t != y_t} c_t(x_t, y_t).
-//! ```
+//! $$
+//! d(x, y) = \sum_{t \thinspace : \thinspace x_t \ne y_t} c_t(x_t, y_t).
+//! $$
 //!
-//! Hamming distance \[1\] is `c_t = 1`, the number of mismatched positions.
-//! Dynamic Hamming distance \[2\] lets the cost depend on the position. The
-//! costs are a dense table of `T * alphabet * alphabet` values, indexed
-//! `(t * alphabet + a) * alphabet + b`, which
+//! Hamming distance \[1\] is $c_t = 1$, the number of mismatched positions.
+//! Dynamic Hamming distance \[2\] lets the cost depend on the position. Over
+//! an alphabet of $A$ states the costs are a dense table of $T A^2$ values,
+//! with $c_t(a, b)$ at index $(t A + a) A + b$, which
 //! [`transition_costs`](crate::transition_costs) derives from the data. The
 //! terms are added in position order.
 //!
 //! # Factorisation
 //!
-//! For a cluster `C` with weights `w`, let `f_{C,t}(a)` be the summed weight of
-//! members of `C` that carry symbol `a` at position `t`. Then the weighted
-//! distance sum from a sequence `i` to the members of `C` is
+//! For a cluster $C$ with weights $w$, let $f_{C,t}(a)$ be the summed weight of
+//! members of $C$ that carry symbol $a$ at position $t$. Then the weighted
+//! distance sum from a sequence $i$ to the members of $C$ is
 //!
-//! ```text
-//! sum_{j in C} w_j d(i, j) = sum_t sum_{a != i_t} f_{C,t}(a) * c_t(i_t, a).
-//! ```
+//! $$
+//! \sum_{j \in C} w_j \thinspace d(i, j) = \sum_t \sum_{a \ne i_t} f_{C,t}(a) \thinspace c_t(i_t, a).
+//! $$
 //!
-//! Under Hamming distance this is `sum_t (W_C - f_{C,t}(i_t))`, with `W_C` the
-//! total weight of `C`. The two forms are equal in exact arithmetic and differ
+//! Under Hamming distance this is $\sum_t \bigl(W_C - f_{C,t}(i_t)\bigr)$, with
+//! $W_C$ the total weight of $C$. The two forms are equal in exact arithmetic and differ
 //! in the last bit, so the code follows the shortcut when there is no cost
 //! table and the full inner sum when there is one. The inner sum depends on the
-//! sequence only through `i_t`, so it is formed once per cluster, position and
-//! symbol, a subtotal whose symbols `a` are added in the order they were first
+//! sequence only through $i_t$, so it is formed once per cluster, position and
+//! symbol, a subtotal whose symbols $a$ are added in the order they were first
 //! met scanning the members in ascending index, and a sequence's sum is its
 //! subtotals added in position order. A different order is a different float,
 //! and the medoid is chosen by comparing these sums. Nothing is fused.
@@ -52,9 +52,8 @@
 //! # Edge cases
 //!
 //! - A panel needs a positive length and alphabet, a symbol count that divides
-//!   into whole sequences, and no more than `2^32` sequences.
-//! - A cost table that is not exactly `length * alphabet * alphabet` is
-//!   refused, so a pair of symbols cannot take another pair's cost.
+//!   into whole sequences, and no more than $2^{32}$ sequences.
+//! - A cost table that is not exactly $T A^2$ values is refused, so a pair of symbols cannot take another pair's cost.
 //! - A cluster with no member keeps its medoid.
 //! - Distances to the nearest medoid are strict minima, so the earliest medoid
 //!   wins a tie.
@@ -111,7 +110,7 @@ pub struct SequenceSet<'a> {
     /// plain Hamming.
     ///
     /// `f64`, unlike the optimal-matching triangle: there are only
-    /// `length * alphabet^2` of them, so the size is irrelevant, and they are
+    /// `length * alphabet * alphabet` of them, so the size is irrelevant, and they are
     /// usually transition rates derived in double precision.
     costs: Option<&'a [f64]>,
 }
@@ -156,7 +155,7 @@ impl<'a> SequenceSetBuilder<'a> {
     ///
     /// [`Error::Input`] when the length or alphabet is not set or is zero, a
     /// symbol is outside the alphabet, the cost table is not dense, or there
-    /// are more than `2^32` sequences; [`Error::Ragged`] when the symbols do
+    /// are more than $2^{32}$ sequences; [`Error::Ragged`] when the symbols do
     /// not divide into sequences of `length`.
     pub fn build(self) -> Result<SequenceSet<'a>, Error> {
         let length = self
@@ -266,7 +265,8 @@ impl<'a> SequenceSet<'a> {
         &self.encoded[index * self.length..(index + 1) * self.length]
     }
 
-    /// `c_p(from, to)`: one for every mismatch under plain Hamming.
+    /// $c_t(a, b)$, the cost of `from` to `to` at `position`: one for every
+    /// mismatch under plain Hamming.
     fn cost(&self, position: usize, from: u8, to: u8) -> f64 {
         self.costs.map_or(1.0, |table| {
             table[(position * self.alphabet + from as usize) * self.alphabet + to as usize]
@@ -323,14 +323,15 @@ fn mismatches(left: &[u8], right: &[u8]) -> u32 {
     count
 }
 
-/// Per-position symbol weights for one set of members: the `f_{C,p}` above.
+/// Per-position symbol weights for one set of members $C$: the $f_{C,t}$ of the
+/// module documentation.
 struct Frequencies {
     alphabet: usize,
     /// `length * alphabet`, indexed by position then symbol rank.
     weight: Vec<f64>,
     /// Under a cost table, `length * alphabet` subtotals indexed like
-    /// `weight`: `sum_{a != s} f_p(a) c_p(s, a)` for a sequence with symbol `s`
-    /// at position `p`, its terms added in the order the symbols were first
+    /// `weight`: $\sum_{a \ne s} f_{C,t}(a) \thinspace c_t(s, a)$ for a sequence with
+    /// symbol $s$ at position $t$, its terms added in the order the symbols were first
     /// seen scanning members in ascending index. Empty under Hamming.
     subtotal: Vec<f64>,
     total: f64,
@@ -381,8 +382,9 @@ impl Frequencies {
 
     /// Total weighted distance from `candidate` to every member.
     ///
-    /// Two formulas. Under Hamming it is `W - f_p(c_p)` per position; under a
-    /// general cost it is the position's subtotal for the candidate's symbol.
+    /// Two formulas. For a candidate $i$, under Hamming it is
+    /// $W_C - f_{C,t}(i_t)$ per position $t$; under a general cost it is the
+    /// position's subtotal for the candidate's symbol.
     /// They agree in exact arithmetic and not in the last bit, so the choice
     /// follows whether a cost table is present. Either way the positions are
     /// added in order.
@@ -467,9 +469,9 @@ pub(crate) fn kmedoids_unrefused(
 const LANES: usize = 8;
 
 /// The costs from every symbol at every position to a set of medoids, in
-/// groups of [`LANES`] medoids: lane `r` of row `p * alphabet + a` of group
-/// `g` is `c_p(a, m_p)` for medoid `m = medoids[g * LANES + r]`, and `+0.0`
-/// where `a` is the medoid's own symbol or the lane has no medoid.
+/// groups of [`LANES`] medoids: lane `r` of row `t * alphabet + a` of group
+/// `g` is $c_t(a, m_t)$ for the medoid $m$ at `medoids[g * LANES + r]`, and
+/// `+0.0` where $a$ is the medoid's own symbol or the lane has no medoid.
 ///
 /// A sequence's distances to the medoids of a group are the sums of the rows
 /// of its symbols, position after position. Each lane adds the terms of
@@ -583,9 +585,9 @@ impl FitDistance for SequenceSet<'_> {
     }
 }
 
-/// `sum_{j in c} w_j d(i, j)` for every sequence `i` and cluster `c`.
+/// $\sum_{j \in c} w_j \thinspace d(i, j)$ for every sequence $i$ and cluster $c$.
 ///
-/// Row-major by sequence, `k` columns. One symbol-weight table per cluster,
+/// Row-major by sequence, $k$ columns. One symbol-weight table per cluster,
 /// then one pass over the sequences, so the cost is linear in them.
 fn cluster_sums(panel: &SequenceSet, weights: &[f64], labels: &[u32], k: usize) -> Vec<f64> {
     let tables: Vec<Frequencies> = members_by_cluster(labels, k)
@@ -603,11 +605,11 @@ fn cluster_sums(panel: &SequenceSet, weights: &[f64], labels: &[u32], k: usize) 
     flat
 }
 
-/// `sum_{j in c} w_j d(i, j)` for every sequence and cluster, checked.
+/// $\sum_{j \in c} w_j \thinspace d(i, j)$ for every sequence $i$ and cluster $c$, checked.
 ///
 /// The position-wise counterpart of
 /// [`CondensedMatrix::cluster_distance_sums`](crate::CondensedMatrix::cluster_distance_sums),
-/// with the same contract: `n * k` sums row-major by sequence, so the caller
+/// with the same contract: $n k$ sums row-major by sequence, so the caller
 /// picks the denominator. Linear rather than quadratic because the distance
 /// factorises.
 ///
@@ -615,7 +617,7 @@ fn cluster_sums(panel: &SequenceSet, weights: &[f64], labels: &[u32], k: usize) 
 ///
 /// [`Error::Input`] when the weights or labels do not match the panel
 /// one to one, a weight is negative or not finite, or a label is not below
-/// `k`.
+/// $k$.
 pub fn cluster_distance_sums(
     panel: &SequenceSet<'_>,
     weights: &[f64],
