@@ -1033,7 +1033,7 @@ epistat_core::spec! {
     ///     m: Grid::Values(vec![0.0, 0.05]),
     /// })
     /// .fit(&study, &Target::Period(0))?;
-    /// assert_eq!(summary.rows.len(), 2);
+    /// assert_eq!(summary.rows().len(), 2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
