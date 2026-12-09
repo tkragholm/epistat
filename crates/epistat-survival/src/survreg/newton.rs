@@ -26,9 +26,9 @@ pub(super) struct Problem<'a> {
     pub fixed_ls: Option<f64>,
 }
 
-/// The log likelihood at a point, its score `u`, the information matrix
+/// The log likelihood at a point, its score $u$, the information matrix
 /// (minus the Hessian) and the outer product of the row scores, all over the
-/// `q = p + n_scale` parameters, matrices row-major and symmetric.
+/// $q$ parameters, the $p$ coefficients and the log scales that are estimated, matrices row-major and symmetric.
 pub(super) struct Eval {
     pub loglik: f64,
     pub u: Vec<f64>,
@@ -52,7 +52,7 @@ impl Problem<'_> {
 
     /// Evaluate at `beta`: the coefficients, then the log scale of each
     /// stratum when it is estimated. Rows are summed in order. A row with no
-    /// probability makes the log likelihood `-inf` and ends the evaluation.
+    /// probability makes the log likelihood $-\infty$ and ends the evaluation.
     pub(super) fn eval(&self, beta: &[f64]) -> Eval {
         let (p, q) = (self.p, self.q());
         let mut out = Eval {
@@ -149,7 +149,7 @@ fn all_finite(eval: &Eval, q: usize) -> bool {
         && (0..q).all(|i| eval.imat[i * q + i].is_finite())
 }
 
-/// The Newton step `I^-1 u`, from the outer product of the row scores when
+/// The Newton step $I^{-1} u$, from the outer product of the row scores when
 /// the information is not positive semi-definite.
 fn step(eval: &Eval, q: usize, toler: f64, outer: &mut u32) -> Result<Vec<f64>> {
     let mut a = eval.imat.clone();
@@ -172,7 +172,7 @@ fn step(eval: &Eval, q: usize, toler: f64, outer: &mut u32) -> Result<Vec<f64>> 
 /// Maximise the log likelihood from `start` by Newton-Raphson with step
 /// halving, as `survreg` does.
 ///
-/// A trial point is the last accepted point plus `I^-1 u` from the last
+/// A trial point is the last accepted point plus $I^{-1} u$ from the last
 /// accepted point. After a trial the iteration stops when the log likelihood
 /// has changed by at most `tolerance`, relatively or absolutely, since the
 /// last accepted point and the trial was not a halving. A trial whose log
