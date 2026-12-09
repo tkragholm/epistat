@@ -595,11 +595,11 @@ pub fn benchmark_eqq_distance_stats(
 /// from the crate root, as every epistat crate's error is.
 pub mod prelude {
     pub use crate::{
-        Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Day,
-        MatchGroups, MatchOutcome, MatchRole, Matched, MatchedEffect, RiskSet, Seed,
+        Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint,
+        ControlReuse, MatchGroups, MatchOutcome, MatchRole, Matched, MatchedEffect, RiskSet,
         Thresholds, Unmatched, risk_set, treatment,
     };
-    pub use epistat_core::Estimand;
+    pub use epistat_core::prelude::*;
 }
 
 #[cfg(doctest)]
