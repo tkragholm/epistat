@@ -1,38 +1,38 @@
-//! Solves of `A x = b` for a square matrix `A` that fall back through a
+//! Solves of $A x = b$ for a square matrix $A$ that fall back through a
 //! chosen sequence of factorisations, with optional ridge retries.
 //!
 //! Each factorisation runs on one thread, so a solution does not depend on
-//! the number of threads available. The systems are the small `p x p` ones of
+//! the number of threads available. The systems are the small $p \times p$ ones of
 //! regression.
 //!
 //! # Algorithm
 //!
 //! An [`Attempt`] is a [`Method`] with an optional [`Ridge`]. [`solve`] and
 //! [`Factor::new`] go through the attempts in order. For each attempt they
-//! try the matrix `A` itself, and then, if the attempt has a ridge, the
-//! matrices `A + r I` for
+//! try the matrix $A$ itself, and then, if the attempt has a ridge, the
+//! matrices $A + r_k I$ for $k = 0, \dots, \text{tries} - 1$, with
 //!
-//! ```text
-//! r(0) = start,    r(k+1) = r(k) * growth,    k = 0, ..., tries - 1.
-//! ```
+//! $$
+//! r_0 = \text{start}, \qquad r_k = r_{k-1} \cdot \text{growth}.
+//! $$
 //!
-//! Each `r(k)` is formed by repeated multiplication and is added to the
-//! original `A`, not to a matrix already ridged. The first candidate that
+//! Each $r_k$ is formed by repeated multiplication and is added to the
+//! original $A$, not to a matrix already ridged. The first candidate that
 //! succeeds is used, and the [`Solution`] or [`Factor`] records the method and
-//! the ridge `r` that produced it, with `r = 0` for the matrix itself.
+//! the ridge $r$ that produced it, with $r = 0$ for the matrix itself.
 //!
 //! The methods are the dense factorisations of \[1\] and \[3\]:
 //!
-//! ```text
-//! Cholesky      A = L L'       symmetric positive definite
-//! Lblt          A = L B L'     symmetric indefinite, B block diagonal
-//! PartialPivLu  P A = L U      row pivoting
-//! FullPivLu     P A Q = L U    row and column pivoting
-//! ```
+//! | method | factorisation | for |
+//! |---|---|---|
+//! | `Cholesky` | $A = L L^\top$ | symmetric positive definite |
+//! | `Lblt` | $A = L B L^\top$ | symmetric indefinite, $B$ block diagonal |
+//! | `PartialPivLu` | $P A = L U$ | row pivoting |
+//! | `FullPivLu` | $P A Q = L U$ | row and column pivoting |
 //!
-//! Cholesky and Lblt read only the lower triangle of `A`. Lblt is the
+//! Cholesky and Lblt read only the lower triangle of $A$. Lblt is the
 //! Bunch-Kaufman factorisation \[2\], which pivots symmetrically and so keeps
-//! the symmetry of `A`. `B` has blocks of order 1 and 2. Full pivoting is the
+//! the symmetry of $A$. $B$ has blocks of order 1 and 2. Full pivoting is the
 //! most reliable of the four on rank-deficient or nearly singular matrices
 //! \[1, 3\]. [`Attempt::SYMMETRIC`] runs the four in the order above, without
 //! ridge.
@@ -53,10 +53,19 @@
 //!
 //! # Condition
 //!
-//! A finite solution can still be meaningless: `[[1, 1], [1, 1 + 1e-12]]`
-//! solves to entries of about `1e12`. Every [`Solution`] carries `rcond`,
-//! the reciprocal condition number `1 / (|A|_1 |A^-1|_1)` of the matrix that
-//! was factorised, with `|A^-1|_1` estimated as LAPACK's condition
+//! A finite solution can still be meaningless:
+//! $\begin{pmatrix} 1 & 1 \cr 1 & 1 + 10^{-12} \end{pmatrix}$
+//! solves to entries of about $10^{12}$. Every [`Solution`] carries `rcond`,
+//! the reciprocal condition number
+//!
+//! $$
+//! \text{rcond} = \frac{1}{\lVert A \rVert_1 \thinspace \lVert A^{-1} \rVert_1},
+//! \qquad
+//! \lVert A \rVert_1 = \max_j \sum_i \lvert a_{ij} \rvert,
+//! $$
+//!
+//! of the matrix that
+//! was factorised, with $\lVert A^{-1} \rVert_1$ estimated as LAPACK's condition
 //! estimators do: Hager's method \[4\] with Higham's refinements \[3\],
 //! which needs a few solves with the factor and its transpose and is
 //! usually within a factor of 3 of the exact value. [`solve_with`] refuses a
@@ -112,9 +121,9 @@ use crate::{Error, is_finite};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Method {
-    /// `L L'` of the lower triangle, for symmetric positive definite systems.
+    /// $L L^\top$ of the lower triangle, for symmetric positive definite systems.
     Cholesky,
-    /// Bunch-Kaufman `L B L'` of the lower triangle, for symmetric indefinite
+    /// Bunch-Kaufman $L B L^\top$ of the lower triangle, for symmetric indefinite
     /// systems.
     Lblt,
     /// LU with partial pivoting, for general square systems.
@@ -123,8 +132,8 @@ pub enum Method {
     FullPivLu,
 }
 
-/// Retries after a failure with `ridge` added to the diagonal: `start`, then
-/// `start * growth`, and so on, `tries` times in all. Each retry adds the
+/// Retries after a failure with a ridge added to the diagonal: `start`, then
+/// `start` times `growth`, and so on, `tries` times in all. Each retry adds the
 /// ridge to the original matrix.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ridge {
@@ -145,7 +154,7 @@ pub struct Attempt {
     /// The ridge schedule to retry with, if any.
     pub ridge: Option<Ridge>,
     /// A factorisation whose smallest pivot is at most this in absolute
-    /// value counts as failed: the diagonal of `U` for the LU methods, of `L`
+    /// value counts as failed: the diagonal of $U$ for the LU methods, of $L$
     /// for Cholesky. 0 accepts any non-zero pivot.
     pub min_pivot: f64,
 }
@@ -201,8 +210,9 @@ pub struct Solution {
     pub method: Method,
     /// The ridge added to the diagonal, 0 when none was.
     pub ridge: f64,
-    /// The estimated reciprocal condition number `1 / (|A|_1 |A^-1|_1)` of
-    /// the matrix factorised, `A` plus the ridge: 1 for a multiple of the
+    /// The estimated reciprocal condition number
+    /// $1 / (\lVert A \rVert_1 \thinspace \lVert A^{-1} \rVert_1)$ of
+    /// the matrix factorised, $A$ plus the ridge: 1 for a multiple of the
     /// identity, near 0 for a matrix close to singular. A solution with an
     /// `rcond` near the machine epsilon has lost about all its digits. See
     /// the module documentation.
@@ -255,7 +265,7 @@ pub fn solve(
 ///
 /// As [`solve`], and [`Error::IllConditioned`] when the solution's `rcond`
 /// is below `tolerance`, or [`Error::Input`] when `tolerance` is not a
-/// number in `[0, 1]`.
+/// number in $[0, 1]$.
 pub fn solve_with(
     a: MatRef<'_, f64>,
     b: MatRef<'_, f64>,
@@ -322,7 +332,7 @@ pub struct Factor {
     method: Method,
     ridge: f64,
     n: usize,
-    /// `|A|_1` of the matrix factorised, as the method reads it.
+    /// $\lVert A \rVert_1$ of the matrix factorised, as the method reads it.
     norm: f64,
 }
 
@@ -374,7 +384,7 @@ impl Factor {
         self.ridge
     }
 
-    /// The lower Cholesky factor `L`, with `L L'` the factorised matrix, when
+    /// The lower Cholesky factor $L$, with $L L^\top$ the factorised matrix, when
     /// the method is Cholesky.
     #[must_use]
     pub fn cholesky_factor(&self) -> Option<MatRef<'_, f64>> {
@@ -401,9 +411,10 @@ impl Factor {
         }
     }
 
-    /// The estimated reciprocal condition number `1 / (|A|_1 |A^-1|_1)` of
-    /// the factorised matrix, as in [`Solution::rcond`], in `[0, 1]`: 0 when
-    /// the estimate of `|A^-1|_1` is not finite. It costs a few solves with the factor.
+    /// The estimated reciprocal condition number
+    /// $1 / (\lVert A \rVert_1 \thinspace \lVert A^{-1} \rVert_1)$ of
+    /// the factorised matrix, as in [`Solution::rcond`], in $[0, 1]$: 0 when
+    /// the estimate of $\lVert A^{-1} \rVert_1$ is not finite. It costs a few solves with the factor.
     #[must_use]
     pub fn rcond(&self) -> f64 {
         if self.n == 0 {
@@ -433,7 +444,7 @@ impl Factor {
         }
     }
 
-    /// `x` with `A' x = b`; the symmetric factorisations are their own
+    /// $x$ with $A^\top x = b$; the symmetric factorisations are their own
     /// transposes.
     fn solve_transpose_unchecked(&self, b: MatRef<'_, f64>) -> Mat<f64> {
         match &self.kind {
@@ -476,7 +487,7 @@ impl Factor {
     }
 }
 
-/// `|A|_1`, the largest column sum of absolute values. With `symmetric`, the
+/// $\lVert A \rVert_1 = \max_j \sum_i \lvert a_{ij} \rvert$, the largest column sum of absolute values. With `symmetric`, the
 /// matrix is the symmetric one whose lower triangle `a` holds, which is what
 /// Cholesky and Bunch-Kaufman factorise.
 fn norm_one(a: MatRef<'_, f64>, symmetric: bool) -> f64 {
@@ -499,10 +510,19 @@ fn norm_one(a: MatRef<'_, f64>, symmetric: bool) -> f64 {
 /// The most iterations of Hager's method; LAPACK's estimators stop at 5.
 const HAGER_ITERATIONS: usize = 5;
 
-/// An estimate of `|A^-1|_1` from solves with `A` and with `A'`: Hager's
-/// method, which is a lower bound of the norm and usually close to it, with
-/// Higham's test vector of alternating signs as a second lower bound, the
-/// larger of the two returned.
+/// An estimate of $\lVert A^{-1} \rVert_1$ from solves with $A$ and with
+/// $A^\top$: Hager's method, which is a lower bound of the norm and usually
+/// close to it, with Higham's test vector of alternating signs as a second
+/// lower bound, the larger of the two returned. Hager's method starts from
+/// $x = (1/n, \dots, 1/n)$ and moves to the unit vector $e_j$ at the largest
+/// $\lvert z_j \rvert$ of $z = A^{-\top} \operatorname{sign}(A^{-1} x)$. For
+/// $n \gt 1$, Higham's bound with rows counted from 0 is
+///
+/// $$
+/// \frac{2 \thinspace \lVert A^{-1} v \rVert_1}{3 n},
+/// \qquad
+/// v_i = (-1)^i \Bigl(1 + \frac{i}{n - 1}\Bigr).
+/// $$
 fn inverse_norm_one(
     n: usize,
     solve: impl Fn(MatRef<'_, f64>) -> Mat<f64>,
@@ -609,9 +629,9 @@ fn cholesky(a: MatRef<'_, f64>) -> Option<Mat<f64>> {
 }
 
 /// faer's dynamic regularisation of a Cholesky factorisation, its
-/// `LltRegularization`: while `A` is factorised, a pivot at or below `epsilon`
+/// `LltRegularization`: while $A$ is factorised, a pivot at or below `epsilon`
 /// is regularised to `delta`. It applies only when both are positive; the
-/// default, both zero, factorises `A` as it is.
+/// default, both zero, factorises $A$ as it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Regularisation {
     /// The value a regularised pivot takes.
@@ -620,7 +640,7 @@ pub struct Regularisation {
     pub epsilon: f64,
 }
 
-/// The lower Cholesky factor `L` of `A = L L'`, with zeros above the diagonal,
+/// The lower Cholesky factor $L$ of $A = L L^\top$, with zeros above the diagonal,
 /// or `None` when a pivot is not positive after `regularisation`.
 ///
 /// Only the lower triangle of `a` is read. The factorisation is faer's in-place
@@ -630,7 +650,7 @@ pub struct Regularisation {
 /// every case, and can return a zero or negative diagonal entry. The factor is
 /// then computed again entry by entry, with each pivot at or below `epsilon`
 /// replaced by `delta`, so a regularised pivot always gives the diagonal entry
-/// `sqrt(delta)`. `None` is returned when that factor has a non-finite entry,
+/// $\sqrt{\delta}$, $\delta$ = `delta`. `None` is returned when that factor has a non-finite entry,
 /// and when `a` is not square.
 #[must_use]
 pub fn cholesky_factor(a: MatRef<'_, f64>, regularisation: Regularisation) -> Option<Mat<f64>> {
@@ -699,7 +719,7 @@ fn regularised_cholesky(a: MatRef<'_, f64>, regularisation: Regularisation) -> O
         .then_some(lower)
 }
 
-/// Repeated Cholesky solves of systems of one size, each `A x = b` with one
+/// Repeated Cholesky solves of systems of one size, each $A x = b$ with one
 /// right-hand side, reusing the factor and the work memory between them.
 ///
 /// The arithmetic is that of [`solve`] with [`Method::Cholesky`]: faer's
@@ -731,8 +751,8 @@ impl CholeskySolver {
         self.dim
     }
 
-    /// Solves `A x = b` for `A` given row-major in `a`, reading its lower
-    /// triangle, and writes `x` to `out`.
+    /// Solves $A x = b$ for $A$ given row-major in `a`, reading its lower
+    /// triangle, and writes $x$ to `out`.
     ///
     /// # Errors
     ///
@@ -1046,7 +1066,7 @@ mod tests {
         assert!((lower[(0, 0)] - 2.0).abs() < 1e-15 && lower[(0, 1)].abs() < 1e-300);
     }
 
-    /// `1 / (|A|_1 |A^-1|_1)` with the inverse formed column by column.
+    /// $1 / (\lVert A \rVert_1 \thinspace \lVert A^{-1} \rVert_1)$ with the inverse formed column by column.
     fn exact_rcond(a: &Mat<f64>) -> f64 {
         let inverse = inverse(a.as_ref(), &[Attempt::plain(Method::FullPivLu)])
             .unwrap()
