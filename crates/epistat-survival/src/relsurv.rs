@@ -299,8 +299,8 @@ pub use excess::ExcessFit;
 pub(crate) use excess::{ExcessOptions, excess_hazard};
 pub use expected::ExpectedHazard;
 pub use specs::{
-    CmpRel, CmpRelFit, ExcessCells, RsDiff, RsSurv, RsSurvFit, Rsadd, Survexp, SurvexpFit,
-    SurvexpMethod,
+    CmpRel, CmpRelFit, ExcessCells, RmapEntry, RsDiff, RsSurv, RsSurvFit, Rsadd, Survexp,
+    SurvexpFit, SurvexpMethod,
 };
 #[allow(unused_imports)]
 pub(crate) use standardise::standardise_net;

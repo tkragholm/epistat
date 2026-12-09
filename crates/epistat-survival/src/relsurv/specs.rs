@@ -26,6 +26,45 @@ use crate::error::{Error, Result};
 use crate::ratetable::{OnTable, RateTable, on_table};
 use crate::surv::{Surv, SurvData};
 
+/// One pair of `rmap`: a dimension of the rate table and the cohort column
+/// that gives it. A pair of strings converts, so `.rmap([("age", "age_days"),
+/// ("year", "entry_date")])` names the map.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RmapEntry {
+    dimension: String,
+    column: String,
+}
+
+impl RmapEntry {
+    /// The dimension `dimension` of the rate table, read from the cohort
+    /// column `column`.
+    pub fn new(dimension: impl Into<String>, column: impl Into<String>) -> Self {
+        Self {
+            dimension: dimension.into(),
+            column: column.into(),
+        }
+    }
+
+    /// The dimension of the rate table.
+    #[must_use]
+    pub fn dimension(&self) -> &str {
+        &self.dimension
+    }
+
+    /// The cohort column that gives the dimension.
+    #[must_use]
+    pub fn column(&self) -> &str {
+        &self.column
+    }
+}
+
+impl<A: Into<String>, B: Into<String>> From<(A, B)> for RmapEntry {
+    fn from((dimension, column): (A, B)) -> Self {
+        Self::new(dimension, column)
+    }
+}
+
 /// A cohort read onto a rate table: the rows kept, their strata or groups,
 /// and the expected hazard of each row.
 struct Cohort<'t> {
@@ -48,14 +87,18 @@ impl<'t> Cohort<'t> {
     fn read(
         table: &RateTable,
         surv: &Surv,
-        rmap: &[(String, String)],
+        rmap: &[RmapEntry],
         read: &Read<'_>,
         data: &Table<'t>,
     ) -> Result<Self> {
         let mut extra: Vec<&str> = read.extra.clone();
         extra.extend(read.groups);
         extra.extend(read.potential);
-        let on = on_table(table, surv, rmap, None, read.missing, &extra, data)?;
+        let map: Vec<(String, String)> = rmap
+            .iter()
+            .map(|e| (e.dimension.clone(), e.column.clone()))
+            .collect();
+        let on = on_table(table, surv, &map, None, read.missing, &extra, data)?;
         let cohort = on.kept.table(data);
         let (groups, labels) = match read.groups {
             Some(column) => {
@@ -176,8 +219,9 @@ epistat_core::spec! {
             /// time and the status, 1 for death from any cause.
             surv / get_surv: Surv, r "formula";
             /// The cohort column of each dimension of the rate table, as
-            /// pairs of the dimension and the column.
-            rmap / get_rmap: Vec<(String, String)> as list, r "rmap";
+            /// pairs of the dimension and the column, such as
+            /// `[("age", "age"), ("year", "year")]`.
+            rmap / get_rmap: Vec<RmapEntry> as list, r "rmap";
         }
         optional {
             /// The estimator.
@@ -373,7 +417,7 @@ epistat_core::spec! {
             /// The follow-up, with its time unit.
             surv / get_surv: Surv, r "formula";
             /// The cohort column of each dimension of the rate table.
-            rmap / get_rmap: Vec<(String, String)> as list, r "rmap";
+            rmap / get_rmap: Vec<RmapEntry> as list, r "rmap";
             /// The times of the curve.
             horizons / get_horizons: Vec<Horizon> as list, r "times";
         }
@@ -532,7 +576,7 @@ epistat_core::spec! {
             /// The follow-up, with its time unit.
             surv / get_surv: Surv, r "formula";
             /// The cohort column of each dimension of the rate table.
-            rmap / get_rmap: Vec<(String, String)> as list, r "rmap";
+            rmap / get_rmap: Vec<RmapEntry> as list, r "rmap";
             /// The column of the groups compared.
             group / get_group: String as into, r "formula";
         }
@@ -611,7 +655,7 @@ epistat_core::spec! {
             /// The follow-up, with its time unit.
             surv / get_surv: Surv, r "formula";
             /// The cohort column of each dimension of the rate table.
-            rmap / get_rmap: Vec<(String, String)> as list, r "rmap";
+            rmap / get_rmap: Vec<RmapEntry> as list, r "rmap";
         }
         optional {
             /// The level of the limits.
@@ -792,7 +836,7 @@ epistat_core::spec! {
             /// The follow-up, with its time unit.
             surv / get_surv: Surv, r "formula";
             /// The cohort column of each dimension of the rate table.
-            rmap / get_rmap: Vec<(String, String)> as list, r "rmap";
+            rmap / get_rmap: Vec<RmapEntry> as list, r "rmap";
             /// The cut points of the follow-up intervals, from 0 and
             /// increasing, in the table's unit.
             int / get_int: Vec<f64> as list, r "int";
@@ -804,10 +848,11 @@ epistat_core::spec! {
             /// The cells of the likelihood.
             aggregation / get_aggregation: ExcessCells = ExcessCells::Records, r _;
             /// The decrement of the log likelihood at which Newton's
-            /// method stops, relative to `1 + |log likelihood|`.
-            tolerance / get_tolerance: f64 = 1e-10, r _;
-            /// The most iterations.
-            max_iterations / get_max_iterations: usize = 50, r _;
+            /// method stops, relative to `1 + |log likelihood|`, by default
+            /// `1e-12`.
+            tolerance / get_tolerance: f64 = super::excess::TOLERANCE, r _;
+            /// The most iterations, by default 100.
+            max_iterations / get_max_iterations: usize = super::excess::MAX_ITERATIONS, r _;
             /// What the fit accepts of a result it flags.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What a null in a column a role reads does.

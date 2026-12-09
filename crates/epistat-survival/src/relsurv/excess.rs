@@ -29,6 +29,17 @@ const WAVE: usize = 64;
 /// at convergence is the slope of [`Pass::slope`].
 const BOUNDARY: f64 = 1e-10;
 
+/// The default tolerance of the Newton decrement, of [`ExcessOptions::new`]
+/// and of the `Rsadd` specification. `rsadd` stops `glm` on a relative
+/// change of the deviance below `1e-8`; the decrement here is the change
+/// Newton's next step would make, and at `1e-12` the estimates agree with
+/// those of `rsadd` to its own precision.
+pub(crate) const TOLERANCE: f64 = 1e-12;
+
+/// The default most iterations, of [`ExcessOptions::new`] and of the
+/// `Rsadd` specification.
+pub(crate) const MAX_ITERATIONS: usize = 100;
+
 impl ExcessOptions {
     /// The cut points given, records not aggregated, a tolerance of `1e-12`,
     /// at most 100 iterations and intervals at 95%.
@@ -37,8 +48,8 @@ impl ExcessOptions {
         Self {
             cuts: cuts.to_vec(),
             aggregate: false,
-            tolerance: 1e-12,
-            max_iterations: 100,
+            tolerance: TOLERANCE,
+            max_iterations: MAX_ITERATIONS,
             policy: FitPolicy::strict(),
             level: Level::P95,
         }
