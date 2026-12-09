@@ -2,20 +2,22 @@
 //! generalised linear model, and those of an estimator whose rows carry weights
 //! estimated by another model.
 //!
-//! An estimator `theta` with per-person scores `U_i(theta)` that carry a weight
-//! `w_i(phi)`, where `phi` has the influence functions `phi_i`, has on the
-//! dfbeta scale
+//! An estimator $\theta$ with per-person scores $U_i(\theta)$ that carry a
+//! weight $w_i(\phi)$, where $\phi$ has the influence functions $\phi_i$, has
+//! on the dfbeta scale
 //!
-//! ```text
-//! IF_i = H^-1 ( U_i + B phi_i ),    B = sum_j U_j dlog_j',    dlog_j = d log w_j / d phi
-//! ```
+//! $$
+//! \mathrm{IF}_ i = H^{-1} ( U_i + B \phi_i ), \qquad
+//! B = \sum_j U_j \thinspace d_j^\top, \qquad
+//! d_j = \partial \log w_j / \partial \phi
+//! $$
 //!
-//! with `H^-1` the inverse of the derivative of `sum U_i` (Newey and McFadden
-//! 1994, section 6). The term `B phi_i` is what the estimation of the weights
-//! adds; a row whose scores are all 0, such as a row of weight 0, adds nothing
-//! and is skipped, so its derivative is never formed. Where `phi_i = G t_i`
-//! is formed from terms `t_i` of each person, `B phi_i` is formed as
-//! `(B G) t_i`.
+//! with $H^{-1}$ the inverse of the derivative of $\sum_i U_i$ (Newey and
+//! McFadden 1994, section 6). The term $B \phi_i$ is what the estimation of
+//! the weights adds; a row whose scores are all 0, such as a row of weight 0,
+//! adds nothing and is skipped, so its derivative is never formed. Where
+//! $\phi_i = G t_i$ is formed from terms $t_i$ of each person, $B \phi_i$ is
+//! formed as $(B G) t_i$.
 
 use epistat_glm::engine::GlmData;
 use epistat_glm::{ConvergenceRule, Family, Glm, GlmFit, Link};
@@ -50,19 +52,19 @@ impl Nuisance {
     }
 }
 
-/// The influence of the `d` parameters of the weights, `phi_i = G t_i`, and
+/// The influence of the $d$ parameters of the weights, $\phi_i = G t_i$, and
 /// the derivative of the log weights, formed for one person at a time from
-/// what the weights' model keeps, so that no `n x d` matrix is formed.
+/// what the weights' model keeps, so that no $n \times d$ matrix is formed.
 pub(crate) trait NuisanceRows {
-    /// `d`.
+    /// $d$.
     fn n_params(&self) -> usize;
-    /// The derivative of the log weight of person `i`, `d` values.
+    /// The derivative of the log weight of person $i$, $d$ values.
     fn dlog(&self, i: usize, out: &mut [f64]);
-    /// The width of `t_i`.
+    /// The width of $t_i$.
     fn n_terms(&self) -> usize;
-    /// `t_i`.
+    /// $t_i$.
     fn terms(&self, i: usize, out: &mut [f64]);
-    /// `B G` for `B` of `k` rows and `d` columns, both row by row.
+    /// $B G$ for $B$ of $k$ rows and $d$ columns, both row by row.
     fn premultiply(&self, b: &[f64], k: usize) -> Vec<f64>;
 }
 
@@ -113,11 +115,11 @@ fn row_major(m: MatRef<'_, f64>) -> Vec<f64> {
         .collect()
 }
 
-/// The influence functions `H^-1 (U_i + B phi_i)` of the module documentation,
-/// from `bread = H^-1` and the scores, `n x k` with the score of parameter `j`
-/// and person `i` at `(i, j)`; `H^-1 U_i` when `nuisance` is `None`, the
-/// weights taken as given. For a nuisance formed row by row, `B phi_i` is
-/// formed as `(B G) t_i`.
+/// The influence functions $H^{-1} (U_i + B \phi_i)$ of the module
+/// documentation, from `bread` $= H^{-1}$ and the scores, $n \times k$ with
+/// the score of parameter $j$ and person $i$ at $(i, j)$; $H^{-1} U_i$ when
+/// `nuisance` is `None`, the weights taken as given. For a nuisance formed
+/// row by row, $B \phi_i$ is formed as $(B G) t_i$.
 pub(crate) fn estimated_influence(
     bread: MatRef<'_, f64>,
     scores: MatRef<'_, f64>,
@@ -200,10 +202,10 @@ impl Phi<'_> {
     }
 }
 
-/// A correction term `B phi_i` of [`corrected_influence`]: the derivative
+/// A correction term $B \phi_i$ of [`corrected_influence`]: the derivative
 /// `b` of the summed scores with respect to an estimated parameter, and that
 /// parameter's influence functions `phi`, one row per person, or one row per
-/// person of `rows`, in increasing order, with `phi_i` 0 for the others.
+/// person of `rows`, in increasing order, with $\phi_i$ 0 for the others.
 #[derive(Clone, Copy)]
 pub(crate) struct Correction<'a> {
     pub b: MatRef<'a, f64>,
@@ -222,8 +224,8 @@ impl<'a> Correction<'a> {
     }
 }
 
-/// The influence functions `H^-1 (U_i + sum_t B_t phi_ti)` from `bread =
-/// H^-1`, the scores, `n x k`, and the correction terms.
+/// The influence functions $H^{-1} (U_i + \sum_t B_t \phi_{ti})$ from
+/// `bread` $= H^{-1}$, the scores, $n \times k$, and the correction terms.
 pub(crate) fn corrected_influence(
     bread: MatRef<'_, f64>,
     scores: MatRef<'_, f64>,
@@ -423,8 +425,8 @@ pub(crate) fn root_glm(family: Family, link: Link) -> Glm {
     Glm::new(family, link).convergence(ConvergenceRule::DevianceAndCoefficients(1e-10))
 }
 
-/// The scores of a fit's coefficients, `n x k` row by row, and the inverse
-/// of the derivative of their sum, `H^-1`: `sandwich::estfun` and
+/// The scores of a fit's coefficients, $n \times k$ row by row, and the inverse
+/// of the derivative of their sum, $H^{-1}$: `sandwich::estfun` and
 /// `sandwich::bread / N` of a `glm`, from one [`GlmFit::checked`]. Both take the
 /// working weights of the last iteration.
 pub(crate) fn scores_and_bread(
@@ -446,7 +448,7 @@ pub(crate) fn scores_and_bread(
 }
 
 /// The influence functions of a fit's coefficients on the dfbeta scale,
-/// `H^-1 U_i` of [`estimated_influence`] with the scores and bread of
+/// $H^{-1} U_i$ of [`estimated_influence`] with the scores and bread of
 /// `sandwich` for a `glm`, [`GlmFit::influence_functions`], written into `out`,
 /// one row per row of the data. `data` are the data of the fit.
 pub(crate) fn fit_influence_into(
