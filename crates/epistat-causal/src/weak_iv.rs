@@ -257,21 +257,37 @@ pub(crate) struct AndersonRubinOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct AndersonRubinFit {
-    /// The test of the null value: F on `l` and `n - k_0 - l` degrees of
-    /// freedom, or chi-square on `l` with the robust variance.
-    pub test: Test,
-    /// The values the test does not reject at [`AndersonRubinFit::level`];
-    /// `None` where the statistic is undefined and with the robust variance
-    /// and more than one instrument.
-    pub set: Option<ConfidenceSet>,
-    /// The level of the set.
-    pub level: Level,
-    /// The variance of the test.
-    pub variance: VarianceKind,
+    test: Test,
+    set: Option<ConfidenceSet>,
+    level: Level,
+    variance: VarianceKind,
     n: (usize, usize),
     diagnostics: Diagnostics,
     rows: Option<Vec<usize>>,
     spec: Option<AndersonRubin>,
+}
+
+impl AndersonRubinFit {
+    /// The test of the null value: F on `l` and `n - k_0 - l` degrees of
+    /// freedom, or chi-square on `l` with the robust variance.
+    #[must_use]
+    pub const fn test(&self) -> Test {
+        self.test
+    }
+
+    /// The values the test does not reject at [`AndersonRubinFit::level`];
+    /// `None` where the statistic is undefined and with the robust variance
+    /// and more than one instrument.
+    #[must_use]
+    pub fn set(&self) -> Option<&ConfidenceSet> {
+        self.set.as_ref()
+    }
+
+    /// The variance of the test.
+    #[must_use]
+    pub const fn variance(&self) -> &VarianceKind {
+        &self.variance
+    }
 }
 
 /// What the conditional likelihood ratio test does besides the data, as the
@@ -288,23 +304,39 @@ pub(crate) struct ClrOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClrFit {
-    /// The test of the null value: the likelihood ratio statistic, with the
-    /// p-value of its distribution given [`ClrFit::qt`]
-    /// ([`NullDistribution::Exact`]); with one instrument the F test on 1 and `n -
-    /// k_0 - 1` degrees of freedom.
-    pub test: Test,
-    /// The statistic `QT` at the null value that the test conditions on, a
-    /// measure of the strength of the instruments.
-    pub qt: Option<f64>,
-    /// The values the test does not reject at [`ClrFit::level`]; `None` without
-    /// residual degrees of freedom.
-    pub set: Option<ConfidenceSet>,
-    /// The level of the set.
-    pub level: Level,
+    test: Test,
+    qt: Option<f64>,
+    set: Option<ConfidenceSet>,
+    level: Level,
     n: (usize, usize),
     diagnostics: Diagnostics,
     rows: Option<Vec<usize>>,
     spec: Option<Clr>,
+}
+
+impl ClrFit {
+    /// The test of the null value: the likelihood ratio statistic, with the
+    /// p-value of its distribution given [`ClrFit::qt`]
+    /// ([`NullDistribution::Exact`]); with one instrument the F test on 1 and `n -
+    /// k_0 - 1` degrees of freedom.
+    #[must_use]
+    pub const fn test(&self) -> Test {
+        self.test
+    }
+
+    /// The statistic `QT` at the null value that the test conditions on, a
+    /// measure of the strength of the instruments.
+    #[must_use]
+    pub const fn qt(&self) -> Option<f64> {
+        self.qt
+    }
+
+    /// The values the test does not reject at [`ClrFit::level`]; `None` without
+    /// residual degrees of freedom.
+    #[must_use]
+    pub fn set(&self) -> Option<&ConfidenceSet> {
+        self.set.as_ref()
+    }
 }
 
 /// The cross products of the module documentation, `[yy, ya, aa]`.

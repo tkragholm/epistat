@@ -462,10 +462,22 @@ impl core::fmt::Display for GpsWeights {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CovariateBalance {
+    pub(crate) before: Option<f64>,
+    pub(crate) after: Option<f64>,
+}
+
+impl CovariateBalance {
     /// The statistic with the sample weights only.
-    pub before: Option<f64>,
+    #[must_use]
+    pub const fn before(&self) -> Option<f64> {
+        self.before
+    }
+
     /// The statistic with the weights.
-    pub after: Option<f64>,
+    #[must_use]
+    pub const fn after(&self) -> Option<f64> {
+        self.after
+    }
 }
 
 /// The weights of [`Gps`] and what the variance of the estimates that

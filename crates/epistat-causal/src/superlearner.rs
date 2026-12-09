@@ -330,18 +330,18 @@ impl SuperLearner {
             .enumerate()
             .map(|(j, learner)| learner.fit(data).map_err(|e| Error::learner(j, None, e)))
             .collect::<Result<Vec<_>>>()?;
-        let risk = &combined.risk;
+        let risk = &combined.risk();
         let discrete = (0..k).fold(0, |best, j| if risk[j] < risk[best] { j } else { best });
         let out_of_fold = Matrix::from_fn(n, k, |i, j| z[(i, j)])?;
         Ok(Ensemble {
             names: self.library.iter().map(|l| l.name()).collect(),
-            risk: combined.risk,
-            coefficients: combined.coefficients,
+            risk: combined.risk().to_vec(),
+            coefficients: combined.estimates().to_vec(),
             combination,
             discrete,
             out_of_fold,
             fold,
-            iterations: combined.iterations,
+            iterations: combined.iterations(),
             trim: self.trim,
             columns: data.x.ncols(),
             fits,
@@ -363,28 +363,75 @@ impl Learner for SuperLearner {
 #[non_exhaustive]
 #[derive(Debug)]
 pub struct Ensemble {
-    /// The names of the learners.
-    pub names: Vec<String>,
-    /// The cross-validated risk of each learner.
-    pub risk: Vec<f64>,
-    /// The weight `alpha_k` of each learner, at least 0 and summing to 1.
-    pub coefficients: Vec<f64>,
-    /// How the learners were combined.
-    pub combination: Combination,
-    /// The learner of the smallest cross-validated risk, the first of them
-    /// on a tie: the discrete super learner.
-    pub discrete: usize,
-    /// The cross-validated predictions `Z`, one row per person and one
-    /// column per learner.
-    pub out_of_fold: Matrix,
-    /// The fold of each person, from 0.
-    pub fold: Vec<usize>,
-    /// The iterations of the combination's solver.
-    pub iterations: usize,
-    /// The bound of the predictions before their logits are taken.
-    pub trim: f64,
+    names: Vec<String>,
+    risk: Vec<f64>,
+    coefficients: Vec<f64>,
+    combination: Combination,
+    discrete: usize,
+    out_of_fold: Matrix,
+    fold: Vec<usize>,
+    iterations: usize,
+    trim: f64,
     columns: usize,
     fits: Vec<Box<dyn Predictor>>,
+}
+
+impl Ensemble {
+    /// The names of the learners.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The cross-validated risk of each learner.
+    #[must_use]
+    pub fn risk(&self) -> &[f64] {
+        &self.risk
+    }
+
+    /// The weight `alpha_k` of each learner, at least 0 and summing to 1.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// How the learners were combined.
+    #[must_use]
+    pub const fn combination(&self) -> &Combination {
+        &self.combination
+    }
+
+    /// The learner of the smallest cross-validated risk, the first of them
+    /// on a tie: the discrete super learner.
+    #[must_use]
+    pub const fn discrete(&self) -> usize {
+        self.discrete
+    }
+
+    /// The cross-validated predictions `Z`, one row per person and one
+    /// column per learner.
+    #[must_use]
+    pub const fn out_of_fold(&self) -> &Matrix {
+        &self.out_of_fold
+    }
+
+    /// The fold of each person, from 0.
+    #[must_use]
+    pub fn fold(&self) -> &[usize] {
+        &self.fold
+    }
+
+    /// The iterations of the combination's solver.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// The bound of the predictions before their logits are taken.
+    #[must_use]
+    pub const fn trim(&self) -> f64 {
+        self.trim
+    }
 }
 
 impl Ensemble {

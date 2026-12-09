@@ -96,18 +96,40 @@ pub struct Mediator {
 /// The strategies and mediators of [`gformula_mediation`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NaturalEffects {
+    exposed: usize,
+    reference: usize,
+    mediators: Vec<Mediator>,
+    controlled: Option<[usize; 2]>,
+}
+
+impl NaturalEffects {
     /// The position among the interventions of the strategy with the
     /// exposure at its exposed level `a`.
-    pub exposed: usize,
+    #[must_use]
+    pub const fn exposed(&self) -> usize {
+        self.exposed
+    }
+
     /// The position of the strategy with the exposure at its reference level
     /// `a*`.
-    pub reference: usize,
+    #[must_use]
+    pub const fn reference(&self) -> usize {
+        self.reference
+    }
+
     /// The mediators, at least one.
-    pub mediators: Vec<Mediator>,
+    #[must_use]
+    pub fn mediators(&self) -> &[Mediator] {
+        &self.mediators
+    }
+
     /// The positions of the two strategies of the controlled direct effect,
     /// the exposure at `a` and at `a*` with the mediators set by both, or
     /// `None` for no controlled direct effect.
-    pub controlled: Option<[usize; 2]>,
+    #[must_use]
+    pub fn controlled(&self) -> Option<&[usize; 2]> {
+        self.controlled.as_ref()
+    }
 }
 
 /// The result of [`gformula_mediation`]: the nested means and the effects at
@@ -116,38 +138,105 @@ pub struct NaturalEffects {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct GFormulaMediation {
+    periods: Vec<i64>,
+    nested: [[Vec<SimulatedEstimate>; 2]; 2],
+    controlled_direct: Option<Vec<SimulatedEstimate>>,
+    pure_direct: Vec<SimulatedEstimate>,
+    total_indirect: Vec<SimulatedEstimate>,
+    total_direct: Vec<SimulatedEstimate>,
+    pure_indirect: Vec<SimulatedEstimate>,
+    total: Vec<SimulatedEstimate>,
+    proportion_mediated: Vec<SimulatedEstimate>,
+    models: Models,
+    simulated: usize,
+    replicates: usize,
+    failed_replicates: usize,
+}
+
+impl GFormulaMediation {
     /// The periods the values refer to: `0..K` for a survival outcome, `K - 1`
     /// for an outcome at the end of follow-up.
-    pub periods: Vec<i64>,
+    #[must_use]
+    pub fn periods(&self) -> &[i64] {
+        &self.periods
+    }
+
     /// `y(e, m)` indexed `[e][m]`, the outcome's strategy `e` and the
     /// mediators' strategy `m`, 1 for the exposed and 0 for the reference
     /// strategy, by period.
-    pub nested: [[Vec<SimulatedEstimate>; 2]; 2],
+    #[must_use]
+    pub const fn nested(&self) -> &[[Vec<SimulatedEstimate>; 2]; 2] {
+        &self.nested
+    }
+
     /// The controlled direct effect, the difference of the two controlled
     /// strategies, when they are given.
-    pub controlled_direct: Option<Vec<SimulatedEstimate>>,
+    #[must_use]
+    pub fn controlled_direct(&self) -> Option<&[SimulatedEstimate]> {
+        self.controlled_direct.as_deref()
+    }
+
     /// The pure natural direct effect, `y(1, 0) - y(0, 0)`.
-    pub pure_direct: Vec<SimulatedEstimate>,
+    #[must_use]
+    pub fn pure_direct(&self) -> &[SimulatedEstimate] {
+        &self.pure_direct
+    }
+
     /// The total natural indirect effect, `y(1, 1) - y(1, 0)`.
-    pub total_indirect: Vec<SimulatedEstimate>,
+    #[must_use]
+    pub fn total_indirect(&self) -> &[SimulatedEstimate] {
+        &self.total_indirect
+    }
+
     /// The total natural direct effect, `y(1, 1) - y(0, 1)`.
-    pub total_direct: Vec<SimulatedEstimate>,
+    #[must_use]
+    pub fn total_direct(&self) -> &[SimulatedEstimate] {
+        &self.total_direct
+    }
+
     /// The pure natural indirect effect, `y(0, 1) - y(0, 0)`.
-    pub pure_indirect: Vec<SimulatedEstimate>,
+    #[must_use]
+    pub fn pure_indirect(&self) -> &[SimulatedEstimate] {
+        &self.pure_indirect
+    }
+
     /// The total (or overall) effect, `y(1, 1) - y(0, 0)`.
-    pub total: Vec<SimulatedEstimate>,
+    #[must_use]
+    pub fn total(&self) -> &[SimulatedEstimate] {
+        &self.total
+    }
+
     /// The proportion mediated, `total_indirect / total`, with no estimate
     /// where the total effect is 0 or the pure direct and total indirect
     /// effects have opposite signs.
-    pub proportion_mediated: Vec<SimulatedEstimate>,
+    #[must_use]
+    pub fn proportion_mediated(&self) -> &[SimulatedEstimate] {
+        &self.proportion_mediated
+    }
+
     /// The fitted models.
-    pub models: Models,
+    #[must_use]
+    pub const fn models(&self) -> &Models {
+        &self.models
+    }
+
     /// The number of persons simulated for each strategy.
-    pub simulated: usize,
+    #[must_use]
+    pub const fn simulated(&self) -> usize {
+        self.simulated
+    }
+
     /// The bootstrap replicates asked for.
-    pub replicates: usize,
+    #[must_use]
+    pub const fn replicates(&self) -> usize {
+        self.replicates
+    }
+
     /// The replicates left out because a model could not be fitted.
-    pub failed_replicates: usize,
+    #[must_use]
+    pub const fn failed_replicates(&self) -> usize {
+        self.failed_replicates
+    }
 }
 
 /// Natural (or interventional) direct and indirect effects by the parametric

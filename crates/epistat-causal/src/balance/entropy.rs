@@ -396,18 +396,29 @@ impl core::fmt::Display for EntropyBalanceFit {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct EntropyBalanceFit {
-    /// The weights and what the outcome estimates need.
     balance: BalanceWeights,
-    /// The largest absolute difference, in standard deviations of the target,
-    /// between a weighted mean of a column and its target, found from the
-    /// returned weights.
-    pub max_imbalance: f64,
-    /// The multipliers `lambda` of each weighted group, on the standardised
-    /// columns: the controls first, then the treated.
-    pub multipliers: Vec<Vec<f64>>,
+    max_imbalance: f64,
+    multipliers: Vec<Vec<f64>>,
     diagnostics: Diagnostics,
     rows: Option<Vec<usize>>,
     spec: Option<EntropyBalance>,
+}
+
+impl EntropyBalanceFit {
+    /// The largest absolute difference, in standard deviations of the target,
+    /// between a weighted mean of a column and its target, found from the
+    /// returned weights.
+    #[must_use]
+    pub const fn max_imbalance(&self) -> f64 {
+        self.max_imbalance
+    }
+
+    /// The multipliers `lambda` of each weighted group, on the standardised
+    /// columns: the controls first, then the treated.
+    #[must_use]
+    pub fn multipliers(&self) -> &[Vec<f64>] {
+        &self.multipliers
+    }
 }
 
 const MULTIPLIER_LIMIT: f64 = 200.0;

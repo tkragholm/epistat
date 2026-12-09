@@ -288,38 +288,86 @@ pub(crate) struct GestOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct GestStageFit {
+    blip: Vec<f64>,
+    treatment_free: Vec<f64>,
+    propensity: Vec<f64>,
+    association: Vec<f64>,
+}
+
+impl GestStageFit {
     /// The blip parameters `psi`, one per column of the blip design.
-    pub blip: Vec<f64>,
+    #[must_use]
+    pub fn blip(&self) -> &[f64] {
+        &self.blip
+    }
+
     /// The coefficients of the treatment-free model.
-    pub treatment_free: Vec<f64>,
+    #[must_use]
+    pub fn treatment_free(&self) -> &[f64] {
+        &self.treatment_free
+    }
+
     /// The coefficients of the treatment model.
-    pub propensity: Vec<f64>,
+    #[must_use]
+    pub fn propensity(&self) -> &[f64] {
+        &self.propensity
+    }
+
     /// The coefficients of the association model, empty but with
     /// [`BlipScale::Logit`].
-    pub association: Vec<f64>,
+    #[must_use]
+    pub fn association(&self) -> &[f64] {
+        &self.association
+    }
 }
 
 /// The result of [`GEstimation`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct Gest {
-    /// The estimates of each stage, in time order.
-    pub stages: Vec<GestStageFit>,
-    /// The covariance of the blip parameters of every stage, stage by stage.
-    pub covariance: Covariance,
-    /// The influence functions of the blip parameters on the per-unit scale,
-    /// the units the row numbers, with the rule of the covariance.
-    pub influence: epistat_inference::Influence,
-    /// What the variance takes into account.
-    pub variance: WeightVariance,
-    /// The scale of the blip function.
-    pub scale: BlipScale,
-    /// The level of the intervals.
+    stages: Vec<GestStageFit>,
+    covariance: Covariance,
+    influence: epistat_inference::Influence,
+    variance: WeightVariance,
+    scale: BlipScale,
     level: Level,
     names: Option<Vec<String>>,
     diagnostics: Diagnostics,
     rows: Option<Vec<usize>>,
     spec: Option<GEstimation>,
+}
+
+impl Gest {
+    /// The estimates of each stage, in time order.
+    #[must_use]
+    pub fn stages(&self) -> &[GestStageFit] {
+        &self.stages
+    }
+
+    /// The covariance of the blip parameters of every stage, stage by stage.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The influence functions of the blip parameters on the per-unit scale,
+    /// the units the row numbers, with the rule of the covariance.
+    #[must_use]
+    pub const fn influence(&self) -> &epistat_inference::Influence {
+        &self.influence
+    }
+
+    /// What the variance takes into account.
+    #[must_use]
+    pub const fn variance(&self) -> &WeightVariance {
+        &self.variance
+    }
+
+    /// The scale of the blip function.
+    #[must_use]
+    pub const fn scale(&self) -> &BlipScale {
+        &self.scale
+    }
 }
 
 impl Gest {

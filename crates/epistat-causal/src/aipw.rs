@@ -543,12 +543,29 @@ impl AipwFit {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Trimmed {
+    bounds: ProbabilityBounds,
+    kept: Vec<bool>,
+    n_removed: usize,
+}
+
+impl Trimmed {
     /// The bounds: a person is kept when `lower <= e <= upper`.
-    pub bounds: ProbabilityBounds,
+    #[must_use]
+    pub const fn bounds(&self) -> &ProbabilityBounds {
+        &self.bounds
+    }
+
     /// Whether each person was kept, by row.
-    pub kept: Vec<bool>,
+    #[must_use]
+    pub fn kept(&self) -> &[bool] {
+        &self.kept
+    }
+
     /// The number of persons removed.
-    pub n_removed: usize,
+    #[must_use]
+    pub const fn n_removed(&self) -> usize {
+        self.n_removed
+    }
 }
 
 impl Trimmed {

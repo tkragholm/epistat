@@ -410,9 +410,9 @@ impl core::fmt::Display for ResponseWeights {
         write!(
             f,
             "Inverse probability of response weights: {} complete persons, weights {:.4} to {:.4}",
-            group.n, group.min, group.max
+            group.n(), group.min(), group.max()
         )?;
-        match group.effective_sample_size {
+        match group.effective_sample_size() {
             Some(ess) => writeln!(f, ", effective sample size {ess:.1}")?,
             None => writeln!(f)?,
         }

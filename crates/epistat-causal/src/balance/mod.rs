@@ -124,20 +124,52 @@ pub struct OutcomeOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GroupSummary {
+    weighted: bool,
+    n: usize,
+    sum: f64,
+    min: f64,
+    max: f64,
+    effective_sample_size: Option<f64>,
+}
+
+impl GroupSummary {
     /// Whether the method changed the weights of the group. The weights of the
     /// target group of an ATT or ATC estimate are fixed.
-    pub weighted: bool,
+    #[must_use]
+    pub const fn weighted(&self) -> bool {
+        self.weighted
+    }
+
     /// The number of persons with positive sample weight.
-    pub n: usize,
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
+
     /// The sum of `s w`.
-    pub sum: f64,
+    #[must_use]
+    pub const fn sum(&self) -> f64 {
+        self.sum
+    }
+
     /// The smallest weight.
-    pub min: f64,
+    #[must_use]
+    pub const fn min(&self) -> f64 {
+        self.min
+    }
+
     /// The largest weight.
-    pub max: f64,
+    #[must_use]
+    pub const fn max(&self) -> f64 {
+        self.max
+    }
+
     /// The effective sample size `(sum s w)^2 / sum s w^2`, `None` when the
     /// group has no weight.
-    pub effective_sample_size: Option<f64>,
+    #[must_use]
+    pub const fn effective_sample_size(&self) -> Option<f64> {
+        self.effective_sample_size
+    }
 }
 
 /// Weights for a binary treatment and what is needed for the variance of the
@@ -164,23 +196,41 @@ pub struct BalanceWeights {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct WeightedRegression {
+    pub(crate) coefficients: Vec<f64>,
+    pub(crate) covariance: Covariance,
+    pub(crate) influence: Influence,
+    pub(crate) variance: WeightVariance,
+    pub(crate) level: Level,
+    pub(crate) coding: Option<Coding>,
+}
+
+impl WeightedRegression {
     /// The coefficients, one per design column.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// The covariance matrix of the coefficients.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The influence functions of the coefficients, one column each, per
     /// person on the per-unit scale, the units the row numbers, with the rule
     /// of the covariance: `NoSmallSample` without clusters, `SmallSample`
     /// with them.
-    pub influence: Influence,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
     /// Which variance it is.
-    pub variance: WeightVariance,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// The coding of the design when it was built from terms, which names
-    /// the coefficients and groups them by term; `None` for a design given
-    /// as a matrix, whose coefficients are named `x0, x1, ..` by position.
-    pub(crate) coding: Option<Coding>,
+    #[must_use]
+    pub const fn variance(&self) -> &WeightVariance {
+        &self.variance
+    }
 }
 
 impl WeightedRegression {
@@ -264,22 +314,28 @@ crate::fitted::fitted!(WeightedRegression, "Weighted regression", |s| diagnostic
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct MeanDifference {
-    /// The mean outcome of the treated weighted to the target (`mean1`), of
-    /// the controls (`mean0`), their difference, which estimates the effect
-    /// for the target, and their ratio with the delta-method standard error,
-    /// its interval on its own scale and the p-value of a ratio of 1; `None`
-    /// when `mean0` is 0.
     contrast: Contrast,
+    influence: Influence,
+    variance: WeightVariance,
+    covariance: Covariance,
+    level: Level,
+}
+
+impl MeanDifference {
     /// The influence functions of `mean1` (column 0) and `mean0` (column 1),
     /// per person on the per-unit scale, the units the row numbers, with the
     /// rule of the standard errors: `NoSmallSample` without clusters,
     /// `SmallSample` with them.
-    pub influence: Influence,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
     /// Which variance it is.
-    pub variance: WeightVariance,
-    covariance: Covariance,
-    /// The level of the intervals.
-    level: Level,
+    #[must_use]
+    pub const fn variance(&self) -> &WeightVariance {
+        &self.variance
+    }
 }
 
 /// The table of the two means `mean1` and `mean0` on the outcome's scale,

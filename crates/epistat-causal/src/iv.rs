@@ -249,62 +249,135 @@ pub(crate) struct IvOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct FirstStage {
+    f: Test,
+    partial_r2: Option<f64>,
+    coefficients: Vec<f64>,
+}
+
+impl FirstStage {
     /// The F test of the excluded instruments, on `l_1` and `n - l` degrees of
     /// freedom; its statistic is `None` without residual degrees of freedom.
-    pub f: Test,
+    #[must_use]
+    pub const fn f(&self) -> Test {
+        self.f
+    }
+
     /// The share of the variance of the regressor, given the exogenous
     /// regressors, that the excluded instruments account for; `None` when the
     /// regressor is a combination of the exogenous regressors.
-    pub partial_r2: Option<f64>,
+    #[must_use]
+    pub const fn partial_r2(&self) -> Option<f64> {
+        self.partial_r2
+    }
+
     /// The coefficients of the regression on `[exogenous, instruments]`, in
     /// that order.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
 }
 
 /// The result of [`TwoSls`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct TwoSlsFit {
-    /// The coefficients of the endogenous regressors, then of the exogenous
-    /// ones, named `endogenous0`, ..., `exogenous0`, ... in the table.
-    pub coefficients: Vec<f64>,
-    /// `sigma^2 (X_hat' Omega X_hat)^-1`, `AER::ivreg`'s `vcov`; every entry
-    /// `None` without residual degrees of freedom.
-    pub model_covariance: Covariance,
-    /// The sandwich, clustered when clusters were given, with the factor of
-    /// [`TwoSls::sandwich`]; every entry `None` where the factor does
-    /// not exist.
-    pub robust_covariance: Covariance,
-    /// The residual standard deviation, `None` without residual degrees of
-    /// freedom.
-    pub sigma: Option<f64>,
-    /// The residual degrees of freedom, `n - k`.
-    pub df_residual: usize,
-    /// The residuals `y - X beta` of every person, with the observed
-    /// regressors.
-    pub residuals: Vec<f64>,
-    /// The first-stage regression of each endogenous regressor.
-    pub first_stage: Vec<FirstStage>,
-    /// The Wu-Hausman test of the endogeneity of the regressors, `None` when
-    /// its regression is singular or has no residual degrees of freedom.
-    pub wu_hausman: Option<Test>,
-    /// The Sargan test of the over-identifying restrictions, `None` for an
-    /// exactly identified model.
-    pub sargan: Option<Test>,
-    /// The estimated reciprocal condition number of `X_hat' Omega X_hat`,
-    /// which a weak instrument makes small; the error of the coefficients is
-    /// about `eps / rcond` relative.
-    pub rcond: f64,
-    /// The factor of the robust covariance.
-    pub sandwich: SandwichType,
+    coefficients: Vec<f64>,
+    model_covariance: Covariance,
+    robust_covariance: Covariance,
+    sigma: Option<f64>,
+    df_residual: usize,
+    residuals: Vec<f64>,
+    first_stage: Vec<FirstStage>,
+    wu_hausman: Option<Test>,
+    sargan: Option<Test>,
+    rcond: f64,
+    sandwich: SandwichType,
     names: Vec<String>,
     clustered: bool,
     n: (usize, usize),
-    /// The level of the intervals.
     level: Level,
     diagnostics: Diagnostics,
     rows: Option<Vec<usize>>,
     spec: Option<TwoSls>,
+}
+
+impl TwoSlsFit {
+    /// The coefficients of the endogenous regressors, then of the exogenous
+    /// ones, named `endogenous0`, ..., `exogenous0`, ... in the table.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// `sigma^2 (X_hat' Omega X_hat)^-1`, `AER::ivreg`'s `vcov`; every entry
+    /// `None` without residual degrees of freedom.
+    #[must_use]
+    pub const fn model_covariance(&self) -> &Covariance {
+        &self.model_covariance
+    }
+
+    /// The sandwich, clustered when clusters were given, with the factor of
+    /// [`TwoSls::sandwich`]; every entry `None` where the factor does
+    /// not exist.
+    #[must_use]
+    pub const fn robust_covariance(&self) -> &Covariance {
+        &self.robust_covariance
+    }
+
+    /// The residual standard deviation, `None` without residual degrees of
+    /// freedom.
+    #[must_use]
+    pub const fn sigma(&self) -> Option<f64> {
+        self.sigma
+    }
+
+    /// The residual degrees of freedom, `n - k`.
+    #[must_use]
+    pub const fn df_residual(&self) -> usize {
+        self.df_residual
+    }
+
+    /// The residuals `y - X beta` of every person, with the observed
+    /// regressors.
+    #[must_use]
+    pub fn residuals(&self) -> &[f64] {
+        &self.residuals
+    }
+
+    /// The first-stage regression of each endogenous regressor.
+    #[must_use]
+    pub fn first_stage(&self) -> &[FirstStage] {
+        &self.first_stage
+    }
+
+    /// The Wu-Hausman test of the endogeneity of the regressors, `None` when
+    /// its regression is singular or has no residual degrees of freedom.
+    #[must_use]
+    pub const fn wu_hausman(&self) -> Option<Test> {
+        self.wu_hausman
+    }
+
+    /// The Sargan test of the over-identifying restrictions, `None` for an
+    /// exactly identified model.
+    #[must_use]
+    pub const fn sargan(&self) -> Option<Test> {
+        self.sargan
+    }
+
+    /// The estimated reciprocal condition number of `X_hat' Omega X_hat`,
+    /// which a weak instrument makes small; the error of the coefficients is
+    /// about `eps / rcond` relative.
+    #[must_use]
+    pub const fn rcond(&self) -> f64 {
+        self.rcond
+    }
+
+    /// The factor of the robust covariance.
+    #[must_use]
+    pub const fn sandwich(&self) -> &SandwichType {
+        &self.sandwich
+    }
 }
 
 impl TwoSlsFit {
@@ -943,26 +1016,53 @@ pub(crate) struct WaldOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct WaldIvFit {
+    effect: Option<Estimate>,
+    outcome_difference: Estimate,
+    exposure_difference: Estimate,
+    influence: Influence,
+    fieller: Option<ConfidenceSet>,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<WaldIv>,
+}
+
+impl WaldIvFit {
     /// The ratio of the two differences, the effect of the exposure in the
     /// persons whose exposure the instrument moves; `None` when the exposure
     /// difference is 0.
-    pub effect: Option<Estimate>,
+    #[must_use]
+    pub fn effect(&self) -> Option<&Estimate> {
+        self.effect.as_ref()
+    }
+
     /// `ybar_1 - ybar_0`, the intention-to-treat effect of the instrument.
-    pub outcome_difference: Estimate,
+    #[must_use]
+    pub const fn outcome_difference(&self) -> &Estimate {
+        &self.outcome_difference
+    }
+
     /// `abar_1 - abar_0`, the effect of the instrument on the exposure.
-    pub exposure_difference: Estimate,
+    #[must_use]
+    pub const fn exposure_difference(&self) -> &Estimate {
+        &self.exposure_difference
+    }
+
     /// The influence functions of the outcome difference (column 0) and the
     /// exposure difference (column 1), per person on the per-unit scale, keyed
     /// by row, with the rule of the standard errors: `NoSmallSample` without
     /// clusters, `SmallSample` with them.
-    pub influence: Influence,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
     /// The Fieller set of the effect at the level of the options, from the
     /// covariance of the two differences; `None` where that covariance is
     /// undefined.
-    pub fieller: Option<ConfidenceSet>,
-    diagnostics: Diagnostics,
-    rows: Option<Vec<usize>>,
-    spec: Option<WaldIv>,
+    #[must_use]
+    pub fn fieller(&self) -> Option<&ConfidenceSet> {
+        self.fieller.as_ref()
+    }
 }
 
 /// The Wald estimator of the effect of an exposure with a binary instrument,
@@ -1109,32 +1209,63 @@ pub(crate) struct TsriOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct TsriFit {
-    /// The second-stage coefficients: the endogenous regressors, the exogenous
-    /// ones, then the first-stage residual of each endogenous regressor, named
-    /// `endogenous0`, ..., `exogenous0`, ..., `residual0`, ... in the table.
-    pub coefficients: Vec<f64>,
-    /// The covariance of the stacked estimating equations of both stages.
-    pub covariance: Covariance,
-    /// The model-based covariance of the second-stage fit, which treats the
-    /// first-stage residuals as known and is too small; kept for comparison.
-    pub second_stage_covariance: Covariance,
-    /// The Wald test, with [`TsriFit::covariance`], that the coefficients of the
-    /// residuals are 0, a test of endogeneity; chi-square on `k_1` degrees of
-    /// freedom.
-    pub endogeneity: Test,
-    /// The influence functions of the coefficients, per person on the
-    /// per-unit scale, keyed by row, with the rule of the covariance:
-    /// `NoSmallSample` without clusters, `SmallSample` with them.
-    pub influence: Influence,
-    /// The family of the second stage.
-    pub family: Family,
+    coefficients: Vec<f64>,
+    covariance: Covariance,
+    second_stage_covariance: Covariance,
+    endogeneity: Test,
+    influence: Influence,
+    family: Family,
     names: Vec<String>,
     n: (usize, usize),
-    /// The level of the intervals.
     level: Level,
     diagnostics: Diagnostics,
     rows: Option<Vec<usize>>,
     spec: Option<Tsri>,
+}
+
+impl TsriFit {
+    /// The second-stage coefficients: the endogenous regressors, the exogenous
+    /// ones, then the first-stage residual of each endogenous regressor, named
+    /// `endogenous0`, ..., `exogenous0`, ..., `residual0`, ... in the table.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// The covariance of the stacked estimating equations of both stages.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The model-based covariance of the second-stage fit, which treats the
+    /// first-stage residuals as known and is too small; kept for comparison.
+    #[must_use]
+    pub const fn second_stage_covariance(&self) -> &Covariance {
+        &self.second_stage_covariance
+    }
+
+    /// The Wald test, with [`TsriFit::covariance`], that the coefficients of the
+    /// residuals are 0, a test of endogeneity; chi-square on `k_1` degrees of
+    /// freedom.
+    #[must_use]
+    pub const fn endogeneity(&self) -> Test {
+        self.endogeneity
+    }
+
+    /// The influence functions of the coefficients, per person on the
+    /// per-unit scale, keyed by row, with the rule of the covariance:
+    /// `NoSmallSample` without clusters, `SmallSample` with them.
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
+    /// The family of the second stage.
+    #[must_use]
+    pub const fn family(&self) -> &Family {
+        &self.family
+    }
 }
 
 impl TsriFit {

@@ -465,35 +465,55 @@ pub enum RegressionForm {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct GcomputationFit {
-    /// The population of the means.
-    pub estimand: Estimand,
-    /// How the propensity model entered the outcome model, `None` for
-    /// g-computation.
-    pub form: Option<RegressionForm>,
-    /// The mean outcome had everyone in the population been treated
-    /// (`mean1`), had no one been (`mean0`), their difference and their
-    /// ratio, the ratio with the delta-method standard error, its interval on
-    /// the scale of the ratio and the p-value of a ratio of 1; `None` when
-    /// `mean0` is 0.
+    estimand: Estimand,
+    form: Option<RegressionForm>,
     contrast: Contrast,
-    /// The influence functions of `mean1` (column 0) and `mean0` (column 1),
-    /// per person on the per-unit scale, keyed by row, with the rule of the
-    /// standard errors: `NoSmallSample` without clusters, `SmallSample` with
-    /// them.
-    pub influence: Influence,
-    /// The coefficients of the outcome model, one per column of the design,
-    /// followed by those of the clever covariates, treated first.
-    pub coefficients: Vec<f64>,
-    /// The fitted propensity of each person, for the doubly robust forms.
-    pub propensity: Option<Vec<f64>>,
-    /// The persons, and those of them with a positive weight.
+    influence: Influence,
+    coefficients: Vec<f64>,
+    propensity: Option<Vec<f64>>,
     n: (usize, usize),
     covariance: Covariance,
-    /// The level of the intervals.
     level: Level,
     diagnostics: Diagnostics,
     spec: Gcomputation,
     rows: Option<Vec<usize>>,
+}
+
+impl GcomputationFit {
+    /// The population of the means.
+    #[must_use]
+    pub const fn estimand(&self) -> &Estimand {
+        &self.estimand
+    }
+
+    /// How the propensity model entered the outcome model, `None` for
+    /// g-computation.
+    #[must_use]
+    pub fn form(&self) -> Option<&RegressionForm> {
+        self.form.as_ref()
+    }
+
+    /// The influence functions of `mean1` (column 0) and `mean0` (column 1),
+    /// per person on the per-unit scale, keyed by row, with the rule of the
+    /// standard errors: `NoSmallSample` without clusters, `SmallSample` with
+    /// them.
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
+    /// The coefficients of the outcome model, one per column of the design,
+    /// followed by those of the clever covariates, treated first.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// The fitted propensity of each person, for the doubly robust forms.
+    #[must_use]
+    pub fn propensity(&self) -> Option<&[f64]> {
+        self.propensity.as_deref()
+    }
 }
 
 impl GcomputationFit {

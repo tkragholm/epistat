@@ -27,27 +27,66 @@ pub enum WeightsAt {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CovariateDifference {
+    binary: bool,
+    difference: CovariateBalance,
+    standardised: CovariateBalance,
+}
+
+impl CovariateDifference {
     /// Whether every value of the covariate in the period's rows is 0 or 1.
-    pub binary: bool,
+    #[must_use]
+    pub const fn binary(&self) -> bool {
+        self.binary
+    }
+
     /// The mean among the treated less that among the untreated.
-    pub difference: CovariateBalance,
+    #[must_use]
+    pub const fn difference(&self) -> &CovariateBalance {
+        &self.difference
+    }
+
     /// The difference over the pooled standard deviation with the sample
     /// weights alone; `None` when that is 0.
-    pub standardised: CovariateBalance,
+    #[must_use]
+    pub const fn standardised(&self) -> &CovariateBalance {
+        &self.standardised
+    }
 }
 
 /// The balance of the covariates in one period.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct PeriodBalance {
+    period: i64,
+    treated: GroupSummary,
+    untreated: GroupSummary,
+    covariates: Vec<CovariateDifference>,
+}
+
+impl PeriodBalance {
     /// The period.
-    pub period: i64,
+    #[must_use]
+    pub const fn period(&self) -> i64 {
+        self.period
+    }
+
     /// The weights of the treated rows of the period's fit.
-    pub treated: GroupSummary,
+    #[must_use]
+    pub const fn treated(&self) -> &GroupSummary {
+        &self.treated
+    }
+
     /// The weights of its untreated rows.
-    pub untreated: GroupSummary,
+    #[must_use]
+    pub const fn untreated(&self) -> &GroupSummary {
+        &self.untreated
+    }
+
     /// One entry per covariate column.
-    pub covariates: Vec<CovariateDifference>,
+    #[must_use]
+    pub fn covariates(&self) -> &[CovariateDifference] {
+        &self.covariates
+    }
 }
 
 /// The weighted mean of `x`, `None` without weight.

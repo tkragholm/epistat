@@ -541,41 +541,87 @@ impl core::fmt::Display for CbpsFit {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct CbpsFit {
-    /// The weights and what the outcome estimates need.
     balance: BalanceWeights,
+    coefficients: Vec<f64>,
+    propensity: Vec<f64>,
+    objective: Option<f64>,
+    objective_logistic: Option<f64>,
+    start: Option<Start>,
+    start_scale: Option<f64>,
+    newton_step: Option<f64>,
+    objective_fixed: Option<f64>,
+    max_imbalance: f64,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<Cbps>,
+}
+
+impl CbpsFit {
     /// The coefficients of the propensity model for the design as given.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// The fitted probability of treatment of each person.
-    pub propensity: Vec<f64>,
+    #[must_use]
+    pub fn propensity(&self) -> &[f64] {
+        &self.propensity
+    }
+
     /// The over-identified objective `J` at the estimate, without the factor `n`
     /// of the test statistic, as `CBPS` reports it. `None` when just identified.
-    pub objective: Option<f64>,
+    #[must_use]
+    pub const fn objective(&self) -> Option<f64> {
+        self.objective
+    }
+
     /// `J` at the logistic fit, with the same weighting matrix: the fixed one
     /// of the two-step estimator, also when just identified, as `CBPS`
     /// reports it. `None` when just identified without a fixed weighting
     /// matrix.
-    pub objective_logistic: Option<f64>,
+    #[must_use]
+    pub const fn objective_logistic(&self) -> Option<f64> {
+        self.objective_logistic
+    }
+
     /// The start of the minimum, `None` when just identified.
-    pub start: Option<Start>,
+    #[must_use]
+    pub fn start(&self) -> Option<&Start> {
+        self.start.as_ref()
+    }
+
     /// The factor that scales the logistic fit to the package's start of the
     /// two-step estimator, `None` for the other starts and the continuously
     /// updated estimator.
-    pub start_scale: Option<f64>,
+    #[must_use]
+    pub const fn start_scale(&self) -> Option<f64> {
+        self.start_scale
+    }
+
     /// The Euclidean norm of the change in the linear predictors that one more
     /// Newton step from the estimate would make, a measure of its distance
     /// from the exact solution. `None` for the continuously updated
     /// estimator.
-    pub newton_step: Option<f64>,
+    #[must_use]
+    pub const fn newton_step(&self) -> Option<f64> {
+        self.newton_step
+    }
+
     /// `J` with the two-step weighting matrix at the fitted coefficients,
     /// also for the just identified estimator, as `CBPS` reports it. `None`
     /// for the continuously updated estimator.
-    pub objective_fixed: Option<f64>,
+    #[must_use]
+    pub const fn objective_fixed(&self) -> Option<f64> {
+        self.objective_fixed
+    }
+
     /// The largest standardised difference between the weighted means of the
     /// treated and the controls over the columns of the design that vary.
-    pub max_imbalance: f64,
-    diagnostics: Diagnostics,
-    rows: Option<Vec<usize>>,
-    spec: Option<Cbps>,
+    #[must_use]
+    pub const fn max_imbalance(&self) -> f64 {
+        self.max_imbalance
+    }
 }
 
 /// What the Hessian of the continuously updated `J` and the influence of its

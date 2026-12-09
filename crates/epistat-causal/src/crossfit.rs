@@ -110,14 +110,36 @@ impl CrossFitOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CrossFitted {
+    mu1: Vec<f64>,
+    mu0: Vec<f64>,
+    propensity: Vec<f64>,
+    fold: Vec<usize>,
+}
+
+impl CrossFitted {
     /// `mu1`, the outcome's mean under treatment.
-    pub mu1: Vec<f64>,
+    #[must_use]
+    pub fn mu1(&self) -> &[f64] {
+        &self.mu1
+    }
+
     /// `mu0`, the outcome's mean without treatment.
-    pub mu0: Vec<f64>,
+    #[must_use]
+    pub fn mu0(&self) -> &[f64] {
+        &self.mu0
+    }
+
     /// The propensity `e`.
-    pub propensity: Vec<f64>,
+    #[must_use]
+    pub fn propensity(&self) -> &[f64] {
+        &self.propensity
+    }
+
     /// The fold of each person, from 0.
-    pub fold: Vec<usize>,
+    #[must_use]
+    pub fn fold(&self) -> &[usize] {
+        &self.fold
+    }
 }
 
 impl CrossFitted {

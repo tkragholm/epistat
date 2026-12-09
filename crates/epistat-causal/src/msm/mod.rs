@@ -192,33 +192,87 @@ pub(crate) struct PeriodOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct TreatmentModel {
+    period: Option<i64>,
+    columns: Vec<usize>,
+    coefficients: Vec<f64>,
+    n: usize,
+}
+
+impl TreatmentModel {
     /// The period of a model per period, `None` for the pooled model.
-    pub period: Option<i64>,
+    #[must_use]
+    pub const fn period(&self) -> Option<i64> {
+        self.period
+    }
+
     /// The columns of the design in the model, increasing.
-    pub columns: Vec<usize>,
+    #[must_use]
+    pub fn columns(&self) -> &[usize] {
+        &self.columns
+    }
+
     /// The coefficients, one per entry of `columns`.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// The number of rows of the fit.
-    pub n: usize,
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
 }
 
 /// The summary of a set of weights, as R's `summary` and `WeightIt` give it.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WeightQuantiles {
+    n: usize,
+    mean: f64,
+    min: f64,
+    quartiles: [f64; 3],
+    max: f64,
+    effective_sample_size: Option<f64>,
+}
+
+impl WeightQuantiles {
     /// The number of weights.
-    pub n: usize,
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
+
     /// The mean.
-    pub mean: f64,
+    #[must_use]
+    pub const fn mean(&self) -> f64 {
+        self.mean
+    }
+
     /// The smallest weight.
-    pub min: f64,
+    #[must_use]
+    pub const fn min(&self) -> f64 {
+        self.min
+    }
+
     /// The quartiles, R's type 7.
-    pub quartiles: [f64; 3],
+    #[must_use]
+    pub const fn quartiles(&self) -> &[f64; 3] {
+        &self.quartiles
+    }
+
     /// The largest weight.
-    pub max: f64,
+    #[must_use]
+    pub const fn max(&self) -> f64 {
+        self.max
+    }
+
     /// Kish's effective sample size `(sum w)^2 / sum w^2`, `None` when every
     /// weight is 0.
-    pub effective_sample_size: Option<f64>,
+    #[must_use]
+    pub const fn effective_sample_size(&self) -> Option<f64> {
+        self.effective_sample_size
+    }
 }
 
 impl WeightQuantiles {

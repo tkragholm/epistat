@@ -284,33 +284,70 @@ impl Comparison {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SimulatedEstimate {
-    /// The estimate, `None` where it is undefined.
-    pub estimate: Option<f64>,
+    estimate: Option<f64>,
+    monte_carlo_se: Option<f64>,
+    se: Option<f64>,
+    interval: Option<Interval>,
+}
+
+impl SimulatedEstimate {
     /// The standard error of the simulation (see the module documentation).
-    pub monte_carlo_se: Option<f64>,
+    #[must_use]
+    pub const fn monte_carlo_se(&self) -> Option<f64> {
+        self.monte_carlo_se
+    }
+
     /// The bootstrap standard error.
-    pub se: Option<f64>,
+    #[must_use]
+    pub const fn se(&self) -> Option<f64> {
+        self.se
+    }
+
     /// The bootstrap interval at the options' level, `None` without at least
     /// two replicates.
-    pub interval: Option<Interval>,
+    #[must_use]
+    pub fn interval(&self) -> Option<&Interval> {
+        self.interval.as_ref()
+    }
 }
 
 /// The results of one strategy.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Strategy {
+    value: Vec<SimulatedEstimate>,
+    ratio: Vec<SimulatedEstimate>,
+    difference: Vec<SimulatedEstimate>,
+    intervened_persons: f64,
+    intervened_person_periods: f64,
+}
+
+impl Strategy {
     /// The risk by each period, or the mean at the end of follow-up.
-    pub value: Vec<SimulatedEstimate>,
-    /// The ratio to the reference strategy.
-    pub ratio: Vec<SimulatedEstimate>,
+    #[must_use]
+    pub fn value(&self) -> &[SimulatedEstimate] {
+        &self.value
+    }
+
     /// The difference from the reference strategy.
-    pub difference: Vec<SimulatedEstimate>,
+    #[must_use]
+    pub fn difference(&self) -> &[SimulatedEstimate] {
+        &self.difference
+    }
+
     /// The proportion of simulated persons whose value of some variable a rule
     /// changed at some period.
-    pub intervened_persons: f64,
+    #[must_use]
+    pub const fn intervened_persons(&self) -> f64 {
+        self.intervened_persons
+    }
+
     /// The proportion of simulated person-periods in which a rule changed a
     /// value.
-    pub intervened_person_periods: f64,
+    #[must_use]
+    pub const fn intervened_person_periods(&self) -> f64 {
+        self.intervened_person_periods
+    }
 }
 
 /// A fitted model.
@@ -321,28 +358,67 @@ pub struct Strategy {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct FittedModel {
+    coefficients: Vec<f64>,
+    rmse: Option<f64>,
+    rows: usize,
+}
+
+impl FittedModel {
     /// The coefficients, in the order of the terms.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// The residual root mean square `sqrt(sum (y - fitted)^2 / n)`, for normal
     /// covariates and a continuous outcome.
-    pub rmse: Option<f64>,
+    #[must_use]
+    pub const fn rmse(&self) -> Option<f64> {
+        self.rmse
+    }
+
     /// The number of rows the model was fitted to.
-    pub rows: usize,
+    #[must_use]
+    pub const fn rows(&self) -> usize {
+        self.rows
+    }
 }
 
 /// The fitted models.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Models {
+    covariates: Vec<Option<FittedModel>>,
+    outcome: FittedModel,
+    competing: Option<FittedModel>,
+    censoring: Option<FittedModel>,
+}
+
+impl Models {
     /// One per time-varying covariate, `None` when only one period is
     /// simulated and no covariate is drawn.
-    pub covariates: Vec<Option<FittedModel>>,
+    #[must_use]
+    pub fn covariates(&self) -> &[Option<FittedModel>] {
+        &self.covariates
+    }
+
     /// The outcome model.
-    pub outcome: FittedModel,
+    #[must_use]
+    pub const fn outcome(&self) -> &FittedModel {
+        &self.outcome
+    }
+
     /// The competing-event model.
-    pub competing: Option<FittedModel>,
+    #[must_use]
+    pub fn competing(&self) -> Option<&FittedModel> {
+        self.competing.as_ref()
+    }
+
     /// The censoring model, fitted once to the data for the observed risk.
-    pub censoring: Option<FittedModel>,
+    #[must_use]
+    pub fn censoring(&self) -> Option<&FittedModel> {
+        self.censoring.as_ref()
+    }
 }
 
 /// The simulated course of one strategy: one row per simulated person and
@@ -350,29 +426,66 @@ pub struct Models {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SimulatedCourse {
+    person: Vec<usize>,
+    source: Vec<usize>,
+    period: Vec<i64>,
+    values: Vec<Vec<f64>>,
+    outcome_probability: Vec<Option<f64>>,
+    competing_probability: Vec<Option<f64>>,
+    value: Vec<Option<f64>>,
+}
+
+impl SimulatedCourse {
     /// The simulated person, from 0.
-    pub person: Vec<usize>,
+    #[must_use]
+    pub fn person(&self) -> &[usize] {
+        &self.person
+    }
+
     /// The observed person (its position in the order of the data) whose
     /// period-0 row the simulated person starts from.
-    pub source: Vec<usize>,
+    #[must_use]
+    pub fn source(&self) -> &[usize] {
+        &self.source
+    }
+
     /// The period.
-    pub period: Vec<i64>,
+    #[must_use]
+    pub fn period(&self) -> &[i64] {
+        &self.period
+    }
+
     /// The value of each time-varying variable, one column per variable in
     /// the order of [`PersonPeriods::time_varying`], after the strategy's rules.
-    pub values: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn values(&self) -> &[Vec<f64>] {
+        &self.values
+    }
+
     /// The probability of the event in the period given the history and no
     /// competing event, for a survival outcome; the outcome model's mean at the
     /// last period for an outcome at the end of follow-up, `None` at the
     /// others.
-    pub outcome_probability: Vec<Option<f64>>,
+    #[must_use]
+    pub fn outcome_probability(&self) -> &[Option<f64>] {
+        &self.outcome_probability
+    }
+
     /// The probability of the competing event in the period, 0 without one and
     /// `None` for an outcome at the end of follow-up.
-    pub competing_probability: Vec<Option<f64>>,
+    #[must_use]
+    pub fn competing_probability(&self) -> &[Option<f64>] {
+        &self.competing_probability
+    }
+
     /// The person's risk by the end of the period (gfoRmula's `poprisk`), or
     /// the mean at the last period for an outcome at the end of follow-up,
     /// `None` at the others. The estimate of the strategy is its mean over the
     /// persons.
-    pub value: Vec<Option<f64>>,
+    #[must_use]
+    pub fn value(&self) -> &[Option<f64>] {
+        &self.value
+    }
 }
 
 impl SimulatedCourse {
@@ -406,26 +519,68 @@ impl SimulatedCourse {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct GFormulaFit {
-    /// The periods the values refer to: `0..K` for a survival outcome, `K - 1`
-    /// for an outcome at the end of follow-up.
-    pub periods: Vec<i64>,
-    /// The nonparametric observed risk (or mean) at each of those periods.
-    pub observed: Vec<Option<f64>>,
-    /// The natural course first, then the interventions in the order given.
-    pub strategies: Vec<Strategy>,
-    /// The fitted models.
-    pub models: Models,
-    /// The number of persons simulated for each strategy.
-    pub simulated: usize,
-    /// The bootstrap replicates asked for.
-    pub replicates: usize,
-    /// The replicates left out because a model could not be fitted.
-    pub failed_replicates: usize,
-    /// The simulated courses of the point estimate, the natural course first,
-    /// when [`GFormulaOptions::keep_simulated`] asks for them.
-    pub courses: Option<Vec<SimulatedCourse>>,
+    periods: Vec<i64>,
+    observed: Vec<Option<f64>>,
+    strategies: Vec<Strategy>,
+    models: Models,
+    simulated: usize,
+    replicates: usize,
+    failed_replicates: usize,
+    courses: Option<Vec<SimulatedCourse>>,
     pub(crate) diagnostics: Diagnostics,
     pub(crate) spec: Option<GFormula>,
+}
+
+impl GFormulaFit {
+    /// The periods the values refer to: `0..K` for a survival outcome, `K - 1`
+    /// for an outcome at the end of follow-up.
+    #[must_use]
+    pub fn periods(&self) -> &[i64] {
+        &self.periods
+    }
+
+    /// The nonparametric observed risk (or mean) at each of those periods.
+    #[must_use]
+    pub fn observed(&self) -> &[Option<f64>] {
+        &self.observed
+    }
+
+    /// The natural course first, then the interventions in the order given.
+    #[must_use]
+    pub fn strategies(&self) -> &[Strategy] {
+        &self.strategies
+    }
+
+    /// The fitted models.
+    #[must_use]
+    pub const fn models(&self) -> &Models {
+        &self.models
+    }
+
+    /// The number of persons simulated for each strategy.
+    #[must_use]
+    pub const fn simulated(&self) -> usize {
+        self.simulated
+    }
+
+    /// The bootstrap replicates asked for.
+    #[must_use]
+    pub const fn replicates(&self) -> usize {
+        self.replicates
+    }
+
+    /// The replicates left out because a model could not be fitted.
+    #[must_use]
+    pub const fn failed_replicates(&self) -> usize {
+        self.failed_replicates
+    }
+
+    /// The simulated courses of the point estimate, the natural course first,
+    /// when [`GFormulaOptions::keep_simulated`] asks for them.
+    #[must_use]
+    pub fn courses(&self) -> Option<&[SimulatedCourse]> {
+        self.courses.as_deref()
+    }
 }
 
 impl GFormulaFit {

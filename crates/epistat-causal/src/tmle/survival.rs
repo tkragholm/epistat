@@ -187,35 +187,73 @@ pub(crate) struct SurvivalOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct SurvivalTmle {
-    /// The risk by the horizon had everyone been treated (`mean1`), had no one
-    /// been treated (`mean0`), their difference and their ratio, the ratio
-    /// with its interval on its own scale and the p-value of a ratio of 1;
-    /// `None` when the risk of the controls is 0.
     contrast: Contrast,
+    initial: PlugIn,
+    influence: Influence,
+    iterations: [usize; 2],
+    epsilon: [Vec<f64>; 2],
+    fluctuation_roots: [usize; 2],
+    score: [f64; 2],
+    propensity_bound: Option<f64>,
+    n_trimmed: usize,
+}
+
+impl SurvivalTmle {
     /// The plug-in risks from the given hazards, before targeting.
-    pub initial: PlugIn,
+    #[must_use]
+    pub const fn initial(&self) -> &PlugIn {
+        &self.initial
+    }
+
     /// The influence functions of the risk of the treated (column 0) and of
     /// the controls (column 1) per person on the per-unit scale, keyed by
     /// row, with the rule of the standard errors: `NoSmallSample` without
     /// clusters, `SmallSample` with them. Their `variance` with the clusters
     /// `Clusters::per_row(cluster)` (or none) reproduces the standard errors.
-    pub influence: Influence,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
     /// The targeting rounds of the treated and of the control arm.
-    pub iterations: [usize; 2],
+    #[must_use]
+    pub const fn iterations(&self) -> &[usize; 2] {
+        &self.iterations
+    }
+
     /// The fluctuation coefficients of the rounds of the two arms.
-    pub epsilon: [Vec<f64>; 2],
+    #[must_use]
+    pub const fn epsilon(&self) -> &[Vec<f64>; 2] {
+        &self.epsilon
+    }
+
     /// The rounds of each arm whose coefficient is the bracketed root of the
     /// round's score equation, taken where the logistic fit did not converge
     /// or left a score above the tolerance of the module documentation.
-    pub fluctuation_roots: [usize; 2],
+    #[must_use]
+    pub const fn fluctuation_roots(&self) -> &[usize; 2] {
+        &self.fluctuation_roots
+    }
+
     /// The mean of the first term of the influence function of each risk at the
     /// end, which targeting brings below `se / (sqrt(n) ln n)`.
-    pub score: [f64; 2],
+    #[must_use]
+    pub const fn score(&self) -> &[f64; 2] {
+        &self.score
+    }
+
     /// The bound `b`, `None` when there is none.
-    pub propensity_bound: Option<f64>,
+    #[must_use]
+    pub const fn propensity_bound(&self) -> Option<f64> {
+        self.propensity_bound
+    }
+
     /// The number of persons whose `g_a G(k - 1)` was below the bound for an arm
     /// and an interval up to the horizon.
-    pub n_trimmed: usize,
+    #[must_use]
+    pub const fn n_trimmed(&self) -> usize {
+        self.n_trimmed
+    }
 }
 
 struct Arm {

@@ -38,14 +38,31 @@ impl Combination {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Combined {
+    coefficients: Vec<f64>,
+    risk: Vec<f64>,
+    iterations: usize,
+}
+
+impl Combined {
     /// The coefficient of each learner, at least 0 and summing to 1.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// The cross-validated risk of each learner: the weighted mean of its loss
     /// over the rows, `sum w L / sum w`.
-    pub risk: Vec<f64>,
+    #[must_use]
+    pub fn risk(&self) -> &[f64] {
+        &self.risk
+    }
+
     /// The iterations of the solver: the passive-set changes of the least
     /// squares, the Newton steps of the log-likelihood.
-    pub iterations: usize,
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
 }
 
 /// The coefficients and risks of the learners whose cross-validated

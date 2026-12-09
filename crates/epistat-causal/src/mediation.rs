@@ -243,47 +243,117 @@ pub(crate) struct MediationOptions {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct Mediation {
-    /// The controlled direct effect at the mediator level of the options.
-    pub controlled_direct: Estimate,
-    /// The pure natural direct effect, with the mediator as under `a*`.
-    pub pure_direct: Estimate,
-    /// The total natural indirect effect, with the exposure at `a`.
-    pub total_indirect: Estimate,
-    /// The total natural direct effect, with the mediator as under `a`.
-    pub total_direct: Estimate,
-    /// The pure natural indirect effect, with the exposure at `a*`.
-    pub pure_indirect: Estimate,
-    /// The total effect, `PNDE + TNIE`.
-    pub total: Estimate,
-    /// The proportion mediated, `None` when the total effect is 0 or the
-    /// pure direct and total indirect effects have opposite signs.
-    pub proportion_mediated: Option<Estimate>,
-    /// The scale of the effects: differences for a linear outcome, log odds
-    /// ratios for a logistic one, whose [`Estimate`]s are the odds ratios
-    /// with the standard error on the log scale.
-    pub scale: EffectScale,
-    /// The mediator model's coefficients: intercept, exposure, covariates.
-    pub mediator_coefficients: Vec<f64>,
-    /// The outcome model's coefficients: intercept, exposure, mediator, their
-    /// product when it is in the model, covariates.
-    pub outcome_coefficients: Vec<f64>,
-    /// The residual variance of a linear mediator model.
-    pub mediator_variance: Option<f64>,
-    /// The covariate values the effects are evaluated at.
-    pub covariates_at: Vec<f64>,
-    /// The variance of the effects.
-    pub variance: MediationVariance,
-    /// The bootstrap replicates left out because a model did not fit.
-    pub failed_replicates: usize,
-    /// The six effects on the scale of the outcome model.
+    controlled_direct: Estimate,
+    pure_direct: Estimate,
+    total_indirect: Estimate,
+    total_direct: Estimate,
+    pure_indirect: Estimate,
+    total: Estimate,
+    proportion_mediated: Option<Estimate>,
+    scale: EffectScale,
+    mediator_coefficients: Vec<f64>,
+    outcome_coefficients: Vec<f64>,
+    mediator_variance: Option<f64>,
+    covariates_at: Vec<f64>,
+    variance: MediationVariance,
+    failed_replicates: usize,
     effects: [f64; 6],
     covariance: Covariance,
     n: (usize, usize),
-    /// The level of the intervals.
     level: Level,
     diagnostics: Diagnostics,
     rows: Option<Vec<usize>>,
     spec: Option<MediateRegression>,
+}
+
+impl Mediation {
+    /// The controlled direct effect at the mediator level of the options.
+    #[must_use]
+    pub const fn controlled_direct(&self) -> &Estimate {
+        &self.controlled_direct
+    }
+
+    /// The pure natural direct effect, with the mediator as under `a*`.
+    #[must_use]
+    pub const fn pure_direct(&self) -> &Estimate {
+        &self.pure_direct
+    }
+
+    /// The total natural indirect effect, with the exposure at `a`.
+    #[must_use]
+    pub const fn total_indirect(&self) -> &Estimate {
+        &self.total_indirect
+    }
+
+    /// The total natural direct effect, with the mediator as under `a`.
+    #[must_use]
+    pub const fn total_direct(&self) -> &Estimate {
+        &self.total_direct
+    }
+
+    /// The pure natural indirect effect, with the exposure at `a*`.
+    #[must_use]
+    pub const fn pure_indirect(&self) -> &Estimate {
+        &self.pure_indirect
+    }
+
+    /// The total effect, `PNDE + TNIE`.
+    #[must_use]
+    pub const fn total(&self) -> &Estimate {
+        &self.total
+    }
+
+    /// The proportion mediated, `None` when the total effect is 0 or the
+    /// pure direct and total indirect effects have opposite signs.
+    #[must_use]
+    pub fn proportion_mediated(&self) -> Option<&Estimate> {
+        self.proportion_mediated.as_ref()
+    }
+
+    /// The scale of the effects: differences for a linear outcome, log odds
+    /// ratios for a logistic one, whose [`Estimate`]s are the odds ratios
+    /// with the standard error on the log scale.
+    #[must_use]
+    pub const fn scale(&self) -> &EffectScale {
+        &self.scale
+    }
+
+    /// The mediator model's coefficients: intercept, exposure, covariates.
+    #[must_use]
+    pub fn mediator_coefficients(&self) -> &[f64] {
+        &self.mediator_coefficients
+    }
+
+    /// The outcome model's coefficients: intercept, exposure, mediator, their
+    /// product when it is in the model, covariates.
+    #[must_use]
+    pub fn outcome_coefficients(&self) -> &[f64] {
+        &self.outcome_coefficients
+    }
+
+    /// The residual variance of a linear mediator model.
+    #[must_use]
+    pub const fn mediator_variance(&self) -> Option<f64> {
+        self.mediator_variance
+    }
+
+    /// The covariate values the effects are evaluated at.
+    #[must_use]
+    pub fn covariates_at(&self) -> &[f64] {
+        &self.covariates_at
+    }
+
+    /// The variance of the effects.
+    #[must_use]
+    pub const fn variance(&self) -> &MediationVariance {
+        &self.variance
+    }
+
+    /// The bootstrap replicates left out because a model did not fit.
+    #[must_use]
+    pub const fn failed_replicates(&self) -> usize {
+        self.failed_replicates
+    }
 }
 
 const NAMES: [&str; 6] = ["cde", "pnde", "tnie", "tnde", "pnie", "te"];

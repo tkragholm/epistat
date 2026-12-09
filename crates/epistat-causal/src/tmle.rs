@@ -676,12 +676,29 @@ pub enum Targeting {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlugIn {
+    mean1: f64,
+    mean0: f64,
+    difference: f64,
+}
+
+impl PlugIn {
     /// The mean (or risk) had everyone been treated.
-    pub mean1: f64,
+    #[must_use]
+    pub const fn mean1(&self) -> f64 {
+        self.mean1
+    }
+
     /// The mean (or risk) had no one been treated.
-    pub mean0: f64,
+    #[must_use]
+    pub const fn mean0(&self) -> f64 {
+        self.mean0
+    }
+
     /// `mean1 - mean0`.
-    pub difference: f64,
+    #[must_use]
+    pub const fn difference(&self) -> f64 {
+        self.difference
+    }
 }
 
 impl PlugIn {
@@ -698,58 +715,125 @@ impl PlugIn {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct TmleFit {
-    /// The population of the estimate.
-    pub estimand: Estimand,
-    /// The mean outcome had everyone been treated (`mean1`), had no one been
-    /// treated (`mean0`), their difference and their ratio, the ratio with its
-    /// interval on its own scale and the p-value of a ratio of 1; `None` when
-    /// `mean0` is 0.
+    estimand: Estimand,
     contrast: Contrast,
+    initial: PlugIn,
+    influence: Influence,
+    targeted1: Vec<Option<f64>>,
+    targeted0: Vec<Option<f64>>,
+    targeting: Targeting,
+    fluctuation_root: [bool; 2],
+    variance: Variance,
+    score: f64,
+    range: (f64, f64),
+    propensity_bound: Option<ProbabilityBounds>,
+    n_truncated: usize,
+    n_used: usize,
+    n_clamped: usize,
+    covariance: Covariance,
+    level: Level,
+    diagnostics: Diagnostics,
+    spec: Tmle,
+    rows: Option<Vec<usize>>,
+}
+
+impl TmleFit {
+    /// The population of the estimate.
+    #[must_use]
+    pub const fn estimand(&self) -> &Estimand {
+        &self.estimand
+    }
+
     /// The plug-in estimate from the predictions before targeting.
-    pub initial: PlugIn,
+    #[must_use]
+    pub const fn initial(&self) -> &PlugIn {
+        &self.initial
+    }
+
     /// The influence functions of `mean1` (column 0) and `mean0` (column 1) on
     /// the per-unit scale, over the persons used and keyed by their rows, with
     /// the rule `SmallSample`. Their `variance` with the clusters
     /// `Clusters::per_row(cluster)` (or none) reproduces the standard errors.
-    pub influence: Influence,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
     /// The targeted prediction `Q*_1` of each person on the scale of the
     /// outcome, `None` for persons not used.
-    pub targeted1: Vec<Option<f64>>,
+    #[must_use]
+    pub fn targeted1(&self) -> &[Option<f64>] {
+        &self.targeted1
+    }
+
     /// The targeted prediction `Q*_0` of each person.
-    pub targeted0: Vec<Option<f64>>,
+    #[must_use]
+    pub fn targeted0(&self) -> &[Option<f64>] {
+        &self.targeted0
+    }
+
     /// How the predictions were moved.
-    pub targeting: Targeting,
+    #[must_use]
+    pub const fn targeting(&self) -> &Targeting {
+        &self.targeting
+    }
+
     /// Whether the fluctuation coefficient of the controls (0) and of the
     /// treated (1) is the bracketed root of its score equation, taken where
     /// the logistic fit did not converge or left a score above the tolerance
     /// of the module documentation. False for the one-step path.
-    pub fluctuation_root: [bool; 2],
+    #[must_use]
+    pub const fn fluctuation_root(&self) -> &[bool; 2] {
+        &self.fluctuation_root
+    }
+
     /// The variance the standard errors are of.
-    pub variance: Variance,
+    #[must_use]
+    pub const fn variance(&self) -> &Variance {
+        &self.variance
+    }
+
     /// The mean of the efficient influence function of the difference at the
     /// targeted predictions, the mean of the combination `[1, -1]` of
     /// [`TmleFit::influence`]: 0 up to the tolerance of the
     /// fluctuation for the effect in the population, and up to the step and the
     /// remainder described in the module documentation for the one-step path.
-    pub score: f64,
+    #[must_use]
+    pub const fn score(&self) -> f64 {
+        self.score
+    }
+
     /// The range `(l, u)` that mapped the outcome to `[0, 1]`.
-    pub range: (f64, f64),
+    #[must_use]
+    pub const fn range(&self) -> &(f64, f64) {
+        &self.range
+    }
+
     /// The bounds of the propensity, `None` when there are none.
-    pub propensity_bound: Option<ProbabilityBounds>,
+    #[must_use]
+    pub fn propensity_bound(&self) -> Option<&ProbabilityBounds> {
+        self.propensity_bound.as_ref()
+    }
+
     /// The number of persons used whose `g` or `1 - g` was below the bound.
-    pub n_truncated: usize,
+    #[must_use]
+    pub const fn n_truncated(&self) -> usize {
+        self.n_truncated
+    }
+
     /// The number of persons used, fewer than all for the effect on the treated
     /// or on the controls under the support rule.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
     /// The given predictions of a binary outcome moved into `[0, 1]` under
     /// [`PredictionRange::Clamp`], 0 otherwise.
-    pub n_clamped: usize,
-    covariance: Covariance,
-    /// The level of the intervals.
-    level: Level,
-    diagnostics: Diagnostics,
-    spec: Tmle,
-    rows: Option<Vec<usize>>,
+    #[must_use]
+    pub const fn n_clamped(&self) -> usize {
+        self.n_clamped
+    }
 }
 
 impl TmleFit {

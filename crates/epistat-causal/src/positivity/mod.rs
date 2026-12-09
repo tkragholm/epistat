@@ -60,82 +60,215 @@ use forms::{CellInput, OverlapInput, OverlapOptions, empty_cells, propensity_ove
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArmOverlap {
+    n: usize,
+    weight: f64,
+    min: f64,
+    max: f64,
+    quantiles: Vec<f64>,
+    n_below: usize,
+    weight_below: f64,
+    n_above: usize,
+    weight_above: f64,
+    n_outside_support: usize,
+    weight_outside_support: f64,
+}
+
+impl ArmOverlap {
     /// The number of persons.
-    pub n: usize,
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
+
     /// Their total weight.
-    pub weight: f64,
+    #[must_use]
+    pub const fn weight(&self) -> f64 {
+        self.weight
+    }
+
     /// The smallest propensity.
-    pub min: f64,
+    #[must_use]
+    pub const fn min(&self) -> f64 {
+        self.min
+    }
+
     /// The largest propensity.
-    pub max: f64,
+    #[must_use]
+    pub const fn max(&self) -> f64 {
+        self.max
+    }
+
     /// The type 7 quantiles at [`Overlap::probabilities`].
-    pub quantiles: Vec<f64>,
+    #[must_use]
+    pub fn quantiles(&self) -> &[f64] {
+        &self.quantiles
+    }
+
     /// The number of persons with a propensity below the lower bound.
-    pub n_below: usize,
+    #[must_use]
+    pub const fn n_below(&self) -> usize {
+        self.n_below
+    }
+
     /// Their weight.
-    pub weight_below: f64,
+    #[must_use]
+    pub const fn weight_below(&self) -> f64 {
+        self.weight_below
+    }
+
     /// The number of persons with a propensity above the upper bound.
-    pub n_above: usize,
+    #[must_use]
+    pub const fn n_above(&self) -> usize {
+        self.n_above
+    }
+
     /// Their weight.
-    pub weight_above: f64,
+    #[must_use]
+    pub const fn weight_above(&self) -> f64 {
+        self.weight_above
+    }
+
     /// The number of persons outside the common support.
-    pub n_outside_support: usize,
+    #[must_use]
+    pub const fn n_outside_support(&self) -> usize {
+        self.n_outside_support
+    }
+
     /// Their weight.
-    pub weight_outside_support: f64,
+    #[must_use]
+    pub const fn weight_outside_support(&self) -> f64 {
+        self.weight_outside_support
+    }
 }
 
 /// The overlap of the propensities of the two arms.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Overlap {
-    /// The bounds the counts below and above refer to.
-    pub bounds: ProbabilityBounds,
-    /// The probabilities of the quantiles.
-    pub probabilities: Vec<f64>,
-    /// The treated.
-    pub treated: ArmOverlap,
-    /// The controls.
-    pub controls: ArmOverlap,
-    /// The common support `[lower, upper]`, `None` when the ranges of the two
-    /// arms do not meet.
-    pub common_support: Option<(f64, f64)>,
+    bounds: ProbabilityBounds,
+    probabilities: Vec<f64>,
+    treated: ArmOverlap,
+    controls: ArmOverlap,
+    common_support: Option<(f64, f64)>,
     pub(crate) diagnostics: Diagnostics,
     pub(crate) rows: Option<Vec<usize>>,
     pub(crate) spec: Option<PropensityOverlap>,
+}
+
+impl Overlap {
+    /// The bounds the counts below and above refer to.
+    #[must_use]
+    pub const fn bounds(&self) -> &ProbabilityBounds {
+        &self.bounds
+    }
+
+    /// The probabilities of the quantiles.
+    #[must_use]
+    pub fn probabilities(&self) -> &[f64] {
+        &self.probabilities
+    }
+
+    /// The treated.
+    #[must_use]
+    pub const fn treated(&self) -> &ArmOverlap {
+        &self.treated
+    }
+
+    /// The controls.
+    #[must_use]
+    pub const fn controls(&self) -> &ArmOverlap {
+        &self.controls
+    }
+
+    /// The common support `[lower, upper]`, `None` when the ranges of the two
+    /// arms do not meet.
+    #[must_use]
+    pub fn common_support(&self) -> Option<&(f64, f64)> {
+        self.common_support.as_ref()
+    }
 }
 
 /// A covariate cell with no one in one of the arms.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
+    codes: Vec<u32>,
+    n_treated: usize,
+    n_controls: usize,
+    weight_treated: f64,
+    weight_controls: f64,
+}
+
+impl Cell {
     /// The code of each covariate, in the order of [`CellInput::covariates`].
-    pub codes: Vec<u32>,
+    #[must_use]
+    pub fn codes(&self) -> &[u32] {
+        &self.codes
+    }
+
     /// The number of treated persons in the cell.
-    pub n_treated: usize,
+    #[must_use]
+    pub const fn n_treated(&self) -> usize {
+        self.n_treated
+    }
+
     /// The number of controls in the cell.
-    pub n_controls: usize,
+    #[must_use]
+    pub const fn n_controls(&self) -> usize {
+        self.n_controls
+    }
+
     /// The weight of the treated persons in the cell.
-    pub weight_treated: f64,
+    #[must_use]
+    pub const fn weight_treated(&self) -> f64 {
+        self.weight_treated
+    }
+
     /// The weight of the controls in the cell.
-    pub weight_controls: f64,
+    #[must_use]
+    pub const fn weight_controls(&self) -> f64 {
+        self.weight_controls
+    }
 }
 
 /// The cells of the covariates that leave an arm empty.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cells {
-    /// The number of cells with persons of positive weight.
-    pub n_cells: usize,
-    /// The cells with persons in one arm and none in the other, in increasing
-    /// order of their codes.
-    pub empty: Vec<Cell>,
-    /// The number of persons in those cells.
-    pub n_persons: usize,
-    /// Their weight.
-    pub weight: f64,
+    n_cells: usize,
+    empty: Vec<Cell>,
+    n_persons: usize,
+    weight: f64,
     pub(crate) diagnostics: Diagnostics,
     pub(crate) rows: Option<Vec<usize>>,
     pub(crate) spec: Option<EmptyCells>,
+}
+
+impl Cells {
+    /// The number of cells with persons of positive weight.
+    #[must_use]
+    pub const fn n_cells(&self) -> usize {
+        self.n_cells
+    }
+
+    /// The cells with persons in one arm and none in the other, in increasing
+    /// order of their codes.
+    #[must_use]
+    pub fn empty(&self) -> &[Cell] {
+        &self.empty
+    }
+
+    /// The number of persons in those cells.
+    #[must_use]
+    pub const fn n_persons(&self) -> usize {
+        self.n_persons
+    }
+
+    /// Their weight.
+    #[must_use]
+    pub const fn weight(&self) -> f64 {
+        self.weight
+    }
 }
 
 

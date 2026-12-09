@@ -16,13 +16,30 @@ use crate::stack::row_influence;
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct FittedModel {
+    pub(crate) model: Model,
+    pub(crate) coefficients: Vec<f64>,
+    pub(crate) residual_variance: Option<f64>,
+}
+
+impl FittedModel {
     /// Which model it is.
-    pub model: Model,
+    #[must_use]
+    pub const fn model(&self) -> &Model {
+        &self.model
+    }
+
     /// Its coefficients, in the order of its design, which the estimator's
     /// documentation gives.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// The residual variance of a normal linear model, `sum w r^2 / sum w`.
-    pub residual_variance: Option<f64>,
+    #[must_use]
+    pub const fn residual_variance(&self) -> Option<f64> {
+        self.residual_variance
+    }
 }
 
 /// The nested means `E[Y(a, M(a'))]` of a mediation estimator that averages
@@ -49,41 +66,92 @@ pub struct FittedModel {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct MarginalMediation {
-    /// `E[Y(a, M(a'))]` indexed `[e][m]`: the exposure at level `e` and the
-    /// mediator as under level `m`, 1 for the exposed level and 0 for the
-    /// reference.
-    pub nested: [[Estimate; 2]; 2],
-    /// The controlled direct effect `E[Y(a, m) - Y(a*, m)]` at the mediator
-    /// level of the options, where the estimator gives it.
-    pub controlled_direct: Option<Estimate>,
-    /// The pure natural direct effect, with the mediator as under `a*`.
-    pub pure_direct: Estimate,
-    /// The total natural indirect effect, with the exposure at `a`.
-    pub total_indirect: Estimate,
-    /// The total natural direct effect, with the mediator as under `a`.
-    pub total_direct: Estimate,
-    /// The pure natural indirect effect, with the exposure at `a*`.
-    pub pure_indirect: Estimate,
-    /// The total effect, `pure_direct + total_indirect`.
-    pub total: Estimate,
-    /// The proportion mediated, `total_indirect / total`, `None` when the
-    /// total effect is 0 or the pure direct and total indirect effects have
-    /// opposite signs.
-    pub proportion_mediated: Option<Estimate>,
-    /// The models fitted.
-    pub models: Vec<FittedModel>,
-    /// The influence functions of the rows of the [`Tidy`] table, per unit,
-    /// each person a unit coded by its row number, from which the variance
-    /// of any linear combination of them follows.
-    pub influence: Influence,
+    nested: [[Estimate; 2]; 2],
+    controlled_direct: Option<Estimate>,
+    pure_direct: Estimate,
+    total_indirect: Estimate,
+    total_direct: Estimate,
+    pure_indirect: Estimate,
+    total: Estimate,
+    proportion_mediated: Option<Estimate>,
+    models: Vec<FittedModel>,
+    influence: Influence,
     names: Vec<String>,
     values: Vec<f64>,
     covariance: Covariance,
     n: (usize, usize),
-    /// The level of the intervals.
     level: Level,
     pub(crate) diagnostics: Diagnostics,
     pub(crate) rows: Option<Vec<usize>>,
+}
+
+impl MarginalMediation {
+    /// `E[Y(a, M(a'))]` indexed `[e][m]`: the exposure at level `e` and the
+    /// mediator as under level `m`, 1 for the exposed level and 0 for the
+    /// reference.
+    #[must_use]
+    pub const fn nested(&self) -> &[[Estimate; 2]; 2] {
+        &self.nested
+    }
+
+    /// The controlled direct effect `E[Y(a, m) - Y(a*, m)]` at the mediator
+    /// level of the options, where the estimator gives it.
+    #[must_use]
+    pub fn controlled_direct(&self) -> Option<&Estimate> {
+        self.controlled_direct.as_ref()
+    }
+
+    /// The pure natural direct effect, with the mediator as under `a*`.
+    #[must_use]
+    pub const fn pure_direct(&self) -> &Estimate {
+        &self.pure_direct
+    }
+
+    /// The total natural indirect effect, with the exposure at `a`.
+    #[must_use]
+    pub const fn total_indirect(&self) -> &Estimate {
+        &self.total_indirect
+    }
+
+    /// The total natural direct effect, with the mediator as under `a`.
+    #[must_use]
+    pub const fn total_direct(&self) -> &Estimate {
+        &self.total_direct
+    }
+
+    /// The pure natural indirect effect, with the exposure at `a*`.
+    #[must_use]
+    pub const fn pure_indirect(&self) -> &Estimate {
+        &self.pure_indirect
+    }
+
+    /// The total effect, `pure_direct + total_indirect`.
+    #[must_use]
+    pub const fn total(&self) -> &Estimate {
+        &self.total
+    }
+
+    /// The proportion mediated, `total_indirect / total`, `None` when the
+    /// total effect is 0 or the pure direct and total indirect effects have
+    /// opposite signs.
+    #[must_use]
+    pub fn proportion_mediated(&self) -> Option<&Estimate> {
+        self.proportion_mediated.as_ref()
+    }
+
+    /// The models fitted.
+    #[must_use]
+    pub fn models(&self) -> &[FittedModel] {
+        &self.models
+    }
+
+    /// The influence functions of the rows of the [`Tidy`] table, per unit,
+    /// each person a unit coded by its row number, from which the variance
+    /// of any linear combination of them follows.
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
 }
 
 impl MarginalMediation {
