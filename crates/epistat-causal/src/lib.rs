@@ -230,7 +230,7 @@ pub mod balance;
 mod bind;
 mod choices;
 pub mod counterfactual;
-pub mod crossfit;
+pub(crate) mod crossfit;
 mod dual;
 pub mod engine;
 mod error;
@@ -309,9 +309,10 @@ pub mod prelude {
     };
     pub use crate::counterfactual::{Intervention, standardise};
     pub use crate::gcomputation::{self, Gcomputation, GcomputationFit, RegressionForm};
-    pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
+    pub use crate::gformula::{self, GFormula};
     pub use crate::ipw::{self, Ipw, IpwFit};
-    pub use crate::positivity::{self, CellInput, OverlapInput, OverlapOptions};
+    pub use crate::missing::{self, ResponseWeighting};
+    pub use crate::positivity::{self, EmptyCells, PropensityOverlap};
     pub use crate::gps::{self, Gps, GpsEstimand, GpsOutcome, GpsWeights};
     pub use crate::iv::{self, Tsri, TwoSls, WaldIv};
     pub use crate::mediation::{

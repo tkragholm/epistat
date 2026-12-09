@@ -164,9 +164,12 @@ pub enum Error {
         /// Why the conditions cannot be met.
         why: &'static str,
     },
-    /// `fit.not_converged`: an iteration did not reach its tolerance.
-    #[error("{model}: no convergence{}", iterations.map_or_default(|n| format!(" in {n} iterations")))]
-    NotConverged {
+    /// `fit.numerical`: a search inside a step of the method, such as a root
+    /// finder or a line search, did not reach its tolerance, where the
+    /// caller has no acceptance to give. A nuisance model or a weighting fit
+    /// that does not converge is a refusal with the fit inside, not this.
+    #[error("{model}: the search did not converge{}", iterations.map_or_default(|n| format!(" in {n} iterations")))]
+    SearchFailed {
         /// The model or step.
         model: Model,
         /// The iterations run, where the iteration counts them.
@@ -236,7 +239,7 @@ impl Classify for Error {
             Self::Separation { .. } => Concept::Separation,
             Self::Aliased { .. } | Self::Singular { .. } => Concept::Singular,
             Self::Infeasible { .. } => Concept::Infeasible,
-            Self::NotConverged { .. } => Concept::NotConverged,
+            Self::SearchFailed { .. } => Concept::Numerical,
             Self::Unsupported { .. } => Concept::UnsupportedOption,
         }
     }
@@ -283,13 +286,9 @@ impl Error {
     }
 
     /// The error of `model` whose fit failed with `source`, with its
-    /// non-convergence and its aliased columns as this crate's variants.
+    /// aliased columns as this crate's variant.
     pub(crate) fn fit(model: Model, source: epistat_glm::Error) -> Self {
         match source {
-            epistat_glm::Error::NotConverged { iterations, .. } => Self::NotConverged {
-                model,
-                iterations: Some(iterations),
-            },
             epistat_glm::Error::Aliased { column } => Self::Aliased { model, column },
             source => Self::Fit { model, source },
         }
@@ -314,7 +313,7 @@ impl Error {
     pub(crate) fn with_model(self, model: Model) -> Self {
         match self {
             Self::Infeasible { why, .. } => Self::Infeasible { model, why },
-            Self::NotConverged { iterations, .. } => Self::NotConverged { model, iterations },
+            Self::SearchFailed { iterations, .. } => Self::SearchFailed { model, iterations },
             Self::Linalg { source, .. } => Self::Linalg { model, source },
             other => other,
         }
@@ -385,7 +384,7 @@ mod tests {
                 model: Model::Balance,
                 why: "the target lies outside the group",
             },
-            Error::NotConverged {
+            Error::SearchFailed {
                 model: Model::Fluctuation,
                 iterations: Some(25),
             },
@@ -404,7 +403,7 @@ mod tests {
             "variable 2: needs two classes"
         );
         assert_eq!(
-            Error::NotConverged {
+            Error::SearchFailed {
                 model: Model::Variable(1),
                 iterations: None
             }

@@ -40,3 +40,18 @@ pub use crate::mediation::{InterventionalInput, MediationInput};
 pub use crate::snm::{GestInput, GestStage};
 pub use crate::msm::{MsmInput, PeriodInput};
 pub use crate::tmle::survival::{IntervalDesign, IntervalFill, SurvivalGlmInput, SurvivalInput};
+pub use crate::crossfit::{CrossFitInput, CrossFitOptions, CrossFitted, cross_fit};
+pub use crate::gformula::closures::{
+    Action, Censoring, Competing, Condition, Covariate, DynamicRule, GFormulaOptions, Intervention,
+    Outcome, PersonPeriods, Restriction, Rule, gformula,
+};
+pub use crate::mediation::efficient::{
+    EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, mediate_efficient,
+};
+pub use crate::missing::forms::{ResponseInput, ResponseOptions, response_weights};
+pub use crate::positivity::forms::{
+    CellInput, OverlapInput, OverlapOptions, empty_cells, propensity_overlap,
+};
+pub use crate::gformula::mediation::{
+    GFormulaMediation, Mediator, NaturalEffects, gformula_mediation,
+};
