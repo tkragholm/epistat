@@ -37,7 +37,8 @@
 //! - [`nelder_mead`]: the Nelder-Mead simplex method, for functions with values
 //!   only.
 //! - [`simplex`]: a dense primal simplex method for linear programs
-//!   `max c'x  s.t.  A x = g, x ≥ 0`, with warm starts when only `c` changes.
+//!   $\max c^\top x$ subject to $A x = g$, $x \ge 0$, with warm starts when only
+//!   $c$ changes.
 //! - [`bounded_simplex`]: a bounded-variable dual simplex method for programs
 //!   with few rows, inequality rows and up to a million bounded columns.
 //! - [`branch_and_bound`]: branch and bound for programs with binary columns,

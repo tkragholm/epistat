@@ -2,37 +2,52 @@
 //!
 //! # Algorithm
 //!
-//! The search \[1\] keeps an interval `[a, b]` known to hold a local minimum,
-//! the best point `x` found so far, the second best `w` and the previous
-//! value of `w`, `v`. Each step tries the minimum of the parabola through
-//! `(v, f(v))`, `(w, f(w))` and `(x, f(x))`:
+//! The search \[1\] keeps an interval $[a, b]$ known to hold a local minimum
+//! of $f$, the best point $x$ found so far, the second best $w$ and the
+//! previous value of $w$, $v$. Each step tries the minimum of the parabola
+//! through $(v, f(v))$, $(w, f(w))$ and $(x, f(x))$, the step $d = p / q$ with
 //!
-//! ```text
-//! r = (x - w)(f(x) - f(v)),   q = (x - v)(f(x) - f(w)),
-//! p = (x - v) q - (x - w) r,  q = 2 (q - r),
-//! step d = p / q                (sign arranged so that q > 0)
-//! ```
+//! $$
+//! \begin{aligned}
+//! r &= (x - w) \thinspace \bigl(f(x) - f(v)\bigr), &
+//! q_0 &= (x - v) \thinspace \bigl(f(x) - f(w)\bigr), \cr
+//! p &= -\operatorname{sgn}(q_0 - r) \thinspace
+//!   \bigl((x - v) \thinspace q_0 - (x - w) \thinspace r\bigr), &
+//! q &= 2 \thinspace \lvert q_0 - r \rvert.
+//! \end{aligned}
+//! $$
 //!
-//! and takes it when it falls inside `[a, b]` and is less than half the step
-//! before the last. Otherwise it takes a golden-section step of
-//! `c = (3 - sqrt 5) / 2` of the larger part of the interval. The first point
-//! is `a + c (b - a)`.
+//! It takes this step when $x + d$ falls inside $[a, b]$ and
+//! $\lvert d \rvert$ is less than half the step before the last. Otherwise it
+//! takes a golden-section step of $c = (3 - \sqrt{5}) / 2$ of the larger part
+//! of the interval. The first point is $a + c (b - a)$.
 //!
 //! The tolerance follows the convention of Forsythe, Malcolm and Moler \[2\],
-//! which R documents for `optimize`: a point is never evaluated within
-//! `tol1 = sqrt(ε) |x| + tolerance / 3` of `x`, or within `2 tol1` of an end
-//! of the interval, with `ε` the machine epsilon, and the search stops when
-//! `|x - (a + b) / 2| <= 2 tol1 - (b - a) / 2`, that is when the interval
-//! around `x` is no wider than about `4 tol1`. For finite functions the
-//! points evaluated are then those of `optimize` up to the last bits of a
-//! parabolic step.
+//! which R documents for `optimize`. With $\varepsilon$ the machine epsilon and
+//! $\tau$ the `tolerance`, write
+//!
+//! $$
+//! \mathrm{tol}_ 1 = \sqrt{\varepsilon} \thinspace \lvert x \rvert + \tau / 3.
+//! $$
+//!
+//! A point is never evaluated within $\mathrm{tol}_ 1$ of $x$, or within
+//! $2 \thinspace \mathrm{tol}_ 1$ of an end of the interval, and the search
+//! stops when
+//!
+//! $$
+//! \Bigl\lvert x - \frac{a + b}{2} \Bigr\rvert \le 2 \thinspace \mathrm{tol}_ 1 - \frac{b - a}{2},
+//! $$
+//!
+//! that is when the interval around $x$ is no wider than about
+//! $4 \thinspace \mathrm{tol}_ 1$. For finite functions the points evaluated
+//! are then those of `optimize` up to the last bits of a parabolic step.
 //!
 //! Without derivatives the search converges superlinearly, with order about
 //! 1.32, on a smooth function near a minimum with a positive second
 //! derivative, and never much more slowly than golden-section search, which
-//! shrinks the interval by `0.618` each step \[1\]. On a function with several
-//! minima in `[a, b]` it finds one of them; on a flat function, some point at
-//! which the stopping rule holds.
+//! shrinks the interval by a factor of 0.618 each step \[1\]. On a function
+//! with several minima in $[a, b]$ it finds one of them; on a flat function,
+//! some point at which the stopping rule holds.
 //!
 //! # Values that are not finite
 //!
@@ -96,8 +111,8 @@ epistat_core::spec! {
             tolerance / get_tolerance: f64 = f64::EPSILON.powf(0.25), r "tol";
             /// The most steps after the first point. R's `optimize` has no
             /// limit. The default, 10,000, does not bind: golden-section search
-            /// shrinks any finite interval to the smallest `tol1` in fewer than
-            /// 3,100 steps ($2100 \ln 2 / \ln 1.618$), and a parabolic step is
+            /// shrinks any finite interval to the smallest $\mathrm{tol}_ 1$ in fewer
+            /// than 3,100 steps ($2100 \log 2 / \log 1.618$), and a parabolic step is
             /// taken only when it is shorter than half the step before the
             /// last, so the search needs at most a small multiple of that.
             max_iterations / get_max_iterations: usize = 10_000, r _;
