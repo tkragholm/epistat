@@ -10,14 +10,16 @@
 pub enum RiskLimits {
     /// No limits.
     None,
-    /// `F -+ z se`, restricted to `[0, 1]`.
+    /// $F \mp z \thinspace \mathrm{se}$, restricted to $[0, 1]$.
     Plain,
-    /// `F exp(+- z se / F)`, the upper limit at most 1.
+    /// $F \exp(\pm z \thinspace \mathrm{se} / F)$, the upper limit at most 1.
     Log,
-    /// `F^exp(-+ z se / (F |log F|))`, the log-log scale.
+    /// $F^{\exp(\pm z \thinspace \mathrm{se} / (F \lvert \log F \rvert))}$, the lower limit with
+    /// the plus sign, the log-log scale.
     #[default]
     LogLog,
-    /// `1 - (1 - F)^exp(+- z se / ((1 - F) |log(1 - F)|))`.
+    /// $1 - (1 - F)^{\exp(\mp z \thinspace \mathrm{se} / ((1 - F) \lvert \log(1 - F) \rvert))}$, the
+    /// lower limit with the upper sign.
     Cloglog,
 }
 

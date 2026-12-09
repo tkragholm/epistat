@@ -9,20 +9,22 @@
 //!
 //! # The estimate
 //!
-//! With `theta_m = exp(x_m' beta_m)` the risk score of the subject in model
-//! `m` (each model has its own columns) and `dL_m(s)` the increment of the
-//! baseline cumulative hazard of model `m` at the event time `s`, the
-//! cause-specific hazard of the subject is `theta_m dL_m(s)`. The grid of event
-//! times `s_1 < s_2 < ...` is the union of the event times of all causes, and a
-//! model has increment zero at a time of another cause. The absolute risk of
-//! cause `k` at time `t` is
+//! With $\theta_m = \exp(x_m^\top \beta_m)$ the risk score of the subject in
+//! model $m$ (each model has its own columns) and $d\Lambda_m(s)$ the increment
+//! of the baseline cumulative hazard of model $m$ at the event time $s$, the
+//! cause-specific hazard of the subject is $\theta_m \thinspace d\Lambda_m(s)$. The grid
+//! of event times $s_1 \lt s_2 \lt \dots$ is the union of the event times of all
+//! causes, and a model has increment zero at a time of another cause. The
+//! absolute risk of cause $k$ at time $t$ is
 //!
-//! ```text
-//! F_k(t | x) = sum over s_j <= t of  S(s_j-) theta_k dL_k(s_j),
-//! ```
+//! $$
+//! F_k(t \mid x) = \sum_{j:\thinspace s_j \le t} S(s_j^-) \thinspace \theta_k \thinspace d\Lambda_k(s_j),
+//! $$
 //!
-//! the sum of the probability of being event free just before `s_j`, times the
-//! hazard of cause `k` there \[1, 2\]. The baseline increments are those of
+//! the sum of the probability of being event free just before $s_j$, times the
+//! hazard of cause $k$ there \[1, 2\]. The estimand is $F_k(t \mid x)$, the
+//! probability of failing from cause $k$ by time $t$ with the other causes
+//! competing. The baseline increments are those of
 //! [`cox::basehaz`](crate::cox::basehaz) for the covariates at zero, with the
 //! form that follows the ties of the fit: the Fleming-Harrington form for
 //! Efron ties and the Breslow form otherwise, as `predictCox` of riskRegression
@@ -32,89 +34,93 @@
 //! The probability of being event free is, with `product_limit` (the default of
 //! `predict.CauseSpecificCox`),
 //!
-//! ```text
-//! S(s_j-) = product over l < j of ( 1 - sum over m of theta_m dL_m(s_l) ),
-//! ```
+//! $$
+//! S(s_j^-) = \prod_{l \lt j} \Bigl( 1 - \sum_m \theta_m \thinspace d\Lambda_m(s_l) \Bigr),
+//! $$
 //!
 //! which is the Aalen-Johansen estimator with the model hazards, and without it
-//! `S(s_j-) = exp(-sum over m of theta_m L_m(s_{j-1}))` with `L_m` the
-//! cumulative baseline hazard. [`SurvType::Survival`] models the event-free
+//! $S(s_j^-) = \exp\bigl(-\sum_m \theta_m \Lambda_m(s_{j-1})\bigr)$ with
+//! $\Lambda_m$ the cumulative baseline hazard. [`SurvType::Survival`] models the event-free
 //! survival directly, as `CSC(surv.type = "survival")`. There are two Cox
 //! models, one for the cause (other causes censored) and one for the time to
-//! any event, and `S` is formed from the second alone: `1 - theta dL` or
-//! `exp(-theta L)` with its baseline.
+//! any event, and $S$ is formed from the second alone: $1 - \theta \thinspace d\Lambda$
+//! or $\exp(-\theta \Lambda)$ with its baseline.
 //!
 //! The risk is `None` at a time after the last follow-up time of the stratum
 //! of the subject, where the baselines are not defined, as `NA` in R. It is 0
-//! before the first event. Where the factor `1 - sum theta_m dL_m` of the
-//! product limit is negative, which a large risk score can make, `S` is not a
-//! probability, and the risk from that time on is `None`.
+//! before the first event. Where the factor $1 - \sum_m \theta_m \thinspace d\Lambda_m$
+//! of the product limit is negative, which a large risk score can make, $S$ is
+//! not a probability, and the risk from that time on is `None`.
 //!
 //! # The standard error
 //!
 //! With `se` the standard error is the square root of the sum of the
 //! squares of the influence function of the estimate over the subjects of the
-//! fit, the infinitesimal-jackknife variance. Every model contributes the
-//! influence function of its coefficients and of its baseline hazard. For the
-//! coefficients, the influence function of subject `i` is `V u_i`, with `V` the
-//! covariance of the fit (the robust one when the fit has clusters) and `u_i`
-//! the score residual of the Breslow partial likelihood at the estimate. For
-//! the baseline, with `w_i` the case weight, `S0(s)` and `E(s)` the sum of
-//! `w_i e_i` and the weighted mean of the covariates with those weights over
-//! the risk set at `s`, `e_i = exp(x_i' beta)`, and `d_i` the event indicator
-//! of the model, the influence function of the increment of the cumulative
-//! hazard at `s` is
+//! fit, the infinitesimal-jackknife variance
+//! $\widehat{\operatorname{Var}}(\hat F_k) = \sum_i \mathrm{IF}_ i(\hat F_k)^2$.
+//! Every model contributes the influence function of its coefficients and of
+//! its baseline hazard. For the coefficients, the influence function of
+//! subject $i$ is $V u_i$, with $V$ the covariance of the fit (the robust one
+//! when the fit has clusters) and $u_i$ the score residual of the Breslow
+//! partial likelihood at the estimate. For the baseline, with $w_i$ the case
+//! weight, $S_0(s)$ and $E(s)$ the sum of $w_i e_i$ and the weighted mean of
+//! the covariates with those weights over the risk set at $s$,
+//! $e_i = \exp(x_i^\top \beta)$, and $d_i$ the event indicator of the model,
+//! the influence function of the increment of the cumulative hazard at $s$ is
 //!
-//! ```text
-//! IF_i(dL(s)) = - IF_i(beta)' E(s) dL(s)
-//!               + w_i ( d_i 1(T_i = s) - e_i 1(a_i < s <= T_i) dL(s) ) / S0(s),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{IF}_ i(d\Lambda(s)) = {} & -\mathrm{IF}_ i(\beta)^\top E(s) \thinspace d\Lambda(s) \cr
+//! & + w_i \thinspace \frac{d_i \thinspace \mathbf{1}(T_i = s) {}-
+//!   e_i \thinspace \mathbf{1}(a_i \lt s \le T_i) \thinspace d\Lambda(s)}{S_0(s)},
+//! \end{aligned}
+//! $$
 //!
 //! and that of the cumulative hazard is the sum of these over the event times
-//! up to it. The risk set of a row with entry time `a_i` is the times in
-//! `(a_i, T_i]`, as in `coxph` with counting-process data, and the influence
+//! up to it. The risk set of a row with entry time $a_i$ is the times in
+//! $(a_i, T_i]$, as in `coxph` with counting-process data, and the influence
 //! function of a row is its case weight times the derivative of the estimate
-//! with respect to the weight, as in the score residual that `IF_i(beta)` is
-//! made of. The influence function of `F_k(t | x)` follows from
-//! `F_k = sum S theta_k dL_k` by the chain rule over the coefficients and the
-//! baselines of every model, with the derivative of the event-free survival
-//! `S(s_j-)` as follows.
+//! with respect to the weight, as in the score residual that
+//! $\mathrm{IF}_ i(\beta)$ is made of. The influence function of
+//! $F_k(t \mid x)$ follows from $F_k = \sum_j S(s_j^-) \thinspace \theta_k \thinspace d\Lambda_k(s_j)$
+//! by the chain rule over the coefficients and the baselines of every model,
+//! with the derivative of the event-free survival $S(s_j^-)$ as follows.
 //!
-//! With the product limit, `S(s_j-) = product over l < j of (1 - h_l)` with
-//! `h_l = sum over m of theta_m dL_m(s_l)`, and the derivative is
+//! With the product limit, $S(s_j^-) = \prod_{l \lt j} (1 - h_l)$ with
+//! $h_l = \sum_m \theta_m \thinspace d\Lambda_m(s_l)$, and the derivative is
 //!
-//! ```text
-//! d log S(s_j-) = - sum over l < j of d h_l / (1 - h_l),
-//! ```
+//! $$
+//! d \log S(s_j^-) = -\sum_{l \lt j} \frac{d h_l}{1 - h_l},
+//! $$
 //!
 //! so that every hazard increment of the subject enters with the weight
-//! `1 / (1 - h_l)`. This is the derivative of the estimate, and it is the
+//! $1 / (1 - h_l)$. This is the derivative of the estimate, and it is the
 //! default ([`InfluenceForm::Exact`]). Without the product limit
-//! `S = exp(-sum theta_m L_m)`, the weights are 1, and that is exact. riskRegression
+//! $S = \exp(-\sum_m \theta_m \Lambda_m)$, the weights are 1, and that is exact. riskRegression
 //! uses the weights 1 for the product limit as well, which is the derivative of
 //! the exponential form and a first-order approximation of the exact one
 //! ([`InfluenceForm::Exponential`]). The two differ by the order of the total
-//! hazard `h_l`: on the test data, the standard errors of the exponential form
+//! hazard $h_l$: on the test data, the standard errors of the exponential form
 //! are off by up to 2 per cent relative to the exact ones at the times tested
 //! and by up to 4 per cent on the simulated data of the standardise tests, as
 //! the numerical derivative of the estimate with respect to the case weight of
 //! each subject shows (`tests/competing/standardise_checks.rs`). The exact derivative
-//! is undefined where a factor `1 - h_l` is 0, and the standard error is
+//! is undefined where a factor $1 - h_l$ is 0, and the standard error is
 //! then `None` from the time after it.
 //!
 //! The influence function is evaluated by prefix sums over the event times, in
-//! shared sums that [`standardise`](crate::standardise) uses as well: the cost for one new row is `n` per distinct time
+//! shared sums that [`standardise`](crate::standardise) uses as well: the cost for one new row is $n$ per distinct time
 //! of the result plus, for each model, the number of event times of the model
 //! per distinct time of the result for the weights above, and the memory is
-//! `O(n p + J)` per model for the training rows and `O(T J)` for the sums of
-//! one row with `T` times, not the `n` by `J` matrices of riskRegression.
+//! $O(n p + J)$ per model for the training rows and $O(T J)$ for the sums of
+//! one row with $T$ times, not the $n$ by $J$ matrices of riskRegression.
 //!
 //! The standard error is that of case weights as sampling weights: a person of
-//! weight `w` is one unit of the influence function, `w` times the derivative
+//! weight $w$ is one unit of the influence function, $w$ times the derivative
 //! of the estimate with respect to the weight. Integer weights give the
 //! estimates of repeated rows, and a standard error whose square is
-//! `sum w_i^2 d_i^2` where the repeated rows give `sum w_i d_i^2`, with `d_i`
-//! the derivative. The fit of the coefficients with tied times is the Efron one
+//! $\sum_i w_i^2 \delta_i^2$ where the repeated rows give
+//! $\sum_i w_i \delta_i^2$, with $\delta_i$ the derivative. The fit of the coefficients with tied times is the Efron one
 //! when the options say so, and the influence function is that of the Breslow
 //! likelihood, as in riskRegression. An offset enters the risk score of the rows of the fit and
 //! of each new row ([`NewRows::offset`]), measured from the mean offset of the
@@ -123,8 +129,9 @@
 //! # Confidence limits
 //!
 //! With `se` the limits are those of `confint.predictCSC`: on the scale
-//! given by [`RiskLimits`], by default the log-log scale, `F^exp(+- z se / (F
-//! |log F|))` with `z` the normal quantile of the level. Without a standard
+//! given by [`RiskLimits`], by default the log-log scale,
+//! $F^{\exp(\pm z \thinspace \mathrm{se} / (F \lvert \log F \rvert))}$ with $z$ the normal
+//! quantile of the level. Without a standard
 //! error there are no limits.
 //!
 //! # Where this differs from riskRegression

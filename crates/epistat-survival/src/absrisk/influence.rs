@@ -4,10 +4,11 @@
 //! [`standardise`](crate::standardise) both read this module. See the module
 //! documentation of [`absrisk`](super) for the formulas.
 //!
-//! Index conventions: the grid positions are `0..J`, the position `j` is the
-//! event time `s_j`. For a training row `i` with exit time `T_i`, `q_i` is the
-//! number of grid times at or before `T_i`, so that `s_j <= T_i` is `j < q_i`
-//! and the position of `T_i` itself, when it is a grid time, is `q_i - 1`.
+//! Index conventions: the grid positions are `0..J`, the position $j$ is the
+//! event time $s_j$. For a training row $i$ with exit time $T_i$, $q_i$ is the
+//! number of grid times at or before $T_i$, so that $s_j \le T_i$ is
+//! $j \lt q_i$ and the position of $T_i$ itself, when it is a grid time, is
+//! $q_i - 1$.
 
 use epistat_linalg::MatRef;
 use epistat_stats::sum::Compensated;
@@ -39,8 +40,8 @@ pub(crate) struct StratumGrid {
 pub(crate) struct ModelGrid {
     pub(crate) beta: Vec<f64>,
     /// The mean offset of the fit, which the baseline is measured from, 0
-    /// without an offset. The risk score of a person with offset `o` is
-    /// `exp(x' beta + o - offset_centre)`.
+    /// without an offset. The risk score of a person with offset $o$ is
+    /// $\exp(x^\top \beta + o - o_c)$ with $o_c$ the mean offset.
     pub(crate) offset_centre: f64,
     pub(crate) strata: Vec<StratumGrid>,
 }
@@ -140,24 +141,24 @@ impl Baselines {
 
 /// The risk-set sums of one model in one stratum on the grid.
 pub(crate) struct StratumSums {
-    /// `dL(s_j) / S0(s_j)`, 0 at a position without an event of the model.
+    /// $d\Lambda(s_j) / S_0(s_j)$, 0 at a position without an event of the model.
     pub(crate) lam_over_s0: Vec<f64>,
     /// The running sum of `lam_over_s0`.
     pub(crate) cum_lam_over_s0: Vec<f64>,
-    /// `E(s_j) dL(s_j)`, `p` values per position.
+    /// $E(s_j) \thinspace d\Lambda(s_j)$, `p` values per position.
     pub(crate) e_lam: Vec<f64>,
-    /// The running sum of `e_lam`, `p` values per position.
+    /// The running sum over the positions, `p` values per position.
     pub(crate) cum_e_lam: Vec<f64>,
 }
 
 /// What one model contributes about the training rows.
 pub(crate) struct TrainModel {
     pub(crate) p: usize,
-    /// `exp(x_i' beta)` of every training row.
+    /// $\exp(x_i^\top \beta)$ of every training row.
     pub(crate) risk: Vec<f64>,
     /// The influence function of the coefficients, `n` rows of `p`.
     pub(crate) if_beta: Vec<f64>,
-    /// `1 / S0(T_i)` for a row with the event of the model at `T_i`, else 0.
+    /// $1 / S_0(T_i)$ for a row with the event of the model at $T_i$, else 0.
     pub(crate) event_over_s0: Vec<f64>,
     /// Whether the row has the event of the model.
     pub(crate) event: Vec<bool>,
@@ -174,7 +175,7 @@ pub(crate) struct TrainModel {
 /// The influence functions of the models at the training rows of positive
 /// weight.
 pub(crate) struct Influence {
-    /// `q_i` of every training row.
+    /// $q_i$ of every training row.
     pub(crate) count_le: Vec<usize>,
     /// The number of grid times at or before the entry time of every training
     /// row, 0 without entry times.
@@ -465,8 +466,8 @@ fn risk_sets(
 }
 
 /// How the influence function treats the product-limit survival of the
-/// cause-specific models, `S(s_j-) = product over l < j of (1 - h_l)`, with
-/// `h_l` the total hazard of the subject at the event time `s_l`.
+/// cause-specific models, $S(s_j^-) = \prod_{l \lt j} (1 - h_l)$, with
+/// $h_l$ the total hazard of the subject at the event time $s_l$.
 ///
 /// Without the product limit the survival is the exponential of minus the
 /// cumulative hazard and the two forms are the same.
@@ -475,31 +476,31 @@ fn risk_sets(
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum InfluenceForm {
-    /// The derivative of the product limit itself, `d log S(s_j-) = - sum over
-    /// l < j of d h_l / (1 - h_l)`. The influence function is that of the
-    /// estimate.
+    /// The derivative of the product limit itself,
+    /// $d \log S(s_j^-) = -\sum_{l \lt j} d h_l / (1 - h_l)$. The influence
+    /// function is that of the estimate.
     #[default]
     Exact,
-    /// The derivative of the exponential form, `d log S(s_j-) = - sum over
-    /// l < j of d h_l`, as riskRegression takes it for the product limit as
+    /// The derivative of the exponential form,
+    /// $d \log S(s_j^-) = -\sum_{l \lt j} d h_l$, as riskRegression takes it for the product limit as
     /// well. It is a first-order approximation of the exact derivative that is
-    /// exact only when every `h_l` is small.
+    /// exact only when every $h_l$ is small.
     Exponential,
 }
 
 /// The event-free survival and the absolute risk along the grid for one row.
 pub(crate) struct Path {
-    /// `S(s_j-)` at every grid position below `top`, valid below `valid`.
+    /// $S(s_j^-)$ at every grid position below `top`, valid below `valid`.
     pub(crate) surv: Vec<f64>,
     /// The risk after the jump at every grid position.
     pub(crate) cif: Vec<f64>,
     /// The first grid position at which the survival is not a probability.
     pub(crate) valid: usize,
     /// The first count of grid times at which the exact influence function is
-    /// not defined, because a factor `1 - h_l` of the product limit is 0 or
+    /// not defined, because a factor $1 - h_l$ of the product limit is 0 or
     /// negative. Equal to `valid` or later when the form is not exact.
     pub(crate) std_valid: usize,
-    /// `1 / (1 - h_l)` for the exact form of the product limit, else empty,
+    /// $1 / (1 - h_l)$ for the exact form of the product limit, else empty,
     /// which stands for 1 everywhere.
     r: Vec<f64>,
 }
@@ -599,15 +600,15 @@ pub(crate) struct Shape<'a> {
 /// Running sums of one stratum over the rows added.
 #[derive(Default)]
 struct StratumAcc {
-    /// `sum w_j dL_k(s_j) / S0(s_j)` over positions below each count.
+    /// $\sum_j w_j \thinspace d\Lambda_k(s_j) / S_0(s_j)$ over positions below each count.
     hk: Vec<f64>,
-    /// `S(s_j-) theta_k` at each position.
+    /// $S(s_j^-) \thinspace \theta_k$ at each position.
     w: Vec<f64>,
     /// Per model, per needed count and event time of the model, the weight of
     /// the baseline increment at the event time in the derivative of the risk
     /// at the count, `(needed index) * (jumps + 1) + (jump index)`.
     mat: Vec<Vec<f64>>,
-    /// Per model, `mat` times `dL / S0` summed over the event times before
+    /// Per model, `mat` times $d\Lambda / S_0$ summed over the event times before
     /// each one, `(needed index) * (jumps + 1) + (jumps before)`.
     prefix: Vec<Vec<f64>>,
 }
