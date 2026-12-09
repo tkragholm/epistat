@@ -110,12 +110,12 @@ pub fn ks_test(x: &[f64], y: &[f64]) -> Option<KsTest> {
             .chain(std::iter::once(true))
             .collect();
         Some(KsTest {
-            test: Test::exact(Some(d), Some(exact_upper(d, m, n, &boundary))),
+            test: Test::kolmogorov(Some(d), Some(exact_upper(d, m, n, &boundary))),
             exact: true,
         })
     } else {
         Some(KsTest {
-            test: Test::exact(Some(d), Some(asymptotic_upper(d, m, n))),
+            test: Test::kolmogorov(Some(d), Some(asymptotic_upper(d, m, n))),
             exact: false,
         })
     }
