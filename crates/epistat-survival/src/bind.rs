@@ -560,3 +560,38 @@ pub(crate) fn fit_table<F>(
         Ok(fitted)
     })
 }
+
+/// One key per row of `table`, equal for two rows exactly when every column
+/// of `columns` holds the same value in both, as R compares the covariates
+/// of `survcondense`. A float column compares by value, with `0.0` and
+/// `-0.0` one value; the other kinds through their codes. The keys are
+/// numbered in order of first appearance.
+pub(crate) fn row_keys(table: &Table<'_>, columns: &[&str]) -> Result<Vec<u64>> {
+    let n = table.n_rows();
+    let mut keys = vec![0_u64; n];
+    for &name in columns {
+        let codes: Vec<u32> = match table.column("terms", name)? {
+            Column::F64(_) => {
+                let values = Role::new("terms", name).numeric(table)?;
+                let values: Vec<f64> = values
+                    .values()
+                    .iter()
+                    .map(|&v| if v == 0.0 { 0.0 } else { v })
+                    .collect();
+                crate::fine_gray::codes_of(&values)
+            }
+            _ => Role::new("terms", name)
+                .code(table, CodeOrder::FirstSeen)?
+                .codes()
+                .values()
+                .to_vec(),
+        };
+        let mut seen: std::collections::BTreeMap<(u64, u32), u64> =
+            std::collections::BTreeMap::new();
+        for (key, code) in keys.iter_mut().zip(codes) {
+            let next = seen.len() as u64;
+            *key = *seen.entry((*key, code)).or_insert(next);
+        }
+    }
+    Ok(keys)
+}

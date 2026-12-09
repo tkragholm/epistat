@@ -44,14 +44,139 @@
 //!
 //! The `survcondense` help page of the `survival` package.
 
+use core::fmt;
+
+use epistat_core::{CodeOrder, Missing, Table};
+use epistat_linalg::design::Terms;
 use rayon::slice::ParallelSliceMut;
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, check_row_count};
 use crate::error::{Error, Result};
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+/// Whether a row that ended in an event is merged into the next row of its
+/// subject. See the [module documentation](self).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum EventMerge {
+    /// Merged when the covariates match, its event lost, as `survcondense`
+    /// does.
+    Over,
+    /// Never merged into the next row, so every event survives.
+    Keep,
+}
+
+epistat_core::spec! {
+    /// Adjacent rows of one subject merged when their covariates agree, R's
+    /// `survcondense(Surv(tstart, tstop, status) ~ x, data, id)`: the
+    /// outcome with its entry column, the subject and the covariates by
+    /// column name, and whether a row with an event is merged.
+    ///
+    /// [`apply`](Self::apply) gives the rows kept as [`Condensed`], each
+    /// with its row of the table. There is no default for
+    /// [`rule`](Self::rule), since one choice drops events silently.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::condense::{Condense, EventMerge};
+    ///
+    /// let data = Table::builder()
+    ///     .col("id", [1, 1, 2])
+    ///     .col("start", [0.0, 2.0, 0.0])
+    ///     .col("stop", [2.0, 5.0, 4.0])
+    ///     .col("status", [0, 1, 1])
+    ///     .col("x", [1.0, 1.0, 0.0])
+    ///     .build()?;
+    /// let surv = Surv::right("stop", "status").entry("start");
+    /// let rows = Condense::new(surv, "id", EventMerge::Keep).terms("x").apply(&data)?;
+    /// assert_eq!(rows.row, [1, 2]);
+    /// assert_eq!(rows.start, [0.0, 0.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Condense {
+        required {
+            /// The outcome: the exit time, the entry time and the status.
+            surv / get_surv: Surv, r "formula";
+            /// The column of the subject.
+            id / get_id: String as into, r "id";
+            /// Whether a row that ended in an event is merged into the next.
+            rule / get_rule: EventMerge, r _;
+        }
+        optional {
+            /// What a null in a column a role reads does. A row left out
+            /// is not merged and does not come back.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The covariates that must agree for two rows to merge; their
+            /// columns are compared as they are, not as a design. Without
+            /// them every pair of adjacent rows merges.
+            terms / get_terms: Terms as into, r "formula";
+        }
+    }
+}
+
+impl Condense {
+    /// The rows of `data` left after merging, whose [`row`](Condensed::row)
+    /// is a row of `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, an outcome without an entry column, and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn apply(&self, data: &Table<'_>) -> Result<Condensed> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            id: Some(self.get_id()),
+            order: CodeOrder::FirstSeen,
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        let key_columns: Vec<&str> = self.get_terms().map(Terms::columns).unwrap_or_default();
+        columns.extend(&key_columns);
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let key = bind::row_keys(table, &key_columns)?;
+        let mut condensed = self.fit_data(&bound.data()?, &key)?;
+        kept.to_source(&mut condensed.row);
+        Ok(condensed)
+    }
+
+    /// The merged rows on bound data, the engine of
+    /// [`apply`](Self::apply): `key` holds one value per row, equal where
+    /// the covariates agree. The specification's columns are not read.
+    ///
+    /// # Errors
+    ///
+    /// An input error when `data` has no start column or no id, or `key`
+    /// has the wrong length.
+    pub fn fit_data(&self, data: &SurvData<'_>, key: &[u64]) -> Result<Condensed> {
+        apply(
+            data,
+            key,
+            &CondenseOptions {
+                merge_over_events: *self.get_rule() == EventMerge::Over,
+            },
+        )
+    }
+}
+
+impl fmt::Display for Condensed {
+    /// The number of rows kept.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} rows after merging", self.row.len())
+    }
+}
 
 
 impl Default for CondenseOptions {
@@ -80,6 +205,23 @@ pub struct Condensed {
 }
 
 impl Condensed {
+    /// One row per row kept: `row`, the row of the input, `start`, `stop`
+    /// and `status`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        Table::builder()
+            .col("row", self.row.clone())
+            .col("start", self.start.clone())
+            .col("stop", self.stop.clone())
+            .col("status", self.status.clone())
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+
     /// The value of `column`, one value per row of the input, at the input row
     /// of each row here.
     ///
