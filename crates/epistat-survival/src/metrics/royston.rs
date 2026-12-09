@@ -115,7 +115,7 @@ use rayon::prelude::*;
 
 use crate::check::{check_lengths, check_row_count, refuse_non_finite};
 use crate::cox::predict::{CoxPredictOptions, CoxPredictType, FittedModel, predict};
-use crate::cox::{CoxModelFit, CoxOptions, Ties, fit};
+use crate::cox::{Cox, CoxModelFit, CoxTies, fit};
 use crate::error::{Error, Result};
 use crate::order::par_sort_by_key;
 use crate::surv::{SurvBuf, SurvData};
@@ -134,14 +134,6 @@ pub struct RoystonAdjustment {
     pub n_coef: usize,
 }
 
-/// `RoystonAdjustment`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `RoystonAdjustment`; removed in 0.5.0"
-)]
-pub type Adjustment = RoystonAdjustment;
-
 /// What [`estimate`] takes besides the data and the predictor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RoystonOptions {
@@ -149,7 +141,7 @@ pub struct RoystonOptions {
     /// applied to the data first. The default is that of `survival::aeqSurv`.
     pub timefix: TimeFix,
     /// The status code that is the event. Required when the status has more
-    /// than one code, as for [`CoxOptions::cause`]. The default is `None`.
+    /// than one code, as for [`Cox::cause`](crate::cox::Cox::cause). The default is `None`.
     pub cause: Option<u32>,
     /// Give each group of equal predictors the mean of the normal scores of
     /// its ranks, `ties = TRUE` of `royston`. Without it a row takes the score
@@ -308,11 +300,7 @@ pub fn estimate(data: &SurvData<'_>, eta: &[f64], opts: &RoystonOptions) -> Resu
     let refit = fit(
         &buf.as_data(),
         x.as_ref(),
-        &CoxOptions {
-            ties: Ties::Efron,
-            timefix: TimeFix::Exact,
-            ..CoxOptions::default()
-        },
+        &Cox::engine().ties(CoxTies::Efron).timefix(TimeFix::Exact),
     )?;
     if let (Some(&Some(b)), Some(v)) = (refit.coefficients.first(), refit.covariance.get(0, 0)) {
         out.beta = Some(b);
@@ -357,7 +345,7 @@ pub fn from_fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     fitted: &CoxModelFit,
-    cox: &CoxOptions,
+    cox: &Cox,
     opts: &FitOptions,
 ) -> Result<Royston> {
     check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
@@ -379,9 +367,9 @@ pub fn from_fit(
         &CoxPredictOptions::default(),
     )?
     .fit;
-    let code = cox.cause;
+    let code = cox.get_cause().copied();
     let adjust = if opts.adjust {
-        let timefixed = data.clone().with_timefix(cox.timefix)?;
+        let timefixed = data.clone().with_timefix(*cox.get_timefix())?;
         let ev = timefixed.followup();
         let k = match (code, ev.n_codes()) {
             (None, 1) => 1,
@@ -403,7 +391,7 @@ pub fn from_fit(
         data,
         &eta,
         &RoystonOptions {
-            timefix: cox.timefix,
+            timefix: *cox.get_timefix(),
             cause: code,
             ties: opts.ties,
             adjust,

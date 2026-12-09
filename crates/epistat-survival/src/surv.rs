@@ -43,7 +43,7 @@
 //! let (lower, upper) = ([1.0, 2.0], [2.0, f64::INFINITY]);
 //! let data = SurvData::interval_builder(&lower, &upper).build()?;
 //! let x = Mat::<f64>::zeros(2, 1);
-//! cox::fit(&data, x.as_ref(), &cox::CoxOptions::default())?;
+//! cox::fit(&data, x.as_ref(), &cox::Cox::engine())?;
 //! # Ok::<(), epistat_survival::Error>(())
 //! ```
 //!
@@ -794,16 +794,6 @@ impl<'a> SurvDataBuilder<'a> {
     pub fn n_codes(mut self, n_codes: u32) -> Self {
         self.columns.n_codes = n_codes;
         self
-    }
-
-    /// Case weights, R's `weights`, checked only when the data are built.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.4.0",
-        note = "use case_weights(CaseWeights::new(weight)?), which checks the weights where they are made; removed in 0.5.0"
-    )]
-    pub fn weight(self, weight: &'a [f64]) -> Self {
-        self.prior_weight(weight)
     }
 
     /// Prior case weights the crate made itself, checked when the data are

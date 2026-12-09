@@ -6,7 +6,7 @@ use epistat_linalg::{Mat, MatRef};
 
 use super::{MsBaseline, MsModel, MsOptions, MsTerm, MsTerms, MsTransition, resolve};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite_matrix};
-use crate::cox::{self, CoxOptions};
+use crate::cox::{self, Cox};
 use crate::error::{Error, Result};
 use crate::surv::{SurvBuf, SurvData};
 use crate::timefix::TimeFix;
@@ -246,15 +246,13 @@ pub(super) fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &MsOptions) -> 
         builder = builder.offset(offset);
     }
     let stacked = builder.build()?;
-    let cox_options = CoxOptions {
-        ties: opts.ties,
-        // The tie rule has been applied to the rows before they were stacked.
-        timefix: TimeFix::Exact,
-        cause: None,
-        start: opts.start.clone(),
-        max_iterations: opts.max_iterations,
-        tolerance: opts.tolerance,
-    };
+    // The tie rule has been applied to the rows before they were stacked.
+    let cox_options = Cox::engine()
+        .ties(opts.ties)
+        .timefix(TimeFix::Exact)
+        .with_start(opts.start.clone())
+        .max_iterations(opts.max_iterations)
+        .tolerance(opts.tolerance);
     let mut fit = cox::fit(&stacked.as_data(), design.as_ref(), &cox_options)?;
     fit.n_rows = data.n_rows();
     fit.n_used = data.n_used();

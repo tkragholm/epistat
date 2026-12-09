@@ -205,11 +205,6 @@ pub struct RmstContrast {
     pub p_value: Option<f64>,
 }
 
-/// `RmstContrast`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `RmstContrast`; removed in 0.5.0")]
-pub type Contrast = RmstContrast;
-
 /// The restricted means of two groups and their contrasts.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -294,13 +289,6 @@ pub fn estimate(data: &SurvData<'_>, arm: &[u32], opts: &RmstOptions) -> Result<
         n_rows: data.n_rows(),
         n_used: data.n_used(),
     })
-}
-
-/// The 0.3 name of [`estimate`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use rmst::estimate; removed in 0.5.0")]
-pub fn rmst2(data: &SurvData<'_>, arm: &[u32], opts: &RmstOptions) -> Result<Rmst2> {
-    estimate(data, arm, opts)
 }
 
 /// The data with `arm` as its groups, checked to have two levels.

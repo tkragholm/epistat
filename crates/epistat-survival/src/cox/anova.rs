@@ -48,7 +48,7 @@ use epistat_core::InputError;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
-use super::{CoxModelFit, CoxOptions, fit};
+use super::{Cox, CoxModelFit, fit};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
@@ -204,12 +204,12 @@ pub fn anova_terms(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     groups: &[&[usize]],
-    opts: &CoxOptions,
+    opts: &Cox,
 ) -> Result<AnovaTable> {
     if groups.is_empty() {
         return Err(InputError::Empty { what: "groups" }.into());
     }
-    if opts.start.is_some() {
+    if opts.get_start().is_some() {
         return Err(Error::options(
             "start gives starting values for the full design and does not apply to its prefixes",
         ));
@@ -284,7 +284,7 @@ pub fn anova_terms(
 mod tests {
     use super::*;
     use crate::SurvData;
-    use crate::cox::{CoxOptions, fit};
+    use crate::cox::{Cox, fit};
     use epistat_linalg::Mat;
 
     /// A larger model whose log likelihood is below the smaller one's is not
@@ -296,8 +296,8 @@ mod tests {
         let data = SurvData::builder(&stop, &status).build().unwrap();
         let x = Mat::from_fn(40, 2, |i, j| ((i * (7 - 2 * j)) % 11) as f64);
         let one = Mat::from_fn(40, 1, |i, _| x[(i, 0)]);
-        let f1 = fit(&data, one.as_ref(), &CoxOptions::default()).unwrap();
-        let mut lower = fit(&data, x.as_ref(), &CoxOptions::default()).unwrap();
+        let f1 = fit(&data, one.as_ref(), &Cox::engine()).unwrap();
+        let mut lower = fit(&data, x.as_ref(), &Cox::engine()).unwrap();
         lower.log_partial_likelihood = f1.log_partial_likelihood.map(|l| l - 1.0);
         assert!(anova(&[&f1, &lower]).is_err());
     }

@@ -213,7 +213,7 @@ use super::{
 };
 use crate::check::{check_lengths, refuse_non_finite_matrix};
 use crate::covariance;
-use crate::cox::Ties;
+use crate::cox::CoxTies;
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
@@ -263,10 +263,10 @@ pub enum LogDeterminant {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LogNormalOptions {
     /// Breslow or Efron. Exact ties are refused. `Efron`, as in `coxme`.
-    pub ties: Ties,
+    pub ties: CoxTies,
     /// The rule that makes nearly equal times equal, as in [`crate::cox::fit`].
     pub timefix: TimeFix,
-    /// The event code to model, as in [`crate::cox::CoxOptions`].
+    /// The event code to model, as in [`crate::cox::Cox`].
     pub cause: Option<u32>,
     /// How the variance is chosen. [`Variance::Estimated`] by default.
     pub variance: Variance,
@@ -292,7 +292,7 @@ pub struct LogNormalOptions {
 impl Default for LogNormalOptions {
     fn default() -> Self {
         Self {
-            ties: Ties::Efron,
+            ties: CoxTies::Efron,
             timefix: TimeFix::default(),
             cause: None,
             variance: Variance::Estimated,
@@ -668,7 +668,7 @@ mod tests {
     fn the_low_rank_matrix_by_rectangles_is_the_one_by_columns() {
         let (buf, x) = strata_and_entry();
         let data = buf.as_data();
-        for ties in [Ties::Breslow, Ties::Efron] {
+        for ties in [CoxTies::Breslow, CoxTies::Efron] {
             let prepared = prepare(&data, x.as_ref(), ties, TimeFix::default(), None).unwrap();
             let layout = prepared.layout;
             let penalty = Penalty::Gaussian { precision: 2.0 };
@@ -700,7 +700,7 @@ mod tests {
     fn the_two_exact_determinants_agree() {
         let (buf, x) = data();
         let data = buf.as_data();
-        for ties in [Ties::Breslow, Ties::Efron] {
+        for ties in [CoxTies::Breslow, CoxTies::Efron] {
             let prepared = prepare(&data, x.as_ref(), ties, TimeFix::default(), None).unwrap();
             let layout = prepared.layout;
             let penalty = Penalty::Gaussian { precision: 2.0 };

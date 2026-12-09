@@ -180,7 +180,7 @@ use epistat_stats::dist::normal;
 use rayon::prelude::*;
 
 use crate::check::{check_lengths, refuse_non_finite};
-use crate::cox::{CoxModelFit, CoxOptions, Ties};
+use crate::cox::{Cox, CoxModelFit, CoxTies};
 use crate::error::{Error, Result};
 use crate::surv::{SurvBuf, SurvData};
 use crate::timefix::TimeFix;
@@ -214,9 +214,9 @@ pub enum SurvType {
 pub struct CscOptions {
     /// How tied events enter the partial likelihood, and which baseline
     /// hazard follows. `Efron`, as in `coxph`, which `CSC` calls.
-    pub ties: Ties,
+    pub ties: CoxTies,
     /// The rule that makes times equal when they differ by rounding error,
-    /// as in [`CoxOptions`].
+    /// as in [`Cox`].
     pub timefix: TimeFix,
     /// What the models are, `surv.type`. `Hazard`, as in `CSC`.
     pub surv_type: SurvType,
@@ -225,7 +225,7 @@ pub struct CscOptions {
 impl Default for CscOptions {
     fn default() -> Self {
         Self {
-            ties: Ties::Efron,
+            ties: CoxTies::Efron,
             timefix: TimeFix::default(),
             surv_type: SurvType::Hazard,
         }
@@ -244,7 +244,7 @@ pub struct CauseSpecificCox<'a> {
     overall: Option<SurvBuf>,
     designs: Vec<MatRef<'a, f64>>,
     fits: Vec<CoxModelFit>,
-    options: Vec<CoxOptions>,
+    options: Vec<Cox>,
     surv_type: SurvType,
 }
 
@@ -445,7 +445,7 @@ impl<'a> CauseSpecificCox<'a> {
 struct Plan<'a> {
     data: SurvData<'a>,
     overall: Option<SurvBuf>,
-    options: Vec<CoxOptions>,
+    options: Vec<Cox>,
     surv_type: SurvType,
 }
 
@@ -470,39 +470,19 @@ impl<'a> Plan<'a> {
             }
         };
         check_lengths(&[("models", expected), ("designs", designs.len())])?;
-        let base = CoxOptions {
-            ties: opts.ties,
-            timefix: opts.timefix,
-            ..CoxOptions::default()
-        };
+        let base = Cox::engine().ties(opts.ties).timefix(opts.timefix);
         let (overall, options) = match opts.surv_type {
             SurvType::Hazard => (
                 None,
                 (1..=n_codes)
-                    .map(|code| CoxOptions {
-                        cause: Some(code),
-                        ..base.clone()
-                    })
+                    .map(|code| (base.clone()).with_cause(Some(code)))
                     .collect(),
             ),
             SurvType::Survival { cause } => {
                 let buf = overall_data(&fixed)?;
-                let any = CoxOptions {
-                    cause: None,
-                    // The times of the buffer are fixed already.
-                    timefix: TimeFix::Exact,
-                    ..base.clone()
-                };
-                (
-                    Some(buf),
-                    vec![
-                        CoxOptions {
-                            cause: Some(cause),
-                            ..base
-                        },
-                        any,
-                    ],
-                )
+                // The times of the buffer are fixed already.
+                let any = base.clone().with_cause(None).timefix(TimeFix::Exact);
+                (Some(buf), vec![(base).with_cause(Some(cause)), any])
             }
         };
         Ok(Self {
@@ -532,8 +512,8 @@ impl<'a> Plan<'a> {
             fit.check_slot(
                 &candidates,
                 *design,
-                options.cause,
-                options.ties,
+                options.get_cause().copied(),
+                *options.get_ties(),
                 &format!("fit {k}"),
             )?;
         }

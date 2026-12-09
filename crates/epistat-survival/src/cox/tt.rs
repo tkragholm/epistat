@@ -28,7 +28,7 @@
 //! `sum over D(t) of (beta x - log S_0(t))` of that time and no other, so the
 //! sum over the risk sets is the partial likelihood of the original data with
 //! the covariates evaluated at each event time \[2\]. Ties among events at one
-//! time are handled inside the risk set by the rule of `CoxOptions::ties`, so
+//! time are handled inside the risk set by the rule of `Cox::ties`, so
 //! Breslow and Efron are as in a fit without a transform. Rows of weight zero
 //! are left out. A row with another status code than the cause modelled is
 //! censored in the risk sets and not an event.
@@ -85,7 +85,7 @@ use std::fmt;
 use epistat_core::InputError;
 use epistat_linalg::{Mat, MatRef};
 
-use super::design::{CoxModelFit, CoxOptions, fit};
+use super::design::{Cox, CoxModelFit, fit};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite_matrix};
 use crate::error::{Error, Result};
 use crate::order::sort_by_key;
@@ -147,15 +147,25 @@ pub struct TtColumn<'a> {
 }
 
 /// What [`fit_tt`] takes besides the data, the design and the transforms.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct TtOptions {
     /// The options of the fit of the expansion. `cox.timefix` is applied to
     /// the data before the expansion, and the expansion is not fixed again.
-    pub cox: CoxOptions,
+    pub cox: Cox,
     /// The largest number of rows of the expansion to build. `None` sets no
     /// limit but the `u32` row count and the memory of the machine, which
     /// the function cannot check. There is no principled default.
     pub max_expanded_rows: Option<usize>,
+}
+
+impl Default for TtOptions {
+    /// The Cox fit's defaults, and no limit on the rows.
+    fn default() -> Self {
+        Self {
+            cox: Cox::engine(),
+            max_expanded_rows: None,
+        }
+    }
 }
 
 /// A Cox fit with time-transform covariates.
@@ -231,9 +241,9 @@ pub fn fit_tt(
         }
     }
     refuse_non_finite_matrix(x, "x")?;
-    let data = data.clone().with_timefix(opts.cox.timefix)?;
+    let data = data.clone().with_timefix(*opts.cox.get_timefix())?;
     let surv = data.followup();
-    let code = match (opts.cox.cause, surv.n_codes()) {
+    let code = match (opts.cox.get_cause().copied(), surv.n_codes()) {
         (None, 1) => 1,
         (Some(code), _) => code,
         (None, _) => {
@@ -375,11 +385,7 @@ pub fn fit_tt(
     }
     let expanded = builder.build()?;
     drop(source);
-    let options = CoxOptions {
-        timefix: TimeFix::Exact,
-        cause: None,
-        ..opts.cox.clone()
-    };
+    let options = (opts.cox.clone()).timefix(TimeFix::Exact).with_cause(None);
     let mut result = fit(&expanded.as_data(), design.as_ref(), &options)?;
     result.n_rows = data.n_rows();
     result.n_used = data.n_used();

@@ -26,7 +26,8 @@ pub(crate) mod sweep;
 pub mod tt;
 pub mod zph;
 pub use anova::{AnovaRow, AnovaTable, anova, anova_terms};
-pub use design::{ChiSquareTest, CoxModelFit, CoxOptions, CoxTests, fit, score_residuals};
+pub(crate) use design::fit;
+pub use design::{ChiSquareTest, Cox, CoxModelFit, CoxTests, score_residuals};
 pub use fitted::CoxModel;
 pub use predict::predict_expected_martingale;
 pub use predict::{
@@ -36,20 +37,17 @@ pub use predict::{
     TermsPrediction, basehaz, predict, predict_terms, reference_means, reference_offset, survfit,
     survfit_paths,
 };
-#[doc(hidden)]
-#[expect(deprecated, reason = "the 0.3 names stay for one release")]
-pub use predict::{HazardType, PredictOptions, PredictType, Prediction, SurvfitOptions, Variance};
-#[doc(hidden)]
-#[expect(deprecated, reason = "the 0.3 name stays for one release")]
-pub use residuals::ResidualKind;
 pub use residuals::{Collapse, CoxResidualKind, CoxResiduals, ResidualOptions, residuals};
 pub use tt::{CoxTtFit, RiskSetTransform, TimeTransform, TtColumn, TtOptions, fit_tt};
 pub use zph::{CoxZph, ZphOptions, ZphTransform, zph};
 
-/// How events that share a time are placed in the partial likelihood.
+/// How events that share a time are placed in the partial likelihood, R's
+/// `ties`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
-pub enum Ties {
+pub enum CoxTies {
     /// Every event at a time has the whole risk set as its denominator.
     Breslow,
     /// Efron's approximation, with the weights of tied events averaged as in

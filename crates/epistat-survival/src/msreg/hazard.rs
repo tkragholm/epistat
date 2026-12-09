@@ -9,7 +9,7 @@ use crate::cox::predict::{
     Baseline, BaselineOptions, Centring, CoxHazardType, CoxVariance, FittedModel, StratumBaseline,
     basehaz,
 };
-use crate::cox::{CoxModelFit, CoxOptions};
+use crate::cox::{Cox, CoxModelFit};
 use crate::error::{Error, Result};
 use crate::timefix::TimeFix;
 
@@ -98,20 +98,6 @@ pub struct CumulativeHazards {
 }
 
 impl CumulativeHazards {
-    /// The position of the pair `(a, b)` of transitions, for `a <= b`, in
-    /// the pairs taken in the order of `a` and then `b`.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.4.0",
-        note = "the covariance is one matrix per time: use `covariance[t].get(a, b)` or `covariance_of`; removed in 0.5.0"
-    )]
-    #[must_use]
-    pub fn pair_index(&self, a: usize, b: usize) -> usize {
-        let k = self.transitions.len();
-        let (a, b) = if a <= b { (a, b) } else { (b, a) };
-        a * k - (a * a - a) / 2 + (b - a)
-    }
-
     /// The covariance of the cumulative hazards of transitions `a` and `b` at
     /// each time, `None` without variances, for a transition out of range and
     /// where an entry is undefined. With `a == b` it is the variance.
@@ -281,12 +267,10 @@ impl MsModel {
     }
 
     fn prepare(&self, opts: &MsFitOptions) -> Result<Prepared> {
-        let cox_options = CoxOptions {
-            ties: self.ties,
-            timefix: TimeFix::Exact,
-            cause: None,
-            ..CoxOptions::default()
-        };
+        let cox_options = Cox::engine()
+            .ties(self.ties)
+            .timefix(TimeFix::Exact)
+            .with_cause(None);
         let data = self.stacked.as_data();
         let model =
             FittedModel::trusted(&data, self.design.as_ref(), &self.fit, cox_options.clone());

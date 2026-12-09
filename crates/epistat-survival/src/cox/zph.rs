@@ -84,7 +84,7 @@ use epistat_core::Covariance;
 use epistat_linalg::MatRef;
 use epistat_stats::sum::compensated;
 
-use super::design::{ChiSquareTest, CoxModelFit, CoxOptions};
+use super::design::{ChiSquareTest, Cox, CoxModelFit};
 use super::moments;
 use super::residuals::{Prepared, prepare, schoenfeld_rows};
 use super::sweep::Sums;
@@ -113,7 +113,7 @@ pub enum ZphTransform {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ZphOptions {
     /// The options of the fit, which must be those it was made with.
-    pub cox: CoxOptions,
+    pub cox: Cox,
     /// The transform of time. `Km`, as in `cox.zph`.
     pub transform: ZphTransform,
     /// The terms, each a set of columns of the design. `None` makes one term of
@@ -127,7 +127,7 @@ pub struct ZphOptions {
 impl Default for ZphOptions {
     fn default() -> Self {
         Self {
-            cox: CoxOptions::default(),
+            cox: Cox::engine(),
             transform: ZphTransform::Km,
             groups: None,
             singledf: false,

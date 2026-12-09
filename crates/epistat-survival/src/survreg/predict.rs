@@ -43,14 +43,6 @@ pub enum SurvregPredictType {
     },
 }
 
-/// `SurvregPredictType`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `SurvregPredictType`; removed in 0.5.0"
-)]
-pub type PredictType = SurvregPredictType;
-
 /// The point `type = "terms"` measures the columns from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -90,14 +82,6 @@ pub struct SurvregPredictOptions {
     pub robust: bool,
 }
 
-/// `SurvregPredictOptions`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `SurvregPredictOptions`; removed in 0.5.0"
-)]
-pub type PredictOptions = SurvregPredictOptions;
-
 /// Predictions, row-major: `width` values for each row of the design, that is
 /// one value, or one for each probability of a quantile prediction.
 #[derive(Debug, Clone, PartialEq)]
@@ -110,14 +94,6 @@ pub struct SurvregPrediction {
     /// The number of values per row.
     pub width: usize,
 }
-
-/// `SurvregPrediction`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `SurvregPrediction`; removed in 0.5.0"
-)]
-pub type Prediction = SurvregPrediction;
 
 /// The kinds of residual of [`SurvregFit::residuals`], named as in
 /// `residuals.survreg`.
@@ -144,14 +120,6 @@ pub enum SurvregResidualKind {
     /// scale.
     LdShape,
 }
-
-/// `SurvregResidualKind`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `SurvregResidualKind`; removed in 0.5.0"
-)]
-pub type ResidualKind = SurvregResidualKind;
 
 /// The options of [`SurvregFit::dfbeta`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

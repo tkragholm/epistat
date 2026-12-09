@@ -221,7 +221,7 @@
 //! # Edge cases
 //!
 //! Cause 0 is censoring and is refused as a cause of interest. Data without
-//! an event of the cause has no estimate. `Ties::Exact` is the Cox fit with
+//! an event of the cause has no estimate. `CoxTies::Exact` is the Cox fit with
 //! exact ties of the rows, which `coxph` has for rows of weight 1 only: case
 //! weights of 1 and no censoring in a competing event's stratum after the
 //! event, with a later time after that. Each individual is then one row, and
@@ -257,7 +257,7 @@ use epistat_linalg::{Mat, MatRef};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite_matrix};
 use crate::cox::design::{DenseClusters, Newton, Stepping, newton};
 use crate::cox::fitted::{CoxModel, Record, RecordedOptions};
-use crate::cox::{CoxModelFit, CoxOptions, Ties};
+use crate::cox::{Cox, CoxModelFit, CoxTies};
 use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
 use crate::order::pick_used;
@@ -342,11 +342,6 @@ impl FineGrayRows {
         self.weight.push(weight);
     }
 }
-
-/// `FineGrayRows`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `FineGrayRows`; removed in 0.5.0")]
-pub type Rows = FineGrayRows;
 
 /// A competing event: its time, its weight and the weight over `G` just
 /// before the time.
@@ -612,18 +607,6 @@ impl<'a> Expansion<'a> {
 }
 
 /// Codes for the distinct values of a float column, in order of first
-/// appearance, by bit pattern, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use `lowlevel::float_codes`; removed in 0.5.0"
-)]
-#[must_use]
-pub fn float_codes(values: &[f64]) -> Vec<u32> {
-    codes_of(values)
-}
-
-/// Codes for the distinct values of a float column, in order of first
 /// appearance, by bit pattern.
 #[must_use]
 pub(crate) fn codes_of(values: &[f64]) -> Vec<u32> {
@@ -680,9 +663,9 @@ pub struct RowsOptions {
 pub struct FineGrayOptions {
     /// The cause of interest, a status code in `1..=n_codes` of the data.
     pub cause: u32,
-    /// How tied events enter the partial likelihood. `Ties::Exact` needs every
+    /// How tied events enter the partial likelihood. `CoxTies::Exact` needs every
     /// row weight to be 1; see [`fit`].
-    pub ties: Ties,
+    pub ties: CoxTies,
     /// How times that differ by rounding error are treated. The default is the
     /// rule of `survival::aeqSurv`, which `coxph` applies.
     pub timefix: TimeFix,
@@ -698,16 +681,16 @@ pub struct FineGrayOptions {
 impl FineGrayOptions {
     /// The options for `cause` with the defaults of `coxph`: Efron's
     /// approximation for ties, the `aeqSurv` rule for times and the
-    /// convergence limits of [`CoxOptions::default`].
+    /// convergence limits of [`Cox`].
     #[must_use]
     pub fn new(cause: u32) -> Self {
-        let cox = CoxOptions::default();
+        let cox = Cox::engine();
         Self {
             cause,
-            ties: cox.ties,
-            timefix: cox.timefix,
-            tolerance: cox.tolerance,
-            max_iterations: cox.max_iterations,
+            ties: *cox.get_ties(),
+            timefix: *cox.get_timefix(),
+            tolerance: *cox.get_tolerance(),
+            max_iterations: *cox.get_max_iterations(),
             censoring_strata: CensoringStrata::Pooled,
         }
     }
@@ -844,14 +827,14 @@ pub fn risk_rows(
 /// column of `data`, else its id column, else each individual, one row of
 /// the data. It is the variance the fit's coefficient table reports by
 /// default; `se` and `covariance` keep the model-based variance. With
-/// `Ties::Exact` there is no robust variance. `n_rows` counts the rows of
+/// `CoxTies::Exact` there is no robust variance. `n_rows` counts the rows of
 /// `data` and `n_used` those of positive weight.
 ///
 /// # Errors
 ///
 /// An input error when `x` has no column, does not hold one row per row of
 /// `data` or has a value that is not finite, when `opts.tolerance` is not positive
-/// and finite, for `Ties::Exact` with clusters, with case weights other than 1
+/// and finite, for `CoxTies::Exact` with clusters, with case weights other than 1
 /// or with a censoring after a competing event in its stratum, and as for
 /// [`rows`].
 pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGrayOptions) -> Result<CoxModelFit> {
@@ -863,7 +846,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGrayOptions) -> R
     if !(opts.tolerance.is_finite() && opts.tolerance > 0.0) {
         return Err(Error::options("tolerance: must be finite and positive"));
     }
-    if opts.ties == Ties::Exact && data.cluster().is_some() {
+    if opts.ties == CoxTies::Exact && data.cluster().is_some() {
         return Err(Error::unsupported(
             "ties",
             "ties: the exact method has no cluster-robust variance",
@@ -876,7 +859,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGrayOptions) -> R
         opts.censoring_strata,
         |expansion, index| {
             let source = |i: usize| index.map_or(i, |index| index[i] as usize);
-            if opts.ties == Ties::Exact {
+            if opts.ties == CoxTies::Exact {
                 return exact(expansion, x, &source, opts);
             }
             let p = x.ncols();
@@ -991,13 +974,11 @@ fn exact(
     crate::cox::fit(
         &rows,
         design.as_ref(),
-        &CoxOptions {
-            ties: Ties::Exact,
-            timefix: TimeFix::Exact,
-            tolerance: opts.tolerance,
-            max_iterations: opts.max_iterations,
-            ..CoxOptions::default()
-        },
+        &Cox::engine()
+            .ties(CoxTies::Exact)
+            .timefix(TimeFix::Exact)
+            .tolerance(opts.tolerance)
+            .max_iterations(opts.max_iterations),
     )
 }
 
@@ -1016,7 +997,7 @@ fn prepare(
     expansion: &Expansion<'_>,
     x: MatRef<'_, f64>,
     source: &impl Fn(usize) -> usize,
-    ties: Ties,
+    ties: CoxTies,
     clusters: Option<(Vec<u32>, usize)>,
 ) -> (sweep::Sweep, Vec<f64>) {
     let n = expansion.time.len();
@@ -1174,7 +1155,7 @@ mod tests {
         fit, risk_rows, row_codes, rows, with_expansion,
     };
     use crate::check::check_lengths;
-    use crate::cox::{CoxModelFit, CoxOptions, Ties};
+    use crate::cox::{Cox, CoxModelFit, CoxTies};
     use crate::error::Result;
     use crate::step::Steps;
     use crate::surv::SurvData;
@@ -1217,7 +1198,7 @@ mod tests {
                 // Clustered as the fit clusters: by the cluster column, else
                 // by individual. Exact ties have no robust variance.
                 let cluster: Option<Vec<u32>> =
-                    (opts.ties != Ties::Exact).then(|| match data.cluster() {
+                    (opts.ties != CoxTies::Exact).then(|| match data.cluster() {
                         Some(cluster) => rows.row.iter().map(|&row| cluster[source(row)]).collect(),
                         None => rows.row.iter().map(|&row| source(row) as u32).collect(),
                     });
@@ -1231,13 +1212,11 @@ mod tests {
                 crate::cox::fit(
                     &builder.build()?,
                     design.as_ref(),
-                    &CoxOptions {
-                        ties: opts.ties,
-                        timefix: TimeFix::Exact,
-                        tolerance: opts.tolerance,
-                        max_iterations: opts.max_iterations,
-                        ..CoxOptions::default()
-                    },
+                    &Cox::engine()
+                        .ties(opts.ties)
+                        .timefix(TimeFix::Exact)
+                        .tolerance(opts.tolerance)
+                        .max_iterations(opts.max_iterations),
                 )
             },
         )
@@ -1314,11 +1293,7 @@ mod tests {
         crate::cox::fit(
             &data,
             design.as_ref(),
-            &CoxOptions {
-                ties: Ties::Breslow,
-                timefix: TimeFix::Exact,
-                ..CoxOptions::default()
-            },
+            &Cox::engine().ties(CoxTies::Breslow).timefix(TimeFix::Exact),
         )
         .expect("consistent lengths")
     }
@@ -1476,7 +1451,7 @@ mod tests {
 
     /// The options of the tests, which read a stratum column as the
     /// censoring strata.
-    fn options(cause: u32, ties: Ties) -> FineGrayOptions {
+    fn options(cause: u32, ties: CoxTies) -> FineGrayOptions {
         FineGrayOptions {
             ties,
             censoring_strata: CensoringStrata::ByStratum,
@@ -1502,14 +1477,14 @@ mod tests {
         let plain = fit(
             &data(&TIME, &EVENT, &weight, None),
             column(&x).as_ref(),
-            &options(1, Ties::Breslow),
+            &options(1, CoxTies::Breslow),
         )
         .unwrap();
         let family: Vec<u32> = (0..20).map(|i| i % 10).collect();
         let clustered = fit(
             &data(&TIME, &EVENT, &weight, Some(&family)),
             column(&x).as_ref(),
-            &options(1, Ties::Breslow),
+            &options(1, CoxTies::Breslow),
         )
         .unwrap();
         assert!(Tolerance::exact().abs(1e-10).accepts(
@@ -1542,13 +1517,13 @@ mod tests {
         let plain = fit(
             &data(&TIME, &EVENT, &weight, None),
             x.as_ref(),
-            &options(1, Ties::Efron),
+            &options(1, CoxTies::Efron),
         )
         .unwrap();
         let clustered = fit(
             &data(&TIME, &EVENT, &weight, Some(&each)),
             x.as_ref(),
-            &options(1, Ties::Efron),
+            &options(1, CoxTies::Efron),
         )
         .unwrap();
         assert_eq!(plain.rank, 3);
@@ -1582,29 +1557,29 @@ mod tests {
         let weight = [1.0; 20];
         let x = group();
         let d = data(&TIME, &EVENT, &weight, None);
-        let zero = fit(&d, column(&x).as_ref(), &options(0, Ties::Breslow));
+        let zero = fit(&d, column(&x).as_ref(), &options(0, CoxTies::Breslow));
         assert_eq!(
             zero.unwrap_err().to_string(),
             "cause 0 is outside 1..=2; 0 is censoring"
         );
         let above = rows(&d, 3, &by_stratum());
         assert!(above.is_err());
-        let short = fit(&d, column(&x[..19]).as_ref(), &options(1, Ties::Breslow));
+        let short = fit(&d, column(&x[..19]).as_ref(), &options(1, CoxTies::Breslow));
         assert_eq!(
             short.unwrap_err().to_string(),
             "x has length 19, expected 20"
         );
         let none = Mat::<f64>::zeros(20, 0);
-        let error = fit(&d, none.as_ref(), &options(1, Ties::Breslow)).unwrap_err();
+        let error = fit(&d, none.as_ref(), &options(1, CoxTies::Breslow)).unwrap_err();
         assert_eq!(error.to_string(), "x is empty");
         let levels = vec![0u32; 19];
         assert!(risk_rows(&d, 1, &levels, &by_stratum()).is_err());
         let mut nan = x.clone();
         nan[3] = f64::NAN;
-        assert!(fit(&d, column(&nan).as_ref(), &options(1, Ties::Breslow)).is_err());
+        assert!(fit(&d, column(&nan).as_ref(), &options(1, CoxTies::Breslow)).is_err());
         let loose = FineGrayOptions {
             tolerance: 0.0,
-            ..options(1, Ties::Breslow)
+            ..options(1, CoxTies::Breslow)
         };
         assert!(fit(&d, column(&x).as_ref(), &loose).is_err());
 
@@ -1614,7 +1589,7 @@ mod tests {
             .start(&start)
             .build()
             .unwrap();
-        let error = fit(&delayed, column(&x).as_ref(), &options(1, Ties::Breslow)).unwrap_err();
+        let error = fit(&delayed, column(&x).as_ref(), &options(1, CoxTies::Breslow)).unwrap_err();
         assert!(error.to_string().contains("start column"), "{error}");
         assert!(rows(&delayed, 1, &by_stratum()).is_err());
     }
@@ -1661,7 +1636,7 @@ mod tests {
         assert_eq!(full.stop, small.stop);
         assert_eq!(full.status, small.status);
         assert_eq!(full.weight, small.weight);
-        for ties in [Ties::Breslow, Ties::Efron] {
+        for ties in [CoxTies::Breslow, CoxTies::Efron] {
             let a = fit(&all, column(&x).as_ref(), &options(1, ties)).unwrap();
             let b = fit(&only, column(&kept_x).as_ref(), &options(1, ties)).unwrap();
             assert_eq!(a.coefficients, b.coefficients);
@@ -1926,7 +1901,7 @@ mod tests {
             let c = cohort(n, seed, grid, censored);
             for strata in [false, true] {
                 for clusters in [false, true] {
-                    for ties in [Ties::Breslow, Ties::Efron] {
+                    for ties in [CoxTies::Breslow, CoxTies::Efron] {
                         for cause in 1..=3 {
                             let d = c.data(strata, clusters);
                             let o = options(cause, ties);
@@ -2020,7 +1995,7 @@ mod tests {
             .cluster(&c.cluster)
             .build()
             .unwrap();
-        for ties in [Ties::Breslow, Ties::Efron] {
+        for ties in [CoxTies::Breslow, CoxTies::Efron] {
             let o = options(1, ties);
             assert_eq!(
                 fit(&one, c.x.as_ref(), &o).unwrap(),
@@ -2039,7 +2014,7 @@ mod tests {
     #[test]
     fn censoring_strata_reweight_by_their_own_curve() {
         let c = cohort(300, 12, 25, 35);
-        let o = options(1, Ties::Breslow);
+        let o = options(1, CoxTies::Breslow);
         let pooled = fit(&c.data(false, false), c.x.as_ref(), &o).unwrap();
         let stratified = fit(&c.data(true, false), c.x.as_ref(), &o).unwrap();
         assert_ne!(pooled.coefficients, stratified.coefficients);
@@ -2072,7 +2047,7 @@ mod tests {
         ]);
         let unit = [1.0; 12];
         let d = data(&time, &event, &unit, None);
-        let o = options(1, Ties::Exact);
+        let o = options(1, CoxTies::Exact);
         let got = fit(&d, x.as_ref(), &o).unwrap();
         let want = reference_fit(&d, x.as_ref(), &o, false).unwrap();
         assert!(got.converged);

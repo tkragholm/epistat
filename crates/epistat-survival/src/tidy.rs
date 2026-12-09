@@ -376,8 +376,7 @@ impl Tidy for EventDependentFit {
 impl EventDependentFit {
     /// The one-row summary of the fit.
     pub(crate) fn summary(&self) -> Glance {
-        Glance::new(self.n_cases, self.n_cases)
-            .with_iterations(Some(self.iterations))
+        Glance::new(self.n_cases, self.n_cases).with_iterations(Some(self.iterations))
     }
 }
 

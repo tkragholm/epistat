@@ -121,7 +121,7 @@ use epistat_stats::dist::normal;
 use crate::absrisk::{CscOptions, SurvType, overall_data};
 use crate::check::{check_lengths, refuse_non_finite};
 use crate::covariance;
-use crate::cox::{CoxModelFit, CoxOptions};
+use crate::cox::{Cox, CoxModelFit};
 use crate::error::{Error, Result};
 use crate::par;
 use crate::surv::SurvData;
@@ -165,11 +165,6 @@ impl<'a> ExposureLevel<'a> {
         }
     }
 }
-
-/// `ExposureLevel`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `ExposureLevel`; removed in 0.5.0")]
-pub type Level<'a> = ExposureLevel<'a>;
 
 /// The options of [`cox`](fn@cox) and [`cause_specific`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -244,14 +239,6 @@ pub struct StandardiseContrast {
     /// As `difference_inference` for the ratio, tested against 1.
     pub ratio_inference: Option<Inference>,
 }
-
-/// `StandardiseContrast`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `StandardiseContrast`; removed in 0.5.0"
-)]
-pub type Contrast = StandardiseContrast;
 
 /// The standard error, limits and p-value of a contrast at every time.
 #[derive(Debug, Clone, PartialEq)]
@@ -433,13 +420,13 @@ pub fn cox<'a>(
     data: &SurvData<'a>,
     design: MatRef<'a, f64>,
     fit: &'a CoxModelFit,
-    options: &CoxOptions,
+    options: &Cox,
     levels: &[ExposureLevel<'_>],
     times: &[f64],
     opts: &StandardiseOptions,
 ) -> Result<Standardised> {
     fit.check_input(data, design, Some(options))?;
-    let fixed = data.clone().with_timefix(options.timefix)?;
+    let fixed = data.clone().with_timefix(*options.get_timefix())?;
     let models = vec![ModelInput {
         data: fixed,
         x: design,
@@ -467,13 +454,13 @@ pub fn cox_rmst<'a>(
     data: &SurvData<'a>,
     design: MatRef<'a, f64>,
     fit: &'a CoxModelFit,
-    options: &CoxOptions,
+    options: &Cox,
     levels: &[ExposureLevel<'_>],
     tau: f64,
     opts: &StandardiseOptions,
 ) -> Result<StandardisedRmst> {
     fit.check_input(data, design, Some(options))?;
-    let fixed = data.clone().with_timefix(options.timefix)?;
+    let fixed = data.clone().with_timefix(*options.get_timefix())?;
     let models = vec![ModelInput {
         data: fixed,
         x: design,
@@ -524,21 +511,6 @@ pub fn cox_rmst<'a>(
     })
 }
 
-/// The 0.3 name of [`cox`](fn@cox).
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use standardise::cox; removed in 0.5.0")]
-pub fn standardise_cox<'a>(
-    data: &SurvData<'a>,
-    design: MatRef<'a, f64>,
-    fit: &'a CoxModelFit,
-    options: &CoxOptions,
-    levels: &[ExposureLevel<'_>],
-    times: &[f64],
-    opts: &StandardiseOptions,
-) -> Result<Standardised> {
-    cox(data, design, fit, options, levels, times, opts)
-}
-
 /// The standardised absolute risk of `cause` from cause-specific Cox models,
 /// the average over the persons of the risk of
 /// [`CauseSpecificCox::predict`](crate::absrisk::CauseSpecificCox::predict).
@@ -579,11 +551,7 @@ pub fn cause_specific<'a>(
             "cause {cause} is outside 1..={n_codes}"
         )));
     }
-    let base = CoxOptions {
-        ties: csc.ties,
-        timefix: csc.timefix,
-        ..CoxOptions::default()
-    };
+    let base = Cox::engine().ties(csc.ties).timefix(csc.timefix);
     match csc.surv_type {
         SurvType::Hazard => {
             check_lengths(&[
@@ -596,10 +564,7 @@ pub fn cause_specific<'a>(
                     data: fixed.clone(),
                     x: designs[code as usize - 1],
                     fit: &fits[code as usize - 1],
-                    options: CoxOptions {
-                        cause: Some(code),
-                        ..base.clone()
-                    },
+                    options: (base.clone()).with_cause(Some(code)),
                 })
                 .collect();
             check_models(data, &models)?;
@@ -631,45 +596,19 @@ pub fn cause_specific<'a>(
                     data: fixed.clone(),
                     x: designs[0],
                     fit: &fits[0],
-                    options: CoxOptions {
-                        cause: Some(fitted),
-                        ..base.clone()
-                    },
+                    options: (base.clone()).with_cause(Some(fitted)),
                 },
                 ModelInput {
                     data: overall.as_data(),
                     x: designs[1],
                     fit: &fits[1],
-                    options: CoxOptions {
-                        cause: None,
-                        timefix: TimeFix::Exact,
-                        ..base
-                    },
+                    options: (base).with_cause(None).timefix(TimeFix::Exact),
                 },
             ];
             check_models(data, &models)?;
             run(&models, Some((0, &[1])), levels, times, opts)
         }
     }
-}
-
-/// The 0.3 name of [`cause_specific`].
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use standardise::cause_specific; removed in 0.5.0"
-)]
-pub fn standardise_cause_specific<'a>(
-    data: &SurvData<'a>,
-    designs: &[MatRef<'a, f64>],
-    fits: &'a [CoxModelFit],
-    cause: u32,
-    csc: &CscOptions,
-    levels: &[ExposureLevel<'_>],
-    times: &[f64],
-    opts: &StandardiseOptions,
-) -> Result<Standardised> {
-    cause_specific(data, designs, fits, cause, csc, levels, times, opts)
 }
 
 /// Check that each fit is the Cox fit of its model: of its design, on the
@@ -679,8 +618,8 @@ fn check_models(data: &SurvData<'_>, models: &[ModelInput<'_>]) -> Result<()> {
         m.fit.check_slot(
             &[data, &m.data],
             m.x,
-            m.options.cause,
-            m.options.ties,
+            m.options.get_cause().copied(),
+            *m.options.get_ties(),
             &format!("fits[{k}]"),
         )?;
     }

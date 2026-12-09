@@ -98,7 +98,7 @@
 //!   subcohort member at risk, as in the `nwtco` data.
 //! - The times are not changed by a tie rule, as `cch` passes `timefix = FALSE`.
 //!   Apply [`timefix`](crate::timefix) beforehand if the times need it.
-//! - `cch` fits Efron ties only. [`Ties::Breslow`] is available and is checked
+//! - `cch` fits Efron ties only. [`CoxTies::Breslow`] is available and is checked
 //!   against `cch`'s own fitters with Breslow ties; exact ties are refused.
 //!
 //! # Scale
@@ -136,7 +136,7 @@ use epistat_linalg::{Mat, MatRef};
 use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::cox::{
-    Collapse, CoxModelFit, CoxOptions, CoxResidualKind, ResidualOptions, Ties, fit as cox_fit,
+    Collapse, Cox, CoxModelFit, CoxResidualKind, CoxTies, ResidualOptions, fit as cox_fit,
 };
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
@@ -190,7 +190,7 @@ pub struct CaseCohortOptions {
     pub robust: bool,
     /// How tied events enter the partial likelihood: Efron, as `coxph`, or
     /// Breslow. Exact ties are refused.
-    pub ties: Ties,
+    pub ties: CoxTies,
     /// The status code to model when the data have several, as for the Cox
     /// fit. `None` for one code.
     pub cause: Option<u32>,
@@ -208,7 +208,7 @@ impl CaseCohortOptions {
             method,
             cohort_size: cohort_size.to_vec(),
             robust: false,
-            ties: Ties::Efron,
+            ties: CoxTies::Efron,
             cause: None,
             tolerance: 1e-9,
         }
@@ -267,7 +267,7 @@ struct Stack {
 /// The fixed settings of every Cox fit of one analysis.
 #[derive(Clone, Copy)]
 struct Control {
-    ties: Ties,
+    ties: CoxTies,
     tolerance: f64,
 }
 
@@ -283,15 +283,14 @@ impl Stack {
         builder.build()
     }
 
-    fn options(control: Control, start: Option<&[f64]>, max_iterations: usize) -> CoxOptions {
-        CoxOptions {
-            ties: control.ties,
-            timefix: TimeFix::Exact,
-            cause: None,
-            start: start.map(<[f64]>::to_vec),
-            max_iterations,
-            tolerance: control.tolerance,
-        }
+    fn options(control: Control, start: Option<&[f64]>, max_iterations: usize) -> Cox {
+        Cox::engine()
+            .ties(control.ties)
+            .timefix(TimeFix::Exact)
+            .with_cause(None)
+            .with_start(start.map(<[f64]>::to_vec))
+            .max_iterations(max_iterations)
+            .tolerance(control.tolerance)
     }
 
     fn fit(
@@ -663,7 +662,7 @@ fn check_inputs(
     opts: &CaseCohortOptions,
 ) -> Result<()> {
     let rows = data.n_rows();
-    if opts.ties == Ties::Exact {
+    if opts.ties == CoxTies::Exact {
         return Err(Error::unsupported(
             "ties",
             "ties: the exact method is not supported",

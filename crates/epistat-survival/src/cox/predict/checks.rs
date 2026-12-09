@@ -7,7 +7,7 @@ use crate::cox::predict::{
     CoxSurvfitOptions, CoxVariance, FittedModel, NewData, Reference, basehaz, predict,
     predict_terms, survfit,
 };
-use crate::cox::{CoxModelFit, CoxOptions, Ties, fit};
+use crate::cox::{Cox, CoxModelFit, CoxTies, fit};
 use crate::{Covariance, SurvData};
 use epistat_core::{Classify, ErrorKind};
 use epistat_linalg::Mat;
@@ -27,10 +27,7 @@ fn worked_case() {
     let status = [1, 1, 0];
     let data = SurvData::builder(&stop, &status).build().unwrap();
     let x = Mat::from_fn(3, 1, |i, _| i as f64);
-    let opts = CoxOptions {
-        ties: Ties::Breslow,
-        ..CoxOptions::default()
-    };
+    let opts = Cox::engine().ties(CoxTies::Breslow);
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.0], &[0.5]);
     let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let b = basehaz(&fitted, &BaselineOptions::default()).unwrap();
@@ -105,7 +102,7 @@ fn rows_of_weight_zero_change_no_baseline_bit() {
     let n = stop.len();
     let beta = [0.4, -0.3];
     let variance = [0.02, 0.0, 0.0, 0.03];
-    let opts = CoxOptions::default();
+    let opts = Cox::engine();
     let data = SurvData::builder(&stop, &status)
         .start(&start)
         .prior_weight(&weight)
@@ -167,7 +164,7 @@ fn rows_of_weight_zero_change_no_baseline_bit() {
 #[test]
 fn curves_do_not_depend_on_the_means() {
     let (stop, start, status, weight, stratum, x) = simulated();
-    let opts = CoxOptions::default();
+    let opts = Cox::engine();
     let data = SurvData::builder(&stop, &status)
         .start(&start)
         .prior_weight(&weight)
@@ -235,7 +232,7 @@ fn curves_do_not_depend_on_the_means() {
 #[test]
 fn refusals() {
     let (stop, start, status, weight, stratum, x) = simulated();
-    let opts = CoxOptions::default();
+    let opts = Cox::engine();
     let data = SurvData::builder(&stop, &status)
         .start(&start)
         .prior_weight(&weight)

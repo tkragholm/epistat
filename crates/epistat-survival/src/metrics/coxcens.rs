@@ -39,7 +39,7 @@
 use epistat_linalg::{Mat, MatRef};
 
 use super::prepare::{Kind, Sorted};
-use crate::cox::{CoxModelFit, CoxOptions, Ties, fit, score_residuals};
+use crate::cox::{Cox, CoxModelFit, CoxTies, fit, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
@@ -53,11 +53,11 @@ pub struct CoxCensoring<'a> {
     /// How the model is fitted. `Score` fits the censoring model with
     /// `rms::cph`, which has `Efron` ties and stops at a relative change of
     /// the log partial likelihood below `1e-6`: that is `eps` here to reproduce
-    /// its coefficients. The default is that of [`CoxOptions`]. The rule for
+    /// its coefficients. The default is that of [`Cox`]. The rule for
     /// near-ties, `cause` and `start` are not used: the times are those
     /// of the metric, already ordered by its own rule, and the status is
     /// censored or not.
-    pub options: CoxOptions,
+    pub options: Cox,
 }
 
 /// The fitted censoring model at the used rows, in sorted order.
@@ -93,7 +93,7 @@ impl CoxCens {
                 sorted.n_rows
             )));
         }
-        if spec.options.ties == Ties::Exact {
+        if *spec.options.get_ties() == CoxTies::Exact {
             return Err(Error::unsupported(
                 "ties",
                 "the censoring model cannot use the exact ties method: its score residuals \
@@ -107,12 +107,10 @@ impl CoxCens {
             .collect();
         let data = SurvData::builder(&sorted.time, &status).build()?;
         let x = Mat::from_fn(n, p, |i, j| spec.x[(sorted.row[i] as usize, j)]);
-        let options = CoxOptions {
-            timefix: TimeFix::Exact,
-            cause: None,
-            start: None,
-            ..spec.options.clone()
-        };
+        let options = (spec.options.clone())
+            .timefix(TimeFix::Exact)
+            .with_cause(None)
+            .with_start(None);
         let model = fit(&data, x.as_ref(), &options)?;
         if !model.converged {
             return Err(Error::NotConverged {
@@ -290,17 +288,14 @@ fn influence_of_coefficients(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     model: &CoxModelFit,
-    options: &CoxOptions,
+    options: &Cox,
     p: usize,
     n: usize,
 ) -> Result<Vec<f64>> {
     if p == 0 {
         return Ok(Vec::new());
     }
-    let breslow = CoxOptions {
-        ties: Ties::Breslow,
-        ..options.clone()
-    };
+    let breslow = (options.clone()).ties(CoxTies::Breslow);
     let scores = score_residuals(data, x, &model.coefficients, &breslow)?;
     let v: Vec<f64> = model
         .covariance

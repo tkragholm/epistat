@@ -60,7 +60,7 @@ use epistat_stats::sum::Compensated;
 
 use super::adjust::{Nuisance, WeightAt};
 use super::ipcw::{CensoringModel, Ipcw, IpcwOptions, Parts, fit_parts};
-use crate::cox::{CoxOptions, Ties, score_residuals};
+use crate::cox::{Cox, CoxTies, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::{SurvBuf, SurvData};
 use crate::timefix::TimeFix;
@@ -183,7 +183,7 @@ impl<'a> ProcessNuisance<'a> {
                 "data: carries case weights, but the weights come from the weighting",
             ));
         }
-        if opts.ties == Ties::Exact && matches!(model, CensoringModel::Cox { .. }) {
+        if opts.ties == CoxTies::Exact && matches!(model, CensoringModel::Cox { .. }) {
             return Err(Error::options(
                 "ties: the variance of weights from a Cox model of censoring is not \
                  available for the exact method",
@@ -241,11 +241,7 @@ impl<'a> ProcessNuisance<'a> {
                 }
                 let buf = builder.stratum(codes).build()?;
                 let process = buf.as_data();
-                let cox_opts = CoxOptions {
-                    ties: parts.ties,
-                    timefix: TimeFix::Exact,
-                    ..CoxOptions::default()
-                };
+                let cox_opts = Cox::engine().ties(parts.ties).timefix(TimeFix::Exact);
                 let residuals = score_residuals(&process, *x, coefficients, &cox_opts)?;
                 let mut score = Mat::<f64>::zeros(n_units, p);
                 for (j, column) in residuals.iter().enumerate() {
@@ -342,7 +338,7 @@ impl<'a> ProcessNuisance<'a> {
                 for i in 0..l {
                     let count = counts[i];
                     let w = count as f64;
-                    let h = if parts.ties == Ties::Breslow {
+                    let h = if parts.ties == CoxTies::Breslow {
                         if !(s0[i] > 0.0 && s0[i].is_finite()) {
                             return Err(bad());
                         }

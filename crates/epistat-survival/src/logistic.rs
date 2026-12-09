@@ -13,7 +13,11 @@ use crate::error::{Error, Result};
 /// caller checks what it needs of the fit itself, as [`full_rank`] and
 /// `GlmFit::full_rank` do.
 pub(crate) fn accept_all(glm: Glm) -> Glm {
-    glm.policy(FitPolicy::strict().accept_non_convergence().accept_separation())
+    glm.policy(
+        FitPolicy::strict()
+            .accept_non_convergence()
+            .accept_separation(),
+    )
 }
 
 /// The data of a model fitted to `x` and `y`, with optional prior weights,

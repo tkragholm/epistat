@@ -120,8 +120,8 @@ use epistat_core::InputError;
 use epistat_linalg::MatRef;
 use epistat_stats::sum::compensated;
 
-use super::Ties;
-use super::design::{CoxModelFit, CoxOptions, score_residuals};
+use super::CoxTies;
+use super::design::{Cox, CoxModelFit, score_residuals};
 pub(crate) use super::sweep::Sums;
 use super::sweep::{RiskSets, terms};
 use crate::check::{check_lengths, refuse_non_finite_matrix};
@@ -148,11 +148,6 @@ pub enum CoxResidualKind {
     /// `type = "dfbetas"`, `dfbeta` over the standard errors.
     Dfbetas,
 }
-
-/// `CoxResidualKind`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `CoxResidualKind`; removed in 0.5.0")]
-pub type ResidualKind = CoxResidualKind;
 
 /// The groups whose residuals are summed, as `collapse` of `residuals.coxph`.
 ///
@@ -187,14 +182,14 @@ pub struct ResidualOptions {
     /// The options of the fit, which must be those the fit was made with: the
     /// tie rule, the rule for the times and the event code. The offset is that
     /// of the data.
-    pub cox: CoxOptions,
+    pub cox: Cox,
 }
 
 impl ResidualOptions {
     /// The residuals of `kind` for a fit made with `cox`, with the defaults of
     /// `residuals.coxph` for `weighted` and `collapse`.
     #[must_use]
-    pub fn new(kind: CoxResidualKind, cox: CoxOptions) -> Self {
+    pub fn new(kind: CoxResidualKind, cox: Cox) -> Self {
         Self {
             kind,
             weighted: None,
@@ -359,10 +354,10 @@ fn not_finite_risk() -> Error {
 
 /// Whether the tie rule is Efron's, and an error for a rule that has no
 /// residuals of this kind.
-fn efron(ties: Ties) -> Result<bool> {
-    if ties == Ties::Efron {
+fn efron(ties: CoxTies) -> Result<bool> {
+    if ties == CoxTies::Efron {
         Ok(true)
-    } else if ties == Ties::Breslow {
+    } else if ties == CoxTies::Breslow {
         Ok(false)
     } else {
         Err(Error::unsupported(
@@ -381,10 +376,10 @@ fn efron(ties: Ties) -> Result<bool> {
 pub(crate) fn prepare(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
-    opts: &CoxOptions,
+    opts: &Cox,
     coefficients: &[Option<f64>],
 ) -> Result<Prepared> {
-    let efron = efron(opts.ties)?;
+    let efron = efron(*opts.get_ties())?;
     check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
     check_lengths(&[
         ("x columns", x.ncols()),
@@ -419,9 +414,9 @@ pub(crate) fn prepare(
         .collect();
     let p = keep.len();
 
-    let data = data.clone().with_timefix(opts.timefix)?;
+    let data = data.clone().with_timefix(*opts.get_timefix())?;
     let surv = data.followup();
-    let code = match (opts.cause, surv.n_codes()) {
+    let code = match (opts.get_cause().copied(), surv.n_codes()) {
         (None, 1) => 1,
         (Some(code), _) => code,
         (None, _) => {
@@ -642,7 +637,7 @@ pub(crate) fn residuals_trusted(
             if kind == CoxResidualKind::Deviance {
                 // The status of every row, which `collapse` sums with the
                 // residuals.
-                let event = opts.cox.cause.unwrap_or(1);
+                let event = opts.cox.get_cause().copied().unwrap_or(1);
                 let status: Vec<f64> = data
                     .cause(event)?
                     .iter()

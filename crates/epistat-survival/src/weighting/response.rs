@@ -58,7 +58,7 @@ use super::adjust::Nuisance;
 use super::cox::{EstimatedCox, fit_prepared};
 use super::estimated::Prepared;
 use super::stack::{check_subjects, units};
-use crate::cox::CoxOptions;
+use crate::cox::Cox;
 use crate::error::Result;
 use crate::surv::SurvData;
 
@@ -125,7 +125,7 @@ pub fn cox_fit(
     x: MatRef<'_, f64>,
     response: &ResponseModel,
     subject: Option<&[u32]>,
-    opts: &CoxOptions,
+    opts: &Cox,
 ) -> Result<EstimatedCox> {
     let n = data.n_rows();
     let n_subjects = response.len();

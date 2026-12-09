@@ -13,7 +13,7 @@ use epistat_linalg::MatRef;
 use epistat_stats::sum::Compensated;
 
 use crate::cox::predict::{BaselineOptions, Centring, FittedModel, basehaz, reference_offset};
-use crate::cox::{CoxModelFit, CoxOptions, Ties, score_residuals};
+use crate::cox::{Cox, CoxModelFit, CoxTies, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
@@ -22,7 +22,7 @@ pub(crate) struct ModelInput<'a> {
     pub(crate) data: SurvData<'a>,
     pub(crate) x: MatRef<'a, f64>,
     pub(crate) fit: &'a CoxModelFit,
-    pub(crate) options: CoxOptions,
+    pub(crate) options: Cox,
 }
 
 /// The baseline of one model in one stratum on the grid.
@@ -252,7 +252,7 @@ fn train_model(
     let beta = &grid_model.beta;
     let event: Vec<bool> = {
         let surv = model.data.followup();
-        let code = model.options.cause.unwrap_or(1);
+        let code = model.options.get_cause().copied().unwrap_or(1);
         let status = surv.status();
         rows.iter()
             .map(|&i| i64::from(status[i]) == i64::from(code))
@@ -282,10 +282,7 @@ fn train_model(
         ));
     }
     let v = covariance(model, m)?;
-    let options = CoxOptions {
-        ties: Ties::Breslow,
-        ..model.options.clone()
-    };
+    let options = (model.options.clone()).ties(CoxTies::Breslow);
     let coefficients: Vec<Option<f64>> = beta.iter().copied().map(Some).collect();
     let scores = score_residuals(&model.data, x, &coefficients, &options)?;
     let mut if_beta = vec![0.0; n * p];

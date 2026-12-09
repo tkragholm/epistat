@@ -1462,13 +1462,6 @@ pub fn build(spec: &PieceSpec<'_>) -> Result<Pieces> {
     Ok(blocks.0)
 }
 
-/// The 0.3 name of [`build`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use sccs::build; removed in 0.5.0")]
-pub fn build_pieces(spec: &PieceSpec<'_>) -> Result<Pieces> {
-    build(spec)
-}
-
 fn empty(spec: &PieceSpec<'_>) -> Pieces {
     let (n_seasons, n_periods) = spec.calendar.map_or((1, 1), |cal| {
         (cal.season_starts.len().max(1), cal.cuts.len() + 1)

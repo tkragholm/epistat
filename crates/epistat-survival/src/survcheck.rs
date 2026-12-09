@@ -356,13 +356,6 @@ pub fn check(data: &SurvData<'_>) -> Result<SurvCheck> {
     })
 }
 
-/// The 0.3 name of [`check`](fn@check).
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use survcheck::check; removed in 0.5.0")]
-pub fn survcheck(data: &SurvData<'_>) -> Result<SurvCheck> {
-    check(data)
-}
-
 /// How a row relates to the row before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Label {

@@ -292,7 +292,7 @@ use self::em::{EmInput, fit_em};
 use self::engine::{Determinant, Eval, Failure, Layout, Penalty, Rows, State};
 use crate::check::{check_lengths, refuse_non_finite_matrix};
 use crate::covariance;
-use crate::cox::Ties;
+use crate::cox::CoxTies;
 use crate::error::{Error, Result};
 use crate::ldl;
 use crate::surv::SurvData;
@@ -347,10 +347,10 @@ pub enum FrailtyMethod {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrailtyOptions {
     /// Breslow or Efron. Exact ties are refused. `Efron`, as in `coxph`.
-    pub ties: Ties,
+    pub ties: CoxTies,
     /// The rule that makes nearly equal times equal, as in [`crate::cox::fit`].
     pub timefix: TimeFix,
-    /// The event code to model, as in [`crate::cox::CoxOptions`].
+    /// The event code to model, as in [`crate::cox::Cox`].
     pub cause: Option<u32>,
     /// How theta is chosen. [`Theta::Profile`] by default.
     pub theta: Theta,
@@ -374,7 +374,7 @@ pub struct FrailtyOptions {
 impl Default for FrailtyOptions {
     fn default() -> Self {
         Self {
-            ties: Ties::Efron,
+            ties: CoxTies::Efron,
             timefix: TimeFix::default(),
             cause: None,
             theta: Theta::Profile,
@@ -1179,8 +1179,8 @@ fn profile(search: &mut Search<'_, '_>, tolerance: f64) -> Result<(usize, ThetaS
 }
 
 /// The checks of the options that both frailty fits share, before their own.
-fn check_iteration(ties: Ties, tolerance: f64, max_iterations: usize) -> Result<()> {
-    if ties == Ties::Exact {
+fn check_iteration(ties: CoxTies, tolerance: f64, max_iterations: usize) -> Result<()> {
+    if ties == CoxTies::Exact {
         return Err(Error::unsupported(
             "ties",
             "ties: the frailty model supports Breslow and Efron ties only",
@@ -1229,7 +1229,7 @@ fn check_options(opts: &FrailtyOptions, data: &SurvData<'_>) -> Result<()> {
         tolerance,
     } = opts.method
     {
-        if opts.ties != Ties::Breslow {
+        if opts.ties != CoxTies::Breslow {
             return Err(Error::options(
                 "method: EM gives the maximum of the marginal likelihood for Breslow ties only",
             ));
@@ -1268,7 +1268,7 @@ struct Prepared<'a> {
 fn prepare<'a>(
     data: &SurvData<'a>,
     x: MatRef<'_, f64>,
-    ties: Ties,
+    ties: CoxTies,
     timefix: TimeFix,
     cause: Option<u32>,
 ) -> Result<Prepared<'a>> {
@@ -1345,7 +1345,7 @@ fn prepare<'a>(
         cluster: &cluster,
         g: g as usize,
         offset: data.offset(),
-        efron: ties == Ties::Efron,
+        efron: ties == CoxTies::Efron,
     });
     let n_events: f64 = used
         .iter()
@@ -1464,7 +1464,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
             }
             (search.fits.len() - 1, ThetaStatus::Fixed)
         }
-        Theta::Profile if opts.ties == Ties::Breslow => {
+        Theta::Profile if opts.ties == CoxTies::Breslow => {
             let found = profile_by_score(&mut search, opts.theta_tolerance, opts.level)?;
             theta_interval = found.interval;
             ln_theta_se = found.ln_theta_se;
@@ -1479,7 +1479,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
              profile is not on the boundary",
         ));
     }
-    let score_at_zero = if opts.ties == Ties::Breslow && problem.layout.unit_weights {
+    let score_at_zero = if opts.ties == CoxTies::Breslow && problem.layout.unit_weights {
         if search.fits.iter().any(|f| f.theta == 0.0) {
             Some(search.score(0.0)?)
         } else {
@@ -1488,7 +1488,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
     } else {
         None
     };
-    let theta_score = if opts.ties == Ties::Breslow && problem.layout.unit_weights {
+    let theta_score = if opts.ties == CoxTies::Breslow && problem.layout.unit_weights {
         Some(search.score(search.fits[chosen].theta)?)
     } else {
         None

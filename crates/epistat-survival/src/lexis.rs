@@ -396,17 +396,6 @@ pub fn expand(
     Ok(out)
 }
 
-/// The 0.3 name of [`expand`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use lexis::expand; removed in 0.5.0")]
-pub fn split_lexis(
-    data: &SurvData<'_>,
-    scales: &[TimeScale<'_>],
-    options: &LexisOptions,
-) -> Result<Lexis> {
-    expand(data, scales, options)
-}
-
 /// Blocks of rows whose tables are held at once in [`split_cells`].
 const WAVE: usize = 32;
 

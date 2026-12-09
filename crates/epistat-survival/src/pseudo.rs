@@ -179,19 +179,9 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
-#[doc(hidden)]
-#[expect(deprecated, reason = "the 0.3 name stays for one release")]
-pub use ipcw::IpcwOptions;
 pub use ipcw::{IpcwMethod, PseudoIpcwOptions, pseudo_ipcw};
-#[doc(hidden)]
-#[expect(deprecated, reason = "the 0.3 names stay for one release")]
-pub use regression::{Covariance, GeeFit, GeeOptions};
 pub use regression::{PseudoData, PseudoDataBuilder, PseudoRegression, PseudoRegressionOptions};
 
-/// The link of a regression on pseudo-values, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use `epistat_glm::Link`; removed in 0.5.0")]
-pub type Link = epistat_glm::Link;
 pub use states::{StateEstimate, StateOptions, StatePseudo, StateTarget, pseudo_states};
 
 /// What is estimated at each time.
@@ -247,11 +237,6 @@ pub enum PseudoMethod {
     /// The leave-one-out jackknife, as the `pseudo` package.
     Jackknife,
 }
-
-/// `PseudoMethod`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `PseudoMethod`; removed in 0.5.0")]
-pub type Method = PseudoMethod;
 
 /// What [`estimate`] does besides the data and the times.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -484,13 +469,6 @@ pub fn estimate(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Res
         });
     }
     Ok(out)
-}
-
-/// The 0.3 name of [`estimate`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use pseudo::estimate; removed in 0.5.0")]
-pub fn pseudo(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Result<Pseudo> {
-    estimate(data, times, opts)
 }
 
 /// The rows of a regression on pseudo-observations: one row for each subject

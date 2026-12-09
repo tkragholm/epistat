@@ -243,11 +243,6 @@ pub enum SurvfitVariance {
     InfinitesimalJackknife,
 }
 
-/// `SurvfitVariance`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `SurvfitVariance`; removed in 0.5.0")]
-pub type Variance = SurvfitVariance;
-
 /// What [`estimate`] does besides the data.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SurvfitOptions {

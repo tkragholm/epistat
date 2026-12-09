@@ -73,17 +73,9 @@ use super::estimated::{OutcomeWeights, Prepared, prepare};
 use super::iptw::Iptw;
 use super::stack::{GENERAL, check_subjects, units, with_weights};
 use crate::covariance;
-use crate::cox::{CoxModelFit, CoxOptions, fit as cox_fit, score_residuals};
+use crate::cox::{Cox, CoxModelFit, fit as cox_fit, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
-
-/// A weighted Cox fit and its two variances, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "`fit` returns an `EstimatedCox` for every kind of weights; removed in 0.5.0"
-)]
-pub type WeightedCox = EstimatedCox;
 
 /// Fit the Cox model of `data` on `x` weighted by the product of the estimated
 /// weights of `weights`, and give the variance that accounts for each model of
@@ -116,7 +108,7 @@ pub type WeightedCox = EstimatedCox;
 pub fn fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
-    opts: &CoxOptions,
+    opts: &Cox,
     weights: &OutcomeWeights<'_>,
 ) -> Result<EstimatedCox> {
     if weights.is_known() {
@@ -130,29 +122,12 @@ pub fn fit(
     }
 }
 
-/// The fit of [`fit`] for `weights`, through the terms of every model of the
-/// weights also for propensity weights alone, as 0.3 gave it.
-///
-/// # Errors
-///
-/// As [`fit`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use `fit`; removed in 0.5.0")]
-pub fn fit_estimated(
-    data: &SurvData<'_>,
-    x: MatRef<'_, f64>,
-    opts: &CoxOptions,
-    weights: &OutcomeWeights<'_>,
-) -> Result<EstimatedCox> {
-    fit_general(data, x, opts, weights)
-}
-
 /// The fit weighted by the propensity weights of `iptw` alone, with the
 /// stacked variance.
 fn fit_iptw(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
-    opts: &CoxOptions,
+    opts: &Cox,
     iptw: &Iptw,
     subject: Option<&[u32]>,
 ) -> Result<EstimatedCox> {
@@ -301,7 +276,7 @@ pub struct EstimatedCox {
 fn fit_general(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
-    opts: &CoxOptions,
+    opts: &Cox,
     estimated: &OutcomeWeights<'_>,
 ) -> Result<EstimatedCox> {
     fit_prepared(data, x, opts, &prepare(data, estimated)?)
@@ -312,7 +287,7 @@ fn fit_general(
 pub(super) fn fit_prepared(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
-    opts: &CoxOptions,
+    opts: &Cox,
     prepared: &Prepared<'_>,
 ) -> Result<EstimatedCox> {
     let n = data.n_rows();

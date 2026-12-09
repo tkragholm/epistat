@@ -3,7 +3,7 @@
 //!
 //! All three read the fit of [`fit`](super::fit) together with the data and the
 //! design matrix it was fitted on, which a [`FittedModel`] holds. None of them
-//! changes the fit. The tie rule of `CoxOptions::timefix`, the event code, the
+//! changes the fit. The tie rule of `Cox::timefix`, the event code, the
 //! offset and the weights are those of the fit. Rows of weight zero are left
 //! out of the baseline, as they are left out of the fit, and are still given a
 //! prediction.
@@ -215,7 +215,7 @@ use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
 use epistat_stats::sum::compensated;
 
-use super::{CoxModelFit, CoxOptions, Ties};
+use super::{Cox, CoxModelFit, CoxTies};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
@@ -232,7 +232,7 @@ pub struct FittedModel<'a> {
     pub(crate) data: &'a SurvData<'a>,
     pub(crate) x: MatRef<'a, f64>,
     pub(crate) fit: &'a CoxModelFit,
-    pub(crate) options: CoxOptions,
+    pub(crate) options: Cox,
 }
 
 impl<'a> FittedModel<'a> {
@@ -261,7 +261,7 @@ impl<'a> FittedModel<'a> {
         data: &'a SurvData<'a>,
         x: MatRef<'a, f64>,
         fit: &'a CoxModelFit,
-        options: CoxOptions,
+        options: Cox,
     ) -> Self {
         Self {
             data,
@@ -314,11 +314,6 @@ pub enum CoxHazardType {
     Efron,
 }
 
-/// `CoxHazardType`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `CoxHazardType`; removed in 0.5.0")]
-pub type HazardType = CoxHazardType;
-
 /// Which covariance matrix of the coefficients the standard errors use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -332,11 +327,6 @@ pub enum CoxVariance {
     /// The cluster-robust matrix, an error without clusters.
     Robust,
 }
-
-/// `CoxVariance`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `CoxVariance`; removed in 0.5.0")]
-pub type Variance = CoxVariance;
 
 /// What a prediction is measured from, as `reference` of `predict.coxph`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -364,11 +354,6 @@ pub enum CoxPredictType {
     /// `exp(-expected)`.
     Survival,
 }
-
-/// `CoxPredictType`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `CoxPredictType`; removed in 0.5.0")]
-pub type PredictType = CoxPredictType;
 
 /// New rows to predict for. The columns follow the design of the fit.
 #[derive(Debug, Clone, Copy)]
@@ -442,14 +427,6 @@ impl Default for CoxPredictOptions {
     }
 }
 
-/// `CoxPredictOptions`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `CoxPredictOptions`; removed in 0.5.0"
-)]
-pub type PredictOptions = CoxPredictOptions;
-
 pub use crate::survfit::ConfType;
 
 /// The survival estimate of a curve, `stype` of `survfit.coxph`.
@@ -509,14 +486,6 @@ impl Default for CoxSurvfitOptions {
         }
     }
 }
-
-/// `CoxSurvfitOptions`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `CoxSurvfitOptions`; removed in 0.5.0"
-)]
-pub type SurvfitOptions = CoxSurvfitOptions;
 
 /// The baseline of one stratum at its event times, in ascending order.
 #[derive(Debug, Clone, PartialEq)]
@@ -589,11 +558,6 @@ pub struct CoxPrediction {
     /// The standard error of each row when `se_fit` was set.
     pub se: Option<Vec<f64>>,
 }
-
-/// `CoxPrediction`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `CoxPrediction`; removed in 0.5.0")]
-pub type Prediction = CoxPrediction;
 
 /// The result of [`predict_terms`].
 #[derive(Debug, Clone, PartialEq)]
@@ -732,7 +696,7 @@ struct Model<'a> {
     n_strata: usize,
     has_start: bool,
     offset: Option<&'a [f64]>,
-    ties: Ties,
+    ties: CoxTies,
 }
 
 impl<'a> Model<'a> {
@@ -781,9 +745,9 @@ impl<'a> Model<'a> {
             return Err(Error::mismatch("fit: the covariance is not p by p"));
         }
         let variance: Vec<f64> = chosen.as_slice().iter().map(|v| v.unwrap_or(0.0)).collect();
-        let data = m.data.clone().with_timefix(m.options.timefix)?;
+        let data = m.data.clone().with_timefix(*m.options.get_timefix())?;
         let surv = data.followup();
-        let code = match (m.options.cause, surv.n_codes()) {
+        let code = match (m.options.get_cause().copied(), surv.n_codes()) {
             (None, 1) => 1,
             (Some(code), _) => code,
             (None, _) => {
@@ -816,7 +780,7 @@ impl<'a> Model<'a> {
             n_strata,
             has_start,
             offset: m.data.offset(),
-            ties: m.options.ties,
+            ties: *m.options.get_ties(),
         })
     }
 
@@ -835,7 +799,7 @@ impl<'a> Model<'a> {
     /// The default hazard form follows the ties of the fit. Any rule other
     /// than Efron is Breslow, as `survfit.coxph` has it.
     fn hazard_type(&self, chosen: Option<CoxHazardType>) -> CoxHazardType {
-        chosen.unwrap_or(if self.ties == Ties::Efron {
+        chosen.unwrap_or(if self.ties == CoxTies::Efron {
             CoxHazardType::Efron
         } else {
             CoxHazardType::Breslow
@@ -1893,8 +1857,14 @@ pub fn predict_expected_martingale(model: &FittedModel<'_>) -> Result<Vec<f64>> 
         model.fit,
         &ResidualOptions::new(CoxResidualKind::Martingale, model.options.clone()),
     )?;
-    let data = model.data.clone().with_timefix(model.options.timefix)?;
-    let code = match (model.options.cause, data.followup().n_codes()) {
+    let data = model
+        .data
+        .clone()
+        .with_timefix(*model.options.get_timefix())?;
+    let code = match (
+        model.options.get_cause().copied(),
+        data.followup().n_codes(),
+    ) {
         (None, 1) => 1,
         (Some(code), _) => code,
         (None, _) => {

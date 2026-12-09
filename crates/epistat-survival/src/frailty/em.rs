@@ -6,7 +6,7 @@ use epistat_linalg::MatRef;
 use epistat_stats::dist::gamma::ln_gamma;
 
 use super::engine::{Layout, State};
-use crate::cox::{CoxOptions, Ties};
+use crate::cox::{Cox, CoxTies};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
@@ -84,14 +84,13 @@ pub(super) fn fit_em(
                     state.w[c as usize]
                 };
         }
-        let options = CoxOptions {
-            ties: Ties::Breslow,
-            timefix: TimeFix::Exact,
-            cause: input.cause,
-            start: Some(state.beta.clone()),
-            max_iterations: 100,
-            tolerance: 1e-14,
-        };
+        let options = Cox::engine()
+            .ties(CoxTies::Breslow)
+            .timefix(TimeFix::Exact)
+            .with_cause(input.cause)
+            .with_start(Some(state.beta.clone()))
+            .max_iterations(100_usize)
+            .tolerance(1e-14);
         let shifted = input.data.with_offset(&offset)?;
         let fit = crate::cox::fit(&shifted, input.x, &options)?;
         let mut beta = Vec::with_capacity(layout.p);

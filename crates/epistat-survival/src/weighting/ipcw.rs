@@ -52,7 +52,7 @@ use epistat_core::{Covariance, InputError};
 use epistat_linalg::MatRef;
 
 use crate::cox::{
-    BaselineOptions, Centring, CoxOptions, CoxVariance, FittedModel, Ties, basehaz, fit as cox_fit,
+    BaselineOptions, Centring, Cox, CoxTies, CoxVariance, FittedModel, basehaz, fit as cox_fit,
 };
 use crate::error::{Error, Result};
 use crate::step::Steps;
@@ -82,7 +82,7 @@ pub struct IpcwOptions {
     /// stabilising the weights. The default is unstabilised weights.
     pub stabilise: bool,
     /// The ties of the Cox model of censoring, `Efron` as in `coxph`.
-    pub ties: Ties,
+    pub ties: CoxTies,
     /// The rule that makes times equal when they differ by rounding error,
     /// applied to the times before anything is estimated.
     pub timefix: TimeFix,
@@ -92,7 +92,7 @@ impl Default for IpcwOptions {
     fn default() -> Self {
         Self {
             stabilise: false,
-            ties: Ties::Efron,
+            ties: CoxTies::Efron,
             timefix: TimeFix::default(),
         }
     }
@@ -140,7 +140,7 @@ pub(super) struct Parts<'a> {
     pub x: Option<MatRef<'a, f64>>,
     pub coefficients: Option<Vec<Option<f64>>>,
     pub covariance: Option<Covariance>,
-    pub ties: Ties,
+    pub ties: CoxTies,
     pub stabilise: bool,
     /// The first start of the subject of each row.
     pub entry: Vec<f64>,
@@ -254,11 +254,7 @@ pub(super) fn fit_parts<'a>(
                 found: x.nrows(),
             }));
         }
-        let cox_opts = CoxOptions {
-            ties: opts.ties,
-            timefix: TimeFix::Exact,
-            ..CoxOptions::default()
-        };
+        let cox_opts = Cox::engine().ties(opts.ties).timefix(TimeFix::Exact);
         let model_fit = cox_fit(&process, x, &cox_opts)?;
         if !model_fit.converged {
             return Err(Error::NotConverged {

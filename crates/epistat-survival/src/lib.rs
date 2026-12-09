@@ -29,7 +29,7 @@
 //! // The event of interest alone, the competing event as censoring.
 //! let event: Vec<i32> = status.iter().map(|&s| i32::from(s == 1)).collect();
 //! let single = SurvData::builder(&time, &event).build()?;
-//! let cox = cox::fit(&single, x.as_ref(), &CoxOptions::default())?;
+//! let cox = cox::fit(&single, x.as_ref(), &Cox::engine())?;
 //! let hazard_ratio = cox.tidy()?.exp().expect("log hazard ratios");
 //! assert!(hazard_ratio.get("x0").is_some());
 //! let km = survfit::estimate(&single, Some(&arm), &SurvfitOptions::default())?;
@@ -181,7 +181,7 @@
 //! | R | epistat |
 //! |---|---|
 //! | `Surv(time, status)`, `Surv(start, stop, status)` | [`SurvData::builder`]`(&stop, &status)`, with [`start`](SurvDataBuilder::start) for delayed entry |
-//! | `coxph(Surv(t, d) ~ x, ties = "efron")` | [`cox::fit`]`(&data, x, &`[`CoxOptions`](cox::CoxOptions)`::default())` |
+//! | `coxph(Surv(t, d) ~ x, ties = "efron")` | [`cox::fit`]`(&data, x, &`[`Cox`](cox::Cox)`::default())` |
 //! | `coxph(... + strata(s) + cluster(id), weights = w)` | [`SurvDataBuilder::stratum`], [`cluster`](SurvDataBuilder::cluster) and [`case_weights`](SurvDataBuilder::case_weights) |
 //! | `summary(fit)$conf.int`, `exp(coef(fit))` | [`Tidy::tidy`] on the fit, then `exp()` on the table |
 //! | `cox.zph(fit)`, `residuals(fit, type = "dfbeta")`, `predict(fit)`, `survfit(fit, newdata)` | [`cox::zph`](fn@cox::zph), [`cox::residuals`](fn@cox::residuals), [`cox::predict`](fn@cox::predict), [`cox::survfit`] |
@@ -245,9 +245,9 @@ pub mod aalen_johansen;
 pub mod absrisk;
 pub mod aipw;
 pub mod apc;
-mod bind;
 #[cfg(feature = "arrow")]
 pub mod arrow;
+mod bind;
 pub mod casecohort;
 mod check;
 pub mod clogit;
@@ -258,8 +258,8 @@ pub mod cox;
 pub mod crossover;
 mod error;
 mod expanded;
-mod fitted;
 pub mod fine_gray;
+mod fitted;
 pub mod flexpar;
 pub mod frailty;
 pub mod informative;
@@ -303,9 +303,9 @@ pub use epistat_core::{
 pub use epistat_linalg::{Mat, MatRef};
 pub use error::{Error, Result};
 pub use surv::{
-    AnyOutcome, Cause, Followup, IntervalCensored, IntervalDataBuilder, IntervalKind, IntervalSurv,
-    FollowupSurv, Levels, Outcome, OutcomeKind, Surv, SurvBuf, SurvBufBuilder, SurvData, SurvDataBuilder,
-    UsedRows,
+    AnyOutcome, Cause, Followup, FollowupSurv, IntervalCensored, IntervalDataBuilder, IntervalKind,
+    IntervalSurv, Levels, Outcome, OutcomeKind, Surv, SurvBuf, SurvBufBuilder, SurvData,
+    SurvDataBuilder, UsedRows,
 };
 
 // Types of other crates that the public signatures name, so that a caller
@@ -338,7 +338,7 @@ pub use epistat_stats::weighted::ProbabilityBounds;
 /// ```
 pub mod prelude {
     pub use crate::aalen_johansen::{self, AalenJohansenOptions, Curves};
-    pub use crate::cox::{self, CoxModelFit, CoxOptions, Ties};
+    pub use crate::cox::{self, Cox, CoxModelFit, CoxTies};
     pub use crate::fine_gray::{self, CensoringStrata, FineGrayOptions};
     pub use crate::survfit::{self, Survfit, SurvfitOptions};
     pub use crate::{

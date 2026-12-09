@@ -64,7 +64,7 @@ use epistat_linalg::MatRef;
 
 use crate::check::{check_ascending, refuse_non_finite_matrix};
 use crate::cox::predict::{CoxPredictOptions, CoxPredictType, FittedModel, NewData, predict};
-use crate::cox::{CoxOptions, fit};
+use crate::cox::{Cox, fit};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
@@ -110,14 +110,6 @@ impl PseudoIpcwOptions {
         }
     }
 }
-
-/// `PseudoIpcwOptions`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `PseudoIpcwOptions`; removed in 0.5.0"
-)]
-pub type IpcwOptions = PseudoIpcwOptions;
 
 /// The outcome of a subject that a target weights: the targets with a
 /// cumulative hazard have none.
@@ -216,10 +208,7 @@ pub fn pseudo_ipcw(
     // The model of the censoring: the censoring is the event.
     let censored: Vec<i32> = status.iter().map(|&s| i32::from(s == 0)).collect();
     let cdata = SurvData::builder(stop, &censored).build()?;
-    let copts = CoxOptions {
-        timefix: TimeFix::Exact,
-        ..CoxOptions::default()
-    };
+    let copts = Cox::engine().timefix(TimeFix::Exact);
     refuse_non_finite_matrix(censoring, "censoring")?;
     let model = fit(&cdata, censoring, &copts)?;
     if model.coefficients.iter().any(Option::is_none) {

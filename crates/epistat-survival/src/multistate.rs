@@ -157,8 +157,8 @@
 
 use std::borrow::Cow;
 
-use epistat_inference::Influence;
 use epistat_core::Seed;
+use epistat_inference::Influence;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use epistat_stats::sum::compensated;
 use rayon::prelude::*;
@@ -570,25 +570,6 @@ pub(crate) fn integrate_unchecked(
     totals
 }
 
-/// The restricted mean time in each state up to `horizon`, under its name in
-/// 0.3, which does not check its slices.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use `lowlevel::integrate`, which checks its slices; removed in 0.5.0"
-)]
-#[must_use]
-pub fn integrate(
-    curve: &[f64],
-    times: &[f64],
-    initial: &[f64],
-    states: usize,
-    horizon: f64,
-    origin: f64,
-) -> Vec<f64> {
-    integrate_unchecked(curve, times, initial, states, horizon, origin)
-}
-
 /// The clustered bootstrap of the occupation probabilities, replicates and all.
 ///
 /// Replicate `r` draws one weight per cluster from the seed `seeds[r]` and multiplies
@@ -731,14 +712,6 @@ pub struct MultistateOptions {
     pub initial: Option<Vec<f64>>,
 }
 
-/// `MultistateOptions`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `MultistateOptions`; removed in 0.5.0"
-)]
-pub type Options = MultistateOptions;
-
 /// The tolerance of the leaving-rate check: the one given, checked, or the
 /// rounding bound of [`MultistateOptions::rate_tolerance`] for `rows` rows and `states`
 /// states.
@@ -782,14 +755,6 @@ impl OccupationEstimate {
     }
 }
 
-/// `OccupationEstimate`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `OccupationEstimate`; removed in 0.5.0"
-)]
-pub type Estimate = OccupationEstimate;
-
 /// The replicates of a clustered bootstrap, with the rows behind them.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -808,11 +773,6 @@ pub struct Replicates {
     /// The number of rows of positive weight, which are the rows used.
     pub n_used: usize,
 }
-
-/// The replicates of [`bootstrap`], under their name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `Replicates`; removed in 0.5.0")]
-pub type Bootstrap = Replicates;
 
 /// What the data give the shared code, once checked: the ranks of the states,
 /// the opening row of each subject and the clusters, for the rows used.
@@ -1159,14 +1119,6 @@ impl OccupationVarianceOptions {
     }
 }
 
-/// `OccupationVarianceOptions`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `OccupationVarianceOptions`; removed in 0.5.0"
-)]
-pub type VarianceOptions = OccupationVarianceOptions;
-
 /// The standard errors of the occupation probabilities and the cumulative
 /// hazards by the infinitesimal jackknife, with what is needed to read them.
 #[derive(Debug, Clone, PartialEq)]
@@ -1239,14 +1191,6 @@ impl OccupationVariance {
         self.se.get(time * s..(time + 1) * s)
     }
 }
-
-/// `OccupationVariance`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `OccupationVariance`; removed in 0.5.0"
-)]
-pub type Variance = OccupationVariance;
 
 /// For each of `at`, the index of the last of `times` not after it, or `None`
 /// when it is before the first.

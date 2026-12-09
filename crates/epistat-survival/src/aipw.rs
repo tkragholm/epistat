@@ -172,7 +172,7 @@ use rayon::prelude::*;
 use crate::check::{check_ascending, refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::cox::{
-    BaselineOptions, Centring, CoxHazardType, CoxOptions, CoxVariance, FittedModel, Ties, basehaz,
+    BaselineOptions, Centring, Cox, CoxHazardType, CoxTies, CoxVariance, FittedModel, basehaz,
     fit as cox_fit,
 };
 use crate::error::{Error, Result};
@@ -261,7 +261,7 @@ pub struct AipwSurvOptions {
     /// The estimator.
     pub estimator: Estimator,
     /// The ties of the Cox models.
-    pub ties: Ties,
+    pub ties: CoxTies,
     /// The rule that makes times equal when they differ by rounding error.
     pub timefix: TimeFix,
     /// The confidence level of the limits.
@@ -291,7 +291,7 @@ impl Default for AipwSurvOptions {
     fn default() -> Self {
         Self {
             estimator: Estimator::Aiptw,
-            ties: Ties::Efron,
+            ties: CoxTies::Efron,
             timefix: TimeFix::default(),
             level: Level::default(),
             product_limit: false,
@@ -526,14 +526,10 @@ fn coefficients(fit: &crate::cox::CoxModelFit, what: &str) -> Result<Vec<f64>> {
 fn cox_model(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
-    ties: Ties,
+    ties: CoxTies,
     what: &str,
 ) -> Result<(Vec<f64>, Steps, crate::cox::CoxModelFit)> {
-    let options = CoxOptions {
-        ties,
-        timefix: TimeFix::Exact,
-        ..CoxOptions::default()
-    };
+    let options = Cox::engine().ties(ties).timefix(TimeFix::Exact);
     let fit = cox_fit(data, x, &options)?;
     let beta = coefficients(&fit, what)?;
     let zero = vec![0.0; x.ncols()];
@@ -1500,14 +1496,10 @@ fn logistic_dfbeta(z: MatRef<'_, f64>, y: &[f64], p: &[f64]) -> Result<Vec<f64>>
 fn censoring_parts(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
-    ties: Ties,
+    ties: CoxTies,
     fit: &crate::cox::CoxModelFit,
 ) -> Result<CensoringCox> {
-    let options = CoxOptions {
-        ties,
-        timefix: TimeFix::Exact,
-        ..CoxOptions::default()
-    };
+    let options = Cox::engine().ties(ties).timefix(TimeFix::Exact);
     let covariance = fit
         .covariance
         .as_slice()
@@ -2043,7 +2035,7 @@ mod tests {
             },
         };
         let opts = AipwSurvOptions {
-            ties: Ties::Breslow,
+            ties: CoxTies::Breslow,
             ..AipwSurvOptions::default()
         };
         Model::fit(&data, &spec, times, &opts).unwrap()

@@ -204,23 +204,6 @@ pub(crate) fn advance_step(
     }
 }
 
-/// One step of the estimator over one distinct time, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use `lowlevel::advance`, which checks its slices; removed in 0.5.0"
-)]
-#[inline]
-pub fn advance(
-    survival: &mut f64,
-    at_risk: f64,
-    d_any: f64,
-    d_causes: &[f64],
-    incidence: &mut [f64],
-) {
-    advance_step(survival, at_risk, d_any, d_causes, incidence);
-}
-
 /// The estimate for every group, one row per group and distinct exit time.
 ///
 /// `cif` holds one column per cause, in the order of `causes`.
@@ -537,14 +520,6 @@ pub struct AalenJohansenVarianceOptions {
     pub influence_times: Vec<f64>,
 }
 
-/// `AalenJohansenVarianceOptions`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `AalenJohansenVarianceOptions`; removed in 0.5.0"
-)]
-pub type VarianceOptions = AalenJohansenVarianceOptions;
-
 /// The influence part of [`AalenJohansenVariance`] that is not one row per time: one entry
 /// for each group.
 #[derive(Debug, Clone, PartialEq)]
@@ -619,14 +594,6 @@ pub struct AalenJohansenVariance {
     /// The number of rows of positive weight, which are the rows used.
     pub n_used: usize,
 }
-
-/// `AalenJohansenVariance`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `AalenJohansenVariance`; removed in 0.5.0"
-)]
-pub type Variance = AalenJohansenVariance;
 
 /// The standard errors of the incidence, the event-free probability, the
 /// cumulative hazards and the restricted times of the Aalen-Johansen

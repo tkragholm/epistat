@@ -11,8 +11,8 @@ use epistat_linalg::MatRef;
 use epistat_stats::likelihood;
 use rayon::prelude::*;
 
-use super::Ties;
-use super::design::{CoxModelFit, CoxOptions, CoxTests};
+use super::CoxTies;
+use super::design::{Cox, CoxModelFit, CoxTests};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
@@ -72,7 +72,7 @@ impl std::fmt::Debug for Record {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RecordedOptions {
-    pub(crate) ties: Ties,
+    pub(crate) ties: CoxTies,
     pub(crate) timefix: TimeFix,
     pub(crate) cause: Option<u32>,
 }
@@ -450,16 +450,14 @@ impl CoxModelFit {
 
     /// The options a Cox fit was made with, as the record holds them, for the
     /// calls that take the fit back.
-    pub(crate) fn recorded_options(&self) -> Result<CoxOptions> {
+    pub(crate) fn recorded_options(&self) -> Result<Cox> {
         let recorded = self.record.options.ok_or_else(|| {
             Error::not_applicable("this fit was made by a step of another estimator and keeps no record of its options")
         })?;
-        Ok(CoxOptions {
-            ties: recorded.ties,
-            timefix: recorded.timefix,
-            cause: recorded.cause,
-            ..CoxOptions::default()
-        })
+        Ok(Cox::engine()
+            .ties(recorded.ties)
+            .timefix(recorded.timefix)
+            .with_cause(recorded.cause))
     }
 
     /// Check that `data` and `x` are those the fit was made on, and that
@@ -472,7 +470,7 @@ impl CoxModelFit {
         &self,
         data: &SurvData<'_>,
         x: MatRef<'_, f64>,
-        options: Option<&CoxOptions>,
+        options: Option<&Cox>,
     ) -> Result<()> {
         if let CoxModel::FineGray { .. } = self.record.model {
             return Err(Error::not_applicable(
@@ -482,9 +480,9 @@ impl CoxModelFit {
         }
         let recorded = self.recorded_options()?;
         if let Some(options) = options
-            && (options.ties != recorded.ties
-                || options.timefix != recorded.timefix
-                || options.cause != recorded.cause)
+            && (*options.get_ties() != *recorded.get_ties()
+                || *options.get_timefix() != *recorded.get_timefix()
+                || options.get_cause().copied() != recorded.get_cause().copied())
         {
             return Err(Error::options(
                 "the options differ from those the fit was made with in ties, timefix or cause",
@@ -513,7 +511,7 @@ impl CoxModelFit {
         data: &[&SurvData<'_>],
         x: MatRef<'_, f64>,
         cause: Option<u32>,
-        ties: Ties,
+        ties: CoxTies,
         slot: &str,
     ) -> Result<()> {
         let mut last = Ok(());
@@ -525,11 +523,12 @@ impl CoxModelFit {
         }
         last.map_err(|e| Error::not_applicable(format!("{slot}: {e}")))?;
         let recorded = self.recorded_options()?;
-        if recorded.cause != cause || recorded.ties != ties {
+        if recorded.get_cause().copied() != cause || *recorded.get_ties() != ties {
             return Err(Error::not_applicable(format!(
                 "{slot}: the fit is of cause {:?} with {:?} ties, and the slot holds cause {cause:?} \
                  with {ties:?} ties",
-                recorded.cause, recorded.ties
+                recorded.get_cause().copied(),
+                *recorded.get_ties()
             )));
         }
         Ok(())

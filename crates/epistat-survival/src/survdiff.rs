@@ -97,11 +97,6 @@ pub struct SurvdiffOptions {
     pub timefix: TimeFix,
 }
 
-/// `SurvdiffOptions`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `SurvdiffOptions`; removed in 0.5.0")]
-pub type Options = SurvdiffOptions;
-
 /// The result of [`fn@test`]. Matrices are row-major.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]

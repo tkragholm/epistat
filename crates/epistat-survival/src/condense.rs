@@ -176,10 +176,3 @@ pub fn apply(data: &SurvData<'_>, key: &[u64], options: &CondenseOptions) -> Res
     }
     Ok(out)
 }
-
-/// The 0.3 name of [`apply`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use condense::apply; removed in 0.5.0")]
-pub fn condense(data: &SurvData<'_>, key: &[u64], options: &CondenseOptions) -> Result<Condensed> {
-    apply(data, key, options)
-}

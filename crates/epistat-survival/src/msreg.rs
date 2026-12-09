@@ -214,7 +214,7 @@ mod stack;
 
 use epistat_linalg::{Mat, MatRef};
 
-use crate::cox::{CoxModelFit, CoxOptions, Ties};
+use crate::cox::{Cox, CoxModelFit, CoxTies};
 use crate::error::{Error, Result};
 use crate::surv::{SurvBuf, SurvData};
 use crate::survcheck::Policy;
@@ -302,9 +302,9 @@ pub enum MsBaseline {
 /// What [`fit`] takes besides the data and the covariates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MsOptions {
-    /// How tied events enter the partial likelihood, as in [`CoxOptions`].
+    /// How tied events enter the partial likelihood, as in [`Cox`].
     /// `Efron`, as in `coxph`.
-    pub ties: Ties,
+    pub ties: CoxTies,
     /// The rule that makes times equal when they differ by rounding error,
     /// applied before the follow-up is checked. The default is the rule of
     /// `survival::aeqSurv`, which `coxph` applies.
@@ -321,28 +321,28 @@ pub struct MsOptions {
     /// an `id`.
     pub robust: bool,
     /// The starting values of the coefficients, one per term, as in
-    /// [`CoxOptions`].
+    /// [`Cox`].
     pub start: Option<Vec<f64>>,
-    /// The largest number of trial points, as in [`CoxOptions`].
+    /// The largest number of trial points, as in [`Cox`].
     pub max_iterations: usize,
     /// The relative change of the log partial likelihood at which the iteration
-    /// stops, as in [`CoxOptions`].
+    /// stops, as in [`Cox`].
     pub tolerance: f64,
 }
 
 impl Default for MsOptions {
     fn default() -> Self {
-        let cox = CoxOptions::default();
+        let cox = Cox::engine();
         Self {
-            ties: cox.ties,
-            timefix: cox.timefix,
+            ties: *cox.get_ties(),
+            timefix: *cox.get_timefix(),
             transitions: None,
             terms: MsTerms::Separate,
             baseline: MsBaseline::Separate,
             robust: true,
             start: None,
-            max_iterations: cox.max_iterations,
-            tolerance: cox.tolerance,
+            max_iterations: *cox.get_max_iterations(),
+            tolerance: *cox.get_tolerance(),
         }
     }
 }
@@ -372,7 +372,7 @@ pub struct MsModel {
     stacked: SurvBuf,
     design: Mat<f64>,
     n_covariates: usize,
-    ties: Ties,
+    ties: CoxTies,
     last_time: f64,
 }
 

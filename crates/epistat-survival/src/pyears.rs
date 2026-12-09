@@ -296,13 +296,6 @@ pub fn estimate(
     })
 }
 
-/// The 0.3 name of [`estimate`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use pyears::estimate; removed in 0.5.0")]
-pub fn pyears(data: &SurvData<'_>, dims: &[Dimension<'_>], opts: &PyearsOptions) -> Result<Pyears> {
-    estimate(data, dims, opts)
-}
-
 /// The checked data and dimensions of a table.
 pub(crate) struct Layout<'d, 'x> {
     pub(crate) data: SurvData<'d>,

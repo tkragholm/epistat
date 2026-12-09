@@ -96,13 +96,14 @@ impl<'t> Bound<'t> {
     /// The checks of [`SurvData`]'s builder: a status above the number of
     /// codes, an entry not below its exit, a state above the codes.
     pub(crate) fn data(&self) -> Result<SurvData<'_>> {
-        let mut builder = SurvData::builder(self.stop.values(), self.status.values())
-            .n_codes(self.n_codes);
+        let mut builder =
+            SurvData::builder(self.stop.values(), self.status.values()).n_codes(self.n_codes);
         if let Some(start) = &self.start {
             builder = builder.start(start.values());
         }
         if let Some(weights) = &self.weights {
-            builder = builder.case_weights(CaseWeights::of_kind(weights.values(), self.weight_kind)?);
+            builder =
+                builder.case_weights(CaseWeights::of_kind(weights.values(), self.weight_kind)?);
         }
         if let Some(offset) = &self.offset {
             builder = builder.offset(offset.values());
@@ -296,7 +297,10 @@ pub(crate) fn bind<'t>(
         .transpose()?;
     let (status, n_codes) = status(table, surv)?;
     if let Some(counts) = counts {
-        crate::check::check_lengths(&[("table", table.n_rows()), ("resample counts", counts.len())])?;
+        crate::check::check_lengths(&[
+            ("table", table.n_rows()),
+            ("resample counts", counts.len()),
+        ])?;
     }
     let read: Option<WeightColumn<'t>> = roles.weights.map(|w| w.read(table)).transpose()?;
     let weight_kind = match (&read, counts) {
@@ -324,7 +328,11 @@ pub(crate) fn bind<'t>(
         .transpose()?;
     let istate = roles
         .istate
-        .map(|name| Role::new("istate", name).event(table).map(|e| e.into_status()))
+        .map(|name| {
+            Role::new("istate", name)
+                .event(table)
+                .map(|e| e.into_status())
+        })
         .transpose()?;
     let design = roles
         .terms

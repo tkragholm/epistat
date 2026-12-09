@@ -109,14 +109,6 @@ fn admits(link: Link, mu: f64) -> Option<bool> {
     }
 }
 
-/// The covariance of a regression on pseudo-values, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use `epistat_glm::robust::SandwichType`; removed in 0.5.0"
-)]
-pub type Covariance = SandwichType;
-
 /// What [`fit`] does besides the data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PseudoRegressionOptions {
@@ -266,19 +258,6 @@ pub struct PseudoRegression {
     pub leverage: Option<Vec<f64>>,
 }
 
-/// The options of [`fit`], under their name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "renamed `PseudoRegressionOptions`; removed in 0.5.0"
-)]
-pub type GeeOptions = PseudoRegressionOptions;
-
-/// The result of [`fit`], under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `PseudoRegression`; removed in 0.5.0")]
-pub type GeeFit = PseudoRegression;
-
 impl PseudoRegression {
     /// The standard errors, the square roots of the diagonal of the
     /// covariance, `None` where a variance is undefined.
@@ -288,17 +267,6 @@ impl PseudoRegression {
             .variances()
             .into_iter()
             .map(|v| v.map(|v| v.max(0.0).sqrt()))
-            .collect()
-    }
-
-    /// The standard errors, under their name in 0.3.
-    #[doc(hidden)]
-    #[deprecated(since = "0.4.0", note = "use `se`; removed in 0.5.0")]
-    #[must_use]
-    pub fn standard_errors(&self) -> Vec<f64> {
-        self.se()
-            .into_iter()
-            .map(|s| s.unwrap_or(f64::NAN))
             .collect()
     }
 }
@@ -427,9 +395,10 @@ fn fit_parts(
         let z: Vec<f64> = (0..n)
             .map(|i| eta0 - o[i] + (y[i] - mean) / derivative)
             .collect();
-        let step = crate::logistic::accept_all(Glm::new(Family::Gaussian, epistat_glm::Link::Identity))
-            .fit_data(&crate::logistic::data(x, &z, Some(&w), None, None)?)
-            .map_err(Error::model("the starting regression"))?;
+        let step =
+            crate::logistic::accept_all(Glm::new(Family::Gaussian, epistat_glm::Link::Identity))
+                .fit_data(&crate::logistic::data(x, &z, Some(&w), None, None)?)
+                .map_err(Error::model("the starting regression"))?;
         step.estimates()
             .iter()
             .copied()
@@ -440,7 +409,8 @@ fn fit_parts(
     // One step of Fisher scoring is one iteration of the model, which also
     // detects an aliased column and halves a step that leaves the range of
     // the link. The stopping rule on the step is applied here.
-    let model = crate::logistic::accept_all(Glm::new(Family::Gaussian, glm_link).max_iterations(1_usize));
+    let model =
+        crate::logistic::accept_all(Glm::new(Family::Gaussian, glm_link).max_iterations(1_usize));
     let mut beta = beta0;
     let mut solved = None;
     let (mut converged, mut iterations) = (false, 0);

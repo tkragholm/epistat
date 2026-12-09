@@ -221,11 +221,6 @@ pub enum ScoreCensoring<'a> {
     Cox(CoxCensoring<'a>),
 }
 
-/// [`ScoreCensoring`], under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `ScoreCensoring`; removed in 0.5.0")]
-pub type Censoring<'a> = ScoreCensoring<'a>;
-
 /// Censoring probabilities from a model of the caller's.
 #[derive(Debug, Clone, Copy)]
 pub struct SuppliedCensoring<'a> {

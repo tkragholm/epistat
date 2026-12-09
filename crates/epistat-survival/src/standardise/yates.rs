@@ -177,11 +177,6 @@ pub enum YatesTest {
     VersusMean,
 }
 
-/// `YatesTest`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `YatesTest`; removed in 0.5.0")]
-pub type Test = YatesTest;
-
 /// The options of [`yates`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct YatesOptions {

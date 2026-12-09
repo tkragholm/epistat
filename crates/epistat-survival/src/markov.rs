@@ -525,11 +525,6 @@ pub struct MarkovOptions {
     pub timefix: TimeFix,
 }
 
-/// `MarkovOptions`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `MarkovOptions`; removed in 0.5.0")]
-pub type Options = MarkovOptions;
-
 /// The result of [`fn@test`]. Per-landmark-and-state values are flattened
 /// `landmark * qualifying + state`, where state `j` is the status code
 /// `qualifying[j]`.
@@ -564,11 +559,6 @@ pub struct MarkovTest {
     /// The number of rows used, which are the rows of weight 1.
     pub n_used: usize,
 }
-
-/// `MarkovTest`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `MarkovTest`; removed in 0.5.0")]
-pub type Test = MarkovTest;
 
 /// The Titman-Putter test of the transition from `qualifying[0]` to `target`,
 /// for follow-up data with several states.

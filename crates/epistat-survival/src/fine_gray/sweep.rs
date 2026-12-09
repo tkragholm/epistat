@@ -2,7 +2,7 @@
 //! residuals, by one sweep over the event times of the cause, without the
 //! weighted rows. The parent module documents the method.
 
-use crate::cox::Ties;
+use crate::cox::CoxTies;
 use crate::cox::design::{Evaluation, PartialLikelihood};
 use crate::cox::moments::{self, Gathered};
 use crate::cox::sweep::terms;
@@ -36,7 +36,7 @@ fn add(p: usize, rows: &Gathered, sums: &mut [f64]) {
 /// as in the data used by the fit.
 pub(super) struct Sweep {
     pub(super) p: usize,
-    pub(super) ties: Ties,
+    pub(super) ties: CoxTies,
     /// Covariates, `p` per individual.
     pub(super) x: Vec<f64>,
     pub(super) weight: Vec<f64>,
@@ -242,7 +242,7 @@ impl Sweep {
         terms(
             &self.weight,
             &self.dying[self.dying_offset[k]..self.dying_offset[k + 1]],
-            self.ties == Ties::Efron,
+            self.ties == CoxTies::Efron,
         )
     }
 

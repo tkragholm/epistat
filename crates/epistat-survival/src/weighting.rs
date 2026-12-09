@@ -168,12 +168,6 @@ mod summary;
 pub mod trials;
 
 pub use adjust::WeightAt;
-#[doc(hidden)]
-#[expect(deprecated, reason = "the 0.3 name stays for one release")]
-pub use estimated::Censoring;
-#[doc(hidden)]
-#[expect(deprecated, reason = "the 0.3 name stays for one release")]
-pub use estimated::Estimated;
 pub use estimated::{OutcomeCensoring, OutcomeWeights};
 pub use iptw::{Iptw, IptwOptions, IptwSummary, OptimalSubset};
 pub use summary::WeightSummary;

@@ -71,11 +71,6 @@ pub struct ScoreContrast {
     pub n_used: usize,
 }
 
-/// `ScoreContrast`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `ScoreContrast`; removed in 0.5.0")]
-pub type Contrast = ScoreContrast;
-
 /// The Brier score of `model` minus that of `reference`.
 ///
 /// Both scores must have been made with `keep_influence` and

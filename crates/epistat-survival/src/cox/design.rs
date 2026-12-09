@@ -13,17 +13,17 @@
 //! [`fit`] and [`score_residuals`] take a [`SurvData`], which holds the exit
 //! time, the optional entry time, the status, the case weight, the strata and
 //! the clusters, a design matrix with one row per row of the data, and a
-//! [`CoxOptions`]. The data type checks its columns once when it is built. The
+//! [`Cox`]. The data type checks its columns once when it is built. The
 //! entry points check the design matrix, which must have a column and finite
 //! values.
 //!
 //! The times are first passed through the rule of `survival::aeqSurv`, as
 //! `coxph` does: times that differ by no more than `sqrt(eps)`, absolutely or
-//! relative to their mean, are made equal. `CoxOptions::timefix` sets the rule,
+//! relative to their mean, are made equal. `Cox::timefix` sets the rule,
 //! and `TimeFix::Exact` compares the times as they are. A missing entry time
 //! means that every row is at risk from the beginning.
 //!
-//! The event is the status `CoxOptions::cause`. With one status code that is 1
+//! The event is the status `Cox::cause`. With one status code that is 1
 //! and the option may stay `None`. With several codes the option names the one
 //! to model, the other codes are censored, and the fit is cause-specific. A
 //! status code is never read as a transition between states; that is a model
@@ -76,7 +76,7 @@
 //!
 //! # Exact ties
 //!
-//! `Ties::Exact` is the exact partial likelihood of `coxph(ties = "exact")`,
+//! `CoxTies::Exact` is the exact partial likelihood of `coxph(ties = "exact")`,
 //! the discrete-time conditional logistic likelihood \[6\]. At an event time
 //! the `d` tied events are taken to be one set of `d` rows out of the risk set
 //! `R(t)` of size `n`, each set `S` having the probability proportional to
@@ -136,14 +136,14 @@
 //! The covariates are centred at their weighted mean and divided by their
 //! weighted mean absolute deviation, as `coxph` does, and the iteration runs on
 //! these. A column that is constant over the rows is set to zero. Starting at
-//! the coefficients `beta` of `CoxOptions::start`, zero by default, with `l_0`
+//! the coefficients `beta` of `Cox::start`, zero by default, with `l_0`
 //! the log partial likelihood there:
 //!
 //! 1. The trial point is `beta + I^{-1} U`, with `I` and `U` taken at the last
 //!    accepted `beta`. The first trial is the first Newton step.
 //! 2. The log partial likelihood `l` at the trial point is computed. When
 //!    `|1 - l_prev / l| <= eps` the fit has converged at the trial point, with
-//!    `eps` of `CoxOptions::tolerance`, `1e-9` by default as in `coxph.control`.
+//!    `eps` of `Cox::tolerance`, `1e-9` by default as in `coxph.control`.
 //! 3. Otherwise, when `l` is below the last accepted value, or is not finite,
 //!    the trial point moves back towards the last accepted `beta`, and step 2
 //!    is repeated. The `h`-th halving in a row sets the trial point to
@@ -151,7 +151,7 @@
 //!    two thirds of the way and so on. When `l` is not below the last accepted
 //!    value, the trial point is accepted, and the next trial is a Newton step
 //!    from it.
-//! 4. After `CoxOptions::max_iterations` trial points without convergence, 20 by
+//! 4. After `Cox::max_iterations` trial points without convergence, 20 by
 //!    default as `iter.max` of `coxph.control`, the fit stops, with
 //!    `converged` false. `iterations` counts the trial points.
 //!
@@ -253,7 +253,7 @@
 //!
 //! [`CoxTests`] in `CoxModelFit::tests` holds the three tests of
 //! `summary.coxph` that all coefficients equal their starting values, which are
-//! zero unless `CoxOptions::start` says otherwise. With `d` the distance of the
+//! zero unless `Cox::start` says otherwise. With `d` the distance of the
 //! estimate from the starting values, `U_0` and `I_0` the score and information
 //! there, `l_0` and `l` the log partial likelihoods at the starting values and
 //! at the estimate, and `V` the covariance of the estimate:
@@ -387,7 +387,15 @@
     reason = "the entry point checks that the row count fits in u32"
 )]
 
-use epistat_core::{Covariance, Diagnostics, InputError, Level, TermGroup};
+use epistat_core::role::Weights;
+use epistat_core::{
+    CodeOrder, Coefficients, Covariance, Diagnostics, Estimator, FitError, FitPolicy, InputError,
+    Level, Missing, Table, TermGroup,
+};
+use epistat_linalg::design::{Coding, Terms};
+
+use crate::bind::{self, Kept, Roles};
+use crate::surv::Surv;
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
@@ -395,7 +403,7 @@ use rayon::prelude::*;
 
 use super::fitted::{CoxModel, Record, RecordedOptions};
 use super::sweep::{BLOCK_ROWS, Block, Moments, RiskSets, Sums, terms};
-use super::{Ties, moments};
+use super::{CoxTies, moments};
 use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::error::{Error, Result};
@@ -451,7 +459,7 @@ pub struct CoxModelFit {
     /// there are no events.
     pub(crate) null_log_partial_likelihood: Option<f64>,
     /// The tests that the coefficients equal the starting coefficients, zero
-    /// unless `CoxOptions::start` says otherwise.
+    /// unless `Cox::start` says otherwise.
     pub(crate) tests: CoxTests,
     /// The summed weight of the events among the rows fitted.
     pub(crate) n_events: f64,
@@ -480,6 +488,9 @@ pub struct CoxModelFit {
     pub(crate) level: Level,
     /// The terms of the design, by name, for a fit made from a table.
     pub(crate) groups: Option<Vec<TermGroup>>,
+    /// The coding of the design, for a fit made from a table, which
+    /// prediction applies to new rows.
+    pub(crate) coding: Option<Coding>,
 }
 
 /// A chi-square test: the statistic, its degrees of freedom and the upper tail
@@ -566,6 +577,7 @@ impl CoxModelFit {
             diagnostics: Diagnostics::default(),
             level: Level::P95,
             groups: None,
+            coding: None,
         })
     }
 }
@@ -581,7 +593,7 @@ struct Input<'a> {
     weight: Option<&'a [f64]>,
     /// Stratum codes, `None` for one stratum.
     stratum: Option<&'a [u32]>,
-    ties: Ties,
+    ties: CoxTies,
     cluster: Option<&'a [u32]>,
     /// One offset per row of the data.
     offset: Option<&'a [f64]>,
@@ -633,48 +645,123 @@ pub(crate) enum Stepping {
     AgExact,
 }
 
-/// What [`fit`] and [`score_residuals`] take besides the data.
-///
-/// The offset, the starting coefficients and the two iteration limits are read
-/// by [`fit`] only. [`score_residuals`] reads the offset, which is part of the
-/// model, and takes its coefficients as an argument.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CoxOptions {
-    /// How tied events enter the partial likelihood. `Efron`, as in `coxph`.
-    pub ties: Ties,
-    /// The rule that makes times equal when they differ by rounding error,
-    /// applied to the data before the fit. The default is the rule of
-    /// `survival::aeqSurv`, which `coxph` applies.
-    pub timefix: TimeFix,
-    /// The event code to model. With more than one status code the rows with
-    /// this status have the event and the others are censored, so the model is
-    /// cause-specific, and the code is required. With one status code it is
-    /// `None` or `Some(1)`.
-    pub cause: Option<u32>,
-    /// The coefficients the iteration starts from, one per column of the
-    /// design on the scale of the columns given, as `init` of `coxph`. A value
-    /// for a column without variation is ignored. The default is zero.
-    pub start: Option<Vec<f64>>,
-    /// The largest number of trial points, `iter.max` of `coxph.control`. With
-    /// 0 the fit is the model at `start`: its coefficients are `start`, except
-    /// that an aliased column is `None`, and its covariance and tests are those
-    /// at that point.
-    pub max_iterations: usize,
-    /// The relative change of the log partial likelihood at which the
-    /// iteration stops, `eps` of `coxph.control`. It must be positive.
-    pub tolerance: f64,
+epistat_core::spec! {
+    /// A Cox proportional hazards model, R's `coxph`: the outcome, the
+    /// terms, the strata, clusters, weights and offset by column name, the
+    /// treatment of ties and the controls of the fit.
+    ///
+    /// [`fit`](Self::fit) reads the roles from a [`Table`] and builds the
+    /// design from [`terms`](Self::terms) without an intercept, which the
+    /// baseline hazard absorbs; a constant column is refused. A fit that did
+    /// not converge, or whose likelihood is monotone in a column, is refused
+    /// with the fit inside the error unless [`policy`](Self::policy) accepts
+    /// it. [`fit_data`](Self::fit_data) fits a design built by the caller on
+    /// a [`SurvData`], the engine path for estimators that fit Cox models
+    /// inside.
+    ///
+    /// ```
+    /// use epistat_core::{Table, Tidy};
+    /// use epistat_linalg::design::Terms;
+    /// use epistat_survival::{Surv, cox::Cox};
+    ///
+    /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0];
+    /// let status = [1, 0, 1, 1, 1, 0, 1, 0, 1, 1];
+    /// let arm = ["a", "b", "a", "b", "a", "b", "a", "b", "b", "a"];
+    /// let data = Table::builder()
+    ///     .f64("time", &time)
+    ///     .i32("status", &status)
+    ///     .text("arm", &arm)
+    ///     .build()?;
+    /// let fit = Cox::new(Surv::right().time("time").event("status"))
+    ///     .terms(Terms::new().factor("arm"))
+    ///     .fit(&data)?;
+    /// let hazard_ratio = fit.ratio("arm[b]")?;
+    /// assert!(hazard_ratio.estimate > 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Cox {
+        required {
+            /// The outcome: the exit time, the entry time for delayed entry,
+            /// and the event status.
+            surv / get_surv: Surv, r "formula";
+        }
+        optional {
+            /// The covariates, built into the design without an intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// How tied events enter the partial likelihood.
+            ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
+            /// The rule that makes times equal when they differ by rounding
+            /// error, applied before the fit; `survival::aeqSurv`'s by
+            /// default, as `coxph` applies it.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
+            /// The largest number of trial points. With 0 the fit is the
+            /// model at [`start`](Self::start): its coefficients are those,
+            /// except that an aliased column is `None`, and its covariance
+            /// and tests are taken there.
+            max_iterations / get_max_iterations: usize = MAX_ITERATIONS, r "iter.max";
+            /// The relative change of the log partial likelihood at which the
+            /// iteration stops; finite and positive.
+            tolerance / get_tolerance: f64 = EPS, r "eps";
+            /// What the fit accepts of a result it flags: non-convergence and
+            /// a monotone likelihood are refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "conf.int";
+            /// What a null in a column a role or term reads does: refused, or
+            /// with [`Missing::DropRows`] its row left out and counted in the
+            /// fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the strata and cluster roles number their
+            /// labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The event code to model. With several codes in the event
+            /// column the rows with this code have the event and the others
+            /// are censored, so the model is cause-specific, and the code is
+            /// required. With one code it may be left unset.
+            cause / get_cause: u32, r _;
+            /// The coefficients the iteration starts from, one per column of
+            /// the design on the scale of the columns. A value for a column
+            /// without variation is ignored. Unset, they are zero.
+            start / get_start: Vec<f64>, r "init";
+            /// The column of the strata, each with its own baseline hazard,
+            /// R's `strata()` term.
+            strata / get_strata: String, r "strata";
+            /// The column of the clusters of the robust variance, which it
+            /// makes the default of [`Tidy::tidy`], R's `cluster`.
+            cluster / get_cluster: String, r "cluster";
+            /// The column of the case weights and what they mean. Sampling
+            /// weights have no model-based variance and need a cluster role.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the offset, added to the linear predictor.
+            offset / get_offset: String, r "offset";
+        }
+    }
 }
 
-impl Default for CoxOptions {
-    fn default() -> Self {
-        Self {
-            ties: Ties::Efron,
-            timefix: TimeFix::default(),
-            cause: None,
-            start: None,
-            max_iterations: MAX_ITERATIONS,
-            tolerance: EPS,
-        }
+impl Cox {
+    /// The specification of a fit on data already bound, for the steps of
+    /// other estimators: no column names, every other choice at its
+    /// default.
+    pub(crate) fn engine() -> Self {
+        Self::new(Surv::right())
+    }
+
+    /// The same specification with the event code `cause`, or none.
+    #[must_use]
+    pub(crate) fn with_cause(mut self, cause: Option<u32>) -> Self {
+        self.cause = cause;
+        self
+    }
+
+    /// The same specification with the starting coefficients `start`, or
+    /// none.
+    #[must_use]
+    pub(crate) fn with_start(mut self, start: Option<Vec<f64>>) -> Self {
+        self.start = start;
+        self
     }
 }
 
@@ -683,18 +770,18 @@ impl Default for CoxOptions {
 fn with_input<R>(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
-    opts: &CoxOptions,
+    opts: &Cox,
     f: impl FnOnce(&Input<'_>) -> R,
 ) -> Result<R> {
     check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
     refuse_non_finite_matrix(x, "x")?;
     check_control(opts, data, x.ncols())?;
-    if opts.ties == Ties::Exact {
+    if *opts.get_ties() == CoxTies::Exact {
         check_exact(data)?;
     }
-    let data = data.clone().with_timefix(opts.timefix)?;
+    let data = data.clone().with_timefix(*opts.get_timefix())?;
     let surv = data.followup();
-    let code = match (opts.cause, surv.n_codes()) {
+    let code = match (opts.get_cause().copied(), surv.n_codes()) {
         (None, 1) => 1,
         (Some(code), _) => code,
         (None, _) => {
@@ -711,15 +798,15 @@ fn with_input<R>(
         stop: surv.stop(),
         weight: data.weight(),
         stratum: data.stratum(),
-        ties: opts.ties,
+        ties: *opts.get_ties(),
         cluster: data.cluster(),
         offset: data.offset(),
-        init: opts.start.as_deref(),
-        max_iterations: opts.max_iterations,
-        tolerance: opts.tolerance,
-        stepping: match (surv.start().is_some(), opts.ties) {
-            (true, Ties::Exact) => Stepping::AgExact,
-            (false, Ties::Exact) => Stepping::ExactRight,
+        init: opts.get_start().map(Vec::as_slice),
+        max_iterations: *opts.get_max_iterations(),
+        tolerance: *opts.get_tolerance(),
+        stepping: match (surv.start().is_some(), *opts.get_ties()) {
+            (true, CoxTies::Exact) => Stepping::AgExact,
+            (false, CoxTies::Exact) => Stepping::ExactRight,
             (true, _) => Stepping::Counting,
             (false, _) => Stepping::RightCensored,
         },
@@ -747,8 +834,8 @@ fn check_exact(data: &SurvData<'_>) -> Result<()> {
 }
 
 /// The checks on the offset, the starting values and the convergence limit.
-fn check_control(opts: &CoxOptions, data: &SurvData<'_>, columns: usize) -> Result<()> {
-    if !(opts.tolerance.is_finite() && opts.tolerance > 0.0) {
+fn check_control(opts: &Cox, data: &SurvData<'_>, columns: usize) -> Result<()> {
+    if !(opts.get_tolerance().is_finite() && *opts.get_tolerance() > 0.0) {
         return Err(Error::options("tolerance: must be finite and positive"));
     }
     if let Some(offset) = data.offset()
@@ -768,45 +855,22 @@ fn check_control(opts: &CoxOptions, data: &SurvData<'_>, columns: usize) -> Resu
             "offset: a value is not finite or gives a risk score that is not finite",
         ));
     }
-    if let Some(init) = &opts.start {
+    if let Some(init) = opts.get_start() {
         check_lengths(&[("x columns", columns), ("start", init.len())])?;
         refuse_non_finite(init, "start")?;
     }
     Ok(())
 }
 
-/// Newton-Raphson with step halving on the weighted partial likelihood of a
-/// design matrix, Breslow or Efron, as `survival::coxph` fits it.
-///
-/// `data` supplies the exit and entry times, the status, the weights, the
-/// strata and the clusters, and `x` the covariates, one row per row of `data`.
-/// The rule `opts.timefix` is applied to the times first, and rows of weight
-/// zero are left out of the fit. Strata are summed in the order of their
-/// codes. See the module documentation for the method, the robust variance,
-/// aliased columns and diverging coefficients.
-///
-/// A design with no column is the model without covariates, `coxph(y ~ 1)`, or
-/// `coxph(y ~ offset(o))` with an offset. It has no coefficients, an empty
-/// covariance, rank 0 and no tests, since there is nothing to test. Its log
-/// partial likelihood is the null one, at the offset, and it takes no
-/// iteration. Strata, weights, entry times, ties and clusters are honoured, so
-/// the likelihood is right in each case. The predictions of
-/// [`basehaz`](crate::cox::basehaz), [`predict`](fn@crate::cox::predict) and
-/// [`survfit`](crate::cox::survfit) accept such a fit.
+/// The Cox fit of `x` on `data` under `opts`, with no diagnostics and no
+/// refusal: the engine of [`Cox::fit_data`] for the steps of other
+/// estimators, which read what they need of the fit themselves. The roles
+/// and terms of `opts` are not read.
 ///
 /// # Errors
 ///
-/// An input error when `x` has a number of rows other than
-/// `data`, or holds a value that is not finite, when `opts.cause` is missing
-/// for a status with several codes or outside the codes, when the rule for
-/// the times finds an interval of length zero, when the offset of `data` has a
-/// value whose exponential is not finite, when `opts.start` has another length
-/// than `x` has columns, has a value that is not finite or gives a risk score
-/// that is not finite, when `opts.tolerance` is not positive and finite, and
-/// for sampling weights (see
-/// [`SurvDataBuilder::case_weights`](crate::SurvDataBuilder::case_weights))
-/// without a cluster column.
-pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &CoxOptions) -> Result<CoxModelFit> {
+/// As [`Cox::fit_data`], but for refusals.
+pub(crate) fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Cox) -> Result<CoxModelFit> {
     if data.weight_kind() == epistat_core::WeightKind::Sampling && data.cluster().is_none() {
         return Err(Error::missing(
             "cluster: sampling weights have no model-based variance, so the robust one needs a \
@@ -816,17 +880,178 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &CoxOptions) -> Result
     let mut fit = with_input(data, x, opts, fit_checked)??;
     fit.n_rows = data.n_rows();
     fit.n_used = data.n_used();
+    fit.level = *opts.get_level();
     fit.record = Record::of(
         CoxModel::Cox,
         data,
         x,
         RecordedOptions {
-            ties: opts.ties,
-            timefix: opts.timefix,
-            cause: opts.cause,
+            ties: *opts.get_ties(),
+            timefix: *opts.get_timefix(),
+            cause: opts.get_cause().copied(),
         },
     );
     Ok(fit)
+}
+
+/// The diagnostics of `fit`, an iteration limited to `max_iterations`: a
+/// monotone likelihood as separation in the columns named by `names`, with
+/// the iteration converged; no estimate at all as no convergence, as
+/// `coxph` warns; no record of convergence for a fit asked for no
+/// iteration.
+pub(crate) fn diagnostics_of(
+    fit: &CoxModelFit,
+    max_iterations: usize,
+    names: &[String],
+) -> Diagnostics {
+    let diagnostics = Diagnostics::default();
+    let degenerate = !fit.coefficients.is_empty() && fit.coefficients.iter().all(Option::is_none);
+    if !fit.monotone_columns.is_empty() {
+        let columns = fit
+            .monotone_columns
+            .iter()
+            .map(|&j| names.get(j).cloned().unwrap_or_else(|| format!("x{j}")))
+            .collect();
+        diagnostics
+            .with_convergence(true, fit.iterations)
+            .with_separation(columns)
+    } else if degenerate {
+        diagnostics.with_convergence(false, fit.iterations)
+    } else if max_iterations == 0 {
+        diagnostics
+    } else {
+        diagnostics.with_convergence(fit.converged, fit.iterations)
+    }
+}
+
+impl Cox {
+    /// Fits the model to `data`: the outcome, strata, clusters, weights and
+    /// offset read from the columns the specification names, and the design
+    /// built from its terms without an intercept.
+    ///
+    /// The coefficients are named by the design (`age`, `sex[M]`,
+    /// `ns(bmi)[2]`). A cluster role, or sampling weights, which need one,
+    /// make the robust covariance the default of [`Tidy::tidy`]. The times
+    /// are passed through [`timefix`](Self::timefix) first, and rows of
+    /// weight 0 are left out of the fit; see the
+    /// [module documentation](self) for the method.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge, when it
+    /// has no estimate at all, as for data without events, or when the
+    /// likelihood is monotone in a column, unless the
+    /// [`policy`](Self::policy) accepts it. [`FitError::Failed`] with
+    /// [`Error::Input`] for a role that is not set, a column that is
+    /// missing, of the wrong kind or null; [`Error::Linalg`] when the
+    /// design cannot be built, as for a constant column; and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    /// The roles of the specification.
+    pub(crate) fn roles(&self) -> Roles<'_> {
+        Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            offset: self.get_offset().map(String::as_str),
+            strata: self.get_strata().map(String::as_str),
+            cluster: self.get_cluster().map(String::as_str),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
+        }
+    }
+
+    /// [`fit`](Self::fit) with row `i` counted `counts[i]` times when given.
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        let roles = self.roles();
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
+        let design = bound
+            .design()
+            .ok_or_else(|| Error::internal("a Cox specification has terms"))?;
+        let surv = bound.data()?;
+        let result = self.fit_named(&surv, design.x(), design.names());
+        bind::finish(result, |mut fit| {
+            fit.names = Some(design.names().to_vec());
+            fit.groups = Some(design.coding().groups());
+            fit.coding = Some(design.coding().clone());
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// Fits the model to the design `x` on `data`, the engine of
+    /// [`fit`](Self::fit) for a caller that has bound the data and built the
+    /// design itself. The specification's roles and terms are not read; its
+    /// ties, controls, cause, starting values, policy and level are. The
+    /// coefficients are named `x0, x1, ..` by position.
+    ///
+    /// A design with no column is the model without covariates,
+    /// `coxph(y ~ 1)`: no coefficients, its log partial likelihood the null
+    /// one, no iteration.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] as for [`fit`](Self::fit). [`FitError::Failed`]
+    /// with an input error when `x` has a number of rows other than `data`
+    /// or a value that is not finite, when the cause is unset for a status
+    /// with several codes or outside the codes, when the rule for the times
+    /// finds an interval of length zero, when the offset gives a risk score
+    /// that is not finite, when the starting values do not have one value
+    /// per column or are not finite, when the tolerance is not positive and
+    /// finite, and for sampling weights without a cluster column.
+    pub fn fit_data(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        let names = Coefficients::positional_names(x.ncols());
+        self.fit_named(data, x, &names)
+    }
+
+    fn fit_named(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        names: &[String],
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        let mut fit = fit(data, x, self)?;
+        fit.diagnostics = diagnostics_of(&fit, *self.get_max_iterations(), names);
+        bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
+    }
+}
+
+impl Estimator for Cox {
+    type Fit = CoxModelFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts as frequency weights, multiplying
+    /// the case weights when the specification has them, whose kind they
+    /// then keep.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
 }
 
 /// One stratum's rows in descending exit order.
@@ -901,9 +1126,13 @@ impl Stratum {
     /// is multiplied by `weight`. A single exact event has the Breslow term;
     /// sets of more are computed by `ExactScratch` before the terms are asked
     /// for.
-    fn terms(&self, position: usize, ties: Ties) -> impl Iterator<Item = (f64, f64)> + use<> {
+    fn terms(&self, position: usize, ties: CoxTies) -> impl Iterator<Item = (f64, f64)> + use<> {
         let range = self.dying_offset[position]..self.dying_offset[position + 1];
-        terms(&self.weight, &self.dying_rows[range], ties == Ties::Efron)
+        terms(
+            &self.weight,
+            &self.dying_rows[range],
+            ties == CoxTies::Efron,
+        )
     }
 }
 
@@ -1038,7 +1267,7 @@ enum Piece {
 
 struct Model {
     p: usize,
-    ties: Ties,
+    ties: CoxTies,
     strata: Vec<Stratum>,
     n_clusters: usize,
 }
@@ -1120,7 +1349,7 @@ impl Model {
                 *total += stratum.weight[row] * x;
             }
         }
-        if self.ties == Ties::Exact && tied >= 2 {
+        if self.ties == CoxTies::Exact && tied >= 2 {
             // The risk set is the rows that have not left before this time,
             // which are a prefix of the descending exit order, and have
             // entered before it.
@@ -1912,7 +2141,7 @@ pub(crate) struct Newton<'a> {
     pub(crate) max_iterations: usize,
     pub(crate) tolerance: f64,
     pub(crate) stepping: Stepping,
-    pub(crate) ties: Ties,
+    pub(crate) ties: CoxTies,
     /// The summed weight of the events, and the rows fitted, as reported.
     pub(crate) n_events: f64,
     pub(crate) n_rows: usize,
@@ -1992,6 +2221,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
             diagnostics: Diagnostics::default(),
             level: Level::P95,
             groups: None,
+            coding: None,
         });
     }
     let initial_loglik = start.loglik;
@@ -2120,7 +2350,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
     // likelihood has stopped changing is not finite.
     let mut newton = last.score.clone();
     ldl::solve(&final_matrix, p, &mut newton);
-    let monotone_columns: Vec<usize> = if converged && ties == Ties::Exact {
+    let monotone_columns: Vec<usize> = if converged && ties == CoxTies::Exact {
         // The rule of `coxexact.fit` and `agexact.fit`, with `toler.inf` its
         // default `sqrt(eps)`, and no check for `iter.max` of 1 or less.
         (0..p)
@@ -2223,6 +2453,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         diagnostics: Diagnostics::default(),
         level: Level::P95,
         groups: None,
+        coding: None,
     })
 }
 
@@ -2278,9 +2509,9 @@ pub fn score_residuals(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     coefficients: &[Option<f64>],
-    opts: &CoxOptions,
+    opts: &Cox,
 ) -> Result<Vec<Option<Vec<f64>>>> {
-    if opts.ties == Ties::Exact {
+    if *opts.get_ties() == CoxTies::Exact {
         return Err(Error::unsupported(
             "ties",
             "ties: score residuals are not available for the exact method",
@@ -2348,20 +2579,16 @@ mod tests {
     use epistat_core::Covariance;
     use epistat_linalg::Mat;
 
-    use super::{CoxOptions, fit, score_residuals};
-    use crate::cox::Ties;
+    use super::{Cox, fit, score_residuals};
+    use crate::cox::CoxTies;
     use crate::surv::SurvBuf;
     use crate::timefix::TimeFix;
 
     const STOP: [f64; 8] = [1., 2., 2., 3., 4., 5., 6., 7.];
     const EVENT: [i32; 8] = [1, 1, 1, 0, 1, 1, 0, 1];
 
-    fn options(ties: Ties) -> CoxOptions {
-        CoxOptions {
-            ties,
-            timefix: TimeFix::Exact,
-            ..CoxOptions::default()
-        }
+    fn options(ties: CoxTies) -> Cox {
+        Cox::engine().ties(ties).timefix(TimeFix::Exact)
     }
 
     fn buf(status: &[i32], weight: &[f64], cluster: Option<&[u32]>) -> SurvBuf {
@@ -2374,7 +2601,7 @@ mod tests {
 
     fn design(x: &Mat<f64>, cluster: Option<&[u32]>) -> super::Result<super::CoxModelFit> {
         let data = buf(&EVENT, &[1.0; 8], cluster);
-        fit(&data.as_data(), x.as_ref(), &options(Ties::Efron))
+        fit(&data.as_data(), x.as_ref(), &options(CoxTies::Efron))
     }
 
     fn column(values: [f64; 8]) -> Mat<f64> {
@@ -2408,7 +2635,7 @@ mod tests {
     fn no_events_gives_no_estimate() {
         let x = column([0.5, 1.5, -1.0, 0.2, 2.0, -0.7, 1.1, 0.3]);
         let data = buf(&[0; 8], &[1.0; 8], None);
-        let fit = fit(&data.as_data(), x.as_ref(), &options(Ties::Breslow)).unwrap();
+        let fit = fit(&data.as_data(), x.as_ref(), &options(CoxTies::Breslow)).unwrap();
         assert_eq!(fit.coefficients, vec![None]);
         assert!(!fit.converged && fit.iterations == 0);
     }
@@ -2497,7 +2724,7 @@ mod tests {
             &data.as_data(),
             x.as_ref(),
             coefficients,
-            &options(Ties::Efron),
+            &options(CoxTies::Efron),
         )
     }
 

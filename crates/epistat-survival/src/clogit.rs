@@ -13,7 +13,7 @@
 //! that the cases are the `d` that they are, out of all the sets of `d` rows
 //! from the `n`, each set weighted by the product of its risk scores
 //! `exp(beta' x_j + o_j)`. That is the exact partial likelihood of
-//! [`Ties::Exact`], whose algorithm, cost and references are in the
+//! [`CoxTies::Exact`], whose algorithm, cost and references are in the
 //! [`cox::design`](crate::cox::design) module. With one case and `n - 1`
 //! controls it is the multinomial logit of the case among the `n`, and with
 //! one control and one case the logistic regression of the difference of
@@ -56,7 +56,7 @@
 use epistat_linalg::MatRef;
 
 use crate::check::check_lengths;
-use crate::cox::{CoxModel, CoxModelFit, CoxOptions, Ties, fit as cox_fit};
+use crate::cox::{Cox, CoxModel, CoxModelFit, CoxTies, fit as cox_fit};
 use crate::error::Result;
 use crate::surv::SurvData;
 
@@ -151,12 +151,12 @@ pub struct ClogitOptions {
 
 impl Default for ClogitOptions {
     fn default() -> Self {
-        let base = CoxOptions::default();
+        let base = Cox::engine();
         Self {
             method: ClogitMethod::Exact,
             start: None,
-            max_iterations: base.max_iterations,
-            tolerance: base.tolerance,
+            max_iterations: *base.get_max_iterations(),
+            tolerance: *base.get_tolerance(),
         }
     }
 }
@@ -195,29 +195,16 @@ pub fn fit(
         builder = builder.offset(offset);
     }
     let data = builder.build()?;
-    let cox = CoxOptions {
-        ties: match opts.method {
-            ClogitMethod::Exact => Ties::Exact,
-            ClogitMethod::Approximate | ClogitMethod::Breslow => Ties::Breslow,
-            ClogitMethod::Efron => Ties::Efron,
-        },
-        start: opts.start.clone(),
-        max_iterations: opts.max_iterations,
-        tolerance: opts.tolerance,
-        ..CoxOptions::default()
-    };
+    let cox = Cox::engine()
+        .ties(match opts.method {
+            ClogitMethod::Exact => CoxTies::Exact,
+            ClogitMethod::Approximate | ClogitMethod::Breslow => CoxTies::Breslow,
+            ClogitMethod::Efron => CoxTies::Efron,
+        })
+        .with_start(opts.start.clone())
+        .max_iterations(opts.max_iterations)
+        .tolerance(opts.tolerance);
     let mut fit = cox_fit(&data, x, &cox)?;
     fit.record.model = CoxModel::ConditionalLogit;
     Ok(fit)
-}
-
-/// The 0.3 name of [`fit`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use clogit::fit; removed in 0.5.0")]
-pub fn clogit(
-    sets: &MatchedSets<'_>,
-    x: MatRef<'_, f64>,
-    opts: &ClogitOptions,
-) -> Result<CoxModelFit> {
-    fit(sets, x, opts)
 }

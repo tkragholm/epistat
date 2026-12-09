@@ -125,22 +125,6 @@ impl WeightedKm {
             .map(|v| v.max(0.0).sqrt())
     }
 
-    /// The standard error of the curve of `group` at `times[time]`.
-    #[must_use]
-    #[doc(hidden)]
-    #[deprecated(since = "0.4.0", note = "use `se`; removed in 0.5.0")]
-    pub fn standard_error(&self, group: u32, time: usize) -> Option<f64> {
-        self.se(group, time)
-    }
-
-    /// The standard error with the weights taken as known.
-    #[must_use]
-    #[doc(hidden)]
-    #[deprecated(since = "0.4.0", note = "use `se_known`; removed in 0.5.0")]
-    pub fn standard_error_known(&self, group: u32, time: usize) -> Option<f64> {
-        self.se_known(group, time)
-    }
-
     /// The covariance of the curves of two groups at `times[time]`, `None`
     /// where it is undefined and for a group or time out of range.
     #[must_use]
@@ -454,23 +438,6 @@ fn estimate_iptw(
     )
 }
 
-/// The curves of [`estimate`] for `weights`, through the terms of every model
-/// of the weights also for propensity weights alone, as 0.3 gave them.
-///
-/// # Errors
-///
-/// As [`estimate`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use `estimate`; removed in 0.5.0")]
-pub fn estimate_estimated(
-    data: &SurvData<'_>,
-    times: &[f64],
-    opts: &KmOptions,
-    weights: &OutcomeWeights<'_>,
-) -> Result<WeightedKm> {
-    estimate_general(data, times, opts, weights)
-}
-
 /// The curves weighted by the weights of `estimated`, with the terms of every
 /// model of the weights.
 fn estimate_general(
@@ -491,21 +458,6 @@ fn estimate_general(
         None,
         Some(&prepared.nuisances),
     )
-}
-
-/// The curves of `data` with its case weights taken as known, as
-/// [`estimate`] gives them for [`OutcomeWeights::known`].
-///
-/// # Errors
-///
-/// As [`estimate`].
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use `estimate` with `OutcomeWeights::known()`; removed in 0.5.0"
-)]
-pub fn estimate_known(data: &SurvData<'_>, times: &[f64], opts: &KmOptions) -> Result<WeightedKm> {
-    estimate_known_core(data, times, opts)
 }
 
 /// The curves with the case weights of `data` taken as known, with the

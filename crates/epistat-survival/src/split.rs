@@ -234,13 +234,6 @@ pub fn expand(data: &SurvData<'_>, cuts: &[f64], options: &SplitOptions) -> Resu
     Ok(out)
 }
 
-/// The 0.3 name of [`expand`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use split::expand; removed in 0.5.0")]
-pub fn split(data: &SurvData<'_>, cuts: &[f64], options: &SplitOptions) -> Result<Split> {
-    expand(data, cuts, options)
-}
-
 /// The refusal of `found` entries of `what`, more than a `u32` numbers.
 fn too_large(what: &'static str, found: usize) -> Error {
     InputError::TooLarge {

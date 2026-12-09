@@ -55,11 +55,6 @@ pub enum OutcomeCensoring<'a> {
     },
 }
 
-/// `OutcomeCensoring`, under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `OutcomeCensoring`; removed in 0.5.0")]
-pub type Censoring<'a> = OutcomeCensoring<'a>;
-
 /// The weights of an outcome model: the models they are estimated from, or
 /// none for case weights taken as known.
 ///
@@ -116,11 +111,6 @@ impl<'a> OutcomeWeights<'a> {
         self.iptw.is_none() && self.censoring.is_none()
     }
 }
-
-/// The weights of an outcome model, under their name in 0.3.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "renamed `OutcomeWeights`; removed in 0.5.0")]
-pub type Estimated<'a> = OutcomeWeights<'a>;
 
 /// What the outcome fits need: the weight of every row, the units, and one term
 /// of the variance for each model of weights.

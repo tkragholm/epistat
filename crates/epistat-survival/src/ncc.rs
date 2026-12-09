@@ -104,7 +104,7 @@ use epistat_linalg::MatRef;
 
 use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::cox::{
-    BaselineOptions, Centring, CoxModelFit, CoxOptions, FittedModel, basehaz, fit as cox_fit,
+    BaselineOptions, Centring, Cox, CoxModelFit, FittedModel, basehaz, fit as cox_fit,
 };
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
@@ -409,23 +409,11 @@ pub fn fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     weights: &[f64],
-    opts: &CoxOptions,
+    opts: &Cox,
 ) -> Result<CoxModelFit> {
     let clusters: Vec<u32> = (0..data.n_rows() as u32).collect();
     let weighted = weighted_data(data, weights, &clusters)?;
     cox_fit(&weighted, x, opts)
-}
-
-/// The 0.3 name of [`fit`].
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use ncc::fit; removed in 0.5.0")]
-pub fn fit_weighted(
-    data: &SurvData<'_>,
-    x: MatRef<'_, f64>,
-    weights: &[f64],
-    opts: &CoxOptions,
-) -> Result<CoxModelFit> {
-    fit(data, x, weights, opts)
 }
 
 /// The cumulative baseline hazard of a weighted fit, for the subject whose
@@ -456,7 +444,7 @@ pub fn baseline(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     weights: &[f64],
-    opts: &CoxOptions,
+    opts: &Cox,
 ) -> Result<NccBaseline> {
     if data.stratum().is_some() {
         return Err(Error::not_applicable(
