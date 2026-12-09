@@ -486,7 +486,7 @@ fn math_hazard(m: &[char], table_row: bool) -> Option<&'static str> {
             '\n' => {
                 let rest: String = m[i + 1..].iter().collect();
                 let line = rest.split('\n').next().unwrap_or("").trim_start();
-                if line.is_empty() {
+                if line.is_empty() && rest.contains('\n') {
                     Some("blank line in math (a new paragraph)")
                 } else if ["- ", "+ ", "> ", "# "].iter().any(|p| line.starts_with(p)) || line == "-" {
                     Some("math line that Markdown reads as a list, quote or heading")
