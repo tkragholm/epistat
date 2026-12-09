@@ -238,6 +238,20 @@ pub struct Curves {
 }
 
 impl Curves {
+    /// Keep the causes for which `keep` is true of their code, with their
+    /// cumulative incidence and event counts, in the same order. The rows and
+    /// the counts over all causes are unchanged.
+    pub fn retain_causes(&mut self, mut keep: impl FnMut(u32) -> bool) {
+        let kept: Vec<bool> = self.causes.iter().map(|&code| keep(code)).collect();
+        let mut flags = kept.iter();
+        self.causes.retain(|_| *flags.next().unwrap_or(&false));
+        let mut flags = kept.iter();
+        self.cif.retain(|_| *flags.next().unwrap_or(&false));
+        let mut flags = kept.iter();
+        self.n_event_cause
+            .retain(|_| *flags.next().unwrap_or(&false));
+    }
+
     /// The causes, ascending, as the status codes them and as the `cause` of
     /// the options and [`bootstrap`] names them. [`AalenJohansen::fit_data`] lists every
     /// code from 1 to `n_codes`, observed or not.
