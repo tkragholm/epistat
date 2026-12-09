@@ -269,7 +269,8 @@ impl Tidy for CaseCohortFit {
             VarianceKind::Robust => self.covariance.clone(),
             _ => self.naive_covariance.clone(),
         };
-        table(
+        named(
+            &self.naming,
             &self.coefficients,
             covariance,
             level,
@@ -282,23 +283,23 @@ impl Tidy for CaseCohortFit {
         VarianceKind::Robust
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the cohort size is a count of persons"
-    )]
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
 impl CaseCohortFit {
     /// The one-row summary of the fit.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the cohort size is a count of persons"
+    )]
     pub(crate) fn summary(&self) -> Glance {
         let n = self.n_cohort as usize;
         Glance::new(n, self.n_subcohort + self.n_cases_outside)
             .with_events(Some(self.n_cases))
-            .with_iterations(Some(self.iterations))
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 
@@ -572,10 +573,10 @@ fitted_with_diagnostics! {
     FrailtyFit => "Cox model with a shared gamma frailty",
     LogNormalFit => "Cox model with a shared log-normal frailty",
     FlexParFit => "Flexible parametric survival model",
+    CaseCohortFit => "Cox model of a case-cohort study",
 }
 
 fitted_without_diagnostics! {
-    CaseCohortFit => "Cox model of a case-cohort study",
     SccsFit => "Self-controlled case series",
     EventDependentFit => "Self-controlled case series for event-dependent exposures",
     ExcessFit => "Excess hazard model",

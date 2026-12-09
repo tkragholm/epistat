@@ -3,7 +3,7 @@
 //!
 //! In a case-cohort study covariates are known for every case and for a
 //! subcohort sampled from the whole cohort at baseline, and the cohort size is
-//! known. [`fit`] takes the rows of those people and the indicator of the
+//! known. [`CaseCohort::fit`] takes the rows of those people and the indicator of the
 //! subcohort, and gives the coefficients and a covariance matrix that has the
 //! model part and a part for sampling the subcohort. The five methods of `cch`
 //! are the five [`CaseCohortMethod`] values.
@@ -47,7 +47,7 @@
 //!
 //!   ```text
 //!   phase2 = (1 - (n_c - n_cd) / (N - n_d)) * db0' db0
-//!   V      = V_m + phase2,     or with `robust`   V = sum_i db_i db_i' / w_i + phase2
+//!   V      = V_m + phase2,     or Barlow     V = sum_i db_i db_i' / w_i + phase2
 //!   ```
 //!
 //!   The robust form is Barlow's \[4\] variance for the sampling of the first
@@ -130,16 +130,22 @@
 //! 6. Therneau TM, Li H. Computing the Cox model for case-cohort designs.
 //!    Lifetime Data Anal 1999;5(2):99-112.
 
-use epistat_core::Covariance;
+use epistat_core::role::Role;
+use epistat_core::{
+    CodeOrder, Covariance, Diagnostics, Estimator, FitError, FitPolicy, Level, Missing, Table,
+};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::cox::{
     Collapse, Cox, CoxModelFit, CoxResidualKind, CoxTies, ResidualOptions, fit as cox_fit,
 };
 use crate::error::{Error, Result};
-use crate::surv::SurvData;
+use crate::fitted::Naming;
+use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
 
 /// The offset that keeps a row out of every denominator of the partial
@@ -155,6 +161,8 @@ const ITER_BORGAN: usize = 25;
 
 /// The method of the analysis, named as `method` of `cch`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum CaseCohortMethod {
     /// `"Prentice"`: the subcohort members at risk and the failing case when it
@@ -177,41 +185,234 @@ impl CaseCohortMethod {
     }
 }
 
-/// What [`fit`] takes besides the data.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CaseCohortOptions {
-    /// The method.
-    pub method: CaseCohortMethod,
-    /// The cohort size: one value for the unstratified methods, one per
-    /// stratum in ascending order of the stratum codes for Borgan's.
-    pub cohort_size: Vec<f64>,
-    /// Barlow's variance for the first phase as well, as `robust` of `cch`.
-    /// Lin-Ying only; it is an error with any other method.
-    pub robust: bool,
-    /// How tied events enter the partial likelihood: Efron, as `coxph`, or
-    /// Breslow. Exact ties are refused.
-    pub ties: CoxTies,
-    /// The status code to model when the data have several, as for the Cox
-    /// fit. `None` for one code.
-    pub cause: Option<u32>,
-    /// The relative change of the log partial likelihood at which the fits
-    /// stop, `eps` of `coxph.control`.
-    pub tolerance: f64,
+/// The variance of the first phase, the cohort, in the variance of the
+/// estimate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum PhaseOneVariance {
+    /// The model-based variance of the fit, as `cch` by default.
+    ModelBased,
+    /// Barlow's robust variance, `robust = TRUE` of `cch`; Lin-Ying only.
+    Barlow,
 }
 
-impl CaseCohortOptions {
-    /// The options of `method` for a cohort of `cohort_size`, with Efron ties,
-    /// no robust variance and the default convergence limit.
-    #[must_use]
-    pub fn new(method: CaseCohortMethod, cohort_size: &[f64]) -> Self {
-        Self {
-            method,
-            cohort_size: cohort_size.to_vec(),
-            robust: false,
-            ties: CoxTies::Efron,
-            cause: None,
-            tolerance: 1e-9,
+epistat_core::spec! {
+    /// A Cox model of a case-cohort study, R's `survival::cch`: the
+    /// outcome, the terms, the subcohort column and the sampling strata by
+    /// name, the method and the size of the cohort.
+    ///
+    /// [`fit`](Self::fit) reads the roles from a [`Table`] with one row per
+    /// person of the subcohort or a case, and builds the design from
+    /// [`terms`](Self::terms) without an intercept. A fit that did not
+    /// converge is refused with the fit inside the error unless
+    /// [`policy`](Self::policy) accepts it.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CaseCohort {
+        required {
+            /// The outcome: the exit time, the entry time for delayed entry,
+            /// and the event status.
+            surv / get_surv: Surv, r "formula";
+            /// The method of the analysis.
+            method / get_method: CaseCohortMethod, r "method";
+            /// The size of the cohort: one value for the unstratified
+            /// methods, and for Borgan's one per sampling stratum in the
+            /// order of the stratum codes.
+            cohort_size / get_cohort_size: Vec<f64>, r "cohort.size";
         }
+        optional {
+            /// The covariates, built into the design without an intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The variance of the first phase.
+            phase_one / get_phase_one: PhaseOneVariance = PhaseOneVariance::ModelBased, r "robust";
+            /// Efron or Breslow; exact ties are refused.
+            ties / get_ties: CoxTies = CoxTies::Efron, r _;
+            /// The relative change of the log partial likelihood at which
+            /// the fits stop.
+            tolerance / get_tolerance: f64 = 1e-9, r "eps";
+            /// What the fit accepts of a result it flags: non-convergence of
+            /// any of its Cox fits is refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the stratum role numbers its labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column that marks the members of the subcohort, bool or
+            /// 0 and 1. Required.
+            subcohort / get_subcohort: String, r "subcoh";
+            /// The column of the sampling strata of the subcohort, required
+            /// by Borgan's methods and refused by the others.
+            stratum / get_stratum: String, r "stratum";
+            /// The event code to model when the event column has several.
+            cause / get_cause: u32, r _;
+            /// The column of the person of each row, which must not repeat.
+            id / get_id: String, r "id";
+        }
+    }
+}
+
+/// The settings of one analysis, read from the specification.
+#[derive(Debug, Clone, PartialEq)]
+struct Settings {
+    method: CaseCohortMethod,
+    cohort_size: Vec<f64>,
+    robust: bool,
+    ties: CoxTies,
+    cause: Option<u32>,
+    tolerance: f64,
+}
+
+impl Settings {
+    fn of(spec: &CaseCohort) -> Self {
+        Self {
+            method: *spec.get_method(),
+            cohort_size: spec.get_cohort_size().clone(),
+            robust: *spec.get_phase_one() == PhaseOneVariance::Barlow,
+            ties: *spec.get_ties(),
+            cause: spec.get_cause().copied(),
+            tolerance: *spec.get_tolerance(),
+        }
+    }
+}
+
+impl CaseCohort {
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            surv: Some(self.get_surv()),
+            id: self.get_id().map(String::as_str),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
+        }
+    }
+
+    /// Fits the model to `data`, with the coefficients named by the design.
+    /// See the [module documentation](self) for the methods.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when a Cox fit did not converge,
+    /// unless the [`policy`](Self::policy) accepts it. [`FitError::Failed`]
+    /// for a role that is not set, a column that is missing, of the wrong
+    /// kind or null, a design that cannot be built, and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<CaseCohortFit, FitError<CaseCohortFit, Error>> {
+        let roles = self.roles();
+        let mut columns = roles.columns();
+        let subcohort = self
+            .get_subcohort()
+            .ok_or(epistat_core::InputError::RoleNotSet { role: "subcohort" })
+            .map_err(Error::from)?;
+        columns.push(subcohort);
+        columns.extend(self.get_stratum().map(String::as_str));
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let members = Role::new("subcohort", subcohort)
+            .binary(table)
+            .map_err(Error::from)?;
+        let stratum = self
+            .get_stratum()
+            .map(|name| Role::new("stratum", name).code(table, *self.get_code_order()))
+            .transpose()
+            .map_err(Error::from)?;
+        let bound = bind::bind(&roles, table, None)?;
+        let design = bound
+            .design()
+            .ok_or_else(|| Error::internal("a case-cohort specification has terms"))?;
+        let surv = bound.data()?;
+        let result = self.fit_named(
+            &surv,
+            design.x(),
+            members.values(),
+            stratum.as_ref().map(|s| s.codes().values()),
+            Naming::of(design),
+        );
+        bind::finish(result, |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// Fits the model to the design `x` on `data`, the engine of
+    /// [`fit`](Self::fit): `subcohort` marks the members of the subcohort
+    /// and `stratum` gives the sampling stratum of each row for Borgan's
+    /// methods. The coefficients are named `x0, x1, ..`. When the Cox fit
+    /// has no estimate every entry of the matrices is `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] as for [`fit`](Self::fit). [`FitError::Failed`]
+    /// with an input error for the invalid input of the Cox fit; for `data`
+    /// with case weights, strata or clusters, or an id that occurs twice;
+    /// for a row outside the subcohort that is not a case; for `subcohort`
+    /// or `stratum` of another length than the data; for Barlow's variance
+    /// with a method other than Lin-Ying; for a stratum with an
+    /// unstratified method, and none with a stratified one; for a cohort
+    /// size that is not finite and positive, has another length than the
+    /// number of strata (one without strata), or is smaller than the rows of
+    /// its stratum; for no case, or no subcohort non-case for Lin-Ying and
+    /// for Borgan's second method; for fewer than two distinct failure times
+    /// with Prentice's method; for a stratum without the members its weight
+    /// needs, or with one member and a weight other than 1; for exact ties;
+    /// and for a design without columns.
+    pub fn fit_data(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        subcohort: &[bool],
+        stratum: Option<&[u32]>,
+    ) -> core::result::Result<CaseCohortFit, FitError<CaseCohortFit, Error>> {
+        self.fit_named(data, x, subcohort, stratum, Naming::default())
+    }
+
+    fn fit_named(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        subcohort: &[bool],
+        stratum: Option<&[u32]>,
+        naming: Naming,
+    ) -> core::result::Result<CaseCohortFit, FitError<CaseCohortFit, Error>> {
+        let mut fit = fit(data, x, subcohort, stratum, &Settings::of(self))?;
+        fit.naming = naming;
+        fit.level = *self.get_level();
+        bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
+    }
+}
+
+impl Estimator for CaseCohort {
+    type Fit = CaseCohortFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<CaseCohortFit, FitError<CaseCohortFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// Refused: a resampled case-cohort study is not a case-cohort study of
+    /// the same cohort, and the variance of the method already accounts for
+    /// the sampling of the subcohort.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> core::result::Result<CaseCohortFit, FitError<CaseCohortFit, Error>> {
+        Err(Error::unsupported(
+            "fit_resampled",
+            "a case-cohort fit is not resampled: its variance accounts for the sampling of the \
+             subcohort",
+        )
+        .into())
     }
 }
 
@@ -226,7 +427,7 @@ pub struct CaseCohortFit {
     /// and for every column when the fit has no estimate.
     pub coefficients: Vec<Option<f64>>,
     /// The covariance matrix of the coefficients, `var` of `cch`: the model
-    /// part plus the sampling part, or Barlow's for `robust`.
+    /// part plus the sampling part, or Barlow's with [`PhaseOneVariance::Barlow`].
     pub covariance: Covariance,
     /// The model-based covariance of the fit that gives the variance, before
     /// the sampling part is added. `cch` stores the sum in `naive.var`.
@@ -248,10 +449,11 @@ pub struct CaseCohortFit {
     pub n_cases: usize,
     /// The number of cases outside the subcohort.
     pub n_cases_outside: usize,
-    /// The trial points of the fit that gives the coefficients.
-    pub iterations: usize,
-    /// Whether every fit stopped on the convergence limit.
-    pub converged: bool,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+    /// The trial points of the fit that gives the coefficients, and whether
+    /// every fit stopped on the convergence limit.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// The rows of a Cox fit with their covariates, the offset and the weight.
@@ -554,12 +756,12 @@ fn pieces_from(
 /// method; for a stratum without the members its weight needs, or with one
 /// member and a weight other than 1; for exact ties; and for a design without
 /// columns.
-pub fn fit(
+fn fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     subcohort: &[bool],
     stratum: Option<&[u32]>,
-    opts: &CaseCohortOptions,
+    opts: &Settings,
 ) -> Result<CaseCohortFit> {
     let rows = data.n_rows();
     check_lengths(&[
@@ -643,8 +845,9 @@ pub fn fit(
         n_subcohort,
         n_cases,
         n_cases_outside,
-        iterations: pieces.iterations,
-        converged: pieces.converged,
+        naming: Naming::default(),
+        level: Level::P95,
+        diagnostics: Diagnostics::default().with_convergence(pieces.converged, pieces.iterations),
     })
 }
 
@@ -659,7 +862,7 @@ struct Counts {
 fn check_inputs(
     data: &SurvData<'_>,
     stratum: Option<&[u32]>,
-    opts: &CaseCohortOptions,
+    opts: &Settings,
 ) -> Result<()> {
     let rows = data.n_rows();
     if opts.ties == CoxTies::Exact {
@@ -817,7 +1020,7 @@ fn prentice(
 fn lin_ying(
     sample: &Sample<'_>,
     control: Control,
-    opts: &CaseCohortOptions,
+    opts: &Settings,
     counts: Counts,
 ) -> Result<Pieces> {
     let p = sample.x.ncols();
@@ -902,7 +1105,7 @@ fn dense_strata(stratum: &[u32]) -> (Vec<usize>, usize) {
 fn borgan(
     sample: &Sample<'_>,
     control: Control,
-    opts: &CaseCohortOptions,
+    opts: &Settings,
     stratum: &[u32],
 ) -> Result<Pieces> {
     let second = opts.method == CaseCohortMethod::BorganII;
