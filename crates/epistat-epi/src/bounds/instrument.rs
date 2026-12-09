@@ -5,23 +5,25 @@
 //!
 //! # The data
 //!
-//! With `Z` the instrument, `X` the treatment and `Y` the outcome, the data
-//! are the eight shares `q_z(x, y) = P(X = x, Y = y | Z = z)`, one 2 x 2
+//! With $Z$ the instrument, $X$ the treatment and $Y$ the outcome, the data
+//! are the eight shares $q_z(x, y) = \Pr(X = x, Y = y \mid Z = z)$, one 2 x 2
 //! table of treatment by outcome for each level of the instrument, with the
-//! treated as the exposed. The risks bounded are `E[Y(1)]` and `E[Y(0)]` and
-//! the effect is their difference.
+//! treated as the exposed. The risks bounded are $\mathbb{E}[Y(1)]$ and
+//! $\mathbb{E}[Y(0)]$ and the effect is their difference.
 //!
 //! # Natural bounds
 //!
 //! If each potential outcome's mean does not depend on the instrument,
-//! `E[Y(x) | Z = z] = E[Y(x)]`, each level of the instrument bounds the risk
-//! as a table without assumptions does, and the risk lies in the
-//! intersection (Robins 1989, Manski 1990):
+//! $\mathbb{E}[Y(x) \mid Z = z] = \mathbb{E}[Y(x)]$, each level of the
+//! instrument bounds the risk as a table without assumptions does, and the
+//! risk lies in the intersection (Robins 1989, Manski 1990):
 //!
-//! ```text
-//! max over z of q_z(1, 1)  <=  E[Y(1)]  <=  min over z of 1 - q_z(1, 0)
-//! max over z of q_z(0, 1)  <=  E[Y(0)]  <=  min over z of 1 - q_z(0, 0)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \max_z q_z(1, 1) &\le \mathbb{E}[Y(1)] \le \min_z \bigl(1 - q_z(1, 0)\bigr), \cr
+//! \max_z q_z(0, 1) &\le \mathbb{E}[Y(0)] \le \min_z \bigl(1 - q_z(0, 0)\bigr).
+//! \end{aligned}
+//! $$
 //!
 //! The effect is bounded by the differences of the opposite ends, and the
 //! bounds are sharp under that mean independence. When an intersection is
@@ -32,83 +34,89 @@
 //! If the instrument is independent of the potential outcomes and of the
 //! potential treatments and acts on the outcome only through the treatment,
 //! the data are a mixture of sixteen response types, a compliance type
-//! `(X(0), X(1))` with a causal type `(Y(0), Y(1))`. The sharp bounds are the
+//! $(X(0), X(1))$ with a causal type $(Y(0), Y(1))$. The sharp bounds are the
 //! smallest and largest effect over the type shares that reproduce the eight
 //! observed shares, a linear programme whose optimum Balke and Pearl (1997)
-//! write as the extreme of the vertices of its dual. With `q_z(x, y)` as
+//! write as the extreme of the vertices of its dual. With $q_z(x, y)$ as
 //! above, the effect lies between the largest of
 //!
-//! ```text
-//! q_1(1,1) + q_0(0,0) - 1
-//! q_0(1,1) + q_1(0,0) - 1
-//! -q_1(0,1) - q_1(1,0)
-//! -q_0(0,1) - q_0(1,0)
-//! q_0(0,0) - q_0(0,1) - q_0(1,0) - q_1(0,0) - q_1(1,0)
-//! -q_0(0,0) - q_0(1,0) + q_1(0,0) - q_1(0,1) - q_1(1,0)
-//! q_1(1,1) - q_1(0,1) - q_1(1,0) - q_0(0,1) - q_0(1,1)
+//! $$
+//! \begin{array}{l}
+//! q_0(1,1) + q_1(0,0) - 1, \cr
+//! q_0(0,0) + q_1(1,1) - 1, \cr
+//! {}-q_1(0,1) - q_1(1,0), \cr
+//! {}-q_0(0,1) - q_0(1,0), \cr
+//! q_0(0,0) - q_0(0,1) - q_0(1,0) - q_1(0,0) - q_1(1,0), \cr
+//! {}-q_0(0,0) - q_0(1,0) + q_1(0,0) - q_1(0,1) - q_1(1,0), \cr
+//! q_1(1,1) - q_1(0,1) - q_1(1,0) - q_0(0,1) - q_0(1,1), \cr
 //! q_0(1,1) - q_0(0,1) - q_0(1,0) - q_1(0,1) - q_1(1,1)
-//! ```
+//! \end{array}
+//! $$
 //!
 //! and the smallest of
 //!
-//! ```text
-//! 1 - q_0(0,1) - q_1(1,0)
-//! 1 - q_0(1,0) - q_1(0,1)
-//! q_0(0,0) + q_0(1,1)
-//! q_1(0,0) + q_1(1,1)
-//! q_0(0,0) - q_0(1,0) + q_0(1,1) + q_1(0,0) + q_1(1,0)
-//! q_0(0,0) + q_0(1,0) + q_1(0,0) - q_1(1,0) + q_1(1,1)
-//! q_0(0,1) + q_0(1,1) + q_1(0,0) - q_1(0,1) + q_1(1,1)
+//! $$
+//! \begin{array}{l}
+//! 1 - q_0(0,1) - q_1(1,0), \cr
+//! 1 - q_0(1,0) - q_1(0,1), \cr
+//! q_0(0,0) + q_0(1,1), \cr
+//! q_1(0,0) + q_1(1,1), \cr
+//! q_0(0,0) - q_0(1,0) + q_0(1,1) + q_1(0,0) + q_1(1,0), \cr
+//! q_0(0,0) + q_0(1,0) + q_1(0,0) - q_1(1,0) + q_1(1,1), \cr
+//! q_0(0,1) + q_0(1,1) + q_1(0,0) - q_1(0,1) + q_1(1,1), \cr
 //! q_0(0,0) - q_0(0,1) + q_0(1,1) + q_1(0,1) + q_1(1,1)
-//! ```
+//! \end{array}
+//! $$
 //!
 //! and each risk between the largest and the smallest of four:
 //!
-//! ```text
-//! E[Y(1)] >= q_0(1,1),  q_1(1,1),
-//!            q_0(0,0) + q_0(1,1) - q_1(0,0) - q_1(1,0),
-//!            q_0(0,1) + q_0(1,1) - q_1(0,1) - q_1(1,0)
-//! E[Y(1)] <= 1 - q_0(1,0),  1 - q_1(1,0),
-//!            q_0(0,1) + q_0(1,1) + q_1(0,0) + q_1(1,1),
-//!            q_0(0,0) + q_0(1,1) + q_1(0,1) + q_1(1,1)
-//! E[Y(0)] >= q_0(0,1),  q_1(0,1),
-//!            q_0(0,1) + q_0(1,0) - q_1(0,0) - q_1(1,0),
-//!            q_0(0,1) + q_0(1,1) - q_1(0,0) - q_1(1,1)
-//! E[Y(0)] <= 1 - q_0(0,0),  1 - q_1(0,0),
-//!            q_0(0,1) + q_0(1,1) + q_1(0,1) + q_1(1,0),
-//!            q_0(0,1) + q_0(1,0) + q_1(0,1) + q_1(1,1)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathbb{E}[Y(1)] &\ge q_0(1,1), \quad q_1(1,1), \quad
+//! q_0(0,0) + q_0(1,1) - q_1(0,0) - q_1(1,0), \quad
+//! q_0(0,1) + q_0(1,1) - q_1(0,1) - q_1(1,0), \cr
+//! \mathbb{E}[Y(1)] &\le 1 - q_0(1,0), \quad 1 - q_1(1,0), \quad
+//! q_0(0,1) + q_0(1,1) + q_1(0,0) + q_1(1,1), \quad
+//! q_0(0,0) + q_0(1,1) + q_1(0,1) + q_1(1,1), \cr
+//! \mathbb{E}[Y(0)] &\ge q_0(0,1), \quad q_1(0,1), \quad
+//! q_0(0,1) + q_0(1,0) - q_1(0,0) - q_1(1,0), \quad
+//! q_0(0,1) + q_0(1,1) - q_1(0,0) - q_1(1,1), \cr
+//! \mathbb{E}[Y(0)] &\le 1 - q_0(0,0), \quad 1 - q_1(0,0), \quad
+//! q_0(0,1) + q_0(1,1) + q_1(0,1) + q_1(1,0), \quad
+//! q_0(0,1) + q_0(1,0) + q_1(0,1) + q_1(1,1).
+//! \end{aligned}
+//! $$
 //!
 //! These are the vertices of the dual programmes, enumerated in exact
 //! arithmetic, and the tests check them against the programme solved by
 //! `epistat_optim::simplex::DenseSimplex`. The sixteen types reproduce the
 //! data if and only if the instrumental inequalities of Pearl (1995) hold,
 //!
-//! ```text
-//! sum over y of max over z of q_z(x, y) <= 1   for x = 0, 1,
-//! ```
+//! $$
+//! \sum_y \max_z q_z(x, y) \le 1 \quad \text{for } x = 0, 1,
+//! $$
 //!
 //! which with a binary instrument, treatment and outcome are also sufficient
 //! (Bonet 2001). When they fail, the sharp bounds are `None`.
 //!
 //! # Without defiers
 //!
-//! With [`Defiers::Excluded`] no person takes the treatment at `Z = 0`
-//! and not at `Z = 1`: the instrument encourages the treatment (recode it if
+//! With [`Defiers::Excluded`] no person takes the treatment at $Z = 0$
+//! and not at $Z = 1$: the instrument encourages the treatment (recode it if
 //! it discourages). The types are then twelve, and they reproduce the data if
 //! and only if the monotonicity inequalities hold,
 //!
-//! ```text
-//! q_1(1, y) >= q_0(1, y)   and   q_0(0, y) >= q_1(0, y)   for y = 0, 1,
-//! ```
+//! $$
+//! q_1(1, y) \ge q_0(1, y) \quad \text{and} \quad q_0(0, y) \ge q_1(0, y) \quad \text{for } y = 0, 1,
+//! $$
 //!
 //! the shares of the compliers with each outcome. The sharp bounds are then
 //! those of the risks taken from the level of the instrument where the arm
 //! holds the most persons,
 //!
-//! ```text
-//! q_1(1,1) <= E[Y(1)] <= 1 - q_1(1,0),   q_0(0,1) <= E[Y(0)] <= 1 - q_0(0,0),
-//! ```
+//! $$
+//! q_1(1,1) \le \mathbb{E}[Y(1)] \le 1 - q_1(1,0), \qquad q_0(0,1) \le \mathbb{E}[Y(0)] \le 1 - q_0(0,0),
+//! $$
 //!
 //! and their differences for the effect.
 //!
@@ -116,17 +124,19 @@
 //!
 //! Each end is the largest or smallest of linear functions of the shares.
 //! With the persons sampled within each level of the instrument, the
-//! delta-method variance of an end with coefficients `g` on the shares is
+//! delta-method variance of an end with coefficients $g$ on the shares is
 //!
-//! ```text
-//! Var = sum over z of (sum_c q_zc g_zc^2 - (sum_c q_zc g_zc)^2) / n_z.
-//! ```
+//! $$
+//! \operatorname{Var} = \sum_z \Bigl(\sum_c q_{zc} g_{zc}^2 - \Bigl(\sum_c q_{zc} g_{zc}\Bigr)^2\Bigr) \Big/ n_z,
+//! $$
+//!
+//! with $n_z$ the persons at level $z$.
 //!
 //! Where two candidates tie and their coefficients differ by more than a
 //! constant on the cells with persons of one level, the end is not
 //! differentiable and its standard error is `None`. Candidates within
-//! `64 ε` of each other tie: each is a sum of at most seven shares no larger
-//! than 1, with an error of a few `ε`. The instrumental and monotonicity
+//! $64 \epsilon$ of each other tie: each is a sum of at most seven shares no larger
+//! than 1, with an error of a few $\epsilon$. The instrumental and monotonicity
 //! inequalities are tested with the same allowance, so that an inequality
 //! that holds with equality is not refuted by rounding.
 //!
@@ -156,7 +166,7 @@ use crate::bounds::{Bounds, End, Ends};
 use crate::{Counts2x2, Error};
 
 /// Whether the sharp bounds of [`iv_bounds`] allow defiers, persons who take
-/// the treatment at `Z = 0` and not at `Z = 1`. R's `bpbounds` names the
+/// the treatment at $Z = 0$ and not at $Z = 1$. R's `bpbounds` names the
 /// choice `monotonicity`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -212,7 +222,7 @@ impl IvBounds {
 /// Two candidates within this distance tie; see the [module](self).
 const TIE: f64 = 64.0 * f64::EPSILON;
 
-/// A linear function of the eight shares, cell `4 z + 2 x + y`.
+/// A linear function of the eight shares, cell $4 z + 2 x + y$.
 #[derive(Clone, Copy)]
 pub(super) struct Linear(pub(super) i8, pub(super) [i8; 8]);
 
@@ -220,14 +230,14 @@ const fn cell(z: usize, x: usize, y: usize) -> usize {
     4 * z + 2 * x + y
 }
 
-/// `q_z(x, y)`.
+/// $q_z(x, y)$.
 const fn share(z: usize, x: usize, y: usize) -> Linear {
     let mut coef = [0; 8];
     coef[cell(z, x, y)] = 1;
     Linear(0, coef)
 }
 
-/// `1 - q_z(x, y)`.
+/// $1 - q_z(x, y)$.
 const fn rest(z: usize, x: usize, y: usize) -> Linear {
     let mut coef = [0; 8];
     coef[cell(z, x, y)] = -1;
@@ -471,7 +481,7 @@ impl Shares {
 
 /// The natural and sharp bounds on the average effect of the treatment of
 /// `tables`, the table of treatment by outcome at each level of the
-/// instrument, `tables[0]` at `Z = 0` and `tables[1]` at `Z = 1`; see the
+/// instrument, `tables[0]` at $Z = 0$ and `tables[1]` at $Z = 1$; see the
 /// [module](self).
 ///
 /// ```
