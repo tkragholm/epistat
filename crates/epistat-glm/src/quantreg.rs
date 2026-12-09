@@ -106,13 +106,18 @@
 //! 4. Hall P, Sheather SJ. On the distribution of a studentized quantile.
 //!    J R Stat Soc B. 1988;50(3):381-91.
 
-use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_core::{
+    CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, FitPolicy, Glance,
+    Level, Missing, OpenProbability, Table, Tidy, VarianceKind, WeightKind, Weights,
+};
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, weighted_gram, xtv};
 use epistat_stats::dist::normal;
 use epistat_stats::moments::{Divisor, mean_sd};
 use epistat_stats::quantile::type7;
 use rayon::prelude::*;
 
+use crate::bind::{self, Roles, Settle, settle};
 use crate::columns::rows::{self, CHUNK};
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
 use crate::{Error, GlmData};
@@ -120,9 +125,13 @@ use crate::{Error, GlmData};
 /// The step length toward the boundary of the interior point method.
 const STEP: f64 = 0.99995;
 
+settle!(QuantRegFit);
+
 /// The bandwidth rule of the `nid` and `ker` standard errors.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Bandwidth {
     /// Hall and Sheather, `summary.rq`'s default (`hs = TRUE`).
     #[default]
@@ -134,6 +143,8 @@ pub enum Bandwidth {
 /// The standard errors of a quantile regression.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum QrVariance {
     /// None: the fit has no covariance.
     None,
@@ -146,27 +157,43 @@ pub enum QrVariance {
     Kernel(Bandwidth),
 }
 
-/// The controls of a quantile regression.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct QuantReg {
-    /// The duality gap, relative to `Σ w |y|`, at which the interior point
-    /// method stops.
-    pub tolerance: f64,
-    /// The most interior point iterations.
-    pub max_iterations: usize,
-    /// The standard errors to compute.
-    pub variance: QrVariance,
-}
-
-impl QuantReg {
-    /// Tolerance `1e-12`, 100 iterations and the `nid` standard errors with
-    /// the Hall-Sheather bandwidth, `summary.rq`'s default above 1000 rows.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            tolerance: 1e-12,
-            max_iterations: 100,
-            variance: QrVariance::Nid(Bandwidth::HallSheather),
+epistat_core::spec! {
+    /// A linear quantile regression, as `quantreg::rq` with the standard
+    /// errors of `summary.rq`: the quantile, the outcome and weights by
+    /// name, the terms, and the controls of the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct QuantReg {
+        optional {
+            /// The quantile $\tau$.
+            tau / get_tau: OpenProbability = OpenProbability::HALF, r "tau";
+            /// The covariates, built into the design.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// The standard errors to compute: the `nid` errors with the
+            /// Hall-Sheather bandwidth, `summary.rq`'s default above 1000
+            /// rows, unless set.
+            variance / get_variance: QrVariance = QrVariance::Nid(Bandwidth::HallSheather), r "se";
+            /// The duality gap, relative to $\sum w |y|$, at which the
+            /// interior point method stops.
+            tolerance / get_tolerance: f64 = 1e-12, r "eps";
+            /// The most interior point iterations.
+            max_iterations / get_max_iterations: usize = 100, r _;
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "alpha";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the prior weights.
+            weights / get_weights: Weights, r "weights";
         }
     }
 }
@@ -180,7 +207,6 @@ impl Default for QuantReg {
 /// A fitted quantile regression.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct QuantRegFit {
     /// The quantile.
     pub tau: f64,
@@ -208,24 +234,7 @@ pub struct QuantRegFit {
     n_used: usize,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
-}
-
-impl QuantRegFit {
-    /// The fit, if it converged.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the iterations run.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
-    }
+    pub(crate) level: Level,
 }
 
 /// The weighted rows of the problem: `X` and `y` scaled by `w`, rows of
@@ -870,6 +879,118 @@ impl QuantReg {
         Ok(at_vertex(x, y, tau, interior))
     }
 
+    /// The roles of the specification.
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            outcome: self.outcome.as_deref(),
+            weights: self.weights.as_ref(),
+            offset: None,
+            cluster: None,
+            cluster_order: CodeOrder::Natural,
+            terms: &self.terms,
+            intercept: self.intercept,
+        }
+    }
+
+    /// Fits the quantile of the specification to `data`: the outcome and
+    /// prior weights read from the columns the specification names, and the
+    /// design built from its terms.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when the interior point method
+    /// did not converge and the policy does not accept it;
+    /// [`FitError::Failed`] with the errors of reading the roles and
+    /// building the design, as in [`Glm::fit`](crate::Glm::fit), and of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<QuantRegFit, FitError<QuantRegFit, Error>> {
+        let mut fits = self.fit_counted(data, None, &[self.tau])?;
+        Ok(fits.remove(0))
+    }
+
+    /// Fits each of `taus`, in order, to `data` bound once, as
+    /// `rq(tau = c(..))`. The fits run in parallel and do not depend on the
+    /// number of threads.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), for the first `tau` that fails.
+    pub fn fit_quantiles(
+        &self,
+        data: &Table<'_>,
+        taus: &[OpenProbability],
+    ) -> Result<Vec<QuantRegFit>, FitError<QuantRegFit, Error>> {
+        self.fit_counted(data, None, taus)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+        taus: &[OpenProbability],
+    ) -> Result<Vec<QuantRegFit>, FitError<QuantRegFit, Error>> {
+        let roles = self.roles();
+        let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
+        let mut bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
+        // Resample counts multiply prior weights and give the same
+        // objective, so they enter as prior weights.
+        if counts.is_some() && self.weights.is_none() {
+            bound.weight_kind = WeightKind::Prior;
+        }
+        let names = bound.names();
+        let view = bind::view(&bound, &names, None)?;
+        let fits = self.fit_quantiles_data(&view, taus);
+        let mut out = Vec::with_capacity(taus.len());
+        for fit in fits {
+            out.push(bind::finish(fit, |mut fit| {
+                kept.record(&mut fit.diagnostics);
+                Ok(fit)
+            })?);
+        }
+        Ok(out)
+    }
+
+    /// Fits the quantile of the specification to the response of `data` on
+    /// its design, with its prior weights, and the standard errors the
+    /// specification asks for: the engine of [`fit`](Self::fit). The
+    /// specification's roles and terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when the interior point method
+    /// did not converge and the policy does not accept it.
+    /// [`FitError::Failed`] with [`Error::Input`] for a control out of
+    /// range, [`Error::Unsupported`] for an offset or weights that are not
+    /// prior weights, [`Error::Undefined`] with fewer rows of positive
+    /// weight than columns, and [`Error::Solve`] for a design without full
+    /// column rank.
+    pub fn fit_data(&self, data: &GlmData<'_>) -> Result<QuantRegFit, FitError<QuantRegFit, Error>> {
+        self.fit_tau(data, self.tau.value())
+    }
+
+    /// [`fit_data`](Self::fit_data) at each of `taus`, in order, the fits
+    /// run in parallel; one result per quantile.
+    pub fn fit_quantiles_data(
+        &self,
+        data: &GlmData<'_>,
+        taus: &[OpenProbability],
+    ) -> Vec<Result<QuantRegFit, FitError<QuantRegFit, Error>>> {
+        taus.par_iter()
+            .map(|&tau| self.fit_tau(data, tau.value()))
+            .collect()
+    }
+
+    /// The fit at `tau` under the policy.
+    fn fit_tau(
+        &self,
+        data: &GlmData<'_>,
+        tau: f64,
+    ) -> Result<QuantRegFit, FitError<QuantRegFit, Error>> {
+        let mut fit = self.fit_unchecked(data, tau)?;
+        fit.level = self.level;
+        fit.settle(self.policy)
+    }
+
     fn check(&self, data: &GlmData<'_>, tau: f64) -> Result<(), Error> {
         crate::error::tolerance("tolerance", self.tolerance)?;
         crate::error::iterations("max_iterations", self.max_iterations)?;
@@ -891,16 +1012,8 @@ impl QuantReg {
         Ok(())
     }
 
-    /// Fits the `tau`-quantile of the response of `data` on its design, with
-    /// its prior weights, and the standard errors the options ask for.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Input`] for `tau` outside `(0, 1)` or a control out of range,
-    /// [`Error::Unsupported`] for an offset or weights that are not prior
-    /// weights, [`Error::Undefined`] with fewer rows of positive weight than
-    /// columns, and [`Error::Solve`] for a design without full column rank.
-    pub fn fit(&self, data: &GlmData<'_>, tau: f64) -> Result<QuantRegFit, Error> {
+    /// The `tau`-quantile fit of `data` before the policy is applied.
+    fn fit_unchecked(&self, data: &GlmData<'_>, tau: f64) -> Result<QuantRegFit, Error> {
         self.check(data, tau)?;
         let sc = scaled(data);
         let p = data.n_columns();
@@ -924,21 +1037,8 @@ impl QuantReg {
             names: crate::tidy::names_of(data.names(), p),
             n_used: sc.y.len(),
             diagnostics: crate::fitted::iterative(solution.converged, solution.iterations),
+            level: Level::P95,
         })
-    }
-
-    /// Fits each of `taus`, in order. The fits run in parallel and do not
-    /// depend on the number of threads.
-    ///
-    /// # Errors
-    ///
-    /// As [`fit`](Self::fit), for the first `tau` that fails.
-    pub fn fit_quantiles(
-        &self,
-        data: &GlmData<'_>,
-        taus: &[f64],
-    ) -> Result<Vec<QuantRegFit>, Error> {
-        taus.par_iter().map(|&tau| self.fit(data, tau)).collect()
     }
 
     /// The covariance of `beta` on the scaled rows.
@@ -1116,7 +1216,25 @@ impl Tidy for QuantRegFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
+    }
+}
+
+impl Estimator for QuantReg {
+    type Fit = QuantRegFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<QuantRegFit, FitError<QuantRegFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<QuantRegFit, FitError<QuantRegFit, Error>> {
+        let mut fits = self.fit_counted(data, Some(counts), &[self.tau])?;
+        Ok(fits.remove(0))
     }
 }
 
