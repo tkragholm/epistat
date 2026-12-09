@@ -3,23 +3,27 @@
 //!
 //! # Algorithm
 //!
-//! Persons belong to a stratum `s` and are exposed or comparators. Each has a
-//! weight `g`, for example the draw of a cluster bootstrap, or 1. The weighted
-//! counts of stratum `s` are
+//! Persons $i$ belong to a stratum $s$ and are exposed or comparators. Each
+//! has a weight $g$, for example the draw of a cluster bootstrap, or 1. The
+//! weighted counts of stratum $s$ are
 //!
-//! ```text
-//! n_E(s) = sum of g over the exposed in s,    n_C(s) = sum of g over the comparators in s.
-//! ```
+//! $$
+//! n_E(s) = \sum_{i \in E,\thinspace s} g_i, \qquad n_C(s) = \sum_{i \in C,\thinspace s} g_i,
+//! $$
 //!
+//! the sums over the exposed $E$ and the comparators $C$ in $s$.
 //! [`stratum_counts`] forms them. [`standardisation_weights`] gives an
-//! exposed person the weight `g` and a comparator the weight
+//! exposed person the weight $g$ and a comparator the weight
 //!
-//! ```text
-//! g n_E(s) / n_C(s)    if n_C(s) > 0,    0 otherwise,
-//! ```
+//! $$
+//! \begin{cases}
+//! g\thinspace n_E(s) / n_C(s), & n_C(s) > 0, \cr
+//! 0, & \text{otherwise,}
+//! \end{cases}
+//! $$
 //!
 //! so that the weighted comparators have the exposed group's distribution over
-//! the strata \[1\], \[2\]. The product `g n_E` is formed before the division. A
+//! the strata \[1\], \[2\]. The product $g\thinspace n_E(s)$ is formed before the division. A
 //! stratum without comparator weight gives its comparators weight 0 and the
 //! exposed of that stratum have no counterpart. The result is
 //! the weights of the exposed mix, and the comparison of weighted means is
@@ -29,50 +33,52 @@
 //!
 //! [`mix_weights`] gives any group of persons the mix of any reference
 //! group. Each person may count towards the reference, and may belong to a
-//! group `b` that is reweighted. With `n_R(s)` the weighted count of the
-//! reference in stratum `s`, `n_b(s)` that of group `b`, and `N_R` and `N_b`
-//! their totals over the strata, a person of group `b` in stratum `s` weighs
+//! group $b$ that is reweighted. With $n_R(s)$ the weighted count of the
+//! reference in stratum $s$, $n_b(s)$ that of group $b$, and $N_R$ and $N_b$
+//! their totals over the strata, a person of group $b$ in stratum $s$ weighs
 //!
-//! ```text
-//! Mix::Counts:   g n_R(s) / n_b(s),
-//! Mix::Shares:   g ((n_R(s) / N_R) / (n_b(s) / N_b)),
-//! ```
+//! $$
+//! g\thinspace n_R(s) / n_b(s) \quad \text{under } \texttt{Mix::Counts}, \qquad
+//! g \frac{n_R(s) / N_R}{n_b(s) / N_b} \quad \text{under } \texttt{Mix::Shares},
+//! $$
 //!
 //! and a person in no group keeps `g`. Under [`Mix::Counts`] each group
 //! carries the reference's weighted count in every stratum; under
 //! [`Mix::Shares`] it keeps its own total and takes the reference's
-//! distribution over the strata. The weight is 0 where `n_b(s)` is not
-//! positive, and under [`Mix::Shares`] also where `N_R` is not positive.
-//! The terms are formed in the order written, `g n_R(s)` first. With the
+//! distribution over the strata. The weight is 0 where $n_b(s)$ is not
+//! positive, and under [`Mix::Shares`] also where $N_R$ is not positive.
+//! The terms are formed in the order written, $g\thinspace n_R(s)$ first. With the
 //! exposed as the reference, these are special cases:
 //!
 //! - the comparators as one group under [`Mix::Counts`]:
-//!   `n_E(s) / n_C(s)`, which is [`standardisation_weights`] to the bit;
-//! - the exposed at each level `L` of a variable as group `L` under
-//!   [`Mix::Counts`]: `n_E(s) / n_E,L(s)`, so that every level has the
-//!   stratum mix of all the exposed and both arms of a level carry `n_E(s)`
+//!   $n_E(s) / n_C(s)$, which is [`standardisation_weights`] to the bit;
+//! - the exposed at each level $L$ of a variable as group $L$ under
+//!   [`Mix::Counts`]: $n_E(s) / n_{E,L}(s)$, so that every level has the
+//!   stratum mix of all the exposed and both arms of a level carry $n_E(s)$
 //!   in each stratum it occupies;
 //! - the comparators given the mix of the exposed at one level: those
 //!   exposed as the reference and the comparators as the group,
-//!   `n_E,L(s) / n_C(s)`;
-//! - groups made alike in a fixed mix: the exposed of each group `B` as
-//!   group `B` under [`Mix::Shares`], with the levels of the mix as the
+//!   $n_{E,L}(s) / n_C(s)$;
+//! - groups made alike in a fixed mix: the exposed of each group $B$ as
+//!   group $B$ under [`Mix::Shares`], with the levels of the mix as the
 //!   strata, so that every group has the distribution over the mix of all
-//!   the exposed, `P(s) / P_B(s)`.
+//!   the exposed, $P(s) / P_B(s)$ with $P$ and $P_B$ the shares of the
+//!   exposed and of group $B$ in $s$.
 //!
 //! # Shares of the reference's levels within a stratum
 //!
 //! [`level_shares`] splits each stratum of the reference by a level, such as
-//! a diagnosis group or an age at onset. With `n_R(s, l)` the weighted count
-//! of the reference at level `l` in stratum `s` and `n_R(s)` that over every
+//! a diagnosis group or an age at onset. With $n_R(s, l)$ the weighted count
+//! of the reference at level $l$ in stratum $s$ and $n_R(s)$ that over every
 //! level, the share is
 //!
-//! ```text
-//! p(l | s) = n_R(s, l) / n_R(s),    0 where n_R(s) is not positive.
-//! ```
+//! $$
+//! p(l \mid s) = n_R(s, l) / n_R(s),
+//! $$
 //!
+//! and 0 where $n_R(s)$ is not positive.
 //! A comparator weighted to the exposed of its stratum and multiplied by
-//! `p(l | s)` is weighted to the exposed at level `l`. Over the levels the
+//! $p(l \mid s)$ is weighted to the exposed at level $l$. Over the levels the
 //! factors add to one, so the comparators of the levels add to those of the
 //! whole: the excess of a level is its part of the total excess, and a
 //! comparator repeated once per level carries its weight once.
@@ -194,9 +200,8 @@ fn counts(stratum: &[u32], exposed: &[bool], weights: &[f64], n_strata: usize) -
 }
 
 /// The weight of each person after standardisation to the exposed mix:
-/// `g` for the exposed and `g n_E(s) / n_C(s)` for a comparator, 0 where
-/// `n_C(s)` is not positive, with `g` 1 for every person for `weights =
-/// None`.
+/// $g$ for the exposed and $g\thinspace n_E(s) / n_C(s)$ for a comparator, 0 where
+/// $n_C(s)$ is not positive, with $g$ 1 for every person for `weights = None`.
 ///
 /// # Errors
 ///
@@ -231,10 +236,10 @@ pub fn standardisation_weights(
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mix {
-    /// `g n_R(s) / n_b(s)`: the group carries the reference's weighted count
+    /// $g\thinspace n_R(s) / n_b(s)$: the group carries the reference's weighted count
     /// in every stratum.
     Counts,
-    /// `g ((n_R(s) / N_R) / (n_b(s) / N_b))`: the group keeps its total and
+    /// $g\thinspace (n_R(s) / N_R) / (n_b(s) / N_b)$: the group keeps its total and
     /// takes the reference's distribution over the strata.
     Shares,
 }
@@ -323,7 +328,7 @@ pub fn mix_weights(
 pub struct LevelShares {
     /// The level codes of the reference, sorted.
     pub levels: Vec<u32>,
-    /// `p(l | s)` at `s * levels.len() + l`, `l` the position of the level in
+    /// $p(l \mid s)$ at `s * levels.len() + l`, $l$ the position of the level in
     /// `levels`.
     pub shares: Vec<f64>,
 }
