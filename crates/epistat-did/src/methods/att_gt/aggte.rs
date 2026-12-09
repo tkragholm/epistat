@@ -1,7 +1,7 @@
 //! Aggregation of ATT(g,t) into the four summaries `did::aggte` produces.
 //!
-//! [`AttGtFit::aggregate`] forms the summary [`AggteOptions::aggregation`]
-//! names, with the weights [`AggteOptions::weights`] names.
+//! [`AttGtFit::aggregate`] forms the summary [`Aggregation::kind`] names,
+//! with the weights [`Aggregation::weights`] names.
 //!
 //! # The weights are estimated, and that shows up in the standard error
 //!
@@ -49,7 +49,7 @@
 //! of the sums.
 //!
 //! With [`Inference::Bootstrap`] or [`Inference::UniformBand`] in
-//! [`AggteOptions::inference`] the standard errors come from the
+//! [`Aggregation::inference`] the standard errors come from the
 //! multiplier bootstrap of `did::mboot`. Replicate `b` draws a Rademacher
 //! weight `w_gb` per cluster (per unit without clusters) and forms
 //! `T_b = sqrt(G) * mean_g(w_gb * S_g)` with `S_g` the uncentred cluster sum
@@ -76,7 +76,7 @@
 //! `did::aggte` applies `max_e` to the simple, group and dynamic summaries,
 //! `min_e` and `balance_e` to the dynamic one only, and none of them to the
 //! calendar one; the fixed weights follow the same rule. See
-//! [`AggteOptions::max_e`] for the unit in which `max_e` is counted.
+//! [`Aggregation::max_e`] for the unit in which `max_e` is counted.
 //!
 //! # References
 //!
@@ -104,6 +104,8 @@ use epistat_stats::sum::{compensated, lanes};
 /// Which summary to produce, `aggte(type = ...)`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum AggteType {
     /// One number: every post-treatment cell, `"simple"`.
     Simple,
@@ -121,6 +123,8 @@ pub enum AggteType {
 /// How the cells are weighted within a summary.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum AggteWeights {
     /// By cohort share, estimated from the sample's weights, with the
     /// influence of that estimate in the standard error: `did::aggte`.
@@ -134,24 +138,12 @@ pub enum AggteWeights {
     TotalWeight,
 }
 
-/// Pointwise intervals or a band over the whole path, `aggte(cband = )`.
-/// Read only beside the deprecated [`AggteOptions::bootstrap`];
-/// [`Inference`] holds both choices.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum Band {
-    /// Pointwise normal intervals, `cband = FALSE`.
-    #[default]
-    Pointwise,
-    /// The uniform critical value of the path from the multiplier bootstrap,
-    /// `cband = TRUE`, as [`Inference::UniformBand`].
-    Uniform,
-}
-
 /// How the standard errors and intervals of a summary are formed, `aggte`'s
 /// `bstrap` and `cband`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Inference {
     /// Analytic standard errors from the influence function and pointwise
     /// normal intervals, `bstrap = FALSE`.
@@ -179,110 +171,88 @@ impl Inference {
     }
 }
 
-/// The options of [`AttGtFit::aggregate`], with `did::aggte`'s defaults except
-/// that the inference is analytic and pointwise: R bootstraps and prints a
-/// uniform band, which needs a seed, and none is chosen for the caller. Set
-/// `inference: Inference::UniformBand(Bootstrap::new(1_000, seed))` for R's
-/// printed table.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AggteOptions {
-    /// Which summary to produce, `type`.
-    pub aggregation: AggteType,
-    /// How the cells are weighted.
-    pub weights: AggteWeights,
-    /// Restrict the event study to a fixed composition of cohorts, those
-    /// observed for at least this many post-treatment periods, and to event
-    /// times up to it, `balance_e`. Without it the effect at a long horizon is
-    /// estimated from other cohorts than the effect at a short one. Dynamic
-    /// only, as in `did`.
-    pub balance_e: Option<i64>,
-    /// Drop event times below this inclusive bound, `min_e`, after
-    /// `balance_e`. It narrows the overall effect as well as the path, since
-    /// the event-study overall is the mean over the retained non-negative
-    /// event times. Dynamic only, as in `did`.
-    pub min_e: Option<i64>,
-    /// Drop event times above this inclusive bound, `max_e`.
-    ///
-    /// For [`AggteType::Dynamic`] the bound is in the units of the period.
-    /// For [`AggteType::Simple`] and [`AggteType::Group`] only the
-    /// post-treatment cells at most `max_e` periods after the cohort's first
-    /// treated period enter, as `did` 2.5.1 selects them, and the distance is
-    /// counted in steps of the sorted list of periods and cohorts that occur
-    /// in the cells, where `did` counts in its own period list. The two agree
-    /// when the periods are consecutive. Ignored by [`AggteType::Calendar`],
-    /// as in `did`.
-    pub max_e: Option<i64>,
-    /// The confidence level of the intervals, `1 - alp`.
-    pub level: Level,
-    /// Analytic or bootstrap standard errors, and pointwise intervals or a
-    /// uniform band, `bstrap` and `cband`.
-    pub inference: Inference,
-    /// The multiplier bootstrap for the standard errors.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.1.0",
-        note = "use `inference: Inference::Bootstrap(..)` or `Inference::UniformBand(..)`; \
-                removed in 0.2.0"
-    )]
-    pub bootstrap: Option<Bootstrap>,
-    /// Pointwise intervals or a uniform band.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.1.0",
-        note = "use `inference: Inference::UniformBand(..)`; removed in 0.2.0"
-    )]
-    pub band: Band,
-}
-
-impl Default for AggteOptions {
-    #[expect(
-        deprecated,
-        reason = "the deprecated fields keep their defaults for one release"
-    )]
-    fn default() -> Self {
-        Self {
-            aggregation: AggteType::default(),
-            weights: AggteWeights::default(),
-            balance_e: None,
-            min_e: None,
-            max_e: None,
-            level: Level::default(),
-            inference: Inference::Analytic,
-            bootstrap: None,
-            band: Band::Pointwise,
+epistat_core::spec! {
+    /// The aggregation of the group-time cells, `did::aggte`, with its
+    /// defaults except that the inference is analytic and pointwise: R
+    /// bootstraps and prints a uniform band, which needs a seed, and none is
+    /// chosen for the caller. Set
+    /// `.inference(Inference::UniformBand(Bootstrap::new(1_000, seed)))`
+    /// for R's printed table. The summary is required:
+    /// [`dynamic`](Self::dynamic), [`group`](Self::group),
+    /// [`calendar`](Self::calendar) and [`simple`](Self::simple) name it.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Aggregation {
+        required {
+            /// Which summary to produce.
+            kind / get_kind: AggteType, r "type";
+        }
+        optional {
+            /// How the cells are weighted.
+            weights / get_weights: AggteWeights = AggteWeights::Estimated, r _;
+            /// Analytic or bootstrap standard errors, and pointwise intervals
+            /// or a uniform band.
+            inference / get_inference: Inference = Inference::Analytic, r "bstrap";
+        }
+        maybe {
+            /// The confidence level of the intervals; unset, the level of
+            /// the fit.
+            level / get_level: Level, r "alp";
+            /// Restrict the event study to a fixed composition of cohorts,
+            /// those observed for at least this many post-treatment periods,
+            /// and to event times up to it. Without it the effect at a long
+            /// horizon is estimated from other cohorts than the effect at a
+            /// short one. Dynamic only, as in `did`.
+            balance_e / get_balance_e: i64, r "balance_e";
+            /// Drop event times below this inclusive bound, after
+            /// `balance_e`. It narrows the overall effect as well as the
+            /// path, since the event-study overall is the mean over the
+            /// retained non-negative event times. Dynamic only, as in `did`.
+            min_e / get_min_e: i64, r "min_e";
+            /// Drop event times above this inclusive bound.
+            ///
+            /// For [`AggteType::Dynamic`] the bound is in the units of the
+            /// period. For [`AggteType::Simple`] and [`AggteType::Group`]
+            /// only the post-treatment cells at most `max_e` periods after
+            /// the cohort's first treated period enter, as `did` 2.5.1
+            /// selects them, and the distance is counted in steps of the
+            /// sorted list of periods and cohorts that occur in the cells,
+            /// where `did` counts in its own period list. The two agree when
+            /// the periods are consecutive. Ignored by
+            /// [`AggteType::Calendar`], as in `did`.
+            max_e / get_max_e: i64, r "max_e";
         }
     }
 }
 
-impl AggteOptions {
-    /// The inference these options ask for, from [`inference`](Self::inference)
-    /// or the deprecated `bootstrap` and `band`.
-    fn resolved_inference(&self) -> Result<Inference, Error> {
-        #[expect(
-            deprecated,
-            reason = "the deprecated fields are honoured for one release"
-        )]
-        let (bootstrap, band) = (self.bootstrap, self.band);
-        let inference = match (self.inference, bootstrap, band) {
-            (inference, None, Band::Pointwise) => inference,
-            (Inference::Analytic, Some(bootstrap), Band::Pointwise) => {
-                Inference::Bootstrap(bootstrap)
-            }
-            (Inference::Analytic, Some(bootstrap), _) => Inference::UniformBand(bootstrap),
-            (Inference::Analytic, None, _) => {
-                return Err(Error::Unsupported {
-                    what: "a uniform band without a bootstrap; set `inference: \
-                           Inference::UniformBand(Bootstrap::new(1_000, seed))`",
-                });
-            }
-            _ => {
-                return Err(Error::Unsupported {
-                    what: "both `inference` and the deprecated `bootstrap` or `band`; set \
-                           `inference` alone",
-                });
-            }
-        };
-        if let Some(bootstrap) = inference.bootstrap()
+impl Aggregation {
+    /// The event study, by event time, `type = "dynamic"`.
+    #[must_use]
+    pub fn dynamic() -> Self {
+        Self::new(AggteType::Dynamic)
+    }
+
+    /// The summary by cohort, `type = "group"`.
+    #[must_use]
+    pub fn group() -> Self {
+        Self::new(AggteType::Group)
+    }
+
+    /// The summary by calendar period, `type = "calendar"`.
+    #[must_use]
+    pub fn calendar() -> Self {
+        Self::new(AggteType::Calendar)
+    }
+
+    /// One number over every post-treatment cell, `type = "simple"`.
+    #[must_use]
+    pub fn simple() -> Self {
+        Self::new(AggteType::Simple)
+    }
+
+    /// The options with the level of `fit` where none is set, after
+    /// checking the bootstrap.
+    fn resolve(&self, fit: &AttGtFit) -> Result<Resolved, Error> {
+        if let Some(bootstrap) = self.inference.bootstrap()
             && bootstrap.replicates == 0
         {
             return Err(InputError::Domain {
@@ -293,25 +263,28 @@ impl AggteOptions {
             }
             .into());
         }
-        Ok(inference)
+        Ok(Resolved {
+            aggregation: self.kind,
+            weights: self.weights,
+            balance_e: self.balance_e,
+            min_e: self.min_e,
+            max_e: self.max_e,
+            level: self.level.unwrap_or(fit.level),
+            inference: self.inference,
+        })
     }
 }
 
-/// The options of [`AttGtFit::event_study`]: the restrictions of the event-time
-/// path and the weights of its cells, `aggte(type = "dynamic")`'s
-/// `balance_e`, `min_e` and `max_e`. The event study carries the
-/// coefficients and their analytic covariance, so it has no level and no
-/// bootstrap.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct EventStudyOptions {
-    /// As [`AggteOptions::balance_e`].
-    pub balance_e: Option<i64>,
-    /// As [`AggteOptions::min_e`].
-    pub min_e: Option<i64>,
-    /// As [`AggteOptions::max_e`].
-    pub max_e: Option<i64>,
-    /// How the cells are weighted within an event time.
-    pub weights: AggteWeights,
+/// An [`Aggregation`] with its level resolved.
+#[derive(Debug, Clone, Copy)]
+struct Resolved {
+    aggregation: AggteType,
+    weights: AggteWeights,
+    balance_e: Option<i64>,
+    min_e: Option<i64>,
+    max_e: Option<i64>,
+    level: Level,
+    inference: Inference,
 }
 
 /// One point of a summary's path.
@@ -754,7 +727,7 @@ fn post_cells_within(cells: &[Cell], max_e: Option<i64>) -> Vec<usize> {
 /// without the first the composition still moves, without the second the
 /// path runs past where every kept cohort is present. The last period is taken
 /// over all cells, since it is the end of the data.
-fn dynamic_cells(cells: &[Cell], options: &AggteOptions) -> BTreeMap<i64, Vec<usize>> {
+fn dynamic_cells(cells: &[Cell], options: &Resolved) -> BTreeMap<i64, Vec<usize>> {
     let max_time = cells.iter().map(|e| e.time).max().unwrap_or_default();
     let kept_groups = options.balance_e.map(|b| {
         cells
@@ -809,7 +782,7 @@ fn by_share(
     influence: &[&[f64]],
     units: &Units<'_>,
     clusters: &Clusters,
-    options: &AggteOptions,
+    options: &Resolved,
 ) -> Result<Summary, Error> {
     let n_units = units.groups.len();
     let confidence_level = options.level.confidence_value();
@@ -937,7 +910,7 @@ fn by_fixed_weights(
     influence: &[&[f64]],
     clusters: &Clusters,
     has_clusters: bool,
-    options: &AggteOptions,
+    options: &Resolved,
 ) -> Result<Summary, Error> {
     let confidence_level = options.level.confidence_value();
     let critical_value = z_score_for_confidence(confidence_level);
@@ -1067,9 +1040,10 @@ fn apply_bootstrap(
 }
 
 /// [`AttGtFit::aggregate`].
-pub(super) fn aggregate(fit: &AttGtFit, options: &AggteOptions) -> Result<Aggte, Error> {
+pub(super) fn aggregate(fit: &AttGtFit, options: &Aggregation) -> Result<Aggte, Error> {
     let influence = fit.kept_influence()?;
-    let inference = options.resolved_inference()?;
+    let options = &options.resolve(fit)?;
+    let inference = options.inference;
     let cells: Vec<Cell> = fit
         .estimated()
         .map(|(cell, estimate)| Cell {
@@ -1116,7 +1090,7 @@ pub(super) fn aggregate(fit: &AttGtFit, options: &AggteOptions) -> Result<Aggte,
 /// functions in one [`Influence`].
 fn into_aggte(
     fit: &AttGtFit,
-    options: &AggteOptions,
+    options: &Resolved,
     summary: &Summary,
     cells_influence: &Influence,
 ) -> Result<Aggte, Error> {

@@ -107,8 +107,7 @@ mod tests;
 
 pub use crate::methods::two_period::NuisanceOptions;
 pub use aggte::{
-    Aggte, AggteOptions, AggteOverall, AggtePoint, AggteType, AggteWeights, Band,
-    EventStudyOptions, Inference,
+    Aggregation, Aggte, AggteOverall, AggtePoint, AggteType, AggteWeights, Inference,
 };
 pub use bands::{AttGtBand, AttGtBands};
 pub use pretest::PretrendWald;
@@ -282,7 +281,7 @@ epistat_core::spec! {
     ///
     /// R's `att_gt` bootstraps (`bstrap = TRUE`) and prints uniform bands
     /// (`cband = TRUE`), which need a seed: [`AttGtFit::bands`] gives the
-    /// bands over the cells, and [`AggteOptions::inference`] with
+    /// bands over the cells, and [`Aggregation::inference`] with
     /// [`Inference::UniformBand`] those of an aggregation, as R prints them.
     /// An event study for HonestDiD needs [`BasePeriod::Universal`].
     #[derive(Debug, Clone, PartialEq)]
@@ -727,7 +726,8 @@ impl AttGtFit {
     }
 
     /// The aggregation of the cells that `options` describe, `did::aggte`;
-    /// see [`aggte`]. The panel's clusters cluster its standard errors.
+    /// see [`aggte`]. The panel's clusters cluster its standard errors, and
+    /// the level is the fit's unless `options` set one.
     ///
     /// # Errors
     ///
@@ -736,7 +736,7 @@ impl AttGtFit {
     /// the restrictions of a summary that needs one, [`Error::Input`] for an
     /// invalid restriction or bootstrap, and [`Error::Unsupported`] for a
     /// uniform band without a bootstrap.
-    pub fn aggregate(&self, options: &AggteOptions) -> Result<Aggte, Error> {
+    pub fn aggregate(&self, options: &Aggregation) -> Result<Aggte, Error> {
         aggte::aggregate(self, options)
     }
 
@@ -766,27 +766,32 @@ impl AttGtFit {
     }
 
     /// The event study of the dynamic aggregation restricted and weighted
-    /// as `options` say, for HonestDiD; see [`Aggte::event_study`]. The fit
-    /// must have used [`BasePeriod::Universal`].
+    /// as `options` say, for HonestDiD; see [`Aggte::event_study`]. The
+    /// event study carries the coefficients and their analytic covariance,
+    /// so the level of `options` is not read. The fit must have used
+    /// [`BasePeriod::Universal`].
     ///
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a fit under a varying base period, with the
-    /// option to set, and otherwise as [`AttGtFit::aggregate`] and
-    /// [`Aggte::event_study`].
-    pub fn event_study(&self, options: &EventStudyOptions) -> Result<EventStudy, Error> {
+    /// option to set, for an aggregation other than
+    /// [`Aggregation::dynamic`] and for a bootstrap, and otherwise as
+    /// [`AttGtFit::aggregate`] and [`Aggte::event_study`].
+    pub fn event_study(&self, options: &Aggregation) -> Result<EventStudy, Error> {
         if self.base_period != BasePeriod::Universal {
             return Err(aggte::VARYING_BASE);
         }
-        let dynamic = AggteOptions {
-            aggregation: AggteType::Dynamic,
-            weights: options.weights,
-            balance_e: options.balance_e,
-            min_e: options.min_e,
-            max_e: options.max_e,
-            ..AggteOptions::default()
-        };
-        self.aggregate(&dynamic)?.event_study()
+        if *options.get_kind() != AggteType::Dynamic {
+            return Err(Error::Unsupported {
+                what: "an event study of an aggregation other than the dynamic one",
+            });
+        }
+        if *options.get_inference() != Inference::Analytic {
+            return Err(Error::Unsupported {
+                what: "a bootstrap in an event study, which carries the analytic covariance",
+            });
+        }
+        self.aggregate(options)?.event_study()
     }
 }
 
@@ -801,7 +806,7 @@ impl AttGt {
     ///
     /// ```
     /// use epistat_core::{CellFailure, Table};
-    /// use epistat_did::att_gt::{AggteOptions, AggteType, AttGt, Comparison};
+    /// use epistat_did::att_gt::{Aggregation, AttGt, Comparison};
     ///
     /// // Twenty units over four periods: ten first treated in period 3, whose
     /// // outcome rises by 2 from then on, and ten never treated.
@@ -834,10 +839,7 @@ impl AttGt {
     /// let after = fit.cells().iter().find(|cell| cell.time == 4).unwrap();
     /// assert!((after.estimate.unwrap().estimate - 2.0).abs() < 1e-12);
     ///
-    /// let dynamic = fit.aggregate(&AggteOptions {
-    ///     aggregation: AggteType::Dynamic,
-    ///     ..AggteOptions::default()
-    /// })?;
+    /// let dynamic = fit.aggregate(&Aggregation::dynamic())?;
     /// assert!((dynamic.overall.unwrap().estimate.estimate - 2.0).abs() < 1e-12);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
