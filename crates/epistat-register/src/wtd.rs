@@ -310,7 +310,7 @@ impl Fitted for WtdFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.n, self.n, self.diagnostics.converged().unwrap_or(true))
+        Glance::new(self.n, self.n)
             .with_log_likelihood(Some(self.log_likelihood), None)
             .with_information(Some(2.0 * 3.0 - 2.0 * self.log_likelihood), None)
             .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
