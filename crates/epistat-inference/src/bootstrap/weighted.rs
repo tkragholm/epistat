@@ -4,34 +4,34 @@
 //!
 //! # Algorithm
 //!
-//! Every row has a weight `w_i`, a cluster `g(i)` and an arm, exposed or
+//! Every row has a weight $w_i$, a cluster $g(i)$ and an arm, exposed or
 //! comparator. A window is a list of rows, and a row may be in several
-//! windows. Replicate `r` gives cluster `g` the weight `u_g` of
-//! `epistat_rng::dirichlet_weights(G, seeds[r])`, `G` independent `Exp(1)`
-//! variates scaled to sum to `G`, and row `i` the weight `w_i u_g(i)`.
+//! windows. Replicate $r$ gives cluster $g$ the weight $u_g$ of
+//! `epistat_rng::dirichlet_weights(G, seeds[r])`, $G$ independent $\operatorname{Exp}(1)$
+//! variates scaled to sum to $G$, and row $i$ the weight $w_i u_{g(i)}$.
 //!
-//! [`mean_differences`] gives, for a value `y` and a window, the
-//! weighted mean of `y` among the exposed rows of the window minus that among
+//! [`mean_differences`] gives, for a value $y$ and a window, the
+//! weighted mean of $y$ among the exposed rows of the window minus that among
 //! the comparator rows:
 //!
-//! ```text
-//! sum_g u_g A_g / sum_g u_g B_g  -  sum_g u_g C_g / sum_g u_g D_g
-//! ```
+//! $$
+//! \frac{\sum_g u_g A_g}{\sum_g u_g B_g} - \frac{\sum_g u_g C_g}{\sum_g u_g D_g},
+//! $$
 //!
-//! where `A_g` and `B_g` are the sums of `w_i y_i` and of `w_i` over the
-//! exposed rows of cluster `g` in the window, and `C_g` and `D_g` the same
+//! where $A_g$ and $B_g$ are the sums of $w_i y_i$ and of $w_i$ over the
+//! exposed rows of cluster $g$ in the window, and $C_g$ and $D_g$ the same
 //! over its comparator rows. These four per-cluster sums do not depend on the
 //! draw, so they are formed once, in row order, and each replicate reads them
 //! through [`ClusterSums`]: its cost is a dot product over the clusters,
 //! whatever the number of rows. The difference is [`mean_difference`] of the
 //! four totals.
 //!
-//! [`quantile_differences`] gives, for each probability `p`, the
-//! weighted quantile of `y` among the exposed rows of a window minus that
+//! [`quantile_differences`] gives, for each probability $p$, the
+//! weighted quantile of $y$ among the exposed rows of a window minus that
 //! among its comparator rows, by the inverse of the weighted empirical
-//! distribution function: with an arm's usable rows sorted by value and `W_k`
-//! the cumulative replicate weight of the first `k` of them, the quantile is
-//! the first sorted value with `W_k >= p W_n` \[3\]. The sort and the arm of
+//! distribution function: with an arm's $n$ usable rows sorted by value and $W_k$
+//! the cumulative replicate weight of the first $k$ of them, the quantile is
+//! the first sorted value with $W_k \ge p W_n$ \[3\]. The sort and the arm of
 //! each row are found once per window. A replicate forms the cumulative
 //! weights of each arm in sorted order and searches them.
 //!
@@ -40,8 +40,8 @@
 //!
 //! [`exact_mean_contrasts`] gives the same draws with a point that does not
 //! depend on the order of the rows: each arm's mean is
-//! `S(w_i y_i) / S(w_i)` with `S` the correctly rounded sum of the terms, and
-//! each arm's counts of rows. [`mean_contrasts`] is the same with `S` a
+//! $S(w_i y_i) / S(w_i)$ with $S$ the correctly rounded sum of the terms, and
+//! each arm's counts of rows. [`mean_contrasts`] is the same with $S$ a
 //! fixed-point sum, every term rounded to a number of decimals and the terms
 //! added exactly. A weighted share is the mean of an indicator, so shares of
 //! the levels of a category are the means of one indicator column per level.
@@ -59,10 +59,10 @@
 //!
 //! # Clusters
 //!
-//! Clusters are numbered by their codes, `0` to `G - 1`, with `G` one more
+//! Clusters are numbered by their codes, 0 to $G - 1$, with $G$ one more
 //! than the largest code. A code that no row carries still takes part in the
 //! draw, so the weights of the other clusters, which are scaled to sum to
-//! `G`, depend on it. Codes from a dense recoding have no such gaps.
+//! $G$, depend on it. Codes from a dense recoding have no such gaps.
 //!
 //! # Determinism
 //!
@@ -194,11 +194,11 @@ impl<'a> ArmRows<'a> {
 /// Bootstrap the difference of weighted means between the arms for each of
 /// several value columns over each of several windows of rows.
 ///
-/// Value column `k` over window `s` is statistic `k * windows.len() + s`.
-/// Replicate `r` draws the cluster weights from `seeds[r]`, once, and every
+/// Value column $k$ over window $s$ is statistic `k * windows.len() + s`.
+/// Replicate $r$ draws the cluster weights from `seeds[r]`, once, and every
 /// statistic reads them, so the statistics are resampled together. Seeds from
-/// `epistat_rng::replicate_seeds` make replicate `r` depend on the root seed
-/// and `r` only. See the [module documentation](self) for the method.
+/// `epistat_rng::replicate_seeds` make replicate $r$ depend on the root seed
+/// and $r$ only. See the [module documentation](self) for the method.
 ///
 /// Returns one [`Replicated`] per statistic, with one draw per seed. A draw,
 /// or the point, is `None` where an arm of the window has no positive weight.
@@ -262,7 +262,7 @@ pub fn mean_differences(
 }
 
 /// How [`quantile_differences`] finds the first sorted value whose
-/// cumulative weight reaches the target `p` times the total: epistat-stats'
+/// cumulative weight reaches the target $p$ times the total: epistat-stats'
 /// search, which [`epistat_stats::quantile::weighted_quantiles`] uses too.
 /// Here the search also decides the sort. Under
 /// [`Exact`](QuantileSearch::Exact) rows of equal value keep their order in
@@ -371,7 +371,7 @@ fn arm_differences(
 /// Bootstrap the difference of weighted quantiles between the arms, for each
 /// window and each probability.
 ///
-/// Replicate `r` draws the cluster weights from `seeds[r]`, as
+/// Replicate $r$ draws the cluster weights from `seeds[r]`, as
 /// [`mean_differences`] does, so a mean and a quantile of one window
 /// drawn with the same seeds come from the same reweighted rows. See the
 /// [module documentation](self) for the method and `search` for how the
@@ -383,7 +383,7 @@ fn arm_differences(
 ///
 /// # Errors
 ///
-/// [`InputError::Domain`] for a probability outside `[0, 1]` or NaN,
+/// [`InputError::Domain`] for a probability outside $[0, 1]$ or NaN,
 /// [`InputError::Length`] when `value` differs in length from the rows, and
 /// [`InputError::NotBelow`] when a window holds a row past the last.
 pub fn quantile_differences(
@@ -457,9 +457,9 @@ pub struct ArmMean {
     /// Observed rows whose value is not zero, whatever their weight: for an
     /// indicator, the rows with the event.
     pub nonzero: usize,
-    /// The sum of `y_i w_i` over the usable rows.
+    /// The sum of $y_i w_i$ over the usable rows.
     pub total: f64,
-    /// The sum of `w_i` over the usable rows.
+    /// The sum of $w_i$ over the usable rows.
     pub weight: f64,
     /// `total / weight`, `None` unless `weight` is positive.
     pub mean: Option<f64>,
@@ -482,15 +482,15 @@ pub struct MeanContrast {
 /// fixed point, with the difference of the means and its draws under the
 /// fractional random weight cluster bootstrap.
 ///
-/// Value column `k` over window `s` is statistic `k * windows.len() + s`, as
-/// in [`mean_differences`]. A mean at the point is
+/// Value column $k$ over window $s$ is statistic `k * windows.len() + s`, as
+/// in [`mean_differences`]. The mean at the point of arm $A$ in window $s$ is
 ///
-/// ```text
-/// F(sum_{i in s, A} y_i w_i) / F(sum_{i in s, A} w_i)
-/// ```
+/// $$
+/// \frac{F\bigl(\sum_{i \in s \cap A} y_i w_i\bigr)}{F\bigl(\sum_{i \in s \cap A} w_i\bigr)}
+/// $$
 ///
 /// over the arm's usable rows, those with a value that is not NaN and a
-/// positive weight, where `F` is the fixed-point sum `sums`: each term rounded
+/// positive weight, where $F$ is the fixed-point sum `sums`: each term rounded
 /// to its decimals and the terms added exactly. The mean does not depend on
 /// the order of the rows, and with 15 decimals it has the bits of
 /// [`epistat_stats::weighted::try_mean`] over the same rows, without that
@@ -522,12 +522,12 @@ pub fn mean_contrasts(
 /// [`mean_contrasts`] with each arm's mean at the point the quotient of two
 /// correctly rounded sums,
 ///
-/// ```text
+/// $$
 /// S(y_i w_i) / S(w_i)
-/// ```
+/// $$
 ///
-/// over the arm's usable rows, where `S` is
-/// [`epistat_stats::sum::exact`] and each product `y_i w_i` is rounded once.
+/// over the arm's usable rows, where $S$ is
+/// [`epistat_stats::sum::exact`] and each product $y_i w_i$ is rounded once.
 /// The mean does not depend on the order of the rows, and `total` and
 /// `weight` of each [`ArmMean`] are the two sums. The counts and the draws
 /// are those of [`mean_contrasts`].
